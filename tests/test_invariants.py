@@ -1,0 +1,210 @@
+"""The stored-data rules of HIR-495 (app/invariants.py): on a database the app wrote the
+normal way every rule holds, and each rule catches the one row a test breaks it with.
+
+Every rule has a way to break it below (`BREAK`); a rule added without one fails
+`test_every_rule_has_a_breaking_case`, so a check that can never fire cannot slip in.
+"""
+
+import json
+import sqlite3
+
+import pytest
+
+from app import db, invariants
+from app.extract import Degree, Extraction, German, Mention, Production, Seniority
+from app.ingest import ingest_one
+from app.pipeline import log_extraction, store_extraction
+from app.sources import Posting
+
+WHEN = "2026-11-20T07:00:00Z"
+BODY = (" We build retrieval and agent systems for customers. You write Python every day, ship"
+        " services in Docker containers and train models in PyTorch. The team is small and"
+        " reviews each other's work carefully.") * 4
+
+
+def add(conn, company="Acme", title="AI Engineer", location="Berlin, Germany", source="greenhouse", sid=None):
+    p = Posting(source, sid or f"{company}-{title}-{location}", f"https://boards.example/{company}", company, title,
+                location, f"{title} at {company}." + BODY)
+    job_id = ingest_one(conn, p, WHEN, require_city=False, trust_title=True).job_id
+    ex = Extraction(seniority=Seniority("mid", "stated", "AI Engineer"),
+                    german=German(None, None, None), degree=Degree(None, None, False, None),
+                    production=Production(None, None, None),
+                    mentions=[Mention("python", "required", "Python"), Mention("docker", "required", "Docker"),
+                              Mention("pytorch", "nice_to_have", "PyTorch", 1),
+                              Mention("kubernetes", "nice_to_have", "containers", 1)],
+                    extractor_version="x1", taxonomy_version=3)
+    text = conn.execute("SELECT description_text FROM job WHERE id=?", (job_id,)).fetchone()[0]
+    store_extraction(conn, job_id, ex, "model", text)
+    return job_id
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = db.connect(tmp_path / "copy.db")
+    db.migrate(c)
+    add(c)
+    add(c, "Beta", "ML Engineer", "Remote (EMEA)")
+    add(c, "Gamma", "Data Scientist", "San Francisco, CA")
+    return c
+
+
+def raw(conn, sql, params=()):
+    """Write the way a script that skips the app's rules would: no foreign keys."""
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(sql, params)
+    conn.commit()
+
+
+def new_job(conn, **kw):
+    n = conn.execute("SELECT count(*) FROM job").fetchone()[0]
+    return add(conn, kw.pop("company", f"Zeta{n}"), kw.pop("title", "AI Engineer"), **kw)
+
+
+def _dup(conn):
+    """Ingest merges this (that is dedup working), so it is written past ingest, as a
+    pre-HIR-108 row was."""
+    raw(conn, "INSERT INTO job (company, title, city, description_text, first_seen, last_seen, family)"
+              " VALUES ('Acme GmbH', 'AI Engineer (m/w/d)', 'Berlin', 'x', ?, ?, 'ai-engineer')", (WHEN, WHEN))
+    return conn.execute("SELECT max(id) FROM job").fetchone()[0]
+
+
+def _no_source(conn):
+    j = new_job(conn)
+    raw(conn, "DELETE FROM job_source WHERE job_id=?", (j,))
+    return j
+
+
+def _remote_and_city(conn):
+    j = new_job(conn)
+    raw(conn, "INSERT INTO job_place (job_id, place) VALUES (?, 'Remote (EU)')", (j,))
+    return j
+
+
+def _remote_us(conn):
+    """Stored as EU-remote, then the title turns out to tie it to the US (HIR-455's case)."""
+    j = new_job(conn, location="Remote")
+    raw(conn, "UPDATE job SET title='AI Engineer - Remote - USA' WHERE id=?", (j,))
+    return j
+
+
+def _unlogged(conn):
+    j = new_job(conn)
+    raw(conn, "UPDATE job SET read_version='x2', extracted_version='x2' WHERE id=?", (j,))
+    raw(conn, "UPDATE skill_mention SET extractor_version='x2' WHERE job_id=?", (j,))
+    return j
+
+
+def _dropped(conn):
+    j = new_job(conn)
+    s = conn.execute("SELECT source, source_job_id FROM job_source WHERE job_id=?", (j,)).fetchone()
+    raw(conn, "INSERT INTO dropped_posting VALUES (?, ?, 'x1', ?)", (s[0], s[1], WHEN))
+    return j
+
+
+def _proposal(conn):
+    j = new_job(conn)
+    raw(conn, "INSERT INTO proposed_skill (job_id, label, raw_text, status) VALUES (?, 'Rust', 'Rust', 'accepted')", (j,))
+    return conn.execute("SELECT max(id) FROM proposed_skill").fetchone()[0]
+
+
+def _check(conn):
+    j = new_job(conn)
+    raw(conn, "INSERT INTO url_check (url, checked_at, verdict, job_id, feed_had_it) VALUES ('u', ?, 'not_found', ?, 0)", (WHEN, j))
+    return conn.execute("SELECT max(id) FROM url_check").fetchone()[0]
+
+
+def _dangling(conn):
+    raw(conn, "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text, taxonomy_version, extractor_version)"
+              " VALUES (9999, 'python', 'required', 'Python', 3, 'x1')")
+    return conn.execute("SELECT max(id) FROM skill_mention").fetchone()[0]
+
+
+def _upd(sql):
+    """Break a fresh job with one UPDATE of its own row(s); `?` is its id."""
+    def go(conn):
+        j = new_job(conn)
+        raw(conn, sql, (j,))
+        return j
+    return go
+
+
+BREAK = {
+    "company": _upd("UPDATE job SET company='  ' WHERE id=?"),
+    "title": _upd("UPDATE job SET title=NULL WHERE id=?"),
+    "family": _upd("UPDATE job SET family=NULL WHERE id=?"),
+    "family-today": _upd("UPDATE job SET family='research' WHERE id=?"),
+    "in-scope": _upd("UPDATE job SET title='Office Manager' WHERE id=?"),
+    "no-duplicates": _dup,
+    "sighting": _no_source,
+    "city-is-a-place": _upd("DELETE FROM job_place WHERE job_id=?"),
+    "known-place": _upd("INSERT INTO job_place (job_id, place) VALUES (?, 'Atlantis')"),
+    "remote-or-office": _remote_and_city,
+    "remote-is-eu": _remote_us,
+    "timestamp-shape": _upd("UPDATE job SET last_seen='2026-11-20T07:00:00+00:00' WHERE id=?"),
+    "seen-order": _upd("UPDATE job SET first_seen='2026-12-01T00:00:00Z' WHERE id=?"),
+    "seen-covers-sightings": _upd("UPDATE job_source SET last_seen='2026-12-01T00:00:00Z' WHERE job_id=?"),
+    "feed-id": _upd("UPDATE job_source SET source_job_id=NULL WHERE job_id=?"),
+    "repost-count": _upd("UPDATE job SET repost_count=3 WHERE id=?"),
+    "no-fake-sites": _upd("UPDATE job_source SET url='https://kerjainti.web.id/x' WHERE job_id=?"),
+    "read-has-skills": _upd("DELETE FROM skill_mention WHERE job_id=?"),
+    "one-reading": _upd("UPDATE skill_mention SET extractor_version='x0' WHERE job_id=?"),
+    "unread-no-skills": _upd("UPDATE job SET read_version=NULL, extracted_version=NULL WHERE id=?"),
+    "known-skill": _upd("UPDATE skill_mention SET skill_id='no-such-skill' WHERE job_id=? AND skill_id='python'"),
+    "grounded": _upd("UPDATE skill_mention SET raw_text='COBOL' WHERE job_id=? AND skill_id='python'"),
+    "groups-have-partners": _upd("UPDATE skill_mention SET alternative_group=NULL WHERE job_id=? AND skill_id='pytorch'"),
+    "whole-answers": _upd("UPDATE job SET seniority_basis=NULL WHERE id=?"),
+    "version-stamps": _upd("UPDATE job SET read_version=NULL WHERE id=?"),
+    "blank-twice-dropped": _upd("UPDATE job SET blank_extractions=2 WHERE id=?"),
+    "reading-logged": _unlogged,
+    "dropped-stays-dropped": _dropped,
+    "proposal-resolved": _proposal,
+    "check-consistent": _check,
+    "no-dangling-links": _dangling,
+}
+
+
+def test_every_rule_holds_on_data_the_app_wrote(conn):
+    broken = {r["key"]: r["examples"] for r in invariants.run(conn) if r["broken"]}
+    assert broken == {}
+
+
+def test_every_rule_has_a_breaking_case():
+    assert sorted(BREAK) == sorted(r.key for r in invariants.RULES)
+
+
+@pytest.mark.parametrize("key", sorted(BREAK))
+def test_each_rule_catches_the_row_that_breaks_it(conn, key):
+    bad = BREAK[key](conn)
+    rule = next(r for r in invariants.RULES if r.key == key)
+    assert bad in rule.check(conn)
+
+
+def test_every_rule_names_a_known_guard_and_a_source():
+    for r in invariants.RULES:
+        assert r.guard in (invariants.CONSTRAINT, invariants.PROPERTY, invariants.EVERY_STATE, invariants.MONITOR)
+        assert r.sentence.endswith(".") and r.source and r.consequence
+
+
+def test_the_check_runs_read_only_and_prints_one_row_per_rule(conn, tmp_path, capsys):
+    conn.close()
+    assert invariants.main([str(tmp_path / "copy.db")]) == 0
+    out = capsys.readouterr().out
+    assert len([l for l in out.splitlines() if l.startswith("| ") and "---" not in l]) == len(invariants.RULES) + 1
+    ro = db.connect_readonly(tmp_path / "copy.db")
+    with pytest.raises(sqlite3.OperationalError):
+        ro.execute("DELETE FROM job")
+
+
+def test_json_output_carries_counts_and_at_most_five_examples(conn, tmp_path, capsys):
+    for _ in range(7):
+        BREAK["company"](conn)
+    conn.close()
+    invariants.main([str(tmp_path / "copy.db"), "--json"])
+    company = next(r for r in json.loads(capsys.readouterr().out) if r["key"] == "company")
+    assert company["broken"] == 7 and len(company["examples"]) == 5
+
+
+@pytest.mark.parametrize("path", ["/var/lib/hiring-radar/hiring-radar.db", "/var/lib/hiring-radar/../hiring-radar/x.db"])
+def test_the_live_database_is_refused(path):
+    with pytest.raises(SystemExit, match="live database"):
+        invariants.main([path])
