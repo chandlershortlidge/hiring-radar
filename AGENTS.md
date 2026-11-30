@@ -412,6 +412,15 @@ Three layout rules:
   never copy a specific JD's wording into the prompt.
 - **Never tune on held-out Goldens.** Look at held-out results only at release points.
 - **Unknown skills never reach the chart.** They go to `proposed_skill` for review.
+- **A bug fixed in deterministic code adds or extends a property test for the rule it
+  broke** (HIR-494, Chandler's decision 2026-11-28). Deterministic means the same input
+  always gives the same output: location parsing, dedup, job-family title rules, text
+  cleaning, the checks on the model's answer. The example test for the one posting stays;
+  the property (`tests/test_*_properties.py`, `web/src/*.property.test.js`) states the
+  rule so the bug's next variant fails too. A property that fails on main and is not this
+  ticket's to fix gets `@pytest.mark.xfail(strict=True, reason="HIR-n: ...")` naming the
+  ticket that will fix it; that ticket removes the mark. Bugs in what the model reads get a
+  Golden instead, and source or setup breakages get neither.
 
 ### The MCP server
 
