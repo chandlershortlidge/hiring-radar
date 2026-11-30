@@ -48,6 +48,10 @@ from app.geo import CITIES, REMOTE_EU
 from app.taxonomy import Taxonomy, load_added
 
 PATH = "/mcp"
+# The version the server reports when a client connects, and the one its Server Card and its
+# MCP Registry entry state (app/discovery.py, HIR-480). Raise it with a change to the tools,
+# then publish the registry entry again (deploy/README.md).
+VERSION = "1.1.0"
 
 # Every tool is read-only and only reads our own database.
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
@@ -98,7 +102,7 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
     """The MCP server with every tool registered. `now` is injected so tests can fix the
     clock, exactly as the API's routes do; `skill_added` (the day each skill joined the
     list, read only by rising_skills) likewise, defaulting to the recorded dates."""
-    server = MCPServer("hiring-radar", instructions=INSTRUCTIONS)
+    server = MCPServer("hiring-radar", instructions=INSTRUCTIONS, version=VERSION)
     added = load_added() if skill_added is None else skill_added
 
     @contextmanager
@@ -170,8 +174,18 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
 
         Returns total (all matching jobs), and per job: id, company, title, places, family,
         seniority, first_seen / last_seen (dates we saw it), status (open or closed),
-        url (the posting), required_skills and nice_to_have_skills (skill ids),
-        and german, degree and production requirements (null = not mentioned).
+        url (the posting), required_skills and nice_to_have_skills, german, degree and
+        production requirements (null = not mentioned), and read.
+        required_skills lists the job's requirements, one item each: a skill id, or a
+        group of alternatives the posting accepts any one of ("AWS or Azure"), written as
+        a list of ids, e.g. ["python", ["aws", "azure"]]. A job with no such group is a
+        plain list of ids. Its length is match_profile's total for the job.
+        nice_to_have_skills is a plain list of skill ids.
+        read is false for a posting we stored but the model has not read yet, usually one
+        first seen today: its skills, seniority, german, degree and production are then
+        unknown, not absent, so never take it for a job that asks for nothing. Such a
+        posting can match german, degree or production "none" / "not_required" / "open";
+        ask again later for its reading.
 
         Example: open Berlin AI engineer jobs that require RAG:
         search_jobs(skills=["rag"], city=["Berlin"], family=["ai-engineer"])
@@ -235,8 +249,10 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
           in total only. Places and tracks with no match are left out.
         - offset, and jobs: the matching jobs, in the same shape as search_jobs (id,
           company, title, places, family, seniority, first_seen, last_seen, status, url,
-          required_skills, nice_to_have_skills, german, degree, production). Use get_job
-          for a job's full text.
+          required_skills, nice_to_have_skills, german, degree, production, read);
+          required_skills writes a group of alternatives as a list of ids.
+          read is false for a posting the model has not read yet: its skills and
+          requirements are unknown, not absent. Use get_job for a job's full text.
 
         Example: how many open jobs mention Claude, per city and career track:
         search_postings(text="Claude", limit=0)
@@ -269,10 +285,19 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
           exist is an error.
 
         Returns company, title, places, family, seniority, first_seen / last_seen (dates
-        we saw it), status (open or closed), url (the posting), required_skills and
-        nice_to_have_skills (skill ids), german, degree and production requirements
-        (null = not mentioned), and description_text (the full posting text, which
-        search_jobs leaves out).
+        we saw it), status (open or closed), url (the posting), required_skills,
+        nice_to_have_skills, german, degree and production requirements
+        (null = not mentioned), description_text (the full posting text, which
+        search_jobs leaves out), and read. read is false for a posting we stored but the
+        model has not read yet, usually one first seen today: its skills, seniority,
+        german, degree and production are then unknown, not absent; ask again later.
+
+        required_skills lists the job's requirements, one item each, counted as
+        match_profile counts them. An item is a skill id, or a group of alternatives
+        written as a list of ids: the posting accepts any one of them ("AWS or Azure"),
+        so the group is one requirement, met by any member. ["python", ["aws", "azure"]]
+        is two requirements: Python, and AWS or Azure. A job with no group is a plain list
+        of ids. nice_to_have_skills is a plain list of skill ids.
 
         Example: the details of job 42:
         get_job(job_id=42)
@@ -281,8 +306,10 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
             detail = q.job_detail(conn, job_id, now())
             if detail is None:
                 raise ToolError(f"no job with id {job_id}")
-        # The details hold one list of skill mentions; split it into the two lists the tool returns.
-        required_skills = [s["skill_id"] for s in detail["skills"] if s["requirement"] == "required"]
+        # The details hold one list of skill mentions; split it into the two lists the tool
+        # returns. Required skills are counted as the match counts them: a group of
+        # alternatives is one item (HIR-485).
+        required_skills = fit.requirement_units(detail)
         nice_to_have_skills = [s["skill_id"] for s in detail["skills"] if s["requirement"] == "nice_to_have"]
         return {
             "company": detail["company"], "title": detail["title"], "places": detail["places"],
@@ -290,7 +317,7 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
             "first_seen": detail["first_seen"][:10], "last_seen": detail["last_seen"][:10], "status": detail["status"],
             "url": next((s["url"] for s in detail["sources"] if s["url"]), None),
             "required_skills": required_skills, "nice_to_have_skills": nice_to_have_skills,
-            "german": detail["german"], "production": detail["production"],
+            "german": detail["german"], "production": detail["production"], "read": detail["read"],
             "degree": None if detail["degree"] is None else {
                 "level": detail["degree"], "requirement": detail["degree_requirement"],
                 "or_equivalent_experience": detail["degree_or_equivalent"]}, "description_text": detail["description_text"]
@@ -484,6 +511,9 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         Which jobs are ranked:
         - only open jobs first seen in the last 30 days, as on the dashboard: an older
           posting is probably filled.
+        - only postings the model has read. A posting we stored but have not read yet
+          (usually one first seen today) has no known skills or hard asks, so it is left
+          out rather than shown as a fit with nothing to fail; not_read_yet counts them.
         - city: any of these places; family: ai-engineer, ml-engineer, data-scientist,
           ml-platform, research or forward-deployed-engineer, assigned from the job title.
           Both optional.
@@ -511,8 +541,9 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
           change the score, but every gated job ranks below every job that is not.
         Ties keep newest first; a covered nice-to-have skill only breaks ties.
 
-        Returns ranked (how many jobs were ranked, before limit) and per job, best fit
-        first: id, company, title, places, url (the posting), first_seen, score,
+        Returns ranked (how many jobs were ranked, before limit), not_read_yet (how many
+        jobs the filters kept that were left out because the model has not read them yet;
+        call again later to rank them) and per job, best fit first: id, company, title, places, url (the posting), first_seen, score,
         rank_score, covered, total, few_skills_listed, missing_required and gated_by.
         Use get_job for a job's full text.
 
@@ -551,8 +582,11 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
                 offset += FIT_PAGE
         if day is not None:
             jobs = [j for j in jobs if j["first_seen"][:10] >= day]
-        ranked = fit.rank_jobs(profile, jobs, demand)
-        return {"ranked": len(ranked), "jobs": [_match(j, fit.fit(profile, j, demand), profile) for j in ranked[:limit]]}
+        # A posting not read yet has no skills or hard asks to score: ranked, it would look
+        # like a fit with nothing to fail (HIR-484). Left out, and counted.
+        not_read = sum(not j["read"] for j in jobs)
+        ranked = fit.rank_jobs(profile, [j for j in jobs if j["read"]], demand)
+        return {"ranked": len(ranked), "not_read_yet": not_read, "jobs": [_match(j, fit.fit(profile, j, demand), profile) for j in ranked[:limit]]}
 
     # --- resources ------------------------------------------------------------------
 
@@ -585,11 +619,12 @@ def _job(j: dict) -> dict:
         "family": j["family"], "seniority": j["seniority"],
         "first_seen": j["first_seen"][:10], "last_seen": j["last_seen"][:10], "status": j["status"],
         "url": next((s["url"] for s in j["sources"] if s["url"]), None),
-        "required_skills": j["required_skills"], "nice_to_have_skills": j["nice_skills"],
+        "required_skills": fit.requirement_units(j), "nice_to_have_skills": j["nice_skills"],
         "german": j["german"], "production": j["production"],
         "degree": None if j["degree"] is None else {
             "level": j["degree"], "requirement": j["degree_requirement"],
             "or_equivalent_experience": j["degree_or_equivalent"]},
+        "read": j["read"],
     }
 
 
