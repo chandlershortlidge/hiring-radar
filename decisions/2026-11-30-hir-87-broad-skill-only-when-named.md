@@ -48,12 +48,12 @@ with the ticket, the reason and the removed criterion):
   into production an AI or ML system.
 
 Only AI/ML, AI deployment and software engineering were swept, the three broad skills the
-question was about. Other broad entries were not re-read.
+question was about. Other broad entries were not re-read (HIR-516).
 
 **Effect on the score** (the stored predictions of the last runs, rescored against the new
 keys; no model call): held-out run `20261122T152055Z_heldout`, F1 0.928 → 0.930 (precision
 0.957 → 0.952, recall 0.901 → 0.909). Dev run `20261125T091600Z_dev`, F1 0.928 → 0.931
-(precision 0.940 → 0.936, recall 0.917 → 0.926). The extractor is unchanged and no stored
+(precision 0.940 → 0.935, recall 0.917 → 0.926). The extractor is unchanged and no stored
 posting is re-read.
 
 **How to undo.** For each Golden with a `relabeled` entry of ticket HIR-87, put the `was`
