@@ -116,7 +116,14 @@ describe("the text Chandler had removed", () => {
     const html = page("/berlin");
     expect(html).toContain('<section class="card chart" aria-label="Skills asked for in Berlin">');
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toMatch(/<h1 id="chart-title" class="sr">Skills asked for in Berlin<\/h1>/);
+    expect(html).toMatch(/<h1 id="chart-title" class="chart-h">Berlin<\/h1>/);
+  });
+
+  // Chandler, 30 Nov: "where we had the wording before, we should put the city name."
+  it("shows the city's name, and only that, above the city chart", () => {
+    const html = page("/berlin");
+    expect(html).toContain('<h1 id="chart-title" class="chart-h">Berlin</h1>');
+    expect(html).not.toContain('class="sr">Skills asked for');
   });
 
   // The cities only reach the compare chart's filters after first paint (an effect), as they

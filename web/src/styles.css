@@ -91,6 +91,7 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--butt
   .main.split > .side > :first-child { order: 4; }
 }
 .chart { padding: 22px; display: flex; flex-direction: column; gap: 16px; }
+.chart-h { margin: 0; font-size: 21px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
 
 /* related skills */
 .related { padding: 20px 24px; display: flex; flex-direction: column; gap: 14px; }
