@@ -9,9 +9,14 @@
 //
 // Does NOT hide the job, change any count, or keep anything in the browser: whether a job
 // is flagged comes from the server with the job (`flagged`).
+//
+// Shown only to whoever has opened the admin page in this browser (flagger.js, HIR-519):
+// the site is public, flagging is not. A click the web server refuses (its password has
+// expired in this browser) says where to sign in instead of failing silently.
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { Flag } from "./icons.jsx";
+import { canFlag } from "./flagger.js";
 
 export const NOTE_MAX = 200;   // app/flags.py NOTE_MAX
 
@@ -20,6 +25,8 @@ export function useFlag(jobId, flagged, getView) {
   const [flagId, setFlagId] = useState(null);   // set by the click that flagged: the note is on offer
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [allowed] = useState(canFlag);
+  const [signIn, setSignIn] = useState(false);   // the web server refused: no password in this browser
   useEffect(() => { setOn(Boolean(flagged)); }, [flagged]);
   useEffect(() => { setFlagId(null); }, [jobId]);   // a note on offer belongs to the job it was for
 
@@ -29,7 +36,8 @@ export function useFlag(jobId, flagged, getView) {
     const done = on
       ? api.unflag(jobId).then(() => { setOn(false); setFlagId(null); })
       : api.flag(jobId, getView()).then((r) => { setOn(true); setFlagId(r.flag_id); setNote(""); });
-    done.catch(() => {}).finally(() => setBusy(false));
+    done.then(() => setSignIn(false), (err) => { if (err?.status === 401) setSignIn(true); })
+      .finally(() => setBusy(false));
   };
   // The flag is already stored; the note only adds to it, so closing without one is fine.
   const closeNote = () => setFlagId(null);
@@ -37,12 +45,13 @@ export function useFlag(jobId, flagged, getView) {
     if (flagId && note.trim()) api.flagNote(flagId, note).catch(() => {});
     closeNote();
   };
-  return { on, busy, toggle, noteOpen: flagId !== null, note, setNote, saveNote, closeNote };
+  return { allowed, signIn, on, busy, toggle, noteOpen: flagId !== null, note, setNote, saveNote, closeNote };
 }
 
 // `withText` spells the button out (the job's own page has room). The list row shows the
 // icon alone and puts its own "flagged" mark beside the title.
 export function FlagToggle({ flag, name, withText = false }) {
+  if (!flag.allowed) return null;
   const stop = (e) => e.stopPropagation();
   return (
     <button type="button" className={`flag${flag.on ? " on" : ""}`} aria-pressed={flag.on} disabled={flag.busy}
@@ -55,6 +64,8 @@ export function FlagToggle({ flag, name, withText = false }) {
 }
 
 export function FlagNote({ flag, id }) {
+  if (!flag.allowed) return null;
+  if (flag.signIn) return <p className="flag-note" role="status">Sign in on the admin page to flag.</p>;
   if (!flag.noteOpen) return null;
   return (
     <form className="flag-note" onSubmit={(e) => { e.preventDefault(); flag.saveNote(); }} onClick={(e) => e.stopPropagation()}>

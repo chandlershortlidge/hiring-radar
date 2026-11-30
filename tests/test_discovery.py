@@ -109,9 +109,34 @@ def test_the_web_server_answers_the_discovery_pages_without_the_password(path):
         f"deploy/Caddyfile asks for the password at {path}: add it to the open `@mcp` paths")
 
 
-@pytest.mark.parametrize("path", ["/", "/berlin", "/admin", "/api/stats", "/.well-known/other"])
-def test_the_rest_of_the_site_still_asks_for_the_password(path):
-    assert asks_for_password(CADDYFILE, path)
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+@pytest.mark.parametrize("path", ["/", "/berlin", "/jobs/12", "/api/stats", "/api/jobs/12", "/.well-known/other"])
+def test_anyone_can_read_the_site_without_the_password(path, method):
+    """The dashboard is public for reading (HIR-519): a link in a job application opens."""
+    assert not asks_for_password(CADDYFILE, path, method)
+
+
+def _writes(tmp_path) -> list[tuple[str, str]]:
+    """Every route of the app that changes something, as (method, an example path)."""
+    out = []
+    for route in create_app(tmp_path / "t.db", TAX).routes:
+        for method in sorted(getattr(route, "methods", None) or ()):
+            if method not in ("GET", "HEAD") and not route.path.startswith("/mcp"):
+                out.append((method, re.sub(r"\{[^}]+\}", "1", route.path)))
+    return out
+
+
+def test_everything_that_writes_and_the_admin_page_still_ask_for_the_password(tmp_path):
+    """Flagging, unflagging and flag notes are Chandler's (HIR-519): a visitor could fill
+    his review queue otherwise. Read from the app's own routes, so a write route added
+    later is checked too."""
+    writes = _writes(tmp_path)
+    assert ("POST", "/api/jobs/1/flag") in writes and ("DELETE", "/api/jobs/1/flag") in writes
+    assert ("POST", "/api/flags/1/note") in writes
+    for method, path in writes:
+        assert asks_for_password(CADDYFILE, path, method), f"{method} {path} is open to anyone"
+    for path in ("/admin", "/admin/"):
+        assert asks_for_password(CADDYFILE, path, "GET") and asks_for_password(CADDYFILE, path, "HEAD")
 
 
 def test_every_answer_from_the_site_carries_a_link_to_the_card_and_llms_txt():

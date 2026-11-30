@@ -5,7 +5,7 @@ import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FlagNote, FlagToggle, NOTE_MAX } from "./FlagButton.jsx";
 
-const state = (over = {}) => ({ on: false, busy: false, toggle() {}, noteOpen: false, note: "", setNote() {}, saveNote() {}, closeNote() {}, ...over });
+const state = (over = {}) => ({ allowed: true, signIn: false, on: false, busy: false, toggle() {}, noteOpen: false, note: "", setNote() {}, saveNote() {}, closeNote() {}, ...over });
 const NAME = "Acme — Senior Staff Software Engineer";
 
 describe("the doesn't-belong-here button", () => {
@@ -49,5 +49,18 @@ describe("the optional note", () => {
   it("offers to save once something is typed", () => {
     const html = renderToStaticMarkup(<FlagNote flag={state({ on: true, noteOpen: true, note: "it's a platform role" })} id="n" />);
     expect(html).toContain(">Save note</button>");
+  });
+});
+
+describe("who sees it (HIR-519)", () => {
+  it("is not there for a visitor: no button and no note", () => {
+    expect(renderToStaticMarkup(<FlagToggle flag={state({ allowed: false })} name={NAME} />)).toBe("");
+    expect(renderToStaticMarkup(<FlagNote flag={state({ allowed: false, noteOpen: true })} id="n" />)).toBe("");
+  });
+
+  it("says where to sign in when the web server refused the click", () => {
+    const html = renderToStaticMarkup(<FlagNote flag={state({ signIn: true })} id="n" />);
+    expect(html).toContain("Sign in on the admin page to flag.");
+    expect(html).toContain('role="status"');
   });
 });
