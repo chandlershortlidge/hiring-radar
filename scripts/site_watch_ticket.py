@@ -86,7 +86,11 @@ def failures(report: dict) -> list[dict]:
             for t in spec.get("tests", []):
                 if t.get("status") != "unexpected":
                     continue
-                last = (t.get("results") or [{}])[-1]
+                # The last attempt that ran. In a serial run a retry can be skipped because an
+                # earlier path failed on its own retry; that attempt has no error and no
+                # screenshot, and reading it filed a ticket saying "(no message)" (HIR-482).
+                results = t.get("results") or [{}]
+                last = next((r for r in reversed(results) if r.get("status") != "skipped"), results[-1])
                 # Every error, not just the first: the step that timed out comes first, and the
                 # browser's own error (the cause) is often the second.
                 err = "\n\n".join(e.get("message", "") for e in last.get("errors", [])) or (
