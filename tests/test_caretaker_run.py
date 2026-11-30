@@ -365,6 +365,7 @@ def test_monday_summary_posts_once(conn):
     run.report(conn, DAY, lambda t, b: posted.append((t, b)) or "HIR-900", log=lambda *_: None)
     run.report(conn, DAY, lambda t, b: posted.append((t, b)) or "HIR-901", log=lambda *_: None)
     assert [t for t, _ in posted] == ["Monday summary: 2026-11-09 to 2026-11-15",
+                                      "Job-link hit rate: week of 2026-11-09",   # HIR-505
                                       f"Caretaker: job-source fixes for {DAY}"]   # each once
 
 

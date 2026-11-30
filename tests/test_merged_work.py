@@ -229,7 +229,8 @@ def test_monday_posts_one_message_with_the_three_parts_and_the_source_report(tmp
     posted = []
     run.report(conn, MONDAY, lambda t, b: posted.append((t, b)) or "HIR-900", log=lambda *_: None,
                changes=lambda s, e: mw.week_text(s, e, fake_get, FILES.get, refresh=lambda: None))
-    assert [t for t, _ in posted] == [f"Monday summary: {START} to {END}"]
+    # The hit rate is posted as an issue of its own after the summary (HIR-505).
+    assert [t for t, _ in posted] == [f"Monday summary: {START} to {END}", f"Job-link hit rate: week of {START}"]
     body = posted[0][1]
     heads = [line for line in body.splitlines() if line.startswith("# ")]
     assert [h.split(":")[0].split(",")[0] for h in heads] == [

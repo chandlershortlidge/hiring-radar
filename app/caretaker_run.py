@@ -20,6 +20,9 @@ Does:
     misses.WEEKLY_TICKET_THRESHOLD in 7 days gets a Linear ticket of its own, at most once
     per misses.TICKET_QUIET_DAYS per reason. Below it, the 8-week trend (HIR-321): whether
     the share of checked links a feed already had is rising, overall and per city;
+  - on Mondays, post the same trend as an issue of its own, "Job-link hit rate: week of
+    <day>", and add the week's row to the Linear document that keeps its history, so the
+    numbers can be read and kept without the server (HIR-505);
   - file the ticket for company boards "Add a job" found we do not collect and no ticket
     names yet (app/boards_to_add.py, HIR-324). The dashboard recorded those boards until
     "Add a job" left the site (HIR-346); this files whatever is still waiting.
@@ -64,10 +67,14 @@ MODE = "act"
 FIX_QUIET_DAYS = 7
 # The Hiring-radar team on Linear; LINEAR_TEAM_ID overrides it.
 LINEAR_TEAM_ID = "536d7e60-8726-44aa-9e3a-b273910d72d5"
+# The Linear document that keeps the hit rate's history, one row a week (HIR-505);
+# LINEAR_HIT_RATE_DOC overrides it.
+HIT_RATE_DOC_ID = "63f0dc92-56fd-4b7b-8073-3d5d63ec4aee"
 # The committed eval results, costed into the Monday summary's model spend (HIR-449).
 EVAL_RESULTS = ct.ROOT / "evals" / "results"
 # Log rows that are bookkeeping, not findings; the weekly summary leaves them out.
-BOOKKEEPING = ("spend", "weekly_summary", "urgent_sent", "miss_ticket", "fix_ticket", "rerun_done")
+BOOKKEEPING = ("spend", "weekly_summary", "urgent_sent", "miss_ticket", "fix_ticket", "rerun_done",
+               "hit_rate_issue", "hit_rate_history")
 
 
 def _day(d: str, n: int) -> str:
@@ -264,7 +271,8 @@ def post_json(url: str, payload: dict, headers: dict) -> dict:
 
 
 def report(conn: sqlite3.Connection, day: str, post=None, log=print, changes=None, site_watch=None,
-           feeds: list[dict] | None = None, mode: dict | None | bool = False, rerun=None) -> None:
+           feeds: list[dict] | None = None, mode: dict | None | bool = False, rerun=None,
+           history=None) -> None:
     """Send the urgent note and, on Mondays, the weekly summary; then file the day's
     job-source fixes as one ticket and, last, re-run a failed collection once (`rerun()`,
     injected; None re-runs nothing) (HIR-261). `post(title, body)` returns
@@ -306,6 +314,8 @@ def report(conn: sqlite3.Connection, day: str, post=None, log=print, changes=Non
         log(body + (f"\nposted as {posted}" if posted else "\n(not posted: no Linear key)"))
         write_log(conn, [Finding("caretaker", "weekly_summary", "none", "Weekly summary made.",
                                  {"posted": posted, "week_start": start})], day)
+    hit_rate_issue(conn, day, post, log, feeds)
+    hit_rate_history(conn, day, history, log)
     fix_ticket(conn, day, post, log)
     miss_tickets(conn, day, post, log)
     boards_to_add.file_ticket(conn, boards_to_add.load_config()[0], post,
@@ -384,6 +394,55 @@ def miss_tickets(conn: sqlite3.Connection, day: str, post=None, log=print) -> li
                                  {"posted": posted, "reason": reason, "count": n})], day)
         filed.append(reason)
     return filed
+
+
+def hit_rate_issue(conn: sqlite3.Connection, day: str, post=None, log=print,
+                   feeds: list[dict] | None = None) -> str | None:
+    """On a Monday, post last week's hit rate of checked job links as its own Linear issue
+    (HIR-505), so the numbers can be read without the server. Once per week: only an
+    issue that reached Linear counts, so a Monday without the key files it on the next
+    run that has one. Returns the title posted, or None."""
+    if date.fromisoformat(day).weekday() != 0:
+        return None
+    start, end = _day(day, 7), _day(day, 1)
+    if any(r["finding"] == "hit_rate_issue" and r["data"].get("week_start") == start
+           and r["data"].get("posted") for r in log_rows(conn, day, day)):
+        return None
+    title, body = misses.hit_rate_issue(misses.records(conn), start, end,
+                                        poll.load_feeds() if feeds is None else feeds)
+    posted = post(title, body) if post else None
+    log(f"{title}\n" + (f"posted as {posted}" if posted else "(not posted: no Linear key)"))
+    write_log(conn, [Finding("misses", "hit_rate_issue", "none", title,
+                             {"posted": posted, "week_start": start})], day)
+    return title if posted else None
+
+
+def hit_rate_history(conn: sqlite3.Connection, day: str, append=None, log=print) -> bool:
+    """On a Monday, add last week's row to the Linear document that keeps the hit rate's
+    history (HIR-505). `append(row, marker)` adds the row unless a line already starts
+    with `marker`, and says whether it added it; None (no Linear key) only logs the row.
+    Returns whether a row was added. The document itself is what stops a second row for
+    the same week, so a re-run, or a morning that lost its log, cannot repeat it."""
+    if date.fromisoformat(day).weekday() != 0:
+        return False
+    start, end = _day(day, 7), _day(day, 1)
+    if any(r["finding"] == "hit_rate_history" and r["data"].get("week_start") == start
+           and r["data"].get("added") for r in log_rows(conn, day, day)):
+        return False
+    row = misses.history_row(misses.records(conn, start, end), start)
+    try:
+        added = bool(append(row, f"| {start} |")) if append else False
+        said = "added" if added else "(already there)" if append else "(not posted: no Linear key)"
+    except Exception as e:   # a Linear failure must not stop the morning's other posts
+        added, said = False, f"(not added: {type(e).__name__}: {str(e)[:200]})"
+    log(f"{misses.HISTORY_TITLE}: {row}\n{said}")
+    write_log(conn, [Finding("misses", "hit_rate_history", "none", row,
+                             {"added": added, "week_start": start})], day)
+    return added
+
+
+def linear_history(key: str, doc_id: str):
+    return lambda row, marker: ct.append_to_linear_document(doc_id, row, marker, key, post_json)
 
 
 def linear_poster(key: str, team_id: str):

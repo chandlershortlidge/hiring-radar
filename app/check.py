@@ -1138,15 +1138,17 @@ def miss_fields(conn: sqlite3.Connection, result: CheckResult, run_for: str | No
 
 
 def log_check(conn: sqlite3.Connection, result: CheckResult, found_via: str | None, now: str,
-              run_for: str | None = None) -> None:
+              run_for: str | None = None, source: str = "manual") -> None:
+    """`source` is who checked the link: 'manual' (Chandler) or 'inbox' (the agent that
+    reads his job-alert emails), so the weekly hit rate can be split by it (HIR-505)."""
     m = miss_fields(conn, result, run_for)
     conn.execute(
         "INSERT INTO url_check (url, checked_at, found_via, verdict, job_id, feed_had_it, diagnosis,"
-        " company, city, careers_system, reason, reason_detail)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " company, city, careers_system, reason, reason_detail, check_source)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (result.url, now, found_via, result.verdict, result.job_id, int(feed_had_it(result)),
          result.diagnosis or None, m["company"], m["city"], m["careers_system"], m["reason"],
-         m["reason_detail"]))
+         m["reason_detail"], source))
     conn.commit()
 
 
