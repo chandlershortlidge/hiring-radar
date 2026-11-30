@@ -9,7 +9,10 @@ the ones past bugs broke at the moment of storing:
 * a posting stored as markup showed as raw HTML (HIR-420);
 * a posting dropped for reading blank twice was re-added by its feed the next day and
   read twice again (HIR-176);
-* a job's family is its title's family, and its city the first place its posting names.
+* a job's family is its title's family, and its city the first place its posting names;
+* a repost is counted only from a board, whose fetch is the whole board (HIR-6);
+* a read handed a list of jobs reads only those, and an empty list reads none, never the
+  whole queue (HIR-426).
 
 One migrated database is copied in memory for each generated input, as in
 tests/test_related_skills_properties.py.
@@ -18,7 +21,7 @@ tests/test_related_skills_properties.py.
 import pytest
 from hypothesis import event, given, strategies as st
 
-from app import db, dedup, geo, html_text, ingest
+from app import db, dedup, geo, html_text, ingest, pipeline
 from app.sources import Posting
 
 SOURCES = ("greenhouse", "ashby", "arbeitnow", "jsearch")
@@ -46,8 +49,8 @@ def template(tmp_path_factory):
     conn.close()
 
 
-@given(fetches, dropped)
-def test_every_stored_job_keeps_the_storing_rules(template, days, dropped_ids):
+@given(fetches, dropped, st.lists(st.integers(1, 12), max_size=4, unique=True))
+def test_every_stored_job_keeps_the_storing_rules(template, days, dropped_ids, named):
     conn = db.connect(":memory:")
     try:
         template.backup(conn)
@@ -68,7 +71,14 @@ def test_every_stored_job_keeps_the_storing_rules(template, days, dropped_ids):
             assert job["city"] == geo.place_of(job["location_raw"], job["title"], job["description_text"])
             assert job["first_seen"] <= job["last_seen"]
             assert not ingest.sales_title(job["title"])
+            sources = {r[0] for r in conn.execute("SELECT source FROM job_source WHERE job_id=?", (job["id"],))}
+            if not sources & set(ingest.REPOST_SOURCES):
+                assert job["repost_count"] == 0
         stored_ids = set(conn.execute("SELECT source, source_job_id FROM job_source").fetchall())
         assert not {tuple(r) for r in stored_ids} & set(dropped_ids)
+
+        waiting = pipeline.pending_jobs(conn, "v-next", job_ids=named)
+        assert {r["id"] for r in waiting} <= set(named)
+        assert pipeline.pending_count(conn, "v-next", job_ids=named) == len(waiting)
     finally:
         conn.close()

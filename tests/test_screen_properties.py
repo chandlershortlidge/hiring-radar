@@ -57,3 +57,24 @@ def test_a_list_item_is_never_read_as_a_section_heading(head, bullets, indent):
     happens to be short (HIR-95)."""
     posting = head + "\n" + "\n".join(indent + b for b in bullets) + "\n"
     assert agent_label.heading_above(posting, len(posting)) == head.strip("*")
+
+
+GERMAN = ("Als AI Inference Engineer konzipierst und betreibst du produktive LLM-Plattformen.",
+          "Wir suchen für unseren Kunden in Frankfurt eine Entwicklerin mit Erfahrung.",
+          "Du arbeitest mit dem Team an der Architektur und bist für die Qualität verantwortlich.",
+          "Deine Aufgaben sind vielfältig, und wir bieten dir ein starkes Umfeld.",
+          "Liebes Netzwerk, für unseren Kunden suchen wir eine erfahrene Person.")
+TECH = ("Python", "Kubernetes", "RAG", "LLM", "PyTorch", "MLOps", "Inference", "Pipelines", "Cloud", "Agentic AI")
+ENGLISH_TITLES = ("AI Inference Engineer (all genders)", "Agentic AI Software Engineer (m/w/d) | Frankfurt | 80% Remote",
+                  "Senior ML Engineer", "")
+
+
+@given(st.lists(st.sampled_from(GERMAN), min_size=3, max_size=12), st.lists(st.sampled_from(TECH), max_size=15),
+       st.sampled_from(ENGLISH_TITLES))
+def test_a_german_posting_with_an_english_title_and_terms_is_german(sentences, terms, title):
+    """Two German postings were recorded as English because of their English titles and
+    technical words (HIR-355). Neither is a function word, so neither may tip the count.
+    Three sentences at least: under that there is too little text to judge, by design."""
+    from scripts import new_goldens
+    body = " ".join(sentences) + " " + " ".join(terms)
+    assert new_goldens.is_german(f"{title}\n\n{body}")
