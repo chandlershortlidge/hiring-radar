@@ -35,7 +35,7 @@ file per choice after that).
 | Feeds polled | 128 switched on (131 configured) |
 | Open jobs | 1,434, from 747 companies |
 | Labelled postings | 131: 71 for tuning, 60 held out |
-| Held-out F1 | 0.945, measured 20 Nov 2026 for Claude Haiku 5.5, the extractor's model since 25 Nov ([why it won](#2-a-cheaper-model-that-could-have-looked-better-than-it-is)) |
+| Held-out F1 | 0.945, measured 20 Nov 2026 for Claude Haiku 5.5, the extractor's model since 25 Nov ([why it won](#2-a-cheaper-model-that-could-have-looked-better-than-it-is)). By city (labelled postings behind each): Berlin 0.946 (21), Munich 0.951 (15), Hamburg 0.946 (14), San Francisco 0.890 (5) |
 
 What that looks like: Python is required by 70% of open AI and data jobs in Berlin, 56% in
 San Francisco and 65% in London. RAG (building answers from retrieved documents) is
@@ -102,6 +102,22 @@ the sealed set checks for that. The last sealed run of the model live today, Cla
 5.5, scored **F1 0.945** (precision 0.974, recall 0.917) on 20 Nov; that run decided the
 switch (story 2 below). The extractor as it runs today, with one more extraction rule, scored
 F1 0.928 on the tuning set on 25 Nov (`evals/results/20261125T091600Z_dev_x2-600d0bfc50`).
+
+The sealed score is also read city by city, so a city the model reads worse cannot hide
+inside the pooled number:
+
+| City | Sealed postings | Precision | Recall | F1 |
+|---|---|---|---|---|
+| Berlin | 21 | 0.966 | 0.926 | 0.946 |
+| Munich | 15 | 0.987 | 0.917 | 0.951 |
+| Hamburg | 14 | 0.978 | 0.916 | 0.946 |
+| San Francisco | 5 | 0.964 | 0.827 | 0.890 |
+| Remote (EU) | 1 | 1.000 | 0.933 | 0.966 |
+| City not recorded (older labels) | 4 | 0.947 | 0.947 | 0.947 |
+| All | 60 | 0.974 | 0.917 | 0.945 |
+
+Five San Francisco postings give an indication, not a score: the lower recall there is a
+reason to look, not a measured gap.
 
 **A regression gate.** Any change to the extractor's instructions or to the skill list
 must run the evaluation on the tuning set before it can merge. The result is committed
@@ -395,12 +411,14 @@ uv run python -m app add-screenshot shot.png --company "Acme" --title "AI Engine
 uv run python scripts/run_eval.py --repeats 1   # quick look on the tuning set
 uv run python scripts/run_eval.py               # tuning set, 3 repeats
 uv run python scripts/eval_table.py <run_id>    # compare a run with the last committed one
+uv run python scripts/eval_by_city.py <run_id>  # the same run split by city (or --by language)
 ```
 
 Results land in `evals/results/<run_id>/` with a `summary.md`. Metrics are
 micro-averaged precision, recall and F1 over skills, plus required-vs-nice-to-have
 accuracy, accuracy on each job attribute, rank correlation of skill frequencies and
-top-ten overlap. The held-out postings are read only at release points. Runs of a model or
+top-ten overlap. Every `summary.md` ends with the same scores split by city, with the
+number of labelled postings behind each. The held-out postings are read only at release points. Runs of a model or
 prompt the live system does not use go in `evals/experiments/`, so they never become the
 gate's baseline.
 

@@ -46,12 +46,21 @@ METRICS = ("seniority_accuracy", "german_accuracy", "degree_accuracy")
 NOT_RECORDED = "not recorded"
 
 
-def cities() -> dict[str, str]:
-    """golden_id -> the city its posting was picked from."""
+def cities(keys: dict[str, dict]) -> dict[str, str]:
+    """golden_id -> the city its posting was picked from.
+
+    A pick counts only when its posting is the key's posting (same `source_sha256`), the
+    check `scripts/agent_label.py apply` makes before writing a key. Labelling runs that
+    were never applied reuse golden ids, so matching on the id alone let a stray run's
+    city overwrite the real one (HIR-242: two Hamburg keys reported as San Jose).
+    """
     out: dict[str, str] = {}
     for picks in sorted(RUNS.glob("*/picks.json")):
         for p in json.loads(picks.read_text()):
-            out[p["golden_id"]] = p.get("place") or NOT_RECORDED
+            key = keys.get(p["golden_id"])
+            sha = key and key.get("source_sha256")
+            if sha and p.get("source_sha256") == sha:
+                out[p["golden_id"]] = p.get("place") or NOT_RECORDED
     return out
 
 
@@ -145,7 +154,7 @@ def main(argv=None):
 
     rows = [json.loads(l) for l in preds.read_text().splitlines() if l.strip()]
     keys = goldens()
-    groups = languages(keys) if args.by == "language" else cities()
+    groups = languages(keys) if args.by == "language" else cities(keys)
     agg, seen = tally(rows, groups, keys)
     print("\n".join(render(agg, seen, args.by)))
 
