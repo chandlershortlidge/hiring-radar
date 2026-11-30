@@ -104,11 +104,34 @@ def test_cities_come_from_the_labelling_runs_picks(tmp_path, monkeypatch):
     runs = tmp_path / "labeling"
     (runs / "20261108T182552Z_label").mkdir(parents=True)
     (runs / "20261108T182552Z_label" / "picks.json").write_text(json.dumps(
-        [{"golden_id": "golden_107", "place": "Hamburg"},
-         {"golden_id": "golden_108", "place": None}]))
+        [{"golden_id": "golden_107", "place": "Hamburg", "source_sha256": "aaa"},
+         {"golden_id": "golden_108", "place": None, "source_sha256": "bbb"}]))
+    monkeypatch.setattr(ebc, "RUNS", runs)
+    keys = {"golden_107": _key("golden_107", source_sha256="aaa"),
+            "golden_108": _key("golden_108", source_sha256="bbb")}
+
+    assert ebc.cities(keys) == {"golden_107": "Hamburg", "golden_108": ebc.NOT_RECORDED}
+
+
+def test_a_later_run_reusing_the_id_does_not_take_over_the_city(tmp_path, monkeypatch):
+    """Unapplied labelling runs reuse golden ids for other postings. The key's city is the
+    one whose posting hash matches the key, even when a later run (sorted after it) names
+    the same id; a pick whose hash matches no key is ignored (HIR-242)."""
+    runs = tmp_path / "labeling"
+    for run, picks in {
+        "20261108T182552Z_label": [{"golden_id": "golden_107", "place": "Hamburg",
+                                    "source_sha256": "real"}],
+        "20261119T100000Z_label": [{"golden_id": "golden_107", "place": "San Jose",
+                                    "source_sha256": "stray"},
+                                   {"golden_id": "golden_999", "place": "Austin",
+                                    "source_sha256": "nokey"}],
+    }.items():
+        (runs / run).mkdir(parents=True)
+        (runs / run / "picks.json").write_text(json.dumps(picks))
     monkeypatch.setattr(ebc, "RUNS", runs)
 
-    assert ebc.cities() == {"golden_107": "Hamburg", "golden_108": ebc.NOT_RECORDED}
+    assert ebc.cities({"golden_107": _key("golden_107", source_sha256="real")}) == \
+        {"golden_107": "Hamburg"}
 
 
 # Long enough for the language test to fire: it wants one German function word in every

@@ -295,6 +295,7 @@ def test_the_command_line_reruns_with_the_morning_collections_own_command_and_on
 
     import app.__main__ as cli
     seen, ran = {}, []
+    db.migrate(db.connect(tmp_path / "t.db"))   # the command reads the job table (HIR-397: a track reads later)
     monkeypatch.setattr(cli, "open_db", lambda: db.connect(tmp_path / "t.db"))
     monkeypatch.setattr(run, "morning", lambda *a, **k: [])
     monkeypatch.setattr(run, "report", lambda conn, day, post, **kw: seen.update(kw))
@@ -364,6 +365,7 @@ def test_monday_summary_posts_once(conn):
     run.report(conn, DAY, lambda t, b: posted.append((t, b)) or "HIR-900", log=lambda *_: None)
     run.report(conn, DAY, lambda t, b: posted.append((t, b)) or "HIR-901", log=lambda *_: None)
     assert [t for t, _ in posted] == ["Monday summary: 2026-11-09 to 2026-11-15",
+                                      "Job-link hit rate: week of 2026-11-09",   # HIR-505
                                       f"Caretaker: job-source fixes for {DAY}"]   # each once
 
 

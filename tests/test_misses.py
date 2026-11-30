@@ -420,3 +420,205 @@ def test_the_monday_summary_carries_the_trend_and_the_check_log_is_untouched(con
     assert "## Are we missing fewer jobs? The last 8 weeks" in summary
     assert "| 2026-11-09 | 10 | 6 | 60% | 4 | 0 |  |" in summary
     assert [tuple(r) for r in conn.execute("SELECT * FROM url_check ORDER BY id")] == before
+
+
+# --- the weekly hit-rate issue on Linear (HIR-505) ----------------------------------------
+
+def test_the_hit_rate_is_posted_as_its_own_issue_with_the_summary_s_numbers(conn):
+    week_of(conn, "2026-11-09", 10, 6)
+    posted = []
+    run.report(conn, DAY, lambda t, b: posted.append((t, b)) or "HIR-900", log=lambda *_: None, feeds=FEEDS)
+    got = dict(posted)
+    issue = got["Job-link hit rate: week of 2026-11-09"]
+    trend = misses.trend_section(misses.records(conn), END, FEEDS)
+    assert trend in issue and trend in got["Monday summary: 2026-11-09 to 2026-11-15"]
+
+
+def test_the_hit_rate_issue_is_posted_once_a_week_and_retried_after_a_morning_without_the_key(conn):
+    week_of(conn, "2026-11-09", 10, 6)
+    titles = []
+    assert run.hit_rate_issue(conn, DAY, None, log=lambda *_: None, feeds=FEEDS) is None   # no key: nothing posted
+    for _ in range(2):
+        run.hit_rate_issue(conn, DAY, lambda t, b: titles.append(t) or "HIR-900", log=lambda *_: None, feeds=FEEDS)
+    assert titles == ["Job-link hit rate: week of 2026-11-09"]
+
+
+def test_the_hit_rate_issue_waits_for_monday(conn):
+    week_of(conn, "2026-11-09", 10, 6)
+    titles = []
+    run.hit_rate_issue(conn, "2026-11-17", lambda t, b: titles.append(t) or "HIR-900", log=lambda *_: None, feeds=FEEDS)
+    assert titles == []
+
+
+# --- the history document (HIR-505) -------------------------------------------------------
+
+def test_the_history_row_has_the_week_the_share_and_the_misses_by_kind_of_fix(conn):
+    week_of(conn, "2026-11-09", 10, 6)                           # 4 misses: board not added
+    logged(conn, "https://acme.jobs.personio.de/job/9", "2026-11-12T08:00:00Z",
+           reason=UNREADABLE_SYSTEM, careers_system="personio")
+    row = misses.history_row(misses.records(conn, "2026-11-09", END), "2026-11-09")
+    assert row == "| 2026-11-09 | 11 | 6 | 55% | 55% (11) | n/a | 1 | 4 | 0 | 0 |"
+
+
+def test_an_empty_week_still_gets_a_row():
+    assert misses.history_row([], "2026-11-09") == "| 2026-11-09 | 0 | 0 | n/a | n/a | n/a | 0 | 0 | 0 | 0 |"
+
+
+class FakeDoc:
+    """The Linear document as post_json sees it: one content string."""
+    def __init__(self, content):
+        self.content, self.updates = content, 0
+
+    def __call__(self, url, payload, headers):
+        if payload["query"].startswith("query"):
+            return {"data": {"document": {"content": self.content}}}
+        self.content = payload["variables"]["input"]["content"]
+        self.updates += 1
+        return {"data": {"documentUpdate": {"success": True}}}
+
+
+HEADER = "Intro.\n\n| week from | checked |\n|---|---|\n"
+
+
+def test_a_row_is_added_at_the_bottom_and_never_twice():
+    from app import caretaker as ct
+    doc = FakeDoc(HEADER)
+    assert ct.append_to_linear_document("d", "| 2026-11-09 | 3 |", "| 2026-11-09 |", "k", doc)
+    assert not ct.append_to_linear_document("d", "| 2026-11-09 | 9 |", "| 2026-11-09 |", "k", doc)
+    assert doc.content == HEADER + "| 2026-11-09 | 3 |\n" and doc.updates == 1
+    assert ct.append_to_linear_document("d", "| 2026-11-16 | 4 |", "| 2026-11-16 |", "k", doc)
+    assert doc.content.startswith(HEADER)                       # what was there is sent back unchanged
+    assert doc.content.endswith("| 2026-11-09 | 3 |\n| 2026-11-16 | 4 |\n")
+
+
+def test_a_missing_document_is_an_error_not_a_new_one():
+    from app import caretaker as ct
+    with pytest.raises(RuntimeError, match="no document"):
+        ct.append_to_linear_document("d", "| x |", "| x |", "k", lambda *a: {"data": {"document": None}})
+
+
+def test_the_monday_run_adds_one_row_and_a_second_run_adds_nothing(conn):
+    week_of(conn, "2026-11-09", 10, 6)
+    from app import caretaker as ct
+    doc = FakeDoc(HEADER)
+    append = lambda row, marker: ct.append_to_linear_document("d", row, marker, "k", doc)
+    for _ in range(2):
+        run.report(conn, DAY, lambda t, b: "HIR-900", log=lambda *_: None, feeds=FEEDS, history=append)
+    rows = [line for line in doc.content.splitlines() if line.startswith("| 2026-")]
+    assert rows == ["| 2026-11-09 | 10 | 6 | 60% | 60% (10) | n/a | 0 | 4 | 0 | 0 |"]
+    # The same 7 days as the Monday summary's own count.
+    assert "10 job links checked: 4 we had missed, 6 we already had." in misses.week_section(
+        misses.records(conn, "2026-11-09", END), "2026-11-09", END)
+
+
+def test_without_a_linear_key_the_row_is_only_logged(conn):
+    week_of(conn, "2026-11-09", 10, 6)
+    said = []
+    assert run.hit_rate_history(conn, DAY, None, log=said.append) is False
+    assert "(not posted: no Linear key)" in said[0]
+
+
+def test_the_command_hands_the_history_writer_only_when_there_is_a_linear_key(tmp_path, monkeypatch):
+    import argparse
+
+    from app import __main__ as cli
+    db.migrate(db.connect(tmp_path / "t.db"))
+    monkeypatch.setattr(cli, "open_db", lambda: db.connect(tmp_path / "t.db"))
+    monkeypatch.setattr(run, "morning", lambda *a, **k: [])
+    seen = {}
+    monkeypatch.setattr(run, "report", lambda conn, day, post, **kw: seen.update(kw, post=post))
+    monkeypatch.delenv("LINEAR_API_KEY", raising=False)
+    cli.cmd_caretaker(argparse.Namespace(day=DAY, no_post=False))
+    assert seen["history"] is None and seen["post"] is None
+    monkeypatch.setenv("LINEAR_API_KEY", "k")
+    cli.cmd_caretaker(argparse.Namespace(day=DAY, no_post=False))
+    assert callable(seen["history"])
+
+
+# --- who checked each link (HIR-505) -----------------------------------------------------
+
+def test_checks_logged_before_the_migration_count_as_by_hand(tmp_path):
+    import sqlite3
+    c = db.connect(tmp_path / "old.db")
+    db.migrate(c)
+    # The default is what fills old rows; a check off the list is refused.
+    logged(c, "u1", "2026-11-01T08:00:00Z", reason=NOT_IN_SOURCES, careers_system="ashby")
+    assert c.execute("SELECT check_source FROM url_check").fetchone()[0] == "manual"
+    with pytest.raises(sqlite3.IntegrityError):
+        logged(c, "u2", "2026-11-01T08:00:00Z", reason=NOT_IN_SOURCES, careers_system="ashby",
+               check_source="robot")
+
+
+def test_the_migration_fills_existing_rows_with_manual(tmp_path):
+    from pathlib import Path
+    c = db.connect(tmp_path / "m.db")
+    older = tmp_path / "older"
+    older.mkdir()
+    for p in sorted(db.MIGRATIONS_DIR.glob("*.sql")):
+        if int(p.name[:3]) < 31:
+            (older / p.name).write_text(p.read_text())
+    db.migrate(c, older)
+    logged(c, "u1", "2026-11-01T08:00:00Z", reason=NOT_IN_SOURCES, careers_system="ashby")
+    c.commit()
+    db.migrate(c)
+    assert c.execute("SELECT check_source FROM url_check").fetchone()[0] == "manual"
+    assert Path(db.MIGRATIONS_DIR / "031_check_source.sql").exists()
+
+
+def test_the_command_records_the_source_it_is_given(conn, monkeypatch):
+    from app import __main__ as cli
+    seen = []
+    monkeypatch.setattr(cli, "cmd_check", lambda args: seen.append(args.source))
+    cli.main(["check", "--source", "inbox", "https://x"])
+    cli.main(["check", "https://x"])
+    assert seen == ["inbox", "manual"]
+    r = CheckResult(url=GH, verdict="not_found", how="", diagnosis="x")
+    log_check(conn, r, "linkedin", "2026-11-13T10:00:00Z", source="inbox")
+    [m] = misses.records(conn)
+    assert m.source == "inbox"
+
+
+def test_the_issue_and_the_history_row_split_the_share_by_who_checked(conn):
+    week_of(conn, "2026-11-09", 10, 6)                                   # by hand: 60%
+    for i in range(4):
+        logged(conn, f"https://jobs.ashbyhq.com/in/{i}", "2026-11-10T08:00:00Z",
+               verdict="found" if i < 1 else "not_found", had=int(i < 1),
+               reason=ALREADY_HAD if i < 1 else NOT_IN_SOURCES, careers_system="ashby",
+               city="Berlin", check_source="inbox")                     # inbox: 25%
+    week = misses.records(conn, "2026-11-09", END)
+    assert misses.history_row(week, "2026-11-09") == "| 2026-11-09 | 14 | 7 | 50% | 60% (10) | 25% (4) | 0 | 7 | 0 | 0 |"
+    _, body = misses.hit_rate_issue(misses.records(conn), "2026-11-09", END, FEEDS)
+    assert "| 2026-11-09 | 60% (10) | 25% (4) |" in body
+    assert "| 2026-11-02 | - | - |" in body.split("## Who checked the links")[1]
+
+
+def test_a_linear_failure_on_the_document_does_not_stop_the_morning(conn):
+    week_of(conn, "2026-11-09", 10, 6)
+    titles, said = [], []
+
+    def broken(row, marker):
+        raise RuntimeError("Linear has no document d")
+
+    run.report(conn, DAY, lambda t, b: titles.append(t) or "HIR-900", log=said.append, feeds=FEEDS, history=broken)
+    assert "Job-link hit rate: week of 2026-11-09" in titles
+    assert any("(not added: RuntimeError" in s for s in said)
+    assert run.hit_rate_history(conn, DAY, lambda row, marker: True, log=said.append)   # retried next run
+
+
+# The document exactly as Linear returned it on the live run of 30 Nov (HIR-505): bullets
+# stored as "*", the separator as "| -- |", and a lone "-" cell stored as "*".
+LINEAR_AS_STORED = (
+    "Intro.\n\n* **Checked:** links.\n\n"
+    "| week from | checked | had it | share | by hand | inbox | every city | city by city | by hand only | other |\n"
+    "| -- | -- | -- | -- | -- | -- | -- | -- | -- | -- |\n"
+    "| 2026-11-23 | 0 | 0 | *  | *  | *  | 0 | 0 | 0 | 0 |\n")
+
+
+def test_rows_go_on_after_the_text_linear_gave_back_and_its_week_is_still_recognised():
+    from app import caretaker as ct
+    doc = FakeDoc(LINEAR_AS_STORED)
+    assert not ct.append_to_linear_document("d", "| 2026-11-23 | 9 |", "| 2026-11-23 |", "k", doc)
+    row = misses.history_row([], "2026-11-30")
+    assert ct.append_to_linear_document("d", row, "| 2026-11-30 |", "k", doc)
+    assert doc.content == LINEAR_AS_STORED + row + "\n"
+    assert " - " not in row and "*" not in row          # nothing Linear would rewrite

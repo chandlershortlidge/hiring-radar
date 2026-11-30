@@ -440,8 +440,8 @@ def apply_fixes(doc: dict, text: str) -> dict:
 # --- reporting ---------------------------------------------------------------------------
 
 # What reaches Chandler before Monday (HIR-257): the collection down two days running, the
-# spend cap hit.
-URGENT = ("spend_cap",)
+# spend cap hit, and one model run that cost more than app/run_cost.py's alert (HIR-449).
+URGENT = ("spend_cap", "run_over_cost")
 
 
 def spend_findings(budget: Budget) -> list[Finding]:
@@ -486,6 +486,31 @@ def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
 
 def as_row(f: Finding, day: str, mode: str, done: bool) -> dict:
     return {"day": day, "mode": mode, "done": done, **asdict(f)}
+
+
+def append_to_linear_document(doc_id: str, row: str, marker: str, key: str, post_json) -> bool:
+    """Add `row` as the last line of one Linear document, unless a line already starts
+    with `marker` (HIR-505). Returns whether it added it. What is already in the document
+    is sent back unchanged, so nothing above the new row is rewritten. post_json is
+    injected so tests never reach Linear, as in post_to_linear."""
+    headers = {"Authorization": key, "Content-Type": "application/json"}
+    r = post_json("https://api.linear.app/graphql",
+                  {"query": "query($id: String!) { document(id: $id) { content } }",
+                   "variables": {"id": doc_id}}, headers)
+    doc = (r.get("data") or {}).get("document")
+    if doc is None:
+        raise RuntimeError(f"Linear has no document {doc_id}: {json.dumps(r)[:300]}")
+    content = doc.get("content") or ""
+    if any(line.startswith(marker) for line in content.splitlines()):
+        return False
+    q = ("mutation($id: String!, $input: DocumentUpdateInput!) "
+         "{ documentUpdate(id: $id, input: $input) { success } }")
+    r = post_json("https://api.linear.app/graphql",
+                  {"query": q, "variables": {"id": doc_id, "input": {"content": content.rstrip("\n") + "\n" + row + "\n"}}},
+                  headers)
+    if not ((r.get("data") or {}).get("documentUpdate") or {}).get("success"):
+        raise RuntimeError(f"Linear refused the document update: {json.dumps(r)[:300]}")
+    return True
 
 
 def post_to_linear(title: str, body: str, key: str, team_id: str, post_json) -> str:

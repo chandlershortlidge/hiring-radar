@@ -2,7 +2,7 @@
 
 `pick` is pure. Each "never" in the tickets is a test here: the three labels, the third
 try, the spending cap, one ticket per area at a time, the pile of decisions waiting for
-Chandler, one re-read a day, a red check, the usage limit, and the launch order's
+Chandler, one re-read a day, a red check, and the launch order's
 ordering. There is no count of tickets per day (HIR-280).
 """
 
@@ -231,11 +231,44 @@ def test_while_a_check_is_red_only_its_repair_is_started():
     assert "the main branch's checks and the robot visitor must be green" in both["skipped"][0]["why"]
 
 
-def test_a_usage_limit_hit_today_stops_the_rest_of_the_day():
+# HIR-304: a red robot visitor whose only open tickets wait for Chandler holds nothing back.
+WAITING = dict(repair=True, labels=["attended"], state="Backlog")
+
+
+def test_a_red_robot_whose_only_tickets_wait_for_chandler_holds_nothing_back():
+    out = run([ticket(1), ticket(2, **WAITING)], red=["the robot visitor"])
+    assert ids(out["picked"]) == ["HIR-1"]
+    assert "HIR-2" in out["red_waiting"]
+    assert "other work continues" in out["red_waiting"]
+
+
+def test_a_red_robot_with_a_ticket_an_agent_can_work_still_holds_everything():
+    out = run([ticket(1), ticket(2, **WAITING), ticket(3, repair=True)], red=["the robot visitor"])
+    assert ids(out["picked"]) == ["HIR-3"]
+    assert {"id": "HIR-1", "why": "the robot visitor must be green first; only the repair is started"} \
+        in out["skipped"]
+    assert "red_waiting" not in out
+
+
+def test_a_red_main_branch_still_holds_everything_when_the_robot_waits_for_chandler():
+    out = run([ticket(1), ticket(2, **WAITING)], red=["the main branch's checks", "the robot visitor"])
+    assert out["picked"] == []
+    why = next(s["why"] for s in out["skipped"] if s["id"] == "HIR-1")
+    assert why == "the main branch's checks must be green first; only the repair is started"
+
+
+def test_a_red_robot_with_no_ticket_at_all_still_holds_everything():
+    out = run([ticket(1)], red=["the robot visitor"])
+    assert out["picked"] == []
+    assert out["skipped"][0]["why"].startswith("the robot visitor must be green first")
+    assert "red_waiting" not in out
+
+
+def test_a_usage_limit_hit_earlier_today_does_not_stop_the_next_run():
+    # The limit resets within hours; the next run tries again (Chandler, 26 Nov).
     body = line("HIR-9", "not-started") + "\nUsage limit: reached, 14:30 run.\n"
     out = run([ticket(1)], [{"date": TODAY, "body": body}])
-    assert out["picked"] == [] and "usage limit" in out["stop"]
-    assert ids(run([ticket(1)], [{"date": "2026-11-11", "body": body}])["picked"]) == ["HIR-1"]
+    assert out["stop"] is None and ids(out["picked"]) == ["HIR-1"]
 
 
 def test_the_days_spend_is_added_up_over_every_run_of_the_day():
@@ -815,10 +848,8 @@ def test_a_pull_request_with_no_ticket_is_not_repaired():
 
 
 def test_nothing_is_repaired_when_the_run_is_stopped():
-    assert repairs([collided()], cap=0)["start"] == []
-    limit = [{"date": TODAY, "body": "Usage limit: reached"}]
-    out = repairs([collided()], limit)
-    assert out["start"] == [] and "usage limit" in out["skipped"][0]["why"]
+    out = repairs([collided()], cap=0)
+    assert out["start"] == [] and out["skipped"]
 
 
 def test_a_red_check_does_not_hold_a_repair_back():

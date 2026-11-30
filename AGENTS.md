@@ -359,7 +359,7 @@ uv run python scripts/import_legacy.py --screenshots ~/Downloads/screenshots --c
   tickets, the lead agent's log, the count of decisions waiting for Chandler and which
   checks are red, answers which tickets may start in this run and why the rest may not
   (labels, a third try, the daily cap in `config/lead_agent.json`, one ticket per area at
-  a time, 10 decisions waiting, one re-read a day, a red check, a usage limit hit today).
+  a time, 10 decisions waiting, one re-read a day, a red check).
   No count of tickets per day. Also answers how many tickets to pull into Todo and, on
   Mondays, the week's three numbers. Pure; talks to nothing and starts nothing.
   Also says which pull requests that collide with main may be given a repair worker
@@ -463,10 +463,12 @@ Then, before the PR is reviewable:
 (DECISIONS 2026-11-04, HIR-164). `eval_table.py` applies both and exits non-zero on either,
 so this is not a judgment call:
 
-- **The four per-Golden attribute scores** — seniority, German, degree, production — are
+- **The five per-Golden attribute scores** — seniority, German, degree, production, and the
+  production quote (`production_signal_agreement`, HIR-169) — are
   gated on **Goldens that flipped from right to wrong: more than 2 stops the merge.** Each
   is one yes/no answer per Golden, so on a 20-Golden set one posting is 0.05 of the score
-  and a fractional threshold cannot tell one unlucky posting from a regression. The table's
+  and a fractional threshold cannot tell one unlucky posting from a regression; the quote
+  score is counted on only the 8–9 Goldens whose production class agrees. The table's
   "Goldens worse / better" column is the number that decides; the Δ beside it is context,
   not a stop line. Don't read a 0.05 drop here as a regression — it is one posting.
 - **The skill scores** — precision, recall, f1, requirement accuracy, grounding, rank — pool
@@ -1062,14 +1064,16 @@ decisions that I need to make"). What slows it down, and nothing else:
 3. **Money.** The day's model-call cap (`config/lead_agent.json`, €2 a day over all of
    that day's runs; `0` stops every run). Raising it is Chandler's (his list, item 5).
 4. **One re-read a day** of the stored jobs.
-5. **A red main branch or robot visitor.** Only the repair is started until it is green.
+5. **A red main branch or robot visitor.** Only the repair is started until it is green,
+   unless the only open robot-visitor tickets are waiting for Chandler; then other work
+   continues (HIR-304).
 6. **Two failures.** A ticket that failed twice waits for Monday.
 
 **Its hard limits are code**, not instructions: `scripts/lead_pick.py` decides which
 tickets may start, and the lead agent starts nothing else. Besides the six above: never a
 ticket labelled `attended`, `hands-on` or `parked`; never a ticket whose model-call cost
-it cannot know; nothing more on a day when a run hit the Claude plan's usage limit (every
-run uses Chandler's plan; it reports the limit in the log and does not retry).
+it cannot know. A run refused by the Claude plan's usage limit starts nothing more and
+reports it in the log; the next scheduled run tries again (Chandler, 26 Nov).
 
 **Monday.** The lead agent adds the week's pace to the Monday summary: how many tickets
 ran, how many are left that can run without him, how many decisions are waiting to think

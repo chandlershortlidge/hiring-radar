@@ -27,12 +27,16 @@ It answers no to:
   the limit (10). Recommendations waiting for his yes do not count (HIR-297);
 - a second ticket in one day that makes the model re-read the stored jobs;
 - every ticket that is not a repair, while the main branch's checks or the robot visitor
-  are red;
+  are red; except that a red robot visitor holds nothing back when at least one of its
+  tickets is open and every one is labelled `attended`, waiting for Chandler (HIR-304):
+  a break only he can unblock gains nothing from a freeze;
 - every ticket that is not a fix, while fixes-only mode is on (HIR-341): the Christmas
   break, one line in config/lead_agent.json, read through app/fixes_only.py. A fix is a
   ticket labelled `Bug`, or the repair for a red check;
-- everything, when the daily cap is zero or already spent, or when a run earlier today
-  hit the Claude plan's usage limit.
+- everything, when the daily cap is zero or already spent.
+
+A run that hit the Claude plan's usage limit does not stop later runs: the limit resets
+within hours, so the next run simply tries again (Chandler, 26 Nov).
 
 Order among the rest is the launch order's rule: milestone, then bugs a visitor would
 notice, then priority, then oldest.
@@ -67,7 +71,9 @@ milestone). `priority` is Linear's (1 Urgent ... 4 Low, 0 none). `est_eur` is th
 model-call spend starting the ticket would cause; null when it cannot be known.
 `may_add_decision` is whether the work is likely to end on a decision for Chandler to
 think about; left out, it counts as true. `rereads` is whether merging it makes the model re-read the
-stored jobs. `repair` marks the ticket that fixes what `red` names.
+stored jobs. `repair` marks every open ticket that fixes what `red` names (for the
+robot visitor, every one it filed), whatever its state: an `attended` one waiting for Chandler sits in Backlog and is
+handed over too, so the run can see that the only fix left is his (HIR-304).
 
 `decisions` is optional: the open `attended` tickets, handed over by every run since
 HIR-315 (before it, only by the run that writes Monday's "Decisions waiting for you"
@@ -113,7 +119,7 @@ Chandler, so no reviewer follows the repair), and `skipped`, each with why. It s
   own rules): he is working in the first kind, and cannot merge the second while it
   collides;
 - a pull request with no ticket, or one a run may still be working on;
-- everything, when `stop` is set (the cap, the usage limit).
+- everything, when `stop` is set (the cap).
 
 A red check does not hold a repair back: it is not new work, and it spends nothing.
 Fixes-only mode does not hold one back either, but then no reviewer follows the repair of
@@ -143,7 +149,7 @@ after the send-back, and `skipped`, each with why. It says no to:
   still be working on: that run starts its own reviewer, and two on one pull request is
   worse than none;
 - one whose ticket is not a fix, while fixes-only mode is on;
-- everything, when `stop` is set (the cap, the usage limit).
+- everything, when `stop` is set (the cap).
 
 A red check does not hold a second review back: it is not new work.
 
@@ -154,8 +160,6 @@ The log lines it reads, one per ticket, written by the lead agent:
 one per repair of a collided pull request, which is counted apart from its ticket:
 
     - repair #186 (HIR-232) | collided with main | result: merging | spend: €0.00
-
-and, anywhere in a log comment, a line starting `Usage limit: reached`.
 
 Output: JSON with `stop` (null, or why nothing may start), `picked` and `skipped`, each
 entry with the ticket id and a plain-words reason, plus `spent_eur`, `cap_eur`,
@@ -209,6 +213,9 @@ NOT_STARTED = "not-started"
 # What a pick reason says when merging the ticket re-reads the stored jobs. The day's log
 # is searched for it, so the wording is fixed.
 REREAD = "sets off a re-read of the stored jobs"
+# The name the run gives the live-site check in `red`: the one check that can be red
+# while its only fix waits for Chandler (HIR-304).
+ROBOT = "the robot visitor"
 
 LOG_LINE = re.compile(
     r"^\s*[-*]\s*(HIR-\d+)\s*\|(.*?)\|\s*result:\s*([a-z-]+)\s*\|\s*spend:\s*€\s*([0-9]+(?:\.[0-9]+)?)",
@@ -220,8 +227,6 @@ REPAIR_LINE = re.compile(
     r"^\s*[-*]\s*repair\s+#(\d+)\b[^|\n]*\|.*?\|\s*result:\s*([a-z-]+)", re.MULTILINE)
 # A pull request with one of these is waiting for Chandler, not for an agent.
 NEEDS_CHANDLER = "needs-chandler"
-# Written by the lead agent when the run, or one of its workers, was refused for usage.
-USAGE_LINE = re.compile(r"^\s*Usage limit:\s*reached", re.MULTILINE | re.IGNORECASE)
 PRIORITY_NAME = {1: "Urgent", 2: "High", 3: "Medium", 4: "Low"}
 
 
@@ -353,12 +358,6 @@ def reread_started_on(log, today):
     """Did a run today already start a ticket that re-reads the stored jobs?"""
     return any(date == today and REREAD in why and result != NOT_STARTED
                for date, _, why, result, _ in _lines(log))
-
-
-def usage_limit_hit_on(log, today):
-    """Did a run today say the Claude plan's usage limit was reached?"""
-    return any(entry.get("date") == today and USAGE_LINE.search(entry.get("body") or "")
-               for entry in log)
 
 
 def ran_between(log, start, end):
@@ -588,12 +587,18 @@ def pick(tickets, log, today, cap_eur, decisions_waiting=0, red=(), max_decision
     if spent >= cap_eur:
         result["stop"] = f"today's spending cap of €{cap_eur:.2f} is reached (€{spent:.2f} spent)"
         return done()
-    if usage_limit_hit_on(log, today):
-        result["stop"] = ("a run earlier today hit the Claude plan's usage limit, so nothing more "
-                          "is started today")
-        return done()
 
     red = [str(name) for name in red or []]
+    # A red robot visitor whose only open tickets wait for Chandler holds nothing back
+    # (HIR-304); a red main branch, or a robot ticket an agent could still work, does.
+    repair_tickets = [t for t in tickets if t.get("repair")]
+    waiting = bool(repair_tickets) and all(
+        "attended" in {str(n).lower() for n in t.get("labels") or []} for t in repair_tickets)
+    holding = [name for name in red if not (name == ROBOT and waiting)]
+    if holding != red:
+        result["red_waiting"] = (f"{ROBOT} is red, but its only open tickets "
+                                 f"({', '.join(t['id'] for t in repair_tickets)}) wait for "
+                                 "Chandler; other work continues")
     left = cap_eur - spent
     reread_today = reread_started_on(log, today)
     # Each area holds one ticket at a time: the one under way, or the first picked here.
@@ -623,8 +628,8 @@ def pick(tickets, log, today, cap_eur, decisions_waiting=0, red=(), max_decision
         elif frozen and not fixes.is_fix(labels, ticket.get("repair")):
             skip(ticket, "fixes-only mode is on; only a ticket labelled Bug, or the repair "
                          "for a red check, is started")
-        elif red and not ticket.get("repair"):
-            skip(ticket, f"{' and '.join(red)} must be green first; only the repair is started")
+        elif holding and not ticket.get("repair"):
+            skip(ticket, f"{' and '.join(holding)} must be green first; only the repair is started")
         elif est is None:
             skip(ticket, "its model-call spend cannot be known from here; a spend question for Chandler")
         elif est > left + 1e-9:
