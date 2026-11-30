@@ -49,19 +49,21 @@ def connect_readonly(path: str | Path) -> sqlite3.Connection:
 
 
 def pending_migrations(applied: set[int], migrations_dir: Path = MIGRATIONS_DIR) -> list[tuple[int, Path]]:
-    """Pure: which migration files still need applying, in order."""
-    found = []
+    """Pure: which migration files still need applying, in order.
+
+    Two files sharing a version is an error even when that version is already applied:
+    otherwise a server that applied one of them would silently skip the other (HIR-499)."""
+    by_version: dict[int, list[Path]] = {}
     for p in sorted(migrations_dir.glob("*.sql")):
         m = _NAME.match(p.name)
         if not m:
             raise ValueError(f"bad migration filename: {p.name}")
-        version = int(m.group(1))
-        if version not in applied:
-            found.append((version, p))
-    versions = [v for v, _ in found]
-    if len(versions) != len(set(versions)):
-        raise ValueError("duplicate migration version")
-    return found
+        by_version.setdefault(int(m.group(1)), []).append(p)
+    for version, paths in by_version.items():
+        if len(paths) > 1:
+            names = ", ".join(p.name for p in paths)
+            raise ValueError(f"duplicate migration version {version:03d}: {names}")
+    return [(v, paths[0]) for v, paths in sorted(by_version.items()) if v not in applied]
 
 
 def migrate(conn: sqlite3.Connection, migrations_dir: Path = MIGRATIONS_DIR) -> list[int]:
