@@ -297,6 +297,9 @@ def hit_rate_issue(all_misses: list[Miss], start: str, end: str, feeds: list[dic
 
 
 HISTORY_TITLE = "Job-link hit rate: history"
+# An empty cell in the history document. Not "-": Linear stores a lone "-" in a table cell
+# as "*" (seen on the live run of 30 Nov, HIR-505).
+NO_VALUE = "n/a"
 
 
 def history_row(week: list[Miss], start: str) -> str:
@@ -304,10 +307,10 @@ def history_row(week: list[Miss], start: str) -> str:
     links checked, how many a feed had, the share, the share per source, and the week's
     misses by kind of fix. `week` is that week's first checks (records(conn, start, end))."""
     had = sum(m.reason == ALREADY_HAD for m in week)
-    by_source = [_rate([m for m in week if m.source == s]) if any(m.source == s for m in week) else "-"
+    by_source = [_rate([m for m in week if m.source == s]) if any(m.source == s for m in week) else NO_VALUE
                  for s in CHECK_SOURCES]
     kinds = Counter(fix_kind(m) for m in week if m.reason != ALREADY_HAD)
-    cells = [start, str(len(week)), str(had), _share(had, len(week)), *by_source,
+    cells = [start, str(len(week)), str(had), _share(had, len(week)) if week else NO_VALUE, *by_source,
              *(str(kinds.get(k, 0)) for k in (EVERY_CITY, CITY_BY_CITY, BY_HAND, UNSORTED))]
     return "| " + " | ".join(cells) + " |"
 

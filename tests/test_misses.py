@@ -457,11 +457,11 @@ def test_the_history_row_has_the_week_the_share_and_the_misses_by_kind_of_fix(co
     logged(conn, "https://acme.jobs.personio.de/job/9", "2026-11-12T08:00:00Z",
            reason=UNREADABLE_SYSTEM, careers_system="personio")
     row = misses.history_row(misses.records(conn, "2026-11-09", END), "2026-11-09")
-    assert row == "| 2026-11-09 | 11 | 6 | 55% | 55% (11) | - | 1 | 4 | 0 | 0 |"
+    assert row == "| 2026-11-09 | 11 | 6 | 55% | 55% (11) | n/a | 1 | 4 | 0 | 0 |"
 
 
 def test_an_empty_week_still_gets_a_row():
-    assert misses.history_row([], "2026-11-09") == "| 2026-11-09 | 0 | 0 | - | - | - | 0 | 0 | 0 | 0 |"
+    assert misses.history_row([], "2026-11-09") == "| 2026-11-09 | 0 | 0 | n/a | n/a | n/a | 0 | 0 | 0 | 0 |"
 
 
 class FakeDoc:
@@ -505,7 +505,7 @@ def test_the_monday_run_adds_one_row_and_a_second_run_adds_nothing(conn):
     for _ in range(2):
         run.report(conn, DAY, lambda t, b: "HIR-900", log=lambda *_: None, feeds=FEEDS, history=append)
     rows = [line for line in doc.content.splitlines() if line.startswith("| 2026-")]
-    assert rows == ["| 2026-11-09 | 10 | 6 | 60% | 60% (10) | - | 0 | 4 | 0 | 0 |"]
+    assert rows == ["| 2026-11-09 | 10 | 6 | 60% | 60% (10) | n/a | 0 | 4 | 0 | 0 |"]
     # The same 7 days as the Monday summary's own count.
     assert "10 job links checked: 4 we had missed, 6 we already had." in misses.week_section(
         misses.records(conn, "2026-11-09", END), "2026-11-09", END)
@@ -603,3 +603,22 @@ def test_a_linear_failure_on_the_document_does_not_stop_the_morning(conn):
     assert "Job-link hit rate: week of 2026-11-09" in titles
     assert any("(not added: RuntimeError" in s for s in said)
     assert run.hit_rate_history(conn, DAY, lambda row, marker: True, log=said.append)   # retried next run
+
+
+# The document exactly as Linear returned it on the live run of 30 Nov (HIR-505): bullets
+# stored as "*", the separator as "| -- |", and a lone "-" cell stored as "*".
+LINEAR_AS_STORED = (
+    "Intro.\n\n* **Checked:** links.\n\n"
+    "| week from | checked | had it | share | by hand | inbox | every city | city by city | by hand only | other |\n"
+    "| -- | -- | -- | -- | -- | -- | -- | -- | -- | -- |\n"
+    "| 2026-11-23 | 0 | 0 | *  | *  | *  | 0 | 0 | 0 | 0 |\n")
+
+
+def test_rows_go_on_after_the_text_linear_gave_back_and_its_week_is_still_recognised():
+    from app import caretaker as ct
+    doc = FakeDoc(LINEAR_AS_STORED)
+    assert not ct.append_to_linear_document("d", "| 2026-11-23 | 9 |", "| 2026-11-23 |", "k", doc)
+    row = misses.history_row([], "2026-11-30")
+    assert ct.append_to_linear_document("d", row, "| 2026-11-30 |", "k", doc)
+    assert doc.content == LINEAR_AS_STORED + row + "\n"
+    assert " - " not in row and "*" not in row          # nothing Linear would rewrite
