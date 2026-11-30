@@ -8,6 +8,7 @@
 //   /all-germany/data-scientist        every German place at once
 //   /compare/berlin+san-francisco      compare mode, two or three places
 //   /jobs/42                           one job's own page (unchanged)
+//   /connect                           how to connect an assistant (HIR-339)
 //
 // Anything else reads as the home view rather than erroring: a stale or hand-typed link
 // should land somewhere usable, not on a blank page.
@@ -18,6 +19,8 @@ export const HOME = { view: "home", place: null, family: null, cities: [], jobId
 export function parsePath(path = window.location.pathname) {
   const parts = path.split("/").filter(Boolean).map((s) => decodeURIComponent(s));
   if (!parts.length) return HOME;
+
+  if (parts[0] === "connect" && parts.length === 1) return { ...HOME, view: "connect" };
 
   if (parts[0] === "jobs" && parts.length === 2 && /^\d+$/.test(parts[1])) {
     return { ...HOME, view: "job", jobId: Number(parts[1]) };
@@ -42,6 +45,7 @@ export function parsePath(path = window.location.pathname) {
 
 export function pathFor(route) {
   if (route.view === "job") return `/jobs/${route.jobId}`;
+  if (route.view === "connect") return "/connect";
   if (route.view === "compare") {
     const slugs = (route.cities || []).map((n) => placeByName(n)?.slug).filter(Boolean);
     return slugs.length >= 2 ? `/compare/${slugs.join("+")}` : "/";

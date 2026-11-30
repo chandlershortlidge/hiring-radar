@@ -48,6 +48,12 @@ describe("the address bar says which market you are looking at (HIR-188)", () =>
     expect(parsePath("/jobs/not-a-number")).toEqual(HOME);
   });
 
+  it("reads the connect page, and writes it back (HIR-339)", () => {
+    expect(parsePath("/connect")).toEqual({ ...HOME, view: "connect" });
+    expect(pathFor(parsePath("/connect"))).toBe("/connect");
+    expect(parsePath("/connect/extra")).toEqual(HOME);
+  });
+
   it("sends an unknown path to the home view rather than erroring", () => {
     expect(parsePath("/atlantis")).toEqual(HOME);
     expect(parsePath("/berlin/ai-engineer/extra")).toEqual(HOME);

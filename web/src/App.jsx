@@ -8,7 +8,7 @@ import { Person, Radar } from "./icons.jsx";
 import QueryBar from "./QueryBar.jsx";
 import HomeGrid from "./HomeGrid.jsx";
 import { HeroChart, Tagline, heroFacts, heroPlace } from "./HomeHero.jsx";
-import { ConnectPill, ConnectStrip } from "./ConnectClaude.jsx";
+import { ConnectPage, ConnectPill, ConnectStrip } from "./ConnectClaude.jsx";
 import FilterPills from "./FilterPills.jsx";
 import SkillChart, { ChartStatus } from "./SkillChart.jsx";
 import CompareChart from "./CompareChart.jsx";
@@ -39,6 +39,10 @@ function rememberedMarket() {
   return last && placeBySlug(last.place) ? { ...HOME, view: "city", place: last.place, family: last.family } : HOME;
 }
 
+// A job's page and the connect page open over a market without being one: closing them
+// returns to the market you came from.
+const overMarket = (r) => r.view === "job" || r.view === "connect";
+
 export default function App() {
   const [filters, setFilters] = useState(DEFAULT);
   const [stats, setStats] = useState(null);
@@ -63,11 +67,12 @@ export default function App() {
     if (m.view !== "home") window.history.replaceState(null, "", pathFor(m));
     return m;
   });
-  const [market, setMarket] = useState(() => (route.view === "job" ? rememberedMarket() : route));
+  const [market, setMarket] = useState(() => (overMarket(route) ? rememberedMarket() : route));
   const pageJob = route.view === "job" ? route.jobId : null;
+  const pageConnect = route.view === "connect";
 
   useEffect(() => {
-    const onPop = () => { const r = parsePath(); setRoute(r); if (r.view !== "job") setMarket(r); };
+    const onPop = () => { const r = parsePath(); setRoute(r); if (!overMarket(r)) setMarket(r); };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
@@ -80,6 +85,7 @@ export default function App() {
     window.scrollTo(0, 0);
   };
   const openPage = (id) => { const r = { ...HOME, view: "job", jobId: id }; window.history.pushState(null, "", pathFor(r)); setRoute(r); window.scrollTo(0, 0); };
+  const openConnect = () => { const r = { ...HOME, view: "connect" }; window.history.pushState(null, "", pathFor(r)); setRoute(r); window.scrollTo(0, 0); };
   const closePage = () => { window.history.pushState(null, "", pathFor(market)); setRoute(market); };
 
   // The address bar owns city, family and compare mode; the rest of the filters are the
@@ -275,12 +281,11 @@ export default function App() {
           <button type="button" className={`pill${profile ? " on" : ""}`} onClick={() => setDrawer("profile")} aria-label="Your profile">
             <Person /><span className="lbl">{profile ? `${profile.skills.length} skills in your profile` : "Set up your profile"}</span>
           </button>
-          {/* Not a button: there is nothing to connect to yet (ConnectClaude.jsx). */}
-          <ConnectPill />
+          <ConnectPill onOpen={openConnect} />
         </div>
       </div><div className="brand-rule" aria-hidden="true" /></header>
 
-      {pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} /></Panel> : <>
+      {pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} /></Panel> : <>
 
       {/* Home (HIR-285, HIR-474): the tagline and the search box on the left, the lead
           market's chart on the right. On a city page the same pickers are a band of their own. */}
@@ -295,7 +300,7 @@ export default function App() {
               <HeroChart place={lead} family={market.family} top={hero.top} open={hero.open} loading={!skills && !skillsFailed} onOpen={goPlace} />
             </Panel>
           </div></section>
-          <div className="mcp-wrap"><ConnectStrip /></div>
+          <div className="mcp-wrap"><ConnectStrip onOpen={openConnect} /></div>
         </>
       ) : queryBar}
 
@@ -358,7 +363,7 @@ export default function App() {
         </div>
 
         <div className="stack side">
-        <Panel label="The job list"><JobList filters={listFilters} setFilters={setFilters} connect={market.view === "city"}
+        <Panel label="The job list"><JobList filters={listFilters} setFilters={setFilters} connect={market.view === "city" ? openConnect : null}
           defaults={DEFAULT} windows={WINDOWS} requirements={REQUIREMENTS}
           profile={profile} taxonomy={taxName} demand={demand} refreshKey={refresh} onOpenPage={openPage}
           taxonomyRows={taxRows} aliases={taxAliases} suggestions={skillSuggestions} onAddSkill={addSkill} market={market} /></Panel>
