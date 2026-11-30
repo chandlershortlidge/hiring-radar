@@ -19,6 +19,9 @@
                     whose page gives no location (HIR-322).
                     Ends by copying the check log to the server, where misses are counted (HIR-294)
   receive-checks    the server's end of that copy: reads check records on stdin, stores the new ones
+  record-inbox      save the jobs the inbox scan found in job-alert emails as checks, hit or miss, with
+                    no company link needed (--file records.json, or - for stdin); sent to the server
+                    like a check (HIR-509)
   stats             counts by city and source; share of jobs a feed has seen (legacy imports excluded);
                     checked URLs split by whether a feed can reach them now
   miss-reasons      why checked jobs were missed: count per reason, per city, per careers system;
@@ -329,9 +332,24 @@ def cmd_receive_checks(args):
     print(json.dumps({"added": added, "already_held": held}))
 
 
+def cmd_record_inbox(args):
+    """The inbox scan's save step (HIR-509): one check per job from the alert emails."""
+    from app import inbox
+    try:
+        text = sys.stdin.read() if args.file == "-" else open(args.file).read()
+        rows = inbox.parse(json.loads(text))
+    except (ValueError, OSError) as e:
+        sys.exit(f"record-inbox: nothing saved: {type(e).__name__}: {str(e)[:300]}")
+    conn = open_db()
+    saved, held = inbox.save(conn, rows, now_iso())
+    print(f"{saved} saved, {held} already in the check log")
+    send_checks.after_check(conn, DB_PATH)
+
+
 def check_one(conn, url, feeds, args):
     r = check_url(conn, url, feeds, args.company, args.title, args.location)
-    log_check(conn, r, args.found_via, now_iso(), run_for=args.city)
+    log_check(conn, r, args.found_via, now_iso(), run_for=args.city,
+              source=getattr(args, "source", "manual"))
     print(r.line())
     for n in r.notes:
         print(f"  note: {n}")
@@ -584,8 +602,10 @@ def cmd_caretaker(args):
         linear_key, os.environ.get("LINEAR_TEAM_ID", caretaker_run.LINEAR_TEAM_ID))
     from app import merged_work, site_watch_week
     team = os.environ.get("LINEAR_TEAM_ID", caretaker_run.LINEAR_TEAM_ID)
+    history = None if post is None else caretaker_run.linear_history(
+        linear_key, os.environ.get("LINEAR_HIT_RATE_DOC", caretaker_run.HIT_RATE_DOC_ID))
     caretaker_run.report(
-        conn, day, post, changes=merged_work.week_text, rerun=rerun,
+        conn, day, post, changes=merged_work.week_text, rerun=rerun, history=history,
         site_watch=lambda start, end: site_watch_week.week_text(start, end, linear_key, team, caretaker_run.post_json))
 
 
@@ -660,9 +680,15 @@ def main(argv=None):
                         "whole batch and never changes the verdict")
     p.add_argument("--add", action="store_true", help="ingest the posting if not already stored (and extract)")
     p.add_argument("--found-via", default="company_site", choices=["linkedin", "indeed", "company_site", "referral", "other"])
+    p.add_argument("--source", default="manual", choices=["manual", "inbox"],
+                   help="who checked these links: manual (by hand, the default) or inbox (an agent "
+                        "reading job-alert emails); the weekly hit rate is split by it")
     p.add_argument("--no-extract", action="store_true"); p.set_defaults(fn=cmd_check)
     sub.add_parser("receive-checks", help="store check records sent from another machine (stdin, JSON)"
                    ).set_defaults(fn=cmd_receive_checks)
+    p = sub.add_parser("record-inbox", help="save the inbox scan's jobs as checks (JSON list)")
+    p.add_argument("--file", required=True, help="the scan's records, a JSON list; - reads stdin")
+    p.set_defaults(fn=cmd_record_inbox)
     sub.add_parser("stats").set_defaults(fn=cmd_stats)
     p = sub.add_parser("miss-reasons", help="why checked jobs were missed: count per reason, city, careers system")
     p.add_argument("--since", default=None, metavar="YYYY-MM-DD", help="first day counted (default: the first check)")

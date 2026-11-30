@@ -3,7 +3,8 @@
 Where hiring-radar runs: one GCP Compute Engine VM, project `hiring-radar-512318`, zone
 `europe-west3-a`, instance `hiring-radar` (e2-micro, Debian 12, 20 GB disk). Port 22 is
 reachable only from Google's IAP range, so SSH goes through IAP. The dashboard is behind
-Caddy (HTTPS + basic auth) at `hiringradar.app`. Merging to `main` deploys.
+Caddy (HTTPS) at `hiringradar.app`: open for reading, with basic auth on the admin page and
+on every request that writes (HIR-519). Merging to `main` deploys.
 
 Decided in HIR-29; design in [DECISIONS.md](../DECISIONS.md) (2026-10-21), final shape of
 the setup in the 2026-11-01 entry.
@@ -19,7 +20,7 @@ the setup in the 2026-11-01 entry.
 | `hiring-radar-backup.service` / `.timer` | The 03:30 Europe/Berlin backup. |
 | `hiring-radar-caretaker.service` / `.timer` | The 10:00 Europe/Berlin caretaker. |
 | `install-units.sh` | Makes the unit files in `/etc/systemd/system` match the ones here. Run by every deploy and by `provision.sh`. |
-| `Caddyfile` | HTTPS + basic auth in front of the API, except `/mcp` and the pages that tell an agent where it is (`/llms.txt`, the Server Card, the AI Catalog), which are open. The bcrypt hash is a placeholder. |
+| `Caddyfile` | HTTPS in front of the API. Reading (any GET or HEAD) is open, and so are `/mcp` and the pages that tell an agent where it is; the admin page and every write (flagging, unflagging, flag notes) ask for the password (HIR-519). The bcrypt hash is a placeholder. |
 | `mcp-registry/server.json` | The MCP server's entry in the public MCP Registry, published by hand ("List the MCP server in the MCP Registry", below). |
 | `backup.sh` | What the backup unit runs: snapshot → integrity check → gzip → bucket. |
 | `remote-deploy.sh` | What the GitHub deploy job runs on the VM. |
@@ -300,10 +301,11 @@ sudo caddy validate --config /tmp/Caddyfile --adapter caddyfile \
 rm /tmp/Caddyfile
 ```
 
-Check from the Mac: the dashboard still asks for the password, and `/mcp` answers without it.
+Check from the Mac: the admin page still asks for the password, and `/mcp` answers without it.
+(Before HIR-519 the home page answered 401 too; since then it is 200.)
 
 ```
-curl -s -o /dev/null -w '%{http_code}\n' https://hiringradar.app/          # 401
+curl -s -o /dev/null -w '%{http_code}\n' https://hiringradar.app/admin     # 401
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://hiringradar.app/mcp \
   -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
   -H 'mcp-protocol-version: 2025-06-18' -d '{"jsonrpc":"2.0","id":1,"method":"ping","params":{}}'   # 200
@@ -320,8 +322,55 @@ without the password too, and every answer carries a `Link` header pointing to t
 ```
 for p in /llms.txt /mcp/server-card /.well-known/ai-catalog.json /.well-known/mcp.json; do
   curl -s -o /dev/null -w "%{http_code} $p\n" https://hiringradar.app$p; done     # 200 each
-curl -sI https://hiringradar.app/ | grep -i '^link:'                              # the Link header, on the 401
+curl -sI https://hiringradar.app/ | grep -i '^link:'                              # the Link header (on the 401 before HIR-519, the 200 after)
 ```
+
+## Open the dashboard for reading (HIR-519): once, after its deploy
+
+The site becomes public for reading; the admin page and flagging keep the password. The
+web server's settings change, and no deploy applies them, so after the merge's "Deploy and
+watch" run is green, run this **one command from the Mac**. It does the recipe above in one
+go: refuses to run if the server's code is older than this change, backs up the current
+settings to `/etc/caddy/Caddyfile.before-public`, keeps the server's password hash, checks
+the new settings, installs them and reloads the web server.
+
+```
+gcloud compute ssh hiring-radar --zone europe-west3-a --tunnel-through-iap --command 'bash -s' <<'EOF'
+set -euo pipefail
+NEW=/opt/hiring-radar/app/deploy/Caddyfile
+grep -q '@public' "$NEW" || { echo "Not applied: the server's code is older than this change. Wait for the deploy, then run this again."; exit 1; }
+sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before-public
+HASH=$(sudo awk '$1 == "chandler" {print $2}' /etc/caddy/Caddyfile)
+if [ -z "$HASH" ] || [ "$(printf '%s\n' "$HASH" | wc -l)" -ne 1 ]; then echo "Not applied: could not read the password hash from the server's settings."; exit 1; fi
+umask 077
+sudo sed "s|REPLACE_WITH_BCRYPT_HASH|$HASH|" "$NEW" > /tmp/Caddyfile
+sudo caddy validate --config /tmp/Caddyfile --adapter caddyfile
+sudo install -m 644 -o root -g root /tmp/Caddyfile /etc/caddy/Caddyfile
+sudo systemctl reload caddy
+rm -f /tmp/Caddyfile
+echo "Applied. Undo: sudo cp /etc/caddy/Caddyfile.before-public /etc/caddy/Caddyfile && sudo systemctl reload caddy"
+EOF
+```
+
+It ends with `Applied.`; anything else means nothing changed. Check from the Mac:
+
+```
+curl -s -o /dev/null -w '%{http_code}\n' https://hiringradar.app/                      # 200, no password
+curl -s -o /dev/null -w '%{http_code}\n' https://hiringradar.app/admin                 # 401
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://hiringradar.app/api/jobs/1/flag \
+  -H 'content-type: application/json' -d '{"view":{}}'                               # 401
+```
+
+Then in a browser: a private window opens the site with no prompt and no flag button.
+Open the admin page in your normal browser and sign in once; back on the dashboard the
+flag button is there and works. In a browser where the sign-in has expired, a flag click
+says "Sign in on the admin page to flag"; opening the admin page again fixes it.
+
+The robot visitor and the uptime check still send the login (the `SITE_LOGIN` secret);
+open pages ignore it, so nothing changes for them. Search engines can now index the site.
+
+Undo, from the Mac:
+`gcloud compute ssh hiring-radar --zone europe-west3-a --tunnel-through-iap --command 'sudo cp /etc/caddy/Caddyfile.before-public /etc/caddy/Caddyfile && sudo systemctl reload caddy'`
 
 ## List the MCP server in the MCP Registry (HIR-480): once, at launch
 

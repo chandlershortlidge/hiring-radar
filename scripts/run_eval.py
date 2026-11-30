@@ -33,6 +33,7 @@ flag (AGENTS.md: never tune on held-out).
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import sys
@@ -80,6 +81,24 @@ def trial_version(prompt: str, model: str) -> str:
 
 def fmt(x):
     return "—" if x is None else f"{x:.3f}"
+
+
+def by_city_md(rows: list[dict], goldens: list[dict]) -> str:
+    """The run's scores split by the city of each posting, as a `## By city` section.
+
+    Every report carries it so a city the model reads worse cannot hide in the pooled
+    number (HIR-242). The split itself is scripts/eval_by_city.py, loaded from its file
+    because scripts/ is not a package; reads files only, no model call.
+    """
+    spec = importlib.util.spec_from_file_location(
+        "eval_by_city", Path(__file__).resolve().parent / "eval_by_city.py")
+    ebc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ebc)
+    keys = {g["id"]: g for g in goldens}
+    agg, seen = ebc.tally(rows, ebc.cities(keys), keys)
+    table = "\n".join(ebc.render(agg, seen))
+    return f"\n## By city\n\nKeys = answer keys behind each line; a city on a handful " \
+           f"of keys is an indication, not a score.\n\n```\n{table}\n```\n"
 
 
 def render_md(meta, agg, runs) -> str:
@@ -252,6 +271,7 @@ def main(argv=None):
 
     out = ROOT / "evals/results" / run_id
     out.mkdir(parents=True)
+    rows = []
     with (out / "predictions.jsonl").open("w") as f:
         for i, r in enumerate(runs):
             for gs in r.scores:
@@ -259,10 +279,11 @@ def main(argv=None):
                        "error": gs.error, **r.predictions[gs.golden_id]}
                 if i == 0 and gs.golden_id in verdicts:
                     row["extras_verdicts"] = [vars(v) for v in verdicts[gs.golden_id]]
+                rows.append(row)
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
     (out / "summary.json").write_text(json.dumps(
         {"meta": meta, "aggregate": agg, "runs": [r.summary for r in runs]}, indent=2) + "\n")
-    (out / "summary.md").write_text(render_md(meta, agg, runs))
+    (out / "summary.md").write_text(render_md(meta, agg, runs) + by_city_md(rows, goldens))
     print(f"\nwrote {out.relative_to(ROOT)}/summary.md")
     # What this run cost, from its own token counts (HIR-449); the admin page and the
     # Monday summary read the same files once they are committed.

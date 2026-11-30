@@ -134,11 +134,13 @@ Nothing smaller than 10.5px. No third font family.
 ## The Connect-Claude (MCP) pieces
 
 - A small plum strip with butter "MCP" label and white text: under the hero on the home
-  page, on top of the jobs list on a city page. Never a full-width band.
-- A coral-outlined "Connect Claude" pill in the header on every page.
-- Their wording is a placeholder until the Claude connection is built and the launch
-  wording is settled; until then both say that it is not available yet and neither is a
-  working button.
+  page, on top of the jobs list on a city page. Never a full-width band. Its "Connect"
+  link is a small butter-outlined pill on the right.
+- A coral-outlined "Connect Claude" pill in the header on every page, phones included.
+- Both lead to the connect page (/connect, HIR-339): a peach "Connect to Claude" button
+  that opens Claude's add-connector window with hiring-radar filled in, and for ChatGPT
+  and Gemini the address with a copy button and three steps each.
+- The strip's sentence is a placeholder until the launch wording is settled.
 
 ## What these rules do not settle
 

@@ -264,7 +264,10 @@ def test_the_page_shows_the_incubating_city_and_track_and_the_public_site_and_mc
 def test_the_page_is_read_only_and_tells_search_engines_to_stay_away(api, conn):
     before = conn.execute("SELECT count(*), max(last_seen) FROM job").fetchone()[:]
     r = api.get("/admin")
-    assert not re.search(r"<(form|button|input|script|a)\b", r.text)
+    # The one script allowed only marks this browser as Chandler's, for the flag button
+    # (HIR-519); it changes nothing on the server.
+    assert r.text.count(admin._FLAGGER_SCRIPT) == 1
+    assert not re.search(r"<(form|button|input|script|a)\b", r.text.replace(admin._FLAGGER_SCRIPT, ""))
     assert r.headers["x-robots-tag"] == "noindex, nofollow" and r.headers["cache-control"] == "no-store"
     assert 'name="robots" content="noindex, nofollow"' in r.text
     for method in ("post", "put", "patch", "delete"):
@@ -311,22 +314,41 @@ def _site_directives(caddyfile: str) -> list[tuple[list[str], list[str]]]:
     return out
 
 
-def asks_for_password(caddyfile: str, path: str) -> bool:
-    """Would the web server ask for the password before answering `path`? True when the
-    `handle` block that takes the path holds a basic-auth directive, or the site asks for
-    it everywhere. Blocks with a matcher are tried in order, the plain `handle` last."""
+def asks_for_password(caddyfile: str, path: str, method: str = "GET") -> bool:
+    """Would the web server ask for the password before answering `method path`? True when
+    the `handle` block that takes the request holds a basic-auth directive, or the site asks
+    for it everywhere. Blocks with a matcher are tried in order, the plain `handle` last.
+    A matcher reads `path`, `method` and `not` lines (HIR-519: reading is open, writing and
+    the admin page are not); any other kind of line fails the check rather than guess."""
     directives = _site_directives(caddyfile)
-    paths = {words[0]: words[2:] for words, _ in directives if words[0].startswith("@") and words[1:2] == ["path"]}
+    matchers: dict[str, list[list[str]]] = {}
     for words, body in directives:
-        if words[0].startswith("@") and not words[1:]:          # a matcher written as a block
-            paths[words[0]] = [w for line in body if line.startswith("path ") for w in line.split()[1:]]
+        if words[0].startswith("@"):        # one line (`@x path /a`) or a block of lines
+            lines = [words[1:]] if words[1:] else [line.split() for line in body if line != "}"]
+            matchers.setdefault(words[0], lines)
+
+    def holds(line: list[str]) -> bool:
+        if line[0] == "not":
+            return not holds(line[1:])
+        if line[0] == "path":
+            return any(fnmatch.fnmatchcase(path, pattern) for pattern in line[1:])
+        if line[0] == "method":
+            return method.upper() in line[1:]
+        raise AssertionError(f"deploy/Caddyfile: a matcher line this check cannot read: {line}")
+
+    def matches(matcher: list[str]) -> bool:
+        if not matcher:
+            return True
+        if matcher[0].startswith("@"):
+            return all(holds(line) for line in matchers.get(matcher[0], [["path"]]))
+        return holds(["path", *matcher])
+
     auth = ("basicauth", "basic_auth")
     if any(words == [name] for words, _ in directives for name in auth):
         return True
     handles = [(words[1:], body) for words, body in directives if words[0] == "handle"]
     for matcher, body in sorted(handles, key=lambda h: not h[0]):
-        patterns = paths.get(matcher[0], []) if matcher and matcher[0].startswith("@") else matcher
-        if not matcher or any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns):
+        if matches(matcher):
             return any(line.split()[0] in auth for line in body)
     return False
 
@@ -375,8 +397,9 @@ def test_the_login_check_fails_on_a_site_opened_without_a_block_for_the_admin_pa
 
 def test_the_monday_summary_has_one_line_per_incubating_place_or_track_with_the_pages_numbers(api, conn):
     posted = []
-    run.report(conn, MONDAY, lambda title, body: posted.append(body) or "HIR-900", log=lambda *_: None, mode=None)
-    [body] = posted
+    run.report(conn, MONDAY, lambda title, body: posted.append((title, body)) or "HIR-900",
+               log=lambda *_: None, mode=None)
+    [body] = [b for t, b in posted if t.startswith("Monday summary")]   # the hit rate is its own issue (HIR-505)
     section = body[body.index("# Collected in the background, not shown yet"):].split("\n#")[0]
     lines = [line for line in section.splitlines() if line.startswith("- ")]
     assert [line.split(" (")[0] for line in lines] == ["- Chicago", "- research", "- software-engineer"]
@@ -405,3 +428,53 @@ def test_with_nothing_incubating_the_monday_summary_says_nothing_about_it(conn, 
 def test_an_incubating_place_with_nothing_stored_yet_still_gets_its_line(conn, monkeypatch):
     monkeypatch.setitem(scope.PLACE_STATE, "Austin", scope.INCUBATING)
     assert "- Austin (city): nothing stored yet. Ready? skill list: the shared one" in run.incubating_text(conn, NOW)
+
+
+READ_ONLY_OPEN = """
+example.org {
+	@public {
+		method GET HEAD
+		not path /admin /admin/*
+	}
+	handle @public {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle {
+		basicauth {
+			chandler HASH
+		}
+		reverse_proxy 127.0.0.1:8000
+	}
+}
+"""
+
+
+def test_the_login_check_tells_reading_from_writing():
+    """HIR-519: the site is open for reading; writing and the admin page are not."""
+    assert not asks_for_password(READ_ONLY_OPEN, "/")
+    assert not asks_for_password(READ_ONLY_OPEN, "/api/jobs/1", "HEAD")
+    assert asks_for_password(READ_ONLY_OPEN, "/api/jobs/1/flag", "POST")
+    assert asks_for_password(READ_ONLY_OPEN, "/api/jobs/1/flag", "DELETE")
+    assert asks_for_password(READ_ONLY_OPEN, "/admin")
+    assert asks_for_password(READ_ONLY_OPEN, "/admin/x")
+
+
+def test_the_login_check_refuses_a_matcher_line_it_cannot_read():
+    unreadable = READ_ONLY_OPEN.replace("method GET HEAD", "header X-Thing yes")
+    with pytest.raises(AssertionError, match="cannot read"):
+        asks_for_password(unreadable, "/")
+
+
+# --- the flag button's sign-in (HIR-519) ----------------------------------------------------
+
+def test_loading_the_page_lets_this_browser_show_the_flag_button(api):
+    """The admin page is behind the password, so loading it is the sign-in the dashboard's
+    flag button waits for (web/src/flagger.js)."""
+    html = api.get("/admin").text
+    assert f'localStorage.setItem("{admin.FLAGGER_KEY}","1")' in html
+    assert "catch(e)" in html      # a browser that refuses storage still gets the page
+
+
+def test_the_page_and_the_dashboard_use_the_same_key():
+    js = (ROOT / "web" / "src" / "flagger.js").read_text()
+    assert f'export const FLAGGER_KEY = "{admin.FLAGGER_KEY}";' in js

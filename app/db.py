@@ -35,15 +35,17 @@ def connect(path: str | Path, same_thread: bool = True) -> sqlite3.Connection:
     return conn
 
 
-def connect_readonly(path: str | Path) -> sqlite3.Connection:
+def connect_readonly(path: str | Path, same_thread: bool = True) -> sqlite3.Connection:
     """Open an existing database so that nothing can be written through the connection.
 
     SQLite's own `mode=ro`: every write is refused by the database engine, and a missing
     file is an error instead of a new empty database. No `journal_mode` pragma either,
     because setting it is itself a write. Callers never run `migrate` on this connection
     (it would fail): a command that only reads must not record a branch's unmerged
-    migration as applied (HIR-265)."""
-    conn = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
+    migration as applied (HIR-265). same_thread=False as for `connect`: the MCP tools open
+    and close their connection on different threadpool threads (HIR-501)."""
+    conn = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True,
+                           check_same_thread=same_thread)
     conn.row_factory = sqlite3.Row
     return conn
 

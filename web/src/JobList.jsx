@@ -22,7 +22,7 @@ const PAGE = 20;
 const FIT_MAX = 200;
 
 export default function JobList({ filters, setFilters, profile, taxonomy, demand = null, refreshKey, onOpenPage,
-  taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, market = null, connect = false,
+  taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, market = null, connect = null,
   defaults = {}, windows = {}, requirements = {} }) {
   // Newest first is the default for everyone, profile or not (HIR-391). Best fit is a
   // choice in the menu, not where the list opens.
@@ -112,8 +112,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const allChips = reqChip ? [...chips, reqChip] : chips;
   return (
     <section className="card jobs" aria-labelledby="jobs-title">
-      {/* On a city page the Connect-Claude strip sits on top of the list (HIR-285). */}
-      {connect && <ConnectStrip />}
+      {/* On a city page the Connect-Claude strip sits on top of the list (HIR-285).
+          `connect` is what opens the connect page, or nothing where there is no strip. */}
+      {connect && <ConnectStrip onOpen={connect} />}
       <div className="jobs-head">
         <div className="l">
           <h2 id="jobs-title">{savedOn ? "Saved jobs" : <>{page.total} {filters.window === "open" ? "open " : ""}jobs <span>· {scope}</span></>}</h2>

@@ -10,6 +10,12 @@ posting under rules that have changed since some jobs were stored), call a model
 the location of a sighting merged into a job (only the first sighting's location is
 stored). Safe to run twice: the second run adds nothing.
 
+Also: a job from the federal job board gains the tracked cities its stored text lists on a
+"Standorte:" line, read the way the adapter reads a new posting (HIR-518). Before that
+change the board kept only a posting's first place, so a Deloitte job open in nine cities
+was stored as "Berlin". Its other cities from the board's place list arrive on the next
+poll that still finds it; this needs no fetch and no model.
+
 Rule: decisions/2026-11-19-hir-331-city-history-includes-stored-jobs.md.
 """
 
@@ -17,6 +23,7 @@ import sqlite3
 from dataclasses import dataclass, field
 
 from app.geo import CITIES, places_of
+from app.sources import arbeitsagentur
 
 EXAMPLES = 3          # jobs shown per city
 MANY_CITIES = 3       # a job gaining more than this many cities at once is listed for a look
@@ -58,9 +65,15 @@ def backfill(conn: sqlite3.Connection, city: str | None = None, apply: bool = Tr
     have: dict[int, set[str]] = {}
     for r in conn.execute("SELECT job_id, place FROM job_place"):
         have.setdefault(r[0], set()).add(r[1])
+    federal = {r[0] for r in conn.execute("SELECT job_id FROM job_source WHERE source=?",
+                                          (arbeitsagentur.SOURCE,))}
     result = Backfill(applied=apply)
     for r in conn.execute("SELECT id, company, title, location_raw, description_text FROM job ORDER BY id"):
-        named = [p for p in places_of(r["location_raw"], r["title"], r["description_text"])
+        location = r["location_raw"]
+        listed = arbeitsagentur.standorte(r["description_text"]) if r["id"] in federal else []
+        if listed:
+            location = "; ".join([location or "", *listed])
+        named = [p for p in places_of(location, r["title"], r["description_text"])
                  if p in CITIES and (city is None or p == city)]
         missing = [p for p in named if p not in have.get(r["id"], set())]
         if missing:

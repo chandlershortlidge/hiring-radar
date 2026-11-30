@@ -17,7 +17,7 @@ Does:
 Does NOT: run a check, fetch anything, call a model, or write to the database. Filing the
 ticket is the caretaker run's (app/caretaker_run.py); this module only writes its text.
 
-Invariants: `count`, `over_threshold`, `week_section`, `trend_section`, `fix_kind`,
+Invariants: `count`, `over_threshold`, `week_section`, `trend_section`, `hit_rate_issue`, `history_row`, `spot_sample`, `fix_kind`,
 `baselines` and `ticket_text` are pure. A reason
 is always one of app.check.MISS_REASONS. "Already had it" is never a miss: it is counted,
 but never the biggest reason and never a ticket.
@@ -39,6 +39,9 @@ WEEKLY_TICKET_THRESHOLD = 5
 # A reason already ticketed is not ticketed again for this many days.
 TICKET_QUIET_DAYS = 28
 UNKNOWN = "(unknown)"
+# Who checked a link (HIR-505): Chandler pasting it, or an agent reading job-alert emails.
+MANUAL, INBOX = "manual", "inbox"
+CHECK_SOURCES = (MANUAL, INBOX)
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,8 @@ class Miss:
     reason: str
     detail: str
     recovered: bool        # True: logged before reasons were recorded; read back from the row
+    source: str = "manual"  # who checked it: Chandler by hand, or the inbox agent (HIR-505)
+    title: str | None = None  # the job's title, for a check the inbox scan saved (HIR-509)
 
 
 def _quoted(text: str, after: str) -> str | None:
@@ -63,13 +68,21 @@ def _quoted(text: str, after: str) -> str | None:
     return text[start:end] if end > start else None
 
 
+INBOX_PREFIX = "inbox scan: "   # app/inbox.py stores the job's title after it
+
+
+def _inbox_title(diagnosis: str | None) -> str | None:
+    return diagnosis[len(INBOX_PREFIX):] if diagnosis and diagnosis.startswith(INBOX_PREFIX) else None
+
+
 def recover(row: dict) -> Miss:
     """One url_check row → a Miss. A row written since migration 023 carries its own
     fields; an older one has them worked out from its URL, diagnosis and matched job."""
     if row["reason"]:
         return Miss(row["url"], row["checked_at"], row["company"], row["city"],
                     row["careers_system"] or careers_system(row["url"]), row["reason"],
-                    row["reason_detail"] or "", False)
+                    row["reason_detail"] or "", False, row.get("check_source") or MANUAL,
+                    _inbox_title(row.get("diagnosis")))
     reason, detail = miss_reason(row["url"], row["verdict"], bool(row["feed_had_it"]), row["diagnosis"])
     diag = row["diagnosis"] or ""
     company, city = row.get("job_company"), row.get("job_city")
@@ -78,7 +91,7 @@ def recover(row: dict) -> Miss:
     if city is None:
         city = city_of(_quoted(diag, "location"))
     return Miss(row["url"], row["checked_at"], company, city, careers_system(row["url"]),
-                reason, detail, True)
+                reason, detail, True, row.get("check_source") or MANUAL)
 
 
 def records(conn: sqlite3.Connection, since: str | None = None, until: str | None = None) -> list[Miss]:
@@ -223,7 +236,7 @@ def trend_section(all_misses: list[Miss], end: str, feeds: list[dict], weeks: in
         return head + f"No job links were checked in the last {weeks} weeks.\n"
     by_week = [[m for m in in_span if a <= m.checked_at[:10] <= b] for a, b in spans]
 
-    lines = ["Of the job links checked by hand (first check of each link), the share a feed "
+    lines = ["Of the job links checked (first check of each link), the share a feed "
              "already had. \"Would catch today\" is how many of that week's misses a feed reads "
              "now, because the board or careers system was added since.", "",
              "| week from | checked | feed had it | share | missed | would catch today | |",
@@ -264,6 +277,96 @@ def trend_section(all_misses: list[Miss], end: str, feeds: list[dict], weeks: in
     for c, first, rows in baselines(all_misses):
         lines.append(f"- {c}, from {first}: {_rate(rows)}" + (f", {_note(len(rows))}" if _note(len(rows)) else ""))
     return head + "\n".join(lines) + "\n"
+
+
+HIT_RATE_TITLE = "Job-link hit rate: week of {start}"
+
+
+def hit_rate_issue(all_misses: list[Miss], start: str, end: str, feeds: list[dict]) -> tuple[str, str]:
+    """(title, body) of the weekly hit-rate issue (HIR-505): the Monday summary's trend
+    section, on its own, so the history can be read in Linear without the server. Pure,
+    given `feeds`; the numbers are trend_section's, so the two always agree."""
+    title = HIT_RATE_TITLE.format(start=start)
+    spans = [(_shift(end, -7 * i - 6), _shift(end, -7 * i)) for i in reversed(range(TREND_WEEKS))]
+    rows = ["## Who checked the links", "",
+            ("The same share, split by who checked: Chandler by hand, or the inbox agent reading "
+             "job-alert emails. Links checked in brackets."), "",
+            "| week from | by hand | inbox |", "|---|---|---|"]
+    for a, b in spans:
+        week = [m for m in all_misses if a <= m.checked_at[:10] <= b]
+        rows.append(f"| {a} | " + " | ".join(
+            _rate(mine) if (mine := [m for m in week if m.source == s]) else "-"
+            for s in CHECK_SOURCES) + " |")
+    week = [m for m in all_misses if start <= m.checked_at[:10] <= end]
+    body = (f"The share of job links checked from {start} to {end} that a feed had already "
+            "collected, with the 7 weeks before it. Posted every Monday by the caretaker; the "
+            "full history, one row a week, is in the Linear document \"Job-link hit rate: "
+            "history\".\n\n" + trend_section(all_misses, end, feeds)
+            + "\n" + "\n".join(rows) + "\n"
+            + "\n" + spot_check_section(week, start))
+    return title, body
+
+
+SPOT_CHECK_MAX = 10
+SITE = "https://hiringradar.app"
+
+
+def spot_sample(week: list[Miss], seed: str, k: int = SPOT_CHECK_MAX) -> list[Miss]:
+    """Pure: up to `k` of the week's inbox checks for Chandler to open (HIR-509): every one
+    when there are `k` or fewer, otherwise `k`, half hits and half misses when both have
+    enough. Seeded by `seed` (the week), so the same week always shows the same sample."""
+    import random
+    pool = [m for m in week if m.source == INBOX]
+    if len(pool) <= k:
+        return pool
+    rng = random.Random(seed)
+    hits = [m for m in pool if m.reason == ALREADY_HAD]
+    lost = [m for m in pool if m.reason != ALREADY_HAD]
+    take_hits = min(len(hits), max(k // 2, k - len(lost)))
+    picked = rng.sample(hits, take_hits) + rng.sample(lost, k - take_hits)
+    return sorted(picked, key=lambda m: (m.checked_at, m.url))
+
+
+def spot_line(m: Miss) -> str:
+    """One line of the spot check: the job, its alert link, and what the scan decided."""
+    job = ", ".join(x for x in (m.title, m.company, m.city) if x) or m.url
+    if m.reason == ALREADY_HAD:
+        n = m.detail.removeprefix("board job ").strip()
+        said = f"on the board: {SITE}/jobs/{n}" if n.isdigit() else "on the board"
+    else:
+        said = f"missed: {REASON_TEXT[m.reason]}" + (f" ({m.detail})" if m.detail else "")
+    return f"- {job}. Alert: {m.url} — {said}"
+
+
+def spot_check_section(week: list[Miss], start: str) -> str:
+    """Markdown: the week's spot check of the inbox scan's checks (HIR-509)."""
+    head = "## Spot check: the inbox scan's jobs\n\n"
+    sample = spot_sample(week, start)
+    if not sample:
+        return head + "The inbox scan saved no jobs this week.\n"
+    n = sum(m.source == INBOX for m in week)
+    intro = (f"All {n} jobs the inbox scan saved this week." if len(sample) == n else
+             f"{len(sample)} of the {n} jobs the inbox scan saved this week, picked at random.")
+    return head + intro + " Open the links and check each verdict.\n\n" + "\n".join(map(spot_line, sample)) + "\n"
+
+
+HISTORY_TITLE = "Job-link hit rate: history"
+# An empty cell in the history document. Not "-": Linear stores a lone "-" in a table cell
+# as "*" (seen on the live run of 30 Nov, HIR-505).
+NO_VALUE = "n/a"
+
+
+def history_row(week: list[Miss], start: str) -> str:
+    """Pure: the one row the history document gets for the week from `start` (HIR-505):
+    links checked, how many a feed had, the share, the share per source, and the week's
+    misses by kind of fix. `week` is that week's first checks (records(conn, start, end))."""
+    had = sum(m.reason == ALREADY_HAD for m in week)
+    by_source = [_rate([m for m in week if m.source == s]) if any(m.source == s for m in week) else NO_VALUE
+                 for s in CHECK_SOURCES]
+    kinds = Counter(fix_kind(m) for m in week if m.reason != ALREADY_HAD)
+    cells = [start, str(len(week)), str(had), _share(had, len(week)) if week else NO_VALUE, *by_source,
+             *(str(kinds.get(k, 0)) for k in (EVERY_CITY, CITY_BY_CITY, BY_HAND, UNSORTED))]
+    return "| " + " | ".join(cells) + " |"
 
 
 def baselines(all_misses: list[Miss]) -> list[tuple[str, str, list[Miss]]]:

@@ -678,3 +678,15 @@ def test_a_job_stored_as_markup_still_merges_with_its_posting_arriving_as_text(c
                  ("<div><p><span style=\"font-size: 12pt\">" + JD + "</span></p></div>", job_id))
     again = ingest_one(conn, posting(source="greenhouse", sid="g1", url="https://x/g1"))
     assert again.job_id == job_id and count(conn, "job") == 1
+
+
+def test_a_job_seen_again_with_more_places_gains_them_without_a_new_job(conn):
+    """HIR-518: a federal-board job stored as Berlin only, seen again by a poll that now
+    keeps every place, is credited with its other tracked cities; nothing is re-read."""
+    first = ingest(conn, [posting(source="arbeitsagentur", sid="15794-471558_50428-1-S", location="Berlin")])
+    job_id = first.new_job_ids[0]
+    again = ingest(conn, [posting(source="arbeitsagentur", sid="15794-471558_50428-1-S",
+                                  location="Berlin; Düsseldorf; Frankfurt am Main; Hamburg; München; Stuttgart")])
+    assert again.new == 0 and count(conn, "job") == 1
+    assert {r[0] for r in conn.execute("SELECT place FROM job_place WHERE job_id=?", (job_id,))} == \
+        {"Berlin", "Frankfurt", "Hamburg", "Munich"}

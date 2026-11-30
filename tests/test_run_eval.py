@@ -69,7 +69,10 @@ def test_full_run_writes_results_with_mocked_model(monkeypatch, tmp_path):
     assert summary["aggregate"]["recall"]["mean"] == pytest.approx(0.5)
     assert summary["aggregate"]["recall"]["n"] == 2
     assert len((out / "predictions.jsonl").read_text().splitlines()) == 2
-    assert "Most-missed skills" in (out / "summary.md").read_text()
+    md = (out / "summary.md").read_text()
+    assert "Most-missed skills" in md
+    assert "## By city" in md              # the per-city split rides along (HIR-242)
+    assert "not recorded" in md            # this key matches no labelling run's pick
 
 
 def _capture_cap(monkeypatch, tmp_path, argv):
