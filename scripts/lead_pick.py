@@ -27,7 +27,9 @@ It answers no to:
   the limit (10). Recommendations waiting for his yes do not count (HIR-297);
 - a second ticket in one day that makes the model re-read the stored jobs;
 - every ticket that is not a repair, while the main branch's checks or the robot visitor
-  are red;
+  are red; except that a red robot visitor holds nothing back when at least one of its
+  tickets is open and every one is labelled `attended`, waiting for Chandler (HIR-304):
+  a break only he can unblock gains nothing from a freeze;
 - every ticket that is not a fix, while fixes-only mode is on (HIR-341): the Christmas
   break, one line in config/lead_agent.json, read through app/fixes_only.py. A fix is a
   ticket labelled `Bug`, or the repair for a red check;
@@ -69,7 +71,9 @@ milestone). `priority` is Linear's (1 Urgent ... 4 Low, 0 none). `est_eur` is th
 model-call spend starting the ticket would cause; null when it cannot be known.
 `may_add_decision` is whether the work is likely to end on a decision for Chandler to
 think about; left out, it counts as true. `rereads` is whether merging it makes the model re-read the
-stored jobs. `repair` marks the ticket that fixes what `red` names.
+stored jobs. `repair` marks every open ticket that fixes what `red` names (for the
+robot visitor, every one it filed), whatever its state: an `attended` one waiting for Chandler sits in Backlog and is
+handed over too, so the run can see that the only fix left is his (HIR-304).
 
 `decisions` is optional: the open `attended` tickets, handed over by every run since
 HIR-315 (before it, only by the run that writes Monday's "Decisions waiting for you"
@@ -209,6 +213,9 @@ NOT_STARTED = "not-started"
 # What a pick reason says when merging the ticket re-reads the stored jobs. The day's log
 # is searched for it, so the wording is fixed.
 REREAD = "sets off a re-read of the stored jobs"
+# The name the run gives the live-site check in `red`: the one check that can be red
+# while its only fix waits for Chandler (HIR-304).
+ROBOT = "the robot visitor"
 
 LOG_LINE = re.compile(
     r"^\s*[-*]\s*(HIR-\d+)\s*\|(.*?)\|\s*result:\s*([a-z-]+)\s*\|\s*spend:\s*€\s*([0-9]+(?:\.[0-9]+)?)",
@@ -582,6 +589,16 @@ def pick(tickets, log, today, cap_eur, decisions_waiting=0, red=(), max_decision
         return done()
 
     red = [str(name) for name in red or []]
+    # A red robot visitor whose only open tickets wait for Chandler holds nothing back
+    # (HIR-304); a red main branch, or a robot ticket an agent could still work, does.
+    repair_tickets = [t for t in tickets if t.get("repair")]
+    waiting = bool(repair_tickets) and all(
+        "attended" in {str(n).lower() for n in t.get("labels") or []} for t in repair_tickets)
+    holding = [name for name in red if not (name == ROBOT and waiting)]
+    if holding != red:
+        result["red_waiting"] = (f"{ROBOT} is red, but its only open tickets "
+                                 f"({', '.join(t['id'] for t in repair_tickets)}) wait for "
+                                 "Chandler; other work continues")
     left = cap_eur - spent
     reread_today = reread_started_on(log, today)
     # Each area holds one ticket at a time: the one under way, or the first picked here.
@@ -611,8 +628,8 @@ def pick(tickets, log, today, cap_eur, decisions_waiting=0, red=(), max_decision
         elif frozen and not fixes.is_fix(labels, ticket.get("repair")):
             skip(ticket, "fixes-only mode is on; only a ticket labelled Bug, or the repair "
                          "for a red check, is started")
-        elif red and not ticket.get("repair"):
-            skip(ticket, f"{' and '.join(red)} must be green first; only the repair is started")
+        elif holding and not ticket.get("repair"):
+            skip(ticket, f"{' and '.join(holding)} must be green first; only the repair is started")
         elif est is None:
             skip(ticket, "its model-call spend cannot be known from here; a spend question for Chandler")
         elif est > left + 1e-9:
