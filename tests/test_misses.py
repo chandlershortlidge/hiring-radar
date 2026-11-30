@@ -420,3 +420,31 @@ def test_the_monday_summary_carries_the_trend_and_the_check_log_is_untouched(con
     assert "## Are we missing fewer jobs? The last 8 weeks" in summary
     assert "| 2026-11-09 | 10 | 6 | 60% | 4 | 0 |  |" in summary
     assert [tuple(r) for r in conn.execute("SELECT * FROM url_check ORDER BY id")] == before
+
+
+# --- the weekly hit-rate issue on Linear (HIR-505) ----------------------------------------
+
+def test_the_hit_rate_is_posted_as_its_own_issue_with_the_summary_s_numbers(conn):
+    week_of(conn, "2026-11-09", 10, 6)
+    posted = []
+    run.report(conn, DAY, lambda t, b: posted.append((t, b)) or "HIR-900", log=lambda *_: None, feeds=FEEDS)
+    got = dict(posted)
+    issue = got["Job-link hit rate: week of 2026-11-09"]
+    trend = misses.trend_section(misses.records(conn), END, FEEDS)
+    assert trend in issue and trend in got["Monday summary: 2026-11-09 to 2026-11-15"]
+
+
+def test_the_hit_rate_issue_is_posted_once_a_week_and_retried_after_a_morning_without_the_key(conn):
+    week_of(conn, "2026-11-09", 10, 6)
+    titles = []
+    assert run.hit_rate_issue(conn, DAY, None, log=lambda *_: None, feeds=FEEDS) is None   # no key: nothing posted
+    for _ in range(2):
+        run.hit_rate_issue(conn, DAY, lambda t, b: titles.append(t) or "HIR-900", log=lambda *_: None, feeds=FEEDS)
+    assert titles == ["Job-link hit rate: week of 2026-11-09"]
+
+
+def test_the_hit_rate_issue_waits_for_monday(conn):
+    week_of(conn, "2026-11-09", 10, 6)
+    titles = []
+    run.hit_rate_issue(conn, "2026-11-17", lambda t, b: titles.append(t) or "HIR-900", log=lambda *_: None, feeds=FEEDS)
+    assert titles == []

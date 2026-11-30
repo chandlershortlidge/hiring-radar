@@ -67,7 +67,8 @@ LINEAR_TEAM_ID = "536d7e60-8726-44aa-9e3a-b273910d72d5"
 # The committed eval results, costed into the Monday summary's model spend (HIR-449).
 EVAL_RESULTS = ct.ROOT / "evals" / "results"
 # Log rows that are bookkeeping, not findings; the weekly summary leaves them out.
-BOOKKEEPING = ("spend", "weekly_summary", "urgent_sent", "miss_ticket", "fix_ticket", "rerun_done")
+BOOKKEEPING = ("spend", "weekly_summary", "urgent_sent", "miss_ticket", "fix_ticket", "rerun_done",
+               "hit_rate_issue")
 
 
 def _day(d: str, n: int) -> str:
@@ -306,6 +307,7 @@ def report(conn: sqlite3.Connection, day: str, post=None, log=print, changes=Non
         log(body + (f"\nposted as {posted}" if posted else "\n(not posted: no Linear key)"))
         write_log(conn, [Finding("caretaker", "weekly_summary", "none", "Weekly summary made.",
                                  {"posted": posted, "week_start": start})], day)
+    hit_rate_issue(conn, day, post, log, feeds)
     fix_ticket(conn, day, post, log)
     miss_tickets(conn, day, post, log)
     boards_to_add.file_ticket(conn, boards_to_add.load_config()[0], post,
@@ -384,6 +386,27 @@ def miss_tickets(conn: sqlite3.Connection, day: str, post=None, log=print) -> li
                                  {"posted": posted, "reason": reason, "count": n})], day)
         filed.append(reason)
     return filed
+
+
+def hit_rate_issue(conn: sqlite3.Connection, day: str, post=None, log=print,
+                   feeds: list[dict] | None = None) -> str | None:
+    """On a Monday, post last week's hit rate of checked job links as its own Linear issue
+    (HIR-505), so the numbers can be read without the server. Once per week: only an
+    issue that reached Linear counts, so a Monday without the key files it on the next
+    run that has one. Returns the title posted, or None."""
+    if date.fromisoformat(day).weekday() != 0:
+        return None
+    start, end = _day(day, 7), _day(day, 1)
+    if any(r["finding"] == "hit_rate_issue" and r["data"].get("week_start") == start
+           and r["data"].get("posted") for r in log_rows(conn, day, day)):
+        return None
+    title, body = misses.hit_rate_issue(misses.records(conn), start, end,
+                                        poll.load_feeds() if feeds is None else feeds)
+    posted = post(title, body) if post else None
+    log(f"{title}\n" + (f"posted as {posted}" if posted else "(not posted: no Linear key)"))
+    write_log(conn, [Finding("misses", "hit_rate_issue", "none", title,
+                             {"posted": posted, "week_start": start})], day)
+    return title if posted else None
 
 
 def linear_poster(key: str, team_id: str):

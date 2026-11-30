@@ -375,8 +375,9 @@ def test_the_login_check_fails_on_a_site_opened_without_a_block_for_the_admin_pa
 
 def test_the_monday_summary_has_one_line_per_incubating_place_or_track_with_the_pages_numbers(api, conn):
     posted = []
-    run.report(conn, MONDAY, lambda title, body: posted.append(body) or "HIR-900", log=lambda *_: None, mode=None)
-    [body] = posted
+    run.report(conn, MONDAY, lambda title, body: posted.append((title, body)) or "HIR-900",
+               log=lambda *_: None, mode=None)
+    [body] = [b for t, b in posted if t.startswith("Monday summary")]   # the hit rate is its own issue (HIR-505)
     section = body[body.index("# Collected in the background, not shown yet"):].split("\n#")[0]
     lines = [line for line in section.splitlines() if line.startswith("- ")]
     assert [line.split(" (")[0] for line in lines] == ["- Chicago", "- research", "- software-engineer"]

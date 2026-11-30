@@ -17,7 +17,7 @@ Does:
 Does NOT: run a check, fetch anything, call a model, or write to the database. Filing the
 ticket is the caretaker run's (app/caretaker_run.py); this module only writes its text.
 
-Invariants: `count`, `over_threshold`, `week_section`, `trend_section`, `fix_kind`,
+Invariants: `count`, `over_threshold`, `week_section`, `trend_section`, `hit_rate_issue`, `fix_kind`,
 `baselines` and `ticket_text` are pure. A reason
 is always one of app.check.MISS_REASONS. "Already had it" is never a miss: it is counted,
 but never the biggest reason and never a ticket.
@@ -264,6 +264,21 @@ def trend_section(all_misses: list[Miss], end: str, feeds: list[dict], weeks: in
     for c, first, rows in baselines(all_misses):
         lines.append(f"- {c}, from {first}: {_rate(rows)}" + (f", {_note(len(rows))}" if _note(len(rows)) else ""))
     return head + "\n".join(lines) + "\n"
+
+
+HIT_RATE_TITLE = "Job-link hit rate: week of {start}"
+
+
+def hit_rate_issue(all_misses: list[Miss], start: str, end: str, feeds: list[dict]) -> tuple[str, str]:
+    """(title, body) of the weekly hit-rate issue (HIR-505): the Monday summary's trend
+    section, on its own, so the history can be read in Linear without the server. Pure,
+    given `feeds`; the numbers are trend_section's, so the two always agree."""
+    title = HIT_RATE_TITLE.format(start=start)
+    body = (f"The share of job links checked from {start} to {end} that a feed had already "
+            "collected, with the 7 weeks before it. Posted every Monday by the caretaker; the "
+            "full history, one row a week, is in the Linear document \"Job-link hit rate: "
+            "history\".\n\n" + trend_section(all_misses, end, feeds))
+    return title, body
 
 
 def baselines(all_misses: list[Miss]) -> list[tuple[str, str, list[Miss]]]:
