@@ -17,7 +17,7 @@ Does:
 Does NOT: run a check, fetch anything, call a model, or write to the database. Filing the
 ticket is the caretaker run's (app/caretaker_run.py); this module only writes its text.
 
-Invariants: `count`, `over_threshold`, `week_section`, `trend_section`, `hit_rate_issue`, `fix_kind`,
+Invariants: `count`, `over_threshold`, `week_section`, `trend_section`, `hit_rate_issue`, `history_row`, `fix_kind`,
 `baselines` and `ticket_text` are pure. A reason
 is always one of app.check.MISS_REASONS. "Already had it" is never a miss: it is counted,
 but never the biggest reason and never a ticket.
@@ -39,6 +39,9 @@ WEEKLY_TICKET_THRESHOLD = 5
 # A reason already ticketed is not ticketed again for this many days.
 TICKET_QUIET_DAYS = 28
 UNKNOWN = "(unknown)"
+# Who checked a link (HIR-505): Chandler pasting it, or an agent reading job-alert emails.
+MANUAL, INBOX = "manual", "inbox"
+CHECK_SOURCES = (MANUAL, INBOX)
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,7 @@ class Miss:
     reason: str
     detail: str
     recovered: bool        # True: logged before reasons were recorded; read back from the row
+    source: str = "manual"  # who checked it: Chandler by hand, or the inbox agent (HIR-505)
 
 
 def _quoted(text: str, after: str) -> str | None:
@@ -69,7 +73,7 @@ def recover(row: dict) -> Miss:
     if row["reason"]:
         return Miss(row["url"], row["checked_at"], row["company"], row["city"],
                     row["careers_system"] or careers_system(row["url"]), row["reason"],
-                    row["reason_detail"] or "", False)
+                    row["reason_detail"] or "", False, row.get("check_source") or MANUAL)
     reason, detail = miss_reason(row["url"], row["verdict"], bool(row["feed_had_it"]), row["diagnosis"])
     diag = row["diagnosis"] or ""
     company, city = row.get("job_company"), row.get("job_city")
@@ -78,7 +82,7 @@ def recover(row: dict) -> Miss:
     if city is None:
         city = city_of(_quoted(diag, "location"))
     return Miss(row["url"], row["checked_at"], company, city, careers_system(row["url"]),
-                reason, detail, True)
+                reason, detail, True, row.get("check_source") or MANUAL)
 
 
 def records(conn: sqlite3.Connection, since: str | None = None, until: str | None = None) -> list[Miss]:
@@ -279,6 +283,22 @@ def hit_rate_issue(all_misses: list[Miss], start: str, end: str, feeds: list[dic
             "full history, one row a week, is in the Linear document \"Job-link hit rate: "
             "history\".\n\n" + trend_section(all_misses, end, feeds))
     return title, body
+
+
+HISTORY_TITLE = "Job-link hit rate: history"
+
+
+def history_row(week: list[Miss], start: str) -> str:
+    """Pure: the one row the history document gets for the week from `start` (HIR-505):
+    links checked, how many a feed had, the share, the share per source, and the week's
+    misses by kind of fix. `week` is that week's first checks (records(conn, start, end))."""
+    had = sum(m.reason == ALREADY_HAD for m in week)
+    by_source = [_rate([m for m in week if m.source == s]) if any(m.source == s for m in week) else "-"
+                 for s in CHECK_SOURCES]
+    kinds = Counter(fix_kind(m) for m in week if m.reason != ALREADY_HAD)
+    cells = [start, str(len(week)), str(had), _share(had, len(week)), *by_source,
+             *(str(kinds.get(k, 0)) for k in (EVERY_CITY, CITY_BY_CITY, BY_HAND, UNSORTED))]
+    return "| " + " | ".join(cells) + " |"
 
 
 def baselines(all_misses: list[Miss]) -> list[tuple[str, str, list[Miss]]]:

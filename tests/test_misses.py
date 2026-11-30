@@ -448,3 +448,88 @@ def test_the_hit_rate_issue_waits_for_monday(conn):
     titles = []
     run.hit_rate_issue(conn, "2026-11-17", lambda t, b: titles.append(t) or "HIR-900", log=lambda *_: None, feeds=FEEDS)
     assert titles == []
+
+
+# --- the history document (HIR-505) -------------------------------------------------------
+
+def test_the_history_row_has_the_week_the_share_and_the_misses_by_kind_of_fix(conn):
+    week_of(conn, "2026-11-09", 10, 6)                           # 4 misses: board not added
+    logged(conn, "https://acme.jobs.personio.de/job/9", "2026-11-12T08:00:00Z",
+           reason=UNREADABLE_SYSTEM, careers_system="personio")
+    row = misses.history_row(misses.records(conn, "2026-11-09", END), "2026-11-09")
+    assert row == "| 2026-11-09 | 11 | 6 | 55% | 55% (11) | - | 1 | 4 | 0 | 0 |"
+
+
+def test_an_empty_week_still_gets_a_row():
+    assert misses.history_row([], "2026-11-09") == "| 2026-11-09 | 0 | 0 | - | - | - | 0 | 0 | 0 | 0 |"
+
+
+class FakeDoc:
+    """The Linear document as post_json sees it: one content string."""
+    def __init__(self, content):
+        self.content, self.updates = content, 0
+
+    def __call__(self, url, payload, headers):
+        if payload["query"].startswith("query"):
+            return {"data": {"document": {"content": self.content}}}
+        self.content = payload["variables"]["input"]["content"]
+        self.updates += 1
+        return {"data": {"documentUpdate": {"success": True}}}
+
+
+HEADER = "Intro.\n\n| week from | checked |\n|---|---|\n"
+
+
+def test_a_row_is_added_at_the_bottom_and_never_twice():
+    from app import caretaker as ct
+    doc = FakeDoc(HEADER)
+    assert ct.append_to_linear_document("d", "| 2026-11-09 | 3 |", "| 2026-11-09 |", "k", doc)
+    assert not ct.append_to_linear_document("d", "| 2026-11-09 | 9 |", "| 2026-11-09 |", "k", doc)
+    assert doc.content == HEADER + "| 2026-11-09 | 3 |\n" and doc.updates == 1
+    assert ct.append_to_linear_document("d", "| 2026-11-16 | 4 |", "| 2026-11-16 |", "k", doc)
+    assert doc.content.startswith(HEADER)                       # what was there is sent back unchanged
+    assert doc.content.endswith("| 2026-11-09 | 3 |\n| 2026-11-16 | 4 |\n")
+
+
+def test_a_missing_document_is_an_error_not_a_new_one():
+    from app import caretaker as ct
+    with pytest.raises(RuntimeError, match="no document"):
+        ct.append_to_linear_document("d", "| x |", "| x |", "k", lambda *a: {"data": {"document": None}})
+
+
+def test_the_monday_run_adds_one_row_and_a_second_run_adds_nothing(conn):
+    week_of(conn, "2026-11-09", 10, 6)
+    from app import caretaker as ct
+    doc = FakeDoc(HEADER)
+    append = lambda row, marker: ct.append_to_linear_document("d", row, marker, "k", doc)  # noqa: E731
+    for _ in range(2):
+        run.report(conn, DAY, lambda t, b: "HIR-900", log=lambda *_: None, feeds=FEEDS, history=append)
+    rows = [line for line in doc.content.splitlines() if line.startswith("| 2026-")]
+    assert rows == ["| 2026-11-09 | 10 | 6 | 60% | 60% (10) | - | 0 | 4 | 0 | 0 |"]
+    # The same 7 days as the Monday summary's own count.
+    assert "10 job links checked: 4 we had missed, 6 we already had." in misses.week_section(
+        misses.records(conn, "2026-11-09", END), "2026-11-09", END)
+
+
+def test_without_a_linear_key_the_row_is_only_logged(conn):
+    week_of(conn, "2026-11-09", 10, 6)
+    said = []
+    assert run.hit_rate_history(conn, DAY, None, log=said.append) is False
+    assert "(not posted: no Linear key)" in said[0]
+
+
+def test_the_command_hands_the_history_writer_only_when_there_is_a_linear_key(tmp_path, monkeypatch):
+    import argparse
+
+    from app import __main__ as cli
+    db.migrate(db.connect(tmp_path / "t.db"))
+    monkeypatch.setattr(cli, "open_db", lambda: db.connect(tmp_path / "t.db"))
+    monkeypatch.setattr(run, "morning", lambda *a, **k: [])
+    seen = {}
+    monkeypatch.setattr(run, "report", lambda conn, day, post, **kw: seen.update(kw, post=post))
+    monkeypatch.delenv("LINEAR_API_KEY", raising=False)
+    cli.cmd_caretaker(argparse.Namespace(day=DAY, no_post=False))
+    assert seen["history"] is None and seen["post"] is None
+    monkeypatch.setenv("LINEAR_API_KEY", "k")
+    cli.cmd_caretaker(argparse.Namespace(day=DAY, no_post=False))
+    assert callable(seen["history"])

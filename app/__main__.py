@@ -584,8 +584,10 @@ def cmd_caretaker(args):
         linear_key, os.environ.get("LINEAR_TEAM_ID", caretaker_run.LINEAR_TEAM_ID))
     from app import merged_work, site_watch_week
     team = os.environ.get("LINEAR_TEAM_ID", caretaker_run.LINEAR_TEAM_ID)
+    history = None if post is None else caretaker_run.linear_history(
+        linear_key, os.environ.get("LINEAR_HIT_RATE_DOC", caretaker_run.HIT_RATE_DOC_ID))
     caretaker_run.report(
-        conn, day, post, changes=merged_work.week_text, rerun=rerun,
+        conn, day, post, changes=merged_work.week_text, rerun=rerun, history=history,
         site_watch=lambda start, end: site_watch_week.week_text(start, end, linear_key, team, caretaker_run.post_json))
 
 
