@@ -5,6 +5,8 @@ real MCP client over HTTP and covers every tool at once."""
 
 import asyncio
 import json
+import sqlite3
+import threading
 import types
 import typing
 from pathlib import Path
@@ -806,6 +808,51 @@ def test_every_tool_that_returns_jobs_says_what_happens_to_a_posting_not_read_ye
     for name in ("search_jobs", "search_postings", "get_job"):
         assert "read is false" in tools[name] and "has not read yet" in tools[name], name
     assert "not_read_yet" in tools["match_profile"] and "left" in tools["match_profile"]
+
+
+# --- the database is read-only to the tools (HIR-501) ----------------------------------
+
+def test_the_tools_connection_refuses_a_write(db_path):
+    with mcp_server.open_db(db_path) as c:
+        before = c.execute("SELECT count(*) FROM job").fetchone()[0]
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            c.execute("INSERT INTO schema_migrations (version) VALUES (999)")
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            c.execute("DELETE FROM job")
+    with mcp_server.open_db(db_path) as c:
+        assert c.execute("SELECT count(*) FROM job").fetchone()[0] == before > 0
+
+
+def test_the_tools_connection_can_be_closed_on_another_thread(db_path):
+    """A tool's connection is opened and closed on different threadpool threads."""
+    cm = mcp_server.open_db(db_path)
+    cm.__enter__()
+    errors = []
+
+    def close():
+        try:
+            cm.__exit__(None, None, None)
+        except Exception as e:  # noqa: BLE001 - surfaced to the test thread below
+            errors.append(e)
+
+    t = threading.Thread(target=close)
+    t.start()
+    t.join()
+    assert errors == []
+
+
+def test_a_tool_reads_rows_a_second_writing_connection_has_just_written(db_path, server):
+    """As on the server, where the collector keeps a writing connection open on the same
+    database (in WAL mode) while the tools read."""
+    writer = db.connect(db_path)
+    try:
+        assert writer.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        before = {j["company"] for j in search(server, city=["Berlin"])["jobs"]}
+        add(writer, "Writer", "AI Engineer", "Berlin", "greenhouse", ts(1), [("python", "required")], "mid")
+        after = {j["company"] for j in search(server, city=["Berlin"])["jobs"]}
+        assert after == before | {"Writer"}
+    finally:
+        writer.close()
 
 
 # --- the skill list (a resource)-----------------------------------------------------

@@ -9,8 +9,9 @@ wrapper over a function in app/queries.py, given filters built by `queries.make_
 the same check the dashboard's API uses, so a tool and the dashboard cannot disagree.
 
 Invariants: tools only read and never call a model (AGENTS.md "The MCP server"); one
-database connection per tool call; the route is open, with no password, because the data
-is public job-market data (Chandler, 17 Nov, HIR-338), and the rate limit is the only gate.
+database connection per tool call, opened read-only so SQLite refuses any write (HIR-501);
+the route is open, with no password, because the data is public job-market data
+(Chandler, 17 Nov, HIR-338), and the rate limit is the only gate.
 
 Resources (reference data a client reads once, no arguments) sit under "--- resources ---";
 the one today is the skill list (HIR-434).
@@ -97,6 +98,18 @@ listed here is not tracked, so no tool can count it; search_jobs' `text` filter 
 find it in posting text."""
 
 
+@contextmanager
+def open_db(db_path: Path):
+    """The connection every tool reads through, one per call, read-only at the database
+    level (HIR-501): the tools are public and need no sign-in, so a write through them must
+    be refused by SQLite, not left to each tool's read-only hint."""
+    c = db.connect_readonly(db_path, same_thread=False)
+    try:
+        yield c
+    finally:
+        c.close()
+
+
 def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
                  skill_added: dict[str, str] | None = None) -> MCPServer:
     """The MCP server with every tool registered. `now` is injected so tests can fix the
@@ -105,13 +118,8 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
     server = MCPServer("hiring-radar", instructions=INSTRUCTIONS, version=VERSION)
     added = load_added() if skill_added is None else skill_added
 
-    @contextmanager
     def connect():
-        c = db.connect(db_path, same_thread=False)
-        try:
-            yield c
-        finally:
-            c.close()
+        return open_db(db_path)
 
     # Every way a skill may be written, lowercased, to the id it means: the id, the display
     # name and each alias (HIR-442). A model usually sends the full name, so a typo in it
