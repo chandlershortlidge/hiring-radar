@@ -136,3 +136,20 @@ def test_a_dry_run_launch_reports_the_gain_and_writes_nothing(conn, monkeypatch,
     cli.main(["discover-boards", "--launch", "Paris", "--dry-run"])
     assert places(conn, job) == {"Berlin"}
     assert "would gain" in capsys.readouterr().out
+
+
+def test_a_federal_board_job_gains_the_cities_its_standorte_line_lists(conn):
+    """HIR-518: stored as "Berlin" only, its text names six places; the tracked ones are
+    added, and only for a job from the federal job board."""
+    text = "Consultant\n\nStandorte: Berlin, Düsseldorf, Frankfurt, Hamburg, Köln, München\n\nPython"
+    federal = add(conn, "Deloitte", "Berlin", "Berlin", text=text)
+    other = add(conn, "Other", "Berlin", "Berlin", text=text)
+    for job_id, source in ((federal, "arbeitsagentur"), (other, "greenhouse")):
+        conn.execute("INSERT INTO job_source (job_id, source, source_job_id, first_seen, last_seen)"
+                     " VALUES (?, ?, ?, ?, ?)", (job_id, source, f"s{job_id}", NOW, NOW))
+    conn.commit()
+    result = bp.backfill(conn)
+    assert [(g.job_id, g.cities) for g in result.gains] == [(federal, ["Hamburg", "Frankfurt", "Munich"])]
+    assert places(conn, federal) == {"Berlin", "Hamburg", "Frankfurt", "Munich"}
+    assert places(conn, other) == {"Berlin"}
+    assert bp.backfill(conn).gains == []
