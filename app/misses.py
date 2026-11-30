@@ -227,7 +227,7 @@ def trend_section(all_misses: list[Miss], end: str, feeds: list[dict], weeks: in
         return head + f"No job links were checked in the last {weeks} weeks.\n"
     by_week = [[m for m in in_span if a <= m.checked_at[:10] <= b] for a, b in spans]
 
-    lines = ["Of the job links checked by hand (first check of each link), the share a feed "
+    lines = ["Of the job links checked (first check of each link), the share a feed "
              "already had. \"Would catch today\" is how many of that week's misses a feed reads "
              "now, because the board or careers system was added since.", "",
              "| week from | checked | feed had it | share | missed | would catch today | |",
