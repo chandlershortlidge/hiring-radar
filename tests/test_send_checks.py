@@ -197,3 +197,25 @@ def test_the_check_command_ends_by_sending_and_the_server_command_stores(tmp_pat
     with pytest.raises(SystemExit) as e:
         cli.main(["receive-checks"])
     assert "receive-checks" in str(e.value)
+
+
+# --- who checked the link travels with it (HIR-505) ----------------------------------------
+
+def test_an_inbox_check_reaches_the_server_as_an_inbox_check(laptop, server):
+    page = Posting("url", "", OWN, "Acme", "AI Engineer", "Berlin", JD)
+    log_check(laptop, CheckResult(url=OWN, verdict="not_found", how="", posting=page,
+                                  diagnosis="not a hosted ATS page"), "linkedin", "2026-11-12T09:00:00Z",
+              source="inbox")
+    miss(laptop, url=GH)
+    send_checks.receive(server, send_checks.outgoing(laptop))
+    got = dict(server.execute("SELECT url, check_source FROM url_check").fetchall())
+    assert got == {OWN: "inbox", GH: "manual"}
+    assert server.execute("SELECT feed_had_it FROM url_check WHERE url=?", (GH,)).fetchone()[0] == 0
+
+
+def test_a_record_from_a_laptop_not_yet_updated_is_stored_as_a_check_by_hand(laptop, server):
+    miss(laptop)
+    [rec] = send_checks.outgoing(laptop)
+    del rec["check_source"]
+    assert send_checks.receive(server, [rec]) == (1, 0)
+    assert server.execute("SELECT check_source FROM url_check").fetchone()[0] == "manual"

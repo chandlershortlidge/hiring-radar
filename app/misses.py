@@ -278,10 +278,21 @@ def hit_rate_issue(all_misses: list[Miss], start: str, end: str, feeds: list[dic
     section, on its own, so the history can be read in Linear without the server. Pure,
     given `feeds`; the numbers are trend_section's, so the two always agree."""
     title = HIT_RATE_TITLE.format(start=start)
+    spans = [(_shift(end, -7 * i - 6), _shift(end, -7 * i)) for i in reversed(range(TREND_WEEKS))]
+    rows = ["## Who checked the links", "",
+            ("The same share, split by who checked: Chandler by hand, or the inbox agent reading "
+             "job-alert emails. Links checked in brackets."), "",
+            "| week from | by hand | inbox |", "|---|---|---|"]
+    for a, b in spans:
+        week = [m for m in all_misses if a <= m.checked_at[:10] <= b]
+        rows.append(f"| {a} | " + " | ".join(
+            _rate(mine) if (mine := [m for m in week if m.source == s]) else "-"
+            for s in CHECK_SOURCES) + " |")
     body = (f"The share of job links checked from {start} to {end} that a feed had already "
             "collected, with the 7 weeks before it. Posted every Monday by the caretaker; the "
             "full history, one row a week, is in the Linear document \"Job-link hit rate: "
-            "history\".\n\n" + trend_section(all_misses, end, feeds))
+            "history\".\n\n" + trend_section(all_misses, end, feeds)
+            + "\n" + "\n".join(rows) + "\n")
     return title, body
 
 

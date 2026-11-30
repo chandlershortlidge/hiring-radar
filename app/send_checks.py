@@ -43,7 +43,7 @@ TIMEOUT_S = 120
 SWITCH = "HIRING_RADAR_SEND_CHECKS"
 
 FIELDS = ("url", "checked_at", "found_via", "verdict", "feed_had_it", "diagnosis",
-          "company", "city", "careers_system", "reason", "reason_detail")
+          "company", "city", "careers_system", "reason", "reason_detail", "check_source")
 REQUIRED = ("url", "checked_at", "verdict", "feed_had_it")
 
 
@@ -69,8 +69,15 @@ def outgoing(conn: sqlite3.Connection) -> list[dict]:
                     "verdict": r["verdict"], "feed_had_it": r["feed_had_it"],
                     "diagnosis": r["diagnosis"], "company": m.company, "city": m.city,
                     "careers_system": m.careers_system, "reason": m.reason,
-                    "reason_detail": m.detail or None})
+                    "reason_detail": m.detail or None, "check_source": m.source})
     return out
+
+
+def _value(rec: dict, field: str):
+    """A record from a laptop not yet updated has no source: it was a check by hand."""
+    if field == "check_source" and rec.get(field) is None:
+        return "manual"
+    return rec.get(field)
 
 
 def receive(conn: sqlite3.Connection, records: list[dict]) -> tuple[int, int]:
@@ -87,7 +94,7 @@ def receive(conn: sqlite3.Connection, records: list[dict]) -> tuple[int, int]:
                 continue
             conn.execute(
                 f"INSERT INTO url_check ({', '.join(FIELDS)}) VALUES ({', '.join('?' * len(FIELDS))})",
-                [rec.get(k) for k in FIELDS])
+                [_value(rec, k) for k in FIELDS])
             added += 1
     except Exception:
         conn.rollback()

@@ -331,7 +331,8 @@ def cmd_receive_checks(args):
 
 def check_one(conn, url, feeds, args):
     r = check_url(conn, url, feeds, args.company, args.title, args.location)
-    log_check(conn, r, args.found_via, now_iso(), run_for=args.city)
+    log_check(conn, r, args.found_via, now_iso(), run_for=args.city,
+              source=getattr(args, "source", "manual"))
     print(r.line())
     for n in r.notes:
         print(f"  note: {n}")
@@ -662,6 +663,9 @@ def main(argv=None):
                         "whole batch and never changes the verdict")
     p.add_argument("--add", action="store_true", help="ingest the posting if not already stored (and extract)")
     p.add_argument("--found-via", default="company_site", choices=["linkedin", "indeed", "company_site", "referral", "other"])
+    p.add_argument("--source", default="manual", choices=["manual", "inbox"],
+                   help="who checked these links: manual (by hand, the default) or inbox (an agent "
+                        "reading job-alert emails); the weekly hit rate is split by it")
     p.add_argument("--no-extract", action="store_true"); p.set_defaults(fn=cmd_check)
     sub.add_parser("receive-checks", help="store check records sent from another machine (stdin, JSON)"
                    ).set_defaults(fn=cmd_receive_checks)

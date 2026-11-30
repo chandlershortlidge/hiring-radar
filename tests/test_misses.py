@@ -501,7 +501,7 @@ def test_the_monday_run_adds_one_row_and_a_second_run_adds_nothing(conn):
     week_of(conn, "2026-11-09", 10, 6)
     from app import caretaker as ct
     doc = FakeDoc(HEADER)
-    append = lambda row, marker: ct.append_to_linear_document("d", row, marker, "k", doc)  # noqa: E731
+    append = lambda row, marker: ct.append_to_linear_document("d", row, marker, "k", doc)
     for _ in range(2):
         run.report(conn, DAY, lambda t, b: "HIR-900", log=lambda *_: None, feeds=FEEDS, history=append)
     rows = [line for line in doc.content.splitlines() if line.startswith("| 2026-")]
@@ -533,3 +533,60 @@ def test_the_command_hands_the_history_writer_only_when_there_is_a_linear_key(tm
     monkeypatch.setenv("LINEAR_API_KEY", "k")
     cli.cmd_caretaker(argparse.Namespace(day=DAY, no_post=False))
     assert callable(seen["history"])
+
+
+# --- who checked each link (HIR-505) -----------------------------------------------------
+
+def test_checks_logged_before_the_migration_count_as_by_hand(tmp_path):
+    import sqlite3
+    c = db.connect(tmp_path / "old.db")
+    db.migrate(c)
+    # The default is what fills old rows; a check off the list is refused.
+    logged(c, "u1", "2026-11-01T08:00:00Z", reason=NOT_IN_SOURCES, careers_system="ashby")
+    assert c.execute("SELECT check_source FROM url_check").fetchone()[0] == "manual"
+    with pytest.raises(sqlite3.IntegrityError):
+        logged(c, "u2", "2026-11-01T08:00:00Z", reason=NOT_IN_SOURCES, careers_system="ashby",
+               check_source="robot")
+
+
+def test_the_migration_fills_existing_rows_with_manual(tmp_path):
+    from pathlib import Path
+    c = db.connect(tmp_path / "m.db")
+    older = tmp_path / "older"
+    older.mkdir()
+    for p in sorted(db.MIGRATIONS_DIR.glob("*.sql")):
+        if int(p.name[:3]) < 31:
+            (older / p.name).write_text(p.read_text())
+    db.migrate(c, older)
+    logged(c, "u1", "2026-11-01T08:00:00Z", reason=NOT_IN_SOURCES, careers_system="ashby")
+    c.commit()
+    db.migrate(c)
+    assert c.execute("SELECT check_source FROM url_check").fetchone()[0] == "manual"
+    assert Path(db.MIGRATIONS_DIR / "031_check_source.sql").exists()
+
+
+def test_the_command_records_the_source_it_is_given(conn, monkeypatch):
+    from app import __main__ as cli
+    seen = []
+    monkeypatch.setattr(cli, "cmd_check", lambda args: seen.append(args.source))
+    cli.main(["check", "--source", "inbox", "https://x"])
+    cli.main(["check", "https://x"])
+    assert seen == ["inbox", "manual"]
+    r = CheckResult(url=GH, verdict="not_found", how="", diagnosis="x")
+    log_check(conn, r, "linkedin", "2026-11-13T10:00:00Z", source="inbox")
+    [m] = misses.records(conn)
+    assert m.source == "inbox"
+
+
+def test_the_issue_and_the_history_row_split_the_share_by_who_checked(conn):
+    week_of(conn, "2026-11-09", 10, 6)                                   # by hand: 60%
+    for i in range(4):
+        logged(conn, f"https://jobs.ashbyhq.com/in/{i}", "2026-11-10T08:00:00Z",
+               verdict="found" if i < 1 else "not_found", had=int(i < 1),
+               reason=ALREADY_HAD if i < 1 else NOT_IN_SOURCES, careers_system="ashby",
+               city="Berlin", check_source="inbox")                     # inbox: 25%
+    week = misses.records(conn, "2026-11-09", END)
+    assert misses.history_row(week, "2026-11-09") == "| 2026-11-09 | 14 | 7 | 50% | 60% (10) | 25% (4) | 0 | 7 | 0 | 0 |"
+    _, body = misses.hit_rate_issue(misses.records(conn), "2026-11-09", END, FEEDS)
+    assert "| 2026-11-09 | 60% (10) | 25% (4) |" in body
+    assert "| 2026-11-02 | - | - |" in body.split("## Who checked the links")[1]
