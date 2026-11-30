@@ -311,22 +311,41 @@ def _site_directives(caddyfile: str) -> list[tuple[list[str], list[str]]]:
     return out
 
 
-def asks_for_password(caddyfile: str, path: str) -> bool:
-    """Would the web server ask for the password before answering `path`? True when the
-    `handle` block that takes the path holds a basic-auth directive, or the site asks for
-    it everywhere. Blocks with a matcher are tried in order, the plain `handle` last."""
+def asks_for_password(caddyfile: str, path: str, method: str = "GET") -> bool:
+    """Would the web server ask for the password before answering `method path`? True when
+    the `handle` block that takes the request holds a basic-auth directive, or the site asks
+    for it everywhere. Blocks with a matcher are tried in order, the plain `handle` last.
+    A matcher reads `path`, `method` and `not` lines (HIR-519: reading is open, writing and
+    the admin page are not); any other kind of line fails the check rather than guess."""
     directives = _site_directives(caddyfile)
-    paths = {words[0]: words[2:] for words, _ in directives if words[0].startswith("@") and words[1:2] == ["path"]}
+    matchers: dict[str, list[list[str]]] = {}
     for words, body in directives:
-        if words[0].startswith("@") and not words[1:]:          # a matcher written as a block
-            paths[words[0]] = [w for line in body if line.startswith("path ") for w in line.split()[1:]]
+        if words[0].startswith("@"):        # one line (`@x path /a`) or a block of lines
+            lines = [words[1:]] if words[1:] else [line.split() for line in body if line != "}"]
+            matchers.setdefault(words[0], lines)
+
+    def holds(line: list[str]) -> bool:
+        if line[0] == "not":
+            return not holds(line[1:])
+        if line[0] == "path":
+            return any(fnmatch.fnmatchcase(path, pattern) for pattern in line[1:])
+        if line[0] == "method":
+            return method.upper() in line[1:]
+        raise AssertionError(f"deploy/Caddyfile: a matcher line this check cannot read: {line}")
+
+    def matches(matcher: list[str]) -> bool:
+        if not matcher:
+            return True
+        if matcher[0].startswith("@"):
+            return all(holds(line) for line in matchers.get(matcher[0], [["path"]]))
+        return holds(["path", *matcher])
+
     auth = ("basicauth", "basic_auth")
     if any(words == [name] for words, _ in directives for name in auth):
         return True
     handles = [(words[1:], body) for words, body in directives if words[0] == "handle"]
     for matcher, body in sorted(handles, key=lambda h: not h[0]):
-        patterns = paths.get(matcher[0], []) if matcher and matcher[0].startswith("@") else matcher
-        if not matcher or any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns):
+        if matches(matcher):
             return any(line.split()[0] in auth for line in body)
     return False
 
@@ -406,3 +425,38 @@ def test_with_nothing_incubating_the_monday_summary_says_nothing_about_it(conn, 
 def test_an_incubating_place_with_nothing_stored_yet_still_gets_its_line(conn, monkeypatch):
     monkeypatch.setitem(scope.PLACE_STATE, "Austin", scope.INCUBATING)
     assert "- Austin (city): nothing stored yet. Ready? skill list: the shared one" in run.incubating_text(conn, NOW)
+
+
+READ_ONLY_OPEN = """
+example.org {
+	@public {
+		method GET HEAD
+		not path /admin /admin/*
+	}
+	handle @public {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle {
+		basicauth {
+			chandler HASH
+		}
+		reverse_proxy 127.0.0.1:8000
+	}
+}
+"""
+
+
+def test_the_login_check_tells_reading_from_writing():
+    """HIR-519: the site is open for reading; writing and the admin page are not."""
+    assert not asks_for_password(READ_ONLY_OPEN, "/")
+    assert not asks_for_password(READ_ONLY_OPEN, "/api/jobs/1", "HEAD")
+    assert asks_for_password(READ_ONLY_OPEN, "/api/jobs/1/flag", "POST")
+    assert asks_for_password(READ_ONLY_OPEN, "/api/jobs/1/flag", "DELETE")
+    assert asks_for_password(READ_ONLY_OPEN, "/admin")
+    assert asks_for_password(READ_ONLY_OPEN, "/admin/x")
+
+
+def test_the_login_check_refuses_a_matcher_line_it_cannot_read():
+    unreadable = READ_ONLY_OPEN.replace("method GET HEAD", "header X-Thing yes")
+    with pytest.raises(AssertionError, match="cannot read"):
+        asks_for_password(unreadable, "/")
