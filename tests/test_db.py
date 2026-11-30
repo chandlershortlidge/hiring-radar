@@ -70,6 +70,21 @@ def test_bad_migration_filename_is_rejected(tmp_path):
         db.pending_migrations(set(), tmp_path)
 
 
+def test_duplicate_version_is_rejected_even_when_already_applied(tmp_path):
+    # HIR-499: the server had applied 031_a, so 031_b was skipped without a word.
+    (tmp_path / "031_a.sql").write_text("SELECT 1;")
+    (tmp_path / "031_b.sql").write_text("SELECT 1;")
+    for applied in (set(), {31}):
+        with pytest.raises(ValueError, match=r"031_a\.sql, 031_b\.sql"):
+            db.pending_migrations(applied, tmp_path)
+
+
+def test_every_real_migration_number_is_used_once():
+    versions = [p.name[:3] for p in db.MIGRATIONS_DIR.glob("*.sql")]
+    assert sorted(v for v in set(versions) if versions.count(v) > 1) == []
+    db.pending_migrations(set())
+
+
 def test_failed_migration_records_nothing(tmp_path):
     mdir = tmp_path / "m"
     mdir.mkdir()
