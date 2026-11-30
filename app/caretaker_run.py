@@ -430,9 +430,12 @@ def hit_rate_history(conn: sqlite3.Connection, day: str, append=None, log=print)
            and r["data"].get("added") for r in log_rows(conn, day, day)):
         return False
     row = misses.history_row(misses.records(conn, start, end), start)
-    added = bool(append(row, f"| {start} |")) if append else False
-    log(f"{misses.HISTORY_TITLE}: {row}\n" + ("added" if added else
-        "(already there)" if append else "(not posted: no Linear key)"))
+    try:
+        added = bool(append(row, f"| {start} |")) if append else False
+        said = "added" if added else "(already there)" if append else "(not posted: no Linear key)"
+    except Exception as e:   # a Linear failure must not stop the morning's other posts
+        added, said = False, f"(not added: {type(e).__name__}: {str(e)[:200]})"
+    log(f"{misses.HISTORY_TITLE}: {row}\n{said}")
     write_log(conn, [Finding("misses", "hit_rate_history", "none", row,
                              {"added": added, "week_start": start})], day)
     return added

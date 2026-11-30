@@ -590,3 +590,16 @@ def test_the_issue_and_the_history_row_split_the_share_by_who_checked(conn):
     _, body = misses.hit_rate_issue(misses.records(conn), "2026-11-09", END, FEEDS)
     assert "| 2026-11-09 | 60% (10) | 25% (4) |" in body
     assert "| 2026-11-02 | - | - |" in body.split("## Who checked the links")[1]
+
+
+def test_a_linear_failure_on_the_document_does_not_stop_the_morning(conn):
+    week_of(conn, "2026-11-09", 10, 6)
+    titles, said = [], []
+
+    def broken(row, marker):
+        raise RuntimeError("Linear has no document d")
+
+    run.report(conn, DAY, lambda t, b: titles.append(t) or "HIR-900", log=said.append, feeds=FEEDS, history=broken)
+    assert "Job-link hit rate: week of 2026-11-09" in titles
+    assert any("(not added: RuntimeError" in s for s in said)
+    assert run.hit_rate_history(conn, DAY, lambda row, marker: True, log=said.append)   # retried next run
