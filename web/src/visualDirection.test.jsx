@@ -12,7 +12,7 @@ import FitLine, { cityFit } from "./FitLine.jsx";
 import SkillChart from "./SkillChart.jsx";
 import FilterPills, { germanLabel, seniorityLabel } from "./FilterPills.jsx";
 import { HeroChart, Tagline, heroFacts, heroPlace, heroRoles } from "./HomeHero.jsx";
-import { ConnectPill, ConnectStrip } from "./ConnectClaude.jsx";
+import { CLAUDE_INSTALL_URL, ConnectPill, ConnectStrip } from "./ConnectClaude.jsx";
 import { isBestFit } from "./JobList.jsx";
 import { placeBySlug } from "./format.js";
 
@@ -264,10 +264,35 @@ describe("Connect Claude", () => {
     expect(firstPaint("/compare/berlin+munich")).not.toContain('class="mcp"');
   });
 
-  it("is a label, not a control, until there is something to connect to", () => {
+  // HIR-339: the connection is live, so both are links to the connect page.
+  it("leads from the pill and the strip to the connect page, with no 'not available' left", () => {
     const html = renderToStaticMarkup(<><ConnectPill /><ConnectStrip /></>);
-    expect(html).not.toMatch(/<(button|a)\b/);
-    expect(html).toContain("Not available yet");
+    expect(html.match(/<a [^>]*href="\/connect"/g)).toHaveLength(2);
+    expect(html).not.toMatch(/not available|soon/i);
+  });
+
+  it("opens the connect page in the app on a plain click, and leaves a new-tab click to the browser", () => {
+    const onOpen = vi.fn();
+    const click = (extra) => { const e = { preventDefault: vi.fn(), button: 0, ...extra }; ConnectPill({ onOpen }).props.onClick(e); return e; };
+    expect(click().preventDefault).toHaveBeenCalled();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(click({ metaKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("has its own page at /connect, with Claude's one-click link to the live connection", () => {
+    const html = firstPaint("/connect");
+    expect(html).toContain('id="connect-title"');
+    expect(html).toContain(`href="${CLAUDE_INSTALL_URL.replaceAll("&", "&amp;")}"`);
+    expect(CLAUDE_INSTALL_URL).toBe("https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=hiring-radar&connectorUrl=https%3A%2F%2Fhiringradar.app%2Fmcp");
+    // ChatGPT and Gemini have no such link: the address to copy and three steps each.
+    for (const name of ["ChatGPT", "Gemini"]) expect(html).toContain(`<h2>${name}</h2>`);
+    expect(html.match(/<code>https:\/\/hiringradar\.app\/mcp<\/code>/g)).toHaveLength(2);
+    expect(html.match(/<ol>/g)).toHaveLength(2);
+  });
+
+  it("keeps the pill in the header on a phone, where other link pills are hidden", () => {
+    expect(css).toContain(".hdr-actions a.pill:not(.connect) { display: none; }");
   });
 });
 
