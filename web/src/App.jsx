@@ -240,7 +240,9 @@ export default function App() {
     : `Skills asked for in ${placeName || "every market"}${market.family ? `, ${familyLabel(market.family)}` : ""}`;
   // The chart's visible heading (Chandler, 30 Nov: "where we had the wording before, we
   // should put the city name"): just the place, where the old question heading stood.
-  const chartHeading = filters.compare ? compareCities.join(" vs ") || "Compare cities" : placeName || "Every market";
+  // Read from the address (market.view), not the chart's filters: on a comparison link the
+  // filters only switch to compare after first paint, so the heading would flash wrong.
+  const chartHeading = market.view === "compare" ? market.cities.join(" vs ") : placeName || "Every market";
   const chartNote = (filters.compare
     ? `Share of each city's ${winLabel || "tracked"} jobs listing the skill ${reqLabel}`
     : ["Share of the", skills?.total ?? "…", winLabel, `jobs in ${cityLabel} that list each skill ${reqLabel}`].filter(Boolean).join(" "))
