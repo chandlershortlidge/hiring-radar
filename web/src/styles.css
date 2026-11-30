@@ -50,9 +50,9 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--butt
 .hdr-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; flex: 0 0 auto; }
 .pill { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border: 1px solid var(--warm-grey); border-radius: 22px; background: var(--paper); color: var(--ink); font-size: 13px; text-decoration: none; white-space: nowrap; }
 .pill.on { border-color: var(--plum); }
-/* "Connect Claude": coral outline, and not a button until there is something to connect to */
-.pill.connect { border: 2px solid var(--coral); font-weight: 600; cursor: default; }
-.pill.connect small { font: 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
+/* "Connect Claude": coral outline, a link to the connect page (HIR-339) */
+.pill.connect { border: 2px solid var(--coral); font-weight: 600; }
+.pill.connect:hover { background: var(--peach); color: var(--ink); }
 /* secondary by default: white, plum outline, plum text. Main buttons are peach with a coral outline. */
 .btn { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px; border: 1px solid var(--plum); border-radius: 6px; background: var(--paper); color: var(--plum); font-size: 13px; font-weight: 500; }
 .btn:hover:not(:disabled) { background: var(--ground); }
@@ -409,7 +409,16 @@ select.sel { padding-right: 28px; }
 /* the Connect-Claude strip: small and plum, never a full-width band (docs/style.md) */
 .mcp { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 12px 20px; background: var(--plum); color: #fff; border-radius: 8px; font-size: 13.5px; }
 .mcp-tag { margin-right: 10px; font: 400 11px var(--mono); letter-spacing: .06em; color: var(--butter); }
-.mcp-soon { font: 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--butter); }
+.mcp-go { display: inline-flex; align-items: center; min-height: 32px; padding: 0 14px; border: 1px solid var(--butter); border-radius: 16px; color: var(--butter); font: 600 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; text-decoration: none; }
+.mcp-go:hover { background: var(--butter); color: var(--plum); }
+/* the connect page (HIR-339) */
+.connect-page .card { padding: 20px; }
+.connect-page h1 { margin: 0 0 8px; font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
+.connect-page h2 { margin: 24px 0 6px; font-size: 16px; font-weight: 600; }
+.connect-page p, .connect-page ol { margin: 6px 0; max-width: 62ch; }
+.connect-page .btn.primary { text-decoration: none; }
+.connect-url { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
+.connect-url code { font: 13px var(--mono); overflow-wrap: anywhere; }
 .mcp-wrap { max-width: 1200px; margin: 0 auto; padding: 16px 24px 0; }
 .jobs > .mcp { border-radius: 7px 7px 0 0; }
 
@@ -535,9 +544,8 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .bars-head, .bar-row { grid-template-columns: 120px minmax(0,1fr); gap: 10px; }
   .hdr-actions { flex: 1 1 100%; justify-content: space-between; }
   /* the logo is the way home on a phone; the pill would push the header onto a third line */
-  .hdr-actions a.pill { display: none; }
+  .hdr-actions a.pill:not(.connect) { display: none; }
   .cmp-sort { max-width: 100%; } .cmp-sort .seg { max-width: 100%; overflow-x: auto; }
-  .pill.connect small { display: none; }
   /* The skill chart's scale has five markers; at this width the 4th runs into "…% of jobs".
      Keep the start, the middle and the end. Scoped to .bars-head: the compare chart's
      scale already has three and is not touched (HIR-190). */
