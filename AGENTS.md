@@ -1064,7 +1064,9 @@ decisions that I need to make"). What slows it down, and nothing else:
 3. **Money.** The day's model-call cap (`config/lead_agent.json`, €2 a day over all of
    that day's runs; `0` stops every run). Raising it is Chandler's (his list, item 5).
 4. **One re-read a day** of the stored jobs.
-5. **A red main branch or robot visitor.** Only the repair is started until it is green.
+5. **A red main branch or robot visitor.** Only the repair is started until it is green,
+   unless the only open robot-visitor tickets are waiting for Chandler; then other work
+   continues (HIR-304).
 6. **Two failures.** A ticket that failed twice waits for Monday.
 
 **Its hard limits are code**, not instructions: `scripts/lead_pick.py` decides which

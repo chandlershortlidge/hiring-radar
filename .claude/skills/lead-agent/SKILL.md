@@ -307,12 +307,17 @@ in the shape `scripts/lead_pick.py` documents. At the top level:
   second holds nothing back; it is there so Monday's pace says both.
 - `red`: a list naming each check that is failing now, in these words: `"the main
   branch's checks"`, `"the robot visitor"`. `[]` when both are green. While it is not
-  empty the script starts only the repair: fix first, nothing new until green.
+  empty the script starts only the repair: fix first, nothing new until green. The one
+  exception (HIR-304): a red robot visitor whose open tickets are all labelled
+  `attended`, waiting for Chandler, holds nothing back, since only he can unblock it.
 - `log`: every comment on the log issue, as `{"date": "YYYY-MM-DD", "body": ...}`.
 - `tickets`: every ticket in Todo, In Progress or In Review (on Mondays, Backlog too).
   The ones under way are never picked; they are there because each holds its area. A
   Backlog ticket needs only `id`, `state`, `labels` and `blocked`: it is counted, never
-  picked.
+  picked. The robot visitor's open tickets are handed over in every run, whatever their
+  state, with `id`, `state`, `labels`, `blocked` and `repair: true`: one waiting for
+  Chandler sits in Backlog, and without it the script cannot see that the only fix left
+  is his (HIR-304).
 - `decisions`: every run (HIR-315; before it, only on Mondays). Every
   open `attended` ticket except the log issue, each as `id`, `labels`, `kind`
   (`"think"` for a decision he thinks through, `"approve"` for a recommendation he says
@@ -382,7 +387,8 @@ Per ticket:
   fixes, tests, internal clean-up and layout repairs, and for work that can only end on a
   recommendation for him to approve (a feature visitors would see, deleting stored data,
   a spend). In doubt, true; leaving it out counts as true.
-- `repair`: true only for the ticket that fixes what `red` names.
+- `repair`: true for every open ticket that fixes what `red` names (for the robot
+  visitor, every one it filed), whatever its state.
 
 ```bash
 uv run python scripts/lead_pick.py <file>
@@ -396,6 +402,8 @@ uv run python scripts/lead_pick.py <file>
 - `skipped` with "failed twice", "spend cannot be known" or "would spend" → list each
   under "Needs you" in the log. "likely to add a decision" → list each under "Held" in
   the log, with the script's reason. The other reasons need no mention.
+- `red_waiting` → copy its sentence into the log: the robot visitor is red, but its only
+  tickets wait for Chandler, so other work was started (HIR-304).
 - `queue.pull` → step 6.
 - `monday` (Mondays only) → step 7.
 - `monday_decisions` (only when you handed over `decisions`) → step 7.
