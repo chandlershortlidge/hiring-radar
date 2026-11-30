@@ -32,6 +32,7 @@ caller passes the filter in; this module never imports ingest.
 """
 
 import base64
+import re
 import urllib.parse
 from collections.abc import Callable
 
@@ -83,28 +84,67 @@ def has_next(payload: dict) -> bool:
     return page * size < total
 
 
-def _first_city(locations) -> str | None:
+def _cities(locations) -> list[str]:
+    """Every place name in a `stellenlokationen` list, in its order."""
+    out = []
     for loc in locations or []:
         city = ((loc or {}).get("adresse") or {}).get("ort")
         if city:
-            return city
-    return None
+            out.append(str(city).strip())
+    return out
+
+
+# "Standorte: Berlin, Düsseldorf, …" — the line a multi-city posting's text names its
+# places on (HIR-518). The places are on the label's line, or on the next non-empty line.
+_STANDORTE = re.compile(r"^\W*standort(?:e|\(e\))?\W*:[ \t*_]*(.*)$", re.IGNORECASE | re.MULTILINE)
+_STANDORTE_MAX = 300   # longer than any list of cities; a sentence is not a list
+
+
+def standorte(text: str | None) -> list[str]:
+    """The places a "Standorte:" line in the posting text lists, split on commas, slashes,
+    semicolons, "und" and "oder"; [] when there is no such line."""
+    out: list[str] = []
+    for m in _STANDORTE.finditer(text or ""):
+        line = m.group(1).strip()
+        if not line:
+            rest = text[m.end():].lstrip("\n")
+            line = next((l.strip() for l in rest.splitlines() if l.strip()), "")
+        line = line.strip("*_ ")
+        if not line or len(line) > _STANDORTE_MAX:
+            continue
+        out += [w.strip("*_-•· .") for w in re.split(r"[,;/|•]|\s+(?:und|oder|or|and)\s+", line)]
+    return [w for w in out if w]
+
+
+def places(listing: dict, details: dict, text: str | None = None) -> str | None:
+    """Every place the posting names, as one location string ("Berlin; Hamburg; …"), or None.
+
+    The search result's places come first: a posting listed in several cities is returned
+    by a Berlin search with Berlin first, while its details may list another city first
+    (seen live: Berlin in search, Leipzig first in details). The details' places and the
+    text's "Standorte:" line follow, so a job open in nine cities counts in each tracked
+    one (HIR-518); before, only the first place was kept."""
+    names = (_cities(listing.get("stellenlokationen"))
+             + [n for n in [(listing.get("arbeitsort") or {}).get("ort")] if n]
+             + _cities(details.get("stellenlokationen"))
+             + standorte(text))
+    seen, out = set(), []
+    for n in names:
+        if n.lower() not in seen:
+            seen.add(n.lower())
+            out.append(n)
+    return "; ".join(out) or None
 
 
 def parse(listing: dict, details: dict) -> Posting | None:
     """One search result plus its details → a Posting, or None when there is no description.
-
-    Location comes from the search result first: a posting listed in several cities is
-    returned by a Berlin search with Berlin first, while its details may list another
-    city first (seen live: Berlin in search, Leipzig first in details)."""
+    The location is every place the posting names (`places`)."""
     text = html_to_text(details.get("stellenangebotsBeschreibung") or "")
     title = (listing.get("stellenangebotsTitel") or details.get("stellenangebotsTitel")
              or listing.get("titel"))
     if not text or not title:
         return None
-    location = (_first_city(listing.get("stellenlokationen"))
-                or (listing.get("arbeitsort") or {}).get("ort")
-                or _first_city(details.get("stellenlokationen")))
+    location = places(listing, details, text)
     refnr = listing["refnr"]
     return Posting(
         source=SOURCE,
