@@ -129,6 +129,7 @@ describe("the text Chandler had removed", () => {
   it("shows the compared cities' names above the compare chart from the first paint", () => {
     const html = page("/compare/berlin+munich");
     expect(html).toContain('<h1 id="chart-title" class="chart-h">Berlin vs Munich</h1>');
+    expect(html).not.toContain("Every market");
   });
 
   // The cities only reach the compare chart's filters after first paint (an effect), as they
