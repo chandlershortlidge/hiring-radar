@@ -38,11 +38,6 @@
       "raw_text": "AI-agent architecture"
     },
     {
-      "skill_id": "ai-ml",
-      "requirement": "required",
-      "raw_text": "Demonstrated engagement with modern AI systems"
-    },
-    {
       "skill_id": "cpp",
       "requirement": "nice_to_have",
       "raw_text": "C++"
@@ -116,6 +111,19 @@
       "skill_id": "typescript",
       "requirement": "nice_to_have",
       "raw_text": "TypeScript"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "ai-ml",
+      "why": "names AI only, not machine learning: AI/ML means classic machine learning, not LLM work",
+      "was": {
+        "skill_id": "ai-ml",
+        "requirement": "required",
+        "raw_text": "Demonstrated engagement with modern AI systems"
+      }
     }
   ]
 }

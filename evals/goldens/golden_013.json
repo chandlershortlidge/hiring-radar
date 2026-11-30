@@ -27,6 +27,11 @@
       "raw_text": "related deployment workflows"
     },
     {
+      "skill_id": "ai-developer-tooling",
+      "requirement": "required",
+      "raw_text": "AI development tools"
+    },
+    {
       "skill_id": "claude-code",
       "requirement": "required",
       "raw_text": "Claude Code",
@@ -111,6 +116,14 @@
       "skill_id": "workflow-automation",
       "requirement": "nice_to_have",
       "raw_text": "workflow automation"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "added",
+      "skill_id": "ai-developer-tooling",
+      "why": "the must-have list names AI development tools, a spelling of the skill"
     }
   ]
 }

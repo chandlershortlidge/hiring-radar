@@ -62,11 +62,19 @@
       "skill_id": "software-architecture",
       "requirement": "required",
       "raw_text": "cloud and enterprise architecture"
-    },
+    }
+  ],
+  "relabeled": [
     {
+      "ticket": "HIR-87",
+      "change": "removed",
       "skill_id": "software-engineering",
-      "requirement": "required",
-      "raw_text": "coding fluency"
+      "why": "names coding, not software engineering",
+      "was": {
+        "skill_id": "software-engineering",
+        "requirement": "required",
+        "raw_text": "coding fluency"
+      }
     }
   ]
 }

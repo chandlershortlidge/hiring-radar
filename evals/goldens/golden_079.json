@@ -42,11 +42,6 @@
       "raw_text": "AI-assisted development tools"
     },
     {
-      "skill_id": "ai-ml",
-      "requirement": "required",
-      "raw_text": "AI development"
-    },
-    {
       "skill_id": "github-copilot",
       "requirement": "nice_to_have",
       "raw_text": "GitHub Copilot"
@@ -75,6 +70,19 @@
       "skill_id": "software-engineering",
       "requirement": "required",
       "raw_text": "5+ years of experience of Software Engineering"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "ai-ml",
+      "why": "names AI only, not machine learning: AI/ML means classic machine learning, not LLM work",
+      "was": {
+        "skill_id": "ai-ml",
+        "requirement": "required",
+        "raw_text": "AI development"
+      }
     }
   ]
 }
