@@ -117,3 +117,57 @@ def test_the_command_saves_the_file_and_refuses_a_bad_one(tmp_path, monkeypatch,
     with pytest.raises(SystemExit, match="nothing saved"):
         cli.main(["record-inbox", "--file", str(bad)])
     assert db.connect(path).execute("SELECT count(*) FROM url_check").fetchone()[0] == 2
+
+
+# --- the weekly spot check (HIR-509) -------------------------------------------------------
+
+def many(n_hits, n_misses):
+    recs = [{**HIT, "source_id": str(4400000000 + i), "board_job_id": 100 + i} for i in range(n_hits)]
+    recs += [{**MISS, "source_id": str(4500000000 + i)} for i in range(n_misses)]
+    return recs
+
+
+def week(conn):
+    return misses.records(conn, "2026-11-23", "2026-11-29")
+
+
+def test_five_saved_jobs_are_all_shown(conn):
+    inbox.save(conn, inbox.parse(many(3, 2)), "2026-11-25T09:00:00Z")
+    text = misses.spot_check_section(week(conn), "2026-11-23")
+    assert "All 5 jobs the inbox scan saved this week." in text
+    assert text.count("\n- ") == 5
+
+
+def test_fifty_saved_jobs_show_ten_hits_and_misses_both_and_the_same_ten_each_time(conn):
+    inbox.save(conn, inbox.parse(many(30, 20)), "2026-11-25T09:00:00Z")
+    sample = misses.spot_sample(week(conn), "2026-11-23")
+    assert len(sample) == 10
+    assert sum(m.reason == ALREADY_HAD for m in sample) == 5
+    assert sample == misses.spot_sample(week(conn), "2026-11-23")       # seeded by the week
+    assert "10 of the 50 jobs" in misses.spot_check_section(week(conn), "2026-11-23")
+
+
+def test_a_week_of_only_hits_still_shows_ten(conn):
+    inbox.save(conn, inbox.parse(many(20, 0)), "2026-11-25T09:00:00Z")
+    assert len(misses.spot_sample(week(conn), "2026-11-23")) == 10
+
+
+def test_each_line_has_the_job_the_alert_link_and_the_board_link_or_the_reason(conn):
+    inbox.save(conn, inbox.parse([HIT, MISS]), "2026-11-25T09:00:00Z")
+    text = misses.spot_check_section(week(conn), "2026-11-23")
+    assert ("- AI Innovation Engineer, Google Cloud, Google, Berlin. Alert: "
+            "https://www.linkedin.com/jobs/view/4495066959/ — on the board: https://hiringradar.app/jobs/2242") in text
+    assert "Applied AI Engineer, Voyfai, Berlin. Alert: https://www.linkedin.com/jobs/view/4495313316/ — missed: " in text
+    assert "(board ashby:voyfai)" in text
+
+
+def test_checks_by_hand_are_never_in_the_spot_check(conn):
+    conn.execute("INSERT INTO url_check (url, checked_at, verdict, feed_had_it, reason) "
+                 "VALUES ('u', '2026-11-25T09:00:00Z', 'found', 1, 'already_had')")
+    assert "The inbox scan saved no jobs this week." in misses.spot_check_section(week(conn), "2026-11-23")
+
+
+def test_the_weekly_issue_carries_the_spot_check(conn):
+    inbox.save(conn, inbox.parse([HIT]), "2026-11-25T09:00:00Z")
+    _, body = misses.hit_rate_issue(misses.records(conn), "2026-11-23", "2026-11-29", [])
+    assert "## Spot check: the inbox scan's jobs" in body and "https://hiringradar.app/jobs/2242" in body

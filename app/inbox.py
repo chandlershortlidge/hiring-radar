@@ -29,7 +29,7 @@ import re
 import sqlite3
 from dataclasses import dataclass
 
-from app import geo
+from app import geo, misses
 from app.check import ALREADY_HAD, LINKEDIN_ONLY, MISS_REASONS, OTHER, careers_system
 
 SITE = "https://hiringradar.app"
@@ -123,7 +123,7 @@ def save(conn: sqlite3.Connection, rows: list[Row], now: str) -> tuple[int, int]
                 "INSERT INTO url_check (url, checked_at, found_via, verdict, job_id, feed_had_it,"
                 " diagnosis, company, city, careers_system, reason, reason_detail, check_source)"
                 " VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'inbox')",
-                (r.url, now, r.found_via, r.verdict, r.feed_had_it, f"inbox scan: {r.title}",
+                (r.url, now, r.found_via, r.verdict, r.feed_had_it, misses.INBOX_PREFIX + r.title,
                  r.company, r.city, r.careers_system, r.reason, r.detail or None))
             saved += 1
     except Exception:
