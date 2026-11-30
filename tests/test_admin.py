@@ -264,7 +264,10 @@ def test_the_page_shows_the_incubating_city_and_track_and_the_public_site_and_mc
 def test_the_page_is_read_only_and_tells_search_engines_to_stay_away(api, conn):
     before = conn.execute("SELECT count(*), max(last_seen) FROM job").fetchone()[:]
     r = api.get("/admin")
-    assert not re.search(r"<(form|button|input|script|a)\b", r.text)
+    # The one script allowed only marks this browser as Chandler's, for the flag button
+    # (HIR-519); it changes nothing on the server.
+    assert r.text.count(admin._FLAGGER_SCRIPT) == 1
+    assert not re.search(r"<(form|button|input|script|a)\b", r.text.replace(admin._FLAGGER_SCRIPT, ""))
     assert r.headers["x-robots-tag"] == "noindex, nofollow" and r.headers["cache-control"] == "no-store"
     assert 'name="robots" content="noindex, nofollow"' in r.text
     for method in ("post", "put", "patch", "delete"):
@@ -460,3 +463,18 @@ def test_the_login_check_refuses_a_matcher_line_it_cannot_read():
     unreadable = READ_ONLY_OPEN.replace("method GET HEAD", "header X-Thing yes")
     with pytest.raises(AssertionError, match="cannot read"):
         asks_for_password(unreadable, "/")
+
+
+# --- the flag button's sign-in (HIR-519) ----------------------------------------------------
+
+def test_loading_the_page_lets_this_browser_show_the_flag_button(api):
+    """The admin page is behind the password, so loading it is the sign-in the dashboard's
+    flag button waits for (web/src/flagger.js)."""
+    html = api.get("/admin").text
+    assert f'localStorage.setItem("{admin.FLAGGER_KEY}","1")' in html
+    assert "catch(e)" in html      # a browser that refuses storage still gets the page
+
+
+def test_the_page_and_the_dashboard_use_the_same_key():
+    js = (ROOT / "web" / "src" / "flagger.js").read_text()
+    assert f'export const FLAGGER_KEY = "{admin.FLAGGER_KEY}";' in js

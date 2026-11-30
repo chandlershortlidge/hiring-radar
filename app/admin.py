@@ -385,6 +385,13 @@ def _rows_table(rows: list[Row], first_column: str) -> str:
     return f"<div class=scroll><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>"
 
 
+# The dashboard shows its "doesn't belong here" button only in a browser where this page
+# has loaded (HIR-519, web/src/flagger.js): the site is open for reading, flagging is not,
+# and this page sits behind the web server's password, so loading it proves the sign-in.
+FLAGGER_KEY = "hiring-radar:flagger"   # web/src/flagger.js FLAGGER_KEY
+_FLAGGER_SCRIPT = f"<script>try{{localStorage.setItem({json.dumps(FLAGGER_KEY)},\"1\")}}catch(e){{}}</script>"
+
+
 def page(rows: list[Row], spending: list[Spend], now: str, model_costs: Costs | None = None) -> str:
     """The whole page as HTML. Pure; every value is escaped. `model_costs` left out leaves
     the model-cost section off."""
@@ -410,5 +417,5 @@ posting was last seen.</p>
 <div class=scroll><table><thead><tr><th>What</th><th>Used this month</th><th>Limit</th><th>Note</th></tr></thead>
 <tbody>{spend_rows}</tbody></table></div>
 {_costs_html(model_costs) if model_costs else ""}
-</main></body></html>
+</main>{_FLAGGER_SCRIPT}</body></html>
 """
