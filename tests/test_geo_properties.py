@@ -21,8 +21,8 @@ from hypothesis import example, given, strategies as st
 
 from app import geo
 
-# Countries outside the EU. The first group is the one app/geo.py names; the second is the
-# rest of the places remote postings tie themselves to.
+# Countries outside the EU. The first group is the one app/geo.py named before HIR-510; the
+# second is the rest of the places remote postings tie themselves to.
 NAMED = ("USA", "US", "U.S.", "United States", "Canada", "UK", "United Kingdom", "India",
          "LATAM", "North America", "Latin America")
 OTHERS = ("Australia", "Brazil", "Singapore", "Japan", "Mexico", "Israel", "Switzerland",
@@ -75,8 +75,6 @@ def test_a_title_tying_the_job_to_a_named_non_eu_country_is_never_remote_eu(titl
     assert not remote_eu(location, title, text)
 
 
-@pytest.mark.xfail(strict=True, reason="HIR-510: titles tying the job to a country app/geo.py "
-                   "does not list (Australia, Brazil, Switzerland...) keep the Remote (EU) tag")
 @given(tied_title(), st.sampled_from(NO_REGION_LOCATIONS), st.sampled_from(TEXTS))
 @example("AI Engineer - Remote - Australia", "Remote", "")
 def test_a_title_tying_the_job_to_any_non_eu_country_is_never_remote_eu(title, location, text):

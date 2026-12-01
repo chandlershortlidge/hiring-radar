@@ -337,6 +337,15 @@ def test_job_1826_is_not_remote_eu_and_is_not_collected():
     "Remote AI Engineer - U.S.",
     "AI Engineer, Remote (United States)",
     "LLM Engineer - Remote - India",
+    # HIR-510: any country or region outside the EU, not only the six above
+    "AI Engineer - Remote - Australia",
+    "AI Engineer (Brazil only)",
+    "ML Engineer - Remote, Singapore",
+    "AI Engineer (Switzerland only)",
+    "Data Scientist | Remote | Norway",
+    "LLM Engineer - Remote (New Zealand)",
+    "AI Engineer - Remote - APAC",
+    "AI Engineer, Remote - Türkiye",
 ])
 def test_a_title_restricted_to_a_non_eu_country_is_never_remote_eu(title):
     for location in ("Geldern; Remote (Germany)", "Remote (Germany)", "Remote", "Remote - Europe", None):
@@ -351,6 +360,9 @@ def test_a_title_restricted_to_a_non_eu_country_is_never_remote_eu(title):
     "AI Engineer, US Market",                     # customers, not where you may live
     "Join us as AI Engineer - Remote",            # "us" is not the US
     "AI Engineer - Remote - Indiana Jones Team",  # "India" only as a whole word
+    "AI Engineer - Remote (Europe or Switzerland)",  # HIR-510: names Europe too
+    "AI Engineer - Remote - Chad's Team",         # a first name, not the country
+    "AI Engineer - Remote, nz-based team",        # short forms in capitals only
 ])
 def test_other_titles_leave_the_location_rule_alone(title):
     assert place_of("Remote (Germany)", title, "jd") == REMOTE_EU
