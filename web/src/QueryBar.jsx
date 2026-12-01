@@ -38,8 +38,8 @@ export default function QueryBar({
   );
 
   // The home page's search box (HIR-474): the pickers as one group, View jobs beside them.
-  // Where the column is too narrow for both, View jobs drops to its own row, full width,
-  // rather than running under the chart beside the box.
+  // It keeps one shape whatever is picked (HIR-478): each picker is as wide as its longest
+  // choice, and the row never wraps; on a phone it stacks into three full-width rows.
   if (landing && !compare) {
     return (
       <div className="qbar landing">
@@ -47,7 +47,7 @@ export default function QueryBar({
           <div className="qb">
             <div className="qb-picks">
               {familyPick}
-              <CityPicker value={place} counts={counts} recent={recent} onPick={onPlace} onRequestCity={onRequestCity} />
+              <CityPicker value={place} counts={counts} recent={recent} onPick={onPlace} onRequestCity={onRequestCity} steady />
             </div>
             <button type="button" className="qb-go" onClick={onViewJobs}>View jobs →</button>
           </div>

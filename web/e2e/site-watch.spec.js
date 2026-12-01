@@ -159,6 +159,19 @@ test.describe("desktop width only", () => {
     if (chart.y < box.y + box.height && chart.y + chart.height > box.y) expect(box.x + box.width).toBeLessThanOrEqual(chart.x);
     expect(go.x + go.width).toBeLessThanOrEqual(box.x + box.width);
   });
+
+  // HIR-478: "Forward Deployed Engineer" once pushed View jobs onto a second row. Every job
+  // family leaves the box, and View jobs, exactly where they were.
+  test("the home search box keeps one shape whatever family is picked", async ({ page, problems }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/");
+    const shape = async () => JSON.stringify([await page.locator(".qbar.landing .qb").boundingBox(), await page.locator(".qb-go").boundingBox()]);
+    const first = await shape();
+    for (const f of await page.locator("#qb-family option").evaluateAll((os) => os.map((o) => o.value))) {
+      await page.locator("#qb-family").selectOption(f);
+      expect(await shape(), `family ${f || "all"}`).toBe(first);
+    }
+  });
 });
 
 test("the home page's compare link opens a comparison", async ({ page, problems }) => {

@@ -18,9 +18,13 @@ import { Search } from "./icons.jsx";
 // comparison (slugs or city names, whichever the caller has), and `variant="add"` draws it
 // in a lighter weight while keeping the height, border and caret. Everything else — search,
 // groups, counts, keyboard, ARIA — is shared, which is the point: there is one city list.
+//
+// `steady` (the home search box, HIR-478) keeps the button one width whatever is chosen:
+// every place name sits in the same grid cell as the shown one, invisible, so the button is
+// as wide as the longest name and a newly added city widens it by being in PLACES.
 export default function CityPicker({
   value, counts, recent, onPick, onRequestCity,
-  placeholder = "Pick a city", exclude = [], variant, disabled = false,
+  placeholder = "Pick a city", exclude = [], variant, disabled = false, steady = false,
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -81,7 +85,12 @@ export default function CityPicker({
       <button type="button" className={`qb-btn${variant ? ` ${variant}` : ""}`} disabled={disabled}
         aria-haspopup="listbox" aria-expanded={open}
         onClick={() => (open ? close() : setOpen(true))}>
-        {chosen ? chosen.name : placeholder}<span className="caret" aria-hidden="true">▾</span>
+        {steady ? (
+          <span className="qb-lbl">
+            <span>{chosen ? chosen.name : placeholder}</span>
+            {[placeholder, ...PLACES.map((p) => p.name), ALL_GERMANY.name].map((n) => <span key={n} className="qb-sizer" aria-hidden="true">{n}</span>)}
+          </span>
+        ) : (chosen ? chosen.name : placeholder)}<span className="caret" aria-hidden="true">▾</span>
       </button>
       {open && (
         <div className="pop" role="dialog" aria-label="Choose a city">
