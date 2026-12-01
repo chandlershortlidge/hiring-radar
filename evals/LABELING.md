@@ -39,6 +39,28 @@ Some taxonomy entries are broader than others (`cloud` over `aws`, `llms` over `
 This matches extraction rule 3 in `PRINCIPLES` (`app/extract.py`), deliberately: a Golden
 that silently adds parents would score the extractor against a rule it is not given.
 
+### A broad skill counts only when named
+
+Added 2026-11-30 (HIR-87, Chandler's decision). A skill is credited only when the posting
+names it, or names something that clearly is that skill: a listed spelling, a translation,
+a plain synonym. **A broad skill is never credited because the text implies it.**
+
+- **AI/ML means classic machine learning**, distinct from LLM work. It counts when the text
+  names machine learning, or AI and ML together ("AI/ML", "KI/ML", "AI and machine
+  learning", "Applied AI"). A bare "AI" or "KI" does not name it: "AI solutions",
+  "KI-Projekte", "knowledge of Artificial Intelligence" get no `ai-ml`. "Build LLM features"
+  is `llms`, not `ai-ml`.
+- **Software engineering** counts from "software engineering", "software development",
+  "Softwareentwicklung", "building software systems". Not from "coding", "programming",
+  "an engineering foundation", "software-related projects", or a job title in a
+  years-of-experience line ("3+ years as a software engineer").
+- **AI deployment** counts when the text names deploying, or bringing into production, an
+  AI or ML system ("deploying LLM applications", "brought them to production").
+
+Chandler, 16 Nov 2026: "A skill is credited only when the posting names it, or names
+something that clearly is that skill; a broad skill is never credited because it is
+implied." (`decisions/2026-11-30-hir-87-broad-skill-only-when-named.md`)
+
 ### A skill described in other words
 
 When a posting describes a skill in other words instead of naming it ("operating ML models
@@ -246,6 +268,29 @@ architects, customer engineers and implementation engineers are **not** forward 
 engineers; they are the adjacent, often sales-leaning roles, and are collected only when
 their title names AI or ML work like any other title. A title with the FDE words that also
 names another track ("Forward Deployed AI Engineer") is Forward Deployed Engineer.
+
+## Settling a disagreement: the five adjudication rules
+
+Added 2026-11-30 (HIR-87). When two labelers disagree on a skill, these five rules settle
+it, in this order. They were applied through the whole HIR-70 review queue and given to the
+judge model word for word. **They sit under this guide, not beside it:** where a rule and a
+section above disagree, the section above wins.
+
+1. A qualification bullet or sentence that names a skill counts, even if the phrase is
+   broad.
+2. A title or years-of-experience line does not: "experience *as* a software engineer" is a
+   seniority signal, not a skill; "experience *with* ML systems" is a skill.
+3. An API being consumed is not `apis`; calling a model's API is the `llms` criterion.
+   `apis` means building or designing APIs.
+4. Any required mention wins; `raw_text` quotes the determining mention.
+5. Responsibilities do not count unless the candidate is also asked for the skill, and a
+   broad or parent skill the text does not name is not added.
+
+The worked case (golden_037): the judge dropped six labels that sat in a "Current Tech
+Stack" list rather than a qualification bullet, on rules 1 and 4. The guide's tech-stack
+rule (rule 4 under "requirement") reaches a stack entry, so five of them stayed. Only `llms`
+was dropped, on other grounds: its quote "GenAI" came from "You are passionate about the
+potential of GenAI", which is neither a stack entry nor a skill demand.
 
 ## Verifying a label: the human spot-check
 

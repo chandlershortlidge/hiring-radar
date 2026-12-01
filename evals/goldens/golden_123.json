@@ -30,11 +30,6 @@
   "job_description": "AI Engineer (w|m|d)\n\nStandort(e): Frankfurt am Main, Mannheim, München, Stuttgart\nArt: Festanstellung, Vollzeit, Teilzeit und mobiles Arbeiten\n\nAuf der Suche nach einem Job, der dir echte Flexibilität ermög­licht und deine fachliche Excellence zu schätzen weiß, stellen wir dir folgende Stelle vor.\nBei bridgingIT steht der Mensch im Mittelpunkt und jetzt geht's um dich!\n\nDEINE Rolle\n\n- Du berätst und unterstützt bei der Umsetzung von Artificial Intelligence Projekten.\n- Du konzipierst und entwickelst maßgeschneiderte Lösungen unter Einsatz von LLMs, OCR-Technologien und Automatisierung.\n- Du evaluierst je nach Problemstellung die passenden Machine Learning Methoden und implementierst diese in die IT-Architektur des Kunden.\n- Du konsolidierst und strukturierst Daten aus unterschiedlichen Quellen und Formaten in geeignete Zielsysteme.\n- Du interpretierst und validierst deine Ergebnisse und bereitest diese visuell auf.\n- Die Präsentation und Diskussion deiner Resultate runden deine Aufgabe ab.\n\nDEINE Skills\n\n- Dein Studium in Data Science, Wirtschaftsinformatik, Mathematik, Physik oder Statistik hast du erfolgreich abgeschlossen und es bildet die Basis deiner mehrjährigen Berufserfahrung.\n- Du bringst praxiserprobte Programmierkenntnisse in Python und/oder R sowie SQL mit.\n- Du hast einschlägige Erfahrung im Umgang mit technologierelevanten Tools und Frameworks wie z.B. Tensorflow, Pytorch, Keras, LangChain, LlamaIndex, OpenAI, Spark und Scala.\n- Du hast Kenntnisse in LLMs, Embeddings, Retrieval Augmented Generation, Re-ranking, Guardrails, Clustering, Classification Models und Entity Extraction.\n- Mit KI-Konzepten und/oder Verfahren des maschinellen Lernens kennst du dich sehr gut aus.\n- Erfahrungen mit relevanten Cloud-Services wie Azure, AWS oder Google sind Teil deines Profils.\n- Du beherrschst Deutsch auf mind. C1 Niveau und kannst es erfolgreich im Berufsalltag einsetzen - Your German language proficiency is at least C1 level, and you are able to use it successfully in your daily work.\n\nDEINE Zukunft bei uns - mehr als nur Business!\n\nDie BridgingIT GmbH besteht seit 2008 und ist heute Teil der bridgingIT-Gruppe. An einem unserer 9 kunden­nahen Standorte in Deutschland bist du Teil einer herstellerunabhängigen und produktneutralen Technologie- und Unternehmensberatung. Gemeinsam setzen wir Digitalisierungsstrategien für Start-ups, den Mittelstand und Konzerne um. Unsere wertebasierte Organisation legt großen Wert auf menschliche Nähe, Vielfalt und Vertrauen. Bei uns findest du nicht nur Karriere- und Weiterbildungs­möglich­keiten, sondern auch Flexibilität und Familienfreundlichkeit. Werde Teil unserer 700-köpfigen Familie und gestalte deine Zukunft mit uns.\n\nDEINE Ansprechpartnerinnen\n\nHi, ich bin Annekatrin.\nAls Senior Recruiterin übernehme ich die Erstprüfung deiner Bewerbung.\nBei bridgingIT duzen wir uns. Darf dir also direkt das \"DU\" anbieten und freue mich auf deine Bewerbungs­unter­lagen oder deine Kontakt­auf­nahme. Schreib mir gerne an annekatrin.kempf@bridging-it.de\n\nHi, ich bin Luisa.\nBei Fragen rund um den Bewer­bungs­prozess bin ich für dich da.\nUnsere Unternehmenskultur ist von einem respektvollen Miteinander geprägt, sodass wir uns alle auf Augenhöhe begegnen. Freue mich schon dich kennenzulernen. Schreib mir gerne an luisa.schuhmacher@bridging-it.de\n\nDas bieten wir dir\n\n- 30 Tage Urlaub + die Option auf 10 weitere Urlaubstage im Jahr\n- Bis zu 183 Tage aus dem europäischen Ausland arbeiten\n- Mobility Package – (elektrischer) Firmenwagen, BahnCard oder Fahrrad Leasing\n- Mobiles Arbeiten\n- Flexible Arbeitszeiten\n- Vergünstigungen, wie Kindergartenzuschuss, Fitnesscenter, etc.\n- Professionelles Onboarding durch persönliches Mentoring\n- Lebensarbeitszeitkonto – Möglichkeit Urlaub oder Bonus anzusparen\n- Externe und interne Weiterbildungsmöglichkeiten und individuelle Coachings\n- Verschiedene Werteinitiativen, wie green&social, in denen du dich einbringen kannst\n\nWeitere Informationen zu den Benefits und zum Bewerbungsprozess findest du auf unserer [Karriereseite](https://www.bridging-it.de/karriere/das-bietet-bridgingit/?utm_campaign=rec-stepstone-stellenanzeigen&utm_source=stepstone.de&utm_medium=referral&utm_term=karriere-das-bietet-bridgingit&utm_creative_format=textlink&marketing_tactic=karriere)und in unseren [FAQs](https://www.bridging-it.de/karriere/faqs/?utm_campaign=rec-stepstone-stellenanzeigen&utm_source=stepstone.de&utm_medium=referral&utm_term=karriere-faqs&utm_creative_format=textlink&marketing_tactic=karriere).",
   "expected": [
     {
-      "skill_id": "ai-ml",
-      "requirement": "required",
-      "raw_text": "KI-Konzepten"
-    },
-    {
       "skill_id": "apache-spark",
       "requirement": "required",
       "raw_text": "Spark"
@@ -133,6 +128,19 @@
       "skill_id": "tensorflow",
       "requirement": "required",
       "raw_text": "Tensorflow"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "ai-ml",
+      "why": "names AI only, not machine learning: AI/ML means classic machine learning, not LLM work",
+      "was": {
+        "skill_id": "ai-ml",
+        "requirement": "required",
+        "raw_text": "KI-Konzepten"
+      }
     }
   ]
 }

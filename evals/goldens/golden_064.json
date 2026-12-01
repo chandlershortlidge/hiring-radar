@@ -39,11 +39,6 @@
       "raw_text": "AI development tools"
     },
     {
-      "skill_id": "ai-ml",
-      "requirement": "required",
-      "raw_text": "building AI-powered product features"
-    },
-    {
       "skill_id": "claude-code",
       "requirement": "required",
       "raw_text": "Claude Code",
@@ -124,6 +119,19 @@
       "skill_id": "workflow-automation",
       "requirement": "nice_to_have",
       "raw_text": "workflow automation"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "ai-ml",
+      "why": "names AI only, not machine learning: AI/ML means classic machine learning, not LLM work",
+      "was": {
+        "skill_id": "ai-ml",
+        "requirement": "required",
+        "raw_text": "building AI-powered product features"
+      }
     }
   ]
 }

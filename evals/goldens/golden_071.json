@@ -27,11 +27,6 @@
   "job_description": "Senior AI Engineer - Agentic Software Development (w/m/d)\n\n**Senior AI Engineer** für anspruchsvolle **KI-Lösungen** mit agentischem Ansatz gesucht. Mind. 5 Jahre Softwareentwicklung, davon 3 Jahre KI. Kenntnisse in **Python**, **TypeScript**, **Machine Learning** und **Deep Learning** erforderlich. On-Premises-Infrastruktur mit GPU-Clustern.",
   "expected": [
     {
-      "skill_id": "ai-ml",
-      "requirement": "required",
-      "raw_text": "3 Jahre KI"
-    },
-    {
       "skill_id": "deep-learning",
       "requirement": "required",
       "raw_text": "Deep Learning"
@@ -55,6 +50,19 @@
       "skill_id": "typescript",
       "requirement": "required",
       "raw_text": "TypeScript"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "ai-ml",
+      "why": "names AI only, not machine learning: AI/ML means classic machine learning, not LLM work",
+      "was": {
+        "skill_id": "ai-ml",
+        "requirement": "required",
+        "raw_text": "3 Jahre KI"
+      }
     }
   ]
 }

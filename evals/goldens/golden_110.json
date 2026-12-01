@@ -35,11 +35,6 @@
       "raw_text": "KI-Lösungen (Agenten"
     },
     {
-      "skill_id": "ai-ml",
-      "requirement": "required",
-      "raw_text": "Berufserfahrung in der Entwicklung, Umsetzung und im Betrieb von KI-Lösungen"
-    },
-    {
       "skill_id": "apis",
       "requirement": "required",
       "raw_text": "API-Integrationen"
@@ -78,6 +73,19 @@
       "skill_id": "rag",
       "requirement": "required",
       "raw_text": "RAG-Architekturen"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "ai-ml",
+      "why": "names AI only, not machine learning: AI/ML means classic machine learning, not LLM work",
+      "was": {
+        "skill_id": "ai-ml",
+        "requirement": "required",
+        "raw_text": "Berufserfahrung in der Entwicklung, Umsetzung und im Betrieb von KI-Lösungen"
+      }
     }
   ]
 }

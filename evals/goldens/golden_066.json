@@ -56,11 +56,19 @@
       "skill_id": "python",
       "requirement": "required",
       "raw_text": "Python"
-    },
+    }
+  ],
+  "relabeled": [
     {
+      "ticket": "HIR-87",
+      "change": "removed",
       "skill_id": "software-engineering",
-      "requirement": "required",
-      "raw_text": "Experience in software-related projects"
+      "why": "'software-related projects' does not name software engineering",
+      "was": {
+        "skill_id": "software-engineering",
+        "requirement": "required",
+        "raw_text": "Experience in software-related projects"
+      }
     }
   ]
 }

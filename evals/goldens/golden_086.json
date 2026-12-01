@@ -57,15 +57,23 @@
       "alternative_group": 1
     },
     {
-      "skill_id": "software-engineering",
-      "requirement": "required",
-      "raw_text": "3+ years as a software engineer"
-    },
-    {
       "skill_id": "typescript",
       "requirement": "required",
       "raw_text": "TypeScript",
       "alternative_group": 1
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "software-engineering",
+      "why": "a job title in a years-of-experience line is a seniority signal, not a skill",
+      "was": {
+        "skill_id": "software-engineering",
+        "requirement": "required",
+        "raw_text": "3+ years as a software engineer"
+      }
     }
   ]
 }

@@ -39,11 +39,6 @@
       "raw_text": "agentic systems"
     },
     {
-      "skill_id": "ai-ml",
-      "requirement": "required",
-      "raw_text": "AI model"
-    },
-    {
       "skill_id": "aws",
       "requirement": "nice_to_have",
       "raw_text": "cloud infrastructure on AWS, GCP, or Azure",
@@ -125,6 +120,19 @@
       "requirement": "required",
       "raw_text": "TypeScript",
       "alternative_group": 1
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "ai-ml",
+      "why": "names AI only, not machine learning: AI/ML means classic machine learning, not LLM work",
+      "was": {
+        "skill_id": "ai-ml",
+        "requirement": "required",
+        "raw_text": "AI model"
+      }
     }
   ]
 }

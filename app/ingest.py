@@ -27,7 +27,9 @@ portal is dropped as well, but only when it came from a country-wide source (HIR
 board sources are screened before the board is ever added, and a posting a person added by
 hand was chosen deliberately. A posting that links to a site known to publish fake
 postings is dropped whatever its source (HIR-441). A new job is labelled with its job family (family_of, from the title
-alone) as it is inserted.
+alone) as it is inserted. Every sighting written gets `link_mismatch` set when its link's
+address names a job that shares no word with the stored title (HIR-527): stored, marked
+for review, never dropped.
 
 Does NOT: call the model (see app/pipeline.py), fetch anything, or delete rows. It does
 not know where a posting came from either: the settings a hand-added posting is stored
@@ -51,6 +53,7 @@ the title, city and company counts mean what they always did); no row in `job` i
 
 import re
 import sqlite3
+import urllib.parse
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
@@ -206,6 +209,63 @@ def blocked_site(url: str | None, text: str | None = None) -> str | None:
     """The blocked site this link or posting text names, or None. Pure."""
     low = f"{url or ''}\n{text or ''}".lower()
     return next((site for site in BLOCKED_SITES if site in low), None)
+
+
+# A link that names a different job than the one stored (HIR-527). Job 1577, an AI
+# engineer role, was stored with a link to ".../job/plastics-process-engineer-arlington-vt";
+# job 2639, a software and AI role, with one to a security-staff job in Bonn. Most job
+# links carry the posting's title in their address, so an address whose words share none
+# with the stored title points somewhere else. The sighting is still stored, with
+# `job_source.link_mismatch` set, for a person to review (migration 032): the text was
+# read correctly, only the link is in doubt.
+#
+# Words that say nothing about which job it is are left out on both sides: the address's
+# own furniture (URL_WORDS) and, in the title, level and role words every posting shares
+# (GENERIC_TITLE_WORDS: "engineer" alone would match the plastics job above). An AI/ML term
+# on both sides counts as a match too, so "machine-learning-engineer" fits "AI Engineer".
+# An address with fewer than MIN_LINK_WORDS words is not judged: a board's numeric or
+# hashed link ("/acme/jobs/4567", "view?id=...") names no job at all.
+URL_WORDS = frozenset((
+    "www", "http", "https", "html", "htm", "php", "aspx", "jsp", "job", "jobs", "view", "viewjob",
+    "detail", "details", "jobdetail", "jobdetails", "jobsuche", "jobboerse", "posting", "postings",
+    "position", "positions", "career", "careers", "karriere", "stellenangebot", "stellenangebote",
+    "stelle", "stellen", "apply", "vacancy", "vacancies", "opening", "openings", "offer", "offers",
+    "listing", "listings", "external", "companies", "company", "search", "id", "en", "de", "us",
+    "uk", "gb", "inline", "rc", "ref", "gh", "jid"))
+GENERIC_TITLE_WORDS = frozenset((
+    "engineer", "engineers", "engineering", "developer", "developers", "entwickler", "entwicklerin",
+    "senior", "junior", "lead", "staff", "principal", "head", "mid", "level", "intern", "internship",
+    "working", "student", "werkstudent", "remote", "hybrid", "onsite", "full", "part", "time",
+    "fulltime", "parttime", "the", "and", "for", "with", "und", "of", "in", "at", "to", "or", "oder",
+    "mit", "im", "ii", "iii", "iv", "mwd", "mfd", "fmd", "mfx", "all", "gn", "new", "team"))
+MIN_LINK_WORDS = 3
+
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_SEPARATORS = re.compile(r"[\W_]+")
+
+
+def _words(text: str) -> list[str]:
+    """Lowercase letter-only words of two or more letters; a token with a digit is an id."""
+    return [w for w in _SEPARATORS.split(text.lower()) if len(w) >= 2 and w.isalpha()]
+
+
+def link_words(url: str | None) -> list[str]:
+    """The words in a link's address (its path, not the site's name) that could name a job,
+    in order. Pure."""
+    path = urllib.parse.unquote(urllib.parse.urlsplit(url or "").path)
+    return [w for w in _words(_UUID.sub(" ", path.lower())) if w not in URL_WORDS]
+
+
+def link_mismatch(url: str | None, title: str | None) -> bool:
+    """True when the link's address names a job and shares no word with this title. Pure."""
+    found = link_words(url)
+    if len(set(found)) < MIN_LINK_WORDS:
+        return False
+    stem = lambda w: w[:-1] if len(w) > 3 and w.endswith("s") else w  # noqa: E731
+    wanted = {stem(w) for w in _words(title or "") if w not in GENERIC_TITLE_WORDS}
+    if wanted & {stem(w) for w in found}:
+        return False
+    return not (DOMAIN_PATTERN.search(title or "") and DOMAIN_PATTERN.search(" ".join(found)))
 
 
 # The sources the agency screen applies to at ingest: the country-wide ones — the
@@ -469,10 +529,14 @@ def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
                 (job_id, p.source, p.source_job_id))}
             is_repost = (p.source in REPOST_SOURCES and fetched_ids is not None
                          and bool(other_ids) and not other_ids & fetched_ids)
+            # Judged against the stored job's title, not the sighting's own: a sighting
+            # merged into the wrong job carries a link to its own posting (HIR-527).
+            stored_title = conn.execute("SELECT title FROM job WHERE id=?", (job_id,)).fetchone()["title"]
             conn.execute(
-                "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen, posted_at)"
-                " VALUES (?,?,?,?,?,?,?,?)",
-                (job_id, p.source, p.source_job_id or None, p.url or None, found_via, when, when, p.posted_at))
+                "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen,"
+                " posted_at, link_mismatch) VALUES (?,?,?,?,?,?,?,?,?)",
+                (job_id, p.source, p.source_job_id or None, p.url or None, found_via, when, when, p.posted_at,
+                 int(link_mismatch(p.url, stored_title))))
             conn.execute("UPDATE job SET last_seen=max(last_seen, ?), first_seen=min(first_seen, ?) WHERE id=?",
                          (when, when, job_id))
             _add_places(conn, job_id, p)
@@ -488,9 +552,10 @@ def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
              family_of(p.title), when, when))
         job_id = cur.lastrowid
         conn.execute(
-            "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen, posted_at)"
-            " VALUES (?,?,?,?,?,?,?,?)",
-            (job_id, p.source, p.source_job_id or None, p.url or None, found_via, when, when, p.posted_at))
+            "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen,"
+            " posted_at, link_mismatch) VALUES (?,?,?,?,?,?,?,?,?)",
+            (job_id, p.source, p.source_job_id or None, p.url or None, found_via, when, when, p.posted_at,
+             int(link_mismatch(p.url, p.title))))
         _add_places(conn, job_id, p)
         if screenshot is not None:
             _insert_screenshot(conn, job_id, screenshot)

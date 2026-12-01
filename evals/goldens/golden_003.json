@@ -79,6 +79,11 @@
       "raw_text": "LiteLLM"
     },
     {
+      "skill_id": "llm-orchestration",
+      "requirement": "nice_to_have",
+      "raw_text": "related LLM orchestration tools"
+    },
+    {
       "skill_id": "llms",
       "requirement": "required",
       "raw_text": "Solid understanding of Large Language Models (LLMs) and their integration with external APIs or structured data"
@@ -123,6 +128,14 @@
       "skill_id": "vector-databases",
       "requirement": "nice_to_have",
       "raw_text": "semantic search technologies (vector databases, embeddings, RAG systems)"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "added",
+      "skill_id": "llm-orchestration",
+      "why": "the stack section names LLM orchestration; a stack-only tool is nice_to_have"
     }
   ]
 }

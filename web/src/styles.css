@@ -328,6 +328,7 @@ select.sel { padding-right: 28px; }
 .row.legacy .ti { color: var(--ink-2); }
 .row.open-row { background: var(--ground); box-shadow: inset 3px 0 0 var(--plum); border-bottom: 0; }
 .detail { background: var(--ground); box-shadow: inset 3px 0 0 var(--plum); border-bottom: 1px solid var(--line); padding: 4px 20px 20px; display: flex; flex-direction: column; gap: 16px; }
+.detail .link { border: 0; background: none; padding: 0; color: var(--plum); text-decoration: underline; }
 .detail .cols { display: flex; gap: 32px; flex-wrap: wrap; }
 .detail .col { display: flex; flex-direction: column; gap: 8px; flex: 1 1 320px; min-width: 0; }
 .detail .col.wide { flex-basis: 520px; }

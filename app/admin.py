@@ -7,7 +7,8 @@ state, read mode, postings stored, open now, waiting to be read, first and last 
 day, days collected, kinds of source, and for an incubating row how ready it is to go live.
 `spend` gives the month's model reading, JSearch requests and board searches, each next to
 its limit. `costs` gives what each model run actually cost, by day and kind of run, per
-posting by model, and per eval run (app/run_cost.py, HIR-449). `page` turns them into HTML; `incubating_section` turns the same rows into the
+posting by model, and per eval run (app/run_cost.py, HIR-449). `mcp_use` gives the MCP
+tools' calls, error rate and slowest call per day (app/mcp_usage.py, HIR-448). `page` turns them into HTML; `incubating_section` turns the same rows into the
 Monday summary's lines, so the page and the summary cannot print different numbers.
 
 Does NOT: change anything. There is no button and no write: switching a place or track to
@@ -30,7 +31,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
-from app import caretaker, poll, run_cost, scope
+from app import caretaker, mcp_usage, poll, run_cost, scope
 from app.ingest import family_of
 from app.launch_read import MAX_LAUNCH_COST_EUR
 from app.pipeline import pending_count
@@ -348,6 +349,34 @@ results were committed are here.</p>
 {_table(eval_head, evals) if c.evals else none}"""
 
 
+# --- MCP use (HIR-448) ---------------------------------------------------------------------
+
+MCP_DAYS = 14  # how far back the MCP use table goes
+
+
+def mcp_use(conn: sqlite3.Connection, now: str) -> list[mcp_usage.Day]:
+    """The MCP section's rows: calls per tool per day for the last MCP_DAYS days, newest
+    first. Empty on a database from before the usage log existed."""
+    try:
+        return mcp_usage.daily(conn, run_cost.days_before(now[:10], MCP_DAYS - 1), now[:10])
+    except sqlite3.OperationalError:
+        return []
+
+
+def _mcp_html(days: list[mcp_usage.Day]) -> str:
+    body = "".join(
+        f"<tr{' class=incubating' if d.crashes else ''}>" + _cell(d.day) + _cell(d.tool) + _cell(d.calls, "n")
+        + _cell(d.errors, "n") + _cell(f"{100 * d.error_rate:.0f}%", "n") + _cell(d.crashes, "n")
+        + _cell(f"{d.slowest_ms / 1000:.2f} s", "n") + "</tr>" for d in days)
+    head = (("Day", 0), ("Tool", 0), ("Calls", 1), ("Failed", 1), ("Error rate", 1), ("Crashed", 1),
+            ("Slowest call", 1))
+    return f"""<h2>MCP use, last {MCP_DAYS} days</h2>
+<p>Every call an assistant made to one of the tools at /mcp, per day and tool. "Failed" counts every call that
+returned an error; "Crashed" is the part where the tool itself broke rather than refusing a bad request (an unknown
+skill, a limit out of range), and its rows are highlighted. Nothing a person typed is kept.</p>
+{_table(head, body) if days else "<p>No tool calls in these days.</p>"}"""
+
+
 # --- the page -----------------------------------------------------------------------------
 
 _CSS = """
@@ -392,9 +421,10 @@ FLAGGER_KEY = "hiring-radar:flagger"   # web/src/flagger.js FLAGGER_KEY
 _FLAGGER_SCRIPT = f"<script>try{{localStorage.setItem({json.dumps(FLAGGER_KEY)},\"1\")}}catch(e){{}}</script>"
 
 
-def page(rows: list[Row], spending: list[Spend], now: str, model_costs: Costs | None = None) -> str:
+def page(rows: list[Row], spending: list[Spend], now: str, model_costs: Costs | None = None,
+         mcp_days: list[mcp_usage.Day] | None = None) -> str:
     """The whole page as HTML. Pure; every value is escaped. `model_costs` left out leaves
-    the model-cost section off."""
+    the model-cost section off; `mcp_days` left out (None) the MCP use section."""
     spend_rows = "".join("<tr>" + _cell(s.what) + _cell(s.used) + _cell(s.limit) + _cell(s.note, "wrap") + "</tr>"
                          for s in spending)
     return f"""<!doctype html>
@@ -417,5 +447,6 @@ posting was last seen.</p>
 <div class=scroll><table><thead><tr><th>What</th><th>Used this month</th><th>Limit</th><th>Note</th></tr></thead>
 <tbody>{spend_rows}</tbody></table></div>
 {_costs_html(model_costs) if model_costs else ""}
+{_mcp_html(mcp_days) if mcp_days is not None else ""}
 </main>{_FLAGGER_SCRIPT}</body></html>
 """
