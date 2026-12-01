@@ -20,7 +20,9 @@ Decided, for the duplicate check only (no stored company name changes):
   title for different jobs.
 - **Open jobs stored before this** are folded together by a one-off command, oldest job kept,
   the same way the blank-company repair merges (HIR-198). Running it on the live data deletes
-  the duplicate rows, which needs Chandler's go (deleting stored jobs is on his list).
+  the duplicate rows, so the senior agent decides it, and only with the dry-run list from a
+  copy of the live database and the listing of last night's backup in hand; nothing is
+  deleted before then.
 
 Not decided here: which name the kept job shows. When the board's copy was stored first, the
 kept job carries the board's name until the employer-name ticket (HIR-539) maps boards and
