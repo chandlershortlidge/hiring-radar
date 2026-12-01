@@ -10,6 +10,8 @@ the same check the dashboard's API uses, so a tool and the dashboard cannot disa
 
 Invariants: tools only read and never call a model (AGENTS.md "The MCP server"); one
 database connection per tool call, opened read-only so SQLite refuses any write (HIR-501);
+the one write is the server's usage log, one row per call with no arguments in it, on a
+connection of its own after the tool returns (`LoggedServer`, app/mcp_usage.py, HIR-448);
 the route is open, with no password, because the data is public job-market data
 (Chandler, 17 Nov, HIR-338), and the rate limit is the only gate.
 
@@ -25,6 +27,7 @@ the robot visitor calls it on the live site after every deploy and every morning
 the tool table in HIR-103.
 """
 
+import asyncio
 import difflib
 import json
 import math
@@ -44,7 +47,7 @@ from mcp.server.streamable_http_manager import HANDSHAKE_PROTOCOL_VERSIONS
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
-from app import db, fit, queries as q, scope
+from app import db, fit, langsmith_live, mcp_usage, queries as q, scope
 from app.geo import CITIES, REMOTE_EU
 from app.taxonomy import Taxonomy, load_added
 
@@ -102,20 +105,69 @@ find it in posting text."""
 def open_db(db_path: Path):
     """The connection every tool reads through, one per call, read-only at the database
     level (HIR-501): the tools are public and need no sign-in, so a write through them must
-    be refused by SQLite, not left to each tool's read-only hint."""
-    c = db.connect_readonly(db_path, same_thread=False)
+    be refused by SQLite, not left to each tool's read-only hint. The time it is open counts
+    as the call's database time in the usage log (HIR-448)."""
+    with mcp_usage.db_time():
+        c = db.connect_readonly(db_path, same_thread=False)
+        try:
+            yield c
+        finally:
+            c.close()
+
+
+class LoggedServer(MCPServer):
+    """The MCP server, with every tool call written to the usage log and traced in LangSmith
+    (HIR-448, app/mcp_usage.py). What is kept: when, which tool, worked or not and the kind
+    of error, how long, the database part of that, and which assistant. Never the
+    arguments, never an error's message: either can hold what a person typed.
+
+    The log is the server's own record, written on its own connection after the tool has
+    returned; the tool still only reads, through `open_db`. `usage_db` None logs nothing."""
+
+    def __init__(self, *args, usage_db: Path | None, now: Callable[[], str], **kwargs):
+        super().__init__(*args, **kwargs)
+        self.usage_db, self.now = usage_db, now
+
+    async def call_tool(self, name, arguments, context=None):
+        tool = name if self._tool_manager.get_tool(name) is not None else mcp_usage.UNKNOWN_TOOL
+        client = mcp_usage.client_of(_user_agent(context))
+        at, started, error = self.now(), time.perf_counter(), None
+        with mcp_usage.db_timer() as db_seconds, langsmith_live.mcp_call(tool, client) as trace:
+            try:
+                result = await super().call_tool(name, arguments, context)
+                if getattr(result, "is_error", False):
+                    error = mcp_usage.REFUSED
+                return result
+            except BaseException as e:
+                error = type(e).__name__
+                raise
+            finally:
+                ms, db_ms = 1000 * (time.perf_counter() - started), 1000 * db_seconds[0]
+                # The output checks of HIR-450 add what they changed here once they exist.
+                trace.finish({"ok": error is None, "error": error, "duration_ms": round(ms, 1),
+                              "db_ms": round(db_ms, 1), "output_checks": []})
+                if self.usage_db is not None:
+                    call = mcp_usage.Call(at, tool, error, ms, db_ms, client)
+                    await asyncio.to_thread(mcp_usage.record, self.usage_db, call)
+
+
+def _user_agent(context) -> str | None:
+    """The request's User-Agent, or None for a call with no HTTP request (a direct call)."""
     try:
-        yield c
-    finally:
-        c.close()
+        headers = context.headers if context is not None else None
+    except Exception:  # noqa: BLE001 - a context with no request behind it
+        return None
+    return headers.get("user-agent") if headers else None
 
 
 def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
                  skill_added: dict[str, str] | None = None) -> MCPServer:
     """The MCP server with every tool registered. `now` is injected so tests can fix the
     clock, exactly as the API's routes do; `skill_added` (the day each skill joined the
-    list, read only by rising_skills) likewise, defaulting to the recorded dates."""
-    server = MCPServer("hiring-radar", instructions=INSTRUCTIONS, version=VERSION)
+    list, read only by rising_skills) likewise, defaulting to the recorded dates. Every
+    tool call is written to the usage log in the same database (HIR-448)."""
+    server = LoggedServer("hiring-radar", instructions=INSTRUCTIONS, version=VERSION,
+                          usage_db=db_path, now=now)
     added = load_added() if skill_added is None else skill_added
 
     def connect():
