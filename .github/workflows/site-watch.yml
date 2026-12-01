@@ -101,12 +101,28 @@ jobs:
     needs: [plan, deploy]
     # After a deploy only if it succeeded; a failed deploy is already a red run of its own.
     if: always() && needs.plan.result == 'success' && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped')
+    permissions:
+      contents: read
+      actions: read # see which PR-screenshot runs are in progress (HIR-524)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     outputs:
       ok: ${{ steps.robot.outputs.ok }}
       good: ${{ steps.good.outputs.good }}
     steps:
+      # Wait while a PR-screenshot run is loading the live site (HIR-524): it made the site
+      # 3 to 10 times slower and the robot failed paths that were not broken, which rolled
+      # back a good release on 1 Dec. Up to 10 minutes, then the robot runs anyway. The
+      # script comes from this workflow's own commit, so a rolled-back version is covered too.
+      - uses: actions/checkout@v4
+        with:
+          path: .quiet
+          sparse-checkout: scripts/wait_for_quiet_site.py
+          sparse-checkout-cone-mode: false
+      - name: Wait for the screenshot jobs to leave the live site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .quiet/scripts/wait_for_quiet_site.py --repo "${{ github.repository }}"
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.plan.outputs.sha }}
@@ -143,11 +159,27 @@ jobs:
     name: Robot visitor on the rolled-back site
     needs: [robot, rollback]
     if: always() && needs.rollback.result == 'success'
+    permissions:
+      contents: read
+      actions: read # see which PR-screenshot runs are in progress (HIR-524)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     outputs:
       ok: ${{ steps.robot.outputs.ok }}
     steps:
+      # Wait while a PR-screenshot run is loading the live site (HIR-524): it made the site
+      # 3 to 10 times slower and the robot failed paths that were not broken, which rolled
+      # back a good release on 1 Dec. Up to 10 minutes, then the robot runs anyway. The
+      # script comes from this workflow's own commit, so a rolled-back version is covered too.
+      - uses: actions/checkout@v4
+        with:
+          path: .quiet
+          sparse-checkout: scripts/wait_for_quiet_site.py
+          sparse-checkout-cone-mode: false
+      - name: Wait for the screenshot jobs to leave the live site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .quiet/scripts/wait_for_quiet_site.py --repo "${{ github.repository }}"
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.robot.outputs.good }}
