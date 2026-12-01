@@ -31,6 +31,7 @@ place or belongs to an incubating track.
 """
 
 import sqlite3
+import statistics
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
@@ -463,6 +464,42 @@ def related_skills(conn: sqlite3.Connection, filters: Filters, now: str) -> dict
     return {"selected_count": selected_count, "total": total, "skills": top}
 
 
+def skill_salaries(conn: sqlite3.Connection, filters: Filters, now: str,
+                   skill_ids: list[str]) -> dict[str, dict]:
+    """The typical stated salary of the jobs behind each of `skill_ids` (HIR-557).
+
+    The jobs are the ones skill_frequency counts for a skill under the same filters, and,
+    when filters.skill_ids names skills, only those that list every one of them, as
+    related_skills counts them. Of those, only jobs stating a yearly US-dollar salary
+    count (SALARY_CURRENCY, SALARY_PERIOD): pay in another currency or per hour is never
+    put in the same median.
+
+    Returns {skill_id: {"median_salary_mid", "salary_n"}} for every id asked for:
+    salary_n is how many jobs the median is built on; median_salary_mid is the median of
+    each job's (min + max) / 2, rounded to a whole amount, or None when salary_n is below
+    MIN_SALARY_JOBS, as too few to say anything.
+    """
+    out = {sid: {"median_salary_mid": None, "salary_n": 0} for sid in skill_ids}
+    if not skill_ids:
+        return out
+    job_clause, job_params = job_set_clause(filters, now)
+    mention_clause, mention_params = _mention_clause(filters)
+    selected_clause, selected_params = _skills_clause(filters)
+    mids: dict[str, list[float]] = {}
+    for row in conn.execute(
+            f"SELECT DISTINCT m.skill_id, j.id, f.salary_min, f.salary_max FROM job j"
+            f" JOIN skill_mention m ON m.job_id = j.id JOIN job_facts f ON f.job_id = j.id"
+            f" WHERE {job_clause} AND {mention_clause} AND {selected_clause}"
+            f" AND m.skill_id IN ({_marks(skill_ids)})"
+            f" AND f.salary_min IS NOT NULL AND f.salary_currency = ? AND f.salary_period = ?",
+            job_params + mention_params + selected_params + list(skill_ids) + [SALARY_CURRENCY, SALARY_PERIOD]):
+        mids.setdefault(row["skill_id"], []).append((row["salary_min"] + row["salary_max"]) / 2)
+    for sid, values in mids.items():
+        out[sid] = {"median_salary_mid": round(statistics.median(values)) if len(values) >= MIN_SALARY_JOBS else None,
+                    "salary_n": len(values)}
+    return out
+
+
 def city_totals(conn: sqlite3.Connection, filters: Filters, now: str) -> dict[str, int]:
     """Jobs per city in the filtered set — the denominators for compare mode."""
     job_clause, job_params = job_set_clause(filters, now)
@@ -601,12 +638,33 @@ def _shown_city(city: str | None, places: list[str], include_incubating: bool) -
     return places[0] if places else None
 
 
+# A job's stated salary (HIR-557): the same stored value the opened job's Salary box shows
+# (app/job_facts.py, HIR-545), as written there: base pay, in the posting's own currency
+# and period. No row, or no salary in it, means the posting does not state pay.
+_SALARY_MAX = "(SELECT f.salary_max FROM job_facts f WHERE f.job_id = j.id)"
+
 SORTS = {
     "newest": "j.first_seen DESC, j.id DESC",
     "oldest": "j.first_seen ASC, j.id ASC",
     "reposts": "j.repost_count DESC, j.first_seen DESC",
     "company": "lower(j.company) ASC, j.first_seen DESC",
+    # Highest stated maximum first; jobs that state no pay last, newest first among them.
+    "salary": f"{_SALARY_MAX} IS NULL, {_SALARY_MAX} DESC, j.first_seen DESC, j.id DESC",
 }
+# The per-skill typical salary (HIR-557) counts only yearly US-dollar pay, so amounts in
+# different currencies or per hour are never put together, and needs this many jobs
+# stating such pay before it gives a figure.
+SALARY_CURRENCY, SALARY_PERIOD = "USD", "year"
+MIN_SALARY_JOBS = 5
+
+
+def _salary(row) -> dict | None:
+    """{min, max, currency, period} from a row or dict holding the job_facts salary
+    columns, or None when the posting states no pay."""
+    if row["salary_min"] is None:
+        return None
+    return {"min": row["salary_min"], "max": row["salary_max"],
+            "currency": row["salary_currency"], "period": row["salary_period"]}
 
 
 def _status(row, now: str, sources: list[dict]) -> str:
@@ -617,11 +675,16 @@ def _status(row, now: str, sources: list[dict]) -> str:
     return "open" if row["last_seen"] >= _days_ago(now, MANUAL_OPEN_DAYS) else "closed"
 
 
-def _job_list_clause(filters: Filters, now: str, include_incubating: bool = False) -> tuple[str, list]:
+def _job_list_clause(filters: Filters, now: str, include_incubating: bool = False,
+                     min_salary: int | None = None) -> tuple[str, list]:
     """WHERE fragment (over alias j) for the job list's jobs: the job set (legacy and short
     postings included, as the list shows them), every selected skill, the company/title
     words and the posting-text words. One clause for list_jobs and text_counts, so a
-    count and the page of jobs behind it cannot disagree."""
+    count and the page of jobs behind it cannot disagree.
+
+    min_salary (the MCP tools only, HIR-557; the dashboard has no such filter, so it is
+    not one of Filters): only jobs whose stated salary max is at least this, in the
+    job's own currency and period. A job that states no pay is left out."""
     job_clause, job_params = job_set_clause(filters, now, include_legacy=True, include_incubating=include_incubating)
     params = list(job_params)
     where = [job_clause]
@@ -637,10 +700,13 @@ def _job_list_clause(filters: Filters, now: str, include_incubating: bool = Fals
     if match:
         where.append(_FTS_CLAUSE)
         params.append(match)
+    if min_salary is not None:
+        where.append(f"{_SALARY_MAX} >= ?")
+        params.append(min_salary)
     return " AND ".join(where), params
 
 
-def text_counts(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
+def text_counts(conn: sqlite3.Connection, filters: Filters, now: str, min_salary: int | None = None) -> dict:
     """How many jobs match the job list's filters, in all, per place and per career track:
     the numbers behind "how many Berlin AI engineer jobs mention Claude?" (HIR-400).
 
@@ -653,7 +719,7 @@ def text_counts(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
     largest first, ties in the dashboard's place order or by name; places and tracks with
     no matching job are left out.
     """
-    where_sql, params = _job_list_clause(filters, now)
+    where_sql, params = _job_list_clause(filters, now, min_salary=min_salary)
     total = conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
     place_clause, place_params = _public_place("jpl.place")
     if filters.cities:
@@ -672,7 +738,8 @@ def text_counts(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
 
 
 def list_jobs(conn: sqlite3.Connection, filters: Filters, now: str, sort: str = "newest",
-              limit: int = 20, offset: int = 0, include_incubating: bool = False) -> dict:
+              limit: int = 20, offset: int = 0, include_incubating: bool = False,
+              min_salary: int | None = None) -> dict:
     """Find the jobs that match a set of filters, one page at a time.
 
     This is the dashboard's job list and the search_jobs tool's search: both call it,
@@ -686,12 +753,14 @@ def list_jobs(conn: sqlite3.Connection, filters: Filters, now: str, sort: str = 
         filters: which window of jobs, which skills, city, seniority and so on, and
             any words to find in the company, title or posting text.
         now: the current time, as an ISO string. A job is open or closed relative to it.
-        sort: "newest" (default), "oldest", "reposts" (most re-advertised first) or
-            "company". An unknown value falls back to "newest".
+        sort: "newest" (default), "oldest", "reposts" (most re-advertised first),
+            "company" or "salary" (highest stated salary maximum first, jobs that state
+            no pay last). An unknown value falls back to "newest".
         limit: how many jobs to return.
         offset: how many matching jobs to skip, to reach the next page.
         include_incubating: also return jobs from incubating places and tracks. Off for
             everything public; only tools behind the site turn it on (HIR-395).
+        min_salary: only jobs whose stated salary max is at least this (`_job_list_clause`).
 
     Returns:
         A dict with:
@@ -700,18 +769,21 @@ def list_jobs(conn: sqlite3.Connection, filters: Filters, now: str, sort: str = 
                 title, places, family, seniority, first_seen, last_seen, status
                 (open or closed), sources (where it was posted, with links),
                 required_skills and nice_skills (skill ids), skill_counts, and its
-                german, degree and production requirements, and read (False while
-                the model has not read the posting yet: then those are unknown).
+                german, degree and production requirements, read (False while
+                the model has not read the posting yet: then those are unknown), and
+                salary ({min, max, currency, period}, or None when the posting
+                states no pay).
             limit, offset: as passed in.
         When nothing matches, total is 0 and jobs is an empty list.
     """
-    where_sql, params = _job_list_clause(filters, now, include_incubating)
+    where_sql, params = _job_list_clause(filters, now, include_incubating, min_salary)
     total = conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
     order = SORTS.get(sort, SORTS["newest"])
     rows = conn.execute(
         f"SELECT j.id, j.company, j.title, j.city, j.family, j.seniority, j.seniority_basis, j.first_seen, j.last_seen,"
-        f" j.repost_count, j.extracted_version, length(j.description_text) AS text_len, j.german, j.degree, j.degree_requirement, j.degree_or_equivalent, j.production"
-        f" FROM job j WHERE {where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
+        f" j.repost_count, j.extracted_version, length(j.description_text) AS text_len, j.german, j.degree, j.degree_requirement, j.degree_or_equivalent, j.production,"
+        f" f.salary_min, f.salary_max, f.salary_currency, f.salary_period"
+        f" FROM job j LEFT JOIN job_facts f ON f.job_id = j.id WHERE {where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
         params + [limit, offset]).fetchall()
     job_ids = [row["id"] for row in rows]
     sources_by_job: dict[int, list] = {job_id: [] for job_id in job_ids}
@@ -737,6 +809,9 @@ def list_jobs(conn: sqlite3.Connection, filters: Filters, now: str, sort: str = 
     jobs = []
     for row in rows:
         job = dict(row)
+        job["salary"] = _salary(row)
+        for column in ("salary_min", "salary_max", "salary_currency", "salary_period"):
+            del job[column]
         job["places"] = places[row["id"]]
         job["city"] = _shown_city(job["city"], job["places"], include_incubating)
         # A job ingest stored that the model has not read yet: its skills and requirements
@@ -797,6 +872,7 @@ def job_detail(conn: sqlite3.Connection, job_id: int, now: str, include_incubati
     from app import geo, job_facts  # here, not on top: job_facts imports this module
     # The opened job's summary and plain facts (HIR-545); None until the facts reading ran.
     job["facts"] = job_facts.facts_for(conn, job_id)
+    job["salary"] = _salary(job["facts"]) if job["facts"] else None
     # Which set of fact boxes the page shows: salary for US places, language elsewhere.
     job["region"] = geo.REGION_OF.get(job["city"]) if job["city"] else None
     return job

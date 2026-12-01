@@ -57,7 +57,7 @@ PATH = "/mcp"
 # The version the server reports when a client connects, and the one its Server Card and its
 # MCP Registry entry state (app/discovery.py, HIR-480). Raise it with a change to the tools,
 # then publish the registry entry again (deploy/README.md).
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 # Every tool is read-only and only reads our own database.
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
@@ -232,6 +232,7 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         production: Production = "any",
         company_or_title: str = "",
         text: str = "",
+        min_salary: int | None = None,
         sort: Sort = "newest",
         limit: int = 20,
         offset: int = 0,
@@ -261,13 +262,23 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         - text: words that must appear in the posting text, for anything not on the
           skill list (e.g. "on-call", "visa sponsorship"). For how many jobs mention
           them per city and career track, use search_postings.
-        - sort: newest (default), oldest, reposts (most re-advertised first), company.
+        - min_salary: keep only jobs whose stated salary max is at least this amount, in
+          the job's own currency and period (so filter by a US city to compare dollars
+          per year). Jobs that state no pay are left out.
+        - sort: newest (default), oldest, reposts (most re-advertised first), company,
+          salary (highest stated salary max first, jobs that state no pay last).
         - limit: jobs per call, 1 to 50 (default 20); offset: skip that many, to page.
 
         Returns total (all matching jobs), and per job: id, company, title, places, family,
         seniority, first_seen / last_seen (dates we saw it), status (open or closed),
         url (the posting), required_skills and nice_to_have_skills, german, degree and
-        production requirements (null = not mentioned), and read.
+        production requirements (null = not mentioned), read, and salary.
+        salary is the base pay the employer states in the posting, {min, max, currency,
+        period} (currency USD, EUR, GBP or CHF; period year, month or hour), or null when
+        the posting states none; we never guess it. US postings usually state it, EU
+        postings almost never. A range can span several levels, so read it as the band the
+        employer is hiring across, not one person's pay. Company and level move pay far
+        more than any one skill.
         required_skills lists the job's requirements, one item each: a skill id, or a
         group of alternatives the posting accepts any one of ("AWS or Azure"), written as
         a list of ids, e.g. ["python", ["aws", "azure"]]. A job with no such group is a
@@ -281,11 +292,15 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
 
         Example: open Berlin AI engineer jobs that require RAG:
         search_jobs(skills=["rag"], city=["Berlin"], family=["ai-engineer"])
+        Example: the best-paid open San Francisco jobs:
+        search_jobs(city=["San Francisco"], sort="salary")
         """
         if not 1 <= limit <= MAX_JOBS:
             raise ToolError(f"limit must be between 1 and {MAX_JOBS}")
         if offset < 0:
             raise ToolError("offset must be 0 or more")
+        if min_salary is not None and min_salary < 0:
+            raise ToolError("min_salary must be 0 or more")
         try:
             f = q.make_filters(tax.skills, cities=city or (), seniorities=seniority or (),
                                families=family or (), requirement=requirement, window=window,
@@ -294,7 +309,7 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         except ValueError as e:
             raise ToolError(str(e)) from None
         with connect() as conn:
-            r = q.list_jobs(conn, f, now(), sort, limit, offset)
+            r = q.list_jobs(conn, f, now(), sort, limit, offset, min_salary=min_salary)
         return {"total": r["total"], "offset": offset, "jobs": [_job(j) for j in r["jobs"]]}
 
     @tool
@@ -310,6 +325,7 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         degree: Degree = "any",
         production: Production = "any",
         company_or_title: str = "",
+        min_salary: int | None = None,
         sort: Sort = "newest",
         limit: int = 20,
         offset: int = 0,
@@ -325,9 +341,9 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
           whole, so "Claude" does not find "Claudette", and punctuation splits words, so
           "C++" searches for "C".
         - skills, city, seniority, family, requirement, window, german, degree, production,
-          company_or_title, sort: the same filters as search_jobs, with the same values and
-          defaults. Every count below is over the jobs these filters keep; by default, only
-          open jobs.
+          company_or_title, min_salary, sort: the same filters as search_jobs, with the same
+          values and defaults. Every count below is over the jobs these filters keep; by
+          default, only open jobs.
         - limit: jobs listed, 0 to 50 (default 20); 0 returns only the counts. offset: skip
           that many, to page.
 
@@ -341,8 +357,9 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
           in total only. Places and tracks with no match are left out.
         - offset, and jobs: the matching jobs, in the same shape as search_jobs (id,
           company, title, places, family, seniority, first_seen, last_seen, status, url,
-          required_skills, nice_to_have_skills, german, degree, production, read);
-          required_skills writes a group of alternatives as a list of ids.
+          required_skills, nice_to_have_skills, german, degree, production, read, salary);
+          required_skills writes a group of alternatives as a list of ids. salary is the
+          stated base pay {min, max, currency, period}, or null when the posting states none.
           read is false for a posting the model has not read yet: its skills and
           requirements are unknown, not absent. Use get_job for a job's full text.
 
@@ -355,6 +372,8 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
             raise ToolError(f"limit must be between 0 and {MAX_JOBS}")
         if offset < 0:
             raise ToolError("offset must be 0 or more")
+        if min_salary is not None and min_salary < 0:
+            raise ToolError("min_salary must be 0 or more")
         try:
             f = q.make_filters(tax.skills, cities=city or (), seniorities=seniority or (),
                                families=family or (), requirement=requirement, window=window,
@@ -364,8 +383,8 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
             raise ToolError(str(e)) from None
         at = now()
         with connect() as conn:
-            counts = q.text_counts(conn, f, at)
-            jobs = q.list_jobs(conn, f, at, sort, limit, offset)["jobs"] if limit else []
+            counts = q.text_counts(conn, f, at, min_salary)
+            jobs = q.list_jobs(conn, f, at, sort, limit, offset, min_salary=min_salary)["jobs"] if limit else []
         return {**counts, "offset": offset, "jobs": [_job(j) for j in jobs]}
 
     @tool
@@ -380,7 +399,7 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         we saw it), status (open or closed), url (the posting), required_skills,
         nice_to_have_skills, german, degree and production requirements
         (null = not mentioned), description_text (the full posting text, which
-        search_jobs leaves out), and read. read is false for a posting we stored but the
+        search_jobs leaves out), read, and salary. read is false for a posting we stored but the
         model has not read yet, usually one first seen today: its skills, seniority,
         german, degree and production are then unknown, not absent; ask again later.
 
@@ -390,6 +409,13 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         so the group is one requirement, met by any member. ["python", ["aws", "azure"]]
         is two requirements: Python, and AWS or Azure. A job with no group is a plain list
         of ids. nice_to_have_skills is a plain list of skill ids.
+
+        salary is the base pay the employer states in the posting, {min, max, currency,
+        period} (currency USD, EUR, GBP or CHF; period year, month or hour), or null when
+        the posting states none; we never guess it. US postings usually state it, EU
+        postings almost never. A range can span several levels, so read it as the band the
+        employer is hiring across, not one person's pay. Company and level move pay far
+        more than any one skill.
 
         Example: the details of job 42:
         get_job(job_id=42)
@@ -412,7 +438,8 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
             "german": detail["german"], "production": detail["production"], "read": detail["read"],
             "degree": None if detail["degree"] is None else {
                 "level": detail["degree"], "requirement": detail["degree_requirement"],
-                "or_equivalent_experience": detail["degree_or_equivalent"]}, "description_text": detail["description_text"]
+                "or_equivalent_experience": detail["degree_or_equivalent"]},
+            "salary": detail["salary"], "description_text": detail["description_text"]
         }
 
     @tool
@@ -451,6 +478,13 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         skills, most asked-for first. Per skill: skill_id, count (jobs asking for it) and
         pct (count as a percent of total). total counts every matching job, not just the
         jobs behind the 50 skills listed. For the split by city, call once per city.
+        Per skill also: salary_n, how many of its jobs state a yearly salary in US
+        dollars, and median_salary_mid, the median over those jobs of the middle of each
+        stated range ((min + max) / 2), in US dollars a year; null when salary_n is below
+        5, as too few. Pay in other currencies or per hour is not counted,
+        so outside US places it is usually null. It is base pay as employers state it; a
+        range can span several levels, and company and level move pay far more than any one
+        skill, so read a gap between two skills as a hint, not as what learning one is worth.
 
         Example: what open Berlin AI engineer jobs ask for most:
         skill_demand(city=["Berlin"], family=["ai-engineer"])
@@ -461,11 +495,15 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
                                         german=german, degree=degree, production=production)
         except ValueError as e:
             raise ToolError(str(e)) from None
+        at = now()
         with connect() as conn:
-            demand = q.skill_frequency(conn, f, now())
-        for skill in demand["skills"]:
+            demand = q.skill_frequency(conn, f, at)
+            top = demand["skills"][:MAX_SKILLS_TO_RETURN]
+            pay = q.skill_salaries(conn, f, at, [s["skill_id"] for s in top])
+        for skill in top:
             skill.pop("by_city")
-        return {"total": demand["total"], "skills": demand["skills"][:MAX_SKILLS_TO_RETURN]}
+            skill.update(pay[skill["skill_id"]])
+        return {"total": demand["total"], "skills": top}
 
     @tool
     def related_skills(
@@ -505,6 +543,9 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         A skill listed by fewer than 5 of the selected jobs is left out, as too few to
         trust. So skills can be an empty list even when selected_count is above zero: the
         sample is too small. Drop a filter or a skill to widen it.
+        - salary_n and median_salary_mid: as in skill_demand, over the count jobs (the
+          selected jobs that list this skill): how many state a yearly US-dollar salary,
+          and the median middle of their ranges; null when salary_n is below 5.
 
         Example: what Berlin jobs that require RAG also ask for:
         related_skills(skills=["rag"], city=["Berlin"])
@@ -518,8 +559,13 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
                                skill_ids=skill_ids(skills))
         except ValueError as e:
             raise ToolError(str(e)) from None
+        at = now()
         with connect() as conn:
-            return q.related_skills(conn, f, now())
+            related = q.related_skills(conn, f, at)
+            pay = q.skill_salaries(conn, f, at, [s["skill_id"] for s in related["skills"]])
+        for skill in related["skills"]:
+            skill.update(pay[skill["skill_id"]])
+        return related
 
     @tool
     def rising_skills(
@@ -642,7 +688,9 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         Returns ranked (how many jobs were ranked, before limit), not_read_yet (how many
         jobs the filters kept that were left out because the model has not read them yet;
         call again later to rank them) and per job, best fit first: id, company, title, places, url (the posting), first_seen, score,
-        rank_score, covered, total, few_skills_listed, missing_required and gated_by.
+        rank_score, covered, total, few_skills_listed, missing_required, gated_by and
+        salary: the stated base pay {min, max, currency, period}, or null when the posting
+        states none. Pay never changes the order.
         Use get_job for a job's full text.
 
         Example: the best-fitting Berlin jobs for a mid-level Python, RAG and LangChain
@@ -707,6 +755,7 @@ def _match(j: dict, f: dict, profile: dict) -> dict:
         "url": next((s["url"] for s in j["sources"] if s["url"]), None), "first_seen": j["first_seen"][:10],
         "score": f["score"], "rank_score": f["rank_score"], "covered": f["covered"], "total": f["total"],
         "few_skills_listed": f["thin"], "missing_required": f["missing"], "gated_by": fit.gates(profile, j),
+        "salary": j["salary"],
     }
 
 
@@ -722,7 +771,7 @@ def _job(j: dict) -> dict:
         "degree": None if j["degree"] is None else {
             "level": j["degree"], "requirement": j["degree_requirement"],
             "or_equivalent_experience": j["degree_or_equivalent"]},
-        "read": j["read"],
+        "read": j["read"], "salary": j["salary"],
     }
 
 
