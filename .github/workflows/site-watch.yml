@@ -13,6 +13,13 @@ name: Site watch
 #                   workflow, so a second merge waits until this one is watched.
 #   every morning   after the 07:00 Berlin collection. A failure files a ticket; nothing is
 #                   rolled back, because the code did not change — the data did.
+#
+# Each version of the site is checked with the robot's paths from that same version
+# (HIR-523): the robot after a deploy uses the deployed commit's, the robot on a
+# rolled-back site uses the rollback target's, and the morning run uses the `site-good`
+# commit's, which is what is live (the last version the robot passed, or the one a rollback
+# put back). On 30 Nov the robot looked for the new Connect Claude button on the version a
+# rollback had put back, which never had one, and reported it broken there twice.
 #   by hand         "Run workflow". Leave `deploy_sha` empty to just check the live site.
 #                   Give it a commit to run the drill from the ticket's "Done when": that
 #                   commit is deployed, watched and rolled back exactly like a release.
@@ -63,13 +70,17 @@ jobs:
           CALL_SHA: ${{ inputs.sha }}
           DRILL_SHA: ${{ github.event.inputs.deploy_sha }}
           EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           if [ "$EVENT" = workflow_dispatch ] && [ -n "$DRILL_SHA" ]; then
             mode=deploy; sha=$DRILL_SHA
           elif [ "$CALL_MODE" = deploy ]; then
             mode=deploy; sha=$CALL_SHA
           else
-            mode=morning; sha=$GITHUB_SHA
+            # What is live, not the newest commit on main: main can be ahead of a rollback.
+            mode=morning
+            sha=$(gh api "repos/$REPO/commits/site-good" --jq .sha 2>/dev/null) || sha=$GITHUB_SHA
           fi
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::not a full commit sha: $sha"; exit 1; }
           echo "mode=$mode" >> "$GITHUB_OUTPUT"; echo "sha=$sha" >> "$GITHUB_OUTPUT"
@@ -98,6 +109,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.plan.outputs.sha }}
           fetch-depth: 0
       - id: robot
         uses: ./.github/actions/robot-visitor
@@ -129,7 +141,7 @@ jobs:
 
   recheck:
     name: Robot visitor on the rolled-back site
-    needs: rollback
+    needs: [robot, rollback]
     if: always() && needs.rollback.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -137,6 +149,8 @@ jobs:
       ok: ${{ steps.robot.outputs.ok }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.robot.outputs.good }}
       - id: robot
         uses: ./.github/actions/robot-visitor
         with:

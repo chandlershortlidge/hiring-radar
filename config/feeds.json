@@ -141,6 +141,12 @@
     {"type": "ashby", "enabled": true, "token": "applied", "company": "applied"},
     {"type": "ashby", "enabled": true, "token": "wayve", "company": "wayve"},
     {"type": "ashby", "enabled": true, "token": "etched", "company": "etched"},
-    {"type": "ashby", "enabled": true, "token": "elevenlabs", "company": "ElevenLabs"}
+    {"type": "ashby", "enabled": true, "token": "elevenlabs", "company": "ElevenLabs"},
+    {"type": "greenhouse", "enabled": true, "token": "enmacc", "company": "enmacc"},
+    {"type": "greenhouse", "enabled": true, "token": "capgeminideutschlandgmbh", "company": "Capgemini Invent"},
+    {"type": "greenhouse", "enabled": true, "token": "tripledotstudios", "company": "Tripledot Studios"},
+    {"type": "greenhouse", "enabled": true, "token": "dept", "company": "DEPT"},
+    {"type": "ashby", "enabled": true, "token": "kayak", "company": "KAYAK"},
+    {"type": "greenhouse", "enabled": true, "token": "nice", "company": "NiCE"}
   ]
 }

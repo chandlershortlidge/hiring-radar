@@ -1,0 +1,163 @@
+"""Rules placing a posting must keep for every input (HIR-494).
+
+Remote (EU) is the place a Berlin resident can work from without moving. Its bugs came
+one variant at a time, each fixed with an example: an aggregator stamped "(remote,
+Germany)" onto foreign locations (HIR-98, HIR-111), "Remote within the United States" in
+the text slipped past (HIR-109), a US-only job filed under a German town kept the tag
+because only its title said "USA" (HIR-455), and a London job with required office days
+is tagged too (HIR-443, open). These state the rule all of them broke, for any title and
+location Hypothesis builds from the pieces real postings use.
+
+A posting tied to a country is one whose title or location pairs that country with a
+remote word or "only" ("Remote - Canada", "(UK only)"). A title naming a country with no
+such word ("AI Engineer, US Market") says who the customers are, not where the engineer
+lives, and is left out by design (app/geo.py `title_restricts_to_non_eu`). So is a
+posting that also names an EU-wide region or Germany ("Remote (US, Germany)"): that one is
+EU-remote (HIR-325).
+"""
+
+import pytest
+from hypothesis import example, given, strategies as st
+
+from app import geo
+
+# Countries outside the EU. The first group is the one app/geo.py named before HIR-510; the
+# second is the rest of the places remote postings tie themselves to.
+NAMED = ("USA", "US", "U.S.", "United States", "Canada", "UK", "United Kingdom", "India",
+         "LATAM", "North America", "Latin America")
+OTHERS = ("Australia", "Brazil", "Singapore", "Japan", "Mexico", "Israel", "Switzerland",
+          "Argentina", "South Africa", "New Zealand", "Turkey", "Philippines")
+
+ROLES = ("AI Engineer", "Senior ML Engineer", "Data Scientist", "LLM Engineer (m/f/d)")
+SEP = (" - ", " – ", ", ", " | ", " (", " / ")
+REMOTE_WORDS = ("Remote", "remote", "Fully Remote", "Work from home")
+NO_REGION_LOCATIONS = ("", "Remote", "Anywhere", "Remote, Anywhere", "Worldwide", "Remote (EU)",
+                       "Germany (remote)", "Remote - EMEA", "Leipzig, Germany (remote)")
+CITIES = ("Berlin", "San Francisco, CA", "London, UK", "New York, NY", "Munich, Germany")
+TEXTS = ("", "We build agents.", "Fully remote team.", "Remote-first company in Berlin.")
+
+country = st.sampled_from(NAMED + OTHERS)
+named_country = st.sampled_from(NAMED)
+
+
+@st.composite
+def tied_title(draw, countries=country) -> str:
+    """A title that ties the job to one non-EU country: "AI Engineer - Remote - Canada",
+    "AI Engineer (UK only)", "Remote, USA - AI Engineer"."""
+    role, c = draw(st.sampled_from(ROLES)), draw(countries)
+    shape = draw(st.sampled_from(("remote-country", "country-remote", "only", "front")))
+    if shape == "remote-country":
+        return f"{role}{draw(st.sampled_from(SEP))}{draw(st.sampled_from(REMOTE_WORDS))}" \
+               f"{draw(st.sampled_from(SEP))}{c}"
+    if shape == "country-remote":
+        return f"{role}{draw(st.sampled_from(SEP))}{c}{draw(st.sampled_from(SEP))}Remote"
+    if shape == "only":
+        return f"{role} ({c} only)"
+    return f"Remote, {c} - {role}"
+
+
+@st.composite
+def tied_location(draw) -> str:
+    """A location that ties a remote job to one non-EU country: "Remote - Canada",
+    "Canada (Remote)", "Remote; United States"."""
+    c, r = draw(country), draw(st.sampled_from(REMOTE_WORDS))
+    return draw(st.sampled_from((f"{r} - {c}", f"{r}, {c}", f"{c} ({r})", f"{r} ({c})",
+                                 f"{c}, {r}", f"{r}; {c}", f"{r} / {c}", f"{c} | {r}")))
+
+
+def remote_eu(location, title, text) -> bool:
+    return geo.REMOTE_EU in geo.places_of(location, title, text)
+
+
+@given(tied_title(named_country), st.sampled_from(NO_REGION_LOCATIONS + CITIES), st.sampled_from(TEXTS))
+@example("Fullstack Engineer - Remote - USA", "Remote", "")   # HIR-455, job 1826's shape
+def test_a_title_tying_the_job_to_a_named_non_eu_country_is_never_remote_eu(title, location, text):
+    assert not remote_eu(location, title, text)
+
+
+@given(tied_title(), st.sampled_from(NO_REGION_LOCATIONS), st.sampled_from(TEXTS))
+@example("AI Engineer - Remote - Australia", "Remote", "")
+def test_a_title_tying_the_job_to_any_non_eu_country_is_never_remote_eu(title, location, text):
+    assert not remote_eu(location, title, text)
+
+
+@pytest.mark.xfail(strict=True, reason="HIR-511: a location written as two parts, 'Remote; "
+                   "United States' or 'Canada | Remote', is read as remote with no region")
+@given(tied_location(), st.sampled_from(("",) + ROLES), st.sampled_from(TEXTS))
+@example("Remote; United States", "AI Engineer", "")
+def test_a_location_tying_the_job_to_a_non_eu_country_is_never_remote_eu(location, title, text):
+    assert not remote_eu(location, title, text)
+
+
+OFFICE_DAYS = ("You will work from our London office at least three days a week.",
+               "Hybrid: 2 days per week in the office.",
+               "This is a hybrid role with 3 office days a week in Berlin.",
+               "We expect you on-site four days a week.")
+
+
+@pytest.mark.xfail(strict=True, reason="HIR-443: required office days are not read, so a "
+                   "hybrid job keeps the Remote (EU) tag")
+@given(st.sampled_from(("Remote", "Remote (EU)", "Remote - EMEA", "")),
+       st.sampled_from(ROLES), st.sampled_from(OFFICE_DAYS))
+@example("Remote", "Applied AI Engineer", OFFICE_DAYS[0])   # job 1327's shape
+def test_a_job_that_requires_office_days_is_never_remote_eu(location, title, text):
+    assert not remote_eu(location, title, text)
+
+
+location_text = st.one_of(
+    st.text(max_size=40),
+    st.lists(st.sampled_from(CITIES + NO_REGION_LOCATIONS + ("Hybrid", "Canada", "Ontario")),
+             max_size=3).map("; ".join))
+
+
+@given(location_text, st.one_of(st.just(""), st.sampled_from(ROLES), st.text(max_size=30)),
+       st.sampled_from(TEXTS))
+def test_place_of_is_the_first_place_and_a_named_city_beats_remote(location, title, text):
+    """`job.city` is the first place a posting names (HIR-289), and a tracked city in the
+    location always wins over remote: "Berlin or remote" is Berlin."""
+    places = geo.places_of(location, title, text)
+    assert geo.place_of(location, title, text) == (places[0] if places else None)
+    assert len(places) == len(set(places))
+    if geo.city_of(location):
+        assert geo.REMOTE_EU not in places
+
+
+GERMAN_TOWNS = ("Leipzig", "Köln", "Stuttgart", "Dresden", "Bonn", "Karlsruhe", "Kiel", "Jena")
+
+
+@given(st.sampled_from(GERMAN_TOWNS), st.sampled_from(REMOTE_WORDS + ("Home Office", "homeoffice")),
+       st.sampled_from(("{t}, Germany ({r})", "{r} - {t}, Deutschland", "{r} (Germany)", "{t}, DE; {r}, Germany")),
+       st.sampled_from(("",) + ROLES))
+def test_a_remote_posting_in_germany_is_remote_eu_wherever_the_town(town, remote, shape, title):
+    """Work-from-home postings at German towns we do not track were dropped (HIR-102): a
+    remote job anywhere in Germany is one a Berlin resident can take."""
+    assert remote_eu(shape.format(t=town, r=remote), title, "")
+
+
+countries = st.lists(st.sampled_from(NAMED + OTHERS + ("France", "Spain", "Germany", "Poland")),
+                     min_size=1, max_size=4, unique=True)
+
+
+@given(countries, st.sampled_from((", ", "; ", " | ", " / ")))
+def test_marking_a_posting_remote_never_invents_a_region(names, sep):
+    """A board's own remote flag turns the location into "Remote (...)" (HIR-325). That must
+    never add a region the posting did not name: "(remote, Germany)" stamped onto foreign
+    locations made them EU-remote (HIR-98, HIR-111)."""
+    raw = sep.join(names)
+    marked = geo.remote_location(raw)
+    assert geo.names_eu_region(marked) == geo.names_eu_region(raw)
+    if geo.city_of(raw) is None:
+        assert remote_eu(marked, "AI Engineer", "") == geo.names_eu_region(raw)
+
+
+TRACKED = tuple(c for c in geo.CITIES if c in geo.ACTIVE_CITIES)
+
+
+@given(st.lists(st.sampled_from(TRACKED), min_size=1, max_size=4, unique=True),
+       st.sampled_from(("; ", " | ", " · ", ", ", " or ", " / ")),
+       st.sampled_from(("", " (Hybrid)", ", Germany", " - Office")))
+def test_a_posting_for_several_cities_counts_in_each(cities, sep, tail):
+    """Jobs posted for several cities at once were read with one city or none (HIR-268,
+    HIR-289): every tracked city the location names is one of the posting's places."""
+    location = sep.join(c + tail for c in cities)
+    assert set(geo.places_of(location, "AI Engineer", "")) == set(cities)

@@ -8,7 +8,7 @@ import { Person, Radar } from "./icons.jsx";
 import QueryBar from "./QueryBar.jsx";
 import HomeGrid from "./HomeGrid.jsx";
 import { HeroChart, Tagline, heroFacts, heroPlace } from "./HomeHero.jsx";
-import { ConnectPill, ConnectStrip } from "./ConnectClaude.jsx";
+import { ConnectPage, ConnectPill, ConnectStrip } from "./ConnectClaude.jsx";
 import FilterPills from "./FilterPills.jsx";
 import SkillChart, { ChartStatus } from "./SkillChart.jsx";
 import CompareChart from "./CompareChart.jsx";
@@ -39,6 +39,10 @@ function rememberedMarket() {
   return last && placeBySlug(last.place) ? { ...HOME, view: "city", place: last.place, family: last.family } : HOME;
 }
 
+// A job's page and the connect page open over a market without being one: closing them
+// returns to the market you came from.
+const overMarket = (r) => r.view === "job" || r.view === "connect";
+
 export default function App() {
   const [filters, setFilters] = useState(DEFAULT);
   const [stats, setStats] = useState(null);
@@ -63,11 +67,12 @@ export default function App() {
     if (m.view !== "home") window.history.replaceState(null, "", pathFor(m));
     return m;
   });
-  const [market, setMarket] = useState(() => (route.view === "job" ? rememberedMarket() : route));
+  const [market, setMarket] = useState(() => (overMarket(route) ? rememberedMarket() : route));
   const pageJob = route.view === "job" ? route.jobId : null;
+  const pageConnect = route.view === "connect";
 
   useEffect(() => {
-    const onPop = () => { const r = parsePath(); setRoute(r); if (r.view !== "job") setMarket(r); };
+    const onPop = () => { const r = parsePath(); setRoute(r); if (!overMarket(r)) setMarket(r); };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
@@ -80,6 +85,7 @@ export default function App() {
     window.scrollTo(0, 0);
   };
   const openPage = (id) => { const r = { ...HOME, view: "job", jobId: id }; window.history.pushState(null, "", pathFor(r)); setRoute(r); window.scrollTo(0, 0); };
+  const openConnect = () => { const r = { ...HOME, view: "connect" }; window.history.pushState(null, "", pathFor(r)); setRoute(r); window.scrollTo(0, 0); };
   const closePage = () => { window.history.pushState(null, "", pathFor(market)); setRoute(market); };
 
   // The address bar owns city, family and compare mode; the rest of the filters are the
@@ -238,6 +244,11 @@ export default function App() {
   const chartName = filters.compare
     ? `Skills asked for in ${compareCities.join(" vs ")}, ${market.family ? familyLabel(market.family) : "AI & data roles"}`
     : `Skills asked for in ${placeName || "every market"}${market.family ? `, ${familyLabel(market.family)}` : ""}`;
+  // The chart's visible heading (Chandler, 30 Nov: "where we had the wording before, we
+  // should put the city name"): just the place, where the old question heading stood.
+  // Read from the address (market.view), not the chart's filters: on a comparison link the
+  // filters only switch to compare after first paint, so the heading would flash wrong.
+  const chartHeading = market.view === "compare" ? market.cities.join(" vs ") : placeName || "Every market";
   const chartNote = (filters.compare
     ? `Share of each city's ${winLabel || "tracked"} jobs listing the skill ${reqLabel}`
     : ["Share of the", skills?.total ?? "…", winLabel, `jobs in ${cityLabel} that list each skill ${reqLabel}`].filter(Boolean).join(" "))
@@ -270,12 +281,11 @@ export default function App() {
           <button type="button" className={`pill${profile ? " on" : ""}`} onClick={() => setDrawer("profile")} aria-label="Your profile">
             <Person /><span className="lbl">{profile ? `${profile.skills.length} skills in your profile` : "Set up your profile"}</span>
           </button>
-          {/* Not a button: there is nothing to connect to yet (ConnectClaude.jsx). */}
-          <ConnectPill />
+          <ConnectPill onOpen={openConnect} />
         </div>
       </div><div className="brand-rule" aria-hidden="true" /></header>
 
-      {pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} /></Panel> : <>
+      {pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} /></Panel> : <>
 
       {/* Home (HIR-285, HIR-474): the tagline and the search box on the left, the lead
           market's chart on the right. On a city page the same pickers are a band of their own. */}
@@ -290,7 +300,7 @@ export default function App() {
               <HeroChart place={lead} family={market.family} top={hero.top} open={hero.open} loading={!skills && !skillsFailed} onOpen={goPlace} />
             </Panel>
           </div></section>
-          <div className="mcp-wrap"><ConnectStrip /></div>
+          <div className="mcp-wrap"><ConnectStrip onOpen={openConnect} /></div>
         </>
       ) : queryBar}
 
@@ -312,11 +322,11 @@ export default function App() {
             columns stack, below 1100px. A comparison keeps one column: its chart needs
             the width for a column per city. */}
         <div className="stack lead">
-        {/* No heading or explanation above the chart (HIR-477): it starts with its filters,
-            and what the bars measure is said once, under them. The page's one <h1> is
-            hidden, for screen readers, and says the same as the section's name. */}
+        {/* Above the chart only the place's name (Chandler, 30 Nov; HIR-477 had taken the
+            question heading and its explanation away). What the bars measure is said once,
+            under them; the section's name keeps the full description for screen readers. */}
         <Panel label="The chart"><section className="card chart" aria-label={chartName}>
-          <h1 id="chart-title" className="sr">{chartName}</h1>
+          <h1 id="chart-title" className="chart-h">{chartHeading}</h1>
           <FilterPills filters={filters} set={set} toggleSeniority={toggleSen} requiredLabel={REQUIREMENTS.required} extraOn={extraOn}>
             <div className="ctl"><label htmlFor="prod">{EXTRA_FILTER_NAMES.production}</label>
               <select id="prod" className="sel" value={filters.production} onChange={(e) => set({ production: e.target.value })}>
@@ -353,7 +363,7 @@ export default function App() {
         </div>
 
         <div className="stack side">
-        <Panel label="The job list"><JobList filters={listFilters} setFilters={setFilters} connect={market.view === "city"}
+        <Panel label="The job list"><JobList filters={listFilters} setFilters={setFilters} connect={market.view === "city" ? openConnect : null}
           defaults={DEFAULT} windows={WINDOWS} requirements={REQUIREMENTS}
           profile={profile} taxonomy={taxName} demand={demand} refreshKey={refresh} onOpenPage={openPage}
           taxonomyRows={taxRows} aliases={taxAliases} suggestions={skillSuggestions} onAddSkill={addSkill} market={market} /></Panel>

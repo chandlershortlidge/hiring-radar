@@ -293,9 +293,69 @@ def test_arbeitsagentur_parse_takes_location_from_the_search_result():
     assert p.source == "arbeitsagentur" and p.source_job_id == "12336-a26f1192j0456062-S"
     assert p.url == "https://www.arbeitsagentur.de/jobsuche/jobdetail/12336-a26f1192j0456062-S"
     assert p.title == "AI Engineer (m/d/w)" and p.company == "EXXETA AG"
-    assert p.location_raw == "Berlin"          # details list Leipzig first; the Berlin search matched Berlin
+    # The Berlin search matched Berlin, so it comes first; the details' Leipzig follows (HIR-518).
+    assert p.location_raw == "Berlin; Leipzig"
     assert p.posted_at == "2026-10-14"
     assert p.description_text.startswith("**AI Engineer**")
+
+
+NINE = ["Berlin", "Düsseldorf", "Frankfurt am Main", "Hamburg", "Hannover", "Köln", "Mannheim",
+        "München", "Stuttgart"]
+
+
+def _lok(*cities):
+    return [{"adresse": {"ort": c, "land": "DEUTSCHLAND"}} for c in cities]
+
+
+def test_arbeitsagentur_keeps_every_place_in_the_boards_place_list():
+    """Deloitte's job 132 names nine places; all reach the location, Berlin first (HIR-518)."""
+    from app import geo
+    from app.sources import arbeitsagentur
+    listing = {"refnr": "15794-471558_50428-1-S", "stellenangebotsTitel": "Consultant AI Engineering",
+               "firma": "Deloitte", "stellenlokationen": _lok("Berlin")}
+    p = arbeitsagentur.parse(listing, {"stellenangebotsBeschreibung": "Python",
+                                       "stellenlokationen": _lok(*reversed(NINE))})
+    assert p.location_raw.split("; ")[0] == "Berlin"
+    assert sorted(p.location_raw.split("; ")) == sorted(NINE)
+    assert geo.places_of(p.location_raw) == ["Berlin", "Hamburg", "Frankfurt", "Munich"]
+    assert geo.place_of(p.location_raw) == "Berlin"
+
+
+def test_arbeitsagentur_reads_the_standorte_line_when_the_place_list_names_one_city():
+    from app import geo
+    from app.sources import arbeitsagentur
+    text = ("Consultant Data Science & ML Engineering\n\n**Standorte:** Berlin, Düsseldorf, Frankfurt, "
+            "Hamburg, Hannover, Köln, Mannheim, München und Stuttgart\n\nDein Profil: Python")
+    p = arbeitsagentur.parse({"refnr": "R", "stellenangebotsTitel": "Consultant", "stellenlokationen": _lok("Berlin")},
+                             {"stellenangebotsBeschreibung": text, "stellenlokationen": _lok("Berlin")})
+    assert geo.places_of(p.location_raw) == ["Berlin", "Hamburg", "Frankfurt", "Munich"]
+    # The places on the line after the label count too.
+    assert arbeitsagentur.standorte("Standorte:\n\nHamburg / München\nMehr") == ["Hamburg", "München"]
+    assert arbeitsagentur.standorte("Standort: Hamburg") == ["Hamburg"]
+    assert arbeitsagentur.standorte("Wir haben viele Standorte in Europa.") == []
+    assert arbeitsagentur.standorte("Standort: " + "x" * 400) == []
+    assert arbeitsagentur.standorte(None) == []
+
+
+def test_arbeitsagentur_three_city_posting_still_gets_its_three_cities():
+    """Deloitte's job 341 (Berlin, Frankfurt, Munich) is unchanged."""
+    from app import geo
+    from app.sources import arbeitsagentur
+    p = arbeitsagentur.parse({"refnr": "R", "stellenangebotsTitel": "AI Engineer",
+                              "stellenlokationen": _lok("München", "Berlin", "Frankfurt am Main")},
+                             {"stellenangebotsBeschreibung": "Python"})
+    assert p.location_raw == "München; Berlin; Frankfurt am Main"
+    assert geo.places_of(p.location_raw) == ["Berlin", "Frankfurt", "Munich"]
+
+
+def test_arbeitsagentur_one_city_posting_gets_exactly_that_city():
+    from app import geo
+    from app.sources import arbeitsagentur
+    p = arbeitsagentur.parse({"refnr": "R", "stellenangebotsTitel": "AI Engineer", "stellenlokationen": _lok("Hamburg")},
+                             {"stellenangebotsBeschreibung": "Python. Standort: Hamburg",
+                              "stellenlokationen": _lok("Hamburg")})
+    assert p.location_raw == "Hamburg"
+    assert geo.places_of(p.location_raw) == ["Hamburg"]
 
 
 def test_arbeitsagentur_parse_falls_back_to_details_and_v4_fields():

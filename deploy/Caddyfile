@@ -8,7 +8,17 @@ hiringradar.app {
 	handle @mcp {
 		reverse_proxy 127.0.0.1:8000
 	}
-	# Everything else is the dashboard, behind the password.
+	# Reading the dashboard is open to anyone (HIR-519): every GET or HEAD except the
+	# admin page. Lines in one matcher must all hold.
+	@public {
+		method GET HEAD
+		not path /admin /admin/*
+	}
+	handle @public {
+		reverse_proxy 127.0.0.1:8000
+	}
+	# Everything else asks for the password: the admin page, and every request that
+	# writes (flagging a job, taking a flag off, a note on a flag), now and later.
 	handle {
 		basicauth {
 			chandler REPLACE_WITH_BCRYPT_HASH

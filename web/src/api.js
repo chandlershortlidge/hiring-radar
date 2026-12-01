@@ -4,7 +4,11 @@
 async function call(path, init) {
   const r = await fetch(path, init);
   const body = await r.json().catch(() => null);
-  if (!r.ok) throw new Error((body && body.detail) || `${r.status} ${r.statusText}`);
+  if (!r.ok) {
+    const err = new Error((body && body.detail) || `${r.status} ${r.statusText}`);
+    err.status = r.status;   // 401: the web server wants the password (a flag, HIR-519)
+    throw err;
+  }
   return body;
 }
 

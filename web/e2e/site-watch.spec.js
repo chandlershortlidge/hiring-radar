@@ -16,7 +16,7 @@
 //
 // Env: WATCH_URL (the site's origin), WATCH_AUTH ("user:password", optional) — read by the
 // config. Without WATCH_URL every test is skipped.
-import { test as base, expect } from "@playwright/test";
+import { test as base, expect, request as pwRequest } from "@playwright/test";
 
 const URL_SET = !!process.env.WATCH_URL;
 
@@ -218,4 +218,40 @@ test("the profile drawer opens, a skill can be added, fit numbers show", async (
   await expect(drawer).toBeHidden();
   await expect(page.getByRole("button", { name: "Your profile", exact: true })).toContainText("1 skills in your profile");
   await expect(page.locator(".jobs .row .fit").first()).toBeVisible();
+});
+
+// HIR-339: the header pill and the plum strip both open the connect page, and the address
+// its Claude button hands to Claude answers a visitor's assistant with no password. The
+// robot does not follow the claude.ai link itself: that page needs a Claude login.
+test("Connect Claude: the pill and the strip open the connect page, and its address answers", async ({ page, problems }) => {
+  await page.goto("/");
+  await page.locator("a.pill.connect").click();
+  await expect(page).toHaveURL(/\/connect$/);
+  await expect(page.locator("#connect-title")).toBeVisible();
+  const install = new URL(await page.locator('a[data-connect="claude"]').getAttribute("href"));
+  expect(install.origin + install.pathname).toBe("https://claude.ai/customize/connectors");
+  expect(install.searchParams.get("modal")).toBe("add-custom-connector");
+  const address = install.searchParams.get("connectorUrl");
+  expect(new URL(address).pathname).toBe("/mcp");
+  await expect(page.locator(".connect-url code").first()).toHaveText(address);
+
+  // The address, as Claude's servers would call it: no site login, a normal MCP handshake.
+  const http = await pwRequest.newContext();
+  try {
+    const res = await http.post(address, {
+      headers: { accept: "application/json, text/event-stream", "content-type": "application/json", "mcp-protocol-version": "2025-06-18" },
+      data: { jsonrpc: "2.0", id: 1, method: "initialize",
+              params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "hiring-radar robot visitor", version: "1" } } },
+    });
+    expect(res.status(), `the connect address answered HTTP ${res.status()}`).toBe(200);
+    expect((await res.json()).result?.serverInfo?.name).toBe("hiring-radar");
+  } finally { await http.dispose(); }
+
+  // Back to the market, then the strip on a city page leads to the same page.
+  await page.goBack();
+  await expect(page).not.toHaveURL(/\/connect$/);
+  await openBusiestCity(page);
+  await page.locator(".jobs .mcp a.mcp-go").click();
+  await expect(page).toHaveURL(/\/connect$/);
+  await expect(page.locator("#connect-title")).toBeVisible();
 });
