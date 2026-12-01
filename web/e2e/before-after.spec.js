@@ -32,7 +32,7 @@ const LIVE = (process.env.SHOT_LIVE || "").replace(/\/$/, "");
 const AUTH = process.env.SHOT_AUTH;
 const SIDES = { before: process.env.SHOT_BEFORE, after: process.env.SHOT_AFTER };
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
-  ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json", ".woff2": "font/woff2" };
+  ".png": "image/png", ".webp": "image/webp", ".ico": "image/x-icon", ".json": "application/json", ".woff2": "font/woff2" };
 const authHeader = () => ({ authorization: "Basic " + Buffer.from(AUTH).toString("base64") });
 
 // Requests to the live site that have not been answered yet. A drawer fetches its own data
