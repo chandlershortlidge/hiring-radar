@@ -15,6 +15,8 @@ Does:
   - post at once only what cannot wait a week (collection down two days running, spend cap,
     one model run that cost more than app/run_cost.py's RUN_ALERT_EUR, HIR-449);
   - on Mondays, add the week's model spend by kind of run (app/run_cost.py, HIR-449);
+  - on Mondays, add the week's MCP tool calls per tool, with errors and the slowest call
+    (app/mcp_usage.py, HIR-448);
   - count the job links checked by hand that we had missed, by reason (app/misses.py,
     HIR-290): the last 7 days go into the Monday summary, and a reason that reaches
     misses.WEEKLY_TICKET_THRESHOLD in 7 days gets a Linear ticket of its own, at most once
@@ -55,7 +57,7 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
 from app import caretaker as ct
-from app import boards_to_add, fixes_only, geo, misses, poll, run_cost
+from app import boards_to_add, fixes_only, geo, mcp_usage, misses, poll, run_cost
 from app.caretaker import Budget, FeedRun, Finding
 from app.sources import jsearch, registry
 
@@ -306,6 +308,7 @@ def report(conn: sqlite3.Connection, day: str, post=None, log=print, changes=Non
                 + weekly_text(conn, start, end)
                 + "\n" + jsearch_usage_text(conn, end)
                 + "\n" + run_cost.week_text(run_cost.week_rows(conn, start, end, EVAL_RESULTS), start, end)
+                + "\n" + mcp_usage.week_text(conn, start, end)
                 + (("\n" + background) if (background := incubating_text(conn, week=(start, end))) else "")
                 + "\n" + misses.week_section(misses.records(conn, start, end), start, end)
                 + "\n" + misses.trend_section(misses.records(conn), end,
