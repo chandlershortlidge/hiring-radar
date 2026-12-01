@@ -170,16 +170,25 @@ def _hidden(ch: str) -> bool:
 
 
 def clean(text: str) -> tuple[str, Counter]:
-    """The text with everything hidden or executable removed, and what was removed."""
+    """The text with everything hidden or executable removed, and what was removed.
+
+    Hidden characters go first: one placed inside a tag, a style or a fake marker would
+    otherwise split it past the patterns and be glued back together afterwards. The
+    patterns then run, marker look-alikes last, and again until nothing more is removed,
+    since taking one thing out can join the text around it into another."""
     removed: Counter = Counter()
-    for name, pattern in _REMOVALS:
-        text, n = pattern.subn("", text)
-        if n:
-            removed[name] += n
     kept = "".join(ch for ch in text if not _hidden(ch))
     if len(kept) != len(text):
         removed[HIDDEN_CHARS] += len(text) - len(kept)
-    return kept, removed
+    text = kept
+    while True:
+        before = text
+        for name, pattern in _REMOVALS:
+            text, n = pattern.subn("", text)
+            if n:
+                removed[name] += n
+        if text == before:
+            return text, removed
 
 
 def wrap(text: str, cap: int) -> tuple[str, int | None]:
