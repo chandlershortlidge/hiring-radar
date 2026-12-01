@@ -11,6 +11,7 @@ dedup: an exact title match at the same company is a duplicate with no text at a
 design (HIR-108), and `test_no_text_matches_only_on_the_exact_title` pins exactly that.
 """
 
+import pytest
 from hypothesis import assume, example, given, strategies as st
 
 from app import dedup
@@ -110,3 +111,60 @@ def test_no_text_matches_only_on_the_exact_title(title, blank_body, other):
 def test_a_posting_with_no_company_never_matches(blank_company, new, stored):
     cands = [dedup.Candidate(1, blank_company, *stored), dedup.Candidate(2, "Acme", *stored)]
     assert dedup.find_match(blank_company, *new, cands) is None
+
+
+# --- The same company, however its name is written (HIR-494) ---------------------------
+#
+# Postings were stored twice because one company's name arrived spelled two ways: "Zeta
+# Global" and "zetaglobal", "Control Risks" and "Control Risks Group Holdings Ltd" (HIR-250,
+# open). Companies must match before any text is compared, so a name that reads as two
+# companies hides every duplicate behind it.
+
+NAME_WORDS = ("Zeta", "Global", "Control", "Risks", "Acme", "Botgenossen", "Caspar", "Health",
+              "Über", "Logen.ai", "Deep", "Mind", "Data", "Labs")
+KNOWN_SUFFIXES = ("GmbH", "AG", "SE", "Inc.", "Inc", "Ltd", "Ltd.", "LLC", "KG", "UG", "B.V.", "S.A.")
+GROUP_SUFFIXES = ("Group Holdings", "Group Holdings Ltd", "GmbH & Co. KG", "Holding GmbH")
+
+name = st.lists(st.sampled_from(NAME_WORDS), min_size=1, max_size=3, unique=True).map(" ".join)
+
+
+@st.composite
+def respelled(draw, base: str, suffixes: tuple[str, ...], gaps: tuple[str, ...] = SPACES) -> str:
+    """`base` recased, every space between its words swapped for one of `gaps`, and maybe a
+    legal suffix added, with or without a comma."""
+    out = draw(st.sampled_from(RECASE))(base)
+    words = out.split(" ")
+    out = words[0] + "".join(draw(st.sampled_from(gaps)) + w for w in words[1:])
+    if draw(st.booleans()):
+        out += draw(st.sampled_from((" ", ", ", "  "))) + draw(st.sampled_from(suffixes))
+    return out
+
+
+@given(st.data(), name)
+def test_case_whitespace_and_a_known_suffix_do_not_make_a_second_company(data, base):
+    """What holds today: letter case, any whitespace between words, and the legal suffixes
+    the duplicate check already knows."""
+    a, b = data.draw(respelled(base, KNOWN_SUFFIXES)), data.draw(respelled(base, KNOWN_SUFFIXES))
+    assert dedup.company_key(a) == dedup.company_key(b)
+
+
+@pytest.mark.xfail(strict=True, reason="HIR-250: a name written without its spaces ('zetaglobal') "
+                   "or with a group suffix ('Group Holdings Ltd') reads as a second company")
+@given(st.data(), name)
+def test_a_name_differing_only_in_case_spacing_or_legal_suffix_is_the_same_company(data, base):
+    """The full rule: spaces dropped too, and the group and holding suffixes."""
+    a = data.draw(respelled(base, KNOWN_SUFFIXES + GROUP_SUFFIXES, SPACES + ("",)))
+    b = data.draw(respelled(base, KNOWN_SUFFIXES + GROUP_SUFFIXES, SPACES + ("",)))
+    assert dedup.company_key(a) == dedup.company_key(b)
+
+
+@given(st.tuples(name, titles, text), st.tuples(name, titles, text))
+def test_the_duplicate_check_gives_the_same_answer_both_ways(a, b):
+    """Whether B is a copy of A is the same question as whether A is a copy of B, with the
+    company names in the comparison too."""
+    (ca, ta, xa), (cb, tb, xb) = a, b
+    ab = dedup.find_match(ca, ta, xa, [dedup.Candidate(1, cb, tb, xb)])
+    ba = dedup.find_match(cb, tb, xb, [dedup.Candidate(1, ca, ta, xa)])
+    assert (ab is None) == (ba is None)
+    if ab is not None:
+        assert ab.similarity == ba.similarity
