@@ -93,6 +93,7 @@ jobs:
     permissions:
       contents: write # the robot's result moves the site-good tag and publishes screenshots
       id-token: write # the deploy's login to Google Cloud
+      actions: read # the robot waits while a PR-screenshot run is on the live site (HIR-524)
     concurrency:
       group: release
       cancel-in-progress: false

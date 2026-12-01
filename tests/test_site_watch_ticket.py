@@ -425,7 +425,9 @@ def test_each_robot_run_checks_out_the_version_it_is_checking():
     jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())["jobs"]
 
     def checkout(job):
-        [step] = [s for s in jobs[job]["steps"] if s.get("uses", "").startswith("actions/checkout")]
+        # The other checkout is the waiting script from the workflow's own commit (HIR-524).
+        [step] = [s for s in jobs[job]["steps"] if s.get("uses", "").startswith("actions/checkout")
+                  and s.get("with", {}).get("path") != ".quiet"]
         return step.get("with", {}).get("ref")
 
     assert checkout("robot") == "${{ needs.plan.outputs.sha }}"        # the deployed or live commit
