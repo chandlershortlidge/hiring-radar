@@ -1,4 +1,4 @@
--- 032: one row per MCP tool call (HIR-448).
+-- 033: one row per MCP tool call (HIR-448).
 --
 -- The MCP server (app/mcp_server.py) is the launch hook, and nothing recorded whether anyone
 -- used it. This is that record: written by the server after every tool call, read by the
