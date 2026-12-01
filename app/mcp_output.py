@@ -99,14 +99,16 @@ def _obj(*names: str, nullable: bool = False, **specs: Any) -> Obj:
 
 
 _DEGREE = _obj("level", "requirement", "or_equivalent_experience", nullable=True)
+_SALARY = _obj("min", "max", "currency", "period", nullable=True)
 _JOB = _obj("id", "places", "family", "seniority", "first_seen", "last_seen", "status",
             "required_skills", "nice_to_have_skills", "german", "production", "read",
-            company=TEXT, title=TEXT, url=TEXT, degree=_DEGREE)
+            company=TEXT, title=TEXT, url=TEXT, degree=_DEGREE, salary=_SALARY)
 _GET_JOB = _obj("places", "family", "seniority", "first_seen", "last_seen", "status",
                 "required_skills", "nice_to_have_skills", "german", "production", "read",
-                company=TEXT, title=TEXT, url=TEXT, degree=_DEGREE, description_text=POSTING)
+                company=TEXT, title=TEXT, url=TEXT, degree=_DEGREE, salary=_SALARY, description_text=POSTING)
 _MATCH = _obj("id", "places", "first_seen", "score", "rank_score", "covered", "total",
-              "few_skills_listed", "missing_required", "gated_by", company=TEXT, title=TEXT, url=TEXT)
+              "few_skills_listed", "missing_required", "gated_by", company=TEXT, title=TEXT, url=TEXT,
+              salary=_SALARY)
 _PERIOD = _obj("start", "end", "open_jobs")
 _MOVE = _obj("skill_id", "current_count", "previous_count", "current_share", "previous_share", "change")
 
@@ -115,9 +117,10 @@ SCHEMAS: dict[str, Obj] = {
     "search_jobs": _obj("total", "offset", jobs=ListOf(_JOB)),
     "search_postings": _obj("total", "offset", by_city=MAP, by_family=MAP, jobs=ListOf(_JOB)),
     "get_job": _GET_JOB,
-    "skill_demand": _obj("total", skills=ListOf(_obj("skill_id", "count", "pct"))),
+    "skill_demand": _obj("total", skills=ListOf(_obj("skill_id", "count", "pct", "median_salary_mid", "salary_n"))),
     "related_skills": _obj("selected_count", "total",
-                           skills=ListOf(_obj("skill_id", "count", "pct", "base_pct", "lift"))),
+                           skills=ListOf(_obj("skill_id", "count", "pct", "base_pct", "lift",
+                                                       "median_salary_mid", "salary_n"))),
     "rising_skills": _obj("status", "reason", "ready_from", "window_days", current=_PERIOD, previous=_PERIOD,
                           places=_obj("included", excluded=ListOf(_obj("place", "ready_from"))),
                           risers=ListOf(_MOVE), fallers=ListOf(_MOVE)),

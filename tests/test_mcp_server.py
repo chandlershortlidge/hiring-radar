@@ -482,6 +482,113 @@ def test_related_skills_description_states_the_real_cutoffs(server):
     assert f"fewer than {q.MIN_CO_JOBS} of the selected jobs" in doc
 
 
+# --- salary (HIR-557) -------------------------------------------------------------------
+# San Francisco jobs that state pay, from the stored facts the opened job's Salary box
+# shows; Berlin jobs that do not. Six SF jobs require rag, so rag has a median (5 or more
+# yearly-dollar salaries); python is on two, too few for one.
+
+SALARY_JOBS = [
+    # company, city, skills, (min, max, currency, period) or None
+    ("Anthropic", "San Francisco", ["rag", "python"], (280_000, 320_000, "USD", "year")),
+    ("Scale", "San Francisco", ["rag", "python"], (180_000, 225_000, "USD", "year")),
+    ("DoorDash", "San Francisco", ["rag"], (130_600, 192_000, "USD", "year")),
+    ("Chime", "San Francisco", ["rag"], (133_000, 185_000, "USD", "year")),
+    ("Hourly", "San Francisco", ["rag"], (90, 120, "USD", "hour")),       # not in the median
+    ("Quiet", "San Francisco", ["rag"], None),                             # states no pay
+    ("Steady", "San Francisco", ["rag"], (150_000, 150_000, "USD", "year")),
+    ("Lima", "San Francisco", ["rag"], (100_000, 140_000, "USD", "year")),
+    ("BerlinCo", "Berlin", ["rag", "python"], None),
+    ("Pounds", "London", ["rag"], (90_000, 110_000, "GBP", "year")),      # not in the median
+]
+
+
+@pytest.fixture
+def salary_db(tmp_path, monkeypatch):
+    path = tmp_path / "salary.db"
+    c = db.connect(path)
+    db.migrate(c)
+    for days, (company, city, skills, pay) in enumerate(SALARY_JOBS):
+        job_id = add(c, company, "AI Engineer", city, "greenhouse", ts(days), [(s, "required") for s in skills], "mid")
+        smin, smax, cur, period = pay or (None, None, None, None)
+        c.execute("INSERT INTO job_facts (job_id, facts_version, model, read_at, salary_min, salary_max,"
+                  " salary_currency, salary_period) VALUES (?, 'f1-test', 'm', ?, ?, ?, ?, ?)",
+                  (job_id, NOW, smin, smax, cur, period))
+    # Every job is still being advertised today: open, whatever day it was first seen.
+    c.execute("UPDATE job SET last_seen=?", (ts(0),))
+    c.execute("UPDATE job_source SET last_seen=?", (ts(0),))
+    c.commit()
+    c.close()
+    monkeypatch.setattr("app.api.now_iso", lambda: NOW)
+    return path
+
+
+@pytest.fixture
+def salary_server(salary_db):
+    return mcp_server.build_server(salary_db, TAX, lambda: NOW)
+
+
+def test_search_jobs_sorts_by_salary_highest_first_and_no_pay_last(salary_server):
+    r = search(salary_server, city=["San Francisco"], sort="salary")
+    assert [j["company"] for j in r["jobs"]] == \
+        ["Anthropic", "Scale", "DoorDash", "Chime", "Steady", "Lima", "Hourly", "Quiet"]
+    assert r["jobs"][0]["salary"] == {"min": 280_000, "max": 320_000, "currency": "USD", "period": "year"}
+    assert r["jobs"][-1]["salary"] is None
+
+
+def test_a_berlin_job_shows_no_salary(salary_server):
+    r = search(salary_server, city=["Berlin"])
+    assert r["total"] == 1 and r["jobs"][0]["salary"] is None
+
+
+def test_min_salary_keeps_jobs_whose_max_reaches_it(salary_server):
+    r = search(salary_server, city=["San Francisco"], min_salary=190_000, sort="salary")
+    assert [j["company"] for j in r["jobs"]] == ["Anthropic", "Scale", "DoorDash"]
+    with pytest.raises(ToolError, match="min_salary"):
+        call(salary_server, "search_jobs", min_salary=-1)
+    assert postings(salary_server, text="posting", min_salary=190_000, limit=0)["total"] == 3
+
+
+def test_search_jobs_salary_sort_matches_the_dashboard_job_list(salary_db, salary_server):
+    api = TestClient(create_app(salary_db, TAX)).get("/api/jobs", params={"sort": "salary", "window": "all"}).json()
+    tool = search(salary_server, sort="salary", window="all")
+    assert [j["id"] for j in tool["jobs"]] == [j["id"] for j in api["jobs"]]
+    assert [j["salary"] for j in tool["jobs"]] == [j["salary"] for j in api["jobs"]]
+
+
+def test_get_job_and_match_profile_carry_the_salary(salary_server):
+    job_id = search(salary_server, company_or_title="Scale")["jobs"][0]["id"]
+    job = call(salary_server, "get_job", job_id=job_id).structured_content
+    assert job["salary"] == {"min": 180_000, "max": 225_000, "currency": "USD", "period": "year"}
+    quiet = search(salary_server, company_or_title="Quiet")["jobs"][0]["id"]
+    assert call(salary_server, "get_job", job_id=quiet).structured_content["salary"] is None
+    by = {j["company"]: j for j in match(salary_server, skills=["rag"], limit=50)["jobs"]}
+    assert by["Chime"]["salary"]["max"] == 185_000 and by["BerlinCo"]["salary"] is None
+
+
+def test_skill_demand_gives_the_median_salary_of_yearly_dollar_jobs(salary_server):
+    sf = {s["skill_id"]: s for s in demand(salary_server, city=["San Francisco"])["skills"]}
+    # Midpoints of the six yearly-dollar SF rag jobs: 300k, 202.5k, 161.3k, 159k, 150k, 120k.
+    assert sf["rag"]["salary_n"] == 6 and sf["rag"]["median_salary_mid"] == 160_150
+    # Two jobs state pay: counted, but too few for a median.
+    assert sf["python"]["salary_n"] == 2 and sf["python"]["median_salary_mid"] is None
+    berlin = demand(salary_server, city=["Berlin"])["skills"]
+    assert all(s["salary_n"] == 0 and s["median_salary_mid"] is None for s in berlin)
+    # Pounds and per-hour pay never join the dollar median.
+    assert demand(salary_server, city=["London"])["skills"][0]["salary_n"] == 0
+
+
+def test_related_skills_gives_the_median_salary_of_the_jobs_it_counts(salary_server, every_row):
+    r = related(salary_server, skills=["python"], city=["San Francisco"])
+    rag = next(s for s in r["skills"] if s["skill_id"] == "rag")
+    assert rag["count"] == 2 and rag["salary_n"] == 2 and rag["median_salary_mid"] is None
+
+
+def test_salary_descriptions_state_the_real_cutoff_and_what_pay_means(salary_server):
+    docs = {t.name: " ".join(t.description.split()) for t in asyncio.run(salary_server.list_tools())}
+    assert f"null when salary_n is below {q.MIN_SALARY_JOBS}," in docs["skill_demand"]
+    assert f"null when salary_n is below {q.MIN_SALARY_JOBS}." in docs["related_skills"]
+    for name in ("search_jobs", "get_job", "skill_demand"):
+        assert "base pay" in docs[name] and "level" in docs[name]
 
 
 # --- rising_skills -----------------------------------------------------------------------

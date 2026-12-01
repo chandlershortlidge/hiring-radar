@@ -44,7 +44,8 @@
           "places": [
             "San Francisco"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         },
         {
           "city": "Berlin",
@@ -90,7 +91,8 @@
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         }
       ],
       "limit": 20,
@@ -145,7 +147,8 @@
           "places": [
             "San Francisco"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         },
         {
           "city": "Berlin",
@@ -191,7 +194,8 @@
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         }
       ],
       "limit": 20,
@@ -248,7 +252,8 @@
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         }
       ],
       "limit": 20,
@@ -354,7 +359,8 @@
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         },
         {
           "city": "Berlin",
@@ -399,7 +405,8 @@
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         },
         {
           "city": "Berlin",
@@ -446,7 +453,8 @@
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         },
         {
           "city": "Berlin",
@@ -493,7 +501,8 @@
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         },
         {
           "city": "Berlin",
@@ -541,7 +550,8 @@
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         },
         {
           "city": "Berlin",
@@ -589,7 +599,8 @@
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         }
       ],
       "limit": 50,

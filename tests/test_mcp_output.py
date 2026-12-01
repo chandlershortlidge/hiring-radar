@@ -125,7 +125,7 @@ def test_fields_a_schema_does_not_list_are_dropped_and_logged():
            "jobs": [{"id": 7, "company": "A", "title": "T", "places": [], "family": None, "seniority": None,
                      "first_seen": "", "last_seen": "", "status": "open", "url": None, "required_skills": [],
                      "nice_to_have_skills": [], "german": None, "production": None, "degree": None,
-                     "read": True, "internal_note": "y"}]}
+                     "read": True, "salary": None, "internal_note": "y"}]}
     r, lines = check("search_jobs", out, LIMITS)
     assert "secret" not in r and "internal_note" not in r["jobs"][0]
     assert lines == ["answer: field secret dropped", "job 7: field jobs[].internal_note dropped"]
@@ -135,7 +135,8 @@ def test_a_missing_or_misshaped_field_fails_the_call():
     with pytest.raises(OutputSchemaError, match="lacks offset, jobs"):
         check("search_jobs", {"total": 1}, LIMITS)
     with pytest.raises(OutputSchemaError, match="should hold no object"):
-        check("skill_demand", {"total": 1, "skills": [{"skill_id": {"x": 1}, "count": 1, "pct": 1}]}, LIMITS)
+        check("skill_demand", {"total": 1, "skills": [{"skill_id": {"x": 1}, "count": 1, "pct": 1,
+                                                          "median_salary_mid": None, "salary_n": 0}]}, LIMITS)
     with pytest.raises(OutputSchemaError, match="no output schema"):
         check("new_tool", {}, LIMITS)
 
