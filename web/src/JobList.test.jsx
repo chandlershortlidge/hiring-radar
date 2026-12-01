@@ -166,3 +166,21 @@ describe("a posting the model has not read yet", () => {
     expect(sortJobs([unread, readWeak, readGood], "fit", me).map((j) => j.id)).toEqual([8, 9, 7]);
   });
 });
+
+// HIR-542: a detail request the API did not answer (a 502 while it restarted) left the
+// opened row on "Loading…" for good, since nothing caught the failure. The failed state
+// is passed in, as Row keeps it, and what is checked is what the row then says.
+describe("an opened row whose detail request failed", () => {
+  const j = job(11, "2026-11-20T08:00:00+00:00", { company: "Acme" });
+  it("says so and offers a retry instead of loading forever", () => {
+    const html = renderToStaticMarkup(<Detail job={j} d={null} failed profile={me} taxonomy={{}} cov={null} />);
+    expect(html).toContain("Couldn&#x27;t load this job.");
+    expect(html).toContain(">Try again</button>");
+    expect(html).not.toContain("Loading…");
+  });
+  it("still shows Loading… while the request is in flight", () => {
+    const html = renderToStaticMarkup(<Detail job={j} d={null} failed={false} profile={me} taxonomy={{}} cov={null} />);
+    expect(html).toContain("Loading…");
+    expect(html).not.toContain("Try again");
+  });
+});

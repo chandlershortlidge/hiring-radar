@@ -235,6 +235,7 @@ def test_monday_posts_one_message_with_the_three_parts_and_the_source_report(tmp
     heads = [line for line in body.splitlines() if line.startswith("# ")]
     assert [h.split(":")[0].split(",")[0] for h in heads] == [
         "# Needs you", "# Decided for you", "# What merged", "# Sent back and fixed", "# Caretaker",
+        "# MCP use (2026-11-09 to 2026-11-15)",            # the week's MCP tool calls (HIR-448)
         "# Collected in the background"]                  # software engineer, incubating (HIR-397)
     assert "Every source worked all week." in body
 
