@@ -13,8 +13,8 @@ Does NOT: write anything, know about HTTP, or call a model. Frontend-only concer
 (profile match, chip ordering) are computed from these results elsewhere.
 
 Open rule (the one the UI states in a tooltip): a job with at least one feed sighting is
-open while a feed listed it within FEED_OPEN_DAYS of now; a job known only from manual
-adds is assumed open for MANUAL_OPEN_DAYS after it was last seen.
+open while a feed listed it within FEED_OPEN_DAYS of now; a job known only from search
+sources or manual adds is assumed open for MANUAL_OPEN_DAYS after it was last seen.
 
 Public rule (HIR-395): every read here answers for the public, so it leaves out what is
 still incubating (app/scope.py): a job on an incubating career track, and a job posted
@@ -43,16 +43,19 @@ from app.rising import skill_change_calculation
 from app.sources import registry
 
 # Complete feeds list every live posting on every poll, so not seeing a job for
-# FEED_OPEN_DAYS means it closed. Search sources return a sample (JSearch: ~10 ranked
-# results; Arbeitsagentur: only postings published in the last 30 days), so absence there
-# proves nothing: a job known only from them, or added by hand, is assumed open for
-# MANUAL_OPEN_DAYS. When a complete feed has the job, only that feed's last sighting counts.
+# FEED_OPEN_DAYS means it closed. Search sources are queried with a published-since limit
+# (JSearch: the last week; Arbeitsagentur: the last 30 days), so a job stops being re-seen
+# at a fixed age whether or not it is still live, and absence there proves nothing; a hand
+# add is seen once. A job known only from them is assumed open for MANUAL_OPEN_DAYS after
+# its last sighting: 30 days, after which it is probably filled (HIR-533; it was 60, which
+# kept weeks-dead postings ranked like live ones). When a complete feed has the job, only
+# that feed's last sighting counts.
 # Which source is which kind is declared once, in the source registry (HIR-202).
 FEED_SOURCES = registry.COMPLETE_SOURCES
 SEARCH_SOURCES = registry.SEARCH_SOURCES
 MANUAL_SOURCES = registry.MANUAL_SOURCES
 FEED_OPEN_DAYS = 3
-MANUAL_OPEN_DAYS = 60
+MANUAL_OPEN_DAYS = 30
 WINDOWS = ("open", "30d", "90d", "all")
 REQUIREMENTS = ("required", "all")
 # The seniority levels are the ones the model's form allows (HIR-311): one list, so a new

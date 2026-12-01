@@ -38,8 +38,8 @@ def conn(tmp_path):
     add(c, "Beta", "ML Engineer", "Berlin", "arbeitnow", ts(10), [("python", "required"), ("docker", "required")], "senior")
     # SF, feed, open
     add(c, "Gamma", "AI Engineer", "San Francisco", "greenhouse", ts(0), [("python", "required"), ("aws", "required")], "junior")
-    # Berlin, manual (screenshot) 40 days ago: still open under the 60-day rule
-    add(c, "Delta", "Junior AI Engineer", "Berlin", "screenshot", ts(40), [("rag", "required")], "junior", proposed=["Rust", "DSPy"])
+    # Berlin, manual (screenshot) 20 days ago: still open under the 30-day rule
+    add(c, "Delta", "Junior AI Engineer", "Berlin", "screenshot", ts(20), [("rag", "required")], "junior", proposed=["Rust", "DSPy"])
     # Berlin, manual 70 days ago: closed
     add(c, "Epsilon", "AI Engineer", "Berlin", "paste", ts(70), [("python", "required")], None, proposed=["rust"])
     return c
@@ -55,7 +55,7 @@ def test_open_rule_feed_vs_manual(conn):
 def test_search_sources_use_the_manual_rule_and_never_keep_a_closed_feed_job_open(conn):
     # JSearch-only, last seen 20 days ago: open (absence from a search sample proves nothing).
     add(conn, "Zeta", "AI Engineer", "Berlin", "jsearch", ts(20), [("python", "required")])
-    # Arbeitsagentur-only, 70 days: closed under the 60-day rule.
+    # Arbeitsagentur-only, 70 days: closed under the 30-day rule.
     add(conn, "Eta", "AI Engineer", "Berlin", "arbeitsagentur", ts(70), [("python", "required")])
     # Beta's arbeitnow listing went stale 10 days ago; JSearch re-finding it today must not reopen it.
     beta = conn.execute("SELECT id FROM job WHERE company='Beta'").fetchone()[0]
@@ -66,6 +66,17 @@ def test_search_sources_use_the_manual_rule_and_never_keep_a_closed_feed_job_ope
     assert (s["Zeta"], s["Eta"], s["Beta"]) == ("open", "closed", "closed")
     assert q.stats(conn, NOW, 1)["open"] == 4  # Acme, Gamma, Delta, Zeta
     assert q.job_detail(conn, beta, NOW)["status"] == "closed"
+
+
+def test_a_search_or_hand_added_job_unseen_for_40_days_is_closed(conn):
+    """HIR-533: postings we only knew from a search site or a hand add stayed open for 60
+    days after we last saw them, so weeks-dead jobs were ranked like live ones. Now 30."""
+    add(conn, "Kappa", "AI Engineer", "Berlin", "screenshot", ts(40), [("python", "required")])
+    add(conn, "Lambda", "AI Engineer", "Berlin", "jsearch", ts(40), [("python", "required")])
+    s = {j["company"]: j["status"] for j in q.list_jobs(conn, q.Filters(window="all"), NOW)["jobs"]}
+    assert (s["Kappa"], s["Lambda"], s["Delta"]) == ("closed", "closed", "open")
+    open_now = {j["company"] for j in q.list_jobs(conn, q.Filters(), NOW)["jobs"]}
+    assert not {"Kappa", "Lambda"} & open_now and "Delta" in open_now
 
 
 # --- the open rule is written twice (HIR-200) -------------------------------------------
@@ -82,15 +93,15 @@ OPEN_AGREEMENT_CASES = [
     ("feed-71h", (("arbeitnow", 71),), "open"),
     ("feed-72h", (("arbeitnow", 72),), "open"),            # exactly on the edge counts as open
     ("feed-73h", (("arbeitnow", 73),), "closed"),
-    # Manual add: assumed open for MANUAL_OPEN_DAYS (60 days = 1440h).
-    ("manual-1439h", (("paste", 1439),), "open"),
-    ("manual-1440h", (("paste", 1440),), "open"),
-    ("manual-1441h", (("paste", 1441),), "closed"),
+    # Manual add: assumed open for MANUAL_OPEN_DAYS (30 days = 720h).
+    ("manual-719h", (("paste", 719),), "open"),
+    ("manual-720h", (("paste", 720),), "open"),
+    ("manual-721h", (("paste", 721),), "closed"),
     # Search sample: absence proves nothing, so it follows the manual window.
-    ("search-1439h", (("jsearch", 1439),), "open"),
-    ("search-1441h", (("arbeitsagentur", 1441),), "closed"),
+    ("search-719h", (("jsearch", 719),), "open"),
+    ("search-721h", (("arbeitsagentur", 721),), "closed"),
     # Mixed: once a complete feed knows the job, only that feed's last sighting counts.
-    ("mixed-feed-fresh-manual-stale", (("arbeitnow", 71), ("paste", 1441)), "open"),
+    ("mixed-feed-fresh-manual-stale", (("arbeitnow", 71), ("paste", 721)), "open"),
     ("mixed-feed-stale-manual-fresh", (("arbeitnow", 73), ("paste", 1)), "closed"),
     ("mixed-feed-stale-search-fresh", (("arbeitnow", 73), ("jsearch", 1)), "closed"),
     ("mixed-both-feeds-stale", (("arbeitnow", 73), ("greenhouse", 100)), "closed"),
@@ -105,7 +116,7 @@ def _hours_ago(hours: int) -> str:
 
 def test_open_clause_and_status_agree_on_every_case(tmp_path):
     """The SQL rule and its Python twin must call the same jobs open, and call them right."""
-    assert (q.FEED_OPEN_DAYS, q.MANUAL_OPEN_DAYS) == (3, 60), (
+    assert (q.FEED_OPEN_DAYS, q.MANUAL_OPEN_DAYS) == (3, 30), (
         "the offsets in OPEN_AGREEMENT_CASES are absolute hours; update them with the window")
     c = db.connect(tmp_path / "open.db")
     db.migrate(c)
