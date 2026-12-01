@@ -201,3 +201,10 @@ def test_the_tool_schema_keeps_nullable_enums_as_any_of():
         assert "anyOf" in props[key]
     assert set(job_facts.TOOL["input_schema"]["required"]) == set(props)
     json.dumps(job_facts.TOOL)
+
+
+def test_the_switch_turns_every_reading_off(conn, monkeypatch):
+    add(conn)
+    monkeypatch.setenv("HIRING_RADAR_FACTS", "off")
+    r = job_facts.read_pending(conn, call_fn=lambda _: pytest.fail("called"), log=lambda *_: None)
+    assert r.attempted == 0

@@ -27,6 +27,7 @@ Invariants:
 
 import hashlib
 import json
+import os
 import sqlite3
 import time
 from dataclasses import dataclass, field
@@ -360,13 +361,22 @@ def _apply(conn, row, response_or_exc, version, model, report, batch, log):
         report.cost_eur += price_eur(_tokens(facts.usage), model, batch=batch)
 
 
+def switched_off() -> bool:
+    """HIRING_RADAR_FACTS=off in the server's environment stops every facts reading: the
+    switch that turns this recurring cost off (AGENTS.md, "Money"). The page then shows
+    "Not specified" in the boxes these readings fill."""
+    return os.environ.get("HIRING_RADAR_FACTS", "").strip().lower() == "off"
+
+
 def read_pending(conn: sqlite3.Connection, *, job_ids: list[int] | None = None, limit: int | None = None,
                  batch: bool = False, call_fn=None, batch_fn=None, model: str = DEFAULT_MODEL,
                  log=print) -> FactsReport:
     """Read every queued job (or the named ones). `batch=True` sends one Message Batch."""
+    report = FactsReport()
+    if switched_off():
+        return report
     version = facts_version(model)
     rows = pending_jobs(conn, version, job_ids=job_ids, limit=limit)
-    report = FactsReport()
     if not rows:
         return report
     eur, _ = estimate_eur(conn, len(rows), model, batch)
