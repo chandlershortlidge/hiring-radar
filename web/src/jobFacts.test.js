@@ -1,7 +1,7 @@
 // HIR-545: the opened job's four fact boxes, and the opened job itself.
 //   - The same four boxes on every job in a region: Language in Europe, Salary in the US.
 //   - A fact the posting does not state reads "Not specified"; a box is never dropped.
-//   - Seniority's second line is the evidence: years, else the posting's own words.
+//   - Seniority's second line is the years asked for, and only that.
 //   - Nothing on the opened job tells the visitor what they lack.
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
@@ -45,16 +45,9 @@ describe("seniority", () => {
   it("shows the years when the posting gives them", () => {
     expect(seniorityBox(job())).toEqual({ label: "Seniority", value: "Senior", sub: "6+ years" });
   });
-  it("shows the posting's own words when it gives no years", () => {
-    expect(seniorityBox(job({ facts: { ...facts, years_min: null } })).sub).toBe("from “Staff AI/ML Engineer”");
-  });
-  it("says from the job title when those words are the title, or part of it", () => {
-    const noYears = { ...facts, years_min: null };
-    expect(seniorityBox(job({ facts: noYears, title: "Staff AI/ML Engineer" })).sub).toBe("from the job title");
-    expect(seniorityBox(job({ facts: noYears, title: "Staff  ai/ml engineer — Lending", seniority_signal: "Staff AI/ML Engineer" })).sub)
-      .toBe("from the job title");
-    expect(seniorityBox(job({ facts: noYears, title: "AI Engineer", seniority_signal: "leads a team of five" })).sub)
-      .toBe("from “leads a team of five”");
+  it("shows nothing more when the posting gives no years", () => {
+    expect(seniorityBox(job({ facts: { ...facts, years_min: null } })).sub).toBeNull();
+    expect(seniorityBox(job({ facts: null })).sub).toBeNull();
   });
   it("is Not specified with nothing to go on", () => {
     expect(seniorityBox(job({ seniority: null })).value).toBe(NOT_SPECIFIED);
