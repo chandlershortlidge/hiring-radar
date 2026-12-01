@@ -199,8 +199,17 @@ export const waitingLine = (n) => (!n ? ""
 
 export function Row({ job: j, open, onToggle, profile, taxonomy, demand, onOpenPage, saved, onSave, getView }) {
   const [detail, setDetail] = useState(null);
+  // HIR-542: a failed detail request (the API was briefly down and answered 502) must not
+  // leave the row on "Loading…" for good. The failure is kept so the row can say so and
+  // offer a retry; clearing it reruns the effect.
+  const [failed, setFailed] = useState(false);
   const flag = useFlag(j.id, j.flagged, getView);
-  useEffect(() => { if (open && !detail) api.job(j.id).then(setDetail); }, [open, detail, j.id]);
+  useEffect(() => {
+    if (!open || detail || failed) return;
+    let live = true;
+    api.job(j.id).then((d) => { if (live) setDetail(d); }, () => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [open, detail, failed, j.id]);
   const cov = profile ? fit(profile, j, demand) : null;
   const miss = gates(profile, j);
   return (
@@ -238,7 +247,7 @@ export function Row({ job: j, open, onToggle, profile, taxonomy, demand, onOpenP
         </span>
       </div>
       <FlagNote flag={flag} id={`flag-note-${j.id}`} />
-      {open && <Detail job={j} d={detail} profile={profile} taxonomy={taxonomy} cov={cov} onOpenPage={onOpenPage} />}
+      {open && <Detail job={j} d={detail} failed={failed} onRetry={() => setFailed(false)} profile={profile} taxonomy={taxonomy} cov={cov} onOpenPage={onOpenPage} />}
     </>
   );
 }
@@ -317,8 +326,16 @@ export function fitTitle(cov, taxonomy) {
 
 // Also rendered by JobPage, which passes no onOpenPage: it is already the page, and its header
 // carries the original-posting link, so neither link is repeated here.
-export function Detail({ job, d, profile, taxonomy, cov, onOpenPage }) {
+export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpenPage }) {
   const [quote, setQuote] = useState(null);
+  if (failed) {
+    return (
+      <div className="detail">
+        <span className="dim">Couldn't load this job. </span>
+        <button type="button" className="link" onClick={(e) => { e.stopPropagation(); onRetry?.(); }}>Try again</button>
+      </div>
+    );
+  }
   if (!d) return <div className="detail"><span className="dim">Loading…</span></div>;
   const req = d.skills.filter((s) => s.requirement === "required");
   const nice = d.skills.filter((s) => s.requirement !== "required");
