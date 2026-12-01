@@ -32,7 +32,8 @@ JSON-LD), the title and strong phrases in the description ("fully remote", "remo
 stand in for it.
 
 The title outranks the location for one thing (HIR-455): a title that ties the remote job
-to a non-EU country ("... - Remote - USA", "(US only)", "Remote, Canada") is never
+to a country or region outside the EU ("... - Remote - USA", "(Brazil only)", "Remote,
+Switzerland", "Remote - APAC"; HIR-510 widened the list from six) is never
 EU-remote, whatever the location says. An aggregator's location is not the employer's:
 JobLeads' German site files a US-only posting under a German town, and the remote flag
 beside it then read as "remote, Germany". A title that also names an EU-wide region
@@ -181,12 +182,43 @@ _NON_EU_ONLY = re.compile(
     + r"|\b(?:US|U\.S\.) (?:citizens?|residents?|persons?)\b",
     re.I)
 
-# A non-EU country named in a title (HIR-455). The same countries as _NON_EU_COUNTRY, but
-# the short forms are matched in capitals only: a title is not a residence sentence, and
-# "Join us" or "Contact us" must not read as the United States.
+# Countries and regions outside the EU a title can tie a remote job to (HIR-455, widened in
+# HIR-510: the first list was only the six the description rule names, so "Remote -
+# Australia" kept its tag). The countries remote postings tie themselves to, plus the
+# regions. Names that are also a first name or a word ("Chad", "Jordan") are left out;
+# "Georgia" stays, because the US state is outside the EU too. Europe outside the EU
+# counts: a Switzerland- or Norway-only job is not one a Berlin resident can take.
+_TITLE_NON_EU_NAMES = (
+    # Europe outside the EU
+    "United Kingdom", "Great Britain", "England", "Scotland", "Wales", "Northern Ireland",
+    "Switzerland", "Norway", "Iceland", "Liechtenstein", "Ukraine", "Serbia", "Albania",
+    "Bosnia", "Montenegro", "North Macedonia", "Macedonia", "Kosovo", "Moldova", "Belarus",
+    "Russia", "Turkey", "Türkiye", "Turkiye", "Georgia", "Armenia", "Azerbaijan",
+    # The Americas
+    "United States", "North America", "Latin America", "South America", "Central America",
+    "Americas", "Canada", "Mexico", "Brazil", "Argentina", "Chile", "Colombia", "Peru",
+    "Uruguay", "Paraguay", "Bolivia", "Ecuador", "Venezuela", "Costa Rica", "Panama",
+    "Guatemala", "Honduras", "El Salvador", "Nicaragua", "Cuba", "Dominican Republic",
+    "Puerto Rico", "Jamaica", "Trinidad",
+    # Asia and the Pacific
+    "Asia", "Asia Pacific", "Asia-Pacific", "Oceania", "Australia", "New Zealand", "India",
+    "Pakistan", "Bangladesh", "Sri Lanka", "Nepal", "China", "Hong Kong", "Taiwan", "Japan",
+    "South Korea", "Korea", "Singapore", "Malaysia", "Indonesia", "Philippines", "Thailand",
+    "Vietnam", "Viet Nam", "Cambodia", "Kazakhstan", "Uzbekistan",
+    # The Middle East and Africa
+    "Middle East", "Israel", "United Arab Emirates", "Dubai", "Saudi Arabia", "Qatar",
+    "Bahrain", "Kuwait", "Oman", "Lebanon", "Egypt", "Africa", "South Africa", "Nigeria",
+    "Kenya", "Ghana", "Morocco", "Tunisia", "Algeria", "Ethiopia", "Rwanda", "Uganda",
+    "Tanzania",
+)
+# Short forms count in capitals only: a title is not a residence sentence, and "Join us"
+# or "Contact us" must not read as the United States.
+_TITLE_NON_EU_SHORT = ("USA", "US", r"U\.S\.A\.", r"U\.S\.", "UK", "LATAM", "APAC", "MENA",
+                       "UAE", "KSA", "ANZ", "NZ")
 _TITLE_NON_EU_COUNTRY = re.compile(
-    r"(?<![\w.])(?:(?-i:USA|US|U\.S\.A\.|U\.S\.|UK|LATAM)|United States|Canada|North America"
-    r"|Latin America|India|United Kingdom)(?!\w)", re.I)
+    r"(?<![\w.])(?:(?-i:" + "|".join(_TITLE_NON_EU_SHORT) + r")|"
+    + "|".join(re.escape(n) for n in sorted(_TITLE_NON_EU_NAMES, key=len, reverse=True))
+    + r")(?!\w)", re.I)
 _ONLY = re.compile(r"\bonly\b", re.I)
 
 # Description phrases strong enough to stand in for an empty location. Plain "remote" is
@@ -264,7 +296,7 @@ def _remote_kind(location_raw: str | None, title: str | None, text: str | None) 
 
 def title_restricts_to_non_eu(title: str | None) -> bool:
     """Does the title tie a remote job to a country outside the EU? True when it names
-    one ("USA", "Canada", "UK"), beside a remote word or "only" ("Remote - USA",
+    one ("USA", "Australia", "Switzerland", "APAC"), beside a remote word or "only" ("Remote - USA",
     "(US only)"), and names no EU-wide region or Germany. The remote word or "only" is
     what keeps "AI Engineer, US Market" out of it: that title says who the customers are,
     not where the engineer may live."""
