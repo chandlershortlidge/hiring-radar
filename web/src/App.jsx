@@ -244,6 +244,11 @@ export default function App() {
   const chartName = filters.compare
     ? `Skills asked for in ${compareCities.join(" vs ")}, ${market.family ? familyLabel(market.family) : "AI & data roles"}`
     : `Skills asked for in ${placeName || "every market"}${market.family ? `, ${familyLabel(market.family)}` : ""}`;
+  // The chart's visible heading (Chandler, 30 Nov: "where we had the wording before, we
+  // should put the city name"): just the place, where the old question heading stood.
+  // Read from the address (market.view), not the chart's filters: on a comparison link the
+  // filters only switch to compare after first paint, so the heading would flash wrong.
+  const chartHeading = market.view === "compare" ? market.cities.join(" vs ") : placeName || "Every market";
   const chartNote = (filters.compare
     ? `Share of each city's ${winLabel || "tracked"} jobs listing the skill ${reqLabel}`
     : ["Share of the", skills?.total ?? "…", winLabel, `jobs in ${cityLabel} that list each skill ${reqLabel}`].filter(Boolean).join(" "))
@@ -317,11 +322,11 @@ export default function App() {
             columns stack, below 1100px. A comparison keeps one column: its chart needs
             the width for a column per city. */}
         <div className="stack lead">
-        {/* No heading or explanation above the chart (HIR-477): it starts with its filters,
-            and what the bars measure is said once, under them. The page's one <h1> is
-            hidden, for screen readers, and says the same as the section's name. */}
+        {/* Above the chart only the place's name (Chandler, 30 Nov; HIR-477 had taken the
+            question heading and its explanation away). What the bars measure is said once,
+            under them; the section's name keeps the full description for screen readers. */}
         <Panel label="The chart"><section className="card chart" aria-label={chartName}>
-          <h1 id="chart-title" className="sr">{chartName}</h1>
+          <h1 id="chart-title" className="chart-h">{chartHeading}</h1>
           <FilterPills filters={filters} set={set} toggleSeniority={toggleSen} requiredLabel={REQUIREMENTS.required} extraOn={extraOn}>
             <div className="ctl"><label htmlFor="prod">{EXTRA_FILTER_NAMES.production}</label>
               <select id="prod" className="sel" value={filters.production} onChange={(e) => set({ production: e.target.value })}>
