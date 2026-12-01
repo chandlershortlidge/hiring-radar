@@ -248,7 +248,10 @@ export default function App() {
   // should put the city name"): just the place, where the old question heading stood.
   // Read from the address (market.view), not the chart's filters: on a comparison link the
   // filters only switch to compare after first paint, so the heading would flash wrong.
-  const chartHeading = market.view === "compare" ? market.cities.join(" vs ") : placeName || "Every market";
+  // Chandler, 1 Dec: the job pickers scroll away, so the heading names the role too
+  // ("Berlin – AI Engineer"), keeping it in view beside the sticky chart.
+  const chartPlace = market.view === "compare" ? market.cities.join(" vs ") : placeName || "Every market";
+  const chartHeading = `${chartPlace} – ${market.family ? familyLabel(market.family) : "All AI & data roles"}`;
   const chartNote = (filters.compare
     ? `Share of each city's ${winLabel || "tracked"} jobs listing the skill ${reqLabel}`
     : ["Share of the", skills?.total ?? "…", winLabel, `jobs in ${cityLabel} that list each skill ${reqLabel}`].filter(Boolean).join(" "))
