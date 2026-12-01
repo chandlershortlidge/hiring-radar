@@ -36,11 +36,6 @@
   "job_description": "Senior DevOps Engineer mit KI- und Security-Erfahrung (m/w/d) ARBEITNEHMERÜBERLASSUNG\n\nWenn Du moderne Cloud-Infrastrukturen gestalten, automatisieren und sicherer machen möchtest, Freude an DevOps-Themen hast und Deine Erfahrung in den Bereichen KI und IT-Security einbringen willst, dann erweitere unser Team mit Deinem Know-how. In dieser Position arbeitest Du an innovativen Lösungen rund um Cloud, Automatisierung, Security, KI und Datenbanken und kannst Deine Schwerpunkte entsprechend Deiner Interessen und Stärken weiter ausbauen.\n\nTätigkeitsfeld\n\nIT / Softwareentwicklung\n\nBereich\n\nDevOps & Cloud Engineering\n\nUnternehmen\n\nibc germany\n\nStandorte\n\nHamburg (mind. 4 Tage/Woche vor Ort)\n\nStartdatum\n\nZum nächstmöglichen Zeitpunkt\n\nAuslastung\n\nVollzeit oder Teilzeit\n\nVertragsart\n\nFestanstellung\n\nJob ID\n\n943\n\n## Deine Aufgaben &\n\nAnforderungen\n\n### Deine Aufgaben:\n\n- Aufbau, Betrieb und kontinuierliche Optimierung moderner Cloud- und Plattformumgebungen\n- Konzeption und Automatisierung von CI/CD-Pipelines\n- Umsetzung von Infrastructure as Code und Cloud-native Architekturen\n- Betrieb und Weiterentwicklung containerisierter Umgebungen mit Docker, Kubernetes oder OpenShift\n- Umsetzung von Security-by-Design-Prinzipien im gesamten Software-Lifecycle\n- Integration von KI-, Machine-Learning-, LLM- und Generative-AI-Lösungen\n- Technische Anbindung von KI-Services über APIs\n- Weiterentwicklung von Datenbankarchitekturen, Hochverfügbarkeitslösungen und Performance-Optimierungen\n- Aufbau und Optimierung von Monitoring-, Observability- und SRE-Strukturen\n- Zusammenarbeit mit Entwicklung, Betrieb, IT-Security und weiteren interdisziplinären Teams\n\n### Das bringt Du mit:\n\n- **Einschlägige Berufserfahrung in oben genannten Aufgaben**\n- **Mindestens ein selbst technisch umgesetztes KI-Projekt**\n- Fundierte DevOps- und Cloud-Erfahrung\n- Praktische Erfahrung im Bereich IT-Security\n- Bereitschaft zu vier Office-Tagen pro Woche in Hamburg\n- Nach der Einarbeitung sind perspektivisch drei Office-Tage möglich",
   "expected": [
     {
-      "skill_id": "ai-ml",
-      "requirement": "required",
-      "raw_text": "Mindestens ein selbst technisch umgesetztes KI-Projekt"
-    },
-    {
       "skill_id": "apis",
       "requirement": "required",
       "raw_text": "APIs"
@@ -104,6 +99,19 @@
       "skill_id": "openshift",
       "requirement": "required",
       "raw_text": "OpenShift"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "ai-ml",
+      "why": "names AI only, not machine learning: AI/ML means classic machine learning, not LLM work",
+      "was": {
+        "skill_id": "ai-ml",
+        "requirement": "required",
+        "raw_text": "Mindestens ein selbst technisch umgesetztes KI-Projekt"
+      }
     }
   ]
 }

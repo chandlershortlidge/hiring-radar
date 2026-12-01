@@ -33,11 +33,6 @@
       "raw_text": "Interesse an Conversational AI, Chatbots, Voicebots oder AI Agents"
     },
     {
-      "skill_id": "ai-ml",
-      "requirement": "required",
-      "raw_text": "praktische Erfahrung mit AI"
-    },
-    {
       "skill_id": "apis",
       "requirement": "required",
       "raw_text": "REST APIs"
@@ -96,6 +91,19 @@
       "skill_id": "workflow-automation",
       "requirement": "required",
       "raw_text": "Kenntnisse in Workflow Automation"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "ai-ml",
+      "why": "names AI only, not machine learning: AI/ML means classic machine learning, not LLM work",
+      "was": {
+        "skill_id": "ai-ml",
+        "requirement": "required",
+        "raw_text": "praktische Erfahrung mit AI"
+      }
     }
   ]
 }

@@ -35,11 +35,6 @@
       "raw_text": "Agentic AI"
     },
     {
-      "skill_id": "ai-ml",
-      "requirement": "required",
-      "raw_text": "in KI-Projekten"
-    },
-    {
       "skill_id": "apis",
       "requirement": "required",
       "raw_text": "Anbindung von Modellen über APIs"
@@ -118,6 +113,19 @@
       "skill_id": "testing",
       "requirement": "required",
       "raw_text": "automatisierte Tests"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "ai-ml",
+      "why": "names AI only, not machine learning: AI/ML means classic machine learning, not LLM work",
+      "was": {
+        "skill_id": "ai-ml",
+        "requirement": "required",
+        "raw_text": "in KI-Projekten"
+      }
     }
   ]
 }

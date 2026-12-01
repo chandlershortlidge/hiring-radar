@@ -43,11 +43,6 @@
       "raw_text": "Idealerweise erste Erfahrungen mit Agent-Frameworks"
     },
     {
-      "skill_id": "ai-ml",
-      "requirement": "required",
-      "raw_text": "Du verstehst sowohl die klassische Backend-Welt als auch KI-Konzepte"
-    },
-    {
       "skill_id": "api-design",
       "requirement": "required",
       "raw_text": "REST API-Design"
@@ -223,6 +218,19 @@
       "skill_id": "weaviate",
       "requirement": "nice_to_have",
       "raw_text": "Weaviate"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "ai-ml",
+      "why": "names AI only, not machine learning: AI/ML means classic machine learning, not LLM work",
+      "was": {
+        "skill_id": "ai-ml",
+        "requirement": "required",
+        "raw_text": "Du verstehst sowohl die klassische Backend-Welt als auch KI-Konzepte"
+      }
     }
   ]
 }

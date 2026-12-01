@@ -34,11 +34,6 @@
       "raw_text": "ideally you have experience coding with AI"
     },
     {
-      "skill_id": "ai-ml",
-      "requirement": "required",
-      "raw_text": "Strong practical experience working with AI"
-    },
-    {
       "skill_id": "cursor",
       "requirement": "required",
       "raw_text": "We work 24/7 in Cursor"
@@ -62,6 +57,19 @@
       "skill_id": "typescript",
       "requirement": "required",
       "raw_text": "Experience in TypeScript"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "ai-ml",
+      "why": "names AI only, not machine learning: AI/ML means classic machine learning, not LLM work",
+      "was": {
+        "skill_id": "ai-ml",
+        "requirement": "required",
+        "raw_text": "Strong practical experience working with AI"
+      }
     }
   ]
 }
