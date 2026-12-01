@@ -6,9 +6,8 @@ import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
 import { useProfile } from "./profile.js";
 import { Person, Radar } from "./icons.jsx";
 import QueryBar from "./QueryBar.jsx";
-import HomeGrid from "./HomeGrid.jsx";
-import { HeroChart, Tagline, heroFacts, heroPlace } from "./HomeHero.jsx";
-import { ConnectPage, ConnectPill, ConnectStrip } from "./ConnectClaude.jsx";
+import { Tagline, heroPlace } from "./HomeHero.jsx";
+import { ConnectPage, ConnectPill } from "./ConnectClaude.jsx";
 import FilterPills from "./FilterPills.jsx";
 import SkillChart, { ChartStatus } from "./SkillChart.jsx";
 import CompareChart from "./CompareChart.jsx";
@@ -112,7 +111,6 @@ export default function App() {
   // (HomeHero.jsx). Fixed while the page is open, so visiting a city and coming back does
   // not change the chart under the reader.
   const [lead] = useState(() => heroPlace(recent));
-  const hero = useMemo(() => heroFacts(skills, cityCounts, lead), [skills, cityCounts, lead]);
   // The city picked in the home page's search box (HIR-474): a choice, not a move, until
   // "View jobs" is pressed. Until then the box shows the market the page leads with.
   const [heroPick, setHeroPick] = useState(null);
@@ -290,34 +288,18 @@ export default function App() {
 
       {pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} /></Panel> : <>
 
-      {/* Home (HIR-285, HIR-474): the tagline and the search box on the left, the lead
-          market's chart on the right. On a city page the same pickers are a band of their own. */}
+      {/* Home (Chandler, 1 Dec): one thing only, the tagline and the search box, centred on
+          a photo. The top-skills chart, the MCP strip, the recent-cities row and the market
+          grid are gone from this page ("things nobody will ever look at or use"); their
+          components stay in the repo. On a city page the same pickers are a band of their own. */}
       {market.view === "home" ? (
-        <>
-          <section className="hero"><div className="hero-in">
-            <div className="hero-l">
-              <Tagline />
-              {queryBar}
-            </div>
-            <Panel label="The top-skills chart">
-              <HeroChart place={lead} family={market.family} top={hero.top} open={hero.open} loading={!skills && !skillsFailed} onOpen={goPlace} />
-            </Panel>
-          </div></section>
-          <div className="mcp-wrap"><ConnectStrip onOpen={openConnect} /></div>
-        </>
+        <section className="hero"><div className="hero-in">
+          <Tagline />
+          {queryBar}
+        </div></section>
       ) : queryBar}
 
-      {market.view === "home" ? <main className="main landing">
-        {recent.length > 0 && (
-          <p className="recents"><span className="dim">Recent:</span>
-            {recent.map(placeBySlug).filter(Boolean).map((p) => (
-              <a key={p.slug} className="pill" href={market.family ? `/${p.slug}/${market.family}` : `/${p.slug}`}
-                onClick={(e) => { e.preventDefault(); goPlace(p.slug); }}>{p.name}</a>
-            ))}
-          </p>
-        )}
-        <Panel label="The market grid"><HomeGrid data={skills} counts={cityCounts} family={market.family} onRequestCity={requestCity} loading={!stats || (!skills && !skillsFailed)} /></Panel>
-      </main> : <main className={`main${market.view === "city" ? " split" : ""}`}>
+      {market.view === "home" ? null : <main className={`main${market.view === "city" ? " split" : ""}`}>
         {/* A city page is two columns (HIR-285): the chart, and what hangs off it, on the
             left; the jobs on the right, so a click on a bar filters a list already in
             view. The left column stays in view while the jobs scroll (HIR-345); the
