@@ -98,7 +98,49 @@ def test_every_metric_is_gated_not_just_the_headline_ones():
     assert [r["metric"] for r in eval_table.regressions(rows)] == ["degree_accuracy"]
 
 
+def test_the_ranking_scores_never_stop_the_merge():
+    """HIR-184, DECISIONS 2026-12-01: the 5 Nov top-ten drop (0.833 -> 0.767) was noise
+    Chandler cleared by merging; the two ranking scores are reported, not gated."""
+    rows = eval_table.compare(
+        summary(f1=0.90, top10_overlap=0.767, rank_spearman=0.70),
+        summary(f1=0.90, top10_overlap=0.833, rank_spearman=0.90),
+    )
+    assert eval_table.regressions(rows) == []
+
+
+def test_a_skill_score_beside_a_ranking_score_still_stops_the_merge():
+    rows = eval_table.compare(
+        summary(f1=0.85, top10_overlap=0.5),
+        summary(f1=0.90, top10_overlap=0.9),
+    )
+    assert [r["metric"] for r in eval_table.regressions(rows)] == ["f1"]
+
+
 # ---------------------------------------------------------------- render
+
+
+def test_a_ranking_drop_is_shown_unflagged_and_said_to_be_ungated():
+    cur, base = summary(f1=0.9, top10_overlap=0.7), summary(f1=0.9, top10_overlap=0.8)
+    out = eval_table.render(eval_table.compare(cur, base), cur, base)
+    assert "| top10_overlap | 0.800 | 0.700 | -0.100 |" in out
+    assert "⚠" not in out
+    assert "top10_overlap are reported, not gated" in out
+    assert "do not merge" not in out
+
+
+def test_table_says_when_the_skill_list_differs_between_the_runs():
+    """HIR-184: a delta that arrived with someone else's skill-list change must not read
+    as the branch's own."""
+    cur, base = summary(f1=0.9, taxonomy_version=10), summary(f1=0.9, taxonomy_version=9)
+    out = eval_table.render(eval_table.compare(cur, base), cur, base)
+    assert "skill list differs between the two runs** (v9 → v10)" in out
+
+
+def test_table_is_silent_about_the_skill_list_when_it_is_the_same():
+    cur, base = summary(f1=0.9), summary(f1=0.9)
+    out = eval_table.render(eval_table.compare(cur, base), cur, base)
+    assert "skill list differs" not in out
+
 
 
 def test_table_names_the_regressed_metric_and_says_do_not_merge():
