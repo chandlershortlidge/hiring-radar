@@ -334,6 +334,24 @@ select.sel { padding-right: 28px; }
 .detail .col { display: flex; flex-direction: column; gap: 8px; flex: 1 1 320px; min-width: 0; }
 .detail .col.wide { flex-basis: 520px; }
 .detail h4 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+/* The opened job (HIR-545): summary, four fact boxes, duties, skills. */
+.detail .summary { margin: 8px 0 0; font-size: 15px; line-height: 1.55; color: var(--ink); max-width: 68ch; }
+.detail .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 900px) { .detail .facts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.detail .fact { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--paper); border: 1px solid var(--line-2); border-radius: 8px; min-width: 0; }
+.detail .fact .k { font-size: 11px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+.detail .fact .v { font-size: 14px; font-weight: 600; color: var(--ink); }
+.detail .fact .v.none { font-weight: 500; color: var(--ink-2); }
+.detail .fact .s { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.detail .sec { display: flex; flex-direction: column; gap: 8px; }
+.detail .sec h4 { color: var(--plum); }
+.detail .duties { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.55; display: flex; flex-direction: column; gap: 4px; }
+.detail .skills { padding: 14px 16px; background: var(--paper); border: 1px solid var(--line-2); border-radius: 10px; }
+.detail .sec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.detail .sec-head .count { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }
+.detail .also { font-size: 12px; color: var(--ink-2); }
+.chip.more { border-style: dashed; border-color: var(--plum-tint); background: transparent; color: var(--plum); }
+.detail .meta .btn.primary { height: 44px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { height: 28px; padding: 0 11px; border: 1px solid var(--plum); border-radius: 14px; background: var(--plum); color: #fff; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; }
 .chip.nice { background: var(--paper); color: var(--ink); }

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "./api.js";
 import { Down, Ext, Repost, Search, Star, Up, X } from "./icons.jsx";
-import { NOT_READ, cap, dateShort, degreeLine, familyLabel, germanLine, isNew, notRead, productionLine, sourceCode, timeAgo } from "./format.js";
-import { FIT_DAYS, fails, fit, gates, jobSeniority, metSkills, rankJobs, recentJobs, skillSides } from "./profile.js";
+import { NOT_READ, cap, dateShort, familyLabel, isNew, notRead, sourceCode, timeAgo } from "./format.js";
+import { factBoxes } from "./jobFacts.js";
+import { FIT_DAYS, fit, gates, jobSeniority, metSkills, rankJobs, recentJobs, skillSides } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
@@ -252,11 +253,6 @@ export function Row({ job: j, open, onToggle, profile, taxonomy, demand, onOpenP
   );
 }
 
-// "miss" when the profile says the person does not meet a hard ask; "ok" otherwise. The
-// judgment itself lives in profile.js, so the row, the ranking and the attribute lines in
-// the detail below all read the same rule.
-const flag = (profile, what, j) => (!profile ? "" : fails(profile, j, what) ? "miss" : "ok");
-
 // How the row's "!" tooltip names each hard ask the profile fails.
 const MISS_LABELS = {
   german: "needs German",
@@ -326,8 +322,16 @@ export function fitTitle(cov, taxonomy) {
 
 // Also rendered by JobPage, which passes no onOpenPage: it is already the page, and its header
 // carries the original-posting link, so neither link is repeated here.
+// How many of the posting's other skills show before "+N more".
+const ALSO_SHOWN = 6;
+
+// The opened job (HIR-545): what the job is first, then how the visitor fits. A summary,
+// four fact boxes that are the same on every job in a region, what the person will do,
+// then the skills. Nothing here tells the visitor what they lack (Chandler's rule: copy
+// never goes negative); a hard ask is a plain fact in its box.
 export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpenPage }) {
   const [quote, setQuote] = useState(null);
+  const [allAlso, setAllAlso] = useState(false);
   if (failed) {
     return (
       <div className="detail">
@@ -337,27 +341,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
     );
   }
   if (!d) return <div className="detail"><span className="dim">Loading…</span></div>;
-  const req = d.skills.filter((s) => s.requirement === "required");
-  const nice = d.skills.filter((s) => s.requirement !== "required");
-  const have = new Set(profile?.skills || []);
-  const met = metSkills(profile, d);
   const url = d.sources.find((s) => s.url)?.url;
-  // A required group's members say so on hover: any one of them meets the ask (HIR-251).
-  const { groups } = skillSides(d);
-  const others = (id) => groups.find((g) => g.includes(id))?.filter((x) => x !== id).map((x) => taxonomy[x] || x);
-  const chip = (s) => {
-    const on = quote?.skill_id === s.skill_id;
-    const miss = profile && s.requirement === "required" && !met.has(s.skill_id);
-    const alt = s.requirement === "required" && others(s.skill_id);
-    const status = profile ? (have.has(s.skill_id) ? "In your profile" : met.has(s.skill_id) ? "Not in your profile, but you have an alternative" : "Not in your profile") : "Show the quote";
-    return (
-      <button key={s.skill_id} type="button" className={`chip${s.requirement !== "required" ? " nice" : ""}${on ? " on" : ""}${miss ? " missing" : ""}`}
-        title={alt ? `${status}. Any one of these meets the ask: also ${alt.join(", ")}` : status}
-        onClick={() => setQuote(on ? null : s)}>
-        {profile && have.has(s.skill_id) && <span className="tick">✓</span>}{s.display}
-      </button>
-    );
-  };
   if (notRead(d)) {
     return (
       <div className="detail">
@@ -366,29 +350,77 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       </div>
     );
   }
+  const f = d.facts;
+  const have = new Set(profile?.skills || []);
+  const met = metSkills(profile, d);
+  // A required group's members say so on hover: any one of them meets the ask (HIR-251).
+  const { groups } = skillSides(d);
+  const others = (id) => groups.find((g) => g.includes(id))?.filter((x) => x !== id).map((x) => taxonomy[x] || x);
+  // With a profile, the skills the visitor has (or an alternative of) lead; without one,
+  // the must-haves do. Everything else is "Also mentioned", must-haves first.
+  const lead = profile ? d.skills.filter((s) => have.has(s.skill_id) || (s.requirement === "required" && met.has(s.skill_id)))
+    : d.skills.filter((s) => s.requirement === "required");
+  const leadIds = new Set(lead.map((s) => s.skill_id));
+  const also = d.skills.filter((s) => !leadIds.has(s.skill_id));
+  const alsoShown = allAlso ? also : also.slice(0, ALSO_SHOWN);
+  const chip = (s, filled) => {
+    const on = quote?.skill_id === s.skill_id;
+    const alt = s.requirement === "required" && others(s.skill_id);
+    const kind = s.requirement === "required" ? "Must-have" : "Nice to have";
+    return (
+      <button key={s.skill_id} type="button" className={`chip${filled ? "" : " nice"}${on ? " on" : ""}`}
+        title={alt ? `${kind}. Any one of these meets the ask: also ${alt.join(", ")}` : `${kind}. Show the quote`}
+        onClick={() => setQuote(on ? null : s)}>
+        {profile && have.has(s.skill_id) && <span className="tick">✓</span>}{s.display}
+      </button>
+    );
+  };
   return (
     <div className="detail">
-      <div className="cols">
-        <div className="col wide"><h4>Required · {req.length}</h4><div className="chips">{req.map(chip)}{!req.length && <span className="dim">none extracted</span>}</div></div>
-        <div className="col"><h4>Nice-to-have · {nice.length}</h4><div className="chips">{nice.map(chip)}{!nice.length && <span className="dim">none</span>}</div></div>
+      {f?.summary && <p className="summary">{f.summary}</p>}
+      <div className="facts">
+        {factBoxes(d).map((b) => (
+          <div key={b.label} className="fact">
+            <span className="k">{b.label}</span>
+            <span className={`v${b.value === "Not specified" ? " none" : ""}`}>{b.value}</span>
+            {b.sub && <span className="s">{b.sub}</span>}
+          </div>
+        ))}
       </div>
-      {quote && (
-        <div className="quote" role="note">
-          <span className="k">{quote.display} · {quote.requirement === "required" ? "required" : "nice-to-have"} · quote from posting</span>
-          <span>“{quote.raw_text}”</span>
+      {f?.duties?.length > 0 && (
+        <div className="sec">
+          <h4>What you'll do</h4>
+          <ul className="duties">{f.duties.map((x) => <li key={x}>{x}</li>)}</ul>
         </div>
       )}
-      {cov && cov.total > 0 && (
-        <div className="cover">You cover <b>{cov.covered} of {cov.total}</b> required skills{cov.thin ? "" : ` (${pct(cov.score)}%)`}{cov.missing.length ? ` · missing, most asked for first: ${missingNames(cov.missing, taxonomy)}` : cov.thin ? ` · ${FEW_SKILLS}, so Best fit does not treat this as a full match` : " · full match"}.</div>
+      {d.skills.length > 0 && (
+        <div className="sec skills">
+          {lead.length > 0 && (
+            <>
+              <div className="sec-head">
+                <h4>{profile ? "Your skills" : "Must-haves"}</h4>
+                {profile && cov?.total > 0 && <span className="count">{cov.covered} of {cov.total} must-haves</span>}
+              </div>
+              <div className="chips">{lead.map((s) => chip(s, true))}</div>
+            </>
+          )}
+          {also.length > 0 && (
+            <>
+              <span className="also">{lead.length ? "Also mentioned" : "Skills mentioned"}</span>
+              <div className="chips">
+                {alsoShown.map((s) => chip(s, false))}
+                {also.length > alsoShown.length && (
+                  <button type="button" className="chip more" onClick={() => setAllAlso(true)}>+{also.length - alsoShown.length} more</button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
       )}
-      {cov?.gated_by && (
-        <div className="cover">Out of reach as the posting is written: it {MISS_LABELS[cov.gated_by]}. Best fit sorts it to the bottom.</div>
-      )}
-      {(d.german || d.degree || d.production) && (
-        <div className="cover attrs">
-          {d.german && <span className={flag(profile, "german", d)}>{germanLine(d)}{d.german_signal && <span className="dim"> · “{d.german_signal}”</span>}</span>}
-          {d.degree && <span className={flag(profile, "degree", d)}>{degreeLine(d)}{d.degree_signal && <span className="dim"> · “{d.degree_signal}”</span>}</span>}
-          {d.production && <span className={flag(profile, "production", d)}>{productionLine(d)}{d.production_signal && <span className="dim"> · “{d.production_signal}”</span>}</span>}
+      {quote && (
+        <div className="quote" role="note">
+          <span className="k">{quote.display} · {quote.requirement === "required" ? "must-have" : "nice to have"} · quote from posting</span>
+          <span>“{quote.raw_text}”</span>
         </div>
       )}
       {d.too_short && (
@@ -396,9 +428,6 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       )}
       {d.legacy && (
         <div className="cover">Imported from the old project with the old extractor's skills and no posting text, so it is <b>left out of the chart</b> and never re-extracted. Add the posting via a link or screenshot to replace it.</div>
-      )}
-      {d.proposed.filter((p) => p.status === "pending").length > 0 && (
-        <div className="cover">Also mentions {d.proposed.filter((p) => p.status === "pending").map((p) => p.label).join(", ")} — not in the taxonomy yet, waiting for review.</div>
       )}
       <DetailMeta d={d} url={url} onOpenPage={onOpenPage} />
     </div>
@@ -408,18 +437,19 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
 // Said wherever a posting is not read yet (HIR-486): what the mark means, in one sentence.
 const UNREAD_TITLE = "The model has not read this posting yet, so its skills and its German, degree and production asks are unknown, not missing. New postings are read a little after they are stored.";
 
+// The way out to the posting, then one quiet line of where it came from (HIR-545). The
+// buttons only show in the job list (`onOpenPage`): the job's own page has its own.
 function DetailMeta({ d, url, onOpenPage }) {
+  const via = [...new Set(d.sources.map((s) => sourceCode(s.source)[1]))].join(", ");
   return (
     <div className="meta">
-      <div className="m">
-        <span>First seen {dateShort(d.first_seen)}</span><span>·</span><span>Last seen {timeAgo(d.last_seen)}</span><span>·</span><span>Reposts {d.repost_count}</span>
-        {d.seniority && <><span>·</span><span>Seniority {d.seniority} ({d.seniority_basis}{d.seniority_signal ? `: “${d.seniority_signal}”` : ""})</span></>}
-        <span>·</span><span>Sources: {d.sources.map((s) => `${sourceCode(s.source)[1]} (${dateShort(s.first_seen)})`).join(", ")}</span>
-      </div>
-      <span className="links">
-        {onOpenPage && <a href={`/jobs/${d.id}`} target="_blank" rel="noopener" title="Our stored copy of the posting; keeps working after the original is taken down">Permanent page<Ext /></a>}
-        {url && onOpenPage && <a href={url} target="_blank" rel="noopener">Open original posting<Ext /></a>}
-      </span>
+      {onOpenPage && (
+        <span className="links">
+          {url && <a className="btn primary" href={url} target="_blank" rel="noopener">Read the full posting<Ext /></a>}
+          <a href={`/jobs/${d.id}`} target="_blank" rel="noopener" title="Our stored copy of the posting; keeps working after the original is taken down">Saved copy</a>
+        </span>
+      )}
+      <span className="m">First seen {dateShort(d.first_seen)}{via ? ` · via ${via}` : ""}</span>
     </div>
   );
 }
