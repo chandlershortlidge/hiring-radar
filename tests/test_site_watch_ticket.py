@@ -44,6 +44,17 @@ def test_a_path_that_passed_on_retry_is_not_a_failure():
     assert swt.failures(report(spec("p", ("desktop", "flaky")))) == []
 
 
+def test_a_skipped_retry_does_not_hide_the_first_attempts_error():
+    # HIR-482: the robot runs its paths in order, so when an earlier path fails its retry,
+    # this path's retry is skipped. The error and screenshot are on the attempt that ran.
+    t = {"projectName": "phone", "status": "unexpected",
+         "results": [result(msg="element(s) not found", shot="/r/phone/shot.png"),
+                     {"status": "skipped", "errors": [], "attachments": []}]}
+    f = swt.failures(report({"title": "the home page's compare link opens a comparison", "tests": [t]}))
+    assert f[0]["error"] == "element(s) not found"
+    assert f[0]["screenshots"] == ["/r/phone/shot.png"]
+
+
 def test_failures_found_in_nested_suites():
     r = report(spec("top", ("desktop", "expected")), spec("nested", ("phone", "unexpected")))
     assert [x["test"] for x in swt.failures(r)] == ["nested"]
