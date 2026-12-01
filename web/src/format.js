@@ -134,6 +134,15 @@ export function timeAgo(iso, now = Date.now()) {
   return dateShort(iso);
 }
 
+// A job is "new" for its first 24 hours on the board, counted from when the poll first
+// stored it. It marks the row so fresh arrivals stand out while browsing.
+export const NEW_FOR_MS = 24 * 60 * 60 * 1000;
+export function isNew(iso, now = Date.now()) {
+  if (!iso) return false;
+  const t = Date.parse(iso);
+  return Number.isFinite(t) && now - t >= 0 && now - t < NEW_FOR_MS;
+}
+
 export function dateShort(iso) {
   if (!iso) return "—";
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });

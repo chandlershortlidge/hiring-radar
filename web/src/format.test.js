@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ALL_GERMANY, COMPARE_DEFAULT, COMPARE_MAX, FAMILIES, FAMILY_LABELS, PLACES, PLACE_GROUPS, PLACE_NAMES,
-  compareAdd, compareListCities, compareRemove, familyLabel, listFilters, placeBySlug, placeCities, placeMatches,
+  compareAdd, compareListCities, compareRemove, familyLabel, isNew, listFilters, placeBySlug, placeCities, placeMatches,
 } from "./format.js";
 
 describe("every place carries a slug and a group (HIR-188)", () => {
@@ -105,5 +105,21 @@ describe("the job family filter (HIR-186)", () => {
 
   it("falls back to the stored value for a family it does not know", () => {
     expect(familyLabel("quantum-engineer")).toBe("quantum-engineer");
+  });
+});
+
+describe("isNew", () => {
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  it("marks a job stored in the last 24 hours", () => {
+    expect(isNew("2026-12-01T11:00:00Z", now)).toBe(true);
+    expect(isNew("2026-11-30T12:00:01Z", now)).toBe(true);
+  });
+  it("does not mark a job 24 hours old or older", () => {
+    expect(isNew("2026-11-30T12:00:00Z", now)).toBe(false);
+    expect(isNew("2026-11-29T09:00:00Z", now)).toBe(false);
+  });
+  it("does not mark a missing or future date", () => {
+    expect(isNew(null, now)).toBe(false);
+    expect(isNew("2026-12-02T12:00:00Z", now)).toBe(false);
   });
 });

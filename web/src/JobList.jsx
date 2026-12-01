@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "./api.js";
 import { Down, Ext, Repost, Search, Star, Up, X } from "./icons.jsx";
-import { NOT_READ, cap, dateShort, degreeLine, familyLabel, germanLine, notRead, productionLine, sourceCode, timeAgo } from "./format.js";
+import { NOT_READ, cap, dateShort, degreeLine, familyLabel, germanLine, isNew, notRead, productionLine, sourceCode, timeAgo } from "./format.js";
 import { FIT_DAYS, fails, fit, gates, jobSeniority, metSkills, rankJobs, recentJobs, skillSides } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
@@ -220,7 +220,7 @@ export function Row({ job: j, open, onToggle, profile, taxonomy, demand, onOpenP
             Whether it is open is said only when it is not, and where it was found is in
             the opened row: both were columns of their own in the old wide table. */}
         <span className="ti">
-          {j.title}{j.seniority && <span className="dim">{cap(j.seniority)}</span>}{j.family && <span className="dim" title="Job family, from the title">{familyLabel(j.family)}</span>}
+          {isNew(j.first_seen) && <span className="new-tag" title="Arrived on the board in the last 24 hours">New</span>}{j.title}{j.seniority && <span className="dim">{cap(j.seniority)}</span>}{j.family && <span className="dim" title="Job family, from the title">{familyLabel(j.family)}</span>}
         </span>
         <span className="by">
           {j.company} · <span title={placeLabel(j).title}>{placeLabel(j).text}</span> · {timeAgo(j.first_seen)}{j.status !== "open" && ` · ${cap(j.status)}`}
