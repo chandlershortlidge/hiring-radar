@@ -37,6 +37,10 @@ export function yearsLine(f) {
   return `${f.years_min}${plus} year${f.years_min === 1 && !plus ? "" : "s"}`;
 }
 
+// A quote that is the job title, or part of it, would only repeat the title above the box.
+const squash = (s) => (s || "").toLowerCase().replace(/\s+/g, " ").trim();
+const inTitle = (quote, title) => !!squash(title) && squash(title).includes(squash(quote));
+
 const short = (s) => (s.length > QUOTE_MAX ? `${s.slice(0, QUOTE_MAX - 1).trimEnd()}…` : s);
 
 // Seniority's second line always shows the evidence, so a visitor who disagrees with our
@@ -45,7 +49,8 @@ const short = (s) => (s.length > QUOTE_MAX ? `${s.slice(0, QUOTE_MAX - 1).trimEn
 export function seniorityBox(d) {
   if (!d.seniority) return { label: LABELS.seniority, value: NOT_SPECIFIED, sub: null };
   const years = yearsLine(d.facts);
-  const sub = years || (d.seniority_signal ? `from “${short(d.seniority_signal)}”` : null);
+  const sub = years || (d.seniority_signal ? (inTitle(d.seniority_signal, d.title) ? "from the job title"
+    : `from “${short(d.seniority_signal)}”`) : null);
   return { label: LABELS.seniority, value: cap(d.seniority), sub };
 }
 
