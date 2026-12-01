@@ -414,3 +414,49 @@ def test_the_workflow_hands_the_second_report_to_the_ticket_script():
     [file] = [s for s in steps if s.get("name") == "File the ticket"]
     assert steps.index(get) < steps.index(file)
     assert f"--recheck-report {get['with']['path']}/report.json" in file["run"]
+
+
+# --- each version is checked with its own paths (HIR-523) ----------------------------------
+
+def test_each_robot_run_checks_out_the_version_it_is_checking():
+    """30 Nov: after a rollback the robot looked for the new Connect Claude button, from
+    main's checks, on the older version a rollback had put back, which never had one."""
+    import yaml
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())["jobs"]
+
+    def checkout(job):
+        [step] = [s for s in jobs[job]["steps"] if s.get("uses", "").startswith("actions/checkout")]
+        return step.get("with", {}).get("ref")
+
+    assert checkout("robot") == "${{ needs.plan.outputs.sha }}"        # the deployed or live commit
+    assert checkout("recheck") == "${{ needs.robot.outputs.good }}"    # the rollback target
+    assert "robot" in jobs["recheck"]["needs"]                         # without it that output is empty
+    assert jobs["rollback"]["with"]["sha"] == "${{ needs.robot.outputs.good }}"  # the same commit
+
+
+def test_the_morning_run_checks_the_live_version_not_the_newest_commit(tmp_path):
+    import subprocess
+
+    import yaml
+    [step] = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())["jobs"]["plan"]["steps"]
+    good, main, drill = "a" * 40, "b" * 40, "c" * 40
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+
+    def plan(event, call_mode="", call_sha="", drill_sha="", tag=True):
+        gh = bin_ / "gh"   # stands in for GitHub: answers with the site-good commit, or "no such tag"
+        gh.write_text(f"#!/bin/sh\necho {good}\n" if tag else "#!/bin/sh\necho 'Not Found' >&2\nexit 1\n")
+        gh.chmod(0o755)
+        out = tmp_path / "out"
+        out.write_text("")
+        subprocess.run(["bash", "-ec", step["run"]], check=True, capture_output=True, text=True,
+                       env={"PATH": f"{bin_}:/usr/bin:/bin", "EVENT": event, "CALL_MODE": call_mode,
+                            "CALL_SHA": call_sha, "DRILL_SHA": drill_sha, "GITHUB_SHA": main,
+                            "GITHUB_OUTPUT": str(out), "REPO": "o/r", "GH_TOKEN": "t"})
+        return dict(line.split("=", 1) for line in out.read_text().split())
+
+    assert plan("schedule") == {"mode": "morning", "sha": good}
+    assert plan("workflow_dispatch") == {"mode": "morning", "sha": good}
+    assert plan("schedule", tag=False) == {"mode": "morning", "sha": main}   # before the tag exists
+    assert plan("push", call_mode="deploy", call_sha=main) == {"mode": "deploy", "sha": main}
+    assert plan("workflow_dispatch", drill_sha=drill) == {"mode": "deploy", "sha": drill}
