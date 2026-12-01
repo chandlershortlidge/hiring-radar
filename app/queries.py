@@ -791,6 +791,11 @@ def job_detail(conn: sqlite3.Connection, job_id: int, now: str, include_incubati
     job["proposed"] = [dict(proposal) for proposal in conn.execute(
         "SELECT id, label, raw_text, status FROM proposed_skill WHERE job_id = ? ORDER BY id", (job_id,))]
     job["has_screenshot"] = conn.execute("SELECT 1 FROM screenshot WHERE job_id = ?", (job_id,)).fetchone() is not None
+    from app import geo, job_facts  # here, not on top: job_facts imports this module
+    # The opened job's summary and plain facts (HIR-545); None until the facts reading ran.
+    job["facts"] = job_facts.facts_for(conn, job_id)
+    # Which set of fact boxes the page shows: salary for US places, language elsewhere.
+    job["region"] = geo.REGION_OF.get(job["city"]) if job["city"] else None
     return job
 
 

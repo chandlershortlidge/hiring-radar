@@ -148,7 +148,34 @@ def run_extraction(conn, limit=None, job_ids=None, run_kind=langsmith_live.REREA
                  " — the extractor is broken (prompt, schema, key or model), not the postings."
                  " Nothing was dropped; the stored answers carry the current version and WILL NOT"
                  " be retried until the extractor changes (HIR-193).")
+    read_facts(conn, job_ids=job_ids, batch=batch)
     return report
+
+
+def read_facts(conn, job_ids=None, batch=False, limit=None):
+    """The summary and facts the opened job shows (HIR-545), read after the skills: for the
+    named jobs, or for every open job still without them. A separate reading, so a failure
+    here never undoes or fails the skill reading before it."""
+    from app import job_facts
+    try:
+        report = job_facts.read_pending(conn, job_ids=job_ids, batch=batch, limit=limit)
+    except Exception as e:  # noqa: BLE001 — the skills are stored; the facts retry next run
+        print(f"facts: not read this run ({e})")
+        return None
+    if report.attempted:
+        print(report.line())
+    return report
+
+
+def cmd_read_facts(args):
+    from app import job_facts
+    conn = open_db()
+    print(job_facts.cost_line(conn))
+    if args.dry_run:
+        print("dry run: nothing read")
+        return
+    require_anthropic_key()
+    read_facts(conn, batch=not args.direct, limit=args.limit)
 
 
 def current_version() -> str:
@@ -644,6 +671,11 @@ def main(argv=None):
                         "priced first and stopped above the launch cap; older jobs are left unread")
     p.set_defaults(fn=cmd_poll)
     p = sub.add_parser("extract"); p.add_argument("--limit", type=int); p.set_defaults(fn=cmd_extract)
+    p = sub.add_parser("read-facts", help="read the summary and facts of open jobs that have none yet")
+    p.add_argument("--limit", type=int, default=None, help="read at most this many jobs")
+    p.add_argument("--direct", action="store_true", help="one call per job instead of one batch")
+    p.add_argument("--dry-run", action="store_true", help="print the job count and the cost, read nothing")
+    p.set_defaults(fn=cmd_read_facts)
     p = sub.add_parser("read-pending", help="read every waiting job of a place or career track in one batch")
     p.add_argument("--city", default=None, help="a collected place, e.g. \"New York\"")
     p.add_argument("--family", default=None, help="a career track, e.g. ai-engineer")
