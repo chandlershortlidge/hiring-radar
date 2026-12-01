@@ -10,6 +10,12 @@ def test_confidence_adjusted_score_is_zero_when_covered_is_zero():
     assert confidence_adjusted_score(0, 5) == pytest.approx(0, abs=1e-9)
 
 
+def test_confidence_adjusted_score_is_exactly_zero_when_nothing_is_covered():
+    """HIR-513: 0 of 15 used to come out at -2e-17; the browser's copy returns exactly 0."""
+    assert confidence_adjusted_score(0, 15) == 0.0
+    assert skills_rank_scorer(0, 15) == 0.0
+
+
 def test_confidence_adjusted_score_matches_the_browser_version():
     assert confidence_adjusted_score(10, 14) == pytest.approx(0.4535, abs=0.0001)
 

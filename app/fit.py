@@ -29,6 +29,8 @@ def confidence_adjusted_score(covered, total, z=Z):
     """
     if total == 0:
         return None
+    if covered <= 0:
+        return 0.0  # rounding would otherwise leave a hair below zero, as the browser's copy avoids (HIR-513)
     p = covered / total
     z2 = z * z
     centre = p + z2 / (2 * total)
