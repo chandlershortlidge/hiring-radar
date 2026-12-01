@@ -38,11 +38,6 @@
       "raw_text": "AI-Agenten"
     },
     {
-      "skill_id": "ai-ml",
-      "requirement": "required",
-      "raw_text": "Künstliche Intelligenz"
-    },
-    {
       "skill_id": "apis",
       "requirement": "required",
       "raw_text": "Entwicklung oder Integration von APIs"
@@ -110,5 +105,18 @@
   ],
   "spot_checked_by_human": [
     "skill:vector-databases"
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "ai-ml",
+      "why": "names AI only, not machine learning: AI/ML means classic machine learning, not LLM work",
+      "was": {
+        "skill_id": "ai-ml",
+        "requirement": "required",
+        "raw_text": "Künstliche Intelligenz"
+      }
+    }
   ]
 }

@@ -44,11 +44,6 @@
       "raw_text": "Agentic Coding und KI-gestützte Tools"
     },
     {
-      "skill_id": "ai-ml",
-      "requirement": "required",
-      "raw_text": "KI-Entwicklung"
-    },
-    {
       "skill_id": "apis",
       "requirement": "required",
       "raw_text": "REST-APIs"
@@ -132,6 +127,19 @@
       "skill_id": "vector-databases",
       "requirement": "required",
       "raw_text": "Vektordatenbanken"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "ai-ml",
+      "why": "names AI only, not machine learning: AI/ML means classic machine learning, not LLM work",
+      "was": {
+        "skill_id": "ai-ml",
+        "requirement": "required",
+        "raw_text": "KI-Entwicklung"
+      }
     }
   ]
 }

@@ -51,11 +51,6 @@
       "raw_text": "tools, models and trends in AI-assisted software engineering"
     },
     {
-      "skill_id": "ai-ml",
-      "requirement": "nice_to_have",
-      "raw_text": "integrating AI into SaaS business workflows"
-    },
-    {
       "skill_id": "backend-development",
       "requirement": "required",
       "raw_text": "backend"
@@ -159,5 +154,18 @@
     "skill:llm-orchestration",
     "skill:prompt-engineering",
     "skill:vector-databases"
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "ai-ml",
+      "why": "names AI only, not machine learning: AI/ML means classic machine learning, not LLM work",
+      "was": {
+        "skill_id": "ai-ml",
+        "requirement": "nice_to_have",
+        "raw_text": "integrating AI into SaaS business workflows"
+      }
+    }
   ]
 }

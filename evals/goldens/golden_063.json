@@ -36,11 +36,6 @@
       "raw_text": "including applications and agents"
     },
     {
-      "skill_id": "ai-ml",
-      "requirement": "required",
-      "raw_text": "Technical fluency across modern AI systems"
-    },
-    {
       "skill_id": "apis",
       "requirement": "required",
       "raw_text": "limitations, APIs"
@@ -49,6 +44,19 @@
       "skill_id": "data-privacy-and-security",
       "requirement": "required",
       "raw_text": "data flows, security, governance"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-87",
+      "change": "removed",
+      "skill_id": "ai-ml",
+      "why": "names AI only, not machine learning: AI/ML means classic machine learning, not LLM work",
+      "was": {
+        "skill_id": "ai-ml",
+        "requirement": "required",
+        "raw_text": "Technical fluency across modern AI systems"
+      }
     }
   ]
 }
