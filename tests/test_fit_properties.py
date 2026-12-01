@@ -6,7 +6,6 @@ these rules has its own property tests (web/src/profile.property.test.js); these
 Python copy, which the assistant tools rank by, to the same rules.
 """
 
-import pytest
 from hypothesis import given, strategies as st
 
 from app import fit
@@ -19,8 +18,6 @@ def test_few_skills_listed_means_one_to_three(n):
     assert fit.are_job_skills_thinly_listed(n) == (1 <= n < fit.SKILLS_FLOOR)
 
 
-@pytest.mark.xfail(strict=True, reason="HIR-513: 0 of 15 covered scores a hair below zero "
-                   "(-2e-17); the browser's copy returns exactly 0")
 @given(total, st.data())
 def test_scores_stay_between_0_and_1(n, data):
     covered = data.draw(st.integers(0, n))
