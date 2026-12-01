@@ -9,7 +9,7 @@
 // Wording is Chandler's (Dec 1, 2026) and never tells the visitor what they lack: a degree
 // the profile does not list is shown as the plain fact the posting states.
 
-import { DEGREE_NAMES, cap } from "./format.js";
+import { DEGREE_NAMES, PLACES, cap } from "./format.js";
 
 export const NOT_SPECIFIED = "Not specified";
 export const LABELS = {
@@ -24,7 +24,10 @@ const CURRENCY_SIGNS = { USD: "$", EUR: "€", GBP: "£", CHF: "CHF " };
 const PERIODS = { year: "per year", month: "per month", hour: "per hour" };
 const QUOTE_MAX = 40;
 
-export const isUS = (d) => d?.region === "us";
+// The server says which region a job is in; an older response that does not falls back to
+// the job's shown city, so a US job never shows the Europe boxes.
+const US_PLACES = new Set(PLACES.filter((p) => p.group === "United States").map((p) => p.name));
+export const isUS = (d) => (d?.region ? d.region === "us" : US_PLACES.has(d?.city));
 
 // "6+ years", "3–5 years", "1 year".
 export function yearsLine(f) {

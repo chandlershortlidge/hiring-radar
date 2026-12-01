@@ -336,8 +336,7 @@ select.sel { padding-right: 28px; }
 .detail h4 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 /* The opened job (HIR-545): summary, four fact boxes, duties, skills. */
 .detail .summary { margin: 8px 0 0; font-size: 15px; line-height: 1.55; color: var(--ink); max-width: 68ch; }
-.detail .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-@media (min-width: 900px) { .detail .facts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.detail .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
 .detail .fact { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--paper); border: 1px solid var(--line-2); border-radius: 8px; min-width: 0; }
 .detail .fact .k { font-size: 11px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
 .detail .fact .v { font-size: 14px; font-weight: 600; color: var(--ink); }
