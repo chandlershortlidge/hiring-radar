@@ -285,6 +285,7 @@ select.sel { padding-right: 28px; }
 .row .ti { grid-area: ti; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .row .ti .dim { margin-left: 8px; font-size: 12px; font-weight: 400; }
 .row .by { grid-area: by; font-size: 12.5px; color: var(--ink-2); }
+.row .new-tag { display: inline-block; margin-right: 8px; padding: 1px 7px; border: 1px solid var(--coral); border-radius: 9px; background: var(--peach); color: var(--ink); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; vertical-align: 2px; }
 .row .by .src, .row .by .repost { margin-left: 6px; vertical-align: 1px; }
 .row .badges { grid-area: fit; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .row .acts { grid-area: acts; display: flex; align-items: center; }
