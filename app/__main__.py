@@ -33,6 +33,7 @@
   backfill-places   credit stored jobs, open and closed, with every tracked city their location names
                     (a "Berlin, London" job stored before London was a city gains London). Only adds;
                     --city CITY limits it to one, --dry-run writes nothing. No model call (HIR-331)
+  merge-duplicates  fold open jobs that copy an older open job into it (dry run unless --apply)
   repair-companies  fill in companies on jobs stored without one and merge the duplicates
                     that appear; a dry run by default, --apply writes (HIR-198)
   reread-cost       what a change to the extractor or the skill list would cost to merge:
@@ -514,6 +515,21 @@ def cmd_markup_postings(args):
         print(f"  {name:<44}{len(jobs):>5}   job ids: {', '.join(map(str, jobs[:10]))}{' ...' if len(jobs) > 10 else ''}")
 
 
+def cmd_merge_duplicates(args):
+    from app.ingest import now_iso
+    from app.repair import merge_open_duplicates
+    conn = open_db()
+    lines = merge_open_duplicates(conn, now_iso())
+    for l in lines:
+        print(l.line())
+    if args.apply:
+        conn.commit()
+        print(f"\napplied: {len(lines)} duplicate job(s) merged into the job they copy")
+    else:
+        conn.rollback()
+        print(f"\ndry run — {len(lines)} duplicate job(s) found, nothing written; re-run with --apply")
+
+
 def cmd_repair_companies(args):
     from app.repair import repair_companies
     conn = open_db()
@@ -742,6 +758,9 @@ def main(argv=None):
     p.set_defaults(fn=cmd_backfill_places)
     sub.add_parser("markup-postings", help="count stored postings whose text is web-page markup, by source; reads only"
                    ).set_defaults(fn=cmd_markup_postings)
+    p = sub.add_parser("merge-duplicates", help="fold open jobs that copy an older open job into it")
+    p.add_argument("--apply", action="store_true", help="write the merges; without it, a dry run that changes nothing")
+    p.set_defaults(fn=cmd_merge_duplicates)
     p = sub.add_parser("repair-companies", help="fill blank companies off each job's stored link, merge duplicates")
     p.add_argument("--apply", action="store_true", help="write the repairs; without it, a dry run that changes nothing")
     p.set_defaults(fn=cmd_repair_companies)

@@ -1,4 +1,5 @@
-"""One-off repair for jobs stored without a company (HIR-198).
+"""One-off repairs: jobs stored without a company (HIR-198), and open jobs that are copies
+of one another (HIR-538).
 
 Does: for every job whose company is NULL or blank, re-fetch its stored link and read the
 company off the page with the same rules the add-by-link path now uses (site name, title
@@ -10,7 +11,11 @@ A repaired job is then matched against same-company rows with the normal dedup r
 a duplicate is folded into the older row (sources, skills, logs moved; the newer job row
 deleted). Rows nothing could fix are reported and left untouched.
 
-Does NOT: call a model, touch jobs that already have a company, or commit — the caller
+`merge_open_duplicates` runs today's dedup rules over the open jobs, oldest first, and
+folds each copy into the oldest job it duplicates: what ingest would have done had those
+rules been in place when the copy arrived.
+
+Does NOT: call a model, touch jobs that already have a company (the company repair), or commit — the caller
 decides (the CLI's default is a dry run that rolls everything back).
 
 Invariants: `merge_jobs` keeps the row with the earlier first_seen (ties: the smaller id);
@@ -25,6 +30,8 @@ import sqlite3
 from dataclasses import dataclass
 
 from app import dedup, ingest
+from app.html_text import clean_posting_text
+from app.queries import open_clause
 from app.check import _PageParser, company_from_page, split_title_tail
 from app.sources import fetch_text
 
@@ -167,4 +174,43 @@ def repair_companies(conn: sqlite3.Connection, fetch_page=fetch_text) -> list[Re
         conn.execute(f"UPDATE job SET {sets} WHERE id=?", params)
         merged_into, absorbed = _merge_if_duplicate(conn, r["id"], company, title, r["description_text"])
         out.append(RepairLine(r["id"], r["company"], company, rule, merged_into, absorbed, note))
+    return out
+
+
+@dataclass
+class DuplicateLine:
+    keep: int
+    drop: int
+    keep_label: str
+    drop_label: str
+
+    def line(self) -> str:
+        return f"#{self.drop} {self.drop_label} → merged into #{self.keep} {self.keep_label}"
+
+
+def merge_open_duplicates(conn: sqlite3.Connection, now: str) -> list[DuplicateLine]:
+    """Fold every open job that duplicates an older open job into it (HIR-538). Writes but
+    never commits; the caller commits (--apply) or rolls back (the dry run).
+
+    Oldest first, so each copy is compared only with the jobs kept before it and goes into
+    the oldest of them: merge_jobs keeps the earlier first_seen, which is always the kept
+    job here. Closed jobs are left alone: they are not shown, so a copy among them costs
+    nothing, and folding them would rewrite history for no one."""
+    oc, params = open_clause(now)
+    rows = conn.execute(f"SELECT j.id, j.company, j.title, j.description_text FROM job j"
+                        f" WHERE {oc} AND j.company IS NOT NULL ORDER BY j.first_seen, j.id",
+                        params).fetchall()
+    kept: list[dedup.Candidate] = []
+    labels: dict[int, str] = {}
+    out: list[DuplicateLine] = []
+    for r in rows:
+        label = f"{r['company']} · {r['title']}"
+        text = clean_posting_text(r["description_text"] or "")
+        m = dedup.find_match(r["company"], r["title"] or "", text, kept)
+        if m is None:
+            kept.append(dedup.Candidate(r["id"], r["company"], r["title"] or "", text))
+            labels[r["id"]] = label
+            continue
+        merge_jobs(conn, m.job_id, r["id"])
+        out.append(DuplicateLine(m.job_id, r["id"], labels[m.job_id], label))
     return out
