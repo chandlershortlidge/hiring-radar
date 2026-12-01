@@ -137,6 +137,14 @@ describe("the home page's headline and chart", () => {
     expect(css).toMatch(/\.hero-l \{[^}]*min-width: min-content;/);
   });
 
+  // HIR-478: the hero's two halves share the band so the one-row box (about 650px) fits
+  // beside the chart on a laptop. Changing either value can push View jobs back under the
+  // pickers, or the chart under the box at laptop width; measure before moving them.
+  it("pins the hero's split: the left half as wide as the box, the chart from 420px", () => {
+    expect(css).toMatch(/\.hero-l \{ flex: 1 1 420px; min-width: min-content;/);
+    expect(css).toMatch(/\.hero-chart \{ flex: 1 1 420px; min-width: 0;/);
+  });
+
   it("leaves the city page's picker as wide as the city it shows", () => {
     expect(firstPaint("/berlin")).not.toContain("qb-sizer");
   });
