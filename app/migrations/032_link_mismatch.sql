@@ -4,7 +4,7 @@
 -- an AI engineer role, linked to a plastics process engineer job; job 2639, a software
 -- and AI role, linked to a security-staff job in Bonn. Ingest now compares the words in
 -- the link's address with the stored job's title when it writes the sighting
--- (app/link_match.py) and records the verdict here:
+-- (`link_mismatch` in app/ingest.py) and records the verdict here:
 --   1    the address names a job and shares no word with the title: review the link;
 --   0    checked and fine, or the address carries too few words to judge;
 --   NULL stored before this check. scripts/flag_link_mismatch.py judges those.
