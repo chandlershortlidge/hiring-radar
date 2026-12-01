@@ -1,0 +1,5 @@
+{
+  "_comment": "The size limits of the MCP server's output checks (HIR-450), read by app/mcp_output.py. max_posting_chars: the most characters of one posting's text a tool sends; longer text is cut and says so. Postings in the Goldens run about 3,700 characters on average and 11,400 at most, so this cuts almost none. max_response_chars: the most characters of one whole tool answer, as JSON; over it, jobs are left out from the end of the list (or the posting is cut further) and the answer says so. A full page of 50 jobs is well under it.",
+  "max_posting_chars": 15000,
+  "max_response_chars": 60000
+}
