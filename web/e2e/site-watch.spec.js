@@ -183,7 +183,7 @@ test("a job card, its permanent page, and the original posting link", async ({ p
   await openBusiestCity(page);
   const row = page.locator(".jobs .row").first();
   await row.click();
-  const permanent = page.getByRole("link", { name: /Permanent page/ }).first();
+  const permanent = page.getByRole("link", { name: /Saved copy/ }).first();
   await expect(permanent).toBeVisible();
   const href = await permanent.getAttribute("href");
   expect(href).toMatch(/^\/jobs\/\d+$/);

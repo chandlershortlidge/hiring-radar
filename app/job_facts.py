@@ -1,0 +1,415 @@
+"""The facts the opened job shows above its skills (HIR-545): a short reading of its own.
+
+Does: ask the model, once per posting, for a two-sentence summary, up to three duties,
+and four plain facts — work mode, years of experience, salary, the degree's field — each
+with a quote from the posting; validate the answer; store it in `job_facts`. Reads the
+open jobs that have no facts of the current version, one call each or as one Message
+Batch, and says what that will cost before it runs.
+
+Does NOT: touch skills, seniority, German, degree level or production experience. Those
+stay with the skill reading (app/extract.py), whose instructions, version and scores this
+module never changes. That is the reason it is a reading of its own: asking the skill
+reader for more would change its prompt, which is on Chandler's list, and set off a full
+re-read. Nor does it decide how a fact is worded on the page; the frontend does.
+
+Invariants:
+  - Every fact but the summary and duties is backed by a quote found in the posting text,
+    or it is None. None means "the posting does not say" and is shown as "Not specified".
+    A fact whose quote is missing or not in the text is dropped, never kept as a guess.
+  - Numbers are sane or dropped: years 0–40 with min <= max; salary positive with
+    min <= max and a known currency and period.
+  - A job holds one row, the latest reading; `facts_version` says which reading made it,
+    and a job whose row has another version is read again.
+  - Only open, long-enough, non-legacy jobs are queued; a closed job keeps
+    whatever it has. A job named by id (a hand-added posting) is read whatever its state.
+  - A failed reading stores nothing and is reported, not raised; re-running is safe.
+"""
+
+import hashlib
+import json
+import os
+import sqlite3
+import time
+from dataclasses import dataclass, field
+
+from app.extract import DEFAULT_MODEL, _norm, extraction_input, make_client
+from app.ingest import now_iso
+from app.queries import MIN_TEXT_CHARS, open_clause
+from app.reread_cost import Tokens, price_eur
+
+MAX_TOKENS = 1024
+WORK_MODES = ("on_site", "hybrid", "remote")
+CURRENCIES = ("USD", "EUR", "GBP", "CHF")
+PERIODS = ("year", "month", "hour")
+MAX_DUTIES = 3
+SUMMARY_MAX = 400
+DUTY_MAX = 160
+FIELD_MAX = 60
+BATCH_POLL_INTERVAL_S = 20
+# Tokens of one reading, until enough readings are stored to average: the posting (about
+# 1,200 tokens at the median 4,800 characters) plus the instructions, and a short answer.
+ESTIMATE = Tokens(input=1_900, output=300)
+
+PROMPT = """\
+You read one job posting and record what a job seeker scans for first. Call record_facts \
+exactly once.
+
+- summary: two short plain sentences on what the role is and what the team or company does. \
+No praise, no buzzwords, no requirements. Write in English even if the posting is not.
+- duties: the three most important things the person will do, each a short phrase starting \
+with a verb ("Build retrieval pipelines for search"). Paraphrase the posting's own duties; \
+never invent one. Fewer than three if the posting lists fewer. English.
+- For every other field: fill it only when the posting states it, and copy the exact words \
+that state it into its *_signal field, character for character. If the posting does not \
+state it, leave the value and its signal null. Never infer.
+- work_mode: on_site, hybrid or remote. A posting that offers several (e.g. "remote or \
+hybrid") is hybrid. "Remote within <country>" is remote.
+- years_min / years_max: years of professional experience asked for. "6+ years" is min 6, \
+max null. "3-5 years" is 3 and 5. When several are given, use the overall one for the role.
+- salary_min / salary_max: base salary as whole numbers in salary_currency per \
+salary_period. A single figure is both min and max. When the posting lists a range per \
+location, use the range for the job's location given below. Ignore bonus, equity and OTE \
+on top.
+- education_field: the subject of the degree asked for, in 2-5 words \
+("Computer Science or related", "a quantitative field"). Null if no subject is named.
+"""
+
+def _nullable(t: str) -> dict:
+    return {"type": [t, "null"]}
+
+
+def _nullable_enum(values) -> dict:
+    # A nullable enum must be anyOf: the API rejects an enum inside a union `type` (extract.py).
+    return {"anyOf": [{"type": "string", "enum": list(values)}, {"type": "null"}]}
+
+TOOL = {
+    "name": "record_facts",
+    "description": "Record the job's summary, duties and stated facts.",
+    "strict": True,
+    "input_schema": {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "summary": {"type": "string"},
+            "duties": {"type": "array", "items": {"type": "string"}},
+            "work_mode": _nullable_enum(WORK_MODES),
+            "work_mode_signal": _nullable("string"),
+            "years_min": _nullable("integer"),
+            "years_max": _nullable("integer"),
+            "years_signal": _nullable("string"),
+            "salary_min": _nullable("integer"),
+            "salary_max": _nullable("integer"),
+            "salary_currency": _nullable_enum(CURRENCIES),
+            "salary_period": _nullable_enum(PERIODS),
+            "salary_signal": _nullable("string"),
+            "education_field": _nullable("string"),
+            "education_signal": _nullable("string"),
+        },
+        "required": ["summary", "duties", "work_mode", "work_mode_signal", "years_min", "years_max",
+                     "years_signal", "salary_min", "salary_max", "salary_currency", "salary_period",
+                     "salary_signal", "education_field", "education_signal"],
+    },
+}
+
+
+class FactsError(RuntimeError):
+    """The call did not produce one usable record_facts answer."""
+
+
+@dataclass(frozen=True)
+class Facts:
+    summary: str | None = None
+    duties: tuple[str, ...] = ()
+    work_mode: str | None = None
+    work_mode_signal: str | None = None
+    years_min: int | None = None
+    years_max: int | None = None
+    years_signal: str | None = None
+    salary_min: int | None = None
+    salary_max: int | None = None
+    salary_currency: str | None = None
+    salary_period: str | None = None
+    salary_signal: str | None = None
+    education_field: str | None = None
+    education_signal: str | None = None
+    usage: dict = field(default_factory=dict, compare=False)
+
+
+def facts_version(model: str = DEFAULT_MODEL) -> str:
+    blob = json.dumps({"prompt": PROMPT, "tool": TOOL, "model": model}, sort_keys=True)
+    return "f1-" + hashlib.sha256(blob.encode()).hexdigest()[:10]
+
+
+def build_request(title: str | None, text: str, place: str | None, model: str = DEFAULT_MODEL) -> dict:
+    where = f"The job's location: {place}." if place else "The job's location is not known."
+    return {
+        "model": model,
+        "max_tokens": MAX_TOKENS,
+        "system": [{"type": "text", "text": PROMPT, "cache_control": {"type": "ephemeral"}}],
+        "tools": [TOOL],
+        "tool_choice": {"type": "auto"},
+        "messages": [{"role": "user", "content":
+                      f"{where}\n\n<job_posting>\n{extraction_input(title, text)}\n</job_posting>"}],
+    }
+
+
+# --- validation -------------------------------------------------------------------
+
+def _quote(signal, text: str) -> str | None:
+    if not isinstance(signal, str):
+        return None
+    signal = signal.strip()
+    return signal if signal and _norm(signal) in _norm(text) else None
+
+
+def _short(value, limit: int) -> str | None:
+    if not isinstance(value, str):
+        return None
+    value = " ".join(value.split())
+    return value if value and len(value) <= limit else None
+
+
+def _int(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def parse_facts(data: dict, text: str) -> Facts:
+    """Validate one answer against the posting it came from; drop anything unsupported."""
+    summary = _short(data.get("summary"), SUMMARY_MAX)
+    duties = tuple(d for d in (_short(x, DUTY_MAX) for x in (data.get("duties") or [])
+                               if isinstance(data.get("duties"), list)) if d)[:MAX_DUTIES]
+
+    mode, mode_sig = data.get("work_mode"), _quote(data.get("work_mode_signal"), text)
+    if mode not in WORK_MODES or not mode_sig:
+        mode, mode_sig = None, None
+
+    ymin, ymax, ysig = _int(data.get("years_min")), _int(data.get("years_max")), _quote(data.get("years_signal"), text)
+    if (not ysig or ymin is None or not 0 <= ymin <= 40
+            or (ymax is not None and not ymin <= ymax <= 40)):
+        ymin = ymax = ysig = None
+
+    smin, smax = _int(data.get("salary_min")), _int(data.get("salary_max"))
+    cur, period = data.get("salary_currency"), data.get("salary_period")
+    ssig = _quote(data.get("salary_signal"), text)
+    if smin is not None and smax is None:
+        smax = smin
+    if (not ssig or cur not in CURRENCIES or period not in PERIODS or smin is None
+            or smin <= 0 or smax < smin):
+        smin = smax = cur = period = ssig = None
+
+    efield, esig = _short(data.get("education_field"), FIELD_MAX), _quote(data.get("education_signal"), text)
+    if not efield or not esig:
+        efield = esig = None
+
+    return Facts(summary, duties, mode, mode_sig, ymin, ymax, ysig, smin, smax, cur, period, ssig, efield, esig)
+
+
+def facts_from_message(response, text: str) -> Facts:
+    if getattr(response, "stop_reason", None) in ("max_tokens", "refusal"):
+        raise FactsError(f"call did not complete: stop_reason={response.stop_reason!r}")
+    blocks = [b for b in response.content if getattr(b, "type", None) == "tool_use" and b.name == TOOL["name"]]
+    if len(blocks) != 1:
+        raise FactsError(f"expected one {TOOL['name']} call, got {len(blocks)}")
+    facts = parse_facts(dict(blocks[0].input), text)
+    if not facts.summary and not facts.duties:
+        raise FactsError("answer carried no summary and no duties")
+    usage = getattr(response, "usage", None)
+    keys = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+    return Facts(**{**facts.__dict__, "usage": {k: getattr(usage, k, None) for k in keys} if usage else {}})
+
+
+# --- the queue --------------------------------------------------------------------
+
+def _pending_where(version: str, now: str, job_ids: list[int] | None) -> tuple[str, list]:
+    stale = "NOT EXISTS (SELECT 1 FROM job_facts f WHERE f.job_id = j.id AND f.facts_version = ?)"
+    if job_ids is not None:
+        return f"j.id IN ({','.join('?' * len(job_ids))}) AND {stale}", [*job_ids, version]
+    open_rule, open_params = open_clause(now)
+    return (f"{open_rule} AND {stale} AND length(j.description_text) >= {MIN_TEXT_CHARS}"
+            " AND (j.extracted_version IS NULL OR j.extracted_version != 'legacy')",
+            [*open_params, version])
+
+
+def pending_jobs(conn: sqlite3.Connection, version: str, now: str | None = None,
+                 job_ids: list[int] | None = None, limit: int | None = None) -> list[sqlite3.Row]:
+    if job_ids is not None and not job_ids:
+        return []
+    where, params = _pending_where(version, now or now_iso(), job_ids)
+    sql = (f"SELECT j.id, j.title, j.description_text, j.city FROM job j WHERE {where} ORDER BY j.id"
+           + (f" LIMIT {int(limit)}" if limit else ""))
+    return conn.execute(sql, params).fetchall()
+
+
+def store(conn: sqlite3.Connection, job_id: int, facts: Facts, version: str, model: str) -> None:
+    with conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO job_facts (job_id, facts_version, model, read_at, summary, duties,"
+            " work_mode, work_mode_signal, years_min, years_max, years_signal, salary_min, salary_max,"
+            " salary_currency, salary_period, salary_signal, education_field, education_signal, usage)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (job_id, version, model, now_iso(), facts.summary, json.dumps(list(facts.duties)),
+             facts.work_mode, facts.work_mode_signal, facts.years_min, facts.years_max, facts.years_signal,
+             facts.salary_min, facts.salary_max, facts.salary_currency, facts.salary_period,
+             facts.salary_signal, facts.education_field, facts.education_signal, json.dumps(facts.usage)))
+
+
+def facts_for(conn: sqlite3.Connection, job_id: int) -> dict | None:
+    """The stored facts of one job as the API returns them, or None if never read."""
+    row = conn.execute("SELECT * FROM job_facts WHERE job_id = ?", (job_id,)).fetchone()
+    if not row:
+        return None
+    out = {k: row[k] for k in row.keys() if k not in ("job_id", "usage", "model", "facts_version", "read_at")}
+    out["duties"] = json.loads(row["duties"] or "[]")
+    return out
+
+
+# --- cost -------------------------------------------------------------------------
+
+def mean_tokens(conn: sqlite3.Connection, sample: int = 200) -> Tokens | None:
+    rows = conn.execute("SELECT usage FROM job_facts WHERE usage IS NOT NULL ORDER BY read_at DESC LIMIT ?",
+                        (sample,)).fetchall()
+    usages = [json.loads(r["usage"]) for r in rows if r["usage"] not in (None, "{}")]
+    if len(usages) < 20:
+        return None
+    n = len(usages)
+    avg = lambda k: sum((u.get(k) or 0) for u in usages) / n  # noqa: E731
+    return Tokens(avg("input_tokens"), avg("output_tokens"), avg("cache_read_input_tokens"),
+                  avg("cache_creation_input_tokens"))
+
+
+# A run whose estimate is above this reads nothing and says so: the catch-up of every open
+# job is well under a euro on the cheapest model, so a figure this high means something
+# changed (a dearer model, a flood of postings) and a person should look first.
+RUN_CAP_EUR = 5.0
+
+
+def estimate_eur(conn: sqlite3.Connection, n: int, model: str = DEFAULT_MODEL, batch: bool = True) -> tuple[float, bool]:
+    """(euros for n readings, whether the per-reading figure is measured rather than estimated)."""
+    measured = mean_tokens(conn)
+    return n * price_eur(measured or ESTIMATE, model, batch=batch), measured is not None
+
+
+def cost_line(conn: sqlite3.Connection, model: str = DEFAULT_MODEL, batch: bool = True) -> str:
+    n = len(pending_jobs(conn, facts_version(model)))
+    eur, measured = estimate_eur(conn, n, model, batch)
+    how = "averaged over stored readings" if measured else "estimated, too few readings stored to average"
+    return (f"{n} open job{'' if n == 1 else 's'} to read for their summary and facts:"
+            f" about €{eur:.2f} ({how}, {'batch' if batch else 'standard'} rate)")
+
+
+# --- running ----------------------------------------------------------------------
+
+@dataclass
+class FactsReport:
+    attempted: int = 0
+    succeeded: int = 0
+    failed: list[tuple[int, str]] = field(default_factory=list)
+    cost_eur: float = 0.0
+    skipped_over_cap: int = 0
+
+    def line(self) -> str:
+        return (f"facts: {self.succeeded}/{self.attempted} read, {len(self.failed)} failed,"
+                f" €{self.cost_eur:.3f}")
+
+
+def _tokens(usage: dict) -> Tokens:
+    return Tokens(usage.get("input_tokens") or 0, usage.get("output_tokens") or 0,
+                  usage.get("cache_read_input_tokens") or 0, usage.get("cache_creation_input_tokens") or 0)
+
+
+def default_call_fn(client=None):
+    held = {"client": client}
+
+    def call(request: dict):
+        if held["client"] is None:
+            held["client"] = make_client()
+        return held["client"].messages.create(**request)
+
+    return call
+
+
+def default_batch_fn(client=None, poll_interval: float = BATCH_POLL_INTERVAL_S):
+    held = {"client": client}
+
+    def call(requests: list[dict]) -> dict:
+        if held["client"] is None:
+            held["client"] = make_client()
+        b = held["client"].messages.batches.create(requests=requests)
+        while b.processing_status != "ended":
+            time.sleep(poll_interval)
+            b = held["client"].messages.batches.retrieve(b.id)
+        return {item.custom_id: item.result for item in held["client"].messages.batches.results(b.id)}
+
+    return call
+
+
+def _apply(conn, row, response_or_exc, version, model, report, batch, log):
+    report.attempted += 1
+    if isinstance(response_or_exc, Exception):
+        report.failed.append((row["id"], str(response_or_exc)))
+        log(f"  facts failed for job {row['id']}: {response_or_exc}")
+        return
+    try:
+        facts = facts_from_message(response_or_exc, extraction_input(row["title"], row["description_text"]))
+    except FactsError as e:
+        report.failed.append((row["id"], str(e)))
+        log(f"  facts failed for job {row['id']}: {e}")
+        return
+    store(conn, row["id"], facts, version, model)
+    report.succeeded += 1
+    if facts.usage:
+        report.cost_eur += price_eur(_tokens(facts.usage), model, batch=batch)
+
+
+def switched_off() -> bool:
+    """HIRING_RADAR_FACTS=off in the server's environment stops every facts reading: the
+    switch that turns this recurring cost off (AGENTS.md, "Money"). The page then shows
+    "Not specified" in the boxes these readings fill."""
+    return os.environ.get("HIRING_RADAR_FACTS", "").strip().lower() == "off"
+
+
+def read_pending(conn: sqlite3.Connection, *, job_ids: list[int] | None = None, limit: int | None = None,
+                 batch: bool = False, call_fn=None, batch_fn=None, model: str = DEFAULT_MODEL,
+                 log=print) -> FactsReport:
+    """Read every queued job (or the named ones). `batch=True` sends one Message Batch."""
+    report = FactsReport()
+    if switched_off():
+        return report
+    version = facts_version(model)
+    rows = pending_jobs(conn, version, job_ids=job_ids, limit=limit)
+    if not rows:
+        return report
+    eur, _ = estimate_eur(conn, len(rows), model, batch)
+    if eur > RUN_CAP_EUR:
+        log(f"  facts: {len(rows)} jobs would cost about €{eur:.2f}, above the €{RUN_CAP_EUR:.0f} cap;"
+            " nothing read. Run `python -m app read-facts --limit N` to read part of the queue.")
+        report.skipped_over_cap = len(rows)
+        return report
+    requests = {str(r["id"]): build_request(r["title"], r["description_text"], r["city"], model) for r in rows}
+    if batch:
+        batch_fn = batch_fn or default_batch_fn()
+        log(f"  facts batch: submitting {len(rows)} reading{'' if len(rows) == 1 else 's'}")
+        try:
+            results = batch_fn([{"custom_id": k, "params": v} for k, v in requests.items()])
+        except Exception as e:  # the batch itself failed: every job stays queued
+            for r in rows:
+                _apply(conn, r, e, version, model, report, batch, log)
+            return report
+        for r in rows:
+            res = results.get(str(r["id"]))
+            if res is None:
+                outcome = RuntimeError("batch result missing for this job")
+            elif res.type == "succeeded":
+                outcome = res.message
+            else:
+                outcome = RuntimeError(f"batch item {res.type}")
+            _apply(conn, r, outcome, version, model, report, batch, log)
+        return report
+    call_fn = call_fn or default_call_fn()
+    for r in rows:
+        try:
+            outcome = call_fn(requests[str(r["id"])])
+        except Exception as e:  # a failed call says nothing about the posting; retried next run
+            outcome = e
+        _apply(conn, r, outcome, version, model, report, batch, log)
+    return report

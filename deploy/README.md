@@ -103,6 +103,15 @@ Each side has its own key, and each is off until its key is set:
 Only the dashboard server reports; the polls and the caretaker do not. A new error group
 reaches Chandler as Sentry's own email alert. To switch either side off, remove its key.
 
+## The opened job's summary and facts
+
+After each poll reads the skills, a second, cheap reading writes each new job's summary,
+duties, work mode, years, salary and degree field, shown when a job is opened (HIR-545).
+To switch it off, add `HIRING_RADAR_FACTS=off` to `/etc/hiring-radar.env`; the next poll
+reads nothing and the page shows "Not specified" in those boxes. To read part of the
+queue by hand: `python -m app read-facts --dry-run` prints the count and cost,
+`python -m app read-facts --limit 50` reads 50.
+
 ## Tracing the poll
 
 With `LANGSMITH_API_KEY` set in `/etc/hiring-radar.env`, every extraction run is one trace

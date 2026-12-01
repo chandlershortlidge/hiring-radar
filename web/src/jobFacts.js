@@ -1,0 +1,91 @@
+// The four fact boxes of an opened job (HIR-545). Pure: each takes the job detail the API
+// sends (`facts` comes from the facts reading, the rest from the skill reading) and returns
+// { label, value, sub }, where `sub` is the smaller second line or null.
+//
+// The same four boxes on every job in a region, never dropped or swapped per job: Europe
+// and the UK show Seniority, Education, work mode and Language; US places show Salary in
+// place of Language. A fact the posting does not state reads "Not specified".
+//
+// Wording is Chandler's (Dec 1, 2026) and never tells the visitor what they lack: a degree
+// the profile does not list is shown as the plain fact the posting states.
+
+import { DEGREE_NAMES, PLACES, cap } from "./format.js";
+
+export const NOT_SPECIFIED = "Not specified";
+export const LABELS = {
+  seniority: "Seniority",
+  education: "Education",
+  workMode: "On-site · Hybrid · Remote",
+  language: "Language",
+  salary: "Salary",
+};
+const WORK_MODES = { on_site: "On-site", hybrid: "Hybrid", remote: "Remote" };
+const CURRENCY_SIGNS = { USD: "$", EUR: "€", GBP: "£", CHF: "CHF " };
+const PERIODS = { year: "per year", month: "per month", hour: "per hour" };
+const QUOTE_MAX = 40;
+
+// The server says which region a job is in; an older response that does not falls back to
+// the job's shown city, so a US job never shows the Europe boxes.
+const US_PLACES = new Set(PLACES.filter((p) => p.group === "United States").map((p) => p.name));
+export const isUS = (d) => (d?.region ? d.region === "us" : US_PLACES.has(d?.city));
+
+// "6+ years", "3–5 years", "1 year".
+export function yearsLine(f) {
+  if (!f || f.years_min == null) return null;
+  if (f.years_max != null && f.years_max !== f.years_min) return `${f.years_min}–${f.years_max} years`;
+  const plus = f.years_max == null ? "+" : "";
+  return `${f.years_min}${plus} year${f.years_min === 1 && !plus ? "" : "s"}`;
+}
+
+const short = (s) => (s.length > QUOTE_MAX ? `${s.slice(0, QUOTE_MAX - 1).trimEnd()}…` : s);
+
+// Seniority's second line always shows the evidence, so a visitor who disagrees with our
+// call can see why we made it: the years the posting asks for, else the posting's own
+// words the level came from.
+export function seniorityBox(d) {
+  if (!d.seniority) return { label: LABELS.seniority, value: NOT_SPECIFIED, sub: null };
+  const years = yearsLine(d.facts);
+  const sub = years || (d.seniority_signal ? `from “${short(d.seniority_signal)}”` : null);
+  return { label: LABELS.seniority, value: cap(d.seniority), sub };
+}
+
+export function educationBox(d) {
+  if (!d.degree) return { label: LABELS.education, value: "No degree asked", sub: null };
+  const field = d.facts?.education_field || null;
+  const preferred = d.degree_requirement === "nice_to_have" ? "preferred" : d.degree_or_equivalent ? "or equivalent" : null;
+  const sub = field && preferred ? `${field} · ${preferred}` : field || (preferred ? cap(preferred) : null);
+  return { label: LABELS.education, value: DEGREE_NAMES[d.degree] || cap(d.degree), sub };
+}
+
+export function workModeBox(d) {
+  const mode = WORK_MODES[d.facts?.work_mode];
+  return { label: LABELS.workMode, value: mode || NOT_SPECIFIED, sub: null };
+}
+
+// Every posting is checked for German, so this box always has an answer.
+export function languageBox(d) {
+  if (d.german === "required") {
+    return { label: LABELS.language, value: d.german_basis === "inferred" ? "German" : "English + German", sub: null };
+  }
+  if (d.german === "nice_to_have") return { label: LABELS.language, value: "English", sub: "German a plus" };
+  return { label: LABELS.language, value: "English", sub: null };
+}
+
+// "$251k–286k" for yearly figures, the plain amounts otherwise ("$65–80" per hour).
+export function salaryText(f) {
+  if (!f || f.salary_min == null) return null;
+  const sign = CURRENCY_SIGNS[f.salary_currency] ?? `${f.salary_currency} `;
+  const k = f.salary_period === "year" && f.salary_min >= 1000;
+  const n = (x) => (k ? `${Math.round(x / 1000)}k` : x.toLocaleString("en-US"));
+  return f.salary_max != null && f.salary_max !== f.salary_min
+    ? `${sign}${n(f.salary_min)}–${n(f.salary_max)}` : `${sign}${n(f.salary_min)}`;
+}
+
+export function salaryBox(d) {
+  const text = salaryText(d.facts);
+  return { label: LABELS.salary, value: text || NOT_SPECIFIED, sub: text ? PERIODS[d.facts.salary_period] || null : null };
+}
+
+export function factBoxes(d) {
+  return [seniorityBox(d), educationBox(d), workModeBox(d), isUS(d) ? salaryBox(d) : languageBox(d)];
+}
