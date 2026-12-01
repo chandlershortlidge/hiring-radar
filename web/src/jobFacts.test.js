@@ -48,6 +48,14 @@ describe("seniority", () => {
   it("shows the posting's own words when it gives no years", () => {
     expect(seniorityBox(job({ facts: { ...facts, years_min: null } })).sub).toBe("from “Staff AI/ML Engineer”");
   });
+  it("says from the job title when those words are the title, or part of it", () => {
+    const noYears = { ...facts, years_min: null };
+    expect(seniorityBox(job({ facts: noYears, title: "Staff AI/ML Engineer" })).sub).toBe("from the job title");
+    expect(seniorityBox(job({ facts: noYears, title: "Staff  ai/ml engineer — Lending", seniority_signal: "Staff AI/ML Engineer" })).sub)
+      .toBe("from the job title");
+    expect(seniorityBox(job({ facts: noYears, title: "AI Engineer", seniority_signal: "leads a team of five" })).sub)
+      .toBe("from “leads a team of five”");
+  });
   it("is Not specified with nothing to go on", () => {
     expect(seniorityBox(job({ seniority: null })).value).toBe(NOT_SPECIFIED);
   });
