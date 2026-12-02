@@ -282,6 +282,49 @@ def test_get_job_counts_requirements_as_match_profile_does(grouped_server, compa
     assert len(job["required_skills"]) == total
     assert total == {"Babel": 2, "Lyceum": 1, "Acme": 2}[company]
 
+# Nice-to-have groups (HIR-487): Cobalt requires Python and would like Docker, and AWS or
+# Azure ("nice to have: AWS or Azure"). Its required list has no group.
+@pytest.fixture
+def nice_grouped_server(db_path):
+    c = db.connect(db_path)
+    job_id = add(c, "Cobalt", "AI Engineer", "Berlin", "greenhouse", ts(1), [], "mid")
+    store_extraction(c, job_id, Extraction(
+        seniority=Seniority("mid", "stated", "mid"),
+        mentions=[Mention("python", "required", "python"), Mention("docker", "nice_to_have", "docker"),
+                  Mention("aws", "nice_to_have", "aws", 1), Mention("azure", "nice_to_have", "azure", 1)],
+        proposed=[], extractor_version="t", taxonomy_version=3))
+    c.close()
+    return mcp_server.build_server(db_path, TAX, lambda: NOW)
+
+
+def test_a_nice_to_have_group_is_one_item_in_every_job_tool(nice_grouped_server):
+    server = nice_grouped_server
+    cobalt = job_of(server, "Cobalt")
+    assert cobalt["nice_to_have_skills"] == ["docker", ["aws", "azure"]]
+    assert cobalt["required_skills"] == ["python"]
+    listed = search(server, company_or_title="Cobalt")["jobs"][0]
+    assert listed["nice_to_have_skills"] == ["docker", ["aws", "azure"]]
+    found = call(server, "search_postings", text="Cobalt").structured_content["jobs"]
+    assert [j["nice_to_have_skills"] for j in found] == [["docker", ["aws", "azure"]]]
+    # A job with no nice-to-have group keeps a plain list of ids, in all three tools.
+    assert job_of(server, "Beta")["nice_to_have_skills"] == ["rag"]
+    assert search(server, company_or_title="Beta")["jobs"][0]["nice_to_have_skills"] == ["rag"]
+    assert call(server, "search_postings", text="Beta").structured_content["jobs"][0]["nice_to_have_skills"] == ["rag"]
+    # The score is untouched: a nice-to-have group never counts as a requirement.
+    ranked = call(server, "match_profile", skills=["python"], limit=50).structured_content["jobs"]
+    assert next(j for j in ranked if j["company"] == "Cobalt")["total"] == 1
+
+
+def test_the_job_tools_describe_nice_to_have_groups(server):
+    tools = {t.name: t.description for t in asyncio.run(server.list_tools())}
+    for name in ("get_job", "search_jobs", "search_postings"):
+        assert "nice_to_have_skills" in tools[name]
+        assert ["aws" in tools[name], "group of alternatives" in tools[name]] == [True, True]
+    for name in ("get_job", "search_jobs"):
+        assert "nice_to_have_skills is written the same way" in tools[name]
+    assert "required_skills and nice_to_have_skills write a group" in tools["search_postings"]
+
+
 # --- skill_demand ------------------------------------------------------------------------
 
 

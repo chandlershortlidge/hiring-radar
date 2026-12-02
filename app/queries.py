@@ -797,14 +797,16 @@ def list_jobs(conn: sqlite3.Connection, filters: Filters, now: str, sort: str = 
     required: dict[int, list] = {job_id: [] for job_id in job_ids}
     nice: dict[int, list] = {job_id: [] for job_id in job_ids}
     groups: dict[int, dict] = {job_id: {} for job_id in job_ids}
+    nice_groups: dict[int, dict] = {job_id: {} for job_id in job_ids}
     if job_ids:
         for mention in conn.execute(
                 f"SELECT job_id, skill_id, requirement, alternative_group FROM skill_mention"
                 f" WHERE job_id IN ({','.join('?' * len(job_ids))}) ORDER BY skill_id", job_ids):
             skill_counts[mention["job_id"]][mention["requirement"]] += 1
             (required if mention["requirement"] == "required" else nice)[mention["job_id"]].append(mention["skill_id"])
-            if mention["requirement"] == "required" and mention["alternative_group"] is not None:
-                groups[mention["job_id"]].setdefault(mention["alternative_group"], []).append(mention["skill_id"])
+            if mention["alternative_group"] is not None:
+                by_group = groups if mention["requirement"] == "required" else nice_groups
+                by_group[mention["job_id"]].setdefault(mention["alternative_group"], []).append(mention["skill_id"])
     places = _places(conn, job_ids, include_incubating)
     jobs = []
     for row in rows:
@@ -832,6 +834,10 @@ def list_jobs(conn: sqlite3.Connection, filters: Filters, now: str, sort: str = 
         # match counts each list as one requirement, met by any member (HIR-251). Lists of
         # two or more ids, in group-number order; every id is also in required_skills.
         job["required_groups"] = [group for _, group in sorted(groups[row["id"]].items()) if len(group) > 1]
+        # The same for nice-to-have skills ("nice to have: AWS or GCP"), so the assistant
+        # tools can write such a group as one item (HIR-487). The match does not read it:
+        # nice-to-have skills only break ties, one id at a time.
+        job["nice_groups"] = [group for _, group in sorted(nice_groups[row["id"]].items()) if len(group) > 1]
         jobs.append(job)
     return {"total": total, "jobs": jobs, "limit": limit, "offset": offset}
 
