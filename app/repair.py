@@ -1,5 +1,5 @@
-"""One-off repairs: jobs stored without a company (HIR-198), and open jobs that are copies
-of one another (HIR-538).
+"""One-off repairs: jobs stored without a company (HIR-198), open jobs that are copies
+of one another (HIR-538), and titles stored with a board's junk around them (HIR-540).
 
 Does: for every job whose company is NULL or blank, re-fetch its stored link and read the
 company off the page with the same rules the add-by-link path now uses (site name, title
@@ -15,6 +15,10 @@ deleted). Rows nothing could fix are reported and left untouched.
 folds each copy into the oldest job it duplicates: what ingest would have done had those
 rules been in place when the copy arrived.
 
+`repair_titles` gives every stored job, open or closed, the title ingest would store today
+(`titles.stored_title`), with its title key and job family recomputed from it. The skill
+reading is kept: the junk it drops (a place, a salary, "View role") names no skill.
+
 Does NOT: call a model, touch jobs that already have a company (the company repair), or commit — the caller
 decides (the CLI's default is a dry run that rolls everything back).
 
@@ -29,7 +33,7 @@ company.
 import sqlite3
 from dataclasses import dataclass
 
-from app import dedup, ingest
+from app import dedup, ingest, titles
 from app.html_text import clean_posting_text
 from app.queries import open_clause
 from app.check import _PageParser, company_from_page, split_title_tail
@@ -213,4 +217,30 @@ def merge_open_duplicates(conn: sqlite3.Connection, now: str) -> list[DuplicateL
             continue
         merge_jobs(conn, m.job_id, r["id"])
         out.append(DuplicateLine(m.job_id, r["id"], labels[m.job_id], label))
+    return out
+
+
+@dataclass
+class TitleLine:
+    job_id: int
+    old: str
+    new: str
+
+    def line(self) -> str:
+        return f"{self.job_id} · {self.old!r} → {self.new!r}"
+
+
+def repair_titles(conn: sqlite3.Connection) -> list[TitleLine]:
+    """Re-tidy every stored title under today's rule (HIR-540). Writes, never commits; running
+    it twice changes nothing the second time, because a tidied title tidies to itself."""
+    out = []
+    rows = conn.execute("SELECT id, title, location_raw, description_text FROM job"
+                        " WHERE title IS NOT NULL ORDER BY id").fetchall()
+    for r in rows:
+        new = titles.stored_title(r["location_raw"], r["title"], r["description_text"])
+        if new == r["title"]:
+            continue
+        conn.execute("UPDATE job SET title=?, title_key=?, family=? WHERE id=?",
+                     (new, dedup.title_key(new), ingest.family_of(new), r["id"]))
+        out.append(TitleLine(r["id"], r["title"], new))
     return out

@@ -30,7 +30,9 @@ postings is dropped whatever its source (HIR-441). A new job is labelled with it
 alone) as it is inserted. Every sighting written gets `link_mismatch` set when its link's
 address names a job that shares no word with the stored title (HIR-527): stored, marked
 for review, never dropped. The company stored is the employer's name, not a reposting
-board's or recruiter's, and tidied (app/employer.py, HIR-539).
+board's or recruiter's, and tidied (app/employer.py, HIR-539). The title stored is the job
+title without the board's junk around it (places, salaries, "View role", requisition ids;
+app/titles.py, HIR-540); the screen and the places read the title as the feed sent it.
 
 Does NOT: call the model (see app/pipeline.py), fetch anything, or delete rows. It does
 not know where a posting came from either: the settings a hand-added posting is stored
@@ -58,7 +60,7 @@ import urllib.parse
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
-from app import dedup, employer, scope
+from app import dedup, employer, scope, titles
 from app.geo import active_place, place_of, places_of
 from app.html_text import clean_posting_text
 from app.sources import Posting, registry
@@ -515,6 +517,10 @@ def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
     if stopped_by:
         return Stored(stopped_by)
     city = place_of(p.location_raw, p.title, p.description_text)
+    # The title as stored, without the board's junk around it (HIR-540). After the screen
+    # and the place, which read the title as the feed sent it; `stored_title` never changes
+    # where a job is placed, so a later re-read of the stored row agrees with this one.
+    title = titles.stored_title(p.location_raw, p.title, p.description_text)
 
     with conn:
         if p.source_job_id:
@@ -530,7 +536,7 @@ def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
             if skip_dropped and was_dropped(conn, p.source, p.source_job_id):
                 return Stored(SKIPPED_UNREADABLE)
 
-        match = dedup.find_match(p.company, p.title, p.description_text, _candidates(conn, p.company, p.title))
+        match = dedup.find_match(p.company, title, p.description_text, _candidates(conn, p.company, title))
         if match:
             job_id = match.job_id
             other_ids = {r[0] for r in conn.execute(
@@ -557,14 +563,14 @@ def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
         cur = conn.execute(
             "INSERT INTO job (company, title, title_key, city, location_raw, description_text, family, first_seen, last_seen)"
             " VALUES (?,?,?,?,?,?,?,?,?)",
-            (p.company, p.title, dedup.title_key(p.title), city, p.location_raw, p.description_text,
-             family_of(p.title), when, when))
+            (p.company, title, dedup.title_key(title), city, p.location_raw, p.description_text,
+             family_of(title), when, when))
         job_id = cur.lastrowid
         conn.execute(
             "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen,"
             " posted_at, link_mismatch) VALUES (?,?,?,?,?,?,?,?,?)",
             (job_id, p.source, p.source_job_id or None, p.url or None, found_via, when, when, p.posted_at,
-             int(link_mismatch(p.url, p.title))))
+             int(link_mismatch(p.url, title))))
         _add_places(conn, job_id, p)
         if screenshot is not None:
             _insert_screenshot(conn, job_id, screenshot)
