@@ -1,4 +1,4 @@
-# 2026-12-02 — Worldwide remote counts as Remote (EU) (HIR-575)
+## 2026-12-02 — Worldwide remote counts as Remote (EU) (HIR-575)
 
 **The rule (Chandler, 2 Dec: "sure", to "worldwide remote counts as Remote (EU), because
 someone in the EU can take it").** A posting open to remote workers anywhere in the world
