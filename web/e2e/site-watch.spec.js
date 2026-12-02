@@ -212,7 +212,7 @@ test("the profile drawer opens, a skill can be added, fit numbers show", async (
 // HIR-339: the header pill and the plum strip both open the connect page, and the address
 // its Claude button hands to Claude answers a visitor's assistant with no password. The
 // robot does not follow the claude.ai link itself: that page needs a Claude login.
-test("Connect MCP: the pill and the strip open the connect page, and its address answers", async ({ page, problems }) => {
+test("Connect Claude: the pill and the strip open the connect page, and its address answers", async ({ page, problems }) => {
   await page.goto("/");
   await page.locator("a.pill.connect").click();
   await expect(page).toHaveURL(/\/connect$/);

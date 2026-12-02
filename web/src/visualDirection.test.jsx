@@ -12,7 +12,7 @@ import FitLine, { cityFit } from "./FitLine.jsx";
 import SkillChart from "./SkillChart.jsx";
 import FilterPills, { germanLabel, seniorityLabel } from "./FilterPills.jsx";
 import { HeroChart, Tagline, heroFacts, heroPlace, heroRoles } from "./HomeHero.jsx";
-import { CLAUDE_INSTALL_URL, ConnectPill, ConnectStrip } from "./ConnectClaude.jsx";
+import { CLAUDE_INSTALL_URL, ConnectPill, ConnectStrip, PROVIDER_DOCS } from "./ConnectClaude.jsx";
 import { isBestFit } from "./JobList.jsx";
 import { placeBySlug } from "./format.js";
 
@@ -267,7 +267,7 @@ describe("the chart's filters as pills", () => {
   });
 });
 
-describe("Connect MCP", () => {
+describe("Connect Claude", () => {
   it("is in the header of every page and on top of a city's jobs, but not on a comparison's or the home page", () => {
     for (const path of ["/", "/berlin", "/compare/berlin+munich"]) expect(firstPaint(path)).toContain('class="pill connect"');
     expect(firstPaint("/berlin")).toMatch(/<section class="card jobs"[^>]*><aside class="mcp"/);
@@ -304,6 +304,13 @@ describe("Connect MCP", () => {
     // Gemini adds a custom server through Developer Mode; there is no "Connected Apps" (HIR-556).
     expect(html).toContain("Developer Mode");
     expect(html).not.toContain("Connected Apps");
+  });
+
+  it("opens by naming MCP and the four assistants, and links each one's own instructions", () => {
+    const html = firstPaint("/connect");
+    expect(html).toContain("any assistant that supports MCP can use it, including ChatGPT, Claude, Gemini and Grok.");
+    for (const url of Object.values(PROVIDER_DOCS)) expect(html).toContain(`href="${url}"`);
+    expect(Object.keys(PROVIDER_DOCS)).toEqual(["ChatGPT", "Claude", "Gemini", "Grok"]);
   });
 
   it("names no single assistant on the pill or the strip", () => {

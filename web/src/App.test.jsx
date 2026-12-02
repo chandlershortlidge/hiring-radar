@@ -35,7 +35,7 @@ describe("the header's buttons", () => {
   });
 
   // HIR-477 took the "All markets" pill out: the logo already goes home.
-  it("offers the profile and Connect MCP on a city page, and no more", () => {
+  it("offers the profile and Connect Claude on a city page, and no more", () => {
     const words = header.replace(/<svg.*?<\/svg>/gs, "").replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
     expect(words[0]).toBe("Set up your profile");
     expect(words[1].trim()).toBe("Connect MCP");

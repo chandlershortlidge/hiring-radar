@@ -17,6 +17,18 @@ import { Ext } from "./icons.jsx";
 export const MCP_URL = "https://hiringradar.app/mcp";
 export const CONNECTOR_NAME = "hiring-radar";
 // Anthropic's documented install link (claude.com/docs/connectors/building/directory-vs-custom).
+// Each assistant's own instructions, linked under its steps (HIR-556).
+export const PROVIDER_DOCS = {
+  ChatGPT: "https://help.openai.com/en/articles/12584461-developer-mode-and-full-mcp-connectors-in-chatgpt",
+  Claude: "https://claude.com/docs/connectors/building/directory-vs-custom",
+  Gemini: "https://developers.google.com/connected-apps/mcp/dev-mode/usage",
+  Grok: "https://docs.grok.com/grok/connectors",
+};
+
+function Docs({ name }) {
+  return <p className="dim"><a href={PROVIDER_DOCS[name]} target="_blank" rel="noopener noreferrer">{name}'s own instructions <Ext /></a></p>;
+}
+
 export const CLAUDE_INSTALL_URL = "https://claude.ai/customize/connectors?modal=add-custom-connector"
   + `&connectorName=${encodeURIComponent(CONNECTOR_NAME)}&connectorUrl=${encodeURIComponent(MCP_URL)}`;
 
@@ -62,6 +74,8 @@ export function ConnectPage({ onBack }) {
       <a href="/" onClick={back}>← Back</a>
       <section className="card" aria-labelledby="connect-title">
         <h1 id="connect-title">Connect your assistant to hiring-radar</h1>
+        <p>hiring-radar is an MCP server: any assistant that supports MCP can use it, including
+          ChatGPT, Claude, Gemini and Grok.</p>
         <p>Ask your assistant about the jobs and skills on this board: what a city asks for, which
           skills are rising, which jobs fit your profile. It reads the board; it cannot change anything.</p>
 
@@ -73,12 +87,14 @@ export function ConnectPage({ onBack }) {
           <li>Paste the address and choose No authentication.</li>
           <li>Click Create.</li>
         </ol>
+        <Docs name="ChatGPT" />
 
         <h2>Claude</h2>
         <p>One click opens Claude's "Add custom connector" window with hiring-radar filled in. Then click Add.</p>
         <p><a className="btn primary" href={CLAUDE_INSTALL_URL} target="_blank" rel="noopener noreferrer" data-connect="claude">
           Add to Claude <Ext /></a></p>
         <p className="dim">The free plan allows one custom connector.</p>
+        <Docs name="Claude" />
 
         <h2>Gemini</h2>
         <CopyAddress />
@@ -88,14 +104,16 @@ export function ConnectPage({ onBack }) {
           <li>Accept the notice, click Connect, name it hiring-radar, then click Connect again.</li>
         </ol>
         <p className="dim">Google calls this a developer mode, meant for trying out MCP servers.</p>
+        <Docs name="Gemini" />
 
         <h2>Grok</h2>
         <CopyAddress />
         <ol>
           <li>On grok.com, open Connectors.</li>
           <li>Click New Connector, then Custom.</li>
-          <li>Paste the address and add it. No sign-in is needed.</li>
+          <li>Paste the address and add it.</li>
         </ol>
+        <Docs name="Grok" />
       </section>
     </main>
   );
