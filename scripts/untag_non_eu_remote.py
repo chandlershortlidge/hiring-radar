@@ -30,9 +30,10 @@ Does NOT change a job found by its location alone when more than one posting was
 into it: only the first posting's location is stored, so the `Remote (EU)` place may have
 come from another sighting that really said so. Those are listed as "look" and left.
 
-Does NOT decide whether it may run. Changing more than 5 stored jobs is on Chandler's
-list; up to 5 is the senior agent's, after a trial on a copy and with last night's backup
-in the bucket. The default is a dry run that writes nothing, which gives the count.
+Does NOT decide whether it may run. Through the repair workflow (`.github/workflows/repair.yml`,
+HIR-574) it may run at any count; by hand, more than 5 stored jobs is on Chandler's list
+(AGENTS.md "What Chandler is asked", item 4). The default is a dry run that writes
+nothing, which gives the count.
 
 Safe to run twice: the second run finds nothing. To undo one job:
 `INSERT INTO job_place (job_id, place) VALUES (<id>, 'Remote (EU)')`, and set `job.city`
