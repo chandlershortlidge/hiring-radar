@@ -694,3 +694,18 @@ def test_the_queue_definition_is_asked_only_through_its_public_functions():
     users = sorted(p.name for p in app_dir.rglob("*.py")
                    if "_pending_clause" in p.read_text() and p.name != "pipeline.py")
     assert users == []
+
+
+# HIR-576: a poll of one board (`poll --only`) must not pay to re-read the whole database.
+# On 30 Nov and 2 Dec the inbox scan's board-only poll, run against a stale database
+# copy, queued ~950 re-reads each time and submitted them three times over.
+def test_first_reads_only_leaves_the_version_bump_rereads_for_the_full_poll(conn):
+    fn = fake_extract([Mention("python", "required", "Python")])
+    pipeline.extract_pending(conn, TAX, fn, "m", log=lambda *_: None)          # all 3 read at "m"
+    ingest_one(conn=conn, p=Posting("arbeitnow", "new", "", "NewCo", "AI Engineer", "Berlin", "Python job, never read"))
+    r = pipeline.extract_pending(conn, TAX, fn, "m2", log=lambda *_: None, first_reads_only=True)
+    assert (r.attempted, r.reread_queued) == (1, 0)
+    stale = conn.execute("SELECT count(*) FROM job WHERE extracted_version = ?", (extractor_version(TAX, "m"),)).fetchone()[0]
+    assert stale == 3                                                          # still waiting for the full poll
+    r = pipeline.extract_pending(conn, TAX, fn, "m2", log=lambda *_: None)
+    assert (r.attempted, r.reread_queued) == (3, 3)
