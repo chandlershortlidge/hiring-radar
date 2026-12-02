@@ -33,8 +33,11 @@
   backfill-places   credit stored jobs, open and closed, with every tracked city their location names
                     (a "Berlin, London" job stored before London was a city gains London). Only adds;
                     --city CITY limits it to one, --dry-run writes nothing. No model call (HIR-331)
+  merge-duplicates  fold open jobs that copy an older open job into it (dry run unless --apply)
   repair-companies  fill in companies on jobs stored without one and merge the duplicates
                     that appear; a dry run by default, --apply writes (HIR-198)
+  repair-titles     tidy every stored title the way a new job's is tidied (places, salaries,
+                    "View role", requisition ids); a dry run by default, --apply writes (HIR-540)
   reread-cost       what a change to the extractor or the skill list would cost to merge:
                     the jobs it would re-read x what a reading has actually cost. Makes no
                     model call. Put its figure in the PR body (HIR-221). Opens the database
@@ -120,7 +123,7 @@ def require_anthropic_key():
 
 
 def run_extraction(conn, limit=None, job_ids=None, run_kind=langsmith_live.REREAD, batch=False,
-                   cost_kind=run_cost.REREAD):
+                   cost_kind=run_cost.REREAD, first_reads_only=False):
     """Extract pending jobs; `job_ids` narrows to those jobs. The add commands pass the one job
     they added, so adding a posting never triggers a full re-extract after a version bump.
 
@@ -132,7 +135,8 @@ def run_extraction(conn, limit=None, job_ids=None, run_kind=langsmith_live.REREA
     require_anthropic_key()
     tax = Taxonomy.load()
     started = now_iso()
-    report = extract_pending(conn, tax, limit=limit, job_ids=job_ids, run_kind=run_kind, batch=batch)
+    report = extract_pending(conn, tax, limit=limit, job_ids=job_ids, run_kind=run_kind, batch=batch,
+                             first_reads_only=first_reads_only)
     run_cost.record(conn, cost_kind, report, started, batch)
     print(report.line())
     print(report.log_line(unlogged_extractions(conn)))
@@ -216,7 +220,10 @@ def cmd_poll(args):
     if args.launch:   # a launch's first collection reads only the city's new jobs (HIR-380)
         launch_first_reading(conn, r.new_job_ids, args.launch)
         return
-    run_extraction(conn, run_kind=langsmith_live.POLL, batch=True, cost_kind=run_cost.POLL)
+    # A poll of named boards reads only what has never been read; re-reads after a
+    # version bump belong to the full daily poll (HIR-576).
+    run_extraction(conn, run_kind=langsmith_live.POLL, batch=True, cost_kind=run_cost.POLL,
+                   first_reads_only=bool(args.only))
 
 
 def launch_first_reading(conn, new_job_ids, city):
@@ -514,6 +521,35 @@ def cmd_markup_postings(args):
         print(f"  {name:<44}{len(jobs):>5}   job ids: {', '.join(map(str, jobs[:10]))}{' ...' if len(jobs) > 10 else ''}")
 
 
+def cmd_merge_duplicates(args):
+    from app.ingest import now_iso
+    from app.repair import merge_open_duplicates
+    conn = open_db()
+    lines = merge_open_duplicates(conn, now_iso())
+    for l in lines:
+        print(l.line())
+    if args.apply:
+        conn.commit()
+        print(f"\napplied: {len(lines)} duplicate job(s) merged into the job they copy")
+    else:
+        conn.rollback()
+        print(f"\ndry run — {len(lines)} duplicate job(s) found, nothing written; re-run with --apply")
+
+
+def cmd_repair_titles(args):
+    from app.repair import repair_titles
+    conn = open_db()
+    lines = repair_titles(conn)
+    for l in lines:
+        print(l.line())
+    if args.apply:
+        conn.commit()
+        print(f"\napplied: {len(lines)} title(s) tidied")
+    else:
+        conn.rollback()
+        print(f"\ndry run — {len(lines)} title(s) would change, nothing written; re-run with --apply")
+
+
 def cmd_repair_companies(args):
     from app.repair import repair_companies
     conn = open_db()
@@ -743,6 +779,13 @@ def main(argv=None):
     p.set_defaults(fn=cmd_backfill_places)
     sub.add_parser("markup-postings", help="count stored postings whose text is web-page markup, by source; reads only"
                    ).set_defaults(fn=cmd_markup_postings)
+    p = sub.add_parser("merge-duplicates", help="fold open jobs that copy an older open job into it")
+    p.add_argument("--apply", action="store_true", help="write the merges; without it, a dry run that changes nothing")
+    p.set_defaults(fn=cmd_merge_duplicates)
+    p = sub.add_parser("repair-titles", help="tidy stored titles the way new ones are tidied (dry run unless --apply)")
+    p.add_argument("--apply", action="store_true", help="write the titles; without it, a dry run that changes nothing")
+    p.set_defaults(fn=cmd_repair_titles)
+
     p = sub.add_parser("repair-companies", help="fill blank companies off each job's stored link, merge duplicates")
     p.add_argument("--apply", action="store_true", help="write the repairs; without it, a dry run that changes nothing")
     p.set_defaults(fn=cmd_repair_companies)

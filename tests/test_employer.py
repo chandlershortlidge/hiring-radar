@@ -1,0 +1,92 @@
+"""The company stored is the employer, not the board or recruiter that reposted the job (HIR-539).
+
+Each case is a stored job from the ticket or the 2026-12-02 data-quality audit, with the
+sentence of its posting that names the employer.
+"""
+
+import pytest
+
+from app import db, employer, ingest
+from app.sources import Posting
+
+
+@pytest.mark.parametrize("company, text, url, want", [
+    # Recruiters and reposting sites: the employer is read off the posting.
+    ("Loomans & Matz AG", "On behalf of KPMG we are looking for an AI Engineer.", None, "KPMG"),
+    ("Primetime", "Melotech is a music-tech company. Join Melotech!", None, "Melotech"),
+    ("Latent Roles", "Join Melotech as a Machine Learning Engineer.", None, "Melotech"),
+    ("Primetime", "Our client, Machine Learning Reply is hiring.", None, "Machine Learning Reply"),
+    ("SportsTechJobs", "About Sport Alliance\nSport Alliance is a software company.", None, "Sport Alliance"),
+    ("Talantir", "Talantir is a platform. Market Muse is hiring a data scientist.", None, "Market Muse"),
+    ("SportsTechJobs", "Flo Health is looking for a Senior ML Engineer.", None, "Flo Health"),
+    ("The Briefed", "About OpenAI\nOpenAI is an AI research and deployment company.", None, "OpenAI"),
+    ("Abundant Code", "Today Capgemini is seeking a Data Scientist.", None, "Capgemini"),
+    ("Tradermath", "Come shape the future of IMC's technology.", None, "IMC"),
+    # The link's site, spelled out in the text, wins over everything else.
+    ("wehrtyou", "Hudson River Trading (HRT) brings a scientific approach. Join our team.",
+     "https://www.hudsonrivertrading.com/careers/job/?gh_jid=1", "Hudson River Trading"),
+])
+def test_a_reposter_is_replaced_by_the_employer_its_posting_names(company, text, url, want):
+    assert employer.employer_of(company, text, url) == want
+
+
+def test_a_reposter_whose_posting_names_no_employer_keeps_its_name():
+    # A staffing firm with an unnamed client: a policy call the ticket left open.
+    assert employer.employer_of("Primetime", "We are hiring for a fast-growing scale-up.") == "Primetime"
+
+
+def test_a_real_employer_is_never_read_off_its_own_text():
+    text = "Join Melotech! On behalf of KPMG we audit our books."
+    assert employer.employer_of("Acme Robotics", text) == "Acme Robotics"
+
+
+def test_the_employer_found_is_never_another_reposter():
+    assert employer.employer_of("Primetime", "Join SportsTechJobs today.") == "Primetime"
+
+
+@pytest.mark.parametrize("company, text, want", [
+    ("Vinteden", "Vinted is Europe's largest online C2C marketplace.", "Vinted"),
+    ("Coreweaveu", "CoreWeave, the AI hyperscaler, is growing.", "CoreWeave"),
+    ("Tomtom", "At TomTom, you'll build maps.", "TomTom"),
+    ("gitlab", "GitLab is the most comprehensive DevSecOps platform.", "GitLab"),
+    ("scaleai", "Scale AI is accelerating AI.", "Scale AI"),
+    ("samsungsemiconductor", "Samsung Semiconductor is hiring.", "Samsung Semiconductor"),
+    ("zscaler", "No mention of the name here.", "zscaler"),     # nothing to spell it from
+    ("Delta", "DELTA DELTA DELTA", "Delta"),                     # a shouted heading is not a spelling
+])
+def test_a_slug_takes_the_spelling_the_posting_uses(company, text, want):
+    assert employer.employer_of(company, text) == want
+
+
+@pytest.mark.parametrize("company, want", [
+    ("020 Cisco Systems, Inc.", "Cisco Systems, Inc."),
+    ("810 Visa Inc.", "Visa Inc."),
+    ("Deliveroo ", "Deliveroo"),
+    ("  Acme   Robotics ", "Acme Robotics"),
+    ("SAP Careers", "SAP"),
+    ("Ernst & Young", "EY"),
+    ("Ernst and Young GmbH", "EY"),
+    ("AWS EMEA SARL", "Amazon Web Services"),
+    ("AWS", "Amazon Web Services"),
+    ("3M", "3M"),                       # a number that is the name stays
+    ("1&1 Versatel", "1&1 Versatel"),
+    (None, None),
+])
+def test_names_are_tidied(company, want):
+    assert employer.employer_of(company, "") == want
+
+
+def _posting(company: str, text: str, url: str = "https://example.com/jobs/1") -> Posting:
+    return Posting(source="url", source_job_id="", url=url, company=company,
+                   title="Machine Learning Engineer", location_raw="Berlin", description_text=text)
+
+
+def test_ingest_stores_the_employer_and_dedups_on_it():
+    conn = db.connect(":memory:")
+    db.migrate(conn)
+    text = "Flo Health is looking for a Senior ML Engineer. " + " ".join(f"word{i}" for i in range(120))
+    first = ingest.ingest_one(conn, _posting("SportsTechJobs", text))
+    assert conn.execute("SELECT company FROM job WHERE id=?", (first.job_id,)).fetchone()[0] == "Flo Health"
+    # The same job straight from the employer merges into it instead of becoming a second row.
+    second = ingest.ingest_one(conn, _posting("Flo Health", text, "https://flo.health/careers/1"))
+    assert second.job_id == first.job_id

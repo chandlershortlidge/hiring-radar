@@ -1,0 +1,125 @@
+"""Title tidying (HIR-540): what a board wraps around a job title is not stored with it.
+
+One test per pattern the ticket names, each on a title seen live (job id in the comment)."""
+
+import pytest
+from hypothesis import given, settings, strategies as st
+
+from app import db
+from app.ingest import ingest_one
+from app.repair import repair_titles
+from app.sources import Posting
+from app.titles import clean_title, stored_title
+
+
+@pytest.mark.parametrize("raw, clean", [
+    # zero-width characters and odd spaces
+    ("Senior  AI Engineer", "Senior AI Engineer"),                                    # 2941, 2851
+    ("ML​ Engineer", "ML Engineer"),
+    # learn4good: ";" in place of "(", the lost "(" of a leading level, U+200B in the marker
+    ("Junior) Machine Learning Engineer; m​/w​/d",
+     "(Junior) Machine Learning Engineer (m/w/d)"),                                         # 2821
+    ("Senior) AI Engineer; m/f/d Remote", "(Senior) AI Engineer (m/f/d)"),                  # 713
+    ("Junior) Machine Learning Engineer; m/w/d; System Engineering/Admin, Anwendungsentwicklung,"
+     " Ingenieur", "(Junior) Machine Learning Engineer (m/w/d)"),                          # 2959
+    # a board's own words
+    ("Senior AI Engineer · View role", "Senior AI Engineer"),                               # 2138
+    ("Senior AI Engineer | Jobs at", "Senior AI Engineer"),                                 # 705
+    ("Machine Learning Engineer IMC Trading · , Netherlands 6 hours ago",
+     "Machine Learning Engineer IMC Trading"),                                              # 2977
+    ("AI/ML Engineer arbeitnow Melotech", "AI/ML Engineer"),                                # 2241
+    # salary
+    ("Applied AI Engineer | up to €180k", "Applied AI Engineer"),                           # 2245
+    ("Machine Learning Engineer - Up To €70.000 A Year", "Machine Learning Engineer"),      # 2842
+    ("Data Scientist - €63.000 - €90.000 A Year", "Data Scientist"),                        # 2973
+    ("ML Engineer, Generative AI Adobe $120.7k - $228.6k/year - San Jose, CA Interested[...]",
+     "ML Engineer, Generative AI Adobe"),                                                   # 2922
+    # place, salary and work mode together, and each alone
+    ("Founding AI Engineer | New York | $160k-$220k base + equity", "Founding AI Engineer"),  # 2745
+    ("AI Engineer — Remote-Friendly with Equity", "AI Engineer"),                           # 2840
+    ("Data Scientist (Hybrid UK)", "Data Scientist"),                                       # 2834
+    ("ML Engineer | Hamburg", "ML Engineer"),                                               # 2814
+    ("Research Engineer - NYC / - SF", "Research Engineer"),                                # OpenAI
+    ("AI Engineer (Only W2)", "AI Engineer"),                                               # 2865
+    # requisition ids
+    ("AI Engineer - 79836", "AI Engineer"),                                                 # 2229
+    ("Machine Learning Engineer IRC308975", "Machine Learning Engineer"),                   # 1745
+    ("AI Platform Engineer Job ID: A140436", "AI Platform Engineer"),                       # 2116
+    ("#15056 AI Plattform Engineer", "AI Plattform Engineer"),                              # 2949
+    # an unclosed bracket is closed
+    ("Data Engineer (Detachering", "Data Engineer (Detachering)"),                          # 2976
+])
+def test_junk_is_removed(raw, clean):
+    assert clean_title(raw) == clean
+
+
+@pytest.mark.parametrize("title", [
+    "AI Engineer - NLP", "Machine Learning Engineer - Ads", "GenAI Engineer - LLM / RAG",
+    "AI Engineer - Team Lead", "Senior AI Engineer (m/w/d)", "Remote Sensing ML Engineer",
+    "Hybrid Cloud ML Engineer", "AI-Engineer", "Research Scientist, Post-Training",
+])
+def test_a_real_title_is_left_alone(title):
+    assert clean_title(title) == title
+
+
+def test_the_first_piece_is_never_dropped():
+    assert clean_title("Berlin") == "Berlin"
+    assert clean_title("Remote | Berlin") == "Remote"
+
+
+@settings(max_examples=300, deadline=None)
+@given(st.text(alphabet=st.sampled_from(list("aAeE (m/w/d);·|-—€$0123456789kRemoteBerlin​")),
+               max_size=60))
+def test_tidying_is_idempotent_and_never_empties_a_title(raw):
+    once = clean_title(raw)
+    assert clean_title(once) == once
+    if raw.strip(" ​"):
+        assert once.strip()
+
+
+def test_a_title_that_keeps_a_remote_job_out_of_the_eu_keeps_its_tail():
+    # The title is what says this remote job is US-only (HIR-455): dropping "USA" would put
+    # it in Remote (EU) on the next re-read of the stored row.
+    raw = "Software Engineer, Machine Learning - Remote - USA | $150k"
+    assert stored_title("Remote", raw, "Build models.") == "Software Engineer, Machine Learning - Remote - USA"
+
+
+def test_a_title_that_is_the_only_sign_of_remote_keeps_it():
+    # No location line: the title's "Remote" is what places the job in Remote (EU).
+    assert stored_title(None, "ML Engineer - Remote | View role", "Build models.") == "ML Engineer - Remote"
+    assert stored_title("Berlin", "ML Engineer - Remote | View role", "Build models.") == "ML Engineer"
+
+
+JD = ("AI Engineer. Requirements: 3+ years Python, experience with LLM applications, RAG "
+      "pipelines and vector databases. Nice to have: Kubernetes, AWS. We build agents in Berlin.")
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = db.connect(tmp_path / "t.db")
+    db.migrate(c)
+    return c
+
+
+def test_ingest_stores_the_tidy_title_and_merges_the_junky_copy(conn):
+    first = ingest_one(conn, Posting("greenhouse", "1", "https://x/1", "Acme", "Senior AI Engineer", "Berlin", JD),
+                       when="2026-12-01T00:00:00Z")
+    second = ingest_one(conn, Posting("jsearch", "2", "https://y/2", "Acme",
+                                      "Senior AI Engineer | Berlin · View role", "Berlin", JD),
+                        when="2026-12-02T00:00:00Z")
+    assert second.job_id == first.job_id
+    new = ingest_one(conn, Posting("join", "3", "https://z/3", "Beta", "Junior) ML Engineer; m​/w​/d",
+                                   "Berlin", JD), when="2026-12-02T00:00:00Z")
+    row = conn.execute("SELECT title, title_key, city FROM job WHERE id=?", (new.job_id,)).fetchone()
+    assert (row["title"], row["city"]) == ("(Junior) ML Engineer (m/w/d)", "Berlin")
+
+
+def test_repair_titles_tidies_stored_rows_once(conn):
+    conn.execute("INSERT INTO job (company, title, title_key, city, location_raw, description_text, family,"
+                 " first_seen, last_seen) VALUES ('Acme', 'Senior AI Engineer · View role', 'x', 'Berlin',"
+                 " 'Berlin', ?, 'ai-engineer', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')", (JD,))
+    lines = repair_titles(conn)
+    assert [l.new for l in lines] == ["Senior AI Engineer"]
+    row = conn.execute("SELECT title, title_key FROM job").fetchone()
+    assert (row["title"], row["title_key"]) == ("Senior AI Engineer", "senior ai engineer")
+    assert repair_titles(conn) == []

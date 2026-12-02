@@ -3,7 +3,7 @@ import { api } from "./api.js";
 import { Down, Ext, Repost, Search, Star, Up, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, familyLabel, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { factBoxes } from "./jobFacts.js";
-import { FIT_DAYS, fit, gates, jobSeniority, metSkills, rankJobs, recentJobs, skillSides } from "./profile.js";
+import { FIT_DAYS, SEEN_DAYS, fit, gates, jobSeniority, metSkills, rankJobs, recentJobs, seenLately, skillSides } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
@@ -176,20 +176,21 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
         {!savedOn && left > 0 && <button type="button" className="btn" onClick={more}>Load {Math.min(PAGE, left)} more</button>}
         <span>{savedOn ? `Showing all ${rows.length} saved` : `Showing ${rows.length} of ${page.total}`}</span>
         {!savedOn && byFit && <span className="dim">{fitCapped
-          ? `Best fit ranks the ${FIT_MAX} newest jobs first seen in the last ${FIT_DAYS} days.`
-          : `Best fit ranks jobs first seen in the last ${FIT_DAYS} days.`}{waitingLine(fitSet.waiting)}</span>}
+          ? `Best fit ranks the ${FIT_MAX} newest jobs first seen in the last ${FIT_DAYS} days and seen listed in the last ${SEEN_DAYS} days.`
+          : `Best fit ranks jobs first seen in the last ${FIT_DAYS} days and seen listed in the last ${SEEN_DAYS} days.`}{waitingLine(fitSet.waiting)}</span>}
       </div>
     </section>
   );
 }
 
-// What the list shows under Best fit: the recent jobs (HIR-391), less the ones the model
+// What the list shows under Best fit: the recent jobs (HIR-391) we still saw listed in the
+// last SEEN_DAYS days (HIR-569), less the ones the model
 // has not read yet, ranked (HIR-486). An unread posting has no skills or hard asks to
 // score, so ranked it would sit among the jobs nothing rules out; it is left out, as the
 // assistant connection leaves it out (HIR-484), and the foot says how many wait. The
 // shared ranking in profile.js is untouched. `recent` and `waiting` are counts.
 export function bestFitList(profile, jobs, demand = null, now = Date.now()) {
-  const recent = recentJobs(jobs, now);
+  const recent = seenLately(recentJobs(jobs, now), now);
   const read = recent.filter((j) => !notRead(j));
   return { ranked: rankJobs(profile, read, demand), recent: recent.length, waiting: recent.length - read.length };
 }
