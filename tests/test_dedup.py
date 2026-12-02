@@ -195,13 +195,91 @@ def test_a_blank_posting_is_never_treated_as_contained_in_another():
     assert dedup.find_match("Acme", "AI Engineer", "", cands) is None
 
 
-def test_a_translated_posting_is_still_a_duplicate_no_text_measure_can_see():
-    # Cloover's third row is the same posting in German. Both measures read near zero; this
-    # is recorded as a known limit, not something the containment path fixes. See HIR-117.
+# The German copy of Cloover's posting (job 206 against job 76, HIR-117): the issue quotes
+# its opening, the rest is a faithful translation of the English text's first paragraphs.
+CLOOVER_DE_TITLE = "AI Engineering & Automation Specialist (vor Ort)"
+CLOOVER_DE = """Ihre Rolle
+Jedes interne Team bei Cloover, Ops, Energy, Sales, CS, Finance, hat Aufgaben, die
+KI-Agenten schneller und besser erledigen können. Sie bauen die Systeme, mit denen das
+passiert: Sie sprechen mit den Teams, finden die Arbeit, die sich für Agenten eignet, und
+bringen sie in Produktion. Wir sind ein schnell wachsendes Unternehmen in Berlin und suchen
+eine Person, die Verantwortung übernimmt. Ihre Aufgaben umfassen die Entwicklung von
+Agenten mit Python und LLMs, die Anbindung an unsere Datenquellen sowie die Messung des
+Erfolgs. Sie arbeiten eng mit dem Gründerteam zusammen und berichten direkt an den CTO.
+Was Sie mitbringen: Erfahrung mit Python, mit der Entwicklung von LLM-Anwendungen und
+die Freude daran, Prozesse für ein ganzes Unternehmen zu verbessern."""
+
+
+def test_a_translated_posting_no_text_measure_can_see():
+    # Both measures read near zero against the English original, which is why the text
+    # paths cannot catch it and the translated-twin path exists (HIR-117).
     _, _, english = _case("cloover_full")
-    german = "Ihre Rolle Jedes interne Team bei Cloover hat Aufgaben, die KI-Agenten schneller erledigen"
-    assert dedup.similarity(english, german) < 0.05
-    assert dedup.containment(english, german) < 0.1
+    assert dedup.similarity(english, CLOOVER_DE) < 0.05
+    assert dedup.containment(english, CLOOVER_DE) < 0.1
+
+
+def test_the_same_posting_in_german_and_english_merges():
+    # Real titles: "(on-site)" on the English row, "(vor Ort)" on the German one.
+    company, title, english = _case("cloover_snippet")
+    assert dedup.language(english) == "en"
+    assert dedup.language(CLOOVER_DE) == "de"
+    assert dedup.title_key(title) != dedup.title_key(CLOOVER_DE_TITLE)
+    assert dedup.title_core(title) == dedup.title_core(CLOOVER_DE_TITLE)
+    cands = [dedup.Candidate(76, company, title, english)]
+    assert dedup.find_match(company, CLOOVER_DE_TITLE, CLOOVER_DE, cands).job_id == 76
+    # Either way round.
+    back = [dedup.Candidate(206, company, CLOOVER_DE_TITLE, CLOOVER_DE)]
+    assert dedup.find_match(company, title, english, back).job_id == 206
+
+
+def test_a_translated_twin_still_needs_the_same_company():
+    _, title, english = _case("cloover_snippet")
+    cands = [dedup.Candidate(76, "Cloover", title, english)]
+    assert dedup.find_match("Other GmbH", CLOOVER_DE_TITLE, CLOOVER_DE, cands) is None
+
+
+def test_a_different_title_in_the_other_language_does_not_merge():
+    # Same company, German and English, but a different role: the title has to match.
+    _, _, english = _case("cloover_snippet")
+    assert not dedup.is_same_posting("Senior Data Engineer (vor Ort)", CLOOVER_DE,
+                                     "AI Engineering & Automation Specialist (on-site)", english)
+
+
+def test_a_bracket_that_names_the_role_is_not_dropped():
+    # Only a work-mode tag may differ. "(Marketing)" and "(Data Science)" are two roles.
+    assert dedup.title_core("Werkstudent (Marketing)") != dedup.title_core("Werkstudent (Data Science)")
+    _, _, english = _case("cloover_snippet")
+    assert not dedup.is_same_posting("Werkstudent (Data Science)", CLOOVER_DE,
+                                     "Werkstudent (Marketing)", english)
+    assert dedup.title_core("AI Engineer (Remote / Hybrid)") == dedup.title_core("AI Engineer (Vollzeit)")
+
+
+def test_a_work_mode_tag_alone_does_not_merge_two_texts_in_one_language():
+    # Same language, titles equal but for the tag, texts unrelated: two listings, not one.
+    # A same-language pair has to show its likeness in the text.
+    en_a = "We are looking for an engineer to join the team. " * 3 + JD
+    en_b = "You will work with our data team on the platform for the business. " * 3 + JD_OTHER
+    assert dedup.language(en_a) == dedup.language(en_b) == "en"
+    assert not dedup.is_same_posting("AI Engineer (on-site)", en_a, "AI Engineer (remote)", en_b)
+
+
+def test_too_little_text_has_no_language():
+    assert dedup.language("") is None
+    assert dedup.language("AI Engineer Berlin Python") is None
+    # Half German, half English: no clear language, so no translated twin.
+    _, _, english = _case("cloover_snippet")
+    assert dedup.language(english[:400] + " " + CLOOVER_DE[:400]) is None
+
+
+def test_the_commercetools_repost_with_an_edited_description_merges():
+    # HIR-117's second case: commercetools jobs 2 and 16, same company, same title "AI
+    # Engineer (m/f/x)", Jaccard 0.603 and containment 0.882 — under both text thresholds.
+    # The exact-title path (HIR-108) merges it; this pins that it keeps doing so.
+    edited = JD + (" We offer a hybrid setup, a learning budget, 30 days of holiday, a team"
+                   " offsite twice a year and a modern office in the city centre.")
+    assert dedup.similarity(JD, edited) < dedup.THRESHOLD
+    cands = [dedup.Candidate(2, "commercetools GmbH", "AI Engineer (m/f/x)", JD)]
+    assert dedup.find_match("commercetools", "AI Engineer (m/f/x)", edited, cands).job_id == 2
 
 
 # --- one employer under several names, and reposts by a job board (HIR-538) --------------
