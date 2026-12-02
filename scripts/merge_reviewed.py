@@ -11,7 +11,8 @@ It merges only when all of these hold at the moment it looks:
 
 - the PR is open and not a draft;
 - it carries `review-passed` and does not carry `needs-chandler`;
-- it touches none of the agents' own rule files (the rules gate, `rules_gate.py`) and
+- it touches none of the files the rules gate watches by name (`rules_gate.py`; AGENTS.md is
+  watched line by line, so for it the "Rules gate" check's colour decides) and
   not the labelling guide — those always wait for Chandler, whatever their labels say;
 - while fixes-only mode is on (HIR-341, the Christmas break; one line in
   config/lead_agent.json, read through app/fixes_only.py), it carries the label `fix`,

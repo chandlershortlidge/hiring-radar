@@ -41,12 +41,19 @@ def test_a_reviewed_clean_pr_merges():
     assert mr.decide(pr(), CODE)[0] is True
 
 
+def test_an_agents_md_pr_is_left_to_the_rules_gate_check():
+    """Since 2026-12-02 only some lines of AGENTS.md ask Chandler. The merger sees file names,
+    not lines, so it leaves the call to the "Rules gate" check: green merges, red waits."""
+    assert mr.decide(pr(), CODE + ["AGENTS.md"])[0] is True
+    assert mr.decide(pr(mergeable_state="unstable"), CODE + ["AGENTS.md"])[0] is False
+
+
 @pytest.mark.parametrize(
     "kwargs, files, why",
     [
         ({"labels": ()}, CODE, "review-passed"),
         ({"labels": ("review-passed", "needs-chandler")}, CODE, "needs-chandler"),
-        ({}, CODE + ["AGENTS.md"], "own rules"),
+        ({}, CODE + [".claude/settings.json"], "own rules"),
         ({}, CODE + [".claude/agents/reviewer.md"], "own rules"),
         ({}, ["scripts/merge_reviewed.py"], "own rules"),
         ({"mergeable_state": "behind"}, CODE, "behind"),
@@ -178,7 +185,7 @@ def test_run_stops_waiting_for_a_check_that_never_finishes(monkeypatch):
         ({"mergeable_state": "behind"}, CODE),
         ({"mergeable_state": "unstable", "labels": ()}, CODE),  # not reviewed
         ({"mergeable_state": "unstable", "labels": ("review-passed", "needs-chandler")}, CODE),
-        ({"mergeable_state": "unstable"}, CODE + ["AGENTS.md"]),  # a rule file
+        ({"mergeable_state": "unstable"}, CODE + [".claude/settings.json"]),  # a rule file
     ],
 )
 def test_run_waits_only_when_a_running_check_is_all_that_is_missing(monkeypatch, kwargs, files):
@@ -294,7 +301,7 @@ def test_run_ignores_an_earlier_merger_run_that_failed(monkeypatch):
         ({"mergeable_state": "dirty"}, CODE),
         ({"mergeable_state": "unstable", "labels": ()}, CODE),
         ({"mergeable_state": "unstable", "labels": ("review-passed", "needs-chandler")}, CODE),
-        ({"mergeable_state": "unstable"}, CODE + ["AGENTS.md"]),
+        ({"mergeable_state": "unstable"}, CODE + [".claude/settings.json"]),
         ({"mergeable_state": "unstable"}, ["evals/LABELING.md"]),
     ],
 )

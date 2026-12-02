@@ -164,7 +164,7 @@ def test_the_merger_refuses_a_reviewed_pull_request_that_is_not_a_fix_while_the_
 def test_the_fix_label_alone_merges_nothing():
     assert mr.decide(pr(["fix"]), ["app/x.py"], fixes_only=True)[0] is False
     assert mr.decide(pr(["review-passed", "fix", "needs-chandler"]), ["app/x.py"], fixes_only=True)[0] is False
-    assert mr.decide(pr(["review-passed", "fix"]), ["AGENTS.md"], fixes_only=True)[0] is False
+    assert mr.decide(pr(["review-passed", "fix"]), [".claude/settings.json"], fixes_only=True)[0] is False
 
 
 def test_the_merger_run_leaves_a_feature_open_and_does_not_wait_on_its_checks(monkeypatch):

@@ -12,8 +12,9 @@ name: Rules gate
 # nothing from the PR is checked out or run: the job reads the PR's file list and description
 # through the API, as data. Never add a checkout of the PR head to this workflow.
 #
-# It also stops a PR that deletes a test, or adds a skip/xfail, until it carries the same
-# block (HIR-332): making a failing test pass by removing it is the failure that catches.
+# Narrowed 2026-12-02: it watches only the gate, the merger, the reviewer, the session
+# settings, and two parts of AGENTS.md (the list of what needs Chandler, and this rule),
+# checked line by line against the base branch's AGENTS.md. Removed tests no longer trip it.
 #
 # `edited` is in the trigger list on purpose: the reviewer adds the block to the description
 # after CI has already run, and this is what re-runs the check so it can go green.

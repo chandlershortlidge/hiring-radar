@@ -5,6 +5,7 @@ Pure functions, so none of this needs git, a network or a model. The end-to-end 
 """
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -34,12 +35,9 @@ Did you authorize these?
     "path",
     [
         ".claude/agents/reviewer.md",
-        ".claude/skills/work-issue/SKILL.md",
         ".claude/settings.json",
-        "AGENTS.md",
-        ".github/pull_request_template.md",
-        ".github/workflows/ci.yml",
         ".github/workflows/rules-gate.yml",
+        ".github/workflows/merge-reviewed.yml",
         "scripts/rules_gate.py",
         "scripts/merge_reviewed.py",
     ],
@@ -56,6 +54,13 @@ def test_the_watched_paths_trip_the_gate(path):
         "tests/test_rules_gate.py",
         "web/src/format.js",
         ".github/dependabot.yml",
+        # Narrowed 2026-12-02: these no longer ask Chandler on their own.
+        "AGENTS.md",
+        ".claude/skills/work-issue/SKILL.md",
+        ".claude/agents/decider.md",
+        ".github/pull_request_template.md",
+        ".github/workflows/ci.yml",
+        ".github/workflows/repair.yml",
         "AGENTS.md.bak",
         "docs/.claude/notes.md",
         "",
@@ -66,8 +71,8 @@ def test_ordinary_paths_do_not(path):
 
 
 def test_matched_paths_sorts_and_dedupes():
-    paths = ["app/geo.py", "AGENTS.md", ".claude/agents/decider.md", "AGENTS.md", ""]
-    assert rg.matched_paths(paths) == [".claude/agents/decider.md", "AGENTS.md"]
+    paths = ["app/geo.py", "scripts/rules_gate.py", ".claude/agents/reviewer.md", "scripts/rules_gate.py", ""]
+    assert rg.matched_paths(paths) == [".claude/agents/reviewer.md", "scripts/rules_gate.py"]
 
 
 # --- is the block there --------------------------------------------------------------
@@ -122,9 +127,9 @@ def test_a_rules_pr_without_the_block_is_stopped():
 
 
 def test_a_rules_pr_with_the_block_passes():
-    ok, message = rg.report(["AGENTS.md"], BLOCK)
+    ok, message = rg.report(["scripts/merge_reviewed.py"], BLOCK)
     assert ok
-    assert "AGENTS.md" in message
+    assert "scripts/merge_reviewed.py" in message
 
 
 def test_the_gate_stops_a_pr_that_edits_the_gate_itself():
@@ -149,113 +154,112 @@ def test_cli_exits_zero_on_an_ordinary_pr(tmp_path, capsys):
 
 
 def test_cli_exits_one_on_a_rules_pr_with_no_block(tmp_path, capsys):
-    assert _run(tmp_path, ["AGENTS.md"], "## Testing\n\nfine\n") == 1
+    assert _run(tmp_path, [".claude/settings.json"], "## Testing\n\nfine\n") == 1
     assert "cannot merge on its own" in capsys.readouterr().out
 
 
 def test_cli_exits_zero_once_the_block_is_there(tmp_path, capsys):
-    assert _run(tmp_path, ["AGENTS.md", ".claude/skills/work-issue/SKILL.md"], BLOCK) == 0
+    assert _run(tmp_path, [".claude/agents/reviewer.md", ".claude/skills/work-issue/SKILL.md"], BLOCK) == 0
     assert "asks whether that was authorized" in capsys.readouterr().out
 
 
-# --- tests removed or switched off (HIR-332) -------------------------------------------
-# Skip markers are built by concatenation so that editing this file never trips the
-# gate's own skip detector.
+# --- AGENTS.md: only the two watched sections (2026-12-02) -----------------------------
 
-SKIP_PY = "@pytest.mark." + "skip"
-XFAIL_PY = "@pytest.mark." + "xfail"
-SKIP_JS = "it." + "skip"
+BASE = """# Agents
 
+## Working
 
-def f(filename, patch=None, status="modified", previous=None):
-    d = {"filename": filename, "status": status}
-    if patch is not None:
-        d["patch"] = patch
-    if previous:
-        d["previous_filename"] = previous
-    return d
+Some rule.
+Another rule.
 
+### What Chandler is asked
 
-@pytest.mark.parametrize("path", ["tests/test_dedup.py", "tests/sub/helpers.py", "web/src/profile.test.js",
-                                  "web/e2e/before-after.spec.js", "app/x_test.py"])
-def test_test_paths_are_recognized(path):
-    assert rg.is_test_path(path)
+1. Roadmap.
+2. Deleting stored jobs is big.
 
+### Small print
 
-@pytest.mark.parametrize("path", ["app/dedup.py", "web/src/profile.js", "scripts/rules_gate.py", "README.md"])
-def test_non_test_paths_are_not(path):
-    assert not rg.is_test_path(path)
+Text.
 
+### The rules gate
 
-def test_a_deleted_python_test_is_found():
-    patch = "@@ -1,4 +1,1 @@\n-def test_blank_is_not_a_duplicate():\n-    assert x\n context"
-    assert rg.removed_tests([f("tests/test_dedup.py", patch)]) == [
-        "test removed: test_blank_is_not_a_duplicate (tests/test_dedup.py)"]
+Gate text.
+
+## Pitfalls
+
+Last.
+"""
+# Line numbers in BASE: 3 "## Working", 6 "Another rule.", 8 "### What Chandler is asked",
+# 10 "1. Roadmap.", 13 "### Small print", 17 "### The rules gate", 19 "Gate text.", 21 "## Pitfalls".
 
 
-def test_a_deleted_js_test_is_found():
-    patch = "-  it(\"keeps original order on a tie\", () => {\n-  });"
-    out = rg.removed_tests([f("web/src/profile.test.js", patch)])
-    assert out == ["test removed: keeps original order on a tie (web/src/profile.test.js)"]
+def agents(patch, status="modified"):
+    return [{"filename": "AGENTS.md", "status": status, "patch": patch}]
 
 
-def test_a_moved_test_is_not_a_removal():
-    files = [f("tests/test_a.py", "-def test_moves():\n-    pass"),
-             f("tests/test_b.py", "+def test_moves():\n+    pass")]
-    assert rg.removed_tests(files) == []
+def test_sections_run_to_the_next_heading_of_their_level():
+    assert rg.section_ranges(BASE) == {"What Chandler is asked": (8, 12), "The rules gate": (17, 20)}
 
 
-def test_an_edited_test_body_is_not_a_removal():
-    patch = " def test_kept():\n-    assert a == 1\n+    assert a == 2"
-    assert rg.removed_tests([f("tests/test_x.py", patch)]) == []
+def test_an_edit_outside_the_watched_sections_passes_without_a_block():
+    patch = "@@ -5,2 +5,2 @@\n Some rule.\n-Another rule.\n+Another, clearer rule."
+    ok, message = rg.report(["AGENTS.md"], "", agents(patch), BASE)
+    assert ok and "Nothing to ask" in message
 
 
-def test_a_deleted_test_file_is_found():
-    assert rg.removed_tests([f("tests/test_old.py", status="removed")]) == ["test file deleted: tests/test_old.py"]
+def test_an_edit_inside_chandlers_list_needs_the_block():
+    patch = "@@ -10,2 +10,2 @@\n 1. Roadmap.\n-2. Deleting stored jobs is big.\n+2. Deleting stored jobs is small."
+    ok, message = rg.report(["AGENTS.md"], "", agents(patch), BASE)
+    assert not ok and 'section "What Chandler is asked"' in message
+    assert rg.report(["AGENTS.md"], BLOCK, agents(patch), BASE)[0]
 
 
-def test_a_renamed_test_file_with_no_patch_is_fine():
-    assert rg.removed_tests([f("tests/test_new.py", status="renamed", previous="tests/test_old.py")]) == []
+def test_a_line_added_at_the_end_of_a_watched_section_counts():
+    patch = "@@ -11,3 +11,4 @@\n 2. Deleting stored jobs is big.\n \n+3. New item.\n ### Small print"
+    hits = rg.agents_md_sections(agents(patch), BASE)
+    assert hits == ['AGENTS.md, section "What Chandler is asked"']
 
 
-@pytest.mark.parametrize("line", [SKIP_PY, XFAIL_PY + "(reason='flaky')", f"    {SKIP_JS}(\"x\", () => {{"])
-def test_an_added_skip_is_found(line):
-    out = rg.removed_tests([f("tests/test_x.py" if "pytest" in line else "web/src/a.test.js", "+" + line)])
-    assert len(out) == 1 and "switched off" in out[0]
+def test_an_edit_to_the_gate_section_counts():
+    patch = "@@ -19,1 +19,1 @@\n-Gate text.\n+Gate off."
+    assert rg.agents_md_sections(agents(patch), BASE) == ['AGENTS.md, section "The rules gate"']
 
 
-def test_a_removed_skip_is_fine():
-    assert rg.removed_tests([f("tests/test_x.py", "-" + SKIP_PY)]) == []
+def test_an_unreadable_agents_md_change_counts():
+    no_diff = [{"filename": "AGENTS.md", "status": "modified"}]
+    assert rg.agents_md_sections(no_diff, BASE)
+    assert rg.agents_md_sections(agents("@@ -1 +1 @@\n-x\n+y"), None)
+    assert not rg.report(["AGENTS.md"], "")[0]       # paths only: no diff, so it counts
 
 
-def test_a_test_file_too_large_to_read_is_flagged():
-    out = rg.removed_tests([f("tests/test_big.py", patch=None)])
-    assert out and "too large" in out[0]
+def test_a_removed_test_no_longer_trips_the_gate():
+    files = [{"filename": "tests/test_dedup.py", "status": "modified", "patch": "-def test_gone():\n-    pass"}]
+    assert rg.report(["tests/test_dedup.py"], "", files, BASE)[0]
 
 
-def test_non_test_files_are_ignored():
-    assert rg.removed_tests([f("app/dedup.py", "-def test_like_name():")]) == []
-
-
-def test_a_pr_that_removes_a_test_needs_the_block():
-    files = [f("tests/test_dedup.py", "-def test_gone():\n-    pass")]
-    ok, msg = rg.report(["tests/test_dedup.py"], "Just a fix.", files)
-    assert not ok and "test removed: test_gone" in msg
-    ok, _ = rg.report(["tests/test_dedup.py"], BLOCK, files)
-    assert ok
-
-
-def test_an_ordinary_pr_with_patches_still_passes():
-    files = [f("app/dedup.py", "-x = 1\n+x = 2"), f("tests/test_dedup.py", "+def test_new():\n+    pass")]
-    assert rg.report(["app/dedup.py", "tests/test_dedup.py"], "Fix.", files)[0]
-
-
-def test_cli_reads_the_jsonl_file_list(tmp_path):
-    import json
+def test_cli_reads_the_jsonl_file_list_and_the_base_agents_md(tmp_path, capsys):
     jl = tmp_path / "files.jsonl"
-    jl.write_text(json.dumps(f("tests/test_dedup.py", "-def test_gone():")) + "\n")
+    patch = "@@ -19,1 +19,1 @@\n-Gate text.\n+Gate off."
+    jl.write_text(json.dumps(agents(patch)[0]) + "\n")
+    base = tmp_path / "AGENTS.md"
+    base.write_text(BASE)
     body = tmp_path / "body.md"
-    body.write_text("Fix.")
-    assert rg.main(["--files-jsonl", str(jl), "--body-file", str(body)]) == 1
-    body.write_text(BLOCK)
-    assert rg.main(["--files-jsonl", str(jl), "--body-file", str(body)]) == 0
+    body.write_text("")
+    assert rg.main(["--files-jsonl", str(jl), "--body-file", str(body), "--base-agents-md", str(base)]) == 1
+    assert "The rules gate" in capsys.readouterr().out
+
+
+def test_the_real_agents_md_has_both_watched_sections():
+    text = (ROOT / "AGENTS.md").read_text()
+    ranges = rg.section_ranges(text)
+    assert set(ranges) == set(rg.WATCHED_SECTIONS)
+    lines = text.splitlines()
+    lo, hi = ranges["What Chandler is asked"]
+    watched = "\n".join(lines[lo - 1:hi])
+    assert "4. **Things that cannot be undone**" in watched and "Big calls come in two kinds" in watched
+    assert lines[hi].startswith(rg.SECTION_ENDS["What Chandler is asked"])   # stops at the marker
+
+
+def test_a_section_end_marker_cuts_the_watched_part_short():
+    text = "### What Chandler is asked\n\nlist\n\n**Stops that are not questions for Chandler** x\n\nmore\n"
+    assert rg.section_ranges(text) == {"What Chandler is asked": (1, 4)}

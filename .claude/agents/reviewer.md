@@ -142,12 +142,14 @@ For the PR you are given:
    for all of them, naming each check:
    - **The rules gate** (AGENTS.md "The rules gate", HIR-142), first, because it decides
      whether this PR may merge at all. The trigger is the file list, not your judgment:
-     the PR touches anything under `.claude/`, `AGENTS.md`,
-     `.github/pull_request_template.md`, anything under `.github/workflows/`, or
-     `scripts/rules_gate.py` or `scripts/merge_reviewed.py` — **or it deletes a test, removes
-     a test function, or adds a skip/xfail marker** (HIR-332; the "Rules gate" check's log
-     names each one). For a removed test, say in its bullet what the test checked and
-     whether the behaviour it guarded is gone too. **Then this PR never merges**
+     the PR touches `scripts/rules_gate.py`, `scripts/merge_reviewed.py`, their two
+     workflows (`rules-gate.yml`, `merge-reviewed.yml`), this file, or
+     `.claude/settings.json` — **or it changes a line of AGENTS.md inside "What Chandler is
+     asked" (up to "Stops that are not questions") or "The rules gate"** (narrowed
+     2026-12-02; the "Rules gate" check's log
+     names each one). Any other edit to skills, agents, AGENTS.md, the PR template or the
+     workflows, and a removed test, is reviewed like any other code: a removed test whose
+     behaviour is not gone too is SENT BACK. **Then this PR never merges**
      — not by you, not by auto-merge, not through a `review-passed` label, whatever else
      passes. Do four things and stop:
 

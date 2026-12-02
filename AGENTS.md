@@ -531,21 +531,21 @@ branch while the reviewer it was watching ran a version two tickets older (HIR-1
 that rewrites how review and merging work: an agent could change its own rules and the change
 would land without Chandler ever seeing it.
 
-The trigger is a file list, not a judgment. The diff touches any of:
+The trigger is a file list, not a judgment, and it is short on purpose (narrowed
+2026-12-02, Chandler: "way less, it's only a hindrance at this point"). It watches only what
+decides whether a PR can reach main without him:
 
-- anything under `.claude/` — agents, skills, settings
-- `AGENTS.md`
-- `.github/pull_request_template.md`
-- anything under `.github/workflows/` — the automated checks are part of the gate
-- `scripts/rules_gate.py` — the gate's own code, so a PR cannot rewrite the check into
-  one that always passes
+- the gate itself: `scripts/rules_gate.py` and `.github/workflows/rules-gate.yml`, so a PR
+  cannot rewrite the check into one that always passes;
+- the merger: `scripts/merge_reviewed.py` and `.github/workflows/merge-reviewed.yml`;
+- the reviewer's instructions, `.claude/agents/reviewer.md`, and the session settings,
+  `.claude/settings.json` (permissions and safety hooks);
+- in this file, only a changed line inside "What Chandler is asked" (up to its "Stops that
+  are not questions" paragraph) or inside this section.
 
-**Or it removes a test** (HIR-332): a test file deleted, a test function or `it(...)` /
-`test(...)` removed and not re-added elsewhere in the PR (a move is fine), or a skip / xfail
-marker added. Making a failing test pass by deleting or skipping it is the cheapest way to a
-green suite, and it hides exactly the bugs the test was there for. In a back-test of 100
-merged PRs, 8 removed or skipped tests with no one asked. Most were legitimate (the feature
-went too), and that is the bullet's job to say.
+Everything else — the other skills and agents, the rest of this file, the PR template, the
+other workflows, a removed or skipped test — is reviewed like any code and merges after
+review. The reviewer still sends back a removed test whose behaviour is not gone too.
 
 Then the PR gets `needs-chandler`, does not merge, and its description carries this block,
 with nothing more in it:
@@ -573,8 +573,8 @@ PR back when they are not, and still writes the bullets itself.
 **Two enforcers, because one of them is itself a rule file.** The reviewer applies the rule
 (`.claude/agents/reviewer.md`). And `scripts/rules_gate.py` runs in CI on every PR
 (`.github/workflows/rules-gate.yml`, check name "Rules gate"): it reads the PR's own changed
-files and fails when one of them is a rule file, or a test was removed, and the block is
-absent. It runs on `pull_request_target`, from the **base branch's** copy of the workflow and
+files (and, for this file, which lines changed) and fails when one of them is watched and
+the block is absent. It runs on `pull_request_target`, from the **base branch's** copy of the workflow and
 the script (HIR-332), so a PR that rewrites the gate is judged by the version it is trying to
 change, never by its own rewrite. That half is the
 backstop — it still fires on a PR that edits the reviewer's instructions out of existence. It
