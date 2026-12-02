@@ -1,6 +1,7 @@
 """Rules the employer name must keep for every input (HIR-539; property tests per HIR-494)."""
 
-from hypothesis import example, given, strategies as st
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 from app import dedup, employer
 

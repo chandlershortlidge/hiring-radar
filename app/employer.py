@@ -57,7 +57,7 @@ DISPLAY_ALIASES = {
 
 _SPACES = re.compile(r"\s+")
 _LEADING_NUMBER = re.compile(r"^\d{2,}\s+(?=[^\d\s])")
-_CAREERS_SUFFIX = re.compile(r"(?<=\S)(?:\s+(?:careers|jobs|karriere))+$", re.I)
+_CAREERS_SUFFIX = re.compile(r"(?<=\S)(?:\s+(?:careers|jobs|karriere))+$", re.IGNORECASE)
 
 # A company name in running text: up to five capitalised words, "&", "and" or "of" between
 # them. Group "name" in every cue pattern below.
