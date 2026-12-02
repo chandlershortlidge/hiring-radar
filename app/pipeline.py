@@ -245,11 +245,14 @@ def held_line(conn: sqlite3.Connection, version: str, now: str | None = None) ->
 
 
 def _pending_where(version: str, *, job_ids: list[int] | None, place: str | None, family: str | None,
-                   include_held: bool, stale_only: bool, now: str | None) -> tuple[str, list]:
+                   include_held: bool, stale_only: bool, now: str | None,
+                   first_reads_only: bool = False) -> tuple[str, list]:
     """`_pending_clause` narrowed by the filters `pending_jobs` and `pending_count` take."""
     where, params = _pending_clause(version, now, include_held)
     if stale_only:
         where += " AND j.extracted_version IS NOT NULL"
+    if first_reads_only:
+        where += " AND j.extracted_version IS NULL"
     if place is not None:
         where += " AND EXISTS (SELECT 1 FROM job_place pp WHERE pp.job_id = j.id AND pp.place = ?)"
         params.append(place)
@@ -265,12 +268,14 @@ def _pending_where(version: str, *, job_ids: list[int] | None, place: str | None
 def pending_jobs(conn: sqlite3.Connection, version: str, *, job_ids: list[int] | None = None,
                  place: str | None = None, family: str | None = None, include_held: bool = False,
                  stale_only: bool = False, now: str | None = None, limit: int | None = None,
-                 queue_order: bool = False) -> list[sqlite3.Row]:
+                 queue_order: bool = False, first_reads_only: bool = False) -> list[sqlite3.Row]:
     """The jobs waiting for a reading at `version`: the one public way to ask (HIR-426).
 
     Every filter narrows the queue (`_pending_clause`, HIR-221): `job_ids` to those jobs,
     `place` to jobs placed there, `family` to one career track, `stale_only` to jobs read
-    before (a re-read, not a first read). `job_ids=None` means no narrowing; an empty list
+    before (a re-read, not a first read), `first_reads_only` to jobs never read (HIR-576:
+    a poll of one board must not pay to re-read the whole database after a version bump).
+    `job_ids=None` means no narrowing; an empty list
     means no jobs, and returns [] without asking the database: a planner that priced zero
     jobs must never be handed the whole queue to read.
 
@@ -280,7 +285,8 @@ def pending_jobs(conn: sqlite3.Connection, version: str, *, job_ids: list[int] |
     if job_ids is not None and not job_ids:
         return []
     where, params = _pending_where(version, job_ids=job_ids, place=place, family=family,
-                                   include_held=include_held, stale_only=stale_only, now=now)
+                                   include_held=include_held, stale_only=stale_only, now=now,
+                                   first_reads_only=first_reads_only)
     sql = (f"SELECT j.id, j.extracted_version, j.title, j.description_text, j.family"
            f" FROM job j WHERE {where}")
     sql += " ORDER BY (j.extracted_version IS NOT NULL), j.id DESC" if queue_order else " ORDER BY j.id"
@@ -302,7 +308,8 @@ def pending_count(conn: sqlite3.Connection, version: str, *, job_ids: list[int] 
 
 
 def jobs_needing_extraction(conn: sqlite3.Connection, version: str, limit: int | None = None,
-                            job_ids: list[int] | None = None, now: str | None = None) -> list[sqlite3.Row]:
+                            job_ids: list[int] | None = None, now: str | None = None,
+                            first_reads_only: bool = False) -> list[sqlite3.Row]:
     """The extraction queue, in the order it is read; `job_ids` narrows to those jobs (the
     add endpoints, a launch's first read, read-pending), and an empty list reads none (HIR-426).
 
@@ -323,7 +330,7 @@ def jobs_needing_extraction(conn: sqlite3.Connection, version: str, limit: int |
     bump the queue holds the whole database, and this morning's postings must not sit
     blank on the dashboard for hours behind thousands of re-reads (HIR-193)."""
     return pending_jobs(conn, version, job_ids=job_ids, include_held=job_ids is not None,
-                        now=now, limit=limit, queue_order=True)
+                        now=now, limit=limit, queue_order=True, first_reads_only=first_reads_only)
 
 
 def reread_queue_size(conn: sqlite3.Connection, now: str | None = None) -> int:
@@ -595,7 +602,7 @@ def _apply_job_result(conn, row, sent, ex_or_exc, model, trace, report, log, bat
 def extract_pending(conn: sqlite3.Connection, tax: Taxonomy, extract_fn=None, model: str = DEFAULT_MODEL,
                     limit: int | None = None, log=print, job_ids: list[int] | None = None,
                     client=None, run_kind: str = langsmith_live.REREAD, batch: bool = False,
-                    batch_fn=None) -> ExtractReport:
+                    batch_fn=None, first_reads_only: bool = False) -> ExtractReport:
     """extract_fn(text, tax, model) -> Extraction. Injected so tests never hit the API;
     left out, the real model call is used (`default_extract_fn`), with `client` if given.
 
@@ -608,6 +615,11 @@ def extract_pending(conn: sqlite3.Connection, tax: Taxonomy, extract_fn=None, mo
     call per job — half the price (HIR-222). The daily poll and any re-read pass it; a job
     added by hand never does, since a person is waiting for that one. `batch_fn` is the
     injection point for tests, the same way `extract_fn` is for the per-job call.
+
+    `first_reads_only=True` reads the never-read jobs and leaves every re-read for the
+    full daily poll (HIR-576). A poll limited to one board (`poll --only`) passes it: run
+    from a machine whose database copy is behind, the full queue is the whole database
+    again, and on 30 Nov and 2 Dec that cost six batches of ~950 re-reads for nothing.
     """
     with _extraction_lock(conn) as held:
         if not held:
@@ -627,10 +639,12 @@ def extract_pending(conn: sqlite3.Connection, tax: Taxonomy, extract_fn=None, mo
                 carried = _carry_over(conn, tax, model, log, trace)
             if batch:
                 batch_fn = batch_fn or default_batch_fn(client)
-                report = _extract_pending_batch(conn, tax, batch_fn, model, limit, log, job_ids, trace)
+                report = _extract_pending_batch(conn, tax, batch_fn, model, limit, log, job_ids, trace,
+                                                first_reads_only)
             else:
                 extract_fn = extract_fn or default_extract_fn(client)
-                report = _extract_pending(conn, tax, extract_fn, model, limit, log, job_ids, trace)
+                report = _extract_pending(conn, tax, extract_fn, model, limit, log, job_ids, trace,
+                                          first_reads_only)
             report.carried_over = carried
             report.model = model
             trace.finish({
@@ -673,12 +687,13 @@ def progress_line(done, total, every=100):
     return None
 
 
-def _extract_pending(conn, tax, extract_fn, model, limit, log, job_ids, trace=None) -> ExtractReport:
+def _extract_pending(conn, tax, extract_fn, model, limit, log, job_ids, trace=None,
+                     first_reads_only: bool = False) -> ExtractReport:
     trace = trace if trace is not None else langsmith_live.Run(None)
     version = extractor_version(tax, model)
     now = now_iso()
     report = ExtractReport()
-    rows = jobs_needing_extraction(conn, version, limit, job_ids, now)
+    rows = jobs_needing_extraction(conn, version, limit, job_ids, now, first_reads_only)
     report.reread_queued = sum(1 for r in rows if r["extracted_version"] is not None)
     report.skipped_closed = closed_reread_skips(conn, version, job_ids, now)
     # On the trace as well as in the log: HIR-224's targeted re-read is compared against a
@@ -722,7 +737,8 @@ def _result_to_extraction(result, tax, sent, model):
     return RuntimeError(f"batch item {result.type}")  # canceled
 
 
-def _extract_pending_batch(conn, tax, batch_fn, model, limit, log, job_ids, trace=None) -> ExtractReport:
+def _extract_pending_batch(conn, tax, batch_fn, model, limit, log, job_ids, trace=None,
+                           first_reads_only: bool = False) -> ExtractReport:
     """Submit the whole queue as one Anthropic Message Batch, wait for it, then apply
     every result through `_apply_job_result` — the same validation and storage a direct
     call uses, at half the price (HIR-222)."""
@@ -730,7 +746,7 @@ def _extract_pending_batch(conn, tax, batch_fn, model, limit, log, job_ids, trac
     version = extractor_version(tax, model)
     now = now_iso()
     report = ExtractReport()
-    rows = jobs_needing_extraction(conn, version, limit, job_ids, now)
+    rows = jobs_needing_extraction(conn, version, limit, job_ids, now, first_reads_only)
     report.reread_queued = sum(1 for r in rows if r["extracted_version"] is not None)
     report.skipped_closed = closed_reread_skips(conn, version, job_ids, now)
     trace.note({"queued": len(rows), "first_reads": len(rows) - report.reread_queued,
