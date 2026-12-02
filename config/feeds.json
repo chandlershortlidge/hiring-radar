@@ -147,6 +147,7 @@
     {"type": "greenhouse", "enabled": true, "token": "tripledotstudios", "company": "Tripledot Studios"},
     {"type": "greenhouse", "enabled": true, "token": "dept", "company": "DEPT"},
     {"type": "ashby", "enabled": true, "token": "kayak", "company": "KAYAK"},
-    {"type": "greenhouse", "enabled": true, "token": "nice", "company": "NiCE"}
+    {"type": "greenhouse", "enabled": true, "token": "nice", "company": "NiCE"},
+    {"type": "ashby", "enabled": true, "token": "GetYourGuide", "company": "GetYourGuide"}
   ]
 }
