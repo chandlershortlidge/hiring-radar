@@ -24,6 +24,7 @@ the setup in the 2026-11-01 entry.
 | `mcp-registry/server.json` | The MCP server's entry in the public MCP Registry, published by hand ("List the MCP server in the MCP Registry", below). |
 | `backup.sh` | What the backup unit runs: snapshot → integrity check → gzip → bucket. |
 | `remote-deploy.sh` | What the GitHub deploy job runs on the VM. |
+| `repair-on-vm.sh` | What the repair workflow runs on the VM: backup check, trial on a copy, fresh backup, apply (HIR-574). |
 | `gcs-lifecycle.json` | Bucket rule: delete backups older than 30 days. |
 
 The unit files and the Caddyfile are verbatim copies of what is in `/etc` on the VM (the
@@ -481,6 +482,34 @@ like the newest backup — and `| sort | tail` does not save you if the clipping
 before the pipe. The listing above is a few lines however the bucket grows, so there is
 nothing to clip. HIR-112 was a two-day backup outage reported entirely from a clipped
 listing; see DECISIONS.md (2026-11-03).
+
+## Repair stored jobs (HIR-574)
+
+Jobs already stored are repaired by a script under `scripts/` that has a dry run and an
+`--apply` switch. Nobody needs to log in to the VM for it: the **Repair stored jobs**
+workflow (`.github/workflows/repair.yml`) runs it, started from the Actions tab or by an
+agent:
+
+```
+gh api -X POST repos/:owner/:repo/actions/workflows/repair.yml/dispatches -f ref=main \
+  -f 'inputs[script]=untag_non_eu_remote.py' -f 'inputs[ticket]=HIR-568' -f 'inputs[apply]=false'
+```
+
+What it does, in order (`deploy/repair-on-vm.sh` on the VM), stopping at the first check
+that fails and posting the result and output on the ticket:
+
+1. On the runner, `scripts/repair_guard.py` refuses anything that is not a script with a
+   dry run, or whose text deletes stored jobs. Only `main` may start it.
+2. On the VM: the script must be the version on main (the deploy has caught up).
+3. Last night's backup: `/var/lib/hiring-radar/last-backup-ok` under 26 hours old, and a
+   backup from that date in the bucket (a date-glob listing, never an unbounded one).
+4. A copy of the live database gets the dry run (the list posted on the ticket) and then
+   the real run; the request is refused if the copy has fewer jobs afterwards.
+5. With `apply=true` only: a fresh backup (`hiring-radar-backup.service`), then the real
+   run on the live database, with the job count before and after.
+
+To undo an applied repair, restore the backup it took (below; its time is in the ticket
+comment) or follow the undo line in the script's own docstring.
 
 ## Restore a backup
 
