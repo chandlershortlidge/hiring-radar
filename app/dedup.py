@@ -6,19 +6,25 @@ between job descriptions, and pick the best existing match for a new posting.
 Does NOT: read or write the database (callers pass candidate rows in), or know about
 sources — "same source id" short-circuiting happens in ingest before this runs.
 
-Invariants: pure and deterministic; similarity is symmetric and in [0, 1]; a match requires
-the same normalized company AND one of three tests, so two different roles at one company
-never merge on company alone. The three: an exact `title_key` match (same company, byte-
+Invariants: pure and deterministic; similarity is symmetric and in [0, 1]; a match within
+one company (the same `company_key`) requires one of three tests, so two different roles at
+one company never merge on company alone. The three: an exact `title_key` match (same company, byte-
 identical normalized title — HIR-108: a feed-quirk rewrite of the same posting can diverge
 from the original text almost completely, so this path needs no text corroboration at all);
 Jaccard >= THRESHOLD; or — for the aggregator-snippet case, where one source stores a short
 extract of a posting another stores in full — the shorter text almost entirely contained in
 the longer one, with the title corroborating. See `is_same_posting`. A *non-identical* title
 is still never enough on its own — only an exact normalized match skips the text test.
+
+Across two different company names (HIR-538) a match needs much more: both names non-blank,
+the shorter title's words all in the longer one, enough text to mean something, and the texts
+near-identical or one wholly inside the other. That is the same posting reposted by a job
+board or a recruiter under its own name. See `is_repost_elsewhere`.
 """
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 THRESHOLD = 0.7        # shingle Jaccard at or above this = same posting
 SHINGLE = 3            # words per shingle
@@ -37,6 +43,32 @@ _GENDER_TAG = re.compile(r"\(\s*[mfwdx]\s*(/\s*[mfwdx]\s*){1,2}\)|\(all genders\
 _SUFFIX = re.compile(r"\b(gmbh|ag|se|inc\.?|ltd\.?|llc|co\.?|kg|ug|b\.?v\.?|s\.?a\.?)\b\.?", re.I)
 _NONWORD = re.compile(r"[^a-z0-9]+")
 
+# Two different company names may only share a posting when their texts are this alike
+# (HIR-538): the aggregator repost. Well above THRESHOLD, because nothing else (no shared
+# company) vouches for the pair.
+ELSEWHERE = 0.9
+
+# Words that end a company name without naming a different employer (HIR-538): legal forms
+# beyond the ones _SUFFIX already removes, group/holding words, and country or region
+# branches ("AWS EMEA SARL", "Google Germany", "Control Risks Group Holdings Ltd"). Removed
+# only from the end of the name, and never the name's last word.
+_TRAILING = frozenset((
+    "gmbh ag se inc ltd llc co kg ug bv sa sarl sas sl srl spa plc limited corp corporation "
+    "nv ab oy pte pty kgaa mbh holding holdings group "
+    "emea europe eu dach germany deutschland uk us usa ireland france netherlands international"
+).split())
+
+# One employer known under two names, as seen in stored jobs (HIR-526's audit). Keys and
+# values are names after the rest of company_key has run. Add a pair only from a split
+# actually seen; a wrong pair merges two employers' postings.
+_ALIASES = {
+    "aws": "amazonwebservices",
+    "ernstandyoung": "ey",
+    "ernstyoung": "ey",
+    "facebook": "meta",
+    "metaplatforms": "meta",
+}
+
 
 def _fold(s: str) -> str:
     """`s` with letter case removed, the same way however the text was capitalized.
@@ -50,12 +82,24 @@ def _fold(s: str) -> str:
     return s.upper().casefold()
 
 
+@lru_cache(maxsize=65536)
 def company_key(company: str | None) -> str:
+    """The company name as dedup compares it: case, spaces and punctuation gone, legal
+    forms and branch words dropped from the end, a leading "the" dropped, known second
+    names mapped to one (HIR-538). So "Alexander Thamm" and "alexanderthamm" are one
+    company, and so are "AWS EMEA SARL" and "Amazon Web Services". Empty means blank."""
     s = _fold(company or "")
     s = _SUFFIX.sub(" ", s)
-    return _NONWORD.sub(" ", s).strip()
+    words = _NONWORD.sub(" ", s).split()
+    if len(words) > 1 and words[0] == "the":
+        words = words[1:]
+    while len(words) > 1 and words[-1] in _TRAILING:
+        words = words[:-1]
+    key = "".join(words)
+    return _ALIASES.get(key, key)
 
 
+@lru_cache(maxsize=65536)
 def title_key(title: str) -> str:
     s = _GENDER_TAG.sub(" ", _fold(title))
     return _NONWORD.sub(" ", s).strip()
@@ -88,6 +132,12 @@ def containment(a: str, b: str) -> float:
     if not sa or not sb:
         return 0.0
     return len(sa & sb) / min(len(sa), len(sb))
+
+
+def titles_agree(a: str, b: str) -> bool:
+    """Every word of the shorter normalized title is in the longer one. Cheap: callers use
+    it to pick which stored jobs are worth a text comparison across company names."""
+    return _title_containment(a, b) >= TITLE_CONTAINED
 
 
 def _title_containment(a: str, b: str) -> float:
@@ -126,6 +176,27 @@ def is_same_posting(title_a: str, text_a: str, title_b: str, text_b: str,
             and _title_containment(title_a, title_b) >= TITLE_CONTAINED)
 
 
+def is_repost_elsewhere(title_a: str, text_a: str, title_b: str, text_b: str) -> bool:
+    """Is this the same posting stored under two different company names (HIR-538)?
+
+    The case: a job board or recruiter reposts an employer's posting under its own name, or
+    the employer's name arrives in a spelling company_key cannot join. With no shared company
+    to vouch for the pair, all three must hold: the titles agree (`titles_agree`), each text
+    has at least MIN_CONTAINED shingles (too little text cannot establish identity), and the
+    texts are near-identical (Jaccard >= ELSEWHERE) or one is almost wholly inside the other
+    (containment >= CONTAINED). There is no exact-title pass here: two employers may well
+    use one title for different jobs.
+    """
+    if not titles_agree(title_a, title_b):
+        return False
+    sa, sb = shingles(text_a), shingles(text_b)
+    if min(len(sa), len(sb)) < MIN_CONTAINED:
+        return False
+    common = len(sa & sb)
+    return (common / len(sa | sb) >= ELSEWHERE
+            or common / min(len(sa), len(sb)) >= CONTAINED)
+
+
 @dataclass(frozen=True)
 class Candidate:
     job_id: int
@@ -146,17 +217,22 @@ def find_match(company: str | None, title: str, description_text: str,
                candidates: list[Candidate], threshold: float = THRESHOLD) -> Match | None:
     """The best existing job this posting is a copy of, or None.
 
-    Requires the same normalized company, then `is_same_posting`. Among several matches the
-    highest Jaccard wins, so an exact repost is preferred to a contained snippet.
+    At the same normalized company, `is_same_posting`; at a different non-blank one, the
+    stricter `is_repost_elsewhere` (HIR-538). A blank company never matches. Among several
+    matches the highest Jaccard wins, so an exact repost is preferred to a contained snippet.
     """
     ck = company_key(company)
     if not ck:
         return None
     best: Match | None = None
     for c in candidates:
-        if company_key(c.company) != ck:
+        other = company_key(c.company)
+        if not other:
             continue
-        if not is_same_posting(title, description_text, c.title, c.description_text, threshold):
+        if other == ck:
+            if not is_same_posting(title, description_text, c.title, c.description_text, threshold):
+                continue
+        elif not is_repost_elsewhere(title, description_text, c.title, c.description_text):
             continue
         s = similarity(description_text, c.description_text)
         if best is None or s > best.similarity:

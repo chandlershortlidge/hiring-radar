@@ -465,15 +465,18 @@ def was_dropped(conn: sqlite3.Connection, source: str, source_job_id: str | None
         (source, source_job_id)).fetchone() is not None
 
 
-def _candidates(conn: sqlite3.Connection, company: str | None) -> list[dedup.Candidate]:
-    # Pull same-company rows only; company_key is applied again in dedup for safety.
+def _candidates(conn: sqlite3.Connection, company: str | None, title: str) -> list[dedup.Candidate]:
+    # Same-company rows, plus rows under another company name whose title agrees: the only
+    # ones dedup can match across names (HIR-538). The title test is cheap, so the costly
+    # text cleaning and comparison run on a handful of rows, not the whole table.
     rows = conn.execute(
         "SELECT id, company, title, description_text FROM job WHERE company IS NOT NULL").fetchall()
     ck = dedup.company_key(company)
     # Cleaned like the incoming posting, so a job stored as markup before HIR-420 still
     # matches its own posting arriving as text from another source.
     return [dedup.Candidate(r["id"], r["company"], r["title"], clean_posting_text(r["description_text"]))
-            for r in rows if dedup.company_key(r["company"]) == ck]
+            for r in rows
+            if dedup.company_key(r["company"]) == ck or dedup.titles_agree(title, r["title"] or "")]
 
 
 def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
@@ -521,7 +524,7 @@ def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
             if skip_dropped and was_dropped(conn, p.source, p.source_job_id):
                 return Stored(SKIPPED_UNREADABLE)
 
-        match = dedup.find_match(p.company, p.title, p.description_text, _candidates(conn, p.company))
+        match = dedup.find_match(p.company, p.title, p.description_text, _candidates(conn, p.company, p.title))
         if match:
             job_id = match.job_id
             other_ids = {r[0] for r in conn.execute(

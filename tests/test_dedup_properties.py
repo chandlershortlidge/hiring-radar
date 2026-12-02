@@ -11,7 +11,6 @@ dedup: an exact title match at the same company is a duplicate with no text at a
 design (HIR-108), and `test_no_text_matches_only_on_the_exact_title` pins exactly that.
 """
 
-import pytest
 from hypothesis import assume, example, given, strategies as st
 
 from app import dedup
@@ -148,8 +147,6 @@ def test_case_whitespace_and_a_known_suffix_do_not_make_a_second_company(data, b
     assert dedup.company_key(a) == dedup.company_key(b)
 
 
-@pytest.mark.xfail(strict=True, reason="HIR-250: a name written without its spaces ('zetaglobal') "
-                   "or with a group suffix ('Group Holdings Ltd') reads as a second company")
 @given(st.data(), name)
 def test_a_name_differing_only_in_case_spacing_or_legal_suffix_is_the_same_company(data, base):
     """The full rule: spaces dropped too, and the group and holding suffixes."""

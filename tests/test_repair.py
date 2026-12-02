@@ -4,7 +4,7 @@ duplicates that appear, leave what it cannot fix alone."""
 import pytest
 
 from app import db
-from app.repair import merge_jobs, repair_companies, tables_referencing_job
+from app.repair import merge_jobs, merge_open_duplicates, repair_companies, tables_referencing_job
 
 JD = ("Senior AI Engineer. Requirements: 5+ years Python, LLM applications, RAG pipelines "
       "and vector databases. Nice to have: Kubernetes, AWS. We build agents in Berlin and "
@@ -243,3 +243,61 @@ def test_merge_jobs_widens_the_seen_window(conn):
     row = conn.execute("SELECT first_seen, last_seen FROM job WHERE id=?", (a,)).fetchone()
     assert row["first_seen"] == "2026-11-01T10:00:00Z" and row["last_seen"] == "2026-11-06T00:00:00Z"
     assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 1
+
+
+# --- merge-duplicates: fold open copies into the job they copy (HIR-538) -----------------
+
+NOW = "2026-12-01T12:00:00Z"
+LONG = " ".join(f"{JD} Team {i} owns the {w} service end to end." for i, w in
+                enumerate("search ranking billing onboarding payments alerts".split()))
+
+
+def add_job(conn, company, title, when, text=LONG, last_seen=None):
+    """A job with a company, seen last at `last_seen` (default: when it was first seen)."""
+    job_id = add_blank_job(conn, f"https://x/{company}/{when}", when, title=title, text=text,
+                           company=company)
+    if last_seen is not None:
+        conn.execute("UPDATE job SET last_seen=? WHERE id=?", (last_seen, job_id))
+        conn.execute("UPDATE job_source SET last_seen=? WHERE job_id=?", (last_seen, job_id))
+        conn.commit()
+    return job_id
+
+
+def test_open_copies_under_other_names_fold_into_the_oldest(conn):
+    aws = add_job(conn, "Amazon Web Services", "Software Dev Engineer - Machine Learning", "2026-11-20T10:00:00Z")
+    sarl = add_job(conn, "AWS EMEA SARL", "Software Dev Engineer - Machine Learning", "2026-11-28T10:00:00Z")
+    board = add_job(conn, "The Briefed", "Software Dev Engineer - Machine Learning (Berlin)", "2026-11-29T10:00:00Z")
+    other = add_job(conn, "Acme", "Data Engineer", "2026-11-29T11:00:00Z", text="Airflow dbt Snowflake")
+    add_mention(conn, sarl, "rag")
+
+    lines = merge_open_duplicates(conn, NOW)
+    conn.commit()
+
+    assert [(l.keep, l.drop) for l in lines] == [(aws, sarl), (aws, board)]
+    assert {r["id"] for r in conn.execute("SELECT id FROM job")} == {aws, other}
+    assert conn.execute("SELECT count(*) FROM job_source WHERE job_id=?", (aws,)).fetchone()[0] == 3
+    assert conn.execute("SELECT count(*) FROM skill_mention").fetchone()[0] == 0   # kept row's reading only
+    assert f"merged into #{aws}" in lines[0].line()
+
+
+def test_a_closed_copy_is_left_alone(conn):
+    old = add_job(conn, "Acme", "AI Engineer", "2026-08-01T10:00:00Z", last_seen="2026-08-02T10:00:00Z")
+    new = add_job(conn, "ACME GmbH", "AI Engineer", "2026-11-30T10:00:00Z")
+    assert merge_open_duplicates(conn, NOW) == []
+    assert {r["id"] for r in conn.execute("SELECT id FROM job")} == {old, new}
+
+
+def test_merge_duplicates_dry_run_changes_nothing(conn):
+    add_job(conn, "Alexander Thamm", "AI Engineer", "2026-11-20T10:00:00Z")
+    add_job(conn, "alexanderthamm", "AI Engineer", "2026-11-21T10:00:00Z")
+    assert len(merge_open_duplicates(conn, NOW)) == 1
+    conn.rollback()
+    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 2
+
+
+def test_running_the_merge_twice_finds_nothing_the_second_time(conn):
+    add_job(conn, "statworx GmbH", "AI Engineer", "2026-11-20T10:00:00Z")
+    add_job(conn, "STATWORX", "AI Engineer", "2026-11-21T10:00:00Z")
+    assert len(merge_open_duplicates(conn, NOW)) == 1
+    conn.commit()
+    assert merge_open_duplicates(conn, NOW) == []

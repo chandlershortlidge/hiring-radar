@@ -204,6 +204,97 @@ def test_a_translated_posting_is_still_a_duplicate_no_text_measure_can_see():
     assert dedup.containment(english, german) < 0.1
 
 
+# --- one employer under several names, and reposts by a job board (HIR-538) --------------
+
+def test_a_company_name_split_only_by_case_or_spacing_is_one_company():
+    # Audit pair 2789/1971: "Alexander Thamm" and "alexanderthamm".
+    assert dedup.company_key("Alexander Thamm") == dedup.company_key("alexanderthamm")
+    assert dedup.company_key("STATWORX GmbH") == dedup.company_key("statworx")
+
+
+def test_legal_forms_and_country_branches_do_not_make_a_second_company():
+    # Audit pair 2810/2805: "AWS EMEA SARL" and "Amazon Web Services".
+    assert dedup.company_key("AWS EMEA SARL") == dedup.company_key("Amazon Web Services")
+    assert dedup.company_key("Google Germany GmbH") == dedup.company_key("Google")
+    assert dedup.company_key("OpenAI, Inc.") == dedup.company_key("openai")
+    assert dedup.company_key("The Briefed") == dedup.company_key("Briefed")
+    # Never down to nothing, and a bare legal form is still blank (HIR-207).
+    assert dedup.company_key("Europe") == "europe"
+    assert dedup.company_key("GmbH") == ""
+
+
+def test_a_legal_or_branch_word_inside_a_name_is_kept():
+    # Only the end of the name is trimmed: a different company is still a different company.
+    assert dedup.company_key("Group Health") != dedup.company_key("Health")
+    assert dedup.company_key("Deutschland Data") != dedup.company_key("Data")
+
+
+def test_the_same_role_under_a_case_split_name_merges():
+    _, title, full = _case("cloover_full")
+    cands = [dedup.Candidate(1971, "Alexander Thamm", title, full)]
+    m = dedup.find_match("alexanderthamm GmbH", title, full, cands)
+    assert m and m.job_id == 1971
+
+
+def test_an_aggregator_repost_under_its_own_name_merges():
+    # Audit group 2674/455: the same posting stored under a job board's name ("The Briefed")
+    # and the employer's. The board's copy carries its own wrapper and a longer title.
+    _, title, full = _case("cloover_full")
+    repost = "Posted via The Briefed. " + full + " Apply through The Briefed today."
+    assert dedup.company_key("The Briefed") != dedup.company_key("Cloover")
+    cands = [dedup.Candidate(455, "Cloover", title, full)]
+    m = dedup.find_match("The Briefed", title + " (Berlin)", repost, cands)
+    assert m and m.job_id == 455
+
+
+def test_an_aggregator_snippet_of_a_posting_merges_across_names():
+    _, snippet_title, snippet = _case("cloover_snippet")
+    _, full_title, full = _case("cloover_full")
+    assert dedup.similarity(snippet, full) < dedup.ELSEWHERE   # only containment sees it
+    assert dedup.is_repost_elsewhere(snippet_title, snippet, full_title, full)
+    cands = [dedup.Candidate(1, "Cloover", full_title, full)]
+    assert dedup.find_match("Scale Jobs Board", snippet_title, snippet, cands).job_id == 1
+
+
+def test_the_same_text_under_two_titles_at_one_company_merges():
+    # Audit pair 2823/1690: one Process Street posting, stored under two titles.
+    _, _, full = _case("cloover_full")
+    cands = [dedup.Candidate(1690, "Process Street", "Senior Software Engineer, Berlin", full)]
+    m = dedup.find_match("Process Street", "Senior Software Engineer (Remote, AI SaaS)", full, cands)
+    assert m and m.job_id == 1690
+
+
+def test_two_employers_sharing_a_title_but_not_a_text_never_merge():
+    _, title, full = _case("cloover_full")
+    _, _, other = _case("pplwise_senior_ml")
+    cands = [dedup.Candidate(1, "Cloover", title, full)]
+    assert dedup.find_match("Someone Else", title, other, cands) is None
+
+
+def test_near_identical_text_under_a_different_title_and_name_never_merges():
+    # Without a shared company, the title must agree too: the pplwise texts share a
+    # recruiter's boilerplate (containment above CONTAINED) under two different roles.
+    _, title_a, text_a = _case("pplwise_manufacturing")
+    _, title_b, text_b = _case("pplwise_senior_ml")
+    assert dedup.containment(text_a, text_b) > dedup.CONTAINED
+    assert not dedup.is_repost_elsewhere(title_a, text_a, title_b, text_b)
+    cands = [dedup.Candidate(1, "Recruiter One", title_b, text_b)]
+    assert dedup.find_match("Recruiter Two", title_a, text_a, cands) is None
+
+
+def test_too_little_text_never_merges_across_names():
+    # The short JD is identical on both sides, but under MIN_CONTAINED shingles it cannot
+    # establish identity without a shared company.
+    assert len(dedup.shingles(JD)) < dedup.MIN_CONTAINED
+    assert not dedup.is_repost_elsewhere("AI Engineer", JD, "AI Engineer", JD)
+
+
+def test_a_blank_stored_company_never_matches_across_names():
+    _, title, full = _case("cloover_full")
+    cands = [dedup.Candidate(1, "  ", title, full)]
+    assert dedup.find_match("Cloover", title, full, cands) is None
+
+
 def test_city_of():
     assert city_of("Berlin, Berlin, Germany (Hybrid)") == "Berlin"
     assert city_of("San Francisco, CA | New York City, NY") == "San Francisco"
