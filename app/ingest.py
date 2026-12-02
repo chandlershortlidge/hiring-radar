@@ -29,7 +29,8 @@ hand was chosen deliberately. A posting that links to a site known to publish fa
 postings is dropped whatever its source (HIR-441). A new job is labelled with its job family (family_of, from the title
 alone) as it is inserted. Every sighting written gets `link_mismatch` set when its link's
 address names a job that shares no word with the stored title (HIR-527): stored, marked
-for review, never dropped.
+for review, never dropped. The company stored is the employer's name, not a reposting
+board's or recruiter's, and tidied (app/employer.py, HIR-539).
 
 Does NOT: call the model (see app/pipeline.py), fetch anything, or delete rows. It does
 not know where a posting came from either: the settings a hand-added posting is stored
@@ -57,7 +58,7 @@ import urllib.parse
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
-from app import dedup, scope
+from app import dedup, employer, scope
 from app.geo import active_place, place_of, places_of
 from app.html_text import clean_posting_text
 from app.sources import Posting, registry
@@ -505,6 +506,11 @@ def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
     text = clean_posting_text(p.description_text)
     if text != p.description_text:
         p = replace(p, description_text=text)
+    # The employer, not the board or recruiter that reposted it, tidied (HIR-539). Before
+    # the screen, so dedup and the stored row both see the employer's name.
+    company = employer.employer_of(p.company, p.description_text, p.url)
+    if company != p.company:
+        p = replace(p, company=company)
     stopped_by = screen(p, require_city=require_city, trust_title=trust_title)
     if stopped_by:
         return Stored(stopped_by)
