@@ -97,3 +97,19 @@ def test_no_profile_means_no_fit_and_no_reordering():
     assert F.fit(None, JOBS[0]) is None
     assert F.rank_jobs(None, JOBS) is JOBS
     assert F.gates(None, JOBS[3]) == []
+
+
+# HIR-569: Best fit and match_profile leave out a job not seen listed for over a week.
+
+def test_seen_lately_matches_the_browser():
+    cases = CASES["seen_lately"]
+    assert cases["seen_days"] == F.SEEN_DAYS == 7
+    assert [j["id"] for j in F.seen_lately(cases["jobs"], CASES["now"])] == cases["kept"]
+
+
+def test_seen_lately_ticket_cases():
+    # The ticket's own test: last seen 8 days ago is left out, 6 days ago is kept.
+    now = "2026-12-02T12:00:00+00:00"
+    jobs = [{"id": 8, "last_seen": "2026-11-24T12:00:00+00:00"}, {"id": 6, "last_seen": "2026-11-26T12:00:00+00:00"}]
+    assert [j["id"] for j in F.seen_lately(jobs, now)] == [6]
+    assert F.seen_lately(jobs, "not a time") == []

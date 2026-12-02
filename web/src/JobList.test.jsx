@@ -21,7 +21,8 @@ const NOW = Date.parse("2026-11-20T12:00:00+00:00");
 const me = { ...EMPTY, seniority: "mid", skills: ["python", "rag"] };
 const job = (id, first_seen, o = {}) => ({
   id, title: "AI Engineer", first_seen, required_skills: [], nice_skills: [], german: null, production: null,
-  degree: null, degree_requirement: null, degree_or_equivalent: false, seniority: null, ...o,
+  degree: null, degree_requirement: null, degree_or_equivalent: false, seniority: null,
+  last_seen: "2026-11-20T06:00:00+00:00", ...o,   // still listed this morning, unless a test says not
 });
 const ids = (jobs) => jobs.map((j) => j.id);
 // What the list does when Best fit is chosen: drop the old jobs, then rank the rest.
@@ -154,6 +155,16 @@ describe("a posting the model has not read yet", () => {
     expect(waitingLine(out.waiting)).toBe(" 1 new job is not read yet and left out until it is.");
     expect(waitingLine(3)).toBe(" 3 new jobs are not read yet and left out until they are.");
     expect(waitingLine(0)).toBe("");
+  });
+
+  // HIR-569: an open job we have not seen listed for over a week is probably filled.
+  it("Best fit leaves out a recent job not seen listed for over a week", () => {
+    const stale = job(11, "2026-11-12T08:00:00+00:00", { required_skills: ["python", "rag"], read: true, last_seen: "2026-11-12T08:00:00+00:00" });
+    const live = job(12, "2026-11-14T08:00:00+00:00", { required_skills: ["python", "rag"], read: true, last_seen: "2026-11-14T08:00:00+00:00" });
+    expect(rankJobs(me, [stale, live])).toHaveLength(2);           // without the rule, both ranked
+    const out = bestFitList(me, [stale, live], null, NOW);
+    expect(ids(out.ranked)).toEqual([12]);                        // 8 days unseen out, 6 days kept
+    expect(out.recent).toBe(1);
   });
 
   it("without the rule it would sit above a read job that asks for German", () => {

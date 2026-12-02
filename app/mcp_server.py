@@ -657,8 +657,9 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         - degree: the highest degree the person holds: none (default), bachelor, master, phd.
 
         Which jobs are ranked:
-        - only open jobs first seen in the last 30 days, as on the dashboard: an older
-          posting is probably filled.
+        - only open jobs first seen in the last 30 days and seen listed in the last 7, as
+          on the dashboard: an older posting, or one not seen for over a week, is probably
+          filled. search_jobs still lists both as open.
         - only postings the model has read. A posting we stored but have not read yet
           (usually one first seen today) has no known skills or hard asks, so it is left
           out rather than shown as a fit with nothing to fail; not_read_yet counts them.
@@ -730,6 +731,9 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
                 if len(page) < FIT_PAGE or len(recent) < len(page):
                     break
                 offset += FIT_PAGE
+        # Not seen listed for over a week: probably filled, though still open (HIR-569).
+        # Applied after paging, which stops on first_seen alone.
+        jobs = fit.seen_lately(jobs, at)
         if day is not None:
             jobs = [j for j in jobs if j["first_seen"][:10] >= day]
         # A posting not read yet has no skills or hard asks to score: ranked, it would look
