@@ -81,8 +81,6 @@ def test_a_title_tying_the_job_to_any_non_eu_country_is_never_remote_eu(title, l
     assert not remote_eu(location, title, text)
 
 
-@pytest.mark.xfail(strict=True, reason="HIR-511: a location written as two parts, 'Remote; "
-                   "United States' or 'Canada | Remote', is read as remote with no region")
 @given(tied_location(), st.sampled_from(("",) + ROLES), st.sampled_from(TEXTS))
 @example("Remote; United States", "AI Engineer", "")
 def test_a_location_tying_the_job_to_a_non_eu_country_is_never_remote_eu(location, title, text):

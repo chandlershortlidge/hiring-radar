@@ -26,7 +26,8 @@ country. Both phrasings of that restriction count — imperative ("candidates mu
 located in the US") and declarative, the shape a LOCATION section writes ("Remote within
 the United States.") — always anchored on a named non-EU country (HIR-109).
 A remote posting tied to one other country ("Remote – Spain", "Remote, US") does
-not count: it usually needs residence or an employer entity there. A city match wins:
+not count: it usually needs residence or an employer entity there, and so does the same
+location written in parts ("Remote; United States", "Canada | Remote"; HIR-511). A city match wins:
 "Berlin or remote" is Berlin. When the location is empty (a careers page without
 JSON-LD), the title and strong phrases in the description ("fully remote", "remote-first")
 stand in for it.
@@ -353,10 +354,19 @@ def _segment_remote(segment: str) -> str | None:
 
 def _remote_kind(location_raw: str | None, title: str | None, text: str | None) -> str | None:
     if location_raw and location_raw.strip():
-        kinds = [_segment_remote(s) for s in re.split(r"[;|/]", location_raw)]
+        segments = [s for s in re.split(r"[;|/]", location_raw) if s.strip()]
+        kinds = [_segment_remote(s) for s in segments]
         if "eu" in kinds:
             return "eu"
-        return "open" if "open" in kinds else None
+        if "open" not in kinds:
+            return None
+        # "Remote; United States", "Canada | Remote" (HIR-511): a bare remote part beside
+        # parts that all name a country outside the EU is that country's remote job, the
+        # way "Remote - United States" is. A tracked city still wins before this is read.
+        others = [s for s, k in zip(segments, kinds) if k != "open"]
+        if others and all(_TITLE_NON_EU_COUNTRY.search(s) for s in others):
+            return None
+        return "open"
     # No location: the title's remote part ("AI Engineer - Remote", "(Remote, EU)"), then
     # the description's strong phrases.
     for piece in re.split(r"[()\[\]|–—]|\s-\s", title or ""):

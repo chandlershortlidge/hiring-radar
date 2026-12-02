@@ -511,3 +511,31 @@ def test_a_worldwide_remote_job_with_a_uk_residence_rule_still_loses_the_tag():
 ])
 def test_a_company_that_is_merely_global_is_not_worldwide_remote(text):
     _never_remote_eu(text)
+
+
+# --- HIR-511: a location in two parts, a bare remote word beside a non-EU country ---
+
+@pytest.mark.parametrize("location", [
+    "Remote; United States", "Remote / UK", "Canada | Remote", "Remote; USA; Canada",
+    "Work from home / India",
+])
+def test_a_remote_part_beside_a_non_eu_country_part_is_not_remote_eu(location):
+    assert not is_remote_eu(location)
+    assert place_of(location) is None
+
+
+@pytest.mark.parametrize("location", ["Remote; Germany", "Remote | EMEA", "Remote; Europe", "Remote"])
+def test_a_remote_part_beside_an_eu_part_is_still_remote_eu(location):
+    assert place_of(location) == REMOTE_EU
+
+
+@pytest.mark.parametrize("location,city", [
+    ("Berlin; Remote", "Berlin"), ("Munich / Remote", "Munich"), ("Remote; Berlin", "Berlin"),
+])
+def test_a_remote_part_beside_a_tracked_city_is_still_that_city(location, city):
+    assert place_of(location) == city
+
+
+def test_a_remote_part_beside_a_non_country_part_keeps_the_tag():
+    """Only a country outside the EU ties the job: "Remote; Full-time" names none."""
+    assert place_of("Remote; Full-time") == REMOTE_EU
