@@ -121,7 +121,7 @@ def require_anthropic_key():
 
 
 def run_extraction(conn, limit=None, job_ids=None, run_kind=langsmith_live.REREAD, batch=False,
-                   cost_kind=run_cost.REREAD):
+                   cost_kind=run_cost.REREAD, first_reads_only=False):
     """Extract pending jobs; `job_ids` narrows to those jobs. The add commands pass the one job
     they added, so adding a posting never triggers a full re-extract after a version bump.
 
@@ -133,7 +133,8 @@ def run_extraction(conn, limit=None, job_ids=None, run_kind=langsmith_live.REREA
     require_anthropic_key()
     tax = Taxonomy.load()
     started = now_iso()
-    report = extract_pending(conn, tax, limit=limit, job_ids=job_ids, run_kind=run_kind, batch=batch)
+    report = extract_pending(conn, tax, limit=limit, job_ids=job_ids, run_kind=run_kind, batch=batch,
+                             first_reads_only=first_reads_only)
     run_cost.record(conn, cost_kind, report, started, batch)
     print(report.line())
     print(report.log_line(unlogged_extractions(conn)))
@@ -217,7 +218,10 @@ def cmd_poll(args):
     if args.launch:   # a launch's first collection reads only the city's new jobs (HIR-380)
         launch_first_reading(conn, r.new_job_ids, args.launch)
         return
-    run_extraction(conn, run_kind=langsmith_live.POLL, batch=True, cost_kind=run_cost.POLL)
+    # A poll of named boards reads only what has never been read; re-reads after a
+    # version bump belong to the full daily poll (HIR-576).
+    run_extraction(conn, run_kind=langsmith_live.POLL, batch=True, cost_kind=run_cost.POLL,
+                   first_reads_only=bool(args.only))
 
 
 def launch_first_reading(conn, new_job_ids, city):
