@@ -283,7 +283,8 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         group of alternatives the posting accepts any one of ("AWS or Azure"), written as
         a list of ids, e.g. ["python", ["aws", "azure"]]. A job with no such group is a
         plain list of ids. Its length is match_profile's total for the job.
-        nice_to_have_skills is a plain list of skill ids.
+        nice_to_have_skills is written the same way: ["docker", ["aws", "gcp"]] is Docker,
+        and AWS or GCP. Nice-to-have skills never count toward match_profile's score.
         read is false for a posting we stored but the model has not read yet, usually one
         first seen today: its skills, seniority, german, degree and production are then
         unknown, not absent, so never take it for a job that asks for nothing. Such a
@@ -358,7 +359,8 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         - offset, and jobs: the matching jobs, in the same shape as search_jobs (id,
           company, title, places, family, seniority, first_seen, last_seen, status, url,
           required_skills, nice_to_have_skills, german, degree, production, read, salary);
-          required_skills writes a group of alternatives as a list of ids. salary is the
+          required_skills and nice_to_have_skills write a group of alternatives as a list
+          of ids, e.g. ["python", ["aws", "azure"]]. salary is the
           stated base pay {min, max, currency, period}, or null when the posting states none.
           read is false for a posting the model has not read yet: its skills and
           requirements are unknown, not absent. Use get_job for a job's full text.
@@ -408,7 +410,9 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         written as a list of ids: the posting accepts any one of them ("AWS or Azure"),
         so the group is one requirement, met by any member. ["python", ["aws", "azure"]]
         is two requirements: Python, and AWS or Azure. A job with no group is a plain list
-        of ids. nice_to_have_skills is a plain list of skill ids.
+        of ids. nice_to_have_skills is written the same way: ["docker", ["aws", "gcp"]]
+        is Docker, and AWS or GCP. Nice-to-have skills never count toward
+        match_profile's score.
 
         salary is the base pay the employer states in the posting, {min, max, currency,
         period} (currency USD, EUR, GBP or CHF; period year, month or hour), or null when
@@ -426,9 +430,9 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
                 raise ToolError(f"no job with id {job_id}")
         # The details hold one list of skill mentions; split it into the two lists the tool
         # returns. Required skills are counted as the match counts them: a group of
-        # alternatives is one item (HIR-485).
+        # alternatives is one item (HIR-485). A nice-to-have group is one item too (HIR-487).
         required_skills = fit.requirement_units(detail)
-        nice_to_have_skills = [s["skill_id"] for s in detail["skills"] if s["requirement"] == "nice_to_have"]
+        nice_to_have_skills = _nice_units(detail)
         return {
             "company": detail["company"], "title": detail["title"], "places": detail["places"],
             "family": detail["family"], "seniority": detail["seniority"],
@@ -759,6 +763,25 @@ def _match(j: dict, f: dict, profile: dict) -> dict:
     }
 
 
+def _nice_units(job: dict) -> list:
+    """A job's nice-to-have skills as the tools write them (HIR-487): lone ids first, then
+    each group of alternatives ("AWS or GCP") as one list of ids, the shape required_skills
+    takes. Reads a list row (nice_skills / nice_groups) or a job detail (skills). Display
+    only: the match never reads it, so fit.py keeps nice-to-have skills as plain ids."""
+    if job.get("skills") is not None:
+        nice = [s for s in job["skills"] if s["requirement"] == "nice_to_have"]
+        by_group: dict = {}
+        for s in nice:
+            if s.get("alternative_group") is not None:
+                by_group.setdefault(s["alternative_group"], []).append(s["skill_id"])
+        ids = [s["skill_id"] for s in nice]
+        groups = [g for _, g in sorted(by_group.items()) if len(g) > 1]
+    else:
+        ids, groups = job.get("nice_skills") or [], job.get("nice_groups") or []
+    grouped = {sid for g in groups for sid in g}
+    return [sid for sid in ids if sid not in grouped] + [list(g) for g in groups]
+
+
 def _job(j: dict) -> dict:
     """One job as a tool returns it: what a reader needs, not the dashboard's bookkeeping."""
     return {
@@ -766,7 +789,7 @@ def _job(j: dict) -> dict:
         "family": j["family"], "seniority": j["seniority"],
         "first_seen": j["first_seen"][:10], "last_seen": j["last_seen"][:10], "status": j["status"],
         "url": next((s["url"] for s in j["sources"] if s["url"]), None),
-        "required_skills": fit.requirement_units(j), "nice_to_have_skills": j["nice_skills"],
+        "required_skills": fit.requirement_units(j), "nice_to_have_skills": _nice_units(j),
         "german": j["german"], "production": j["production"],
         "degree": None if j["degree"] is None else {
             "level": j["degree"], "requirement": j["degree_requirement"],
