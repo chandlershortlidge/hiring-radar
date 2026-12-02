@@ -472,3 +472,42 @@ def test_a_remote_job_naming_its_office_in_a_tracked_city_counts_there():
 ])
 def test_other_office_sentences_leave_the_tag_alone(text):
     assert geo.places_of("Remote (Germany)", "AI Engineer", text) == [REMOTE_EU]
+
+
+# HIR-575: worldwide remote counts as Remote (EU) (Chandler, 2026-12-02). The sentences are
+# the stored postings' own: GitLab 1993 / 2721, Tether 307-312, Zone & Co 409, all collected
+# from arbeitnow's UK site, whose footer alone had taken the tag off.
+FOOTER = "\nFind Jobs in United Kingdom on Arbeitnow"
+
+
+@pytest.mark.parametrize("title, text", [
+    ("Senior Threat Research Engineer", "Remote-Global\nAll of our roles are remote." + FOOTER),
+    ("Data Scientist", "Country Hiring Guidelines: GitLab hires new team members in countries "
+                       "around the world." + FOOTER),
+    ("AI Research Engineer - 100% Remote Worldwide", "Build models." + FOOTER),
+    ("Research Engineer Intern", "Our team is a global talent powerhouse, working remotely from "
+                                 "every corner of the world." + FOOTER),
+    ("AI Software Engineer", "We operate as a high-velocity, fully remote, global team." + FOOTER),
+])
+def test_a_worldwide_remote_job_keeps_the_tag_despite_the_uk_board_footer(title, text):
+    for location in ("Remote (Germany)", "Remote", None):
+        assert is_remote_eu(location, title, text), location
+        assert place_of(location, title, text) == REMOTE_EU, location
+
+
+def test_a_worldwide_remote_job_paid_in_pounds_keeps_the_tag():
+    assert is_remote_eu("Remote", "AI Engineer", "Fully remote, global team. Salary £80,000.")
+
+
+def test_a_worldwide_remote_job_with_a_uk_residence_rule_still_loses_the_tag():
+    text = "Remote-Global. Candidates must have the right to work in the UK."
+    assert not is_remote_eu("Remote", "AI Engineer", text)
+
+
+@pytest.mark.parametrize("text", [
+    "Our stablecoin is relied upon by millions worldwide." + FOOTER,
+    "Zone enables more than 4,500 customers worldwide." + FOOTER,
+    "We are building a global financial revolution." + FOOTER,
+])
+def test_a_company_that_is_merely_global_is_not_worldwide_remote(text):
+    _never_remote_eu(text)

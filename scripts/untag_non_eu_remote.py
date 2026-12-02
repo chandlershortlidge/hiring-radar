@@ -76,7 +76,8 @@ def candidates(conn: sqlite3.Connection) -> list[dict]:
         # The location arbeitnow's adapter wrote for an empty remote posting before it read
         # the site's country (HIR-534); a location the employer wrote is judged as before.
         on_non_eu_board = (r["location_raw"] == "Remote (Germany)" and bool(urls)
-                           and all(arbeitnow.non_eu_host(u) for u in urls))
+                           and all(arbeitnow.non_eu_host(u) for u in urls)
+                           and not geo.worldwide_remote(r["title"], r["description_text"]))  # HIR-575
         if geo.REMOTE_EU in today and not on_non_eu_board:
             continue
         add = None
