@@ -19,7 +19,7 @@ file per choice after that).
 **Status, as of 27 Nov 2026:**
 
 - **Live and open to anyone:** the MCP server at `https://hiringradar.app/mcp`, so any
-  Claude can query the data ([below](#connect-your-claude-mcp)).
+  AI assistant can query the data ([below](#connect-your-ai-assistant-mcp)).
 - **Live, behind a password:** the dashboard at [hiringradar.app](https://hiringradar.app),
   while it is finished. Collection, extraction and evaluation run every day. The
   extractor has run on Claude Haiku 5.5 since 25 Nov.
@@ -285,10 +285,10 @@ The rules are in [AGENTS.md](AGENTS.md).
 
 ---
 
-## Connect your Claude (MCP)
+## Connect your AI assistant (MCP)
 
-hiring-radar has an MCP server: a way for any Claude (claude.ai, the desktop app, Claude
-Code) to call it as a set of tools. The tools read the same queries as the dashboard, so
+hiring-radar has an MCP server: a way for an AI assistant (Claude, ChatGPT, Gemini, Grok
+or any other MCP client) to call it as a set of tools. The tools read the same queries as the dashboard, so
 the two cannot disagree. They only read: no tool writes or calls a model. There is no
 sign-in, and each connection is rate limited (about 60 requests a minute; an address that
 many connections share, such as an assistant's own servers, about 300).

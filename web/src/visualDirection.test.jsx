@@ -12,7 +12,7 @@ import FitLine, { cityFit } from "./FitLine.jsx";
 import SkillChart from "./SkillChart.jsx";
 import FilterPills, { germanLabel, seniorityLabel } from "./FilterPills.jsx";
 import { HeroChart, Tagline, heroFacts, heroPlace, heroRoles } from "./HomeHero.jsx";
-import { CLAUDE_INSTALL_URL, ConnectPill, ConnectStrip } from "./ConnectClaude.jsx";
+import { CLAUDE_INSTALL_URL, ConnectPill, ConnectStrip, PROVIDER_DOCS } from "./ConnectClaude.jsx";
 import { isBestFit } from "./JobList.jsx";
 import { placeBySlug } from "./format.js";
 
@@ -295,10 +295,28 @@ describe("Connect Claude", () => {
     expect(html).toContain('id="connect-title"');
     expect(html).toContain(`href="${CLAUDE_INSTALL_URL.replaceAll("&", "&amp;")}"`);
     expect(CLAUDE_INSTALL_URL).toBe("https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=hiring-radar&connectorUrl=https%3A%2F%2Fhiringradar.app%2Fmcp");
-    // ChatGPT and Gemini have no such link: the address to copy and three steps each.
-    for (const name of ["ChatGPT", "Gemini"]) expect(html).toContain(`<h2>${name}</h2>`);
-    expect(html.match(/<code>https:\/\/hiringradar\.app\/mcp<\/code>/g)).toHaveLength(2);
-    expect(html.match(/<ol>/g)).toHaveLength(2);
+    // ChatGPT, Gemini and Grok have no such link: the address to copy and three steps each,
+    // in alphabetical order with Claude so no assistant comes first by choice (HIR-556).
+    const names = [...html.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1]);
+    expect(names).toEqual(["ChatGPT", "Claude", "Gemini", "Grok"]);
+    expect(html.match(/<code>https:\/\/hiringradar\.app\/mcp<\/code>/g)).toHaveLength(3);
+    expect(html.match(/<ol>/g)).toHaveLength(3);
+    // Gemini adds a custom server through Developer Mode; there is no "Connected Apps" (HIR-556).
+    expect(html).toContain("Developer Mode");
+    expect(html).not.toContain("Connected Apps");
+  });
+
+  it("opens by naming MCP and the four assistants, and links each one's own instructions", () => {
+    const html = firstPaint("/connect");
+    expect(html).toContain("any assistant that supports MCP can use it, including ChatGPT, Claude, Gemini and Grok.");
+    for (const url of Object.values(PROVIDER_DOCS)) expect(html).toContain(`href="${url}"`);
+    expect(Object.keys(PROVIDER_DOCS)).toEqual(["ChatGPT", "Claude", "Gemini", "Grok"]);
+  });
+
+  it("names no single assistant on the pill or the strip", () => {
+    const html = renderToStaticMarkup(<><ConnectPill /><ConnectStrip /></>);
+    expect(html).toContain(">Connect MCP</a>");
+    expect(html).not.toContain("Claude");
   });
 
   it("keeps the pill in the header on a phone, where other link pills are hidden", () => {
