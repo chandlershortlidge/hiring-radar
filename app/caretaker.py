@@ -6,6 +6,7 @@ Does:
   - judge a country-wide feed or search against its own recent runs (far below its usual);
   - judge the collection as a whole (did not run, or every feed failed) and the cities
     (open-job count fell sharply overnight);
+  - judge the nightly database backup by the time its last success wrote (HIR-114);
   - search for a dead or gone board's new home with the discovery code, and accept one
     only when it is the same company and has postings the poll would keep;
   - turn a decision into an edit of config/feeds.json — pause, unpause, switch token —
@@ -29,7 +30,7 @@ decisions/2026-11-19-hir-261-caretaker-acts-through-a-ticket-no-server-credentia
 import json
 import re
 from dataclasses import asdict, dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
 
@@ -48,7 +49,10 @@ FEED_MIN_HISTORY = 5           # ...judged only once it has this many good runs 
 FEED_HISTORY_DAYS = 14
 CITY_DROP_SHARE = 0.3          # a city losing more than 30% of its open jobs overnight
 CITY_MIN_JOBS = 20             # ...from at least this many; small cities wobble
-DAILY_CAP_EUR = 0.50           # model calls plus searches, per day (HIR-257)
+# The backup runs at 03:30 Berlin and this check at 10:00: a healthy morning sees a backup
+# about 6.5 hours old, one missed night about 30.5 (HIR-114).
+BACKUP_STALE_HOURS = 26
+DAILY_CAP_EUR = 0.50          # model calls plus searches, per day (HIR-257)
 SEARCH_EUR = 0.005             # one Brave search: $5 per 1,000 (app/sources/brave.py), rounded up
 MAX_CANDIDATES = 5             # boards fetched per moved-board search
 # Where a moved board is looked for: one search per hosted board service, at the main
@@ -275,6 +279,25 @@ def judge_cities(today: dict[str, int], yesterday: dict[str, int] | None) -> lis
     return out
 
 
+def judge_backup(stamp: str | None, now: datetime) -> list[Finding]:
+    """The nightly backup, from the time its last successful run wrote (HIR-114). A failed
+    run and a run that never happened both leave the time where it was, so one check
+    catches both. `stamp` is the file's text, None when there is no file."""
+    try:
+        at = datetime.strptime((stamp or "").strip(), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return [Finding("backup", "backup_stale", "report",
+                        "No successful database backup is recorded on the server, so there may be "
+                        "no copy to restore from.", {"last_ok": None})]
+    hours = (now - at).total_seconds() / 3600
+    if hours <= BACKUP_STALE_HOURS:
+        return []
+    return [Finding("backup", "backup_stale", "report",
+                    f"The last successful database backup was {hours:.0f} hours ago ({at:%Y-%m-%d %H:%M} UTC); "
+                    "the nightly backup has failed or not run since.",
+                    {"last_ok": stamp.strip(), "hours": round(hours, 1)})]
+
+
 def recheck_paused(feed: dict, postings: list[Posting] | None, error: str | None) -> list[Finding]:
     """A board the caretaker paused, re-fetched on its weekly check."""
     label = f"{feed['type']}:{feed['token']}"
@@ -440,8 +463,9 @@ def apply_fixes(doc: dict, text: str) -> dict:
 # --- reporting ---------------------------------------------------------------------------
 
 # What reaches Chandler before Monday (HIR-257): the collection down two days running, the
-# spend cap hit, and one model run that cost more than app/run_cost.py's alert (HIR-449).
-URGENT = ("spend_cap", "run_over_cost")
+# spend cap hit, one model run that cost more than app/run_cost.py's alert (HIR-449), and
+# no successful database backup for over a day (HIR-114).
+URGENT = ("spend_cap", "run_over_cost", "backup_stale")
 
 
 def spend_findings(budget: Budget) -> list[Finding]:

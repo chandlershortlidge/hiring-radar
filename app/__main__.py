@@ -618,7 +618,8 @@ def cmd_caretaker(args):
     except brave.MissingKey:
         search = None
     rejected = rejected_boards(json.loads(REJECTED_PATH.read_text())) if REJECTED_PATH.exists() else set()
-    found = caretaker_run.morning(conn, day, json.loads(FEEDS_PATH.read_text()), rejected, search)
+    found = caretaker_run.morning(conn, day, json.loads(FEEDS_PATH.read_text()), rejected, search,
+                                  backup_stamp=caretaker_run.BACKUP_STAMP)
     for f in found:
         print(f"{f.action:>16}  {f.subject}: {f.detail}")
     if not found:
