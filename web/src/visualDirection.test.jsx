@@ -115,11 +115,19 @@ describe("the home page's headline and chart", () => {
     expect(html).not.toContain("Pick a city");
   });
 
-  it("puts View jobs inside the search box and compare as a link under it, not a dashed picker", () => {
+  // Chandler, 1 Dec: the home page is the tagline and the search box only, centred on a
+  // photo. Each picker sits under a label that reads as a sentence, View jobs beside them;
+  // no compare link (a comparison starts from a city page), no chart, no market grid.
+  it("puts View jobs beside the labelled pickers, with nothing else on the page", () => {
     const html = firstPaint("/");
+    expect(html).toMatch(/<label class="qb-lbl" for="qb-family">Find a job as<\/label><select id="qb-family"/);
+    expect(html).toMatch(/<span class="qb-lbl">in<\/span><div class="picker"/);
     expect(html).toMatch(/<div class="qb">.*<button type="button" class="qb-go">View jobs →<\/button><\/div>/s);
-    expect(html).toContain('<button type="button" class="qb-compare">or compare with another city</button>');
+    expect(html).not.toContain("or compare with another city");
     expect(html).not.toContain("+ Compare with…");
+    expect(html).not.toContain('class="hero-chart"');
+    expect(html).not.toContain('class="market-row"');
+    expect(html).not.toContain('class="mcp-wrap"');
   });
 
   it("keeps the dashed compare picker, and no View jobs, on a city page", () => {
@@ -129,10 +137,13 @@ describe("the home page's headline and chart", () => {
     expect(html).not.toContain("or compare with another city");
   });
 
-  it("styles View jobs plum with white text, the box in the palette's ground and warm grey", () => {
+  it("styles View jobs plum with white text, and the hero as a shaded photo with a white headline", () => {
     expect(css).toMatch(/\.qb-go \{[^}]*height: 56px;[^}]*background: var\(--plum\); color: #fff;/);
-    expect(css).toMatch(/\.qbar\.landing \.qb \{[^}]*border: 2px solid var\(--warm-grey\); border-radius: 12px; background: var\(--ground\);/);
     expect(css).toMatch(/\.qbar\.landing \.qb-btn \{ height: 56px;/);
+    expect(css).toMatch(/\.hero \{[^}]*url\(\/hero\.webp\)/);
+    expect(css).toMatch(/\.hero::before \{[^}]*radial-gradient/);
+    expect(css).toMatch(/\.hero h1 \{[^}]*color: var\(--paper\); text-shadow:/);
+    expect(css).toMatch(/\.hero h1 mark \{[^}]*text-decoration-color: var\(--coral\)/);
   });
 });
 
@@ -257,9 +268,8 @@ describe("the chart's filters as pills", () => {
 });
 
 describe("Connect Claude", () => {
-  it("is in the header of every page and on top of a city's jobs, but not on a comparison's", () => {
+  it("is in the header of every page and on top of a city's jobs, but not on a comparison's or the home page", () => {
     for (const path of ["/", "/berlin", "/compare/berlin+munich"]) expect(firstPaint(path)).toContain('class="pill connect"');
-    expect(firstPaint("/")).toContain('class="mcp-wrap"');
     expect(firstPaint("/berlin")).toMatch(/<section class="card jobs"[^>]*><aside class="mcp"/);
     expect(firstPaint("/compare/berlin+munich")).not.toContain('class="mcp"');
   });

@@ -30,6 +30,17 @@ _HOST_COUNTRY = {
     "www.arbeitnow.fr": "France",
 }
 
+def host_country(url: str | None) -> str:
+    """The country of the arbeitnow site a posting's URL is on; Germany, arbeitnow's own
+    jurisdiction, when the host is not one of its sites."""
+    return _HOST_COUNTRY.get(urlparse(url or "").netloc, "Germany")
+
+
+def non_eu_host(url: str | None) -> bool:
+    """Is the URL on one of arbeitnow's sites outside the EU (.co.uk, .ch)? (HIR-534)"""
+    return host_country(url) in ("United Kingdom", "Switzerland")
+
+
 _SLUG_TAIL = re.compile(r"-([a-z0-9]+-[a-z0-9]+)-\d+$", re.I)
 
 
@@ -67,12 +78,13 @@ def _location(j: dict) -> str | None:
         city = city_of(_slug_place(str(j.get("slug") or "")))
         if city:
             return f"{city} (remote)"
-        country = _HOST_COUNTRY.get(urlparse(j.get("url") or "").netloc)
-        return f"Remote ({country})" if country else "Remote (Germany)"
+        return f"Remote ({host_country(j.get('url'))})"
     if j.get("remote") is not True:
         return loc
     if not loc:
-        return "Remote (Germany)"
+        # The host names the country here too (HIR-534): an empty remote posting on
+        # arbeitnow.co.uk or arbeitnow.ch had been stored as "Remote (Germany)".
+        return f"Remote ({host_country(j.get('url'))})"
     if names_eu_region(loc):
         return f"{loc} (remote)"
     return loc

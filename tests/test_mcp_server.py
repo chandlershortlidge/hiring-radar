@@ -282,6 +282,49 @@ def test_get_job_counts_requirements_as_match_profile_does(grouped_server, compa
     assert len(job["required_skills"]) == total
     assert total == {"Babel": 2, "Lyceum": 1, "Acme": 2}[company]
 
+# Nice-to-have groups (HIR-487): Cobalt requires Python and would like Docker, and AWS or
+# Azure ("nice to have: AWS or Azure"). Its required list has no group.
+@pytest.fixture
+def nice_grouped_server(db_path):
+    c = db.connect(db_path)
+    job_id = add(c, "Cobalt", "AI Engineer", "Berlin", "greenhouse", ts(1), [], "mid")
+    store_extraction(c, job_id, Extraction(
+        seniority=Seniority("mid", "stated", "mid"),
+        mentions=[Mention("python", "required", "python"), Mention("docker", "nice_to_have", "docker"),
+                  Mention("aws", "nice_to_have", "aws", 1), Mention("azure", "nice_to_have", "azure", 1)],
+        proposed=[], extractor_version="t", taxonomy_version=3))
+    c.close()
+    return mcp_server.build_server(db_path, TAX, lambda: NOW)
+
+
+def test_a_nice_to_have_group_is_one_item_in_every_job_tool(nice_grouped_server):
+    server = nice_grouped_server
+    cobalt = job_of(server, "Cobalt")
+    assert cobalt["nice_to_have_skills"] == ["docker", ["aws", "azure"]]
+    assert cobalt["required_skills"] == ["python"]
+    listed = search(server, company_or_title="Cobalt")["jobs"][0]
+    assert listed["nice_to_have_skills"] == ["docker", ["aws", "azure"]]
+    found = call(server, "search_postings", text="Cobalt").structured_content["jobs"]
+    assert [j["nice_to_have_skills"] for j in found] == [["docker", ["aws", "azure"]]]
+    # A job with no nice-to-have group keeps a plain list of ids, in all three tools.
+    assert job_of(server, "Beta")["nice_to_have_skills"] == ["rag"]
+    assert search(server, company_or_title="Beta")["jobs"][0]["nice_to_have_skills"] == ["rag"]
+    assert call(server, "search_postings", text="Beta").structured_content["jobs"][0]["nice_to_have_skills"] == ["rag"]
+    # The score is untouched: a nice-to-have group never counts as a requirement.
+    ranked = call(server, "match_profile", skills=["python"], limit=50).structured_content["jobs"]
+    assert next(j for j in ranked if j["company"] == "Cobalt")["total"] == 1
+
+
+def test_the_job_tools_describe_nice_to_have_groups(server):
+    tools = {t.name: t.description for t in asyncio.run(server.list_tools())}
+    for name in ("get_job", "search_jobs", "search_postings"):
+        assert "nice_to_have_skills" in tools[name]
+        assert ["aws" in tools[name], "group of alternatives" in tools[name]] == [True, True]
+    for name in ("get_job", "search_jobs"):
+        assert "nice_to_have_skills is written the same way" in tools[name]
+    assert "required_skills and nice_to_have_skills write a group" in tools["search_postings"]
+
+
 # --- skill_demand ------------------------------------------------------------------------
 
 
@@ -482,6 +525,113 @@ def test_related_skills_description_states_the_real_cutoffs(server):
     assert f"fewer than {q.MIN_CO_JOBS} of the selected jobs" in doc
 
 
+# --- salary (HIR-557) -------------------------------------------------------------------
+# San Francisco jobs that state pay, from the stored facts the opened job's Salary box
+# shows; Berlin jobs that do not. Six SF jobs require rag, so rag has a median (5 or more
+# yearly-dollar salaries); python is on two, too few for one.
+
+SALARY_JOBS = [
+    # company, city, skills, (min, max, currency, period) or None
+    ("Anthropic", "San Francisco", ["rag", "python"], (280_000, 320_000, "USD", "year")),
+    ("Scale", "San Francisco", ["rag", "python"], (180_000, 225_000, "USD", "year")),
+    ("DoorDash", "San Francisco", ["rag"], (130_600, 192_000, "USD", "year")),
+    ("Chime", "San Francisco", ["rag"], (133_000, 185_000, "USD", "year")),
+    ("Hourly", "San Francisco", ["rag"], (90, 120, "USD", "hour")),       # not in the median
+    ("Quiet", "San Francisco", ["rag"], None),                             # states no pay
+    ("Steady", "San Francisco", ["rag"], (150_000, 150_000, "USD", "year")),
+    ("Lima", "San Francisco", ["rag"], (100_000, 140_000, "USD", "year")),
+    ("BerlinCo", "Berlin", ["rag", "python"], None),
+    ("Pounds", "London", ["rag"], (90_000, 110_000, "GBP", "year")),      # not in the median
+]
+
+
+@pytest.fixture
+def salary_db(tmp_path, monkeypatch):
+    path = tmp_path / "salary.db"
+    c = db.connect(path)
+    db.migrate(c)
+    for days, (company, city, skills, pay) in enumerate(SALARY_JOBS):
+        job_id = add(c, company, "AI Engineer", city, "greenhouse", ts(days), [(s, "required") for s in skills], "mid")
+        smin, smax, cur, period = pay or (None, None, None, None)
+        c.execute("INSERT INTO job_facts (job_id, facts_version, model, read_at, salary_min, salary_max,"
+                  " salary_currency, salary_period) VALUES (?, 'f1-test', 'm', ?, ?, ?, ?, ?)",
+                  (job_id, NOW, smin, smax, cur, period))
+    # Every job is still being advertised today: open, whatever day it was first seen.
+    c.execute("UPDATE job SET last_seen=?", (ts(0),))
+    c.execute("UPDATE job_source SET last_seen=?", (ts(0),))
+    c.commit()
+    c.close()
+    monkeypatch.setattr("app.api.now_iso", lambda: NOW)
+    return path
+
+
+@pytest.fixture
+def salary_server(salary_db):
+    return mcp_server.build_server(salary_db, TAX, lambda: NOW)
+
+
+def test_search_jobs_sorts_by_salary_highest_first_and_no_pay_last(salary_server):
+    r = search(salary_server, city=["San Francisco"], sort="salary")
+    assert [j["company"] for j in r["jobs"]] == \
+        ["Anthropic", "Scale", "DoorDash", "Chime", "Steady", "Lima", "Hourly", "Quiet"]
+    assert r["jobs"][0]["salary"] == {"min": 280_000, "max": 320_000, "currency": "USD", "period": "year"}
+    assert r["jobs"][-1]["salary"] is None
+
+
+def test_a_berlin_job_shows_no_salary(salary_server):
+    r = search(salary_server, city=["Berlin"])
+    assert r["total"] == 1 and r["jobs"][0]["salary"] is None
+
+
+def test_min_salary_keeps_jobs_whose_max_reaches_it(salary_server):
+    r = search(salary_server, city=["San Francisco"], min_salary=190_000, sort="salary")
+    assert [j["company"] for j in r["jobs"]] == ["Anthropic", "Scale", "DoorDash"]
+    with pytest.raises(ToolError, match="min_salary"):
+        call(salary_server, "search_jobs", min_salary=-1)
+    assert postings(salary_server, text="posting", min_salary=190_000, limit=0)["total"] == 3
+
+
+def test_search_jobs_salary_sort_matches_the_dashboard_job_list(salary_db, salary_server):
+    api = TestClient(create_app(salary_db, TAX)).get("/api/jobs", params={"sort": "salary", "window": "all"}).json()
+    tool = search(salary_server, sort="salary", window="all")
+    assert [j["id"] for j in tool["jobs"]] == [j["id"] for j in api["jobs"]]
+    assert [j["salary"] for j in tool["jobs"]] == [j["salary"] for j in api["jobs"]]
+
+
+def test_get_job_and_match_profile_carry_the_salary(salary_server):
+    job_id = search(salary_server, company_or_title="Scale")["jobs"][0]["id"]
+    job = call(salary_server, "get_job", job_id=job_id).structured_content
+    assert job["salary"] == {"min": 180_000, "max": 225_000, "currency": "USD", "period": "year"}
+    quiet = search(salary_server, company_or_title="Quiet")["jobs"][0]["id"]
+    assert call(salary_server, "get_job", job_id=quiet).structured_content["salary"] is None
+    by = {j["company"]: j for j in match(salary_server, skills=["rag"], limit=50)["jobs"]}
+    assert by["Chime"]["salary"]["max"] == 185_000 and by["BerlinCo"]["salary"] is None
+
+
+def test_skill_demand_gives_the_median_salary_of_yearly_dollar_jobs(salary_server):
+    sf = {s["skill_id"]: s for s in demand(salary_server, city=["San Francisco"])["skills"]}
+    # Midpoints of the six yearly-dollar SF rag jobs: 300k, 202.5k, 161.3k, 159k, 150k, 120k.
+    assert sf["rag"]["salary_n"] == 6 and sf["rag"]["median_salary_mid"] == 160_150
+    # Two jobs state pay: counted, but too few for a median.
+    assert sf["python"]["salary_n"] == 2 and sf["python"]["median_salary_mid"] is None
+    berlin = demand(salary_server, city=["Berlin"])["skills"]
+    assert all(s["salary_n"] == 0 and s["median_salary_mid"] is None for s in berlin)
+    # Pounds and per-hour pay never join the dollar median.
+    assert demand(salary_server, city=["London"])["skills"][0]["salary_n"] == 0
+
+
+def test_related_skills_gives_the_median_salary_of_the_jobs_it_counts(salary_server, every_row):
+    r = related(salary_server, skills=["python"], city=["San Francisco"])
+    rag = next(s for s in r["skills"] if s["skill_id"] == "rag")
+    assert rag["count"] == 2 and rag["salary_n"] == 2 and rag["median_salary_mid"] is None
+
+
+def test_salary_descriptions_state_the_real_cutoff_and_what_pay_means(salary_server):
+    docs = {t.name: " ".join(t.description.split()) for t in asyncio.run(salary_server.list_tools())}
+    assert f"null when salary_n is below {q.MIN_SALARY_JOBS}," in docs["skill_demand"]
+    assert f"null when salary_n is below {q.MIN_SALARY_JOBS}." in docs["related_skills"]
+    for name in ("search_jobs", "get_job", "skill_demand"):
+        assert "base pay" in docs[name] and "level" in docs[name]
 
 
 # --- rising_skills -----------------------------------------------------------------------
@@ -730,8 +880,26 @@ def test_match_profile_order_matches_the_dashboard_best_fit(match_db, match_serv
             "/api/jobs", params={"city": city, "sort": "newest", "limit": 200}).json()
         profile = {"skills": ["python", "rag", "llms"], "seniority": "mid", "german": False,
                    "production": False, "degree": ""}
-        dashboard = [j["id"] for j in fit.rank_jobs(profile, fit.recent_jobs(api["jobs"], NOW))]
+        dashboard = [j["id"] for j in fit.rank_jobs(profile, fit.seen_lately(fit.recent_jobs(api["jobs"], NOW), NOW))]
         assert [j["id"] for j in match(match_server, **MID, city=city or None)["jobs"]] == dashboard
+
+
+def test_match_profile_leaves_out_an_open_job_not_seen_for_over_a_week(match_db, match_server):
+    """HIR-569: a hand-added or search-only job stays open 30 days after we last saw it,
+    but match_profile leaves it out once it is unseen for more than 7 days."""
+    c = db.connect(match_db)
+    unseen_8 = add(c, "Unseen8", "AI Engineer", "Berlin", "paste", ts(10), [("python", "required"), ("rag", "required")])
+    unseen_6 = add(c, "Unseen6", "AI Engineer", "Berlin", "paste", ts(10), [("python", "required"), ("rag", "required")])
+    for job_id, days in ((unseen_8, 8), (unseen_6, 6)):
+        c.execute("UPDATE job SET last_seen=? WHERE id=?", (ts(days), job_id))
+        c.execute("UPDATE job_source SET last_seen=? WHERE job_id=?", (ts(days), job_id))
+    c.commit()
+    c.close()
+    ranked = companies_of(match(match_server, **MID, limit=50))
+    assert "Unseen6" in ranked and "Unseen8" not in ranked
+    # Still open: nothing is closed by this, only left out of the ranking.
+    listed = {j["company"]: j["status"] for j in search(match_server, window="open", limit=50)["jobs"]}
+    assert listed["Unseen8"] == listed["Unseen6"] == "open"
 
 
 def test_match_profile_rejects_bad_input(match_server):

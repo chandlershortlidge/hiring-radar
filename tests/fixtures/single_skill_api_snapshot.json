@@ -41,10 +41,12 @@
           "title": "AI Engineer",
           "too_short": false,
           "required_groups": [],
+          "nice_groups": [],
           "places": [
             "San Francisco"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         },
         {
           "city": "Berlin",
@@ -87,10 +89,12 @@
           "title": "AI Engineer",
           "too_short": false,
           "required_groups": [],
+          "nice_groups": [],
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         }
       ],
       "limit": 20,
@@ -142,10 +146,12 @@
           "title": "AI Engineer",
           "too_short": false,
           "required_groups": [],
+          "nice_groups": [],
           "places": [
             "San Francisco"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         },
         {
           "city": "Berlin",
@@ -188,10 +194,12 @@
           "title": "AI Engineer",
           "too_short": false,
           "required_groups": [],
+          "nice_groups": [],
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         }
       ],
       "limit": 20,
@@ -245,10 +253,12 @@
           "title": "AI Engineer",
           "too_short": false,
           "required_groups": [],
+          "nice_groups": [],
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         }
       ],
       "limit": 20,
@@ -351,10 +361,12 @@
           "title": "AI Engineer",
           "too_short": false,
           "required_groups": [],
+          "nice_groups": [],
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         },
         {
           "city": "Berlin",
@@ -396,10 +408,12 @@
           "title": "AI Engineer",
           "too_short": false,
           "required_groups": [],
+          "nice_groups": [],
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         },
         {
           "city": "Berlin",
@@ -443,10 +457,12 @@
           "title": "AI Engineer",
           "too_short": false,
           "required_groups": [],
+          "nice_groups": [],
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         },
         {
           "city": "Berlin",
@@ -490,10 +506,12 @@
           "title": "AI Engineer",
           "too_short": false,
           "required_groups": [],
+          "nice_groups": [],
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         },
         {
           "city": "Berlin",
@@ -538,10 +556,12 @@
           "title": "AI Engineer",
           "too_short": false,
           "required_groups": [],
+          "nice_groups": [],
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         },
         {
           "city": "Berlin",
@@ -586,10 +606,12 @@
           "title": "AI Engineer",
           "too_short": false,
           "required_groups": [],
+          "nice_groups": [],
           "places": [
             "Berlin"
           ],
-          "read": true
+          "read": true,
+          "salary": null
         }
       ],
       "limit": 50,

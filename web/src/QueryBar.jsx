@@ -37,21 +37,29 @@ export default function QueryBar({
     </>
   );
 
-  // The home page's search box (HIR-474): the pickers as one group, View jobs beside them.
-  // Where the column is too narrow for both, View jobs drops to its own row, full width,
-  // rather than running under the chart beside the box.
+  // The home page's search box (HIR-474; Chandler, 1 Dec): each picker under a short label
+  // that reads as one sentence, "Find a job as [family] in [city]", with View jobs beside
+  // them. The compare link is gone from here; a comparison starts from a city page.
   if (landing && !compare) {
     return (
       <div className="qbar landing">
         <div className="qbar-in">
           <div className="qb">
             <div className="qb-picks">
-              {familyPick}
-              <CityPicker value={place} counts={counts} recent={recent} onPick={onPlace} onRequestCity={onRequestCity} />
+              <div className="qb-field">
+                <label className="qb-lbl" htmlFor="qb-family">Find a job as</label>
+                <select id="qb-family" className="qb-btn qb-sel" value={family || ""} onChange={(e) => onFamily(e.target.value || null)}>
+                  <option value="">All AI &amp; data roles</option>
+                  {FAMILIES.map((f) => <option key={f} value={f}>{familyLabel(f)}</option>)}
+                </select>
+              </div>
+              <div className="qb-field">
+                <span className="qb-lbl">in</span>
+                <CityPicker value={place} counts={counts} recent={recent} onPick={onPlace} onRequestCity={onRequestCity} />
+              </div>
             </div>
             <button type="button" className="qb-go" onClick={onViewJobs}>View jobs →</button>
           </div>
-          <button type="button" className="qb-compare" onClick={() => onStartCompare(null)}>or compare with another city</button>
         </div>
       </div>
     );

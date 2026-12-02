@@ -16,14 +16,14 @@ NOW = "2026-11-24T00:00:00Z"
 FULLSTACK = "Senior Forward Deployed AI Engineer - LLMs & RAG - Remote - USA"   # job 1826
 
 
-def _add_job(conn, title, location_raw, city="Remote (EU)", sightings=1):
+def _add_job(conn, title, location_raw, city="Remote (EU)", sightings=1, text="jd", url=None, source="jsearch"):
     job = conn.execute(
         "INSERT INTO job (company, title, title_key, city, location_raw, description_text, "
-        "first_seen, last_seen) VALUES ('Acme', ?, ?, ?, ?, 'jd', ?, ?)",
-        (title, title.lower(), city, location_raw, NOW, NOW)).lastrowid
+        "first_seen, last_seen) VALUES ('Acme', ?, ?, ?, ?, ?, ?, ?)",
+        (title, title.lower(), city, location_raw, text, NOW, NOW)).lastrowid
     for i in range(sightings):
-        conn.execute("INSERT INTO job_source (job_id, source, source_job_id, first_seen, last_seen) "
-                     "VALUES (?, 'jsearch', ?, ?, ?)", (job, f"sid-{job}-{i}", NOW, NOW))
+        conn.execute("INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen) "
+                     "VALUES (?, ?, ?, ?, ?, ?)", (job, source, f"sid-{job}-{i}", url, NOW, NOW))
     conn.commit()
     return job
 
@@ -104,3 +104,77 @@ def test_a_merged_job_found_by_location_alone_is_left_for_a_look(conn):
     assert [c["id"] for c in result["look"]] == [by_location]
     assert [c["id"] for c in result["fixed"]] == [by_title]
     assert _places(conn, by_location) == {"Remote (EU)"}
+
+
+# --- HIR-534: the posting's text, the board's site, and the job's own office ---------------
+
+UK_OFFICE = "This role is based in United Kingdom. Work from our United Kingdom office at least 3 days per week."
+UK_SITE = "https://www.arbeitnow.co.uk/jobs/companies/honeycomb/ai-engineer-1"
+
+
+def test_stored_jobs_with_non_eu_text_lose_the_tag_even_when_merged(conn):
+    """The text is the employer's, the same on every sighting: no "look" for it."""
+    bjak = _add_job(conn, "Android Developer - AI Finance Agent", "Remote (Germany)", text=UK_OFFICE, sightings=2)
+    clearance = _add_job(conn, "ML Engineer", "Remote", text="- Active US Security clearance")
+    footer = _add_job(conn, "AI Engineer", "Remote (Germany)", text="Build.\nFind Jobs in United Kingdom on Arbeitnow")
+    pounds = _add_job(conn, "Platform Engineer", "Remote (Germany)", text="Salary: £96,400—£108,960 GBP")
+    real = _add_job(conn, "AI Engineer", "Remote (Germany)", text="Salary £90k. We hire anywhere in Europe.")
+
+    result = script.untag(conn, commit=True)
+
+    assert sorted(c["id"] for c in result["fixed"]) == [bjak, clearance, footer, pounds]
+    assert {c["why"] for c in result["fixed"]} == {script.TEXT}
+    assert all(_places(conn, j) == set() for j in (bjak, clearance, footer, pounds))
+    assert _places(conn, real) == {"Remote (EU)"}
+
+
+def test_a_job_only_ever_seen_on_the_uk_site_loses_the_tag(conn):
+    """The adapter used to write "Remote (Germany)" for an empty remote posting on any site."""
+    uk = _add_job(conn, "AI Engineer", "Remote (Germany)", url=UK_SITE, source="arbeitnow")
+    de = _add_job(conn, "ML Engineer", "Remote (Germany)", source="arbeitnow",
+                  url="https://www.arbeitnow.com/jobs/companies/acme/ml-engineer-2")
+    employer_wrote_it = _add_job(conn, "Data Scientist", "Remote - Europe", url=UK_SITE, source="arbeitnow")
+
+    result = script.untag(conn, commit=True)
+
+    assert [(c["id"], c["why"]) for c in result["fixed"]] == [(uk, script.BOARD)]
+    assert _places(conn, uk) == set() and _city(conn, uk) is None
+    assert _places(conn, de) == {"Remote (EU)"} and _places(conn, employer_wrote_it) == {"Remote (EU)"}
+
+
+def test_a_remote_job_naming_its_berlin_office_moves_to_berlin(conn):
+    """Job 1005, Hybrid Heroes: "office in Berlin Schöneberg"."""
+    job = _add_job(conn, "AI Developer", "Remote (Germany)", text="Hybrid: our office in Berlin Schöneberg.")
+
+    result = script.untag(conn, commit=True)
+
+    assert [(c["id"], c["why"], c["city_after"]) for c in result["fixed"]] == [(job, script.OFFICE, "Berlin")]
+    assert _places(conn, job) == {"Berlin"} and _city(conn, job) == "Berlin"
+    assert script.untag(conn, commit=True) == {"fixed": [], "look": []}
+
+
+def test_uk_and_gbp_counts_drop_to_zero(conn):
+    _add_job(conn, "Android Developer", "Remote (Germany)", text=UK_OFFICE)
+    _add_job(conn, "Platform Engineer", "Remote (Germany)", text="Salary: £96,400—£108,960 GBP")
+    _add_job(conn, "AI Engineer", "Remote (Germany)", text="Pay £90k. Open to the United Kingdom and Europe.")
+
+    assert script.uk_gbp_counts(conn) == {"United Kingdom": 2, "GBP": 2}
+    script.untag(conn, commit=True)
+    # What is left names Europe too: open to the EU, the case the ticket lets stay.
+    assert script.uk_gbp_counts(conn) == {"United Kingdom": 1, "GBP": 1}
+
+
+def test_a_worldwide_remote_job_from_the_uk_site_keeps_the_tag(conn):
+    """HIR-575: Tether and GitLab postings from arbeitnow's UK site lost Remote (EU) on
+    2026-12-02 because of the board's footer, although they are open worldwide."""
+    footer = "\nFind Jobs in United Kingdom on Arbeitnow"
+    tether = _add_job(conn, "AI Research Engineer - 100% Remote Worldwide", "Remote (Germany)",
+                      text="Build models." + footer, url=UK_SITE, source="arbeitnow")
+    gitlab = _add_job(conn, "Data Scientist", "Remote",
+                      text="GitLab hires new team members in countries around the world." + footer)
+    uk_only = _add_job(conn, "ML Engineer", "Remote", text="Build models." + footer)
+
+    result = script.untag(conn, commit=True)
+
+    assert [c["id"] for c in result["fixed"]] == [uk_only]
+    assert _places(conn, tether) == {"Remote (EU)"} and _places(conn, gitlab) == {"Remote (EU)"}

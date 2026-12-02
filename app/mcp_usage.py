@@ -2,7 +2,8 @@
 
 Does: say which assistant a request came from (`client_of`, from its User-Agent); time the
 database part of a call (`db_timer`, `db_time`); write one `mcp_call` row per call
-(`record`); and read the rows back as daily totals per tool for the admin page (`daily`)
+(`record`), with what the output checks changed in its answer, if anything (HIR-450,
+app/mcp_output.py); and read the rows back as daily totals per tool for the admin page (`daily`)
 and as the Monday summary's lines (`week_text`), so the two count the same way.
 
 Does NOT: store a call's arguments or an error's message (either can hold what a person
@@ -83,6 +84,7 @@ class Call:
     duration_ms: float
     db_ms: float
     client: str
+    output_checks: str | None = None  # what the output checks changed (HIR-450); None: nothing
 
 
 def record(db_path: Path, call: Call) -> bool:
@@ -93,11 +95,11 @@ def record(db_path: Path, call: Call) -> bool:
         try:
             with conn:
                 conn.execute(
-                    "INSERT INTO mcp_call (called_at, tool, ok, error, duration_ms, db_ms, client)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO mcp_call (called_at, tool, ok, error, duration_ms, db_ms, client, output_checks)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (call.called_at, call.tool, int(call.error is None), call.error,
                      round(call.duration_ms, 1), round(call.db_ms, 1),
-                     call.client if call.client in CLIENTS else "other"))
+                     call.client if call.client in CLIENTS else "other", call.output_checks))
         finally:
             conn.close()
         return True
@@ -178,4 +180,13 @@ def week_text(conn: sqlite3.Connection, start: str, end: str) -> str:
     lines = [f"- {t.tool}: {t.calls:,} call{'s' if t.calls != 1 else ''}, {_pct(t.error_rate)} failed"
              + (f" ({t.crashes:,} crashed)" if t.crashes else "") + f", slowest {t.slowest_ms / 1000:.1f} s"
              for t in tools]
-    return head + f"{calls:,} tool calls; by assistant: {clients}.\n\n" + "\n".join(lines) + "\n"
+    checked = changed_answers(conn, start, end)
+    changed = (f"\n{checked:,} answer{'s' if checked != 1 else ''} changed by the output checks"
+               " (hidden text removed, or cut to size).\n") if checked else ""
+    return head + f"{calls:,} tool calls; by assistant: {clients}.\n\n" + "\n".join(lines) + "\n" + changed
+
+
+def changed_answers(conn: sqlite3.Connection, start: str, end: str) -> int:
+    """Calls over `start` to `end` whose answer the output checks changed (HIR-450)."""
+    return conn.execute("SELECT count(*) FROM mcp_call WHERE called_at >= ? AND called_at < ?"
+                        " AND output_checks IS NOT NULL", _range(start, end)).fetchone()[0]

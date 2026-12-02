@@ -22,7 +22,6 @@ export const LABELS = {
 const WORK_MODES = { on_site: "On-site", hybrid: "Hybrid", remote: "Remote" };
 const CURRENCY_SIGNS = { USD: "$", EUR: "€", GBP: "£", CHF: "CHF " };
 const PERIODS = { year: "per year", month: "per month", hour: "per hour" };
-const QUOTE_MAX = 40;
 
 // The server says which region a job is in; an older response that does not falls back to
 // the job's shown city, so a US job never shows the Europe boxes.
@@ -37,21 +36,12 @@ export function yearsLine(f) {
   return `${f.years_min}${plus} year${f.years_min === 1 && !plus ? "" : "s"}`;
 }
 
-// A quote that is the job title, or part of it, would only repeat the title above the box.
-const squash = (s) => (s || "").toLowerCase().replace(/\s+/g, " ").trim();
-const inTitle = (quote, title) => !!squash(title) && squash(title).includes(squash(quote));
 
-const short = (s) => (s.length > QUOTE_MAX ? `${s.slice(0, QUOTE_MAX - 1).trimEnd()}…` : s);
-
-// Seniority's second line always shows the evidence, so a visitor who disagrees with our
-// call can see why we made it: the years the posting asks for, else the posting's own
-// words the level came from.
+// Seniority's second line is the years the posting asks for, and nothing else
+// (Chandler, Dec 1): the level alone needs no explaining.
 export function seniorityBox(d) {
   if (!d.seniority) return { label: LABELS.seniority, value: NOT_SPECIFIED, sub: null };
-  const years = yearsLine(d.facts);
-  const sub = years || (d.seniority_signal ? (inTitle(d.seniority_signal, d.title) ? "from the job title"
-    : `from “${short(d.seniority_signal)}”`) : null);
-  return { label: LABELS.seniority, value: cap(d.seniority), sub };
+  return { label: LABELS.seniority, value: cap(d.seniority), sub: yearsLine(d.facts) };
 }
 
 export function educationBox(d) {

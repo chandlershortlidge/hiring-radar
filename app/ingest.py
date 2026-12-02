@@ -29,7 +29,10 @@ hand was chosen deliberately. A posting that links to a site known to publish fa
 postings is dropped whatever its source (HIR-441). A new job is labelled with its job family (family_of, from the title
 alone) as it is inserted. Every sighting written gets `link_mismatch` set when its link's
 address names a job that shares no word with the stored title (HIR-527): stored, marked
-for review, never dropped.
+for review, never dropped. The company stored is the employer's name, not a reposting
+board's or recruiter's, and tidied (app/employer.py, HIR-539). The title stored is the job
+title without the board's junk around it (places, salaries, "View role", requisition ids;
+app/titles.py, HIR-540); the screen and the places read the title as the feed sent it.
 
 Does NOT: call the model (see app/pipeline.py), fetch anything, or delete rows. It does
 not know where a posting came from either: the settings a hand-added posting is stored
@@ -57,7 +60,7 @@ import urllib.parse
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
-from app import dedup, scope
+from app import dedup, employer, scope, titles
 from app.geo import active_place, place_of, places_of
 from app.html_text import clean_posting_text
 from app.sources import Posting, registry
@@ -465,15 +468,18 @@ def was_dropped(conn: sqlite3.Connection, source: str, source_job_id: str | None
         (source, source_job_id)).fetchone() is not None
 
 
-def _candidates(conn: sqlite3.Connection, company: str | None) -> list[dedup.Candidate]:
-    # Pull same-company rows only; company_key is applied again in dedup for safety.
+def _candidates(conn: sqlite3.Connection, company: str | None, title: str) -> list[dedup.Candidate]:
+    # Same-company rows, plus rows under another company name whose title agrees: the only
+    # ones dedup can match across names (HIR-538). The title test is cheap, so the costly
+    # text cleaning and comparison run on a handful of rows, not the whole table.
     rows = conn.execute(
         "SELECT id, company, title, description_text FROM job WHERE company IS NOT NULL").fetchall()
     ck = dedup.company_key(company)
     # Cleaned like the incoming posting, so a job stored as markup before HIR-420 still
     # matches its own posting arriving as text from another source.
     return [dedup.Candidate(r["id"], r["company"], r["title"], clean_posting_text(r["description_text"]))
-            for r in rows if dedup.company_key(r["company"]) == ck]
+            for r in rows
+            if dedup.company_key(r["company"]) == ck or dedup.titles_agree(title, r["title"] or "")]
 
 
 def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
@@ -502,10 +508,19 @@ def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
     text = clean_posting_text(p.description_text)
     if text != p.description_text:
         p = replace(p, description_text=text)
+    # The employer, not the board or recruiter that reposted it, tidied (HIR-539). Before
+    # the screen, so dedup and the stored row both see the employer's name.
+    company = employer.employer_of(p.company, p.description_text, p.url)
+    if company != p.company:
+        p = replace(p, company=company)
     stopped_by = screen(p, require_city=require_city, trust_title=trust_title)
     if stopped_by:
         return Stored(stopped_by)
     city = place_of(p.location_raw, p.title, p.description_text)
+    # The title as stored, without the board's junk around it (HIR-540). After the screen
+    # and the place, which read the title as the feed sent it; `stored_title` never changes
+    # where a job is placed, so a later re-read of the stored row agrees with this one.
+    title = titles.stored_title(p.location_raw, p.title, p.description_text)
 
     with conn:
         if p.source_job_id:
@@ -521,7 +536,7 @@ def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
             if skip_dropped and was_dropped(conn, p.source, p.source_job_id):
                 return Stored(SKIPPED_UNREADABLE)
 
-        match = dedup.find_match(p.company, p.title, p.description_text, _candidates(conn, p.company))
+        match = dedup.find_match(p.company, title, p.description_text, _candidates(conn, p.company, title))
         if match:
             job_id = match.job_id
             other_ids = {r[0] for r in conn.execute(
@@ -548,14 +563,14 @@ def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
         cur = conn.execute(
             "INSERT INTO job (company, title, title_key, city, location_raw, description_text, family, first_seen, last_seen)"
             " VALUES (?,?,?,?,?,?,?,?,?)",
-            (p.company, p.title, dedup.title_key(p.title), city, p.location_raw, p.description_text,
-             family_of(p.title), when, when))
+            (p.company, title, dedup.title_key(title), city, p.location_raw, p.description_text,
+             family_of(title), when, when))
         job_id = cur.lastrowid
         conn.execute(
             "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen,"
             " posted_at, link_mismatch) VALUES (?,?,?,?,?,?,?,?,?)",
             (job_id, p.source, p.source_job_id or None, p.url or None, found_via, when, when, p.posted_at,
-             int(link_mismatch(p.url, p.title))))
+             int(link_mismatch(p.url, title))))
         _add_places(conn, job_id, p)
         if screenshot is not None:
             _insert_screenshot(conn, job_id, screenshot)
