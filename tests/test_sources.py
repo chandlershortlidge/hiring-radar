@@ -955,3 +955,29 @@ def test_clera_eu_remote_posting_still_gets_in():
     """The same template naming the EU stays in: only the non-EU side was tightened."""
     assert _clera_places()["Senior Data Scientist"] == ("remote", "Remote (EU)")
     assert in_scope_title("Senior Data Scientist")
+
+
+# --- arbeitnow: an empty remote posting takes the country of the site it is on (HIR-534) ---
+
+def _arbeitnow_one(url, location=""):
+    payload = {"data": [{"slug": "ai-engineer-9", "url": url, "title": "AI Engineer", "company_name": "Acme",
+                         "location": location, "remote": True, "description": "<p>Build agents.</p>"}]}
+    return arbeitnow.parse(payload)[0].location_raw
+
+
+def test_arbeitnow_empty_remote_posting_on_the_uk_or_swiss_site_is_not_eu_remote():
+    from app.geo import active_place
+    uk = _arbeitnow_one("https://www.arbeitnow.co.uk/jobs/companies/honeycomb/ai-engineer-9")
+    ch = _arbeitnow_one("https://www.arbeitnow.ch/jobs/companies/acme/ai-engineer-9")
+    assert (uk, active_place(uk)) == ("Remote (United Kingdom)", None)
+    assert (ch, active_place(ch)) == ("Remote (Switzerland)", None)
+    de = _arbeitnow_one("https://www.arbeitnow.com/jobs/companies/acme/ai-engineer-9")
+    assert (de, active_place(de)) == ("Remote (Germany)", "Remote (EU)")
+
+
+def test_arbeitnow_non_eu_host():
+    assert arbeitnow.non_eu_host("https://www.arbeitnow.co.uk/jobs/x")
+    assert arbeitnow.non_eu_host("https://www.arbeitnow.ch/jobs/x")
+    assert not arbeitnow.non_eu_host("https://www.arbeitnow.com/jobs/x")
+    assert not arbeitnow.non_eu_host("https://www.arbeitnow.nl/jobs/x")
+    assert not arbeitnow.non_eu_host(None)
