@@ -5,6 +5,7 @@ No network, no model: board fetches, the search and Linear are fakes."""
 import json
 import sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -428,6 +429,43 @@ def test_collection_down_two_days_is_sent_at_once_and_only_once(conn):
     run.report(conn, DAY, post, log=lambda *_: None)
     run.report(conn, DAY, post, log=lambda *_: None)
     assert posted.count(f"Caretaker: needs you now ({DAY})") == 1
+
+
+def test_a_stale_backup_goes_out_in_the_needs_you_now_note(conn, tmp_path):
+    stamp = tmp_path / "last-backup-ok"
+    stamp.write_text("2026-11-15T02:31:07Z\n")                         # 30.5 hours before NOW
+    poll_today(conn, feeds_doc()["feeds"])
+    found = run.morning(conn, DAY, feeds_doc(), set(), None, fetch_board, now=NOW, backup_stamp=stamp)
+    assert "backup_stale" in {f.finding for f in found}
+    posted = []
+    run.report(conn, DAY, lambda t, b: posted.append((t, b)) or "HIR-903", log=lambda *_: None)
+    urgent = [b for t, b in posted if t == f"Caretaker: needs you now ({DAY})"]
+    assert len(urgent) == 1 and "last successful database backup was 30 hours ago" in urgent[0]
+
+
+def test_a_fresh_backup_is_not_a_finding_and_a_missing_one_is(conn, tmp_path):
+    stamp = tmp_path / "last-backup-ok"
+    stamp.write_text("2026-11-16T02:31:07Z\n")
+    poll_today(conn, feeds_doc()["feeds"])
+    found = run.morning(conn, DAY, feeds_doc(), set(), None, fetch_board, now=NOW, backup_stamp=stamp)
+    assert "backup_stale" not in {f.finding for f in found}
+    found = run.morning(conn, DAY, feeds_doc(), set(), None, fetch_board, now=NOW,
+                        backup_stamp=tmp_path / "never-written")
+    assert "backup_stale" in {f.finding for f in found}
+
+
+def test_the_command_line_checks_the_servers_backup_time(tmp_path, monkeypatch):
+    import argparse
+
+    import app.__main__ as cli
+    seen = {}
+    db.migrate(db.connect(tmp_path / "t.db"))
+    monkeypatch.setattr(cli, "open_db", lambda: db.connect(tmp_path / "t.db"))
+    monkeypatch.setattr(run, "morning", lambda *a, **k: seen.update(k) or [])
+    monkeypatch.setattr(run, "report", lambda *a, **k: None)
+    monkeypatch.delenv("LINEAR_API_KEY", raising=False)
+    cli.cmd_caretaker(argparse.Namespace(day=None, no_post=True))
+    assert seen["backup_stamp"] == run.BACKUP_STAMP == Path("/var/lib/hiring-radar/last-backup-ok")
 
 
 def test_never_calls_a_model_in_the_morning_run():

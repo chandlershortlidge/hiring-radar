@@ -105,7 +105,10 @@ def test_nothing_the_person_typed_is_stored(server, db_path):  # noqa: F811
     stored = json.dumps(calls(db_path))
     for typed in ("python", "rag", "Berlin", "mid", "zzsecretskillzz", "zzprivatephrasezz"):
         assert typed not in stored
-    assert set(calls(db_path)[0]) == {"id", "called_at", "tool", "ok", "error", "duration_ms", "db_ms", "client"}
+    assert set(calls(db_path)[0]) == {"id", "called_at", "tool", "ok", "error", "duration_ms", "db_ms", "client",
+                                      "output_checks"}
+    # Clean postings: the output checks (HIR-450) changed nothing, so recorded nothing.
+    assert {c["output_checks"] for c in calls(db_path)} == {None}
 
 
 def test_a_log_that_cannot_be_written_never_fails_the_call(tmp_path, capsys):

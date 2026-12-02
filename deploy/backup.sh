@@ -14,3 +14,6 @@ sqlite3 "$DB" ".backup '$TMP/hiring-radar.db'"
 gzip "$TMP/hiring-radar.db"
 gcloud storage cp "$TMP/hiring-radar.db.gz" "$BUCKET/db/hiring-radar-$STAMP.db.gz"
 echo "backup ok: $BUCKET/db/hiring-radar-$STAMP.db.gz"
+# Last step, reached only after the upload succeeded: the morning check reads this time
+# and posts "needs you now" when it is missing or over a day old (HIR-114).
+date -u +%Y-%m-%dT%H:%M:%SZ > /var/lib/hiring-radar/last-backup-ok

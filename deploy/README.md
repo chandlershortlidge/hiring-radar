@@ -463,6 +463,10 @@ older than 30 days. The VM writes to the bucket as its own (default Compute Engi
 account, which has project `roles/editor` — no extra grant.
 `journalctl -u hiring-radar-backup --since yesterday --no-pager` shows the last run.
 `systemctl start hiring-radar-backup.service` takes one on demand (a deploy does this).
+After a successful upload it writes the time to `/var/lib/hiring-radar/last-backup-ok`. The
+caretaker's morning check posts "Caretaker: needs you now" to Linear when that file is
+missing or over 26 hours old, so a failed backup and one that never ran both reach
+Chandler the same morning (HIR-114).
 
 **To check that a backup landed, ask for one day, not for the whole bucket:**
 
