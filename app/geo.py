@@ -274,6 +274,27 @@ _OFFICE_IN = re.compile(
     r"\b(?:our|the|an?)\s+(?:\w+\s+)?office\s+in\s+(?:the\s+(?:heart|centre|center)\s+of\s+)?"
     r"(?:central\s+)?([^.;\n]{1,40})", re.I)
 
+# A posting open to remote workers anywhere in the world (HIR-575). Chandler, 2026-12-02:
+# worldwide remote counts as Remote (EU), because a candidate in the EU can take the job.
+# So a board fact (arbeitnow's "Find Jobs in United Kingdom" footer) or pay in pounds does
+# not take the tag off such a posting; a residence rule in its text ("must be based in the
+# UK", a US clearance) still does. The phrases are the ones stored postings write: GitLab's
+# "Remote-Global" and "hires new team members in countries around the world", Tether's
+# "100% Remote Worldwide" and "working remotely from every corner of the world", Zone &
+# Co's "fully remote, global team". A company's "customers worldwide" is not on it.
+_WORLDWIDE_REMOTE = re.compile(
+    r"\bremote[\s-]*global\b"
+    r"|\bremote\s*[-–—,(]?\s*(?:worldwide|anywhere in the world)\b"
+    r"|\bremotely\s+from\s+(?:every\s+corner\s+of\s+the\s+world|anywhere\s+in\s+the\s+world)\b"
+    r"|\b(?:work|working)\s+from\s+anywhere\s+in\s+the\s+world\b"
+    r"|\bhires?\s+(?:new\s+)?team\s+members\s+in\s+countries\s+around\s+the\s+world\b"
+    r"|\bfully\s+remote,?\s+(?:and\s+)?global\s+team\b",
+    re.I)
+
+# The arbeitnow country footer: what the board is, not where the job may be done.
+_BOARD_FOOTER = re.compile(r"^find jobs in\b", re.I)
+
+
 # Description phrases strong enough to stand in for an empty location. Plain "remote" is
 # not: hybrid postings say "remote days".
 _STRONG_REMOTE_TEXT = re.compile(
@@ -342,7 +363,7 @@ def _remote_kind(location_raw: str | None, title: str | None, text: str | None) 
         kind = _segment_remote(piece)
         if kind:
             return kind
-    if text and _STRONG_REMOTE_TEXT.search(text):
+    if text and (_STRONG_REMOTE_TEXT.search(text) or _WORLDWIDE_REMOTE.search(text)):
         return "open"
     return None
 
@@ -358,19 +379,28 @@ def title_restricts_to_non_eu(title: str | None) -> bool:
                 and not _EU_WIDE.search(title))
 
 
+def worldwide_remote(title: str | None, text: str | None) -> bool:
+    """Does the title or text say the job is remote from anywhere in the world (HIR-575)?"""
+    return bool(_WORLDWIDE_REMOTE.search(title or "") or _WORLDWIDE_REMOTE.search(text or ""))
+
+
 def text_ties_to_non_eu(title: str | None, text: str | None) -> bool:
     """Does the posting's own text tie it to a country outside the EU, whatever its location
     says (HIR-534)? True for a sentence of non-EU evidence (`_NON_EU_EVIDENCE`) that names no
     EU-wide region, or for pay in pounds or francs in a posting whose title and text name no
-    EU-wide region at all."""
+    EU-wide region at all. A worldwide-remote posting (`worldwide_remote`) is not tied by the
+    board footer or by its pay, only by a residence rule in its text (HIR-575)."""
     if not text:
         return False
+    worldwide = worldwide_remote(title, text)
     for m in _NON_EU_EVIDENCE.finditer(text):
+        if worldwide and _BOARD_FOOTER.match(m.group(0)):
+            continue
         start = max(text.rfind(".", 0, m.start()), text.rfind("\n", 0, m.start())) + 1
         ends = [i for i in (text.find(".", m.end()), text.find("\n", m.end())) if i != -1]
         if not _EU_WIDE.search(text[start:min(ends) if ends else len(text)]):
             return True
-    return bool(_NON_EU_PAY.search(text)
+    return bool(not worldwide and _NON_EU_PAY.search(text)
                 and not _EU_WIDE.search(text) and not (title and _EU_WIDE.search(title)))
 
 

@@ -162,3 +162,19 @@ def test_uk_and_gbp_counts_drop_to_zero(conn):
     script.untag(conn, commit=True)
     # What is left names Europe too: open to the EU, the case the ticket lets stay.
     assert script.uk_gbp_counts(conn) == {"United Kingdom": 1, "GBP": 1}
+
+
+def test_a_worldwide_remote_job_from_the_uk_site_keeps_the_tag(conn):
+    """HIR-575: Tether and GitLab postings from arbeitnow's UK site lost Remote (EU) on
+    2026-12-02 because of the board's footer, although they are open worldwide."""
+    footer = "\nFind Jobs in United Kingdom on Arbeitnow"
+    tether = _add_job(conn, "AI Research Engineer - 100% Remote Worldwide", "Remote (Germany)",
+                      text="Build models." + footer, url=UK_SITE, source="arbeitnow")
+    gitlab = _add_job(conn, "Data Scientist", "Remote",
+                      text="GitLab hires new team members in countries around the world." + footer)
+    uk_only = _add_job(conn, "ML Engineer", "Remote", text="Build models." + footer)
+
+    result = script.untag(conn, commit=True)
+
+    assert [c["id"] for c in result["fixed"]] == [uk_only]
+    assert _places(conn, tether) == {"Remote (EU)"} and _places(conn, gitlab) == {"Remote (EU)"}
