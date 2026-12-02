@@ -39,6 +39,14 @@ JobLeads' German site files a US-only posting under a German town, and the remot
 beside it then read as "remote, Germany". A title that also names an EU-wide region
 ("Remote, US or Europe") is left to the location as before.
 
+The posting's own text outranks the location too, for the statements only a job tied to
+one non-EU country makes (HIR-534): a UK office to attend, the right to work in the UK, a
+US security clearance, arbeitnow's "Find Jobs in United Kingdom" footer; and pay in pounds
+or Swiss francs when nothing in the posting names Europe. These jobs had been stored under
+a location an adapter filled in ("Remote (Germany)"), which is why the location could not
+decide them. A remote posting that names its own office in a tracked city ("our office in
+Berlin Schöneberg") counts under that city.
+
 Does NOT: geocode, handle cities we don't track (returns None), or read time-zone overlap
 requirements ("5h overlap with PST" still counts as remote).
 
@@ -221,6 +229,51 @@ _TITLE_NON_EU_COUNTRY = re.compile(
     + r")(?!\w)", re.I)
 _ONLY = re.compile(r"\bonly\b", re.I)
 
+# Non-EU evidence in a posting's own text (HIR-534). Unlike the residence sentence above,
+# which is read only when the location names no region, this is read whatever the location
+# says: the jobs it was written for were stored under a location an adapter had filled in
+# ("Remote (Germany)" from arbeitnow's German-facing feed, an Ashby country list), so the
+# location was the one thing that could not be trusted. Each branch is a statement only a
+# job tied to that country makes:
+#   - arbeitnow's per-country footer ("Find Jobs in United Kingdom on Arbeitnow");
+#   - a UK office the hire must attend some days a week;
+#   - the right to work in the UK, or UK security clearance;
+#   - a US security clearance (or a Secret / TS/SCI one) and US citizenship;
+#   - "Remote - USA" written into the text, and "Remote (India preferred)".
+# A sentence that also names an EU-wide region or Germany ("right to work in the UK or the
+# EU") is not evidence: the job is open to the EU too.
+_NON_EU_NAME = _TITLE_NON_EU_COUNTRY.pattern
+_UK = r"(?:(?-i:UK|U\.K\.)|United Kingdom|Great Britain|Britain|England|Scotland|London)"
+_DAYS = r"(?:\d|one|two|three|four|five)(?:\s*(?:-|to|or)\s*(?:\d|two|three|four|five))?\s+days?\b"
+_NON_EU_EVIDENCE = re.compile(
+    r"\bfind jobs in (?:the )?" + _NON_EU_NAME + r"\s+on arbeitnow\b"
+    + r"|\b" + _UK + r"\s+office\b[^.\n]{0,60}?\b" + _DAYS
+    + r"|\b" + _DAYS + r"[^.\n]{0,40}?\b(?:in|at|from)\s+(?:our|the)\s+" + _UK + r"\s+office\b"
+    + r"|\b(?:right|eligib\w*|authori[sz]\w*|entitle\w*|permission)\s+to\s+work\s+in\s+(?:the\s+)?"
+      r"(?:(?-i:UK|U\.K\.)|United Kingdom|Great Britain|Britain)(?!\w)"
+    + r"|\b(?-i:UK|U\.K\.)\s+security\s+clearance\b"
+    + r"|(?<![\w.])(?-i:US|U\.S\.)\s+(?:government\s+|security\s+|secret\s+)*clearance\b"
+    + r"|\b(?:active|current)\s+(?:top\s+secret|secret|TS/SCI)\b[^.\n]{0,40}?\bclearance\b"
+    + r"|\bTS/SCI\b"
+    + r"|(?<![\w.])(?-i:US|U\.S\.)\s+citizenship\b"
+    + r"|\bremote\s*[-–—,]\s*(?:(?-i:USA|US|U\.S\.)|United States)(?![\w-])"
+    + r"|\bremote\b[^.\n]{0,15}?\(\s*" + _NON_EU_NAME + r"\s+(?:preferred|only)\b",
+    re.I)
+
+# Pay in pounds or Swiss francs (HIR-534). Weaker than the evidence above — a UK company can
+# hire across Europe and quote pounds — so it counts only when neither the title nor the
+# text names an EU-wide region or Germany. Dollars are not on it: EU companies quote USD too,
+# and DECISIONS 2026-10-26 (HIR-109) keeps a USD band out of the residence evidence.
+_NON_EU_PAY = re.compile(r"£\s?\d|(?<![\w.])(?-i:GBP|CHF)(?!\w)", re.I)
+
+# A remote posting that names its own office in a tracked city ("our office in Berlin
+# Schöneberg") counts under that city, the way "Berlin or remote" is Berlin (HIR-534). The
+# singular "office" and an article in front keep a company's list of offices ("offices in
+# Berlin, London and NYC") out of it.
+_OFFICE_IN = re.compile(
+    r"\b(?:our|the|an?)\s+(?:\w+\s+)?office\s+in\s+(?:the\s+(?:heart|centre|center)\s+of\s+)?"
+    r"(?:central\s+)?([^.;\n]{1,40})", re.I)
+
 # Description phrases strong enough to stand in for an empty location. Plain "remote" is
 # not: hybrid postings say "remote days".
 _STRONG_REMOTE_TEXT = re.compile(
@@ -305,8 +358,36 @@ def title_restricts_to_non_eu(title: str | None) -> bool:
                 and not _EU_WIDE.search(title))
 
 
+def text_ties_to_non_eu(title: str | None, text: str | None) -> bool:
+    """Does the posting's own text tie it to a country outside the EU, whatever its location
+    says (HIR-534)? True for a sentence of non-EU evidence (`_NON_EU_EVIDENCE`) that names no
+    EU-wide region, or for pay in pounds or francs in a posting whose title and text name no
+    EU-wide region at all."""
+    if not text:
+        return False
+    for m in _NON_EU_EVIDENCE.finditer(text):
+        start = max(text.rfind(".", 0, m.start()), text.rfind("\n", 0, m.start())) + 1
+        ends = [i for i in (text.find(".", m.end()), text.find("\n", m.end())) if i != -1]
+        if not _EU_WIDE.search(text[start:min(ends) if ends else len(text)]):
+            return True
+    return bool(_NON_EU_PAY.search(text)
+                and not _EU_WIDE.search(text) and not (title and _EU_WIDE.search(title)))
+
+
+def office_city(text: str | None) -> str | None:
+    """The tracked city a posting names as its own office ("our office in Berlin
+    Schöneberg"), or None (HIR-534)."""
+    for m in _OFFICE_IN.finditer(text or ""):
+        rest = m.group(1)
+        for city in _cities_in(rest):
+            hit = _PATTERNS[city].search(rest)
+            if hit and hit.start() == 0:
+                return city
+    return None
+
+
 def is_remote_eu(location_raw: str | None, title: str | None = None, text: str | None = None) -> bool:
-    if title_restricts_to_non_eu(title):
+    if title_restricts_to_non_eu(title) or text_ties_to_non_eu(title, text):
         return False
     kind = _remote_kind(location_raw, title, text)
     if kind == "eu":
@@ -323,11 +404,15 @@ def places_of(location_raw: str | None, title: str | None = None, text: str | No
     """Every place the posting names, in CITIES order: each tracked city its location
     mentions, or [REMOTE_EU] when it names none and is EU-remote, or []. The first is
     `place_of`; a city match still wins over remote, so "Berlin or remote" is ["Berlin"]
-    (HIR-289: a Berlin + Munich posting counts under both)."""
+    (HIR-289: a Berlin + Munich posting counts under both). An EU-remote posting that
+    names its own office in a tracked city counts under that city instead (HIR-534)."""
     cities = _cities_in(location_raw)
     if cities:
         return cities
-    return [REMOTE_EU] if is_remote_eu(location_raw, title, text) else []
+    if not is_remote_eu(location_raw, title, text):
+        return []
+    office = office_city(text)
+    return [office] if office else [REMOTE_EU]
 
 
 def active_places(location_raw: str | None, title: str | None = None, text: str | None = None) -> list[str]:
