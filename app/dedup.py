@@ -14,7 +14,9 @@ from the original text almost completely, so this path needs no text corroborati
 Jaccard >= THRESHOLD; or — for the aggregator-snippet case, where one source stores a short
 extract of a posting another stores in full — the shorter text almost entirely contained in
 the longer one, with the title corroborating. See `is_same_posting`. A *non-identical* title
-is still never enough on its own — only an exact normalized match skips the text test.
+is still never enough on its own — only an exact normalized match skips the text test, and
+one narrow extension of it (HIR-117): the same posting in German and in English, whose
+titles differ only by a bracketed work-mode tag such as "(on-site)" / "(vor Ort)".
 
 Across two different company names (HIR-538) a match needs much more: both names non-blank,
 the shorter title's words all in the longer one, enough text to mean something, and the texts
@@ -42,6 +44,31 @@ TITLE_CONTAINED = 1.0  # every word of the shorter title must appear in the long
 _GENDER_TAG = re.compile(r"\(\s*[mfwdx]\s*(/\s*[mfwdx]\s*){1,2}\)|\(all genders\)|\ball genders\b", re.I)
 _SUFFIX = re.compile(r"\b(gmbh|ag|se|inc\.?|ltd\.?|llc|co\.?|kg|ug|b\.?v\.?|s\.?a\.?)\b\.?", re.I)
 _NONWORD = re.compile(r"[^a-z0-9]+")
+
+# The translated twin (HIR-117): one posting stored once in English and once in German.
+# No measure over words can see it (Cloover's pair read Jaccard 0.013), so the evidence is
+# the title instead, as on the exact-title path, with only a bracketed work-mode tag allowed
+# to differ, because that tag is the part of a title that gets translated ("(on-site)",
+# "(vor Ort)"). A bracket that names anything else ("Werkstudent (Marketing)") is part of
+# the role and has to match like the rest of the title.
+_BRACKET = re.compile(r"\(([^()]*)\)|\[([^\[\]]*)\]")
+_MODE_WORDS = frozenset((
+    "on site onsite on-site vor ort remote hybrid hybride homeoffice home office mobile mobiles "
+    "arbeiten full time fulltime part parttime vollzeit teilzeit in and or und oder"
+).split())
+# The language of a posting, from words every posting in it uses and the other language
+# never does. Words both languages share ("in", "an", "also", "will", "die") are left out.
+_DE_WORDS = frozenset((
+    "und der das ist wir ihr ihre ihren ihrer mit für von zu auf bei ein eine einen einem "
+    "einer nicht auch oder dich dein deine deinen uns unser unsere unseren werden wird sind "
+    "im den dem des sowie über als du"
+).split())
+_EN_WORDS = frozenset((
+    "the and is we you your our with for of to on at not or are be this that from have "
+    "will as by"
+).split())
+LANG_MIN = 8       # common words needed before a text is said to be in a language at all,
+LANG_RATIO = 3.0   # and how many times the other language's count they must reach.
 
 # Two different company names may only share a posting when their texts are this alike
 # (HIR-538): the aggregator repost. Well above THRESHOLD, because nothing else (no shared
@@ -147,6 +174,45 @@ def _title_containment(a: str, b: str) -> float:
     return len(wa & wb) / min(len(wa), len(wb))
 
 
+def language(text: str) -> str | None:
+    """"de", "en", or None when the text is too short or too mixed to say. Offline: counts
+    common words of each language, no model call. Used only to recognise a translated twin."""
+    words = _words(text)
+    de = sum(w in _DE_WORDS for w in words)
+    en = sum(w in _EN_WORDS for w in words)
+    if de >= LANG_MIN and de >= LANG_RATIO * en:
+        return "de"
+    if en >= LANG_MIN and en >= LANG_RATIO * de:
+        return "en"
+    return None
+
+
+def _drop_mode_tag(match: re.Match) -> str:
+    inner = match.group(1) if match.group(1) is not None else match.group(2)
+    words = re.split(r"[\s/,&+-]+", _fold(inner).strip())
+    words = [w for w in words if w]
+    return " " if words and all(w in _MODE_WORDS for w in words) else match.group(0)
+
+
+def title_core(title: str) -> str:
+    """`title_key` with any bracketed work-mode tag removed: "AI Specialist (on-site)" and
+    "AI Specialist (vor Ort)" share one core; "Werkstudent (Marketing)" keeps its bracket."""
+    return title_key(_BRACKET.sub(_drop_mode_tag, title))
+
+
+def is_translated_twin(title_a: str, text_a: str, title_b: str, text_b: str) -> bool:
+    """The same posting, stored once in German and once in English (HIR-117)? Both texts
+    must be clearly in a language and the two languages must differ, and the titles must be
+    identical once a bracketed work-mode tag is removed. Like the exact-title path it asks
+    nothing more of the text, because a translation shares almost no words with its original.
+    A same-language pair never passes here: its text can speak for itself."""
+    core = title_core(title_a)
+    if not core or core != title_core(title_b):
+        return False
+    la, lb = language(text_a), language(text_b)
+    return la is not None and lb is not None and la != lb
+
+
 def is_same_posting(title_a: str, text_a: str, title_b: str, text_b: str,
                     threshold: float = THRESHOLD) -> bool:
     """Do these two postings (already known to be at the same company) say the same thing?
@@ -163,9 +229,13 @@ def is_same_posting(title_a: str, text_a: str, title_b: str, text_b: str,
     match without the same company still never merges). Second, plain shingle Jaccard at or
     above `threshold`. Third, the containment path — the shorter text almost wholly inside
     the longer, long enough to mean something, and with the shorter title's words all
-    present in the longer title.
+    present in the longer title. And one extension of the first path (HIR-117): the same
+    posting in German and in English, titles identical but for a bracketed work-mode tag
+    (`is_translated_twin`).
     """
     if title_key(title_a) and title_key(title_a) == title_key(title_b):
+        return True
+    if is_translated_twin(title_a, text_a, title_b, text_b):
         return True
     if similarity(text_a, text_b) >= threshold:
         return True
