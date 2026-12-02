@@ -267,7 +267,7 @@ describe("the chart's filters as pills", () => {
   });
 });
 
-describe("Connect Claude", () => {
+describe("Connect MCP", () => {
   it("is in the header of every page and on top of a city's jobs, but not on a comparison's or the home page", () => {
     for (const path of ["/", "/berlin", "/compare/berlin+munich"]) expect(firstPaint(path)).toContain('class="pill connect"');
     expect(firstPaint("/berlin")).toMatch(/<section class="card jobs"[^>]*><aside class="mcp"/);
@@ -295,10 +295,21 @@ describe("Connect Claude", () => {
     expect(html).toContain('id="connect-title"');
     expect(html).toContain(`href="${CLAUDE_INSTALL_URL.replaceAll("&", "&amp;")}"`);
     expect(CLAUDE_INSTALL_URL).toBe("https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=hiring-radar&connectorUrl=https%3A%2F%2Fhiringradar.app%2Fmcp");
-    // ChatGPT and Gemini have no such link: the address to copy and three steps each.
-    for (const name of ["ChatGPT", "Gemini"]) expect(html).toContain(`<h2>${name}</h2>`);
-    expect(html.match(/<code>https:\/\/hiringradar\.app\/mcp<\/code>/g)).toHaveLength(2);
-    expect(html.match(/<ol>/g)).toHaveLength(2);
+    // ChatGPT, Gemini and Grok have no such link: the address to copy and three steps each,
+    // in alphabetical order with Claude so no assistant comes first by choice (HIR-556).
+    const names = [...html.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1]);
+    expect(names).toEqual(["ChatGPT", "Claude", "Gemini", "Grok"]);
+    expect(html.match(/<code>https:\/\/hiringradar\.app\/mcp<\/code>/g)).toHaveLength(3);
+    expect(html.match(/<ol>/g)).toHaveLength(3);
+    // Gemini adds a custom server through Developer Mode; there is no "Connected Apps" (HIR-556).
+    expect(html).toContain("Developer Mode");
+    expect(html).not.toContain("Connected Apps");
+  });
+
+  it("names no single assistant on the pill or the strip", () => {
+    const html = renderToStaticMarkup(<><ConnectPill /><ConnectStrip /></>);
+    expect(html).toContain(">Connect MCP</a>");
+    expect(html).not.toContain("Claude");
   });
 
   it("keeps the pill in the header on a phone, where other link pills are hidden", () => {

@@ -6,9 +6,9 @@
 //
 // The connect page (HIR-339, Chandler's 23 Nov scope note): one click for Claude, through
 // Anthropic's install link that opens the "Add custom connector" dialog with our name and
-// address filled in; for ChatGPT and Gemini, which have no such link, a copy button for the
-// address and three short steps. The strip's sentence is a placeholder until the launch
-// wording is settled (HIR-82).
+// address filled in; for ChatGPT, Gemini and Grok, which have no such link, a copy button for
+// the address and three short steps. Named "Connect MCP", not after one assistant (HIR-556):
+// the sections are in alphabetical order so no provider is favoured.
 import { useState } from "react";
 import { Ext } from "./icons.jsx";
 
@@ -29,13 +29,13 @@ const follow = (onOpen) => (e) => {
 };
 
 export function ConnectPill({ onOpen }) {
-  return <a className="pill connect" href="/connect" onClick={follow(onOpen)}>Connect Claude</a>;
+  return <a className="pill connect" href="/connect" onClick={follow(onOpen)}>Connect MCP</a>;
 }
 
 export function ConnectStrip({ onOpen }) {
   return (
-    <aside className="mcp" aria-label="Connect Claude">
-      <span><span className="mcp-tag">MCP</span>Connect your Claude to this job board.</span>
+    <aside className="mcp" aria-label="Connect MCP">
+      <span><span className="mcp-tag">MCP</span>Connect your AI assistant to this job board.</span>
       <a className="mcp-go" href="/connect" onClick={follow(onOpen)}>Connect</a>
     </aside>
   );
@@ -65,12 +65,6 @@ export function ConnectPage({ onBack }) {
         <p>Ask your assistant about the jobs and skills on this board: what a city asks for, which
           skills are rising, which jobs fit your profile. It reads the board; it cannot change anything.</p>
 
-        <h2>Claude</h2>
-        <p>One click opens Claude's "Add custom connector" window with hiring-radar filled in. Then click Add.</p>
-        <p><a className="btn primary" href={CLAUDE_INSTALL_URL} target="_blank" rel="noopener noreferrer" data-connect="claude">
-          Connect to Claude <Ext /></a></p>
-        <p className="dim">The free plan allows one custom connector.</p>
-
         <h2>ChatGPT</h2>
         <p>On plans that support custom MCP servers:</p>
         <CopyAddress />
@@ -80,14 +74,28 @@ export function ConnectPage({ onBack }) {
           <li>Click Create.</li>
         </ol>
 
+        <h2>Claude</h2>
+        <p>One click opens Claude's "Add custom connector" window with hiring-radar filled in. Then click Add.</p>
+        <p><a className="btn primary" href={CLAUDE_INSTALL_URL} target="_blank" rel="noopener noreferrer" data-connect="claude">
+          Add to Claude <Ext /></a></p>
+        <p className="dim">The free plan allows one custom connector.</p>
+
         <h2>Gemini</h2>
         <CopyAddress />
         <ol>
-          <li>On gemini.google.com, open Settings, then Connected Apps.</li>
-          <li>Click Add a custom app.</li>
-          <li>Paste the address and add it.</li>
+          <li>On gemini.google.com, open Settings, then Developer Mode.</li>
+          <li>In Choose an app, click Create new and paste the address as the MCP Server URL.</li>
+          <li>Accept the notice, click Connect, name it hiring-radar, then click Connect again.</li>
         </ol>
-        <p className="dim">On the web app, in English. Once added, it shows in the Gemini mobile app too.</p>
+        <p className="dim">Google calls this a developer mode, meant for trying out MCP servers.</p>
+
+        <h2>Grok</h2>
+        <CopyAddress />
+        <ol>
+          <li>On grok.com, open Connectors.</li>
+          <li>Click New Connector, then Custom.</li>
+          <li>Paste the address and add it. No sign-in is needed.</li>
+        </ol>
       </section>
     </main>
   );
