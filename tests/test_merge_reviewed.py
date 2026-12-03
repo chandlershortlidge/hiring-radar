@@ -26,6 +26,17 @@ def not_the_christmas_break(monkeypatch):
     monkeypatch.setattr(mr, "_fixes_only_now", lambda: False)
 
 
+REAL_PAUSE_STATE = mr._pause_state
+RealLinear = mr.Linear
+
+
+@pytest.fixture(autouse=True)
+def not_paused(monkeypatch):
+    """Likewise the pause switch (HIR-608) is off; the tests at the end turn it on, and
+    those that read the switch itself call REAL_PAUSE_STATE."""
+    monkeypatch.setattr(mr, "_pause_state", lambda: (False, None))
+
+
 def pr(labels=("review-passed",), state="open", draft=False, mergeable_state="clean"):
     return {
         "number": 7,
@@ -400,3 +411,72 @@ def test_the_undo_label_and_branch_reach_the_workflow():
     assert "github.event.label.name == 'undo'" in workflow
     assert "startsWith(github.event.workflow_run.head_branch, 'undo/')" in workflow
     assert "fetch-depth: 0" in workflow
+
+
+# --- HIR-608: the pause switch -------------------------------------------------------------
+
+
+def issue(title="AGENTS PAUSED", state="started"):
+    return {"id": "x", "identifier": "HIR-1", "title": title, "state": {"type": state}}
+
+
+def test_paused_is_true_only_for_an_open_issue_with_the_exact_title():
+    assert mr.paused([issue()]) is True
+    assert mr.paused([issue(state="backlog")]) is True
+    assert mr.paused([issue(state="completed")]) is False
+    assert mr.paused([issue(state="canceled")]) is False
+    assert mr.paused([issue(title="Agents paused")]) is False
+    assert mr.paused([issue(title="AGENTS PAUSED for the weekend")]) is False
+    assert mr.paused([]) is False and mr.paused(None) is False
+    assert mr.paused([issue(title="Other"), issue()]) is True
+
+
+def test_the_merger_declines_when_paused_and_touches_nothing(monkeypatch, capsys):
+    gh = FakeGh([pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    monkeypatch.setattr(mr, "_pause_state", lambda: (True, "agents are paused (AGENTS PAUSED is open)"))
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert gh.acts == []
+    assert "agents are paused (AGENTS PAUSED is open); not merging" in capsys.readouterr().out
+
+
+def test_the_merger_declines_when_linear_cannot_be_asked(monkeypatch, capsys):
+    def boom(payload):
+        raise OSError("connection refused")
+
+    monkeypatch.setenv("LINEAR_API_KEY", "k")
+    monkeypatch.setattr(mr, "Linear", lambda key: RealLinear(key, post=boom))
+    is_paused, why = REAL_PAUSE_STATE()
+    assert is_paused and "connection refused" in why
+    gh = FakeGh([pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    monkeypatch.setattr(mr, "_pause_state", lambda: (True, why))
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert gh.acts == []
+    assert "not merging" in capsys.readouterr().out
+
+
+def test_no_linear_key_means_no_merge(monkeypatch):
+    monkeypatch.delenv("LINEAR_API_KEY", raising=False)
+    is_paused, why = REAL_PAUSE_STATE()
+    assert is_paused and "LINEAR_API_KEY" in why
+
+
+def test_pause_state_reads_the_switch_from_linear(monkeypatch):
+    monkeypatch.setenv("LINEAR_API_KEY", "k")
+    answers = []
+
+    def post(payload):
+        assert payload["variables"] == {"team": mr.TEAM_ID, "title": mr.PAUSE_TITLE}
+        return {"data": {"issues": {"nodes": answers}}}
+
+    monkeypatch.setattr(mr, "Linear", lambda key: RealLinear(key, post=post))
+    assert REAL_PAUSE_STATE() == (False, None)
+    answers.append(issue())
+    is_paused, why = REAL_PAUSE_STATE()
+    assert is_paused and why == "agents are paused (AGENTS PAUSED is open)"
+
+
+def test_the_merger_workflow_passes_the_linear_key():
+    workflow = (ROOT / ".github" / "workflows" / "merge-reviewed.yml").read_text()
+    assert "LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}" in workflow

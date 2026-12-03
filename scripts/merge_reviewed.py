@@ -49,7 +49,12 @@ other stop above still applies: an undo whose revert touches a rule file or the 
 guide still waits for Chandler.
 
 Removing `review-passed` or adding `needs-chandler` before then is how a person or an
-agent stops it. It never arms GitHub's auto-merge and never updates the branch: a merge
+agent stops it. And one switch stops every merge at once (HIR-608, AGENTS.md "Pausing the
+agents"): an open Linear issue titled exactly `AGENTS PAUSED`. Before deciding anything,
+this script asks Linear (`LINEAR_API_KEY` in the workflow's env) whether that issue is
+open; open, it merges nothing. Linear unreachable, or no key: the same — it does not merge,
+says why, and the next event retries. Chandler opens the issue to pause and closes it to
+resume; no repository setting, no PR. It never arms GitHub's auto-merge and never updates the branch: a merge
 or push made with the workflow's token starts no further workflows, so the checks on an
 updated branch would never run and the deploy after an auto-merge would never fire. It
 merges directly, then starts the CI workflow on main itself, which is what deploys.
@@ -63,11 +68,13 @@ only when a GitHub call failed. Standard library only.
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -105,6 +112,10 @@ SETTLE_RETRIES = 3
 # PR is left out too. A PR cannot borrow the name for a check of its own: that takes a
 # workflow file, and a PR that touches one never merges here.
 OWN_CHECK = "Merge if reviewed and green"
+# The pause switch (HIR-608): an open Linear issue with exactly this title, in this team.
+PAUSE_TITLE = "AGENTS PAUSED"
+TEAM_ID = "536d7e60-8726-44aa-9e3a-b273910d72d5"  # Hiring-radar
+LINEAR_URL = "https://api.linear.app/graphql"
 # How a finished check that is not in the way concludes.
 GREEN = ("success", "neutral", "skipped")
 
@@ -163,6 +174,62 @@ def decide(pr, files, own_check_only=False, fixes_only=False, clean_revert=False
     if state != "clean":
         return False, f"GitHub says '{state}', not 'clean' (checks still running or failed, or the branch is behind)"
     return True, f"{how}, checks green, branch up to date, no rule files"
+
+
+def paused(issues):
+    """Is the pause switch on? True when any issue in `issues` (as Linear returns them:
+    `title` and `state.type`) is titled exactly PAUSE_TITLE and is not completed or
+    cancelled. A different title, or a closed issue of that title, does not pause."""
+    for issue in issues or ():
+        state = ((issue.get("state") or {}).get("type") or "").lower()
+        if issue.get("title") == PAUSE_TITLE and state not in ("completed", "canceled"):
+            return True
+    return False
+
+
+class Linear:
+    """The one Linear call the merger makes: the open issues with the pause title (the
+    `open_issue(title)` pattern of scripts/site_watch_ticket.py, standard library only)."""
+
+    def __init__(self, key, post=None):
+        self.key = key
+        self.post = post or self._post
+
+    def _post(self, payload):
+        req = urllib.request.Request(LINEAR_URL, data=json.dumps(payload).encode(),
+                                     headers={"content-type": "application/json", "authorization": self.key})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+
+    def q(self, query, **variables):
+        out = self.post({"query": query, "variables": variables})
+        if out.get("errors"):
+            raise RuntimeError(f"Linear: {out['errors']}")
+        return out["data"]
+
+    def open_issues(self, title):
+        d = self.q("""query($team: ID!, $title: String!) {
+            issues(first: 5, filter: {team: {id: {eq: $team}}, title: {eq: $title},
+                   state: {type: {nin: ["completed", "canceled"]}}}) { nodes { id identifier title state { type } } } }""",
+                   team=TEAM_ID, title=title)
+        return d["issues"]["nodes"]
+
+
+def _pause_state():
+    """(paused, why): whether the merger may decide anything at all (HIR-608). Paused when
+    the `AGENTS PAUSED` issue is open; also paused, with the reason, when Linear cannot be
+    asked — no key, or the call failed — so the next event retries rather than merging
+    blind."""
+    key = os.environ.get("LINEAR_API_KEY")
+    if not key:
+        return True, "LINEAR_API_KEY is not set, so the pause switch cannot be read"
+    try:
+        issues = Linear(key).open_issues(PAUSE_TITLE)
+    except Exception as e:  # noqa: BLE001 - any failure to read the switch means "do not merge"
+        return True, f"Linear could not be asked whether agents are paused ({e})"
+    if paused(issues):
+        return True, f"agents are paused ({PAUSE_TITLE} is open)"
+    return False, None
 
 
 def _gh(*args):
@@ -282,6 +349,10 @@ def _fixes_only_now():
 
 
 def run(repo, n, sleep=time.sleep):
+    is_paused, why = _pause_state()
+    if is_paused:
+        print(f"{why}; not merging PR #{n}.")
+        return False
     frozen = _fixes_only_now()
     pr = _pr(repo, n, sleep)
     files = _files(repo, n)
