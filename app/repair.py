@@ -234,10 +234,10 @@ def repair_titles(conn: sqlite3.Connection) -> list[TitleLine]:
     """Re-tidy every stored title under today's rule (HIR-540). Writes, never commits; running
     it twice changes nothing the second time, because a tidied title tidies to itself."""
     out = []
-    rows = conn.execute("SELECT id, title, location_raw, description_text FROM job"
+    rows = conn.execute("SELECT id, title, location_raw, description_text, company FROM job"
                         " WHERE title IS NOT NULL ORDER BY id").fetchall()
     for r in rows:
-        new = titles.stored_title(r["location_raw"], r["title"], r["description_text"])
+        new = titles.stored_title(r["location_raw"], r["title"], r["description_text"], r["company"])
         if new == r["title"]:
             continue
         conn.execute("UPDATE job SET title=?, title_key=?, family=? WHERE id=?",
