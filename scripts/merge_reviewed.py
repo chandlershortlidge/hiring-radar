@@ -38,6 +38,15 @@ status pending or failed — it reads `unstable` as the `clean` it would be with
 and merges. A failed check of any other name is still a no. Required checks need no
 second look here: one that is running or failed makes GitHub say `blocked`, not `unstable`.
 
+One PR merges with no `review-passed` at all (HIR-597): an undo. The "Undo a merge" job
+(undo-merge.yml) opens a PR labelled `undo` that reverts one merge. It merges here without
+a reviewer only when the bot opened it (`github-actions[bot]`), it is one commit, and its
+tree is byte-for-byte the tree of a fresh `git revert -m 1` of the merge it names, made on
+the same base — computed here, in this job, never trusted from the PR. A revert that needed
+a hand edit, or that a person opened, waits for `review-passed` like any other PR. Every
+other stop above still applies: an undo whose revert touches a rule file or the labelling
+guide still waits for Chandler.
+
 Removing `review-passed` or adding `needs-chandler` before then is how a person or an
 agent stops it. It never arms GitHub's auto-merge and never updates the branch: a merge
 or push made with the workflow's token starts no further workflows, so the checks on an
@@ -53,6 +62,8 @@ only when a GitHub call failed. Standard library only.
 
 import argparse
 import json
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -60,11 +71,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from app import fixes_only as fixes  # noqa: E402
-from rules_gate import matched_paths  # noqa: E402
+from rules_gate import matched_paths
+
+from app import fixes_only as fixes
 
 PASSED = "review-passed"
 STOP = "needs-chandler"
+# An undo PR (HIR-597): opened by the "Undo a merge" job, merges with no reviewer when it
+# is a clean revert. Who opens it is part of the condition.
+UNDO = "undo"
+BOT = "github-actions[bot]"
+UNDO_TITLE = re.compile(r"^Undo #(\d+)\b")
 # GitHub computes mergeability lazily; right after a check finishes it can say "unknown"
 # for a few seconds. Ask again rather than read that as "no".
 # Files that are Chandler's whatever the review said. The reviewer is what normally stops
@@ -91,19 +108,36 @@ OWN_CHECK = "Merge if reviewed and green"
 GREEN = ("success", "neutral", "skipped")
 
 
-def decide(pr, files, own_check_only=False, fixes_only=False):
+def is_clean_undo(pr, clean_revert):
+    """Does this PR skip the reviewer as an undo (HIR-597)? Labelled `undo`, opened by the
+    bot, one commit, and `clean_revert` (its tree equals a fresh revert's; computed by the
+    job, see `_clean_revert`)."""
+    labels = {lbl["name"] for lbl in pr.get("labels", [])}
+    return (UNDO in labels
+            and (pr.get("user") or {}).get("login") == BOT
+            and pr.get("commits", 1) == 1
+            and bool(clean_revert))
+
+
+def decide(pr, files, own_check_only=False, fixes_only=False, clean_revert=False):
     """(merge, reason) for a PR as the REST API returns it and its changed-file list.
 
     `own_check_only`: this script's own check is the only thing on the head commit that is
     not green (`_held_only_by_own_check`), so 'unstable' stands for 'clean'.
     `fixes_only`: the mode is on today (HIR-341), so only a PR labelled `fix` merges.
+    `clean_revert`: the PR's tree equals a fresh `git revert -m 1` of the merge it names
+    (HIR-597); with the `undo` label and the bot as author it stands in for `review-passed`.
     """
     labels = {lbl["name"] for lbl in pr.get("labels", [])}
     if pr.get("state") != "open":
         return False, "the PR is not open"
     if pr.get("draft"):
         return False, "the PR is a draft"
-    if PASSED not in labels:
+    undo = is_clean_undo(pr, clean_revert)
+    if PASSED not in labels and not undo:
+        if UNDO in labels:
+            return False, (f"labelled '{UNDO}' but not a clean revert opened by the bot (a hand edit, a "
+                           f"second commit, or a person's PR): it waits for '{PASSED}' like any other PR")
         return False, f"no '{PASSED}' label: the reviewer has not passed it"
     if STOP in labels:
         return False, f"labelled '{STOP}': it waits for Chandler"
@@ -117,11 +151,12 @@ def decide(pr, files, own_check_only=False, fixes_only=False):
         return False, (f"fixes-only mode is on and it has no '{fixes.PR_LABEL}' label: only repairs "
                        "merge until Chandler turns the mode off")
     state = pr.get("mergeable_state")
+    how = "a clean undo (bot-opened, byte-identical revert)" if undo else "reviewed"
     if state == "unstable" and own_check_only:
-        return True, "reviewed, every check but the merger's own green, branch up to date, no rule files"
+        return True, f"{how}, every check but the merger's own green, branch up to date, no rule files"
     if state != "clean":
         return False, f"GitHub says '{state}', not 'clean' (checks still running or failed, or the branch is behind)"
-    return True, "reviewed, checks green, branch up to date, no rule files"
+    return True, f"{how}, checks green, branch up to date, no rule files"
 
 
 def _gh(*args):
@@ -184,10 +219,54 @@ def _pr(repo, n, sleep):
     return pr
 
 
-def _only_waiting_on_checks(pr, files, fixes_only=False):
+def _only_waiting_on_checks(pr, files, fixes_only=False, clean_revert=False):
     """True when the PR is 'unstable' and would merge if GitHub said 'clean' instead."""
     return (pr.get("mergeable_state") == "unstable"
-            and decide({**pr, "mergeable_state": "clean"}, files, fixes_only=fixes_only)[0])
+            and decide({**pr, "mergeable_state": "clean"}, files, fixes_only=fixes_only,
+                       clean_revert=clean_revert)[0])
+
+
+def _git(*args, check=True):
+    return subprocess.run(["git", *args], check=check, capture_output=True, text=True)
+
+
+def _clean_revert(repo, pr):
+    """Is this undo PR's tree exactly the tree of a fresh `git revert -m 1` of the merge it
+    names, made on the PR's own parent? (HIR-597.) Computed here, in the merger's job, so
+    the PR cannot vouch for itself. False when the PR names no merge, the revert conflicts,
+    or the trees differ. Needs a full clone (the workflow checks out with fetch-depth 0).
+    """
+    m = UNDO_TITLE.match(pr.get("title") or "")
+    if not m:
+        return False
+    undone = _api(f"repos/{repo}/pulls/{m.group(1)}")
+    merge_sha = undone.get("merge_commit_sha")
+    head = pr["head"]["sha"]
+    if not merge_sha or not undone.get("merged"):
+        return False
+    _git("fetch", "-q", "origin", head, merge_sha)
+    base = _git("rev-parse", f"{head}^").stdout.strip()
+    work = Path(".undo-check")
+    shutil.rmtree(work, ignore_errors=True)
+    try:
+        _git("worktree", "add", "-q", "--detach", str(work), base)
+        _git("-C", str(work), "config", "user.name", BOT)
+        _git("-C", str(work), "config", "user.email", "undo-check@localhost")
+        rev = _git("-C", str(work), "revert", "-m", "1", "--no-edit", merge_sha, check=False)
+        if rev.returncode != 0:
+            return False
+        fresh = _git("-C", str(work), "rev-parse", "HEAD^{tree}").stdout.strip()
+        theirs = _git("rev-parse", f"{head}^{{tree}}").stdout.strip()
+        return bool(fresh) and fresh == theirs
+    finally:
+        _git("worktree", "remove", "--force", str(work), check=False)
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _undo_candidate(pr):
+    """Worth computing the revert for: labelled `undo`, bot-opened, not already passed."""
+    labels = {lbl["name"] for lbl in pr.get("labels", [])}
+    return UNDO in labels and PASSED not in labels and (pr.get("user") or {}).get("login") == BOT
 
 
 def _fixes_only_now():
@@ -200,10 +279,13 @@ def run(repo, n, sleep=time.sleep):
     frozen = _fixes_only_now()
     pr = _pr(repo, n, sleep)
     files = _files(repo, n)
+    # An undo PR's proof is the revert computed here, for the head this look saw (HIR-597).
+    clean = _clean_revert(repo, pr) if _undo_candidate(pr) else False
+    seen_head = pr["head"]["sha"]
 
     waited = quiet = 0
     own_check_only = False
-    while _only_waiting_on_checks(pr, files, frozen) and waited < PENDING_MAX_WAIT_S:
+    while _only_waiting_on_checks(pr, files, frozen, clean) and waited < PENDING_MAX_WAIT_S:
         sha = pr["head"]["sha"]
         checks = _checks(repo, sha)
         # Its own check never finishes while this script waits, so it is not waited for.
@@ -226,10 +308,14 @@ def run(repo, n, sleep=time.sleep):
         waited += wait
         pr = _pr(repo, n, sleep)
         files = _files(repo, n)  # a push while we waited changes what the PR touches
+        if pr["head"]["sha"] != seen_head:
+            # A push while we waited: the revert proof was for the old head.
+            clean = _clean_revert(repo, pr) if _undo_candidate(pr) else False
+            seen_head = pr["head"]["sha"]
 
     # `pr` here is the same look the checks were read for; --match-head-commit below
     # refuses the merge if the head has moved since.
-    merge, reason = decide(pr, files, own_check_only, frozen)
+    merge, reason = decide(pr, files, own_check_only, frozen, clean)
     if not merge:
         print(f"PR #{n} not merged: {reason}.")
         return False
