@@ -30,5 +30,6 @@
   "032_link_mismatch.sql": "0c442b0ed4669e3ec40eded15c41e69be076aa4730425e2e106a4fe772f84333",
   "033_mcp_call.sql": "965c752dbd8e72c9805e4fc28300a403f393bad75fb1330bcefe91141e8d0b23",
   "034_job_facts.sql": "4edde832c020001b82167e5b322bd390b33481d8827f1405212db8d5ef8db0a2",
-  "035_mcp_call_output_checks.sql": "fd61b03290a330e6c5302855661d9cb23fe7d00530aaaed99381fa23cbd9bea4"
+  "035_mcp_call_output_checks.sql": "fd61b03290a330e6c5302855661d9cb23fe7d00530aaaed99381fa23cbd9bea4",
+  "036_job_place_removed.sql": "40b13bb6d6dd422f4565299420682ac7d1a651660ba6d2133914f2cf9352f5fb"
 }

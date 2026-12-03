@@ -45,7 +45,10 @@ one non-EU country makes (HIR-534): a UK office to attend, the right to work in 
 US security clearance, arbeitnow's "Find Jobs in United Kingdom" footer; and pay in pounds
 or Swiss francs when nothing in the posting names Europe. These jobs had been stored under
 a location an adapter filled in ("Remote (Germany)"), which is why the location could not
-decide them. A remote posting that names its own office in a tracked city ("our office in
+decide them. The residence sentence above ("candidates must be based in United Kingdom")
+is read the same way, whatever the location says, when the sentence names no EU-wide region
+(HIR-589: an Ashby "Remote, Europe" had kept a UK-only job in Remote (EU)). A remote posting
+that names its own office in a tracked city ("our office in
 Berlin Schöneberg") counts under that city.
 
 Does NOT: geocode, handle cities we don't track (returns None), or read time-zone overlap
@@ -396,14 +399,18 @@ def worldwide_remote(title: str | None, text: str | None) -> bool:
 
 def text_ties_to_non_eu(title: str | None, text: str | None) -> bool:
     """Does the posting's own text tie it to a country outside the EU, whatever its location
-    says (HIR-534)? True for a sentence of non-EU evidence (`_NON_EU_EVIDENCE`) that names no
-    EU-wide region, or for pay in pounds or francs in a posting whose title and text name no
+    says (HIR-534)? True for a sentence of non-EU evidence (`_NON_EU_EVIDENCE`) or a residence
+    sentence (`_NON_EU_ONLY`, HIR-589) that names no EU-wide region, or for pay in pounds or francs in a posting whose title and text name no
     EU-wide region at all. A worldwide-remote posting (`worldwide_remote`) is not tied by the
     board footer or by its pay, only by a residence rule in its text (HIR-575)."""
     if not text:
         return False
     worldwide = worldwide_remote(title, text)
-    for m in _NON_EU_EVIDENCE.finditer(text):
+    # The residence sentence ("candidates must be based in United Kingdom") counts here too
+    # (HIR-589): read only for a no-region location before, so an adapter's "Remote, Europe"
+    # outranked a posting that says the hire must live in the UK.
+    matches = [*_NON_EU_EVIDENCE.finditer(text), *_NON_EU_ONLY.finditer(text)]
+    for m in matches:
         if worldwide and _BOARD_FOOTER.match(m.group(0)):
             continue
         start = max(text.rfind(".", 0, m.start()), text.rfind("\n", 0, m.start())) + 1
