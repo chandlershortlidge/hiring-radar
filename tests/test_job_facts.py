@@ -144,6 +144,15 @@ def test_the_job_detail_carries_the_facts_and_the_region(conn):
     assert "usage" not in d["facts"]
 
 
+def test_the_list_row_carries_the_work_mode(conn):
+    # HIR-604: the job list's rows show a work-mode tag, so the list sends the stored
+    # work mode; None until the facts reading ran.
+    job = add(conn)
+    assert queries.list_jobs(conn, queries.Filters(), now_iso())["jobs"][0]["work_mode"] is None
+    job_facts.store(conn, job, job_facts.parse_facts(ANSWER, POSTING), job_facts.facts_version(), "m")
+    assert queries.list_jobs(conn, queries.Filters(), now_iso())["jobs"][0]["work_mode"] == "hybrid"
+
+
 def test_a_us_job_is_in_the_us_region(conn):
     job = add(conn, city="San Francisco")
     assert queries.job_detail(conn, job, now_iso())["region"] == "us"

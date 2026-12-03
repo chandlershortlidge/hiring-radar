@@ -772,7 +772,9 @@ def list_jobs(conn: sqlite3.Connection, filters: Filters, now: str, sort: str = 
                 german, degree and production requirements, read (False while
                 the model has not read the posting yet: then those are unknown), and
                 salary ({min, max, currency, period}, or None when the posting
-                states no pay).
+                states no pay), and work_mode (on_site, hybrid, remote, or None when the
+                posting does not say or the facts reading has not run; HIR-604, for the
+                list row's work-mode tag).
             limit, offset: as passed in.
         When nothing matches, total is 0 and jobs is an empty list.
     """
@@ -782,7 +784,7 @@ def list_jobs(conn: sqlite3.Connection, filters: Filters, now: str, sort: str = 
     rows = conn.execute(
         f"SELECT j.id, j.company, j.title, j.city, j.family, j.seniority, j.seniority_basis, j.first_seen, j.last_seen,"
         f" j.repost_count, j.extracted_version, length(j.description_text) AS text_len, j.german, j.degree, j.degree_requirement, j.degree_or_equivalent, j.production,"
-        f" f.salary_min, f.salary_max, f.salary_currency, f.salary_period"
+        f" f.salary_min, f.salary_max, f.salary_currency, f.salary_period, f.work_mode"
         f" FROM job j LEFT JOIN job_facts f ON f.job_id = j.id WHERE {where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
         params + [limit, offset]).fetchall()
     job_ids = [row["id"] for row in rows]

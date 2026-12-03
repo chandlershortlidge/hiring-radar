@@ -86,10 +86,20 @@ export default function App() {
   const openPage = (id) => { const r = { ...HOME, view: "job", jobId: id }; window.history.pushState(null, "", pathFor(r)); setRoute(r); window.scrollTo(0, 0); };
   const openConnect = () => { const r = { ...HOME, view: "connect" }; window.history.pushState(null, "", pathFor(r)); setRoute(r); window.scrollTo(0, 0); };
   const closePage = () => { window.history.pushState(null, "", pathFor(market)); setRoute(market); };
+  // The job open in the city page's pane is part of the address (HIR-604: /berlin/jobs/42),
+  // so it can be shared and the back button closes it. Opening one changes nothing else:
+  // the market, its filters and the page's scroll stay where they are.
+  const openJob = (id) => { const r = { ...market, jobId: id }; window.history.pushState(null, "", pathFor(r)); setRoute(r); setMarket(r); };
+  const closeJob = () => { const r = { ...market, jobId: null }; window.history.pushState(null, "", pathFor(r)); setRoute(r); setMarket(r); };
+  // One click on a skill chip in the opened job adds that skill to the profile (spec §5,
+  // the chip's "+"); the drawer is where it is taken out again.
+  const addToProfile = (id) => { if (profile && !profile.skills.includes(id)) saveProfile({ ...profile, skills: [...profile.skills, id] }); };
 
   // The address bar owns city, family and compare mode; the rest of the filters are the
   // controls' own state. Keeping it one-way — route in, filters out — means the back
-  // button, a shared link and a picker click all land in exactly the same place.
+  // button, a shared link and a picker click all land in exactly the same place. Keyed on
+  // the market's own parts, not the whole route, so opening a job refetches nothing.
+  const marketKey = [market.view, market.place, market.family, (market.cities || []).join("+")].join("|");
   useEffect(() => {
     if (market.view === "job") return;
     setFilters((f) => ({
@@ -98,7 +108,7 @@ export default function App() {
       compare: market.view === "compare",
       families: market.family ? [market.family] : [],
     }));
-  }, [market]);
+  }, [marketKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const compareCities = market.view === "compare" ? market.cities : COMPARE_DEFAULT;
   // What the job-scoped consumers (the job list, the related-skills panel) filter by: in
   // compare mode the compared cities, otherwise `filters` untouched. `filters` itself keeps
@@ -286,7 +296,7 @@ export default function App() {
         </div>
       </div><div className="brand-rule" aria-hidden="true" /></header>
 
-      {pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} /></Panel> : <>
+      {pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} /></Panel> : <>
 
       {/* Home (Chandler, 1 Dec): one thing only, the tagline and the search box, centred on
           a photo. The top-skills chart, the MCP strip, the recent-cities row and the market
@@ -300,12 +310,11 @@ export default function App() {
       ) : queryBar}
 
       {market.view === "home" ? null : <main className={`main${market.view === "city" ? " split" : ""}`}>
-        {/* A city page is two columns (HIR-285): the chart, and what hangs off it, on the
-            left; the jobs on the right, so a click on a bar filters a list already in
-            view. The left column stays in view while the jobs scroll (HIR-345); the
-            stylesheet does that, and puts "What's rising" back under the chart where the
-            columns stack, below 1100px. A comparison keeps one column: its chart needs
-            the width for a column per city. */}
+        {/* A city page since HIR-604: the chart, and what hangs off it, above; the jobs
+            below, full width, as a list beside the opened job's pane (JobList.jsx). The
+            chart and the toolbar are as they were; HIR-605 replaces them with the tabs and
+            the strip. The two "stack" wrappers and "What's rising" under the jobs are kept
+            from the two-column layout of HIR-285 / HIR-345 so nothing else moves. */}
         <div className="stack lead">
         {/* Above the chart only the place's name (Chandler, 30 Nov; HIR-477 had taken the
             question heading and its explanation away). What the bars measure is said once,
@@ -351,7 +360,8 @@ export default function App() {
         <Panel label="The job list"><JobList filters={listFilters} setFilters={setFilters} connect={market.view === "city" ? openConnect : null}
           defaults={DEFAULT} windows={WINDOWS} requirements={REQUIREMENTS}
           profile={profile} taxonomy={taxName} demand={demand} refreshKey={refresh} onOpenPage={openPage}
-          taxonomyRows={taxRows} aliases={taxAliases} suggestions={skillSuggestions} onAddSkill={addSkill} market={market} /></Panel>
+          taxonomyRows={taxRows} aliases={taxAliases} suggestions={skillSuggestions} onAddSkill={addSkill} market={market}
+          openId={market.jobId || null} onOpen={openJob} onClose={closeJob} onAddToProfile={addToProfile} /></Panel>
 
         {/* One place at a time: a comparison of cities has no single market to follow.
             Under the jobs, in their column: in the left column it made the part that

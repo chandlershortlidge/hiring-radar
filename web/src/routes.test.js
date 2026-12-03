@@ -54,6 +54,22 @@ describe("the address bar says which market you are looking at (HIR-188)", () =>
     expect(parsePath("/connect/extra")).toEqual(HOME);
   });
 
+  // HIR-604: a job open in the city page's job pane has its own address, so it can be
+  // shared and the back button closes it.
+  it("reads a job open on a city page, with or without a family, and writes it back", () => {
+    expect(parsePath("/berlin/jobs/42")).toEqual({ ...HOME, view: "city", place: "berlin", family: null, jobId: 42 });
+    expect(parsePath("/berlin/ai-engineer/jobs/42")).toMatchObject({ view: "city", place: "berlin", family: "ai-engineer", jobId: 42 });
+    expect(pathFor(parsePath("/berlin/jobs/42"))).toBe("/berlin/jobs/42");
+    expect(pathFor(parsePath("/berlin/ai-engineer/jobs/42"))).toBe("/berlin/ai-engineer/jobs/42");
+    expect(pathFor({ ...HOME, view: "city", place: "berlin", family: null, jobId: null })).toBe("/berlin");
+  });
+
+  it("reads a job address without a real job number as the city with nothing open", () => {
+    expect(parsePath("/berlin/jobs")).toMatchObject({ view: "city", place: "berlin", jobId: null });
+    expect(parsePath("/berlin/jobs/seven")).toMatchObject({ view: "city", place: "berlin", jobId: null });
+    expect(parsePath("/berlin/ai-engineer/jobs/7/more")).toEqual(HOME);
+  });
+
   it("sends an unknown path to the home view rather than erroring", () => {
     expect(parsePath("/atlantis")).toEqual(HOME);
     expect(parsePath("/berlin/ai-engineer/extra")).toEqual(HOME);

@@ -13,7 +13,7 @@ import SkillChart from "./SkillChart.jsx";
 import FilterPills, { germanLabel, seniorityLabel } from "./FilterPills.jsx";
 import { HeroChart, Tagline, heroFacts, heroPlace, heroRoles } from "./HomeHero.jsx";
 import { CLAUDE_INSTALL_URL, ConnectPill, ConnectStrip, PROVIDER_DOCS } from "./ConnectClaude.jsx";
-import { isBestFit } from "./JobList.jsx";
+import { matchBand } from "./profile.js";
 import { placeBySlug } from "./format.js";
 
 const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
@@ -335,18 +335,28 @@ describe("Connect Claude", () => {
 });
 
 describe("a city page's layout", () => {
-  it("puts the chart and the jobs side by side for one city, and in one column for a comparison", () => {
+  // HIR-604 (docs/city-page-ux-spec.md §1): the chart sits above the jobs, full width, and
+  // the jobs card is the list, 400px wide, beside the opened job's pane.
+  it("puts the chart above the jobs for one city, and keeps a comparison in one column", () => {
     expect(firstPaint("/berlin")).toContain('<main class="main split">');
     expect(firstPaint("/compare/berlin+munich")).toContain('<main class="main">');
-    expect(css).toMatch(/@media \(max-width: 1099px\) \{ \.main\.split \{ grid-template-columns: minmax\(0, 1fr\); \} \}/);
+    expect(css).toContain(".main.split { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }");
+    expect(css).not.toMatch(/\.main\.split > \.lead \{ position: sticky/);
   });
 
-  // HIR-345: the jobs list is far longer than the chart, so the chart has to follow it down.
-  it("keeps the chart in view beside the jobs on a wide screen, never taller than the window", () => {
-    const wide = css.slice(css.indexOf("@media (min-width: 1100px) {"));
-    expect(wide).toMatch(/\.main\.split > \.lead \{ position: sticky; top: 16px; max-height: calc\(100vh - 32px\); overflow-y: auto; \}/);
-    // the jobs get half the page, not the smaller share
-    expect(css).toContain(".main.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }");
+  it("keeps the opened job in view beside the list on a wide screen, never taller than the window", () => {
+    expect(css).toContain(".jobs-body { display: grid; grid-template-columns: 400px minmax(0, 1fr); align-items: start; }");
+    expect(css).toMatch(/\.pane \{ position: sticky; top: 16px; max-height: calc\(100vh - 32px\); overflow-y: auto;/);
+  });
+
+  it("makes the list and the pane two screens on a phone", () => {
+    const phone = css.slice(css.lastIndexOf("@media (max-width: 720px) {"));
+    expect(phone).toContain(".jobs-body.has-open .pane { display: flex; }");
+    expect(phone).toContain(".jobs-body.has-open .list { display: none; }");
+    expect(phone).toContain(".jobs-body .pane { display: none;");
+    // the way back to the list exists only where the pane replaced it
+    expect(css).toMatch(/\.pane-back \{ display: none;/);
+    expect(phone).toContain(".pane-back { display: inline-flex; }");
   });
 
   it("moves What's rising out of the column that stays in view, to under the jobs", () => {
@@ -367,15 +377,34 @@ describe("a city page's layout", () => {
   });
 });
 
-describe("the butter best-fit badge", () => {
-  it("is for 90% and up", () => {
-    expect(isBestFit({ score: 0.9, thin: false })).toBe(true);
-    expect(isBestFit({ score: 1, thin: false })).toBe(true);
-    expect(isBestFit({ score: 0.89, thin: false })).toBe(false);
+// HIR-604 (spec §6): the match pill's four plum bands, stepped, one tint each.
+describe("the match pill's four bands", () => {
+  it("steps at 80, 60 and 45 percent", () => {
+    expect(matchBand(0.8)).toBe("m80");
+    expect(matchBand(1)).toBe("m80");
+    expect(matchBand(0.79)).toBe("m60");
+    expect(matchBand(0.6)).toBe("m60");
+    expect(matchBand(0.59)).toBe("m45");
+    expect(matchBand(0.45)).toBe("m45");
+    expect(matchBand(0.44)).toBe("m0");
+    expect(matchBand(0.01)).toBe("m0");
+    expect(matchBand(null)).toBeNull();
   });
 
-  it("is never given to a job that listed too few skills to score, or has no score", () => {
-    expect(isBestFit({ score: 1, thin: true })).toBe(false);
-    expect(isBestFit({ score: null, thin: false })).toBe(false);
+  it("is drawn in the spec's exact tints, white text on the two darker ones", () => {
+    expect(css).toContain("--cp-plum: #5E3A66;");
+    expect(css).toContain("--cp-plum-60: #8A6392;");
+    expect(css).toContain("--cp-plum-45: #C4A8C8;");
+    expect(css).toContain("--cp-plum-pale: #EDE3EF;");
+    expect(css).toContain(".fit.m80 { background: var(--cp-plum); color: #fff; }");
+    expect(css).toContain(".fit.m60 { background: var(--cp-plum-60); color: #fff; }");
+    expect(css).toContain(".fit.m45 { background: var(--cp-plum-45); color: var(--cp-ink); }");
+    expect(css).toContain(".fit.m0 { background: var(--cp-plum-pale); color: var(--cp-ink); }");
+  });
+
+  it("never fills with coral: the New pill and the German tag are peach with a coral line", () => {
+    expect(css).toContain(".tag.german { background: var(--cp-peach); border-color: var(--cp-coral); }");
+    expect(css).toMatch(/\.new-tag \{[^}]*background: var\(--cp-peach\)/);
+    expect(css).not.toMatch(/background(-color)?:\s*var\(--cp-coral\)/);
   });
 });

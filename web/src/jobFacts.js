@@ -15,11 +15,11 @@ export const NOT_SPECIFIED = "Not specified";
 export const LABELS = {
   seniority: "Seniority",
   education: "Education",
-  workMode: "On-site · Hybrid · Remote",
+  workMode: "Work mode",
   language: "Language",
   salary: "Salary",
 };
-const WORK_MODES = { on_site: "On-site", hybrid: "Hybrid", remote: "Remote" };
+export const WORK_MODES = { on_site: "On-site", hybrid: "Hybrid", remote: "Remote" };
 const CURRENCY_SIGNS = { USD: "$", EUR: "€", GBP: "£", CHF: "CHF " };
 const PERIODS = { year: "per year", month: "per month", hour: "per hour" };
 
@@ -57,10 +57,12 @@ export function workModeBox(d) {
   return { label: LABELS.workMode, value: mode || NOT_SPECIFIED, sub: null };
 }
 
-// Every posting is checked for German, so this box always has an answer.
+// Every posting is checked for German, so this box always has an answer. German required
+// is the one disqualifying fact, so it is the one box that gets colour (`warn`, a coral
+// edge; spec §4).
 export function languageBox(d) {
   if (d.german === "required") {
-    return { label: LABELS.language, value: d.german_basis === "inferred" ? "German" : "English + German", sub: null };
+    return { label: LABELS.language, value: d.german_basis === "inferred" ? "German" : "English + German", sub: null, warn: true };
   }
   if (d.german === "nice_to_have") return { label: LABELS.language, value: "English", sub: "German a plus" };
   return { label: LABELS.language, value: "English", sub: null };
@@ -74,6 +76,15 @@ export function salaryText(f) {
   const n = (x) => (k ? `${Math.round(x / 1000)}k` : x.toLocaleString("en-US"));
   return f.salary_max != null && f.salary_max !== f.salary_min
     ? `${sign}${n(f.salary_min)}–${n(f.salary_max)}` : `${sign}${n(f.salary_min)}`;
+}
+
+// The list row's salary (HIR-604): the same figure, from the shape list_jobs sends
+// (`salary: {min, max, currency, period}`), with the period only when it is not yearly.
+export function rowSalary(j) {
+  const s = j?.salary;
+  if (!s || s.min == null) return null;
+  const text = salaryText({ salary_min: s.min, salary_max: s.max, salary_currency: s.currency, salary_period: s.period });
+  return s.period && s.period !== "year" ? `${text} ${PERIODS[s.period] || s.period}` : text;
 }
 
 export function salaryBox(d) {
