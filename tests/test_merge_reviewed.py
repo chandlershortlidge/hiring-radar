@@ -322,9 +322,11 @@ def test_main_with_no_pr_for_the_branch_is_a_quiet_no(monkeypatch, capsys):
 # --- an undo PR merges with no reviewer only as a clean revert (HIR-597) --------------------
 
 
-def undo_pr(author=mr.BOT, labels=("undo",), commits=1, **kw):
+def undo_pr(author="chandlershortlidge", labels=("undo",), commits=1, title="Undo #12: Faster charts",
+            branch="undo/pr-12", **kw):
     p = pr(labels=labels, **kw)
-    p.update({"title": "Undo #12: Faster charts", "user": {"login": author}, "commits": commits})
+    p.update({"title": title, "user": {"login": author}, "commits": commits})
+    p["head"] = {**(p.get("head") or {}), "ref": branch}
     return p
 
 
@@ -340,9 +342,15 @@ def test_an_undo_whose_tree_differs_waits_for_the_reviewer():
     assert "review-passed" in reason and "clean revert" in reason
 
 
-def test_an_undo_a_person_opened_or_with_a_second_commit_waits_for_the_reviewer():
-    assert mr.decide(undo_pr(author="chandler"), CODE, clean_revert=True)[0] is False
+def test_an_undo_with_a_second_commit_or_the_wrong_title_or_branch_waits_for_the_reviewer():
     assert mr.decide(undo_pr(commits=2), CODE, clean_revert=True)[0] is False
+    assert mr.decide(undo_pr(title="Revert faster charts"), CODE, clean_revert=True)[0] is False
+    assert mr.decide(undo_pr(branch="undo/pr-13"), CODE, clean_revert=True)[0] is False
+
+
+def test_who_opened_the_undo_is_not_a_condition():
+    assert mr.decide(undo_pr(author=mr.BOT), CODE, clean_revert=True)[0] is True
+    assert mr.decide(undo_pr(author="chandlershortlidge"), CODE, clean_revert=True)[0] is True
 
 
 def test_an_undo_that_touches_a_rule_file_or_the_guide_still_stops_for_chandler():

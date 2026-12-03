@@ -39,11 +39,12 @@ and merges. A failed check of any other name is still a no. Required checks need
 second look here: one that is running or failed makes GitHub say `blocked`, not `unstable`.
 
 One PR merges with no `review-passed` at all (HIR-597): an undo. The "Undo a merge" job
-(undo-merge.yml) opens a PR labelled `undo` that reverts one merge. It merges here without
-a reviewer only when the bot opened it (`github-actions[bot]`), it is one commit, and its
-tree is byte-for-byte the tree of a fresh `git revert -m 1` of the merge it names, made on
-the same base — computed here, in this job, never trusted from the PR. A revert that needed
-a hand edit, or that a person opened, waits for `review-passed` like any other PR. Every
+(undo-merge.yml) opens a PR labelled `undo`, titled `Undo #N`, on the branch `undo/pr-N`,
+that reverts one merge. It merges here without a reviewer only when it is one commit and
+its tree is byte-for-byte the tree of a fresh `git revert -m 1` of the merge it names, made
+on the same base — computed here, in this job, never trusted from the PR. A revert that
+needed a hand edit waits for `review-passed` like any other PR. Who opened it is not
+checked: the job opens it with Chandler's token, and a person may open the same PR by hand. Every
 other stop above still applies: an undo whose revert touches a rule file or the labelling
 guide still waits for Chandler.
 
@@ -109,12 +110,17 @@ GREEN = ("success", "neutral", "skipped")
 
 
 def is_clean_undo(pr, clean_revert):
-    """Does this PR skip the reviewer as an undo (HIR-597)? Labelled `undo`, opened by the
-    bot, one commit, and `clean_revert` (its tree equals a fresh revert's; computed by the
-    job, see `_clean_revert`)."""
+    """Does this PR skip the reviewer as an undo (HIR-597)? Labelled `undo`, titled
+    `Undo #N`, on the branch `undo/pr-N`, one commit, and `clean_revert` (its tree equals a
+    fresh revert's; computed by the job, see `_clean_revert`). Who opened it is not a
+    condition: the "Undo a merge" job opens it with Chandler's token (a PR the workflow
+    token opens gets no checks GitHub will count — drill of 3 Dec 2026), and a person
+    could open the same PR by hand; the proof is the tree, which no one can fake."""
     labels = {lbl["name"] for lbl in pr.get("labels", [])}
+    m = UNDO_TITLE.match(pr.get("title") or "")
     return (UNDO in labels
-            and (pr.get("user") or {}).get("login") == BOT
+            and m is not None
+            and (pr.get("head") or {}).get("ref") == f"undo/pr-{m.group(1)}"
             and pr.get("commits", 1) == 1
             and bool(clean_revert))
 
@@ -264,9 +270,9 @@ def _clean_revert(repo, pr):
 
 
 def _undo_candidate(pr):
-    """Worth computing the revert for: labelled `undo`, bot-opened, not already passed."""
+    """Worth computing the revert for: labelled `undo`, titled `Undo #N`, not already passed."""
     labels = {lbl["name"] for lbl in pr.get("labels", [])}
-    return UNDO in labels and PASSED not in labels and (pr.get("user") or {}).get("login") == BOT
+    return UNDO in labels and PASSED not in labels and UNDO_TITLE.match(pr.get("title") or "") is not None
 
 
 def _fixes_only_now():

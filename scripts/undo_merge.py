@@ -16,9 +16,12 @@ Does, for pull request N:
 4. `git revert -m 1 --no-edit <merge sha>` on a new branch `undo/pr-N` from main. A
    conflict fails the job and names the files: the fix is a person's or a worker's, never
    a blind resolution here;
-5. push the branch and open a PR titled `Undo #N: <original title>` with the label `undo`.
-   The merger (scripts/merge_reviewed.py) merges it with no reviewer once the tests are
-   green, but only when the PR's tree is byte-for-byte what a clean revert produces.
+5. push the branch and open a PR titled `Undo #N: <original title>` with the label `undo`,
+   both with Chandler's token (UNDO_PR_TOKEN), so the checks and the merger fire as for any
+   PR. The merger (scripts/merge_reviewed.py) merges it with no reviewer once the tests are
+   green, but only when the PR's tree is byte-for-byte what a clean revert produces;
+6. wait for the checks and, when another merge landed on main meanwhile, redo the revert on
+   the new main (up to three times).
 
 Does NOT: merge anything, deploy, touch stored data, or restore a backup.
 
@@ -106,16 +109,6 @@ def checks_finished(check_runs):
     """True once every required check has a completed run on the commit."""
     done = {c["name"] for c in check_runs.get("check_runs", []) if c.get("status") == "completed"}
     return all(name in done for name in REQUIRED_CHECKS)
-
-
-def approve_waiting_runs(repo, branch, get, post):
-    """Approve every workflow run on `branch` that sits in 'action_required' (waiting for a
-    person to approve it). Returns the run ids approved."""
-    runs = get(f"repos/{repo}/actions/runs?branch={branch}&status=action_required&per_page=20")
-    ids = [r["id"] for r in runs.get("workflow_runs", [])]
-    for rid in ids:
-        post(f"repos/{repo}/actions/runs/{rid}/approve")
-    return ids
 
 
 def wait_for_checks(fetch, sleep=time.sleep, limit=CHECKS_WAIT_S, poll=CHECKS_POLL_S):
@@ -221,18 +214,12 @@ def main(argv=None):
                              "-f", f"head={branch}", "-f", f"title={undo_title(n, title)}", "-f", f"body={body}"))
     num = created["number"]
     _gh("api", "-X", "POST", f"repos/{args.repo}/issues/{num}/labels", "-f", f"labels[]={UNDO_LABEL}")
-    # A PR opened with the workflow's token fires no events at all (GitHub's rule for its
-    # token): no CI, no rules gate, and nothing for the merger to listen to. So this job
-    # starts every required check on the branch by hand, waits for them, then starts the
-    # merger with the PR number (the drill of 3 Dec 2026 showed the listening never fires).
-    _gh("workflow", "run", "ci.yml", "--repo", args.repo, "--ref", branch)
-    _gh("workflow", "run", "rules-gate.yml", "--repo", args.repo, "--ref", branch, "-f", f"pr={num}")
-    # GitHub may still queue a run for the bot's PR that waits for a person's approval; while
-    # it waits, the PR shows a pending check and cannot merge. Approve it (same drill).
-    time.sleep(20)
-    approve_waiting_runs(args.repo, branch, lambda path: json.loads(_gh("api", path)),
-                         lambda path: _gh("api", "-X", "POST", path))
-    print(f"opened #{num} ({undo_title(n, title)}) with label '{UNDO_LABEL}'; checks started on {branch}")
+    # The push and the PR were made with Chandler's token (undo-merge.yml), so GitHub treats
+    # this as an ordinary PR: the tests and the rules gate start on their own and the merger
+    # listens for them. (With the workflow's own token nothing fires and GitHub counts no
+    # check on the PR, however green — the drill of 3 Dec 2026.) The job now only waits, and
+    # starts the merger once more by hand as a belt and braces.
+    print(f"opened #{num} ({undo_title(n, title)}) with label '{UNDO_LABEL}' on {branch}")
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
             fh.write(f"undo_pr={num}\n")
@@ -261,11 +248,7 @@ def main(argv=None):
         _run("git", "fetch", "-q", "origin", "main")
         if not revert_onto_main(n, sha, branch):
             return 4
-        _gh("workflow", "run", "ci.yml", "--repo", args.repo, "--ref", branch)
-        _gh("workflow", "run", "rules-gate.yml", "--repo", args.repo, "--ref", branch, "-f", f"pr={num}")
-        time.sleep(20)
-        approve_waiting_runs(args.repo, branch, lambda path: json.loads(_gh("api", path)),
-                             lambda path: _gh("api", "-X", "POST", path))
+        # The force-push with Chandler's token is a `synchronize` event: the checks rerun.
     return 0
 
 

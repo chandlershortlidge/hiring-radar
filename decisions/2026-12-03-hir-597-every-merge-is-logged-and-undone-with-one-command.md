@@ -6,8 +6,8 @@ same eight facts (when, what, ticket, PR, rules touched, migration touched, site
 rolled back, the backup taken just before, the undo command). The tag is the source of
 truth; a Linear failure fails the run loudly after the tag is pushed. A GitHub job "Undo a
 merge" reverts one merge on a branch and opens a PR labelled `undo`; the merger merges it
-with no reviewer once the tests are green, **only** when the bot opened it, it is one
-commit, and its tree is byte-for-byte what a fresh `git revert -m 1` produces — the merger
+with no reviewer once the tests are green, **only** when it is titled `Undo #N` on the
+branch `undo/pr-N`, it is one commit, and its tree is byte-for-byte what a fresh `git revert -m 1` produces — the merger
 computes that revert itself. It refuses a merge that changed a migration unless started
 with `allow_migrations=true`, naming the backup to restore first.
 
@@ -27,3 +27,11 @@ History before this landed is not back-filled.
 `scripts/merge_log.py`, remove the "Log the merges" step from `site-watch.yml`, the
 `backup` output from `deploy.yml`, and the `undo` branch of `decide()` in
 `scripts/merge_reviewed.py`. The tags already pushed can stay.
+
+**Amended the same day, after the drill:** the job opens the undo PR with Chandler's own
+token (repository secret `UNDO_PR_TOKEN`), not the workflow's built-in one. A PR opened with
+the built-in token fires no events, and GitHub counts none of the checks on it toward the
+branch rules — the drill's undo sat green and unmergeable four times. So who opened the PR
+is no longer a condition for the merger (it is Chandler's account either way); the proof
+stays the tree. The token expires 3 Dec 2027; a run without it fails with a message saying
+what to add.
