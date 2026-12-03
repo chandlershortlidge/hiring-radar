@@ -139,6 +139,44 @@ def _gh(*args):
     return _run("gh", *args).stdout
 
 
+def revert_onto_main(n, sha, branch):
+    """One fresh revert commit of merge `sha` on top of origin/main, force-pushed to `branch`.
+    False (with the conflict named) when the revert does not apply cleanly."""
+    _run("git", "checkout", "-q", "-B", branch, "origin/main")
+    rev = _run("git", "revert", "-m", "1", "--no-edit", sha, check=False)
+    if rev.returncode != 0:
+        conflicted = _run("git", "diff", "--name-only", "--diff-filter=U").stdout.split()
+        _run("git", "revert", "--abort", check=False)
+        print(f"::error::the revert of #{n} does not apply cleanly to main; files in conflict: "
+              f"{', '.join(conflicted) or '(none listed)'}. A person or a worker resolves it on a branch "
+              "of their own; this job changes nothing.")
+        return False
+    _run("git", "push", "-q", "-f", "origin", f"HEAD:refs/heads/{branch}")
+    return True
+
+
+ATTEMPTS = 3          # revert, check, merge: redone when main moved meanwhile
+MERGE_WAIT_S = 5 * 60
+MERGE_POLL_S = 20
+
+
+def watch_pr(fetch, sleep=time.sleep, limit=MERGE_WAIT_S, poll=MERGE_POLL_S):
+    """After the merger was started: 'merged', or the PR's mergeable_state once it settles
+    ('behind' = main moved; 'blocked' = a check or rule says no), or 'unknown' at the limit."""
+    waited = 0
+    while True:
+        pr = fetch()
+        if pr.get("merged"):
+            return "merged"
+        state = pr.get("mergeable_state")
+        if state == "behind":
+            return "behind"
+        if waited >= limit:
+            return state or "unknown"
+        sleep(poll)
+        waited += poll
+
+
 def tag_facts_for(pr):
     out = _run("git", "tag", "-l", "--format=%(contents)", f"{TAG_PREFIX}{pr}").stdout
     return parse_tag_message(out) if out.strip() else {}
@@ -172,16 +210,8 @@ def main(argv=None):
     branch = f"{BRANCH_PREFIX}{n}"
     _run("git", "config", "user.name", BOT_NAME)
     _run("git", "config", "user.email", BOT_EMAIL)
-    _run("git", "checkout", "-q", "-B", branch, "origin/main")
-    rev = _run("git", "revert", "-m", "1", "--no-edit", sha, check=False)
-    if rev.returncode != 0:
-        conflicted = _run("git", "diff", "--name-only", "--diff-filter=U").stdout.split()
-        _run("git", "revert", "--abort", check=False)
-        print(f"::error::the revert of #{n} does not apply cleanly to main; files in conflict: "
-              f"{', '.join(conflicted) or '(none listed)'}. A person or a worker resolves it on a branch "
-              "of their own; this job changes nothing.")
+    if not revert_onto_main(n, sha, branch):
         return 4
-    _run("git", "push", "-q", "-f", "origin", f"HEAD:refs/heads/{branch}")
 
     body = pr_body(n, facts, args.actor, args.reason, args.allow_migrations)
     # The label is created once if the repository does not have it yet; a 422 means it exists.
@@ -206,14 +236,36 @@ def main(argv=None):
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
             fh.write(f"undo_pr={num}\n")
-    head = _run("git", "rev-parse", "HEAD").stdout.strip()
-    done = wait_for_checks(lambda: json.loads(_gh("api", f"repos/{args.repo}/commits/{head}/check-runs")))
-    if not done:
-        print(f"::warning::the required checks on {branch} did not all finish in {CHECKS_WAIT_S // 60} minutes; "
-              f"start the merger by hand once they do: gh workflow run merge-reviewed.yml -f pr={num}")
-        return 0
-    _gh("workflow", "run", "merge-reviewed.yml", "--repo", args.repo, "--ref", "main", "-f", f"pr={num}")
-    print(f"required checks finished; merger started for #{num}")
+    by_hand = f"gh workflow run merge-reviewed.yml -f pr={num}"
+    for attempt in range(1, ATTEMPTS + 1):
+        checks_path = f"repos/{args.repo}/commits/{_run('git', 'rev-parse', 'HEAD').stdout.strip()}/check-runs"
+        done = wait_for_checks(lambda p=checks_path: json.loads(_gh("api", p)))
+        if not done:
+            print(f"::warning::the required checks on {branch} did not all finish in {CHECKS_WAIT_S // 60} "
+                  f"minutes; start the merger by hand once they do: {by_hand}")
+            return 0
+        _gh("workflow", "run", "merge-reviewed.yml", "--repo", args.repo, "--ref", "main", "-f", f"pr={num}")
+        print(f"required checks finished; merger started for #{num} (attempt {attempt})")
+        outcome = watch_pr(lambda: json.loads(_gh("api", f"repos/{args.repo}/pulls/{num}")))
+        if outcome == "merged":
+            print(f"#{num} merged: the undo of #{n} is on main and deploys now")
+            return 0
+        if outcome != "behind" or attempt == ATTEMPTS:
+            print(f"::warning::#{num} is '{outcome}' and not merged; the merger's run says why. "
+                  f"Once it is fixed: {by_hand}")
+            return 0
+        # Another merge landed on main while the checks ran, and main requires branches to be
+        # up to date. Redo the revert on the new main (one fresh commit, so the merger's
+        # clean-revert check still holds) and run the checks again.
+        print(f"#{num} fell behind main; redoing the revert on the new main (attempt {attempt + 1})")
+        _run("git", "fetch", "-q", "origin", "main")
+        if not revert_onto_main(n, sha, branch):
+            return 4
+        _gh("workflow", "run", "ci.yml", "--repo", args.repo, "--ref", branch)
+        _gh("workflow", "run", "rules-gate.yml", "--repo", args.repo, "--ref", branch, "-f", f"pr={num}")
+        time.sleep(20)
+        approve_waiting_runs(args.repo, branch, lambda path: json.loads(_gh("api", path)),
+                             lambda path: _gh("api", "-X", "POST", path))
     return 0
 
 

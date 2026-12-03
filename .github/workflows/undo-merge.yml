@@ -51,7 +51,7 @@ jobs:
   undo:
     name: Revert and open the undo PR
     runs-on: ubuntu-latest
-    timeout-minutes: 35 # opens the PR in a minute, then waits up to 20 for its checks
+    timeout-minutes: 90 # opens the PR in a minute, then waits for its checks; redone up to three times when main moves
     steps:
       - uses: actions/checkout@v4
         with:

@@ -125,3 +125,17 @@ def test_approve_waiting_runs_approves_each_held_run():
                                   posted.append)
     assert ids == [1, 2]
     assert posted == ["repos/o/r/actions/runs/1/approve", "repos/o/r/actions/runs/2/approve"]
+
+
+def test_watch_pr_reports_merged_behind_or_the_settled_state():
+    assert um.watch_pr(lambda: {"merged": True}, sleep=lambda s: None) == "merged"
+    assert um.watch_pr(lambda: {"merged": False, "mergeable_state": "behind"}, sleep=lambda s: None) == "behind"
+    slept = []
+    assert um.watch_pr(lambda: {"merged": False, "mergeable_state": "blocked"},
+                       sleep=slept.append, limit=40, poll=20) == "blocked"
+    assert slept == [20, 20]
+
+
+def test_undo_job_redoes_the_revert_when_main_moved():
+    script = (ROOT / "scripts" / "undo_merge.py").read_text()
+    assert "fell behind main" in script and "ATTEMPTS = 3" in script
