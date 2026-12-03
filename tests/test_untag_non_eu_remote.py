@@ -192,3 +192,40 @@ def test_stored_two_part_locations_tied_to_a_non_eu_country_lose_the_tag(conn):
     assert _places(conn, us) == set() and _city(conn, us) is None
     assert _places(conn, canada) == set()
     assert _places(conn, kept) == {"Remote (EU)"}
+
+
+# --- HIR-589: the removal is kept, and named jobs can be taken out too ------------------
+
+def _removed(conn, job):
+    return {r[0] for r in conn.execute("SELECT place FROM job_place_removed WHERE job_id = ?", (job,))}
+
+
+def test_untag_records_each_removal_so_a_sighting_cannot_undo_it(conn):
+    from app.ingest import _add_places
+    from app.sources import Posting
+    fullstack = _add_job(conn, FULLSTACK, "Geldern; Remote (Germany)")
+    script.untag(conn, commit=True, when=NOW)
+    assert _places(conn, fullstack) == set() and _removed(conn, fullstack) == {"Remote (EU)"}
+    _add_places(conn, fullstack, Posting("jsearch", "x", "", "Acme", "AI Engineer", "Remote, Europe", "jd"))
+    assert _places(conn, fullstack) == set()
+
+
+def test_named_jobs_lose_the_tag_whatever_the_rule_says(conn):
+    """3071 Air Apps (onsite in Lisbon) and 3076 (a German freelance project) read as
+    Remote (EU) by today's rule; a person named them."""
+    lisbon = _add_job(conn, "AI Engineer", "Remote (Europe)", text="Fully onsite position, based at our office in Lisbon.")
+    london = _add_job(conn, "AI Engineer", "Remote (Europe)")
+    conn.execute("INSERT INTO job_place (job_id, place) VALUES (?, 'London')", (london,))
+    kept = _add_job(conn, "AI Engineer", "Remote (Germany)")
+    gone = _add_job(conn, "AI Engineer", "Berlin", city="Berlin")       # no Remote (EU) place today
+    conn.commit()
+
+    dry = script.untag(conn, ids=[lisbon, london, gone, 99999])
+    assert {c["id"]: c["why"] for c in dry["fixed"]} == {lisbon: script.HAND, london: script.HAND, gone: script.HAND}
+    assert _places(conn, lisbon) == {"Remote (EU)"} and _removed(conn, lisbon) == set()   # rolled back
+
+    script.untag(conn, commit=True, ids=[lisbon, london, gone], when=NOW)
+    assert _places(conn, lisbon) == set() and _city(conn, lisbon) is None
+    assert _places(conn, london) == {"London"} and _city(conn, london) == "London"
+    assert _places(conn, gone) == {"Berlin"} and _removed(conn, gone) == {"Remote (EU)"}
+    assert _places(conn, kept) == {"Remote (EU)"} and _removed(conn, kept) == set()
