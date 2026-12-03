@@ -15,6 +15,12 @@ before any git command. Each worker sets `worker/HIR-n` and each reviewer
 
 ## 1. Pick
 
+**First, are the agents paused?** (HIR-608, AGENTS.md "Pausing the agents".) Before
+anything else, `list_issues` on team Hiring-radar for an open issue titled exactly
+**AGENTS PAUSED** (any state but Done or Cancelled). If one exists, the run's whole output
+is "Agents are paused (AGENTS PAUSED is open); nothing started" and you stop: no worker,
+no reviewer, no label. Chandler closes the issue to resume.
+
 **You are probably not the only orchestrator running** (HIR-124). Another session on
 another ticket list sees none of your workers, and you see none of its. Everything in this
 step reads shared state — Linear's issue status and the open pull requests — because that

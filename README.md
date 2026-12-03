@@ -464,5 +464,3 @@ do.
 Working in this repo (person or agent)? Read [AGENTS.md](AGENTS.md) first.
 
 MIT licensed.
-
-Undo drill, 3 Dec 2026: this line exists to be reverted by the "Undo a merge" job.
