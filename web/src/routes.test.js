@@ -70,6 +70,19 @@ describe("the address bar says which market you are looking at (HIR-188)", () =>
     expect(parsePath("/berlin/ai-engineer/jobs/7/more")).toEqual(HOME);
   });
 
+  it("reads a city's Market tab, with or without a family, and writes it back (HIR-605)", () => {
+    for (const p of ["/berlin/market", "/berlin/ai-engineer/market"]) {
+      expect(parsePath(p)).toMatchObject({ view: "city", place: "berlin", tab: "market" });
+      expect(pathFor(parsePath(p))).toBe(p);
+    }
+    expect(parsePath("/berlin").tab).toBeNull();
+    expect(parsePath("/berlin/market/ai-engineer")).toEqual(HOME);
+  });
+
+  it("stays on the Market tab when the job family changes", () => {
+    expect(pathFor(withFamily(parsePath("/berlin/market"), "research"))).toBe("/berlin/research/market");
+  });
+
   it("sends an unknown path to the home view rather than erroring", () => {
     expect(parsePath("/atlantis")).toEqual(HOME);
     expect(parsePath("/berlin/ai-engineer/extra")).toEqual(HOME);

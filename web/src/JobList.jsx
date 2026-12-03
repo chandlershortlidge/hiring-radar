@@ -43,12 +43,13 @@ const FIT_MAX = 200;
 
 export default function JobList({ filters, setFilters, profile, taxonomy, demand = null, refreshKey, onOpenPage,
   taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, market = null, connect = null,
-  defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose }) {
+  defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, skillChips = true, sortPick = null, onSortPick }) {
   // Best match is where the list opens with a profile, Newest without one (spec §8). A sort
   // the visitor picked is kept; only the default follows the profile.
-  const [sort, setSortState] = useState(() => (profile ? MATCH : "newest"));
-  const chosen = useRef(false);
-  const setSort = (s) => { chosen.current = true; setSortState(s); };
+  const [sort, setSortState] = useState(() => sortPick || (profile ? MATCH : "newest"));
+  // The page remembers the pick, so it survives a visit to the Market tab (HIR-605).
+  const chosen = useRef(Boolean(sortPick));
+  const setSort = (s) => { chosen.current = true; setSortState(s); onSortPick?.(s); };
   useEffect(() => {
     if (sort === MATCH && !profile) setSortState("newest");
     else if (profile && !chosen.current) setSortState(MATCH);
@@ -73,7 +74,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const [picked, setPicked] = useState(null);
   const [cursor, setCursor] = useState(null);   // the row j / k has reached, by job id
 
-  useEffect(() => { const t = setTimeout(() => setFilters((f) => ({ ...f, query: q })), 250); return () => clearTimeout(t); }, [q, setFilters]);
+  useEffect(() => { const t = setTimeout(() => setFilters((f) => (f.query === q ? f : { ...f, query: q })), 250); return () => clearTimeout(t); }, [q, setFilters]);
 
   const byMatch = sort === MATCH && Boolean(profile);
 
@@ -179,10 +180,11 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             <Star />Saved · {savedIds.length}
           </button>
           {!savedOn && chips.map(chipFor)}
-          {!savedOn && filters.skillIds.length > 0 && <span className="muted" style={{ fontSize: 12.5 }}>Requires</span>}
+          {!savedOn && skillChips && filters.skillIds.length > 0 && <span className="muted" style={{ fontSize: 12.5 }}>Requires</span>}
           {savedOn && <span className="muted" style={{ fontSize: 13 }}>in the current sort · a saved job that closed stays listed</span>}
           {!savedOn && <>
-            {filters.skillIds.map((id) => (
+            {/* on a city page the strip above the list holds these chips (HIR-605) */}
+            {skillChips && filters.skillIds.map((id) => (
               <span key={id} className="chip-filter">{taxonomy[id] || id}
                 <button type="button" aria-label={`Remove ${taxonomy[id] || id} from the skill filter`}
                   onClick={() => setFilters((f) => ({ ...f, skillIds: f.skillIds.filter((x) => x !== id) }))}><X size={12} /></button>

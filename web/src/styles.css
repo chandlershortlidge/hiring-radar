@@ -78,27 +78,34 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--butt
 /* layout */
 .main { max-width: 1200px; margin: 0 auto; padding: 16px 24px 48px; display: flex; flex-direction: column; gap: 16px; }
 .card { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
-/* a city page (HIR-604): the chart and what hangs under it above, the jobs — the list
-   beside the opened job's pane — below, full width. The chart no longer stays in view
-   beside the jobs (HIR-345): the pane does that now, inside the jobs card. */
-.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.main.split { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+/* the tabs under the query, and the Jobs tab's strip (HIR-605) */
+.tabs { background: var(--paper); border-bottom: 1px solid var(--cp-line); }
+.tabs-in { max-width: 1200px; margin: 0 auto; padding: 0 24px; display: flex; gap: 24px; overflow-x: auto; }
+.tabs a { display: inline-flex; align-items: center; min-height: 44px; border-bottom: 3px solid transparent; color: var(--cp-muted); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.tabs a:hover { color: var(--cp-ink); }
+.tabs a[aria-current="page"] { border-bottom-color: var(--cp-plum); color: var(--cp-plum); font-weight: 600; }
+.strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 16px; background: var(--cp-plum-pale); border-radius: 8px; color: var(--cp-ink); font-size: 13.5px; }
+.strip-go { font-weight: 600; color: var(--cp-plum); white-space: nowrap; }
+.sel-skill { display: inline-flex; align-items: center; gap: 8px; }
 .below:empty { display: none; }
-/* The chart's scale beside a jobs column had no room for five markers (HIR-393), so every
-   second one is hidden at this width. The chart is full width since HIR-604 and HIR-605
-   replaces it; its look is left exactly as it was until then. */
-@media (min-width: 1100px) {
-  .main.split .bars-head .axis span:nth-child(even) { display: none; }
-}
-/* Stacked on a narrow screen, the order is the one it always was: chart, what's rising,
-   related skills, jobs. Both stacks' cards join the page's own column so "What's rising"
-   can sit between them. */
+/* the Market tab: the chart beside a column that stays in view (spec §9) */
+.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.market-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.market-head .chart-h { padding-top: 8px; }
+.market-filters { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.sel-band { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 16px; background: var(--cp-plum); border-radius: 8px; color: #fff; }
+.sel-band .chip-filter { background: var(--cp-plum-pale); color: var(--cp-ink); }
+.sel-band .chip-filter button { color: var(--cp-ink); }
+.sel-go { min-height: 44px; margin-left: auto; padding: 0 16px; border: 0; border-radius: 6px; background: var(--paper); color: var(--cp-plum); font-weight: 600; }
+.market-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+.market-side { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+.main.market .fill { background: var(--cp-plum); }
+.main.market .fill.gap { background: var(--cp-plum-45); }
+.main.market .fill.dimmed { background: var(--bar-dim); }
+.link-btn { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--cp-plum); text-align: left; text-decoration: underline; }
 @media (max-width: 1099px) {
-  .main.split > .stack { display: contents; }
-  .main.split > .lead > * { order: 3; }
-  .main.split > .lead > :first-child { order: 1; }
-  .main.split > .side > .below { order: 2; }
-  .main.split > .side > :first-child { order: 4; }
+  .market-grid { grid-template-columns: minmax(0, 1fr); }
+  .market-side { position: static; max-height: none; }
 }
 .chart { padding: 22px; display: flex; flex-direction: column; gap: 16px; }
 .chart-h { margin: 0; font-size: 21px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
@@ -452,18 +459,6 @@ select.sel { padding-right: 28px; }
 .connect-url code { font: 13px var(--mono); overflow-wrap: anywhere; }
 .jobs > .mcp { border-radius: 7px 7px 0 0; }
 
-/* a city page with a profile: one small line in the chart card, under the find box, naming
-   the biggest gaps (HIR-411). Its text is the size of the legend under the chart. A chip is
-   a button: small to look at, with a 44px-tall area to press, which the chip's own margin
-   makes room for so two wrapped lines of chips never overlap. */
-.gaps { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: 44px; margin-top: -8px; font-size: 12.5px; color: var(--ink-2); }
-.gap-chip { position: relative; display: inline-flex; align-items: center; gap: 5px; margin: 9px 0; padding: 4px 9px; border: 0; border-radius: 6px; background: var(--plum-tint); color: var(--ink); font-size: 12.5px; line-height: 18px; white-space: nowrap; }
-.gap-chip::before { content: ""; position: absolute; inset: -9px 0; }
-.gap-chip:hover { box-shadow: inset 0 0 0 1px var(--plum); }
-.gap-chip[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--plum); font-weight: 600; }
-.gap-chip .mono { font-size: 12px; }
-.gaps-count { margin-left: 4px; }
-
 /* query bar: the band that says which market you are looking at (HIR-188) */
 .qbar { background: var(--paper); border-bottom: 1px solid var(--line); }
 .qbar-in { max-width: 1200px; margin: 0 auto; padding: 12px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
@@ -583,6 +578,8 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .cmp-head, .cmp-row { grid-template-columns: 96px repeat(var(--cols, 2), minmax(0,1fr)); gap: 8px; }
   .cmp-row .cb b { font-size: 11px; } .cmp-row .cb span { display: none; }
   .qbar-in { padding: 12px 16px; }
+  .tabs-in { padding: 0 16px; }
+  .strip { gap: 4px 8px; padding: 10px 12px; }
   .qb { width: 100%; gap: 8px; }
   .qb-in { display: none; }
   .qb > .picker, .qb .qb-btn, .qb .qb-add, .qb .token { width: 100%; }
@@ -594,8 +591,6 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .hero { background-image: url(/hero-sm.webp); }
   .hero-in { min-height: max(420px, calc(100svh - 220px)); padding: 40px 16px; gap: 24px; } .hero h1 { font-size: 30px; }
   .mcp { padding: 12px 16px; }
-  /* the gaps line's count drops under the chips here; keep it clear of the bars */
-  .gaps { padding-bottom: 8px; } .gaps-count { margin-left: 0; }
   /* a market takes two lines: the city and its open jobs, then its three skills */
   .market-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; padding: 12px 16px; }
   .mk-city { grid-column: 1 / 3; } .mk-open { grid-column: 3; justify-self: end; }

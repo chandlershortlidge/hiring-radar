@@ -68,14 +68,20 @@ async function openBusiestCity(page) {
   await expect(page.locator(".hero .picker .qb-btn").first()).toBeVisible();
   await page.getByRole("button", { name: "View jobs →" }).click();
   await expect(page).not.toHaveURL(/\/$/);
-  await expectChartAndJobs(page);
+  await expectJobs(page);
 }
 
-async function expectChartAndJobs(page) {
-  await expect(page.locator("section.chart")).toBeVisible(); // its visible heading went in HIR-477
-  await expect(page.locator(".chart .bars")).toBeVisible();
-  await expect(page.locator(".chart .bars-head")).toBeVisible(); // drawn only when there are jobs
+// A city page opens on its jobs; the chart is on the Market tab (HIR-605).
+async function expectJobs(page) {
+  await expect(page.locator(".tabs a[aria-current=page]")).toHaveText("Jobs");
+  await expect(page.locator(".strip")).toBeVisible();
   await expect(page.locator(".jobs .row").first()).toBeVisible();
+}
+
+async function openMarket(page) {
+  await page.locator(".tabs").getByRole("link", { name: "Market", exact: true }).click();
+  await expect(page).toHaveURL(/\/market$/);
+  await expect(page.locator(".chart .bars-head")).toBeVisible(); // drawn only when there are jobs
 }
 
 test("home loads; pick a city and a job type; chart and job list have data", async ({ page, problems }) => {
@@ -104,17 +110,30 @@ test("home loads; pick a city and a job type; chart and job list have data", asy
   const slug = new URL(page.url()).pathname.split("/")[1];
   await expect(page.locator(".card.jobs")).toBeInViewport();
 
-  // On the city page the family picker is a move: back to every role, the address and the
-  // chart follow, and the chart and job list have data.
+  // On the city page the family picker is a move: back to every role, the address
+  // follows, and the strip, the job list and the Market chart have data.
   const wait = page.waitForResponse((r) => r.url().includes("/api/skills") && !r.url().includes("family="));
   await page.locator("#qb-family").selectOption("");
   expect((await wait).status()).toBe(200);
   await expect(page).toHaveURL(new RegExp(`/${slug}$`));
-  await expectChartAndJobs(page);
+  await expectJobs(page);
+  await openMarket(page);
+});
+
+test("the Market tab: select two bars, then show their jobs", async ({ page, problems }) => {
+  await openBusiestCity(page);
+  await openMarket(page);
+  await page.locator(".chart .bar-row").nth(0).click();
+  await page.locator(".chart .bar-row").nth(1).click();
+  await expect(page.locator(".sel-band .chip-filter")).toHaveCount(2);
+  await page.locator(".sel-band .sel-go").click();
+  await expect(page).not.toHaveURL(/\/market$/);
+  await expect(page.locator(".strip .chip-filter")).toHaveCount(2);
 });
 
 test("each filter reaches the server and the page redraws", async ({ page, problems }) => {
   await openBusiestCity(page);
+  await openMarket(page);
   const filters = [
     // The filters are a row of pills (HIR-285). "Required only" is on by default, so a
     // click turns it off; seniority is a small menu, closed again with Escape so it does
