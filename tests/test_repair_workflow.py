@@ -1,0 +1,240 @@
+"""Tests for the stored-job repair workflow (HIR-574): deploy/repair-on-vm.sh, which runs on
+the server, scripts/repair_guard.py, which checks the request first, and
+scripts/repair_report.py, which posts the result. Nothing leaves the machine: the server
+script runs against a temporary database, with fakes for the bucket listing and the backup.
+"""
+
+import os
+import sqlite3
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+ON_VM = ROOT / "deploy" / "repair-on-vm.sh"
+WORKFLOW = ROOT / ".github" / "workflows" / "repair.yml"
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import repair_guard  # noqa: E402
+import repair_report  # noqa: E402
+
+# A repair in the shape of the real ones: dry run by default, --apply to write.
+RETAG = '''
+import argparse, os, sqlite3
+ap = argparse.ArgumentParser(); ap.add_argument("--apply", action="store_true")
+a = ap.parse_args()
+c = sqlite3.connect(os.environ["HIRING_RADAR_DB"])
+rows = c.execute("SELECT id FROM job WHERE city = 'Remote (EU)'").fetchall()
+for (i,) in rows:
+    print(("retag" if a.apply else "would retag"), "job", i)
+if a.apply:
+    c.execute("UPDATE job SET city = 'Berlin' WHERE city = 'Remote (EU)'"); c.commit()
+'''
+# Deletes through a query the text check cannot see: only the trial on a copy catches it.
+SNEAKY_DELETE = '''
+import argparse, os, sqlite3
+ap = argparse.ArgumentParser(); ap.add_argument("--apply", action="store_true")
+a = ap.parse_args()
+c = sqlite3.connect(os.environ["HIRING_RADAR_DB"])
+if a.apply:
+    c.execute("DELETE " + "FROM " + "job WHERE id = 1"); c.commit()
+'''
+
+
+def iso(dt: datetime) -> str:
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@pytest.fixture
+def server(tmp_path):
+    app = tmp_path / "app"
+    (app / "scripts").mkdir(parents=True)
+    (app / "scripts" / "retag.py").write_text(RETAG)
+    (app / "scripts" / "sneaky.py").write_text(SNEAKY_DELETE)
+    db = tmp_path / "live.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE job (id INTEGER PRIMARY KEY, city TEXT)")
+    c.executemany("INSERT INTO job VALUES (?, ?)", [(1, "Remote (EU)"), (2, "Berlin"), (3, "Remote (EU)")])
+    c.commit()
+    c.close()
+    marker = tmp_path / "last-backup-ok"
+    marker.write_text(iso(datetime.now(timezone.utc) - timedelta(hours=8)) + "\n")
+    # The bucket listing: prints a backup for whatever date it is asked about.
+    ls = tmp_path / "fake-ls"
+    ls.write_text('#!/usr/bin/env bash\necho "${1%\\*}023000Z.db.gz"\n')
+    ls.chmod(0o755)
+    # The backup: records that it ran and moves the marker, as backup.sh does.
+    backup = tmp_path / "fake-backup"
+    backup.write_text(f'#!/usr/bin/env bash\necho ran >> "{tmp_path}/backups"\n'
+                      f'date -u +%Y-%m-%dT%H:%M:%SZ > "{marker}"\nsleep 1\n')
+    backup.chmod(0o755)
+    env = {**os.environ, "REPAIR_APP": str(app), "REPAIR_DB": str(db), "REPAIR_MARKER": str(marker),
+           "REPAIR_ENVFILE": str(tmp_path / "no-env"), "REPAIR_PY": sys.executable, "REPAIR_OWNER": "",
+           "REPAIR_LS_CMD": str(ls), "REPAIR_BACKUP_CMD": str(backup), "REPAIR_BUCKET": "gs://b"}
+    return {"tmp": tmp_path, "app": app, "db": db, "marker": marker, "env": env}
+
+
+def blob(path: Path) -> str:
+    return subprocess.run(["git", "hash-object", "--no-filters", str(path)], capture_output=True,
+                          text=True, check=True).stdout.strip()
+
+
+def run(server, script="retag.py", mode="dry", sha=None):
+    sha = sha or blob(server["app"] / "scripts" / script)
+    return subprocess.run(["bash", str(ON_VM), script, mode, sha], env=server["env"],
+                          capture_output=True, text=True)
+
+
+def cities(db: Path) -> dict:
+    return dict(sqlite3.connect(db).execute("SELECT id, city FROM job"))
+
+
+def backups_taken(server) -> int:
+    f = server["tmp"] / "backups"
+    return len(f.read_text().splitlines()) if f.exists() else 0
+
+
+LIVE = {1: "Remote (EU)", 2: "Berlin", 3: "Remote (EU)"}
+
+
+def test_dry_run_lists_the_change_and_leaves_the_live_database_alone(server):
+    r = run(server, mode="dry")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "would retag job 1" in r.stdout and "would retag job 3" in r.stdout
+    assert "trial ok: 3 jobs before, 3 after" in r.stdout
+    assert cities(server["db"]) == LIVE
+    assert backups_taken(server) == 0
+
+
+def test_apply_takes_a_fresh_backup_then_changes_the_live_database(server):
+    r = run(server, mode="apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert backups_taken(server) == 1
+    assert cities(server["db"]) == {1: "Berlin", 2: "Berlin", 3: "Berlin"}
+    assert "RESULT: applied; jobs before 3, after 3" in r.stdout
+
+
+def test_no_backup_marker_stops_before_anything_runs(server):
+    server["marker"].unlink()
+    r = run(server, mode="apply")
+    assert r.returncode == 3
+    assert "would retag" not in r.stdout
+    assert cities(server["db"]) == LIVE and backups_taken(server) == 0
+
+
+def test_a_backup_older_than_last_night_stops(server):
+    server["marker"].write_text(iso(datetime.now(timezone.utc) - timedelta(hours=40)) + "\n")
+    r = run(server, mode="apply")
+    assert r.returncode == 3
+    assert "40 hours ago" in r.stdout
+    assert cities(server["db"]) == LIVE
+
+
+def test_a_marker_without_the_backup_in_the_bucket_stops(server):
+    empty = server["tmp"] / "empty-ls"
+    empty.write_text("#!/usr/bin/env bash\nexit 1\n")
+    empty.chmod(0o755)
+    server["env"]["REPAIR_LS_CMD"] = str(empty)
+    r = run(server, mode="apply")
+    assert r.returncode == 3
+    assert "bucket has no backup" in r.stdout
+    assert cities(server["db"]) == LIVE
+
+
+def test_a_script_that_deletes_jobs_is_refused_after_the_trial_on_a_copy(server):
+    r = run(server, script="sneaky.py", mode="apply")
+    assert r.returncode == 4
+    assert "it deletes jobs" in r.stdout
+    assert cities(server["db"]) == LIVE      # job 1 is still there
+    assert backups_taken(server) == 0        # refused before the live steps began
+
+
+def test_an_older_copy_of_the_script_on_the_server_stops(server):
+    r = run(server, mode="apply", sha="0" * 40)
+    assert r.returncode == 5
+    assert cities(server["db"]) == LIVE
+
+
+@pytest.mark.parametrize("args", [("../x.py", "dry", "a" * 40), ("retag.py", "now", "a" * 40),
+                                  ("retag.py", "dry", "abc"), ("missing.py", "dry", "a" * 40)])
+def test_a_bad_request_is_refused(server, args):
+    r = subprocess.run(["bash", str(ON_VM), *args], env=server["env"], capture_output=True, text=True)
+    assert r.returncode == 2
+    assert cities(server["db"]) == LIVE
+
+
+# --- the check on the runner ---------------------------------------------------------------
+
+def test_guard_passes_a_real_repair_script():
+    assert repair_guard.check("untag_non_eu_remote.py") is None
+
+
+@pytest.mark.parametrize("name", ["remove_pre_hir98_remote_jobs.py", "remove_headline_jobs.py"])
+def test_guard_refuses_the_scripts_that_delete_jobs(name):
+    assert "deletes stored jobs" in repair_guard.check(name)
+
+
+def test_guard_refuses_bad_names_missing_files_and_scripts_without_a_dry_run(tmp_path):
+    (tmp_path / "no_dry_run.py").write_text("print('hi')\n")
+    (tmp_path / "places.py").write_text("# --apply\nq = 'DELETE FROM job_place WHERE job_id = 1'\n")
+    (tmp_path / "jobs.py").write_text('# --apply\nq = "delete from \\"job\\" where id = 1"\n')
+    assert "not a script name" in repair_guard.check("../etc/x.py", tmp_path)
+    assert "no scripts/" in repair_guard.check("absent.py", tmp_path)
+    assert "no --apply switch" in repair_guard.check("no_dry_run.py", tmp_path)
+    assert repair_guard.check("places.py", tmp_path) is None     # another table is not jobs
+    assert "deletes stored jobs" in repair_guard.check("jobs.py", tmp_path)
+    assert "part of the repair workflow" in repair_guard.check("repair_report.py")
+
+
+# --- the report on the ticket --------------------------------------------------------------
+
+class FakeLinear(repair_report.Linear):
+    def __init__(self):
+        self.sent = []
+        super().__init__("key", post=self.fake)
+
+    def fake(self, payload):
+        self.sent.append(payload)
+        if "issue(id" in payload["query"]:
+            return {"data": {"issue": {"id": "uuid-568"}}}
+        return {"data": {"commentCreate": {"success": True}}}
+
+
+def test_report_posts_the_outcome_and_the_output_on_the_ticket(tmp_path):
+    out = tmp_path / "out.txt"
+    out.write_text("would retag job 1\nRESULT: dry run only\n")
+    fake = FakeLinear()
+    rc = repair_report.main(["--ticket", "HIR-568", "--script", "retag.py", "--mode", "dry", "--rc", "0",
+                             "--output", str(out), "--run-url", "https://run/1"], linear=fake)
+    assert rc == 0
+    assert fake.sent[0]["variables"] == {"id": "HIR-568"}
+    body = fake.sent[1]["variables"]["body"]
+    assert fake.sent[1]["variables"]["issue"] == "uuid-568"
+    assert "nothing on the site changed" in body and "would retag job 1" in body and "https://run/1" in body
+
+
+@pytest.mark.parametrize("rc,words", [(3, "backup is missing"), (4, "removed jobs"), (5, "deploy"),
+                                      (6, "Restore"), (75, "refused the login"), (9, "code 9")])
+def test_report_says_what_each_ending_means_for_the_live_site(rc, words):
+    assert words in repair_report.outcome("apply", rc)
+
+
+def test_report_without_a_key_prints_the_comment_and_fails(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("LINEAR_API_KEY", raising=False)
+    rc = repair_report.main(["--ticket", "HIR-1", "--script", "x.py", "--mode", "apply", "--rc", "0",
+                             "--output", str(tmp_path / "none"), "--run-url", "u"])
+    assert rc == 2
+    assert "Applied to the live site" in capsys.readouterr().out
+
+
+# --- the workflow itself -------------------------------------------------------------------
+
+def test_workflow_logs_in_through_vm_ssh_and_queues_behind_deploys():
+    text = WORKFLOW.read_text()
+    assert "bash deploy/vm-ssh.sh" in text and "gcloud compute ssh" not in text
+    assert "group: deploy" in text
+    assert "scripts/repair_guard.py" in text and "scripts/repair_report.py" in text
+    assert "refs/heads/main" in text

@@ -6,13 +6,25 @@ name: Merge reviewed
 # it — only when it is clean, carries no `needs-chandler`, and touches no rule file. The
 # conditions live in scripts/merge_reviewed.py.
 #
-# Two triggers, because the label and the green checks can arrive in either order:
-# - the label is added (checks may already be green);
-# - a required check's workflow finishes (the label may already be there).
+# Since HIR-597 it also merges an undo PR (label `undo`, opened by the "Undo a merge" job)
+# with no reviewer, when the script has proved the PR is a byte-identical clean revert.
 #
-# Both trigger types run the workflow file and the script from main, never from the PR's
+# Three triggers, because the label and the green checks can arrive in either order:
+# - the label is added (checks may already be green);
+# - a required check's workflow finishes (the label may already be there);
+# - by hand with a PR number: gh workflow run merge-reviewed.yml -f pr=N. This is how an
+#   undo PR arrives: everything the undo job does with the workflow token (open the PR,
+#   label it, start its checks) fires no event here — the drill of 3 Dec 2026 proved it —
+#   so that job waits for the checks and then starts this workflow itself.
+#
+# One switch stops it entirely (HIR-608): an open Linear issue titled exactly "AGENTS
+# PAUSED". The script asks Linear before deciding anything, with LINEAR_API_KEY below; no
+# answer means no merge, and the next event retries.
+#
+# All trigger types run the workflow file and the script from main, never from the PR's
 # branch, so a PR cannot change the conditions it is merged under. Nothing here checks out
-# or runs the PR's code.
+# or runs the PR's code: the undo check reverts a merge in a throwaway worktree and compares
+# trees, which runs none of it either.
 
 on:
   pull_request_target:
@@ -20,6 +32,12 @@ on:
   workflow_run:
     workflows: [CI, Rules gate]
     types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The pull request to look at.
+        required: true
+        type: string
 
 permissions:
   contents: write       # merge
@@ -27,29 +45,34 @@ permissions:
   actions: write        # start CI on main afterwards, which deploys
 
 concurrency:
-  group: merge-reviewed-${{ github.event.pull_request.number || github.event.workflow_run.head_branch }}
+  group: merge-reviewed-${{ github.event.pull_request.number || github.event.inputs.pr || github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
 jobs:
   merge:
     name: Merge if reviewed and green
-    # Only react to the label that matters, and only to check runs from PRs.
+    # Only react to the labels that matter, and only to check runs from PRs (or from the
+    # undo job's hand-started CI on an undo branch).
     if: >-
-      (github.event_name == 'pull_request_target' && github.event.label.name == 'review-passed') ||
-      (github.event_name == 'workflow_run' && (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_target'))
+      (github.event_name == 'pull_request_target' && (github.event.label.name == 'review-passed' || github.event.label.name == 'undo')) ||
+      (github.event_name == 'workflow_run' && (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_target' || (github.event.workflow_run.event == 'workflow_dispatch' && startsWith(github.event.workflow_run.head_branch, 'undo/')))) ||
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
+          fetch-depth: 0 # the undo check reverts a merge in a worktree and needs the history
       - name: Merge if every condition holds
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }} # the pause switch (HIR-608)
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number }}
+          PR: ${{ github.event.pull_request.number || github.event.inputs.pr || github.event.workflow_run.pull_requests[0].number }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           if [ -n "$PR" ]; then
+            [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::pr must be a number, got '$PR'"; exit 1; }
             python3 scripts/merge_reviewed.py --repo "$REPO" --pr "$PR"
           else
             python3 scripts/merge_reviewed.py --repo "$REPO" --branch "$BRANCH"

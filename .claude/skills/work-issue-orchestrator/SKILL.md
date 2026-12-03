@@ -9,7 +9,17 @@ You are the orchestrator. You write no code: you pick issues, start one worker p
 relay what needs Chandler, hand finished PRs to the reviewer, and report once. Default
 max 3 workers at once.
 
+First, say which agent you are (HIR-483): `export HR_AGENT=orchestrator/$(date +%F-%H%M)`
+before any git command. Each worker sets `worker/HIR-n` and each reviewer
+`reviewer/PR-<n>` for itself; the commit hook writes the name into every commit.
+
 ## 1. Pick
+
+**First, are the agents paused?** (HIR-608, AGENTS.md "Pausing the agents".) Before
+anything else, `list_issues` on team Hiring-radar for an open issue titled exactly
+**AGENTS PAUSED** (any state but Done or Cancelled). If one exists, the run's whole output
+is "Agents are paused (AGENTS PAUSED is open); nothing started" and you stop: no worker,
+no reviewer, no label. Chandler closes the issue to resume.
 
 **You are probably not the only orchestrator running** (HIR-124). Another session on
 another ticket list sees none of your workers, and you see none of its. Everything in this

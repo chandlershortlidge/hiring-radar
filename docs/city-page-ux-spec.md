@@ -1,0 +1,138 @@
+# City page — UX spec
+
+Status: approved 3 Dec 2026. Source of truth for the city-page rebuild. Wireframes: [Hiring Radar — city page wireframes](https://claude.ai/artifact/NtU2LZbMYRW9W1B1GXaaw6) (artboards: *City page — US (San Francisco)*, *City page — EU (Berlin)*, *Market page — Berlin*, *City page — no profile (US)*, *Fact box states*).
+
+Scope: the city page (Jobs tab: list + pane; Market tab) and the strip between them. The filter bar beyond profile defaults, the Compare tab, the top bar and the homepage are out of scope and must not be changed by work citing it.
+
+## 0. Page structure
+
+One query ("AI Engineer in Berlin") with three tabs under it: **Jobs · Market · Compare cities**. The tabs share the query and the filter state; switching never loses them. Jobs is the daily page; Market is the explorer and the page people share. Compare is out of scope here.
+
+- Under the tabs on **Jobs**, one strip replaces the old chart: "You have 10 of the top 15 skills in Berlin. Most-asked you lack: Software engineering (28%), Software architecture (22%) · Explore the market →". When skills are selected on Market, the strip shows them as removable chips ("Showing jobs requiring LLMs + RAG ✕").
+- **Market** (§9) gets the full width.
+
+Two region views, same layout, different data: **US** (salary on rows and in a fact box, no language) and **EU** (language fact box, German tag on rows, no salary anywhere).
+
+## 1. Layout
+
+- Two panes under the tabs and strip: job list left, fixed 400 px; job pane right, fluid.
+- List and pane scroll independently. The pane sits sticky at the top of its column, so a short posting never leaves white space under it while the list continues.
+- Each job has its own URL. `j` / `k` move the selection, `Enter` opens.
+- Phone: list and pane become two routes (list → detail). The strip stays one line; Market is its own route.
+
+## 2. Job list row
+
+Four fixed slots, same height on every row. A missing value is named, not skipped.
+
+1. **New pill** (only when posted in the last 24 h) + title, bold.
+2. Company.
+3. Tags: seniority, work mode, **German required** (EU view only, only when true), then age in muted text.
+4. **Match pill** + salary. US rows: salary, or "Salary not stated". EU rows: no salary at all (stated on under 10 % of postings).
+
+Rules:
+
+- City is not shown on the row; the city filter already says it.
+- Seniority and work mode are tags (22 px, 4 px radius, 1 px line, white fill). "Not specified" is a tag like any other.
+- **New pill**: 18 px, fully rounded, peach fill `#F5C4B3`, dark text. Window is 24 h; nothing older carries it.
+- **German required tag**: same shape as the other tags, peach fill `#F5C4B3`, coral line `#D85A30`. It is the only warm element on an EU list row, so the eye finds it.
+- **Match pill**: 20 px, fully rounded, 12 px semibold, `NN% match`. Fill steps with the score (plum scale, §6). There is never a 0 % pill: a job with no skill overlap shows no pill. A job the reader could not extract skills from shows no pill either.
+- **No profile**: every row carries the pale plum pill "Add profile to see match" (user's wording) in the match slot; it opens the profile drawer.
+- Selected row: pale plum fill `#EDE3EF`, 3 px plum left edge `#5E3A66`.
+
+## 3. Job pane header
+
+Left to right, one row:
+
+1. **Match box**: 150 px wide, plum fill `#5E3A66`, white text. Big number (40 px semibold), "MATCH" caps under it, then a hairline and the basis in 12 px (`15 of 18 required`). First in reading order on purpose: it is the product's USP.
+2. Title block: New pill + company · city · age in muted text, then the title (24 px semibold).
+3. Actions: **Apply on company site ↗** (solid plum button, 40 px) and **☆ Save** (peach-fill / coral-outline button, 40 px). Both in the header, not inside any box below.
+
+No-profile: the match box slot shows the same-size pale plum box, "?%" in grey, "MATCH", and "Add profile to see match" underlined; it opens the profile drawer.
+
+## 4. Fact boxes
+
+One row of four white cards, 8 px radius, hairline border, directly under the header. Same four on every job in a region, never varying per posting.
+
+- **EU view**: Seniority · Education · Work mode · Language
+- **US view**: Seniority · Education · Work mode · Salary
+
+Seniority's second line shows years only when the posting states them ("6+ years"); otherwise the second line is empty. Education's second line is the field ("CS or related") when stated. A missing value reads **Not specified** in muted text, same size as a value; every box has a 78 px minimum height so one-line and two-line boxes match.
+
+Language (EU) has three states, and only one gets colour:
+- **English**: stated or not mentioned (an unmentioned language in EU tech reads as English; never "Not specified").
+- **English · German a plus**: no row tag; German also appears as a chip under Nice to have, ticked if in the profile.
+- **German required**: peach row tag, coral edge on the fact box. The one disqualifying fact, so the one with colour.
+
+Full state matrix for all five boxes is on the *Fact box states* artboard.
+
+## 5. Pane body, in order
+
+1. **Summary** paragraph (ours, plain English, 2–3 sentences).
+2. **WHAT YOU'LL DO**: 3 bullets.
+3. **Skills box**: pale plum surface `#EDE3EF`, 8 px radius, 20 px padding, full pane width.
+   - **REQUIRED** heading, then chips.
+   - **NICE TO HAVE** heading, then chips.
+   - No counts in the headings; the match box carries the fraction.
+   - No explanatory line, no market percentages on chips.
+   - Chips: 30 px, fully rounded, 8 px gap. A skill in the user's profile is filled plum with a ✓; a skill not in the profile is white with a hairline and a trailing +. With no profile, all chips are white and plain.
+   - Nice-to-have list is capped at 6 visible; the rest sit behind an underlined text link **+N more** at the end of the row (not a chip). Click expands in place and the link becomes **Show less**. Nothing above the box moves.
+4. **DESCRIPTION**: the posting text as scraped, two paragraphs visible, then **Read the rest ▾**. Meta line right-aligned: "Saved 30 Nov · via Google for Jobs".
+
+Removed on purpose: the "What they're looking for" paragraph, the "In the [city] market" callout, the "Why N%" heading, and the "Add any of these to your profile" link. The term "must-haves" is not used anywhere.
+
+## 6. Colour
+
+Base: white ground; job pane surface warm off-white `#FAF7F4`; lines `#E8E3DE`; ink `#2C2C2A`; muted text `#5F5E5A`.
+
+Plum scale (match pills, your-skill chips, chart bars, applied filters). Stepped, not continuous: four bands, one tint each.
+
+| score | fill | text |
+|---|---|---|
+| ≥ 80 % | `#5E3A66` | white |
+| 60–79 % | `#8A6392` | white |
+| 45–59 % | `#C4A8C8` | ink |
+| < 45 % | `#EDE3EF` | ink |
+
+Peach `#F5C4B3` + coral `#D85A30`: New pill, German required tag, secondary buttons (peach fill, coral outline). Solid coral buttons are not used. Solid plum: primary action (Apply).
+
+## 7. Filter defaults from the profile (new; decided in principle, treatment on the colour artboard)
+
+When a profile exists, the filter bar opens with the profile's own level, language and degree already applied and says so: *From your profile:* `Mid · Senior ✕` `No German ✕` `Bachelor's or none ✕`, divider, then the other filters, then "98 of 163 · show all". Each applied chip is plum-filled and removable with its ✕; *show all* clears the three at once. Without a profile the bar carries the one-line nudge "Add your profile and we'll filter by your level and language". This is the visible answer to LinkedIn's weakness on seniority and language; it needs no user action to show.
+
+## 8. States
+
+- **No profile**: §2, §3 and §7 as above; chips plain; sort defaults to Newest. The page is fully usable without a profile.
+- **Profile exists**: sort defaults to Best match.
+- **Thin market** (< 3 postings for a skill): the Market tab names the threshold and offers the nearest city with enough data.
+- **Stale feed** (> 24 h): badge next to the count, "Feed delayed — counts may lag".
+- **Posting unreadable**: skills box says "We couldn't read skills from this posting", description still shows, Apply still works.
+
+## 8a. Sort
+
+- **Best match** (default with a profile): match % descending; ties broken by newest first. No exceptions for flagged rows (German required, production experience, seniority mismatch): a flagged 93 % sits above an unflagged 73 %; the tag does the marking. Jobs with no match pill (no overlap, or unreadable) go last, newest first.
+- **Newest** (default without a profile): posted date descending.
+- Sort label is the plain name, "Best match" or "Newest". No window in the label ("last 30 days" is dropped: with a daily poll the feed is the window, and "updated 5 h ago" in the header already says how fresh it is).
+
+## 9. Market tab
+
+Full-width explorer, on its own tab.
+
+- Header line: "Berlin · AI Engineer · you have 10 of the top 15 skills". Filter chips right: Required only (on by default) · Any seniority · Any German · More filters.
+- Chart: 15 ranked bars, "Show 15 more" below. Bar = share of jobs listing the skill as required; count and % at the right. Plum `#5E3A66` for skills in the profile, pale plum `#C4A8C8` for not yet. Legend under the chart.
+- Bars are multi-select. Any selection raises a plum band above the chart: "Jobs requiring [LLMs ✕] [RAG ✕] · 41 of 158 · Show 41 jobs →". The button opens the Jobs tab with that filter applied.
+- Right column, sticky: **"Jobs requiring X also require"** (lift). Updates on selection; skills already selected drop out; clicking a row adds that skill to the selection. With nothing selected it shows the top skill as an example and says so.
+- Below it: **Your gaps, ranked by demand**: the five most-asked skills not in the profile, with % and job count, and the "add to profile" link.
+- No profile: bars all plum, no gaps panel, header reads "Berlin · AI Engineer · 158 jobs".
+
+## 10. Not decided — do not build from this spec
+
+- The rest of the filter bar (work mode, salary, education, production experience as dropdowns with counts). Shown on the artboards as a sketch only.
+- A "Have all required" filter. Sketched, then parked.
+- Event instrumentation (bar click, outbound click, profile add, job viewed). Wanted before launch; not specified here.
+
+## Changelog
+
+- 2026-12-02: first draft from the morning's wireframe session.
+- 2026-12-02: §8a sort rules added (match desc, tie newest; no flag exceptions; window dropped from the label).
+- 2026-12-02: moved to project root; the `claude/` copy is retired.
+- 2026-12-03: approved. §0 page structure (Jobs · Market · Compare tabs, strip replaces chart), §10 Market tab, EU/US split, Language states, fact-box heights.

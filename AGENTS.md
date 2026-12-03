@@ -96,6 +96,33 @@ carry.
    `TICKET` is gitignored and does not travel with a switch or a merge, so a stale id left
    by the previous session is normal — rewrite it every time rather than trusting it.
 
+5. **Say which agent you are** (HIR-483). Every commit an agent makes carries a trailer
+   `Agent: <role>/<run>`, so the history says who did what and `git log --format='%(trailers:key=Agent,valueonly)'`
+   can be filtered by it. The commit-msg hook writes the trailer from `HR_AGENT`; set it
+   once per session, before the first commit:
+
+   ```bash
+   export HR_AGENT=worker/HIR-NN      # a worker on a ticket
+   # reviewer/PR-<n>                   the reviewer agent, when it commits (a branch update)
+   # repair/HIR-NN                     a repair worker bringing main into a branch
+   # lead-agent/<YYYY-MM-DD>-<HHMM>    the lead agent itself
+   # orchestrator/<YYYY-MM-DD>-<HHMM>  the orchestrator itself
+   # inbox-scan/<YYYY-MM-DD>, audit/<YYYY-MM-DD>, check-url/<YYYY-MM-DD>   the scheduled runs
+   ```
+
+   A Claude session that commits without setting it gets `Agent: unnamed-claude-session`,
+   and the reviewer sends such a PR back. Chandler's own commits from his terminal carry no
+   trailer. Nothing here changes who GitHub sees: every agent session still acts under
+   Chandler's account with his admin rights (the cloud session's GitHub connection signs
+   every request as him, whatever token is set — a separate agent identity needs the repo
+   in an organization, HIR-596, after launch), so the trailer is attribution, not
+   permission. What guards the protections on `main` meanwhile is the daily
+   "Protections watch" run (`.github/workflows/protections-watch.yml`): it compares the
+   live ruleset and repository flags with `config/github-protections.json` and files or
+   comments on the Linear ticket "GitHub protections drifted" the same day. **Never change
+   the ruleset on GitHub from a session**; change the expected file in a PR, which the
+   rules gate holds for Chandler.
+
 Once per clone, so `.githooks/pre-commit` actually runs:
 
 ```bash
@@ -609,6 +636,72 @@ A failing check only blocks a merge once it is on the repository's required-chec
 repository setting, so no diff can show a change to it — which is exactly why it is the one
 gate an agent cannot edit through a PR.
 
+### Undoing a merge
+
+**Every merge into main is logged, and any of them can be undone with one command**
+(HIR-597, DECISIONS 2026-12-03). After each deploy the site watch tags every merge commit
+the release covered with an annotated git tag `merge/pr-N`, and posts the same facts as
+one comment on the Linear ticket **Merge log**. The tag is the source of truth; the ticket
+is where a person reads it. The nine facts, as `key: value` lines: when it merged, what
+changed (the PR title), the ticket, the PR, whether it touched the agents' rules, whether
+it touched the database layout (a migration), whether the site stayed up or was rolled
+back, the backup taken just before the deploy, the exact command to undo it, and whether
+it touched what the model is spent on (`spend`: the extractor and its prompt, the
+pipeline, the skill list, the feed list, a prompt or threshold under `evals/`). A merge
+that undoes another says `undoes: #N`. `scripts/merge_log.py` writes it; a Linear failure
+fails that run loudly after the tag is pushed, so nothing is lost.
+
+**A risky merge reaches Chandler the same day** (HIR-608, DECISIONS 2026-12-03). When
+`rules`, `migration` or `spend` is yes, the same script also comments on the Linear
+ticket **Risky merges** — assigned to him, urgent, created once if missing — with the
+facts, one plain sentence per flag saying what kind of risk it is, and the undo command.
+It is a notice, not a stop: the merge is live, nothing waits for him. Ordinary merges stay
+in the merge log only. A failed alert fails the run loudly, like a failed log line.
+
+The one command:
+
+    gh workflow run undo-merge.yml -f pr=N -f reason="what went wrong"
+
+The "Undo a merge" job (`.github/workflows/undo-merge.yml`, `scripts/undo_merge.py`)
+reverts that merge on the branch `undo/pr-N` and opens a PR `Undo #N: <title>` labelled
+`undo`. **The merger merges it with no reviewer once the tests are green, but only when the
+PR is a byte-identical clean revert** — the merger reverts the merge again itself and
+compares trees; a revert that needed a hand edit or has a second commit waits for
+`review-passed` like any PR. The job pushes and opens the PR with Chandler's own token (the
+repository secret `UNDO_PR_TOKEN`, expires 3 Dec 2027): a PR opened with the workflow's
+built-in token gets no events and no checks GitHub counts, so it can never merge (drill of
+3 Dec 2026). Who opened the undo PR is therefore not a condition; the tree is. Every other stop stays: an undo that touches
+a rule file or the labelling guide waits for Chandler. The deploy then logs the undo as a
+normal merge.
+
+**It refuses a merge that added or changed a migration** unless started with
+`-f allow_migrations=true`: reverting code does not undo data. The refusal names the backup
+taken just before that deploy, which is what to restore first. Who may run it: Chandler, or
+an agent acting on a ticket that names the pull request; the undo PR's body records who
+started it and why. A revert that conflicts fails the job with the file names and changes
+nothing — the fix is a person's or a worker's, on a branch of their own.
+
+### Pausing the agents
+
+**An open Linear issue titled exactly `AGENTS PAUSED` stops every unattended agent**
+(HIR-608, DECISIONS 2026-12-03). Chandler opens it, from his phone if he likes, to pause
+everything, and closes it (Done or Cancelled) to resume. No repository setting, no secret,
+no PR: agent sessions cannot read GitHub's repository variables through their connection,
+so the switch lives where every agent already looks.
+
+While it is open:
+
+- the **lead agent** and the **orchestrator** check for it as their very first step and
+  stop with the one line "Agents are paused (AGENTS PAUSED is open); nothing started" —
+  the lead agent still writes that line to its log ticket;
+- the **merger** (`scripts/merge_reviewed.py`, run by GitHub) merges nothing, whatever a
+  pull request's labels say, and prints why. It reads the switch through `LINEAR_API_KEY`;
+  if Linear cannot be asked, that is also a no, and the next event retries.
+
+What does not stop, because it changes nothing on main: the scheduled scans, the site
+watch, the uptime check and the daily audits. A worker or reviewer already running when
+the issue is opened finishes its own step; the merger is what keeps its result off main.
+
 ### Pitfalls specific to this project
 
 - `ReAct` (agent pattern) and `React` (framework) differ only by case. The taxonomy
@@ -658,6 +751,10 @@ or a bad chart:
   near-miss dedup. State it plainly as the person's call, separate from the numbers.
 
 A clean run is one headline. Silence on failures is not cleanliness.
+
+What merged, when, and how to undo it is not something to reconstruct from memory: the
+Linear ticket **Merge log** has one comment per merge, and the `merge/pr-N` tags hold the
+same facts ("Undoing a merge" above). Point at it rather than retelling it.
 
 
 ### Deciding alone vs. stopping
@@ -725,9 +822,24 @@ come in two kinds", below). The first kind reaches him; the second is decided fo
    is a real choice between two ways to do it. Bug fixes, polish and layout repairs with
    nothing to choose are not decisions and merge.
 4. **Things that cannot be undone** — *big:* deleting stored jobs, at any count; repairing
-   or replacing more than 5 of them; any change to a Golden or an eval result; anything
-   done with no backup. *Small:* repairing or replacing up to 5 stored jobs, when the
-   change was tried on a copy of the database first and last night's backup exists.
+   or replacing more than 5 of them by any other route than the repair workflow below; any
+   change to a Golden or an eval result; anything done with no backup. *Small:* repairing
+   or replacing stored jobs **at any count through the repair workflow**
+   (`.github/workflows/repair.yml`, HIR-574, Chandler 2026-12-02): it refuses to run
+   without last night's backup, tries the script on a copy of the live database first,
+   refuses a script that deletes jobs, and takes a fresh backup before it applies. By hand,
+   up to 5 stored jobs, when the change was tried on a copy of the database first and
+   last night's backup exists.
+
+   **Repairing stored jobs, step by step** (the daily audit and the lead agent do this
+   without asking): the repair script is merged to main and deployed first; then start
+   the workflow with `apply=false` — `gh api -X POST
+   repos/:owner/:repo/actions/workflows/repair.yml/dispatches -f ref=main -f
+   'inputs[script]=<file in scripts/>' -f 'inputs[ticket]=HIR-n' -f 'inputs[apply]=false'`
+   — and read the dry-run list it posts on the ticket. When the list matches the ticket's
+   job ids, start it again with `apply=true`, then check the named jobs on the live site.
+   If the workflow refuses or stops, the comment on the ticket says why in plain words;
+   that is a "Needs you" for Chandler, never a reason to try another route.
 5. **Money** — *big:* a one-off spend above €10 (a re-read whose `reread-cost` figure is
    above €10 counts); a recurring cost above €10 a week, or one he cannot switch off.
    *Small:* a new recurring cost up to €10 a week that he can switch off, and a one-off

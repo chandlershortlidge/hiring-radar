@@ -66,6 +66,9 @@ For the PR you are given:
    name, or `ToolSearch` itself is not in your session, you cannot open the ticket
    yourself — which is the `NO TICKET` path in step 1, not a review you carry out anyway.
 
+   **Say which agent you are** (HIR-483): `export HR_AGENT=reviewer/PR-<n>` before any
+   git command, so a commit you make (a merge of main, a branch update) carries your name.
+
    **GitHub: `gh api` only** (HIR-151). In a cloud run `gh pr list`, `gh pr create`,
    `gh pr edit`, `gh pr merge` and `gh pr checks` all fail (`gh auth status` reports a bad
    token there, and it is wrong: `gh api` works), so every GitHub command in this file is a
@@ -185,6 +188,15 @@ For the PR you are given:
      wants before you wait on CI, run it the way CI does:
      `gh api repos/:owner/:repo/pulls/<n>/files --paginate --jq '.[] | {filename, status, previous_filename, patch} | tojson' > files.jsonl`,
      then `python3 scripts/rules_gate.py --files-jsonl files.jsonl --body-file <the body>`.
+   - **The agent's name on every commit** (HIR-483, AGENTS.md "Starting a session" step 5).
+     Every commit on the branch ends with an `Agent:` line naming the agent that made it
+     (`worker/HIR-n`, `repair/HIR-n`, …); a commit by Chandler by hand carries none and
+     is fine. List them:
+     `gh api repos/:owner/:repo/pulls/<n>/commits --paginate --jq '.[] | [.sha[0:7], (.commit.message | capture("(?m)^Agent: (?<a>.*)$").a // "-")] | @tsv'`.
+     A commit whose line reads `Agent: unnamed-claude-session` is an agent that did not
+     say who it was → SENT BACK: the fix is to set `HR_AGENT` and amend that commit's
+     message (`git commit --amend --no-edit` re-runs the hook; force-push the branch).
+     Attribution is not permission: a named agent still passes every other check.
    - **Chandler's list** (AGENTS.md "What Chandler is asked"). Anything on its big side →
      CHANDLER, unless the senior agent decided it for him ("Recommendations decided for
      him", below). Read the diff against each item; the files that most often carry one are

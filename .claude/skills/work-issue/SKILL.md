@@ -132,6 +132,7 @@ launched in.
    ```bash
    echo HIR-n > TICKET
    git config core.hooksPath .githooks
+   export HR_AGENT=worker/HIR-n        # the commit trailer that names you (HIR-483)
    uv sync
    ```
 
@@ -349,7 +350,7 @@ worker with `/work-issue HIR-n` on an issue whose open PR carries the label `sen
 and no `review-passed` (the orchestrator does that when the original worker is gone).
 
 1. Work on the PR's existing branch, in its own worktree (step 2, with the branch that
-   exists rather than a new one). Never open a second PR.
+   exists rather than a new one). Never open a second PR. `HR_AGENT=worker/HIR-n` as usual.
 2. Read the latest comment headed `**Review: sent back**`. Do exactly the fixes it lists,
    nothing more; a fix you think is wrong is a question for the decider, not a skip.
 3. One commit per fix or one for all, each green, pushed. Add a line per fix to the PR
@@ -373,7 +374,7 @@ your own. If the issue has no open pull request, or its pull request no longer c
 say so and stop.
 
 1. Work on the pull request's existing branch, in its own worktree (step 2, with the
-   branch that exists). Never open a second pull request.
+   branch that exists). Never open a second pull request. `export HR_AGENT=repair/HIR-n`.
 2. `git fetch origin main`, then `git merge origin/main`. If it finishes with no
    conflict, go to 5.
 3. `uv run python scripts/collision.py --apply`. It reads git's three versions of every

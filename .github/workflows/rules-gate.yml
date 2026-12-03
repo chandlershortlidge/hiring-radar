@@ -18,6 +18,14 @@ name: Rules gate
 # `edited` is in the trigger list on purpose: the reviewer adds the block to the description
 # after CI has already run, and this is what re-runs the check so it can go green.
 #
+# `workflow_dispatch` with a PR number is for an undo PR (HIR-597): a PR the "Undo a merge"
+# job opens with the workflow's token fires no pull_request events at all, so that job
+# starts this check by hand on the undo branch. The check run then sits on that branch's
+# head commit, which is what the required-checks list looks at. The script and the file
+# list still come from the API and from `main`'s copy of scripts/rules_gate.py (checked out
+# below); the only thing taken from the branch is this workflow file, and an undo branch
+# is a bot-made clean revert the merger verifies tree for tree before it merges.
+#
 # A red check only stops a merge once "Rules gate" is on the repository's required-checks
 # list. That list is a repository setting, not a file here, and adding to it is Chandler's
 # (DECISIONS 2026-11-04) — which is also why deleting this workflow does not get a PR past
@@ -26,6 +34,12 @@ name: Rules gate
 on:
   pull_request_target:
     types: [opened, reopened, synchronize, edited]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The pull request to check (an undo PR; see the note above).
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -39,7 +53,7 @@ jobs:
       # The base branch, never the PR: see the note at the top.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event.pull_request.base.sha || 'main' }}
           persist-credentials: false
       # The API's file list, not `git diff`: it is the same list the reviewer reads, and it
       # needs no fetch depth or base-ref guessing.
@@ -47,12 +61,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::pr must be a number, got '$PR'"; exit 1; }
           gh api "repos/$REPO/pulls/$PR/files" --paginate \
             --jq '.[] | {filename, status, previous_filename, patch} | tojson' > files.jsonl
-          printf '%s' "$PR_BODY" > body.md
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' > body.md
+          else
+            printf '%s' "$PR_BODY" > body.md
+          fi
       # Standard library only, so no uv sync and no lockfile in the loop.
       - name: Is the authorization block there?
         run: python3 scripts/rules_gate.py --files-jsonl files.jsonl --body-file body.md

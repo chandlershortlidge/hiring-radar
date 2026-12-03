@@ -1,0 +1,79 @@
+name: Undo a merge
+
+# Revert one merged pull request and open the undo PR (HIR-597, AGENTS.md "Undoing a merge").
+#
+#   gh workflow run undo-merge.yml -f pr=N -f reason="why"
+#
+# Who may run it: Chandler, or an agent acting on a ticket that names the pull request.
+# The undo PR's body records who started it (github.actor) and why (the `reason` input).
+#
+# What it does is in scripts/undo_merge.py: find the merge commit, read its `merge/pr-N`
+# tag, refuse when the PR changed the database layout (a migration) unless
+# allow_migrations=true — reverting code does not undo data, and the refusal names the
+# backup to restore first — then `git revert -m 1` on the branch `undo/pr-N`, push, and
+# open a PR titled `Undo #N: <original title>` with the label `undo`. It pushes and opens
+# the PR with Chandler's own token (the secret UNDO_PR_TOKEN, a fine-grained token for this
+# repository with contents and pull requests read/write): a PR opened with the workflow's
+# built-in token gets no events and no checks GitHub counts — the drill of 3 Dec 2026 showed
+# it green and unmergeable. With his token the PR is an ordinary PR: the tests, the rules
+# gate and the merger all fire as usual, and the job then only waits and, when main moved
+# meanwhile, redoes the revert. The merger (merge-reviewed.yml) merges that PR with no
+# reviewer once the tests are green, but only when its tree is exactly what a clean revert
+# produces. A revert that conflicts fails this
+# run with the file names and changes nothing.
+#
+# Does NOT: merge, deploy, touch stored data or restore a backup.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The number of the merged pull request to undo.
+        required: true
+        type: string
+      reason:
+        description: Why it is being undone (free text; goes in the undo PR's body).
+        required: false
+        default: ""
+        type: string
+      allow_migrations:
+        description: Also undo a PR that changed the database layout. Restore the backup the refusal names first.
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read        # everything that writes uses UNDO_PR_TOKEN, not the workflow token
+
+concurrency:
+  group: undo-merge-${{ inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  undo:
+    name: Revert and open the undo PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 90 # opens the PR in a minute, then waits for its checks; redone up to three times when main moves
+    steps:
+      - name: Is the token there?
+        env:
+          TOKEN: ${{ secrets.UNDO_PR_TOKEN }}
+        run: |
+          [ -n "$TOKEN" ] || { echo "::error::the repository secret UNDO_PR_TOKEN is not set: a fine-grained token of Chandler's for this repository (contents and pull requests, read and write). Without it the undo PR would get no checks."; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.UNDO_PR_TOKEN }} # pushes fire events only with a person's token
+      - name: Revert on a new branch and open the PR
+        env:
+          GH_TOKEN: ${{ secrets.UNDO_PR_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+          REASON: ${{ inputs.reason }}
+          ACTOR: ${{ github.actor }}
+          ALLOW: ${{ inputs.allow_migrations }}
+        run: |
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::pr must be a pull request number, got '$PR'"; exit 1; }
+          flag=""; [ "$ALLOW" = true ] && flag="--allow-migrations"
+          python3 scripts/undo_merge.py --repo "$REPO" --pr "$PR" --actor "$ACTOR" --reason "$REASON" $flag
