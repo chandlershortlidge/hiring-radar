@@ -75,3 +75,38 @@ def test_the_workflow_takes_the_inputs_the_ticket_names():
         assert inp in workflow
     assert "scripts/undo_merge.py" in workflow
     assert "name: Undo a merge" in workflow
+
+
+# --- the undo job starts the checks and the merger itself (drill of 3 Dec 2026) -------------
+
+def _runs(*names, pending=()):
+    runs = [{"name": n, "status": "completed"} for n in names]
+    runs += [{"name": n, "status": "in_progress"} for n in pending]
+    return {"check_runs": runs}
+
+
+def test_checks_finished_needs_every_required_check():
+    assert um.checks_finished(_runs("Python tests", "Frontend build", "Rules gate"))
+    assert not um.checks_finished(_runs("Python tests", "Frontend build", pending=["Rules gate"]))
+    assert not um.checks_finished(_runs("Python tests", "Frontend build"))  # never started
+
+
+def test_wait_for_checks_polls_until_done():
+    answers = iter([_runs("Python tests"), _runs("Python tests", "Frontend build"),
+                    _runs("Python tests", "Frontend build", "Rules gate")])
+    slept = []
+    assert um.wait_for_checks(lambda: next(answers), sleep=slept.append, limit=600, poll=30)
+    assert slept == [30, 30]
+
+
+def test_wait_for_checks_gives_up_at_the_limit():
+    slept = []
+    assert not um.wait_for_checks(lambda: _runs("Python tests"), sleep=slept.append, limit=90, poll=30)
+    assert slept == [30, 30, 30]
+
+
+def test_undo_job_starts_rules_gate_and_merger():
+    script = (ROOT / "scripts" / "undo_merge.py").read_text()
+    assert '"rules-gate.yml"' in script and '"merge-reviewed.yml"' in script
+    gate = (ROOT / ".github" / "workflows" / "rules-gate.yml").read_text()
+    assert "workflow_dispatch:" in gate and "inputs.pr" in gate
