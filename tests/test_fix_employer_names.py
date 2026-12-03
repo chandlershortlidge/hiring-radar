@@ -53,7 +53,7 @@ def test_apply_renames_reposters_and_tidies_names_and_leaves_the_rest(conn):
     fine = _add(conn, "Acme Robotics", "Join Melotech is not our name.")
     script.apply(conn, script.renames(conn), commit=True)
     assert [_company(conn, j) for j in (hrt, cisco, vinted, kept, fine)] == [
-        "Hudson River Trading", "Cisco Systems, Inc.", "Vinted", "Primetime", "Acme Robotics"]
+        "Hudson River Trading", "Cisco Systems, Inc.", "Vinted", "via Primetime", "Acme Robotics"]
     assert script.renames(conn) == []          # a second run finds nothing
 
 
@@ -63,3 +63,27 @@ def test_a_rename_that_makes_two_jobs_alike_is_listed(conn):
     found = script.renames(conn)
     script.apply(conn, found, commit=True)
     assert script.now_alike(conn, {c["id"] for c in found}) == [(reposted, direct)]
+
+
+def test_a_recruiter_with_no_client_named_is_stored_via_it_and_a_second_run_finds_nothing(conn):
+    # HIR-590: job 3025, a Jobot posting that names no client.
+    job = _add(conn, "Jobot", "Jobot is hiring for a fast-growing client.")
+    script.apply(conn, script.renames(conn), commit=True)
+    assert _company(conn, job) == "via Jobot"
+    assert script.renames(conn) == []
+
+
+def test_another_link_that_names_the_employer_wins_over_the_via_mark(conn):
+    job = _add(conn, "Hawksworth", "Melotech builds music software.", url="https://example.org/1")
+    conn.execute("INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+                 " VALUES (?, 'url', NULL, 'https://www.melotech.com/jobs/2', ?, ?)", (job, NOW, NOW))
+    conn.commit()
+    assert [c["new"] for c in script.renames(conn)] == ["Melotech"]
+
+
+def test_board_slugs_and_second_names_become_one_spelling(conn):
+    # HIR-590: archer56 (1427-1431), axon (1382-1386), OpenAI, Inc. (2999), DoorDash High Volume (3002).
+    jobs = {name: _add(conn, name) for name in ("archer56", "axon", "OpenAI, Inc.", "DoorDash High Volume")}
+    script.apply(conn, script.renames(conn), commit=True)
+    assert {n: _company(conn, j) for n, j in jobs.items()} == {
+        "archer56": "Archer", "axon": "Axon", "OpenAI, Inc.": "OpenAI", "DoorDash High Volume": "DoorDash"}

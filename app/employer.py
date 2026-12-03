@@ -21,9 +21,11 @@ Does: `employer_of(company, text, url)` gives the name to store.
      letter capital), take its spelling from the posting text ("Tomtom" → "TomTom",
      "Vinteden" → "Vinted").
 
-Does NOT: call a model, fetch anything, or touch the database. A reposter whose posting
-names no employer keeps its own name: whether a staffing firm with an unnamed client counts
-as the employer is a policy call the ticket left open. Nor does it decide whether a
+  A reposter whose posting names no employer is stored as "via <reposter>" (HIR-590): it
+  is not the one hiring, and the mark says where the posting came from. A name already
+  marked that way is read again as the reposter, so a later run can still find the employer.
+
+Does NOT: call a model, fetch anything, or touch the database. Nor does it decide whether a
 posting is stored: the agency screen in app/ingest.py does that, on the name as the
 source gave it.
 
@@ -45,7 +47,15 @@ REPOSTERS = frozenset((
     "loomansmatz", "primetime", "latentroles", "sportstechjobs", "talantir", "briefed",
     "developerrolefinder", "abundantcode", "energyjobline", "energyjoblinezr", "wehrtyou",
     "tradermath", "gohiring", "savvy", "linkedin",
+)) | frozenset(dedup.company_key(n) for n in (
+    # The data-quality audit of 2026-12-03 (HIR-590), as the names were stored.
+    "Jobot", "Turing", "Tenth Revolution Group", "Hawksworth", "Digital Waffle",
+    "Care IT Services",
 ))
+
+# What a reposter whose posting names no employer is stored as (HIR-590): the posting stays
+# findable, and the reposter is not shown as the one hiring.
+VIA = "via "
 
 # Employers known under several names, written the one way they are shown. Keyed by
 # dedup.company_key, so its own aliases ("Ernst & Young" and "EY"; "AWS EMEA SARL" and
@@ -53,6 +63,15 @@ REPOSTERS = frozenset((
 DISPLAY_ALIASES = {
     "ey": "EY",
     "amazonwebservices": "Amazon Web Services",
+    # The data-quality audit of 2026-12-03 (HIR-590): board slugs and second names.
+    "archer56": "Archer",
+    "archer": "Archer",
+    "axon": "Axon",
+    "openai": "OpenAI",
+    "doordash": "DoorDash",
+    "doordashhighvolume": "DoorDash",
+    "flagshippioneering": "Flagship Pioneering",
+    "flagshippioneeringinc": "Flagship Pioneering",
 }
 
 _SPACES = re.compile(r"\s+")
@@ -103,6 +122,11 @@ def clean_name(name: str | None) -> str | None:
 
 def is_reposter(name: str | None) -> bool:
     return dedup.company_key(name) in REPOSTERS
+
+
+def is_via(name: str | None) -> bool:
+    """Whether this is a stored "via <reposter>" mark rather than an employer's name."""
+    return bool(name) and name.startswith(VIA) and is_reposter(name[len(VIA):])
 
 
 def _looks_like_slug(name: str) -> bool:
@@ -205,9 +229,11 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
     name = clean_name(company)
     if not name:
         return name
+    if is_via(name):
+        name = name[len(VIA):]
     if is_reposter(name):
         found = employer_in_text(text, url, not_this=name)
         if found:
             return clean_name(found)
-        return name
+        return VIA + name
     return fix_case(name, text)
