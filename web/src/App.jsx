@@ -326,13 +326,13 @@ export default function App() {
         <div className="brand"><a href="/" onClick={(e) => { e.preventDefault(); goMarket(HOME); }} className="home" aria-label="Hiring Radar home"><Radar /><b>Hiring Radar</b></a></div>
         <div className="hdr-actions">
           <button type="button" className={`pill${profile ? " on" : ""}`} onClick={() => setDrawer("profile")} aria-label="Your profile">
-            <Person /><span className="lbl">{profile ? `${profile.skills.length} skills in your profile` : "Set up your profile"}</span>
+            <Person /><span className="lbl">{profile ? `${profile.skills.length} skills in your profile` : "Add your profile"}</span>
           </button>
           <ConnectPill onOpen={openConnect} />
         </div>
       </div><div className="brand-rule" aria-hidden="true" /></header>
 
-      {pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} /></Panel> : <>
+      {pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} onOpenProfile={() => setDrawer("profile")} /></Panel> : <>
 
       {/* Home (Chandler, 1 Dec): one thing only, the tagline and the search box, centred on
           a photo. The top-skills chart, the MCP strip, the recent-cities row and the market
@@ -401,7 +401,7 @@ export default function App() {
           profile={profile} taxonomy={taxName} demand={demand} refreshKey={refresh} onOpenPage={openPage}
           taxonomyRows={taxRows} aliases={taxAliases} suggestions={skillSuggestions} onAddSkill={addSkill} market={market}
           skillChips={market.view !== "city"} sortPick={sortPick} onSortPick={setSortPick}
-          openId={market.jobId || null} onOpen={openJob} onClose={closeJob} onAddToProfile={addToProfile} /></Panel>}
+          openId={market.jobId || null} onOpen={openJob} onClose={closeJob} onAddToProfile={addToProfile} onOpenProfile={() => setDrawer("profile")} /></Panel>}
 
         {/* One place at a time: a comparison of cities has no single market to follow. */}
         {market.view === "city" && !onMarket && (
