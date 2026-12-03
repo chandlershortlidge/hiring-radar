@@ -172,6 +172,15 @@ it names `app/extract.py` or `taxonomy/skills.json`, AGENTS.md "The eval gate" a
 the PR cannot merge without a score table. The trigger is that file list, not your
 judgment about whether the change could move a score.
 
+**Once, at the end** (HIR-184, AGENTS.md "The eval gate"): do this as the last thing
+before the PR, when the build is done and the tests pass. If
+`git diff --name-only HEAD...origin/main` names either file, main changed the extractor or
+the skill list since your branch was cut: `git merge origin/main` once, now, and test
+again, so the run measures your change on top of today's extractor. That is the one
+exception to "do not merge main in" (step 5). Once the run is committed, never re-run it
+because another extractor or skill-list PR merged afterwards — not to clear a conflict, not
+because `--version-check` now says DIFFERENT.
+
 ```bash
 uv run python scripts/eval_table.py --version-check     # may this PR skip the eval?
 ```
@@ -194,7 +203,8 @@ Then, in one commit of its own:
   is what left skill-list v8 comparable only with v5.
 - the table, pasted verbatim into the PR body under `## Eval (dev)`.
 
-`eval_table.py` exits non-zero when a metric fell more than 0.02 against the baseline.
+`eval_table.py` exits non-zero when a metric fell past a stop line against the baseline
+(the two ranking scores never stop it, HIR-184).
 That is on Chandler's list (item 2), not a judgment call: commit the result directory anyway so the
 number is on the record, put the table in the PR body with the flagged metric, label the
 PR `needs-chandler`, @mention Chandler on the issue in plain words ("the model got worse at
@@ -228,7 +238,8 @@ wrongly reports a bad token, and `gh api` works there and on the Mac. To change 
 later: `gh api -X PATCH repos/:owner/:repo/pulls/<n> -F body=@<file>`. To add a label:
 `gh api -X POST repos/:owner/:repo/issues/<n>/labels -f 'labels[]=<label>'`.
 
-**Do not merge `origin/main` into your branch first** (HIR-124, HIR-136). The reviewer
+**Do not merge `origin/main` into your branch first** (HIR-124, HIR-136), except once
+before the eval in step 3a when main changed the extractor or the skill list. The reviewer
 brings the branch up to date at the end, once, just before the merge — a branch that is
 behind main is not something to fix before review. Merging main in by hand while other
 sessions were merging is what produced the duplicate edits of 3 Nov. What *is* still yours

@@ -241,7 +241,11 @@ For the PR you are given:
        `evals/results/<run_id>/` directory. A table with no committed result directory
        fails: the next extractor change would have nothing to measure against, which is
        the whole point of the rule. So does a table whose baseline is not the newest
-       committed dev run.
+       committed dev run made before this one (run ids start with their time). A run
+       that is out of date only because another extractor or skill-list PR merged after
+       it is **accepted, not sent back for a re-run** (AGENTS.md "The eval gate",
+       HIR-184): the eval runs once per change, and `--version-check` saying DIFFERENT
+       after such a merge is expected.
      - the two `--version-check` lines showing the committed baseline already measured
        this exact extractor, with the run skipped for that reason. Satisfy yourself the
        two version strings are equal; if they are, no result directory is expected.
@@ -255,7 +259,8 @@ For the PR you are given:
      can't affect extraction" as a substitute and do not reason about whether a score
      could have moved: the trigger is the file list.
 
-     **A metric down more than 0.02** against the baseline is the stop line → CHANDLER
+     **A metric past its stop line** against the baseline — what `eval_table.py` flags;
+     the two ranking scores are shown but never flagged (HIR-184) — → CHANDLER
      (his list, item 2), and say it to Chandler without jargon: which metric, how far it
      fell, and what that means for the dashboard ("the model now misses about one skill in
      twenty that the labelled postings say is there"). Name both runs. Never merge it

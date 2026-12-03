@@ -911,6 +911,98 @@ def test_board_without_company_not_found_hint_names_the_token(conn):
     assert not any("pass --company" in n for n in r.notes)
 
 
+# --- rules mutation testing found untested (HIR-583) ---------------------------------------
+
+OTHER_JD = ("Data Platform Engineer. You will own our Spark and Airflow pipelines, model the "
+            "warehouse in dbt, and keep the Kafka cluster healthy. On call one week in six. "
+            "Our office is in Hamburg and we pay for your monthly transit pass.")
+
+
+def test_a_stored_job_is_found_by_the_boards_own_id_even_when_its_text_differs(conn):
+    """The board's job id is the exact lookup; the text match must not be what finds it."""
+    ingest_one(conn, posting(source="greenhouse", sid="4012345", text=OTHER_JD, url=GH_URL))
+    pasted = posting(source="url", sid="", text=JD, url=GH_URL)
+    r = check.check_posting(conn, GH_URL, pasted, FEEDS)
+    assert r.verdict == "found" and r.job_id == 1 and r.how == "ats id"
+    r = check_url(conn, GH_URL, FEEDS, fetch_page=no_fetch, fetch_board=no_fetch)
+    assert r.verdict == "found" and r.job_id == 1 and r.how == "ats id"
+
+
+def test_the_text_match_looks_past_jobs_from_other_companies(conn):
+    """A stored job from another company, met first, must not end the search."""
+    ingest_one(conn, posting(sid="z1", company="Zeta AG", text=OTHER_JD, url="https://x/z1"))
+    ingest_one(conn, posting(sid="a1", text=JD))
+    r = check.check_posting(conn, "https://acme.com/careers/ai", posting(source="url", sid="", text=JD), FEEDS)
+    assert r.verdict == "found" and r.job_id == 2 and r.how == "text 1.00"
+    m = check.best_text_match(conn, "Acme GmbH", JD)
+    assert (m.job_id, m.title, m.score) == (2, "AI Engineer (m/w/d)", 1.0)
+
+
+def test_a_new_posting_from_a_known_company_is_not_called_stored(conn):
+    """Knowing the company is not a match: the text must clear the threshold too."""
+    ingest_one(conn, posting(text=JD))
+    r = check.check_posting(conn, "https://acme.com/careers/data",
+                            posting(source="url", sid="", title="Data Platform Engineer", text=OTHER_JD), FEEDS)
+    assert r.verdict == "not_found" and r.job_id is None
+    assert check.best_text_match(conn, "Acme GmbH", OTHER_JD) is None
+
+
+def _ld_page(job: dict, before: str = "") -> str:
+    return (f'<html><head><title>AI Engineer</title>{before}<script type="application/ld+json">'
+            f'{json.dumps(job)}</script></head><body><p>{JD}</p></body></html>')
+
+
+_LD = {"@type": "JobPosting", "title": "AI Engineer", "description": f"<p>{JD}</p>",
+       "hiringOrganization": {"name": "Acme"}}
+
+
+@pytest.mark.parametrize("extra, expected", [
+    ({"jobLocationType": "TELECOMMUTE",
+      "applicantLocationRequirements": [{"@type": "Country", "name": " Germany "}, {"@type": "Country", "name": "France"}]},
+     "Remote (Germany, France)"),
+    ({"jobLocationType": "telecommute", "applicantLocationRequirements": ["Germany", "", {"name": "  "}, 7]},
+     "Remote (Germany)"),
+    ({"jobLocationType": "TELECOMMUTE", "applicantLocationRequirements": {"@type": "Country", "name": "Spain"}},
+     "Remote (Spain)"),
+    ({"jobLocationType": "TELECOMMUTE"}, "Remote"),
+    ({"jobLocationType": "TELECOMMUTE", "applicantLocationRequirements": []}, "Remote"),
+    ({"jobLocationType": "TELECOMMUTE", "jobLocation": {"address": {"addressLocality": "Berlin"}}}, "Berlin; Remote"),
+    ({"jobLocation": {"address": {"addressLocality": "Berlin"}},
+      "applicantLocationRequirements": [{"name": "Germany"}]}, "Berlin"),
+    ({"jobLocationType": "FULL_TIME", "applicantLocationRequirements": [{"name": "Germany"}]}, None),
+])
+def test_a_careers_page_remote_posting_stores_where_applicants_may_live(extra, expected):
+    p, how = posting_from_html("https://acme.com/careers/ai", _ld_page({**_LD, **extra}))
+    assert how == "json-ld" and p.location_raw == expected
+
+
+def test_a_posting_read_from_a_careers_page_keeps_the_pages_link():
+    url = "https://acme.com/careers/ai"
+    p, how = posting_from_html(url, _ld_page(_LD))
+    assert how == "json-ld" and p.url == url
+    p, how = posting_from_html(url, page(), company="Acme")
+    assert how == "page-text" and p.url == url
+    payload = {"jobPostingInfo": {"title": "AI Engineer", "jobDescription": "<p>Build agents.</p>"}}
+    assert check.posting_from_workday(WORKDAY_URL, payload).url == WORKDAY_URL
+
+
+def test_a_broken_structured_data_block_does_not_hide_the_real_one():
+    p, how = posting_from_html("https://acme.com/careers/ai",
+                               _ld_page(_LD, before='<script type="application/ld+json">{not json</script>'))
+    assert how == "json-ld" and p.company == "Acme" and p.title == "AI Engineer"
+
+
+def test_a_board_without_a_company_keeps_the_link_and_the_location_given(conn):
+    """Lever and Ashby name no company, so the check fills it in; the job's link must
+    survive that, and a location the person passed must win over the board's."""
+    url = "https://jobs.ashbyhq.com/almedia/0a1b2c3d-1111-2222-3333-444455556666"
+    board = [Posting("ashby", "0a1b2c3d-1111-2222-3333-444455556666", url, None, "AI Engineer", "Remote (US)", JD)]
+    r = check_url(conn, url, FEEDS, fetch_page=no_fetch, fetch_board=lambda s, t: board)
+    assert (r.posting.url, r.posting.company, r.posting.location_raw) == (url, "almedia", "Remote (US)")
+    r = check_url(conn, url, FEEDS, location="Berlin", fetch_page=no_fetch, fetch_board=lambda s, t: board)
+    assert (r.posting.url, r.posting.location_raw) == (url, "Berlin")
+
+
 # --- check log and checked-URL coverage ---------------------------------------------------
 
 T1, T2 = "2026-10-17T10:00:00Z", "2026-10-17T10:05:00Z"
