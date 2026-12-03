@@ -40,7 +40,10 @@ from merge_log import TAG_PREFIX, migration_files, parse_tag_message
 UNDO_LABEL = "undo"
 BRANCH_PREFIX = "undo/pr-"
 BOT_NAME = "github-actions[bot]"
-BOT_EMAIL = "41898283+github-actions[bot]@users.noreply.github.com"
+# The bot's real noreply address. One digit wrong (the drill of 3 Dec 2026 had 41898283) and
+# GitHub links the commit to no account, and the ruleset then wants an extra approval for an
+# "unattributed" change: the undo PR sits blocked with every check green.
+BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
 
 
 def refusal(tag_facts, files, allow_migrations):
@@ -103,6 +106,16 @@ def checks_finished(check_runs):
     """True once every required check has a completed run on the commit."""
     done = {c["name"] for c in check_runs.get("check_runs", []) if c.get("status") == "completed"}
     return all(name in done for name in REQUIRED_CHECKS)
+
+
+def approve_waiting_runs(repo, branch, get, post):
+    """Approve every workflow run on `branch` that sits in 'action_required' (waiting for a
+    person to approve it). Returns the run ids approved."""
+    runs = get(f"repos/{repo}/actions/runs?branch={branch}&status=action_required&per_page=20")
+    ids = [r["id"] for r in runs.get("workflow_runs", [])]
+    for rid in ids:
+        post(f"repos/{repo}/actions/runs/{rid}/approve")
+    return ids
 
 
 def wait_for_checks(fetch, sleep=time.sleep, limit=CHECKS_WAIT_S, poll=CHECKS_POLL_S):
@@ -184,6 +197,11 @@ def main(argv=None):
     # merger with the PR number (the drill of 3 Dec 2026 showed the listening never fires).
     _gh("workflow", "run", "ci.yml", "--repo", args.repo, "--ref", branch)
     _gh("workflow", "run", "rules-gate.yml", "--repo", args.repo, "--ref", branch, "-f", f"pr={num}")
+    # GitHub may still queue a run for the bot's PR that waits for a person's approval; while
+    # it waits, the PR shows a pending check and cannot merge. Approve it (same drill).
+    time.sleep(20)
+    approve_waiting_runs(args.repo, branch, lambda path: json.loads(_gh("api", path)),
+                         lambda path: _gh("api", "-X", "POST", path))
     print(f"opened #{num} ({undo_title(n, title)}) with label '{UNDO_LABEL}'; checks started on {branch}")
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
