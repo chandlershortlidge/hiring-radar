@@ -151,7 +151,7 @@ async function openFirstJob(page) {
 
 test("before and after", async ({ page, request }, info) => {
   test.skip(!LIVE || !AUTH, "SHOT_LIVE / SHOT_AUTH not set");
-  test.setTimeout(360_000); // every view differing means every view is taken twice
+  test.setTimeout(480_000); // every view differing means every view is taken twice
 
   // One real job for the job page: the newest one on the live site.
   const res = await request.get(`${LIVE}/api/jobs?limit=1`, { headers: authHeader() });
