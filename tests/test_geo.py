@@ -511,3 +511,62 @@ def test_a_worldwide_remote_job_with_a_uk_residence_rule_still_loses_the_tag():
 ])
 def test_a_company_that_is_merely_global_is_not_worldwide_remote(text):
     _never_remote_eu(text)
+
+
+# --- HIR-511: a location in two parts, a bare remote word beside a non-EU country ---
+
+@pytest.mark.parametrize("location", [
+    "Remote; United States", "Remote / UK", "Canada | Remote", "Remote; USA; Canada",
+    "Work from home / India",
+])
+def test_a_remote_part_beside_a_non_eu_country_part_is_not_remote_eu(location):
+    assert not is_remote_eu(location)
+    assert place_of(location) is None
+
+
+@pytest.mark.parametrize("location", ["Remote; Germany", "Remote | EMEA", "Remote; Europe", "Remote"])
+def test_a_remote_part_beside_an_eu_part_is_still_remote_eu(location):
+    assert place_of(location) == REMOTE_EU
+
+
+@pytest.mark.parametrize("location,city", [
+    ("Berlin; Remote", "Berlin"), ("Munich / Remote", "Munich"), ("Remote; Berlin", "Berlin"),
+])
+def test_a_remote_part_beside_a_tracked_city_is_still_that_city(location, city):
+    assert place_of(location) == city
+
+
+def test_a_remote_part_beside_a_non_country_part_keeps_the_tag():
+    """Only a country outside the EU ties the job: "Remote; Full-time" names none."""
+    assert place_of("Remote; Full-time") == REMOTE_EU
+
+
+# --- HIR-589: a residence sentence outranks a Europe location -------------------------
+# Job 1324, bjakcareer, collected from Ashby as a remote posting whose location says Europe.
+
+BJAK_1324 = ("LOCATION\n\nThis role is remote, but candidates must be based in United Kingdom.\n\n"
+             "LANGUAGE\n\nEnglish is our main working language across global teams.")
+
+
+@pytest.mark.parametrize("location", ["Remote, Europe", "Remote (Europe)", "Remote - EMEA", "Remote (Germany)"])
+def test_a_uk_residence_sentence_outranks_a_europe_location(location):
+    assert not is_remote_eu(location, "Android Developer - AI Finance Agent", BJAK_1324)
+    assert geo.places_of(location, "Android Developer - AI Finance Agent", BJAK_1324) == []
+
+
+def test_the_1324_text_with_a_london_location_is_london():
+    assert geo.places_of("London", "Android Developer - AI Finance Agent", BJAK_1324) == ["London"]
+
+
+@pytest.mark.parametrize("text", [
+    "You must be located in the United States.",
+    "Remote within Canada.",
+    "This role is US-only.",
+])
+def test_other_residence_sentences_outrank_a_europe_location(text):
+    assert not is_remote_eu("Remote, Europe", "AI Engineer", text)
+
+
+def test_a_residence_sentence_that_also_names_europe_keeps_the_tag():
+    assert is_remote_eu("Remote, Europe", "AI Engineer", "Candidates must be based in the UK or the EU.")
+    assert is_remote_eu("Remote (Europe)", text="US citizens and EU residents welcome")

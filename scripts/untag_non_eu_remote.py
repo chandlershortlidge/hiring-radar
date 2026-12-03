@@ -21,6 +21,18 @@ them; or the text names the job's own office in a tracked city ("our office in B
 which moves the job to that city instead of leaving it with no place. The run also prints
 how many Remote (EU) jobs name the United Kingdom or pay in GBP, before and after.
 
+HIR-511 needed no change here: a location in parts ("Remote; United States", "Canada |
+Remote") is now placed outside Remote (EU) by `geo.places_of`, and names a non-EU country,
+so those jobs are listed by their location like "Remote (US)".
+
+HIR-589: a removal is now kept as a correction (`job_place_removed`, migration 036), so the
+next sighting of the job does not put Remote (EU) back; before, every removal was undone
+the next morning when one of the job's postings still read as EU-remote. `--ids 1323,1324`
+takes the tag off the named jobs whatever today's rule says (why "hand"), for jobs a person
+has read and found not open across the EU (an onsite Lisbon role, a German freelance
+project); each is recorded the same way. A job named there that has no Remote (EU) place
+gets the correction alone, so a later sighting cannot add it.
+
 Does NOT delete a job, touch its skills, or call a model. A job left with no place is out
 of every city and out of the remote view, but still counts when no place is chosen, as a
 hand-added job with no place does; taking it out altogether means deleting it, which is
@@ -30,22 +42,26 @@ Does NOT change a job found by its location alone when more than one posting was
 into it: only the first posting's location is stored, so the `Remote (EU)` place may have
 come from another sighting that really said so. Those are listed as "look" and left.
 
-Does NOT decide whether it may run. Changing more than 5 stored jobs is on Chandler's
-list; up to 5 is the senior agent's, after a trial on a copy and with last night's backup
-in the bucket. The default is a dry run that writes nothing, which gives the count.
+Does NOT decide whether it may run. Through the repair workflow (`.github/workflows/repair.yml`,
+HIR-574) it may run at any count; by hand, more than 5 stored jobs is on Chandler's list
+(AGENTS.md "What Chandler is asked", item 4). The default is a dry run that writes
+nothing, which gives the count.
 
 Safe to run twice: the second run finds nothing. To undo one job:
+`DELETE FROM job_place_removed WHERE job_id = <id> AND place = 'Remote (EU)'`, then
 `INSERT INTO job_place (job_id, place) VALUES (<id>, 'Remote (EU)')`, and set `job.city`
 back to 'Remote (EU)' where the dry run showed it.
 
     uv run python scripts/untag_non_eu_remote.py            # dry run: the list and the count
     uv run python scripts/untag_non_eu_remote.py --apply
+    uv run python scripts/untag_non_eu_remote.py --ids 3071,3047 --apply   # named jobs too
 """
 
 import argparse
 import os
 import sqlite3
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -53,7 +69,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app import db, geo  # noqa: E402
 from app.sources import arbeitnow  # noqa: E402
 
-TITLE, LOCATION, TEXT, BOARD, OFFICE = "title", "location", "text", "board", "office"
+TITLE, LOCATION, TEXT, BOARD, OFFICE, HAND = "title", "location", "text", "board", "office", "hand"
 
 
 def _city_order(place: str) -> int:
@@ -105,11 +121,36 @@ def candidates(conn: sqlite3.Connection) -> list[dict]:
     return out
 
 
-def untag(conn: sqlite3.Connection, commit: bool = False) -> dict:
-    """Remove the Remote (EU) place from every fixable candidate (and give an OFFICE row its
-    city), in one transaction; with commit=False, roll back. Returns {"fixed": [...], "look": [...]}."""
+def named(conn: sqlite3.Connection, ids: list[int], found: list[dict]) -> list[dict]:
+    """Rows for the jobs a person named (`--ids`, HIR-589) that `candidates` did not already
+    find: the tag comes off whatever today's rule says. A job with no Remote (EU) place is
+    listed too, so its correction is recorded; an id with no job is skipped."""
+    seen = {c["id"] for c in found}
+    out: list[dict] = []
+    for job_id in ids:
+        r = conn.execute("SELECT id, company, title, city, location_raw FROM job WHERE id = ?", (job_id,)).fetchone()
+        if r is None or job_id in seen:
+            continue
+        others = sorted({x[0] for x in conn.execute(
+            "SELECT place FROM job_place WHERE job_id = ? AND place != ?", (job_id, geo.REMOTE_EU))}, key=_city_order)
+        city_after = r["city"] if r["city"] != geo.REMOTE_EU else (others[0] if others else None)
+        out.append({"id": job_id, "company": r["company"], "title": r["title"], "city": r["city"],
+                    "location_raw": r["location_raw"], "why": HAND, "add": None, "city_after": city_after,
+                    "fix": True})
+    return out
+
+
+def untag(conn: sqlite3.Connection, commit: bool = False, ids: list[int] | None = None,
+          when: str | None = None) -> dict:
+    """Remove the Remote (EU) place from every fixable candidate and every job in `ids` (and
+    give an OFFICE row its city), and record each removal in `job_place_removed` so a later
+    sighting does not add it back (HIR-589); one transaction; with commit=False, roll back.
+    Returns {"fixed": [...], "look": [...]}."""
+    ids = ids or []
     found = candidates(conn)
-    fixed = [c for c in found if c["fix"]]
+    found += named(conn, ids, found)
+    fixed = [c for c in found if c["fix"] or c["id"] in ids]
+    when = when or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         for c in fixed:
             if c["add"]:
@@ -117,11 +158,13 @@ def untag(conn: sqlite3.Connection, commit: bool = False) -> dict:
             if c["city"] == geo.REMOTE_EU:
                 conn.execute("UPDATE job SET city = ? WHERE id = ?", (c["city_after"], c["id"]))
             conn.execute("DELETE FROM job_place WHERE job_id = ? AND place = ?", (c["id"], geo.REMOTE_EU))
+            conn.execute("INSERT OR REPLACE INTO job_place_removed (job_id, place, removed_at, reason)"
+                         " VALUES (?, ?, ?, ?)", (c["id"], geo.REMOTE_EU, when, f"untag_non_eu_remote: {c['why']}"))
     except Exception:
         conn.rollback()
         raise
     conn.commit() if commit else conn.rollback()
-    return {"fixed": fixed, "look": [c for c in found if not c["fix"]]}
+    return {"fixed": fixed, "look": [c for c in found if c not in fixed]}
 
 
 def uk_gbp_counts(conn: sqlite3.Connection) -> dict:
@@ -137,17 +180,19 @@ def uk_gbp_counts(conn: sqlite3.Connection) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true", help="write the change (default: dry run)")
+    ap.add_argument("--ids", default="", help="comma-separated job ids to take out of Remote (EU) as well")
     args = ap.parse_args()
+    ids = [int(x) for x in args.ids.split(",") if x.strip()]
     conn = db.connect(os.environ.get("HIRING_RADAR_DB", "data/hiring-radar.db"))
     db.migrate(conn)
     print(f"Remote (EU) jobs whose text names the United Kingdom / pays in GBP, before: {uk_gbp_counts(conn)}")
-    result = untag(conn, commit=args.apply)
+    result = untag(conn, commit=args.apply, ids=ids)
     if args.apply:
         after = uk_gbp_counts(conn)
     else:                       # measured on an in-memory copy, so the dry run still writes nothing
         copy = db.connect(":memory:")
         conn.backup(copy)
-        untag(copy, commit=True)
+        untag(copy, commit=True, ids=ids)
         after = uk_gbp_counts(copy)
     print(f"... after{'' if args.apply else ' (dry run: what it would leave)'}: {after}")
     verb = "untagged" if args.apply else "would untag"

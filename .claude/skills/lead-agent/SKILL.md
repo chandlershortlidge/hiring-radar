@@ -81,6 +81,9 @@ step 3 starts a fresh reviewer on each as usual.
 
 ## 0. Can this run work at all?
 
+0. Say which agent you are (HIR-483): `export HR_AGENT=lead-agent/$(date +%F-%H%M)` before
+   any git command, so every commit this run makes carries that name. Workers and
+   reviewers you start set their own (`worker/HIR-n`, `reviewer/PR-<n>`).
 1. The Linear tools answer (`list_issues` on team Hiring-radar). If not, stop: say "Linear
    not reachable" as the run's whole output and do nothing else. A run that cannot read
    the tickets must not guess at them.

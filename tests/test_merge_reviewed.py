@@ -317,3 +317,86 @@ def test_main_with_no_pr_for_the_branch_is_a_quiet_no(monkeypatch, capsys):
     monkeypatch.setattr(mr, "_gh", lambda *a: "")
     assert mr.main(["--repo", "o/r", "--branch", "some-branch"]) == 0
     assert "Nothing to do" in capsys.readouterr().out
+
+
+# --- an undo PR merges with no reviewer only as a clean revert (HIR-597) --------------------
+
+
+def undo_pr(author="chandlershortlidge", labels=("undo",), commits=1, title="Undo #12: Faster charts",
+            branch="undo/pr-12", **kw):
+    p = pr(labels=labels, **kw)
+    p.update({"title": title, "user": {"login": author}, "commits": commits})
+    p["head"] = {**(p.get("head") or {}), "ref": branch}
+    return p
+
+
+def test_an_undo_by_the_bot_with_an_identical_tree_merges_without_a_reviewer():
+    merge, reason = mr.decide(undo_pr(), CODE, clean_revert=True)
+    assert merge is True
+    assert "undo" in reason
+
+
+def test_an_undo_whose_tree_differs_waits_for_the_reviewer():
+    merge, reason = mr.decide(undo_pr(), CODE, clean_revert=False)
+    assert merge is False
+    assert "review-passed" in reason and "clean revert" in reason
+
+
+def test_an_undo_with_a_second_commit_or_the_wrong_title_or_branch_waits_for_the_reviewer():
+    assert mr.decide(undo_pr(commits=2), CODE, clean_revert=True)[0] is False
+    assert mr.decide(undo_pr(title="Revert faster charts"), CODE, clean_revert=True)[0] is False
+    assert mr.decide(undo_pr(branch="undo/pr-13"), CODE, clean_revert=True)[0] is False
+
+
+def test_who_opened_the_undo_is_not_a_condition():
+    assert mr.decide(undo_pr(author=mr.BOT), CODE, clean_revert=True)[0] is True
+    assert mr.decide(undo_pr(author="chandlershortlidge"), CODE, clean_revert=True)[0] is True
+
+
+def test_an_undo_that_touches_a_rule_file_or_the_guide_still_stops_for_chandler():
+    merge, reason = mr.decide(undo_pr(), CODE + [".github/workflows/ci.yml"], clean_revert=True)
+    assert merge is False and "own rules" in reason
+    merge, reason = mr.decide(undo_pr(), ["evals/LABELING.md"], clean_revert=True)
+    assert merge is False and "labelling guide" in reason
+
+
+def test_an_undo_still_needs_green_checks_and_no_stop_label():
+    assert mr.decide(undo_pr(mergeable_state="blocked"), CODE, clean_revert=True)[0] is False
+    assert mr.decide(undo_pr(labels=("undo", "needs-chandler")), CODE, clean_revert=True)[0] is False
+
+
+def test_a_reviewed_undo_merges_as_any_reviewed_pr_whatever_the_tree():
+    # A hand-edited revert the reviewer passed is an ordinary reviewed PR.
+    assert mr.decide(undo_pr(labels=("undo", "review-passed")), CODE, clean_revert=False)[0] is True
+
+
+def test_run_computes_the_revert_itself_for_an_undo_and_merges_when_it_matches(monkeypatch):
+    gh = FakeGh([undo_pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    asked = []
+    monkeypatch.setattr(mr, "_clean_revert", lambda repo, p: asked.append(p["head"]["sha"]) or True)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    assert asked == ["abc123"]
+    assert gh.acts[0][:2] == ("pr", "merge")
+
+
+def test_run_leaves_an_undo_with_a_different_tree_open(monkeypatch):
+    gh = FakeGh([undo_pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    monkeypatch.setattr(mr, "_clean_revert", lambda repo, p: False)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert gh.acts == []
+
+
+def test_run_never_computes_a_revert_for_an_ordinary_pr(monkeypatch):
+    gh = FakeGh([pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    monkeypatch.setattr(mr, "_clean_revert", lambda repo, p: (_ for _ in ()).throw(AssertionError("asked")))
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+
+
+def test_the_undo_label_and_branch_reach_the_workflow():
+    workflow = (ROOT / ".github" / "workflows" / "merge-reviewed.yml").read_text()
+    assert "github.event.label.name == 'undo'" in workflow
+    assert "startsWith(github.event.workflow_run.head_branch, 'undo/')" in workflow
+    assert "fetch-depth: 0" in workflow

@@ -1,0 +1,25 @@
+{
+  "_comment": "What the GitHub protections on main must look like (HIR-483). scripts/protections_check.py compares the live repository against this once a day and alerts on Linear when they differ. Change this file in a PR when the protections are meant to change; the rules gate holds that PR for Chandler.",
+  "repository": {
+    "default_branch": "main",
+    "allow_auto_merge": true
+  },
+  "ruleset": {
+    "name": "Never merge to main unattended",
+    "target": "branch",
+    "enforcement": "active",
+    "bypass_actors": [],
+    "include_default_branch": true,
+    "rules": {
+      "deletion": true,
+      "non_fast_forward": true,
+      "pull_request": {
+        "required_approving_review_count": 0
+      },
+      "required_status_checks": {
+        "strict_required_status_checks_policy": true,
+        "contexts": ["Frontend build", "Python tests", "Rules gate"]
+      }
+    }
+  }
+}

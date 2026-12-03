@@ -96,6 +96,33 @@ carry.
    `TICKET` is gitignored and does not travel with a switch or a merge, so a stale id left
    by the previous session is normal — rewrite it every time rather than trusting it.
 
+5. **Say which agent you are** (HIR-483). Every commit an agent makes carries a trailer
+   `Agent: <role>/<run>`, so the history says who did what and `git log --format='%(trailers:key=Agent,valueonly)'`
+   can be filtered by it. The commit-msg hook writes the trailer from `HR_AGENT`; set it
+   once per session, before the first commit:
+
+   ```bash
+   export HR_AGENT=worker/HIR-NN      # a worker on a ticket
+   # reviewer/PR-<n>                   the reviewer agent, when it commits (a branch update)
+   # repair/HIR-NN                     a repair worker bringing main into a branch
+   # lead-agent/<YYYY-MM-DD>-<HHMM>    the lead agent itself
+   # orchestrator/<YYYY-MM-DD>-<HHMM>  the orchestrator itself
+   # inbox-scan/<YYYY-MM-DD>, audit/<YYYY-MM-DD>, check-url/<YYYY-MM-DD>   the scheduled runs
+   ```
+
+   A Claude session that commits without setting it gets `Agent: unnamed-claude-session`,
+   and the reviewer sends such a PR back. Chandler's own commits from his terminal carry no
+   trailer. Nothing here changes who GitHub sees: every agent session still acts under
+   Chandler's account with his admin rights (the cloud session's GitHub connection signs
+   every request as him, whatever token is set — a separate agent identity needs the repo
+   in an organization, HIR-596, after launch), so the trailer is attribution, not
+   permission. What guards the protections on `main` meanwhile is the daily
+   "Protections watch" run (`.github/workflows/protections-watch.yml`): it compares the
+   live ruleset and repository flags with `config/github-protections.json` and files or
+   comments on the Linear ticket "GitHub protections drifted" the same day. **Never change
+   the ruleset on GitHub from a session**; change the expected file in a PR, which the
+   rules gate holds for Chandler.
+
 Once per clone, so `.githooks/pre-commit` actually runs:
 
 ```bash
@@ -347,7 +374,8 @@ uv run python scripts/import_legacy.py --screenshots ~/Downloads/screenshots --c
 - `scripts/eval_table.py` — the eval gate's table: finds the newest *committed* dev run,
   compares every aggregate metric with it, and exits non-zero on either stop line — a
   per-Golden attribute score that lost more than 2 Goldens, or a skill score down more than
-  0.02 (HIR-164). Flips come from rescoring both runs' `predictions.jsonl` through
+  0.02 (HIR-164); the two ranking scores are shown but never stop it, and the table says
+  when the two runs measured different skill lists (HIR-184). Flips come from rescoring both runs' `predictions.jsonl` through
   `app.evaluation.attribute_hits`, the function the runs scored with; when rescoring no
   longer reproduces what a run recorded, the Goldens were relabelled since and it says so
   instead of reporting a count. `--version-check` answers whether the baseline already
@@ -468,6 +496,22 @@ Then, before the PR is reviewable:
    re-baseline step — and a PR that runs the eval without committing it leaves the next
    change nothing to compare against.
 
+**The eval runs once per change, at the end, and is never re-run because main moved**
+(DECISIONS 2026-12-01, HIR-184). Run it as the last step before opening the PR, once the
+work is done and the tests pass. If main has changed `app/extract.py` or
+`taxonomy/skills.json` since the branch was cut (`git diff --name-only HEAD...origin/main`),
+bring main in **once**, right before the run (`git merge origin/main`), so the run measures
+this change on top of today's extractor; this is the one time an author merges main by
+hand, and only for this. After that, when another extractor or skill-list PR merges while
+this one waits, **do not run the eval again**: the committed run stands, the reviewer
+accepts it, and the reviewer's own branch update at merge time is the only further update.
+A re-run then would measure someone else's change a second time and teach nothing about
+this one — three runs for one prompt change on 5 Nov. The price is attribution: the next
+PR's baseline may lack one of two changes that merged close together, so its delta mixes
+them. When the two runs measured different skill lists, the table says so; separate version
+stamps for the prompt and the skill list, which would fix it properly, wait for after
+launch.
+
 **Two stop lines, because the metrics carry very different amounts of evidence**
 (DECISIONS 2026-11-04, HIR-164). `eval_table.py` applies both and exits non-zero on either,
 so this is not a judgment call:
@@ -480,9 +524,15 @@ so this is not a judgment call:
   score is counted on only the 8–9 Goldens whose production class agrees. The table's
   "Goldens worse / better" column is the number that decides; the Δ beside it is context,
   not a stop line. Don't read a 0.05 drop here as a regression — it is one posting.
-- **The skill scores** — precision, recall, f1, requirement accuracy, grounding, rank — pool
+- **The skill scores** — precision, recall, f1, requirement accuracy, grounding — pool
   hundreds of mentions a run, so they keep the **0.02** drop rule. A smaller move is noise;
   note it in the PR and carry on.
+- **The two ranking scores** — top-ten agreement (`top10_overlap`) and rank correlation
+  (`rank_spearman`) — are **reported, never a stop** (DECISIONS 2026-12-01, HIR-184). Each
+  is one number per run over the whole set: one skill swapping places in the top ten is
+  0.033 by itself, and on 5 Nov the top-ten score ranged 0.700–0.833 across four runs of
+  the same extractor. Chandler cleared a stop on it that day by merging; this is that
+  clearance written down. The table shows their drop unflagged.
 
 Either kind of stop is on the list of what Chandler is asked ("What Chandler is asked",
 below, item 2): say so in the PR, don't merge, and ask.
@@ -586,6 +636,42 @@ A failing check only blocks a merge once it is on the repository's required-chec
 repository setting, so no diff can show a change to it — which is exactly why it is the one
 gate an agent cannot edit through a PR.
 
+### Undoing a merge
+
+**Every merge into main is logged, and any of them can be undone with one command**
+(HIR-597, DECISIONS 2026-12-03). After each deploy the site watch tags every merge commit
+the release covered with an annotated git tag `merge/pr-N`, and posts the same facts as
+one comment on the Linear ticket **Merge log**. The tag is the source of truth; the ticket
+is where a person reads it. The eight facts, as `key: value` lines: when it merged, what
+changed (the PR title), the ticket, the PR, whether it touched the agents' rules, whether
+it touched the database layout (a migration), whether the site stayed up or was rolled
+back, the backup taken just before the deploy, and the exact command to undo it. A merge
+that undoes another says `undoes: #N`. `scripts/merge_log.py` writes it; a Linear failure
+fails that run loudly after the tag is pushed, so nothing is lost.
+
+The one command:
+
+    gh workflow run undo-merge.yml -f pr=N -f reason="what went wrong"
+
+The "Undo a merge" job (`.github/workflows/undo-merge.yml`, `scripts/undo_merge.py`)
+reverts that merge on the branch `undo/pr-N` and opens a PR `Undo #N: <title>` labelled
+`undo`. **The merger merges it with no reviewer once the tests are green, but only when the
+PR is a byte-identical clean revert** — the merger reverts the merge again itself and
+compares trees; a revert that needed a hand edit or has a second commit waits for
+`review-passed` like any PR. The job pushes and opens the PR with Chandler's own token (the
+repository secret `UNDO_PR_TOKEN`, expires 3 Dec 2027): a PR opened with the workflow's
+built-in token gets no events and no checks GitHub counts, so it can never merge (drill of
+3 Dec 2026). Who opened the undo PR is therefore not a condition; the tree is. Every other stop stays: an undo that touches
+a rule file or the labelling guide waits for Chandler. The deploy then logs the undo as a
+normal merge.
+
+**It refuses a merge that added or changed a migration** unless started with
+`-f allow_migrations=true`: reverting code does not undo data. The refusal names the backup
+taken just before that deploy, which is what to restore first. Who may run it: Chandler, or
+an agent acting on a ticket that names the pull request; the undo PR's body records who
+started it and why. A revert that conflicts fails the job with the file names and changes
+nothing — the fix is a person's or a worker's, on a branch of their own.
+
 ### Pitfalls specific to this project
 
 - `ReAct` (agent pattern) and `React` (framework) differ only by case. The taxonomy
@@ -635,6 +721,10 @@ or a bad chart:
   near-miss dedup. State it plainly as the person's call, separate from the numbers.
 
 A clean run is one headline. Silence on failures is not cleanliness.
+
+What merged, when, and how to undo it is not something to reconstruct from memory: the
+Linear ticket **Merge log** has one comment per merge, and the `merge/pr-N` tags hold the
+same facts ("Undoing a merge" above). Point at it rather than retelling it.
 
 
 ### Deciding alone vs. stopping
@@ -702,9 +792,24 @@ come in two kinds", below). The first kind reaches him; the second is decided fo
    is a real choice between two ways to do it. Bug fixes, polish and layout repairs with
    nothing to choose are not decisions and merge.
 4. **Things that cannot be undone** — *big:* deleting stored jobs, at any count; repairing
-   or replacing more than 5 of them; any change to a Golden or an eval result; anything
-   done with no backup. *Small:* repairing or replacing up to 5 stored jobs, when the
-   change was tried on a copy of the database first and last night's backup exists.
+   or replacing more than 5 of them by any other route than the repair workflow below; any
+   change to a Golden or an eval result; anything done with no backup. *Small:* repairing
+   or replacing stored jobs **at any count through the repair workflow**
+   (`.github/workflows/repair.yml`, HIR-574, Chandler 2026-12-02): it refuses to run
+   without last night's backup, tries the script on a copy of the live database first,
+   refuses a script that deletes jobs, and takes a fresh backup before it applies. By hand,
+   up to 5 stored jobs, when the change was tried on a copy of the database first and
+   last night's backup exists.
+
+   **Repairing stored jobs, step by step** (the daily audit and the lead agent do this
+   without asking): the repair script is merged to main and deployed first; then start
+   the workflow with `apply=false` — `gh api -X POST
+   repos/:owner/:repo/actions/workflows/repair.yml/dispatches -f ref=main -f
+   'inputs[script]=<file in scripts/>' -f 'inputs[ticket]=HIR-n' -f 'inputs[apply]=false'`
+   — and read the dry-run list it posts on the ticket. When the list matches the ticket's
+   job ids, start it again with `apply=true`, then check the named jobs on the live site.
+   If the workflow refuses or stops, the comment on the ticket says why in plain words;
+   that is a "Needs you" for Chandler, never a reason to try another route.
 5. **Money** — *big:* a one-off spend above €10 (a re-read whose `reread-cost` figure is
    above €10 counts); a recurring cost above €10 a week, or one he cannot switch off.
    *Small:* a new recurring cost up to €10 a week that he can switch off, and a one-off

@@ -72,6 +72,9 @@ answers, act on the whole group at once (e.g. `check --file <group.txt> --add`).
 
 ## 4. Commit
 
+Say which agent you are first (HIR-483): `export HR_AGENT=check-url/$(date +%F)`, so the
+commit carries that name (when `/inbox-scan` started you, keep its name instead).
+
 If `config/feeds.json` changed: one commit for the batch,
 `feeds: add <type>:<token>, <type>:<token> (<Companies>)`. Do not commit the database.
 

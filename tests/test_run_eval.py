@@ -181,6 +181,45 @@ def test_the_extras_judge_writes_a_verdict_per_extra_on_run_1(monkeypatch, tmp_p
     assert "extras judge over run 1" in capsys.readouterr().out
 
 
+def test_the_extras_judge_goes_through_the_experiment_when_langsmith_is_on(monkeypatch, tmp_path):
+    """HIR-162: with an experiment, each judge call is handed to it to log inside run 1's
+    trace; the judge client itself is never wrapped, so it cannot open a trace."""
+    from contextlib import nullcontext
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr(run_eval, "ROOT", tmp_path)
+    client = _goldens_and_client(tmp_path)
+    monkeypatch.setattr(run_eval, "make_client", lambda: client)
+    judged = []
+
+    class Exp:
+        name, url = "x", None
+
+        def trace(self, g):
+            return nullcontext(SimpleNamespace(mapping=lambda e: None, result=lambda p: None,
+                                               record=lambda s: None))
+
+        def judged(self, golden_id, inputs, call):
+            judged.append((golden_id, inputs["model"]))
+            return call()
+
+        def finish(self, *a):
+            pass
+
+    monkeypatch.setattr(run_eval.langsmith_eval, "start", lambda *a, **kw: Exp())
+    wrapped = []
+    monkeypatch.setattr(run_eval.langsmith_eval, "wrap_client",
+                        lambda c: wrapped.append(c) or c)
+
+    run_eval.main(["--repeats", "1", "--model", "m", "--extras-judge"])
+
+    assert judged == [("g1", run_eval.extras_judge.DEFAULT_JUDGE_MODEL)]
+    assert len(wrapped) == 1                    # the extractor's client only
+    [out] = list((tmp_path / "evals/results").iterdir())
+    row = json.loads((out / "predictions.jsonl").read_text().splitlines()[0])
+    assert row["extras_verdicts"][0]["verdict"] == "model_wrong"
+
+
 def test_grounding_lands_in_the_committed_summary(monkeypatch, tmp_path):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     monkeypatch.setattr(run_eval, "ROOT", tmp_path)

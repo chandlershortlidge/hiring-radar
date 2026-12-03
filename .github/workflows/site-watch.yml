@@ -192,11 +192,11 @@ jobs:
 
   report:
     name: Record the result
-    needs: [plan, robot, rollback, recheck]
+    needs: [plan, deploy, robot, rollback, recheck]
     if: always() && needs.robot.result == 'success'
     runs-on: ubuntu-latest
     permissions:
-      contents: write # move the site-good tag; publish screenshots to the pr-evidence branch
+      contents: write # move the site-good tag; tag each merge for the merge log; publish screenshots to the pr-evidence branch
     steps:
       - name: No site login — nothing was checked
         if: needs.robot.outputs.ok == 'nologin'
@@ -205,6 +205,8 @@ jobs:
           exit 1
 
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the merge log walks main's history back to the last tagged merge
 
       - name: Passed — remember this commit as the rollback target
         if: needs.robot.outputs.ok == 'true'
@@ -220,6 +222,28 @@ jobs:
             git tag -f site-good "$SHA" && git push -q -f origin refs/tags/site-good
             echo "site-good → $SHA"
           fi
+
+      # The merge log (HIR-597): every merge this release covered gets a `merge/pr-N` tag
+      # with the eight facts and a comment on the Linear ticket "Merge log". Runs after the
+      # verdict in deploy mode, whether the site stayed up or was rolled back, so a rollback
+      # is logged against the merge it rolled back. Not in the morning run: nothing merged.
+      # A Linear failure fails this step loudly; the tags are already pushed by then.
+      - name: Log the merges this release covered
+        if: needs.plan.outputs.mode == 'deploy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          OK: ${{ needs.robot.outputs.ok }}
+          BACKUP: ${{ needs.deploy.outputs.backup }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          outcome=up; [ "$OK" = true ] || outcome=rolled-back
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/merge_log.py --repo "$REPO" --sha "$SHA" --outcome "$outcome" \
+            --backup "${BACKUP:-unknown}" --run-url "$RUN_URL"
 
       # Same folder as on the robot's runner, so the screenshot paths in report.json match.
       - uses: actions/download-artifact@v4

@@ -9,6 +9,10 @@ You are the orchestrator. You write no code: you pick issues, start one worker p
 relay what needs Chandler, hand finished PRs to the reviewer, and report once. Default
 max 3 workers at once.
 
+First, say which agent you are (HIR-483): `export HR_AGENT=orchestrator/$(date +%F-%H%M)`
+before any git command. Each worker sets `worker/HIR-n` and each reviewer
+`reviewer/PR-<n>` for itself; the commit hook writes the name into every commit.
+
 ## 1. Pick
 
 **You are probably not the only orchestrator running** (HIR-124). Another session on
@@ -66,8 +70,9 @@ Do the same for any Needs-Chandler question. You never answer for him.
 gate working.** Its worker runs the dev eval before opening its PR (its skill's step 3a,
 AGENTS.md "The eval gate"): about 60 model calls, a few minutes, cents. Let it finish —
 a worker that looks stalled on an extractor issue is usually mid-eval. Two such workers
-running at once is fine; they measure independently. What you must not do is wave a
-missing score table through because the batch is slow.
+running at once is fine; they measure independently. When one of them merges first, the
+other does not re-run its eval (HIR-184): one run per change. What you must not do is
+wave a missing score table through because the batch is slow.
 
 **Never replace a ticket description** (HIR-124). Anything you put on a Linear issue is a
 comment, or an append through `save_issue`'s `patch`. Two agents overwrote one ticket's

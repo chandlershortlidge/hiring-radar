@@ -106,7 +106,7 @@ describe("the opened job", () => {
     expect(at(facts.summary)).toBeGreaterThan(-1);
     expect(at(facts.summary)).toBeLessThan(at("Seniority"));
     expect(at("Seniority")).toBeLessThan(at("What you&#x27;ll do"));
-    expect(at("What you&#x27;ll do")).toBeLessThan(at("Your skills"));
+    expect(at("What you&#x27;ll do")).toBeLessThan(at("Must-haves"));
     expect(html).toContain("1 of 2 must-haves");
     expect(html).toContain("Also mentioned");
     expect(html).toContain("Read the full posting");
@@ -125,5 +125,45 @@ describe("the opened job", () => {
     const html = page(null);
     expect(html).toContain("Must-haves");
     expect(html).not.toContain("Your skills");
+  });
+
+  // HIR-603 (Knowunity, job 3098): the must-have block showed the visitor's nice-to-haves and
+  // hid a required skill they lacked, under "2 of 3 must-haves" with seven chips.
+  describe("with a profile, the must-have block is exactly what the posting requires", () => {
+    const sk = [
+      { skill_id: "llms", requirement: "required", raw_text: "LLMs", display: "LLMs" },
+      { skill_id: "prompt-engineering", requirement: "required", raw_text: "prompting", display: "Prompt engineering" },
+      { skill_id: "go", requirement: "required", alternative_group: 1, raw_text: "Go", display: "Go" },
+      { skill_id: "python", requirement: "required", alternative_group: 1, raw_text: "Python", display: "Python" },
+      { skill_id: "typescript", requirement: "required", alternative_group: 1, raw_text: "TS", display: "TypeScript" },
+      { skill_id: "openai-api", requirement: "nice_to_have", raw_text: "OpenAI", display: "OpenAI API" },
+      { skill_id: "postgresql", requirement: "nice_to_have", raw_text: "Postgres", display: "PostgreSQL" },
+    ];
+    const kd = job({ skills: sk });
+    const you = { ...EMPTY, skills: ["llms", "python", "openai-api", "postgresql"] };
+    const html = renderToStaticMarkup(createElement(Detail, {
+      job: kd, d: kd, profile: you, taxonomy: {}, cov: fit(you, kd), onOpenPage: () => {} }));
+    const split = html.indexOf("Also mentioned");
+    const must = html.slice(0, split);
+    const also = html.slice(split);
+
+    it("counts three must-haves and shows three", () => {
+      expect(html).toContain("2 of 3 must-haves");
+      expect((must.match(/class="chip(?: on)?"/g) || []).length).toBe(3);
+    });
+    it("shows the group of alternatives as one item, ticked when any member is had", () => {
+      expect(must).toContain("Go, Python or TypeScript");
+      expect(must).not.toMatch(/>TypeScript</);
+    });
+    it("keeps a required skill the visitor lacks in the must-have block", () => {
+      expect(must).toContain("Prompt engineering");
+      expect(also).not.toContain("Prompt engineering");
+    });
+    it("keeps nice-to-haves the visitor has under Also mentioned, ticked", () => {
+      expect(must).not.toContain("OpenAI API");
+      expect(must).not.toContain("PostgreSQL");
+      expect(also).toContain("OpenAI API");
+      expect(also).toMatch(/✓<\/span>OpenAI API/);
+    });
   });
 });
