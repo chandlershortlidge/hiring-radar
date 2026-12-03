@@ -5,6 +5,7 @@ Pure functions, so none of this needs git, a network or a model. The end-to-end 
 """
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
@@ -113,24 +114,26 @@ def test_a_pr_that_touches_no_rule_file_passes_without_a_block():
     assert "Nothing to ask" in message
 
 
-def test_a_rules_pr_without_the_block_is_stopped():
+def test_a_rules_pr_without_the_block_passes_and_reports_the_label():
+    # HIR-610: a rule-file change is labelled, not stopped. It merges after review and
+    # Chandler is told the same day.
     ok, message = rg.report([".claude/agents/reviewer.md", "app/geo.py"], "## Testing\n\nfine\n")
-    assert not ok
+    assert ok
     assert ".claude/agents/reviewer.md" in message
     assert "app/geo.py" not in message
-    assert "Did you authorize these?" in message
+    assert rg.RULE_LABEL in message and "merges after review" in message
+    assert "Did you authorize these?" not in message
 
 
-def test_a_rules_pr_with_the_block_passes():
+def test_a_rules_pr_with_the_block_passes_too():
     ok, message = rg.report(["AGENTS.md"], BLOCK)
     assert ok
     assert "AGENTS.md" in message
 
 
-def test_the_gate_stops_a_pr_that_edits_the_gate_itself():
-    """The backstop's point: switching the reviewer off does not switch the gate off."""
-    ok, _ = rg.report([".claude/agents/reviewer.md", ".github/workflows/rules-gate.yml"], "")
-    assert not ok
+def test_a_pr_that_edits_the_gate_itself_is_labelled_not_stopped():
+    ok, message = rg.report([".claude/agents/reviewer.md", ".github/workflows/rules-gate.yml"], "")
+    assert ok and rg.RULE_LABEL in message
 
 
 # --- the CLI, as CI calls it ---------------------------------------------------------
@@ -148,14 +151,56 @@ def test_cli_exits_zero_on_an_ordinary_pr(tmp_path, capsys):
     assert "Nothing to ask" in capsys.readouterr().out
 
 
-def test_cli_exits_one_on_a_rules_pr_with_no_block(tmp_path, capsys):
-    assert _run(tmp_path, ["AGENTS.md"], "## Testing\n\nfine\n") == 1
-    assert "cannot merge on its own" in capsys.readouterr().out
+def test_cli_exits_zero_on_a_rules_pr_with_no_block(tmp_path, capsys):
+    assert _run(tmp_path, ["AGENTS.md"], "## Testing\n\nfine\n") == 0
+    assert rg.RULE_LABEL in capsys.readouterr().out
 
 
-def test_cli_exits_zero_once_the_block_is_there(tmp_path, capsys):
-    assert _run(tmp_path, ["AGENTS.md", ".claude/skills/work-issue/SKILL.md"], BLOCK) == 0
-    assert "asks whether that was authorized" in capsys.readouterr().out
+def test_cli_writes_the_rule_change_output_for_the_workflow_to_label_from(tmp_path, monkeypatch):
+    out = tmp_path / "out.txt"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    assert _run(tmp_path, ["AGENTS.md", ".claude/skills/work-issue/SKILL.md"], "") == 0
+    assert "rule_change=true" in out.read_text()
+    assert _run(tmp_path, ["app/geo.py"], "") == 0
+    assert out.read_text().splitlines()[-1] == "rule_change=false"
+
+
+def test_the_workflow_labels_from_that_output_and_can_write_labels():
+    workflow = (ROOT / ".github" / "workflows" / "rules-gate.yml").read_text()
+    assert "pull-requests: write" in workflow
+    assert "outputs.rule_change == 'true'" in workflow
+    assert f"labels[]={rg.RULE_LABEL}" in workflow
+    assert "name: Rules gate" in workflow  # the required-checks list names it
+    assert "ref: ${{ github.event.pull_request.base.sha" in workflow  # never the PR's copy
+
+
+# --- HIR-610: nothing still says a rule-file PR waits for Chandler's merge ------------
+
+# Each is a regex; a match within one sentence (no full stop between) is a stale claim.
+STALE = [
+    r"rules[^.]*\bwaits? for (his|Chandler's) merge",
+    r"rule[^.]*\balways waits? for Chandler",
+    r"never merged by any run",
+    r"never merged by GitHub's merger",
+    r"rules gate holds for Chandler",
+    r"never at all for a PR that trips the rules gate",
+    r"rule file in the diff still stops",
+    r"authorize these\?\" list under them",
+    r"rules[^.]*\bstill opens with its three lines",
+    r"rule[^.]*\bnever merges on its own",
+    r"No PR that touches the agents' own rules merges on its own",
+]
+
+
+def _rule_texts():
+    paths = sorted((ROOT / ".claude").rglob("*.md")) + [ROOT / ".github" / "pull_request_template.md", ROOT / "AGENTS.md"]
+    return {p.relative_to(ROOT).as_posix(): p.read_text(encoding="utf-8") for p in paths}
+
+
+@pytest.mark.parametrize("phrase", STALE)
+def test_no_rule_file_still_says_a_rule_change_waits_for_chandler(phrase):
+    found = [name for name, text in _rule_texts().items() if re.search(phrase, text)]
+    assert found == [], f"'{phrase}' still appears in {found}"
 
 
 # --- tests removed or switched off (HIR-332) -------------------------------------------

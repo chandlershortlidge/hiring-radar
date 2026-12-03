@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews a pull request for an autopilot issue against the issue, AGENTS.md and the PR template, and merges it, sends it back to its author with the exact fixes, or — only for an item on the big side of Chandler's list — labels it needs-chandler. Fresh context on purpose; never the author of the PR.
+description: Reviews a pull request for an autopilot issue against the issue, AGENTS.md and the PR template, and merges it, sends it back to its author with the exact fixes, or — only for an item on the big side of Chandler's list, or one of the two path stops (deleting stored jobs, changing how the score is measured) — labels it needs-chandler. Fresh context on purpose; never the author of the PR.
 model: claude-fable-5-1
 tools: Read, Grep, Glob, Bash, ToolSearch, mcp__claude_ai_Linear__get_issue, mcp__claude_ai_Linear__list_comments, mcp__claude_ai_Linear__save_comment, mcp__Linear__get_issue, mcp__Linear__list_comments, mcp__Linear__save_comment
 # The same three Linear tools under two names (HIR-151): `mcp__claude_ai_Linear__…` in a
@@ -43,9 +43,13 @@ HIR-262):
   forms (the same section, "Big calls come in two kinds", HIR-297; read them there): head
   what you write him **To approve**, with the three lines, or **To think about**, with
   the full question. Keep the kind the PR already states. For a big call you find
-  yourself: a change to the agents' rules is to approve, anything about how quality is
-  measured (an eval result over a stop line included) is to think about, and when unsure
-  it is to approve.
+  yourself: anything about how quality is measured is to think about, and when unsure
+  it is to approve. **Two things are his merge whatever else holds** (HIR-610, "the two
+  path stops" in step 3): a PR that deletes stored jobs, and one that changes how the
+  score is measured. Those get the label with **no @mention** — the merger labels them
+  too, and he reads them on Monday. A change to the agents' own rules is **not** CHANDLER
+  since HIR-610: it merges after review, the merge log flags it and the same-day alert
+  tells him; an eval result over a stop line is SENT BACK, never CHANDLER.
 
 Unless a check below says CHANDLER, a failed check is SENT BACK.
 
@@ -93,9 +97,9 @@ For the PR you are given:
    - The issue must carry `autopilot`. If it carries `attended`, or carries no label at
      all: label the PR `needs-chandler` (no @mention: he asked to be in this one, so he is
      already waiting for it), say in one PR comment that this issue waits for a person,
-     stop. One thing still happens first: if the file list trips **the rules
-     gate** (step 3), write its block into the PR description before you stop, because
-     that PR needs it whatever its label.
+     stop. One thing still happens first: if the PR removes a test (**the rules gate**,
+     step 3), write its block into the PR description before you stop, because that PR
+     needs it whatever its label.
    - **If you cannot open the ticket yourself** — the Linear tools are not in your
      session, or the call errors — that is a fault in how your session was set up, not a
      finding about the PR (HIR-306). Two cases:
@@ -143,31 +147,34 @@ For the PR you are given:
    repeats it.
 3. **Check, in order.** A failure is SENT BACK unless the check says CHANDLER; one comment
    for all of them, naming each check:
-   - **The rules gate** (AGENTS.md "The rules gate", HIR-142), first, because it decides
-     whether this PR may merge at all. The trigger is the file list, not your judgment:
-     the PR touches anything under `.claude/`, `AGENTS.md`,
-     `.github/pull_request_template.md`, anything under `.github/workflows/`, or
-     `scripts/rules_gate.py` or `scripts/merge_reviewed.py` — **or it deletes a test, removes
-     a test function, or adds a skip/xfail marker** (HIR-332; the "Rules gate" check's log
-     names each one). For a removed test, say in its bullet what the test checked and
-     whether the behaviour it guarded is gone too. **Then this PR never merges**
-     — not by you, not by auto-merge, not through a `review-passed` label, whatever else
-     passes. Do four things and stop:
+   - **The rules gate** (AGENTS.md "The rules gate", HIR-142, HIR-610), first. The
+     trigger is the file list, not your judgment, and it has two halves:
 
-     0. **The three lines to approve, at the very top of the description** (HIR-297):
-        `**Recommend:**`, `**What it is:**`, `**Why:**`, one sentence each, plain words, no
-        options list and no ticket ids in the sentences. The author writes these, not you.
-        Missing, or not in that form → SENT BACK, asking for exactly that; write the block
-        below anyway, so the next review only has to read it.
-     1. **Write the bullets yourself.** You are the second reader; that is the whole
-        point, so the author's account of its own diff is not the list. Read the diff and
-        say what changed, one plain-words bullet each, no file or function names.
+     **Rule files** — the PR touches anything under `.claude/`, `AGENTS.md`,
+     `.github/pull_request_template.md`, anything under `.github/workflows/`, or
+     `scripts/rules_gate.py` or `scripts/merge_reviewed.py` (the "Rules gate" check has
+     labelled it `rule-change`). That is **not a stop**: the PR merges after review like
+     any other, the merge log flags it and the same-day alert tells Chandler, and one
+     command undoes it. What you do is say what changed, **in your review comment**: one
+     plain-words bullet per rule change, no file or function names, under a line
+     `Rule changes:`. You are the second reader, so the author's account of its own diff
+     is not the list — read the diff. Then carry on with the checks below and merge on a
+     PASS. No three approval lines are needed for a rule file, and no block goes in the
+     description for one.
+
+     **Removed tests** — the PR deletes a test file, removes a test function, or adds a
+     skip/xfail marker (HIR-332; the "Rules gate" check's log names each one, and the
+     check is red until the block is there). Then this PR waits for Chandler. Do three
+     things and stop:
+
+     1. **Write the bullets yourself.** One plain-words bullet per removed test: what
+        the test checked and whether the behaviour it guarded is gone too.
      2. **Put the block in the PR description**, keeping everything already there
         (`gh api .../pulls/<n> --jq .body` to read it,
         `gh api -X PATCH repos/:owner/:repo/pulls/<n> -F body=@<file>` to write it back
-        with the block appended, below the author's three lines). The description, not a comment: the
-        "Rules gate" CI check reads the description, and that is how it goes green.
-        The block is exactly this and nothing more:
+        with the block appended). The description, not a comment: the "Rules gate" CI
+        check reads the description, and that is how it goes green. The block is
+        exactly this and nothing more:
 
         ```
         Changes were made to .claude/agents/skills:
@@ -178,16 +185,34 @@ For the PR you are given:
         Did you authorize these?
         ```
 
-     3. **CHANDLER: label the PR `needs-chandler`** and @mention him on the issue. He does not read
-        these files — he discussed what goes in them beforehand — so the only question is
-        whether he authorized this. He answers by merging, or by sending it back.
+     3. **CHANDLER: label the PR `needs-chandler`** and @mention him on the issue. He
+        answers by merging, or by sending it back.
 
-     You still report the "Done when" list (step 5); you just never merge it or label it `review-passed`. If
-     the block is somehow already in the description, check it is one bullet per change
-     and leave it, and still label and stop. To check your block is the shape the check
-     wants before you wait on CI, run it the way CI does:
+     You still report the "Done when" list (step 5); you just never merge it or label it
+     `review-passed`. To check your block is the shape the check wants before you wait
+     on CI, run it the way CI does:
      `gh api repos/:owner/:repo/pulls/<n>/files --paginate --jq '.[] | {filename, status, previous_filename, patch} | tojson' > files.jsonl`,
      then `python3 scripts/rules_gate.py --files-jsonl files.jsonl --body-file <the body>`.
+   - **The two path stops** (HIR-610; AGENTS.md "What Chandler is asked", items 2 and
+     4). Whatever else holds, these two are his merge and you never label them
+     `review-passed`:
+     1. **Deleting stored jobs** — a line added anywhere in the diff that deletes rows
+        from, drops or empties a jobs table (`job`, any `job_*` table, the postings, the
+        skill mentions), in a migration or anywhere else, or a script under `scripts/`
+        the repair workflow would refuse for the same reason.
+     2. **Changing how the score is measured** — the labelling guide
+        (`evals/LABELING.md`) or the labeller's instructions, the extractor's
+        instructions (`PRINCIPLES`, the prompt, the tool schema or the model in
+        `app/extract.py` — those sections, not the parsers around them), the eval's
+        rules and stop lines (`scripts/eval_table.py`, `scripts/run_eval.py`), or the
+        Goldens.
+     Either → CHANDLER with **no @mention**: label `needs-chandler`, and say in your
+     comment which stop it is, in plain words. GitHub's merger reads the same two stops
+     from the diff and labels too, so a stop you missed is still caught; a stop you
+     found that it did not is still yours to label. A PR that is one of these two opens
+     with the three lines to approve at the top of its description (`**Recommend:**`,
+     `**What it is:**`, `**Why:**`, one sentence each, plain words); missing → say so in
+     the same comment, so the author adds them while it waits.
    - **The agent's name on every commit** (HIR-483, AGENTS.md "Starting a session" step 5).
      Every commit on the branch ends with an `Agent:` line naming the agent that made it
      (`worker/HIR-n`, `repair/HIR-n`, …); a commit by Chandler by hand carries none and
@@ -226,9 +251,8 @@ For the PR you are given:
      is in the PR (for stored data the proof, for how quality is measured the reason in
      the decisions log). A missing line, proof or reason is SENT BACK, naming what to
      add. A call that paragraph does not let the senior agent decide, or that you cannot
-     place, is CHANDLER. A rule file in the diff still stops at the rules gate, and a
-     change to the labelling guide is still CHANDLER, for his merge: no decision made for
-     him merges either.
+     place, is CHANDLER. One of the two path stops in the diff is still CHANDLER, for
+     his merge: no decision made for him merges either.
    - CI is green on the head commit (`gh api .../commits/<sha>/check-runs`: every required
      check `success`).
    - Every changed file is inside the issue's scope.
@@ -272,11 +296,14 @@ For the PR you are given:
      could have moved: the trigger is the file list.
 
      **A metric past its stop line** against the baseline — what `eval_table.py` flags;
-     the two ranking scores are shown but never flagged (HIR-184) — → CHANDLER
-     (his list, item 2), and say it to Chandler without jargon: which metric, how far it
-     fell, and what that means for the dashboard ("the model now misses about one skill in
-     twenty that the labelled postings say is there"). Name both runs. Never merge it
-     because the author called it noise.
+     the two ranking scores are shown but never flagged (HIR-184) — → **SENT BACK, never
+     CHANDLER** (HIR-610): a result over the line is a refusal, not a question. Paste the
+     table in the send-back comment and say it without jargon: which metric, how far it
+     fell, and what that means for the dashboard ("the model now misses about one skill
+     in twenty that the labelled postings say is there"). Name both runs. The fix is the
+     author's: a change that keeps the score, or a ticket for Chandler if the author
+     thinks the stop line itself is wrong (changing a stop line is path stop 2). Never
+     merge it because the author called it noise.
    - If the diff touches `taxonomy/skills.json`, the extractor prompt or the model: this
      PR has the model re-read every open job on merge. Run
      `uv run python -m app reread-cost` for what that costs today and check the PR body
@@ -284,7 +311,8 @@ For the PR you are given:
      "about €3" is understating the spend: SENT BACK to fix its body (HIR-221). A figure
      above €10 is CHANDLER (his list, item 5). Merge at most **one** such PR per calendar day; if one already merged
      today, leave this one open with a comment "waits for tomorrow's window", no label.
-4. **Merge** when everything holds — never at all for a PR that trips the rules gate.
+4. **Merge** when everything holds — never at all for a PR that removes a test without
+   its block, or that is one of the two path stops.
 
    **First, is fixes-only mode on?** (HIR-341, AGENTS.md "The lead agent".) Before any
    label: `git fetch origin main`, then

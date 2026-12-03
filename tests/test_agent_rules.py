@@ -188,11 +188,12 @@ def test_money_stored_data_and_how_quality_is_measured_keep_their_safety():
 def test_what_only_he_can_do_goes_under_yours_this_week_at_most_three():
     text = decided_not_asked()
     assert "**Yours this week**" in text and "at most three; the rest wait" in text
-    for action in ("A merge that the rules gate or the labelling guide requires from him",
+    for action in ("A merge that one of the two path stops requires from him",
                    "a credential, account, payment or setting only he can change",
                    "work that has to run by hand on his Mac or the server"):
         assert action in text, action
-    assert "still waits for his merge" in text
+    # HIR-610: a rule change is no longer one of them.
+    assert "A pull request that changes the agents' own rules is not one of them" in text
 
 
 @pytest.mark.parametrize("name", [
@@ -213,7 +214,7 @@ def test_the_senior_agent_decides_and_the_lead_agent_only_hands_over():
     assert "You never decide one yourself" in lead
     reviewer = " ".join(REVIEWER.read_text().split())
     assert "**Recommendations decided for him**" in reviewer
-    assert "a change to the labelling guide is still CHANDLER" in reviewer
+    assert "One of the two path stops in the diff is still CHANDLER" in reviewer
 
 
 def test_monday_and_the_speed_limit_are_written_where_the_list_is():
@@ -232,14 +233,17 @@ def test_every_agent_and_skill_knows_the_two_kinds_and_keeps_no_copy_of_the_care
     assert "data-science work" not in text and "cost engineering" not in text
 
 
-def test_a_rules_pull_request_opens_with_the_three_lines_and_the_reviewer_checks_them():
-    gate = " ".join(AGENTS_MD.read_text().split("### The rules gate")[1].split("### Pitfalls")[0].split())
-    assert "at the very top of the description" in gate and "The author writes those three lines" in gate
+def test_a_rules_pull_request_needs_no_approval_lines_but_a_path_stop_does():
+    # HIR-610: the three lines to approve are for the two path stops only.
+    gate = " ".join(AGENTS_MD.read_text().split("### The rules gate")[1].split("### Undoing a merge")[0].split())
+    assert "merges after review like any other PR" in gate and "`rule-change`" in gate
+    assert "No approval lines, no block in the description, no `needs-chandler`" in gate
     reviewer = " ".join(REVIEWER.read_text().split())
-    assert "The three lines to approve, at the very top of the description" in reviewer
-    assert "Missing, or not in that form → SENT BACK" in reviewer
+    assert "No three approval lines are needed for a rule file" in reviewer
+    assert "**The two path stops**" in reviewer and "opens with the three lines to approve" in reviewer
     template = (ROOT / ".github" / "pull_request_template.md").read_text()
     assert "**Recommend:**" in template and "**What it is:**" in template and "**Why:**" in template
+    assert "Only for those" in template
 
 
 def test_the_senior_agent_has_a_reply_for_each_kind():
