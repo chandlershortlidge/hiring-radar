@@ -3,6 +3,7 @@
 Jobs stored before app/employer.py existed carry the reposting board or recruiter as their
 company ("SportsTechJobs", "Loomans & Matz AG", "wehrtyou"), a feed's slug ("Vinteden",
 "gitlab"), a leading number ("020 Cisco Systems, Inc.") or a trailing space ("Deliveroo ").
+A reposter whose posting names no employer becomes "via <reposter>" (HIR-590).
 
 Does: for every stored job, work out the name `employer.employer_of` gives today, from the
 stored company, the stored text and each sighting's link; list every job whose name would
@@ -44,7 +45,7 @@ def renames(conn: sqlite3.Connection) -> list[dict]:
         new = None
         for url in urls or [None]:
             new = employer.employer_of(r["company"], r["description_text"], url)
-            if not employer.is_reposter(new):
+            if not employer.is_via(new):     # an employer read off this link's posting
                 break
         if new and new != r["company"] and dedup.company_key(new):
             out.append({"id": r["id"], "old": r["company"], "new": new, "title": r["title"]})

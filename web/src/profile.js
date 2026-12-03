@@ -260,6 +260,41 @@ export function rankJobs(profile, jobs, demand = null) {
   return keyed.map((x) => x.job);
 }
 
+// --- Best match: the city page's order (HIR-604, docs/city-page-ux-spec.md §8a) ---------
+
+// What the match pill shows and the list sorts by: the plain ratio for a normally listed
+// job, and for a thinly listed one (SKILL_FLOOR above) the ratio taken against the floor,
+// so "2 of 2" is read as 2 of 4 and sorts like a half match. Null when there is nothing
+// to score (no profile, no required skills, nothing covered): then the row shows no pill.
+export function matchKey(cov) {
+  if (!cov || !cov.total || !cov.covered) return null;
+  return cov.covered / Math.max(cov.total, SKILL_FLOOR);
+}
+
+// The pill's four plum bands (spec §6), stepped not continuous: the class name of the band
+// a score falls in. Null for no score.
+export const MATCH_BANDS = [[0.8, "m80"], [0.6, "m60"], [0.45, "m45"], [0, "m0"]];
+export function matchBand(key) {
+  if (key === null || key === undefined) return null;
+  return MATCH_BANDS.find(([floor]) => key >= floor)[1];
+}
+
+// Best match, as the spec orders it: match descending, ties newest first, and the jobs
+// with no pill (nothing covered, no required skills, or not read yet) last, newest first.
+// No exception for a hard ask the profile fails (German, degree, production, level): a
+// flagged 93% sits above an unflagged 73%, and the row's tag does the marking. Stable:
+// jobs that still tie keep the order they came in. Returns a new array; without a
+// profile the jobs are returned as they are.
+export function orderByMatch(profile, jobs, demand = null, read = (job) => job?.read !== false) {
+  if (!profile) return jobs;
+  const keyed = jobs.map((job, i) => {
+    const key = read(job) ? matchKey(fit(profile, job, demand)) : null;
+    return { job, i, pill: key === null ? 1 : 0, key: key || 0, seen: Date.parse(job.first_seen) || 0 };
+  });
+  keyed.sort((a, b) => a.pill - b.pill || b.key - a.key || b.seen - a.seen || a.i - b.i);
+  return keyed.map((x) => x.job);
+}
+
 // --- Best fit only ranks recent jobs (HIR-391) ------------------------------------------
 
 // How old a job may be and still be ranked by Best fit, in days since we first saw the
