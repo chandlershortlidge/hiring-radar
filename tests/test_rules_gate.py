@@ -5,6 +5,7 @@ Pure functions, so none of this needs git, a network or a model. The end-to-end 
 """
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
@@ -175,18 +176,19 @@ def test_the_workflow_labels_from_that_output_and_can_write_labels():
 
 # --- HIR-610: nothing still says a rule-file PR waits for Chandler's merge ------------
 
+# Each is a regex; a match within one sentence (no full stop between) is a stale claim.
 STALE = [
-    "waits for his merge",
-    "wait for his merge",
-    "waits for Chandler's merge",
-    "never merged by any run",
-    "never merged by GitHub's merger",
-    "rules gate holds for Chandler",
-    "always wait for Chandler",
-    "always waits for Chandler",
-    "never merges on its own",
-    "cannot merge on its own",
-    "which decides whether this PR may merge at all",
+    r"rules[^.]*\bwaits? for (his|Chandler's) merge",
+    r"rule[^.]*\balways waits? for Chandler",
+    r"never merged by any run",
+    r"never merged by GitHub's merger",
+    r"rules gate holds for Chandler",
+    r"never at all for a PR that trips the rules gate",
+    r"rule file in the diff still stops",
+    r"authorize these\?\" list under them",
+    r"rules[^.]*\bstill opens with its three lines",
+    r"rule[^.]*\bnever merges on its own",
+    r"No PR that touches the agents' own rules merges on its own",
 ]
 
 
@@ -197,7 +199,7 @@ def _rule_texts():
 
 @pytest.mark.parametrize("phrase", STALE)
 def test_no_rule_file_still_says_a_rule_change_waits_for_chandler(phrase):
-    found = [name for name, text in _rule_texts().items() if phrase in text]
+    found = [name for name, text in _rule_texts().items() if re.search(phrase, text)]
     assert found == [], f"'{phrase}' still appears in {found}"
 
 

@@ -22,7 +22,8 @@ even if the worker's issue text says otherwise: a standing rule beats an issue.
 
 **Chandler is asked only about the list in AGENTS.md "What Chandler is asked"** (roadmap,
 the score and how it is measured, what visitors see, what cannot be undone, money, the
-agents' own rules). That list is the one source; read it there. A question **not** on it is
+agents' own rules — the last is told, not asked, since HIR-610: a rule change merges after
+review and the same-day alert reaches him). That list is the one source; read it there. A question **not** on it is
 always an ANSWER: when no rule fits exactly, decide by the closest rule and precedent in
 the decisions log, and write **RULE:** (closest) <the rule and why it carries over>. The worker
 records it under "Decisions taken", where it can be undone.
