@@ -5,6 +5,8 @@
 //   /                                  the home view — pick a market
 //   /berlin                            Berlin, every family
 //   /berlin/ai-engineer                Berlin, AI Engineer only
+//   /berlin/jobs/42                    Berlin with job 42 open in the job pane (HIR-604)
+//   /berlin/ai-engineer/jobs/42        the same, AI Engineer only
 //   /all-germany/data-scientist        every German place at once
 //   /compare/berlin+san-francisco      compare mode, two or three places
 //   /jobs/42                           one job's own page (unchanged)
@@ -37,10 +39,22 @@ export function parsePath(path = window.location.pathname) {
   }
 
   const place = placeBySlug(parts[0]);
-  if (!place || parts.length > 2) return HOME;
+  if (!place) return HOME;
+  // The open job comes last: "/jobs/<id>" after the place and the optional family (HIR-604).
+  // A trailing "/jobs" with no number, or a number that is not one, reads as no job open.
+  let jobId = null;
+  let rest = parts.slice(1);
+  const at = rest.indexOf("jobs");
+  if (at !== -1) {
+    const tail = rest.slice(at + 1);
+    if (tail.length > 1) return HOME;
+    if (tail.length === 1 && /^\d+$/.test(tail[0])) jobId = Number(tail[0]);
+    rest = rest.slice(0, at);
+  }
+  if (rest.length > 1) return HOME;
   // /berlin/not-a-family is Berlin, not the home view: the city is the part worth keeping.
-  const family = parts[1] && FAMILIES.includes(parts[1]) ? parts[1] : null;
-  return { ...HOME, view: "city", place: place.slug, family };
+  const family = rest[0] && FAMILIES.includes(rest[0]) ? rest[0] : null;
+  return { ...HOME, view: "city", place: place.slug, family, jobId };
 }
 
 export function pathFor(route) {
@@ -50,7 +64,10 @@ export function pathFor(route) {
     const slugs = (route.cities || []).map((n) => placeByName(n)?.slug).filter(Boolean);
     return slugs.length >= 2 ? `/compare/${slugs.join("+")}` : "/";
   }
-  if (route.view === "city" && route.place) return route.family ? `/${route.place}/${route.family}` : `/${route.place}`;
+  if (route.view === "city" && route.place) {
+    const market = route.family ? `/${route.place}/${route.family}` : `/${route.place}`;
+    return route.jobId ? `${market}/jobs/${route.jobId}` : market;
+  }
   return "/";
 }
 
