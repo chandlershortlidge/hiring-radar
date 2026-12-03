@@ -31,6 +31,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -93,6 +94,30 @@ def pr_body(pr, tag_facts, actor, reason, allow_migrations):
 # --- the run (subprocess; nothing above this line touches git or GitHub) -------------------
 
 
+REQUIRED_CHECKS = ("Python tests", "Frontend build", "Rules gate")
+CHECKS_WAIT_S = 20 * 60
+CHECKS_POLL_S = 30
+
+
+def checks_finished(check_runs):
+    """True once every required check has a completed run on the commit."""
+    done = {c["name"] for c in check_runs.get("check_runs", []) if c.get("status") == "completed"}
+    return all(name in done for name in REQUIRED_CHECKS)
+
+
+def wait_for_checks(fetch, sleep=time.sleep, limit=CHECKS_WAIT_S, poll=CHECKS_POLL_S):
+    """Poll `fetch()` (the commit's check-runs) until the required checks finished or
+    `limit` seconds passed. Returns whether they finished."""
+    waited = 0
+    while True:
+        if checks_finished(fetch()):
+            return True
+        if waited >= limit:
+            return False
+        sleep(poll)
+        waited += poll
+
+
 def _run(*cmd, check=True):
     return subprocess.run(cmd, check=check, capture_output=True, text=True)
 
@@ -153,13 +178,24 @@ def main(argv=None):
                              "-f", f"head={branch}", "-f", f"title={undo_title(n, title)}", "-f", f"body={body}"))
     num = created["number"]
     _gh("api", "-X", "POST", f"repos/{args.repo}/issues/{num}/labels", "-f", f"labels[]={UNDO_LABEL}")
-    # A PR opened with the workflow's token starts no CI of its own (GitHub's rule for its
-    # token), so the tests are started here; the merger listens for them finishing.
+    # A PR opened with the workflow's token fires no events at all (GitHub's rule for its
+    # token): no CI, no rules gate, and nothing for the merger to listen to. So this job
+    # starts every required check on the branch by hand, waits for them, then starts the
+    # merger with the PR number (the drill of 3 Dec 2026 showed the listening never fires).
     _gh("workflow", "run", "ci.yml", "--repo", args.repo, "--ref", branch)
-    print(f"opened #{num} ({undo_title(n, title)}) with label '{UNDO_LABEL}'; CI started on {branch}")
+    _gh("workflow", "run", "rules-gate.yml", "--repo", args.repo, "--ref", branch, "-f", f"pr={num}")
+    print(f"opened #{num} ({undo_title(n, title)}) with label '{UNDO_LABEL}'; checks started on {branch}")
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
             fh.write(f"undo_pr={num}\n")
+    head = _run("git", "rev-parse", "HEAD").stdout.strip()
+    done = wait_for_checks(lambda: json.loads(_gh("api", f"repos/{args.repo}/commits/{head}/check-runs")))
+    if not done:
+        print(f"::warning::the required checks on {branch} did not all finish in {CHECKS_WAIT_S // 60} minutes; "
+              f"start the merger by hand once they do: gh workflow run merge-reviewed.yml -f pr={num}")
+        return 0
+    _gh("workflow", "run", "merge-reviewed.yml", "--repo", args.repo, "--ref", "main", "-f", f"pr={num}")
+    print(f"required checks finished; merger started for #{num}")
     return 0
 
 

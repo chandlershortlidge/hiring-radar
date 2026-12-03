@@ -11,9 +11,11 @@ name: Undo a merge
 # tag, refuse when the PR changed the database layout (a migration) unless
 # allow_migrations=true — reverting code does not undo data, and the refusal names the
 # backup to restore first — then `git revert -m 1` on the branch `undo/pr-N`, push, and
-# open a PR titled `Undo #N: <original title>` with the label `undo`. The merger
-# (merge-reviewed.yml) merges that PR with no reviewer once the tests are green, but only
-# when its tree is exactly what a clean revert produces. A revert that conflicts fails this
+# open a PR titled `Undo #N: <original title>` with the label `undo`. A PR this token opens
+# fires no events, so the job then starts the tests and the rules gate on the branch itself,
+# waits for them, and starts the merger (merge-reviewed.yml) with the PR number. The merger
+# merges that PR with no reviewer once the tests are green, but only when its tree is
+# exactly what a clean revert produces. A revert that conflicts fails this
 # run with the file names and changes nothing.
 #
 # Does NOT: merge, deploy, touch stored data or restore a backup.
@@ -49,7 +51,7 @@ jobs:
   undo:
     name: Revert and open the undo PR
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35 # opens the PR in a minute, then waits up to 20 for its checks
     steps:
       - uses: actions/checkout@v4
         with:
