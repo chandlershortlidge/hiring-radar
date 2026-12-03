@@ -29,7 +29,7 @@ export default function JobPage({ id, onBack, profile, taxonomy, demand = null }
 
   useEffect(() => {
     const before = document.title;
-    if (d) document.title = `${d.company} · ${d.title} · hiring-radar`;
+    if (d) document.title = `${d.company} · ${d.title} · Hiring Radar`;
     return () => { document.title = before; };
   }, [d]);
 

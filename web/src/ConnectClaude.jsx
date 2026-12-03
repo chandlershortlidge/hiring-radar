@@ -15,7 +15,7 @@ import { Ext } from "./icons.jsx";
 // The live address, not this page's origin: a local or preview copy of the site has no
 // connection an assistant's servers could reach.
 export const MCP_URL = "https://hiringradar.app/mcp";
-export const CONNECTOR_NAME = "hiring-radar";
+export const CONNECTOR_NAME = "Hiring Radar";
 // Anthropic's documented install link (claude.com/docs/connectors/building/directory-vs-custom).
 // Each assistant's own instructions, linked under its steps (HIR-556).
 export const PROVIDER_DOCS = {
@@ -73,8 +73,8 @@ export function ConnectPage({ onBack }) {
     <main className="main page connect-page">
       <a href="/" onClick={back}>← Back</a>
       <section className="card" aria-labelledby="connect-title">
-        <h1 id="connect-title">Connect your assistant to hiring-radar</h1>
-        <p>hiring-radar is an MCP server: any assistant that supports MCP can use it, including
+        <h1 id="connect-title">Connect your assistant to Hiring Radar</h1>
+        <p>Hiring Radar is an MCP server: any assistant that supports MCP can use it, including
           ChatGPT, Claude, Gemini and Grok.</p>
         <p>Ask your assistant about the jobs and skills on this board: what a city asks for, which
           skills are rising, which jobs fit your profile. It reads the board; it cannot change anything.</p>
@@ -90,7 +90,7 @@ export function ConnectPage({ onBack }) {
         <Docs name="ChatGPT" />
 
         <h2>Claude</h2>
-        <p>One click opens Claude's "Add custom connector" window with hiring-radar filled in. Then click Add.</p>
+        <p>One click opens Claude's "Add custom connector" window with Hiring Radar filled in. Then click Add.</p>
         <p><a className="btn primary" href={CLAUDE_INSTALL_URL} target="_blank" rel="noopener noreferrer" data-connect="claude">
           Add to Claude <Ext /></a></p>
         <p className="dim">The free plan allows one custom connector.</p>
@@ -101,7 +101,7 @@ export function ConnectPage({ onBack }) {
         <ol>
           <li>On gemini.google.com, open Settings, then Developer Mode.</li>
           <li>In Choose an app, click Create new and paste the address as the MCP Server URL.</li>
-          <li>Accept the notice, click Connect, name it hiring-radar, then click Connect again.</li>
+          <li>Accept the notice, click Connect, name it Hiring Radar, then click Connect again.</li>
         </ol>
         <p className="dim">Google calls this a developer mode, meant for trying out MCP servers.</p>
         <Docs name="Gemini" />
