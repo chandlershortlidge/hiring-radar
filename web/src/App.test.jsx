@@ -1,6 +1,6 @@
 // The header's buttons. HIR-346 took "Add a job" and the proposed-skills counter off the
 // site for good (jobs are added from the command line, proposed skills are settled in
-// skill-list pull requests), so the one button left is the profile; "Connect Claude" is
+// skill-list pull requests), so the one button left is the profile; "Connect MCP" is
 // not a button.
 //
 // HIR-263 still holds for whatever is there: at phone width a header button's words are
@@ -38,8 +38,8 @@ describe("the header's buttons", () => {
   it("offers the profile and Connect Claude on a city page, and no more", () => {
     const words = header.replace(/<svg.*?<\/svg>/gs, "").replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
     expect(words[0]).toBe("Set up your profile");
-    expect(words[1].trim()).toBe("Connect Claude");
-    // Two pills and no main button: whatever else Connect Claude says sits inside its own pill.
+    expect(words[1].trim()).toBe("Connect MCP");
+    // Two pills and no main button: whatever else Connect MCP says sits inside its own pill.
     expect(header.match(/class="pill\b/g)).toHaveLength(2);
     expect(header).not.toContain('class="btn');
   });
@@ -109,7 +109,7 @@ describe("the text Chandler had removed", () => {
   });
 
   it.each(["/", "/berlin", "/compare/berlin+munich"])("leaves the logo going home on %s", (path) => {
-    expect(page(path)).toMatch(/<a href="\/"[^>]*aria-label="hiring-radar home"/);
+    expect(page(path)).toMatch(/<a href="\/"[^>]*aria-label="Hiring Radar home"/);
   });
 
   it("names the city chart for screen readers, and keeps one <h1> on the page", () => {

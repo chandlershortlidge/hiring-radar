@@ -279,6 +279,17 @@ export function recentJobs(jobs, now = Date.now(), days = FIT_DAYS) {
   return jobs.filter((job) => now - new Date(job.first_seen).getTime() <= days * DAY_MS);
 }
 
+// ...and only jobs we saw listed in the last SEEN_DAYS days (HIR-569). A job known only
+// from a search source or a hand add stays open 30 days after we last saw it, but one
+// unseen for over a week is probably filled, so Best fit does not offer it. It is still
+// in the list under Newest first. Same edges as recentJobs: exactly `days` ago is in, a
+// missing or unreadable last_seen is out. app/fit.py's seen_lately is the twin.
+export const SEEN_DAYS = 7;
+
+export function seenLately(jobs, now = Date.now(), days = SEEN_DAYS) {
+  return jobs.filter((job) => now - new Date(job.last_seen).getTime() <= days * DAY_MS);
+}
+
 // --- matches per city (HIR-16) ----------------------------------------------------------
 
 // What "you match this job" means when jobs are *counted*: at least this share of the

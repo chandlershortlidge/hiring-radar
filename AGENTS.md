@@ -347,7 +347,8 @@ uv run python scripts/import_legacy.py --screenshots ~/Downloads/screenshots --c
 - `scripts/eval_table.py` — the eval gate's table: finds the newest *committed* dev run,
   compares every aggregate metric with it, and exits non-zero on either stop line — a
   per-Golden attribute score that lost more than 2 Goldens, or a skill score down more than
-  0.02 (HIR-164). Flips come from rescoring both runs' `predictions.jsonl` through
+  0.02 (HIR-164); the two ranking scores are shown but never stop it, and the table says
+  when the two runs measured different skill lists (HIR-184). Flips come from rescoring both runs' `predictions.jsonl` through
   `app.evaluation.attribute_hits`, the function the runs scored with; when rescoring no
   longer reproduces what a run recorded, the Goldens were relabelled since and it says so
   instead of reporting a count. `--version-check` answers whether the baseline already
@@ -468,6 +469,22 @@ Then, before the PR is reviewable:
    re-baseline step — and a PR that runs the eval without committing it leaves the next
    change nothing to compare against.
 
+**The eval runs once per change, at the end, and is never re-run because main moved**
+(DECISIONS 2026-12-01, HIR-184). Run it as the last step before opening the PR, once the
+work is done and the tests pass. If main has changed `app/extract.py` or
+`taxonomy/skills.json` since the branch was cut (`git diff --name-only HEAD...origin/main`),
+bring main in **once**, right before the run (`git merge origin/main`), so the run measures
+this change on top of today's extractor; this is the one time an author merges main by
+hand, and only for this. After that, when another extractor or skill-list PR merges while
+this one waits, **do not run the eval again**: the committed run stands, the reviewer
+accepts it, and the reviewer's own branch update at merge time is the only further update.
+A re-run then would measure someone else's change a second time and teach nothing about
+this one — three runs for one prompt change on 5 Nov. The price is attribution: the next
+PR's baseline may lack one of two changes that merged close together, so its delta mixes
+them. When the two runs measured different skill lists, the table says so; separate version
+stamps for the prompt and the skill list, which would fix it properly, wait for after
+launch.
+
 **Two stop lines, because the metrics carry very different amounts of evidence**
 (DECISIONS 2026-11-04, HIR-164). `eval_table.py` applies both and exits non-zero on either,
 so this is not a judgment call:
@@ -480,9 +497,15 @@ so this is not a judgment call:
   score is counted on only the 8–9 Goldens whose production class agrees. The table's
   "Goldens worse / better" column is the number that decides; the Δ beside it is context,
   not a stop line. Don't read a 0.05 drop here as a regression — it is one posting.
-- **The skill scores** — precision, recall, f1, requirement accuracy, grounding, rank — pool
+- **The skill scores** — precision, recall, f1, requirement accuracy, grounding — pool
   hundreds of mentions a run, so they keep the **0.02** drop rule. A smaller move is noise;
   note it in the PR and carry on.
+- **The two ranking scores** — top-ten agreement (`top10_overlap`) and rank correlation
+  (`rank_spearman`) — are **reported, never a stop** (DECISIONS 2026-12-01, HIR-184). Each
+  is one number per run over the whole set: one skill swapping places in the top ten is
+  0.033 by itself, and on 5 Nov the top-ten score ranged 0.700–0.833 across four runs of
+  the same extractor. Chandler cleared a stop on it that day by merging; this is that
+  clearance written down. The table shows their drop unflagged.
 
 Either kind of stop is on the list of what Chandler is asked ("What Chandler is asked",
 below, item 2): say so in the PR, don't merge, and ask.

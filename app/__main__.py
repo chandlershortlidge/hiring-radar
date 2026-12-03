@@ -36,6 +36,8 @@
   merge-duplicates  fold open jobs that copy an older open job into it (dry run unless --apply)
   repair-companies  fill in companies on jobs stored without one and merge the duplicates
                     that appear; a dry run by default, --apply writes (HIR-198)
+  repair-titles     tidy every stored title the way a new job's is tidied (places, salaries,
+                    "View role", requisition ids); a dry run by default, --apply writes (HIR-540)
   reread-cost       what a change to the extractor or the skill list would cost to merge:
                     the jobs it would re-read x what a reading has actually cost. Makes no
                     model call. Put its figure in the PR body (HIR-221). Opens the database
@@ -534,6 +536,20 @@ def cmd_merge_duplicates(args):
         print(f"\ndry run — {len(lines)} duplicate job(s) found, nothing written; re-run with --apply")
 
 
+def cmd_repair_titles(args):
+    from app.repair import repair_titles
+    conn = open_db()
+    lines = repair_titles(conn)
+    for l in lines:
+        print(l.line())
+    if args.apply:
+        conn.commit()
+        print(f"\napplied: {len(lines)} title(s) tidied")
+    else:
+        conn.rollback()
+        print(f"\ndry run — {len(lines)} title(s) would change, nothing written; re-run with --apply")
+
+
 def cmd_repair_companies(args):
     from app.repair import repair_companies
     conn = open_db()
@@ -766,6 +782,10 @@ def main(argv=None):
     p = sub.add_parser("merge-duplicates", help="fold open jobs that copy an older open job into it")
     p.add_argument("--apply", action="store_true", help="write the merges; without it, a dry run that changes nothing")
     p.set_defaults(fn=cmd_merge_duplicates)
+    p = sub.add_parser("repair-titles", help="tidy stored titles the way new ones are tidied (dry run unless --apply)")
+    p.add_argument("--apply", action="store_true", help="write the titles; without it, a dry run that changes nothing")
+    p.set_defaults(fn=cmd_repair_titles)
+
     p = sub.add_parser("repair-companies", help="fill blank companies off each job's stored link, merge duplicates")
     p.add_argument("--apply", action="store_true", help="write the repairs; without it, a dry run that changes nothing")
     p.set_defaults(fn=cmd_repair_companies)

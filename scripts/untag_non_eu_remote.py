@@ -21,6 +21,10 @@ them; or the text names the job's own office in a tracked city ("our office in B
 which moves the job to that city instead of leaving it with no place. The run also prints
 how many Remote (EU) jobs name the United Kingdom or pay in GBP, before and after.
 
+HIR-511 needed no change here: a location in parts ("Remote; United States", "Canada |
+Remote") is now placed outside Remote (EU) by `geo.places_of`, and names a non-EU country,
+so those jobs are listed by their location like "Remote (US)".
+
 Does NOT delete a job, touch its skills, or call a model. A job left with no place is out
 of every city and out of the remote view, but still counts when no place is chosen, as a
 hand-added job with no place does; taking it out altogether means deleting it, which is
@@ -77,7 +81,8 @@ def candidates(conn: sqlite3.Connection) -> list[dict]:
         # The location arbeitnow's adapter wrote for an empty remote posting before it read
         # the site's country (HIR-534); a location the employer wrote is judged as before.
         on_non_eu_board = (r["location_raw"] == "Remote (Germany)" and bool(urls)
-                           and all(arbeitnow.non_eu_host(u) for u in urls))
+                           and all(arbeitnow.non_eu_host(u) for u in urls)
+                           and not geo.worldwide_remote(r["title"], r["description_text"]))  # HIR-575
         if geo.REMOTE_EU in today and not on_non_eu_board:
             continue
         add = None

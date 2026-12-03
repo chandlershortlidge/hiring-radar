@@ -13,7 +13,14 @@ DECISIONS 2026-11-04):
   the production quote) are gated on **Goldens that flipped right -> wrong**, more than 2
   stopping the merge. One Golden is 0.05 of a yes/no score on a 20-Golden set, so a
   fractional threshold could not tell one unlucky posting from a real regression.
-- the skill scores pool hundreds of mentions a run and keep the **0.02** drop rule.
+- the skill scores pool hundreds of mentions a run and keep the **0.02** drop rule —
+  except the two ranking scores (top-ten agreement, rank correlation), which are one number
+  per run over the whole set, swing more than 0.02 between identical runs, and since
+  HIR-184 are reported but never stop the merge (DECISIONS 2026-12-01).
+
+When the two runs measured different skill lists, the table says so: part of the delta may
+have arrived with a skill-list change merged from main rather than with this branch. The
+eval runs once per change and is not repeated when another change merges first (HIR-184).
 
 Flips are recomputed from each run's `predictions.jsonl` through the same
 `app.evaluation.attribute_hits` the run scored with, over the Goldens both runs scored. If
@@ -57,6 +64,12 @@ STOP_DROP = 0.02
 # smallest move the measurement can make and every single flip fired it. A count says what
 # happened and stays meaningful as the set grows. See DECISIONS 2026-11-04.
 STOP_FLIPS = 2
+
+# HIR-184, DECISIONS 2026-12-01: the two ranking scores are reported but never stop the
+# merge. Each is one number per run over the whole set — one skill swapping places in the
+# top ten is 0.033 of top10_overlap by itself — and top10_overlap ranged 0.700-0.833 across
+# four runs of the same extractor on 5 Nov, six times the stop line.
+RANK_METRICS = ("rank_spearman", "top10_overlap")
 
 # Subtracting two means gives float noise in the last bits (0.90 - 0.88 lands at
 # 0.020000000000000018), which would make a drop of exactly the stop line read as "more
@@ -213,17 +226,25 @@ def regressions(rows: list[dict], threshold: float = STOP_DROP,
     """The rows that stop the merge.
 
     A row carrying flip counts (the per-Golden attributes) is judged on them: more than
-    `flip_limit` Goldens going right -> wrong. Every other row keeps the delta rule, and so
-    does an attribute row whose flips could not be counted.
+    `flip_limit` Goldens going right -> wrong. The ranking scores (`RANK_METRICS`) never
+    stop it. Every other row keeps the delta rule, and so does an attribute row whose flips
+    could not be counted.
     """
     bad = []
     for r in rows:
+        if r["metric"] in RANK_METRICS:
+            continue
         if r.get("flips") is not None:
             if r["flips"]["worse"] > flip_limit:
                 bad.append(r)
         elif r["delta"] is not None and _is_regression(r["delta"], threshold):
             bad.append(r)
     return bad
+
+
+def _on_delta_rule(row: dict) -> bool:
+    """Whether the row's Δ is judged against the stop line, and so may be marked ⚠."""
+    return row.get("flips") is None and row["metric"] not in RANK_METRICS
 
 
 def _fmt(x: float | None) -> str:
@@ -280,13 +301,24 @@ def render(rows: list[dict], current: dict, baseline: dict | None,
         head = ("| metric | baseline | this run | Δ | Goldens worse / better |"
                 "\n|---|---|---|---|---|")
         body = [f"| {r['metric']} | {_fmt(r['baseline'])} | {_fmt(r['current'])} | "
-                f"{_fmt_delta(r['delta'], threshold) if r.get('flips') is None else _fmt_delta_plain(r['delta'])} | "
+                f"{_fmt_delta(r['delta'], threshold) if _on_delta_rule(r) else _fmt_delta_plain(r['delta'])} | "
                 f"{_fmt_flips(r.get('flips'), flip_limit)} |" for r in rows]
 
     out += [head, *body, ""]
 
     gated = [r for r in rows if r.get("flips") is not None]
     if baseline is not None:
+        ranked = [r["metric"] for r in rows if r["metric"] in RANK_METRICS]
+        if ranked:
+            out += [f"{' and '.join(ranked)} are reported, not gated: one number per run, "
+                    "and they swing more than the stop line between identical runs. "
+                    "(DECISIONS 2026-12-01, HIR-184.)", ""]
+        cur_tax, base_tax = cm.get("taxonomy_version"), bm.get("taxonomy_version")
+        if cur_tax is not None and base_tax is not None and cur_tax != base_tax:
+            out += [f"**The skill list differs between the two runs** (v{base_tax} → "
+                    f"v{cur_tax}). If this branch did not change the skill list, part of "
+                    "every skill delta arrived with a skill-list change merged from main, "
+                    "not with this branch.", ""]
         if gated:
             out += [f"Attribute scores are gated on flipped Goldens — more than {flip_limit} "
                     f"going right → wrong stops the merge. The skill scores keep the "
@@ -307,7 +339,7 @@ def render(rows: list[dict], current: dict, baseline: dict | None,
         out += [f"**On the stop list, do not merge:** {names}. Needs Chandler.", ""]
     elif baseline is not None:
         out += [f"Nothing over the stop line: no attribute score lost more than {flip_limit} "
-                f"Goldens, and no skill score is down more than {threshold}.", ""]
+                f"Goldens, and no gated skill score is down more than {threshold}.", ""]
     return "\n".join(out)
 
 

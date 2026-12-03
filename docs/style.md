@@ -136,10 +136,11 @@ Nothing smaller than 10.5px. No third font family.
 - A small plum strip with butter "MCP" label and white text: under the hero on the home
   page, on top of the jobs list on a city page. Never a full-width band. Its "Connect"
   link is a small butter-outlined pill on the right.
-- A coral-outlined "Connect Claude" pill in the header on every page, phones included.
-- Both lead to the connect page (/connect, HIR-339): a peach "Connect to Claude" button
-  that opens Claude's add-connector window with hiring-radar filled in, and for ChatGPT
-  and Gemini the address with a copy button and three steps each.
+- A coral-outlined "Connect MCP" pill in the header on every page, phones included.
+- Both lead to the connect page (/connect, HIR-339, HIR-556): sections for ChatGPT,
+  Claude, Gemini and Grok in alphabetical order. Claude's is a peach "Add to Claude"
+  button that opens its add-connector window with hiring-radar filled in; the others
+  show the address with a copy button and three steps each.
 - The strip's sentence is a placeholder until the launch wording is settled.
 
 ## What these rules do not settle
@@ -148,3 +149,11 @@ Nothing smaller than 10.5px. No third font family.
 - How compare shows skills that are not in the profile.
 - The final wording of the Connect-Claude line (launch wording). The home headline was
   settled by Chandler on 25 Nov 2026 (HIR-474).
+
+## The name
+
+The product is always written **Hiring Radar**: two words, both capitalised, in every
+sentence, heading, page title, button and message a visitor or an assistant reads
+(Chandler, 3 Dec 2026). `hiring-radar` stays only where it is an identifier: the repo, the
+domain, the MCP server's technical id, storage keys and file names.
+

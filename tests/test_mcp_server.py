@@ -880,8 +880,26 @@ def test_match_profile_order_matches_the_dashboard_best_fit(match_db, match_serv
             "/api/jobs", params={"city": city, "sort": "newest", "limit": 200}).json()
         profile = {"skills": ["python", "rag", "llms"], "seniority": "mid", "german": False,
                    "production": False, "degree": ""}
-        dashboard = [j["id"] for j in fit.rank_jobs(profile, fit.recent_jobs(api["jobs"], NOW))]
+        dashboard = [j["id"] for j in fit.rank_jobs(profile, fit.seen_lately(fit.recent_jobs(api["jobs"], NOW), NOW))]
         assert [j["id"] for j in match(match_server, **MID, city=city or None)["jobs"]] == dashboard
+
+
+def test_match_profile_leaves_out_an_open_job_not_seen_for_over_a_week(match_db, match_server):
+    """HIR-569: a hand-added or search-only job stays open 30 days after we last saw it,
+    but match_profile leaves it out once it is unseen for more than 7 days."""
+    c = db.connect(match_db)
+    unseen_8 = add(c, "Unseen8", "AI Engineer", "Berlin", "paste", ts(10), [("python", "required"), ("rag", "required")])
+    unseen_6 = add(c, "Unseen6", "AI Engineer", "Berlin", "paste", ts(10), [("python", "required"), ("rag", "required")])
+    for job_id, days in ((unseen_8, 8), (unseen_6, 6)):
+        c.execute("UPDATE job SET last_seen=? WHERE id=?", (ts(days), job_id))
+        c.execute("UPDATE job_source SET last_seen=? WHERE job_id=?", (ts(days), job_id))
+    c.commit()
+    c.close()
+    ranked = companies_of(match(match_server, **MID, limit=50))
+    assert "Unseen6" in ranked and "Unseen8" not in ranked
+    # Still open: nothing is closed by this, only left out of the ranking.
+    listed = {j["company"]: j["status"] for j in search(match_server, window="open", limit=50)["jobs"]}
+    assert listed["Unseen8"] == listed["Unseen6"] == "open"
 
 
 def test_match_profile_rejects_bad_input(match_server):
@@ -1237,7 +1255,7 @@ def test_refusal_over_a_connections_allowance_says_which_limit_and_how_long_to_w
     assert msg["jsonrpc"] == "2.0" and msg["id"] == 7    # the refused request's own id
     assert msg["error"]["code"] == mcp_server.RATE_LIMITED
     assert msg["error"]["data"] == {"retry_after": 2, "limit": "connection"}
-    assert msg["error"]["message"] == ("hiring-radar's request limit for this connection is used up: up to 2 "
+    assert msg["error"]["message"] == ("Hiring Radar's request limit for this connection is used up: up to 2 "
                                        "requests at once, then about 30 a minute. Try again in 2 seconds.")
 
 

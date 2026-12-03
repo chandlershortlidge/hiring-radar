@@ -162,3 +162,33 @@ def test_uk_and_gbp_counts_drop_to_zero(conn):
     script.untag(conn, commit=True)
     # What is left names Europe too: open to the EU, the case the ticket lets stay.
     assert script.uk_gbp_counts(conn) == {"United Kingdom": 1, "GBP": 1}
+
+
+def test_a_worldwide_remote_job_from_the_uk_site_keeps_the_tag(conn):
+    """HIR-575: Tether and GitLab postings from arbeitnow's UK site lost Remote (EU) on
+    2026-12-02 because of the board's footer, although they are open worldwide."""
+    footer = "\nFind Jobs in United Kingdom on Arbeitnow"
+    tether = _add_job(conn, "AI Research Engineer - 100% Remote Worldwide", "Remote (Germany)",
+                      text="Build models." + footer, url=UK_SITE, source="arbeitnow")
+    gitlab = _add_job(conn, "Data Scientist", "Remote",
+                      text="GitLab hires new team members in countries around the world." + footer)
+    uk_only = _add_job(conn, "ML Engineer", "Remote", text="Build models." + footer)
+
+    result = script.untag(conn, commit=True)
+
+    assert [c["id"] for c in result["fixed"]] == [uk_only]
+    assert _places(conn, tether) == {"Remote (EU)"} and _places(conn, gitlab) == {"Remote (EU)"}
+
+
+def test_stored_two_part_locations_tied_to_a_non_eu_country_lose_the_tag(conn):
+    """HIR-511: "Remote; United States" was read as remote naming no region."""
+    us = _add_job(conn, "AI Engineer", "Remote; United States")
+    canada = _add_job(conn, "AI Engineer", "Canada | Remote")
+    kept = _add_job(conn, "AI Engineer", "Remote; Germany")
+
+    result = script.untag(conn, commit=True)
+
+    assert sorted((c["id"], c["why"]) for c in result["fixed"]) == [(us, script.LOCATION), (canada, script.LOCATION)]
+    assert _places(conn, us) == set() and _city(conn, us) is None
+    assert _places(conn, canada) == set()
+    assert _places(conn, kept) == {"Remote (EU)"}

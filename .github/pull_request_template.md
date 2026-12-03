@@ -68,7 +68,8 @@ say the run was skipped because the committed baseline already scored this extra
 
 Either stop line puts the PR on Chandler's list - a per-Golden attribute score (seniority,
 German, degree, production) that lost more than 2 Goldens, or a skill score down more than
-0.02. Say so here, label the PR needs-chandler, and don't merge. The "Goldens worse /
+0.02 (the two ranking scores are shown but never stop it, HIR-184). Run the eval once, at
+the end; don't re-run it because another such PR merged first. Say so here, label the PR needs-chandler, and don't merge. The "Goldens worse /
 better" column is what decides the attribute rows; their delta is context, so don't read a
 0.05 move there as a regression - it is one posting (HIR-164). -->
 
