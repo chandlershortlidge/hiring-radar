@@ -219,7 +219,12 @@ test("the profile drawer opens, a skill can be added, fit numbers show", async (
   const drawer = page.getByRole("dialog");
   await expect(drawer).toBeVisible();
   // The most-asked-for skill is first; with it, most jobs in the busiest city get a score.
+  // The chips draw before the market's counts arrive, in the skill list's own order, and a
+  // chip shows its count only once they have (HIR-616). Clicking before that picked a rare
+  // skill no job on the first page asks for, and since HIR-604 a row covering none of its
+  // required skills shows no match pill, so the step failed on a working site.
   const skill = drawer.locator(".pchips .pchip").first();
+  await expect(skill.locator("small")).toBeVisible();
   await skill.click();
   await expect(skill).toHaveAttribute("aria-pressed", "true");
   await drawer.getByRole("button", { name: "Save", exact: true }).click();

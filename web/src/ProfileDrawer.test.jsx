@@ -1,0 +1,36 @@
+// @vitest-environment jsdom
+// HIR-616: the robot visitor's profile step clicks the drawer's first skill chip and expects
+// match pills on the list. The chips draw at once in the skill list's own order and are
+// reordered by how often the market asks for each skill when those counts arrive; only
+// then does a chip show its count. The visitor waits for that count before clicking, so
+// this pins the signal it waits on: no count before the market's answer, and after it the
+// first chip is the most-asked-for skill, with its count.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+
+let answer;
+vi.mock("./api.js", () => ({ api: { skills: () => new Promise((resolve) => { answer = resolve; }) } }));
+const { default: ProfileDrawer } = await import("./ProfileDrawer.jsx");
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+// The skill list's own order puts a rare skill first; the market asks for Python most.
+const taxonomyList = [{ id: "airflow", display: "Airflow" }, { id: "python", display: "Python" }];
+
+let box, root;
+beforeEach(() => { box = document.createElement("div"); document.body.append(box); root = createRoot(box); });
+afterEach(() => { act(() => root.unmount()); box.remove(); });
+const firstChip = () => box.querySelector(".pchips .pchip");
+
+describe("the profile drawer's skill chips", () => {
+  it("show no count until the market's counts arrive, then lead with the most-asked-for skill", async () => {
+    act(() => root.render(<ProfileDrawer onClose={() => {}} profile={null} save={() => {}} taxonomyList={taxonomyList} />));
+    expect(firstChip().textContent).toBe("Airflow");
+    expect(firstChip().querySelector("small")).toBeNull();
+
+    await act(async () => answer({ skills: [{ skill_id: "python", display: "Python", count: 120 }] }));
+    expect(firstChip().firstChild.textContent).toBe("Python");
+    expect(firstChip().querySelector("small").textContent).toBe("120");
+  });
+});
