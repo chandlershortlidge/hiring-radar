@@ -66,8 +66,9 @@ Do the same for any Needs-Chandler question. You never answer for him.
 gate working.** Its worker runs the dev eval before opening its PR (its skill's step 3a,
 AGENTS.md "The eval gate"): about 60 model calls, a few minutes, cents. Let it finish —
 a worker that looks stalled on an extractor issue is usually mid-eval. Two such workers
-running at once is fine; they measure independently. What you must not do is wave a
-missing score table through because the batch is slow.
+running at once is fine; they measure independently. When one of them merges first, the
+other does not re-run its eval (HIR-184): one run per change. What you must not do is
+wave a missing score table through because the batch is slow.
 
 **Never replace a ticket description** (HIR-124). Anything you put on a Linear issue is a
 comment, or an append through `save_issue`'s `patch`. Two agents overwrote one ticket's
