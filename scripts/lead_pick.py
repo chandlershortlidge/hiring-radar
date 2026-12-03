@@ -107,7 +107,8 @@ answered; one or more means the agent reads them and judges.
 `collided` is optional as well: the open pull requests GitHub reports as conflicted with
 main (HIR-305), each as `{"pr": 186, "ticket": "HIR-232", "labels": [the ticket's],
 "pr_labels": [the pull request's], "rules": false, "live": false}`. `rules` is whether
-the pull request changes the agents' own rules; `live` is whether a run may still be
+the pull request changes the agents' own rules (a fact for the log; since HIR-610 it is
+not a reason to wait for Chandler); `live` is whether a run may still be
 working on it (a push in the last hour, or a log line still `running`); left out, it
 counts as true. The answer then has `repairs`: `start`, the pull requests a repair worker
 may be started on, each with `review` (false when the pull request is waiting for
@@ -115,9 +116,8 @@ Chandler, so no reviewer follows the repair), and `skipped`, each with why. It s
 
 - a pull request whose repair has already failed twice (Monday's, never a third try);
 - a ticket labelled `hands-on` or `parked`, and one labelled `attended` unless its pull
-  request is waiting for Chandler (labelled `needs-chandler`, or a change to the agents'
-  own rules): he is working in the first kind, and cannot merge the second while it
-  collides;
+  request is waiting for Chandler (labelled `needs-chandler`): he is working in the first
+  kind, and cannot merge the second while it collides;
 - a pull request with no ticket, or one a run may still be working on;
 - everything, when `stop` is set (the cap).
 
@@ -143,8 +143,8 @@ after the send-back, and `skipped`, each with why. It says no to:
   fixes are still its author's to do;
 - one whose send-back time cannot be read: in doubt it is not reviewed, because a review
   of unfixed work uses up one of its three;
-- one that is waiting for Chandler (labelled `needs-chandler`, or a change to the agents'
-  own rules), and a ticket labelled `attended`, `hands-on` or `parked`;
+- one that is waiting for Chandler (labelled `needs-chandler`), and a ticket labelled
+  `attended`, `hands-on` or `parked`;
 - one with no ticket (a reviewer checks the work against the ticket), or one a run may
   still be working on: that run starts its own reviewer, and two on one pull request is
   worse than none;
@@ -273,7 +273,7 @@ def repairs(collided, log, stop=None, fixes_only=False):
     for item in sorted(collided, key=lambda item: item["pr"]):
         labels = {str(name).lower() for name in item.get("labels") or []}
         pr_labels = {str(name).lower() for name in item.get("pr_labels") or []}
-        waiting = NEEDS_CHANDLER in pr_labels or bool(item.get("rules"))
+        waiting = NEEDS_CHANDLER in pr_labels  # a rule change is not a wait since HIR-610
         his = [name for name in ("hands-on", "parked") if name in labels]
         if stop:
             why = stop
@@ -325,7 +325,7 @@ def rereviews(sent_back, stop=None, fixes_only=False):
             why = stop
         elif "review-passed" in pr_labels:
             why = "it has passed review since; it is waiting to merge, not for a review"
-        elif NEEDS_CHANDLER in pr_labels or item.get("rules"):
+        elif NEEDS_CHANDLER in pr_labels:
             why = "it is waiting for Chandler, not for a reviewer"
         elif not item.get("ticket"):
             why = "no ticket could be found for its branch"

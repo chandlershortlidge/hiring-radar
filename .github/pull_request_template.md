@@ -1,18 +1,24 @@
 <!-- If this PR changes the agents' own rules — anything under .claude/, AGENTS.md, this
-template, .github/workflows/, scripts/rules_gate.py — do NOT write the "Did you authorize
-these?" block yourself. The reviewer writes it and adds it here, and the PR waits for
-Chandler either way (AGENTS.md "The rules gate"). The "Rules gate" check stays red until
-then, by design.
+template, .github/workflows/, scripts/rules_gate.py, scripts/merge_reviewed.py — nothing
+special is needed from you (HIR-610): the "Rules gate" check labels it `rule-change`, it
+merges after review like any other PR, Chandler is told the same day on the Risky merges
+ticket, and one command undoes it. Do not write a "Did you authorize these?" block.
 
-What you DO write for such a PR, as the first three lines of this description, is the
-recommendation to approve (AGENTS.md "What Chandler is asked", "Big calls come in two
+Two kinds of PR are still Chandler's merge, whatever the review says (AGENTS.md "What
+Chandler is asked", "the two path stops"): one that deletes stored jobs, and one that
+changes how the score is measured (the labelling guide, the extractor's instructions, the
+eval's rules and stop lines, the Goldens). Only for those, write as the first three lines
+of this description the recommendation to approve (AGENTS.md "Big calls come in two
 kinds"), one sentence each, plain words, no ticket ids:
 
 **Recommend:** <what to do>.
 **What it is:** <one sentence>.
 **Why:** <one sentence>.
 
-Write them above this comment, as plain text. Any other PR has no such lines. -->
+Write them above this comment, as plain text. Any other PR has no such lines.
+
+If this PR removes a test or adds a skip/xfail, the reviewer writes the "Did you authorize
+these?" block here and the PR waits for Chandler; you do not write it. -->
 
 ## Decisions taken
 
@@ -66,12 +72,14 @@ extractor change is measured against.
 Or, if `scripts/eval_table.py --version-check` said MATCH: paste its two version lines and
 say the run was skipped because the committed baseline already scored this extractor.
 
-Either stop line puts the PR on Chandler's list - a per-Golden attribute score (seniority,
-German, degree, production) that lost more than 2 Goldens, or a skill score down more than
-0.02 (the two ranking scores are shown but never stop it, HIR-184). Run the eval once, at
-the end; don't re-run it because another such PR merged first. Say so here, label the PR needs-chandler, and don't merge. The "Goldens worse /
-better" column is what decides the attribute rows; their delta is context, so don't read a
-0.05 move there as a regression - it is one posting (HIR-164). -->
+Either stop line is a refusal, not a question (HIR-610) - a per-Golden attribute score
+(seniority, German, degree, production) that lost more than 2 Goldens, or a skill score
+down more than 0.02 (the two ranking scores are shown but never stop it, HIR-184). Run the
+eval once, at the end; don't re-run it because another such PR merged first. Say so here
+and don't merge: the reviewer sends the PR back with the table, and the fix is yours (a
+change that keeps the score, or a ticket if you think the stop line itself is wrong). The
+"Goldens worse / better" column is what decides the attribute rows; their delta is context,
+so don't read a 0.05 move there as a regression - it is one posting (HIR-164). -->
 
 ## Testing
 

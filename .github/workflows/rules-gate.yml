@@ -1,19 +1,19 @@
 name: Rules gate
 
-# The backstop half of AGENTS.md "The rules gate" (HIR-142). The reviewer agent is told to
-# stop any PR that changes the agents' own rules — but the reviewer's instructions are one of
-# those rule files, so a PR could switch the rule off on its way past. This check does not
-# live in the reviewer: it reads the PR's own file list and fails when a rule file changed and
-# the "Did you authorize these?" block is missing from the description.
+# The backstop half of AGENTS.md "The rules gate" (HIR-142, HIR-610). It reads the PR's own
+# file list and diff, through the API, and does two things:
+# - a PR that changes the agents' own rules gets the label `rule-change` (HIR-610). It is
+#   not stopped: it merges after review, the merge log flags it and the same-day alert tells
+#   Chandler. The label is what the PR list and the reviewer's comment say it by.
+# - a PR that deletes a test, or adds a skip/xfail, fails this check until its description
+#   carries the "Did you authorize these?" block the reviewer writes (HIR-332): making a
+#   failing test pass by removing it is the failure that catches.
 #
 # It runs on `pull_request_target`, from the BASE branch's copy of this file and of
 # scripts/rules_gate.py (HIR-332). On plain `pull_request`, GitHub runs the PR's own copy, so a
 # PR that rewrote the gate to always pass would be judged by its rewrite. Safe here because
 # nothing from the PR is checked out or run: the job reads the PR's file list and description
 # through the API, as data. Never add a checkout of the PR head to this workflow.
-#
-# It also stops a PR that deletes a test, or adds a skip/xfail, until it carries the same
-# block (HIR-332): making a failing test pass by removing it is the failure that catches.
 #
 # `edited` is in the trigger list on purpose: the reviewer adds the block to the description
 # after CI has already run, and this is what re-runs the check so it can go green.
@@ -43,7 +43,7 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
+  pull-requests: write   # the `rule-change` label (HIR-610); nothing from the PR runs here
 
 jobs:
   rules-gate:
@@ -73,5 +73,14 @@ jobs:
             printf '%s' "$PR_BODY" > body.md
           fi
       # Standard library only, so no uv sync and no lockfile in the loop.
-      - name: Is the authorization block there?
+      - name: Label a rule change; stop a removed test without its block
+        id: gate
         run: python3 scripts/rules_gate.py --files-jsonl files.jsonl --body-file body.md
+      # Even when the step above failed (a removed test), a rule change is still labelled.
+      - name: Add the rule-change label
+        if: always() && steps.gate.outputs.rule_change == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+        run: gh api -X POST "repos/$REPO/issues/$PR/labels" -f 'labels[]=rule-change'

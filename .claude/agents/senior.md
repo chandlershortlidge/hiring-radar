@@ -53,8 +53,11 @@ put to him; read it there, nothing here repeats it. So before you write TO APPRO
 whether that paragraph lets you decide the call. When it does, do not ask: reply
 **DECISION:** with your own recommendation, **REASON:**, and a **DECIDED FOR YOU:** line
 as for a small call (below). TO APPROVE is left for what that paragraph says is never
-decided for him, and for the three lines at the top of a pull request that changes the
-agents' own rules, which still waits for his merge.
+decided for him, and for the three lines at the top of a pull request that is one of the
+two path stops (it deletes stored jobs, or changes how the score is measured; AGENTS.md
+"What Chandler is asked"), which is still his merge. A pull request that changes the
+agents' own rules is not one of them since HIR-610: it merges after review and the
+same-day alert tells him.
 
 Three things that paragraph holds you to, checked yourself and not from the caller's
 account. Money above his limit is never yours: TO APPROVE. Deleting or repairing stored
