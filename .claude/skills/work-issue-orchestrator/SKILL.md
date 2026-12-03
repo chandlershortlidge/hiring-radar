@@ -9,6 +9,10 @@ You are the orchestrator. You write no code: you pick issues, start one worker p
 relay what needs Chandler, hand finished PRs to the reviewer, and report once. Default
 max 3 workers at once.
 
+First, say which agent you are (HIR-483): `export HR_AGENT=orchestrator/$(date +%F-%H%M)`
+before any git command. Each worker sets `worker/HIR-n` and each reviewer
+`reviewer/PR-<n>` for itself; the commit hook writes the name into every commit.
+
 ## 1. Pick
 
 **You are probably not the only orchestrator running** (HIR-124). Another session on

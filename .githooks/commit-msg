@@ -6,12 +6,35 @@
 #
 # Rule: if the subject line names a ticket id (HIR-NN), it must be the one in TICKET.
 # A subject with no ticket id passes; merge commits pass.
+#
+# Second job (HIR-483): name the agent. Every agent session exports HR_AGENT (for example
+# `worker/HIR-483`, `reviewer/PR-358`, `lead-agent/2026-12-03-1030`) and this hook writes
+# it into the message as a trailer, `Agent: <value>`, so `git log --format='%(trailers:key=Agent)'`
+# says which agent made each commit. A Claude session that forgot to set it gets
+# `Agent: unnamed-claude-session`, which the reviewer treats as a send-back. A person's
+# own commit (no Claude session) gets no trailer. The trailer is never added twice.
 
 root=$(git rev-parse --show-toplevel) || exit 1
+msg="$1"
+
+# --- agent trailer ---------------------------------------------------------------------
+if ! grep -qiE '^Agent: ' "$msg"; then
+	agent="$HR_AGENT"
+	if [ -z "$agent" ] && { [ -n "$CLAUDECODE" ] || [ -n "$CCR_AUTO_MODE_ENVIRONMENT" ] || [ -n "$CLAUDE_CODE_REMOTE" ]; }; then
+		agent="unnamed-claude-session"
+	fi
+	if [ -n "$agent" ]; then
+		# Keep the trailer with the other trailers (Co-Authored-By etc.), after a blank line.
+		printf '%s' "$(cat "$msg")" > "$msg"
+		printf '\nAgent: %s\n' "$agent" >> "$msg"
+	fi
+fi
+
+# --- ticket guard ----------------------------------------------------------------------
 ticket=$(tr -d '[:space:]' < "$root/TICKET" 2>/dev/null)
 [ -z "$ticket" ] && exit 0            # pre-commit already refused this case
 
-subject=$(head -n1 "$1")
+subject=$(head -n1 "$msg")
 case "$subject" in
 Merge\ *) exit 0 ;;
 esac

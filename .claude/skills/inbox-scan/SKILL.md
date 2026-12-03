@@ -19,6 +19,8 @@ the run's log comment (step 8).
 
 ## 0. Start
 
+- Say which agent you are (HIR-483): `export HR_AGENT=inbox-scan/$(date +%F)` before any
+  git command, so any commit the run makes carries that name.
 - Main checkout, on `main`, pulled. No uncommitted changes: if there are any, stop and log
   why. A scheduled run that edits someone's work in progress is worse than a skipped day.
 - The Gmail, Hiring Radar and Linear connectors must answer. If one doesn't, log which one
