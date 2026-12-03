@@ -113,8 +113,15 @@ carry.
    A Claude session that commits without setting it gets `Agent: unnamed-claude-session`,
    and the reviewer sends such a PR back. Chandler's own commits from his terminal carry no
    trailer. Nothing here changes who GitHub sees: every agent session still acts under
-   Chandler's account (the Claude Code GitHub connection fixes that, HIR-483), so the
-   trailer is attribution, not permission.
+   Chandler's account with his admin rights (the cloud session's GitHub connection signs
+   every request as him, whatever token is set — a separate agent identity needs the repo
+   in an organization, HIR-596, after launch), so the trailer is attribution, not
+   permission. What guards the protections on `main` meanwhile is the daily
+   "Protections watch" run (`.github/workflows/protections-watch.yml`): it compares the
+   live ruleset and repository flags with `config/github-protections.json` and files or
+   comments on the Linear ticket "GitHub protections drifted" the same day. **Never change
+   the ruleset on GitHub from a session**; change the expected file in a PR, which the
+   rules gate holds for Chandler.
 
 Once per clone, so `.githooks/pre-commit` actually runs:
 

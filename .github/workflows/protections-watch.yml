@@ -1,0 +1,36 @@
+name: Protections watch
+
+# Are the protections on main still what they should be? Once a day, plus on demand
+# (HIR-483). Every agent session acts under Chandler's own GitHub identity with admin
+# rights, so an agent could loosen the ruleset that keeps main safe and nothing would
+# say so. This compares the live ruleset and repository flags against
+# config/github-protections.json and, on any difference, files or comments on the
+# Linear ticket "GitHub protections drifted" the same day. It changes nothing.
+#
+# Needs LINEAR_API_KEY, like site-watch.yml; without it the run goes red and the
+# differences are in the log only. Costs nothing: Actions minutes are free on a public repo.
+
+on:
+  schedule:
+    - cron: "17 7 * * *" # 08:17 Berlin in winter: before the lead agent's 10:30 run
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: protections-watch
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare the live protections with the expected file
+        env:
+          GH_TOKEN: ${{ secrets.PROTECTIONS_READ_TOKEN || github.token }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/protections_check.py
