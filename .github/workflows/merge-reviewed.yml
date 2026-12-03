@@ -17,6 +17,10 @@ name: Merge reviewed
 #   label it, start its checks) fires no event here — the drill of 3 Dec 2026 proved it —
 #   so that job waits for the checks and then starts this workflow itself.
 #
+# One switch stops it entirely (HIR-608): an open Linear issue titled exactly "AGENTS
+# PAUSED". The script asks Linear before deciding anything, with LINEAR_API_KEY below; no
+# answer means no merge, and the next event retries.
+#
 # All trigger types run the workflow file and the script from main, never from the PR's
 # branch, so a PR cannot change the conditions it is merged under. Nothing here checks out
 # or runs the PR's code: the undo check reverts a merge in a throwaway worktree and compares
@@ -62,6 +66,7 @@ jobs:
       - name: Merge if every condition holds
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }} # the pause switch (HIR-608)
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number || github.event.inputs.pr || github.event.workflow_run.pull_requests[0].number }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
