@@ -94,6 +94,8 @@ def test_the_small_side_keeps_the_tickets_limits():
     items = the_list()
     assert "up to 5 stored jobs" in items[4] and "copy of the database" in items[4]
     assert "last night's backup" in items[4] and "deleting stored jobs, at any count" in items[4]
+    # HIR-574: any count, but only through the checked repair workflow; deleting stays big.
+    assert "at any count through the repair workflow" in items[4]
     assert "up to €10 a week that he can switch off" in items[5]
 
 

@@ -725,9 +725,24 @@ come in two kinds", below). The first kind reaches him; the second is decided fo
    is a real choice between two ways to do it. Bug fixes, polish and layout repairs with
    nothing to choose are not decisions and merge.
 4. **Things that cannot be undone** — *big:* deleting stored jobs, at any count; repairing
-   or replacing more than 5 of them; any change to a Golden or an eval result; anything
-   done with no backup. *Small:* repairing or replacing up to 5 stored jobs, when the
-   change was tried on a copy of the database first and last night's backup exists.
+   or replacing more than 5 of them by any other route than the repair workflow below; any
+   change to a Golden or an eval result; anything done with no backup. *Small:* repairing
+   or replacing stored jobs **at any count through the repair workflow**
+   (`.github/workflows/repair.yml`, HIR-574, Chandler 2026-12-02): it refuses to run
+   without last night's backup, tries the script on a copy of the live database first,
+   refuses a script that deletes jobs, and takes a fresh backup before it applies. By hand,
+   up to 5 stored jobs, when the change was tried on a copy of the database first and
+   last night's backup exists.
+
+   **Repairing stored jobs, step by step** (the daily audit and the lead agent do this
+   without asking): the repair script is merged to main and deployed first; then start
+   the workflow with `apply=false` — `gh api -X POST
+   repos/:owner/:repo/actions/workflows/repair.yml/dispatches -f ref=main -f
+   'inputs[script]=<file in scripts/>' -f 'inputs[ticket]=HIR-n' -f 'inputs[apply]=false'`
+   — and read the dry-run list it posts on the ticket. When the list matches the ticket's
+   job ids, start it again with `apply=true`, then check the named jobs on the live site.
+   If the workflow refuses or stops, the comment on the ticket says why in plain words;
+   that is a "Needs you" for Chandler, never a reason to try another route.
 5. **Money** — *big:* a one-off spend above €10 (a re-read whose `reread-cost` figure is
    above €10 counts); a recurring cost above €10 a week, or one he cannot switch off.
    *Small:* a new recurring cost up to €10 a week that he can switch off, and a one-off

@@ -11,9 +11,9 @@ that now share a company and a title with another stored job: copies that dedup 
 see while their names differed. It lists them only; merging is not this script's job.
 
 Does NOT: call a model, fetch anything, merge or delete a job, or touch its skills. Nor
-does it decide whether it may run: changing more than 5 stored jobs is on Chandler's list
-(AGENTS.md "What Chandler is asked", item 4), decided only with a trial on a copy of the
-database and last night's backup in the bucket. The default is a dry run that writes
+does it decide whether it may run: through the repair workflow (`.github/workflows/repair.yml`,
+HIR-574) it may run at any count; by hand, more than 5 stored jobs is on Chandler's list
+(AGENTS.md "What Chandler is asked", item 4). The default is a dry run that writes
 nothing, which gives the list and the count.
 
 Safe to run twice: the second run finds nothing. To undo one job, set its company back to
