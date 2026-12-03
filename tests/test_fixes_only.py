@@ -180,5 +180,6 @@ def test_the_merger_run_leaves_a_feature_open_and_does_not_wait_on_its_checks(mo
 
     monkeypatch.setattr(mr, "_gh", gh)
     monkeypatch.setattr(mr, "_fixes_only_now", lambda: True)
+    monkeypatch.setattr(mr, "_pause_state", lambda: (False, None))  # the switch is off (HIR-608)
     assert mr.run("o/r", 7, sleep=slept.append) is False
     assert acts == [] and slept == []

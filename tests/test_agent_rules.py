@@ -308,3 +308,28 @@ def test_the_next_run_reviews_it_again_whatever_its_label():
     assert "you still never change that label yourself" in case
     # No review took place, so it does not count towards "failed twice".
     assert "that is not `failed`" in lead
+
+
+# --- HIR-608: the pause switch is the first step of every unattended session ---------------
+
+
+@pytest.mark.parametrize("name, heading", [
+    (".claude/skills/lead-agent/SKILL.md", "## 0. Can this run work at all?"),
+    (".claude/skills/work-issue-orchestrator/SKILL.md", "## 1. Pick"),
+])
+def test_the_pause_check_is_the_first_thing_each_unattended_skill_does(name, heading):
+    text = (ROOT / name).read_text()
+    first = text.split(heading, 1)[1].split("\n## ", 1)[0]
+    first = " ".join(first.split())
+    pause = first.index("**AGENTS PAUSED**")
+    # The pause check comes before any pick, state read or worker start in that step.
+    for later in ("Lead agent log**. If there is none", "state Todo, no open blockers", "`gh api user"):
+        if later in first:
+            assert pause < first.index(later), (name, later)
+    assert "Agents are paused (AGENTS PAUSED is open); nothing started" in first
+    assert "Pausing the agents" in first
+
+
+def test_the_lead_agent_still_logs_the_paused_line():
+    text = " ".join((ROOT / ".claude" / "skills" / "lead-agent" / "SKILL.md").read_text().split())
+    assert "write that one line as this run's comment on the **Lead agent log** issue" in text

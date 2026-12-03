@@ -84,13 +84,20 @@ step 3 starts a fresh reviewer on each as usual.
 0. Say which agent you are (HIR-483): `export HR_AGENT=lead-agent/$(date +%F-%H%M)` before
    any git command, so every commit this run makes carries that name. Workers and
    reviewers you start set their own (`worker/HIR-n`, `reviewer/PR-<n>`).
-1. The Linear tools answer (`list_issues` on team Hiring-radar). If not, stop: say "Linear
+1. **Are the agents paused?** (HIR-608, AGENTS.md "Pausing the agents".) `list_issues` on
+   team Hiring-radar for an open issue titled exactly **AGENTS PAUSED** (any state but
+   Done or Cancelled). If one exists, the run's whole output is "Agents are paused
+   (AGENTS PAUSED is open); nothing started": write that one line as this run's comment
+   on the **Lead agent log** issue (step 0.4 below, create the log issue if missing) and
+   stop. Start nothing, label nothing, review nothing. Chandler closes the issue to
+   resume. If the Linear tools do not answer at all, that is the next line's case.
+2. The Linear tools answer (`list_issues` on team Hiring-radar). If not, stop: say "Linear
    not reachable" as the run's whole output and do nothing else. A run that cannot read
    the tickets must not guess at them.
-2. `gh api user --jq .login` answers and `git status` is clean on `main` at `origin/main`.
+3. `gh api user --jq .login` answers and `git status` is clean on `main` at `origin/main`.
    (Not `gh auth status`: in a cloud run it reports a bad token while `gh api` works. For
    the same reason every pull-request command below is `gh api`, never `gh pr …`, HIR-151.)
-3. Find the open Linear issue titled exactly **Lead agent log**. If there is none, create
+4. Find the open Linear issue titled exactly **Lead agent log**. If there is none, create
    it: team Hiring-radar, the roadmap project, state Backlog, label `attended` (so no
    agent picks it), description "One comment per run of the lead agent (HIR-266,
    HIR-280). The Monday summary reads it." Read its comments (`list_comments`); they are
