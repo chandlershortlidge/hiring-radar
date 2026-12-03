@@ -370,3 +370,144 @@ def test_other_titles_leave_the_location_rule_alone(title):
 
 def test_a_city_still_wins_over_a_restricted_title():
     assert place_of("New York; Remote (US)", FULLSTACK_TITLE) == "New York"
+
+
+# --- HIR-534: the posting's own text ties it to the UK, Switzerland or the US ---------
+# Sentences are the ones the stored postings write (bjakcareer, Striveworks, arbeitnow's
+# footer, Honeycomb's pay band), or the ticket's quotes. Each is read whatever the location
+# says: these jobs had been stored under an adapter's "Remote (Germany)".
+
+LOCATIONS = ("Remote (Germany)", "Remote", "Remote - Europe", None)
+
+
+def _never_remote_eu(text, title="AI Engineer"):
+    for location in LOCATIONS:
+        assert not is_remote_eu(location, title, text), location
+        assert place_of(location, title, text) is None, location
+
+
+def test_arbeitnow_country_footer_is_non_eu_evidence():
+    _never_remote_eu("Build agents.\nFind Jobs in United Kingdom on Arbeitnow")
+    _never_remote_eu("Build agents.\nFind Jobs in Switzerland on Arbeitnow")
+    assert place_of("Remote (Germany)", "AI Engineer", "Find Jobs in Germany on Arbeitnow") == REMOTE_EU
+
+
+def test_pay_in_pounds_or_francs_is_non_eu_evidence():
+    _never_remote_eu("Salary: £96,400—£108,960 GBP")          # Honeycomb, job 2801
+    _never_remote_eu("Compensation: CHF 120,000 per year")
+
+
+def test_pay_in_pounds_with_europe_named_keeps_the_tag():
+    """A UK company can hire across Europe and quote pounds: the job is open to the EU too."""
+    assert place_of("Remote (Germany)", "AI Engineer", "Salary £90k. We hire anywhere in Europe.") == REMOTE_EU
+    assert place_of("Remote", "AI Engineer (Remote, EMEA)", "Salary £90k.") == REMOTE_EU
+
+
+def test_pay_in_dollars_is_not_evidence():
+    """DECISIONS 2026-10-26 (HIR-109): EU companies quote USD too."""
+    assert place_of("Remote (Germany)", "AI Engineer", "Salary: $150,000 - $180,000 USD") == REMOTE_EU
+
+
+@pytest.mark.parametrize("text", [
+    "You are expected to work from our United Kingdom office at least 3 days per week.",   # bjakcareer
+    "Work from our London office two days a week.",
+    "Hybrid: 3 days per week in our UK office.",
+])
+def test_a_uk_office_to_attend_is_non_eu_evidence(text):
+    _never_remote_eu(text)
+
+
+def test_a_uk_office_mentioned_without_attendance_is_not_evidence():
+    assert place_of("Remote (Germany)", "AI Engineer", "We have a UK office and a Paris office.") == REMOTE_EU
+
+
+@pytest.mark.parametrize("text", [
+    "You must have the right to work in the UK.",
+    "Candidates must be eligible to work in the United Kingdom.",
+    "You will need to be eligible for UK Security Clearance (SC).",
+])
+def test_uk_right_to_work_is_non_eu_evidence(text):
+    _never_remote_eu(text)
+
+
+def test_right_to_work_in_the_uk_or_the_eu_keeps_the_tag():
+    assert place_of("Remote (Germany)", "AI Engineer", "You need the right to work in the UK or the EU.") == REMOTE_EU
+
+
+@pytest.mark.parametrize("text", [
+    "- Active US Security clearance",                                          # job 2065
+    "- Active Secret (or above) US security clearance and US citizenship",     # Striveworks
+    "Must hold an active TS/SCI clearance.",
+])
+def test_a_us_clearance_is_non_eu_evidence(text):
+    _never_remote_eu(text)
+
+
+def test_remote_usa_and_a_preferred_country_in_the_text_are_non_eu_evidence():
+    _never_remote_eu("Location: Remote - USA")                                 # job 1826's wording
+    _never_remote_eu("Work setup: 100% Remote (India preferred)")              # job 1181
+    assert place_of("Remote (Germany)", "AI Engineer", "We are a remote, US-based company.") == REMOTE_EU
+
+
+@pytest.mark.parametrize("text", [
+    "Join us. Write to us@acme.io",          # "us" is not the US
+    "We pay in USD and EUR.",
+    "Fully remote within Europe; our UK office is optional.",
+])
+def test_everyday_text_leaves_the_tag_alone(text):
+    assert place_of("Remote (Germany)", "AI Engineer", text) == REMOTE_EU
+
+
+def test_a_remote_job_naming_its_office_in_a_tracked_city_counts_there():
+    """Job 1005, Hybrid Heroes: "office in Berlin Schöneberg"."""
+    text = "Hybrid work: our office in Berlin Schöneberg is open three days a week."
+    assert geo.places_of("Remote (Germany)", "AI Engineer", text) == ["Berlin"]
+    assert active_place("Remote (Germany)", "AI Engineer", text) == "Berlin"
+
+
+@pytest.mark.parametrize("text", [
+    "We have offices in Berlin, London and New York.",   # a list of offices, not this job's
+    "Our office in London, Ontario is new.",             # not London
+    "Our office in Leipzig is close to the station.",    # a city we do not track
+])
+def test_other_office_sentences_leave_the_tag_alone(text):
+    assert geo.places_of("Remote (Germany)", "AI Engineer", text) == [REMOTE_EU]
+
+
+# HIR-575: worldwide remote counts as Remote (EU) (Chandler, 2026-12-02). The sentences are
+# the stored postings' own: GitLab 1993 / 2721, Tether 307-312, Zone & Co 409, all collected
+# from arbeitnow's UK site, whose footer alone had taken the tag off.
+FOOTER = "\nFind Jobs in United Kingdom on Arbeitnow"
+
+
+@pytest.mark.parametrize("title, text", [
+    ("Senior Threat Research Engineer", "Remote-Global\nAll of our roles are remote." + FOOTER),
+    ("Data Scientist", "Country Hiring Guidelines: GitLab hires new team members in countries "
+                       "around the world." + FOOTER),
+    ("AI Research Engineer - 100% Remote Worldwide", "Build models." + FOOTER),
+    ("Research Engineer Intern", "Our team is a global talent powerhouse, working remotely from "
+                                 "every corner of the world." + FOOTER),
+    ("AI Software Engineer", "We operate as a high-velocity, fully remote, global team." + FOOTER),
+])
+def test_a_worldwide_remote_job_keeps_the_tag_despite_the_uk_board_footer(title, text):
+    for location in ("Remote (Germany)", "Remote", None):
+        assert is_remote_eu(location, title, text), location
+        assert place_of(location, title, text) == REMOTE_EU, location
+
+
+def test_a_worldwide_remote_job_paid_in_pounds_keeps_the_tag():
+    assert is_remote_eu("Remote", "AI Engineer", "Fully remote, global team. Salary £80,000.")
+
+
+def test_a_worldwide_remote_job_with_a_uk_residence_rule_still_loses_the_tag():
+    text = "Remote-Global. Candidates must have the right to work in the UK."
+    assert not is_remote_eu("Remote", "AI Engineer", text)
+
+
+@pytest.mark.parametrize("text", [
+    "Our stablecoin is relied upon by millions worldwide." + FOOTER,
+    "Zone enables more than 4,500 customers worldwide." + FOOTER,
+    "We are building a global financial revolution." + FOOTER,
+])
+def test_a_company_that_is_merely_global_is_not_worldwide_remote(text):
+    _never_remote_eu(text)

@@ -1,3 +1,5 @@
+import json
+import pathlib
 import sqlite3
 
 import pytest
@@ -690,3 +692,32 @@ def test_a_job_seen_again_with_more_places_gains_them_without_a_new_job(conn):
     assert again.new == 0 and count(conn, "job") == 1
     assert {r[0] for r in conn.execute("SELECT place FROM job_place WHERE job_id=?", (job_id,))} == \
         {"Berlin", "Frankfurt", "Hamburg", "Munich"}
+
+
+# --- the same posting under another company name (HIR-538) -----------------------------
+
+# A real stored posting, long enough for text to vouch for a match across company names.
+_LONG = json.loads((pathlib.Path(__file__).parent / "fixtures" / "dedup" / "real_cases.json")
+                   .read_text(encoding="utf-8"))["cloover_full"]["description_text"]
+
+
+def test_a_job_boards_repost_of_a_stored_posting_joins_that_job(conn):
+    first = ingest_one(conn, posting(sid="e1", company="Amazon Web Services", text=_LONG))
+    again = ingest_one(conn, posting(source="jsearch", sid="b1", company="AWS EMEA SARL",
+                                     text=_LONG, url="https://board/b1"))
+    board = ingest_one(conn, posting(source="jsearch", sid="b2", company="The Briefed",
+                                     title="AI Engineer (m/w/d) - Berlin", text=_LONG,
+                                     url="https://board/b2"))
+    assert first.is_new and again.kind == board.kind == "merged"
+    assert again.job_id == board.job_id == first.job_id
+    assert count(conn, "job") == 1 and count(conn, "job_source") == 3
+
+
+def test_another_employers_job_with_the_same_title_stays_separate(conn):
+    ingest_one(conn, posting(sid="e1", company="Acme GmbH", text=_LONG))
+    other = ingest_one(conn, posting(sid="e2", company="Other Co", text=JD_OTHER_LONG))
+    assert other.is_new and count(conn, "job") == 2
+
+
+JD_OTHER_LONG = " ".join(f"Senior Data Engineer {i}: SQL, Airflow, dbt and Snowflake for analytics "
+                         "pipelines in a hybrid Berlin team." for i in range(6))

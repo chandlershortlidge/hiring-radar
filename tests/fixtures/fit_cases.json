@@ -2812,5 +2812,44 @@
     21
    ]
   }
+ },
+ "seen_lately": {
+  "_about": "HIR-569: Best fit leaves out a job not seen listed for more than seen_days days, counted back from now. Both twins must keep exactly the ids in kept.",
+  "seen_days": 7,
+  "jobs": [
+   {
+    "id": 1,
+    "last_seen": "2026-10-11T12:00:00+00:00"
+   },
+   {
+    "id": 2,
+    "last_seen": "2026-10-09T12:00:00+00:00"
+   },
+   {
+    "id": 3,
+    "last_seen": "2026-10-10T12:00:00+00:00"
+   },
+   {
+    "id": 4,
+    "last_seen": "2026-10-10T11:00:00+00:00"
+   },
+   {
+    "id": 5,
+    "last_seen": null
+   },
+   {
+    "id": 6,
+    "last_seen": "not a date"
+   },
+   {
+    "id": 7,
+    "last_seen": "2026-10-17T12:00:00+00:00"
+   }
+  ],
+  "kept": [
+   1,
+   3,
+   7
+  ]
  }
 }

@@ -50,7 +50,7 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--butt
 .hdr-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; flex: 0 0 auto; }
 .pill { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border: 1px solid var(--warm-grey); border-radius: 22px; background: var(--paper); color: var(--ink); font-size: 13px; text-decoration: none; white-space: nowrap; }
 .pill.on { border-color: var(--plum); }
-/* "Connect Claude": coral outline, a link to the connect page (HIR-339) */
+/* "Connect MCP": coral outline, a link to the connect page (HIR-339) */
 .pill.connect { border: 2px solid var(--coral); font-weight: 600; }
 .pill.connect:hover { background: var(--peach); color: var(--ink); }
 /* secondary by default: white, plum outline, plum text. Main buttons are peach with a coral outline. */
@@ -285,6 +285,7 @@ select.sel { padding-right: 28px; }
 .row .ti { grid-area: ti; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .row .ti .dim { margin-left: 8px; font-size: 12px; font-weight: 400; }
 .row .by { grid-area: by; font-size: 12.5px; color: var(--ink-2); }
+.row .new-tag { display: inline-block; margin-right: 8px; padding: 1px 7px; border: 1px solid var(--coral); border-radius: 9px; background: var(--peach); color: var(--ink); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; vertical-align: 2px; }
 .row .by .src, .row .by .repost { margin-left: 6px; vertical-align: 1px; }
 .row .badges { grid-area: fit; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .row .acts { grid-area: acts; display: flex; align-items: center; }
@@ -328,10 +329,28 @@ select.sel { padding-right: 28px; }
 .row.legacy .ti { color: var(--ink-2); }
 .row.open-row { background: var(--ground); box-shadow: inset 3px 0 0 var(--plum); border-bottom: 0; }
 .detail { background: var(--ground); box-shadow: inset 3px 0 0 var(--plum); border-bottom: 1px solid var(--line); padding: 4px 20px 20px; display: flex; flex-direction: column; gap: 16px; }
+.detail .link { border: 0; background: none; padding: 0; color: var(--plum); text-decoration: underline; }
 .detail .cols { display: flex; gap: 32px; flex-wrap: wrap; }
 .detail .col { display: flex; flex-direction: column; gap: 8px; flex: 1 1 320px; min-width: 0; }
 .detail .col.wide { flex-basis: 520px; }
 .detail h4 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+/* The opened job (HIR-545): summary, four fact boxes, duties, skills. */
+.detail .summary { margin: 8px 0 0; font-size: 15px; line-height: 1.55; color: var(--ink); max-width: 68ch; }
+.detail .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.detail .fact { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--paper); border: 1px solid var(--line-2); border-radius: 8px; min-width: 0; }
+.detail .fact .k { font-size: 11px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+.detail .fact .v { font-size: 14px; font-weight: 600; color: var(--ink); }
+.detail .fact .v.none { font-weight: 500; color: var(--ink-2); }
+.detail .fact .s { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.detail .sec { display: flex; flex-direction: column; gap: 8px; }
+.detail .sec h4 { color: var(--plum); }
+.detail .duties { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.55; display: flex; flex-direction: column; gap: 4px; }
+.detail .skills { padding: 14px 16px; background: var(--paper); border: 1px solid var(--line-2); border-radius: 10px; }
+.detail .sec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.detail .sec-head .count { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }
+.detail .also { font-size: 12px; color: var(--ink-2); }
+.chip.more { border-style: dashed; border-color: var(--plum-tint); background: transparent; color: var(--plum); }
+.detail .meta .btn.primary { height: 44px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { height: 28px; padding: 0 11px; border: 1px solid var(--plum); border-radius: 14px; background: var(--plum); color: #fff; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; }
 .chip.nice { background: var(--paper); color: var(--ink); }
@@ -391,21 +410,16 @@ select.sel { padding-right: 28px; }
 .pchip[aria-pressed="true"] { background: var(--plum); border-color: var(--plum); color: #fff; }
 .pchip small { font: 10.5px var(--mono); opacity: .7; margin-left: 4px; }
 
-/* home: the white band with the headline and pickers on the left, the top-skills chart on the right */
-.hero { background: var(--paper); border-bottom: 1px solid var(--line); }
-.hero-in { max-width: 1200px; margin: 0 auto; padding: 44px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 32px 48px; }
-.hero-l { flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 22px; }
-.hero h1 { margin: 0; font-size: 46px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; }
-.hero-chart { flex: 1 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 22px; background: var(--ground); border: 1px solid var(--line); border-radius: 10px; }
-.hero-chart-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-.hero-chart h2 { margin: 0; font-size: 15px; font-weight: 600; }
-.hero-chart-head span { font-size: 12px; color: var(--ink-2); }
-.hero-row { display: grid; grid-template-columns: 130px minmax(0, 1fr) 40px; align-items: center; gap: 10px; min-height: 32px; font-size: 13.5px; }
-.hero-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hero-row .tr i { display: block; height: 22px; border-radius: 0 3px 3px 0; background: var(--plum); }
-.hero-row .pc { font: 600 12.5px var(--mono); text-align: right; }
-.hero-chart a { align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; font-size: 13.5px; font-weight: 500; }
-.hero-chart .empty { padding: 48px 0; }
+/* home (Chandler, 1 Dec): the headline and the search box, centred on a photo of a
+   developer's desk (public/hero.webp, Mikhail Fesenko on Unsplash, free licence). A radial
+   shade sits over the photo, darkest behind the words and lighter at the edges, so the
+   text has a dark stage while the sides of the picture stay visible; a 2px blur softens the
+   code on the monitors. The one accent is a thin coral underline under "actually". */
+.hero { position: relative; isolation: isolate; background: var(--ink) url(/hero.webp) center 35% / cover no-repeat; color: var(--paper); }
+.hero::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse 60% 70% at 50% 50%, rgba(6, 6, 12, .78) 0%, rgba(6, 6, 12, .62) 55%, rgba(6, 6, 12, .45) 100%); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+.hero-in { max-width: 1200px; min-height: max(480px, calc(100svh - 180px)); margin: 0 auto; padding: 56px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; text-align: center; }
+.hero h1 { margin: 0; font-size: 46px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; color: var(--paper); text-shadow: 0 2px 12px rgba(0, 0, 0, .75); }
+.hero h1 mark { box-shadow: none; text-decoration: underline; text-decoration-color: var(--coral); text-decoration-thickness: 3px; text-underline-offset: 8px; }
 
 /* the Connect-Claude strip: small and plum, never a full-width band (docs/style.md) */
 .mcp { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 12px 20px; background: var(--plum); color: #fff; border-radius: 8px; font-size: 13.5px; }
@@ -420,7 +434,6 @@ select.sel { padding-right: 28px; }
 .connect-page .btn.primary { text-decoration: none; }
 .connect-url { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
 .connect-url code { font: 13px var(--mono); overflow-wrap: anywhere; }
-.mcp-wrap { max-width: 1200px; margin: 0 auto; padding: 16px 24px 0; }
 .jobs > .mcp { border-radius: 7px 7px 0 0; }
 
 /* a city page with a profile: one small line in the chart card, under the find box, naming
@@ -459,11 +472,15 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
 .token.col-1 { background: var(--peach); color: var(--ink); } .token.col-2 { background: var(--warm-grey); color: var(--ink); }
 /* on the home page the pickers sit inside the hero, under the headline, a size up */
 .qbar.landing { background: none; border: 0; }
-/* HIR-474: one search box, "View jobs" its main button at the right, compare a link under it */
-.qbar.landing .qbar-in { max-width: none; margin: 0; padding: 0; flex-direction: column; align-items: stretch; gap: 10px; }
-.qbar.landing .qb { flex-wrap: wrap; padding: 8px; border: 2px solid var(--warm-grey); border-radius: 12px; background: var(--ground); }
+/* Chandler, 1 Dec: no box around the pickers; each sits under a short label ("Find a job
+   as", "in") and View jobs lines up with their bottom edge. On the photo the labels are
+   light with the same shadow as the headline. */
+.qbar.landing .qbar-in { max-width: none; margin: 0; padding: 0; flex-direction: column; align-items: center; gap: 10px; }
+.qbar.landing .qb { flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 16px; }
+.qb-field { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.qb-lbl { font-size: 15px; color: var(--stone); text-shadow: 0 1px 8px rgba(0, 0, 0, .75); }
 .qbar.landing .qb-btn { height: 56px; padding: 0 16px; font-size: 17px; }
-.qbar.landing .qb-in { font-size: 16px; }
+.qbar.landing .qb-go { flex: 0 0 auto; box-shadow: 0 0 0 1px rgba(255, 255, 255, .25); }
 /* the caret is drawn with background gradients, so its offset is the button's height */
 .qbar.landing select.qb-sel { padding-right: 34px; background-position: calc(100% - 17px) 25px, calc(100% - 12px) 25px; }
 /* the role picker as wide as the role it shows, not its longest option, so View jobs fits
@@ -471,11 +488,9 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
 .qbar.landing .qb-picks select.qb-sel { field-sizing: content; }
 /* the pickers' group takes the spare room on a shared row, so View jobs keeps its own width
    at the right; alone on its row (a narrow column) View jobs fills it */
-.qb-picks { flex: 9999 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.qb-picks { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 16px; }
 .qb-go { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; height: 56px; padding: 0 22px; border: 0; border-radius: 8px; background: var(--plum); color: #fff; font-size: 17px; font-weight: 600; white-space: nowrap; }
 .qb-go:hover { background: var(--ink); }
-.qb-compare { align-self: flex-start; min-height: 44px; padding: 0 2px; border: 0; background: none; color: var(--plum); font-size: 14px; text-decoration: underline; }
-.qb-compare:hover { color: var(--ink); }
 
 /* city picker */
 .picker { position: relative; }
@@ -496,9 +511,6 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
 .pop-foot .btn { text-decoration: underline; }
 
 /* home: recent chips and every market as one ranked table */
-.main.landing { padding-top: 28px; }
-.recents { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; }
-.recents .pill { height: 32px; }
 .markets { display: flex; flex-direction: column; gap: 14px; }
 .markets-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
 .markets-head h2 { margin: 0; font-size: 18px; font-weight: 600; }
@@ -561,12 +573,13 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .qb-in { display: none; }
   .qb > .picker, .qb .qb-btn, .qb .qb-add, .qb .token { width: 100%; }
   .qb-sel, .qb .picker .qb-btn { width: 100%; justify-content: space-between; }
-  .qbar.landing .qb, .qb-picks { flex-direction: column; align-items: stretch; }
-  .qb-picks { gap: 8px; } .qb-picks > .picker { width: 100%; }
+  .qbar.landing .qbar-in { align-items: stretch; }
+  .qbar.landing .qb, .qb-picks { width: 100%; flex-direction: column; align-items: stretch; }
+  .qb-picks { gap: 12px; } .qb-picks > .picker, .qb-field, .qb-field > .picker { width: 100%; }
   .qb-go { width: 100%; }
-  .hero-in { padding: 28px 16px; gap: 24px; } .hero-l { gap: 16px; } .hero h1 { font-size: 30px; }
-  .hero-chart { padding: 16px; } .hero-row { grid-template-columns: 110px minmax(0, 1fr) 40px; }
-  .mcp-wrap { padding: 16px 16px 0; } .mcp { padding: 12px 16px; }
+  .hero { background-image: url(/hero-sm.webp); }
+  .hero-in { min-height: max(420px, calc(100svh - 220px)); padding: 40px 16px; gap: 24px; } .hero h1 { font-size: 30px; }
+  .mcp { padding: 12px 16px; }
   /* the gaps line's count drops under the chips here; keep it clear of the bars */
   .gaps { padding-bottom: 8px; } .gaps-count { margin-left: 0; }
   /* a market takes two lines: the city and its open jobs, then its three skills */

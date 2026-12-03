@@ -1,4 +1,5 @@
-"""LangSmith tracing for the live system: one trace per extraction run, one child per job.
+"""LangSmith tracing for the live system: one trace per extraction run, one child per job,
+and one trace per MCP tool call (`mcp_call`, HIR-448).
 
 Does: open a run-level trace around a poll, a re-read or an add; add a child span per job
 carrying its tokens, the model's cost and whether the evidence the model quoted really
@@ -309,3 +310,37 @@ def run(kind: str, metadata: dict | None = None, inputs: dict | None = None):
             yield Run(run_tree)
     if run_tree is not None:
         _safe("flush", _flush, run_tree)
+
+
+# --- MCP tool calls (HIR-448) -------------------------------------------------------------
+
+# An MCP call's trace: its name's prefix and its first tag, so the calls are told apart from
+# the extraction runs in the same project.
+MCP = "mcp"
+# Set to off (or 0, false, no) on the server to stop tracing MCP calls while the extraction
+# runs stay traced. Each call is one trace, and the free plan's 5,000 a month are shared with
+# the poll and the eval (HIR-160); this is the switch for when visitors' calls would use them up.
+MCP_SWITCH = "LANGSMITH_MCP_TRACES"
+
+
+def mcp_enabled() -> bool:
+    """MCP calls are traced when tracing is on and the MCP switch is not set to off."""
+    return enabled() and os.environ.get(MCP_SWITCH, "on").strip().lower() not in ("off", "0", "false", "no")
+
+
+@contextmanager
+def mcp_call(tool: str, client: str):
+    """One trace for one MCP tool call, in the live project. Yields a `Run`; a do-nothing
+    one when off. The trace's input is the tool's name alone: a call's arguments can hold a
+    person's profile, so they never go out. The caller puts the outcome on it with `finish`.
+
+    Not flushed per call: the API is a long-running process, so the SDK's background thread
+    sends the trace without making the visitor wait for it."""
+    if not mcp_enabled():
+        yield Run(None)
+        return
+    with _force_enabled():
+        with _trace("open MCP call", name=f"{MCP} {tool}", run_type="tool", inputs={"tool": tool},
+                    project_name=project_name(), tags=[MCP, tool],
+                    metadata={"client": client}) as run_tree:
+            yield Run(run_tree)

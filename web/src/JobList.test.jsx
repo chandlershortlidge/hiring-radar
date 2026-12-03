@@ -21,7 +21,8 @@ const NOW = Date.parse("2026-11-20T12:00:00+00:00");
 const me = { ...EMPTY, seniority: "mid", skills: ["python", "rag"] };
 const job = (id, first_seen, o = {}) => ({
   id, title: "AI Engineer", first_seen, required_skills: [], nice_skills: [], german: null, production: null,
-  degree: null, degree_requirement: null, degree_or_equivalent: false, seniority: null, ...o,
+  degree: null, degree_requirement: null, degree_or_equivalent: false, seniority: null,
+  last_seen: "2026-11-20T06:00:00+00:00", ...o,   // still listed this morning, unless a test says not
 });
 const ids = (jobs) => jobs.map((j) => j.id);
 // What the list does when Best fit is chosen: drop the old jobs, then rank the rest.
@@ -156,6 +157,16 @@ describe("a posting the model has not read yet", () => {
     expect(waitingLine(0)).toBe("");
   });
 
+  // HIR-569: an open job we have not seen listed for over a week is probably filled.
+  it("Best fit leaves out a recent job not seen listed for over a week", () => {
+    const stale = job(11, "2026-11-12T08:00:00+00:00", { required_skills: ["python", "rag"], read: true, last_seen: "2026-11-12T08:00:00+00:00" });
+    const live = job(12, "2026-11-14T08:00:00+00:00", { required_skills: ["python", "rag"], read: true, last_seen: "2026-11-14T08:00:00+00:00" });
+    expect(rankJobs(me, [stale, live])).toHaveLength(2);           // without the rule, both ranked
+    const out = bestFitList(me, [stale, live], null, NOW);
+    expect(ids(out.ranked)).toEqual([12]);                        // 8 days unseen out, 6 days kept
+    expect(out.recent).toBe(1);
+  });
+
   it("without the rule it would sit above a read job that asks for German", () => {
     const german = job(10, "2026-11-19T08:00:00+00:00", { required_skills: ["python"], german: "required", read: true });
     expect(ids(rankJobs(me, [german, unread]))).toEqual([7, 10]);   // the bug
@@ -164,5 +175,23 @@ describe("a posting the model has not read yet", () => {
 
   it("in the Saved view it stays, below every read job", () => {
     expect(sortJobs([unread, readWeak, readGood], "fit", me).map((j) => j.id)).toEqual([8, 9, 7]);
+  });
+});
+
+// HIR-542: a detail request the API did not answer (a 502 while it restarted) left the
+// opened row on "Loading…" for good, since nothing caught the failure. The failed state
+// is passed in, as Row keeps it, and what is checked is what the row then says.
+describe("an opened row whose detail request failed", () => {
+  const j = job(11, "2026-11-20T08:00:00+00:00", { company: "Acme" });
+  it("says so and offers a retry instead of loading forever", () => {
+    const html = renderToStaticMarkup(<Detail job={j} d={null} failed profile={me} taxonomy={{}} cov={null} />);
+    expect(html).toContain("Couldn&#x27;t load this job.");
+    expect(html).toContain(">Try again</button>");
+    expect(html).not.toContain("Loading…");
+  });
+  it("still shows Loading… while the request is in flight", () => {
+    const html = renderToStaticMarkup(<Detail job={j} d={null} failed={false} profile={me} taxonomy={{}} cov={null} />);
+    expect(html).toContain("Loading…");
+    expect(html).not.toContain("Try again");
   });
 });

@@ -56,7 +56,7 @@
     {"type": "join", "enabled": true, "token": "vicoland", "company": "Vicoland"},
     {"type": "join", "enabled": false, "token": "paddy", "company": "paddy", "paused": {"since": "2026-11-24", "reason": "join:paddy has returned nothing we keep since 2026-11-19, and no new board was found, so pause it."}},
     {"type": "ashby", "enabled": true, "token": "rematiq-gmbh", "company": "Rematiq"},
-    {"type": "join", "enabled": true, "token": "motor-ai", "company": "MOTOR Ai"},
+    {"type": "join", "enabled": false, "token": "motor-ai", "company": "MOTOR Ai", "paused": {"since": "2026-12-01", "reason": "join:motor-ai has returned nothing we keep since 2026-11-05, and no new board was found, so pause it."}},
     {"type": "greenhouse", "enabled": true, "token": "bluefishai", "company": "Bluefish"},
     {"type": "lever", "enabled": true, "token": "vestiairecollective", "company": "Vestiaire Collective"},
     {"type": "greenhouse", "enabled": true, "token": "commercetools", "company": "commercetools"},
@@ -147,6 +147,7 @@
     {"type": "greenhouse", "enabled": true, "token": "tripledotstudios", "company": "Tripledot Studios"},
     {"type": "greenhouse", "enabled": true, "token": "dept", "company": "DEPT"},
     {"type": "ashby", "enabled": true, "token": "kayak", "company": "KAYAK"},
-    {"type": "greenhouse", "enabled": true, "token": "nice", "company": "NiCE"}
+    {"type": "greenhouse", "enabled": true, "token": "nice", "company": "NiCE"},
+    {"type": "ashby", "enabled": true, "token": "GetYourGuide", "company": "GetYourGuide"}
   ]
 }

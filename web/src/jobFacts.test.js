@@ -1,0 +1,129 @@
+// HIR-545: the opened job's four fact boxes, and the opened job itself.
+//   - The same four boxes on every job in a region: Language in Europe, Salary in the US.
+//   - A fact the posting does not state reads "Not specified"; a box is never dropped.
+//   - Seniority's second line is the years asked for, and only that.
+//   - Nothing on the opened job tells the visitor what they lack.
+import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Detail } from "./JobList.jsx";
+import { EMPTY, fit } from "./profile.js";
+import {
+  NOT_SPECIFIED, educationBox, factBoxes, languageBox, salaryBox, salaryText, seniorityBox, workModeBox, yearsLine,
+} from "./jobFacts.js";
+
+const facts = {
+  summary: "Build search for lawyers. Ship LLM features.", duties: ["Build retrieval pipelines", "Ship LLM features"],
+  work_mode: "hybrid", years_min: 6, years_max: null, salary_min: 250800, salary_max: 286200,
+  salary_currency: "USD", salary_period: "year", education_field: "Computer Science or related",
+};
+const job = (o = {}) => ({
+  id: 1, read: true, region: "europe", seniority: "senior", seniority_signal: "Staff AI/ML Engineer",
+  degree: "bachelor", degree_requirement: "required", degree_or_equivalent: false, german: null,
+  first_seen: "2026-11-30T12:00:00Z", sources: [{ source: "jsearch", url: "https://example.com/1", first_seen: "2026-11-30T12:00:00Z" }],
+  skills: [], required_skills: [], nice_skills: [], proposed: [], facts, ...o,
+});
+const labels = (d) => factBoxes(d).map((b) => b.label);
+
+describe("which boxes", () => {
+  it("Europe shows Language, the US shows Salary, always four", () => {
+    expect(labels(job())).toEqual(["Seniority", "Education", "On-site · Hybrid · Remote", "Language"]);
+    expect(labels(job({ region: "us" }))).toEqual(["Seniority", "Education", "On-site · Hybrid · Remote", "Salary"]);
+    expect(labels(job({ facts: null }))).toHaveLength(4);
+    // An older response without a region: the city decides.
+    expect(labels(job({ region: undefined, city: "Austin" }))[3]).toBe("Salary");
+    expect(labels(job({ region: undefined, city: "London" }))[3]).toBe("Language");
+  });
+
+  it("a job never read for its facts still shows every box", () => {
+    const boxes = factBoxes(job({ region: "us", facts: null, seniority: null }));
+    expect(boxes.map((b) => b.value)).toEqual([NOT_SPECIFIED, "Bachelor's", NOT_SPECIFIED, NOT_SPECIFIED]);
+  });
+});
+
+describe("seniority", () => {
+  it("shows the years when the posting gives them", () => {
+    expect(seniorityBox(job())).toEqual({ label: "Seniority", value: "Senior", sub: "6+ years" });
+  });
+  it("shows nothing more when the posting gives no years", () => {
+    expect(seniorityBox(job({ facts: { ...facts, years_min: null } })).sub).toBeNull();
+    expect(seniorityBox(job({ facts: null })).sub).toBeNull();
+  });
+  it("is Not specified with nothing to go on", () => {
+    expect(seniorityBox(job({ seniority: null })).value).toBe(NOT_SPECIFIED);
+  });
+  it.each([[{ years_min: 3, years_max: 5 }, "3–5 years"], [{ years_min: 1, years_max: 1 }, "1 year"],
+    [{ years_min: 2, years_max: null }, "2+ years"], [{ years_min: null }, null]])("years %j", (f, out) => {
+    expect(yearsLine(f)).toBe(out);
+  });
+});
+
+describe("education", () => {
+  it("is the degree, then the field", () => {
+    expect(educationBox(job())).toEqual({ label: "Education", value: "Bachelor's", sub: "Computer Science or related" });
+  });
+  it("says when a degree is only preferred", () => {
+    expect(educationBox(job({ degree_requirement: "nice_to_have", facts: null })).sub).toBe("Preferred");
+  });
+  it("reads No degree asked when the posting asks for none", () => {
+    expect(educationBox(job({ degree: null })).value).toBe("No degree asked");
+  });
+});
+
+describe("work mode, language and salary", () => {
+  it("names the work mode or says Not specified", () => {
+    expect(workModeBox(job()).value).toBe("Hybrid");
+    expect(workModeBox(job({ facts: { ...facts, work_mode: null } })).value).toBe(NOT_SPECIFIED);
+  });
+  it.each([[null, null, "English", null], ["nice_to_have", "stated", "English", "German a plus"],
+    ["required", "stated", "English + German", null], ["required", "inferred", "German", null]])(
+    "German %s (%s)", (german, basis, value, sub) => {
+      expect(languageBox(job({ german, german_basis: basis }))).toMatchObject({ value, sub });
+    });
+  it("writes yearly salaries in thousands and others in full", () => {
+    expect(salaryText(facts)).toBe("$251k–286k");
+    expect(salaryText({ salary_min: 65, salary_max: 80, salary_currency: "USD", salary_period: "hour" })).toBe("$65–80");
+    expect(salaryText({ salary_min: 90000, salary_max: 90000, salary_currency: "EUR", salary_period: "year" })).toBe("€90k");
+    expect(salaryBox(job({ region: "us" }))).toEqual({ label: "Salary", value: "$251k–286k", sub: "per year" });
+    expect(salaryBox(job({ region: "us", facts: { ...facts, salary_min: null } })).value).toBe(NOT_SPECIFIED);
+  });
+});
+
+describe("the opened job", () => {
+  const skills = [
+    { skill_id: "python", requirement: "required", raw_text: "Python", display: "Python" },
+    { skill_id: "aws", requirement: "required", raw_text: "AWS", display: "AWS" },
+    { skill_id: "go", requirement: "nice_to_have", raw_text: "Go", display: "Go" },
+  ];
+  const d = job({ skills, required_skills: ["python", "aws"], nice_skills: ["go"], german: "required", german_basis: "stated" });
+  const me = { ...EMPTY, skills: ["python"] };
+  const page = (profile) => renderToStaticMarkup(createElement(Detail, {
+    job: d, d, profile, taxonomy: {}, cov: profile ? fit(profile, d) : null, onOpenPage: () => {} }));
+
+  it("leads with the summary, then the boxes, then what you'll do, then the skills", () => {
+    const html = page(me);
+    const at = (s) => html.indexOf(s);
+    expect(at(facts.summary)).toBeGreaterThan(-1);
+    expect(at(facts.summary)).toBeLessThan(at("Seniority"));
+    expect(at("Seniority")).toBeLessThan(at("What you&#x27;ll do"));
+    expect(at("What you&#x27;ll do")).toBeLessThan(at("Your skills"));
+    expect(html).toContain("1 of 2 must-haves");
+    expect(html).toContain("Also mentioned");
+    expect(html).toContain("Read the full posting");
+    expect(html).toContain("Saved copy");
+  });
+
+  it("never tells the visitor what they lack", () => {
+    for (const html of [page(me), page(null)]) {
+      for (const negative of ["Out of reach", "you don", "Missing", "missing,", "not in the taxonomy", "few skills listed"]) {
+        expect(html).not.toContain(negative);
+      }
+    }
+  });
+
+  it("without a profile, the must-haves lead", () => {
+    const html = page(null);
+    expect(html).toContain("Must-haves");
+    expect(html).not.toContain("Your skills");
+  });
+});

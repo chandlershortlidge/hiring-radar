@@ -112,6 +112,12 @@ NICE_WEIGHT = 0.25
 # Best fit only ranks jobs first seen in the last FIT_DAYS days (HIR-391).
 FIT_DAYS = 30
 
+# ...and only jobs we saw listed in the last SEEN_DAYS days (HIR-569). A job stays open
+# up to 30 days after its last sighting when only a search source or a hand add knows it
+# (decisions/2026-12-01-hir-533-search-and-manual-jobs-open-30-days.md), but one unseen for over a week is probably filled,
+# so it is not offered as a fit. It stays open everywhere else.
+SEEN_DAYS = 7
+
 # The share of required skills a profile must cover for a job to count as a match (HIR-16).
 MATCH_PCT = 70
 
@@ -279,6 +285,21 @@ def recent_jobs(jobs, now, days=FIT_DAYS):
     out = []
     for job in jobs:
         seen = _instant(job.get("first_seen"))
+        if seen is not None and at - seen <= timedelta(days=days):
+            out.append(job)
+    return out
+
+
+def seen_lately(jobs, now, days=SEEN_DAYS):
+    """The jobs we last saw listed in the last `days` days before `now` (an ISO time), in
+    order: the twin of profile.js's seenLately. A job last seen exactly `days` days ago is
+    in; one with no readable last_seen is out, since nothing shows it is still listed."""
+    at = _instant(now)
+    if at is None:
+        return []
+    out = []
+    for job in jobs:
+        seen = _instant(job.get("last_seen"))
         if seen is not None and at - seen <= timedelta(days=days):
             out.append(job)
     return out

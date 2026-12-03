@@ -60,15 +60,13 @@ const test = base.extend({
 test.skip(!URL_SET, "WATCH_URL not set");
 test.describe.configure({ mode: "serial" });
 
-// The busiest market, by clicking its row in the home page's table: that is the first one,
-// once the job counts have arrived. Its top skills having drawn is the sign they have: a
-// row clicked before then is first by name only, and may be a city with no jobs (HIR-356).
+// The market the home page starts on (Berlin for a first visit), by pressing View jobs:
+// since 1 Dec the home page is the tagline and the search box only, with no market table
+// to click. Berlin is the launch market and always has jobs.
 async function openBusiestCity(page) {
   await page.goto("/");
-  const card = page.locator("a.market-row").first();
-  await expect(card).toBeVisible();
-  await expect(card.locator(".mk-skill").first()).toBeVisible();
-  await card.click();
+  await expect(page.locator(".hero .picker .qb-btn").first()).toBeVisible();
+  await page.getByRole("button", { name: "View jobs →" }).click();
   await expect(page).not.toHaveURL(/\/$/);
   await expectChartAndJobs(page);
 }
@@ -82,27 +80,28 @@ async function expectChartAndJobs(page) {
 
 test("home loads; pick a city and a job type; chart and job list have data", async ({ page, problems }) => {
   await page.goto("/");
-  // The tagline (HIR-474), and the chart beside it has to have drawn its bars.
+  // The tagline (HIR-474) over the labelled pickers (1 Dec), and the photo behind them.
   await expect(page.locator(".hero h1")).toHaveText("See what skills employers actually want.");
-  await expect(page.locator(".hero-chart .hero-row").first()).toBeVisible();
-  const cards = page.locator("a.market-row");
-  await expect(cards.first()).toBeVisible();
-  await expect(cards.first().locator(".mk-skill").first()).toBeVisible(); // its top skills drew
+  await expect(page.locator(".hero .qb-lbl").first()).toHaveText("Find a job as");
+  const photo = await page.request.get("/hero.webp");
+  expect(photo.status(), "the hero photo").toBe(200);
 
   // The search box (HIR-474): a job family and a city other than the one it starts on are
   // choices, not moves; "View jobs" opens that city and family, on its job list. The city
-  // is the second-busiest market, so it is never the one the box already shows.
+  // is one with jobs (a count in its option) that is not the one the box already shows.
   const shown = (await page.locator(".hero .picker .qb-btn").first().innerText()).replace("▾", "").trim();
-  const other = cards.filter({ hasNotText: shown }).first();
-  const name = (await other.locator(".mk-city h3").innerText()).trim();
-  const slug = new URL(await other.getAttribute("href"), page.url()).pathname.split("/")[1];
   const fam = await page.locator("#qb-family option").nth(1).getAttribute("value");
   await page.locator("#qb-family").selectOption(fam);
   await page.locator(".hero .picker").first().getByRole("button").first().click();
-  await page.getByRole("listbox", { name: "Cities" }).getByRole("option", { name: new RegExp(`^${name}\\b`) }).first().click();
+  const options = page.getByRole("listbox", { name: "Cities" }).getByRole("option");
+  const other = options.filter({ hasNotText: shown }).filter({ hasNot: page.locator(".n", { hasText: /^0$/ }) }).first();
+  const name = (await other.locator(".nm").innerText()).replace("✓", "").trim();
+  await other.click();
   await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator(".hero .picker .qb-btn").first()).toContainText(name);
   await page.getByRole("button", { name: "View jobs →" }).click();
-  await expect(page).toHaveURL(new RegExp(`/${slug}/${fam}$`));
+  await expect(page).toHaveURL(new RegExp(`/[^/]+/${fam}$`));
+  const slug = new URL(page.url()).pathname.split("/")[1];
   await expect(page.locator(".card.jobs")).toBeInViewport();
 
   // On the city page the family picker is a move: back to every role, the address and the
@@ -145,28 +144,18 @@ test("each filter reaches the server and the page redraws", async ({ page, probl
   }
 });
 
-// HIR-474 review: at a medium desktop width the search box once ran under the chart beside
-// it. The box has to end before the chart starts, with View jobs wholly inside the box.
+// At a medium desktop width the two pickers and View jobs share one row, bottoms aligned,
+// and the whole search box is visible without scrolling.
 test.describe("desktop width only", () => {
   test.skip(({ isMobile }) => isMobile, "a desktop width");
-  test("the home search box fits beside the chart at 1024px", async ({ page, problems }) => {
+  test("the home search box is one row at 1024px", async ({ page, problems }) => {
     await page.setViewportSize({ width: 1024, height: 800 });
     await page.goto("/");
-    await expect(page.locator(".hero-chart .hero-row").first()).toBeVisible();
-    const box = await page.locator(".qbar.landing .qb").boundingBox();
+    await expect(page.locator(".qb-go")).toBeInViewport();
+    const pick = await page.locator(".hero .picker .qb-btn").first().boundingBox();
     const go = await page.locator(".qb-go").boundingBox();
-    const chart = await page.locator(".hero-chart").boundingBox();
-    if (chart.y < box.y + box.height && chart.y + chart.height > box.y) expect(box.x + box.width).toBeLessThanOrEqual(chart.x);
-    expect(go.x + go.width).toBeLessThanOrEqual(box.x + box.width);
+    expect(Math.abs((pick.y + pick.height) - (go.y + go.height))).toBeLessThanOrEqual(2);
   });
-});
-
-test("the home page's compare link opens a comparison", async ({ page, problems }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "or compare with another city" }).click();
-  await expect(page).toHaveURL(/\/compare\/[^/]+\+[^/]+/);
-  await expect(page.locator(".qbar .token")).toHaveCount(2);
-  await expect(page.locator(".chart .bars").first()).toBeVisible();
 });
 
 test("compare mode with a second city", async ({ page, problems }) => {
@@ -183,7 +172,7 @@ test("a job card, its permanent page, and the original posting link", async ({ p
   await openBusiestCity(page);
   const row = page.locator(".jobs .row").first();
   await row.click();
-  const permanent = page.getByRole("link", { name: /Permanent page/ }).first();
+  const permanent = page.getByRole("link", { name: /Saved copy/ }).first();
   await expect(permanent).toBeVisible();
   const href = await permanent.getAttribute("href");
   expect(href).toMatch(/^\/jobs\/\d+$/);

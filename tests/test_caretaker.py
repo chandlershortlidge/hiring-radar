@@ -2,6 +2,7 @@
 it never crosses. No network, no database, no model: search and board fetches are fakes."""
 
 import json
+from datetime import datetime, timezone
 
 import pytest
 
@@ -310,6 +311,39 @@ def test_urgent_only_for_two_failed_days_or_the_cap():
     assert ct.urgent([down], []) == []
     assert ct.urgent([down], [down]) == ["The job collection has failed two days running."]
     assert ct.urgent([Finding("caretaker", "spend_cap", "report", "cap")], []) == ["cap"]
+
+
+# --- the nightly backup (HIR-114) ---------------------------------------------------------
+
+BACKUP_NOW = datetime(2026, 11, 12, 9, 0, tzinfo=timezone.utc)      # 10:00 Berlin
+
+
+def test_a_backup_from_last_night_is_fine():
+    assert ct.judge_backup("2026-11-12T02:00:00Z\n", BACKUP_NOW) == []          # 7 hours old
+
+
+def test_a_backup_missed_last_night_is_urgent():
+    found = ct.judge_backup("2026-11-11T03:00:00Z\n", BACKUP_NOW)              # 30 hours old
+    assert [(f.subject, f.finding) for f in found] == [("backup", "backup_stale")]
+    assert "30 hours ago" in found[0].detail
+    assert ct.urgent(found, []) == [found[0].detail]
+
+
+@pytest.mark.parametrize("stamp", [None, "", "not a time"])
+def test_no_readable_backup_time_is_urgent_too(stamp):
+    found = ct.judge_backup(stamp, BACKUP_NOW)
+    assert [f.finding for f in found] == ["backup_stale"]
+    assert ct.urgent(found, []) == [found[0].detail]
+
+
+def test_the_backup_time_is_written_only_after_the_upload_succeeded():
+    """The stamp is the script's last command, and the script stops at the first failure,
+    so a failed integrity check, a full disk or a refused upload leaves the old time."""
+    script = (ct.ROOT / "deploy" / "backup.sh").read_text()
+    assert "set -euo pipefail" in script
+    lines = [ln for ln in script.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    assert lines[-1].endswith("> /var/lib/hiring-radar/last-backup-ok")
+    assert script.index("gcloud storage cp") < script.index("last-backup-ok")
 
 
 def test_post_to_linear_sends_one_issue_and_raises_on_refusal():

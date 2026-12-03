@@ -298,3 +298,19 @@ def test_adding_one_posting_with_no_skills_succeeds_quietly(tmp_path, monkeypatc
         c, tax, blank, log=lambda *_: None, **kw))
     cli.main(["add-text", "--company", "Acme", "--title", "AI Engineer"])   # no SystemExit: exit code 0
     assert "extracted=1/1 mentions=0" in capsys.readouterr().out
+
+
+def test_poll_only_reads_first_reads_only(tmp_path, monkeypatch):
+    """`poll --only <board>` reads new jobs and leaves re-reads to the full poll (HIR-576)."""
+    conn = db.connect(tmp_path / "t.db")
+    db.migrate(conn)
+    calls = []
+    monkeypatch.setattr(cli, "open_db", lambda: conn)
+    monkeypatch.setattr(cli, "require_anthropic_key", lambda: None)
+    monkeypatch.setattr(cli, "select_feeds", lambda feeds, only: [])
+    monkeypatch.setattr(cli, "poll_feeds", lambda conn, feeds: type("R", (), {"line": lambda self: "", "new_job_ids": []})())
+    monkeypatch.setattr(cli, "print_held", lambda conn: None)
+    monkeypatch.setattr(cli, "run_extraction", lambda conn, **kw: calls.append(kw.get("first_reads_only")))
+    cli.main(["poll", "--only", "ashby:acme"])
+    cli.main(["poll"])
+    assert calls == [True, False]

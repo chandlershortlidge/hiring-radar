@@ -26,5 +26,9 @@
   "028_forward_deployed_engineer.sql": "d784ba8359c64f0ecb0404545615bb1d30d1fe4b1d2991035d11b08287243dae",
   "029_software_engineer.sql": "b81f05f7d5688522b67dd0e9dc09c8c9272beba16b7c6cc5b1b01a325307a623",
   "030_model_run.sql": "15a1f15fb11bb04de459d5112a51015783f69bcba593be399afa4e8e8b91a117",
-  "031_check_source.sql": "bcb94e29030b585564dcea0ac1e150608d990eb894d96bf954a53f83f45fa6ac"
+  "031_check_source.sql": "bcb94e29030b585564dcea0ac1e150608d990eb894d96bf954a53f83f45fa6ac",
+  "032_link_mismatch.sql": "0c442b0ed4669e3ec40eded15c41e69be076aa4730425e2e106a4fe772f84333",
+  "033_mcp_call.sql": "965c752dbd8e72c9805e4fc28300a403f393bad75fb1330bcefe91141e8d0b23",
+  "034_job_facts.sql": "4edde832c020001b82167e5b322bd390b33481d8827f1405212db8d5ef8db0a2",
+  "035_mcp_call_output_checks.sql": "fd61b03290a330e6c5302855661d9cb23fe7d00530aaaed99381fa23cbd9bea4"
 }

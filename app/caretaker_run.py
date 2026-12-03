@@ -13,8 +13,11 @@ Does:
   - on Mondays, add one line per place or career track that is collected in the background
     and not shown yet, from the admin page's own rows (app/admin.py, HIR-398);
   - post at once only what cannot wait a week (collection down two days running, spend cap,
-    one model run that cost more than app/run_cost.py's RUN_ALERT_EUR, HIR-449);
+    one model run that cost more than app/run_cost.py's RUN_ALERT_EUR, HIR-449, no
+    successful database backup for over a day, read from BACKUP_STAMP, HIR-114);
   - on Mondays, add the week's model spend by kind of run (app/run_cost.py, HIR-449);
+  - on Mondays, add the week's MCP tool calls per tool, with errors and the slowest call
+    (app/mcp_usage.py, HIR-448);
   - count the job links checked by hand that we had missed, by reason (app/misses.py,
     HIR-290): the last 7 days go into the Monday summary, and a reason that reaches
     misses.WEEKLY_TICKET_THRESHOLD in 7 days gets a Linear ticket of its own, at most once
@@ -53,9 +56,10 @@ import json
 import sqlite3
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 from app import caretaker as ct
-from app import boards_to_add, fixes_only, geo, misses, poll, run_cost
+from app import boards_to_add, fixes_only, geo, mcp_usage, misses, poll, run_cost
 from app.caretaker import Budget, FeedRun, Finding
 from app.sources import jsearch, registry
 
@@ -70,6 +74,9 @@ LINEAR_TEAM_ID = "536d7e60-8726-44aa-9e3a-b273910d72d5"
 # The Linear document that keeps the hit rate's history, one row a week (HIR-505);
 # LINEAR_HIT_RATE_DOC overrides it.
 HIT_RATE_DOC_ID = "63f0dc92-56fd-4b7b-8073-3d5d63ec4aee"
+# Written by deploy/backup.sh after each successful upload; its age is the backup check
+# (HIR-114). The command line hands it to `morning`.
+BACKUP_STAMP = Path("/var/lib/hiring-radar/last-backup-ok")
 # The committed eval results, costed into the Monday summary's model spend (HIR-449).
 EVAL_RESULTS = ct.ROOT / "evals" / "results"
 # Log rows that are bookkeeping, not findings; the weekly summary leaves them out.
@@ -152,10 +159,13 @@ def cost_findings(conn: sqlite3.Connection, day: str) -> list[Finding]:
 # --- the morning judgement ---------------------------------------------------------------
 
 def morning(conn: sqlite3.Connection, day: str, feeds_doc: dict, rejected: set, search=None,
-            fetch_board=None, now: datetime | None = None) -> list[Finding]:
+            fetch_board=None, now: datetime | None = None,
+            backup_stamp: Path | None = None) -> list[Finding]:
     """Judge `day`'s collection and log the findings. `search(query) -> [url]` is the Brave
     search, None when there is no key; `fetch_board(source, token)` fetches a board. Both are
-    injected so tests never reach the network. Returns what was logged."""
+    injected so tests never reach the network. `backup_stamp` is the file the nightly backup
+    writes when it succeeds (BACKUP_STAMP on the server); None skips the backup check.
+    Returns what was logged."""
     fetch_board = fetch_board or ct.default_fetch_board
     now = now or datetime.now(timezone.utc)
     runs = load_runs(conn, _day(day, ct.FEED_HISTORY_DAYS), day)
@@ -195,6 +205,12 @@ def morning(conn: sqlite3.Connection, day: str, feeds_doc: dict, rejected: set, 
     found += ct.judge_pending(pending_count(conn))
     stamp = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
     found += ct.judge_cities(city_counts(conn, stamp(now)), city_counts(conn, stamp(now - timedelta(days=1))))
+    if backup_stamp is not None:
+        try:
+            stamp = Path(backup_stamp).read_text()
+        except OSError:
+            stamp = None
+        found += ct.judge_backup(stamp, now)
     found += ct.spend_findings(budget)
     found += cost_findings(conn, day)
     if budget.spent > start_spent:
@@ -306,6 +322,7 @@ def report(conn: sqlite3.Connection, day: str, post=None, log=print, changes=Non
                 + weekly_text(conn, start, end)
                 + "\n" + jsearch_usage_text(conn, end)
                 + "\n" + run_cost.week_text(run_cost.week_rows(conn, start, end, EVAL_RESULTS), start, end)
+                + "\n" + mcp_usage.week_text(conn, start, end)
                 + (("\n" + background) if (background := incubating_text(conn, week=(start, end))) else "")
                 + "\n" + misses.week_section(misses.records(conn, start, end), start, end)
                 + "\n" + misses.trend_section(misses.records(conn), end,

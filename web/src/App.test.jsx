@@ -1,6 +1,6 @@
 // The header's buttons. HIR-346 took "Add a job" and the proposed-skills counter off the
 // site for good (jobs are added from the command line, proposed skills are settled in
-// skill-list pull requests), so the one button left is the profile; "Connect Claude" is
+// skill-list pull requests), so the one button left is the profile; "Connect MCP" is
 // not a button.
 //
 // HIR-263 still holds for whatever is there: at phone width a header button's words are
@@ -38,8 +38,8 @@ describe("the header's buttons", () => {
   it("offers the profile and Connect Claude on a city page, and no more", () => {
     const words = header.replace(/<svg.*?<\/svg>/gs, "").replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
     expect(words[0]).toBe("Set up your profile");
-    expect(words[1].trim()).toBe("Connect Claude");
-    // Two pills and no main button: whatever else Connect Claude says sits inside its own pill.
+    expect(words[1].trim()).toBe("Connect MCP");
+    // Two pills and no main button: whatever else Connect MCP says sits inside its own pill.
     expect(header.match(/class="pill\b/g)).toHaveLength(2);
     expect(header).not.toContain('class="btn');
   });
@@ -109,26 +109,30 @@ describe("the text Chandler had removed", () => {
   });
 
   it.each(["/", "/berlin", "/compare/berlin+munich"])("leaves the logo going home on %s", (path) => {
-    expect(page(path)).toMatch(/<a href="\/"[^>]*aria-label="hiring-radar home"/);
+    expect(page(path)).toMatch(/<a href="\/"[^>]*aria-label="Hiring Radar home"/);
   });
 
   it("names the city chart for screen readers, and keeps one <h1> on the page", () => {
     const html = page("/berlin");
     expect(html).toContain('<section class="card chart" aria-label="Skills asked for in Berlin">');
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toMatch(/<h1 id="chart-title" class="chart-h">Berlin<\/h1>/);
+    expect(html).toMatch(/<h1 id="chart-title" class="chart-h">Berlin – All AI &amp; data roles<\/h1>/);
   });
 
   // Chandler, 30 Nov: "where we had the wording before, we should put the city name."
-  it("shows the city's name, and only that, above the city chart", () => {
+  it("shows the city's name and the role above the city chart", () => {
     const html = page("/berlin");
-    expect(html).toContain('<h1 id="chart-title" class="chart-h">Berlin</h1>');
+    expect(html).toContain('<h1 id="chart-title" class="chart-h">Berlin – All AI &amp; data roles</h1>');
     expect(html).not.toContain('class="sr">Skills asked for');
+  });
+
+  it("names the job family next to the city, so it stays in view while scrolling", () => {
+    expect(page("/berlin/ai-engineer")).toContain('<h1 id="chart-title" class="chart-h">Berlin – AI Engineer</h1>');
   });
 
   it("shows the compared cities' names above the compare chart from the first paint", () => {
     const html = page("/compare/berlin+munich");
-    expect(html).toContain('<h1 id="chart-title" class="chart-h">Berlin vs Munich</h1>');
+    expect(html).toContain('<h1 id="chart-title" class="chart-h">Berlin vs Munich – All AI &amp; data roles</h1>');
     expect(html).not.toContain("Every market");
   });
 

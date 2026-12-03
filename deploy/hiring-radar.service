@@ -10,6 +10,10 @@ WorkingDirectory=/opt/hiring-radar/app
 EnvironmentFile=/etc/hiring-radar.env
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/opt/hiring-radar/app/.venv/bin/python -m app serve --host 127.0.0.1 --port 8000
+# HIR-543: on restart the server waits for open connections to close, and the MCP
+# streams from Claude never do, so the stop ran to systemd's default 90 s and the
+# site answered 502 the whole time. Five seconds is enough for a real request.
+TimeoutStopSec=5
 Restart=on-failure
 RestartSec=5
 

@@ -1,0 +1,40 @@
+"""Rules the employer name must keep for every input (HIR-539; property tests per HIR-494)."""
+
+from hypothesis import example, given
+from hypothesis import strategies as st
+
+from app import dedup, employer
+
+names = st.one_of(st.text(max_size=40),
+                  st.lists(st.sampled_from(("Acme", "Robotics", "GmbH", "AI", "020", "Labs", "&", "gitlab")),
+                           min_size=1, max_size=4).map(" ".join))
+texts = st.text(max_size=200)
+
+
+@given(names)
+@example("020 Cisco Systems, Inc.")
+@example("Deliveroo ")
+@example("SAP Careers")
+def test_tidying_twice_changes_nothing(name):
+    once = employer.clean_name(name)
+    assert employer.clean_name(once) == once
+
+
+@given(names, texts, st.sampled_from(("", " ", "  ", "\t")))
+@example("Deliveroo", "Deliveroo is hiring", " ")
+def test_spaces_around_the_name_never_change_the_result(name, text, pad):
+    assert employer.employer_of(pad + name + pad, text) == employer.employer_of(name, text)
+
+
+@given(names, texts)
+def test_a_name_dedup_can_match_is_never_made_blank(name, text):
+    # A job is never stored without a company (DECISIONS 2026-11-06).
+    if dedup.company_key(employer.clean_name(name)):
+        assert dedup.company_key(employer.employer_of(name, text))
+
+
+@given(st.sampled_from(sorted(employer.REPOSTERS)), texts)
+@example("primetime", "Join SportsTechJobs. Our client, LinkedIn is hiring.")
+def test_the_answer_for_a_reposter_is_never_another_reposter(reposter, text):
+    got = employer.employer_of(reposter, text)
+    assert dedup.company_key(got) == reposter or not employer.is_reposter(got)

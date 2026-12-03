@@ -12,7 +12,7 @@ import FitLine, { cityFit } from "./FitLine.jsx";
 import SkillChart from "./SkillChart.jsx";
 import FilterPills, { germanLabel, seniorityLabel } from "./FilterPills.jsx";
 import { HeroChart, Tagline, heroFacts, heroPlace, heroRoles } from "./HomeHero.jsx";
-import { CLAUDE_INSTALL_URL, ConnectPill, ConnectStrip } from "./ConnectClaude.jsx";
+import { CLAUDE_INSTALL_URL, ConnectPill, ConnectStrip, PROVIDER_DOCS } from "./ConnectClaude.jsx";
 import { isBestFit } from "./JobList.jsx";
 import { placeBySlug } from "./format.js";
 
@@ -115,11 +115,19 @@ describe("the home page's headline and chart", () => {
     expect(html).not.toContain("Pick a city");
   });
 
-  it("puts View jobs inside the search box and compare as a link under it, not a dashed picker", () => {
+  // Chandler, 1 Dec: the home page is the tagline and the search box only, centred on a
+  // photo. Each picker sits under a label that reads as a sentence, View jobs beside them;
+  // no compare link (a comparison starts from a city page), no chart, no market grid.
+  it("puts View jobs beside the labelled pickers, with nothing else on the page", () => {
     const html = firstPaint("/");
+    expect(html).toMatch(/<label class="qb-lbl" for="qb-family">Find a job as<\/label><select id="qb-family"/);
+    expect(html).toMatch(/<span class="qb-lbl">in<\/span><div class="picker"/);
     expect(html).toMatch(/<div class="qb">.*<button type="button" class="qb-go">View jobs →<\/button><\/div>/s);
-    expect(html).toContain('<button type="button" class="qb-compare">or compare with another city</button>');
+    expect(html).not.toContain("or compare with another city");
     expect(html).not.toContain("+ Compare with…");
+    expect(html).not.toContain('class="hero-chart"');
+    expect(html).not.toContain('class="market-row"');
+    expect(html).not.toContain('class="mcp-wrap"');
   });
 
   it("keeps the dashed compare picker, and no View jobs, on a city page", () => {
@@ -129,10 +137,13 @@ describe("the home page's headline and chart", () => {
     expect(html).not.toContain("or compare with another city");
   });
 
-  it("styles View jobs plum with white text, the box in the palette's ground and warm grey", () => {
+  it("styles View jobs plum with white text, and the hero as a shaded photo with a white headline", () => {
     expect(css).toMatch(/\.qb-go \{[^}]*height: 56px;[^}]*background: var\(--plum\); color: #fff;/);
-    expect(css).toMatch(/\.qbar\.landing \.qb \{[^}]*border: 2px solid var\(--warm-grey\); border-radius: 12px; background: var\(--ground\);/);
     expect(css).toMatch(/\.qbar\.landing \.qb-btn \{ height: 56px;/);
+    expect(css).toMatch(/\.hero \{[^}]*url\(\/hero\.webp\)/);
+    expect(css).toMatch(/\.hero::before \{[^}]*radial-gradient/);
+    expect(css).toMatch(/\.hero h1 \{[^}]*color: var\(--paper\); text-shadow:/);
+    expect(css).toMatch(/\.hero h1 mark \{[^}]*text-decoration-color: var\(--coral\)/);
   });
 });
 
@@ -257,9 +268,8 @@ describe("the chart's filters as pills", () => {
 });
 
 describe("Connect Claude", () => {
-  it("is in the header of every page and on top of a city's jobs, but not on a comparison's", () => {
+  it("is in the header of every page and on top of a city's jobs, but not on a comparison's or the home page", () => {
     for (const path of ["/", "/berlin", "/compare/berlin+munich"]) expect(firstPaint(path)).toContain('class="pill connect"');
-    expect(firstPaint("/")).toContain('class="mcp-wrap"');
     expect(firstPaint("/berlin")).toMatch(/<section class="card jobs"[^>]*><aside class="mcp"/);
     expect(firstPaint("/compare/berlin+munich")).not.toContain('class="mcp"');
   });
@@ -284,11 +294,39 @@ describe("Connect Claude", () => {
     const html = firstPaint("/connect");
     expect(html).toContain('id="connect-title"');
     expect(html).toContain(`href="${CLAUDE_INSTALL_URL.replaceAll("&", "&amp;")}"`);
-    expect(CLAUDE_INSTALL_URL).toBe("https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=hiring-radar&connectorUrl=https%3A%2F%2Fhiringradar.app%2Fmcp");
-    // ChatGPT and Gemini have no such link: the address to copy and three steps each.
-    for (const name of ["ChatGPT", "Gemini"]) expect(html).toContain(`<h2>${name}</h2>`);
-    expect(html.match(/<code>https:\/\/hiringradar\.app\/mcp<\/code>/g)).toHaveLength(2);
-    expect(html.match(/<ol>/g)).toHaveLength(2);
+    expect(CLAUDE_INSTALL_URL).toBe("https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Hiring%20Radar&connectorUrl=https%3A%2F%2Fhiringradar.app%2Fmcp");
+    // ChatGPT, Gemini and Grok have no such link: the address to copy and three steps each,
+    // in alphabetical order with Claude so no assistant comes first by choice (HIR-556).
+    const names = [...html.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1]);
+    expect(names).toEqual(["ChatGPT", "Claude", "Gemini", "Grok"]);
+    expect(html.match(/<code>https:\/\/hiringradar\.app\/mcp<\/code>/g)).toHaveLength(3);
+    expect(html.match(/<ol>/g)).toHaveLength(3);
+    // Gemini adds a custom server through Developer Mode; there is no "Connected Apps" (HIR-556).
+    expect(html).toContain("Developer Mode");
+    expect(html).not.toContain("Connected Apps");
+  });
+
+  it("opens by naming MCP and the four assistants, and links each one's own instructions", () => {
+    const html = firstPaint("/connect");
+    expect(html).toContain("any assistant that supports MCP can use it, including ChatGPT, Claude, Gemini and Grok.");
+    for (const url of Object.values(PROVIDER_DOCS)) expect(html).toContain(`href="${url}"`);
+    expect(Object.keys(PROVIDER_DOCS)).toEqual(["ChatGPT", "Claude", "Gemini", "Grok"]);
+  });
+
+  // Chandler, 3 Dec: the name a visitor reads is always "Hiring Radar", never "hiring-radar".
+  it("writes the name as Hiring Radar in everything a visitor reads", () => {
+    for (const path of ["/", "/berlin", "/connect"]) {
+      const text = firstPaint(path).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+      expect(text).not.toMatch(/hiring-radar(?!\.app)/i);
+      expect(firstPaint(path)).not.toMatch(/aria-label="[^"]*hiring-radar/);
+    }
+    expect(readFileSync(new URL("../index.html", import.meta.url), "utf8")).toContain("<title>Hiring Radar</title>");
+  });
+
+  it("names no single assistant on the pill or the strip", () => {
+    const html = renderToStaticMarkup(<><ConnectPill /><ConnectStrip /></>);
+    expect(html).toContain(">Connect MCP</a>");
+    expect(html).not.toContain("Claude");
   });
 
   it("keeps the pill in the header on a phone, where other link pills are hidden", () => {

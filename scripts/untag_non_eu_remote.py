@@ -12,6 +12,15 @@ title ties it to a non-EU country (`geo.title_restricts_to_non_eu`) or whose sto
 location names one. With `--apply` it removes the `Remote (EU)` place from those jobs:
 the `job_place` row goes, and `job.city` becomes the job's next place, or empty.
 
+HIR-534 widened it to the jobs today's rule takes out for three more reasons: the
+posting's own text ties it to a non-EU country (`geo.text_ties_to_non_eu`: a UK office to
+attend, UK right to work, a US clearance, arbeitnow's "Find Jobs in United Kingdom" footer,
+pay in pounds or francs with no mention of Europe); every sighting is on arbeitnow's UK or
+Swiss site and the stored location is the "Remote (Germany)" the adapter used to write for
+them; or the text names the job's own office in a tracked city ("our office in Berlin"),
+which moves the job to that city instead of leaving it with no place. The run also prints
+how many Remote (EU) jobs name the United Kingdom or pay in GBP, before and after.
+
 Does NOT delete a job, touch its skills, or call a model. A job left with no place is out
 of every city and out of the remote view, but still counts when no place is chosen, as a
 hand-added job with no place does; taking it out altogether means deleting it, which is
@@ -42,13 +51,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import db, geo  # noqa: E402
+from app.sources import arbeitnow  # noqa: E402
 
-TITLE, LOCATION = "title", "location"
+TITLE, LOCATION, TEXT, BOARD, OFFICE = "title", "location", "text", "board", "office"
+
+
+def _city_order(place: str) -> int:
+    return list(geo.CITIES).index(place) if place in geo.CITIES else len(geo.CITIES)
 
 
 def candidates(conn: sqlite3.Connection) -> list[dict]:
-    """Pure read. Each dict carries `why` (TITLE or LOCATION), `fix` (False for a "look"
-    row this script leaves alone) and `city_after` (what `job.city` becomes)."""
+    """Pure read. Each dict carries `why` (TITLE, LOCATION, TEXT, BOARD or OFFICE), `fix`
+    (False for a "look" row this script leaves alone), `add` (the tracked city an OFFICE
+    row moves to, else None) and `city_after` (what `job.city` becomes)."""
     rows = conn.execute(
         "SELECT j.id, j.company, j.title, j.city, j.location_raw, j.description_text, "
         "  (SELECT COUNT(*) FROM job_source s WHERE s.job_id = j.id) AS sightings "
@@ -56,39 +71,67 @@ def candidates(conn: sqlite3.Connection) -> list[dict]:
         (geo.REMOTE_EU,)).fetchall()
     out: list[dict] = []
     for r in rows:
-        if geo.REMOTE_EU in geo.places_of(r["location_raw"], r["title"], r["description_text"]):
+        urls = [x[0] for x in conn.execute("SELECT url FROM job_source WHERE job_id = ?", (r["id"],))]
+        today = geo.places_of(r["location_raw"], r["title"], r["description_text"])
+        # The location arbeitnow's adapter wrote for an empty remote posting before it read
+        # the site's country (HIR-534); a location the employer wrote is judged as before.
+        on_non_eu_board = (r["location_raw"] == "Remote (Germany)" and bool(urls)
+                           and all(arbeitnow.non_eu_host(u) for u in urls)
+                           and not geo.worldwide_remote(r["title"], r["description_text"]))  # HIR-575
+        if geo.REMOTE_EU in today and not on_non_eu_board:
             continue
+        add = None
         if geo.title_restricts_to_non_eu(r["title"]):
             why = TITLE
+        elif geo.text_ties_to_non_eu(r["title"], r["description_text"]):
+            why = TEXT
+        elif on_non_eu_board:
+            why = BOARD     # every sighting is on arbeitnow's UK or Swiss site (HIR-534)
         elif r["location_raw"] and geo._TITLE_NON_EU_COUNTRY.search(r["location_raw"]):
             why = LOCATION
+        elif today and today[0] in geo.CITIES and geo.office_city(r["description_text"]) == today[0]:
+            why, add = OFFICE, today[0]     # "our office in Berlin": that city, not remote (HIR-534)
         else:
             continue        # placed differently today for some other reason: not this cleanup
         others = [x[0] for x in conn.execute(
             "SELECT place FROM job_place WHERE job_id = ? AND place != ?", (r["id"], geo.REMOTE_EU))]
-        others.sort(key=lambda place: list(geo.CITIES).index(place) if place in geo.CITIES else len(geo.CITIES))
+        others = sorted(set(others) | ({add} if add else set()), key=_city_order)
         city_after = r["city"] if r["city"] != geo.REMOTE_EU else (others[0] if others else None)
+        # The title, the posting's own text and every sighting's link speak for every
+        # sighting; a stored location is only the first sighting's.
         out.append({"id": r["id"], "company": r["company"], "title": r["title"], "city": r["city"],
-                    "location_raw": r["location_raw"], "why": why, "city_after": city_after,
-                    "fix": why == TITLE or r["sightings"] <= 1})
+                    "location_raw": r["location_raw"], "why": why, "add": add, "city_after": city_after,
+                    "fix": why != LOCATION or r["sightings"] <= 1})
     return out
 
 
 def untag(conn: sqlite3.Connection, commit: bool = False) -> dict:
-    """Remove the Remote (EU) place from every fixable candidate, in one transaction; with
-    commit=False, roll back. Returns {"fixed": [...], "look": [...]}."""
+    """Remove the Remote (EU) place from every fixable candidate (and give an OFFICE row its
+    city), in one transaction; with commit=False, roll back. Returns {"fixed": [...], "look": [...]}."""
     found = candidates(conn)
     fixed = [c for c in found if c["fix"]]
     try:
         for c in fixed:
-            conn.execute("DELETE FROM job_place WHERE job_id = ? AND place = ?", (c["id"], geo.REMOTE_EU))
+            if c["add"]:
+                conn.execute("INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)", (c["id"], c["add"]))
             if c["city"] == geo.REMOTE_EU:
                 conn.execute("UPDATE job SET city = ? WHERE id = ?", (c["city_after"], c["id"]))
+            conn.execute("DELETE FROM job_place WHERE job_id = ? AND place = ?", (c["id"], geo.REMOTE_EU))
     except Exception:
         conn.rollback()
         raise
     conn.commit() if commit else conn.rollback()
     return {"fixed": fixed, "look": [c for c in found if not c["fix"]]}
+
+
+def uk_gbp_counts(conn: sqlite3.Connection) -> dict:
+    """How many jobs under Remote (EU) have text naming the United Kingdom, and pay in GBP:
+    the two counts the data-quality trend tracks (HIR-490, HIR-534)."""
+    texts = [r[0] or "" for r in conn.execute(
+        "SELECT j.description_text FROM job j JOIN job_place p ON p.job_id = j.id AND p.place = ?",
+        (geo.REMOTE_EU,))]
+    return {"United Kingdom": sum("United Kingdom" in t for t in texts),
+            "GBP": sum("GBP" in t or "£" in t for t in texts)}
 
 
 def main() -> None:
@@ -97,7 +140,16 @@ def main() -> None:
     args = ap.parse_args()
     conn = db.connect(os.environ.get("HIRING_RADAR_DB", "data/hiring-radar.db"))
     db.migrate(conn)
+    print(f"Remote (EU) jobs whose text names the United Kingdom / pays in GBP, before: {uk_gbp_counts(conn)}")
     result = untag(conn, commit=args.apply)
+    if args.apply:
+        after = uk_gbp_counts(conn)
+    else:                       # measured on an in-memory copy, so the dry run still writes nothing
+        copy = db.connect(":memory:")
+        conn.backup(copy)
+        untag(copy, commit=True)
+        after = uk_gbp_counts(copy)
+    print(f"... after{'' if args.apply else ' (dry run: what it would leave)'}: {after}")
     verb = "untagged" if args.apply else "would untag"
     for c in result["fixed"]:
         print(f"{verb} job {c['id']} (by {c['why']}): {c['company']!r} — {c['title']!r} "

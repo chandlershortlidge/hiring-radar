@@ -103,6 +103,15 @@ Each side has its own key, and each is off until its key is set:
 Only the dashboard server reports; the polls and the caretaker do not. A new error group
 reaches Chandler as Sentry's own email alert. To switch either side off, remove its key.
 
+## The opened job's summary and facts
+
+After each poll reads the skills, a second, cheap reading writes each new job's summary,
+duties, work mode, years, salary and degree field, shown when a job is opened (HIR-545).
+To switch it off, add `HIRING_RADAR_FACTS=off` to `/etc/hiring-radar.env`; the next poll
+reads nothing and the page shows "Not specified" in those boxes. To read part of the
+queue by hand: `python -m app read-facts --dry-run` prints the count and cost,
+`python -m app read-facts --limit 50` reads 50.
+
 ## Tracing the poll
 
 With `LANGSMITH_API_KEY` set in `/etc/hiring-radar.env`, every extraction run is one trace
@@ -454,6 +463,10 @@ older than 30 days. The VM writes to the bucket as its own (default Compute Engi
 account, which has project `roles/editor` — no extra grant.
 `journalctl -u hiring-radar-backup --since yesterday --no-pager` shows the last run.
 `systemctl start hiring-radar-backup.service` takes one on demand (a deploy does this).
+After a successful upload it writes the time to `/var/lib/hiring-radar/last-backup-ok`. The
+caretaker's morning check posts "Caretaker: needs you now" to Linear when that file is
+missing or over 26 hours old, so a failed backup and one that never ran both reach
+Chandler the same morning (HIR-114).
 
 **To check that a backup landed, ask for one day, not for the whole bucket:**
 
