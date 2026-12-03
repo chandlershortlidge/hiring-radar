@@ -57,9 +57,6 @@ def test_a_reviewed_clean_pr_merges():
     [
         ({"labels": ()}, CODE, "review-passed"),
         ({"labels": ("review-passed", "needs-chandler")}, CODE, "needs-chandler"),
-        ({}, CODE + ["AGENTS.md"], "own rules"),
-        ({}, CODE + [".claude/agents/reviewer.md"], "own rules"),
-        ({}, ["scripts/merge_reviewed.py"], "own rules"),
         ({"mergeable_state": "behind"}, CODE, "behind"),
         ({"mergeable_state": "blocked"}, CODE, "blocked"),
         ({"mergeable_state": "unstable"}, CODE, "unstable"),
@@ -74,27 +71,193 @@ def test_any_failed_condition_stops_the_merge(kwargs, files, why):
     assert why in reason
 
 
-def test_a_labelling_guide_pr_never_merges_here_even_when_passed():
+def test_a_reviewed_rule_file_pr_merges(monkeypatch):
+    # HIR-610: the agents' own rules are no longer a stop; the merge log and the same-day
+    # alert tell Chandler, and the undo takes it back.
+    for files in (CODE + ["AGENTS.md"], CODE + [".claude/agents/reviewer.md"],
+                  ["scripts/merge_reviewed.py", ".github/workflows/ci.yml"]):
+        assert mr.path_stops(files, {}) == []
+        assert mr.decide(pr(), files, stops=mr.path_stops(files, {}))[0] is True
+
+
+def test_a_path_stop_never_merges_here_even_when_passed():
     # Backstop for the reviewer: the guide decides every score, so it is Chandler's.
-    merge, reason = mr.decide(pr(), ["evals/LABELING.md"])
+    stops = mr.path_stops(["evals/LABELING.md"], {})
+    merge, reason = mr.decide(pr(), ["evals/LABELING.md"], stops=stops)
     assert merge is False
-    assert "labelling guide" in reason
+    assert "Chandler's merge" in reason and "evals/LABELING.md" in reason
+
+
+# --- HIR-610: the two path stops --------------------------------------------------------
+
+def patch(*lines):
+    return "@@ -1,3 +1,4 @@\n" + "\n".join(lines)
+
+
+@pytest.mark.parametrize("sql", [
+    "DELETE FROM job WHERE id = ?",
+    "delete from jobs",
+    'DELETE FROM "job_place" WHERE job_id = ?',
+    "DROP TABLE job_facts;",
+    "DROP TABLE IF EXISTS skill_mention",
+    "TRUNCATE TABLE posting",
+    "TRUNCATE postings",
+    "cur.execute(f'DELETE FROM {table} WHERE job_id=?')",
+])
+def test_destructive_sql_on_a_jobs_table_is_a_stop(sql):
+    for where in ("app/migrations/0099_x.sql", "scripts/fix.py", "app/repair.py"):
+        stops = mr.path_stops([where], {where: patch(" x", f"+{sql}", " y")})
+        assert len(stops) == 1 and where in stops[0] and "jobs table" in stops[0]
+
+
+@pytest.mark.parametrize("sql", [
+    "DELETE FROM url_check WHERE id = ?",
+    "DROP TABLE feed_run",
+    "TRUNCATE TABLE screenshot",
+    "SELECT * FROM job WHERE id = ?",
+    "UPDATE job SET title = ? WHERE id = ?",
+])
+def test_sql_on_another_table_or_that_does_not_delete_is_no_stop(sql):
+    assert mr.path_stops(["app/migrations/0099_x.sql"], {"app/migrations/0099_x.sql": patch(f"+{sql}")}) == []
+
+
+def test_only_added_lines_count_for_destructive_sql():
+    # Removing a delete, or a delete in unchanged context, is not adding one.
+    p = patch(" DELETE FROM job WHERE id = ?", "-DELETE FROM job_place WHERE job_id = ?", "+pass")
+    assert mr.path_stops(["app/repair.py"], {"app/repair.py": p}) == []
+
+
+def test_a_code_file_too_large_to_read_is_a_stop_and_a_binary_is_not():
+    assert "too large" in mr.path_stops(["scripts/fix.py"], {"scripts/fix.py": None})[0]
+    assert mr.path_stops(["web/public/logo.png"], {"web/public/logo.png": None}) == []
+
+
+@pytest.mark.parametrize("path", [
+    "evals/LABELING.md", "evals/LABELER_PROMPT.md", "evals/goldens/golden_012.json",
+    "scripts/eval_table.py", "scripts/run_eval.py",
+])
+def test_each_score_measurement_path_is_a_stop(path):
+    stops = mr.path_stops(CODE + [path], {})
+    assert len(stops) == 1 and path in stops[0] and "score is measured" in stops[0]
+
+
+@pytest.mark.parametrize("path", [
+    "evals/results/20261203T100000Z_dev_x2-abc/summary.json", "evals/labeling/x/review_queue.md",
+    "evals/experiments/README.md", "scripts/eval_gate.py", "AGENTS.md", "app/migrations/0099_add.sql",
+])
+def test_results_label_batches_and_rule_files_are_no_stop(path):
+    assert mr.path_stops(CODE + [path], {}) == []
+
+
+EXTRACT = (ROOT / "app" / "extract.py").read_text()
+
+
+def _hunk_at(source, old_line, added=None, removed=False):
+    """A patch with one hunk touching `old_line` of `source`: removing it, or inserting
+    `added` before it."""
+    lines = source.splitlines()
+    ctx_before = lines[old_line - 2] if old_line >= 2 else ""
+    body = [f" {ctx_before}"]
+    if removed:
+        body.append(f"-{lines[old_line - 1]}")
+        body.append(f"+{lines[old_line - 1]}  # changed")
+    else:
+        body.append(f"+{added}")
+        body.append(f" {lines[old_line - 1]}")
+    return f"@@ -{old_line - 1},3 +{old_line - 1},3 @@\n" + "\n".join(body)
+
+
+def _line_of(source, text):
+    for i, line in enumerate(source.splitlines(), 1):
+        if text in line:
+            return i
+    raise AssertionError(text)
+
+
+def test_the_guarded_ranges_are_the_extractors_instructions():
+    ranges = mr.guarded_ranges(EXTRACT)
+    inside = lambda n: any(s <= n <= e for s, e in ranges)  # noqa: E731
+    assert inside(_line_of(EXTRACT, 'PRINCIPLES = """'))
+    assert inside(_line_of(EXTRACT, "1. Only extract skills"))
+    assert inside(_line_of(EXTRACT, '"name": "record_skills"'))
+    assert inside(_line_of(EXTRACT, "def build_request("))
+    assert inside(_line_of(EXTRACT, "DEFAULT_MODEL = "))
+    assert not inside(_line_of(EXTRACT, "def parse_seniority("))
+    assert not inside(_line_of(EXTRACT, "def make_client("))
+    assert not inside(_line_of(EXTRACT, "class ExtractionError"))
+
+
+def test_a_hunk_inside_the_extractors_instructions_is_a_stop():
+    n = _line_of(EXTRACT, "1. Only extract skills")
+    p = _hunk_at(EXTRACT, n, removed=True)
+    stops = mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT)
+    assert len(stops) == 1 and "extractor's instructions" in stops[0]
+    # An insertion between two lines of the prompt counts too.
+    p = _hunk_at(EXTRACT, n, added="12. Also extract hobbies.")
+    assert mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT)
+
+
+def test_a_hunk_outside_the_extractors_instructions_is_no_stop():
+    n = _line_of(EXTRACT, "def parse_seniority(") + 2
+    p = _hunk_at(EXTRACT, n, removed=True)
+    assert mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT) == []
+    # A new definition added right after a guarded one is outside it.
+    end = max(e for s, e in mr.guarded_ranges(EXTRACT) if s == _line_of(EXTRACT, 'PRINCIPLES = """'))
+    p = _hunk_at(EXTRACT, end + 1, added="EXTRA = 1")
+    assert mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT) == []
+
+
+def test_an_extractor_diff_that_cannot_be_read_is_a_stop():
+    assert any("could not be read" in s for s in mr.path_stops(["app/extract.py"], {"app/extract.py": None}, EXTRACT))
+    assert any("could not be read" in s for s in mr.path_stops(["app/extract.py"], {"app/extract.py": patch("+x")}, None))
+
+
+def test_run_labels_and_explains_a_stop_once_and_does_not_merge(monkeypatch):
+    gh = FakeGh([pr()], files=["evals/LABELING.md"])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert [a[:3] for a in gh.acts] == [("api", "-X", "POST"), ("api", "-X", "POST")]
+    assert "labels[]=needs-chandler" in gh.acts[0] and any("Waits for Chandler" in a for a in gh.acts[1])
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+    # Already labelled: nothing is posted again.
+    gh = FakeGh([pr(labels=("review-passed", "needs-chandler"))], files=["evals/LABELING.md"])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert gh.acts == []
+
+
+def test_run_reads_the_extractors_base_source_only_when_the_file_is_in_the_pr(monkeypatch):
+    asked = []
+    monkeypatch.setattr(mr, "_base_source", lambda p, path: asked.append(path) or EXTRACT)
+    gh = FakeGh([pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    assert asked == []
+    n = _line_of(EXTRACT, "def parse_seniority(") + 2
+    gh = FakeGh([pr()], files=["app/extract.py"], patches={"app/extract.py": _hunk_at(EXTRACT, n, removed=True)})
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    assert asked == ["app/extract.py"]
 
 
 class FakeGh:
     """Answers `gh` calls from a script of PR states; records the commands that act."""
 
-    def __init__(self, states, files=CODE, running=((),), finished=(), status=None):
+    def __init__(self, states, files=CODE, running=((),), finished=(), status=None, patches=None):
         self.states = list(states)
         self.files = files
+        self.patches = patches or {}
         self.running = list(running)  # per look: names of the checks not finished yet
         self.finished = finished  # every look: (name, conclusion) of the finished checks
         self.status = status or {"state": "pending", "total_count": 0}  # no commit statuses
         self.acts = []
 
     def __call__(self, *args):
+        if args[0] == "api" and "-X" in args:
+            self.acts.append(args)  # a label or a comment (HIR-610)
+            return ""
         if args[0] == "api" and args[1].endswith("/files"):
-            return "\n".join(self.files)
+            return "\n".join(json.dumps({"filename": f, "patch": self.patches.get(f, " x")}) for f in self.files)
         if args[0] == "api" and "/check-runs" in args[1]:
             names = self.running.pop(0) if len(self.running) > 1 else self.running[0]
             rows = [f"{name}\tin_progress\t" for name in names]
@@ -189,7 +352,7 @@ def test_run_stops_waiting_for_a_check_that_never_finishes(monkeypatch):
         ({"mergeable_state": "behind"}, CODE),
         ({"mergeable_state": "unstable", "labels": ()}, CODE),  # not reviewed
         ({"mergeable_state": "unstable", "labels": ("review-passed", "needs-chandler")}, CODE),
-        ({"mergeable_state": "unstable"}, CODE + ["AGENTS.md"]),  # a rule file
+        ({"mergeable_state": "unstable"}, CODE + ["evals/LABELING.md"]),  # a path stop
     ],
 )
 def test_run_waits_only_when_a_running_check_is_all_that_is_missing(monkeypatch, kwargs, files):
@@ -197,7 +360,7 @@ def test_run_waits_only_when_a_running_check_is_all_that_is_missing(monkeypatch,
     monkeypatch.setattr(mr, "_gh", gh)
     waits = []
     assert mr.run("o/r", 7, sleep=waits.append) is False
-    assert waits == [] and gh.acts == []
+    assert waits == [] and not [a for a in gh.acts if a[0] in ("pr", "workflow")]
 
 
 def test_run_stops_waiting_when_the_pr_is_stopped_meanwhile(monkeypatch):
@@ -305,7 +468,6 @@ def test_run_ignores_an_earlier_merger_run_that_failed(monkeypatch):
         ({"mergeable_state": "dirty"}, CODE),
         ({"mergeable_state": "unstable", "labels": ()}, CODE),
         ({"mergeable_state": "unstable", "labels": ("review-passed", "needs-chandler")}, CODE),
-        ({"mergeable_state": "unstable"}, CODE + ["AGENTS.md"]),
         ({"mergeable_state": "unstable"}, ["evals/LABELING.md"]),
     ],
 )
@@ -314,7 +476,7 @@ def test_its_own_check_running_excuses_nothing_else(monkeypatch, kwargs, files):
     monkeypatch.setattr(mr, "_gh", gh)
     waits = []
     assert mr.run("o/r", 7, sleep=waits.append) is False
-    assert waits == [] and gh.acts == []
+    assert waits == [] and not [a for a in gh.acts if a[0] in ("pr", "workflow")]
 
 
 def test_decide_reads_unstable_as_clean_only_when_told_its_own_check_is_why():
@@ -364,11 +526,12 @@ def test_who_opened_the_undo_is_not_a_condition():
     assert mr.decide(undo_pr(author="chandlershortlidge"), CODE, clean_revert=True)[0] is True
 
 
-def test_an_undo_that_touches_a_rule_file_or_the_guide_still_stops_for_chandler():
-    merge, reason = mr.decide(undo_pr(), CODE + [".github/workflows/ci.yml"], clean_revert=True)
-    assert merge is False and "own rules" in reason
-    merge, reason = mr.decide(undo_pr(), ["evals/LABELING.md"], clean_revert=True)
-    assert merge is False and "labelling guide" in reason
+def test_an_undo_that_is_a_path_stop_still_stops_for_chandler_and_a_rule_file_does_not():
+    files = CODE + [".github/workflows/ci.yml"]
+    assert mr.decide(undo_pr(), files, clean_revert=True, stops=mr.path_stops(files, {}))[0] is True
+    files = ["evals/LABELING.md"]
+    merge, reason = mr.decide(undo_pr(), files, clean_revert=True, stops=mr.path_stops(files, {}))
+    assert merge is False and "Chandler's merge" in reason
 
 
 def test_an_undo_still_needs_green_checks_and_no_stop_label():

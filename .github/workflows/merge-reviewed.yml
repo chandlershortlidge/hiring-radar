@@ -3,8 +3,10 @@ name: Merge reviewed
 # The fallback half of AGENTS.md "Who merges" (HIR-262). The reviewer agent merges a PR it
 # passed, but its `gh pr merge` runs inside a Claude Code session whose safety check has
 # refused it. So the reviewer also labels the PR `review-passed`, and this workflow merges
-# it — only when it is clean, carries no `needs-chandler`, and touches no rule file. The
-# conditions live in scripts/merge_reviewed.py.
+# it — only when it is clean, carries no `needs-chandler`, and is not one of the two path
+# stops (a change that deletes stored jobs, or one that changes how the score is measured;
+# HIR-610 — those it labels `needs-chandler` itself). The conditions live in
+# scripts/merge_reviewed.py.
 #
 # Since HIR-597 it also merges an undo PR (label `undo`, opened by the "Undo a merge" job)
 # with no reviewer, when the script has proved the PR is a byte-identical clean revert.
