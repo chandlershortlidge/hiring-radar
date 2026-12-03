@@ -105,26 +105,18 @@ def test_wait_for_checks_gives_up_at_the_limit():
     assert slept == [30, 30, 30]
 
 
-def test_undo_job_starts_rules_gate_and_merger():
+def test_undo_job_uses_chandlers_token_and_starts_the_merger():
     script = (ROOT / "scripts" / "undo_merge.py").read_text()
-    assert '"rules-gate.yml"' in script and '"merge-reviewed.yml"' in script
-    gate = (ROOT / ".github" / "workflows" / "rules-gate.yml").read_text()
-    assert "workflow_dispatch:" in gate and "inputs.pr" in gate
+    assert '"merge-reviewed.yml"' in script
+    workflow = (ROOT / ".github" / "workflows" / "undo-merge.yml").read_text()
+    assert workflow.count("secrets.UNDO_PR_TOKEN") >= 3  # the check, the checkout, the step
+    assert "secrets.GITHUB_TOKEN" not in workflow
 
 
 def test_bot_email_is_the_real_github_actions_account():
     # 41898282 is github-actions[bot]'s user id; any other number makes the commit unattributed
     # and the ruleset blocks the undo PR (drill of 3 Dec 2026).
     assert um.BOT_EMAIL == "41898282+github-actions[bot]@users.noreply.github.com"
-
-
-def test_approve_waiting_runs_approves_each_held_run():
-    posted = []
-    ids = um.approve_waiting_runs("o/r", "undo/pr-9",
-                                  lambda p: {"workflow_runs": [{"id": 1}, {"id": 2}]} if "action_required" in p else {},
-                                  posted.append)
-    assert ids == [1, 2]
-    assert posted == ["repos/o/r/actions/runs/1/approve", "repos/o/r/actions/runs/2/approve"]
 
 
 def test_watch_pr_reports_merged_behind_or_the_settled_state():

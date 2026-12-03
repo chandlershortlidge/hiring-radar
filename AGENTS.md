@@ -657,8 +657,11 @@ The "Undo a merge" job (`.github/workflows/undo-merge.yml`, `scripts/undo_merge.
 reverts that merge on the branch `undo/pr-N` and opens a PR `Undo #N: <title>` labelled
 `undo`. **The merger merges it with no reviewer once the tests are green, but only when the
 PR is a byte-identical clean revert** — the merger reverts the merge again itself and
-compares trees; a revert that needed a hand edit, has a second commit, or was opened by a
-person waits for `review-passed` like any PR. Every other stop stays: an undo that touches
+compares trees; a revert that needed a hand edit or has a second commit waits for
+`review-passed` like any PR. The job pushes and opens the PR with Chandler's own token (the
+repository secret `UNDO_PR_TOKEN`, expires 3 Dec 2027): a PR opened with the workflow's
+built-in token gets no events and no checks GitHub counts, so it can never merge (drill of
+3 Dec 2026). Who opened the undo PR is therefore not a condition; the tree is. Every other stop stays: an undo that touches
 a rule file or the labelling guide waits for Chandler. The deploy then logs the undo as a
 normal merge.
 
