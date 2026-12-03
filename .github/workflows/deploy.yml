@@ -22,6 +22,9 @@ on:
       login:
         description: '"refused" when the server refused the login on every try, so nothing was deployed; empty otherwise.'
         value: ${{ jobs.deploy.outputs.login }}
+      backup:
+        description: The backup taken on the VM just before this deploy (a gs:// object name), for the merge log (HIR-597); "unknown" when the deployed commit did not record one.
+        value: ${{ jobs.deploy.outputs.backup }}
 
 jobs:
   deploy:
@@ -36,6 +39,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       login: ${{ steps.vm.outputs.login }}
+      backup: ${{ steps.vm.outputs.backup }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,15 +83,22 @@ jobs:
         run: |
           # The sha goes into a command run as root on the VM: a full hex sha and nothing else.
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::not a full commit sha: $SHA"; exit 1; }
-          rc=0
+          # The backup's name is read back for the merge log (HIR-597). The file is removed
+          # first so an older commit's backup script, which does not write it, cannot leave
+          # last night's name behind; the deploy then reports "unknown".
           bash .deploy-tools/deploy/vm-ssh.sh "
             set -e
             cat > /tmp/web-dist.tgz
+            sudo rm -f /var/lib/hiring-radar/last-backup-name
             sudo -u hiring-radar -H git -C /opt/hiring-radar/app fetch origin main
             sudo -u hiring-radar -H git -C /opt/hiring-radar/app cat-file -e $SHA^{commit} 2>/dev/null \
               || sudo -u hiring-radar -H git -C /opt/hiring-radar/app fetch origin $SHA
             sudo -u hiring-radar -H git -C /opt/hiring-radar/app reset --hard $SHA
             sudo bash /opt/hiring-radar/app/deploy/remote-deploy.sh /tmp/web-dist.tgz
-          " web-dist.tgz || rc=$?
+            echo BACKUP=\$(sudo cat /var/lib/hiring-radar/last-backup-name 2>/dev/null || echo unknown)
+          " web-dist.tgz | tee deploy-out.txt
+          rc=${PIPESTATUS[0]}
+          backup=$(sed -n 's/^BACKUP=//p' deploy-out.txt | tail -1)
+          echo "backup=${backup:-unknown}" >> "$GITHUB_OUTPUT"
           if [ "$rc" = 75 ]; then echo "login=refused" >> "$GITHUB_OUTPUT"; fi
           exit "$rc"
