@@ -294,7 +294,7 @@ describe("Connect Claude", () => {
     const html = firstPaint("/connect");
     expect(html).toContain('id="connect-title"');
     expect(html).toContain(`href="${CLAUDE_INSTALL_URL.replaceAll("&", "&amp;")}"`);
-    expect(CLAUDE_INSTALL_URL).toBe("https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=hiring-radar&connectorUrl=https%3A%2F%2Fhiringradar.app%2Fmcp");
+    expect(CLAUDE_INSTALL_URL).toBe("https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Hiring%20Radar&connectorUrl=https%3A%2F%2Fhiringradar.app%2Fmcp");
     // ChatGPT, Gemini and Grok have no such link: the address to copy and three steps each,
     // in alphabetical order with Claude so no assistant comes first by choice (HIR-556).
     const names = [...html.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1]);
@@ -311,6 +311,16 @@ describe("Connect Claude", () => {
     expect(html).toContain("any assistant that supports MCP can use it, including ChatGPT, Claude, Gemini and Grok.");
     for (const url of Object.values(PROVIDER_DOCS)) expect(html).toContain(`href="${url}"`);
     expect(Object.keys(PROVIDER_DOCS)).toEqual(["ChatGPT", "Claude", "Gemini", "Grok"]);
+  });
+
+  // Chandler, 3 Dec: the name a visitor reads is always "Hiring Radar", never "hiring-radar".
+  it("writes the name as Hiring Radar in everything a visitor reads", () => {
+    for (const path of ["/", "/berlin", "/connect"]) {
+      const text = firstPaint(path).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+      expect(text).not.toMatch(/hiring-radar(?!\.app)/i);
+      expect(firstPaint(path)).not.toMatch(/aria-label="[^"]*hiring-radar/);
+    }
+    expect(readFileSync(new URL("../index.html", import.meta.url), "utf8")).toContain("<title>Hiring Radar</title>");
   });
 
   it("names no single assistant on the pill or the strip", () => {

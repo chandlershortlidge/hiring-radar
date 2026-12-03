@@ -277,7 +277,7 @@ export default function App() {
   return (
     <>
       <header className="hdr"><div className="hdr-in">
-        <div className="brand"><a href="/" onClick={(e) => { e.preventDefault(); goMarket(HOME); }} className="home" aria-label="hiring-radar home"><Radar /><b>hiring-radar</b></a></div>
+        <div className="brand"><a href="/" onClick={(e) => { e.preventDefault(); goMarket(HOME); }} className="home" aria-label="Hiring Radar home"><Radar /><b>Hiring Radar</b></a></div>
         <div className="hdr-actions">
           <button type="button" className={`pill${profile ? " on" : ""}`} onClick={() => setDrawer("profile")} aria-label="Your profile">
             <Person /><span className="lbl">{profile ? `${profile.skills.length} skills in your profile` : "Set up your profile"}</span>

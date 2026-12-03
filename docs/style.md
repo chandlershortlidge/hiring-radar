@@ -149,3 +149,11 @@ Nothing smaller than 10.5px. No third font family.
 - How compare shows skills that are not in the profile.
 - The final wording of the Connect-Claude line (launch wording). The home headline was
   settled by Chandler on 25 Nov 2026 (HIR-474).
+
+## The name
+
+The product is always written **Hiring Radar**: two words, both capitalised, in every
+sentence, heading, page title, button and message a visitor or an assistant reads
+(Chandler, 3 Dec 2026). `hiring-radar` stays only where it is an identifier: the repo, the
+domain, the MCP server's technical id, storage keys and file names.
+

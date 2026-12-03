@@ -1255,7 +1255,7 @@ def test_refusal_over_a_connections_allowance_says_which_limit_and_how_long_to_w
     assert msg["jsonrpc"] == "2.0" and msg["id"] == 7    # the refused request's own id
     assert msg["error"]["code"] == mcp_server.RATE_LIMITED
     assert msg["error"]["data"] == {"retry_after": 2, "limit": "connection"}
-    assert msg["error"]["message"] == ("hiring-radar's request limit for this connection is used up: up to 2 "
+    assert msg["error"]["message"] == ("Hiring Radar's request limit for this connection is used up: up to 2 "
                                        "requests at once, then about 30 a minute. Try again in 2 seconds.")
 
 
