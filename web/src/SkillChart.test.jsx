@@ -8,10 +8,8 @@
 // phone block and only for the skill chart's scale — the compare chart has its own
 // three-marker scale and must not lose its middle one.
 //
-// HIR-393: since the chart sits beside the jobs list at desktop width (HIR-345) it has half
-// the page, and the same two markers touched there ("60%80% of jobs"). Same fix, in the
-// desktop block and only for a city page's two columns. So the rule now exists in exactly
-// two places, and between the two widths, where the chart has the full page, all five show.
+// HIR-605: the chart has the width of the Market tab, so the rule HIR-393 added for the
+// half-page chart beside the jobs is gone and the phone rule is the only one left.
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -34,11 +32,8 @@ function mediaBlock(sheet, query) {
   return null;
 }
 const phoneBlock = (sheet) => mediaBlock(sheet, "max-width: 720px");
-// the block that also keeps the chart in view beside the jobs: the two-column widths
-const besideJobsBlock = (sheet) => mediaBlock(sheet, "min-width: 1100px");
 
 const HIDE = /\.bars-head \.axis span:nth-child\(even\)\s*\{\s*display:\s*none;?\s*\}/;
-const HIDE_BESIDE_JOBS = /\.main\.split \.bars-head \.axis span:nth-child\(even\)\s*\{\s*display:\s*none;?\s*\}/;
 
 describe("the skill chart's scale", () => {
   it("still writes five markers, the last one saying what the scale measures", () => {
@@ -57,22 +52,14 @@ describe("the skill chart's scale", () => {
     expect(phone.body).toMatch(HIDE);
   });
 
-  it("hides every second marker beside the jobs list too, where the chart has half the page", () => {
-    const beside = besideJobsBlock(css);
-    expect(beside).not.toBeNull();
-    expect(beside.body).toMatch(HIDE_BESIDE_JOBS);
-    // HIR-604: the chart has the page's width above the jobs now, and this rule stays only
-    // until HIR-605 replaces the chart, so the chart looks exactly as it did meanwhile.
-  });
-
-  it("hides markers at those two widths only, and none of the compare chart's", () => {
-    const [first, second] = [phoneBlock(css), besideJobsBlock(css)].sort((x, y) => x.start - y.start);
-    const rest = css.slice(0, first.start) + css.slice(first.end, second.start) + css.slice(second.end);
+  it("hides markers at phone width only, and none of the compare chart's", () => {
+    const phone = phoneBlock(css);
+    const rest = css.slice(0, phone.start) + css.slice(phone.end);
     expect(rest).not.toMatch(/\.axis span[^{]*\{[^}]*display:\s*none/);
     // every rule in the sheet that hides a scale marker names the skill chart's head row
     const hiders = css.match(/[^{}]*\.axis span[^{]*\{[^}]*display:\s*none[^}]*\}/g) || [];
-    expect(hiders).toHaveLength(2);
-    for (const h of hiders) expect(h).toMatch(HIDE);
+    expect(hiders).toHaveLength(1);
+    expect(hiders[0]).toMatch(HIDE);
   });
 });
 
@@ -91,7 +78,7 @@ describe("the chart box before its numbers are in", () => {
   };
 
   it("says it is loading, not that no jobs match, while the page waits", () => {
-    const html = firstPaint("/berlin");
+    const html = firstPaint("/berlin/market");
     expect(html).toContain('id="chart-title"'); // the chart's page, not the home grid
     expect(html).toContain("Loading the chart");
     expect(html).not.toContain(NO_JOBS);

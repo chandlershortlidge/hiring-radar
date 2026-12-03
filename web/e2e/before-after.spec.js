@@ -135,6 +135,14 @@ async function pickFilters(page) {
   await filters.getByRole("combobox").selectOption("not_required");
 }
 
+// Selects the first two bars. On main's build the second click adds only with Shift held;
+// on the branch's every click adds, held or not.
+async function pickTwoBars(page) {
+  const bars = page.locator(".chart .bar-row");
+  await bars.nth(0).click({ timeout: 10_000 });
+  await bars.nth(1).click({ modifiers: ["Shift"] });
+}
+
 // Opens the first job in the list. On main's build the row expands in place; on the
 // branch's it opens in the pane beside the list. Either way the page then shows one job.
 async function openFirstJob(page) {
@@ -158,11 +166,15 @@ test("before and after", async ({ page, request }, info) => {
     // The drawer, opened from a city by its button's name: the name is on the button at
     // both widths, also where a phone hides its words (HIR-263).
     ["profile", "/berlin", "Your profile"],
-    // A city as a visitor with a profile sees it: bars in two shades, and the gaps line.
+    // A city as a visitor with a profile sees it: the strip names their gaps.
     ["city-with-profile", "/berlin", undefined, PROFILE],
     // A city with two of the chart's filters on, Junior and "German: not required": the
     // jobs card names both (HIR-415). Set with the chart's own controls, as a visitor would.
-    ["city-filtered", "/berlin", undefined, undefined, pickFilters],
+    ["city-filtered", "/berlin/market", undefined, undefined, pickFilters],
+    // The Market tab with two bars selected, with a profile (HIR-605). A build without the
+    // tab reads this address as the city page.
+    ["city-market", "/berlin/ai-engineer/market", undefined, PROFILE, pickTwoBars],
+    ["city-market-no-profile", "/berlin/ai-engineer/market"],
     // The job list with one job open in its pane, as a visitor with a profile sees it, in
     // the EU view (Berlin: language, German tag) and the US view (San Francisco: salary)
     // (HIR-604). The first row is clicked, as a visitor would.

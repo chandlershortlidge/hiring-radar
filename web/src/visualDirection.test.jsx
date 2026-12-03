@@ -8,8 +8,6 @@ import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import App from "./App.jsx";
-import FitLine, { cityFit } from "./FitLine.jsx";
-import SkillChart from "./SkillChart.jsx";
 import FilterPills, { germanLabel, seniorityLabel } from "./FilterPills.jsx";
 import { HeroChart, Tagline, heroFacts, heroPlace, heroRoles } from "./HomeHero.jsx";
 import { CLAUDE_INSTALL_URL, ConnectPill, ConnectStrip, PROVIDER_DOCS } from "./ConnectClaude.jsx";
@@ -147,92 +145,6 @@ describe("the home page's headline and chart", () => {
   });
 });
 
-describe("the fit line on a city page", () => {
-  const profile = { skills: ["s1", "s2", "s4", "s17"] };
-
-  it("counts the profile against the 15 most-asked-for skills, not the whole chart", () => {
-    const f = cityFit(profile, ROWS, 200);
-    expect([f.have, f.of]).toEqual([3, 15]); // s17 is in the profile but outside the top 15
-  });
-
-  it("names the three biggest gaps, most asked for first, with their share of jobs", () => {
-    expect(cityFit(profile, ROWS, 200).gaps).toEqual([
-      { id: "s3", name: "S3", pct: 45 }, { id: "s5", name: "S5", pct: 40 }, { id: "s6", name: "S6", pct: 38 },
-    ]);
-  });
-
-  it("says how many skills there are when the market has fewer than 15", () => {
-    const f = cityFit(profile, ROWS.slice(0, 4), 200);
-    expect([f.have, f.of]).toEqual([3, 4]);
-    expect(f.gaps.map((g) => g.id)).toEqual(["s3"]);
-  });
-
-  it("names no gap when the profile has them all", () => {
-    expect(cityFit({ skills: ["s1", "s2"] }, ROWS.slice(0, 2), 10)).toEqual({ have: 2, of: 2, gaps: [] });
-  });
-
-  // HIR-411: the headline band is gone; the gaps are one small line inside the chart card.
-  const data = { total: 200, skills: ROWS };
-  const chart = (props) => renderToStaticMarkup(<SkillChart data={data} selected={[]} onSelect={() => {}} {...props} />);
-  // The line's buttons, as React elements, so a click can be made without a browser.
-  const chips = (props) => {
-    const line = FitLine({ profile, data, ...props });
-    return [line.props.children].flat(Infinity).filter((c) => c?.type === "button");
-  };
-
-  it("is one line of gap chips and a short count, with no headline", () => {
-    const html = renderToStaticMarkup(<FitLine profile={profile} data={data} />);
-    expect(html).toMatch(/^<div class="gaps"><span>Gaps:<\/span><button /);
-    expect(html.match(/<button /g)).toHaveLength(3);
-    expect(html).toContain('>S3 <span class="mono">45%</span></button>');
-    expect(html).toContain('<span class="gaps-count">3 of 15 in your profile</span>');
-    expect(html).not.toMatch(/You have|<h2|<mark|eyebrow/);
-  });
-
-  it("sits inside the chart card, after the find box and before the bars", () => {
-    const html = chart({ profile, gaps: true });
-    const [find, line, bars] = ['class="chart-find"', 'class="gaps"', 'class="bars-head"'].map((s) => html.indexOf(s));
-    expect(find).toBeGreaterThan(-1);
-    expect(line).toBeGreaterThan(find);
-    expect(bars).toBeGreaterThan(line);
-  });
-
-  it("filters the jobs as a click on that skill's bar does", () => {
-    const onSelect = vi.fn();
-    const [first, second] = chips({ onSelect });
-    first.props.onClick({ shiftKey: false, metaKey: false });
-    second.props.onClick({ shiftKey: true, metaKey: false });
-    expect(onSelect.mock.calls).toEqual([["s3", false], ["s5", true]]);
-  });
-
-  it("shows a chip as active while its skill is filtering the jobs", () => {
-    expect(chips({ selected: ["s5"] }).map((c) => c.props["aria-pressed"])).toEqual([false, true, false]);
-    expect(css).toMatch(/\.gap-chip\[aria-pressed="true"\]\s*\{/);
-  });
-
-  it("says only the count when the profile has all of the top skills", () => {
-    const html = renderToStaticMarkup(<FitLine profile={{ skills: ["s1", "s2"] }} data={{ total: 10, skills: ROWS.slice(0, 2) }} />);
-    expect(html).toBe('<div class="gaps"><span class="gaps-count">2 of 2 in your profile</span></div>');
-  });
-
-  it("is not shown without profile skills, or before the chart's numbers are in", () => {
-    for (const [p, d] of [[null, data], [{ skills: [] }, data], [profile, null], [profile, { total: 0, skills: [] }]]) {
-      expect(renderToStaticMarkup(<FitLine profile={p} data={d} />)).toBe("");
-    }
-  });
-
-  it("leaves the chart card as it was with no profile, and off a single city's page", () => {
-    expect(chart({ gaps: true })).toBe(chart({}));
-    expect(chart({ profile: { skills: [] }, gaps: true })).toBe(chart({ profile: { skills: [] } }));
-    expect(chart({ profile })).not.toContain('class="gaps"');
-  });
-
-  it("has left no headline band on the page or in the stylesheet", () => {
-    expect(firstPaint("/berlin")).not.toMatch(/fitline|You have/);
-    expect(css).not.toContain("fitline");
-  });
-});
-
 describe("the chart's filters as pills", () => {
   const base = { requirement: "required", seniorities: [], german: "any" };
   const render = (filters, extraOn = 0) => renderToStaticMarkup(
@@ -337,11 +249,11 @@ describe("Connect Claude", () => {
 describe("a city page's layout", () => {
   // HIR-604 (docs/city-page-ux-spec.md §1): the chart sits above the jobs, full width, and
   // the jobs card is the list, 400px wide, beside the opened job's pane.
-  it("puts the chart above the jobs for one city, and keeps a comparison in one column", () => {
-    expect(firstPaint("/berlin")).toContain('<main class="main split">');
-    expect(firstPaint("/compare/berlin+munich")).toContain('<main class="main">');
-    expect(css).toContain(".main.split { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }");
-    expect(css).not.toMatch(/\.main\.split > \.lead \{ position: sticky/);
+  // HIR-605: the chart has a tab of its own; Jobs is the strip and the list.
+  it("puts the chart on Market and Compare, and the job list on Jobs and Compare", () => {
+    const [jobs, market, compare] = ["/berlin", "/berlin/market", "/compare/berlin+munich"].map(firstPaint);
+    expect([jobs, market, compare].map((h) => h.includes('class="card chart"'))).toEqual([false, true, true]);
+    expect([jobs, market, compare].map((h) => h.includes('class="card jobs"'))).toEqual([true, false, true]);
   });
 
   it("keeps the opened job in view beside the list on a wide screen, never taller than the window", () => {
@@ -359,21 +271,21 @@ describe("a city page's layout", () => {
     expect(phone).toContain(".pane-back { display: inline-flex; }");
   });
 
-  it("moves What's rising out of the column that stays in view, to under the jobs", () => {
+  it("puts What's rising under the jobs, and only on the Jobs tab", () => {
     const html = firstPaint("/berlin");
-    const [lead, side, jobs, below] = ['<div class="stack lead">', '<div class="stack side">', '<section class="card jobs"', '<div class="below">'].map((t) => html.indexOf(t));
-    expect(lead).toBeGreaterThan(-1);
-    expect(side).toBeGreaterThan(lead);
-    expect(jobs).toBeGreaterThan(side);
-    expect(below).toBeGreaterThan(jobs);
-    // a comparison has no single market to follow, so no such card and no empty box for it
+    expect(html.indexOf('<div class="below">')).toBeGreaterThan(html.indexOf('<section class="card jobs"'));
+    expect(firstPaint("/berlin/market")).not.toContain('class="below"');
     expect(firstPaint("/compare/berlin+munich")).not.toContain('class="below"');
   });
 
-  it("stacks in the old order on a narrow screen: chart, what's rising, related skills, jobs", () => {
-    const narrow = css.slice(css.lastIndexOf("@media (max-width: 1099px) {\n"));
-    for (const rule of [".main.split > .stack { display: contents; }", ".main.split > .lead > * { order: 3; }", ".main.split > .lead > :first-child { order: 1; }",
-      ".main.split > .side > .below { order: 2; }", ".main.split > .side > :first-child { order: 4; }"]) expect(narrow).toContain(rule);
+  it("keeps the panels beside the Market chart in view, and stacks them on a narrow screen", () => {
+    expect(css).toMatch(/\.market-side \{ position: sticky;/);
+    expect(css).toContain(".market-side { position: static; max-height: none; }");
+  });
+
+  it("draws Market's bars in the spec's two plums", () => {
+    expect(css).toContain(".main.market .fill { background: var(--cp-plum); }");
+    expect(css).toContain(".main.market .fill.gap { background: var(--cp-plum-45); }");
   });
 });
 

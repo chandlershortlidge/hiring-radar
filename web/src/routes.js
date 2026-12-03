@@ -5,6 +5,8 @@
 //   /                                  the home view — pick a market
 //   /berlin                            Berlin, every family
 //   /berlin/ai-engineer                Berlin, AI Engineer only
+//   /berlin/market                     Berlin's Market tab (HIR-605)
+//   /berlin/ai-engineer/market         the same, AI Engineer only
 //   /berlin/jobs/42                    Berlin with job 42 open in the job pane (HIR-604)
 //   /berlin/ai-engineer/jobs/42        the same, AI Engineer only
 //   /all-germany/data-scientist        every German place at once
@@ -18,7 +20,7 @@ import { ALL_GERMANY, COMPARE_MAX, DEFAULT_FAMILY, FAMILIES, placeByName, placeB
 
 // The home view starts on AI Engineer, the family with the most jobs (Chandler, 3 Dec);
 // a city or comparison address with no family part still means every family.
-export const HOME = { view: "home", place: null, family: DEFAULT_FAMILY, cities: [], jobId: null };
+export const HOME = { view: "home", place: null, family: DEFAULT_FAMILY, cities: [], jobId: null, tab: null };
 
 export function parsePath(path = window.location.pathname) {
   const parts = path.split("/").filter(Boolean).map((s) => decodeURIComponent(s));
@@ -53,10 +55,13 @@ export function parsePath(path = window.location.pathname) {
     if (tail.length === 1 && /^\d+$/.test(tail[0])) jobId = Number(tail[0]);
     rest = rest.slice(0, at);
   }
+  // The Market tab is the last part too. A job is only ever open on the Jobs tab.
+  const tab = at === -1 && rest[rest.length - 1] === "market" ? "market" : null;
+  if (tab) rest = rest.slice(0, -1);
   if (rest.length > 1) return HOME;
   // /berlin/not-a-family is Berlin, not the home view: the city is the part worth keeping.
   const family = rest[0] && FAMILIES.includes(rest[0]) ? rest[0] : null;
-  return { ...HOME, view: "city", place: place.slug, family, jobId };
+  return { ...HOME, view: "city", place: place.slug, family, jobId, tab };
 }
 
 export function pathFor(route) {
@@ -68,6 +73,7 @@ export function pathFor(route) {
   }
   if (route.view === "city" && route.place) {
     const market = route.family ? `/${route.place}/${route.family}` : `/${route.place}`;
+    if (route.tab === "market") return `${market}/market`;
     return route.jobId ? `${market}/jobs/${route.jobId}` : market;
   }
   return "/";
@@ -79,6 +85,6 @@ export function pathFor(route) {
 // a dashboard for every city at once — so it is treated as the home view.
 export function withFamily(market, family) {
   if (market.view === "compare") return { ...market, family };
-  if (market.view === "city" && market.place) return { ...HOME, view: "city", place: market.place, family };
+  if (market.view === "city" && market.place) return { ...HOME, view: "city", place: market.place, family, tab: market.tab || null };
   return { ...HOME, family };
 }

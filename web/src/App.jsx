@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, fetchSkills } from "./api.js";
 import { ALL_FAMILIES_LABEL, COMPARE_DEFAULT, DEGREE_FILTERS, EXTRA_FILTER_NAMES, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareRemove, familyLabel, listFilters as deriveListFilters, placeByName, placeBySlug, placeCities, pctInt, timeAgo } from "./format.js";
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
 import { useProfile } from "./profile.js";
+import { GapsPanel, SelectionBand, Strip, Tabs, marketHeading } from "./MarketTab.jsx";
 import { Person, Radar } from "./icons.jsx";
 import QueryBar from "./QueryBar.jsx";
 import { Tagline, heroPlace } from "./HomeHero.jsx";
@@ -49,6 +50,7 @@ export default function App() {
   const [skillsFailed, setSkillsFailed] = useState(false);
   const [tax, setTax] = useState({ version: 0, skills: [] });
   const [related, setRelated] = useState(null);
+  const [sortPick, setSortPick] = useState(null); // the job list's sort, once the visitor picked one
   const [drawer, setDrawer] = useState(null); // 'profile'
   const [refresh, setRefresh] = useState(0);
   const [profile, saveProfile] = useProfile();
@@ -102,6 +104,7 @@ export default function App() {
   const marketKey = [market.view, market.place, market.family, (market.cities || []).join("+")].join("|");
   useEffect(() => {
     if (market.view === "job") return;
+    setSkills(null); // the last market's numbers are not this one's
     setFilters((f) => ({
       ...f,
       cities: market.view === "city" ? placeCities(market.place) : [],
@@ -125,26 +128,6 @@ export default function App() {
   // "View jobs" is pressed. Until then the box shows the market the page leads with.
   const [heroPick, setHeroPick] = useState(null);
   const heroSlug = heroPick || lead.slug;
-  // Set by "View jobs", read once the city page has drawn: the visitor asked for the jobs,
-  // so the page opens on the job list rather than at its top. Where the columns stack (a
-  // phone) the chart above the list is still loading and pushes it down, so the list is
-  // held in place while the page settles, until the visitor scrolls or touches it.
-  const toJobs = useRef(false);
-  useEffect(() => {
-    if (!toJobs.current || market.view !== "city") return;
-    toJobs.current = false;
-    const jobs = document.querySelector(".card.jobs");
-    const main = document.querySelector("main.main");
-    if (!jobs || !main) return;
-    const pin = () => jobs.scrollIntoView({ block: "start" });
-    pin();
-    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(pin) : null;
-    ro?.observe(main);
-    const stop = () => { ro?.disconnect(); clearTimeout(t); for (const e of ["wheel", "touchstart", "keydown"]) window.removeEventListener(e, stop); };
-    const t = setTimeout(stop, 4000);
-    for (const e of ["wheel", "touchstart", "keydown"]) window.addEventListener(e, stop, { passive: true });
-    return stop;
-  }, [market]);
   // The filters "More filters" holds, and how many of them are set to something.
   const extraOn = [filters.production, filters.degree].filter((v) => v !== "any").length + (filters.window !== "open" ? 1 : 0);
 
@@ -162,12 +145,23 @@ export default function App() {
   }, [filters, refresh]);
   // The related-skills rows, fetched here and not in the panel: the panel draws them and the
   // chip row's add-skill popover suggests them, both from this one request and in its order.
+  // On the Market tab with nothing selected they are the top skill's, as an example (HIR-605).
+  const onMarket = market.view === "city" && market.tab === "market";
+  const exampleId = onMarket && !filters.skillIds.length ? skills?.skills[0]?.skill_id : null;
+  const relatedFilters = useMemo(() => (exampleId ? { ...listFilters, skillIds: [exampleId] } : listFilters), [listFilters, exampleId]);
+  // The answer carries the filters it was asked with, so a number is never shown beside
+  // another selection's names. A request that fails says so on the Market tab.
   useEffect(() => {
-    if (!listFilters.skillIds.length) { setRelated(null); return; }
+    if (!relatedFilters.skillIds.length) { setRelated(null); return; }
     let live = true;
-    api.relatedSkills(listFilters).then((r) => { if (live) setRelated(r); });
+    api.relatedSkills(relatedFilters).then(
+      (r) => { if (live) setRelated({ ...r, asked: relatedFilters }); },
+      () => { if (live) setRelated({ skills: [], failed: true, asked: relatedFilters }); },
+    );
     return () => { live = false; };
-  }, [listFilters, refresh]);
+  }, [relatedFilters, refresh]);
+  const relatedAnswer = related?.asked === relatedFilters ? related : null;
+  const relatedNow = relatedAnswer && !relatedAnswer.failed ? relatedAnswer : null;
 
   const taxName = useMemo(() => Object.fromEntries(tax.skills.map((s) => [s.id, s.display])), [tax]);
   // How many jobs ask for each skill, straight off the chart's own rows. It only orders the
@@ -188,8 +182,8 @@ export default function App() {
   const toggleSen = (s) => set({ seniorities: filters.seniorities.includes(s) ? filters.seniorities.filter((x) => x !== s) : [...filters.seniorities, s] });
 
   // Everything the query bar can do, as moves between addresses.
-  const goPlace = (slug) => goMarket({ ...HOME, view: "city", place: slug, family: market.family });
-  const viewJobs = () => { toJobs.current = true; goPlace(heroSlug); };
+  const goPlace = (slug) => goMarket({ ...HOME, view: "city", place: slug, family: market.family, tab: market.tab });
+  const viewJobs = () => goPlace(heroSlug);
   // On the home view a family pick is not a move: the address stays "/", nothing is pushed
   // to the history, and only the market cards follow it (HIR-197).
   const goFamily = (f) => {
@@ -220,6 +214,26 @@ export default function App() {
       : { ...HOME, view: "city", place: placeByName(left[0])?.slug || null, family: market.family });
   };
   const exitCompare = () => goMarket({ ...HOME, view: "city", place: placeByName(market.cities[0])?.slug || null, family: market.family });
+  // The three tabs (HIR-605). Compare opens on the last comparison if it holds this city,
+  // else on this city and the busiest other. The way back is the place it was opened from:
+  // "All of Germany" has no column of its own, so the comparison alone cannot say it.
+  const [lastCity, setLastCity] = useState(null);
+  const [lastCompare, setLastCompare] = useState(null);
+  useEffect(() => {
+    if (market.view === "city") setLastCity(market.place);
+    if (market.view === "compare") setLastCompare(market.cities);
+  }, [market]);
+  const backPlace = market.view !== "compare" ? market.place
+    : placeCities(lastCity).some((c) => market.cities.includes(c)) ? lastCity
+    : placeByName(market.cities[0])?.slug || null;
+  const cityTab = (tab) => ({ ...HOME, view: "city", place: backPlace, family: market.family, tab });
+  const here = placeCities(backPlace)[0];
+  const compareRoute = market.view === "compare" ? market
+    : { ...HOME, view: "compare", family: market.family,
+      cities: lastCompare?.includes(here) ? lastCompare
+        : [here, PLACE_NAMES.filter((n) => n !== here).sort((a, b) => (cityCounts[b] || 0) - (cityCounts[a] || 0))[0]] };
+  const tabs = [["jobs", "Jobs", cityTab(null)], ["market", "Market", cityTab("market")], ["compare", "Compare cities", compareRoute]]
+    .map(([key, label, to]) => ({ key, label, href: pathFor(to), go: () => goMarket(to) }));
   const requestCity = () => window.open(REQUEST_CITY_URL, "_blank", "noopener");
 
   // The skill filter is a set, read as AND: the job list shows the jobs requiring every one
@@ -232,7 +246,8 @@ export default function App() {
     return { ...f, skillIds: has && f.skillIds.length === 1 ? [] : [id] };
   });
   const addSkill = (id) => setFilters((f) => (f.skillIds.includes(id) ? f : { ...f, skillIds: [...f.skillIds, id] }));
-  const skillNames = filters.skillIds.map((id) => taxName[id] || id);
+  const removeSkill = (id) => setFilters((f) => ({ ...f, skillIds: f.skillIds.filter((x) => x !== id) }));
+  const skillNames = relatedFilters.skillIds.map((id) => taxName[id] || id);
 
   const placeName = market.view === "city" ? (placeBySlug(market.place)?.name || "") : "";
   const cityLabel = filters.compare ? compareCities.join(" + ") : placeName || PLACE_NAMES.join(" + ");
@@ -259,7 +274,8 @@ export default function App() {
   // Chandler, 1 Dec: the job pickers scroll away, so the heading names the role too
   // ("Berlin – AI Engineer"), keeping it in view beside the sticky chart.
   const chartPlace = market.view === "compare" ? market.cities.join(" vs ") : placeName || "Every market";
-  const chartHeading = `${chartPlace} – ${market.family ? familyLabel(market.family) : ALL_FAMILIES_LABEL}`;
+  const roleName = market.family ? familyLabel(market.family) : ALL_FAMILIES_LABEL;
+  const chartHeading = `${chartPlace} – ${roleName}`;
   const chartNote = (filters.compare
     ? `Share of each city's ${winLabel || "tracked"} jobs listing the skill ${reqLabel}`
     : ["Share of the", skills?.total ?? "…", winLabel, `jobs in ${cityLabel} that list each skill ${reqLabel}`].filter(Boolean).join(" "))
@@ -282,6 +298,26 @@ export default function App() {
       right={stats && market.view !== "home"
         ? <span className="mono dim">updated {timeAgo(stats.last_updated)}</span>
         : null} />
+  );
+
+  const pills = (
+    <FilterPills filters={filters} set={set} toggleSeniority={toggleSen} requiredLabel={REQUIREMENTS.required} extraOn={extraOn}>
+      <div className="ctl"><label htmlFor="prod">{EXTRA_FILTER_NAMES.production}</label>
+        <select id="prod" className="sel" value={filters.production} onChange={(e) => set({ production: e.target.value })}>
+          {Object.entries(PRODUCTION_FILTERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </div>
+      <div className="ctl"><label htmlFor="deg">{EXTRA_FILTER_NAMES.degree}</label>
+        <select id="deg" className="sel" value={filters.degree} onChange={(e) => set({ degree: e.target.value })}>
+          {Object.entries(DEGREE_FILTERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </div>
+      <div className="ctl"><label htmlFor="win">{EXTRA_FILTER_NAMES.window}</label>
+        <select id="win" className="sel" value={filters.window} onChange={(e) => set({ window: e.target.value })}>
+          {Object.entries(WINDOWS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </div>
+    </FilterPills>
   );
 
   return (
@@ -309,68 +345,69 @@ export default function App() {
         </div></section>
       ) : queryBar}
 
-      {market.view === "home" ? null : <main className={`main${market.view === "city" ? " split" : ""}`}>
-        {/* A city page since HIR-604: the chart, and what hangs off it, above; the jobs
-            below, full width, as a list beside the opened job's pane (JobList.jsx). The
-            chart and the toolbar are as they were; HIR-605 replaces them with the tabs and
-            the strip. The two "stack" wrappers and "What's rising" under the jobs are kept
-            from the two-column layout of HIR-285 / HIR-345 so nothing else moves. */}
-        <div className="stack lead">
-        {/* Above the chart only the place's name (Chandler, 30 Nov; HIR-477 had taken the
-            question heading and its explanation away). What the bars measure is said once,
-            under them; the section's name keeps the full description for screen readers. */}
-        <Panel label="The chart"><section className="card chart" aria-label={chartName}>
-          <h1 id="chart-title" className="chart-h">{chartHeading}</h1>
-          <FilterPills filters={filters} set={set} toggleSeniority={toggleSen} requiredLabel={REQUIREMENTS.required} extraOn={extraOn}>
-            <div className="ctl"><label htmlFor="prod">{EXTRA_FILTER_NAMES.production}</label>
-              <select id="prod" className="sel" value={filters.production} onChange={(e) => set({ production: e.target.value })}>
-                {Object.entries(PRODUCTION_FILTERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </select>
-            </div>
-            <div className="ctl"><label htmlFor="deg">{EXTRA_FILTER_NAMES.degree}</label>
-              <select id="deg" className="sel" value={filters.degree} onChange={(e) => set({ degree: e.target.value })}>
-                {Object.entries(DEGREE_FILTERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </select>
-            </div>
-            <div className="ctl"><label htmlFor="win">{EXTRA_FILTER_NAMES.window}</label>
-              <select id="win" className="sel" value={filters.window} onChange={(e) => set({ window: e.target.value })}>
-                {Object.entries(WINDOWS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </select>
-            </div>
-          </FilterPills>
-          {/* No numbers yet is not "no jobs": both charts read missing numbers as zero jobs,
-              so neither is drawn until the answer is in (HIR-318). */}
-          {/* Where the visitor's skills are wanted, city by city (HIR-16). Draws nothing
-              without skills in the profile. */}
-          {filters.compare && <CityFit profile={profile} filters={filters} cities={compareCities} refreshKey={refresh} />}
-          {!skills ? <ChartStatus failed={skillsFailed} onRetry={reload} />
-            : filters.compare
-            ? <CompareChart data={skills} selected={filters.skillIds} onSelect={selectSkill} cities={compareCities} note={chartNote}
-                onSelectCity={(id, city) => { set({ skillIds: [id] }); goMarket({ ...HOME, view: "city", place: placeByName(city)?.slug || null, family: market.family }); }} />
-            : <SkillChart data={skills} selected={filters.skillIds} onSelect={selectSkill} profile={profile} note={chartNote}
-                jobsLabel={filters.window === "open" ? `open ${roleLabel}` : winLabel ? `${roleLabel} ${winLabel}` : roleLabel}
-                aliases={taxAliases}
-                gaps={market.view === "city" && !!placeName} />}
-        </section></Panel>
+      {market.view !== "home" && <Tabs tabs={tabs} active={market.view === "compare" ? "compare" : onMarket ? "market" : "jobs"} />}
 
-        <Panel label="Related skills"><RelatedSkills filters={listFilters} skillNames={skillNames} onAdd={addSkill} data={related} /></Panel>
-        </div>
+      {/* The chart is on Market and Compare; Jobs has one line in its place (HIR-605). */}
+      {market.view === "home" ? null : <main className={`main${onMarket ? " market" : ""}`}>
+        {market.view === "city" && !onMarket && <>
+          <h1 className="sr">{chartHeading}</h1>
+          <Panel label="The market line"><Strip place={placeName} profile={profile} data={skills} requirement={filters.requirement}
+            selected={filters.skillIds} names={taxName} onRemove={removeSkill}
+            href={pathFor(cityTab("market"))} onExplore={() => goMarket(cityTab("market"))} /></Panel>
+        </>}
 
-        <div className="stack side">
-        <Panel label="The job list"><JobList filters={listFilters} setFilters={setFilters} connect={market.view === "city" ? openConnect : null}
+        {onMarket && <>
+          <div className="market-head">
+            <h1 id="chart-title" className="chart-h">{marketHeading({ place: placeName, role: roleName, profile, data: skills })}</h1>
+            <div className="market-filters">{pills}</div>
+          </div>
+          <SelectionBand selected={filters.skillIds} names={taxName} requirement={filters.requirement}
+            count={relatedNow?.selected_count} total={relatedNow?.total} onRemove={removeSkill}
+            onShow={() => goMarket(cityTab(null))} />
+          <div className="market-grid">
+            <Panel label="The chart"><section className="card chart" aria-label={chartName}>
+              {/* No numbers yet is not "no jobs": both charts read missing numbers as zero
+                  jobs, so neither is drawn until the answer is in (HIR-318). */}
+              {!skills ? <ChartStatus failed={skillsFailed} onRetry={reload} />
+                : <SkillChart data={skills} selected={filters.skillIds} onSelect={(id) => selectSkill(id, true)}
+                    profile={profile?.skills.length ? profile : null} note={chartNote}
+                    jobsLabel={filters.window === "open" ? `open ${roleLabel}` : winLabel ? `${roleLabel} ${winLabel}` : roleLabel}
+                    aliases={taxAliases} />}
+            </section></Panel>
+            <div className="stack market-side">
+              <Panel label="Related skills"><RelatedSkills market example={Boolean(exampleId)} filters={relatedFilters} skillNames={skillNames}
+                onAdd={addSkill} data={relatedNow} failed={Boolean(relatedAnswer?.failed)} /></Panel>
+              <Panel label="Your gaps"><GapsPanel profile={profile} data={skills} onEditProfile={() => setDrawer("profile")} /></Panel>
+            </div>
+          </div>
+        </>}
+
+        {market.view === "compare" && <>
+          <Panel label="The chart"><section className="card chart" aria-label={chartName}>
+            <h1 id="chart-title" className="chart-h">{chartHeading}</h1>
+            {pills}
+            {/* Where the visitor's skills are wanted, city by city (HIR-16). Draws nothing
+                without skills in the profile. */}
+            {filters.compare && <CityFit profile={profile} filters={filters} cities={compareCities} refreshKey={refresh} />}
+            {!skills || !filters.compare ? <ChartStatus failed={skillsFailed} onRetry={reload} />
+              : <CompareChart data={skills} selected={filters.skillIds} onSelect={selectSkill} cities={compareCities} note={chartNote}
+                  onSelectCity={(id, city) => { set({ skillIds: [id] }); goMarket({ ...HOME, view: "city", place: placeByName(city)?.slug || null, family: market.family }); }} />}
+          </section></Panel>
+          <Panel label="Related skills"><RelatedSkills filters={relatedFilters} skillNames={skillNames} onAdd={addSkill} data={relatedNow} /></Panel>
+        </>}
+
+        {!onMarket && <Panel label="The job list"><JobList filters={listFilters} setFilters={setFilters} connect={market.view === "city" ? openConnect : null}
           defaults={DEFAULT} windows={WINDOWS} requirements={REQUIREMENTS}
           profile={profile} taxonomy={taxName} demand={demand} refreshKey={refresh} onOpenPage={openPage}
           taxonomyRows={taxRows} aliases={taxAliases} suggestions={skillSuggestions} onAddSkill={addSkill} market={market}
-          openId={market.jobId || null} onOpen={openJob} onClose={closeJob} onAddToProfile={addToProfile} /></Panel>
+          skillChips={market.view !== "city"} sortPick={sortPick} onSortPick={setSortPick}
+          openId={market.jobId || null} onOpen={openJob} onClose={closeJob} onAddToProfile={addToProfile} /></Panel>}
 
-        {/* One place at a time: a comparison of cities has no single market to follow.
-            Under the jobs, in their column: in the left column it made the part that
-            stays in view taller than a laptop screen (HIR-345). */}
-        {market.view === "city" && (
+        {/* One place at a time: a comparison of cities has no single market to follow. */}
+        {market.view === "city" && !onMarket && (
           <div className="below"><Panel label="What's rising"><RisingSkills cities={placeCities(market.place)} family={market.family}
             place={placeName || "this market"} role={roleLabel} refreshKey={refresh} /></Panel></div>
         )}
-        </div>
 
         {/* The skill tree card stood here. Off the MVP page by HIR-187; SkillTree.jsx, api.skillTree
             and /api/skills/tree all still work, and HIR-81 / HIR-89 bring it back per career track. */}
