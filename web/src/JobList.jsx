@@ -3,7 +3,7 @@ import { api } from "./api.js";
 import { Down, Ext, Repost, Search, Star, Up, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, familyLabel, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { factBoxes } from "./jobFacts.js";
-import { FIT_DAYS, SEEN_DAYS, fit, gates, jobSeniority, metSkills, rankJobs, recentJobs, seenLately, skillSides } from "./profile.js";
+import { FIT_DAYS, SEEN_DAYS, fit, gates, jobSeniority, rankJobs, recentJobs, seenLately, skillSides } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
@@ -353,26 +353,35 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
   }
   const f = d.facts;
   const have = new Set(profile?.skills || []);
-  const met = metSkills(profile, d);
-  // A required group's members say so on hover: any one of them meets the ask (HIR-251).
   const { groups } = skillSides(d);
-  const others = (id) => groups.find((g) => g.includes(id))?.filter((x) => x !== id).map((x) => taxonomy[x] || x);
-  // With a profile, the skills the visitor has (or an alternative of) lead; without one,
-  // the must-haves do. Everything else is "Also mentioned", must-haves first.
-  const lead = profile ? d.skills.filter((s) => have.has(s.skill_id) || (s.requirement === "required" && met.has(s.skill_id)))
-    : d.skills.filter((s) => s.requirement === "required");
-  const leadIds = new Set(lead.map((s) => s.skill_id));
-  const also = d.skills.filter((s) => !leadIds.has(s.skill_id));
+  // The must-haves always lead, exactly as the posting asks them: a group of alternatives is
+  // one item ("Go, Python or TypeScript"), as the match counts it, so the count beside the
+  // heading matches what is shown (HIR-603). Everything else is "Also mentioned", ticked
+  // where the visitor has it.
+  const required = d.skills.filter((s) => s.requirement === "required");
+  const byId = new Map(d.skills.map((s) => [s.skill_id, s]));
+  const lead = [];
+  const placed = new Set();
+  for (const s of required) {
+    if (placed.has(s.skill_id)) continue;
+    const g = groups.find((ids) => ids.includes(s.skill_id));
+    const members = g ? g.map((id) => byId.get(id)).filter(Boolean) : [s];
+    members.forEach((m) => placed.add(m.skill_id));
+    lead.push(members);
+  }
+  const also = d.skills.filter((s) => s.requirement !== "required");
   const alsoShown = allAlso ? also : also.slice(0, ALSO_SHOWN);
-  const chip = (s, filled) => {
-    const on = quote?.skill_id === s.skill_id;
-    const alt = s.requirement === "required" && others(s.skill_id);
-    const kind = s.requirement === "required" ? "Must-have" : "Nice to have";
+  const names = (ms) => ms.length === 1 ? ms[0].display
+    : `${ms.slice(0, -1).map((m) => m.display).join(", ")} or ${ms[ms.length - 1].display}`;
+  const chip = (ms, filled) => {
+    const shown = (profile && ms.find((m) => have.has(m.skill_id))) || ms[0];
+    const on = ms.some((m) => quote?.skill_id === m.skill_id);
+    const kind = filled ? "Must-have" : "Nice to have";
+    const title = ms.length > 1 ? `${kind}. Any one of these meets the ask` : `${kind}. Show the quote`;
     return (
-      <button key={s.skill_id} type="button" className={`chip${filled ? "" : " nice"}${on ? " on" : ""}`}
-        title={alt ? `${kind}. Any one of these meets the ask: also ${alt.join(", ")}` : `${kind}. Show the quote`}
-        onClick={() => setQuote(on ? null : s)}>
-        {profile && have.has(s.skill_id) && <span className="tick">✓</span>}{s.display}
+      <button key={ms.map((m) => m.skill_id).join("|")} type="button" className={`chip${filled ? "" : " nice"}${on ? " on" : ""}`}
+        title={title} onClick={() => setQuote(on ? null : shown)}>
+        {profile && ms.some((m) => have.has(m.skill_id)) && <span className="tick">✓</span>}{names(ms)}
       </button>
     );
   };
@@ -399,17 +408,17 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
           {lead.length > 0 && (
             <>
               <div className="sec-head">
-                <h4>{profile ? "Your skills" : "Must-haves"}</h4>
+                <h4>Must-haves</h4>
                 {profile && cov?.total > 0 && <span className="count">{cov.covered} of {cov.total} must-haves</span>}
               </div>
-              <div className="chips">{lead.map((s) => chip(s, true))}</div>
+              <div className="chips">{lead.map((ms) => chip(ms, true))}</div>
             </>
           )}
           {also.length > 0 && (
             <>
               <span className="also">{lead.length ? "Also mentioned" : "Skills mentioned"}</span>
               <div className="chips">
-                {alsoShown.map((s) => chip(s, false))}
+                {alsoShown.map((s) => chip([s], false))}
                 {also.length > alsoShown.length && (
                   <button type="button" className="chip more" onClick={() => setAllAlso(true)}>+{also.length - alsoShown.length} more</button>
                 )}
