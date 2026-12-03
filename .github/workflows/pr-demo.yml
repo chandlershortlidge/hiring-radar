@@ -40,10 +40,11 @@ jobs:
     name: Before/after screenshots
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25      # 15, plus up to 10 waiting for the robot visitor (HIR-550)
     permissions:
       contents: write        # push images to the pr-evidence branch
       pull-requests: write   # write the comment
+      actions: read          # see whether a robot visitor is on the live site (HIR-550)
     steps:
       - name: Check the site login is set
         id: login
@@ -76,6 +77,17 @@ jobs:
         if: steps.login.outputs.ok == 'true'
         run: |
           for side in base head; do (cd "$side/web" && npm ci && npm run build); done
+
+      # Wait while the robot visitor is checking the live site (HIR-550): screenshots taken
+      # at the same time slow the site, the robot fails paths that are not broken, and a good
+      # release is rolled back. The robot already waits for this job before it starts
+      # (HIR-524); this covers a screenshot run that starts while the robot is mid-run. Up
+      # to 10 minutes, then the screenshots go ahead.
+      - name: Wait for the robot visitor to leave the live site
+        if: steps.login.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 head/scripts/wait_for_quiet_site.py --repo "${{ github.repository }}" --for robot
 
       - name: Take the screenshots
         if: steps.login.outputs.ok == 'true'
