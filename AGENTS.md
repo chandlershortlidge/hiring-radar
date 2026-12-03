@@ -96,6 +96,26 @@ carry.
    `TICKET` is gitignored and does not travel with a switch or a merge, so a stale id left
    by the previous session is normal — rewrite it every time rather than trusting it.
 
+5. **Say which agent you are** (HIR-483). Every commit an agent makes carries a trailer
+   `Agent: <role>/<run>`, so the history says who did what and `git log --format='%(trailers:key=Agent,valueonly)'`
+   can be filtered by it. The commit-msg hook writes the trailer from `HR_AGENT`; set it
+   once per session, before the first commit:
+
+   ```bash
+   export HR_AGENT=worker/HIR-NN      # a worker on a ticket
+   # reviewer/PR-<n>                   the reviewer agent, when it commits (a branch update)
+   # repair/HIR-NN                     a repair worker bringing main into a branch
+   # lead-agent/<YYYY-MM-DD>-<HHMM>    the lead agent itself
+   # orchestrator/<YYYY-MM-DD>-<HHMM>  the orchestrator itself
+   # inbox-scan/<YYYY-MM-DD>, audit/<YYYY-MM-DD>, check-url/<YYYY-MM-DD>   the scheduled runs
+   ```
+
+   A Claude session that commits without setting it gets `Agent: unnamed-claude-session`,
+   and the reviewer sends such a PR back. Chandler's own commits from his terminal carry no
+   trailer. Nothing here changes who GitHub sees: every agent session still acts under
+   Chandler's account (the Claude Code GitHub connection fixes that, HIR-483), so the
+   trailer is attribution, not permission.
+
 Once per clone, so `.githooks/pre-commit` actually runs:
 
 ```bash
