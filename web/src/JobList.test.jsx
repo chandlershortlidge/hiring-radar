@@ -210,7 +210,10 @@ describe("a posting the model has not read yet", () => {
   });
 
   it("in the Saved view it stays, below every read job", () => {
-    expect(sortJobs([unread, readWeak, readGood], "fit", me).map((j) => j.id)).toEqual([8, 9, 7]);
+    // ...that has a pill; readWeak covers nothing, so it has none and the two go newest first.
+    expect(sortJobs([unread, readWeak, readGood], "fit", me).map((j) => j.id)).toEqual([8, 7, 9]);
+    const readSome = job(13, "2026-11-18T08:00:00+00:00", { required_skills: ["python", "go", "java", "rust"], read: true });
+    expect(sortJobs([unread, readSome, readGood], "fit", me).map((j) => j.id)).toEqual([8, 13, 7]);
   });
 });
 
