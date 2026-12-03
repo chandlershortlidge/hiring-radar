@@ -10,7 +10,7 @@
 // here too so one setting drives both (AGENTS.md "Running and testing").
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { fitBadge } from "./JobList.jsx";
+import { matchPill } from "./JobList.jsx";
 import { EMPTY, fit, rankJobs, skillSides, wilsonLower } from "./profile.js";
 
 const SWEEP = process.env.HYPOTHESIS_PROFILE === "sweep";
@@ -94,10 +94,13 @@ describe("the fit score, for any profile and job", () => {
         expect(score).toBeGreaterThanOrEqual(0);
         expect(score).toBeLessThanOrEqual(1);
       }
-      // What the row prints: a whole percentage from 0 to 100, when it prints one at all.
-      const shown = /^(\d+)%/.exec(fitBadge(f));
+      // What the row prints: a whole percentage from 1 to 100 when it prints one at all;
+      // nothing covered is no pill, never "0% match" (HIR-604).
+      const pill = matchPill(f);
+      if (f.covered === 0) { expect(pill).toBeNull(); return; }
+      const shown = /^(\d+)% match$/.exec(pill.text);
       expect(f.thin || shown !== null).toBe(true);
-      if (shown) expect(Number(shown[1])).toBeLessThanOrEqual(100);
+      if (shown) { expect(Number(shown[1])).toBeGreaterThanOrEqual(1); expect(Number(shown[1])).toBeLessThanOrEqual(100); }
     }));
   });
 

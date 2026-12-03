@@ -1,21 +1,20 @@
-// HIR-391: two rules of the job list.
-//   1. It opens sorted newest first for everyone, with or without a profile. Best fit is
-//      a choice in the menu, not the starting sort.
-//   2. Best fit only ranks jobs first seen in the last FIT_DAYS days. Older jobs are left
-//      out of that view (they are still there under Newest first).
+// The job list's sort and what it leaves out.
 //
-// Rule 2 lives in two pure functions in profile.js (recentJobs, then rankJobs), so it is
-// tested on those, with "today" pinned to the ticket's 20 Nov. Rule 1 and the menu label
-// are read off the list's first paint, rendered the way App.test.jsx does (no jsdom:
-// effects do not run, so nothing is fetched and the list has no rows).
+// HIR-391's two pure functions (recentJobs, then rankJobs) are still tested here on their
+// own, with "today" pinned to that ticket's 20 Nov. Since HIR-604 the list itself opens on
+// Best match with a profile and Newest without (docs/city-page-ux-spec.md §8), orders by
+// the spec's rule (profile.js orderByMatch) and no longer drops jobs older than 30 days:
+// the feed is the window. Those are read off the list's first paint, rendered the way
+// App.test.jsx does (no jsdom: effects do not run, so nothing is fetched and the list has
+// no rows), and off bestMatchList.
 //
-// Does NOT cover: the Saved view's ranking, which has no age rule and is tested in
-// saved.test.js; or the line under the list in a browser, which the PR screenshots show.
+// Does NOT cover: the Saved view's ranking, tested in saved.test.js; or the line under
+// the list in a browser, which the PR screenshots show.
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import JobList, { Detail, Row, bestFitList, waitingLine } from "./JobList.jsx";
+import JobList, { Detail, Row, bestMatchList } from "./JobList.jsx";
 import { sortJobs } from "./saved.js";
-import { EMPTY, FIT_DAYS, fit, rankJobs, recentJobs } from "./profile.js";
+import { EMPTY, FIT_DAYS, fit, orderByMatch, rankJobs, recentJobs } from "./profile.js";
 
 const NOW = Date.parse("2026-11-20T12:00:00+00:00");
 const me = { ...EMPTY, seniority: "mid", skills: ["python", "rag"] };
@@ -96,25 +95,66 @@ describe("the job list's starting sort", () => {
   const sortMenu = (html) => html.match(/<select id="sort"[^>]*>(.*?)<\/select>/s)[1];
   const selected = (menu) => menu.match(/<option[^>]*\bselected=""[^>]*>(.*?)<\/option>/s)[1];
 
-  it("is Newest first for someone with a profile", () => {
-    expect(selected(sortMenu(paint(me)))).toBe("Newest first");
+  it("is Best match for someone with a profile (spec §8)", () => {
+    expect(selected(sortMenu(paint(me)))).toBe("Best match");
   });
 
-  it("offers Best fit in the menu, named with its 30-day limit, without choosing it", () => {
+  it("names the sorts plainly, with no window in a label (spec §8a)", () => {
     const menu = sortMenu(paint(me));
-    expect(menu).toContain(`<option value="fit">Best fit (last ${FIT_DAYS} days)</option>`);
+    expect(menu).toContain('<option value="match" selected="">Best match</option>');
+    expect(menu).toContain('<option value="newest">Newest</option>');
+    expect(menu).not.toContain("last 30 days");
+    expect(menu).not.toContain("Best fit");
   });
 
-  it("no profile: nothing changes — Newest first, and no Best fit in the menu", () => {
+  it("no profile: Newest, and no Best match in the menu", () => {
     const menu = sortMenu(paint(null));
-    expect(selected(menu)).toBe("Newest first");
-    expect(menu).not.toContain("Best fit");
+    expect(selected(menu)).toBe("Newest");
+    expect(menu).not.toContain("Best match");
     expect(menu.match(/<option/g)).toHaveLength(4);
   });
 
   it("no profile: the list is handed back as it came, never ranked or trimmed", () => {
     const old = [job(1, "2026-09-01T00:00:00+00:00")];
     expect(rankJobs(null, old)).toBe(old);
+    expect(orderByMatch(null, old)).toBe(old);
+  });
+});
+
+// HIR-604, spec §8a: Best match is match descending, ties newest first; a hard ask the
+// profile fails does not move a row; jobs with no pill go last, newest first.
+describe("Best match's order", () => {
+  const at = (id, day, o) => job(id, `2026-11-${day}T08:00:00+00:00`, { read: true, ...o });
+  it("is match descending, then newest", () => {
+    const full = at(1, "10", { required_skills: ["python", "rag", "sql", "docker"] });      // 50%
+    const half = at(2, "12", { required_skills: ["python", "rag", "sql", "docker"] });      // 50%, newer
+    const best = at(3, "01", { required_skills: ["python", "rag", "sql", "docker", "go"] }); // 60%
+    const top = at(4, "02", { required_skills: ["python", "rag", "go", "java"] });          // 50%
+    const me2 = { ...me, skills: ["python", "rag", "sql"] };                                // 75% of job 1 and 2
+    expect(ids(orderByMatch(me2, [best, full, top, half]))).toEqual([2, 1, 3, 4]);
+  });
+
+  it("does not pull a flagged row out of order: a German-required 93% sits above an unflagged 73%", () => {
+    const german = at(1, "01", { required_skills: ["python", "rag", "sql", "docker"], german: "required" });
+    const plain = at(2, "19", { required_skills: ["python", "rag", "go", "java"] });
+    const me2 = { ...me, skills: ["python", "rag", "sql"] };
+    expect(ids(orderByMatch(me2, [plain, german]))).toEqual([1, 2]);
+    expect(ids(rankJobs(me2, [plain, german]))).toEqual([2, 1]);   // the old ranking demoted it
+  });
+
+  it("puts the jobs with no pill last, newest first: nothing covered, nothing required, not read yet", () => {
+    const none = at(1, "18", { required_skills: ["go", "java", "rust", "scala"] });
+    const unknown = at(2, "19", { required_skills: [] });
+    const unread = at(3, "17", { required_skills: ["python", "rag", "sql", "docker"], read: false });
+    const weak = at(4, "01", { required_skills: ["python", "go", "java", "rust"] });
+    expect(ids(orderByMatch(me, [none, unread, weak, unknown]))).toEqual([4, 2, 1, 3]);
+  });
+
+  it("no longer leaves out a job first seen more than 30 days ago (the feed is the window)", () => {
+    const old = job(1, "2026-09-01T00:00:00+00:00", { required_skills: ["python", "rag", "sql", "docker"], read: true });
+    const out = bestMatchList(me, [old], null, NOW);
+    expect(ids(out.ranked)).toEqual([1]);
+    expect(out.recent).toBe(1);
   });
 });
 
@@ -131,8 +171,9 @@ describe("a posting the model has not read yet", () => {
   const row = (j) => renderToStaticMarkup(<Row job={j} open={false} onToggle={() => {}} profile={me} taxonomy={{}}
     saved={false} onSave={() => {}} getView={() => ({})} />);
 
-  it("is marked in the job list; a read job is not", () => {
-    expect(row(unread)).toContain(">not read yet</span>");
+  it("is marked in the job list, with no match pill; a read job is not", () => {
+    expect(row(unread)).toContain("not read yet</span>");
+    expect(row(unread)).not.toContain('class="fit');
     expect(row({ ...unread, read: true })).not.toContain("not read yet");
     expect(row({ ...unread, read: undefined })).not.toContain("not read yet");   // older response: read
   });
@@ -145,24 +186,19 @@ describe("a posting the model has not read yet", () => {
     expect(page).not.toContain("Required · 0");
   });
 
-  it("Best fit leaves it out of the ranking, and the foot says how many wait", () => {
-    const out = bestFitList(me, [unread, readGood, readWeak], null, NOW);
-    expect(ids(out.ranked)).toEqual([8, 9]);
-    expect(out.waiting).toBe(1);
+  it("Best match puts it among the jobs with no pill, at the end, rather than leaving it out (spec §8a)", () => {
+    // readWeak covers nothing, so it has no pill either; the two no-pill jobs go newest first.
+    const out = bestMatchList(me, [unread, readGood, readWeak], null, NOW);
+    expect(ids(out.ranked)).toEqual([8, 7, 9]);
     expect(out.recent).toBe(3);
-    // Same order the ranking gives the read jobs alone: the shared ranking is unchanged.
-    expect(ids(out.ranked)).toEqual(ids(rankJobs(me, [readGood, readWeak])));
-    expect(waitingLine(out.waiting)).toBe(" 1 new job is not read yet and left out until it is.");
-    expect(waitingLine(3)).toBe(" 3 new jobs are not read yet and left out until they are.");
-    expect(waitingLine(0)).toBe("");
   });
 
   // HIR-569: an open job we have not seen listed for over a week is probably filled.
-  it("Best fit leaves out a recent job not seen listed for over a week", () => {
+  it("Best match leaves out a job not seen listed for over a week", () => {
     const stale = job(11, "2026-11-12T08:00:00+00:00", { required_skills: ["python", "rag"], read: true, last_seen: "2026-11-12T08:00:00+00:00" });
     const live = job(12, "2026-11-14T08:00:00+00:00", { required_skills: ["python", "rag"], read: true, last_seen: "2026-11-14T08:00:00+00:00" });
-    expect(rankJobs(me, [stale, live])).toHaveLength(2);           // without the rule, both ranked
-    const out = bestFitList(me, [stale, live], null, NOW);
+    expect(orderByMatch(me, [stale, live])).toHaveLength(2);      // without the rule, both ordered
+    const out = bestMatchList(me, [stale, live], null, NOW);
     expect(ids(out.ranked)).toEqual([12]);                        // 8 days unseen out, 6 days kept
     expect(out.recent).toBe(1);
   });
@@ -170,7 +206,7 @@ describe("a posting the model has not read yet", () => {
   it("without the rule it would sit above a read job that asks for German", () => {
     const german = job(10, "2026-11-19T08:00:00+00:00", { required_skills: ["python"], german: "required", read: true });
     expect(ids(rankJobs(me, [german, unread]))).toEqual([7, 10]);   // the bug
-    expect(ids(bestFitList(me, [german, unread], null, NOW).ranked)).toEqual([10]);
+    expect(ids(bestMatchList(me, [german, unread], null, NOW).ranked)).toEqual([10, 7]);
   });
 
   it("in the Saved view it stays, below every read job", () => {

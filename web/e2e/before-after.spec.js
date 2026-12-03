@@ -135,6 +135,12 @@ async function pickFilters(page) {
   await filters.getByRole("combobox").selectOption("not_required");
 }
 
+// Opens the first job in the list. On main's build the row expands in place; on the
+// branch's it opens in the pane beside the list. Either way the page then shows one job.
+async function openFirstJob(page) {
+  await page.locator(".jobs .row").first().click({ timeout: 10_000 });
+}
+
 test("before and after", async ({ page, request }, info) => {
   test.skip(!LIVE || !AUTH, "SHOT_LIVE / SHOT_AUTH not set");
   test.setTimeout(360_000); // every view differing means every view is taken twice
@@ -157,6 +163,11 @@ test("before and after", async ({ page, request }, info) => {
     // A city with two of the chart's filters on, Junior and "German: not required": the
     // jobs card names both (HIR-415). Set with the chart's own controls, as a visitor would.
     ["city-filtered", "/berlin", undefined, undefined, pickFilters],
+    // The job list with one job open in its pane, as a visitor with a profile sees it, in
+    // the EU view (Berlin: language, German tag) and the US view (San Francisco: salary)
+    // (HIR-604). The first row is clicked, as a visitor would.
+    ["city-job-open-eu", "/berlin", undefined, PROFILE, openFirstJob],
+    ["city-job-open-us", "/san-francisco", undefined, PROFILE, openFirstJob],
   ];
 
   const dir = `${OUT}/${info.project.name}`;
