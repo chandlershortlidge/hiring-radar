@@ -1,0 +1,111 @@
+name: Repair stored jobs
+
+# Run one repair script from scripts/ against the live database, with the checks that make
+# it safe for an agent to start (HIR-574; AGENTS.md "What Chandler is asked", item 4).
+#
+# Started by hand or by an agent, from main only:
+#   gh api -X POST repos/:owner/:repo/actions/workflows/repair.yml/dispatches -f ref=main \
+#     -f 'inputs[script]=untag_non_eu_remote.py' -f 'inputs[ticket]=HIR-568' -f 'inputs[apply]=false'
+#
+# 1. scripts/repair_guard.py refuses a name that is not a script with a dry run, or one
+#    that deletes stored jobs.
+# 2. deploy/repair-on-vm.sh, on the server: checks last night's backup, tries the script on
+#    a copy (refusing it if the copy loses jobs), and with apply=true takes a fresh backup
+#    and runs it on the live database.
+# 3. scripts/repair_report.py posts what happened, and the output, on the ticket.
+#
+# Needs LINEAR_API_KEY (as site-watch.yml); without it the run goes red and the comment
+# text is in its log. Shares the "deploy" queue, so it never runs during a deploy.
+
+on:
+  workflow_dispatch:
+    inputs:
+      script:
+        description: A file under scripts/, e.g. untag_non_eu_remote.py
+        required: true
+        type: string
+      ticket:
+        description: The Linear ticket the result is posted on, e.g. HIR-568
+        required: true
+        type: string
+      apply:
+        description: Apply to the live database (false = dry run on a copy only)
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  repair:
+    name: Repair stored jobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the request
+        id: check
+        env:
+          SCRIPT: ${{ inputs.script }}
+          TICKET: ${{ inputs.ticket }}
+          REF: ${{ github.ref }}
+        run: |
+          [[ "$TICKET" =~ ^HIR-[0-9]+$ ]] || { echo "::error::not a ticket id: $TICKET"; exit 1; }
+          rc=0
+          {
+            if [ "$REF" != refs/heads/main ]; then
+              echo "REFUSED: repairs run from main only, not $REF"; false
+            else
+              python3 scripts/repair_guard.py "$SCRIPT"
+            fi
+          } > repair-out.txt 2>&1 || rc=$?
+          cat repair-out.txt
+          if [ "$rc" = 0 ]; then
+            echo "blob=$(git rev-parse "HEAD:scripts/$SCRIPT")" >> "$GITHUB_OUTPUT"
+          else
+            rc=2
+          fi
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+      - uses: google-github-actions/auth@v2
+        if: steps.check.outputs.rc == '0'
+        with:
+          project_id: hiring-radar-512318
+          workload_identity_provider: projects/128016795965/locations/global/workloadIdentityPools/github/providers/hiring-radar-repo
+          service_account: github-deployer@hiring-radar-512318.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+        if: steps.check.outputs.rc == '0'
+      - name: Run on the server
+        id: vm
+        if: steps.check.outputs.rc == '0'
+        env:
+          SCRIPT: ${{ inputs.script }}
+          BLOB: ${{ steps.check.outputs.blob }}
+          APPLY: ${{ inputs.apply }}
+        run: |
+          set -o pipefail
+          mode=dry; [ "$APPLY" = true ] && mode=apply
+          rc=0
+          bash deploy/vm-ssh.sh "sudo bash /opt/hiring-radar/app/deploy/repair-on-vm.sh $SCRIPT $mode $BLOB" \
+            2>&1 | tee repair-out.txt || rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+      - name: Post on the ticket
+        if: always()
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          SCRIPT: ${{ inputs.script }}
+          TICKET: ${{ inputs.ticket }}
+          APPLY: ${{ inputs.apply }}
+          RC: ${{ steps.vm.outputs.rc || steps.check.outputs.rc || '1' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          mode=dry; [ "$APPLY" = true ] && mode=apply
+          python3 scripts/repair_report.py --ticket "$TICKET" --script "$SCRIPT" --mode "$mode" \
+            --rc "$RC" --output repair-out.txt --run-url "$RUN_URL"
+      - name: Fail the run when the repair did not succeed
+        env:
+          RC: ${{ steps.vm.outputs.rc || steps.check.outputs.rc || '1' }}
+        run: '[ "$RC" = 0 ] || { echo "::error::repair ended with code $RC"; exit 1; }'
