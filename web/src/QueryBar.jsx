@@ -1,4 +1,4 @@
-import { COMPARE_MAX, FAMILIES, PLACES, familyLabel } from "./format.js";
+import { ALL_FAMILIES_LABEL, COMPARE_MAX, FAMILIES, PLACES, familyLabel } from "./format.js";
 import { X } from "./icons.jsx";
 import CityPicker from "./CityPicker.jsx";
 
@@ -30,8 +30,8 @@ export default function QueryBar({
     <>
       <label className="sr" htmlFor="qb-family">Job family</label>
       <select id="qb-family" className="qb-btn qb-sel" value={family || ""} onChange={(e) => onFamily(e.target.value || null)}>
-        <option value="">All AI &amp; data roles</option>
         {FAMILIES.map((f) => <option key={f} value={f}>{familyLabel(f)}</option>)}
+        <option value="">{ALL_FAMILIES_LABEL}</option>
       </select>
       <span className="qb-in">in</span>
     </>
@@ -49,8 +49,8 @@ export default function QueryBar({
               <div className="qb-field">
                 <label className="qb-lbl" htmlFor="qb-family">Find a job as</label>
                 <select id="qb-family" className="qb-btn qb-sel" value={family || ""} onChange={(e) => onFamily(e.target.value || null)}>
-                  <option value="">All AI &amp; data roles</option>
                   {FAMILIES.map((f) => <option key={f} value={f}>{familyLabel(f)}</option>)}
+                  <option value="">{ALL_FAMILIES_LABEL}</option>
                 </select>
               </div>
               <div className="qb-field">
