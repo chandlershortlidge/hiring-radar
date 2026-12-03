@@ -180,6 +180,9 @@ test("before and after", async ({ page, request }, info) => {
     // (HIR-604). The first row is clicked, as a visitor would.
     ["city-job-open-eu", "/berlin", undefined, PROFILE, openFirstJob],
     ["city-job-open-us", "/san-francisco", undefined, PROFILE, openFirstJob],
+    // The same two without a profile: the invitations to add one (HIR-606).
+    ["city-job-open-eu-no-profile", "/berlin", undefined, undefined, openFirstJob],
+    ["city-job-open-us-no-profile", "/san-francisco", undefined, undefined, openFirstJob],
   ];
 
   const dir = `${OUT}/${info.project.name}`;

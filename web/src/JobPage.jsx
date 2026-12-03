@@ -13,7 +13,7 @@ import { Detail } from "./JobList.jsx";
 import { useFlag } from "./FlagButton.jsx";
 import { jobPageView } from "./flagView.js";
 
-export default function JobPage({ id, onBack, profile, taxonomy, demand = null, onAddToProfile }) {
+export default function JobPage({ id, onBack, profile, taxonomy, demand = null, onAddToProfile, onOpenProfile }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState(null);
   const [savedIds, toggleSaved] = useSaved();
@@ -52,7 +52,7 @@ export default function JobPage({ id, onBack, profile, taxonomy, demand = null, 
       <a href="/" onClick={back}>← All jobs</a>
       <section className="card" aria-labelledby="job-title">
         <Detail job={d} d={d} profile={profile} taxonomy={taxonomy} cov={cov} flag={flag}
-          saved={savedIds.includes(d.id)} onSave={() => toggleSaved(d.id)} onAddToProfile={onAddToProfile} />
+          saved={savedIds.includes(d.id)} onSave={() => toggleSaved(d.id)} onAddToProfile={onAddToProfile} onOpenProfile={onOpenProfile} />
       </section>
     </main>
   );
