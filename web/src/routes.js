@@ -14,9 +14,11 @@
 //
 // Anything else reads as the home view rather than erroring: a stale or hand-typed link
 // should land somewhere usable, not on a blank page.
-import { ALL_GERMANY, COMPARE_MAX, FAMILIES, placeByName, placeBySlug } from "./format.js";
+import { ALL_GERMANY, COMPARE_MAX, DEFAULT_FAMILY, FAMILIES, placeByName, placeBySlug } from "./format.js";
 
-export const HOME = { view: "home", place: null, family: null, cities: [], jobId: null };
+// The home view starts on AI Engineer, the family with the most jobs (Chandler, 3 Dec);
+// a city or comparison address with no family part still means every family.
+export const HOME = { view: "home", place: null, family: DEFAULT_FAMILY, cities: [], jobId: null };
 
 export function parsePath(path = window.location.pathname) {
   const parts = path.split("/").filter(Boolean).map((s) => decodeURIComponent(s));
@@ -35,7 +37,7 @@ export function parsePath(path = window.location.pathname) {
     const names = slugs.map(placeBySlug).filter((p) => p && p.slug !== ALL_GERMANY.slug).map((p) => p.name);
     const cities = [...new Set(names)].slice(0, COMPARE_MAX);
     // Fewer than two real places is not a comparison; fall back to the home view.
-    return cities.length >= 2 ? { ...HOME, view: "compare", cities } : HOME;
+    return cities.length >= 2 ? { ...HOME, view: "compare", cities, family: null } : HOME;
   }
 
   const place = placeBySlug(parts[0]);

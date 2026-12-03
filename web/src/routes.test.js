@@ -99,7 +99,15 @@ describe("picking a job family (HIR-197)", () => {
   });
 
   it("goes back to every role on the home view without leaving it", () => {
-    expect(withFamily(withFamily(HOME, "research"), null)).toEqual(HOME);
+    expect(withFamily(withFamily(HOME, "research"), null)).toEqual({ ...HOME, family: null });
+  });
+
+  // Chandler, 3 Dec: a first visit starts on AI Engineer, the family with the most jobs.
+  // A city or comparison address without a family part still means every family.
+  it("starts the home view on AI Engineer; plain city and compare addresses stay on every family", () => {
+    expect(parsePath("/")).toMatchObject({ view: "home", family: "ai-engineer" });
+    expect(parsePath("/berlin")).toMatchObject({ view: "city", family: null });
+    expect(parsePath("/compare/berlin+munich")).toMatchObject({ view: "compare", family: null });
   });
 
   it("updates in place on a city and in a comparison, as before", () => {
