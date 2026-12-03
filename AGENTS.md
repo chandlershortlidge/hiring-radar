@@ -636,6 +636,39 @@ A failing check only blocks a merge once it is on the repository's required-chec
 repository setting, so no diff can show a change to it — which is exactly why it is the one
 gate an agent cannot edit through a PR.
 
+### Undoing a merge
+
+**Every merge into main is logged, and any of them can be undone with one command**
+(HIR-597, DECISIONS 2026-12-03). After each deploy the site watch tags every merge commit
+the release covered with an annotated git tag `merge/pr-N`, and posts the same facts as
+one comment on the Linear ticket **Merge log**. The tag is the source of truth; the ticket
+is where a person reads it. The eight facts, as `key: value` lines: when it merged, what
+changed (the PR title), the ticket, the PR, whether it touched the agents' rules, whether
+it touched the database layout (a migration), whether the site stayed up or was rolled
+back, the backup taken just before the deploy, and the exact command to undo it. A merge
+that undoes another says `undoes: #N`. `scripts/merge_log.py` writes it; a Linear failure
+fails that run loudly after the tag is pushed, so nothing is lost.
+
+The one command:
+
+    gh workflow run undo-merge.yml -f pr=N -f reason="what went wrong"
+
+The "Undo a merge" job (`.github/workflows/undo-merge.yml`, `scripts/undo_merge.py`)
+reverts that merge on the branch `undo/pr-N` and opens a PR `Undo #N: <title>` labelled
+`undo`. **The merger merges it with no reviewer once the tests are green, but only when the
+PR is a byte-identical clean revert** — the merger reverts the merge again itself and
+compares trees; a revert that needed a hand edit, has a second commit, or was opened by a
+person waits for `review-passed` like any PR. Every other stop stays: an undo that touches
+a rule file or the labelling guide waits for Chandler. The deploy then logs the undo as a
+normal merge.
+
+**It refuses a merge that added or changed a migration** unless started with
+`-f allow_migrations=true`: reverting code does not undo data. The refusal names the backup
+taken just before that deploy, which is what to restore first. Who may run it: Chandler, or
+an agent acting on a ticket that names the pull request; the undo PR's body records who
+started it and why. A revert that conflicts fails the job with the file names and changes
+nothing — the fix is a person's or a worker's, on a branch of their own.
+
 ### Pitfalls specific to this project
 
 - `ReAct` (agent pattern) and `React` (framework) differ only by case. The taxonomy
@@ -685,6 +718,10 @@ or a bad chart:
   near-miss dedup. State it plainly as the person's call, separate from the numbers.
 
 A clean run is one headline. Silence on failures is not cleanliness.
+
+What merged, when, and how to undo it is not something to reconstruct from memory: the
+Linear ticket **Merge log** has one comment per merge, and the `merge/pr-N` tags hold the
+same facts ("Undoing a merge" above). Point at it rather than retelling it.
 
 
 ### Deciding alone vs. stopping

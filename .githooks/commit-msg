@@ -24,9 +24,9 @@ if ! grep -qiE '^Agent: ' "$msg"; then
 		agent="unnamed-claude-session"
 	fi
 	if [ -n "$agent" ]; then
-		# Keep the trailer with the other trailers (Co-Authored-By etc.), after a blank line.
-		printf '%s' "$(cat "$msg")" > "$msg"
-		printf '\nAgent: %s\n' "$agent" >> "$msg"
+		# git places the trailer itself: with the other trailers (Co-Authored-By etc.), and
+		# after a blank line when the message is a bare subject.
+		git interpret-trailers --in-place --trailer "Agent: $agent" "$msg"
 	fi
 fi
 
