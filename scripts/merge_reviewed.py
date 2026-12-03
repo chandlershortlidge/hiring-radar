@@ -39,16 +39,22 @@ and merges. A failed check of any other name is still a no. Required checks need
 second look here: one that is running or failed makes GitHub say `blocked`, not `unstable`.
 
 One PR merges with no `review-passed` at all (HIR-597): an undo. The "Undo a merge" job
-(undo-merge.yml) opens a PR labelled `undo` that reverts one merge. It merges here without
-a reviewer only when the bot opened it (`github-actions[bot]`), it is one commit, and its
-tree is byte-for-byte the tree of a fresh `git revert -m 1` of the merge it names, made on
-the same base — computed here, in this job, never trusted from the PR. A revert that needed
-a hand edit, or that a person opened, waits for `review-passed` like any other PR. Every
+(undo-merge.yml) opens a PR labelled `undo`, titled `Undo #N`, on the branch `undo/pr-N`,
+that reverts one merge. It merges here without a reviewer only when it is one commit and
+its tree is byte-for-byte the tree of a fresh `git revert -m 1` of the merge it names, made
+on the same base — computed here, in this job, never trusted from the PR. A revert that
+needed a hand edit waits for `review-passed` like any other PR. Who opened it is not
+checked: the job opens it with Chandler's token, and a person may open the same PR by hand. Every
 other stop above still applies: an undo whose revert touches a rule file or the labelling
 guide still waits for Chandler.
 
 Removing `review-passed` or adding `needs-chandler` before then is how a person or an
-agent stops it. It never arms GitHub's auto-merge and never updates the branch: a merge
+agent stops it. And one switch stops every merge at once (HIR-608, AGENTS.md "Pausing the
+agents"): an open Linear issue titled exactly `AGENTS PAUSED`. Before deciding anything,
+this script asks Linear (`LINEAR_API_KEY` in the workflow's env) whether that issue is
+open; open, it merges nothing. Linear unreachable, or no key: the same — it does not merge,
+says why, and the next event retries. Chandler opens the issue to pause and closes it to
+resume; no repository setting, no PR. It never arms GitHub's auto-merge and never updates the branch: a merge
 or push made with the workflow's token starts no further workflows, so the checks on an
 updated branch would never run and the deploy after an auto-merge would never fire. It
 merges directly, then starts the CI workflow on main itself, which is what deploys.
@@ -62,11 +68,13 @@ only when a GitHub call failed. Standard library only.
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -104,17 +112,26 @@ SETTLE_RETRIES = 3
 # PR is left out too. A PR cannot borrow the name for a check of its own: that takes a
 # workflow file, and a PR that touches one never merges here.
 OWN_CHECK = "Merge if reviewed and green"
+# The pause switch (HIR-608): an open Linear issue with exactly this title, in this team.
+PAUSE_TITLE = "AGENTS PAUSED"
+TEAM_ID = "536d7e60-8726-44aa-9e3a-b273910d72d5"  # Hiring-radar
+LINEAR_URL = "https://api.linear.app/graphql"
 # How a finished check that is not in the way concludes.
 GREEN = ("success", "neutral", "skipped")
 
 
 def is_clean_undo(pr, clean_revert):
-    """Does this PR skip the reviewer as an undo (HIR-597)? Labelled `undo`, opened by the
-    bot, one commit, and `clean_revert` (its tree equals a fresh revert's; computed by the
-    job, see `_clean_revert`)."""
+    """Does this PR skip the reviewer as an undo (HIR-597)? Labelled `undo`, titled
+    `Undo #N`, on the branch `undo/pr-N`, one commit, and `clean_revert` (its tree equals a
+    fresh revert's; computed by the job, see `_clean_revert`). Who opened it is not a
+    condition: the "Undo a merge" job opens it with Chandler's token (a PR the workflow
+    token opens gets no checks GitHub will count — drill of 3 Dec 2026), and a person
+    could open the same PR by hand; the proof is the tree, which no one can fake."""
     labels = {lbl["name"] for lbl in pr.get("labels", [])}
+    m = UNDO_TITLE.match(pr.get("title") or "")
     return (UNDO in labels
-            and (pr.get("user") or {}).get("login") == BOT
+            and m is not None
+            and (pr.get("head") or {}).get("ref") == f"undo/pr-{m.group(1)}"
             and pr.get("commits", 1) == 1
             and bool(clean_revert))
 
@@ -157,6 +174,62 @@ def decide(pr, files, own_check_only=False, fixes_only=False, clean_revert=False
     if state != "clean":
         return False, f"GitHub says '{state}', not 'clean' (checks still running or failed, or the branch is behind)"
     return True, f"{how}, checks green, branch up to date, no rule files"
+
+
+def paused(issues):
+    """Is the pause switch on? True when any issue in `issues` (as Linear returns them:
+    `title` and `state.type`) is titled exactly PAUSE_TITLE and is not completed or
+    cancelled. A different title, or a closed issue of that title, does not pause."""
+    for issue in issues or ():
+        state = ((issue.get("state") or {}).get("type") or "").lower()
+        if issue.get("title") == PAUSE_TITLE and state not in ("completed", "canceled"):
+            return True
+    return False
+
+
+class Linear:
+    """The one Linear call the merger makes: the open issues with the pause title (the
+    `open_issue(title)` pattern of scripts/site_watch_ticket.py, standard library only)."""
+
+    def __init__(self, key, post=None):
+        self.key = key
+        self.post = post or self._post
+
+    def _post(self, payload):
+        req = urllib.request.Request(LINEAR_URL, data=json.dumps(payload).encode(),
+                                     headers={"content-type": "application/json", "authorization": self.key})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+
+    def q(self, query, **variables):
+        out = self.post({"query": query, "variables": variables})
+        if out.get("errors"):
+            raise RuntimeError(f"Linear: {out['errors']}")
+        return out["data"]
+
+    def open_issues(self, title):
+        d = self.q("""query($team: ID!, $title: String!) {
+            issues(first: 5, filter: {team: {id: {eq: $team}}, title: {eq: $title},
+                   state: {type: {nin: ["completed", "canceled"]}}}) { nodes { id identifier title state { type } } } }""",
+                   team=TEAM_ID, title=title)
+        return d["issues"]["nodes"]
+
+
+def _pause_state():
+    """(paused, why): whether the merger may decide anything at all (HIR-608). Paused when
+    the `AGENTS PAUSED` issue is open; also paused, with the reason, when Linear cannot be
+    asked — no key, or the call failed — so the next event retries rather than merging
+    blind."""
+    key = os.environ.get("LINEAR_API_KEY")
+    if not key:
+        return True, "LINEAR_API_KEY is not set, so the pause switch cannot be read"
+    try:
+        issues = Linear(key).open_issues(PAUSE_TITLE)
+    except Exception as e:  # noqa: BLE001 - any failure to read the switch means "do not merge"
+        return True, f"Linear could not be asked whether agents are paused ({e})"
+    if paused(issues):
+        return True, f"agents are paused ({PAUSE_TITLE} is open)"
+    return False, None
 
 
 def _gh(*args):
@@ -264,9 +337,9 @@ def _clean_revert(repo, pr):
 
 
 def _undo_candidate(pr):
-    """Worth computing the revert for: labelled `undo`, bot-opened, not already passed."""
+    """Worth computing the revert for: labelled `undo`, titled `Undo #N`, not already passed."""
     labels = {lbl["name"] for lbl in pr.get("labels", [])}
-    return UNDO in labels and PASSED not in labels and (pr.get("user") or {}).get("login") == BOT
+    return UNDO in labels and PASSED not in labels and UNDO_TITLE.match(pr.get("title") or "") is not None
 
 
 def _fixes_only_now():
@@ -276,6 +349,10 @@ def _fixes_only_now():
 
 
 def run(repo, n, sleep=time.sleep):
+    is_paused, why = _pause_state()
+    if is_paused:
+        print(f"{why}; not merging PR #{n}.")
+        return False
     frozen = _fixes_only_now()
     pr = _pr(repo, n, sleep)
     files = _files(repo, n)

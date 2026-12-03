@@ -642,12 +642,21 @@ gate an agent cannot edit through a PR.
 (HIR-597, DECISIONS 2026-12-03). After each deploy the site watch tags every merge commit
 the release covered with an annotated git tag `merge/pr-N`, and posts the same facts as
 one comment on the Linear ticket **Merge log**. The tag is the source of truth; the ticket
-is where a person reads it. The eight facts, as `key: value` lines: when it merged, what
+is where a person reads it. The nine facts, as `key: value` lines: when it merged, what
 changed (the PR title), the ticket, the PR, whether it touched the agents' rules, whether
 it touched the database layout (a migration), whether the site stayed up or was rolled
-back, the backup taken just before the deploy, and the exact command to undo it. A merge
+back, the backup taken just before the deploy, the exact command to undo it, and whether
+it touched what the model is spent on (`spend`: the extractor and its prompt, the
+pipeline, the skill list, the feed list, a prompt or threshold under `evals/`). A merge
 that undoes another says `undoes: #N`. `scripts/merge_log.py` writes it; a Linear failure
 fails that run loudly after the tag is pushed, so nothing is lost.
+
+**A risky merge reaches Chandler the same day** (HIR-608, DECISIONS 2026-12-03). When
+`rules`, `migration` or `spend` is yes, the same script also comments on the Linear
+ticket **Risky merges** — assigned to him, urgent, created once if missing — with the
+facts, one plain sentence per flag saying what kind of risk it is, and the undo command.
+It is a notice, not a stop: the merge is live, nothing waits for him. Ordinary merges stay
+in the merge log only. A failed alert fails the run loudly, like a failed log line.
 
 The one command:
 
@@ -657,8 +666,11 @@ The "Undo a merge" job (`.github/workflows/undo-merge.yml`, `scripts/undo_merge.
 reverts that merge on the branch `undo/pr-N` and opens a PR `Undo #N: <title>` labelled
 `undo`. **The merger merges it with no reviewer once the tests are green, but only when the
 PR is a byte-identical clean revert** — the merger reverts the merge again itself and
-compares trees; a revert that needed a hand edit, has a second commit, or was opened by a
-person waits for `review-passed` like any PR. Every other stop stays: an undo that touches
+compares trees; a revert that needed a hand edit or has a second commit waits for
+`review-passed` like any PR. The job pushes and opens the PR with Chandler's own token (the
+repository secret `UNDO_PR_TOKEN`, expires 3 Dec 2027): a PR opened with the workflow's
+built-in token gets no events and no checks GitHub counts, so it can never merge (drill of
+3 Dec 2026). Who opened the undo PR is therefore not a condition; the tree is. Every other stop stays: an undo that touches
 a rule file or the labelling guide waits for Chandler. The deploy then logs the undo as a
 normal merge.
 
@@ -668,6 +680,27 @@ taken just before that deploy, which is what to restore first. Who may run it: C
 an agent acting on a ticket that names the pull request; the undo PR's body records who
 started it and why. A revert that conflicts fails the job with the file names and changes
 nothing — the fix is a person's or a worker's, on a branch of their own.
+
+### Pausing the agents
+
+**An open Linear issue titled exactly `AGENTS PAUSED` stops every unattended agent**
+(HIR-608, DECISIONS 2026-12-03). Chandler opens it, from his phone if he likes, to pause
+everything, and closes it (Done or Cancelled) to resume. No repository setting, no secret,
+no PR: agent sessions cannot read GitHub's repository variables through their connection,
+so the switch lives where every agent already looks.
+
+While it is open:
+
+- the **lead agent** and the **orchestrator** check for it as their very first step and
+  stop with the one line "Agents are paused (AGENTS PAUSED is open); nothing started" —
+  the lead agent still writes that line to its log ticket;
+- the **merger** (`scripts/merge_reviewed.py`, run by GitHub) merges nothing, whatever a
+  pull request's labels say, and prints why. It reads the switch through `LINEAR_API_KEY`;
+  if Linear cannot be asked, that is also a no, and the next event retries.
+
+What does not stop, because it changes nothing on main: the scheduled scans, the site
+watch, the uptime check and the daily audits. A worker or reviewer already running when
+the issue is opened finishes its own step; the merger is what keeps its result off main.
 
 ### Pitfalls specific to this project
 

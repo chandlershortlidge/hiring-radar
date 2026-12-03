@@ -93,9 +93,10 @@ describe("compare mode filters the job list to the compared cities (HIR-196)", (
 });
 
 describe("the job family filter (HIR-186)", () => {
-  it("offers the six families the server accepts, in button order", () => {
-    expect(FAMILIES).toEqual(["ai-engineer", "ml-engineer", "data-scientist", "ml-platform", "research",
-      "forward-deployed-engineer"]);
+  // Most open jobs first (Chandler, 3 Dec); "All jobs" is the picker's last option.
+  it("offers the six families the server accepts, busiest first", () => {
+    expect(FAMILIES).toEqual(["ai-engineer", "ml-engineer", "research", "forward-deployed-engineer",
+      "data-scientist", "ml-platform"]);
   });
 
   it("has a readable label for every family", () => {

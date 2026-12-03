@@ -61,9 +61,8 @@ describe("the skill chart's scale", () => {
     const beside = besideJobsBlock(css);
     expect(beside).not.toBeNull();
     expect(beside.body).toMatch(HIDE_BESIDE_JOBS);
-    // the rule sits with the two columns: below that width the page is one column again
-    expect(beside.body).toMatch(/\.main\.split > \.lead\s*\{[^}]*position:\s*sticky/);
-    expect(css).toMatch(/@media \(max-width: 1099px\)\s*\{\s*\.main\.split\s*\{\s*grid-template-columns:\s*minmax\(0, 1fr\);\s*\}\s*\}/);
+    // HIR-604: the chart has the page's width above the jobs now, and this rule stays only
+    // until HIR-605 replaces the chart, so the chart looks exactly as it did meanwhile.
   });
 
   it("hides markers at those two widths only, and none of the compare chart's", () => {

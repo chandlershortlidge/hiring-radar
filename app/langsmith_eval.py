@@ -3,7 +3,8 @@
 Does: mirror the dev-split Goldens into a LangSmith dataset, open an experiment named
 after the `extractor_version` so taxonomy versions sit side by side, send one trace per
 Golden per repeat (the model call and the taxonomy-mapping step as children), and attach
-the per-Golden scores as feedback and the whole-run scores to the experiment.
+the per-Golden scores as feedback and the whole-run scores to the experiment. With
+--extras-judge, each judge call is a child of that Golden's first-repeat trace (HIR-162).
 
 Does NOT: decide anything. The committed `evals/results/` directory stays the eval gate
 (AGENTS.md "The eval gate"); LangSmith is the view onto it. Not used by the daily poll,
@@ -14,6 +15,10 @@ Invariants:
     exactly as before. No test sends anything to LangSmith.
   - Only the dev split is ever uploaded. A Golden from another split raises before
     anything is sent, rather than leaking held-out text (AGENTS.md: never tune on held-out).
+  - The extras judge never opens a trace of its own: LangSmith bills per trace (a root
+    run and everything under it), so a child costs nothing against the monthly
+    allowance. A Golden with no first-repeat trace gets its judge call untraced, never a
+    new root. See decisions/2026-12-03-hir-162-extras-judge-inside-the-golden-trace.md.
   - A LangSmith failure never fails the eval. Every call goes through `_safe`, which warns
     on stderr and carries on: the gate cannot depend on a third party being reachable.
 """
@@ -194,6 +199,9 @@ class Experiment:
         self.client = client
         self.project = project
         self.examples = examples
+        # golden_id -> the run tree of that Golden's first-repeat trace. The extras judge
+        # works on run 1 only, so that is where its verdicts belong.
+        self._first: dict = {}
 
     @property
     def name(self) -> str:
@@ -227,11 +235,31 @@ class Experiment:
                 reference_example_id=self.examples.get(golden["id"]),
                 metadata={"golden_id": golden["id"]},
             ) as run_tree:
+                self._first.setdefault(golden["id"], run_tree)
                 span = Span(self.client, run_tree, getattr(self.project, "id", None))
                 yield span
         finally:
             if span is not None:
                 span.flush()
+
+    def judged(self, golden_id: str, inputs: dict, call):
+        """Run `call()` (one extras-judge call) and log it as a child of the Golden's
+        first-repeat trace, its verdicts as outputs. Returns what `call()` returned.
+
+        The child is created explicitly rather than through a wrapped client, so the judge
+        can never start a root run of its own: with no first-repeat trace it simply runs
+        untraced. A LangSmith failure only loses the span, never the verdicts.
+        """
+        parent = self._first.get(golden_id)
+        child = None
+        if parent is not None:
+            child = _safe("judge span", parent.create_child, "extras_judge",
+                          run_type="chain", inputs=inputs)
+        verdicts = call()
+        if child is not None:
+            _safe("judge span", child.end, outputs={"verdicts": [vars(v) for v in verdicts]})
+            _safe("judge span", child.post)
+        return verdicts
 
     def finish(self, meta: dict, aggregate: dict, run_summaries: list[dict]) -> None:
         """Close the experiment and attach the whole-run scores to it.
