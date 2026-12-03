@@ -354,6 +354,9 @@ describe("a city page's layout", () => {
     expect(phone).toContain(".jobs-body.has-open .pane { display: flex; }");
     expect(phone).toContain(".jobs-body.has-open .list { display: none; }");
     expect(phone).toContain(".jobs-body .pane { display: none;");
+    // the way back to the list exists only where the pane replaced it
+    expect(css).toMatch(/\.pane-back \{ display: none;/);
+    expect(phone).toContain(".pane-back { display: inline-flex; }");
   });
 
   it("moves What's rising out of the column that stays in view, to under the jobs", () => {

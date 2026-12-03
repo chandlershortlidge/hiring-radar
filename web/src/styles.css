@@ -311,7 +311,8 @@ select.sel { padding-right: 28px; }
 .jobs-body { display: grid; grid-template-columns: 400px minmax(0, 1fr); align-items: start; }
 .jobs-body .list { min-width: 0; border-right: 1px solid var(--cp-line); }
 .pane { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; min-width: 0; padding: 20px 24px; display: flex; flex-direction: column; background: var(--cp-surface); border-radius: 0 0 8px 0; }
-.pane-back { align-self: flex-start; margin-bottom: 8px; padding: 0; }
+/* the way back to the list is only for a phone, where the pane replaces the list */
+.pane-back { display: none; align-self: flex-start; margin-bottom: 8px; padding: 0; }
 /* A row is four fixed slots (spec §2), the same height on every row: the title and the
    company stay on one line each, a missing value is named, and the city is not shown. */
 .row { display: grid; grid-template-rows: auto auto auto auto; row-gap: 5px; padding: 12px 16px; border-bottom: 1px solid var(--cp-line); cursor: pointer; }
@@ -610,6 +611,7 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .jobs-body .pane { display: none; position: static; max-height: none; padding: 16px; border-radius: 0 0 8px 8px; }
   .jobs-body.has-open .pane { display: flex; }
   .jobs-body.has-open .list { display: none; }
+  .pane-back { display: inline-flex; }
   .pane-head { gap: 12px; }
   .pane-title h2 { font-size: 20px; }
   .page .detail { padding: 16px; }
