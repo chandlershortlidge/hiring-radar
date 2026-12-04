@@ -38,7 +38,23 @@ OUTCOMES = {
 }
 
 
-def outcome(mode: str, rc: int) -> str:
+# The workflow's code for a server step that was stopped before the script ended (timed
+# out or cancelled), so it recorded no exit code of its own (HIR-619).
+UNFINISHED = "unfinished"
+
+
+def unfinished(minutes: int | None) -> str:
+    after = f" after {minutes} minute{'' if minutes == 1 else 's'}" if minutes is not None else ""
+    return (f"Did not finish: the run was stopped{after} before the script ended. In a dry run "
+            "nothing on the site changed. In an apply run the live database may be partly "
+            "changed: check the job counts, or restore from the backup this run took (its time "
+            "is in the output).")
+
+
+def outcome(mode: str, rc, minutes: int | None = None) -> str:
+    if rc == UNFINISHED:
+        return unfinished(minutes)
+    rc = int(rc)
     if rc == 0:
         if mode == "apply":
             return "Applied to the live site, after a fresh backup. Job counts before and after are below."
@@ -50,13 +66,22 @@ def outcome(mode: str, rc: int) -> str:
             "shows the apply step started; see the run log.")
 
 
-def comment(script: str, mode: str, rc: int, output: str, run_url: str) -> str:
+def rc_arg(value: str):
+    if value == UNFINISHED:
+        return value
+    try:
+        return int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not an exit code or '{UNFINISHED}': {value!r}")
+
+
+def comment(script: str, mode: str, rc, output: str, run_url: str, minutes: int | None = None) -> str:
     lines = output.rstrip("\n").splitlines()
     if len(lines) > MAX_LINES:
         lines = [f"... ({len(lines) - MAX_LINES} earlier lines cut; the run log has them all)"] + lines[-MAX_LINES:]
     title = "dry run" if mode == "dry" else "apply"
     return (f"**Repair run ({title}): `scripts/{script}`**\n\n"
-            f"{outcome(mode, rc)}\n\n[Run log]({run_url})\n\n"
+            f"{outcome(mode, rc, minutes)}\n\n[Run log]({run_url})\n\n"
             "+++ Output\n\n```\n" + "\n".join(lines) + "\n```\n\n+++")
 
 
@@ -88,13 +113,16 @@ def main(argv=None, linear=None) -> int:
     ap.add_argument("--ticket", required=True)
     ap.add_argument("--script", required=True)
     ap.add_argument("--mode", choices=["dry", "apply"], required=True)
-    ap.add_argument("--rc", type=int, required=True)
+    ap.add_argument("--rc", type=rc_arg, required=True,
+                    help=f"the exit code, or '{UNFINISHED}' when the server step was stopped")
+    ap.add_argument("--minutes", default="", help="how long the server step ran (may be empty)")
     ap.add_argument("--output", required=True, help="file holding the run's output")
     ap.add_argument("--run-url", required=True)
     args = ap.parse_args(argv)
+    minutes = int(args.minutes) if args.minutes.strip().isdigit() else None
     out = Path(args.output)
     text = out.read_text(encoding="utf-8", errors="replace") if out.is_file() else "(no output)"
-    body = comment(args.script, args.mode, args.rc, text, args.run_url)
+    body = comment(args.script, args.mode, args.rc, text, args.run_url, minutes)
     if linear is None:
         key = os.environ.get("LINEAR_API_KEY")
         if not key:
@@ -103,7 +131,7 @@ def main(argv=None, linear=None) -> int:
             return 2
         linear = Linear(key)
     linear.comment(args.ticket, body)
-    print(f"posted on {args.ticket}: {outcome(args.mode, args.rc)}")
+    print(f"posted on {args.ticket}: {outcome(args.mode, args.rc, minutes)}")
     return 0
 
 
