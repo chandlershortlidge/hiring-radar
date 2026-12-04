@@ -58,6 +58,13 @@ PATH = "/mcp"
 # MCP Registry entry state (app/discovery.py, HIR-480). Raise it with a change to the tools,
 # then publish the registry entry again (deploy/README.md).
 VERSION = "1.2.0"
+# What a person sees when they connect it (HIR-584): the name is always "Hiring Radar".
+# `NAME` is the server's technical id, which clients and the site watch match on; it stays.
+NAME = "hiring-radar"
+TITLE = "Hiring Radar"
+# At most 100 characters: the MCP Registry refuses a longer description.
+DESCRIPTION = "Read-only AI/ML job-market data: which skills job postings ask for, by city, seniority and role."
+WEBSITE = "https://hiringradar.app"
 
 # Every tool is read-only and only reads our own database.
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
@@ -172,7 +179,8 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
     list, read only by rising_skills) likewise, defaulting to the recorded dates; `limits`
     (the output checks' size limits) likewise, defaulting to config/mcp_output.json. Every
     tool call is written to the usage log in the same database (HIR-448)."""
-    server = LoggedServer("hiring-radar", instructions=INSTRUCTIONS, version=VERSION,
+    server = LoggedServer(NAME, title=TITLE, description=DESCRIPTION, website_url=WEBSITE,
+                          instructions=INSTRUCTIONS, version=VERSION,
                           usage_db=db_path, now=now)
     added = load_added() if skill_added is None else skill_added
     sizes = mcp_output.load_limits() if limits is None else limits
