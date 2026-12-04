@@ -369,7 +369,8 @@ export default function App() {
 
       {/* The chart is on Skill demand and Compare; on Jobs a line beside the list's count
           stands in its place (HIR-605, HIR-627). */}
-      {market.view === "home" ? null : <main className={`main${onMarket ? " market" : ""}`}>
+      {/* On Jobs the list hangs straight off the tabs row, one block with it (HIR-644). */}
+      {market.view === "home" ? null : <main className={`main${onMarket ? " market" : ""}${cityJobs ? " joined" : ""}`}>
         {cityJobs && <h1 className="sr">{chartHeading}</h1>}
 
         {onMarket && <>
