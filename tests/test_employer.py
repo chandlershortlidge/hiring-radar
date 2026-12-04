@@ -144,10 +144,17 @@ def test_the_employer_reader_never_picks_a_place_a_skill_a_board_or_page_navigat
     assert employer.employer_of(company, text, url) == want
 
 
-def test_a_vendor_that_is_also_a_skill_can_still_be_the_employer():
-    # Databricks and Snowflake are on the skill list and are employers too.
-    assert employer.employer_of("The Briefed", "Databricks is hiring a Solutions Engineer.") == "Databricks"
-    assert employer.employer_of("The Briefed", "About Snowflake\nSnowflake is a data cloud.") == "Snowflake"
+@pytest.mark.parametrize("name", [
+    "Databricks", "Snowflake", "Weights & Biases", "Pinecone", "Qdrant", "Chroma", "Hugging Face",
+])
+def test_a_vendor_that_is_also_a_skill_can_still_be_the_employer(name):
+    # These are on the skill list and are employers too (review of PR #399).
+    assert employer.employer_of("The Briefed", f"{name} is hiring a Solutions Engineer.") == name
+
+
+def test_gemini_and_remote_are_never_read_as_the_employer_of_a_repost():
+    # Far more often a model and a work mode than the employer (decided in PR #399).
+    assert employer.employer_of("Jobot", "Gemini is a plus. Remote is possible.") == "via Jobot"
 
 
 def test_one_feed_slug_gets_one_spelling():

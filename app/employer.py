@@ -125,11 +125,16 @@ _PLACE_WORDS = frozenset((
     "germany deutschland europe emea dach uk unitedkingdom england usa us unitedstates america "
     "northamerica netherlands france spain italy switzerland austria ireland poland remote"
 ).split())
-_VENDOR_SKILLS = frozenset((
-    "anthropic openai databricks snowflake mongodb temporal grafana weaviate langchain n8n "
-    "zapier docker tableau dagster prefect cursor livekit langfuse weightsandbiases "
-    "huggingface crewai llamaindex redis elastic gitlab github"
-).split())
+# Written as their names and keyed through company_key, so "Weights & Biases" matches
+# however a posting spells it. "Gemini" and "Remote" stay blocked on purpose: in postings
+# they are far more often a model and a work mode ("Gemini is a plus", "Remote is
+# possible") than the employer of a repost.
+_VENDOR_SKILLS = frozenset(dedup.company_key(n) for n in (
+    "Anthropic", "OpenAI", "Databricks", "Snowflake", "MongoDB", "Temporal", "Grafana",
+    "Weaviate", "LangChain", "n8n", "Zapier", "Docker", "Tableau", "Dagster", "Prefect",
+    "Cursor", "LiveKit", "Langfuse", "Weights & Biases", "Hugging Face", "CrewAI",
+    "LlamaIndex", "Redis", "Elastic", "GitLab", "GitHub", "Pinecone", "Qdrant", "Chroma",
+))
 _TAXONOMY = Path(__file__).resolve().parent.parent / "taxonomy" / "skills.json"
 
 
