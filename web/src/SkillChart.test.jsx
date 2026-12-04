@@ -34,6 +34,8 @@ function mediaBlock(sheet, query) {
 const phoneBlock = (sheet) => mediaBlock(sheet, "max-width: 720px");
 
 const HIDE = /\.bars-head \.axis span:nth-child\(even\)\s*\{\s*display:\s*none;?\s*\}/;
+const narrowBlock = (sheet) => mediaBlock(sheet, "max-width: 380px");
+const HIDE_MIDDLE = /\.bars-head \.axis span:nth-child\(3\)\s*\{\s*display:\s*none;?\s*\}/;
 
 describe("the skill chart's scale", () => {
   it("still writes five markers, the last one saying what the scale measures", () => {
@@ -52,14 +54,25 @@ describe("the skill chart's scale", () => {
     expect(phone.body).toMatch(HIDE);
   });
 
+  // HIR-282: below about 380px the middle marker still touched "…% of jobs" (360px) or ran
+  // into it (320px), so there the middle one goes too: the start and the end are left.
+  it("hides the middle marker on the narrowest phones, so the start and the end are left", () => {
+    const narrow = narrowBlock(css);
+    expect(narrow).not.toBeNull();
+    expect(narrow.body).toMatch(HIDE_MIDDLE);
+  });
+
   it("hides markers at phone width only, and none of the compare chart's", () => {
     const phone = phoneBlock(css);
-    const rest = css.slice(0, phone.start) + css.slice(phone.end);
+    const narrow = narrowBlock(css);
+    const [a, b] = [phone, narrow].sort((x, y) => x.start - y.start);
+    const rest = css.slice(0, a.start) + css.slice(a.end, b.start) + css.slice(b.end);
     expect(rest).not.toMatch(/\.axis span[^{]*\{[^}]*display:\s*none/);
     // every rule in the sheet that hides a scale marker names the skill chart's head row
     const hiders = css.match(/[^{}]*\.axis span[^{]*\{[^}]*display:\s*none[^}]*\}/g) || [];
-    expect(hiders).toHaveLength(1);
+    expect(hiders).toHaveLength(2);
     expect(hiders[0]).toMatch(HIDE);
+    expect(hiders[1]).toMatch(HIDE_MIDDLE);
   });
 });
 
