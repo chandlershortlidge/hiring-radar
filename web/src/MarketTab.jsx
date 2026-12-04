@@ -1,5 +1,5 @@
-// The city page's tabs, the one-line strip on Jobs, and the pieces of the Market tab
-// around the chart (HIR-605, docs/city-page-ux-spec.md §0 and §9).
+// The city page's tabs, the skills line above the job list, and the pieces of the Skill
+// demand tab around the chart (HIR-605, HIR-627, docs/city-page-ux-spec.md §0 and §9).
 //
 // Everything is counted in the browser from rows the page already loaded, so the numbers
 // follow the filters. A skill counts as "in the profile" by the test the chart's bars use.
@@ -9,7 +9,7 @@ import { pctInt } from "./format.js";
 import { X } from "./icons.jsx";
 
 export const FIT_TOP = 15;     // the "top 15 skills"
-export const STRIP_GAPS = 2;   // gaps the strip names
+export const FIT_TAGS = 3;     // missing skills the line above the job list names
 export const PANEL_GAPS = 5;   // gaps the Market tab's panel lists
 
 // `skills` are the chart's rows, most asked for first; `total` is the job count behind them.
@@ -34,13 +34,18 @@ const plainClick = (go) => (e) => {
 };
 
 // `tabs` is [{ key, label, href, go }]. They are links, so one can be opened in a new window.
-export function Tabs({ tabs, active }) {
+// `toolsRef`, on the Jobs tab, receives the empty box on the right of the tabs that the job
+// list fills with its search box and Saved button (HIR-627: one row, not two).
+export function Tabs({ tabs, active, toolsRef = null }) {
   return (
     <nav className="tabs" aria-label="Views"><div className="tabs-in">
-      {tabs.map((t) => (
-        <a key={t.key} href={t.href} aria-current={t.key === active ? "page" : undefined}
-          onClick={plainClick(() => { if (t.key !== active) t.go(); })}>{t.label}</a>
-      ))}
+      <div className="tabs-list">
+        {tabs.map((t) => (
+          <a key={t.key} href={t.href} aria-current={t.key === active ? "page" : undefined}
+            onClick={plainClick(() => { if (t.key !== active) t.go(); })}>{t.label}</a>
+        ))}
+      </div>
+      {toolsRef && <div className="tabs-tools" ref={toolsRef} />}
     </div></nav>
   );
 }
@@ -55,26 +60,29 @@ function SkillChips({ ids, names, onRemove, joiner = null }) {
   ));
 }
 
-// The line that stands on Jobs where the chart was.
-export function Strip({ place, profile, data, requirement, selected, names, onRemove, href, onExplore }) {
-  const explore = <a className="strip-go" href={href} onClick={plainClick(onExplore)}>Explore the market →</a>;
+// The quiet line on the right of the job list's count and sort (HIR-627; it replaced the
+// plum strip and its "Explore the market" link). Selected skills show as removable chips;
+// otherwise how the profile covers the place's top skills, with the most-asked missing ones
+// as small tags, names only. No profile: a link to add one. Nothing while the numbers load.
+export function FitLine({ place, profile, data, requirement, selected, names, onRemove, onOpenProfile }) {
   if (selected.length) {
     return (
-      <div className="strip"><span>Showing jobs {listVerb(requirement)}</span>{" "}
-        <SkillChips ids={selected} names={names} onRemove={onRemove} joiner="+" />{explore}
-      </div>
+      <span className="fit-line"><span>Showing jobs {listVerb(requirement)}</span>{" "}
+        <SkillChips ids={selected} names={names} onRemove={onRemove} joiner="+" />
+      </span>
     );
   }
-  const f = hasSkills(profile) && data?.total ? cityFit(profile, data.skills, data.total) : null;
-  const gaps = f ? f.topGaps.slice(0, STRIP_GAPS) : [];
+  if (!hasSkills(profile)) {
+    return <span className="fit-line"><button type="button" className="link-btn" onClick={onOpenProfile}>Add a profile to see how you match</button></span>;
+  }
+  if (!data?.total) return null;
+  const f = cityFit(profile, data.skills, data.total);
+  const tags = f.topGaps.slice(0, FIT_TAGS);
   return (
-    <div className="strip">
-      <span>
-        {f ? `You have ${f.have} of the top ${f.of} skills in ${place}.` : `See which skills employers in ${place} ask for most.`}
-        {gaps.length > 0 && ` Most-asked you lack: ${gaps.map((g) => `${g.name} (${g.pct}%)`).join(", ")}`}
-      </span>
-      <span aria-hidden="true">·</span>{explore}
-    </div>
+    <span className="fit-line">
+      <span>{`You have ${f.have} of ${place ? `${place}'s` : "the"} top ${f.of} skills`}{tags.length > 0 && " · missing"}</span>
+      {tags.map((g) => <span key={g.id} className="fit-tag">{g.name}</span>)}
+    </span>
   );
 }
 

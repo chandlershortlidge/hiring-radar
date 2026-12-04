@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import App from "./App.jsx";
 import FilterPills, { germanLabel, seniorityLabel } from "./FilterPills.jsx";
 import { HeroChart, Tagline, heroFacts, heroPlace, heroRoles } from "./HomeHero.jsx";
-import { CLAUDE_INSTALL_URL, ConnectPill, ConnectStrip, PROVIDER_DOCS } from "./ConnectClaude.jsx";
+import { CLAUDE_INSTALL_URL, ConnectPill, PROVIDER_DOCS } from "./ConnectClaude.jsx";
 import { matchBand } from "./profile.js";
 import { ALL_GERMANY, PLACES, placeBySlug } from "./format.js";
 
@@ -207,16 +207,18 @@ describe("the chart's filters as pills", () => {
 });
 
 describe("Connect Claude", () => {
-  it("is in the header of every page and on top of a city's jobs, but not on a comparison's or the home page", () => {
-    for (const path of ["/", "/berlin", "/compare/berlin+munich"]) expect(firstPaint(path)).toContain('class="pill connect"');
-    expect(firstPaint("/berlin")).toMatch(/<section class="card jobs"[^>]*><aside class="mcp"/);
-    expect(firstPaint("/compare/berlin+munich")).not.toContain('class="mcp"');
+  // HIR-627: the header pill is the one way in; the plum banner over a city's jobs is gone.
+  it("is in the header of every page, and no banner sits on top of any job list", () => {
+    for (const path of ["/", "/berlin", "/compare/berlin+munich"]) {
+      expect(firstPaint(path)).toContain('class="pill connect"');
+      expect(firstPaint(path)).not.toContain("Connect your AI assistant");
+    }
   });
 
-  // HIR-339: the connection is live, so both are links to the connect page.
-  it("leads from the pill and the strip to the connect page, with no 'not available' left", () => {
-    const html = renderToStaticMarkup(<><ConnectPill /><ConnectStrip /></>);
-    expect(html.match(/<a [^>]*href="\/connect"/g)).toHaveLength(2);
+  // HIR-339: the connection is live, so the pill is a link to the connect page.
+  it("leads from the pill to the connect page, with no 'not available' left", () => {
+    const html = renderToStaticMarkup(<ConnectPill />);
+    expect(html.match(/<a [^>]*href="\/connect"/g)).toHaveLength(1);
     expect(html).not.toMatch(/not available|soon/i);
   });
 
@@ -280,8 +282,8 @@ describe("Connect Claude", () => {
     expect(named).toEqual([]);
   });
 
-  it("names no single assistant on the pill or the strip", () => {
-    const html = renderToStaticMarkup(<><ConnectPill /><ConnectStrip /></>);
+  it("names no single assistant on the pill", () => {
+    const html = renderToStaticMarkup(<ConnectPill />);
     expect(html).toContain(">Connect MCP</a>");
     expect(html).not.toContain("Claude");
   });
