@@ -163,6 +163,36 @@ def test_one_feed_slug_gets_one_spelling():
     assert employer.employer_of("scaleai", "Scale AI builds data for frontier models.") == "Scale AI"
 
 
+# --- "Confidential" is no employer (HIR-601) ----------------------------------------------
+
+@pytest.mark.parametrize("company", ["Confidential", "confidential", "CONFIDENTIAL", "Vertraulich",
+                                     "Undisclosed", "Confidential Company"])
+def test_3076_a_confidential_name_with_no_client_named_is_unnamed_client(company):
+    assert employer.employer_of(company, "Für unseren Kunden suchen wir einen KI-Entwickler.") == "Unnamed client"
+
+
+def test_2143_a_confidential_name_takes_the_employer_its_posting_names():
+    text = "Avanti is hiring a Machine Learning Engineer. Join Avanti and build credit models."
+    assert employer.employer_of("Confidential", text) == "Avanti"
+
+
+def test_an_unnamed_client_mark_is_read_again_so_a_later_run_can_still_find_the_employer():
+    assert employer.employer_of("Unnamed client", "Nothing named here.") == "Unnamed client"
+    assert employer.employer_of("Unnamed client", "Avanti is hiring an ML Engineer.") == "Avanti"
+
+
+def test_a_company_with_confidential_in_a_longer_name_is_left_alone():
+    assert employer.employer_of("Confidential Computing Consortium", "jd") == "Confidential Computing Consortium"
+
+
+@pytest.mark.parametrize("company", ["eFinancialCareers", "FDE Times", "Talent.com", "Jobster",
+                                     "ContentBuffer", "Sptix AI LLP",
+                                     "Venturefizz Product Management Community"])
+def test_the_boards_of_the_2026_12_04_audit_are_never_shown_as_the_employer(company):
+    # HIR-600: 2263/1762/1607/1188, 1520/1495/1491, 2012, 2621, 1042, 1742, 1709.
+    assert employer.employer_of(company, "We are hiring.") == f"via {company}"
+
+
 @pytest.mark.parametrize("name", ["CompanyCam", "ContactOut", "EmployerOne", "AboutYou", "Agno", "Make",
                                   "AboutYou GmbH", "CompanyCam Inc", "FastCompany"])
 def test_real_names_that_start_like_page_navigation_or_a_skill_are_kept(name):

@@ -87,3 +87,25 @@ def test_board_slugs_and_second_names_become_one_spelling(conn):
     script.apply(conn, script.renames(conn), commit=True)
     assert {n: _company(conn, j) for n, j in jobs.items()} == {
         "archer56": "Archer", "axon": "Axon", "OpenAI, Inc.": "OpenAI", "DoorDash High Volume": "DoorDash"}
+
+
+# --- "Confidential" is no employer (HIR-601) ----------------------------------------------
+
+def test_3076_confidential_with_no_client_named_becomes_unnamed_client_and_a_second_run_finds_nothing(conn):
+    job = _add(conn, "Confidential", "Für unseren Kunden suchen wir einen KI-Entwickler (m/w/d).")
+    script.apply(conn, script.renames(conn), commit=True)
+    assert _company(conn, job) == "Unnamed client"
+    assert script.renames(conn) == []
+
+
+def test_2143_confidential_whose_posting_names_avanti_is_stored_as_avanti(conn):
+    job = _add(conn, "Confidential", "About Avanti\nAvanti is hiring an ML Engineer to build our models.")
+    script.apply(conn, script.renames(conn), commit=True)
+    assert _company(conn, job) == "Avanti"
+
+
+def test_1549_lower_case_confidential_and_1613_are_renamed_too(conn):
+    lower = _add(conn, "confidential", "We are a fast-growing scale-up.")
+    upper = _add(conn, "Confidential", "We are a fast-growing scale-up.")
+    script.apply(conn, script.renames(conn), commit=True)
+    assert (_company(conn, lower), _company(conn, upper)) == ("Unnamed client", "Unnamed client")
