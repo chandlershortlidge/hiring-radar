@@ -81,6 +81,10 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--butt
 /* the tabs under the query (HIR-605); on Jobs the list's search box and Saved sit on the
    right of the same row, and the list's head under it is the second and last row (HIR-627) */
 .tabs { background: var(--paper); border-bottom: 1px solid var(--cp-line); }
+/* on Jobs the list starts right under the tabs: no strip of page between them, and the
+   tabs' line is the only one where they meet (HIR-644) */
+.main.joined { padding-top: 0; }
+.main.joined > .card.jobs { border-top: 0; border-radius: 0 0 8px 8px; }
 .tabs-in { max-width: 1200px; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; gap: 8px 24px; }
 .tabs-list { display: flex; gap: 24px; min-width: 0; overflow-x: auto; }
 .tabs-tools { margin-left: auto; }

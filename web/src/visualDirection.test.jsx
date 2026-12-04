@@ -318,6 +318,20 @@ describe("a city page's layout", () => {
     expect(phone).toContain(".pane-back { display: inline-flex; }");
   });
 
+  // HIR-644: on Jobs the list is joined to the tabs row, one hairline between them and no
+  // page showing through; Skill demand and Compare open with other things and keep the gap.
+  it("joins the job list to the tabs row on the Jobs tab only", () => {
+    const [jobs, market, compare] = ["/berlin", "/berlin/market", "/compare/berlin+munich"].map(firstPaint);
+    expect(jobs).toContain('<main class="main joined">');
+    expect(market).not.toContain(" joined");
+    expect(compare).not.toContain(" joined");
+    expect(css).toContain(".main.joined { padding-top: 0; }");
+    expect(css).toContain(".main.joined > .card.jobs { border-top: 0; border-radius: 0 0 8px 8px; }");
+    // nothing on a phone puts the gap or the top line back
+    const phone = css.slice(css.lastIndexOf("@media (max-width: 720px) {"));
+    expect(phone).not.toMatch(/\.main[^{]*\{[^}]*padding-top/);
+  });
+
   it("puts What's rising under the jobs, and only on the Jobs tab", () => {
     const html = firstPaint("/berlin");
     expect(html.indexOf('<div class="below">')).toBeGreaterThan(html.indexOf('<section class="card jobs"'));
