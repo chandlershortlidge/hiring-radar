@@ -117,8 +117,21 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       .then((r) => setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })));
   const left = byMatch ? Math.min(ordered.length, page.total) - rows.length : page.total - rows.length;
 
-  // The job in the pane: the address, else the last click, else the first row.
-  const shownId = openId ?? (rows.some((j) => j.id === picked) ? picked : rows[0]?.id ?? null);
+  // A sort or filter change moves the pane to the first job of the new list (HIR-625): the
+  // last click is forgotten and the address drops the job it named. City, family and
+  // compare mode are left out of the key: the address owns those, and a new address brings
+  // its own job (or none), so landing on /berlin/jobs/42 keeps job 42.
+  const { cities: _c, compare: _m, families: _f, ...own } = filters;
+  const viewKey = JSON.stringify([own, sort, savedOn]);
+  const lastView = useRef(viewKey);
+  useEffect(() => {
+    if (lastView.current === viewKey) return;
+    lastView.current = viewKey;
+    setPicked(null);
+    if (openId) onClose?.();
+  }, [viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const shownId = paneJobId(rows, openId, picked);
   const shownJob = rows.find((j) => j.id === shownId) || null;
   const open = (id) => { setPicked(id); setCursor(id); onOpen?.(id); };
 
@@ -249,6 +262,13 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   );
 }
 
+// The job in the pane: the address, else the last click, else the first row. Each only
+// while it is in the list, so the pane is never blank while the list has rows (HIR-625).
+export function paneJobId(rows, openId, picked) {
+  const inRows = (id) => id !== null && id !== undefined && rows.some((j) => j.id === id);
+  return inRows(openId) ? openId : inRows(picked) ? picked : rows[0]?.id ?? null;
+}
+
 // What the list shows under Best match: the jobs we still saw listed in the last SEEN_DAYS
 // days (HIR-569), in the spec's order (profile.js orderByMatch): match descending, ties
 // newest, the jobs with no pill last. A posting the model has not read yet has no pill,
@@ -368,8 +388,9 @@ export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onS
   return (
     <aside className="pane" aria-label="The opened job">
       {onBack && <button type="button" className="btn ghost pane-back" onClick={onBack}>← Back to the list</button>}
-      {!job && <div className="empty">Pick a job on the left to read it here.</div>}
-      {job && <Detail job={job} d={d} failed={failed} onRetry={() => setFailed(false)} profile={profile} taxonomy={taxonomy}
+      {/* Keyed on the job, so a newly opened job starts with its description, its extra
+          nice-to-haves and any skill quote closed (HIR-628). */}
+      {job && <Detail key={job.id} job={job} d={d} failed={failed} onRetry={() => setFailed(false)} profile={profile} taxonomy={taxonomy}
         cov={cov} onOpenPage={onOpenPage} saved={saved} onSave={onSave} onAddToProfile={onAddToProfile} onOpenProfile={onOpenProfile} flag={flag} />}
     </aside>
   );
@@ -429,7 +450,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       <div className="detail">{head}
         {flag && <FlagNote flag={flag} id={`flag-note-${d.id}`} />}
         <div className="cover unread"><b>Not read yet.</b> {UNREAD_TITLE}</div>
-        <Posting d={d} all={allText} onAll={() => setAllText(true)} />
+        <Posting d={d} all={allText} onAll={setAllText} />
         <DetailMeta d={d} onOpenPage={onOpenPage} />
       </div>
     );
@@ -549,7 +570,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       {d.legacy && (
         <div className="cover">Imported from the old project with the old extractor's skills and no posting text, so it is <b>left out of the chart</b> and never re-extracted. Add the posting via a link or screenshot to replace it.</div>
       )}
-      <Posting d={d} all={allText} onAll={() => setAllText(true)} />
+      <Posting d={d} all={allText} onAll={setAllText} />
       <DetailMeta d={d} onOpenPage={onOpenPage} />
     </div>
   );
@@ -591,16 +612,26 @@ function NoProfileBox({ onOpenProfile }) {
   );
 }
 
-// The posting text as scraped (spec §5): two paragraphs, then "Read the rest".
+// The posting text as scraped (spec §5): two paragraphs, then "Read the rest". Expanded,
+// it ends in "Show less", which collapses it and, if the visitor had scrolled past the
+// heading, brings the heading back into view rather than leaving them lower down (HIR-628).
+// `onAll(open)` sets the state, which `Detail` keeps.
 function Posting({ d, all, onAll }) {
+  const heading = useRef(null);
   const paras = paragraphs(d.description_text);
   if (!paras.length) return null;
+  const long = paras.length > PARAS_SHOWN;
   const shown = all ? paras : paras.slice(0, PARAS_SHOWN);
+  const less = () => {
+    onAll(false);
+    heading.current?.scrollIntoView?.({ block: "nearest" });
+  };
   return (
     <div className="sec posting-wrap">
-      <h4>Description</h4>
+      <h4 ref={heading}>Description</h4>
       <pre className="posting">{shown.join("\n\n")}</pre>
-      {!all && paras.length > PARAS_SHOWN && <button type="button" className="link more" onClick={onAll}>Read the rest ▾</button>}
+      {long && !all && <button type="button" className="link more" onClick={() => onAll(true)}>Read the rest ▾</button>}
+      {long && all && <button type="button" className="link more" onClick={less}>Show less ▴</button>}
     </div>
   );
 }

@@ -1,8 +1,8 @@
-# hiring-radar
+# Hiring Radar
 
 **What skills do AI and data jobs actually ask for, and how does that differ by city?**
 
-hiring-radar collects job postings from company job boards and job feeds every day. A
+Hiring Radar collects job postings from company job boards and job feeds every day. A
 language model reads each posting and lists the skills it asks for, from a fixed list of
 skills, with the sentence each one came from. The dashboard then shows what share of open
 jobs in a city ask for each skill. One posting that says "Python" five times counts once.
@@ -287,7 +287,7 @@ The rules are in [AGENTS.md](AGENTS.md).
 
 ## Connect your AI assistant (MCP)
 
-hiring-radar has an MCP server: a way for an AI assistant (Claude, ChatGPT, Gemini, Grok
+Hiring Radar has an MCP server: a way for an AI assistant (Claude, ChatGPT, Gemini, Grok
 or any other MCP client) to call it as a set of tools. The tools read the same queries as the dashboard, so
 the two cannot disagree. They only read: no tool writes or calls a model. There is no
 sign-in, and each connection is rate limited (about 60 requests a minute; an address that

@@ -305,7 +305,8 @@ SCREENED_SOURCES = registry.of_kind("feed", "search")
 # Except a track marked `outranks_built_in`, whose pattern is tried first (HIR-408:
 # Forward Deployed Engineer, decided by the FDE words before any of the rows below, so
 # "Forward Deployed Machine Learning Engineer" is FDE). Its stored jobs are re-labelled
-# by app/migrations/028_forward_deployed_engineer.sql, which holds the whole rule in SQL.
+# by app/migrations/028_forward_deployed_engineer.sql, which holds that rule in SQL; the two
+# HIR-536 rules below have no SQL copy.
 FAMILIES = scope.tracks()
 
 # Punctuation becomes a space before the whole-word `mle` test, so "(MLE)" and "MLE, Berlin"
@@ -322,10 +323,55 @@ _FAMILY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+# HIR-536 (Chandler, 2026-12-01; decisions/2026-12-04-hir-536-customer-facing-and-non-ai-
+# titles.md). Two title rules tried after the FDE words and before the rows below. Python
+# only: stored jobs are re-labelled by scripts/refamily_jobs.py through the repair
+# workflow, not by a migration, so the SQL copy in migrations 017/027/028 is the rule as it
+# stood before them (tests/test_ingest.py checks it on the titles neither rule touches).
+#
+# 1. Customer-facing AI roles are Forward Deployed Engineer: solutions engineer or
+#    architect, applied AI engineer or architect, field (AI / applications) engineer,
+#    deployed AI engineer, customer AI engineer, and a client- or customer-facing engineer.
+#    This replaces HIR-408's boundary that left "AI Solutions Engineer" where it was.
+_FDE_ROLE = re.compile(
+    r"\bsolutions?\b.{0,30}?\b(?:engineer|architect)"
+    r"|\bapplied\s+(?:ai|ml|ai/ml)\b.{0,20}?\b(?:engineer|architect)"
+    r"|\bfield\s+(?:ai\s+|applications?\s+)?engineer"
+    r"|\bdeployed\s+ai\s+engineer"
+    r"|\bcustomer\s+ai\s+engineer"
+    r"|(?=.*\b(?:client|customer)[\s-]facing\b).*\bengineer", re.I)
+# 2. A title whose job is not AI/ML work, with an AI word beside it, leaves the AI families
+#    for the software engineer track (not shown, read later; still collected everywhere,
+#    since the track's Berlin-and-New-York limit is only for its own titles, see
+#    outside_track_places): DevOps/SRE, mobile, frontend, data and analytics engineering,
+#    chip and board design, support, networking, cyber security, and AI-trainer gigs.
+#    Unless the title also names an AI/ML role outright ("Machine Learning Scientist / Data
+#    Engineer" stays ML).
+_NOT_AI_ROLE = re.compile(
+    r"\bdevops\b|\bsre\b|\bsite\s+reliability\b"
+    r"|\bandroid\b|\bios\b|\bmobile\s+(?:developer|engineer|app)"
+    r"|\bfront[\s-]?end\b"
+    r"|\bdata\s+engineer|\banalytics\s+engineer"
+    r"|\bpcb\b|\bsta\s+engineer|\bstatic\s+timing\b|\bchip\s+design\b|\bphysical\s+design\b"
+    r"|\bsupport\s+engineer|\bcustomer\s+success\b"
+    r"|\bnetwork\s+operations\b"
+    r"|\bcyber[\s-]?security\b|\bsecurity\s+research\s+engineer"
+    r"|\bai[\s-]+trainer\b|\bai\s+training\b|\bai\s+code\s+ranking\b|\bget\s+paid\s+to\b",
+    re.I)
+_AI_ROLE_NAMED = re.compile(
+    r"\b(?:machine[\s-]learning|ml|ai|ai/ml|ml/ai|llm|genai)[\s-]+(?:engineer|scientist|researcher)"
+    r"|\bmle\b|\bdata\s+scien|(?<!security )\bresearch\s+(?:engineer|scientist)", re.I)
+NOT_AI_FAMILY = "software-engineer"
+
+
 def family_of(title: str) -> str:
     added = added_track(title)
     if added and (scope.TRACKS[added].outranks_built_in or not _ai_ml_title(title or "")):
         return added
+    if _FDE_ROLE.search(title or ""):
+        return "forward-deployed-engineer"
+    if _NOT_AI_ROLE.search(title or "") and not _AI_ROLE_NAMED.search(title or ""):
+        return NOT_AI_FAMILY
     low = (title or "").lower()
     padded = low
     for ch in _FAMILY_PUNCT:
@@ -448,7 +494,14 @@ def stops(p: Posting, *, require_city: bool = True, trust_title: bool = False):
 
 def outside_track_places(p: Posting) -> bool:
     """True when the posting's title is a track limited to some places (app/scope.py) and
-    the posting names none of them. Pure."""
+    the posting names none of them. Pure.
+
+    The limit holds only for titles the track's own pattern takes. A title the built-in
+    AI/ML rule passes is collected everywhere, as it was before HIR-536, even when the
+    HIR-536 non-AI rule files it under the software engineer track: that rule changes
+    which track a job is on, not whether it is collected."""
+    if _ai_ml_title(p.title or ""):
+        return False
     allowed = scope.track_places(family_of(p.title))
     return allowed is not None and not set(places_of(p.location_raw, p.title, p.description_text)) & set(allowed)
 
