@@ -11,7 +11,7 @@ It's slow: about 25 minutes for the Python side, about 2 for a JS file. Run it o
 
 ## Two modes
 
-- **find** (default): run it, triage the survivors, and file one ticket for the gaps that matter.
+- **find** (default): run it, triage the survivors, and file one ticket for the gaps that matter, in Todo (never Backlog, HIR-554).
 - **verify HIR-n**: after that ticket's PR merges, run it again on main and check each listed gap really closed. Don't trust a "done" report without this. The first run (HIR-237) found 10 of 12 closed when the report said 12.
 
 ## Steps

@@ -114,6 +114,8 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--butt
 .related { padding: 20px 24px; display: flex; flex-direction: column; gap: 14px; }
 .related-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .related-head p { margin: 4px 0 0; color: var(--ink-2); font-size: 12.5px; max-width: 70ch; }
+.related-head .info-tip { display: inline-flex; vertical-align: -3px; color: var(--ink-3); cursor: help; }
+.related-head .info-tip:hover, .related-head .info-tip:focus-visible { color: var(--ink); }
 .related-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
 .related-row { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 7px 0; border: 0; border-top: 1px solid var(--line-2); background: transparent; text-align: left; cursor: pointer; }
 .related-list li:first-child .related-row { border-top: 0; }
@@ -272,6 +274,8 @@ select.sel { padding-right: 28px; }
 .jobs-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .jobs-head h2 span { font-weight: 400; color: var(--ink-2); }
 .jobs-head .l { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; }
+.jobs-head .jobs-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 100%; min-width: 0; }
+.jobs-head .jobs-chips:empty { display: none; }
 .jobs-head .r { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; flex: 1 1 100%; }
 .jobs-head .r .search { flex: 1 1 180px; }
 .jobs-head .search input { width: 100%; min-width: 0; }
@@ -358,6 +362,7 @@ select.sel { padding-right: 28px; }
 .match-box { flex: 0 0 150px; width: 150px; display: flex; flex-direction: column; align-items: center; padding: 14px 10px 12px; border-radius: 8px; background: var(--cp-plum); color: #fff; text-align: center; }
 .match-box.none { background: var(--cp-plum-pale); color: var(--cp-muted); }
 .match-box .n { font-size: 40px; font-weight: 600; line-height: 1; letter-spacing: -0.02em; }
+.match-box .n.sm { font-size: 20px; line-height: 1.15; letter-spacing: 0; padding: 8px 0 2px; }
 .match-box .l { margin-top: 6px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
 .match-box .b { width: 100%; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .4); font-size: 12px; line-height: 1.3; }
 .match-box.none .b { border-top-color: rgba(44, 44, 42, .2); }
@@ -396,6 +401,9 @@ select.sel { padding-right: 28px; }
 .chip.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--cp-plum); }
 .chip .tick { font-size: 11px; opacity: .85; }
 .chip .plus { color: var(--cp-plum); font-weight: 600; }
+.chip-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border: 1px dashed var(--cp-line); border-radius: 18px; max-width: 100%; }
+.chip-group.met { border-style: solid; border-color: var(--cp-plum); }
+.chip-group-label { font-size: 11.5px; color: var(--cp-ink); opacity: .75; padding: 0 4px; white-space: nowrap; }
 /* "+N more" / "Show less" and "Read the rest": underlined text, not a chip */
 .link.more { border: 0; background: none; padding: 0; color: var(--cp-plum); text-decoration: underline; font-size: 13px; cursor: pointer; }
 .quote { padding: 12px 14px; background: var(--paper); border: 1px solid var(--cp-plum); border-radius: 8px; font-size: 13px; line-height: 1.45; display: flex; flex-direction: column; gap: 6px; }
