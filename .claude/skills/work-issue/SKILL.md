@@ -260,8 +260,11 @@ instructions, the eval's rules and stop lines, the Goldens). Only such a PR open
 three lines of a recommendation to approve, at the very top of its body: **Recommend:**,
 **What it is:**, **Why:**, one sentence each, in words he can read without the repo
 (AGENTS.md "Big calls come in two kinds"). The reviewer and GitHub's merger both label it
-`needs-chandler`; he merges it. A PR that removes a test or adds a skip/xfail also waits
-for him: the reviewer writes the "Did you authorize these?" list, not you.
+`needs-chandler`; he merges it. A PR that removes a test or adds a skip/xfail does **not**
+wait for him (HIR-630): the reviewer writes the "Did you authorize these?" list, not you,
+tying each removed test to the line of the ticket that removes its behaviour. Explained by
+the ticket, it merges after review and he is told the same day; not explained, it comes
+back to you — restore the test, or say in the ticket why the behaviour goes.
 
 PR body, in the template's sections: Testing, Risk, How to revert, **Decisions taken**,
 **Decided for you** (the senior agent's small calls, or "None"), plus **`## Eval (dev)`** whenever step 3a applied — the reviewer refuses a PR that touches
