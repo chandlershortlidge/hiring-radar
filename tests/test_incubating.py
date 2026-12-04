@@ -398,9 +398,11 @@ def test_with_nothing_incubating_the_public_rule_adds_nothing_to_a_query(monkeyp
     """Every place and track live: each query runs exactly as it did before this rule existed."""
     monkeypatch.setattr(scope, "PLACE_STATE", {p: scope.LIVE for p in scope.PLACE_STATE})
     monkeypatch.setattr(scope, "TRACKS", {t: dataclasses.replace(v, state=scope.LIVE) for t, v in scope.TRACKS.items()})
-    # What is left is the one rule that has nothing to do with incubating: no job whose
-    # link goes to a site known for fake postings (HIR-441).
+    # What is left are the two rules that have nothing to do with incubating: no copy
+    # retired into another job (HIR-591), and no job whose link goes to a site known for
+    # fake postings (HIR-441).
     rule, params = q.public_clause()
-    assert params == list(ingest.BLOCKED_SITES) and rule.startswith("NOT EXISTS (SELECT 1 FROM job_source")
+    assert params == list(ingest.BLOCKED_SITES)
+    assert rule.startswith("j.duplicate_of IS NULL AND NOT EXISTS (SELECT 1 FROM job_source")
     assert "job_place" not in rule and "family" not in rule
     assert q.job_set_clause(q.Filters(window="all"), NOW, include_legacy=True) == (rule, params)

@@ -208,3 +208,21 @@ def test_json_output_carries_counts_and_at_most_five_examples(conn, tmp_path, ca
 def test_the_live_database_is_refused(path):
     with pytest.raises(SystemExit, match="live database"):
         invariants.main([path])
+
+
+def test_a_copy_retired_into_another_job_breaks_no_rule(conn):
+    """A retired copy (HIR-591) keeps its row, city and reading stamp but has no sightings,
+    places or skills: no rule over jobs may list it, nor the job it went into. The kept job
+    is the newer id here, so the duplicates rule cannot pass by listing only the newer row."""
+    from app.repair import merge_jobs
+    copy = new_job(conn, company="Delta", title="Research Engineer")
+    kept = new_job(conn, company="Omega", title="Applied Scientist")
+    assert kept != copy
+    # Same name and title, as two copies of one posting stored before dedup knew better.
+    raw(conn, "UPDATE job SET company = 'Delta', title = 'Research Engineer' WHERE id = ?", (kept,))
+    conn.execute("PRAGMA foreign_keys = ON")
+    merge_jobs(conn, kept, copy, retire=True)
+    conn.commit()
+    assert conn.execute("SELECT duplicate_of FROM job WHERE id = ?", (copy,)).fetchone()[0] == kept
+    broken = {r["key"]: r["examples"] for r in invariants.run(conn) if r["broken"]}
+    assert broken == {}
