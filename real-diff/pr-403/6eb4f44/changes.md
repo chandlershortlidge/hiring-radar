@@ -4,6 +4,13 @@
 
 | Job | Before | After |
 |---|---|---|
+| [OpenAI — Hardware Design Engineer, AI for Chip Design](https://hiringradar.app/jobs/3243) | AI Engineer | Software Engineer |
+| [Hilbert — Applied ML Delivery Engineer, Customer Growth](https://hiringradar.app/jobs/3240) | AI Engineer | Forward Deployed Engineer |
+| [Shiftbase — AI-Driven Frontend Engineer](https://hiringradar.app/jobs/3237) | AI Engineer | Software Engineer |
+| [Arbeitnow — Applied AI Engineer – LLMs, RAG & AI Agents](https://hiringradar.app/jobs/3235) | AI Engineer | Forward Deployed Engineer |
+| [NEWTO TRAINING LIMITED — Junior / Trainee AI Data Engineer](https://hiringradar.app/jobs/3228) | AI Engineer | Software Engineer |
+| [KORIAN Holding GmbH — AI & Data Solution Engineer](https://hiringradar.app/jobs/3211) | AI Engineer | Forward Deployed Engineer |
+| [loveholidays — Applied AI Engineer](https://hiringradar.app/jobs/3199) | AI Engineer | Forward Deployed Engineer |
 | [MathCo — Senior AI Delivery Engineer - Client-Facing](https://hiringradar.app/jobs/3178) | AI Engineer | Forward Deployed Engineer |
 | [Deloitte — DevOps Engineer with Python Development and AI Skills](https://hiringradar.app/jobs/3163) | AI Engineer | Software Engineer |
 | [Cambridge Associates LLC — Applied AI Data Science Engineer](https://hiringradar.app/jobs/3154) | Data Scientist | Forward Deployed Engineer |
@@ -49,7 +56,6 @@
 | [Plug Technologies Inc — Senior Applied ML Engineer — AI-Driven EV Pricing & Health (LA)](https://hiringradar.app/jobs/2191) | ML Engineer | Forward Deployed Engineer |
 | [present of AI — AI Solutions Engineer: Shape Real-World AI Solutions](https://hiringradar.app/jobs/2168) | AI Engineer | Forward Deployed Engineer |
 | [Esrtreit — Applied AI Engineer I — LLMs, RAG & Intelligent Automation](https://hiringradar.app/jobs/2162) | AI Engineer | Forward Deployed Engineer |
-| [Confidential — Senior Applied AI Engineer – LLMs, Document AI & Automation](https://hiringradar.app/jobs/2143) | AI Engineer | Forward Deployed Engineer |
 | [Good Hood GmbH / nebenan.de — Senior AI Enabled Product Engineer — Frontend Focus (fmd)](https://hiringradar.app/jobs/2137) | AI Engineer | Software Engineer |
 | [PTA GmbH — Data Engineer (m/w/d) Data Platforms & AI](https://hiringradar.app/jobs/2132) | AI Engineer | Software Engineer |
 | [Largeton Group — AI Solution Engineers - Hybrid in Chicago, IL or remote but nearby](https://hiringradar.app/jobs/2106) | AI Engineer | Forward Deployed Engineer |
@@ -127,7 +133,6 @@
 | [WeMatch. — FREELANCE AI Cybersecurity Engineer (m/f/d) // Remote // AI Agents // Securing Dev Processes](https://hiringradar.app/jobs/1008) | AI Engineer | Software Engineer |
 | [via Futuri GmbH — Data Engineer / KI-Entwickler (m/w/d) – Geodaten & GIS](https://hiringradar.app/jobs/1000) | AI Engineer | Software Engineer |
 | [Qonto — Senior Android Engineer - AI Agents](https://hiringradar.app/jobs/990) | AI Engineer | Software Engineer |
-| [Alignerr Corp. — Software Engineer (AI Training)](https://hiringradar.app/jobs/970) | AI Engineer | Software Engineer |
 | [openai — Partner Applied AI Engineer, Oracle and Cloud ISV](https://hiringradar.app/jobs/956) | AI Engineer | Forward Deployed Engineer |
 | [openai — Partner Applied AI Engineer, Google Cloud](https://hiringradar.app/jobs/955) | AI Engineer | Forward Deployed Engineer |
 | [Project A Ventures — ML Ops & Data Engineer (m/f/d)](https://hiringradar.app/jobs/950) | AI Engineer | Software Engineer |
@@ -205,6 +210,7 @@
 | [Deloitte GmbH — Senior Conversational AI & ML Solution Engineer (m/w/d)](https://hiringradar.app/jobs/341) | AI Engineer | Forward Deployed Engineer |
 | [Nebius — Senior Customer AI Engineer - Token Factory](https://hiringradar.app/jobs/301) | AI Engineer | Forward Deployed Engineer |
 | [Alignerr — Software Engineer — AI Code Ranking](https://hiringradar.app/jobs/286) | AI Engineer | Software Engineer |
+| [virtual7 GmbH — AI Solution Architect (m/w/d)](https://hiringradar.app/jobs/282) | AI Engineer | Forward Deployed Engineer |
 | [Deutsche Bahn AG — AI Solutions & Customer Success Engineer (f/m/d)](https://hiringradar.app/jobs/229) | AI Engineer | Forward Deployed Engineer |
 | [Birds on Mars — AI Solutions Engineer (m/w/d) mit Fokus auf AWS/Bedrock](https://hiringradar.app/jobs/222) | AI Engineer | Forward Deployed Engineer |
 | [Bunch — Senior Applied AI Engineer, AI Platform (f/m/d)](https://hiringradar.app/jobs/173) | AI Engineer | Forward Deployed Engineer |

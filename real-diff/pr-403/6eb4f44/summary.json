@@ -1,6 +1,41 @@
 {
- "jobs": 2120,
+ "jobs": 2110,
  "track": [
+  [
+   "3243",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "3240",
+   "ai-engineer",
+   "forward-deployed-engineer"
+  ],
+  [
+   "3237",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "3235",
+   "ai-engineer",
+   "forward-deployed-engineer"
+  ],
+  [
+   "3228",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "3211",
+   "ai-engineer",
+   "forward-deployed-engineer"
+  ],
+  [
+   "3199",
+   "ai-engineer",
+   "forward-deployed-engineer"
+  ],
   [
    "3178",
    "ai-engineer",
@@ -223,11 +258,6 @@
   ],
   [
    "2162",
-   "ai-engineer",
-   "forward-deployed-engineer"
-  ],
-  [
-   "2143",
    "ai-engineer",
    "forward-deployed-engineer"
   ],
@@ -617,11 +647,6 @@
    "software-engineer"
   ],
   [
-   "970",
-   "ai-engineer",
-   "software-engineer"
-  ],
-  [
    "956",
    "ai-engineer",
    "forward-deployed-engineer"
@@ -1007,6 +1032,11 @@
    "software-engineer"
   ],
   [
+   "282",
+   "ai-engineer",
+   "forward-deployed-engineer"
+  ],
+  [
    "229",
    "ai-engineer",
    "forward-deployed-engineer"
@@ -1044,8 +1074,8 @@
    "left": [],
    "reordered": false,
    "matches": [
-    18,
-    18
+    14,
+    14
    ]
   },
   "ML engineer (senior)": {
@@ -1053,8 +1083,8 @@
    "left": [],
    "reordered": false,
    "matches": [
-    32,
-    32
+    28,
+    28
    ]
   },
   "data scientist (junior, speaks German)": {
@@ -1062,8 +1092,8 @@
    "left": [],
    "reordered": false,
    "matches": [
-    36,
-    36
+    24,
+    24
    ]
   }
  }
