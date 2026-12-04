@@ -45,7 +45,7 @@ def renames(conn: sqlite3.Connection) -> list[dict]:
         new = None
         for url in urls or [None]:
             new = employer.employer_of(r["company"], r["description_text"], url)
-            if not employer.is_via(new):     # an employer read off this link's posting
+            if not employer.is_via(new) and new != employer.UNNAMED:   # read off this link's posting
                 break
         if new and new != r["company"] and dedup.company_key(new):
             out.append({"id": r["id"], "old": r["company"], "new": new, "title": r["title"]})

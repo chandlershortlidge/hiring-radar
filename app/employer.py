@@ -21,6 +21,10 @@ Does: `employer_of(company, text, url)` gives the name to store.
      letter capital), take its spelling from the posting text ("Tomtom" → "TomTom",
      "Vinteden" → "Vinted").
 
+  A name that only says the employer is not named ("Confidential", CONFIDENTIAL) is read
+  off the posting the same way; when the posting names none either, it is stored as
+  "Unnamed client" (HIR-601).
+
   A reposter whose posting names no employer is stored as "via <reposter>" (HIR-590): it
   is not the one hiring, and the mark says where the posting came from. A name already
   marked that way is read again as the reposter, so a later run can still find the employer.
@@ -57,7 +61,23 @@ REPOSTERS = frozenset((
     # The data-quality audit of 2026-12-04 (HIR-623): job boards the employer cleanup's dry
     # run read as the employer ("Wehrtyou" → "Arbeitnow"), or that a "Careers" tail hid.
     "Arbeitnow", "All European Careers", "All European",
+    # The data-quality audit of 2026-12-04 (HIR-600, folded into HIR-601): job boards and
+    # reposting sites stored as the employer, each seen on stored jobs.
+    "eFinancialCareers", "FDE Times", "Talent.com", "Jobster", "ContentBuffer",
+    "Sptix AI LLP", "Venturefizz Product Management Community",
 ))
+
+# Names a recruiter puts where the employer goes when the client is not named (HIR-601):
+# "Confidential" (3076, 2143, 1613), "confidential" (1549). As dedup.company_key gives them.
+CONFIDENTIAL = frozenset(dedup.company_key(n) for n in (
+    "Confidential", "Confidential Company", "Confidential Client", "Confidential Employer",
+    "Vertraulich", "Undisclosed", "Undisclosed Client", "Undisclosed Company",
+    "Anonymous", "Anonymous Company", "Unnamed client",
+))
+
+# What such a job is stored as when its posting names no employer either (HIR-601): it is
+# shown as a client nobody named, not as a company called "Confidential".
+UNNAMED = "Unnamed client"
 
 # What a reposter whose posting names no employer is stored as (HIR-590): the posting stays
 # findable, and the reposter is not shown as the one hiring.
@@ -185,6 +205,12 @@ def is_via(name: str | None) -> bool:
     return bool(name) and name.startswith(VIA) and is_reposter(name[len(VIA):])
 
 
+def is_confidential(name: str | None) -> bool:
+    """Whether this name says the employer is not named ("Confidential", "Vertraulich", and
+    the stored "Unnamed client" mark itself, so a later run can still find the employer)."""
+    return dedup.company_key(name) in CONFIDENTIAL
+
+
 def _looks_like_slug(name: str) -> bool:
     return bool(name) and " " not in name and name.isalnum() and (
         name.islower() or name[1:].islower())
@@ -300,4 +326,7 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
         if found:
             return clean_name(found)
         return VIA + name
+    if is_confidential(name):
+        found = employer_in_text(text, url, not_this=name)
+        return clean_name(found) if found else UNNAMED
     return fix_case(name, text)
