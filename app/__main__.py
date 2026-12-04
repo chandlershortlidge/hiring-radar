@@ -50,8 +50,10 @@
                     `caretaker apply-fixes FILE|-` makes a filed ticket's fixes in feeds.json, for
                     the pull request that carries the ticket out; Mondays, posts the Monday summary to Linear
                     when LINEAR_API_KEY is set: what needs Chandler, what merged, what was
-                    sent back and fixed, what broke on the live site (read from the robot
-                    visitor's Linear tickets), then the job sources (HIR-257, HIR-264, HIR-260)
+                    sent back and fixed, how often a worker asked a stronger agent, the lead
+                    agent's week (read from its log on Linear), what broke on the live site
+                    (read from the robot visitor's Linear tickets), then the job sources
+                    (HIR-257, HIR-264, HIR-274, HIR-260)
                     Also files the ticket for company boards "Add a job" found missing (HIR-324)
   flags             why each job flagged "doesn't belong here" showed: every filter that was on
                     screen against what was stored and what the posting says, grouped by cause.
@@ -656,12 +658,16 @@ def cmd_caretaker(args):
     linear_key = os.environ.get("LINEAR_API_KEY", "").strip()
     post = None if (args.no_post or not linear_key) else caretaker_run.linear_poster(
         linear_key, os.environ.get("LINEAR_TEAM_ID", caretaker_run.LINEAR_TEAM_ID))
-    from app import merged_work, site_watch_week
+    from functools import partial
+    from app import lead_log_week, merged_work, site_watch_week
     team = os.environ.get("LINEAR_TEAM_ID", caretaker_run.LINEAR_TEAM_ID)
+    # The lead agent's week (HIR-274), read with the same key, after the pull requests.
+    lead = lambda start, end, waiting: lead_log_week.week_text(  # noqa: E731
+        start, end, waiting, linear_key, team, caretaker_run.post_json)
     history = None if post is None else caretaker_run.linear_history(
         linear_key, os.environ.get("LINEAR_HIT_RATE_DOC", caretaker_run.HIT_RATE_DOC_ID))
     caretaker_run.report(
-        conn, day, post, changes=merged_work.week_text, rerun=rerun, history=history,
+        conn, day, post, changes=partial(merged_work.week_text, lead=lead), rerun=rerun, history=history,
         site_watch=lambda start, end: site_watch_week.week_text(start, end, linear_key, team, caretaker_run.post_json))
 
 
