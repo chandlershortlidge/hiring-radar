@@ -577,7 +577,7 @@ any subagent this session starts, still follow the version the folder held when 
 the next one. On 4 Nov an agent spent a long investigation diagnosing the reviewer from the
 branch while the reviewer it was watching ran a version two tickets older (HIR-145).
 
-### The rules gate: a rule change is labelled and told, a removed test is asked
+### The rules gate: a rule change is labelled and told, a removed test is named
 
 **A PR that changes the agents' own rules merges after review like any other PR**
 (Chandler's decision 2026-12-02, HIR-579 / HIR-610, decisions/2026-12-03-hir-610). From
@@ -604,14 +604,13 @@ diff, because a second reader saying what changed is the point. No approval line
 block in the description, no `needs-chandler`. The merger merges it once the review
 passes and the checks are green.
 
-**What the check still stops: a removed test** (HIR-332): a test file deleted, a test
-function or `it(...)` / `test(...)` removed and not re-added elsewhere in the PR (a move is
-fine), or a skip / xfail marker added. Making a failing test pass by deleting or skipping it
-is the cheapest way to a green suite, and it hides exactly the bugs the test was there for.
-In a back-test of 100 merged PRs, 8 removed or skipped tests with no one asked. Most were
-legitimate (the feature went too), and that is the bullet's job to say. Such a PR gets
-`needs-chandler`, does not merge, and its description carries this block, with nothing
-more in it:
+**What the check still stops: a removed test with no one naming it** (HIR-332): a test
+file deleted, a test function or `it(...)` / `test(...)` removed and not re-added elsewhere
+in the PR (a move is fine), or a skip / xfail marker added. Making a failing test pass by
+deleting or skipping it is the cheapest way to a green suite, and it hides exactly the bugs
+the test was there for. In a back-test of 100 merged PRs, 8 removed or skipped tests with
+no one asked. Most were legitimate (the feature went too), and that is the bullet's job to
+say. Such a PR's description carries this block, with nothing more in it:
 
 > Changes were made to .claude/agents/skills:
 >
@@ -620,10 +619,18 @@ more in it:
 >
 > Did you authorize these?
 
-One bullet per removed test, in plain words: what it checked and whether the behaviour it
-guarded is gone too. **The reviewer writes the bullets; the agent that made the change does
-not.** Chandler answers by merging, or by sending it back. The check is red until the block
-is there, and re-runs when the PR description is edited.
+One bullet per removed test, in plain words: what it checked, and which line of the ticket
+removes the behaviour it guarded. **The reviewer writes the bullets; the agent that made the
+change does not.** The check is red until the block is there, and re-runs when the PR
+description is edited.
+
+**It does not wait for Chandler** (Chandler, 2026-12-04, HIR-630,
+decisions/2026-12-04-hir-630). When the ticket explains every removed test, the review
+carries on and the PR merges like any other; the merge log reads a `tests` fact from the
+diff and the merge reaches him the same day on the **Risky merges** ticket, with the test
+names. When the ticket does not explain one, the reviewer sends the PR back to its author:
+restore the test, or say in the ticket why the behaviour goes. Never `needs-chandler` for a
+removed test.
 
 **Two path stops are still his merge, whatever the review said** ("What Chandler is
 asked", below, "the two path stops"): a PR that deletes stored jobs, and a PR that changes
@@ -653,12 +660,14 @@ changed (the PR title), the ticket, the PR, whether it touched the agents' rules
 it touched the database layout (a migration), whether the site stayed up or was rolled
 back, the backup taken just before the deploy, the exact command to undo it, and whether
 it touched what the model is spent on (`spend`: the extractor and its prompt, the
-pipeline, the skill list, the feed list, a prompt or threshold under `evals/`). A merge
+pipeline, the skill list, the feed list, a prompt or threshold under `evals/`). A `tests`
+line follows: `yes` with what was removed or switched off, or `no` (HIR-630). A merge
 that undoes another says `undoes: #N`. `scripts/merge_log.py` writes it; a Linear failure
 fails that run loudly after the tag is pushed, so nothing is lost.
 
 **A risky merge reaches Chandler the same day** (HIR-608, DECISIONS 2026-12-03). When
-`rules`, `migration` or `spend` is yes, the same script also comments on the Linear
+`rules`, `migration` or `spend` is yes, or `tests` is (a test removed or switched off,
+HIR-630), the same script also comments on the Linear
 ticket **Risky merges** — assigned to him, urgent, created once if missing — with the
 facts, one plain sentence per flag saying what kind of risk it is, and the undo command.
 It is a notice, not a stop: the merge is live, nothing waits for him. Since HIR-610 this
@@ -859,7 +868,9 @@ come in two kinds", below). The first kind reaches him; the second is decided fo
    reaches him the same day, and one command undoes it.
 
 A change to the agents' own rules is not on this list: it merges after review, is logged
-and alerted the same day, and is undone with one command.
+and alerted the same day, and is undone with one command. Nor is a pull request that removes or
+switches off a test (HIR-630): when its ticket explains why, it merges after review and is
+alerted the same day; when it does not, the reviewer sends it back to its author.
 
 **The two path stops** (HIR-610). Two kinds of pull request are his merge whatever the
 review said, and GitHub's merger (`scripts/merge_reviewed.py`, `path_stops`) reads them
@@ -1288,9 +1299,22 @@ list and the rules gate apply to what follows, and each applied answer is shown 
 the next Monday under **Applied from your answers**. An `attended` ticket nobody asked
 him about keeps its label whatever is written on it.
 
-**The four ticket labels.** `autopilot` (or none): agents build, review and merge.
+**The ticket labels.** `autopilot` (or none): agents build, review and merge.
 `attended`: Chandler is in it; no agent picks it. `hands-on`: Chandler writes the code; no
-agent touches it. `parked`: not before launch; only Chandler removes the label.
+agent touches it. `parked` is no longer used (HIR-554); the code still refuses a ticket that
+carries it.
+
+**No backlog** (HIR-554, Chandler 1 Dec: "unless it's just an idea with no shape, it's todo
+or urgent. no more backlog."). Agents are not short of hours, so no ticket waits. Every
+agent that files a ticket files it in Todo, with priority Urgent when it is urgent, and
+labelled `autopilot` or `attended` by the list in "What Chandler is asked". Every lead
+agent run empties Backlog: a bare idea with no clear outcome is canceled with a one-line
+reason (anyone reopens it once it has one), an obsolete or finished ticket is closed with a
+one-line reason, and everything else moves to Todo. The automated report tickets (the
+data-quality audit, the caretaker's fix list, the missed jobs, the city check) are acted
+on and closed the day they arrive; only the newest of each kind stays open. Tickets that
+the server's own code files land where Linear puts new tickets by default, and the next
+lead agent run moves them.
 
 **The off switch.** Pausing the scheduled task on Chandler's Claude account stops
 everything the lead agent does. Adding the label `attended` to a ticket takes that one

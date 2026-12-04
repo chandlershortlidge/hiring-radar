@@ -317,6 +317,15 @@ def render(rows: list[dict], meta: dict) -> str:
     return "\n".join(out) + "\n"
 
 
+def load_keys():
+    """The real environment wins, then this checkout's .env, then the main checkout's, so the
+    script finds its keys in a fresh worktree too (HIR-299)."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from app.env import load_env   # a small loader; the script still never imports the extractor
+    load_env()
+
+
 # --- main --------------------------------------------------------------------------
 
 def main(argv=None):
@@ -342,11 +351,7 @@ def main(argv=None):
         print(f"\n--- rules sha256 {rules_sha}\n--- prompt sha256 {prompt_sha}", file=sys.stderr)
         return 0
 
-    try:
-        from dotenv import load_dotenv
-        load_dotenv(ROOT / ".env")
-    except ImportError:
-        pass
+    load_keys()
 
     run_dir = RUNS / (args.run or
                       datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_heldout_production")

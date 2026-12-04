@@ -133,7 +133,7 @@ describe("the opened job", () => {
     expect(html).toContain(">Required<");
     expect(html).not.toContain("Your skills");
     // HIR-606: the match box is the invitation to add a profile, never a score
-    expect(html).toContain('<span class="n">?%</span><span class="l">Match</span><span class="b">Add profile to see match</span></button>');
+    expect(html).toContain('<span class="n sm">Your match</span><span class="b">Add profile to see match</span></button>');
     expect(html).not.toContain("2 required");
     expect(html).toContain("Have these skills? Add your profile and every job gets a match score.");
     expect(html).toMatch(/Nice to have.*<button[^>]*>Add your profile<\/button>/s);
@@ -182,13 +182,17 @@ describe("the opened job", () => {
     const must = html.slice(html.indexOf(">Required<"), split);
     const also = html.slice(split);
 
-    it("counts three must-haves and shows three", () => {
+    it("counts three must-haves and shows three items: two skills and one group", () => {
       expect(html).toContain("2 of 3 required");
-      expect((must.match(/class="chip(?: have)?(?: on)?"/g) || []).length).toBe(3);
+      expect((must.match(/class="chip-group(?: met)?"/g) || []).length).toBe(1);
+      // Two single skills plus the group's three members, each its own chip.
+      expect((must.match(/class="chip(?: have)?(?: on)?"/g) || []).length).toBe(5);
     });
-    it("shows the group of alternatives as one item, ticked when any member is had", () => {
-      expect(must).toContain("Go, Python or TypeScript");
-      expect(must).not.toMatch(/>TypeScript</);
+    it("shows a group as one labelled box with each member as its own chip, met when any is had", () => {
+      expect(must).toContain("Any one of");
+      expect(must).toContain('class="chip-group met"');
+      for (const name of ["Go", "Python", "TypeScript"]) expect(must).toMatch(new RegExp(`>${name}(<span class="plus">|</button>)`));
+      expect(must).not.toContain("Go, Python or TypeScript");
     });
     it("keeps a required skill the visitor lacks in the must-have block, with a + to add it", () => {
       expect(must).toContain("Prompt engineering");

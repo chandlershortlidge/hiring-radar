@@ -45,9 +45,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from dotenv import load_dotenv  # noqa: E402
+from app.env import load_env  # noqa: E402
 
-load_dotenv(ROOT / ".env")  # existing environment variables win over .env
+load_env()  # the real environment wins, then this checkout's .env, then the main checkout's
 
 from app import evaluation, extras_judge, langsmith_eval, run_cost  # noqa: E402
 from app.extract import (  # noqa: E402

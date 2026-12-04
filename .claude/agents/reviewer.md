@@ -164,11 +164,13 @@ For the PR you are given:
 
      **Removed tests** — the PR deletes a test file, removes a test function, or adds a
      skip/xfail marker (HIR-332; the "Rules gate" check's log names each one, and the
-     check is red until the block is there). Then this PR waits for Chandler. Do three
-     things and stop:
+     check is red until the block is there). This does **not** wait for Chandler
+     (HIR-630): the ticket decides. Do three things:
 
      1. **Write the bullets yourself.** One plain-words bullet per removed test: what
-        the test checked and whether the behaviour it guarded is gone too.
+        the test guarded, and **which line of the ticket removes that behaviour** —
+        quote it. Read the ticket for this, not the PR body: the author's account of why
+        the test went is not the ticket.
      2. **Put the block in the PR description**, keeping everything already there
         (`gh api .../pulls/<n> --jq .body` to read it,
         `gh api -X PATCH repos/:owner/:repo/pulls/<n> -F body=@<file>` to write it back
@@ -185,11 +187,18 @@ For the PR you are given:
         Did you authorize these?
         ```
 
-     3. **CHANDLER: label the PR `needs-chandler`** and @mention him on the issue. He
-        answers by merging, or by sending it back.
+     3. **Decide from the ticket.**
+        - **Every removed test is explained by a ticket line** → carry on with the checks
+          below and merge on a PASS, like any other PR. Nothing goes to Chandler: the
+          merge log reads the removed tests from the diff and puts the merge on the
+          **Risky merges** ticket the same day, with the test names.
+        - **Any removed test is not explained by the ticket** (no line removes or changes
+          the behaviour it guarded, or the test was switched off to get a red suite
+          green) → **SENT BACK**, naming each such test, with the fix in these words:
+          "restore the test, or say in the ticket why the behaviour goes". Never
+          `needs-chandler` for a removed test.
 
-     You still report the "Done when" list (step 5); you just never merge it or label it
-     `review-passed`. To check your block is the shape the check wants before you wait
+     To check your block is the shape the check wants before you wait
      on CI, run it the way CI does:
      `gh api repos/:owner/:repo/pulls/<n>/files --paginate --jq '.[] | {filename, status, previous_filename, patch} | tojson' > files.jsonl`,
      then `python3 scripts/rules_gate.py --files-jsonl files.jsonl --body-file <the body>`.
@@ -312,7 +321,8 @@ For the PR you are given:
      above €10 is CHANDLER (his list, item 5). Merge at most **one** such PR per calendar day; if one already merged
      today, leave this one open with a comment "waits for tomorrow's window", no label.
 4. **Merge** when everything holds — never at all for a PR that removes a test without
-   its block, or that is one of the two path stops.
+   its block or with a removed test the ticket does not explain, or that is one of the
+   two path stops.
 
    **First, is fixes-only mode on?** (HIR-341, AGENTS.md "The lead agent".) Before any
    label: `git fetch origin main`, then

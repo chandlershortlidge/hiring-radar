@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ALL_GERMANY, COMPARE_DEFAULT, COMPARE_MAX, FAMILIES, FAMILY_LABELS, PLACES, PLACE_GROUPS, PLACE_NAMES,
-  compareAdd, compareListCities, compareRemove, familyLabel, isNew, listFilters, placeBySlug, placeCities, placeMatches,
+  compareAdd, compareListCities, compareRemove, familyLabel, isNew, listFilters, placeBySlug, placeCities, placeMatches, timeAgo,
 } from "./format.js";
 
 describe("every place carries a slug and a group (HIR-188)", () => {
@@ -122,5 +122,39 @@ describe("isNew", () => {
   it("does not mark a missing or future date", () => {
     expect(isNew(null, now)).toBe(false);
     expect(isNew("2026-12-02T12:00:00Z", now)).toBe(false);
+  });
+});
+
+// HIR-626: every row date is relative, however old; the full date is the opened job's.
+describe("timeAgo", () => {
+  const NOW = Date.parse("2026-12-04T12:00:00Z");
+  const ago = (hours) => timeAgo(new Date(NOW - hours * 3600 * 1000).toISOString(), NOW);
+  const DAY = 24;
+
+  it("counts minutes, hours and days while they are short", () => {
+    expect(ago(0)).toBe("just now");
+    expect(ago(0.5)).toBe("30 min ago");
+    expect(ago(2)).toBe("2 h ago");
+    expect(ago(3 * DAY)).toBe("3 days ago");
+    expect(ago(13 * DAY)).toBe("13 days ago");
+  });
+
+  it("goes to weeks, months and years instead of a calendar date", () => {
+    expect(ago(14 * DAY)).toBe("2 weeks ago");
+    expect(ago(19 * DAY)).toBe("3 weeks ago");
+    expect(ago(42 * DAY)).toBe("6 weeks ago");
+    expect(ago(56 * DAY)).toBe("2 months ago");
+    expect(ago(122 * DAY)).toBe("4 months ago");
+    expect(ago(400 * DAY)).toBe("1 year ago");
+    expect(ago(800 * DAY)).toBe("2 years ago");
+  });
+
+  it("is relative at every age, never a date", () => {
+    for (let d = 0; d <= 1500; d += 1) expect(ago(d * DAY)).toMatch(/^(just now|\d+ (min|h|days?|weeks|months|years?) ago)$/);
+  });
+
+  it("shows a dash for a missing or unreadable date", () => {
+    expect(timeAgo(null, NOW)).toBe("—");
+    expect(timeAgo("not a date", NOW)).toBe("—");
   });
 });

@@ -21,7 +21,16 @@ It merges only when all of these hold at the moment it looks:
   config/lead_agent.json, read through app/fixes_only.py), it carries the label `fix`,
   which the reviewer adds only to a pull request whose ticket is labelled Bug. A feature
   PR that was passed before the break began has no such label, so it stays open;
-- GitHub reports it `clean`: every required check green and the branch up to date.
+- GitHub reports it `clean`: every required check green and the branch up to date — or
+  `unstable` with every *required* check green (HIR-624, 4 Dec 2026): a check that is not
+  required, like the before/after screenshots, failing or cancelled does not hold a reviewed
+  PR, exactly as GitHub itself would not. The required list is read from
+  config/github-protections.json.
+
+A reviewed PR that is only *behind* main (main requires an up-to-date branch) is brought up
+to date here, with a person's token so its checks rerun, and merged on the next look; and
+after every merge, every other reviewed PR is brought up to date the same way, since that
+merge just left it behind (HIR-624: on 4 Dec five reviewed PRs sat behind for hours).
 
 "At the moment it looks" has one exception (HIR-275). A check that is not required — the
 before/after screenshots on a frontend PR — finishes a couple of minutes after the tests,
@@ -159,6 +168,17 @@ TEAM_ID = "536d7e60-8726-44aa-9e3a-b273910d72d5"  # Hiring-radar
 LINEAR_URL = "https://api.linear.app/graphql"
 # How a finished check that is not in the way concludes.
 GREEN = ("success", "neutral", "skipped")
+# The checks GitHub requires before a merge, from the one file that says what main's
+# protections are (HIR-483). Only these decide (HIR-624): a check that is not required —
+# the before/after screenshots — failing or cancelled leaves GitHub saying 'unstable', and
+# GitHub itself would merge; so does this script now. Before 4 Dec it read 'unstable' as
+# a no and every reviewed frontend PR stalled.
+PROTECTIONS = Path(__file__).resolve().parents[1] / "config" / "github-protections.json"
+
+
+def required_checks():
+    data = json.loads(PROTECTIONS.read_text())
+    return tuple(data["ruleset"]["rules"]["required_status_checks"]["contexts"])
 
 
 def _is_job_table(name):
@@ -453,12 +473,19 @@ def _held_only_by_own_check(repo, sha, checks):
     'unstable' — GitHub not caught up yet, or a thing this script cannot see — and the
     answer stays with GitHub.
     """
-    def green(c):
-        return c[1] == "completed" and c[2] in GREEN
+    return required_green(checks) and _statuses_green(repo, sha)
 
-    own_in_the_way = any(c[0] == OWN_CHECK and not green(c) for c in checks)
-    others_green = all(green(c) for c in checks if c[0] != OWN_CHECK)
-    return own_in_the_way and others_green and _statuses_green(repo, sha)
+
+def required_green(checks, required=None):
+    """Every required check has a finished run on the commit and it passed. Checks that are
+    not required (and this script's own) are left out: GitHub does not count them either
+    (HIR-624)."""
+    required = required_checks() if required is None else required
+    latest = {}
+    for name, status, conclusion in checks:
+        latest.setdefault(name, (status, conclusion))
+    return all(name in latest and latest[name][0] == "completed" and latest[name][1] in GREEN
+               for name in required)
 
 
 def _pr(repo, n, sleep):
@@ -545,11 +572,13 @@ def run(repo, n, sleep=time.sleep):
     while _only_waiting_on_checks(pr, files, frozen, clean, stops) and waited < PENDING_MAX_WAIT_S:
         sha = pr["head"]["sha"]
         checks = _checks(repo, sha)
-        # Its own check never finishes while this script waits, so it is not waited for.
-        running = [c[0] for c in checks if c[1] != "completed" and c[0] != OWN_CHECK]
-        if not running and _held_only_by_own_check(repo, sha, checks):
+        # Only the required checks are waited for (HIR-624): the screenshots can run on,
+        # fail or be cancelled without holding a reviewed PR.
+        if _held_only_by_own_check(repo, sha, checks):
             own_check_only = True
             break
+        req = required_checks()
+        running = [c[0] for c in checks if c[1] != "completed" and c[0] in req]
         if running:
             quiet = 0
             wait = PENDING_WAIT_S
@@ -581,6 +610,11 @@ def run(repo, n, sleep=time.sleep):
     # refuses the merge if the head has moved since.
     merge, reason = decide(pr, files, own_check_only, frozen, clean, stops)
     if not merge:
+        if pr.get("mergeable_state") == "behind" and decide({**pr, "mergeable_state": "clean"}, files,
+                                                             fixes_only=frozen, clean_revert=clean,
+                                                             stops=stops)[0]:
+            _update_branch(repo, n, seen_head)
+            return False
         print(f"PR #{n} not merged: {reason}.")
         return False
 
@@ -593,7 +627,45 @@ def run(repo, n, sleep=time.sleep):
     # run. Starting the CI workflow on main by hand is the one event that token may cause.
     _gh("workflow", "run", "ci.yml", "--repo", repo, "--ref", "main")
     print("Started CI on main, which deploys.")
+    # Main has moved, so every other reviewed PR is now behind it, and main requires an
+    # up-to-date branch. Nothing else brings them up to date (HIR-624: on 4 Dec five
+    # reviewed PRs sat behind for hours). Do it now; their checks rerun and each one's
+    # finished checks start this script again for it.
+    for other in _reviewed_open_prs(repo):
+        if other != n:
+            _update_branch(repo, other, None)
     return True
+
+
+def _reviewed_open_prs(repo):
+    """Open PRs the reviewer passed and nobody stopped: the ones a moved main leaves behind."""
+    prs = _api(f"repos/{repo}/pulls?state=open&per_page=100")
+    if not isinstance(prs, list):
+        return []
+    out = []
+    for p in prs:
+        names = {lbl.get("name") for lbl in p.get("labels", [])}
+        if PASSED in names and STOP not in names and isinstance(p.get("number"), int):
+            out.append(p["number"])
+    return out
+
+
+def _update_branch(repo, n, head):
+    """Merge main into PR #n's branch, with UPDATE_TOKEN (a person's token) when it is set:
+    a commit pushed with the workflow's own token starts no checks, so the PR would sit
+    behind with nothing running (the lesson of the undo drill, HIR-597)."""
+    args = ["api", "-X", "PUT", f"repos/{repo}/pulls/{n}/update-branch"]
+    if head:
+        args += ["-f", f"expected_head_sha={head}"]
+    env = dict(os.environ)
+    if os.environ.get("UPDATE_TOKEN"):
+        env["GH_TOKEN"] = os.environ["UPDATE_TOKEN"]
+    out = subprocess.run(["gh", *args], capture_output=True, text=True, env=env, check=False)
+    if out.returncode == 0:
+        print(f"PR #{n} was behind main: branch brought up to date; its checks rerun and the merger "
+              "looks again when they finish.")
+    else:
+        print(f"PR #{n} is behind main and the branch update failed: {out.stderr.strip()[:200]}")
 
 
 def main(argv=None):
