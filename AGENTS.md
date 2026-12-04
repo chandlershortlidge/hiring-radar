@@ -1288,9 +1288,22 @@ list and the rules gate apply to what follows, and each applied answer is shown 
 the next Monday under **Applied from your answers**. An `attended` ticket nobody asked
 him about keeps its label whatever is written on it.
 
-**The four ticket labels.** `autopilot` (or none): agents build, review and merge.
+**The ticket labels.** `autopilot` (or none): agents build, review and merge.
 `attended`: Chandler is in it; no agent picks it. `hands-on`: Chandler writes the code; no
-agent touches it. `parked`: not before launch; only Chandler removes the label.
+agent touches it. `parked` is no longer used (HIR-554); the code still refuses a ticket that
+carries it.
+
+**No backlog** (HIR-554, Chandler 1 Dec: "unless it's just an idea with no shape, it's todo
+or urgent. no more backlog."). Agents are not short of hours, so no ticket waits. Every
+agent that files a ticket files it in Todo, with priority Urgent when it is urgent, and
+labelled `autopilot` or `attended` by the list in "What Chandler is asked". Every lead
+agent run empties Backlog: a bare idea with no clear outcome is canceled with a one-line
+reason (anyone reopens it once it has one), an obsolete or finished ticket is closed with a
+one-line reason, and everything else moves to Todo. The automated report tickets (the
+data-quality audit, the caretaker's fix list, the missed jobs, the city check) are acted
+on and closed the day they arrive; only the newest of each kind stays open. Tickets that
+the server's own code files land where Linear puts new tickets by default, and the next
+lead agent run moves them.
 
 **The off switch.** Pausing the scheduled task on Chandler's Claude account stops
 everything the lead agent does. Adding the label `attended` to a ticket takes that one

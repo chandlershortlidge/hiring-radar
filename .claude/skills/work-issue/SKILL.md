@@ -291,7 +291,8 @@ one this session wrote.
 
 ## 5b. Follow-up tickets
 
-Any ticket you file (a Follow-up that deserves one, a bug found on the way) gets the
+Any ticket you file goes in Todo, never Backlog, with priority Urgent when it is urgent
+(HIR-554, AGENTS.md "No backlog"). Any ticket you file (a Follow-up that deserves one, a bug found on the way) gets the
 `autopilot` label when it is one bounded change with nothing on the big side of
 Chandler's list, per AGENTS.md; `attended` only when its work is on that big side.
 Decide it at filing time; Chandler does not sort issues by hand.
