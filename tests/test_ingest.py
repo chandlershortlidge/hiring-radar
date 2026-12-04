@@ -339,21 +339,86 @@ FDE_CASES = [
     ("Forward Deployed AI Architect - FDE IRC308975", FDE),
     ("Deployed Engineer", FDE),
     ("Forward Deployed Data Scientist", "data-scientist"),  # no engineer word: not FDE
-    ("Deployed AI Engineer", "ai-engineer"),                # not "deployed engineer"
+    ("Deployed AI Engineer", FDE),                          # HIR-536 (was ai-engineer under HIR-408)
     ("AI Edge Deployment Engineer", "ai-engineer"),
     ("FDEX AI Engineer", "ai-engineer"),                    # `fde` inside a word does not count
     ("AI Engineer [FDE]", "ai-engineer"),                   # a known limit: `[` is not a boundary
-    ("AI Solutions Engineer", "ai-engineer"),               # the boundary: stays where it was
+    ("AI Solutions Engineer", FDE),                         # HIR-536 moved HIR-408's boundary
 ]
 
+# HIR-536: customer-facing AI roles go to Forward Deployed Engineer, and roles that are not
+# AI/ML work leave the AI families for the software engineer track. Stored titles of the
+# jobs the ticket and the 2026-12-04 audit name, one group per keyword group. These rules
+# have no SQL copy (stored jobs move by scripts/refamily_jobs.py), so the migration tests
+# below leave these titles out.
+SWE = "software-engineer"
+HIR_536_CASES = [
+    # forward deployed: solutions engineer / architect
+    ("Solutions Engineer Machine Learning (all genders) - Hybrid, Berlin/Frankfurt", FDE),   # 1118
+    ("AI Solutions Engineer (m/w/d) mit Fokus auf AWS/Bedrock", FDE),                         # 222
+    ("(Senior) AI Solutions Engineer (m/w/d)", FDE),                                          # 324
+    ("Lead Solutions Architect - Generative AI (EMEA Emerging DNB)", FDE),                    # 582
+    ("AI Solutions & Customer Success Engineer (f/m/d)", FDE),                                # 229
+    # forward deployed: applied AI, field, deployed AI, client-facing
+    ("Applied AI Engineer, Prototyping, New York", FDE),                                      # 2847
+    ("Applied AI Engineer, Startups", FDE),                                                   # 444
+    ("Associate Applied AI Architect (Entry level)", FDE),                                    # 3093
+    ("Senior AI/ML Architect, Applied Field Engineering", FDE),                               # 2682
+    ("Field AI Engineer: Deploy Vega Across MSPs", FDE),                                      # 2657
+    ("Deployed AI Engineer", FDE),                                                            # 911
+    ("Senior AI Delivery Engineer - Client-Facing", FDE),                                     # 3178
+    # not AI: DevOps / SRE
+    ("DevOps Engineer (m/f/d) | Legal AI Tech Scale-up | Full Remote", SWE),                  # 715
+    ("Staff DevOps Engineer - Platform Engineering (AI Security)", SWE),                      # 2849
+    ("Senior DevOps Engineer AI Services", SWE),                                              # 981
+    ("Site Reliability Engineer, AI Platform", SWE),
+    # not AI: mobile
+    ("Android Software Engineer - AI Finance Agent", SWE),                                    # 1324
+    ("Android Developer - AI Finance Agent", SWE),                                            # 1326
+    ("Mobile Developer - AI Finance Agent", SWE),                                             # 1328
+    ("Senior Android Engineer - AI Agents", SWE),                                             # 990
+    # not AI: frontend
+    ("Senior AI Enabled Product Engineer — Frontend Focus (fmd)", SWE),                       # 2137
+    ("AI-Native Software Engineer (Frontend/Web) (m/w/d)", SWE),                              # 1046
+    # not AI: data and analytics engineering
+    ("Senior Data Engineer- Data & AI Platform (f/m/d)", SWE),                                # 2209
+    ("AI-First Analytics Engineer (m/f/d)", SWE),                                             # 393
+    ("Data Engineer (m/w/d) Data Platforms & AI", SWE),                                       # 2132
+    ("Middle AI Analytics Engineer", SWE),                                                    # 1063
+    # not AI: chip and board design
+    ("AI Accelerator Module Design Engineer - High-Speed PCB", SWE),                          # 2760
+    ("Senior STA Engineer — AI-Driven Timing & Sign-off", SWE),                               # 2785
+    ("Chip Design Engineer - AI Focus", SWE),                                                 # 2808
+    # not AI: support, networking, security
+    ("AI Support Engineer", SWE),                                                             # 684
+    ("Support Engineer, AI Infrastructure & Tooling", SWE),                                   # 665
+    ("Network Operations Engineer, AI Networking", SWE),                                      # 471
+    ("Cyber Security Engineer (w/m/d) Infrastructure & AI Platform Security", SWE),           # 1902
+    ("Security Research Engineer", SWE),                                                      # 3047
+    # not AI: AI-trainer gigs
+    ("Crash Testing Engineer – OpenCourant— AI Training (Remote, Freelance)", SWE),           # 2807
+    ("Software Engineer (AI Training)", SWE),                                                 # 970
+    ("Software Engineer — AI Code Ranking", SWE),                                             # 286
+    ("Civil Engineering Specialist - Freelance AI Trainer Project", SWE),                     # 353
+    ("Freelance Mechanical CAD&Simulation Engineer - AI Trainer", SWE),                       # 374
+    ("Software Developer — Get Paid to Build Your Own Project with an AI Coding Assistant", SWE),  # 3080
+    # an AI/ML role named outright stays in its AI family
+    ("Senior iOS ML Engineer", "ml-engineer"),
+    ("AI Engineer (DevOps)", "ai-engineer"),
+    ("Research Engineer, Data Engineering for LLMs", "research"),
+]
+# The titles whose family HIR-536 changed, which the SQL in the migrations still files the
+# old way.
+_HIR_536_MOVED = {"Deployed AI Engineer", "AI Solutions Engineer"} | {t for t, _ in HIR_536_CASES}
 
-@pytest.mark.parametrize("title,family", FAMILY_CASES + FDE_CASES)
+
+@pytest.mark.parametrize("title,family", FAMILY_CASES + FDE_CASES + HIR_536_CASES)
 def test_family_of_buckets_the_title(title, family):
     assert family_of(title) == family
 
 
 def test_family_of_only_returns_known_families():
-    assert all(f in FAMILIES for _, f in FAMILY_CASES + FDE_CASES)
+    assert all(f in FAMILIES for _, f in FAMILY_CASES + FDE_CASES + HIR_536_CASES)
     assert family_of("") == "ai-engineer"
 
 
@@ -361,7 +426,8 @@ def test_migration_backfill_agrees_with_family_of(tmp_path):
     """The SQL CASE that labels stored rows and family_of must label the same titles the
     same way. 017 first gave every row a family; 027 re-labels every row once the scientist
     titles are sorted (HIR-452), and 028 once more for Forward Deployed Engineer (HIR-408),
-    so a database is checked at the end of all migrations."""
+    so a database is checked at the end of all migrations. The titles HIR-536 moved are left
+    out: those rules have no SQL copy, and scripts/refamily_jobs.py moves stored jobs."""
     import shutil
     old = tmp_path / "old"
     old.mkdir()
@@ -370,7 +436,7 @@ def test_migration_backfill_agrees_with_family_of(tmp_path):
             shutil.copy(m, old / m.name)
     c = db.connect(tmp_path / "t.db")
     db.migrate(c, old)
-    cases = FAMILY_CASES + FDE_CASES
+    cases = [(t, f) for t, f in FAMILY_CASES + FDE_CASES if t not in _HIR_536_MOVED]
     for title, _ in cases:
         c.execute("INSERT INTO job (title, description_text, first_seen, last_seen)"
                   " VALUES (?, 'jd', '2026-10-16T00:00:00Z', '2026-10-16T00:00:00Z')", (title,))
@@ -436,7 +502,8 @@ def test_028_moves_only_the_fde_titles_and_accepts_the_new_family(tmp_path):
     assert db.migrate(c)[0] == 28
     after = {r["title"]: r["family"] for r in c.execute("SELECT title, family FROM job")}
     moved = {t for t in before if before[t] != after[t]}
-    assert moved == {t for t, f in FDE_CASES if f == FDE}
+    # 028 moved the titles with the FDE words; the two HIR-536 moved later stay where 027 had them.
+    assert moved == {t for t, f in FDE_CASES if f == FDE} - {"Deployed AI Engineer", "AI Solutions Engineer"}
     assert all(after[t] == FDE for t in moved)
     # The index the dashboard's family filter uses is back.
     assert c.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'job_family'").fetchone()
