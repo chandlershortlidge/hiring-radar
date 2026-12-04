@@ -427,6 +427,12 @@ select.sel { padding-right: 28px; }
 .posting-wrap { display: flex; flex-direction: column; gap: 8px; }
 .posting { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 var(--sans); max-width: 76ch; color: var(--cp-ink); }
 .posting-wrap .link.more { align-self: flex-start; }
+/* a posting with heading, bold or bullet marks, drawn (HIR-632): the same box and type as
+   the plain block, one blank line between paragraphs, headings no bigger than the text */
+.posting.marked .para + .para { margin-top: 1.55em; }
+.posting.marked p, .posting.marked ul, .posting.marked .posting-h { margin: 0; }
+.posting.marked ul { padding-left: 1.25em; white-space: normal; }
+.posting.marked .posting-h { font-size: 14px; font-weight: 600; color: var(--cp-ink); }
 .detail .meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; padding-top: 12px; border-top: 1px solid var(--cp-line); font-size: 12.5px; color: var(--cp-muted); }
 .detail .meta a { font-size: 12.5px; }
 /* job page (/jobs/{id}): the same pane, on a card of its own */

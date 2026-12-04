@@ -29,6 +29,7 @@ import { clearChips, filterChips, requirementChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
 import { FlagNote, FlagToggle, useFlag } from "./FlagButton.jsx";
 import { flagView } from "./flagView.js";
+import { MarkedPosting, hasMarks } from "./postingText.jsx";
 
 // The sorts the server does, with the plain names the spec gives them (§8a: no window in
 // a label). Best match is the one sort the server cannot do: it never learns the profile.
@@ -648,6 +649,8 @@ function Posting({ d, all, onAll }) {
   if (!paras.length) return null;
   const long = paras.length > PARAS_SHOWN;
   const shown = all ? paras : paras.slice(0, PARAS_SHOWN);
+  // Judged on the whole posting, so opening "Read the rest" never switches how it is drawn.
+  const marked = hasMarks(paras);
   const less = () => {
     onAll(false);
     heading.current?.scrollIntoView?.({ block: "nearest" });
@@ -655,7 +658,7 @@ function Posting({ d, all, onAll }) {
   return (
     <div className="sec posting-wrap">
       <h4 ref={heading}>Description</h4>
-      <pre className="posting">{shown.join("\n\n")}</pre>
+      {marked ? <MarkedPosting paras={shown} /> : <pre className="posting">{shown.join("\n\n")}</pre>}
       {long && !all && <button type="button" className="link more" onClick={() => onAll(true)}>Read the rest ▾</button>}
       {long && all && <button type="button" className="link more" onClick={less}>Show less ▴</button>}
     </div>
