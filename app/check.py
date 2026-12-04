@@ -612,7 +612,9 @@ def best_text_match(conn: sqlite3.Connection, company: str | None, page_text: st
     if not ck:
         return None
     best = None
-    for r in conn.execute("SELECT id, company, title, description_text FROM job WHERE company IS NOT NULL"):
+    # A copy retired into another job (HIR-591) has no page any more; never answer with it.
+    for r in conn.execute("SELECT id, company, title, description_text FROM job"
+                          " WHERE company IS NOT NULL AND duplicate_of IS NULL"):
         if dedup.company_key(r["company"]) != ck:
             continue
         s = containment(r["description_text"], page_text)

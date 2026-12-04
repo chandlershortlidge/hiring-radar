@@ -18,7 +18,9 @@ each one gets its own ticket.
 
 Invariants: every check is a pure read and returns ids sorted ascending; a check returns
 the ids of the rows that break the rule, so an empty list means the rule holds; a rule's
-`unit` says what those ids are (jobs, sightings, proposals...).
+`unit` says what those ids are (jobs, sightings, proposals...); a copy retired into another
+job (`duplicate_of` set, HIR-591) is no job the rules speak of, and is left out of every
+rule over jobs.
 """
 
 import argparse
@@ -95,11 +97,22 @@ def out_of_scope_title(conn):
                   if not in_scope_title(r["title"] or ""))
 
 
+def retired_ids(conn) -> set[int]:
+    """Jobs retired as a copy of another (HIR-591). Empty on a copy older than migration 038,
+    which has no such column: the database is opened read-only, so it is never migrated."""
+    if not any(r[1] == "duplicate_of" for r in conn.execute("PRAGMA table_info(job)")):
+        return set()
+    return {r[0] for r in conn.execute("SELECT id FROM job WHERE duplicate_of IS NOT NULL")}
+
+
 def duplicate_postings(conn):
     """Every job but the oldest in each group sharing dedup's company and title keys:
     dedup's exact-title path (HIR-108) would have merged them."""
     groups: dict[tuple[str, str], list[int]] = defaultdict(list)
+    retired = retired_ids(conn)
     for r in conn.execute("SELECT id, company, title FROM job ORDER BY id"):
+        if r["id"] in retired:   # left out before grouping, so the job it went into is not listed
+            continue
         ck, tk = dedup.company_key(r["company"]), dedup.title_key(r["title"] or "")
         if ck and tk:
             groups[(ck, tk)].append(r["id"])
@@ -380,8 +393,11 @@ def refuse_live(path: Path) -> None:
 
 def run(conn: sqlite3.Connection, rules=RULES) -> list[dict]:
     out = []
+    retired = retired_ids(conn)
     for rule in rules:
         ids = rule.check(conn)
+        if rule.unit.startswith("jobs"):
+            ids = [i for i in ids if i not in retired]
         out.append({"key": rule.key, "sentence": rule.sentence, "guard": rule.guard, "unit": rule.unit,
                     "broken": len(ids), "examples": ids[:EXAMPLES]})
     return out

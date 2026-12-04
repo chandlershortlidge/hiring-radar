@@ -1,0 +1,22 @@
+-- 038: a job retired as a copy of another, instead of deleted (HIR-591).
+--
+-- The repair that folds open copies of one job together used to delete each copy's row.
+-- Deleting stored jobs is Chandler's call, and the repair workflow refuses any script that
+-- leaves the database with fewer jobs. So the copy is now retired in place: its sources,
+-- places and log move to the kept job as before, its skill reading is dropped as before,
+-- and this column records which job it was folded into. A retired job is not open and not
+-- public (app/queries.py), and no new posting is matched to it (app/ingest.py).
+--
+-- duplicate_of: id of the job this one was folded into; NULL for every live job.
+--
+-- No REFERENCES job(id) on purpose: app/repair.py's tables_referencing_job reads every
+-- foreign key to job from the schema and moves (UPDATE OR IGNORE, then removes) those rows
+-- when it folds one job into another. A job-to-job key would make that fold rewrite and
+-- remove job rows themselves, and a cascade would reach the kept job. No index: a few
+-- thousand rows.
+--
+-- To undo one job: UPDATE job SET duplicate_of = NULL WHERE id = <id>. To undo the column:
+-- a migration that drops it, after removing its readers in app/queries.py, app/ingest.py,
+-- app/check.py, app/repair.py and app/invariants.py.
+
+ALTER TABLE job ADD COLUMN duplicate_of INTEGER;

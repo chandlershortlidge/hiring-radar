@@ -42,7 +42,7 @@ const PAGE = 20;
 const FIT_MAX = 200;
 
 export default function JobList({ filters, setFilters, profile, taxonomy, demand = null, refreshKey, onOpenPage,
-  taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, market = null, connect = null,
+  taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onOpenProfile, market = null, connect = null,
   defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, skillChips = true, sortPick = null, onSortPick }) {
   // Best match is where the list opens with a profile, Newest without one (spec §8). A sort
   // the visitor picked is kept; only the default follows the profile.
@@ -221,7 +221,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
           <div className="rows">
             {rows.map((j) => (
               <Row key={j.id} job={j} open={shownId === j.id} atCursor={cursor === j.id} onOpen={() => open(j.id)}
-                profile={profile} taxonomy={taxonomy} demand={demand} />
+                profile={profile} taxonomy={taxonomy} demand={demand} onOpenProfile={onOpenProfile} />
             ))}
             {savedOn && !savedJobs && savedIds.length > 0 && <div className="empty">Loading your saved jobs…</div>}
             {savedOn && !rows.length && (savedJobs || !savedIds.length) && <div className="empty">Nothing saved yet. Star a job to keep it here.</div>}
@@ -239,7 +239,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
         </div>
         <JobPane job={shownJob} profile={profile} taxonomy={taxonomy} demand={demand} onOpenPage={onOpenPage}
           saved={shownJob ? savedIds.includes(shownJob.id) : false} onSave={() => shownJob && toggleSaved(shownJob.id)}
-          onAddToProfile={onAddToProfile} getView={getView} onBack={openId ? onClose : null} refreshKey={refreshKey} />
+          onAddToProfile={onAddToProfile} onOpenProfile={onOpenProfile} getView={getView} onBack={openId ? onClose : null} refreshKey={refreshKey} />
       </div>
     </section>
   );
@@ -305,9 +305,15 @@ export function placeLabel(j) {
   return { text: places.length > 1 ? `${places[0]} +${places.length - 1}` : places[0], title: places.join(", ") };
 }
 
+// What stands where a match would be for a visitor with no profile (Chandler's wording).
+const ADD_PROFILE = "Add profile to see match";
+
+// With no profile every row's match slot is the "Add profile to see match" pill. It sits
+// inside the row, which is itself clickable, so its click and its Enter / Space stay its
+// own and do not also open the job.
 // One list row: the four slots of spec §2. The city is not on the row (the city filter
 // says it); a hard ask other than German has no mark here, its fact box carries it.
-export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy, demand }) {
+export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy, demand, onOpenProfile }) {
   const cov = profile ? fit(profile, j, demand) : null;
   const pill = matchPill(cov, j);
   const us = isUS(j);
@@ -326,6 +332,10 @@ export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy,
         <span className="age">{timeAgo(j.first_seen)}{extra.map((x) => ` · ${x}`).join("")}</span>
       </span>
       <span className="rowmatch">
+        {!profile && (
+          <button type="button" className="fit m0 add" onClick={(e) => { e.stopPropagation(); onOpenProfile?.(); }}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}>{ADD_PROFILE}</button>
+        )}
         {pill && <span className={`fit ${pill.band}`} title={fitTitle(cov, taxonomy)}>{pill.text}</span>}
         {us && <span className={`sal${rowSalary(j) ? "" : " none"}`}>{rowSalary(j) || "Salary not stated"}</span>}
       </span>
@@ -337,7 +347,7 @@ export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy,
 // A failed request (the API was briefly down and answered 502, HIR-542) must not leave
 // the pane on "Loading…" for good: the failure is kept so the pane can say so and offer a
 // retry. `onBack` is the phone's way back to the list; null on a wide screen.
-export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onSave, onAddToProfile, getView, onBack, refreshKey }) {
+export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onSave, onAddToProfile, onOpenProfile, getView, onBack, refreshKey }) {
   const [d, setD] = useState(null);
   const [failed, setFailed] = useState(false);
   const id = job?.id ?? null;
@@ -355,7 +365,7 @@ export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onS
       {onBack && <button type="button" className="btn ghost pane-back" onClick={onBack}>← Back to the list</button>}
       {!job && <div className="empty">Pick a job on the left to read it here.</div>}
       {job && <Detail job={job} d={d} failed={failed} onRetry={() => setFailed(false)} profile={profile} taxonomy={taxonomy}
-        cov={cov} onOpenPage={onOpenPage} saved={saved} onSave={onSave} onAddToProfile={onAddToProfile} flag={flag} />}
+        cov={cov} onOpenPage={onOpenPage} saved={saved} onSave={onSave} onAddToProfile={onAddToProfile} onOpenProfile={onOpenProfile} flag={flag} />}
     </aside>
   );
 }
@@ -371,7 +381,7 @@ export const paragraphs = (text) => (text || "").split(/\n\s*\n/).map((p) => p.t
 // onOpenPage: it is already the page, so the "Saved copy" link is not repeated there.
 // Nothing here tells the visitor what they lack (Chandler's rule: copy never goes
 // negative); a hard ask is a plain fact in its box.
-export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpenPage, saved = false, onSave, onAddToProfile, flag = null }) {
+export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpenPage, saved = false, onSave, onAddToProfile, onOpenProfile, flag = null }) {
   const [quote, setQuote] = useState(null);
   const [allNice, setAllNice] = useState(false);
   const [allText, setAllText] = useState(false);
@@ -379,7 +389,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
   const url = (d || job).sources?.find((s) => s.url)?.url;
   const head = (
     <div className="pane-head">
-      {profile && <MatchBox cov={cov} job={d || job} />}
+      {profile ? <MatchBox cov={cov} job={d || job} /> : <NoProfileBox onOpenProfile={onOpenProfile} />}
       <div className="pane-title">
         <span className="pane-lede">
           {isNew(job.first_seen) && <span className="new-tag" title="Arrived on the board in the last 24 hours">New</span>}
@@ -501,6 +511,12 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
               )}
             </div>
           </>)}
+          {!profile && (
+            <div className="invite">
+              <span>Have these skills? Add your profile and every job gets a match score.</span>
+              <button type="button" className="btn add-profile" onClick={() => onOpenProfile?.()}>Add your profile</button>
+            </div>
+          )}
         </div>
       )}
       {quote && (
@@ -540,6 +556,16 @@ export function MatchBox({ cov, job }) {
       <span className="n">{big}</span><span className="l">Match</span>
       <span className="b">{cov.covered} of {cov.total} required</span>
     </div>
+  );
+}
+
+// The match box for a visitor with no profile (spec §3): the same size as the scored one,
+// and all of it opens the profile drawer.
+function NoProfileBox({ onOpenProfile }) {
+  return (
+    <button type="button" className="match-box none add" onClick={() => onOpenProfile?.()}>
+      <span className="n">?%</span><span className="l">Match</span><span className="b">{ADD_PROFILE}</span>
+    </button>
   );
 }
 

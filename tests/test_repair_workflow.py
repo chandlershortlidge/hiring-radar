@@ -168,8 +168,45 @@ def test_a_bad_request_is_refused(server, args):
 
 # --- the check on the runner ---------------------------------------------------------------
 
-def test_guard_passes_a_real_repair_script():
-    assert repair_guard.check("untag_non_eu_remote.py") is None
+@pytest.mark.parametrize("name", ["untag_non_eu_remote.py", "merge_duplicates.py"])
+def test_guard_passes_a_real_repair_script(name):
+    assert repair_guard.check(name) is None
+
+
+def test_merging_duplicates_keeps_every_job_so_the_trial_on_a_copy_passes(tmp_path):
+    """The server's trial (step 3 of repair-on-vm.sh) refuses a script that leaves fewer jobs
+    than it found. merge_duplicates.py retires copies instead (HIR-591): same count, one
+    row marked."""
+    sys.path.insert(0, str(ROOT))
+    from app import db
+    from app.ingest import now_iso
+    path = tmp_path / "copy.db"
+    c = db.connect(path)
+    db.migrate(c)
+    text = " ".join(f"We build retrieval systems; team {i} owns the {w} service end to end, in Python."
+                    for i, w in enumerate("search ranking billing onboarding payments alerts".split()))
+    now = now_iso()
+    for company in ("Alexander Thamm", "alexanderthamm"):
+        jid = c.execute("INSERT INTO job (company, title, title_key, city, description_text, first_seen,"
+                        " last_seen) VALUES (?,?,?,?,?,?,?)",
+                        (company, "AI Engineer", "ai engineer", "Berlin", text, now, now)).lastrowid
+        c.execute("INSERT INTO job_source (job_id, source, url, first_seen, last_seen) VALUES (?,?,?,?,?)",
+                  (jid, "url", f"https://x/{company}", now, now))
+    c.commit()
+    c.close()
+
+    def count(sql):
+        with sqlite3.connect(path) as conn:
+            return conn.execute(sql).fetchone()[0]
+
+    run = lambda *a: subprocess.run([sys.executable, str(ROOT / "scripts" / "merge_duplicates.py"), *a],
+                                    env={**os.environ, "HIRING_RADAR_DB": str(path)}, cwd=ROOT,
+                                    capture_output=True, text=True, check=True)
+    assert "dry run: 1 duplicate" in run().stdout
+    assert count("SELECT count(*) FROM job WHERE duplicate_of IS NOT NULL") == 0
+    assert "applied: 1 duplicate" in run("--apply").stdout
+    assert count("SELECT count(*) FROM job") == 2
+    assert count("SELECT count(*) FROM job WHERE duplicate_of IS NOT NULL") == 1
 
 
 @pytest.mark.parametrize("name", ["remove_pre_hir98_remote_jobs.py", "remove_headline_jobs.py"])

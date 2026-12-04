@@ -151,7 +151,7 @@ async function openFirstJob(page) {
 
 test("before and after", async ({ page, request }, info) => {
   test.skip(!LIVE || !AUTH, "SHOT_LIVE / SHOT_AUTH not set");
-  test.setTimeout(360_000); // every view differing means every view is taken twice
+  test.setTimeout(480_000); // every view differing means every view is taken twice
 
   // One real job for the job page: the newest one on the live site.
   const res = await request.get(`${LIVE}/api/jobs?limit=1`, { headers: authHeader() });
@@ -180,6 +180,9 @@ test("before and after", async ({ page, request }, info) => {
     // (HIR-604). The first row is clicked, as a visitor would.
     ["city-job-open-eu", "/berlin", undefined, PROFILE, openFirstJob],
     ["city-job-open-us", "/san-francisco", undefined, PROFILE, openFirstJob],
+    // The same two without a profile: the invitations to add one (HIR-606).
+    ["city-job-open-eu-no-profile", "/berlin", undefined, undefined, openFirstJob],
+    ["city-job-open-us-no-profile", "/san-francisco", undefined, undefined, openFirstJob],
   ];
 
   const dir = `${OUT}/${info.project.name}`;

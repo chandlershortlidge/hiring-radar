@@ -175,6 +175,19 @@ test.describe("desktop width only", () => {
     const go = await page.locator(".qb-go").boundingBox();
     expect(Math.abs((pick.y + pick.height) - (go.y + go.height))).toBeLessThanOrEqual(2);
   });
+
+  // HIR-478: "Forward Deployed Engineer" once pushed View jobs onto a second row. Every job
+  // family leaves the box, and View jobs, exactly where they were.
+  test("the home search box keeps one shape whatever family is picked", async ({ page, problems }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/");
+    const shape = async () => JSON.stringify([await page.locator(".qbar.landing .qb").boundingBox(), await page.locator(".qb-go").boundingBox()]);
+    const first = await shape();
+    for (const f of await page.locator("#qb-family option").evaluateAll((os) => os.map((o) => o.value))) {
+      await page.locator("#qb-family").selectOption(f);
+      expect(await shape(), `family ${f || "all"}`).toBe(first);
+    }
+  });
 });
 
 test("compare mode with a second city", async ({ page, problems }) => {
@@ -219,7 +232,12 @@ test("the profile drawer opens, a skill can be added, fit numbers show", async (
   const drawer = page.getByRole("dialog");
   await expect(drawer).toBeVisible();
   // The most-asked-for skill is first; with it, most jobs in the busiest city get a score.
+  // The chips draw before the market's counts arrive, in the skill list's own order, and a
+  // chip shows its count only once they have (HIR-616). Clicking before that picked a rare
+  // skill no job on the first page asks for, and since HIR-604 a row covering none of its
+  // required skills shows no match pill, so the step failed on a working site.
   const skill = drawer.locator(".pchips .pchip").first();
+  await expect(skill.locator("small")).toBeVisible();
   await skill.click();
   await expect(skill).toHaveAttribute("aria-pressed", "true");
   await drawer.getByRole("button", { name: "Save", exact: true }).click();

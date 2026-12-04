@@ -22,6 +22,8 @@
   record-inbox      save the jobs the inbox scan found in job-alert emails as checks, hit or miss, with
                     no company link needed (--file records.json, or - for stdin); sent to the server
                     like a check (HIR-509)
+  batches           list the bulk readings (Message Batches) submitted but not yet collected; the next
+                    poll or extract collects them before submitting anything new (HIR-577)
   stats             counts by city and source; share of jobs a feed has seen (legacy imports excluded);
                     checked URLs split by whether a feed can reach them now
   miss-reasons      why checked jobs were missed: count per reason, per city, per careers system;
@@ -415,6 +417,12 @@ def cmd_stats(args):
     print(f"proposed skills pending review: {pending}")
 
 
+def cmd_batches(args):
+    from app.pipeline import open_batch_lines
+    for line in open_batch_lines(open_db()):
+        print(line)
+
+
 def cmd_miss_reasons(args):
     from app import misses
     for line in misses.report_lines(misses.records(open_db(), args.since, args.until), args.since, args.until):
@@ -743,6 +751,8 @@ def main(argv=None):
     p.add_argument("--file", required=True, help="the scan's records, a JSON list; - reads stdin")
     p.set_defaults(fn=cmd_record_inbox)
     sub.add_parser("stats").set_defaults(fn=cmd_stats)
+    sub.add_parser("batches", help="bulk readings submitted but not yet collected (HIR-577)"
+                   ).set_defaults(fn=cmd_batches)
     p = sub.add_parser("miss-reasons", help="why checked jobs were missed: count per reason, city, careers system")
     p.add_argument("--since", default=None, metavar="YYYY-MM-DD", help="first day counted (default: the first check)")
     p.add_argument("--until", default=None, metavar="YYYY-MM-DD", help="last day counted (default: today)")
