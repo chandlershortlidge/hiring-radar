@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Detail } from "./JobList.jsx";
+import { Detail, MatchBox } from "./JobList.jsx";
 import { EMPTY, fit } from "./profile.js";
 import {
   NOT_SPECIFIED, educationBox, factBoxes, languageBox, salaryBox, salaryText, seniorityBox, workModeBox, yearsLine,
@@ -182,13 +182,17 @@ describe("the opened job", () => {
     const must = html.slice(html.indexOf(">Required<"), split);
     const also = html.slice(split);
 
-    it("counts three must-haves and shows three", () => {
+    it("counts three must-haves and shows three items: two skills and one group", () => {
       expect(html).toContain("2 of 3 required");
-      expect((must.match(/class="chip(?: have)?(?: on)?"/g) || []).length).toBe(3);
+      expect((must.match(/class="chip-group(?: met)?"/g) || []).length).toBe(1);
+      // Two single skills plus the group's three members, each its own chip.
+      expect((must.match(/class="chip(?: have)?(?: on)?"/g) || []).length).toBe(5);
     });
-    it("shows the group of alternatives as one item, ticked when any member is had", () => {
-      expect(must).toContain("Go, Python or TypeScript");
-      expect(must).not.toMatch(/>TypeScript</);
+    it("shows a group as one labelled box with each member as its own chip, met when any is had", () => {
+      expect(must).toContain("Any one of");
+      expect(must).toContain('class="chip-group met"');
+      for (const name of ["Go", "Python", "TypeScript"]) expect(must).toMatch(new RegExp(`>${name}(<span class="plus">|</button>)`));
+      expect(must).not.toContain("Go, Python or TypeScript");
     });
     it("keeps a required skill the visitor lacks in the must-have block, with a + to add it", () => {
       expect(must).toContain("Prompt engineering");
@@ -215,5 +219,19 @@ describe("the opened job", () => {
     expect(html).not.toContain('class="chip more"');
     const few = job({ skills: many.slice(0, 6) });
     expect(renderToStaticMarkup(createElement(Detail, { job: few, d: few, profile: null, taxonomy: {}, cov: null }))).not.toContain("more</button>");
+  });
+});
+
+// Lyceum's intern posting asks for nothing as required: the match box must not say
+// "No skills read" above a list of nice-to-have skills.
+describe("the empty match box", () => {
+  const box = (j) => renderToStaticMarkup(createElement(MatchBox, { cov: { total: 0, covered: 0 }, job: j }));
+  it("says No required skills when the posting only lists nice-to-haves", () => {
+    const j = job({ skills: [{ skill_id: "linux", requirement: "nice_to_have", raw_text: "Linux", display: "Linux" }] });
+    expect(box(j)).toContain("No required skills");
+    expect(box(j)).not.toContain("No skills read");
+  });
+  it("says No skills read when the posting has no skills at all", () => {
+    expect(box(job({ skills: [], required_skills: [], nice_skills: [] }))).toContain("No skills read");
   });
 });

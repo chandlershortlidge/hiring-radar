@@ -400,6 +400,9 @@ select.sel { padding-right: 28px; }
 .chip.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--cp-plum); }
 .chip .tick { font-size: 11px; opacity: .85; }
 .chip .plus { color: var(--cp-plum); font-weight: 600; }
+.chip-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border: 1px dashed var(--cp-line); border-radius: 18px; max-width: 100%; }
+.chip-group.met { border-style: solid; border-color: var(--cp-plum); }
+.chip-group-label { font-size: 11.5px; color: var(--cp-ink); opacity: .75; padding: 0 4px; white-space: nowrap; }
 /* "+N more" / "Show less" and "Read the rest": underlined text, not a chip */
 .link.more { border: 0; background: none; padding: 0; color: var(--cp-plum); text-decoration: underline; font-size: 13px; cursor: pointer; }
 .quote { padding: 12px 14px; background: var(--paper); border: 1px solid var(--cp-plum); border-radius: 8px; font-size: 13px; line-height: 1.45; display: flex; flex-direction: column; gap: 6px; }

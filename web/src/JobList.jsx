@@ -455,21 +455,34 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
   // (spec §4). Not a taxonomy skill, so it is a chip of its own and never added to the profile.
   const germanPlus = !isUS(d) && d.german === "nice_to_have";
   const niceShown = allNice ? nice : nice.slice(0, NICE_SHOWN);
-  const names = (ms) => ms.length === 1 ? ms[0].display
-    : `${ms.slice(0, -1).map((m) => m.display).join(", ")} or ${ms[ms.length - 1].display}`;
-  // A chip: plum with a tick when the skill is in the profile, white with a trailing "+"
-  // when it is not (one click adds it to the profile), plain white with no profile. A
-  // ticked or plain chip shows the posting's own words for the skill.
   const chip = (ms) => {
-    const had = Boolean(profile) && ms.some((m) => have.has(m.skill_id));
-    const shown = (had && ms.find((m) => have.has(m.skill_id))) || ms[0];
-    const on = ms.some((m) => quote?.skill_id === m.skill_id);
+    // A group of alternatives is one requirement, but its members are shown one by one in
+    // a labelled box, so a long group stays readable (HIR-603 follow-up: an eight-way group
+    // on Lyceum's posting ran together as one unreadable pill).
+    if (ms.length > 1) {
+      const had = Boolean(profile) && ms.some((m) => have.has(m.skill_id));
+      return (
+        <span key={ms.map((m) => m.skill_id).join("|")} className={`chip-group${had ? " met" : ""}`}
+          title="Any one of these meets the ask">
+          <span className="chip-group-label">{had && <span className="tick">✓ </span>}Any one of</span>
+          {ms.map((m) => one(m))}
+        </span>
+      );
+    }
+    return one(ms[0]);
+  };
+  // One skill: plum with a tick when it is in the profile, white with a trailing "+" when it
+  // is not (one click adds it to the profile), plain white with no profile. A ticked or plain
+  // chip shows the posting's own words for the skill.
+  const one = (m) => {
+    const had = Boolean(profile) && have.has(m.skill_id);
+    const on = quote?.skill_id === m.skill_id;
     const addable = Boolean(profile) && !had && Boolean(onAddToProfile);
-    const title = addable ? `Add ${names(ms)} to your profile` : ms.length > 1 ? "Any one of these meets the ask. Show the quote" : "Show the quote";
     return (
-      <button key={ms.map((m) => m.skill_id).join("|")} type="button" className={`chip${had ? " have" : ""}${on ? " on" : ""}`}
-        title={title} onClick={() => (addable ? onAddToProfile(ms[0].skill_id) : setQuote(on ? null : shown))}>
-        {had && <span className="tick">✓</span>}{names(ms)}{addable && <span className="plus">+</span>}
+      <button key={m.skill_id} type="button" className={`chip${had ? " have" : ""}${on ? " on" : ""}`}
+        title={addable ? `Add ${m.display} to your profile` : "Show the quote"}
+        onClick={() => (addable ? onAddToProfile(m.skill_id) : setQuote(on ? null : m))}>
+        {had && <span className="tick">✓</span>}{m.display}{addable && <span className="plus">+</span>}
       </button>
     );
   };
@@ -548,9 +561,14 @@ export function MatchBox({ cov, job }) {
   const key = job && notRead(job) ? null : matchKey(cov);
   const scored = Boolean(cov && cov.total) && !(job && notRead(job));
   if (!scored) {
+    // A posting that was read but asks for nothing as required (only nice-to-haves) says
+    // so, instead of "No skills read" above a list of skills (Lyceum's intern posting).
+    const unread = job && notRead(job);
+    const someSkills = Boolean(job?.skills?.length || job?.nice_skills?.length);
+    const why = unread ? "Not read yet" : someSkills ? "No required skills" : "No skills read";
     return (
-      <div className="match-box none" aria-label="Match: no skills read for this posting">
-        <span className="n">?%</span><span className="l">Match</span><span className="b">{job && notRead(job) ? "Not read yet" : "No skills read"}</span>
+      <div className="match-box none" aria-label={`Match: ${why.toLowerCase()} for this posting`}>
+        <span className="n">?%</span><span className="l">Match</span><span className="b">{why}</span>
       </div>
     );
   }
