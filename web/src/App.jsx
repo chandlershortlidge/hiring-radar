@@ -4,7 +4,7 @@ import { ALL_FAMILIES_LABEL, COMPARE_DEFAULT, DEGREE_FILTERS, EXTRA_FILTER_NAMES
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
 import { useProfile } from "./profile.js";
-import { GapsPanel, SelectionBand, Strip, Tabs, marketHeading } from "./MarketTab.jsx";
+import { FitLine, GapsPanel, SelectionBand, Tabs, marketHeading } from "./MarketTab.jsx";
 import { Person, Radar } from "./icons.jsx";
 import QueryBar from "./QueryBar.jsx";
 import { Tagline, heroPlace } from "./HomeHero.jsx";
@@ -24,6 +24,8 @@ import Panel from "./Panel.jsx";
 // the server have to match; tests/test_frontend_lists.py fails if they drift (HIR-203).
 const WINDOWS = { open: "Currently open", "30d": "Last 30 days", "90d": "Last 90 days", all: "All" };
 const REQUIREMENTS = { required: "Required only", all: "Required + nice-to-have" };
+// The second tab's name (Chandler, 4 Dec: "Market" told a job seeker nothing). Its address stays /market.
+export const SKILL_DEMAND = "Skill demand";
 // Every key here is recorded by a "doesn't belong here" flag and must be known to its
 // diagnosis (app/flags.py VIEW_FILTERS); tests/test_flags.py fails when one is not (HIR-226).
 export const DEFAULT = { cities: [], compare: false, seniorities: [], families: [], requirement: "required", window: "open", german: "any", degree: "any", production: "any", skillIds: [], query: "", text: "" };
@@ -232,7 +234,7 @@ export default function App() {
     : { ...HOME, view: "compare", family: market.family,
       cities: lastCompare?.includes(here) ? lastCompare
         : [here, PLACE_NAMES.filter((n) => n !== here).sort((a, b) => (cityCounts[b] || 0) - (cityCounts[a] || 0))[0]] };
-  const tabs = [["jobs", "Jobs", cityTab(null)], ["market", "Market", cityTab("market")], ["compare", "Compare cities", compareRoute]]
+  const tabs = [["jobs", "Jobs", cityTab(null)], ["market", SKILL_DEMAND, cityTab("market")], ["compare", "Compare cities", compareRoute]]
     .map(([key, label, to]) => ({ key, label, href: pathFor(to), go: () => goMarket(to) }));
   const requestCity = () => window.open(REQUEST_CITY_URL, "_blank", "noopener");
 
@@ -250,6 +252,17 @@ export default function App() {
   const skillNames = relatedFilters.skillIds.map((id) => taxName[id] || id);
 
   const placeName = market.view === "city" ? (placeBySlug(market.place)?.name || "") : "";
+  // The Jobs tab of a city page: its tab row carries the list's search box and Saved button,
+  // filled by the job list into the box the tabs leave for it (HIR-627).
+  const cityJobs = market.view === "city" && !onMarket;
+  const [toolsEl, setToolsEl] = useState(null);
+  // The browser tab names the Skill demand tab as the tab itself does (HIR-627).
+  useEffect(() => {
+    if (!onMarket) return undefined;
+    const before = document.title;
+    document.title = `${SKILL_DEMAND}${placeName ? ` · ${placeName}` : ""} · Hiring Radar`;
+    return () => { document.title = before; };
+  }, [onMarket, placeName]);
   const cityLabel = filters.compare ? compareCities.join(" + ") : placeName || PLACE_NAMES.join(" + ");
   // What the chart's heading calls the roles: the chosen family, or every role we track.
   const roleLabel = market.family ? `${familyLabel(market.family)} jobs` : "AI-engineering jobs";
@@ -345,16 +358,12 @@ export default function App() {
         </div></section>
       ) : queryBar}
 
-      {market.view !== "home" && <Tabs tabs={tabs} active={market.view === "compare" ? "compare" : onMarket ? "market" : "jobs"} />}
+      {market.view !== "home" && <Tabs tabs={tabs} active={market.view === "compare" ? "compare" : onMarket ? "market" : "jobs"} toolsRef={cityJobs ? setToolsEl : null} />}
 
-      {/* The chart is on Market and Compare; Jobs has one line in its place (HIR-605). */}
+      {/* The chart is on Skill demand and Compare; on Jobs a line beside the list's count
+          stands in its place (HIR-605, HIR-627). */}
       {market.view === "home" ? null : <main className={`main${onMarket ? " market" : ""}`}>
-        {market.view === "city" && !onMarket && <>
-          <h1 className="sr">{chartHeading}</h1>
-          <Panel label="The market line"><Strip place={placeName} profile={profile} data={skills} requirement={filters.requirement}
-            selected={filters.skillIds} names={taxName} onRemove={removeSkill}
-            href={pathFor(cityTab("market"))} onExplore={() => goMarket(cityTab("market"))} /></Panel>
-        </>}
+        {cityJobs && <h1 className="sr">{chartHeading}</h1>}
 
         {onMarket && <>
           <div className="market-head">
@@ -396,7 +405,9 @@ export default function App() {
           <Panel label="Related skills"><RelatedSkills filters={relatedFilters} skillNames={skillNames} onAdd={addSkill} data={relatedNow} /></Panel>
         </>}
 
-        {!onMarket && <Panel label="The job list"><JobList filters={listFilters} setFilters={setFilters} connect={market.view === "city" ? openConnect : null}
+        {!onMarket && <Panel label="The job list"><JobList filters={listFilters} setFilters={setFilters}
+          cityHead={cityJobs ? { tools: toolsEl, fit: <FitLine place={placeName} profile={profile} data={skills} requirement={filters.requirement}
+            selected={filters.skillIds} names={taxName} onRemove={removeSkill} onOpenProfile={() => setDrawer("profile")} /> } : null}
           defaults={DEFAULT} windows={WINDOWS} requirements={REQUIREMENTS}
           profile={profile} taxonomy={taxName} demand={demand} refreshKey={refresh} onOpenPage={openPage}
           taxonomyRows={taxRows} aliases={taxAliases} suggestions={skillSuggestions} onAddSkill={addSkill} market={market}

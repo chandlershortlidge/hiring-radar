@@ -6,19 +6,27 @@ Scope: the city page (Jobs tab: list + pane; Market tab) and the strip between t
 
 ## 0. Page structure
 
-One query ("AI Engineer in Berlin") with three tabs under it: **Jobs · Market · Compare cities**. The tabs share the query and the filter state; switching never loses them. Jobs is the daily page; Market is the explorer and the page people share. Compare is out of scope here.
+One query ("AI Engineer in Berlin") with three tabs under it: **Jobs · Skill demand · Compare cities**. The second tab was called "Market" until 4 Dec 2026; its address stays `/market`, only the label changed (tab and browser title). The tabs share the query and the filter state; switching never loses them. Jobs is the daily page; Skill demand is the explorer and the page people share. Compare is out of scope here.
 
-- Under the tabs on **Jobs**, one strip replaces the old chart: "You have 10 of the top 15 skills in Berlin. Most-asked you lack: Software engineering (28%), Software architecture (22%) · Explore the market →". When skills are selected on Market, the strip shows them as removable chips ("Showing jobs requiring LLMs + RAG ✕").
-- **Market** (§9) gets the full width.
+- On **Jobs**, exactly two rows stand between the query and the first job, white, no coloured band (4 Dec 2026, wireframe option B):
+  - **Row 1, tabs and list tools** (~46 px): the tabs on the left; on the right the "Search company or title" box (~300 px) and the **Saved** chip.
+  - **Row 2, count, sort, skills** (~48 px): on the left "21 open jobs" in bold with the sort dropdown right beside it ("Best match ▾"; the word "Sort" is there for screen readers only), so the two read as one phrase. On the right one line of small grey text, "You have 9 of Berlin's top 15 skills · missing", then the three most-asked missing skills as small pale-plum (`#EDE3EF`) tags, names only, then an **+ Add skill** text link. Any other filter chips and "Clear filters" follow on the same line.
+  - Skills selected on Skill demand replace the skills text with removable chips ("Showing jobs requiring LLMs + RAG ✕").
+  - No profile: the right side of row 2 is the link "Add a profile to see how you match".
+  - Saved view: row 2 reads "Saved jobs", and "Copy as list" stands on its right.
+  - Row 2 shows only on Jobs; Skill demand and Compare keep their own headers, and their tab row has no search box.
+  - Phone (390 px): the tabs scroll sideways if they must; search and Saved drop under them; row 2 stacks count + sort over the skills line.
+- *Superseded 4 Dec 2026:* the plum strip under the tabs ("You have 10 of the top 15 skills in Berlin. Most-asked you lack: … · Explore the market →"), the separate count row, and the dark-plum "Connect your AI assistant" banner over the list. The header's **Connect MCP** button is the one way to the connection.
+- **Skill demand** (§9) gets the full width.
 
 Two region views, same layout, different data: **US** (salary on rows and in a fact box, no language) and **EU** (language fact box, German tag on rows, no salary anywhere).
 
 ## 1. Layout
 
-- Two panes under the tabs and strip: job list left, fixed 400 px; job pane right, fluid.
+- Two panes under the two rows of §0: job list left, fixed 400 px; job pane right, fluid.
 - List and pane scroll independently. The pane sits sticky at the top of its column, so a short posting never leaves white space under it while the list continues.
 - Each job has its own URL. `j` / `k` move the selection, `Enter` opens.
-- Phone: list and pane become two routes (list → detail). The strip stays one line; Market is its own route.
+- Phone: list and pane become two routes (list → detail). Skill demand is its own route.
 
 ## 2. Job list row
 
@@ -141,3 +149,4 @@ Full-width explorer, on its own tab.
 - 2026-12-04: §2, §3, §6 — match pill and match box always a percentage (no "1/3" counts), "Low match" / "Low" below 30 %; every row age relative, never a calendar date (HIR-626).
 - 2026-12-04: the pill prints the plain share (2 of 2 = 100%); the short-list discount stays in the sort only (Chandler).
 - 2026-12-04: no "?%" in the match box: no required skills → "Low"; not read yet → "…"; no profile → "Your match" (Chandler).
+- 2026-12-04: §0, §1 — the block above the job list is two rows (tabs + search + Saved; count + sort + skills line); the strip, the count row and the Connect banner are gone; the Market tab is renamed Skill demand (HIR-627).

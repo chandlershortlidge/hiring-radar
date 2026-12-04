@@ -18,6 +18,7 @@
 // Does NOT: fetch the profile from anywhere but this browser (profile.js), or rank on the
 // server; Best match asks for the newest FIT_MAX jobs and orders them here (HIR-51).
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "./api.js";
 import { Ext, Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
@@ -27,7 +28,6 @@ import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
 import { FlagNote, FlagToggle, useFlag } from "./FlagButton.jsx";
-import { ConnectStrip } from "./ConnectClaude.jsx";
 import { flagView } from "./flagView.js";
 
 // The sorts the server does, with the plain names the spec gives them (§8a: no window in
@@ -42,7 +42,7 @@ const PAGE = 20;
 const FIT_MAX = 200;
 
 export default function JobList({ filters, setFilters, profile, taxonomy, demand = null, refreshKey, onOpenPage,
-  taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onOpenProfile, market = null, connect = null,
+  taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onOpenProfile, market = null, cityHead = null,
   defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, skillChips = true, sortPick = null, onSortPick }) {
   // Best match is where the list opens with a profile, Newest without one (spec §8). A sort
   // the visitor picked is kept; only the default follows the profile.
@@ -180,59 +180,85 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     </span>
   );
   const allChips = reqChip ? [...chips, reqChip] : chips;
+  const countText = `${page.total} ${filters.window === "open" ? "open " : ""}jobs`;
+  const savedButton = (
+    <button type="button" className={`pill saved-toggle${savedOn ? " on" : ""}`} aria-pressed={savedOn}
+      onClick={() => setSavedOn((v) => !v)} title="Only the jobs you starred. Saved jobs live in this browser; the server never sees them.">
+      <Star />Saved · {savedIds.length}
+    </button>
+  );
+  const savedNote = <span className="muted" style={{ fontSize: 13 }}>in the current sort · a saved job that closed stays listed</span>;
+  const copyButton = (
+    <button type="button" className="btn" disabled={!rows.length}
+      title="Puts one “company — title — link” line per saved job on the clipboard"
+      onClick={() => navigator.clipboard.writeText(copyLines(rows)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>
+      {copied ? "Copied" : "Copy as list"}
+    </button>
+  );
+  const searchBox = (<>
+    <label htmlFor="q" className="sr">Search company or title</label>
+    <div className="search"><Search /><input id="q" type="search" className="inp" placeholder="Search company or title" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+  </>);
+  const sortSelect = (
+    <select id="sort" className="sel" value={sort} onChange={(e) => setSort(e.target.value)}>
+      {profile && <option value={MATCH}>Best match</option>}
+      {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+    </select>
+  );
+  const filterLine = (<>
+    {chips.map(chipFor)}
+    {skillChips && filters.skillIds.length > 0 && <span className="muted" style={{ fontSize: 12.5 }}>Requires</span>}
+    {/* on a city page the line beside the count holds these chips (HIR-605, HIR-627) */}
+    {skillChips && filters.skillIds.map((id) => (
+      <span key={id} className="chip-filter">{taxonomy[id] || id}
+        <button type="button" aria-label={`Remove ${taxonomy[id] || id} from the skill filter`}
+          onClick={() => setFilters((f) => ({ ...f, skillIds: f.skillIds.filter((x) => x !== id) }))}><X size={12} /></button>
+      </span>
+    ))}
+    <AddSkillChip selected={filters.skillIds} suggestions={suggestions} taxonomy={taxonomyRows}
+      aliases={aliases} onAdd={onAddSkill} />
+    {reqChip && chipFor(reqChip)}
+    {allChips.length + filters.skillIds.length >= 2 && (
+      <button type="button" className="btn ghost clear-filters" onClick={() => setFilters(clearChips(allChips))}>Clear filters</button>
+    )}
+  </>);
+  // A city page's Jobs tab (HIR-627, spec §0): the search box and Saved sit in the tab row
+  // (`cityHead.tools`, the box the tabs leave for them; in place here until it exists), and
+  // the list's own head is one row — the count with the sort beside it as one phrase
+  // ("21 open jobs · Best match"), and on the right the skills line (`cityHead.fit`), the
+  // filter chips and Add skill. The Saved view puts Copy as list there instead.
+  const tools = <div className="list-tools">{!savedOn && searchBox}{savedButton}</div>;
+  const cityTop = cityHead && (<>
+    {cityHead.tools ? createPortal(tools, cityHead.tools) : tools}
+    <div className="jobs-head city">
+      <div className="l">
+        <h2 id="jobs-title">{savedOn ? "Saved jobs" : countText}</h2>
+        <label htmlFor="sort" className="sr">Sort</label>
+        {sortSelect}
+      </div>
+      <div className="r">
+        {savedOn ? <>{savedNote}{copyButton}</> : <>{cityHead.fit}{filterLine}</>}
+      </div>
+    </div>
+  </>);
   return (
     <section className="card jobs" aria-labelledby="jobs-title">
-      {/* On a city page the Connect-MCP strip sits on top of the list (HIR-285).
-          `connect` is what opens the connect page, or nothing where there is no strip. */}
-      {connect && <ConnectStrip onOpen={connect} />}
+      {cityHead ? cityTop : (
       <div className="jobs-head">
         <div className="l">
-          <h2 id="jobs-title">{savedOn ? "Saved jobs" : <>{page.total} {filters.window === "open" ? "open " : ""}jobs <span>· {scope}</span></>}</h2>
-          <button type="button" className={`pill saved-toggle${savedOn ? " on" : ""}`} aria-pressed={savedOn}
-            onClick={() => setSavedOn((v) => !v)} title="Only the jobs you starred. Saved jobs live in this browser; the server never sees them.">
-            <Star />Saved · {savedIds.length}
-          </button>
-          {savedOn && <span className="muted" style={{ fontSize: 13 }}>in the current sort · a saved job that closed stays listed</span>}
+          <h2 id="jobs-title">{savedOn ? "Saved jobs" : <>{countText} <span>· {scope}</span></>}</h2>
+          {savedButton}
+          {savedOn && savedNote}
         </div>
         {/* The filter chips get a line of their own under the heading (HIR-80): three or four
             of them beside the count and the search box crowded both. */}
-        {!savedOn && (
-          <div className="jobs-chips">
-            {chips.map(chipFor)}
-            {skillChips && filters.skillIds.length > 0 && <span className="muted" style={{ fontSize: 12.5 }}>Requires</span>}
-            {/* on a city page the strip above the list holds these chips (HIR-605) */}
-            {skillChips && filters.skillIds.map((id) => (
-              <span key={id} className="chip-filter">{taxonomy[id] || id}
-                <button type="button" aria-label={`Remove ${taxonomy[id] || id} from the skill filter`}
-                  onClick={() => setFilters((f) => ({ ...f, skillIds: f.skillIds.filter((x) => x !== id) }))}><X size={12} /></button>
-              </span>
-            ))}
-            <AddSkillChip selected={filters.skillIds} suggestions={suggestions} taxonomy={taxonomyRows}
-              aliases={aliases} onAdd={onAddSkill} />
-            {reqChip && chipFor(reqChip)}
-            {allChips.length + filters.skillIds.length >= 2 && (
-              <button type="button" className="btn ghost clear-filters" onClick={() => setFilters(clearChips(allChips))}>Clear filters</button>
-            )}
-          </div>
-        )}
+        {!savedOn && <div className="jobs-chips">{filterLine}</div>}
         <div className="r">
-          {savedOn ? (
-            <button type="button" className="btn" disabled={!rows.length}
-              title="Puts one “company — title — link” line per saved job on the clipboard"
-              onClick={() => navigator.clipboard.writeText(copyLines(rows)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>
-              {copied ? "Copied" : "Copy as list"}
-            </button>
-          ) : (<>
-            <label htmlFor="q" className="sr">Search company or title</label>
-            <div className="search"><Search /><input id="q" type="search" className="inp" placeholder="Search company or title" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-          </>)}
+          {savedOn ? copyButton : searchBox}
           <label htmlFor="sort" className="muted" style={{ fontSize: 12.5 }}>Sort</label>
-          <select id="sort" className="sel" value={sort} onChange={(e) => setSort(e.target.value)}>
-            {profile && <option value={MATCH}>Best match</option>}
-            {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
+          {sortSelect}
         </div>
-      </div>
+      </div>)}
       <div className={`jobs-body${openId ? " has-open" : ""}`}>
         <div className="list">
           <div className="rows">
