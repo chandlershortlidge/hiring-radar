@@ -1,0 +1,116 @@
+"""One seniority rule applied after the model's reading (HIR-537).
+
+The model reads seniority from the posting, but the same kind of title or range came out
+differently from job to job: "(Senior) X" was senior, null or mid; "2–5 years" was read
+at its lowest number and came out junior; "Engineer 5" and "Engineer 1" were null; an
+"Associate" title was senior; "Internal Acceleration" read as an intern. Chandler's ticket
+(2026-12-01): one rule, applied after the reader, the same for every job.
+
+Does: `settle(title, level, basis, signal, text)` gives the (level, basis, signal) to store.
+  1. The title decides when it names one level: "(Senior)", Senior, Sr., Staff, Principal,
+     Lead, Head → senior; "(Junior)", Junior, Jr., Intern, Internship, Werkstudent, Working
+     Student, Graduate, Entry level → junior; a level number after the role ("Engineer 1"
+     or "I" → junior, 2–3 or II–III → mid, 4+ or IV+ → senior); "Associate" → junior.
+     An "Associate" is never senior: "Senior Associate" is mid. A title naming two levels
+     ("(Mid)-Senior", "Junior/Senior", "all levels") leaves the reading alone. Basis
+     "stated", the title's words as the signal.
+  2. Otherwise a years range ("2–5 years", "Etwa 2–5 Jahre", "5-7+ years") is read at its
+     midpoint, not its lowest number: under 3 junior, 3 to under 5 mid, 5 or more senior.
+     From the model's own quoted signal when it inferred the level from years; or, when the
+     model gave no level, from the posting text when it holds exactly one such range.
+  3. "Internal" is not "intern": a junior reading whose only signal is the word "internal"
+     is dropped to no level.
+
+Does NOT: call a model, change the model's instructions (the prompt still says a range is
+read at its lowest number; this rule overrides it on what is stored), touch the database,
+or change German, degree or production.
+
+Invariants: pure; a level always has a basis, and "stated" always has a signal (the
+database checks both, app/invariants.py).
+"""
+
+import re
+
+_JUNIOR = re.compile(
+    r"\(junior\)|\bjunior\b|\bjr\.?(?=\s|$)|\bintern\b|\binternship\b|\bwerkstudent(?:in)?\b"
+    r"|\bworking\s+student\b|\bgraduate\b|\bentry[\s-]level\b|\bpraktik(?:um|ant)\b", re.I)
+_SENIOR = re.compile(
+    r"\(senior\)|\bsenior\b|\bsr\.?(?=\s|$)|\bstaff\b|\bprincipal\b|\blead\b|\bhead\s+of\b", re.I)
+_MID = re.compile(r"\(mid\)|\bmid[\s-]?level\b|\bmedior\b|\bmid\b", re.I)
+_ALL_LEVELS = re.compile(r"\ball\s+levels\b|\bany\s+level\b", re.I)
+_ASSOCIATE = re.compile(r"\bassociate\b(?!\s+(?:director|principal|partner|vice|vp|head))", re.I)
+_NUMBER = re.compile(r"\b(?:engineer|scientist|developer|researcher|analyst)\s+(iv|v|i{1,3}|[1-9])(?![\w.])", re.I)
+_ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5}
+
+_YEARS_RANGE = re.compile(
+    r"(\d{1,2})\s*\+?\s*(?:-|–|—|to|bis)\s*(\d{1,2})\s*\+?\s*(?:years?|yrs?|jahren?)\b", re.I)
+_INTERNAL = re.compile(r"\binternal\b", re.I)
+
+
+def _level_of_years(years: float) -> str:
+    return "junior" if years < 3 else "mid" if years < 5 else "senior"
+
+
+def _number_level(n: int) -> str:
+    return "junior" if n <= 1 else "mid" if n <= 3 else "senior"
+
+
+def title_level(title: str | None) -> tuple[str, str] | None:
+    """(level, the title's words for it) when the title names exactly one level, else None. Pure."""
+    t = title or ""
+    if _ALL_LEVELS.search(t):
+        return None
+    found: dict[str, str] = {}
+    for level, pattern in (("junior", _JUNIOR), ("mid", _MID), ("senior", _SENIOR)):
+        m = pattern.search(t)
+        if m:
+            found[level] = m.group(0)
+    associate = _ASSOCIATE.search(t)
+    if associate:
+        if set(found) == {"senior"}:
+            return "mid", f"{found['senior']} {associate.group(0)}".strip()
+        if not found:
+            return "junior", associate.group(0)
+    if len(found) == 1:
+        level, words = next(iter(found.items()))
+        return level, words
+    if found:
+        return None
+    m = _NUMBER.search(t)
+    if m:
+        g = m.group(1).lower()
+        return _number_level(_ROMAN.get(g) or int(g)), m.group(0)
+    return None
+
+
+def _range_level(signal: str | None) -> tuple[str, str] | None:
+    m = _YEARS_RANGE.search(signal or "")
+    if not m:
+        return None
+    low, high = int(m.group(1)), int(m.group(2))
+    if high < low:
+        return None
+    return _level_of_years((low + high) / 2), m.group(0)
+
+
+def settle(title: str | None, level: str | None, basis: str | None, signal: str | None,
+           text: str | None = None) -> tuple[str | None, str | None, str | None]:
+    """The (level, basis, signal) to store for a job (module docstring). Pure."""
+    named = title_level(title)
+    if named:
+        if named[0] == level and basis:     # the reading already agrees: keep its own signal
+            return level, basis, signal
+        return named[0], "stated", named[1]
+    if level and basis == "inferred":
+        ranged = _range_level(signal)
+        if ranged:
+            return ranged[0], "inferred", signal
+    if level is None:
+        ranges = {m.group(0) for m in _YEARS_RANGE.finditer(text or "")}
+        if len(ranges) == 1:
+            ranged = _range_level(next(iter(ranges)))
+            if ranged:
+                return ranged[0], "inferred", ranged[1]
+    if level == "junior" and signal and _INTERNAL.search(signal) and not _JUNIOR.search(signal):
+        return None, None, None
+    return level, basis, signal
