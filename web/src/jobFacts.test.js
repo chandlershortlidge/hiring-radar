@@ -1,4 +1,6 @@
-// HIR-545: the opened job's four fact boxes, and the opened job itself.
+// HIR-545: the opened job's four fact boxes, and the opened job itself; HIR-604 rebuilt the
+// opened job to docs/city-page-ux-spec.md §3–5 (match box and actions in the header, the
+// boxes directly under it, then summary, what you'll do, Required / Nice to have, the posting).
 //   - The same four boxes on every job in a region: Language in Europe, Salary in the US.
 //   - A fact the posting does not state reads "Not specified"; a box is never dropped.
 //   - Seniority's second line is the years asked for, and only that.
@@ -27,8 +29,8 @@ const labels = (d) => factBoxes(d).map((b) => b.label);
 
 describe("which boxes", () => {
   it("Europe shows Language, the US shows Salary, always four", () => {
-    expect(labels(job())).toEqual(["Seniority", "Education", "On-site · Hybrid · Remote", "Language"]);
-    expect(labels(job({ region: "us" }))).toEqual(["Seniority", "Education", "On-site · Hybrid · Remote", "Salary"]);
+    expect(labels(job())).toEqual(["Seniority", "Education", "Work mode", "Language"]);
+    expect(labels(job({ region: "us" }))).toEqual(["Seniority", "Education", "Work mode", "Salary"]);
     expect(labels(job({ facts: null }))).toHaveLength(4);
     // An older response without a region: the city decides.
     expect(labels(job({ region: undefined, city: "Austin" }))[3]).toBe("Salary");
@@ -95,27 +97,32 @@ describe("the opened job", () => {
     { skill_id: "aws", requirement: "required", raw_text: "AWS", display: "AWS" },
     { skill_id: "go", requirement: "nice_to_have", raw_text: "Go", display: "Go" },
   ];
-  const d = job({ skills, required_skills: ["python", "aws"], nice_skills: ["go"], german: "required", german_basis: "stated" });
+  const d = job({ skills, required_skills: ["python", "aws"], nice_skills: ["go"], german: "required", german_basis: "stated",
+    company: "Acme", title: "AI Engineer", city: "Berlin", description_text: "First paragraph.\n\nSecond.\n\nThird." });
   const me = { ...EMPTY, skills: ["python"] };
-  const page = (profile) => renderToStaticMarkup(createElement(Detail, {
-    job: d, d, profile, taxonomy: {}, cov: profile ? fit(profile, d) : null, onOpenPage: () => {} }));
+  const page = (profile, extra = {}) => renderToStaticMarkup(createElement(Detail, {
+    job: d, d, profile, taxonomy: {}, cov: profile ? fit(profile, d) : null, onOpenPage: () => {}, onSave: () => {}, ...extra }));
 
-  it("leads with the summary, then the boxes, then what you'll do, then the skills", () => {
+  it("leads with the match box and the actions, then the boxes, the summary, what you'll do, then the skills", () => {
     const html = page(me);
     const at = (s) => html.indexOf(s);
-    expect(at(facts.summary)).toBeGreaterThan(-1);
-    expect(at(facts.summary)).toBeLessThan(at("Seniority"));
-    expect(at("Seniority")).toBeLessThan(at("What you&#x27;ll do"));
-    expect(at("What you&#x27;ll do")).toBeLessThan(at("Your skills"));
-    expect(html).toContain("1 of 2 must-haves");
-    expect(html).toContain("Also mentioned");
-    expect(html).toContain("Read the full posting");
-    expect(html).toContain("Saved copy");
+    for (const s of ["match-box", "Apply on company site", ">Save<", facts.summary, "Seniority", "What you&#x27;ll do", ">Required<", ">Nice to have<", "Saved copy"]) {
+      expect(at(s), s).toBeGreaterThan(-1);
+    }
+    expect(at("match-box")).toBeLessThan(at("Apply on company site"));
+    expect(at("Apply on company site")).toBeLessThan(at("Seniority"));
+    expect(at("Seniority")).toBeLessThan(at(facts.summary));
+    expect(at(facts.summary)).toBeLessThan(at("What you&#x27;ll do"));
+    expect(at("What you&#x27;ll do")).toBeLessThan(at(">Required<"));
+    expect(at(">Required<")).toBeLessThan(at(">Nice to have<"));
+    // the match box carries the fraction; the headings carry no counts
+    expect(html).toContain("1 of 2 required");
+    expect(html).not.toMatch(/Required[ ·(]+\d|Nice to have[ ·(]+\d/);
   });
 
-  it("never tells the visitor what they lack", () => {
+  it("never tells the visitor what they lack, and never says must-have", () => {
     for (const html of [page(me), page(null)]) {
-      for (const negative of ["Out of reach", "you don", "Missing", "missing,", "not in the taxonomy", "few skills listed"]) {
+      for (const negative of ["Out of reach", "you don", "Missing", "missing,", "not in the taxonomy", "few skills listed", "ust-have", "Also mentioned", "Why "]) {
         expect(html).not.toContain(negative);
       }
     }
@@ -123,7 +130,90 @@ describe("the opened job", () => {
 
   it("without a profile, the must-haves lead", () => {
     const html = page(null);
-    expect(html).toContain("Must-haves");
+    expect(html).toContain(">Required<");
     expect(html).not.toContain("Your skills");
+    // HIR-606: the match box is the invitation to add a profile, never a score
+    expect(html).toContain('<span class="n">?%</span><span class="l">Match</span><span class="b">Add profile to see match</span></button>');
+    expect(html).not.toContain("2 required");
+    expect(html).toContain("Have these skills? Add your profile and every job gets a match score.");
+    expect(html).toMatch(/Nice to have.*<button[^>]*>Add your profile<\/button>/s);
+    expect(page(me)).not.toContain("Have these skills?");
+    expect(page(me)).not.toContain("Add profile to see match");
+    // every chip plain: no tick, no "+"
+    expect(html).not.toContain('class="chip have"');
+    expect(html).not.toContain('class="plus"');
+  });
+
+  it("marks the German-required box with its edge, and puts German a plus under Nice to have", () => {
+    expect(page(me)).toContain('class="fact warn"');
+    const plus = job({ skills, german: "nice_to_have", german_basis: "stated" });
+    const html = renderToStaticMarkup(createElement(Detail, { job: plus, d: plus, profile: { ...me, german: true }, taxonomy: {}, cov: fit(me, plus) }));
+    expect(html).not.toContain('class="fact warn"');
+    expect(html).toMatch(/Nice to have.*✓<\/span>German/s);
+    // not a taxonomy skill, so a US job never gets the chip
+    const us = job({ skills, region: "us", german: "nice_to_have" });
+    expect(renderToStaticMarkup(createElement(Detail, { job: us, d: us, profile: me, taxonomy: {}, cov: fit(me, us) }))).not.toContain(">German<");
+  });
+
+  it("shows two paragraphs of the posting, then Read the rest", () => {
+    const html = page(null);
+    expect(html).toContain('<pre class="posting">First paragraph.\n\nSecond.</pre>');
+    expect(html).toContain(">Read the rest ▾</button>");
+    expect(html).toContain("Saved 30 Nov 2026 · via JSearch (Google for Jobs)");
+  });
+
+  // HIR-603 (Knowunity, job 3098): the must-have block showed the visitor's nice-to-haves and
+  // hid a required skill they lacked, under "2 of 3 must-haves" with seven chips.
+  describe("with a profile, the must-have block is exactly what the posting requires", () => {
+    const sk = [
+      { skill_id: "llms", requirement: "required", raw_text: "LLMs", display: "LLMs" },
+      { skill_id: "prompt-engineering", requirement: "required", raw_text: "prompting", display: "Prompt engineering" },
+      { skill_id: "go", requirement: "required", alternative_group: 1, raw_text: "Go", display: "Go" },
+      { skill_id: "python", requirement: "required", alternative_group: 1, raw_text: "Python", display: "Python" },
+      { skill_id: "typescript", requirement: "required", alternative_group: 1, raw_text: "TS", display: "TypeScript" },
+      { skill_id: "openai-api", requirement: "nice_to_have", raw_text: "OpenAI", display: "OpenAI API" },
+      { skill_id: "postgresql", requirement: "nice_to_have", raw_text: "Postgres", display: "PostgreSQL" },
+    ];
+    const kd = job({ skills: sk });
+    const you = { ...EMPTY, skills: ["llms", "python", "openai-api", "postgresql"] };
+    const html = renderToStaticMarkup(createElement(Detail, {
+      job: kd, d: kd, profile: you, taxonomy: {}, cov: fit(you, kd), onOpenPage: () => {}, onAddToProfile: () => {} }));
+    const split = html.indexOf(">Nice to have<");
+    const must = html.slice(html.indexOf(">Required<"), split);
+    const also = html.slice(split);
+
+    it("counts three must-haves and shows three", () => {
+      expect(html).toContain("2 of 3 required");
+      expect((must.match(/class="chip(?: have)?(?: on)?"/g) || []).length).toBe(3);
+    });
+    it("shows the group of alternatives as one item, ticked when any member is had", () => {
+      expect(must).toContain("Go, Python or TypeScript");
+      expect(must).not.toMatch(/>TypeScript</);
+    });
+    it("keeps a required skill the visitor lacks in the must-have block, with a + to add it", () => {
+      expect(must).toContain("Prompt engineering");
+      expect(must).toMatch(/Prompt engineering<span class="plus">\+<\/span>/);
+      expect(also).not.toContain("Prompt engineering");
+    });
+    it("keeps nice-to-haves the visitor has under Nice to have, ticked", () => {
+      expect(must).not.toContain("OpenAI API");
+      expect(must).not.toContain("PostgreSQL");
+      expect(also).toContain("OpenAI API");
+      expect(also).toMatch(/✓<\/span>OpenAI API/);
+    });
+  });
+
+  // Spec §5: six nice-to-haves show; the rest sit behind an underlined "+N more" text link,
+  // not a chip, which expands in place and becomes "Show less".
+  it("caps the nice-to-haves at six behind a +N more text link", () => {
+    const many = Array.from({ length: 9 }, (_, i) => ({ skill_id: `n${i}`, requirement: "nice_to_have", raw_text: `n${i}`, display: `Nice ${i}` }));
+    const md = job({ skills: many });
+    const html = renderToStaticMarkup(createElement(Detail, { job: md, d: md, profile: null, taxonomy: {}, cov: null }));
+    expect(html).toContain("Nice 5");
+    expect(html).not.toContain("Nice 6");
+    expect(html).toContain('<button type="button" class="link more">+3 more</button>');
+    expect(html).not.toContain('class="chip more"');
+    const few = job({ skills: many.slice(0, 6) });
+    expect(renderToStaticMarkup(createElement(Detail, { job: few, d: few, profile: null, taxonomy: {}, cov: null }))).not.toContain("more</button>");
   });
 });

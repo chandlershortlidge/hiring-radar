@@ -14,6 +14,19 @@
   --coral: #F38155;
   --butter: #FCDEA6;
   --brand-gradient: linear-gradient(90deg, #FCDEA6, #F89781 50%, #6B4769);
+  /* the city page's job list and job pane (HIR-604): the approved spec's own values,
+     docs/city-page-ux-spec.md §6. The rest of the site keeps the palette above until the
+     tabs, the strip and the no-profile state (HIR-605, HIR-606) bring it to the same sheet. */
+  --cp-plum: #5E3A66;
+  --cp-plum-60: #8A6392;
+  --cp-plum-45: #C4A8C8;
+  --cp-plum-pale: #EDE3EF;
+  --cp-peach: #F5C4B3;
+  --cp-coral: #D85A30;
+  --cp-surface: #FAF7F4;
+  --cp-line: #E8E3DE;
+  --cp-ink: #2C2C2A;
+  --cp-muted: #5F5E5A;
   /* what the palette is used for; the names date from the grey wireframe sheet */
   --ink-3: var(--ink-2);
   --line: var(--warm-grey);
@@ -65,30 +78,34 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--butt
 /* layout */
 .main { max-width: 1200px; margin: 0 auto; padding: 16px 24px 48px; display: flex; flex-direction: column; gap: 16px; }
 .card { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
-/* a city page: the chart and what hangs under it on the left, the jobs on the right */
-.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.main.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+/* the tabs under the query, and the Jobs tab's strip (HIR-605) */
+.tabs { background: var(--paper); border-bottom: 1px solid var(--cp-line); }
+.tabs-in { max-width: 1200px; margin: 0 auto; padding: 0 24px; display: flex; gap: 24px; overflow-x: auto; }
+.tabs a { display: inline-flex; align-items: center; min-height: 44px; border-bottom: 3px solid transparent; color: var(--cp-muted); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.tabs a:hover { color: var(--cp-ink); }
+.tabs a[aria-current="page"] { border-bottom-color: var(--cp-plum); color: var(--cp-plum); font-weight: 600; }
+.strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 16px; background: var(--cp-plum-pale); border-radius: 8px; color: var(--cp-ink); font-size: 13.5px; }
+.strip-go { font-weight: 600; color: var(--cp-plum); white-space: nowrap; }
+.sel-skill { display: inline-flex; align-items: center; gap: 8px; }
 .below:empty { display: none; }
-/* The chart stays in view while the jobs scroll past (HIR-345). Never taller than the
-   window: a longer column scrolls inside itself. "What's rising" is under the jobs, in
-   their column, so the column that stays in view never has anything to slide over. */
-@media (min-width: 1100px) {
-  .main.split > .lead { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
-  /* Beside the jobs the chart has half the page, and its scale has no room for five
-     markers: the 4th touches "…% of jobs" (HIR-393). Keep the start, the middle and the
-     end, as on a phone (HIR-190). Stacked, between the two widths, all five still fit. */
-  .main.split .bars-head .axis span:nth-child(even) { display: none; }
-}
-/* below this the chart's scale has no room for its five markers beside a jobs column */
-@media (max-width: 1099px) { .main.split { grid-template-columns: minmax(0, 1fr); } }
-/* Stacked, the order is the one it always was: chart, what's rising, related skills, jobs.
-   Both columns' cards join the page's own column so "What's rising" can sit between them. */
+/* the Market tab: the chart beside a column that stays in view (spec §9) */
+.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.market-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.market-head .chart-h { padding-top: 8px; }
+.market-filters { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.sel-band { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 16px; background: var(--cp-plum); border-radius: 8px; color: #fff; }
+.sel-band .chip-filter { background: var(--cp-plum-pale); color: var(--cp-ink); }
+.sel-band .chip-filter button { color: var(--cp-ink); }
+.sel-go { min-height: 44px; margin-left: auto; padding: 0 16px; border: 0; border-radius: 6px; background: var(--paper); color: var(--cp-plum); font-weight: 600; }
+.market-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+.market-side { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+.main.market .fill { background: var(--cp-plum); }
+.main.market .fill.gap { background: var(--cp-plum-45); }
+.main.market .fill.dimmed { background: var(--bar-dim); }
+.link-btn { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--cp-plum); text-align: left; text-decoration: underline; }
 @media (max-width: 1099px) {
-  .main.split > .stack { display: contents; }
-  .main.split > .lead > * { order: 3; }
-  .main.split > .lead > :first-child { order: 1; }
-  .main.split > .side > .below { order: 2; }
-  .main.split > .side > :first-child { order: 4; }
+  .market-grid { grid-template-columns: minmax(0, 1fr); }
+  .market-side { position: static; max-height: none; }
 }
 .chart { padding: 22px; display: flex; flex-direction: column; gap: 16px; }
 .chart-h { margin: 0; font-size: 21px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
@@ -249,8 +266,8 @@ select.sel { padding-right: 28px; }
 .cmp-row .cb b { font: 500 12px var(--mono); } .cmp-row .cb span { font: 11px var(--mono); color: var(--ink-3); }
 .cmp-head .cty .axis span:last-child { transform: translateX(-100%); }
 
-/* jobs */
-.jobs { display: flex; flex-direction: column; min-width: 0; container-type: inline-size; }
+/* jobs (HIR-604, docs/city-page-ux-spec.md): the toolbar, then the list beside the pane */
+.jobs { display: flex; flex-direction: column; min-width: 0; }
 .jobs-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
 .jobs-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .jobs-head h2 span { font-weight: 400; color: var(--ink-2); }
@@ -277,36 +294,11 @@ select.sel { padding-right: 28px; }
 .search { position: relative; display: flex; align-items: center; }
 .search svg { position: absolute; left: 10px; color: var(--ink-2); }
 .search input { width: 260px; padding-left: 30px; }
-/* A job is two lines: the title, then company, city and when. The fit badge sits on the
-   right, then the star, the flag and the arrow that opens the row. */
-.row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "ti fit acts" "by fit acts"; align-items: center; column-gap: 12px; row-gap: 2px; min-height: 68px; padding: 10px 10px 10px 20px; border-bottom: 1px solid var(--line-2); cursor: pointer; }
-.row:hover { background: var(--ground); }
-.row > span { min-width: 0; }
-.row .ti { grid-area: ti; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
-.row .ti .dim { margin-left: 8px; font-size: 12px; font-weight: 400; }
-.row .by { grid-area: by; font-size: 12.5px; color: var(--ink-2); }
-.row .new-tag { display: inline-block; margin-right: 8px; padding: 1px 7px; border: 1px solid var(--coral); border-radius: 9px; background: var(--peach); color: var(--ink); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; vertical-align: 2px; }
-.row .by .src, .row .by .repost { margin-left: 6px; vertical-align: 1px; }
-.row .badges { grid-area: fit; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-.row .acts { grid-area: acts; display: flex; align-items: center; }
-.row .star { width: 28px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--warm-grey); display: inline-flex; align-items: center; justify-content: center; }
-.row .star:hover { color: var(--ink-2); }
-.row .star.on { color: var(--plum); }
-.row .star.on svg { fill: currentColor; }
-/* where the jobs column is narrow (a phone, or beside the chart on a small laptop) the
-   badges take a line of their own under the job */
-@container (max-width: 460px) {
-  .row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "ti acts" "by acts" "fit acts"; }
-  .row .badges { justify-content: flex-start; margin-top: 4px; }
-}
 /* "Doesn't belong here" (HIR-226): quiet until used, like the star; solid ink once flagged. */
 .flag { height: 32px; padding: 0 5px; border: 0; border-radius: 6px; background: transparent; color: var(--line-3); display: inline-flex; align-items: center; justify-content: center; gap: 6px; vertical-align: middle; }
 .flag:hover { color: var(--ink-2); }
 .flag.on { color: var(--coral); }
 .flag.on svg { fill: currentColor; }
-.page-links .flag { padding: 0; font-size: 13px; font-weight: 500; color: var(--ink-2); }
-.page-links .flag.on { color: var(--ink); }
-.page-links .flag.on svg { color: var(--coral); }
 .flag-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 20px; border-bottom: 1px solid var(--line-2); background: var(--ground); font-size: 13px; }
 .flag-note .inp { flex: 1 1 220px; max-width: 420px; height: 36px; }
 .flag-note .btn { height: 36px; }
@@ -314,78 +306,117 @@ select.sel { padding-right: 28px; }
 .saved-toggle { height: 32px; padding: 0 12px; }
 .saved-toggle.on { border-color: var(--plum); background: var(--ground); }
 .saved-toggle.on svg { fill: var(--plum); color: var(--plum); }
-/* badges on a job: neutral is light stone, best fit (90% and up) is butter, a warning is
-   a white chip with a coral outline */
-.fit { padding: 4px 9px; border-radius: 4px; background: var(--stone); color: var(--ink); font: 500 12px var(--mono); white-space: nowrap; }
-.fit.best { background: var(--butter); }
-.fit.flagged, .fit.miss, .fit.gate { padding: 3px 8px; border: 1px solid var(--coral); background: var(--paper); }
 .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
 .status i { width: 8px; height: 8px; border-radius: 50%; background: var(--plum); }
 .status.closed { color: var(--ink-3); } .status.closed i { background: transparent; border: 1.5px solid var(--ink-3); }
 .repost { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 6px; border: 1px solid var(--line-3); border-radius: 10px; font: 11px var(--mono); }
 .srcs { display: flex; gap: 4px; }
 .src { display: inline-flex; align-items: center; height: 20px; padding: 0 5px; border: 1px solid var(--line-3); border-radius: 4px; font: 10.5px var(--mono); color: var(--ink-2); }
-.row .exp { width: 32px; height: 44px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; }
-.row.legacy .ti { color: var(--ink-2); }
-.row.open-row { background: var(--ground); box-shadow: inset 3px 0 0 var(--plum); border-bottom: 0; }
-.detail { background: var(--ground); box-shadow: inset 3px 0 0 var(--plum); border-bottom: 1px solid var(--line); padding: 4px 20px 20px; display: flex; flex-direction: column; gap: 16px; }
-.detail .link { border: 0; background: none; padding: 0; color: var(--plum); text-decoration: underline; }
-.detail .cols { display: flex; gap: 32px; flex-wrap: wrap; }
-.detail .col { display: flex; flex-direction: column; gap: 8px; flex: 1 1 320px; min-width: 0; }
-.detail .col.wide { flex-basis: 520px; }
-.detail h4 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-/* The opened job (HIR-545): summary, four fact boxes, duties, skills. */
-.detail .summary { margin: 8px 0 0; font-size: 15px; line-height: 1.55; color: var(--ink); max-width: 68ch; }
-.detail .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
-.detail .fact { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--paper); border: 1px solid var(--line-2); border-radius: 8px; min-width: 0; }
-.detail .fact .k { font-size: 11px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
-.detail .fact .v { font-size: 14px; font-weight: 600; color: var(--ink); }
-.detail .fact .v.none { font-weight: 500; color: var(--ink-2); }
-.detail .fact .s { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
-.detail .sec { display: flex; flex-direction: column; gap: 8px; }
-.detail .sec h4 { color: var(--plum); }
-.detail .duties { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.55; display: flex; flex-direction: column; gap: 4px; }
-.detail .skills { padding: 14px 16px; background: var(--paper); border: 1px solid var(--line-2); border-radius: 10px; }
-.detail .sec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.detail .sec-head .count { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }
-.detail .also { font-size: 12px; color: var(--ink-2); }
-.chip.more { border-style: dashed; border-color: var(--plum-tint); background: transparent; color: var(--plum); }
-.detail .meta .btn.primary { height: 44px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { height: 28px; padding: 0 11px; border: 1px solid var(--plum); border-radius: 14px; background: var(--plum); color: #fff; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; }
-.chip.nice { background: var(--paper); color: var(--ink); }
-.chip.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--plum); }
-/* a required skill the profile lacks: the "not yet" colour */
-.chip.missing { border-color: var(--plum-tint); background: var(--plum-tint); color: var(--ink); }
-.chip .tick { font-size: 11px; opacity: .8; }
-.quote { padding: 12px 14px; background: var(--paper); border: 1px solid var(--plum); border-radius: 8px; font-size: 13px; line-height: 1.45; display: flex; flex-direction: column; gap: 6px; }
-.quote .k { font-size: 11.5px; color: var(--ink-2); }
-.detail .meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line-2); font-size: 12.5px; color: var(--ink-2); }
-.detail .meta .m { display: flex; flex-wrap: wrap; gap: 8px; }
-.detail .meta a { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; }
-.cover { font-size: 12.5px; color: var(--ink-2); }
-.cover.attrs { display: flex; flex-wrap: wrap; gap: 6px 18px; }
-.cover .miss { color: var(--ink); font-weight: 600; }
-.cover .miss::before { content: "! "; }
-/* Gated out: the posting insists on something the profile says no to. Greyed like a
-   legacy row — still readable, still expandable, just not where the eye goes first. */
-.fit.gate { border-style: dashed; }
-.row.gated .ti { color: var(--ink-2); }
-/* job page (/jobs/{id}) */
-.page > a { align-self: flex-start; font-size: 13px; }
-.page-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px 24px; padding: 20px 20px 16px; }
-.page-head h1 { margin: 0; font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
-.page-head .lede { margin: 4px 0 0; color: var(--ink-2); }
-.page-links { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-size: 12.5px; }
-.page-links a { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; }
-.page .detail { box-shadow: none; border-top: 1px solid var(--line); padding-top: 16px; }
-.posting-wrap { padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 10px; }
-.posting-wrap h4 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.posting { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 var(--sans); max-width: 76ch; }
-.detail .meta .links { display: flex; flex-wrap: wrap; gap: 16px; }
 
-.jobs-foot { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px 20px; color: var(--ink-2); font-size: 12.5px; }
+/* The list beside the opened job (spec §1): the list 400px wide, the pane the rest, and
+   the pane stays in view, scrolling inside itself, while the list scrolls with the page. */
+.jobs-body { display: grid; grid-template-columns: 400px minmax(0, 1fr); align-items: start; }
+.jobs-body .list { min-width: 0; border-right: 1px solid var(--cp-line); }
+.pane { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; min-width: 0; padding: 20px 24px; display: flex; flex-direction: column; background: var(--cp-surface); border-radius: 0 0 8px 0; }
+/* the way back to the list is only for a phone, where the pane replaces the list */
+.pane-back { display: none; align-self: flex-start; margin-bottom: 8px; padding: 0; }
+/* A row is four fixed slots (spec §2), the same height on every row: the title and the
+   company stay on one line each, a missing value is named, and the city is not shown. */
+.row { display: grid; grid-template-rows: auto auto auto auto; row-gap: 5px; padding: 12px 16px; border-bottom: 1px solid var(--cp-line); cursor: pointer; }
+.row:hover { background: var(--ground); }
+.row.open { background: var(--cp-plum-pale); box-shadow: inset 3px 0 0 var(--cp-plum); }
+.row.cursor { outline: 2px solid var(--cp-plum); outline-offset: -2px; }
+.row > span { min-width: 0; }
+.row .ti, .row .by { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .ti { font-size: 14px; font-weight: 600; color: var(--cp-ink); }
+.row .by { font-size: 13px; color: var(--cp-ink); }
+.new-tag { display: inline-flex; align-items: center; height: 18px; margin-right: 6px; padding: 0 8px; border-radius: 9px; background: var(--cp-peach); color: var(--cp-ink); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; vertical-align: 2px; }
+.row .tags { display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
+.tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid var(--cp-line); border-radius: 4px; background: var(--paper); font-size: 12px; color: var(--cp-ink); }
+/* German required: the one warm element on an EU row, so the eye finds it */
+.tag.german { background: var(--cp-peach); border-color: var(--cp-coral); }
+.row .age { margin-left: 2px; font-size: 12px; color: var(--cp-muted); overflow: hidden; text-overflow: ellipsis; }
+.row .rowmatch { display: flex; align-items: center; gap: 10px; min-height: 20px; }
+/* The match pill: four plum bands, one tint each (spec §6). Never a 0% pill. */
+.fit { display: inline-flex; align-items: center; height: 20px; padding: 0 10px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.fit.m80 { background: var(--cp-plum); color: #fff; }
+.fit.m60 { background: var(--cp-plum-60); color: #fff; }
+.fit.m45 { background: var(--cp-plum-45); color: var(--cp-ink); }
+.fit.m0 { background: var(--cp-plum-pale); color: var(--cp-ink); }
+/* no profile: the pale pill is a button that opens the profile drawer */
+.fit.add { border: 0; cursor: pointer; }
+/* the opened row is the pill's own pale plum, so there it gets the next plum's line */
+.row.open .fit.add { box-shadow: inset 0 0 0 1px var(--cp-plum-45); }
+.row .sal { font-size: 12.5px; color: var(--cp-ink); white-space: nowrap; }
+.row .sal.none { color: var(--cp-muted); }
+
+/* The opened job (spec §3–5): match box · title · actions, then the four fact boxes, the
+   summary, what you'll do, the skills box and the posting. */
+.detail { display: flex; flex-direction: column; gap: 18px; color: var(--cp-ink); }
+.detail .link { border: 0; background: none; padding: 0; color: var(--cp-plum); text-decoration: underline; font-size: 13px; cursor: pointer; }
+.pane-head { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 16px; }
+.match-box { flex: 0 0 150px; width: 150px; display: flex; flex-direction: column; align-items: center; padding: 14px 10px 12px; border-radius: 8px; background: var(--cp-plum); color: #fff; text-align: center; }
+.match-box.none { background: var(--cp-plum-pale); color: var(--cp-muted); }
+.match-box .n { font-size: 40px; font-weight: 600; line-height: 1; letter-spacing: -0.02em; }
+.match-box .l { margin-top: 6px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+.match-box .b { width: 100%; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .4); font-size: 12px; line-height: 1.3; }
+.match-box.none .b { border-top-color: rgba(44, 44, 42, .2); }
+/* no profile: a button the size of the scored box; 11px keeps its words on one line */
+.match-box.add { line-height: 1.4; padding-left: 4px; padding-right: 4px; border: 0; cursor: pointer; }
+.match-box.add .b { color: var(--cp-plum); font-size: 11px; line-height: 15.6px; white-space: nowrap; text-decoration: underline; }
+.pane-title { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.pane-lede { font-size: 13px; color: var(--cp-muted); }
+.pane-title h2 { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; color: var(--cp-ink); overflow-wrap: anywhere; }
+.pane-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+/* Apply is the primary action, solid plum; Save is secondary, peach with a coral line */
+.btn.apply { height: 40px; border-color: var(--cp-plum); background: var(--cp-plum); color: #fff; font-weight: 600; text-decoration: none; }
+.btn.apply:hover:not(:disabled) { background: var(--cp-ink); border-color: var(--cp-ink); }
+.btn.save, .btn.add-profile { height: 40px; border-color: var(--cp-coral); background: var(--cp-peach); color: var(--cp-ink); font-weight: 600; }
+.btn.save:hover:not(:disabled), .btn.add-profile:hover:not(:disabled) { background: var(--cp-peach); }
+.btn.save.on svg { fill: currentColor; }
+.detail h4 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--cp-plum); }
+.detail .summary { margin: 0; font-size: 15px; line-height: 1.55; color: var(--cp-ink); max-width: 68ch; }
+/* Four white cards, the same four on every job in a region; 78px so a one-line box and a
+   two-line box are the same height. German required is the one box with colour. */
+.detail .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.detail .fact { min-height: 78px; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--paper); border: 1px solid var(--cp-line); border-radius: 8px; min-width: 0; }
+.detail .fact.warn { border-color: var(--cp-coral); box-shadow: inset 0 0 0 1px var(--cp-coral); }
+.detail .fact .k { font-size: 11px; color: var(--cp-muted); text-transform: uppercase; letter-spacing: .04em; }
+.detail .fact .v { font-size: 14px; font-weight: 600; color: var(--cp-ink); }
+.detail .fact .v.none { font-weight: 500; color: var(--cp-muted); }
+.detail .fact .s { font-size: 12px; color: var(--cp-muted); overflow-wrap: anywhere; }
+.detail .sec { display: flex; flex-direction: column; gap: 8px; }
+.detail .duties { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.55; display: flex; flex-direction: column; gap: 4px; }
+/* The skills box: pale plum, Required then Nice to have, no counts and no percentages */
+.detail .skills { padding: 20px; background: var(--cp-plum-pale); border-radius: 8px; gap: 10px; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chip { height: 30px; padding: 0 12px; border: 1px solid var(--cp-line); border-radius: 15px; background: var(--paper); color: var(--cp-ink); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.detail .skills .invite { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 6px; font-size: 13px; }
+.chip.have { background: var(--cp-plum); border-color: var(--cp-plum); color: #fff; }
+.chip.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--cp-plum); }
+.chip .tick { font-size: 11px; opacity: .85; }
+.chip .plus { color: var(--cp-plum); font-weight: 600; }
+/* "+N more" / "Show less" and "Read the rest": underlined text, not a chip */
+.link.more { border: 0; background: none; padding: 0; color: var(--cp-plum); text-decoration: underline; font-size: 13px; cursor: pointer; }
+.quote { padding: 12px 14px; background: var(--paper); border: 1px solid var(--cp-plum); border-radius: 8px; font-size: 13px; line-height: 1.45; display: flex; flex-direction: column; gap: 6px; }
+.quote .k { font-size: 11.5px; color: var(--cp-muted); }
+.cover { font-size: 12.5px; color: var(--cp-muted); }
+.posting-wrap { display: flex; flex-direction: column; gap: 8px; }
+.posting { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 var(--sans); max-width: 76ch; color: var(--cp-ink); }
+.posting-wrap .link.more { align-self: flex-start; }
+.detail .meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; padding-top: 12px; border-top: 1px solid var(--cp-line); font-size: 12.5px; color: var(--cp-muted); }
+.detail .meta a { font-size: 12.5px; }
+/* job page (/jobs/{id}): the same pane, on a card of its own */
+.page > a { align-self: flex-start; font-size: 13px; }
+.page .detail { padding: 20px 24px; }
+
+.jobs-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding: 14px 20px; color: var(--ink-2); font-size: 12.5px; text-align: center; }
 .empty { padding: 32px 20px; text-align: center; color: var(--ink-3); font-size: 13px; }
+/* a narrower screen: a narrower list, and two fact boxes a row */
+@media (max-width: 999px) {
+  .jobs-body { grid-template-columns: 320px minmax(0, 1fr); }
+  .detail .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 /* drawer */
 .scrim { position: fixed; inset: 0; background: rgba(31,26,28,.42); z-index: 10; }
@@ -436,18 +467,6 @@ select.sel { padding-right: 28px; }
 .connect-url code { font: 13px var(--mono); overflow-wrap: anywhere; }
 .jobs > .mcp { border-radius: 7px 7px 0 0; }
 
-/* a city page with a profile: one small line in the chart card, under the find box, naming
-   the biggest gaps (HIR-411). Its text is the size of the legend under the chart. A chip is
-   a button: small to look at, with a 44px-tall area to press, which the chip's own margin
-   makes room for so two wrapped lines of chips never overlap. */
-.gaps { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: 44px; margin-top: -8px; font-size: 12.5px; color: var(--ink-2); }
-.gap-chip { position: relative; display: inline-flex; align-items: center; gap: 5px; margin: 9px 0; padding: 4px 9px; border: 0; border-radius: 6px; background: var(--plum-tint); color: var(--ink); font-size: 12.5px; line-height: 18px; white-space: nowrap; }
-.gap-chip::before { content: ""; position: absolute; inset: -9px 0; }
-.gap-chip:hover { box-shadow: inset 0 0 0 1px var(--plum); }
-.gap-chip[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--plum); font-weight: 600; }
-.gap-chip .mono { font-size: 12px; }
-.gaps-count { margin-left: 4px; }
-
 /* query bar: the band that says which market you are looking at (HIR-188) */
 .qbar { background: var(--paper); border-bottom: 1px solid var(--line); }
 .qbar-in { max-width: 1200px; margin: 0 auto; padding: 12px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
@@ -476,19 +495,21 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
    as", "in") and View jobs lines up with their bottom edge. On the photo the labels are
    light with the same shadow as the headline. */
 .qbar.landing .qbar-in { max-width: none; margin: 0; padding: 0; flex-direction: column; align-items: center; gap: 10px; }
-.qbar.landing .qb { flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 16px; }
+.qbar.landing .qb { flex-wrap: nowrap; align-items: flex-end; justify-content: center; gap: 16px; }
 .qb-field { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .qb-lbl { font-size: 15px; color: var(--stone); text-shadow: 0 1px 8px rgba(0, 0, 0, .75); }
 .qbar.landing .qb-btn { height: 56px; padding: 0 16px; font-size: 17px; }
-.qbar.landing .qb-go { flex: 0 0 auto; box-shadow: 0 0 0 1px rgba(255, 255, 255, .25); }
+.qbar.landing .qb-go { flex: none; box-shadow: 0 0 0 1px rgba(255, 255, 255, .25); }
 /* the caret is drawn with background gradients, so its offset is the button's height */
 .qbar.landing select.qb-sel { padding-right: 34px; background-position: calc(100% - 17px) 25px, calc(100% - 12px) 25px; }
-/* the role picker as wide as the role it shows, not its longest option, so View jobs fits
-   beside the pickers; a browser without field-sizing puts View jobs on a row of its own */
-.qbar.landing .qb-picks select.qb-sel { field-sizing: content; }
-/* the pickers' group takes the spare room on a shared row, so View jobs keeps its own width
-   at the right; alone on its row (a narrow column) View jobs fills it */
-.qb-picks { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 16px; }
+/* HIR-478: the box is one shape whatever is picked, and one row above phone width. The
+   role picker is a plain <select>, as wide as its longest option on its own; the city
+   button holds every place name in one grid cell, invisible but for the chosen one, so it
+   is as wide as the longest. View jobs keeps its own width at the right. */
+.qb-picks { flex: none; display: flex; flex-wrap: nowrap; align-items: flex-end; justify-content: center; gap: 16px; }
+.qb-steady { display: inline-grid; text-align: left; }
+.qb-steady > span { grid-area: 1 / 1; white-space: nowrap; }
+.qb-steady > .qb-sizer { visibility: hidden; }
 .qb-go { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; height: 56px; padding: 0 22px; border: 0; border-radius: 8px; background: var(--plum); color: #fff; font-size: 17px; font-weight: 600; white-space: nowrap; }
 .qb-go:hover { background: var(--ink); }
 
@@ -553,7 +574,6 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .rising-cols { grid-template-columns: 1fr; }
   .btn .lbl, .pill .lbl { display: none; }
   .chart { padding: 16px; }
-  .page-head { padding: 16px; } .page-head h1 { font-size: 17px; } .page-links { align-items: flex-start; } .posting-wrap { padding: 16px; }
   .bars-head, .bar-row { grid-template-columns: 120px minmax(0,1fr); gap: 10px; }
   .hdr-actions { flex: 1 1 100%; justify-content: space-between; }
   /* the logo is the way home on a phone; the pill would push the header onto a third line */
@@ -565,23 +585,23 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .bars-head .axis span:nth-child(even) { display: none; }
   .search input { width: 100%; }
   .jobs-head { padding: 14px 16px; }
-  .row { padding: 10px 6px 10px 16px; }
   .cmp-head, .cmp-row { grid-template-columns: 96px repeat(var(--cols, 2), minmax(0,1fr)); gap: 8px; }
   .cmp-row .cb b { font-size: 11px; } .cmp-row .cb span { display: none; }
   .qbar-in { padding: 12px 16px; }
+  .tabs-in { padding: 0 16px; }
+  .strip { gap: 4px 8px; padding: 10px 12px; }
   .qb { width: 100%; gap: 8px; }
   .qb-in { display: none; }
   .qb > .picker, .qb .qb-btn, .qb .qb-add, .qb .token { width: 100%; }
   .qb-sel, .qb .picker .qb-btn { width: 100%; justify-content: space-between; }
-  .qbar.landing .qbar-in { align-items: stretch; }
+  /* HIR-478: the box fills the phone's width, so no picker's width depends on the choice */
+  .qbar.landing { align-self: stretch; } .qbar.landing .qbar-in { align-items: stretch; }
   .qbar.landing .qb, .qb-picks { width: 100%; flex-direction: column; align-items: stretch; }
   .qb-picks { gap: 12px; } .qb-picks > .picker, .qb-field, .qb-field > .picker { width: 100%; }
   .qb-go { width: 100%; }
   .hero { background-image: url(/hero-sm.webp); }
   .hero-in { min-height: max(420px, calc(100svh - 220px)); padding: 40px 16px; gap: 24px; } .hero h1 { font-size: 30px; }
   .mcp { padding: 12px 16px; }
-  /* the gaps line's count drops under the chips here; keep it clear of the bars */
-  .gaps { padding-bottom: 8px; } .gaps-count { margin-left: 0; }
   /* a market takes two lines: the city and its open jobs, then its three skills */
   .market-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; padding: 12px 16px; }
   .mk-city { grid-column: 1 / 3; } .mk-open { grid-column: 3; justify-self: end; }
@@ -591,6 +611,15 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
      the pills above them wrap, because a pill's menu would be cut off in a scrolling row */
   .chart .controls { flex-wrap: nowrap; overflow-x: auto; gap: 12px; padding-bottom: 4px; }
   .chart .controls > .ctl { flex: none; }
-  .detail { padding: 4px 16px 16px; }
+  /* the list and the pane are two screens: the pane replaces the list while a job is open */
+  .jobs-body { grid-template-columns: minmax(0, 1fr); }
+  .jobs-body .list { border-right: 0; }
+  .jobs-body .pane { display: none; position: static; max-height: none; padding: 16px; border-radius: 0 0 8px 8px; }
+  .jobs-body.has-open .pane { display: flex; }
+  .jobs-body.has-open .list { display: none; }
+  .pane-back { display: inline-flex; }
+  .pane-head { gap: 12px; }
+  .pane-title h2 { font-size: 20px; }
+  .page .detail { padding: 16px; }
   .drawer { width: 100%; }
 }

@@ -1,52 +1,58 @@
-"""The rules gate: a PR that changes the agents' own rules has to ask Chandler first.
+"""The rules gate: labels a PR that changes the agents' own rules; stops one that removes a test.
 
-AGENTS.md "The rules gate". Since HIR-136 a reviewed PR merges itself, which would include
-a PR that rewrites how review and merging work — so an agent could change its own rules and
-the change would land unseen. The reviewer agent is told to stop such a PR, but the reviewer
-is one of those rule files, so a change to it could switch the rule off. This script is the
-backstop that does not live in the reviewer: it runs in CI, reads the PR's own file list,
-and fails when the authorization block is missing.
+AGENTS.md "The rules gate". Two triggers, read from the PR's own file list and diff:
+
+1. **A rule file changed** (the list below). Since HIR-610 that is no longer a stop: the PR
+   merges after review like any other, the merge log flags it, and the same-day alert on
+   "Risky merges" tells Chandler (HIR-597, HIR-608); the undo takes it back with one command.
+   What this check does is add the label `rule-change` to the PR (the workflow does the
+   labelling, from this script's output), so the PR list and the reviewer's comment can
+   say so. It never fails for a rule file.
+2. **A test was removed or switched off** (HIR-332): a test file deleted, a test function or
+   `it(...)` / `test(...)` removed and not re-added anywhere in the PR (a move or rename is
+   fine), or a skip / xfail marker added. Making a failing test pass by removing it is the
+   failure this catches. Such a PR fails this check until its description carries the
+   authorization block the reviewer writes (one plain-words bullet per removed test, under
+   "Changes were made to .claude/agents/skills:", then "Did you authorize these?"). It
+   needs the diff, so it reads GitHub's file list with each file's patch (`--files-jsonl`);
+   with `--paths-file` only the rule-file trigger runs.
 
 Usage (from CI, see .github/workflows/rules-gate.yml):
 
     python3 scripts/rules_gate.py --files-jsonl files.jsonl --body-file body.md
     python3 scripts/rules_gate.py --paths-file changed.txt --body-file body.md   # paths only
 
-Two triggers ask for the same block (HIR-332 added the second):
-1. a rule file changed (the list below);
-2. a test was removed or switched off: a test file deleted, a test function or `it(...)` /
-   `test(...)` removed and not re-added anywhere in the PR (a move or rename is fine), or a
-   skip / xfail marker added. Making a failing test pass by removing it is the failure this
-   catches. It needs the diff, so it reads GitHub's file list with each file's patch
-   (`--files-jsonl`); with `--paths-file` only the rule-file trigger runs.
-
 CI runs the BASE branch's copy of this script (`pull_request_target`, HIR-332), so a PR
 that rewrites this file or its workflow is judged by the version it is trying to change.
 
-Exit 0: either the PR touches no rule file, or it carries the block. Exit 1: it touches one
-and does not, with a message saying what is missing.
+Exit 0: no test was removed, or the block is there. Exit 1: a test was removed and the block
+is missing, with a message saying what is missing. When `GITHUB_OUTPUT` is set, the script
+also writes `rule_change=true|false` to it, which is what the workflow labels from.
 
 The watched paths (Chandler, 2026-11-04): anything under `.claude/`, `AGENTS.md`,
 `.github/pull_request_template.md`, anything under `.github/workflows/` — the agents'
-instructions, their skills, the PR form, and the automated checks themselves.
+instructions, their skills, the PR form, and the automated checks themselves — and the two
+scripts that decide what merges (`scripts/rules_gate.py`, `scripts/merge_reviewed.py`).
+`matched_paths` is also what `scripts/merge_log.py` reads for its `rules` fact.
 
-Does NOT: write anywhere, call a model, judge whether the change
-is a good one, or decide who may merge. It answers one question — is the block there — so
-the trigger is a file list and never a judgment. Pure functions plus a thin file reader;
-`matched_paths` and `block_problem` are the whole of it.
+Does NOT: write anywhere but `GITHUB_OUTPUT`, call a model, judge whether the change is a
+good one, or decide who may merge (the two path stops that still wait for Chandler live in
+`scripts/merge_reviewed.py`). Pure functions plus a thin file reader; `matched_paths`,
+`removed_tests` and `block_problem` are the whole of it.
 """
 
 import argparse
 import json
+import os
 import re
 import sys
 
 # Prefix match for the two directories, exact match for the two files.
 RULE_DIRS = (".claude/", ".github/workflows/")
-# `scripts/rules_gate.py` is on the list too: it is this gate's own code, and a PR that
-# rewrote it to always pass would otherwise walk straight through (HIR-142 decision).
+# `scripts/rules_gate.py` is on the list too: it is this gate's own code (HIR-142 decision).
 # `scripts/merge_reviewed.py` decides when GitHub merges a reviewed PR with no session
-# involved (HIR-262), so loosening it is a change to who merges.
+# involved (HIR-262), so loosening it is a change to who merges. Both are flagged, not
+# stopped (HIR-610).
 RULE_FILES = (
     "AGENTS.md",
     ".github/pull_request_template.md",
@@ -54,8 +60,9 @@ RULE_FILES = (
     "scripts/merge_reviewed.py",
 )
 
-# The block's fixed wording. The reviewer writes it; this script only looks for it, so the
-# words have to be fixed or there would be nothing to look for.
+# The block's fixed wording (kept from when rule files needed it too, so the reviewer's
+# habit and the old PRs still match). The reviewer writes it; this script only looks for
+# it, so the words have to be fixed or there would be nothing to look for.
 HEADLINE = "Changes were made to .claude/agents/skills:"
 QUESTION = "Did you authorize these?"
 
@@ -189,36 +196,48 @@ def block_problem(body):
     return None
 
 
+RULE_LABEL = "rule-change"
+
+
 def report(paths, body, files=None):
     """(ok, message) for a changed-file list, a PR description, and optionally the diff.
 
     `files` is GitHub's file list with patches; when given, removed or switched-off tests
-    trigger the gate too.
+    trigger the gate. A rule file never makes `ok` false (HIR-610): it is reported, and the
+    workflow labels the PR from `matched_paths`.
     """
     matched = matched_paths(paths)
     tests = removed_tests(files) if files is not None else []
-    if not matched and not tests:
-        return True, "No file in this PR changes the agents' own rules or removes a test. Nothing to ask."
+    rules_note = ""
+    if matched:
+        rules_note = (
+            "This PR changes the agents' own rules, so it gets the label "
+            f"'{RULE_LABEL}'; it merges after review, and Chandler is told the same day "
+            "(AGENTS.md \"The rules gate\"):\n" + "\n".join(f"  {p}" for p in matched)
+        )
+    if not tests:
+        if not matched:
+            return True, "No file in this PR changes the agents' own rules or removes a test. Nothing to ask."
+        return True, rules_note
 
-    listed = "\n".join([f"  {p}" for p in matched] + [f"  {t}" for t in tests])
+    listed = "\n".join(f"  {t}" for t in tests)
     ok = block_problem(body)
     if ok is None:
-        return True, (
-            "This PR changes the agents' own rules or removes tests, and asks whether that was "
-            f"authorized:\n{listed}"
-        )
+        message = ("This PR removes or switches off tests, and asks whether that was "
+                   f"authorized:\n{listed}")
+        return True, (rules_note + "\n\n" + message) if rules_note else message
 
-    return False, (
-        "This PR changes the agents' own rules or removes or switches off a test, so it "
-        "cannot merge on its own.\n\n"
+    message = (
+        "This PR removes or switches off a test, so it cannot merge on its own.\n\n"
         f"What triggers the gate:\n{listed}\n\n"
         f"What is missing: {ok}.\n\n"
         "The reviewer agent adds this block to the PR description (AGENTS.md "
         '"The rules gate") — the agent that made the change does not write it:\n\n'
         f"{BLOCK_SHAPE}\n\n"
-        "One bullet per change, in plain words. Chandler answers by merging, or by "
-        "sending it back."
+        "One bullet per removed test, in plain words: what it checked and whether the "
+        "behaviour it guarded is gone too. Chandler answers by merging, or by sending it back."
     )
+    return False, (rules_note + "\n\n" + message) if rules_note else message
 
 
 def main(argv=None):
@@ -242,6 +261,10 @@ def main(argv=None):
 
     ok, message = report(paths, body, files)
     print(message)
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a", encoding="utf-8") as fh:
+            fh.write(f"rule_change={'true' if matched_paths(paths) else 'false'}\n")
     return 0 if ok else 1
 
 

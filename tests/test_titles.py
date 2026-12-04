@@ -77,6 +77,58 @@ def test_tidying_is_idempotent_and_never_empties_a_title(raw):
         assert once.strip()
 
 
+# HIR-592: shapes the first tidy-up missed, on the titles the 2026-12-03 audit found. Only the
+# junk part of each was recorded, so the job words in front are stand-ins.
+@pytest.mark.parametrize("raw, company, clean", [
+    # a requisition id glued to a work mode                                                # 2990
+    ("Machine Learning Engineer HybridJob ID: 5566", None, "Machine Learning Engineer"),
+    # "at <Company> <City>, <State>"                                                       # 3018
+    ("Machine Learning Engineer at Acme Technology Services LLC Seattle, WA", None,
+     "Machine Learning Engineer"),
+    ("AI Engineer at Acme San Francisco, CA", None, "AI Engineer"),
+    # ";" for "(" with a marker spelling the first rule did not know                       # 3020
+    ("Senior) AI Engineer; m/w/div", None, "(Senior) AI Engineer (m/w/div)"),
+    ("Junior) Data Scientist; gn", None, "(Junior) Data Scientist (gn)"),
+    # the stored employer repeated after a dash, with or without its place and legal form  # 3070
+    ("Systems Engineer Physical AI Systems (m/w/d) - CADFEM Germany GmbH", "CADFEM Germany GmbH",
+     "Systems Engineer Physical AI Systems (m/w/d)"),
+    ("Systems Engineer Physical AI Systems (m/w/d) - CADFEM Germany GmbH", "CADFEM",
+     "Systems Engineer Physical AI Systems (m/w/d)"),
+    # a trailing ", <city>"                                                                # 3071
+    ("AI/ML Engineer, Berlin", None, "AI/ML Engineer"),
+])
+def test_hir_592_shapes_are_removed(raw, company, clean):
+    assert clean_title(raw, company=company) == clean
+
+
+@pytest.mark.parametrize("title, company", [
+    ("Head of AI at Scale", None),                       # " at " with no place after it
+    ("Software Engineer, Machine Learning", None),       # a comma subtitle, not a place
+    ("AI Engineer - Ads", "Acme"),                       # a subtitle that is not the employer
+    ("AI Engineer - Acme Robotics", "Acme"),             # more than the employer's name
+    ("Systems Engineer - CADFEM Germany GmbH", None),    # no stored employer to compare with
+])
+def test_hir_592_real_titles_stay(title, company):
+    assert clean_title(title, company=company) == title
+
+
+def test_ingest_drops_the_employer_suffix_and_the_city(conn):
+    a = ingest_one(conn, Posting("join", "70", "https://x/70", "CADFEM Germany GmbH",
+                                 "Systems Engineer Physical AI Systems (m/w/d) - CADFEM Germany GmbH",
+                                 "Berlin, Germany", JD), when="2026-12-03T00:00:00Z")
+    b = ingest_one(conn, Posting("jsearch", "71", "https://x/71", "Air Apps", "AI/ML Engineer, Berlin",
+                                 "Berlin, Germany", JD), when="2026-12-03T00:00:00Z")
+    titles_ = [conn.execute("SELECT title FROM job WHERE id=?", (s.job_id,)).fetchone()["title"] for s in (a, b)]
+    assert titles_ == ["Systems Engineer Physical AI Systems (m/w/d)", "AI/ML Engineer"]
+
+
+def test_repair_titles_reads_the_stored_employer(conn):
+    conn.execute("INSERT INTO job (company, title, title_key, city, location_raw, description_text, family,"
+                 " first_seen, last_seen) VALUES ('CADFEM', 'Systems Engineer (m/w/d) - CADFEM Germany GmbH',"
+                 " 'x', NULL, 'Germany', ?, 'ai-engineer', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')", (JD,))
+    assert [l.new for l in repair_titles(conn)] == ["Systems Engineer (m/w/d)"]
+
+
 def test_a_title_that_keeps_a_remote_job_out_of_the_eu_keeps_its_tail():
     # The title is what says this remote job is US-only (HIR-455): dropping "USA" would put
     # it in Remote (EU) on the next re-read of the stored row.

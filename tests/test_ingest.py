@@ -721,3 +721,53 @@ def test_another_employers_job_with_the_same_title_stays_separate(conn):
 
 JD_OTHER_LONG = " ".join(f"Senior Data Engineer {i}: SQL, Airflow, dbt and Snowflake for analytics "
                          "pipelines in a hybrid Berlin team." for i in range(6))
+
+
+# --- a place a repair took off stays off (HIR-589) ---------------------------------------
+# bjakcareer job 1324: collected from Ashby as London, and as a remote posting whose office
+# list says Europe. Its text limits the job to the UK. The 2 Dec cleanup took Remote (EU)
+# off; on 3 Dec the next sighting put it back.
+
+BJAK_TEXT = ("Android Developer - AI Finance Agent. Build native Android features with Kotlin "
+             "for an AI finance agent: Python, LLM tooling.\n\nLOCATION\n\nThis role is remote, "
+             "but candidates must be based in United Kingdom.")
+
+
+def _bjak(sid, office, remote):
+    from app.sources import ashby
+    [p] = ashby.parse({"jobs": [{"id": sid, "title": "AI Engineer - AI Finance Agent", "location": office,
+                                 "workplaceType": "Remote" if remote else "Hybrid",
+                                 "descriptionPlain": BJAK_TEXT, "jobUrl": f"https://jobs.ashbyhq.com/bjak/{sid}"}]},
+                      company="bjakcareer")
+    return p
+
+
+def test_the_1324_text_with_a_europe_location_gives_london_not_remote_eu(conn):
+    """The sighting that put Remote (EU) back: an Ashby remote posting whose office is
+    "Europe" reads as "Remote (Europe)". The text's UK limit now outranks it."""
+    london = ingest_one(conn, _bjak("l1", "London", remote=False))
+    remote = _bjak("r1", "Europe", remote=True)
+    assert remote.location_raw == "Remote (Europe)"
+    assert geo.places_of(remote.location_raw, remote.title, remote.description_text) == []
+    assert ingest_one(conn, remote, require_city=False) == Stored("merged", london.job_id)
+    assert places(conn, london.job_id) == {"London"}
+
+
+def test_a_job_repaired_out_of_remote_eu_keeps_it_off_after_another_sighting(conn):
+    job_id = ingest_one(conn, posting(source="ashby", sid="r1", location="Remote, Europe")).job_id
+    assert places(conn, job_id) == {geo.REMOTE_EU}
+    conn.execute("DELETE FROM job_place WHERE job_id=? AND place=?", (job_id, geo.REMOTE_EU))
+    conn.execute("INSERT INTO job_place_removed (job_id, place, removed_at, reason) VALUES (?, ?, ?, ?)",
+                 (job_id, geo.REMOTE_EU, "2026-12-02T10:00:00Z", "test"))
+    conn.commit()
+    assert ingest_one(conn, posting(source="ashby", sid="r1", location="Remote, Europe")).kind == "still_listed"
+    assert ingest_one(conn, posting(source="lever", sid="v1", location="Remote (EU)")).kind == "merged"
+    assert places(conn, job_id) == set()
+
+
+def test_a_correction_blocks_only_its_own_place(conn):
+    job_id = ingest_one(conn, posting(source="ashby", sid="r1", location="Remote, Europe")).job_id
+    conn.execute("INSERT INTO job_place_removed (job_id, place, removed_at, reason) VALUES (?, ?, ?, ?)",
+                 (job_id, "Munich", "2026-12-02T10:00:00Z", "test"))
+    ingest_one(conn, posting(source="ashby", sid="r1", location="Berlin; Munich"))
+    assert places(conn, job_id) == {geo.REMOTE_EU, "Berlin"}

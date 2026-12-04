@@ -506,6 +506,10 @@ def default_extract_fn(client=None):
     return call
 
 
+class BatchGone(Exception):
+    """Anthropic no longer knows this batch (a 404): its results are lost (HIR-577)."""
+
+
 def default_batch_fn(client=None, poll_interval: float = BATCH_POLL_INTERVAL_S):
     """The real Batch API submission, which is what a poll or a re-read wants (HIR-222).
 
@@ -516,19 +520,122 @@ def default_batch_fn(client=None, poll_interval: float = BATCH_POLL_INTERVAL_S):
     created on the first call rather than up front, for the same reason as
     `default_extract_fn`: a process with no credentials can still reach this function
     without a batch to submit.
+
+    `on_submit(batch_id)` is called the moment Anthropic accepts the batch, before the
+    wait, so the caller can write the id down (HIR-577). `call.resume(batch_id, wait)`
+    collects a batch an earlier run submitted: its results once it has ended, None while it
+    is still processing and `wait` is False, `BatchGone` if Anthropic no longer knows it.
     """
     held = {"client": client}
 
-    def call(requests: list[dict]) -> dict:
+    def _client():
         if held["client"] is None:
             held["client"] = make_client()
-        batch = held["client"].messages.batches.create(requests=requests)
-        while batch.processing_status != "ended":
-            time.sleep(poll_interval)
-            batch = held["client"].messages.batches.retrieve(batch.id)
-        return {item.custom_id: item.result for item in held["client"].messages.batches.results(batch.id)}
+        return held["client"]
 
+    def _until_ended(batch, wait: bool = True):
+        while batch.processing_status != "ended":
+            if not wait:
+                return None
+            time.sleep(poll_interval)
+            batch = _client().messages.batches.retrieve(batch.id)
+        return {item.custom_id: item.result for item in _client().messages.batches.results(batch.id)}
+
+    def call(requests: list[dict], on_submit=None) -> dict:
+        batch = _client().messages.batches.create(requests=requests)
+        if on_submit is not None:
+            on_submit(batch.id)
+        return _until_ended(batch)
+
+    def resume(batch_id: str, wait: bool = True) -> dict | None:
+        import anthropic  # imported here so tests never need credentials
+        try:
+            return _until_ended(_client().messages.batches.retrieve(batch_id), wait)
+        except anthropic.NotFoundError as e:
+            raise BatchGone(batch_id) from e
+
+    call.resume = resume
     return call
+
+
+# --- batches written down, so a killed run's batch is collected, not paid twice (HIR-577) ---
+
+def record_batch(conn: sqlite3.Connection, batch_id: str, version: str, job_ids: list[int]) -> None:
+    """Write a just-submitted batch down, in its own transaction, before anything waits on it."""
+    with conn:
+        conn.execute("INSERT INTO extraction_batch (batch_id, submitted_at, version, job_ids_json)"
+                     " VALUES (?, ?, ?, ?)", (batch_id, now_iso(), version, json.dumps(list(job_ids))))
+
+
+def close_batch(conn: sqlite3.Connection, batch_id: str, outcome: str) -> None:
+    """Mark a batch collected: "applied", "gone" or "stale_version" (migration 037)."""
+    with conn:
+        conn.execute("UPDATE extraction_batch SET applied_at = ?, outcome = ? WHERE batch_id = ?",
+                     (now_iso(), outcome, batch_id))
+
+
+def open_batches(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Batches submitted but not yet collected, oldest first."""
+    return conn.execute("SELECT batch_id, submitted_at, version, job_ids_json FROM extraction_batch"
+                        " WHERE applied_at IS NULL ORDER BY submitted_at, batch_id").fetchall()
+
+
+def open_batch_lines(conn: sqlite3.Connection) -> list[str]:
+    """`python -m app batches`: one line per batch still to collect, for a person to look at."""
+    rows = open_batches(conn)
+    if not rows:
+        return ["no batches waiting to be collected"]
+    return [f"{r['batch_id']}  submitted {r['submitted_at']}  {len(json.loads(r['job_ids_json']))} jobs"
+            f"  version {r['version']}" for r in rows]
+
+
+def resume_open_batches(conn, tax, batch_fn, model, log, trace, report, wait: bool = True) -> set[int]:
+    """Collect every batch an earlier run submitted and never applied, before a new queue is
+    built (HIR-577). An ended batch's results go through `_apply_job_result` exactly as a
+    fresh batch's would, for the jobs that still need them: a run killed half-way through
+    applying must not store or blank-count a job twice. A batch Anthropic no longer knows is
+    closed as gone, and its jobs, still unread, are queued again as usual. A batch read with
+    an older extractor version is closed unread: storing it would stamp an old reading with
+    the new version. Returns the job ids of batches still processing (only when `wait` is
+    False), which the new queue must leave out."""
+    resume = getattr(batch_fn, "resume", None)
+    version = extractor_version(tax, model)
+    in_flight: set[int] = set()
+    for b in open_batches(conn):
+        batch_id, job_ids = b["batch_id"], json.loads(b["job_ids_json"])
+        if resume is None:   # a stand-in with no way to look a batch up: leave its jobs alone
+            in_flight.update(job_ids)
+            continue
+        if b["version"] != version:
+            log(f"  batch {batch_id}: read with an older extractor version; closed unread")
+            close_batch(conn, batch_id, "stale_version")
+            continue
+        try:
+            results = resume(batch_id, wait)
+        except BatchGone:
+            log(f"  batch {batch_id}: Anthropic no longer has it; its {len(job_ids)} jobs go back in the queue")
+            close_batch(conn, batch_id, "gone")
+            continue
+        if results is None:
+            log(f"  batch {batch_id}: still processing; its {len(job_ids)} jobs wait for it")
+            in_flight.update(job_ids)
+            continue
+        rows = conn.execute(
+            "SELECT id, title, description_text, extracted_version FROM job"
+            f" WHERE id IN ({','.join('?' * len(job_ids))}) AND extracted_version IS NOT ?",
+            [*job_ids, version]).fetchall() if job_ids else []
+        log(f"  batch {batch_id}: collecting {len(rows)} reading{'' if len(rows) == 1 else 's'} from an earlier run")
+        _apply_batch_results(conn, rows, results, tax, model, trace, report, log, version)
+        close_batch(conn, batch_id, "applied")
+    return in_flight
+
+
+def _apply_batch_results(conn, rows, results, tax, model, trace, report, log, version) -> None:
+    for row in rows:
+        report.attempted += 1
+        sent = extraction_input(row["title"], row["description_text"])
+        ex_or_exc = _result_to_extraction(results.get(str(row["id"])), tax, sent, model)
+        _apply_job_result(conn, row, sent, ex_or_exc, model, trace, report, log, batch=True, version=version)
 
 
 def _batch_usage_metadata(usage: dict, model: str) -> dict:
@@ -602,7 +709,8 @@ def _apply_job_result(conn, row, sent, ex_or_exc, model, trace, report, log, bat
 def extract_pending(conn: sqlite3.Connection, tax: Taxonomy, extract_fn=None, model: str = DEFAULT_MODEL,
                     limit: int | None = None, log=print, job_ids: list[int] | None = None,
                     client=None, run_kind: str = langsmith_live.REREAD, batch: bool = False,
-                    batch_fn=None, first_reads_only: bool = False) -> ExtractReport:
+                    batch_fn=None, first_reads_only: bool = False,
+                    wait_open_batches: bool = True) -> ExtractReport:
     """extract_fn(text, tax, model) -> Extraction. Injected so tests never hit the API;
     left out, the real model call is used (`default_extract_fn`), with `client` if given.
 
@@ -620,6 +728,11 @@ def extract_pending(conn: sqlite3.Connection, tax: Taxonomy, extract_fn=None, mo
     full daily poll (HIR-576). A poll limited to one board (`poll --only`) passes it: run
     from a machine whose database copy is behind, the full queue is the whole database
     again, and on 30 Nov and 2 Dec that cost six batches of ~950 re-reads for nothing.
+
+    A batch run first collects any batch an earlier, killed run submitted and never
+    applied (`resume_open_batches`, HIR-577), and never puts a job such a batch still
+    covers into a new one. `wait_open_batches=False` skips a batch still processing
+    instead of waiting for it; its jobs wait for a later run.
     """
     with _extraction_lock(conn) as held:
         if not held:
@@ -640,7 +753,7 @@ def extract_pending(conn: sqlite3.Connection, tax: Taxonomy, extract_fn=None, mo
             if batch:
                 batch_fn = batch_fn or default_batch_fn(client)
                 report = _extract_pending_batch(conn, tax, batch_fn, model, limit, log, job_ids, trace,
-                                                first_reads_only)
+                                                first_reads_only, wait_open_batches)
             else:
                 extract_fn = extract_fn or default_extract_fn(client)
                 report = _extract_pending(conn, tax, extract_fn, model, limit, log, job_ids, trace,
@@ -738,15 +851,18 @@ def _result_to_extraction(result, tax, sent, model):
 
 
 def _extract_pending_batch(conn, tax, batch_fn, model, limit, log, job_ids, trace=None,
-                           first_reads_only: bool = False) -> ExtractReport:
+                           first_reads_only: bool = False, wait_open_batches: bool = True) -> ExtractReport:
     """Submit the whole queue as one Anthropic Message Batch, wait for it, then apply
     every result through `_apply_job_result` — the same validation and storage a direct
-    call uses, at half the price (HIR-222)."""
+    call uses, at half the price (HIR-222). An earlier run's uncollected batches are
+    collected first, and the new batch is written down before the wait (HIR-577)."""
     trace = trace if trace is not None else langsmith_live.Run(None)
     version = extractor_version(tax, model)
-    now = now_iso()
     report = ExtractReport()
-    rows = jobs_needing_extraction(conn, version, limit, job_ids, now, first_reads_only)
+    in_flight = resume_open_batches(conn, tax, batch_fn, model, log, trace, report, wait_open_batches)
+    now = now_iso()
+    rows = [r for r in jobs_needing_extraction(conn, version, limit, job_ids, now, first_reads_only)
+            if r["id"] not in in_flight]
     report.reread_queued = sum(1 for r in rows if r["extracted_version"] is not None)
     report.skipped_closed = closed_reread_skips(conn, version, job_ids, now)
     trace.note({"queued": len(rows), "first_reads": len(rows) - report.reread_queued,
@@ -762,10 +878,15 @@ def _extract_pending_batch(conn, tax, batch_fn, model, limit, log, job_ids, trac
     requests = [{"custom_id": str(job_id), "params": build_request(tax, sent, model)}
                 for job_id, sent in sent_by_id.items()]
     log(f"  batch: submitting {len(requests)} reading{'' if len(requests) == 1 else 's'}")
-    results = batch_fn(requests)
-    for row in rows:
-        report.attempted += 1
-        sent = sent_by_id[row["id"]]
-        ex_or_exc = _result_to_extraction(results.get(str(row["id"])), tax, sent, model)
-        _apply_job_result(conn, row, sent, ex_or_exc, model, trace, report, log, batch=True, version=version)
+    submitted: list[str] = []
+
+    def on_submit(batch_id: str) -> None:
+        record_batch(conn, batch_id, version, list(sent_by_id))
+        submitted.append(batch_id)
+
+    # A test's stand-in may take only the requests; the real one writes the batch down.
+    results = batch_fn(requests, on_submit=on_submit) if hasattr(batch_fn, "resume") else batch_fn(requests)
+    _apply_batch_results(conn, rows, results, tax, model, trace, report, log, version)
+    for batch_id in submitted:
+        close_batch(conn, batch_id, "applied")
     return report

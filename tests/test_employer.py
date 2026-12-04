@@ -30,9 +30,27 @@ def test_a_reposter_is_replaced_by_the_employer_its_posting_names(company, text,
     assert employer.employer_of(company, text, url) == want
 
 
-def test_a_reposter_whose_posting_names_no_employer_keeps_its_name():
-    # A staffing firm with an unnamed client: a policy call the ticket left open.
-    assert employer.employer_of("Primetime", "We are hiring for a fast-growing scale-up.") == "Primetime"
+def test_a_reposter_whose_posting_names_no_employer_is_marked_via():
+    # A staffing firm with an unnamed client is not shown as the employer (HIR-590).
+    assert employer.employer_of("Primetime", "We are hiring for a fast-growing scale-up.") == "via Primetime"
+
+
+@pytest.mark.parametrize("company", [
+    "Jobot", "Turing", "Tenth Revolution Group", "Hawksworth", "Digital Waffle", "Care IT Services",
+])
+def test_the_recruiters_of_the_2026_12_03_audit_are_never_shown_as_the_employer(company):
+    # HIR-590: jobs 3025, 3013, 3086, 3088, 2991, 3005.
+    assert employer.is_reposter(company)
+    assert employer.employer_of(company, "Our client, Helsing is hiring an ML Engineer.") == "Helsing"
+    assert employer.employer_of(company, "Für unseren Kunden suchen wir einen ML Engineer.") == f"via {company}"
+
+
+def test_a_via_mark_is_read_again_as_the_reposter():
+    # A stored "via Jobot" still finds its employer once the posting names one, and a
+    # second run over a job left marked changes nothing.
+    assert employer.employer_of("via Jobot", "On behalf of KPMG we are hiring.") == "KPMG"
+    assert employer.employer_of("via Jobot", "We are hiring.") == "via Jobot"
+    assert employer.is_via("via Jobot") and not employer.is_via("Via Rail") and not employer.is_via("Jobot")
 
 
 def test_a_real_employer_is_never_read_off_its_own_text():
@@ -41,7 +59,7 @@ def test_a_real_employer_is_never_read_off_its_own_text():
 
 
 def test_the_employer_found_is_never_another_reposter():
-    assert employer.employer_of("Primetime", "Join SportsTechJobs today.") == "Primetime"
+    assert employer.employer_of("Primetime", "Join SportsTechJobs today.") == "via Primetime"
 
 
 @pytest.mark.parametrize("company, text, want", [
@@ -56,6 +74,18 @@ def test_the_employer_found_is_never_another_reposter():
 ])
 def test_a_slug_takes_the_spelling_the_posting_uses(company, text, want):
     assert employer.employer_of(company, text) == want
+
+
+@pytest.mark.parametrize("company, want", [
+    # HIR-590: Ashby and Greenhouse board slugs, and second names, beside the display name.
+    ("archer56", "Archer"), ("Archer", "Archer"),
+    ("axon", "Axon"), ("Axon", "Axon"),
+    ("flagshippioneeringinc", "Flagship Pioneering"),
+    ("OpenAI, Inc.", "OpenAI"), ("OpenAI", "OpenAI"),
+    ("DoorDash High Volume", "DoorDash"), ("DoorDash", "DoorDash"),
+])
+def test_one_employer_has_one_spelling_whatever_the_posting_says(company, want):
+    assert employer.employer_of(company, "FL121 is a new company from Flagship. No other names.") == want
 
 
 @pytest.mark.parametrize("company, want", [

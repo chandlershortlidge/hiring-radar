@@ -132,6 +132,7 @@ launched in.
    ```bash
    echo HIR-n > TICKET
    git config core.hooksPath .githooks
+   export HR_AGENT=worker/HIR-n        # the commit trailer that names you (HIR-483)
    uv sync
    ```
 
@@ -204,13 +205,15 @@ Then, in one commit of its own:
 - the table, pasted verbatim into the PR body under `## Eval (dev)`.
 
 `eval_table.py` exits non-zero when a metric fell past a stop line against the baseline
-(the two ranking scores never stop it, HIR-184).
-That is on Chandler's list (item 2), not a judgment call: commit the result directory anyway so the
-number is on the record, put the table in the PR body with the flagged metric, label the
-PR `needs-chandler`, @mention Chandler on the issue in plain words ("the model got worse at
-X by Y against the last measured run"), and stop. Do not re-run the eval hoping for a
-kinder number — three repeats is already the average, and picking the best of several runs
-is tuning.
+(the two ranking scores never stop it, HIR-184). **That is a refusal, not a question**
+(HIR-610): commit the result directory anyway so the number is on the record, put the
+table in the PR body with the flagged metric, and say in plain words what got worse ("the
+model got worse at X by Y against the last measured run"). The PR cannot merge as it is:
+the reviewer sends it back with the table, never to Chandler. The fix is yours — a change
+that keeps the score, or, if you think the stop line itself is wrong, a ticket for
+Chandler, because changing a stop line is one of the two path stops (step 5). Do not
+re-run the eval hoping for a kinder number — three repeats is already the average, and
+picking the best of several runs is tuning.
 
 The eval needs an API key from `.env` at the repo root, and **a worktree has no `.env`** —
 symlink it in before the run or the first call fails (see the session's memory on this).
@@ -247,12 +250,18 @@ is a real conflict: the reviewer cannot update a branch that conflicts, so it ha
 back to you. Resolve it then, by the rules in "Repairing a collided pull request" below
 (HIR-305): they hold for the author exactly as for a repair worker.
 
-**A PR that changes the agents' own rules** (AGENTS.md "The rules gate") opens with the
+**A PR that changes the agents' own rules** (AGENTS.md "The rules gate") needs nothing
+special from you since HIR-610: the "Rules gate" check labels it `rule-change`, it merges
+after review like any other PR, Chandler is told the same day on the Risky merges ticket,
+and one command undoes it. **Two kinds of PR are still his merge, whatever the review
+says** (AGENTS.md "What Chandler is asked", "the two path stops"): one that deletes stored
+jobs, and one that changes how the score is measured (the labelling guide, the extractor's
+instructions, the eval's rules and stop lines, the Goldens). Only such a PR opens with the
 three lines of a recommendation to approve, at the very top of its body: **Recommend:**,
 **What it is:**, **Why:**, one sentence each, in words he can read without the repo
-(AGENTS.md "What Chandler is asked", "Big calls come in two kinds"). You write those; the
-reviewer writes the "Did you authorize these?" list under them, and sends the PR back if
-the three lines are missing.
+(AGENTS.md "Big calls come in two kinds"). The reviewer and GitHub's merger both label it
+`needs-chandler`; he merges it. A PR that removes a test or adds a skip/xfail also waits
+for him: the reviewer writes the "Did you authorize these?" list, not you.
 
 PR body, in the template's sections: Testing, Risk, How to revert, **Decisions taken**,
 **Decided for you** (the senior agent's small calls, or "None"), plus **`## Eval (dev)`** whenever step 3a applied — the reviewer refuses a PR that touches
@@ -349,7 +358,7 @@ worker with `/work-issue HIR-n` on an issue whose open PR carries the label `sen
 and no `review-passed` (the orchestrator does that when the original worker is gone).
 
 1. Work on the PR's existing branch, in its own worktree (step 2, with the branch that
-   exists rather than a new one). Never open a second PR.
+   exists rather than a new one). Never open a second PR. `HR_AGENT=worker/HIR-n` as usual.
 2. Read the latest comment headed `**Review: sent back**`. Do exactly the fixes it lists,
    nothing more; a fix you think is wrong is a question for the decider, not a skip.
 3. One commit per fix or one for all, each green, pushed. Add a line per fix to the PR
@@ -373,7 +382,7 @@ your own. If the issue has no open pull request, or its pull request no longer c
 say so and stop.
 
 1. Work on the pull request's existing branch, in its own worktree (step 2, with the
-   branch that exists). Never open a second pull request.
+   branch that exists). Never open a second pull request. `export HR_AGENT=repair/HIR-n`.
 2. `git fetch origin main`, then `git merge origin/main`. If it finishes with no
    conflict, go to 5.
 3. `uv run python scripts/collision.py --apply`. It reads git's three versions of every

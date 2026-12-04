@@ -11,8 +11,12 @@ It merges only when all of these hold at the moment it looks:
 
 - the PR is open and not a draft;
 - it carries `review-passed` and does not carry `needs-chandler`;
-- it touches none of the agents' own rule files (the rules gate, `rules_gate.py`) and
-  not the labelling guide — those always wait for Chandler, whatever their labels say;
+- it is not one of the two path stops (HIR-610, `path_stops` below): a change that deletes
+  stored jobs, or one that changes how the score is measured. Those are Chandler's merge
+  whatever the review said, and the script labels them `needs-chandler` itself, with a
+  comment naming the reason, so a reviewer that missed one is not the last line. A change
+  to the agents' own rules is NOT a stop since HIR-610: it merges after review, the merge
+  log flags it and the same-day alert tells him (AGENTS.md "The rules gate");
 - while fixes-only mode is on (HIR-341, the Christmas break; one line in
   config/lead_agent.json, read through app/fixes_only.py), it carries the label `fix`,
   which the reviewer adds only to a pull request whose ticket is labelled Bug. A feature
@@ -38,8 +42,23 @@ status pending or failed — it reads `unstable` as the `clean` it would be with
 and merges. A failed check of any other name is still a no. Required checks need no
 second look here: one that is running or failed makes GitHub say `blocked`, not `unstable`.
 
+One PR merges with no `review-passed` at all (HIR-597): an undo. The "Undo a merge" job
+(undo-merge.yml) opens a PR labelled `undo`, titled `Undo #N`, on the branch `undo/pr-N`,
+that reverts one merge. It merges here without a reviewer only when it is one commit and
+its tree is byte-for-byte the tree of a fresh `git revert -m 1` of the merge it names, made
+on the same base — computed here, in this job, never trusted from the PR. A revert that
+needed a hand edit waits for `review-passed` like any other PR. Who opened it is not
+checked: the job opens it with Chandler's token, and a person may open the same PR by hand. Every
+other stop above still applies: an undo whose revert is itself a path stop (it deletes
+stored jobs, or changes how the score is measured) still waits for Chandler.
+
 Removing `review-passed` or adding `needs-chandler` before then is how a person or an
-agent stops it. It never arms GitHub's auto-merge and never updates the branch: a merge
+agent stops it. And one switch stops every merge at once (HIR-608, AGENTS.md "Pausing the
+agents"): an open Linear issue titled exactly `AGENTS PAUSED`. Before deciding anything,
+this script asks Linear (`LINEAR_API_KEY` in the workflow's env) whether that issue is
+open; open, it merges nothing. Linear unreachable, or no key: the same — it does not merge,
+says why, and the next event retries. Chandler opens the issue to pause and closes it to
+resume; no repository setting, no PR. It never arms GitHub's auto-merge and never updates the branch: a merge
 or push made with the workflow's token starts no further workflows, so the checks on an
 updated branch would never run and the deploy after an auto-merge would never fire. It
 merges directly, then starts the CI workflow on main itself, which is what deploys.
@@ -52,26 +71,71 @@ only when a GitHub call failed. Standard library only.
 """
 
 import argparse
+import ast
+import fnmatch
 import json
+import os
+import re
+import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from app import fixes_only as fixes  # noqa: E402
-from rules_gate import matched_paths  # noqa: E402
+
+from app import fixes_only as fixes
 
 PASSED = "review-passed"
 STOP = "needs-chandler"
+# An undo PR (HIR-597): opened by the "Undo a merge" job, merges with no reviewer when it
+# is a clean revert. Who opens it is part of the condition.
+UNDO = "undo"
+BOT = "github-actions[bot]"
+UNDO_TITLE = re.compile(r"^Undo #(\d+)\b")
+# The two path stops (HIR-610): what is Chandler's merge whatever the review said. The
+# reviewer is what normally stops them (AGENTS.md "What Chandler is asked"); this is the
+# backstop that does not depend on the reviewer having read its instructions.
+#
+# Stop 1, deleting stored jobs: a line added anywhere in the diff that deletes rows from,
+# drops or empties one of the jobs tables (`job`, every `job_*` table, the postings and
+# the skill mentions), or does so on a table named only at run time (which could be one of
+# them). A script under scripts/ that the repair workflow would refuse is caught by the
+# same reading: scripts/repair_guard.py refuses `DELETE FROM job`.
+DESTRUCTIVE_SQL = re.compile(
+    r"\b(?P<verb>DELETE\s+FROM|DROP\s+TABLE(?:\s+IF\s+EXISTS)?|TRUNCATE(?:\s+TABLE)?)\s+"
+    r"(?P<table>[\"'`\[]?[A-Za-z_][A-Za-z0-9_]*[\"'`\]]?|\{[^}]*\}|%s|\?)",
+    re.IGNORECASE,
+)
+JOB_TABLES = ("job", "jobs", "job_*", "posting", "postings", "skill_mention", "skill_mentions")
+# Stop 2, how the score is measured: the labelling guide and the labeller's instructions,
+# the eval's rules and stop lines, its Goldens (his hand labels), and the marked sections
+# of the extractor (GUARDED_EXTRACTOR below, read hunk by hunk against the merge base).
+# Results under evals/results/ are not on the list: every extractor PR adds one.
+SCORE_PATHS = (
+    "evals/LABELING.md",
+    "evals/LABELER_PROMPT.md",
+    "evals/goldens/*",
+    "scripts/eval_table.py",
+    "scripts/run_eval.py",
+)
+EXTRACTOR = "app/extract.py"
+# The extractor's instructions, by the names of its top-level definitions (AGENTS.md "What
+# Chandler is asked", item 2: the PRINCIPLES text, the prompt, the tool schema, the model).
+# A hunk that removes a line inside one of these, or inserts a line between two of its
+# lines, is the stop; a change elsewhere in the file (the parsers, the client wrapper, a
+# comment between definitions) is not. The enum tuples are in because the tool schema is
+# built from them.
+GUARDED_EXTRACTOR = (
+    "DEFAULT_MODEL", "INPUT_FORMAT", "PRINCIPLES", "TOOL",
+    "SENIORITY_LEVELS", "REQUIREMENT_LEVELS", "DEGREE_LEVELS",
+    "taxonomy_block", "system_prompt", "extraction_input", "build_request",
+)
+HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 # GitHub computes mergeability lazily; right after a check finishes it can say "unknown"
 # for a few seconds. Ask again rather than read that as "no".
-# Files that are Chandler's whatever the review said. The reviewer is what normally stops
-# them (AGENTS.md "What Chandler is asked"); this is the backstop that does not depend on
-# the reviewer having read its instructions. Only the unambiguous one: every other item on
-# that list needs the ticket or the diff's content to judge.
-CHANDLER_FILES = ("evals/LABELING.md",)
 UNKNOWN_RETRIES = 6
 UNKNOWN_WAIT_S = 10
 # 'unstable' with checks still running: wait for them (HIR-275). The screenshots check runs
@@ -84,44 +148,225 @@ SETTLE_RETRIES = 3
 # This script's own job, as it appears among a PR's checks when the label started it: the
 # job name in .github/workflows/merge-reviewed.yml (a test keeps the two the same). By name
 # rather than by this run's id, so a second merger run queued behind this one for the same
-# PR is left out too. A PR cannot borrow the name for a check of its own: that takes a
-# workflow file, and a PR that touches one never merges here.
+# PR is left out too. A PR could borrow the name for a check of its own (that takes a
+# workflow file, which since HIR-610 merges after review like any other); all that would
+# hide is a failing check that is not required, which GitHub would not count either, and
+# the merge log flags the workflow change the same day.
 OWN_CHECK = "Merge if reviewed and green"
+# The pause switch (HIR-608): an open Linear issue with exactly this title, in this team.
+PAUSE_TITLE = "AGENTS PAUSED"
+TEAM_ID = "536d7e60-8726-44aa-9e3a-b273910d72d5"  # Hiring-radar
+LINEAR_URL = "https://api.linear.app/graphql"
 # How a finished check that is not in the way concludes.
 GREEN = ("success", "neutral", "skipped")
 
 
-def decide(pr, files, own_check_only=False, fixes_only=False):
+def _is_job_table(name):
+    n = name.strip("\"'`[]").lower()
+    return any(fnmatch.fnmatchcase(n, pat) for pat in JOB_TABLES)
+
+
+def destructive_sql(path, patch):
+    """Plain-words findings for lines added in `patch` that delete, drop or empty a jobs
+    table; [] when none. A table named only at run time (`{table}`, `%s`, `?`) counts: it
+    could be one of them, and the merger cannot tell."""
+    findings = []
+    for line in (patch or "").splitlines():
+        if not line.startswith("+") or line.startswith("+++"):
+            continue
+        for m in DESTRUCTIVE_SQL.finditer(line[1:]):
+            table = m.group("table")
+            if table[0] in "{%?":
+                findings.append(f"{path} runs '{m.group('verb').upper()}' on a table named only when it runs, "
+                                "which could be a jobs table")
+            elif _is_job_table(table):
+                findings.append(f"{path} runs '{m.group(0)}' on a jobs table")
+    return findings
+
+
+def guarded_ranges(source):
+    """(start, end) line ranges, 1-based inclusive, of the extractor's instructions in its
+    source: the top-level definitions named in GUARDED_EXTRACTOR."""
+    ranges = []
+    for node in ast.parse(source).body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names = [node.name]
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            names = [t.id for t in targets if isinstance(t, ast.Name)]
+        else:
+            continue
+        if any(n in GUARDED_EXTRACTOR for n in names):
+            ranges.append((node.lineno, node.end_lineno))
+    return ranges
+
+
+def touches_guarded(patch, ranges):
+    """Does any hunk of `patch` (old-side line numbers against the source the ranges came
+    from) remove a line inside a guarded range, or insert one between two of its lines?"""
+    old = None
+    for line in (patch or "").splitlines():
+        m = HUNK.match(line)
+        if m:
+            old = int(m.group(1))
+            continue
+        if old is None or line.startswith(("+++", "---")):
+            continue
+        if line.startswith("-"):
+            if any(s <= old <= e for s, e in ranges):
+                return True
+            old += 1
+        elif line.startswith("+"):
+            # Inserted before old line `old`: inside only when strictly between the ends.
+            if any(s < old <= e for s, e in ranges):
+                return True
+        elif line.startswith("\\"):
+            continue  # "\ No newline at end of file"
+        else:
+            old += 1
+    return False
+
+
+def path_stops(files, patches=None, extract_source=None):
+    """The plain-words reasons this PR is Chandler's merge, whatever its labels; [] when
+    it is not (HIR-610). `files` is the changed-file list; `patches` maps a file to its
+    diff as GitHub sends it (None for a file too large to send); `extract_source` is the
+    merge base's copy of app/extract.py, needed only when that file is in the list.
+
+    Stop 1 reads every file's added lines for destructive SQL on a jobs table. Stop 2 is a
+    path list, plus the extractor's instructions read hunk by hunk: a diff the script
+    cannot read (no patch, no source) stops, because in doubt it is his.
+    """
+    patches = patches or {}
+    names = sorted({f.strip() for f in files if f.strip()})
+    stops = []
+    for name in names:
+        patch = patches.get(name)
+        if patch is None and name in patches and name.endswith((".py", ".sql", ".sh")):
+            stops.append(f"it changes {name}, which is too large to read here for a delete on the jobs tables")
+            continue
+        stops.extend(destructive_sql(name, patch))
+    score = [n for n in names if any(fnmatch.fnmatchcase(n, pat) for pat in SCORE_PATHS)]
+    if score:
+        stops.append("it changes how the score is measured (the labelling guide, the eval's rules or "
+                     "stop lines, or the Goldens): " + ", ".join(score))
+    if EXTRACTOR in names:
+        patch = patches.get(EXTRACTOR)
+        if patch is None or extract_source is None:
+            stops.append("it changes the extractor and the diff could not be read against its instructions, "
+                         "so it is treated as changing them")
+        elif touches_guarded(patch, guarded_ranges(extract_source)):
+            stops.append("it changes the extractor's instructions (its principles, prompt, tool schema or model)")
+    return stops
+
+
+def is_clean_undo(pr, clean_revert):
+    """Does this PR skip the reviewer as an undo (HIR-597)? Labelled `undo`, titled
+    `Undo #N`, on the branch `undo/pr-N`, one commit, and `clean_revert` (its tree equals a
+    fresh revert's; computed by the job, see `_clean_revert`). Who opened it is not a
+    condition: the "Undo a merge" job opens it with Chandler's token (a PR the workflow
+    token opens gets no checks GitHub will count — drill of 3 Dec 2026), and a person
+    could open the same PR by hand; the proof is the tree, which no one can fake."""
+    labels = {lbl["name"] for lbl in pr.get("labels", [])}
+    m = UNDO_TITLE.match(pr.get("title") or "")
+    return (UNDO in labels
+            and m is not None
+            and (pr.get("head") or {}).get("ref") == f"undo/pr-{m.group(1)}"
+            and pr.get("commits", 1) == 1
+            and bool(clean_revert))
+
+
+def decide(pr, files, own_check_only=False, fixes_only=False, clean_revert=False, stops=()):
     """(merge, reason) for a PR as the REST API returns it and its changed-file list.
 
     `own_check_only`: this script's own check is the only thing on the head commit that is
     not green (`_held_only_by_own_check`), so 'unstable' stands for 'clean'.
     `fixes_only`: the mode is on today (HIR-341), so only a PR labelled `fix` merges.
+    `clean_revert`: the PR's tree equals a fresh `git revert -m 1` of the merge it names
+    (HIR-597); with the `undo` label and the bot as author it stands in for `review-passed`.
+    `stops`: what `path_stops` found (HIR-610); anything there is Chandler's merge.
     """
     labels = {lbl["name"] for lbl in pr.get("labels", [])}
     if pr.get("state") != "open":
         return False, "the PR is not open"
     if pr.get("draft"):
         return False, "the PR is a draft"
-    if PASSED not in labels:
+    undo = is_clean_undo(pr, clean_revert)
+    if PASSED not in labels and not undo:
+        if UNDO in labels:
+            return False, (f"labelled '{UNDO}' but not a clean revert opened by the bot (a hand edit, a "
+                           f"second commit, or a person's PR): it waits for '{PASSED}' like any other PR")
         return False, f"no '{PASSED}' label: the reviewer has not passed it"
     if STOP in labels:
         return False, f"labelled '{STOP}': it waits for Chandler"
-    rules = matched_paths(files)
-    if rules:
-        return False, "it changes the agents' own rules, which always wait for Chandler: " + ", ".join(rules)
-    guide = sorted({f.strip() for f in files if f.strip() in CHANDLER_FILES})
-    if guide:
-        return False, "it changes the labelling guide, which always waits for Chandler: " + ", ".join(guide)
+    if stops:
+        return False, "it is Chandler's merge: " + "; ".join(stops)
     if fixes_only and fixes.PR_LABEL not in labels:
         return False, (f"fixes-only mode is on and it has no '{fixes.PR_LABEL}' label: only repairs "
                        "merge until Chandler turns the mode off")
     state = pr.get("mergeable_state")
+    how = "a clean undo (bot-opened, byte-identical revert)" if undo else "reviewed"
     if state == "unstable" and own_check_only:
-        return True, "reviewed, every check but the merger's own green, branch up to date, no rule files"
+        return True, f"{how}, every check but the merger's own green, branch up to date, no path stop"
     if state != "clean":
         return False, f"GitHub says '{state}', not 'clean' (checks still running or failed, or the branch is behind)"
-    return True, "reviewed, checks green, branch up to date, no rule files"
+    return True, f"{how}, checks green, branch up to date, no path stop"
+
+
+def paused(issues):
+    """Is the pause switch on? True when any issue in `issues` (as Linear returns them:
+    `title` and `state.type`) is titled exactly PAUSE_TITLE and is not completed or
+    cancelled. A different title, or a closed issue of that title, does not pause."""
+    for issue in issues or ():
+        state = ((issue.get("state") or {}).get("type") or "").lower()
+        if issue.get("title") == PAUSE_TITLE and state not in ("completed", "canceled"):
+            return True
+    return False
+
+
+class Linear:
+    """The one Linear call the merger makes: the open issues with the pause title (the
+    `open_issue(title)` pattern of scripts/site_watch_ticket.py, standard library only)."""
+
+    def __init__(self, key, post=None):
+        self.key = key
+        self.post = post or self._post
+
+    def _post(self, payload):
+        req = urllib.request.Request(LINEAR_URL, data=json.dumps(payload).encode(),
+                                     headers={"content-type": "application/json", "authorization": self.key})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+
+    def q(self, query, **variables):
+        out = self.post({"query": query, "variables": variables})
+        if out.get("errors"):
+            raise RuntimeError(f"Linear: {out['errors']}")
+        return out["data"]
+
+    def open_issues(self, title):
+        d = self.q("""query($team: ID!, $title: String!) {
+            issues(first: 5, filter: {team: {id: {eq: $team}}, title: {eq: $title},
+                   state: {type: {nin: ["completed", "canceled"]}}}) { nodes { id identifier title state { type } } } }""",
+                   team=TEAM_ID, title=title)
+        return d["issues"]["nodes"]
+
+
+def _pause_state():
+    """(paused, why): whether the merger may decide anything at all (HIR-608). Paused when
+    the `AGENTS PAUSED` issue is open; also paused, with the reason, when Linear cannot be
+    asked — no key, or the call failed — so the next event retries rather than merging
+    blind."""
+    key = os.environ.get("LINEAR_API_KEY")
+    if not key:
+        return True, "LINEAR_API_KEY is not set, so the pause switch cannot be read"
+    try:
+        issues = Linear(key).open_issues(PAUSE_TITLE)
+    except Exception as e:  # noqa: BLE001 - any failure to read the switch means "do not merge"
+        return True, f"Linear could not be asked whether agents are paused ({e})"
+    if paused(issues):
+        return True, f"agents are paused ({PAUSE_TITLE} is open)"
+    return False, None
 
 
 def _gh(*args):
@@ -134,8 +379,50 @@ def _api(path):
 
 
 def _files(repo, n):
-    out = _gh("api", f"repos/{repo}/pulls/{n}/files", "--paginate", "--jq", ".[].filename")
-    return out.splitlines()
+    """(names, patches) for the PR: GitHub's file list, with each file's diff. A file whose
+    diff GitHub did not send (too large, or binary) maps to None."""
+    out = _gh("api", f"repos/{repo}/pulls/{n}/files", "--paginate", "--jq",
+              ".[] | {filename, patch} | tojson")
+    names, patches = [], {}
+    for line in out.splitlines():
+        if not line.strip():
+            continue
+        f = json.loads(line)
+        names.append(f["filename"])
+        patches[f["filename"]] = f.get("patch")
+    return names, patches
+
+
+def _base_source(pr, path):
+    """The merge base's copy of `path` — what the PR's diffs are against — or None when it
+    cannot be read. Needs the full clone the workflow checks out (fetch-depth 0)."""
+    head = (pr.get("head") or {}).get("sha")
+    if not head:
+        return None
+    try:
+        _git("fetch", "-q", "origin", head)
+        base = _git("merge-base", "origin/main", head).stdout.strip()
+        return _git("show", f"{base}:{path}").stdout
+    except subprocess.CalledProcessError:
+        return None
+
+
+def _stops(repo, pr, names, patches):
+    """`path_stops` for this PR, with the extractor's base source fetched only when needed."""
+    source = _base_source(pr, EXTRACTOR) if EXTRACTOR in names else None
+    return path_stops(names, patches, source)
+
+
+def _mark_stopped(repo, n, labels, stops):
+    """Label a stopped PR `needs-chandler` and say why, once: a PR that already carries the
+    label is not commented on again at every event."""
+    if STOP in labels:
+        return
+    body = ("**Waits for Chandler** (the merger, HIR-610): this pull request is his merge, whatever "
+            "the review said, because " + "; ".join(stops) + ". It keeps the `needs-chandler` label "
+            "until he merges it or removes the label.")
+    _gh("api", "-X", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={STOP}")
+    _gh("api", "-X", "POST", f"repos/{repo}/issues/{n}/comments", "-f", f"body={body}")
 
 
 def _pr_for_branch(repo, branch):
@@ -184,10 +471,54 @@ def _pr(repo, n, sleep):
     return pr
 
 
-def _only_waiting_on_checks(pr, files, fixes_only=False):
+def _only_waiting_on_checks(pr, files, fixes_only=False, clean_revert=False, stops=()):
     """True when the PR is 'unstable' and would merge if GitHub said 'clean' instead."""
     return (pr.get("mergeable_state") == "unstable"
-            and decide({**pr, "mergeable_state": "clean"}, files, fixes_only=fixes_only)[0])
+            and decide({**pr, "mergeable_state": "clean"}, files, fixes_only=fixes_only,
+                       clean_revert=clean_revert, stops=stops)[0])
+
+
+def _git(*args, check=True):
+    return subprocess.run(["git", *args], check=check, capture_output=True, text=True)
+
+
+def _clean_revert(repo, pr):
+    """Is this undo PR's tree exactly the tree of a fresh `git revert -m 1` of the merge it
+    names, made on the PR's own parent? (HIR-597.) Computed here, in the merger's job, so
+    the PR cannot vouch for itself. False when the PR names no merge, the revert conflicts,
+    or the trees differ. Needs a full clone (the workflow checks out with fetch-depth 0).
+    """
+    m = UNDO_TITLE.match(pr.get("title") or "")
+    if not m:
+        return False
+    undone = _api(f"repos/{repo}/pulls/{m.group(1)}")
+    merge_sha = undone.get("merge_commit_sha")
+    head = pr["head"]["sha"]
+    if not merge_sha or not undone.get("merged"):
+        return False
+    _git("fetch", "-q", "origin", head, merge_sha)
+    base = _git("rev-parse", f"{head}^").stdout.strip()
+    work = Path(".undo-check")
+    shutil.rmtree(work, ignore_errors=True)
+    try:
+        _git("worktree", "add", "-q", "--detach", str(work), base)
+        _git("-C", str(work), "config", "user.name", BOT)
+        _git("-C", str(work), "config", "user.email", "undo-check@localhost")
+        rev = _git("-C", str(work), "revert", "-m", "1", "--no-edit", merge_sha, check=False)
+        if rev.returncode != 0:
+            return False
+        fresh = _git("-C", str(work), "rev-parse", "HEAD^{tree}").stdout.strip()
+        theirs = _git("rev-parse", f"{head}^{{tree}}").stdout.strip()
+        return bool(fresh) and fresh == theirs
+    finally:
+        _git("worktree", "remove", "--force", str(work), check=False)
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _undo_candidate(pr):
+    """Worth computing the revert for: labelled `undo`, titled `Undo #N`, not already passed."""
+    labels = {lbl["name"] for lbl in pr.get("labels", [])}
+    return UNDO in labels and PASSED not in labels and UNDO_TITLE.match(pr.get("title") or "") is not None
 
 
 def _fixes_only_now():
@@ -197,13 +528,21 @@ def _fixes_only_now():
 
 
 def run(repo, n, sleep=time.sleep):
+    is_paused, why = _pause_state()
+    if is_paused:
+        print(f"{why}; not merging PR #{n}.")
+        return False
     frozen = _fixes_only_now()
     pr = _pr(repo, n, sleep)
-    files = _files(repo, n)
+    files, patches = _files(repo, n)
+    # An undo PR's proof is the revert computed here, for the head this look saw (HIR-597).
+    clean = _clean_revert(repo, pr) if _undo_candidate(pr) else False
+    stops = _stops(repo, pr, files, patches)
+    seen_head = pr["head"]["sha"]
 
     waited = quiet = 0
     own_check_only = False
-    while _only_waiting_on_checks(pr, files, frozen) and waited < PENDING_MAX_WAIT_S:
+    while _only_waiting_on_checks(pr, files, frozen, clean, stops) and waited < PENDING_MAX_WAIT_S:
         sha = pr["head"]["sha"]
         checks = _checks(repo, sha)
         # Its own check never finishes while this script waits, so it is not waited for.
@@ -225,11 +564,22 @@ def run(repo, n, sleep=time.sleep):
         sleep(wait)
         waited += wait
         pr = _pr(repo, n, sleep)
-        files = _files(repo, n)  # a push while we waited changes what the PR touches
+        files, patches = _files(repo, n)  # a push while we waited changes what the PR touches
+        if pr["head"]["sha"] != seen_head:
+            # A push while we waited: the revert proof and the stops were for the old head.
+            clean = _clean_revert(repo, pr) if _undo_candidate(pr) else False
+            stops = _stops(repo, pr, files, patches)
+            seen_head = pr["head"]["sha"]
+
+    # A path stop is labelled and explained whatever else holds (HIR-610): the label is
+    # what keeps it from merging after someone removes it by mistake, and the comment is
+    # how Chandler learns why it waits.
+    if stops and pr.get("state") == "open" and not pr.get("draft"):
+        _mark_stopped(repo, n, {lbl["name"] for lbl in pr.get("labels", [])}, stops)
 
     # `pr` here is the same look the checks were read for; --match-head-commit below
     # refuses the merge if the head has moved since.
-    merge, reason = decide(pr, files, own_check_only, frozen)
+    merge, reason = decide(pr, files, own_check_only, frozen, clean, stops)
     if not merge:
         print(f"PR #{n} not merged: {reason}.")
         return False

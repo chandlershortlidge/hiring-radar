@@ -1,9 +1,28 @@
-import { useEffect, useMemo, useState } from "react";
+// The city page's job list and job pane (HIR-604, docs/city-page-ux-spec.md §1–6, §8a).
+//
+// Two panes under the toolbar: the list on the left, 400 px wide, and the opened job on
+// the right, which stays in view while the list scrolls. A row is four fixed slots (New
+// pill + title; company; seniority, work mode, German-required and age tags; match pill
+// and salary), the same height on every row, with a missing value named rather than
+// skipped. The opened job leads with the match box, then Apply and Save, four fact boxes,
+// the summary, what you'll do, the skills box (Required / Nice to have) and the posting
+// text. An open job has its own address (/berlin/jobs/42), `j` / `k` move a cursor down
+// and up the list and Enter opens the cursor's row. On a phone the list and the pane are
+// two screens: the pane replaces the list while a job is open.
+//
+// Two region views, same layout: US rows show the stated salary ("Salary not stated"
+// otherwise) and the pane's fourth fact box is Salary; EU rows show no salary at all and
+// carry a "German required" tag when the posting insists on it; their fourth box is
+// Language. Which one a job gets is read from its city (jobFacts.isUS).
+//
+// Does NOT: fetch the profile from anywhere but this browser (profile.js), or rank on the
+// server; Best match asks for the newest FIT_MAX jobs and orders them here (HIR-51).
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api.js";
-import { Down, Ext, Repost, Search, Star, Up, X } from "./icons.jsx";
-import { NOT_READ, cap, dateShort, familyLabel, isNew, notRead, sourceCode, timeAgo } from "./format.js";
-import { factBoxes } from "./jobFacts.js";
-import { FIT_DAYS, SEEN_DAYS, fit, gates, jobSeniority, metSkills, rankJobs, recentJobs, seenLately, skillSides } from "./profile.js";
+import { Ext, Search, Star, X } from "./icons.jsx";
+import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
+import { NOT_SPECIFIED, WORK_MODES, factBoxes, isUS, rowSalary } from "./jobFacts.js";
+import { SEEN_DAYS, fit, matchBand, matchKey, orderByMatch, seenLately, skillSides } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
@@ -11,26 +30,32 @@ import { FlagNote, FlagToggle, useFlag } from "./FlagButton.jsx";
 import { ConnectStrip } from "./ConnectClaude.jsx";
 import { flagView } from "./flagView.js";
 
-const SORTS = { newest: "Newest first", oldest: "Oldest first", reposts: "Most reposted", company: "Company A–Z" };
-const FIT = "fit";                   // best fit first; only offered once a profile exists
+// The sorts the server does, with the plain names the spec gives them (§8a: no window in
+// a label). Best match is the one sort the server cannot do: it never learns the profile.
+export const SORTS = { newest: "Newest", oldest: "Oldest", reposts: "Most reposted", company: "Company A–Z" };
+export const MATCH = "match";
 const PAGE = 20;
-// "Best fit" is the one sort the server cannot do: it never learns the profile (HIR-51).
-// So that sort asks for the whole filtered set in one request, ranks it here, and pages
+// Best match asks for the whole filtered set in one request, orders it here, and pages
 // through the result locally. FIT_MAX is the largest page /api/jobs will serve, and the
-// honest limit of the trick: past it the ranking only covers the newest FIT_MAX jobs, so
-// the foot says so rather than quietly ranking a slice. Of those, only the jobs first seen
-// in the last FIT_DAYS days are ranked and shown (HIR-391); the foot says that too.
+// honest limit of the trick: past it the ordering only covers the newest FIT_MAX jobs, so
+// the foot says so rather than quietly ordering a slice.
 const FIT_MAX = 200;
 
 export default function JobList({ filters, setFilters, profile, taxonomy, demand = null, refreshKey, onOpenPage,
-  taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, market = null, connect = null,
-  defaults = {}, windows = {}, requirements = {} }) {
-  // Newest first is the default for everyone, profile or not (HIR-391). Best fit is a
-  // choice in the menu, not where the list opens.
-  const [sort, setSort] = useState("newest");
+  taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onOpenProfile, market = null, connect = null,
+  defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, skillChips = true, sortPick = null, onSortPick }) {
+  // Best match is where the list opens with a profile, Newest without one (spec §8). A sort
+  // the visitor picked is kept; only the default follows the profile.
+  const [sort, setSortState] = useState(() => sortPick || (profile ? MATCH : "newest"));
+  // The page remembers the pick, so it survives a visit to the Market tab (HIR-605).
+  const chosen = useRef(Boolean(sortPick));
+  const setSort = (s) => { chosen.current = true; setSortState(s); onSortPick?.(s); };
+  useEffect(() => {
+    if (sort === MATCH && !profile) setSortState("newest");
+    else if (profile && !chosen.current) setSortState(MATCH);
+  }, [sort, profile]);
   const [page, setPage] = useState({ jobs: [], total: 0 });
-  const [shown, setShown] = useState(PAGE);   // only "Best fit" pages locally; see FIT_MAX
-  const [open, setOpen] = useState(null);
+  const [shown, setShown] = useState(PAGE);   // only Best match pages locally; see FIT_MAX
   const [loading, setLoading] = useState(false);
   const [q, setQ] = useState(filters.query);
   // The posting-text search (HIR-67) had a second box here, next to this one. It is off the
@@ -44,22 +69,23 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const [savedOn, setSavedOn] = useState(false);
   const [savedJobs, setSavedJobs] = useState(null);   // null until the first fetch answers
   const [copied, setCopied] = useState(false);
+  // The job the pane shows when the address names none: the row the visitor last clicked
+  // in this view, else the first row. Only an address (openId) is "open" on a phone.
+  const [picked, setPicked] = useState(null);
+  const [cursor, setCursor] = useState(null);   // the row j / k has reached, by job id
 
-  useEffect(() => { const t = setTimeout(() => setFilters((f) => ({ ...f, query: q })), 250); return () => clearTimeout(t); }, [q, setFilters]);
+  useEffect(() => { const t = setTimeout(() => setFilters((f) => (f.query === q ? f : { ...f, query: q })), 250); return () => clearTimeout(t); }, [q, setFilters]);
 
-  // Clearing the profile has to take its sort with it, or the list would sit on an
-  // ordering there is nothing left to compute.
-  const byFit = sort === FIT && Boolean(profile);
-  useEffect(() => { if (sort === FIT && !profile) setSort("newest"); }, [sort, profile]);
+  const byMatch = sort === MATCH && Boolean(profile);
 
   useEffect(() => {
     let live = true;
     setLoading(true);
     setShown(PAGE);
-    api.jobs(filters, { sort: byFit ? "newest" : sort, limit: byFit ? FIT_MAX : PAGE, offset: 0 })
+    api.jobs(filters, { sort: byMatch ? "newest" : sort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 })
       .then((r) => { if (live) { setPage(r); setLoading(false); } });
     return () => { live = false; };
-  }, [filters, sort, byFit, refreshKey]);
+  }, [filters, sort, byMatch, refreshKey]);
 
   // A saved id whose job the server no longer has (deleted by hand) is dropped from the
   // view rather than crashing it; un-starring filters below without waiting for a refetch.
@@ -71,34 +97,64 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     return () => { live = false; };
   }, [savedOn, savedIds, refreshKey]);
 
-  // Ranked once per fetch, not once per row: every row's badge reads its own fit, but the
-  // order is one pass over the set. Ties keep the server's newest-first order. The age
-  // check comes before the ranking: an old job is dropped without being scored, and the
-  // ranking is handed a shorter list and otherwise left alone.
-  const fitSet = useMemo(() => (byFit ? bestFitList(profile, page.jobs, demand) : null), [byFit, profile, page.jobs, demand]);
-  const ordered = fitSet ? fitSet.ranked : page.jobs;
-  // True when the server had more jobs than one request can carry and every one it sent
-  // is recent: there may be more recent jobs it did not send, so the foot names the cap.
-  const fitCapped = byFit && page.total > FIT_MAX && fitSet.recent === page.jobs.length;
+  // Ordered once per fetch, not once per row: every row's pill reads its own match, but the
+  // order is one pass over the set.
+  const matchSet = useMemo(() => (byMatch ? bestMatchList(profile, page.jobs, demand) : null), [byMatch, profile, page.jobs, demand]);
+  const ordered = matchSet ? matchSet.ranked : page.jobs;
+  // True when the server had more jobs than one request can carry: there may be more it
+  // did not send, so the foot names the cap.
+  const matchCapped = byMatch && page.total > FIT_MAX;
   // The Saved view sorts locally (saved.js mirrors the server's sorts) because the ids
   // never leave the browser; the whole set is in hand, so there is nothing to page.
   const savedRows = useMemo(
-    () => sortJobs((savedJobs || []).filter((j) => savedIds.includes(j.id)), byFit ? "fit" : sort, profile, demand),
-    [savedJobs, savedIds, sort, byFit, profile, demand],
+    () => sortJobs((savedJobs || []).filter((j) => savedIds.includes(j.id)), byMatch ? "fit" : sort, profile, demand),
+    [savedJobs, savedIds, sort, byMatch, profile, demand],
   );
-  const rows = savedOn ? savedRows : byFit ? ordered.slice(0, shown) : ordered;
-  const more = byFit
+  const rows = savedOn ? savedRows : byMatch ? ordered.slice(0, shown) : ordered;
+  const more = byMatch
     ? () => setShown((n) => n + PAGE)
     : () => api.jobs(filters, { sort, limit: PAGE, offset: page.jobs.length })
       .then((r) => setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })));
-  const left = byFit ? Math.min(ordered.length, page.total) - rows.length : page.total - rows.length;
+  const left = byMatch ? Math.min(ordered.length, page.total) - rows.length : page.total - rows.length;
+
+  // The job in the pane: the address, else the last click, else the first row.
+  const shownId = openId ?? (rows.some((j) => j.id === picked) ? picked : rows[0]?.id ?? null);
+  const shownJob = rows.find((j) => j.id === shownId) || null;
+  const open = (id) => { setPicked(id); setCursor(id); onOpen?.(id); };
+
+  // j / k walk the list, Enter opens the cursor's row (spec §1). Typing in a box is not
+  // walking the list, so keys from inputs and selects are left alone.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = e.target?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || e.target?.isContentEditable) return;
+      if (e.key !== "j" && e.key !== "k" && e.key !== "Enter") return;
+      if (!rows.length) return;
+      if (e.key === "Enter") {
+        // a focused row opens itself on Enter (Row's own handler), as do buttons and links
+        if (cursor === null || tag === "BUTTON" || tag === "A" || e.target?.closest?.(".row")) return;
+        e.preventDefault();
+        open(cursor);
+        return;
+      }
+      e.preventDefault();
+      const at = rows.findIndex((j) => j.id === (cursor ?? shownId));
+      const next = e.key === "j" ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1);
+      const id = rows[next].id;
+      setCursor(id);
+      document.querySelector(`[data-job="${id}"]`)?.scrollIntoView({ block: "nearest" });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   // The cities in the filter name the list's scope in every mode — compare mode passes the
   // compared cities in (HIR-196), so there is no compare special case here.
   const scope = filters.cities.length ? filters.cities.join(" + ") : "all cities";
   // What a "doesn't belong here" flag records about this screen (HIR-226): read at the
   // click, so it is the state the row was showing under, not the state at first render.
-  const getView = () => flagView({ filters, sort: byFit ? FIT : sort, saved: savedOn, market });
+  const getView = () => flagView({ filters, sort: byMatch ? MATCH : sort, saved: savedOn, market });
   // The chart's filters that are switched on, as removable chips (HIR-415): the list is
   // narrowed by them too, so the card says so. `defaults` is the page's own starting
   // filters; with none handed in, or every filter at its default, there are no chips and
@@ -113,7 +169,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const allChips = reqChip ? [...chips, reqChip] : chips;
   return (
     <section className="card jobs" aria-labelledby="jobs-title">
-      {/* On a city page the Connect-Claude strip sits on top of the list (HIR-285).
+      {/* On a city page the Connect-MCP strip sits on top of the list (HIR-285).
           `connect` is what opens the connect page, or nothing where there is no strip. */}
       {connect && <ConnectStrip onOpen={connect} />}
       <div className="jobs-head">
@@ -124,10 +180,11 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             <Star />Saved · {savedIds.length}
           </button>
           {!savedOn && chips.map(chipFor)}
-          {!savedOn && filters.skillIds.length > 0 && <span className="muted" style={{ fontSize: 12.5 }}>Requires</span>}
+          {!savedOn && skillChips && filters.skillIds.length > 0 && <span className="muted" style={{ fontSize: 12.5 }}>Requires</span>}
           {savedOn && <span className="muted" style={{ fontSize: 13 }}>in the current sort · a saved job that closed stays listed</span>}
           {!savedOn && <>
-            {filters.skillIds.map((id) => (
+            {/* on a city page the strip above the list holds these chips (HIR-605) */}
+            {skillChips && filters.skillIds.map((id) => (
               <span key={id} className="chip-filter">{taxonomy[id] || id}
                 <button type="button" aria-label={`Remove ${taxonomy[id] || id} from the skill filter`}
                   onClick={() => setFilters((f) => ({ ...f, skillIds: f.skillIds.filter((x) => x !== id) }))}><X size={12} /></button>
@@ -154,146 +211,63 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
           </>)}
           <label htmlFor="sort" className="muted" style={{ fontSize: 12.5 }}>Sort</label>
           <select id="sort" className="sel" value={sort} onChange={(e) => setSort(e.target.value)}>
-            {/* The Saved view ranks every saved job whatever its age, so its label makes no age claim. */}
-            {profile && <option value={FIT}>{savedOn ? "Best fit" : `Best fit (last ${FIT_DAYS} days)`}</option>}
+            {profile && <option value={MATCH}>Best match</option>}
             {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </div>
       </div>
-      <div className="rows">
-        {rows.map((j) => (
-          <Row key={j.id} job={j} open={open === j.id} onToggle={() => setOpen(open === j.id ? null : j.id)}
-            profile={profile} taxonomy={taxonomy} demand={demand} onOpenPage={onOpenPage}
-            saved={savedIds.includes(j.id)} onSave={() => toggleSaved(j.id)} getView={getView} />
-        ))}
-        {savedOn && !savedJobs && savedIds.length > 0 && <div className="empty">Loading your saved jobs…</div>}
-        {savedOn && !rows.length && (savedJobs || !savedIds.length) && <div className="empty">Nothing saved yet. Star a job to keep it here.</div>}
-        {/* The "no posting contains those words" variant of this message went with the
-            posting-text box (HIR-187): nothing in the UI can set `filters.text` any more. */}
-        {!savedOn && !loading && !rows.length && <div className="empty">No jobs match. Widen the time window or clear the skill filter.</div>}
-      </div>
-      <div className="jobs-foot">
-        {!savedOn && left > 0 && <button type="button" className="btn" onClick={more}>Load {Math.min(PAGE, left)} more</button>}
-        <span>{savedOn ? `Showing all ${rows.length} saved` : `Showing ${rows.length} of ${page.total}`}</span>
-        {!savedOn && byFit && <span className="dim">{fitCapped
-          ? `Best fit ranks the ${FIT_MAX} newest jobs first seen in the last ${FIT_DAYS} days and seen listed in the last ${SEEN_DAYS} days.`
-          : `Best fit ranks jobs first seen in the last ${FIT_DAYS} days and seen listed in the last ${SEEN_DAYS} days.`}{waitingLine(fitSet.waiting)}</span>}
+      <div className={`jobs-body${openId ? " has-open" : ""}`}>
+        <div className="list">
+          <div className="rows">
+            {rows.map((j) => (
+              <Row key={j.id} job={j} open={shownId === j.id} atCursor={cursor === j.id} onOpen={() => open(j.id)}
+                profile={profile} taxonomy={taxonomy} demand={demand} onOpenProfile={onOpenProfile} />
+            ))}
+            {savedOn && !savedJobs && savedIds.length > 0 && <div className="empty">Loading your saved jobs…</div>}
+            {savedOn && !rows.length && (savedJobs || !savedIds.length) && <div className="empty">Nothing saved yet. Star a job to keep it here.</div>}
+            {/* The "no posting contains those words" variant of this message went with the
+                posting-text box (HIR-187): nothing in the UI can set `filters.text` any more. */}
+            {!savedOn && !loading && !rows.length && <div className="empty">No jobs match. Widen the time window or clear the skill filter.</div>}
+          </div>
+          <div className="jobs-foot">
+            {!savedOn && left > 0 && <button type="button" className="btn" onClick={more}>Load {Math.min(PAGE, left)} more</button>}
+            <span>{savedOn ? `Showing all ${rows.length} saved` : `Showing ${rows.length} of ${page.total}`}</span>
+            {!savedOn && byMatch && <span className="dim">{matchCapped
+              ? `Best match orders the ${FIT_MAX} newest jobs seen listed in the last ${SEEN_DAYS} days.`
+              : `Best match orders the jobs seen listed in the last ${SEEN_DAYS} days.`}</span>}
+          </div>
+        </div>
+        <JobPane job={shownJob} profile={profile} taxonomy={taxonomy} demand={demand} onOpenPage={onOpenPage}
+          saved={shownJob ? savedIds.includes(shownJob.id) : false} onSave={() => shownJob && toggleSaved(shownJob.id)}
+          onAddToProfile={onAddToProfile} onOpenProfile={onOpenProfile} getView={getView} onBack={openId ? onClose : null} refreshKey={refreshKey} />
       </div>
     </section>
   );
 }
 
-// What the list shows under Best fit: the recent jobs (HIR-391) we still saw listed in the
-// last SEEN_DAYS days (HIR-569), less the ones the model
-// has not read yet, ranked (HIR-486). An unread posting has no skills or hard asks to
-// score, so ranked it would sit among the jobs nothing rules out; it is left out, as the
-// assistant connection leaves it out (HIR-484), and the foot says how many wait. The
-// shared ranking in profile.js is untouched. `recent` and `waiting` are counts.
-export function bestFitList(profile, jobs, demand = null, now = Date.now()) {
-  const recent = seenLately(recentJobs(jobs, now), now);
-  const read = recent.filter((j) => !notRead(j));
-  return { ranked: rankJobs(profile, read, demand), recent: recent.length, waiting: recent.length - read.length };
+// What the list shows under Best match: the jobs we still saw listed in the last SEEN_DAYS
+// days (HIR-569), in the spec's order (profile.js orderByMatch): match descending, ties
+// newest, the jobs with no pill last. A posting the model has not read yet has no pill,
+// so it sits at the end with its "not read yet" mark rather than being left out (spec
+// §8a). The 30-day age rule of HIR-391 is gone with the window in the label (spec §8a:
+// with a daily poll the feed is the window). `recent` is how many jobs passed the
+// listed-lately rule.
+export function bestMatchList(profile, jobs, demand = null, now = Date.now()) {
+  const recent = seenLately(jobs, now);
+  return { ranked: orderByMatch(profile, recent, demand), recent: recent.length };
 }
 
-export const waitingLine = (n) => (!n ? ""
-  : n === 1 ? ` 1 new job is ${NOT_READ} and left out until it is.`
-    : ` ${n} new jobs are ${NOT_READ} and left out until they are.`);
-
-export function Row({ job: j, open, onToggle, profile, taxonomy, demand, onOpenPage, saved, onSave, getView }) {
-  const [detail, setDetail] = useState(null);
-  // HIR-542: a failed detail request (the API was briefly down and answered 502) must not
-  // leave the row on "Loading…" for good. The failure is kept so the row can say so and
-  // offer a retry; clearing it reruns the effect.
-  const [failed, setFailed] = useState(false);
-  const flag = useFlag(j.id, j.flagged, getView);
-  useEffect(() => {
-    if (!open || detail || failed) return;
-    let live = true;
-    api.job(j.id).then((d) => { if (live) setDetail(d); }, () => { if (live) setFailed(true); });
-    return () => { live = false; };
-  }, [open, detail, failed, j.id]);
-  const cov = profile ? fit(profile, j, demand) : null;
-  const miss = gates(profile, j);
-  return (
-    <>
-      <div className={`row${open ? " open-row" : ""}${j.legacy || j.too_short ? " legacy" : ""}${cov?.gated_by ? " gated" : ""}`} onClick={onToggle} role="button" tabIndex={0} aria-expanded={open}
-        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle(); } }}>
-        {/* Two lines, as in the chosen picture: the title, then company, place and when.
-            Whether it is open is said only when it is not, and where it was found is in
-            the opened row: both were columns of their own in the old wide table. */}
-        <span className="ti">
-          {isNew(j.first_seen) && <span className="new-tag" title="Arrived on the board in the last 24 hours">New</span>}{j.title}{j.seniority && <span className="dim">{cap(j.seniority)}</span>}{j.family && <span className="dim" title="Job family, from the title">{familyLabel(j.family)}</span>}
-        </span>
-        <span className="by">
-          {j.company} · <span title={placeLabel(j).title}>{placeLabel(j).text}</span> · {timeAgo(j.first_seen)}{j.status !== "open" && ` · ${cap(j.status)}`}
-          {j.repost_count > 0 && <span className="repost" title={`Reposted ${j.repost_count}×`}><Repost />×{j.repost_count}</span>}
-          {j.legacy && <span className="src" title="Imported from the old project with its skills; not in the chart">legacy</span>}
-          {j.too_short && <span className="src" title="Only a fragment of the posting was stored; not in the chart">short</span>}
-          {notRead(j) && <span className="src unread" title={UNREAD_TITLE}>{NOT_READ}</span>}
-        </span>
-        <span className="badges">
-          {flag.on && <span className="fit flagged" title="You flagged this job as not belonging here. It stays listed until the cause is fixed.">flagged</span>}
-          {miss.length > 0 && <span className="fit miss" title={miss.map((w) => MISS_LABELS[w]).join(" · ")}>!</span>}
-          {cov?.gated_by && <span className="fit gate" title={MISS_LABELS[cov.gated_by]}>{gateWord(cov.gated_by, j)}</span>}
-          {cov && cov.score !== null && <span className={`fit${isBestFit(cov) ? " best" : ""}`} title={fitTitle(cov, taxonomy)}>{fitBadge(cov)}</span>}
-        </span>
-        <span className="acts">
-          <button type="button" className={`star${saved ? " on" : ""}`} aria-pressed={saved}
-            aria-label={saved ? `Remove ${j.company} — ${j.title} from saved` : `Save ${j.company} — ${j.title}`}
-            title={saved ? "Saved — click to remove" : "Save this job (stays in this browser)"}
-            onClick={(e) => { e.stopPropagation(); onSave(); }} onKeyDown={(e) => e.stopPropagation()}>
-            <Star />
-          </button>
-          <FlagToggle flag={flag} name={`${j.company} — ${j.title}`} />
-          <button type="button" className="exp" aria-label={`${open ? "Hide" : "Show"} skills for ${j.company}`} onClick={(e) => { e.stopPropagation(); onToggle(); }}>{open ? <Up /> : <Down />}</button>
-        </span>
-      </div>
-      <FlagNote flag={flag} id={`flag-note-${j.id}`} />
-      {open && <Detail job={j} d={detail} failed={failed} onRetry={() => setFailed(false)} profile={profile} taxonomy={taxonomy} cov={cov} onOpenPage={onOpenPage} />}
-    </>
-  );
-}
-
-// How the row's "!" tooltip names each hard ask the profile fails.
-const MISS_LABELS = {
-  german: "needs German",
-  production: "needs production experience you don't claim",
-  degree: "needs a degree you don't list",
-  seniority: "wants a level you are not targeting",
-};
-
-// The one word the badge uses for a gated-out row. Seniority says which level, because
-// "senior" is the useful word there and "seniority" is not — and it asks profile.js for
-// that level rather than reading the row, so a job gated on its title alone still names
-// one instead of showing a blank (HIR-113).
-const GATE_WORDS = { german: "German", production: "production", degree: "degree" };
-const gateWord = (gate, j) => (gate === "seniority" ? jobSeniority(j) : GATE_WORDS[gate]);
-
-const pct = (score) => Math.round(score * 100);
-
-// What a job below the floor says instead of a percentage, in the badge and in the two
-// sentences below. A posting naming two required skills has told us too little for a
-// percentage to mean anything, so the row shows the count and says why (HIR-154).
-const FEW_SKILLS = "few skills listed";
-
-// The badge: a percentage and the count, except on a thinly listed job, where the
-// percentage is exactly the misleading part and the count stands alone.
-// A job posted for several cities (HIR-289) shows its first one and how many more; the
-// tooltip names them all. Older API responses carry only `city`.
-export function placeLabel(j) {
-  const places = j.places && j.places.length ? j.places : (j.city ? [j.city] : []);
-  if (!places.length) return { text: "—", title: undefined };
-  return { text: places.length > 1 ? `${places[0]} +${places.length - 1}` : places[0], title: places.join(", ") };
-}
-
-// The butter badge (docs/style.md): a fit of 90% and up, on a job that listed enough
-// skills for a percentage to mean something.
-export const BEST_FIT = 0.9;
-export const isBestFit = (cov) => cov.score !== null && cov.score >= BEST_FIT && !cov.thin;
-
-export function fitBadge(cov) {
-  if (cov.thin) return `${cov.covered}/${cov.total} · ${FEW_SKILLS}`;
-  return `${pct(cov.score)}% · ${cov.covered}/${cov.total}`;
+// The match pill (spec §2): "NN% match" in one of four plum bands, or the count for a
+// thinly listed job (SKILL_FLOOR: a posting naming two required skills has told us too
+// little for a percentage, HIR-154). Null — no pill at all — when nothing is covered,
+// the job lists no required skills, there is no profile, or the posting is not read yet.
+// There is never a 0% pill.
+export function matchPill(cov, job = null) {
+  if (job && notRead(job)) return null;
+  const key = matchKey(cov);
+  if (key === null) return null;
+  const text = cov.thin ? `${cov.covered}/${cov.total} match` : `${Math.max(1, Math.round(cov.score * 100))}% match`;
+  return { text, band: matchBand(key) };
 }
 
 // The missing requirements as words. A group of alternatives is one requirement, so it is
@@ -310,10 +284,12 @@ export function missingNames(missing, taxonomy) {
   return missing.map(unit).join(", ");
 }
 
-// The gap, in the badge's tooltip: the required skills the profile lacks, most-asked-for
-// first, so the first name in the list is the one worth learning next. "A full match" is
-// only ever said of a job that listed a normal number of asks; covering both asks of a
-// two-ask posting is not a match, it is a posting we know little about.
+const FEW_SKILLS = "few skills listed";
+
+// The pill's tooltip: the required skills the profile lacks, most-asked-for first, so the
+// first name in the list is the one worth learning next. "A full match" is only ever said
+// of a job that listed a normal number of asks; covering both asks of a two-ask posting is
+// not a match, it is a posting we know little about.
 export function fitTitle(cov, taxonomy) {
   const head = `You cover ${cov.covered} of ${cov.total} required skills`;
   if (cov.missing.length) return `${head}. Missing, most asked for first: ${missingNames(cov.missing, taxonomy)}`;
@@ -321,106 +297,231 @@ export function fitTitle(cov, taxonomy) {
   return `${head} — a full match`;
 }
 
-// Also rendered by JobPage, which passes no onOpenPage: it is already the page, and its header
-// carries the original-posting link, so neither link is repeated here.
-// How many of the posting's other skills show before "+N more".
-const ALSO_SHOWN = 6;
+// A job posted for several cities (HIR-289) shows its first one and how many more; the
+// tooltip names them all. Older API responses carry only `city`.
+export function placeLabel(j) {
+  const places = j.places && j.places.length ? j.places : (j.city ? [j.city] : []);
+  if (!places.length) return { text: "—", title: undefined };
+  return { text: places.length > 1 ? `${places[0]} +${places.length - 1}` : places[0], title: places.join(", ") };
+}
 
-// The opened job (HIR-545): what the job is first, then how the visitor fits. A summary,
-// four fact boxes that are the same on every job in a region, what the person will do,
-// then the skills. Nothing here tells the visitor what they lack (Chandler's rule: copy
-// never goes negative); a hard ask is a plain fact in its box.
-export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpenPage }) {
+// What stands where a match would be for a visitor with no profile (Chandler's wording).
+const ADD_PROFILE = "Add profile to see match";
+
+// With no profile every row's match slot is the "Add profile to see match" pill. It sits
+// inside the row, which is itself clickable, so its click and its Enter / Space stay its
+// own and do not also open the job.
+// One list row: the four slots of spec §2. The city is not on the row (the city filter
+// says it); a hard ask other than German has no mark here, its fact box carries it.
+export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy, demand, onOpenProfile }) {
+  const cov = profile ? fit(profile, j, demand) : null;
+  const pill = matchPill(cov, j);
+  const us = isUS(j);
+  const extra = [j.status && j.status !== "open" ? cap(j.status) : null, notRead(j) ? NOT_READ : null].filter(Boolean);
+  return (
+    <div className={`row${open ? " open" : ""}${atCursor ? " cursor" : ""}`} data-job={j.id} onClick={onOpen} role="button" tabIndex={0} aria-pressed={open}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
+      <span className="ti">
+        {isNew(j.first_seen) && <span className="new-tag" title="Arrived on the board in the last 24 hours">New</span>}{j.title}
+      </span>
+      <span className="by">{j.company}</span>
+      <span className="tags">
+        <span className="tag">{j.seniority ? cap(j.seniority) : NOT_SPECIFIED}</span>
+        <span className="tag">{WORK_MODES[j.work_mode] || NOT_SPECIFIED}</span>
+        {!us && j.german === "required" && <span className="tag german">German required</span>}
+        <span className="age">{timeAgo(j.first_seen)}{extra.map((x) => ` · ${x}`).join("")}</span>
+      </span>
+      <span className="rowmatch">
+        {!profile && (
+          <button type="button" className="fit m0 add" onClick={(e) => { e.stopPropagation(); onOpenProfile?.(); }}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}>{ADD_PROFILE}</button>
+        )}
+        {pill && <span className={`fit ${pill.band}`} title={fitTitle(cov, taxonomy)}>{pill.text}</span>}
+        {us && <span className={`sal${rowSalary(j) ? "" : " none"}`}>{rowSalary(j) || "Salary not stated"}</span>}
+      </span>
+    </div>
+  );
+}
+
+// The pane beside the list: fetches the opened job's detail and draws it with `Detail`.
+// A failed request (the API was briefly down and answered 502, HIR-542) must not leave
+// the pane on "Loading…" for good: the failure is kept so the pane can say so and offer a
+// retry. `onBack` is the phone's way back to the list; null on a wide screen.
+export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onSave, onAddToProfile, onOpenProfile, getView, onBack, refreshKey }) {
+  const [d, setD] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const id = job?.id ?? null;
+  useEffect(() => {
+    setD(null); setFailed(false);
+    if (id === null) return;
+    let live = true;
+    api.job(id).then((r) => { if (live) setD(r); }, () => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [id, refreshKey]);
+  const flag = useFlag(id, job?.flagged, getView);
+  const cov = profile && job ? fit(profile, job, demand) : null;
+  return (
+    <aside className="pane" aria-label="The opened job">
+      {onBack && <button type="button" className="btn ghost pane-back" onClick={onBack}>← Back to the list</button>}
+      {!job && <div className="empty">Pick a job on the left to read it here.</div>}
+      {job && <Detail job={job} d={d} failed={failed} onRetry={() => setFailed(false)} profile={profile} taxonomy={taxonomy}
+        cov={cov} onOpenPage={onOpenPage} saved={saved} onSave={onSave} onAddToProfile={onAddToProfile} onOpenProfile={onOpenProfile} flag={flag} />}
+    </aside>
+  );
+}
+
+// How many nice-to-have skills show before "+N more".
+const NICE_SHOWN = 6;
+// How many paragraphs of the posting show before "Read the rest".
+const PARAS_SHOWN = 2;
+// The posting as paragraphs: blank-line separated, blank ones dropped.
+export const paragraphs = (text) => (text || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+
+// The opened job (spec §3–5). Also rendered by the job's own page, which passes no
+// onOpenPage: it is already the page, so the "Saved copy" link is not repeated there.
+// Nothing here tells the visitor what they lack (Chandler's rule: copy never goes
+// negative); a hard ask is a plain fact in its box.
+export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpenPage, saved = false, onSave, onAddToProfile, onOpenProfile, flag = null }) {
   const [quote, setQuote] = useState(null);
-  const [allAlso, setAllAlso] = useState(false);
+  const [allNice, setAllNice] = useState(false);
+  const [allText, setAllText] = useState(false);
+  const name = `${job.company} — ${job.title}`;
+  const url = (d || job).sources?.find((s) => s.url)?.url;
+  const head = (
+    <div className="pane-head">
+      {profile ? <MatchBox cov={cov} job={d || job} /> : <NoProfileBox onOpenProfile={onOpenProfile} />}
+      <div className="pane-title">
+        <span className="pane-lede">
+          {isNew(job.first_seen) && <span className="new-tag" title="Arrived on the board in the last 24 hours">New</span>}
+          {job.company} · <span title={placeLabel(job).title}>{placeLabel(job).text}</span> · {timeAgo(job.first_seen)}
+        </span>
+        <h2 id="job-title">{job.title}</h2>
+      </div>
+      <div className="pane-acts">
+        {url && <a className="btn apply" href={url} target="_blank" rel="noopener">Apply on company site<Ext /></a>}
+        {onSave && (
+          <button type="button" className={`btn save${saved ? " on" : ""}`} aria-pressed={saved}
+            aria-label={saved ? `Remove ${name} from saved` : `Save ${name}`}
+            title={saved ? "Saved — click to remove" : "Save this job (stays in this browser)"} onClick={onSave}>
+            <Star />{saved ? "Saved" : "Save"}
+          </button>
+        )}
+        {flag && <FlagToggle flag={flag} name={name} />}
+      </div>
+    </div>
+  );
   if (failed) {
     return (
-      <div className="detail">
+      <div className="detail">{head}
         <span className="dim">Couldn't load this job. </span>
         <button type="button" className="link" onClick={(e) => { e.stopPropagation(); onRetry?.(); }}>Try again</button>
       </div>
     );
   }
-  if (!d) return <div className="detail"><span className="dim">Loading…</span></div>;
-  const url = d.sources.find((s) => s.url)?.url;
+  if (!d) return <div className="detail">{head}<span className="dim">Loading…</span></div>;
   if (notRead(d)) {
     return (
-      <div className="detail">
+      <div className="detail">{head}
+        {flag && <FlagNote flag={flag} id={`flag-note-${d.id}`} />}
         <div className="cover unread"><b>Not read yet.</b> {UNREAD_TITLE}</div>
-        <DetailMeta d={d} url={url} onOpenPage={onOpenPage} />
+        <Posting d={d} all={allText} onAll={() => setAllText(true)} />
+        <DetailMeta d={d} onOpenPage={onOpenPage} />
       </div>
     );
   }
   const f = d.facts;
   const have = new Set(profile?.skills || []);
-  const met = metSkills(profile, d);
-  // A required group's members say so on hover: any one of them meets the ask (HIR-251).
   const { groups } = skillSides(d);
-  const others = (id) => groups.find((g) => g.includes(id))?.filter((x) => x !== id).map((x) => taxonomy[x] || x);
-  // With a profile, the skills the visitor has (or an alternative of) lead; without one,
-  // the must-haves do. Everything else is "Also mentioned", must-haves first.
-  const lead = profile ? d.skills.filter((s) => have.has(s.skill_id) || (s.requirement === "required" && met.has(s.skill_id)))
-    : d.skills.filter((s) => s.requirement === "required");
-  const leadIds = new Set(lead.map((s) => s.skill_id));
-  const also = d.skills.filter((s) => !leadIds.has(s.skill_id));
-  const alsoShown = allAlso ? also : also.slice(0, ALSO_SHOWN);
-  const chip = (s, filled) => {
-    const on = quote?.skill_id === s.skill_id;
-    const alt = s.requirement === "required" && others(s.skill_id);
-    const kind = s.requirement === "required" ? "Must-have" : "Nice to have";
+  // Required leads, exactly as the posting asks it: a group of alternatives is one item
+  // ("Go, Python or TypeScript"), as the match counts it (HIR-603). The rest is nice to
+  // have, ticked where the visitor has it.
+  const required = d.skills.filter((s) => s.requirement === "required");
+  const byId = new Map(d.skills.map((s) => [s.skill_id, s]));
+  const lead = [];
+  const placed = new Set();
+  for (const s of required) {
+    if (placed.has(s.skill_id)) continue;
+    const g = groups.find((ids) => ids.includes(s.skill_id));
+    const members = g ? g.map((id) => byId.get(id)).filter(Boolean) : [s];
+    members.forEach((m) => placed.add(m.skill_id));
+    lead.push(members);
+  }
+  const nice = d.skills.filter((s) => s.requirement !== "required").map((s) => [s]);
+  // "German a plus" is a nice-to-have like any other, ticked when the profile has German
+  // (spec §4). Not a taxonomy skill, so it is a chip of its own and never added to the profile.
+  const germanPlus = !isUS(d) && d.german === "nice_to_have";
+  const niceShown = allNice ? nice : nice.slice(0, NICE_SHOWN);
+  const names = (ms) => ms.length === 1 ? ms[0].display
+    : `${ms.slice(0, -1).map((m) => m.display).join(", ")} or ${ms[ms.length - 1].display}`;
+  // A chip: plum with a tick when the skill is in the profile, white with a trailing "+"
+  // when it is not (one click adds it to the profile), plain white with no profile. A
+  // ticked or plain chip shows the posting's own words for the skill.
+  const chip = (ms) => {
+    const had = Boolean(profile) && ms.some((m) => have.has(m.skill_id));
+    const shown = (had && ms.find((m) => have.has(m.skill_id))) || ms[0];
+    const on = ms.some((m) => quote?.skill_id === m.skill_id);
+    const addable = Boolean(profile) && !had && Boolean(onAddToProfile);
+    const title = addable ? `Add ${names(ms)} to your profile` : ms.length > 1 ? "Any one of these meets the ask. Show the quote" : "Show the quote";
     return (
-      <button key={s.skill_id} type="button" className={`chip${filled ? "" : " nice"}${on ? " on" : ""}`}
-        title={alt ? `${kind}. Any one of these meets the ask: also ${alt.join(", ")}` : `${kind}. Show the quote`}
-        onClick={() => setQuote(on ? null : s)}>
-        {profile && have.has(s.skill_id) && <span className="tick">✓</span>}{s.display}
+      <button key={ms.map((m) => m.skill_id).join("|")} type="button" className={`chip${had ? " have" : ""}${on ? " on" : ""}`}
+        title={title} onClick={() => (addable ? onAddToProfile(ms[0].skill_id) : setQuote(on ? null : shown))}>
+        {had && <span className="tick">✓</span>}{names(ms)}{addable && <span className="plus">+</span>}
       </button>
     );
   };
   return (
     <div className="detail">
-      {f?.summary && <p className="summary">{f.summary}</p>}
+      {head}
+      {flag && <FlagNote flag={flag} id={`flag-note-${d.id}`} />}
       <div className="facts">
         {factBoxes(d).map((b) => (
-          <div key={b.label} className="fact">
+          <div key={b.label} className={`fact${b.warn ? " warn" : ""}`}>
             <span className="k">{b.label}</span>
-            <span className={`v${b.value === "Not specified" ? " none" : ""}`}>{b.value}</span>
+            <span className={`v${b.value === NOT_SPECIFIED ? " none" : ""}`}>{b.value}</span>
             {b.sub && <span className="s">{b.sub}</span>}
           </div>
         ))}
       </div>
+      {f?.summary && <p className="summary">{f.summary}</p>}
       {f?.duties?.length > 0 && (
         <div className="sec">
           <h4>What you'll do</h4>
-          <ul className="duties">{f.duties.map((x) => <li key={x}>{x}</li>)}</ul>
+          <ul className="duties">{f.duties.slice(0, 3).map((x) => <li key={x}>{x}</li>)}</ul>
         </div>
       )}
-      {d.skills.length > 0 && (
+      {(d.skills.length > 0 || germanPlus) && (
         <div className="sec skills">
-          {lead.length > 0 && (
-            <>
-              <div className="sec-head">
-                <h4>{profile ? "Your skills" : "Must-haves"}</h4>
-                {profile && cov?.total > 0 && <span className="count">{cov.covered} of {cov.total} must-haves</span>}
-              </div>
-              <div className="chips">{lead.map((s) => chip(s, true))}</div>
-            </>
-          )}
-          {also.length > 0 && (
-            <>
-              <span className="also">{lead.length ? "Also mentioned" : "Skills mentioned"}</span>
-              <div className="chips">
-                {alsoShown.map((s) => chip(s, false))}
-                {also.length > alsoShown.length && (
-                  <button type="button" className="chip more" onClick={() => setAllAlso(true)}>+{also.length - alsoShown.length} more</button>
-                )}
-              </div>
-            </>
+          {lead.length > 0 && (<>
+            <h4>Required</h4>
+            <div className="chips">{lead.map(chip)}</div>
+          </>)}
+          {(nice.length > 0 || germanPlus) && (<>
+            <h4>Nice to have</h4>
+            <div className="chips">
+              {niceShown.map(chip)}
+              {germanPlus && (
+                <span className={`chip${profile?.german ? " have" : ""}`} title="The posting says German is a plus">
+                  {profile?.german && <span className="tick">✓</span>}German
+                </span>
+              )}
+              {nice.length > NICE_SHOWN && (
+                <button type="button" className="link more" onClick={() => setAllNice((v) => !v)}>
+                  {allNice ? "Show less" : `+${nice.length - NICE_SHOWN} more`}
+                </button>
+              )}
+            </div>
+          </>)}
+          {!profile && (
+            <div className="invite">
+              <span>Have these skills? Add your profile and every job gets a match score.</span>
+              <button type="button" className="btn add-profile" onClick={() => onOpenProfile?.()}>Add your profile</button>
+            </div>
           )}
         </div>
       )}
       {quote && (
         <div className="quote" role="note">
-          <span className="k">{quote.display} · {quote.requirement === "required" ? "must-have" : "nice to have"} · quote from posting</span>
+          <span className="k">{quote.display} · {quote.requirement === "required" ? "required" : "nice to have"} · quote from posting</span>
           <span>“{quote.raw_text}”</span>
         </div>
       )}
@@ -430,7 +531,54 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       {d.legacy && (
         <div className="cover">Imported from the old project with the old extractor's skills and no posting text, so it is <b>left out of the chart</b> and never re-extracted. Add the posting via a link or screenshot to replace it.</div>
       )}
-      <DetailMeta d={d} url={url} onOpenPage={onOpenPage} />
+      <Posting d={d} all={allText} onAll={() => setAllText(true)} />
+      <DetailMeta d={d} onOpenPage={onOpenPage} />
+    </div>
+  );
+}
+
+// The match box (spec §3): the big number, "MATCH", a hairline and the basis. First in
+// reading order on purpose. A job with nothing to score — no required skills read, or
+// not read yet — gets the pale box with "?%", never a made-up number.
+export function MatchBox({ cov, job }) {
+  const key = job && notRead(job) ? null : matchKey(cov);
+  const scored = Boolean(cov && cov.total) && !(job && notRead(job));
+  if (!scored) {
+    return (
+      <div className="match-box none" aria-label="Match: no skills read for this posting">
+        <span className="n">?%</span><span className="l">Match</span><span className="b">{job && notRead(job) ? "Not read yet" : "No skills read"}</span>
+      </div>
+    );
+  }
+  const big = cov.thin ? `${cov.covered}/${cov.total}` : `${Math.round(cov.score * 100)}%`;
+  return (
+    <div className={`match-box ${matchBand(key ?? 0)}`} aria-label={`Match: ${cov.covered} of ${cov.total} required skills`}>
+      <span className="n">{big}</span><span className="l">Match</span>
+      <span className="b">{cov.covered} of {cov.total} required</span>
+    </div>
+  );
+}
+
+// The match box for a visitor with no profile (spec §3): the same size as the scored one,
+// and all of it opens the profile drawer.
+function NoProfileBox({ onOpenProfile }) {
+  return (
+    <button type="button" className="match-box none add" onClick={() => onOpenProfile?.()}>
+      <span className="n">?%</span><span className="l">Match</span><span className="b">{ADD_PROFILE}</span>
+    </button>
+  );
+}
+
+// The posting text as scraped (spec §5): two paragraphs, then "Read the rest".
+function Posting({ d, all, onAll }) {
+  const paras = paragraphs(d.description_text);
+  if (!paras.length) return null;
+  const shown = all ? paras : paras.slice(0, PARAS_SHOWN);
+  return (
+    <div className="sec posting-wrap">
+      <h4>Description</h4>
+      <pre className="posting">{shown.join("\n\n")}</pre>
+      {!all && paras.length > PARAS_SHOWN && <button type="button" className="link more" onClick={onAll}>Read the rest ▾</button>}
     </div>
   );
 }
@@ -438,19 +586,14 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
 // Said wherever a posting is not read yet (HIR-486): what the mark means, in one sentence.
 const UNREAD_TITLE = "The model has not read this posting yet, so its skills and its German, degree and production asks are unknown, not missing. New postings are read a little after they are stored.";
 
-// The way out to the posting, then one quiet line of where it came from (HIR-545). The
-// buttons only show in the job list (`onOpenPage`): the job's own page has its own.
-function DetailMeta({ d, url, onOpenPage }) {
+// One quiet right-aligned line of where the posting came from (spec §5), and in the job
+// list the link to our stored copy; the job's own page is that copy.
+function DetailMeta({ d, onOpenPage }) {
   const via = [...new Set(d.sources.map((s) => sourceCode(s.source)[1]))].join(", ");
   return (
     <div className="meta">
-      {onOpenPage && (
-        <span className="links">
-          {url && <a className="btn primary" href={url} target="_blank" rel="noopener">Read the full posting<Ext /></a>}
-          <a href={`/jobs/${d.id}`} target="_blank" rel="noopener" title="Our stored copy of the posting; keeps working after the original is taken down">Saved copy</a>
-        </span>
-      )}
-      <span className="m">First seen {dateShort(d.first_seen)}{via ? ` · via ${via}` : ""}</span>
+      <span className="m">Saved {dateShort(d.first_seen)}{via ? ` · via ${via}` : ""}{d.repost_count > 0 ? ` · reposted ${d.repost_count}×` : ""}</span>
+      {onOpenPage && <a href={`/jobs/${d.id}`} target="_blank" rel="noopener" title="Our stored copy of the posting; keeps working after the original is taken down">Saved copy</a>}
     </div>
   );
 }

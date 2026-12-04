@@ -10,7 +10,8 @@ Does: for each posting decide, in order —
   3. otherwise insert a new job.
 Every place a sighting names is recorded against its job in `job_place`, on all three
 paths, so a posting for Berlin and Munich — or a Munich copy merged into a Berlin job —
-counts under both (HIR-289); `job.city` stays the first place.
+counts under both (HIR-289); `job.city` stays the first place. A place a repair took off a
+job on purpose (`job_place_removed`, HIR-589) is never added back by a later sighting.
 Also applies the title/city filters so feeds' unrelated postings never become rows:
 a title needs both an AI/ML domain term and a technical role term, or to match the title
 pattern of a career track added in app/scope.py (HIR-395), and must not name a
@@ -473,7 +474,8 @@ def _candidates(conn: sqlite3.Connection, company: str | None, title: str) -> li
     # ones dedup can match across names (HIR-538). The title test is cheap, so the costly
     # text cleaning and comparison run on a handful of rows, not the whole table.
     rows = conn.execute(
-        "SELECT id, company, title, description_text FROM job WHERE company IS NOT NULL").fetchall()
+        "SELECT id, company, title, description_text FROM job WHERE company IS NOT NULL"
+        " AND duplicate_of IS NULL").fetchall()   # never a copy retired into another job (HIR-591)
     ck = dedup.company_key(company)
     # Cleaned like the incoming posting, so a job stored as markup before HIR-420 still
     # matches its own posting arriving as text from another source.
@@ -520,7 +522,7 @@ def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
     # The title as stored, without the board's junk around it (HIR-540). After the screen
     # and the place, which read the title as the feed sent it; `stored_title` never changes
     # where a job is placed, so a later re-read of the stored row agrees with this one.
-    title = titles.stored_title(p.location_raw, p.title, p.description_text)
+    title = titles.stored_title(p.location_raw, p.title, p.description_text, p.company)
 
     with conn:
         if p.source_job_id:
@@ -580,9 +582,12 @@ def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
 def _add_places(conn: sqlite3.Connection, job_id: int, p: Posting) -> None:
     """Record every place this sighting names against the job (HIR-289). Only adds: a
     place an earlier sighting named stays. `job.city` reaches the table by trigger
-    (migration 022), so a new job's first place is already there."""
+    (migration 022), so a new job's first place is already there. A place a repair took off
+    this job (`job_place_removed`, HIR-589) is not added back, whichever sighting names it."""
+    removed = {r[0] for r in conn.execute("SELECT place FROM job_place_removed WHERE job_id=?", (job_id,))}
     conn.executemany("INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)",
-                     [(job_id, place) for place in places_of(p.location_raw, p.title, p.description_text)])
+                     [(job_id, place) for place in places_of(p.location_raw, p.title, p.description_text)
+                      if place not in removed])
 
 
 def ingest(conn: sqlite3.Connection, postings: list[Posting], when: str | None = None,

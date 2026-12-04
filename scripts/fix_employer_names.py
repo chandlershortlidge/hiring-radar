@@ -3,6 +3,7 @@
 Jobs stored before app/employer.py existed carry the reposting board or recruiter as their
 company ("SportsTechJobs", "Loomans & Matz AG", "wehrtyou"), a feed's slug ("Vinteden",
 "gitlab"), a leading number ("020 Cisco Systems, Inc.") or a trailing space ("Deliveroo ").
+A reposter whose posting names no employer becomes "via <reposter>" (HIR-590).
 
 Does: for every stored job, work out the name `employer.employer_of` gives today, from the
 stored company, the stored text and each sighting's link; list every job whose name would
@@ -11,9 +12,9 @@ that now share a company and a title with another stored job: copies that dedup 
 see while their names differed. It lists them only; merging is not this script's job.
 
 Does NOT: call a model, fetch anything, merge or delete a job, or touch its skills. Nor
-does it decide whether it may run: changing more than 5 stored jobs is on Chandler's list
-(AGENTS.md "What Chandler is asked", item 4), decided only with a trial on a copy of the
-database and last night's backup in the bucket. The default is a dry run that writes
+does it decide whether it may run: through the repair workflow (`.github/workflows/repair.yml`,
+HIR-574) it may run at any count; by hand, more than 5 stored jobs is on Chandler's list
+(AGENTS.md "What Chandler is asked", item 4). The default is a dry run that writes
 nothing, which gives the list and the count.
 
 Safe to run twice: the second run finds nothing. To undo one job, set its company back to
@@ -44,7 +45,7 @@ def renames(conn: sqlite3.Connection) -> list[dict]:
         new = None
         for url in urls or [None]:
             new = employer.employer_of(r["company"], r["description_text"], url)
-            if not employer.is_reposter(new):
+            if not employer.is_via(new):     # an employer read off this link's posting
                 break
         if new and new != r["company"] and dedup.company_key(new):
             out.append({"id": r["id"], "old": r["company"], "new": new, "title": r["title"]})

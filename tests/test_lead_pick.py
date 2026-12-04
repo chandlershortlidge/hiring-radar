@@ -823,13 +823,20 @@ def test_an_attended_ticket_he_is_working_in_is_left_alone():
     assert "he is working in it" in out["skipped"][0]["why"]
 
 
-@pytest.mark.parametrize("over", [{"pr_labels": ["needs-chandler"]}, {"rules": True},
-                                  {"pr_labels": ["Needs-Chandler"], "labels": ["attended"]},
-                                  {"rules": True, "labels": ["attended"]}])
+@pytest.mark.parametrize("over", [{"pr_labels": ["needs-chandler"]},
+                                  {"pr_labels": ["Needs-Chandler"], "labels": ["attended"]}])
 def test_a_pull_request_waiting_for_chandler_is_repaired_but_not_reviewed(over):
     out = repairs([collided(**over)])
     assert [(r["pr"], r["review"]) for r in out["start"]] == [(186, False)]
     assert "left for him" in out["start"][0]["why"]
+
+
+def test_a_rule_change_is_repaired_and_reviewed_like_any_other(over=None):
+    # HIR-610: a pull request that changes the agents' own rules no longer waits for him.
+    out = repairs([collided(rules=True)])
+    assert [(r["pr"], r["review"]) for r in out["start"]] == [(186, True)]
+    out = repairs([collided(rules=True, labels=["attended"])])
+    assert out["start"] == [] and "he is working in it" in out["skipped"][0]["why"]
 
 
 def test_a_pull_request_a_run_may_be_working_on_waits_for_the_next_run():
@@ -947,11 +954,16 @@ def test_a_send_back_whose_time_cannot_be_read_is_not_reviewed(when):
     assert "cannot be read" in out["skipped"][0]["why"]
 
 
-@pytest.mark.parametrize("over", [{"pr_labels": ["sent-back", "needs-chandler"]}, {"rules": True}])
-def test_a_fixed_pull_request_waiting_for_chandler_is_left_for_him(over):
-    out = rereviews([sent_back(last_commit_at=AFTER, **over)])
+def test_a_fixed_pull_request_waiting_for_chandler_is_left_for_him():
+    out = rereviews([sent_back(last_commit_at=AFTER, pr_labels=["sent-back", "needs-chandler"])])
     assert out["start"] == []
     assert "waiting for Chandler" in out["skipped"][0]["why"]
+
+
+def test_a_fixed_rule_change_gets_its_second_review():
+    # HIR-610: a rule change is re-reviewed like any other fixed pull request.
+    out = rereviews([sent_back(last_commit_at=AFTER, rules=True)])
+    assert [r["pr"] for r in out["start"]] == [196]
 
 
 @pytest.mark.parametrize("label", ["attended", "hands-on", "parked"])

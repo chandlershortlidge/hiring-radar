@@ -24,8 +24,9 @@ Writes evals/results/<run_id>/{predictions.jsonl, summary.json, summary.md}.
 
 When LANGSMITH_API_KEY is set, the run is also reported to LangSmith as an experiment named
 after the extractor_version (app/langsmith_eval.py): the dev Goldens as a dataset, one
-trace per Golden per repeat, the scores attached. Pass --no-langsmith to skip that. The
-committed evals/results/ directory stays the eval gate either way; LangSmith is the view.
+trace per Golden per repeat, the scores attached. With --extras-judge, each judge call is
+recorded inside run 1's trace for that Golden, so it costs no extra LangSmith traces
+(HIR-162). Pass --no-langsmith to skip all of that. The committed evals/results/ directory stays the eval gate either way; LangSmith is the view.
 
 Does NOT: change prompts, taxonomy, or Goldens; run held-out Goldens without the explicit
 flag (AGENTS.md: never tune on held-out).
@@ -144,16 +145,17 @@ def render_md(meta, agg, runs) -> str:
     return "\n".join(lines) + "\n"
 
 
-def judge_extras(runs, goldens, args) -> dict:
+def judge_extras(runs, goldens, args, experiment=None) -> dict:
     """Judge run 1's extras: {golden_id: [Verdict, ...]}.
 
     Run 1 only. The judge is there to find gold labels that are incomplete, which is a
     property of the label and not of a repeat, so judging all three repeats would pay three
     times for the same answer.
 
-    Its own client is deliberately unwrapped, so its calls stay out of LangSmith: the issue
-    asks for the trace budget to be checked before the judge is allowed to spend traces,
-    and the verdicts are written to the results either way.
+    With a LangSmith experiment, each call is logged as a child of run 1's trace for that
+    Golden, so the verdicts sit beside the extras they explain and no trace is added to
+    the monthly allowance (HIR-162). The client stays unwrapped: a wrapped call outside a
+    trace would open a new one. The verdicts are written to the results either way.
     """
     first = runs[0]
     by_id = {g["id"]: g for g in goldens}
@@ -166,9 +168,15 @@ def judge_extras(runs, goldens, args) -> dict:
         mentions = first.predictions[gs.golden_id].get("mentions") or []
         quotes = {m["skill_id"]: m.get("raw_text") for m in mentions}
         extras = [{"skill_id": sid, "raw_text": quotes.get(sid)} for sid in gs.fp]
-        out[gs.golden_id] = extras_judge.judge_golden(
-            g["job_description"], sorted(x["skill_id"] for x in g["expected"]), extras,
-            client, args.judge_model or extras_judge.DEFAULT_JUDGE_MODEL)
+        model = args.judge_model or extras_judge.DEFAULT_JUDGE_MODEL
+
+        def call(g=g, extras=extras, model=model):
+            return extras_judge.judge_golden(
+                g["job_description"], sorted(x["skill_id"] for x in g["expected"]), extras,
+                client, model)
+
+        out[gs.golden_id] = (experiment.judged(gs.golden_id, {"extras": extras, "model": model}, call)
+                             if experiment else call())
         print(f"  judged {len(extras)} extras on {gs.golden_id}", flush=True)
     return out
 
@@ -193,7 +201,9 @@ def main(argv=None):
     ap.add_argument("--extras-judge", action="store_true",
                     help="after the runs, ask a model whether each extra skill means the gold "
                          "label missed it or the model is wrong (one extra call per Golden "
-                         "that has extras; off by default)")
+                         "that has extras; off by default). With LangSmith on, its calls are "
+                         "recorded inside run 1's trace for each Golden and cost no extra "
+                         "traces")
     ap.add_argument("--judge-model", default=None,
                     help=f"model for --extras-judge (default: {extras_judge.DEFAULT_JUDGE_MODEL})")
     args = ap.parse_args(argv)
@@ -260,7 +270,7 @@ def main(argv=None):
 
     agg = evaluation.across_runs(runs)
 
-    verdicts = judge_extras(runs, goldens, args) if args.extras_judge else {}
+    verdicts = judge_extras(runs, goldens, args, experiment) if args.extras_judge else {}
     if verdicts:
         counts = extras_judge.tally([v for vs in verdicts.values() for v in vs])
         meta["extras_verdicts"] = counts
