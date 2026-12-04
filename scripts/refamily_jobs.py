@@ -1,0 +1,70 @@
+"""Give every stored job the job family today's title rule gives it (HIR-536).
+
+The family rule learned two things (HIR-536): customer-facing AI roles (solutions engineer
+or architect, applied AI, field and deployed AI engineers, client-facing engineers) are
+Forward Deployed Engineer, and roles that are not AI/ML work (DevOps, mobile, frontend,
+data engineering, chip design, support, security, AI-trainer gigs) leave the AI families
+for the software engineer track, which is collected but not shown. New jobs get the rule
+when they are stored; this moves the jobs stored before it.
+
+Does: for every stored job whose stored family differs from `app.ingest.family_of` of its
+title, set the family to that. One line per job (id, title, old → new), then the count.
+Without --apply everything is rolled back: the dry run writes nothing.
+
+Does NOT: remove a stored job, change a title, its places or its skills, call a model, or
+decide whether it may run: through the repair workflow (`.github/workflows/repair.yml`) it
+may run at any count (AGENTS.md "What Chandler is asked", item 4).
+
+Safe to run twice: the second run finds nothing.
+
+To undo one job: `UPDATE job SET family = '<old>' WHERE id = <id>`, with the old family
+from the run's output on the ticket; the fresh backup the workflow took before applying has
+every row as it was.
+
+    uv run python scripts/refamily_jobs.py            # dry run: the changes and the count
+    uv run python scripts/refamily_jobs.py --apply
+"""
+
+import argparse
+import os
+import sqlite3
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from app import db
+from app.ingest import family_of
+
+
+def changes(conn: sqlite3.Connection) -> list[tuple[int, str, str | None, str]]:
+    """(id, title, stored family, today's family) for every job whose family would change. Pure read."""
+    out = []
+    for r in conn.execute("SELECT id, title, family FROM job ORDER BY id"):
+        new = family_of(r["title"] or "")
+        if new != r["family"]:
+            out.append((r["id"], r["title"] or "", r["family"], new))
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--apply", action="store_true", help="write the change (default: dry run)")
+    args = ap.parse_args(argv)
+    conn = db.connect(os.environ.get("HIRING_RADAR_DB", "data/hiring-radar.db"))
+    db.migrate(conn)
+    found = changes(conn)
+    for job_id, title, old, new in found:
+        print(f"{job_id} · {title!r}: {old} → {new}")
+        conn.execute("UPDATE job SET family = ? WHERE id = ?", (new, job_id))
+    if args.apply:
+        conn.commit()
+        print(f"\napplied: {len(found)} job(s) moved to another family")
+    else:
+        conn.rollback()
+        print(f"\ndry run: {len(found)} job(s) would move to another family, nothing written; re-run with --apply")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
