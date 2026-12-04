@@ -495,19 +495,21 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
    as", "in") and View jobs lines up with their bottom edge. On the photo the labels are
    light with the same shadow as the headline. */
 .qbar.landing .qbar-in { max-width: none; margin: 0; padding: 0; flex-direction: column; align-items: center; gap: 10px; }
-.qbar.landing .qb { flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 16px; }
+.qbar.landing .qb { flex-wrap: nowrap; align-items: flex-end; justify-content: center; gap: 16px; }
 .qb-field { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .qb-lbl { font-size: 15px; color: var(--stone); text-shadow: 0 1px 8px rgba(0, 0, 0, .75); }
 .qbar.landing .qb-btn { height: 56px; padding: 0 16px; font-size: 17px; }
-.qbar.landing .qb-go { flex: 0 0 auto; box-shadow: 0 0 0 1px rgba(255, 255, 255, .25); }
+.qbar.landing .qb-go { flex: none; box-shadow: 0 0 0 1px rgba(255, 255, 255, .25); }
 /* the caret is drawn with background gradients, so its offset is the button's height */
 .qbar.landing select.qb-sel { padding-right: 34px; background-position: calc(100% - 17px) 25px, calc(100% - 12px) 25px; }
-/* the role picker as wide as the role it shows, not its longest option, so View jobs fits
-   beside the pickers; a browser without field-sizing puts View jobs on a row of its own */
-.qbar.landing .qb-picks select.qb-sel { field-sizing: content; }
-/* the pickers' group takes the spare room on a shared row, so View jobs keeps its own width
-   at the right; alone on its row (a narrow column) View jobs fills it */
-.qb-picks { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 16px; }
+/* HIR-478: the box is one shape whatever is picked, and one row above phone width. The
+   role picker is a plain <select>, as wide as its longest option on its own; the city
+   button holds every place name in one grid cell, invisible but for the chosen one, so it
+   is as wide as the longest. View jobs keeps its own width at the right. */
+.qb-picks { flex: none; display: flex; flex-wrap: nowrap; align-items: flex-end; justify-content: center; gap: 16px; }
+.qb-steady { display: inline-grid; text-align: left; }
+.qb-steady > span { grid-area: 1 / 1; white-space: nowrap; }
+.qb-steady > .qb-sizer { visibility: hidden; }
 .qb-go { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; height: 56px; padding: 0 22px; border: 0; border-radius: 8px; background: var(--plum); color: #fff; font-size: 17px; font-weight: 600; white-space: nowrap; }
 .qb-go:hover { background: var(--ink); }
 
@@ -592,7 +594,8 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .qb-in { display: none; }
   .qb > .picker, .qb .qb-btn, .qb .qb-add, .qb .token { width: 100%; }
   .qb-sel, .qb .picker .qb-btn { width: 100%; justify-content: space-between; }
-  .qbar.landing .qbar-in { align-items: stretch; }
+  /* HIR-478: the box fills the phone's width, so no picker's width depends on the choice */
+  .qbar.landing { align-self: stretch; } .qbar.landing .qbar-in { align-items: stretch; }
   .qbar.landing .qb, .qb-picks { width: 100%; flex-direction: column; align-items: stretch; }
   .qb-picks { gap: 12px; } .qb-picks > .picker, .qb-field, .qb-field > .picker { width: 100%; }
   .qb-go { width: 100%; }
