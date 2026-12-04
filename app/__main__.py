@@ -69,28 +69,12 @@ import sys
 import urllib.parse
 from pathlib import Path
 
-from dotenv import load_dotenv
-
 ROOT = Path(__file__).resolve().parent.parent
 
-
-def main_checkout_env(root: Path) -> Path | None:
-    """The main checkout's `.env` when `root` is a git worktree, else None. `.env` is
-    gitignored, so a worktree made for a ticket starts without one and the key was simply
-    missing there (HIR-127). In a worktree `.git` is a file naming its git directory, and
-    that directory's `commondir` points at the main checkout's `.git`."""
-    try:
-        gitdir = root / (root / ".git").read_text().split("gitdir:", 1)[1].strip()
-        common = (gitdir / (gitdir / "commondir").read_text().strip()).resolve()
-    except (OSError, IndexError):
-        return None                      # a normal checkout (`.git` is a directory), or no git at all
-    return common.parent / ".env"
-
+from app.env import load_env, main_checkout_env  # noqa: E402,F401  (main_checkout_env: tests)
 
 # Earlier wins: the real environment, then this checkout's .env, then the main checkout's.
-load_dotenv(ROOT / ".env")
-if (_shared_env := main_checkout_env(ROOT)):
-    load_dotenv(_shared_env)
+load_env(ROOT)
 
 from app import add, db, geo, langsmith_live, run_cost, send_checks  # noqa: E402
 from app.check import (assumed_city, check_url, checked_coverage, job_coverage, log_check,  # noqa: E402
