@@ -71,15 +71,18 @@ async function openBusiestCity(page) {
   await expectJobs(page);
 }
 
-// A city page opens on its jobs; the chart is on the Market tab (HIR-605).
+// A city page opens on its jobs; the chart is on the Skill demand tab (HIR-605). Above the
+// list one row holds the count, the sort and the skills line (HIR-627; it replaced the plum
+// strip). The robot has no profile, so the line is at least its "Add a profile" link.
 async function expectJobs(page) {
   await expect(page.locator(".tabs a[aria-current=page]")).toHaveText("Jobs");
-  await expect(page.locator(".strip")).toBeVisible();
+  await expect(page.locator(".jobs-head.city .fit-line")).toBeVisible();
   await expect(page.locator(".jobs .row").first()).toBeVisible();
 }
 
 async function openMarket(page) {
-  await page.locator(".tabs").getByRole("link", { name: "Market", exact: true }).click();
+  // The tab was "Market" until HIR-627 renamed it; its address stays /market.
+  await page.locator(".tabs").getByRole("link", { name: "Skill demand", exact: true }).click();
   await expect(page).toHaveURL(/\/market$/);
   await expect(page.locator(".chart .bars-head")).toBeVisible(); // drawn only when there are jobs
 }
@@ -111,7 +114,7 @@ test("home loads; pick a city and a job type; chart and job list have data", asy
   await expect(page.locator(".card.jobs")).toBeInViewport();
 
   // On the city page the family picker is a move: back to every role, the address
-  // follows, and the strip, the job list and the Market chart have data.
+  // follows, and the skills line, the job list and the Skill demand chart have data.
   const wait = page.waitForResponse((r) => r.url().includes("/api/skills") && !r.url().includes("family="));
   await page.locator("#qb-family").selectOption("");
   expect((await wait).status()).toBe(200);
@@ -120,7 +123,7 @@ test("home loads; pick a city and a job type; chart and job list have data", asy
   await openMarket(page);
 });
 
-test("the Market tab: select two bars, then show their jobs", async ({ page, problems }) => {
+test("the Skill demand tab: select two bars, then show their jobs", async ({ page, problems }) => {
   await openBusiestCity(page);
   await openMarket(page);
   await page.locator(".chart .bar-row").nth(0).click();
@@ -128,7 +131,7 @@ test("the Market tab: select two bars, then show their jobs", async ({ page, pro
   await expect(page.locator(".sel-band .chip-filter")).toHaveCount(2);
   await page.locator(".sel-band .sel-go").click();
   await expect(page).not.toHaveURL(/\/market$/);
-  await expect(page.locator(".strip .chip-filter")).toHaveCount(2);
+  await expect(page.locator(".jobs-head.city .fit-line .chip-filter")).toHaveCount(2);
 });
 
 test("each filter reaches the server and the page redraws", async ({ page, problems }) => {
@@ -246,10 +249,11 @@ test("the profile drawer opens, a skill can be added, fit numbers show", async (
   await expect(page.locator(".jobs .row .fit").first()).toBeVisible();
 });
 
-// HIR-339: the header pill and the plum strip both open the connect page, and the address
-// its Claude button hands to Claude answers a visitor's assistant with no password. The
-// robot does not follow the claude.ai link itself: that page needs a Claude login.
-test("Connect Claude: the pill and the strip open the connect page, and its address answers", async ({ page, problems }) => {
+// HIR-339: the header pill opens the connect page, from the home page and from a city page
+// (the plum strip over the job list went with HIR-627; the pill is the one way left), and
+// the address its Claude button hands to Claude answers a visitor's assistant with no
+// password. The robot does not follow the claude.ai link itself: that page needs a Claude login.
+test("Connect Claude: the pill opens the connect page, and its address answers", async ({ page, problems }) => {
   await page.goto("/");
   await page.locator("a.pill.connect").click();
   await expect(page).toHaveURL(/\/connect$/);
@@ -273,11 +277,11 @@ test("Connect Claude: the pill and the strip open the connect page, and its addr
     expect((await res.json()).result?.serverInfo?.name).toBe("hiring-radar");
   } finally { await http.dispose(); }
 
-  // Back to the market, then the strip on a city page leads to the same page.
+  // Back to the market, then the pill on a city page leads to the same page.
   await page.goBack();
   await expect(page).not.toHaveURL(/\/connect$/);
   await openBusiestCity(page);
-  await page.locator(".jobs .mcp a.mcp-go").click();
+  await page.locator("a.pill.connect").click();
   await expect(page).toHaveURL(/\/connect$/);
   await expect(page.locator("#connect-title")).toBeVisible();
 });

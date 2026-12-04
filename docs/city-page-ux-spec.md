@@ -61,8 +61,10 @@ No-profile: the match box slot shows the same-size pale plum box with "Your matc
 
 One row of four white cards, 8 px radius, hairline border, directly under the header. Same four on every job in a region, never varying per posting.
 
-- **EU view**: Seniority · Education · Work mode · Language
-- **US view**: Seniority · Education · Work mode · Salary
+- **EU view**: Seniority, Education, On-site · Hybrid · Remote, Language
+- **US view**: Seniority, Education, On-site · Hybrid · Remote, Salary
+
+The work-mode box is labelled **On-site · Hybrid · Remote** (middle dots, as on the 22 Nov design), on every city, US and EU. Its value stays one word: On-site, Hybrid, Remote, or Not specified.
 
 Seniority's second line shows years only when the posting states them ("6+ years"); otherwise the second line is empty. Education's second line is the field ("CS or related") when stated. A missing value reads **Not specified** in muted text, same size as a value; every box has a 78 px minimum height so one-line and two-line boxes match.
 
@@ -71,7 +73,7 @@ Language (EU) has three states, and only one gets colour:
 - **English · German a plus**: no row tag; German also appears as a chip under Nice to have, ticked if in the profile.
 - **German required**: peach row tag, coral edge on the fact box. The one disqualifying fact, so the one with colour.
 
-Full state matrix for all five boxes is on the *Fact box states* artboard.
+Full state matrix for all five boxes is on the *Fact box states* artboard. Where that artboard labels a box "Work mode", read **On-site · Hybrid · Remote**: this section wins.
 
 ## 5. Pane body, in order
 
@@ -149,4 +151,5 @@ Full-width explorer, on its own tab.
 - 2026-12-04: §2, §3, §6 — match pill and match box always a percentage (no "1/3" counts), "Low match" / "Low" below 30 %; every row age relative, never a calendar date (HIR-626).
 - 2026-12-04: the pill prints the plain share (2 of 2 = 100%); the short-list discount stays in the sort only (Chandler).
 - 2026-12-04: no "?%" in the match box: no required skills → "Low"; not read yet → "…"; no profile → "Your match" (Chandler).
+- 2026-12-04: §4 — the work-mode fact box is labelled "On-site · Hybrid · Remote" instead of "Work mode"; the value under it is unchanged (HIR-631, Chandler).
 - 2026-12-04: §0, §1 — the block above the job list is two rows (tabs + search + Saved; count + sort + skills line); the strip, the count row and the Connect banner are gone; the Market tab is renamed Skill demand (HIR-627).

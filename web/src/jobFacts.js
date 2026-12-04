@@ -3,7 +3,7 @@
 // { label, value, sub }, where `sub` is the smaller second line or null.
 //
 // The same four boxes on every job in a region, never dropped or swapped per job: Europe
-// and the UK show Seniority, Education, work mode and Language; US places show Salary in
+// and the UK show Seniority, Education, work mode (labelled "On-site · Hybrid · Remote") and Language; US places show Salary in
 // place of Language. A fact the posting does not state reads "Not specified".
 //
 // Wording is Chandler's (Dec 1, 2026) and never tells the visitor what they lack: a degree
@@ -15,7 +15,8 @@ export const NOT_SPECIFIED = "Not specified";
 export const LABELS = {
   seniority: "Seniority",
   education: "Education",
-  workMode: "Work mode",
+  // Middle dots, as on the 22 Nov design: the label names the three values (HIR-631).
+  workMode: "On-site · Hybrid · Remote",
   language: "Language",
   salary: "Salary",
 };

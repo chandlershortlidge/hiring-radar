@@ -135,12 +135,16 @@ async function pickFilters(page) {
   await filters.getByRole("combobox").selectOption("not_required");
 }
 
-// Selects the first two bars. On main's build the second click adds only with Shift held;
-// on the branch's every click adds, held or not.
+// Selects the first two bars of the chart, with Shift held on the second (on a build where
+// a plain click replaces the selection, Shift adds; where every click adds, Shift is
+// harmless). A page with fewer than two bars (no chart, no jobs, a build that reads the
+// address as some other page) is left as it is: the view is then taken unselected rather
+// than failing the whole run (HIR-614).
 async function pickTwoBars(page) {
   const bars = page.locator(".chart .bar-row");
+  if (!(await bars.nth(1).waitFor({ timeout: 5_000 }).then(() => true, () => false))) return;
   await bars.nth(0).click({ timeout: 10_000 });
-  await bars.nth(1).click({ modifiers: ["Shift"] });
+  await bars.nth(1).click({ modifiers: ["Shift"], timeout: 10_000 });
 }
 
 // Opens the first job in the list. On main's build the row expands in place; on the
@@ -172,7 +176,7 @@ test("before and after", async ({ page, request }, info) => {
     // jobs card names both (HIR-415). Set with the chart's own controls, as a visitor would.
     ["city-filtered", "/berlin/market", undefined, undefined, pickFilters],
     // The Market tab with two bars selected, with a profile (HIR-605). A build without the
-    // tab reads this address as the city page.
+    // tab reads this address as the city page; where no bars show, nothing is clicked.
     ["city-market", "/berlin/ai-engineer/market", undefined, PROFILE, pickTwoBars],
     ["city-market-no-profile", "/berlin/ai-engineer/market"],
     // The job list with one job open in its pane, as a visitor with a profile sees it, in
