@@ -30,6 +30,12 @@ export const SKILL_DEMAND = "Skill demand";
 // diagnosis (app/flags.py VIEW_FILTERS); tests/test_flags.py fails when one is not (HIR-226).
 export const DEFAULT = { cities: [], compare: false, seniorities: [], families: [], requirement: "required", window: "open", german: "any", degree: "any", production: "any", skillIds: [], query: "", text: "" };
 
+// What the one /api/skills request asks for (HIR-271). The home page always shows every
+// market at the defaults: a seniority or time window set on a city's page stays in
+// `filters` for when that city is opened again, but it must not quietly reach home. Only
+// the family picked from home itself is kept.
+export const skillsQuery = (view, filters) => (view === "home" ? { ...DEFAULT, families: filters.families } : filters);
+
 // Where a request to add a city goes. There is no form for it, so it opens the repo's
 // issue tracker, which is where every other request already lands.
 const REQUEST_CITY_URL = "https://github.com/chandlershortlidge/hiring-radar/issues/new?title=City%20request";
@@ -139,12 +145,13 @@ export default function App() {
   // new family's order over the previous family's numbers while a request is in flight.
   // A request that fails clears the old numbers and is remembered (HIR-318), so the chart
   // says it could not load; before, a failure left "No jobs match" on screen for good.
+  const skillsAsk = useMemo(() => skillsQuery(market.view, filters), [market.view, filters]);
   useEffect(() => {
     let live = true;
     setSkillsFailed(false);
-    fetchSkills(filters).then((r) => { if (live) { setSkills(r.data); setSkillsFailed(r.failed); } });
+    fetchSkills(skillsAsk).then((r) => { if (live) { setSkills(r.data); setSkillsFailed(r.failed); } });
     return () => { live = false; };
-  }, [filters, refresh]);
+  }, [skillsAsk, refresh]);
   // The related-skills rows, fetched here and not in the panel: the panel draws them and the
   // chip row's add-skill popover suggests them, both from this one request and in its order.
   // On the Market tab with nothing selected they are the top skill's, as an example (HIR-605).
