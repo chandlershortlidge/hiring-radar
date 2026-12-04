@@ -52,7 +52,11 @@ _LEADING_NUMBER = re.compile(r"^#\d+\s+")
 _JOB_ID = re.compile(
     r"\s*[-|·,]?\s*(?:\b(?:remote|hybrid|on-?site)(?=(?:job|req|ref))|\b)"
     r"(?:job|req(?:uisition)?|ref(?:erence)?)\s*(?:id|no\.?|number|#)\s*[:#]?\s*\S+.*$", re.I)
-_TRAILING_ID = re.compile(r"\s+[A-Z]{0,4}-?\d{5,}$")
+_TRAILING_ID = re.compile(r"\s+#?[A-Z]{0,4}-?\d{5,}$")
+# A link label the page scraper kept ("; opens tab", "(opens in a new window)", HIR-580).
+_OPENS_TAB = re.compile(r"\s*[;,|·-]?\s*\(?opens\s+(?:in\s+)?(?:a\s+)?(?:new\s+)?(?:tab|window)\b.*$", re.I)
+# The whole title in one pair of quotes, with no quote inside (HIR-580).
+_QUOTED = re.compile(r'^["“„]([^"“”„]+)["”“]$')
 
 _MONEY = re.compile(
     r"(?:\bup\s+to\s+)?(?:[$€£]\s?\d|\b\d[\d.,]*\s?k?\s?(?:€|eur|usd|gbp|chf)\b|\b(?:eur|usd|gbp|chf)\s?\d)",
@@ -129,6 +133,11 @@ def _is_company(piece: str, company: str | None) -> bool:
 # employer and its place, never the job. Only when it ends in "<Place>, <State or place>",
 # so "Head of AI at Scale" keeps its words.
 _AT_PLACE = re.compile(r"\s+at\s+((?:(?!\sat\s).)+?)\s*,\s*([^,]+)$")
+# "in <City>, <State>" or "in <City>" at the end (HIR-580): a board's place tail. Only when
+# all of it is a named place, so "Data Scientist in Machine Learning" keeps its words.
+_IN_PLACE = re.compile(r"\s+in\s+([^,]+(?:,\s*[^,]+)?)$")
+# "at <the stored employer>" at the end (HIR-580): left once the place after it has gone.
+_AT_TAIL = re.compile(r"\s+at\s+((?:(?!\sat\s).)+)$")
 
 
 def _tidy_spaces(title: str) -> str:
@@ -168,6 +177,14 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
         if at and at.start() > 0 and not keep_places and _ends_in_place(at[2]) \
                 and any(_ends_in_place(" ".join(at[1].split()[-k:])) for k in (1, 2, 3)):
             title = title[:at.start()].rstrip()
+            continue
+        inp = _IN_PLACE.search(title)
+        if inp and inp.start() > 0 and not keep_places and _ends_in_place(inp[1]):
+            title = title[:inp.start()].rstrip()
+            continue
+        at_tail = _AT_TAIL.search(title)
+        if at_tail and at_tail.start() > 0 and _is_company(at_tail[1], company):
+            title = title[:at_tail.start()].rstrip()
             continue
         paren = re.search(r"\s*\(([^()]*)\)\s*$", title)
         if paren and paren.start() > 0 and not re.fullmatch(_GENDER, paren[1].strip(), re.I) \
@@ -211,6 +228,10 @@ def clean_title(title: str | None, keep_places: bool = False, company: str | Non
 
 def _clean_once(original: str, keep_places: bool, company: str | None = None) -> str:
     t = original
+    quoted = _QUOTED.match(t)
+    if quoted:
+        t = quoted[1].strip()
+    t = _OPENS_TAB.sub("", t)
     m = _SEMI_GENDER.search(t)
     if m:
         t = t[:m.start()] + f" ({re.sub(r'\s+', '', m[1]) if '/' in m[1] else m[1]})"
