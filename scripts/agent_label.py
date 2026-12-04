@@ -2806,10 +2806,15 @@ def main(argv=None):
     return args.fn(args)
 
 
-if __name__ == "__main__":
-    from dotenv import load_dotenv
+def load_settings():
+    """Keys and the database path, read only when run as a script, never at import."""
+    from app.env import load_env
 
-    load_dotenv(ROOT / ".env")  # existing environment variables win over .env
+    load_env()  # the real environment wins, then this checkout's .env, then the main checkout's
     if os.environ.get("HIRING_RADAR_DB"):
         ng.DB = Path(os.environ["HIRING_RADAR_DB"])
+
+
+if __name__ == "__main__":
+    load_settings()
     main()

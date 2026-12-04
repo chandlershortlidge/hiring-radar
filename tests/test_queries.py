@@ -506,6 +506,25 @@ def test_related_skills_counts_shares_and_lift(wide):
     assert [s["lift"] for s in r["skills"]] == [2.0, 1.0, 2.0, 0.667]
 
 
+def test_related_skills_leaves_out_a_skill_in_most_of_the_set(pair, monkeypatch):
+    """HIR-80: a skill in more than BASELINE_CEILING of the whole set is no signal.
+
+    pytorch is in 13 of the 15 jobs (87%), so next to python it reads 80% · vs 87%."""
+    f = q.Filters(window="all", skill_ids=("python",))
+    assert "pytorch" in {s["skill_id"] for s in q.related_skills(pair, f, NOW)["skills"]}
+    monkeypatch.setattr(q, "BASELINE_CEILING", 0.75)
+    r = q.related_skills(pair, f, NOW)
+    assert {s["skill_id"] for s in r["skills"]} == {"docker"}
+    assert (r["selected_count"], r["total"]) == (10, 15)     # the counts are untouched
+
+
+def test_related_skills_keeps_a_skill_exactly_at_the_ceiling(wide):
+    """rag is in 15 of the 20 jobs, exactly 75%: the ceiling is "more than", so it stays."""
+    assert q.BASELINE_CEILING == 0.75
+    by = {s["skill_id"]: s for s in q.related_skills(wide, ALL, NOW)["skills"]}
+    assert by["rag"]["base_pct"] == 75.0
+
+
 def test_related_skills_baseline_follows_the_filters(wide):
     f = q.Filters(window="all", skill_ids=("python",), cities=("Berlin",))
     r = q.related_skills(wide, f, NOW)
@@ -577,13 +596,15 @@ def test_list_jobs_and_semantics_on_the_wide_set(wide):
 
 # Fifteen jobs, built so the numbers for the pair (python, docker) are exact. Over the whole
 # set: 10 require python, 8 require docker, 8 require both. Among those 8, pytorch is in 6
-# (at or over MIN_CO_JOBS, so it survives); its baseline is 13 of the 15.
+# (at or over MIN_CO_JOBS, so it survives); its baseline is 13 of the 15, over
+# BASELINE_CEILING, so the fixture lifts the ceiling to keep the arithmetic in view.
 PAIR_JOBS = ([("python", "docker", "pytorch")] * 6 + [("python", "docker")] * 2
              + [("python", "pytorch")] * 2 + [("pytorch",)] * 5)
 
 
 @pytest.fixture
-def pair(tmp_path):
+def pair(tmp_path, monkeypatch):
+    monkeypatch.setattr(q, "BASELINE_CEILING", 1.0)
     c = db.connect(tmp_path / "pair.db")
     db.migrate(c)
     for n, skills in enumerate(PAIR_JOBS, start=1):

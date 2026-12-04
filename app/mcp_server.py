@@ -546,7 +546,9 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
           what every job asks for (Python), and is then ordered by pct.
         A skill listed by fewer than 5 of the selected jobs is left out, as too few to
         trust. So skills can be an empty list even when selected_count is above zero: the
-        sample is too small. Drop a filter or a skill to widen it.
+        sample is too small. Drop a filter or a skill to widen it. A skill in more than 75%
+        of all the filtered jobs is left out too: it is common everywhere, so it says
+        nothing about these jobs.
         - salary_n and median_salary_mid: as in skill_demand, over the count jobs (the
           selected jobs that list this skill): how many state a yearly US-dollar salary,
           and the median middle of their ranges; null when salary_n is below 5.

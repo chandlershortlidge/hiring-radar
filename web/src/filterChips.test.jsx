@@ -143,6 +143,17 @@ describe("the jobs card's header", () => {
     expect(html).toContain("Clear filters");
   });
 
+  it("puts the chips on a line of their own, not beside the job count (HIR-80)", () => {
+    const html = renderToStaticMarkup(<JobList filters={{ ...berlin, seniorities: ["junior"], skillIds: ["python"] }}
+      setFilters={() => {}} profile={null} taxonomy={{ python: "Python" }} defaults={DEFAULT} windows={WINDOWS} requirements={REQUIREMENTS} />);
+    const heading = html.match(/<div class="jobs-head"><div class="l">(.*?)<\/div><div class="jobs-chips">/s)[1];
+    expect(heading).toContain('id="jobs-title"');
+    expect(heading).not.toContain("chip-filter");
+    const row = html.match(/<div class="jobs-chips">(.*?)<\/div><div class="r">/s)[1];
+    expect(chipWords(row)).toEqual(["Junior", "Python"]);
+    expect(row).toContain("Clear filters");
+  });
+
   it("one skill chip alone is as it was: no Clear filters", () => {
     expect(head({ ...berlin, skillIds: ["python"] })).not.toContain("Clear filters");
   });

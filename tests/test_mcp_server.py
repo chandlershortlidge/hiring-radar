@@ -407,7 +407,8 @@ def test_skill_demand_is_empty_when_nothing_matches(server):
 
 # --- related_skills ----------------------------------------------------------------------
 # The test data has too few jobs for any skill to reach queries.MIN_CO_JOBS, so the tests
-# that need rows lower it to 1; the tool and the dashboard read the same constant.
+# that need rows lower it to 1, and lift queries.BASELINE_CEILING, which a handful of jobs
+# crosses easily; the tool and the dashboard read the same constants.
 
 def related(server, **args) -> dict:
     return call(server, "related_skills", **args).structured_content
@@ -416,6 +417,7 @@ def related(server, **args) -> dict:
 @pytest.fixture
 def every_row(monkeypatch):
     monkeypatch.setattr(q, "MIN_CO_JOBS", 1)
+    monkeypatch.setattr(q, "BASELINE_CEILING", 1.0)
 
 
 def test_related_skills_lists_what_the_jobs_with_a_skill_also_list(server, every_row):
