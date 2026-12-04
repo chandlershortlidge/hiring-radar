@@ -94,6 +94,9 @@ _WORD = r"[A-Z][\w&.'’-]*"
 _NAME = rf"(?P<name>{_WORD}(?:[ \t]+(?:&|and|of|{_WORD})){{0,4}})"
 _CUES = tuple(re.compile(p) for p in (
     rf"(?i:\bon behalf of|\bour client,?|\bclient:|\bemployer:|\bhiring company:|\bcompany:)\s+{_NAME}",
+    # A label glued to the field before it by the scrape ("Full-timeCompany: Market Muse",
+    # HIR-623): the same cue, after a lower-case letter instead of a word boundary.
+    rf"(?<=[a-z])(?:Company|Employer):\s+{_NAME}",
     rf"{_NAME}\s+(?i:is|are)\s+(?i:seeking|hiring|looking for|searching for|recruiting)\b",
     rf"{_NAME}\s+(?i:is)\s+(?i:a|an|the)\s",
     rf"(?i:\bjoin|\babout)\s+{_NAME}",
@@ -115,10 +118,13 @@ _OPENERS = frozenset(("today", "currently", "now", "here", "why", "at", "join", 
                       "this", "our", "your", "we", "and", "also", "role", "position"))
 _TOKEN = re.compile(r"[\w&]+")
 # A page's navigation glued onto the name by the scrape ("AboutContact", "CompanyMarket
-# Muse"): dropped from the front (HIR-623), but only when what is left is another
-# navigation word or still has two words, so CompanyCam, ContactOut, EmployerOne and
-# AboutYou keep their names.
+# Muse"): only a run of navigation words is dropped ("AboutContact" is no name at all);
+# anything else is kept whole (HIR-623), so CompanyCam, ContactOut, EmployerOne and
+# "AboutYou GmbH" keep their names. "CompanyMarket Muse" stays as read and loses the vote
+# to "Market Muse", which the glued "Company:" label gives the same posting.
 _GLUED_LABEL = re.compile(r"^(?:About|Contact|Company|Employer|Unternehmen)(?=[A-Z])")
+# The same navigation glued onto the end of a name ("Market MuseAbout the Company").
+_GLUED_TAIL = re.compile(r"(?<=[a-z])(?:About|Contact|Company|Employer|Unternehmen)$")
 _NAV_WORDS = frozenset(("about", "contact", "company", "employer", "unternehmen"))
 
 # Names a cue can catch that are never the employer (HIR-623): a place ("New York is
@@ -244,9 +250,11 @@ def _site_label(url: str | None) -> str | None:
 def _trim(name: str) -> str:
     while True:
         rest = _GLUED_LABEL.sub("", name, count=1)
-        if rest == name or not (rest.lower() in _NAV_WORDS or len(rest.split()) > 1):
+        if rest == name or rest.lower() not in _NAV_WORDS:
             break
         name = rest
+    if " " in name:     # a one-word name ending so ("FastCompany") is the name itself
+        name = _GLUED_TAIL.sub("", name)
     words = name.rstrip(".,'’").split()
     while len(words) > 1 and words[0].lower() in _OPENERS:
         words.pop(0)
