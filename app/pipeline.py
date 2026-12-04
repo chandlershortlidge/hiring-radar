@@ -57,7 +57,7 @@ import sqlite3
 import time
 from dataclasses import dataclass, field
 
-from app import langsmith_live, scope, targeted_reread
+from app import langsmith_live, scope, seniority, targeted_reread
 from app.extract import (
     DEFAULT_MODEL, EmptyExtractionError, Extraction, ExtractionError, build_request, extract,
     extraction_from_message, extraction_input, extractor_version, make_client)
@@ -464,6 +464,12 @@ def store_extraction(conn: sqlite3.Connection, job_id: int, ex: Extraction, mode
             "INSERT INTO proposed_skill (job_id, label, raw_text) VALUES (?,?,?)",
             [(job_id, p.label, p.raw_text) for p in ex.proposed if p.label.lower() not in rejected])
         sen, ger, deg, prod = ex.seniority, ex.german, ex.degree, ex.production
+        # One seniority rule after the reader (HIR-537, app/seniority.py): the title's level,
+        # a years range at its midpoint, "internal" is not "intern".
+        job = conn.execute("SELECT title, description_text FROM job WHERE id=?", (job_id,)).fetchone()
+        sen_level, sen_basis, sen_signal = seniority.settle(
+            job["title"] if job else None, sen.level, sen.basis, sen.signal,
+            job["description_text"] if job else None)
         conn.execute(
             # blank_extractions=0: the two blank reads that drop a posting must be two in a
             # row. A reading that worked proves the posting is readable, so the earlier blank
@@ -476,7 +482,7 @@ def store_extraction(conn: sqlite3.Connection, job_id: int, ex: Extraction, mode
             " german=?, german_basis=?, german_signal=?,"
             " degree=?, degree_requirement=?, degree_or_equivalent=?, degree_signal=?,"
             " production=?, production_basis=?, production_signal=? WHERE id=?",
-            (ex.extractor_version, ex.extractor_version, sen.level, sen.basis, sen.signal, ger.requirement, ger.basis, ger.signal,
+            (ex.extractor_version, ex.extractor_version, sen_level, sen_basis, sen_signal, ger.requirement, ger.basis, ger.signal,
              deg.level, deg.requirement, int(deg.or_equivalent), deg.signal,
              prod.requirement, prod.basis, prod.signal, job_id))
         # Same transaction as the answer itself: an extraction that is stored but not logged,
