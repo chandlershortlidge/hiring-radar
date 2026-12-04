@@ -5,4 +5,5 @@ same place, so that after one merges the other collides with main and the lead a
 to have it repaired. A last pull request deletes this file.
 
 ## Lines
+- Line from test pull request B.
 - Line from test pull request A.
