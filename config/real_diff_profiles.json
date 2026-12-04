@@ -1,0 +1,14 @@
+{
+  "LLM engineer (mid-level)": {
+    "skills": ["python", "llms", "rag", "langchain", "prompt-engineering", "fastapi", "docker", "aws", "vector-databases", "evaluation"],
+    "seniority": "mid", "german": false, "production": true, "degree": "master"
+  },
+  "ML engineer (senior)": {
+    "skills": ["python", "pytorch", "machine-learning", "deep-learning", "mlops", "kubernetes", "docker", "aws", "sql", "model-serving"],
+    "seniority": "senior", "german": false, "production": true, "degree": "master"
+  },
+  "data scientist (junior, speaks German)": {
+    "skills": ["python", "sql", "statistics", "machine-learning", "pandas", "scikit-learn", "data-visualization", "a-b-testing"],
+    "seniority": "junior", "german": true, "production": false, "degree": "bachelor"
+  }
+}
