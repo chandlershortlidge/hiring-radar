@@ -115,8 +115,11 @@ _OPENERS = frozenset(("today", "currently", "now", "here", "why", "at", "join", 
                       "this", "our", "your", "we", "and", "also", "role", "position"))
 _TOKEN = re.compile(r"[\w&]+")
 # A page's navigation glued onto the name by the scrape ("AboutContact", "CompanyMarket
-# Muse"): dropped from the front, as often as it repeats (HIR-623).
+# Muse"): dropped from the front (HIR-623), but only when what is left is another
+# navigation word or still has two words, so CompanyCam, ContactOut, EmployerOne and
+# AboutYou keep their names.
 _GLUED_LABEL = re.compile(r"^(?:About|Contact|Company|Employer|Unternehmen)(?=[A-Z])")
+_NAV_WORDS = frozenset(("about", "contact", "company", "employer", "unternehmen"))
 
 # Names a cue can catch that are never the employer (HIR-623): a place ("New York is
 # hiring" on a board's NYC roundup) and a skill ("LLMs is a plus", "Join Kubernetes…").
@@ -134,6 +137,7 @@ _VENDOR_SKILLS = frozenset(dedup.company_key(n) for n in (
     "Weaviate", "LangChain", "n8n", "Zapier", "Docker", "Tableau", "Dagster", "Prefect",
     "Cursor", "LiveKit", "Langfuse", "Weights & Biases", "Hugging Face", "CrewAI",
     "LlamaIndex", "Redis", "Elastic", "GitLab", "GitHub", "Pinecone", "Qdrant", "Chroma",
+    "Agno", "Make",
 ))
 _TAXONOMY = Path(__file__).resolve().parent.parent / "taxonomy" / "skills.json"
 
@@ -238,9 +242,11 @@ def _site_label(url: str | None) -> str | None:
 
 
 def _trim(name: str) -> str:
-    prev = None
-    while prev != name:
-        prev, name = name, _GLUED_LABEL.sub("", name)
+    while True:
+        rest = _GLUED_LABEL.sub("", name, count=1)
+        if rest == name or not (rest.lower() in _NAV_WORDS or len(rest.split()) > 1):
+            break
+        name = rest
     words = name.rstrip(".,'’").split()
     while len(words) > 1 and words[0].lower() in _OPENERS:
         words.pop(0)

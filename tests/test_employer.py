@@ -161,3 +161,9 @@ def test_one_feed_slug_gets_one_spelling():
     # HIR-623: "scaleai" became "Scale" on some jobs and "Scale AI" on others.
     assert employer.employer_of("scaleai", "Scale is the data engine for AI.") == "Scale AI"
     assert employer.employer_of("scaleai", "Scale AI builds data for frontier models.") == "Scale AI"
+
+
+@pytest.mark.parametrize("name", ["CompanyCam", "ContactOut", "EmployerOne", "AboutYou", "Agno", "Make"])
+def test_real_names_that_start_like_page_navigation_or_a_skill_are_kept(name):
+    # Second review of PR #399: only navigation glued in front of a longer name is dropped.
+    assert employer.employer_of("Jobot", f"{name} is hiring a Machine Learning Engineer.") == name
