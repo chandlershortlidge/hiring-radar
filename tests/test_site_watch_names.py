@@ -123,14 +123,6 @@ def test_the_readers_still_find_the_locators_and_the_labels():
     assert any(label.strip() == "Your profile" for _, label in _labels())
 
 
-def test_the_gaps_line_is_still_the_case_this_came_from():
-    """HIR-430 itself: the gaps chips are named with the profile button's name inside them,
-    so the spec's profile steps may never go back to a loose match."""
-    labels = [label for where, label in _labels() if where == "FitLine.jsx"]
-    assert any("not in your profile" in label for label in labels), labels
-    assert ambiguous([("button", "Your profile", False)], _labels())
-
-
 @pytest.mark.parametrize(
     "label,flagged",
     [

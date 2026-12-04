@@ -1,4 +1,4 @@
-import { COMPARE_MAX, FAMILIES, PLACES, familyLabel } from "./format.js";
+import { ALL_FAMILIES_LABEL, COMPARE_MAX, FAMILIES, PLACES, familyLabel } from "./format.js";
 import { X } from "./icons.jsx";
 import CityPicker from "./CityPicker.jsx";
 
@@ -30,8 +30,8 @@ export default function QueryBar({
     <>
       <label className="sr" htmlFor="qb-family">Job family</label>
       <select id="qb-family" className="qb-btn qb-sel" value={family || ""} onChange={(e) => onFamily(e.target.value || null)}>
-        <option value="">All AI &amp; data roles</option>
         {FAMILIES.map((f) => <option key={f} value={f}>{familyLabel(f)}</option>)}
+        <option value="">{ALL_FAMILIES_LABEL}</option>
       </select>
       <span className="qb-in">in</span>
     </>
@@ -40,6 +40,8 @@ export default function QueryBar({
   // The home page's search box (HIR-474; Chandler, 1 Dec): each picker under a short label
   // that reads as one sentence, "Find a job as [family] in [city]", with View jobs beside
   // them. The compare link is gone from here; a comparison starts from a city page.
+  // It keeps one shape whatever is picked (HIR-478): each picker is as wide as its longest
+  // choice and the row never wraps; on a phone it stacks into three full-width rows.
   if (landing && !compare) {
     return (
       <div className="qbar landing">
@@ -49,13 +51,13 @@ export default function QueryBar({
               <div className="qb-field">
                 <label className="qb-lbl" htmlFor="qb-family">Find a job as</label>
                 <select id="qb-family" className="qb-btn qb-sel" value={family || ""} onChange={(e) => onFamily(e.target.value || null)}>
-                  <option value="">All AI &amp; data roles</option>
                   {FAMILIES.map((f) => <option key={f} value={f}>{familyLabel(f)}</option>)}
+                  <option value="">{ALL_FAMILIES_LABEL}</option>
                 </select>
               </div>
               <div className="qb-field">
                 <span className="qb-lbl">in</span>
-                <CityPicker value={place} counts={counts} recent={recent} onPick={onPlace} onRequestCity={onRequestCity} />
+                <CityPicker value={place} counts={counts} recent={recent} onPick={onPlace} onRequestCity={onRequestCity} steady />
               </div>
             </div>
             <button type="button" className="qb-go" onClick={onViewJobs}>View jobs →</button>

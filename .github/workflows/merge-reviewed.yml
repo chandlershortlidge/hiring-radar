@@ -3,8 +3,10 @@ name: Merge reviewed
 # The fallback half of AGENTS.md "Who merges" (HIR-262). The reviewer agent merges a PR it
 # passed, but its `gh pr merge` runs inside a Claude Code session whose safety check has
 # refused it. So the reviewer also labels the PR `review-passed`, and this workflow merges
-# it — only when it is clean, carries no `needs-chandler`, and touches no rule file. The
-# conditions live in scripts/merge_reviewed.py.
+# it — only when it is clean, carries no `needs-chandler`, and is not one of the two path
+# stops (a change that deletes stored jobs, or one that changes how the score is measured;
+# HIR-610 — those it labels `needs-chandler` itself). The conditions live in
+# scripts/merge_reviewed.py.
 #
 # Since HIR-597 it also merges an undo PR (label `undo`, opened by the "Undo a merge" job)
 # with no reviewer, when the script has proved the PR is a byte-identical clean revert.
@@ -16,6 +18,10 @@ name: Merge reviewed
 #   undo PR arrives: everything the undo job does with the workflow token (open the PR,
 #   label it, start its checks) fires no event here — the drill of 3 Dec 2026 proved it —
 #   so that job waits for the checks and then starts this workflow itself.
+#
+# One switch stops it entirely (HIR-608): an open Linear issue titled exactly "AGENTS
+# PAUSED". The script asks Linear before deciding anything, with LINEAR_API_KEY below; no
+# answer means no merge, and the next event retries.
 #
 # All trigger types run the workflow file and the script from main, never from the PR's
 # branch, so a PR cannot change the conditions it is merged under. Nothing here checks out
@@ -62,6 +68,7 @@ jobs:
       - name: Merge if every condition holds
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }} # the pause switch (HIR-608)
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number || github.event.inputs.pr || github.event.workflow_run.pull_requests[0].number }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}

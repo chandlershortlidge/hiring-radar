@@ -68,14 +68,20 @@ async function openBusiestCity(page) {
   await expect(page.locator(".hero .picker .qb-btn").first()).toBeVisible();
   await page.getByRole("button", { name: "View jobs →" }).click();
   await expect(page).not.toHaveURL(/\/$/);
-  await expectChartAndJobs(page);
+  await expectJobs(page);
 }
 
-async function expectChartAndJobs(page) {
-  await expect(page.locator("section.chart")).toBeVisible(); // its visible heading went in HIR-477
-  await expect(page.locator(".chart .bars")).toBeVisible();
-  await expect(page.locator(".chart .bars-head")).toBeVisible(); // drawn only when there are jobs
+// A city page opens on its jobs; the chart is on the Market tab (HIR-605).
+async function expectJobs(page) {
+  await expect(page.locator(".tabs a[aria-current=page]")).toHaveText("Jobs");
+  await expect(page.locator(".strip")).toBeVisible();
   await expect(page.locator(".jobs .row").first()).toBeVisible();
+}
+
+async function openMarket(page) {
+  await page.locator(".tabs").getByRole("link", { name: "Market", exact: true }).click();
+  await expect(page).toHaveURL(/\/market$/);
+  await expect(page.locator(".chart .bars-head")).toBeVisible(); // drawn only when there are jobs
 }
 
 test("home loads; pick a city and a job type; chart and job list have data", async ({ page, problems }) => {
@@ -104,17 +110,30 @@ test("home loads; pick a city and a job type; chart and job list have data", asy
   const slug = new URL(page.url()).pathname.split("/")[1];
   await expect(page.locator(".card.jobs")).toBeInViewport();
 
-  // On the city page the family picker is a move: back to every role, the address and the
-  // chart follow, and the chart and job list have data.
+  // On the city page the family picker is a move: back to every role, the address
+  // follows, and the strip, the job list and the Market chart have data.
   const wait = page.waitForResponse((r) => r.url().includes("/api/skills") && !r.url().includes("family="));
   await page.locator("#qb-family").selectOption("");
   expect((await wait).status()).toBe(200);
   await expect(page).toHaveURL(new RegExp(`/${slug}$`));
-  await expectChartAndJobs(page);
+  await expectJobs(page);
+  await openMarket(page);
+});
+
+test("the Market tab: select two bars, then show their jobs", async ({ page, problems }) => {
+  await openBusiestCity(page);
+  await openMarket(page);
+  await page.locator(".chart .bar-row").nth(0).click();
+  await page.locator(".chart .bar-row").nth(1).click();
+  await expect(page.locator(".sel-band .chip-filter")).toHaveCount(2);
+  await page.locator(".sel-band .sel-go").click();
+  await expect(page).not.toHaveURL(/\/market$/);
+  await expect(page.locator(".strip .chip-filter")).toHaveCount(2);
 });
 
 test("each filter reaches the server and the page redraws", async ({ page, problems }) => {
   await openBusiestCity(page);
+  await openMarket(page);
   const filters = [
     // The filters are a row of pills (HIR-285). "Required only" is on by default, so a
     // click turns it off; seniority is a small menu, closed again with Escape so it does
@@ -155,6 +174,19 @@ test.describe("desktop width only", () => {
     const pick = await page.locator(".hero .picker .qb-btn").first().boundingBox();
     const go = await page.locator(".qb-go").boundingBox();
     expect(Math.abs((pick.y + pick.height) - (go.y + go.height))).toBeLessThanOrEqual(2);
+  });
+
+  // HIR-478: "Forward Deployed Engineer" once pushed View jobs onto a second row. Every job
+  // family leaves the box, and View jobs, exactly where they were.
+  test("the home search box keeps one shape whatever family is picked", async ({ page, problems }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/");
+    const shape = async () => JSON.stringify([await page.locator(".qbar.landing .qb").boundingBox(), await page.locator(".qb-go").boundingBox()]);
+    const first = await shape();
+    for (const f of await page.locator("#qb-family option").evaluateAll((os) => os.map((o) => o.value))) {
+      await page.locator("#qb-family").selectOption(f);
+      expect(await shape(), `family ${f || "all"}`).toBe(first);
+    }
   });
 });
 
@@ -200,7 +232,12 @@ test("the profile drawer opens, a skill can be added, fit numbers show", async (
   const drawer = page.getByRole("dialog");
   await expect(drawer).toBeVisible();
   // The most-asked-for skill is first; with it, most jobs in the busiest city get a score.
+  // The chips draw before the market's counts arrive, in the skill list's own order, and a
+  // chip shows its count only once they have (HIR-616). Clicking before that picked a rare
+  // skill no job on the first page asks for, and since HIR-604 a row covering none of its
+  // required skills shows no match pill, so the step failed on a working site.
   const skill = drawer.locator(".pchips .pchip").first();
+  await expect(skill.locator("small")).toBeVisible();
   await skill.click();
   await expect(skill).toHaveAttribute("aria-pressed", "true");
   await drawer.getByRole("button", { name: "Save", exact: true }).click();

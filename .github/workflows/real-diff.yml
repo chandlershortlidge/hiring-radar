@@ -1,0 +1,160 @@
+name: Real postings diff
+
+# What a pull request changes on real postings, as one plain-words PR comment (HIR-365).
+#
+# How: check out main and the branch, fetch the open jobs from the LIVE site (GET only),
+# run both versions' rules on them, and, when the extractor or the skill list changed,
+# have both versions read the same fixed sample of postings. scripts/real_diff.py does the
+# comparing and the wording; this file only wires it up. The full per-posting list, the
+# fixed sample and main's cached reading live in the `pr-evidence` branch under real-diff/.
+#
+# Does NOT: run for a PR that touches none of the files below, replace the eval gate, or
+# block a merge: it is not a required check and the job is continue-on-error.
+#
+# Needs SITE_LOGIN ("user:password", the site's login) and, for the model part,
+# ANTHROPIC_API_KEY. Without SITE_LOGIN the job says so in its log and posts nothing;
+# without the key the comment says the model part was skipped.
+
+on:
+  pull_request:
+    paths:
+      - "app/extract.py"
+      - "taxonomy/skills.json"
+      - "app/ingest.py"
+      - "app/scope.py"
+      - "app/fit.py"
+      - "web/src/profile.js"
+      - "scripts/real_diff.py"
+      - "scripts/real_diff_side.py"
+      - "config/real_diff_profiles.json"
+      - ".github/workflows/real-diff.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-diff-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  SITE: https://hiringradar.app
+
+jobs:
+  diff:
+    name: What changes on real postings
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    permissions:
+      contents: write        # the full list, the sample and the cache go to pr-evidence
+      pull-requests: write   # the comment
+      actions: read          # see whether the robot visitor is on the live site
+    steps:
+      - name: Check the site login is set
+        id: login
+        env:
+          SITE_LOGIN: ${{ secrets.SITE_LOGIN }}
+        run: |
+          if [ -z "$SITE_LOGIN" ]; then
+            echo "::warning::SITE_LOGIN secret is not set; no comparison (the live site needs its login)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.login.outputs.ok == 'true'
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+      - uses: actions/checkout@v4
+        if: steps.login.outputs.ok == 'true'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: astral-sh/setup-uv@v6
+        if: steps.login.outputs.ok == 'true'
+        with:
+          python-version: "3.13"
+      - if: steps.login.outputs.ok == 'true'
+        working-directory: head
+        run: uv sync --frozen
+
+      - name: Collect the PR's changed files
+        if: steps.login.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/$REPO/pulls/$PR/files" --paginate --jq \
+            '.[] | "\(.status)\t\(.filename)", (select(.previous_filename) | "renamed-from\t\(.previous_filename)")' \
+            > changes.txt
+
+      - name: Wait for the robot visitor to leave the live site
+        if: steps.login.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 head/scripts/wait_for_quiet_site.py --repo "${{ github.repository }}" --for robot
+
+      - name: Fetch the stored sample and cache
+        if: steps.login.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          url="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          if ! git clone -q --depth 1 --branch pr-evidence "$url" store 2>/dev/null; then
+            git init -q store && git -C store checkout -q --orphan pr-evidence
+            git -C store remote add origin "$url"
+          fi
+
+      - name: Compare main and this branch on real postings
+        if: steps.login.outputs.ok == 'true'
+        env:
+          SITE_LOGIN: ${{ secrets.SITE_LOGIN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          link="https://github.com/$REPO/blob/pr-evidence/real-diff/pr-$PR/${SHA:0:7}/changes.md"
+          uv run --project head python head/scripts/real_diff.py --changes changes.txt \
+            --base base --head head --store store/real-diff --out out \
+            --link "$link" --sha "$SHA" --site "$SITE"
+
+      - name: Save the full list, the sample and the cache to pr-evidence
+        if: steps.login.outputs.ok == 'true' && hashFiles('out/comment.md') != ''
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          cd store
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          rm -rf "real-diff/pr-$PR" && mkdir -p "real-diff/pr-$PR/${SHA:0:7}"
+          cp ../out/changes.md ../out/summary.json "real-diff/pr-$PR/${SHA:0:7}/"
+          git add -A && git commit -qm "PR #$PR real-postings diff at ${SHA:0:7}" || exit 0
+          # Two PRs can publish at once; rebase onto the other's push and retry.
+          for i in 1 2 3 4 5; do
+            git push -q origin pr-evidence && exit 0
+            git pull -q --rebase --depth 1 origin pr-evidence || true
+            sleep $((i * 2))
+          done
+          exit 1
+
+      - name: Write or update the PR comment
+        if: steps.login.outputs.ok == 'true' && hashFiles('out/comment.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+                 --jq '[.[] | select(.body | startswith("<!-- real-diff -->"))][0].id // empty' | head -n1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@out/comment.md > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@out/comment.md > /dev/null
+          fi

@@ -5,7 +5,10 @@ invisible characters and doubled spaces; learn4good's damage ("Junior) Machine L
 Engineer; m/w/d" becomes "(Junior) Machine Learning Engineer (m/w/d)"); an aggregator's
 "arbeitnow <Company>" wedge; a leading "#15056"; and trailing pieces after "·", "|", " - ",
 "–" or "—" (or in a closing bracket) that are only a place, a work mode, a salary, a board's
-own words ("View role", "Jobs at", "6 hours ago") or a requisition id. A salary anywhere in
+own words ("View role", "Jobs at", "6 hours ago"), a requisition id (even one glued to a work
+mode, "HybridJob ID: 5566") or the stored employer's own name ("- CADFEM Germany GmbH"). A
+trailing ", <place>" goes when it names a place ("AI/ML Engineer, Berlin"), and so does a
+closing "at <Company> <City>, <State>" (HIR-592). A salary anywhere in
 the title ends it: "AI Engineer Adobe $120.7k - $228.6k/year - San Jose" keeps
 "AI Engineer Adobe". An unclosed "(" at the end is closed.
 
@@ -18,8 +21,9 @@ invisible characters and spacing are tidied.
 
 Does NOT: drop a piece it cannot name ("AI Engineer - NLP" keeps its subtitle), touch the
 first piece of a title, drop a leading work mode ("Hybrid Senior ML Engineer": "Hybrid
-Cloud Engineer" is a real title), split a company name off the end ("Machine Learning
-Engineer IMC Trading" stays), or call a model.
+Cloud Engineer" is a real title), split a company name off the end with no separator
+("Machine Learning Engineer IMC Trading" stays), drop a comma subtitle that is not a place
+("Research Scientist, Post-Training"), or call a model.
 
 Invariants: pure; idempotent (cleaning a clean title changes nothing); never returns an
 empty title for a non-empty one.
@@ -33,7 +37,9 @@ _INVISIBLE = re.compile("[​‌‍⁠﻿­]")
 _ODD_SPACE = re.compile("[    　]")
 
 # The gender marker German postings carry: m/w/d, w/m/d, m/f/d, m/f/x, d/f/m, …
-_GENDER = r"(?:[mwfdx]\s*/\s*[mwfdx](?:\s*/\s*[mwfdx])?|all genders?)"
+# "div" and "gn" (geschlechtsneutral) are spellings learn4good passes on too (HIR-592).
+_G = r"(?:div|[mwfdx])"
+_GENDER = r"(?:" + _G + r"\s*/\s*" + _G + r"(?:\s*/\s*" + _G + r")?|all genders?|gn)"
 # learn4good writes it after ";" and loses the "(" of a leading "(Junior)"; what follows the
 # marker in that shape is the board's category list or a work mode, never the title.
 _SEMI_GENDER = re.compile(r"\s*;\s*\(?(" + _GENDER + r")\)?(?![\w/]).*$", re.I)
@@ -41,7 +47,11 @@ _LOST_OPEN = re.compile(r"^([^()]{1,40})\)")
 
 _ARBEITNOW = re.compile(r"\s+arbeitnow\b.*$", re.I)
 _LEADING_NUMBER = re.compile(r"^#\d+\s+")
-_JOB_ID = re.compile(r"\s*[-|·,]?\s*\b(?:job|req(?:uisition)?|ref(?:erence)?)\s*(?:id|no\.?|number|#)\s*[:#]?\s*\S+.*$", re.I)
+# A requisition id, and everything after it. The board's label row can glue a work mode to it
+# ("HybridJob ID: 5566", HIR-592): that mode goes with the id.
+_JOB_ID = re.compile(
+    r"\s*[-|·,]?\s*(?:\b(?:remote|hybrid|on-?site)(?=(?:job|req|ref))|\b)"
+    r"(?:job|req(?:uisition)?|ref(?:erence)?)\s*(?:id|no\.?|number|#)\s*[:#]?\s*\S+.*$", re.I)
 _TRAILING_ID = re.compile(r"\s+[A-Z]{0,4}-?\d{5,}$")
 
 _MONEY = re.compile(
@@ -91,6 +101,36 @@ _STATE_CODES = re.compile(
     r"(?<![\w.])(?-i:CA|NY|WA|MA|TX|IL|CO|NJ|GA|NC|VA|PA|FL|UT|AZ|MN|MI|OH|DC|MD|CT)(?!\w)")
 
 
+# Legal-form endings a company name may or may not carry: "CADFEM Germany GmbH" and
+# "CADFEM" name the same employer.
+_LEGAL = re.compile(
+    r"\b(?:gmbh|ag|se|kg|ug|mbh|co|llc|inc|ltd|limited|plc|bv|b\.v|nv|sa|sas|sarl|srl|spa|ab|as|oy|"
+    r"corp|corporation|company|group|holding|holdings)\b\.?", re.I)
+
+
+def _company_words(name: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", _LEGAL.sub(" ", name)).lower().split())
+
+
+def _is_company(piece: str, company: str | None) -> bool:
+    """The piece is the stored employer's name, give or take its legal form and a place
+    ("CADFEM Germany GmbH" for CADFEM, HIR-592)."""
+    if not company:
+        return False
+    want, got = _company_words(company), _company_words(piece)
+    if not want or not got:
+        return False
+    if got == want:
+        return True
+    return got.startswith(want + " ") and _is_place_or_mode(got[len(want):])
+
+
+# "at <Company> <City>, <State>" at the end (HIR-592): what follows the last " at " is an
+# employer and its place, never the job. Only when it ends in "<Place>, <State or place>",
+# so "Head of AI at Scale" keeps its words.
+_AT_PLACE = re.compile(r"\s+at\s+((?:(?!\sat\s).)+?)\s*,\s*([^,]+)$")
+
+
 def _tidy_spaces(title: str) -> str:
     return " ".join(_ODD_SPACE.sub(" ", _INVISIBLE.sub("", title)).split())
 
@@ -112,8 +152,23 @@ def _is_junk(piece: str, keep_places: bool) -> bool:
     return not keep_places and _is_place_or_mode(piece)
 
 
-def _strip_tail(title: str, keep_places: bool) -> str:
+def _ends_in_place(piece: str) -> bool:
+    """A comma piece that is a place and nothing else: it names one, and the rest is work
+    mode words. "Post-Training" and "Machine Learning" are not."""
+    named = _PLACE_NAMES.search(piece) or _STATE_CODES.search(piece) \
+        or geo._TITLE_NON_EU_COUNTRY.search(piece)
+    return bool(named) and _is_place_or_mode(piece)
+
+
+def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> str:
     while True:
+        at = _AT_PLACE.search(title)
+        # The word before the comma is the city, the piece after it a state or country:
+        # "at Services LLC Seattle, WA".
+        if at and at.start() > 0 and not keep_places and _ends_in_place(at[2]) \
+                and any(_ends_in_place(" ".join(at[1].split()[-k:])) for k in (1, 2, 3)):
+            title = title[:at.start()].rstrip()
+            continue
         paren = re.search(r"\s*\(([^()]*)\)\s*$", title)
         if paren and paren.start() > 0 and not re.fullmatch(_GENDER, paren[1].strip(), re.I) \
                 and _is_junk(paren[1], keep_places):
@@ -123,30 +178,38 @@ def _strip_tail(title: str, keep_places: bool) -> str:
         for m in _SEPARATOR.finditer(title):
             if m.start() > 0:
                 last = m
-        if last is not None and _is_junk(title[last.end():], keep_places):
+        if last is not None and (_is_junk(title[last.end():], keep_places)
+                                 or _is_company(title[last.end():], company)):
             title = title[:last.start()].rstrip()
+            continue
+        # A trailing ", <place>" (HIR-592). Commas also start real subtitles
+        # ("Research Scientist, Post-Training"), so only a named place goes.
+        comma = re.search(r",\s*([^,]+)$", title)
+        if comma and comma.start() > 0 and not keep_places and _ends_in_place(comma[1]):
+            title = title[:comma.start()].rstrip()
             continue
         return title
 
 
-def clean_title(title: str | None, keep_places: bool = False) -> str | None:
+def clean_title(title: str | None, keep_places: bool = False, company: str | None = None) -> str | None:
     """The job title without the scraped junk around it. Pure; see the module docstring.
 
     keep_places keeps trailing places and work modes; everything else is still removed.
     One pass can uncover more junk (a closed bracket that turns out empty), so the passes
-    repeat until nothing changes."""
+    repeat until nothing changes. company, the stored employer, lets a trailing " - <that
+    company>" go."""
     if not title:
         return title
     t = _tidy_spaces(title)
     for _ in range(5):
-        once = _clean_once(t, keep_places)
+        once = _clean_once(t, keep_places, company)
         if once == t:
             break
         t = once
     return t
 
 
-def _clean_once(original: str, keep_places: bool) -> str:
+def _clean_once(original: str, keep_places: bool, company: str | None = None) -> str:
     t = original
     m = _SEMI_GENDER.search(t)
     if m:
@@ -159,7 +222,7 @@ def _clean_once(original: str, keep_places: bool) -> str:
     if money and money.start() > 0:
         t = t[:money.start()]
     t = t.strip(" -–—|·,;:/")
-    t = _strip_tail(t, keep_places)
+    t = _strip_tail(t, keep_places, company)
     t = _TRAILING_ID.sub("", t)
     t = t.strip(" -–—|·,;:/")
     if t.count("(") > t.count(")"):
@@ -174,13 +237,14 @@ def _placed(location_raw: str | None, title: str | None, text: str | None) -> tu
             geo.title_restricts_to_non_eu(title), geo.text_ties_to_non_eu(title, text))
 
 
-def stored_title(location_raw: str | None, title: str | None, text: str | None) -> str | None:
+def stored_title(location_raw: str | None, title: str | None, text: str | None,
+                 company: str | None = None) -> str | None:
     """The title to store for a posting: `clean_title`, unless that would change where the
     place rules put the posting; then the least tidying that does not."""
     if not title:
         return title
     before = _placed(location_raw, title, text)
-    for candidate in (clean_title(title), clean_title(title, keep_places=True)):
+    for candidate in (clean_title(title, company=company), clean_title(title, keep_places=True, company=company)):
         if candidate == title or _placed(location_raw, candidate, text) == before:
             return candidate
     return _tidy_spaces(title)

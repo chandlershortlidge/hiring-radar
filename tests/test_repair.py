@@ -274,8 +274,13 @@ def test_open_copies_under_other_names_fold_into_the_oldest(conn):
     conn.commit()
 
     assert [(l.keep, l.drop) for l in lines] == [(aws, sarl), (aws, board)]
-    assert {r["id"] for r in conn.execute("SELECT id FROM job")} == {aws, other}
+    # Retired, not deleted (HIR-591): every row is still stored, the copies marked.
+    assert {r["id"] for r in conn.execute("SELECT id FROM job")} == {aws, sarl, board, other}
+    marks = {r["id"]: r["duplicate_of"] for r in conn.execute("SELECT id, duplicate_of FROM job")}
+    assert marks == {aws: None, sarl: aws, board: aws, other: None}
     assert conn.execute("SELECT count(*) FROM job_source WHERE job_id=?", (aws,)).fetchone()[0] == 3
+    assert conn.execute("SELECT count(*) FROM job_source WHERE job_id IN (?,?)",
+                        (sarl, board)).fetchone()[0] == 0
     assert conn.execute("SELECT count(*) FROM skill_mention").fetchone()[0] == 0   # kept row's reading only
     assert f"merged into #{aws}" in lines[0].line()
 
@@ -293,6 +298,8 @@ def test_merge_duplicates_dry_run_changes_nothing(conn):
     assert len(merge_open_duplicates(conn, NOW)) == 1
     conn.rollback()
     assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 2
+    assert conn.execute("SELECT count(*) FROM job WHERE duplicate_of IS NOT NULL").fetchone()[0] == 0
+    assert [r[0] for r in conn.execute("SELECT count(*) FROM job_source GROUP BY job_id")] == [1, 1]
 
 
 def test_running_the_merge_twice_finds_nothing_the_second_time(conn):
@@ -301,3 +308,60 @@ def test_running_the_merge_twice_finds_nothing_the_second_time(conn):
     assert len(merge_open_duplicates(conn, NOW)) == 1
     conn.commit()
     assert merge_open_duplicates(conn, NOW) == []
+
+
+# --- a retired copy shows nowhere and is matched by nothing (HIR-591) --------------------
+
+def retire_a_copy(conn, copy_text=LONG):
+    """Two open copies of one role under two names, folded: (kept, retired)."""
+    kept = add_job(conn, "Alexander Thamm", "AI Engineer", "2026-11-20T10:00:00Z")
+    copy = add_job(conn, "alexanderthamm", "AI Engineer", "2026-11-21T10:00:00Z", text=copy_text)
+    conn.execute("UPDATE job SET extracted_version='v1', family='ai-engineer' WHERE id IN (?,?)",
+                 (kept, copy))
+    conn.commit()
+    return kept, copy
+
+
+def test_a_retired_copy_is_in_no_count_no_list_and_not_public(conn):
+    from app import queries as q
+    kept, copy = retire_a_copy(conn)
+    before = q.stats(conn, NOW, 0)
+    windows = ("all", "30d", "open")
+    listed = {w: {j["id"] for j in q.list_jobs(conn, q.Filters(window=w), NOW, limit=50)["jobs"]}
+              for w in windows}
+    assert all(copy in ids for ids in listed.values()) and q.is_public(conn, copy)
+
+    merge_open_duplicates(conn, NOW)
+    conn.commit()
+
+    after = q.stats(conn, NOW, 0)
+    assert (after["jobs"], after["open"]) == (before["jobs"] - 1, before["open"] - 1)
+    for w in windows:
+        ids = {j["id"] for j in q.list_jobs(conn, q.Filters(window=w), NOW, limit=50)["jobs"]}
+        assert copy not in ids and ids == listed[w] - {copy}
+    assert not q.is_public(conn, copy) and q.is_public(conn, kept)
+
+
+def test_a_retired_copy_is_not_re_read_after_a_version_bump(conn):
+    from app.pipeline import pending_jobs
+    kept, copy = retire_a_copy(conn)
+    assert {r["id"] for r in pending_jobs(conn, "v2", now=NOW)} == {kept, copy}
+    merge_open_duplicates(conn, NOW)
+    conn.commit()
+    assert {r["id"] for r in pending_jobs(conn, "v2", now=NOW)} == {kept}
+
+
+def test_a_new_posting_of_a_retired_copy_lands_on_the_kept_job(conn):
+    from app.ingest import ingest_one
+    from app.sources import Posting
+    # The copy's text differs from the kept job's by one closing line, and the new posting is
+    # word for word the copy: compared with both rows, the retired copy would be the closer
+    # match, so only skipping retired rows sends it to the kept job.
+    copy_text = LONG + " Apply by the end of the month through our careers page."
+    kept, copy = retire_a_copy(conn, copy_text)
+    assert [(l.keep, l.drop) for l in merge_open_duplicates(conn, NOW)] == [(kept, copy)]
+    conn.commit()
+    out = ingest_one(conn, Posting("paste", "", "", "alexanderthamm", "AI Engineer", None, copy_text),
+                     when=NOW, require_city=False)
+    assert out.job_id == kept
+    assert conn.execute("SELECT count(*) FROM job_source WHERE job_id=?", (copy,)).fetchone()[0] == 0

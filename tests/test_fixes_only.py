@@ -164,7 +164,8 @@ def test_the_merger_refuses_a_reviewed_pull_request_that_is_not_a_fix_while_the_
 def test_the_fix_label_alone_merges_nothing():
     assert mr.decide(pr(["fix"]), ["app/x.py"], fixes_only=True)[0] is False
     assert mr.decide(pr(["review-passed", "fix", "needs-chandler"]), ["app/x.py"], fixes_only=True)[0] is False
-    assert mr.decide(pr(["review-passed", "fix"]), ["AGENTS.md"], fixes_only=True)[0] is False
+    files = ["evals/LABELING.md"]  # a path stop (HIR-610) is still a no, fix or not
+    assert mr.decide(pr(["review-passed", "fix"]), files, fixes_only=True, stops=mr.path_stops(files, {}))[0] is False
 
 
 def test_the_merger_run_leaves_a_feature_open_and_does_not_wait_on_its_checks(monkeypatch):
@@ -172,7 +173,7 @@ def test_the_merger_run_leaves_a_feature_open_and_does_not_wait_on_its_checks(mo
 
     def gh(*args):
         if args[0] == "api" and args[1].endswith("/files"):
-            return "app/x.py"
+            return json.dumps({"filename": "app/x.py", "patch": " x"})
         if args[0] == "api":
             return json.dumps(pr(["review-passed"], mergeable_state="unstable"))
         acts.append(args)
@@ -180,5 +181,6 @@ def test_the_merger_run_leaves_a_feature_open_and_does_not_wait_on_its_checks(mo
 
     monkeypatch.setattr(mr, "_gh", gh)
     monkeypatch.setattr(mr, "_fixes_only_now", lambda: True)
+    monkeypatch.setattr(mr, "_pause_state", lambda: (False, None))  # the switch is off (HIR-608)
     assert mr.run("o/r", 7, sleep=slept.append) is False
     assert acts == [] and slept == []

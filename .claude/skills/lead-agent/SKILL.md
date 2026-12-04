@@ -83,13 +83,20 @@ step 3 starts a fresh reviewer on each as usual.
 0. Say which agent you are (HIR-483): `export HR_AGENT=lead-agent/$(date +%F-%H%M)` before
    any git command, so every commit this run makes carries that name. Workers and
    reviewers you start set their own (`worker/HIR-n`, `reviewer/PR-<n>`).
-1. The Linear tools answer (`list_issues` on team Hiring-radar). If not, stop: say "Linear
+1. **Are the agents paused?** (HIR-608, AGENTS.md "Pausing the agents".) `list_issues` on
+   team Hiring-radar for an open issue titled exactly **AGENTS PAUSED** (any state but
+   Done or Cancelled). If one exists, the run's whole output is "Agents are paused
+   (AGENTS PAUSED is open); nothing started": write that one line as this run's comment
+   on the **Lead agent log** issue (step 0.4 below, create the log issue if missing) and
+   stop. Start nothing, label nothing, review nothing. Chandler closes the issue to
+   resume. If the Linear tools do not answer at all, that is the next line's case.
+2. The Linear tools answer (`list_issues` on team Hiring-radar). If not, stop: say "Linear
    not reachable" as the run's whole output and do nothing else. A run that cannot read
    the tickets must not guess at them.
-2. `gh api user --jq .login` answers and `git status` is clean on `main` at `origin/main`.
+3. `gh api user --jq .login` answers and `git status` is clean on `main` at `origin/main`.
    (Not `gh auth status`: in a cloud run it reports a bad token while `gh api` works. For
    the same reason every pull-request command below is `gh api`, never `gh pr …`, HIR-151.)
-3. Find the open Linear issue titled exactly **Lead agent log**. If there is none, create
+4. Find the open Linear issue titled exactly **Lead agent log**. If there is none, create
    it: team Hiring-radar, the roadmap project, state Todo, label `attended` (so no
    agent picks it), description "One comment per run of the lead agent (HIR-266,
    HIR-280). The Monday summary reads it." Read its comments (`list_comments`); they are
@@ -135,8 +142,10 @@ step 3 starts a fresh reviewer on each as usual.
   only the recommendations that still need his yes (a spend above his limit): every
   other one is decided for him in step 2a, not counted. The kind is the heading of
   the comment that put the question to him, **To think about** or **To approve**. A pull
-  request that waits only because it changes the agents' own rules is to approve; one
-  that waits on an eval result over a stop line is to think about. A waiting question
+  request that is one of the two path stops (it deletes stored jobs, or changes how the
+  score is measured; AGENTS.md "What Chandler is asked") is to approve for the first and
+  to think about for the second; a pull request that changes the agents' own rules does
+  not wait for him at all since HIR-610. A waiting question
   that names no kind goes to the `senior` agent, which says the kind and writes it in
   that kind's form: post its reply on the ticket under that heading, with no @mention
   (he reads it on Monday). You never choose the kind yourself. Not counted: tickets labelled `hands-on`; an `attended`
@@ -231,8 +240,9 @@ When in doubt, it is not an answer.
    → set the ticket to Canceled when he dropped it, Done otherwise.
 
 You write no rule down yourself and you merge nothing: an entry in the decisions log
-merges after review like any change; an answer that changes the agents' own rules or the
-labelling guide still waits for his merge (AGENTS.md "The rules gate"). If the ticket has
+merges after review like any change, and so does an answer that changes the agents' own
+rules (AGENTS.md "The rules gate", HIR-610); one that changes the labelling guide or
+deletes stored jobs is still his merge (the two path stops). If the ticket has
 an open pull request labelled `needs-chandler`, leave the label; its worker moves the
 question out of "Needs Chandler" and a fresh reviewer decides.
 
@@ -302,11 +312,12 @@ change for 12 hours; anything younger belongs to a run that may still be alive.
   which is why you may. Post the reviewer's `Linear comment:` line on the ticket. This is
   the one case where you start a reviewer on a pull request labelled `needs-chandler`:
   you still never change that label yourself; the reviewer removes it if the work passes.
-  Does not apply to a pull request that changes the agents' own rules (below). List it
-  under "Unstuck".
+  List it under "Unstuck".
 - **`needs-chandler`**, any other → leave it. List it under "Needs you".
-- **A pull request that changes the agents' own rules** (AGENTS.md "The rules gate") →
-  leave it, whatever its labels. List it under "Needs you".
+- **A pull request that changes the agents' own rules** (label `rule-change`, AGENTS.md
+  "The rules gate") → treat it like any other pull request since HIR-610: it is reviewed,
+  sent back, repaired and merged by the same rules, and the same-day alert tells Chandler
+  once it is in. It is never listed under "Needs you" for that alone.
 - **`mergeable_state` is `dirty`: it collides with main** (HIR-305) → whatever its
   labels, stuck or not, it goes into step 4's `collided` list, and the script says
   whether it is repaired in this run (step 5 runs the repair). This comes on top of the
@@ -351,9 +362,9 @@ in the shape `scripts/lead_pick.py` documents. At the top level:
   filed), `asked` (the date of the first Monday **Decisions waiting for you** comment
   that listed the ticket; leave it out when none has) and `needs_him` (true only for a
   spend above his limit, or a ticket the senior agent has already said is his, step 2a).
-  `"yours"` also covers what only he can do: a merge the rules gate or the labelling
-  guide needs from him, an account or payment setting, work by hand on his Mac or the
-  server. Hand over all of them, answered ones too: the script leaves those out, you do
+  `"yours"` also covers what only he can do: a merge one of the two path stops needs
+  from him (a pull request that deletes stored jobs or changes how the score is
+  measured), an account or payment setting, work by hand on his Mac or the server. Hand over all of them, answered ones too: the script leaves those out, you do
   not. Never pass an empty list you did not gather. The script answers with
   `monday_decisions`, whose `decide` step 2a acts on every run; the comment itself is
   written on Mondays only (step 7).
@@ -364,7 +375,8 @@ in the shape `scripts/lead_pick.py` documents. At the top level:
   must not be read as "nothing collides". Each as `pr` (its number), `ticket` (the
   ticket of its branch, `null` when the branch names none), `labels` (the ticket's),
   `pr_labels` (the pull request's), `rules` (true when it changes the agents' own rules,
-  AGENTS.md "The rules gate") and `live`: true when its last push is less than an hour
+  AGENTS.md "The rules gate"; since HIR-610 a fact for the log, not a reason to wait)
+  and `live`: true when its last push is less than an hour
   old, or an earlier run's log still lists its ticket or its repair as `running`. In
   doubt, true: the next run looks again.
 - `sent_back`: every run, the open pull requests labelled `sent-back` and not

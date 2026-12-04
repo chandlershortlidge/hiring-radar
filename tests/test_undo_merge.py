@@ -105,8 +105,29 @@ def test_wait_for_checks_gives_up_at_the_limit():
     assert slept == [30, 30, 30]
 
 
-def test_undo_job_starts_rules_gate_and_merger():
+def test_undo_job_uses_chandlers_token_and_starts_the_merger():
     script = (ROOT / "scripts" / "undo_merge.py").read_text()
-    assert '"rules-gate.yml"' in script and '"merge-reviewed.yml"' in script
-    gate = (ROOT / ".github" / "workflows" / "rules-gate.yml").read_text()
-    assert "workflow_dispatch:" in gate and "inputs.pr" in gate
+    assert '"merge-reviewed.yml"' in script
+    workflow = (ROOT / ".github" / "workflows" / "undo-merge.yml").read_text()
+    assert workflow.count("secrets.UNDO_PR_TOKEN") >= 3  # the check, the checkout, the step
+    assert "secrets.GITHUB_TOKEN" not in workflow
+
+
+def test_bot_email_is_the_real_github_actions_account():
+    # 41898282 is github-actions[bot]'s user id; any other number makes the commit unattributed
+    # and the ruleset blocks the undo PR (drill of 3 Dec 2026).
+    assert um.BOT_EMAIL == "41898282+github-actions[bot]@users.noreply.github.com"
+
+
+def test_watch_pr_reports_merged_behind_or_the_settled_state():
+    assert um.watch_pr(lambda: {"merged": True}, sleep=lambda s: None) == "merged"
+    assert um.watch_pr(lambda: {"merged": False, "mergeable_state": "behind"}, sleep=lambda s: None) == "behind"
+    slept = []
+    assert um.watch_pr(lambda: {"merged": False, "mergeable_state": "blocked"},
+                       sleep=slept.append, limit=40, poll=20) == "blocked"
+    assert slept == [20, 20]
+
+
+def test_undo_job_redoes_the_revert_when_main_moved():
+    script = (ROOT / "scripts" / "undo_merge.py").read_text()
+    assert "fell behind main" in script and "ATTEMPTS = 3" in script

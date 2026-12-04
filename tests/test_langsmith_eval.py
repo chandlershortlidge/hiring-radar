@@ -323,3 +323,64 @@ def test_run_once_without_a_trace_hook_is_unchanged():
 
     out = ev.run_once([golden()], extract_fn)
     assert out.summary["recall"] == 1.0
+
+
+# --- the extras judge inside the Golden's trace (HIR-162) -------------------------
+
+def _experiment_with_traces(monkeypatch, repeats=2, golden_ids=("g1",)):
+    """An Experiment whose traces are fake run trees; returns (exp, [root trees opened])."""
+    from contextlib import contextmanager
+
+    roots = []
+
+    @contextmanager
+    def trace(**kw):
+        rt = FakeRunTree()
+        roots.append(rt)
+        yield rt
+
+    monkeypatch.setitem(sys.modules, "langsmith", SimpleNamespace(trace=trace))
+    exp = ls.Experiment(FakeClient(), SimpleNamespace(id=uuid4(), name="x2-abc-t"), {})
+    for _ in range(repeats):
+        for gid in golden_ids:
+            with exp.trace(golden(gid)):
+                pass
+    return exp, roots
+
+
+def test_a_judge_call_is_one_child_of_run_1s_trace_and_opens_no_trace(monkeypatch):
+    from app.extras_judge import Verdict
+
+    exp, roots = _experiment_with_traces(monkeypatch, repeats=2)
+    assert len(roots) == 2
+    verdicts = [Verdict("kubernetes", "model_wrong", "only in the blurb")]
+
+    got = exp.judged("g1", {"extras": [{"skill_id": "kubernetes"}], "model": "m"},
+                     lambda: verdicts)
+
+    assert got == verdicts
+    assert len(roots) == 2                        # no new top-level trace
+    run1, run2 = roots
+    [child] = run1.children                       # run 1, not the later repeat
+    assert run2.children == []
+    assert (child.name, child.run_type) == ("extras_judge", "chain")
+    assert child.inputs["model"] == "m"
+    assert child.outputs == {"verdicts": [
+        {"skill_id": "kubernetes", "verdict": "model_wrong", "reason": "only in the blurb"}]}
+
+
+def test_a_golden_without_a_trace_is_judged_untraced(monkeypatch):
+    exp, roots = _experiment_with_traces(monkeypatch, repeats=1)
+    assert exp.judged("never-traced", {}, lambda: ["v"]) == ["v"]
+    assert all(rt.children == [] for rt in roots)
+
+
+def test_a_judge_span_failure_keeps_the_verdicts(monkeypatch, capsys):
+    exp, roots = _experiment_with_traces(monkeypatch, repeats=1)
+
+    def broken(*a, **kw):
+        raise RuntimeError("502")
+
+    roots[0].create_child = broken
+    assert exp.judged("g1", {}, lambda: ["v"]) == ["v"]
+    assert "continuing without it" in capsys.readouterr().err

@@ -1,4 +1,5 @@
-"""merge_log: a tag per merge with the eight facts, and a line on the Merge log (HIR-597).
+"""merge_log: a tag per merge with the nine facts, a line on the Merge log (HIR-597), and a
+same-day alert on "Risky merges" for a merge that touched rules, a migration or spend (HIR-608).
 
 Pure functions for the facts; `run` is driven with fakes for git, GitHub and Linear, so
 nothing here pushes a tag or posts a comment.
@@ -34,7 +35,7 @@ def test_a_plain_commit_is_not_a_merge_and_a_branch_without_a_ticket_has_none():
     assert ml.ticket_from_branch("chandlershortlidge/fix-typo") is None
 
 
-def test_tag_message_has_all_eight_facts_in_order():
+def test_tag_message_has_all_nine_facts_in_order():
     f = ml.facts(REPO, 12, "o/hir-7-x", "Faster charts", "2026-12-03T10:00:00+00:00", CODE, "up", BACKUP, RUN)
     msg = ml.tag_message(f)
     keys = [line.split(":")[0] for line in msg.splitlines()]
@@ -43,7 +44,7 @@ def test_tag_message_has_all_eight_facts_in_order():
     assert "change: Faster charts" in msg
     assert "ticket: HIR-7" in msg
     assert "pr: #12 https://github.com/o/r/pull/12" in msg
-    assert "rules: no" in msg and "migration: no" in msg
+    assert "rules: no" in msg and "migration: no" in msg and "spend: no" in msg
     assert "site: up" in msg
     assert f"backup: {BACKUP}" in msg
     assert "undo: gh workflow run undo-merge.yml -f pr=12" in msg
@@ -114,14 +115,21 @@ class FakeGitHub:
 
 
 class FakeLinear:
-    def __init__(self, fail=False):
+    def __init__(self, fail=False, fail_alert=False):
         self.bodies = []
+        self.alerts = []
         self.fail = fail
+        self.fail_alert = fail_alert
 
     def log(self, body):
         if self.fail:
             raise RuntimeError("Linear: down")
         self.bodies.append(body)
+
+    def alert(self, body):
+        if self.fail_alert:
+            raise RuntimeError("Linear: alert down")
+        self.alerts.append(body)
 
 
 def _run(git, github=None, linear=None, outcome="up"):
@@ -186,3 +194,98 @@ def test_main_refuses_without_a_linear_key(monkeypatch, capsys):
     rc = ml.main(["--repo", REPO, "--sha", "c" * 40, "--outcome", "up", "--run-url", RUN])
     assert rc == 2
     assert "LINEAR_API_KEY" in capsys.readouterr().err
+
+
+# --- HIR-608: the spend fact and the same-day alert -----------------------------------------
+
+
+@pytest.mark.parametrize("path", [
+    "app/extract.py", "app/pipeline.py", "taxonomy/skills.json", "config/feeds.json",
+    "evals/LABELER_PROMPT.md", "evals/thresholds.json",
+])
+def test_each_spend_path_sets_the_spend_flag(path):
+    f = ml.facts(REPO, 12, "b", "t", "d", CODE + [path], "up", BACKUP, RUN)
+    assert f["spend"] == f"yes ({path})"
+    assert "spend: yes" in ml.tag_message(f)
+    assert f"- spend: yes ({path})" in ml.comment_body(f)
+
+
+def test_a_plain_change_is_not_spend():
+    assert ml.spend_files(CODE + ["app/extract_helpers.py", "evals/results/x/table.md", "evals/goldens/a.json"]) == []
+    assert ml.facts(REPO, 12, "b", "t", "d", CODE, "up", BACKUP, RUN)["spend"] == "no"
+
+
+def test_spend_is_the_last_fact_and_reads_back_from_the_tag():
+    f = ml.facts(REPO, 12, "b", "t", "d", CODE + ["app/extract.py"], "up", BACKUP, RUN)
+    lines = ml.tag_message(f).splitlines()
+    assert lines[len(ml.FACT_KEYS) - 1] == "spend: yes (app/extract.py)"
+    assert ml.parse_tag_message(ml.tag_message(f))["spend"] == "yes (app/extract.py)"
+
+
+@pytest.mark.parametrize("path, flag", [
+    (".github/workflows/ci.yml", "rules"),
+    ("app/migrations/014_add_column.sql", "migration"),
+    ("taxonomy/skills.json", "spend"),
+])
+def test_the_alert_fires_for_each_of_the_three_flags(path, flag):
+    git = FakeGit([M3, M2], tagged={"merge/pr-11"})
+    done, linear = _run(git, github=FakeGitHub(CODE + [path]))
+    assert done == ["merge/pr-12"]
+    assert len(linear.bodies) == 1  # the merge log still gets its line
+    assert len(linear.alerts) == 1
+    body = linear.alerts[0]
+    assert ml.RISK_SENTENCES[flag] in body
+    assert f"- {flag}: yes ({path})" in body
+    assert "To undo it: `gh workflow run undo-merge.yml -f pr=12`" in body
+    # Only the flags that are set are explained.
+    for other in set(ml.RISK_SENTENCES) - {flag}:
+        assert ml.RISK_SENTENCES[other] not in body
+
+
+def test_a_plain_merge_does_not_alert():
+    git = FakeGit([M3, M2], tagged={"merge/pr-11"})
+    done, linear = _run(git)
+    assert done == ["merge/pr-12"]
+    assert linear.bodies and linear.alerts == []
+    assert ml.alert_body(ml.facts(REPO, 12, "b", "t", "d", CODE, "up", BACKUP, RUN)) == ""
+
+
+def test_a_failed_alert_raises_after_the_tag_is_pushed():
+    git = FakeGit([M3, M2], tagged={"merge/pr-11"})
+    with pytest.raises(RuntimeError, match="alert down"):
+        _run(git, github=FakeGitHub(CODE + ["app/extract.py"]), linear=FakeLinear(fail_alert=True))
+    assert [p[0] for p in git.pushed] == ["merge/pr-12"]
+
+
+def test_the_alert_ticket_is_created_once_for_chandler_urgent_and_attended():
+    """Linear.alert: first call finds nothing and creates the ticket assigned to Chandler at
+    priority 1 with the `attended` label; the second finds it and only comments."""
+    calls = []
+    issues = []
+
+    def post(payload):
+        q = payload["query"]
+        v = payload["variables"]
+        calls.append((q.split("{")[0].strip(), v))
+        if "issues(first: 1" in q:
+            return {"data": {"issues": {"nodes": list(issues)}}}
+        if "issueLabels" in q:
+            return {"data": {"issueLabels": {"nodes": [{"id": "lbl-attended"}]}}}
+        if "issueCreate" in q:
+            issues.append({"id": "iss-1", "identifier": "HIR-999"})
+            return {"data": {"issueCreate": {"issue": {"id": "iss-1", "identifier": "HIR-999"}}}}
+        if "commentCreate" in q:
+            return {"data": {"commentCreate": {"success": True}}}
+        raise AssertionError(q)
+
+    linear = ml.Linear("key", post=post)
+    linear.alert("first")
+    linear.alert("second")
+    created = [v for q, v in calls if "input" in v]
+    assert len(created) == 1
+    fields = created[0]["input"]
+    assert fields["title"] == ml.ALERT_TITLE
+    assert fields["assigneeId"] == ml.CHANDLER_ID
+    assert fields["priority"] == 1
+    assert fields["labelIds"] == ["lbl-attended"]
+    assert [v["body"] for q, v in calls if "body" in v] == ["first", "second"]
