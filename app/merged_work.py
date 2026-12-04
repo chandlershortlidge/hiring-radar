@@ -12,6 +12,10 @@ Does:
   - copy each merged change's "Decided for you" lines — the small calls on his list that
     the senior agent made so he was not asked (AGENTS.md "What Chandler is asked") — as
     the author wrote them;
+  - count how many merged changes record a question to a stronger agent under their
+    "Escalations" heading (HIR-274), one line;
+  - hand the open pull requests waiting for Chandler to the lead agent's section
+    (app/lead_log_week.py, HIR-274), which goes last, so it can leave out what is listed;
   - write the four sections as Markdown, for app/caretaker_run.py to put in the one
     Monday post next to the job-source report.
 
@@ -121,6 +125,31 @@ def decided(body: str | None) -> list[str]:
     return out
 
 
+def escalated(body: str | None) -> bool | None:
+    """Whether the pull request's "Escalations" section records a question to the decider
+    or the senior agent: False when it says "None" or is empty, None when it is absent."""
+    m = re.search(r"^##\s*Escalations\s*$(.*?)(?=^##\s|\Z)", body or "", flags=re.M | re.S | re.I)
+    if not m:
+        return None
+    text = re.sub(r"<!--.*?-->", "", m.group(1), flags=re.S)
+    for line in text.splitlines():
+        line = line.strip().lstrip("-*> ").strip()
+        if line:
+            return not line.lower().startswith("none")
+    return False
+
+
+def escalation_line(merged: list[dict]) -> str:
+    """One sentence: how many merged changes needed a worker to ask a stronger agent."""
+    marks = [escalated(p.get("body")) for p in merged]
+    n, asked, unknown = len(marks), marks.count(True), marks.count(None)
+    line = (f"In {asked} of these {n} change{'s' if n != 1 else ''}, the worker asked a stronger "
+            f"agent for help before going on.")
+    if unknown:
+        line += f" {unknown} {'do' if unknown != 1 else 'does'} not say."
+    return line
+
+
 def decided_lines(merged: list[dict]) -> list[str]:
     return [f"- {line} ({_link(pr)})" for pr in merged for line in decided(pr.get("body"))]
 
@@ -139,9 +168,10 @@ def needs_lines(waiting: list[dict]) -> list[str]:
     return out
 
 
-def sections(merged: list[dict], waiting: list[dict], start: str, end: str) -> str:
+def sections(merged: list[dict], waiting: list[dict], start: str, end: str, lead=None) -> str:
     """Markdown for the four parts. `merged` items carry `files` (a list, or None when
-    they could not be read); `waiting` are the open pull requests labelled needs-chandler."""
+    they could not be read); `waiting` are the open pull requests labelled needs-chandler.
+    `lead(start, end, waiting)` returns the lead agent's section, which goes last."""
     lines = ["# Needs you", ""]
     if waiting:
         n = len(waiting)
@@ -162,7 +192,8 @@ def sections(merged: list[dict], waiting: list[dict], start: str, end: str) -> s
         lines.append("Nothing merged.")
     else:
         n = len(merged)
-        lines += [f"{n} change{'s' if n != 1 else ''} merged, grouped by where a visitor would notice.", ""]
+        lines += [f"{n} change{'s' if n != 1 else ''} merged, grouped by where a visitor would notice. "
+                  + escalation_line(merged), ""]
         by_group: dict[str, list[dict]] = {}
         for pr in merged:
             by_group.setdefault(group_of(pr.get("files")), []).append(pr)
@@ -176,6 +207,8 @@ def sections(merged: list[dict], waiting: list[dict], start: str, end: str) -> s
         lines += [f"- {_link(p)}" for p in fixed]
     else:
         lines.append("Nothing was sent back.")
+    if lead:
+        lines += ["", lead(start, end, waiting)]
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).rstrip() + "\n"
 
 
@@ -230,13 +263,16 @@ def fetch(start: str, end: str, get=get_json, files_of=git_files,
     return merged, [p for p in opened if NEEDS in labels(p)]
 
 
-def week_text(start: str, end: str, get=get_json, files_of=git_files, refresh=git_refresh) -> str:
-    """The four sections, or one plain paragraph saying GitHub could not be read."""
+def week_text(start: str, end: str, get=get_json, files_of=git_files, refresh=git_refresh,
+              lead=None) -> str:
+    """The four sections, or one plain paragraph saying GitHub could not be read; then the
+    lead agent's section when `lead` is given (it is never lost to a GitHub failure)."""
     try:
         merged, waiting = fetch(start, end, get, files_of, refresh)
     except Exception as e:  # noqa: BLE001 - any failure here must not stop the Monday post
         return ("# Needs you\n\nGitHub could not be read this morning "
                 f"({type(e).__name__}: {str(e)[:120]}), so this week's summary has no list of what "
                 f"merged and no list of what is waiting for you. The pull requests labelled "
-                f"`{NEEDS}` are the list: https://github.com/{REPO}/pulls?q=is%3Aopen+label%3A{NEEDS}\n")
-    return sections(merged, waiting, start, end)
+                f"`{NEEDS}` are the list: https://github.com/{REPO}/pulls?q=is%3Aopen+label%3A{NEEDS}\n"
+                + ("\n" + lead(start, end, []) if lead else ""))
+    return sections(merged, waiting, start, end, lead)
