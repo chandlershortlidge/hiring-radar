@@ -45,6 +45,12 @@ def job(conn, title, text, company="Acme", location="Berlin, Germany", source="a
     store_extraction(conn, job_id, Extraction(
         seniority=seniority, mentions=[Mention(s, "required", quote) for s, quote in skills],
         extractor_version="x1", taxonomy_version=3))
+    # Store the reading exactly as given: these tests need a seniority the title contradicts,
+    # which the rule applied after the reader (HIR-537) now corrects on new readings; such
+    # readings are still stored from before it.
+    conn.execute("UPDATE job SET seniority=?, seniority_basis=?, seniority_signal=? WHERE id=?",
+                 (seniority.level, seniority.basis, seniority.signal, job_id))
+    conn.commit()
     return job_id
 
 
