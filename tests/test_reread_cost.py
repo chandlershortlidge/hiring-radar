@@ -48,15 +48,35 @@ def close_job(conn, job_id):
 # --- the price of one reading ---------------------------------------------------------
 
 def test_a_reading_is_priced_per_kind_of_token():
-    """1M of each kind on Sonnet: $2 in + $10 out + $0.20 cached + $2.50 written = $14.70."""
+    """1M of each kind on Sonnet 5.5: $2 in + $10 out + $0.10 cached + $2.50 written = $14.60."""
     tokens = reread_cost.Tokens(input=1e6, output=1e6, cache_read=1e6, cache_write=1e6)
-    assert reread_cost.price_eur(tokens, MODEL) == pytest.approx(14.70 * 0.93)
+    assert reread_cost.price_eur(tokens, MODEL) == pytest.approx(14.60 * 0.93)
 
 
-def test_a_cached_read_costs_a_tenth_of_a_fresh_one():
-    fresh = reread_cost.price_eur(reread_cost.Tokens(input=1e6), MODEL)
-    cached = reread_cost.price_eur(reread_cost.Tokens(cache_read=1e6), MODEL)
-    assert cached == pytest.approx(fresh / 10)
+# The published Anthropic price list, per million tokens in US dollars:
+# (input, output, cache read, cache write). Typed in from the list, not derived from a
+# rule of thumb: the cached-read discount differs by model (HIR-364).
+PUBLISHED_PRICES = {
+    "claude-sonnet-5-5": (2.00, 10.00, 0.10, 2.50),
+    "claude-sonnet-5": (2.00, 10.00, 0.20, 2.50),
+    "claude-opus-5-5": (4.00, 20.00, 0.20, 5.00),
+    "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
+}
+
+
+def test_every_priced_model_matches_the_published_price_list():
+    """Each model's four prices, pinned. A model added to the table without an entry here
+    fails too, so its prices get checked against the list instead of copied from a
+    neighbour."""
+    assert reread_cost.MODEL_PRICES_USD_PER_MTOK == PUBLISHED_PRICES
+
+
+@pytest.mark.parametrize("model, share", [("claude-sonnet-5-5", 20), ("claude-opus-5-5", 20),
+                                          ("claude-sonnet-5", 10), ("claude-haiku-5-5", 10)])
+def test_the_cached_read_discount_is_set_per_model(model, share):
+    fresh = reread_cost.price_eur(reread_cost.Tokens(input=1e6), model)
+    cached = reread_cost.price_eur(reread_cost.Tokens(cache_read=1e6), model)
+    assert cached == pytest.approx(fresh / share)
 
 
 def test_the_same_reading_costs_more_on_a_bigger_model():
