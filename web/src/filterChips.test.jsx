@@ -154,6 +154,16 @@ describe("the jobs card's header", () => {
     expect(row).toContain("Clear filters");
   });
 
+  it("the word before the skill chips says Requires only while Required only is on (HIR-440)", () => {
+    const on = head({ ...berlin, skillIds: ["python"] });
+    expect(on).toContain(">Requires</span>");
+    expect(on).not.toContain(">Lists</span>");
+    const off = head({ ...berlin, requirement: "all", skillIds: ["python"] });
+    expect(off).not.toContain("Requires");
+    expect(off).toContain(">Lists</span>");
+    expect(chipWords(off)).toEqual(["Python", "Required + nice-to-have"]);
+  });
+
   it("one skill chip alone is as it was: no Clear filters", () => {
     expect(head({ ...berlin, skillIds: ["python"] })).not.toContain("Clear filters");
   });
