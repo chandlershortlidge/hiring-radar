@@ -120,3 +120,37 @@ def test_ingest_stores_the_employer_and_dedups_on_it():
     # The same job straight from the employer merges into it instead of becoming a second row.
     second = ingest.ingest_one(conn, _posting("Flo Health", text, "https://flo.health/careers/1"))
     assert second.job_id == first.job_id
+
+
+@pytest.mark.parametrize("company, text, url, want", [
+    # HIR-623: the employer cleanup's dry run of 2026-12-04 would have stored these.
+    # A place is never the employer: 2079 and 2991 would have become "New York".
+    ("Digital Waffle", "New York is hiring like never before. Ship real features.", None,
+     "via Digital Waffle"),
+    # A skill is never the employer: 2697 "LLM", 2737 "LLMs", 271 "Kubernetes".
+    ("Energy Jobline ZR", "LLM is a must. Join Next.js experts.", None, "via Energy Jobline ZR"),
+    ("SportsTechJobs", "LLMs is a plus. Flo Health is looking for a Senior ML Engineer.", None, "Flo Health"),
+    ("Talantir", "Employment Type: Full-timeCompany: Market MuseAbout the CompanyMarket Muse is a "
+     "forward-thinking company. Familiarity with MLOps, Docker, Kubernetes is a plus.", None, "Market Muse"),
+    # A job board is never the employer: 1593 "Wehrtyou" would have become "Arbeitnow".
+    ("Wehrtyou", "Find jobs on Arbeitnow. Hudson River Trading (HRT) is seeking an AI Research "
+     "Engineer. HRT is proud of our diverse staff; HRT is an equal opportunity employer.",
+     "https://www.arbeitnow.co.uk/jobs/companies/wehrtyou/ai-research-engineer-london-56669",
+     "Hudson River Trading"),
+    # Page navigation glued in front by the scrape: 80 would have become "AboutContact".
+    ("All European Careers", "AboutContact\nAI Data Scientist in Berlin.", None, "via All European"),
+])
+def test_the_employer_reader_never_picks_a_place_a_skill_a_board_or_page_navigation(company, text, url, want):
+    assert employer.employer_of(company, text, url) == want
+
+
+def test_a_vendor_that_is_also_a_skill_can_still_be_the_employer():
+    # Databricks and Snowflake are on the skill list and are employers too.
+    assert employer.employer_of("The Briefed", "Databricks is hiring a Solutions Engineer.") == "Databricks"
+    assert employer.employer_of("The Briefed", "About Snowflake\nSnowflake is a data cloud.") == "Snowflake"
+
+
+def test_one_feed_slug_gets_one_spelling():
+    # HIR-623: "scaleai" became "Scale" on some jobs and "Scale AI" on others.
+    assert employer.employer_of("scaleai", "Scale is the data engine for AI.") == "Scale AI"
+    assert employer.employer_of("scaleai", "Scale AI builds data for frontier models.") == "Scale AI"

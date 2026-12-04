@@ -33,11 +33,14 @@ Add a name to REPOSTERS only from a stored job actually seen with it: a real emp
 there would have its name replaced by whatever its posting happens to mention.
 """
 
+import json
 import re
 import urllib.parse
 from collections import Counter
+from functools import lru_cache
+from pathlib import Path
 
-from app import dedup
+from app import dedup, geo
 
 # Job boards, reposting sites and recruiters seen stored as the employer, as
 # dedup.company_key gives them (case, spaces, punctuation and legal forms gone). From
@@ -51,6 +54,9 @@ REPOSTERS = frozenset((
     # The data-quality audit of 2026-12-03 (HIR-590), as the names were stored.
     "Jobot", "Turing", "Tenth Revolution Group", "Hawksworth", "Digital Waffle",
     "Care IT Services",
+    # The data-quality audit of 2026-12-04 (HIR-623): job boards the employer cleanup's dry
+    # run read as the employer ("Wehrtyou" → "Arbeitnow"), or that a "Careers" tail hid.
+    "Arbeitnow", "All European Careers", "All European",
 ))
 
 # What a reposter whose posting names no employer is stored as (HIR-590): the posting stays
@@ -72,6 +78,10 @@ DISPLAY_ALIASES = {
     "doordashhighvolume": "DoorDash",
     "flagshippioneering": "Flagship Pioneering",
     "flagshippioneeringinc": "Flagship Pioneering",
+    # HIR-623: the cleanup's dry run split one feed slug two ways ("Scale", "Scale AI"), and
+    # read Hudson River Trading's own short name off a repost.
+    "scaleai": "Scale AI",
+    "hrt": "Hudson River Trading",
 }
 
 _SPACES = re.compile(r"\s+")
@@ -96,6 +106,7 @@ _NOT_NAMES = frozenset((
     "we", "our", "the", "this", "you", "your", "us", "it", "they", "he", "she", "a", "an",
     "join", "about", "company", "the company", "team", "the team", "role", "the role", "position",
     "job", "client", "our client", "candidate", "who", "what", "why", "how", "here", "there",
+    "contact", "home", "jobs", "careers", "impressum", "imprint",  # page navigation (HIR-623)
 ))
 _CONNECTORS = ("&", "and", "of")
 # Sentence openers a capitalised-word match can pick up in front of the name
@@ -103,6 +114,36 @@ _CONNECTORS = ("&", "and", "of")
 _OPENERS = frozenset(("today", "currently", "now", "here", "why", "at", "join", "about", "so",
                       "this", "our", "your", "we", "and", "also", "role", "position"))
 _TOKEN = re.compile(r"[\w&]+")
+# A page's navigation glued onto the name by the scrape ("AboutContact", "CompanyMarket
+# Muse"): dropped from the front, as often as it repeats (HIR-623).
+_GLUED_LABEL = re.compile(r"^(?:About|Contact|Company|Employer|Unternehmen)(?=[A-Z])")
+
+# Names a cue can catch that are never the employer (HIR-623): a place ("New York is
+# hiring" on a board's NYC roundup) and a skill ("LLMs is a plus", "Join Kubernetes…").
+# Skills that are also companies stay possible employers; these are the ones seen as both.
+_PLACE_WORDS = frozenset((
+    "germany deutschland europe emea dach uk unitedkingdom england usa us unitedstates america "
+    "northamerica netherlands france spain italy switzerland austria ireland poland remote"
+).split())
+_VENDOR_SKILLS = frozenset((
+    "anthropic openai databricks snowflake mongodb temporal grafana weaviate langchain n8n "
+    "zapier docker tableau dagster prefect cursor livekit langfuse weightsandbiases "
+    "huggingface crewai llamaindex redis elastic gitlab github"
+).split())
+_TAXONOMY = Path(__file__).resolve().parent.parent / "taxonomy" / "skills.json"
+
+
+@lru_cache(maxsize=1)
+def _not_employers() -> frozenset[str]:
+    """company_key of every tracked city and its other names, the place words above, and
+    every skill's id, name and aliases except the vendors that are also employers."""
+    keys = {dedup.company_key(n) for city, names in geo.CITIES.items() for n in (city, *names)}
+    keys |= _PLACE_WORDS
+    for skill in json.loads(_TAXONOMY.read_text(encoding="utf-8"))["skills"]:
+        for n in (skill["id"], skill["display"], *skill.get("aliases", [])):
+            keys.add(dedup.company_key(n))
+            keys.add(dedup.company_key(n) + "s")       # "LLMs"
+    return frozenset(keys - _VENDOR_SKILLS - {""})
 
 
 def _squash(s: str) -> str:
@@ -192,6 +233,9 @@ def _site_label(url: str | None) -> str | None:
 
 
 def _trim(name: str) -> str:
+    prev = None
+    while prev != name:
+        prev, name = name, _GLUED_LABEL.sub("", name)
     words = name.rstrip(".,'’").split()
     while len(words) > 1 and words[0].lower() in _OPENERS:
         words.pop(0)
@@ -216,7 +260,8 @@ def employer_in_text(text: str | None, url: str | None = None, *, not_this: str 
     for cue in _CUES:
         for m in cue.finditer(text):
             name = _trim(m.group("name"))
-            if name.lower() in _NOT_NAMES or dedup.company_key(name) in skip | {""}:
+            key = dedup.company_key(name)
+            if name.lower() in _NOT_NAMES or key in skip | {""} or key in _not_employers():
                 continue
             votes[name] += 1
     if not votes:
