@@ -179,10 +179,14 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             onClick={() => setSavedOn((v) => !v)} title="Only the jobs you starred. Saved jobs live in this browser; the server never sees them.">
             <Star />Saved · {savedIds.length}
           </button>
-          {!savedOn && chips.map(chipFor)}
-          {!savedOn && skillChips && filters.skillIds.length > 0 && <span className="muted" style={{ fontSize: 12.5 }}>Requires</span>}
           {savedOn && <span className="muted" style={{ fontSize: 13 }}>in the current sort · a saved job that closed stays listed</span>}
-          {!savedOn && <>
+        </div>
+        {/* The filter chips get a line of their own under the heading (HIR-80): three or four
+            of them beside the count and the search box crowded both. */}
+        {!savedOn && (
+          <div className="jobs-chips">
+            {chips.map(chipFor)}
+            {skillChips && filters.skillIds.length > 0 && <span className="muted" style={{ fontSize: 12.5 }}>Requires</span>}
             {/* on a city page the strip above the list holds these chips (HIR-605) */}
             {skillChips && filters.skillIds.map((id) => (
               <span key={id} className="chip-filter">{taxonomy[id] || id}
@@ -196,8 +200,8 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             {allChips.length + filters.skillIds.length >= 2 && (
               <button type="button" className="btn ghost clear-filters" onClick={() => setFilters(clearChips(allChips))}>Clear filters</button>
             )}
-          </>}
-        </div>
+          </div>
+        )}
         <div className="r">
           {savedOn ? (
             <button type="button" className="btn" disabled={!rows.length}
