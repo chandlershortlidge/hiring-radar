@@ -18,7 +18,9 @@ kinds"), one sentence each, plain words, no ticket ids:
 Write them above this comment, as plain text. Any other PR has no such lines.
 
 If this PR removes a test or adds a skip/xfail, the reviewer writes the "Did you authorize
-these?" block here and the PR waits for Chandler; you do not write it. -->
+these?" block here; you do not write it. It does not wait for Chandler (HIR-630): when the
+ticket explains why each test goes, it merges after review and he is told the same day;
+when it does not, it is sent back to you. -->
 
 ## Decisions taken
 

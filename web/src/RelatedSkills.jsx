@@ -1,5 +1,5 @@
 import { listAnd } from "./format.js";
-import { Plus } from "./icons.jsx";
+import { Info, Plus } from "./icons.jsx";
 
 // What the jobs requiring every selected skill also require. The server does every bit of
 // the arithmetic — share, the baseline it is held against, lift (which picks the ten rows
@@ -18,7 +18,13 @@ import { Plus } from "./icons.jsx";
 // On the Market tab (`market`, HIR-605) the panel always has a place beside the chart: it
 // says when its rows are loading or could not load, and with nothing selected it shows the
 // top skill as an example (`example`) and says so.
+//
+// The explanation is one line; how the rows are chosen sits behind an info icon (HIR-80).
 const MIN_CO_JOBS = 5;   // queries.MIN_CO_JOBS, stated in the description below
+const CEILING_PCT = 75;  // queries.BASELINE_CEILING, stated in the method note
+export const METHOD = "These skills show up more often in these jobs than across all jobs in view."
+  + ` Left out: skills in fewer than ${MIN_CO_JOBS} of these jobs, and skills in more than`
+  + ` ${CEILING_PCT}% of all jobs, which say nothing about these ones.`;
 
 export default function RelatedSkills({ filters, skillNames, onAdd, data, market = false, example = false, failed = false }) {
   const several = filters.skillIds.length > 1;
@@ -41,9 +47,8 @@ export default function RelatedSkills({ filters, skillNames, onAdd, data, market
         {example && <p><b>An example, using the top skill.</b> Click a bar to choose your own.</p>}
         {data.skills.length > 0 ? (
           <p>
-            {data.selected_count} of the {data.total} jobs in view require {names}. These
-            skills show up more often in those jobs than across all jobs. Skills in fewer
-            than {MIN_CO_JOBS} of them are left out. Click one to add it to the filter.
+            {data.selected_count} of the {data.total} jobs in view require {names}. Click a skill to add it.{" "}
+            <span className="info-tip" role="img" tabIndex={0} aria-label={METHOD} title={METHOD}><Info size={14} /></span>
           </p>
         ) : (
           <p>

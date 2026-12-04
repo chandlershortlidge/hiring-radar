@@ -26,7 +26,7 @@ Four fixed slots, same height on every row. A missing value is named, not skippe
 
 1. **New pill** (only when posted in the last 24 h) + title, bold.
 2. Company.
-3. Tags: seniority, work mode, **German required** (EU view only, only when true), then age in muted text.
+3. Tags: seniority, work mode, **German required** (EU view only, only when true), then age in muted text. The age is always relative ("2 h ago", "3 days ago", "6 weeks ago", "4 months ago", "1 year ago"), never a calendar date; the full date is in the opened job's description meta line.
 4. **Match pill** + salary. US rows: salary, or "Salary not stated". EU rows: no salary at all (stated on under 10 % of postings).
 
 Rules:
@@ -35,7 +35,7 @@ Rules:
 - Seniority and work mode are tags (22 px, 4 px radius, 1 px line, white fill). "Not specified" is a tag like any other.
 - **New pill**: 18 px, fully rounded, peach fill `#F5C4B3`, dark text. Window is 24 h; nothing older carries it.
 - **German required tag**: same shape as the other tags, peach fill `#F5C4B3`, coral line `#D85A30`. It is the only warm element on an EU list row, so the eye finds it.
-- **Match pill**: 20 px, fully rounded, 12 px semibold, `NN% match`. Fill steps with the score (plum scale, §6). There is never a 0 % pill: a job with no skill overlap shows no pill. A job the reader could not extract skills from shows no pill either.
+- **Match pill**: 20 px, fully rounded, 12 px semibold, `NN% match`. Fill steps with the score (plum scale, §6). Always a percentage, never a count like "1/3 match": the pill prints the plain share of required skills covered, so 2 of 2 reads "100% match". A posting that lists three or fewer required skills still sorts below fuller ones in Best match, and its tooltip says so. **Below 30 %** the pill says **Low match** instead of a number, in the palest band. There is never a 0 % pill: a job with no skill overlap shows no pill. A job the reader could not extract skills from shows no pill either.
 - **No profile**: every row carries the pale plum pill "Add profile to see match" (user's wording) in the match slot; it opens the profile drawer.
 - Selected row: pale plum fill `#EDE3EF`, 3 px plum left edge `#5E3A66`.
 
@@ -43,11 +43,11 @@ Rules:
 
 Left to right, one row:
 
-1. **Match box**: 150 px wide, plum fill `#5E3A66`, white text. Big number (40 px semibold), "MATCH" caps under it, then a hairline and the basis in 12 px (`15 of 18 required`). First in reading order on purpose: it is the product's USP.
+1. **Match box**: 150 px wide, plum fill `#5E3A66`, white text. Big number (40 px semibold), "MATCH" caps under it, then a hairline and the basis in 12 px (`15 of 18 required`). First in reading order on purpose: it is the product's USP. The big number is the same percentage as the row's pill, never a count; below 30 % (and when nothing is covered) it reads **Low**, with "MATCH" under it as usual and the basis line unchanged.
 2. Title block: New pill + company · city · age in muted text, then the title (24 px semibold).
 3. Actions: **Apply on company site ↗** (solid plum button, 40 px) and **☆ Save** (peach-fill / coral-outline button, 40 px). Both in the header, not inside any box below.
 
-No-profile: the match box slot shows the same-size pale plum box, "?%" in grey, "MATCH", and "Add profile to see match" underlined; it opens the profile drawer.
+No-profile: the match box slot shows the same-size pale plum box with "Your match" and "Add profile to see match" underlined; it opens the profile drawer. A posting that lists no required skills shows "Low" over "No required skills listed"; one not read yet shows "…" over "Not read yet". "?%" is not used anywhere.
 
 ## 4. Fact boxes
 
@@ -93,6 +93,8 @@ Plum scale (match pills, your-skill chips, chart bars, applied filters). Stepped
 | 45–59 % | `#C4A8C8` | ink |
 | < 45 % | `#EDE3EF` | ink |
 
+Below 30 % the pill reads "Low match" and the match box "Low", in the < 45 % tint; the 30 % line is one constant in the code, so it can move.
+
 Peach `#F5C4B3` + coral `#D85A30`: New pill, German required tag, secondary buttons (peach fill, coral outline). Solid coral buttons are not used. Solid plum: primary action (Apply).
 
 ## 7. Filter defaults from the profile (new; decided in principle, treatment on the colour artboard)
@@ -136,3 +138,6 @@ Full-width explorer, on its own tab.
 - 2026-12-02: §8a sort rules added (match desc, tie newest; no flag exceptions; window dropped from the label).
 - 2026-12-02: moved to project root; the `claude/` copy is retired.
 - 2026-12-03: approved. §0 page structure (Jobs · Market · Compare tabs, strip replaces chart), §10 Market tab, EU/US split, Language states, fact-box heights.
+- 2026-12-04: §2, §3, §6 — match pill and match box always a percentage (no "1/3" counts), "Low match" / "Low" below 30 %; every row age relative, never a calendar date (HIR-626).
+- 2026-12-04: the pill prints the plain share (2 of 2 = 100%); the short-list discount stays in the sort only (Chandler).
+- 2026-12-04: no "?%" in the match box: no required skills → "Low"; not read yet → "…"; no profile → "Your match" (Chandler).
