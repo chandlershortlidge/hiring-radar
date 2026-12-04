@@ -108,6 +108,10 @@ _NOT_SALES = "(" + " AND ".join(
 # the ranked rows the panel gets. DECISIONS 2026-10-28.
 MIN_CO_JOBS = 5
 RELATED_LIMIT = 10
+# related_skills: a skill in more than this share of the whole filter set is left out of the
+# panel (HIR-80). Its row can be at most a third more common among the selected jobs than
+# overall, and reads "100% · vs 80% of all jobs" whatever is selected, so it carries no signal.
+BASELINE_CEILING = 0.75
 # rising_skills (HIR-232): the length of each of the two periods compared, how many risers
 # and how many fallers the panel gets, and the smallest move, in percentage points, worth
 # calling a rise or a fall (below 1 point the two shares can print as the same whole
@@ -429,6 +433,8 @@ def related_skills(conn: sqlite3.Connection, filters: Filters, now: str) -> dict
     filter set listing all of them: no rows. Several skills are ANDed (`_skills_clause`),
     so `selected_count` shrinks as skills are added and MIN_CO_JOBS prunes the rows
     faster; `selected_count > 0` with no rows is that pruning, and the UI says so.
+    A skill in more than BASELINE_CEILING of the whole set (Python, most days) is dropped
+    too, judged from the counts: next to any selection it reads near 100% and says nothing.
     """
     base = skill_frequency(conn, filters, now)      # the baseline, by construction the same filter set
     total = base["total"]
@@ -453,6 +459,8 @@ def related_skills(conn: sqlite3.Connection, filters: Filters, now: str) -> dict
         if skill["count"] < MIN_CO_JOBS:
             continue
         base_job_count = base_count[skill["skill_id"]]["count"]   # a subset's skill is always in the baseline
+        if base_job_count > BASELINE_CEILING * total:
+            continue
         skill["base_pct"] = base_count[skill["skill_id"]]["pct"]
         skill["lift"] = round((skill["count"] / selected_count) / (base_job_count / total), 3)
         skills.append(skill)
