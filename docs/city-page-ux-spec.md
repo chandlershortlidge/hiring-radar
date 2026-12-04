@@ -47,7 +47,7 @@ Left to right, one row:
 2. Title block: New pill + company · city · age in muted text, then the title (24 px semibold).
 3. Actions: **Apply on company site ↗** (solid plum button, 40 px) and **☆ Save** (peach-fill / coral-outline button, 40 px). Both in the header, not inside any box below.
 
-No-profile: the match box slot shows the same-size pale plum box, "?%" in grey, "MATCH", and "Add profile to see match" underlined; it opens the profile drawer.
+No-profile: the match box slot shows the same-size pale plum box with "Your match" and "Add profile to see match" underlined; it opens the profile drawer. A posting that lists no required skills shows "Low" over "No required skills listed"; one not read yet shows "…" over "Not read yet". "?%" is not used anywhere.
 
 ## 4. Fact boxes
 
@@ -140,3 +140,4 @@ Full-width explorer, on its own tab.
 - 2026-12-03: approved. §0 page structure (Jobs · Market · Compare tabs, strip replaces chart), §10 Market tab, EU/US split, Language states, fact-box heights.
 - 2026-12-04: §2, §3, §6 — match pill and match box always a percentage (no "1/3" counts), "Low match" / "Low" below 30 %; every row age relative, never a calendar date (HIR-626).
 - 2026-12-04: the pill prints the plain share (2 of 2 = 100%); the short-list discount stays in the sort only (Chandler).
+- 2026-12-04: no "?%" in the match box: no required skills → "Low"; not read yet → "…"; no profile → "Your match" (Chandler).

@@ -141,6 +141,14 @@ describe("MatchBox", () => {
     expect(box(cov(1, 4))).toContain("match-box m0");
   });
 
+  // Chandler, 4 Dec: no "?%" box. A posting with no required skills reads Low, and says why.
+  it("says Low, not ?%, when the posting lists no required skills", () => {
+    const html = box({ covered: 0, total: 0, score: null, missing: [], thin: false });
+    expect(html).not.toContain("?%");
+    expect(big({ covered: 0, total: 0, score: null, missing: [], thin: false })).toBe("Low");
+    expect(html).toContain("No required skills listed");
+  });
+
   it("never shows an N/M count as the big number", () => {
     for (let total = 1; total <= 8; total += 1) {
       for (let covered = 0; covered <= total; covered += 1) expect(big(cov(covered, total))).not.toMatch(/\//);

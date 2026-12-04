@@ -540,14 +540,15 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
 
 // The match box (spec §3): the big number, "MATCH", a hairline and the basis. First in
 // reading order on purpose. A job with nothing to score — no required skills read, or
-// not read yet — gets the pale box with "?%", never a made-up number.
+// not read yet — gets the pale box: "Low" when the posting names no required skills (Chandler,
+// 4 Dec: no "?%"), and "…" while the posting waits to be read. Never a made-up number.
 export function MatchBox({ cov, job }) {
   const key = job && notRead(job) ? null : matchShare(cov);
   const scored = Boolean(cov && cov.total) && !(job && notRead(job));
   if (!scored) {
     return (
-      <div className="match-box none" aria-label="Match: no skills read for this posting">
-        <span className="n">?%</span><span className="l">Match</span><span className="b">{job && notRead(job) ? "Not read yet" : "No skills read"}</span>
+      <div className="match-box none" aria-label={job && notRead(job) ? "Match: not read yet" : "Low match: the posting lists no required skills"}>
+        <span className="n">{job && notRead(job) ? "…" : "Low"}</span><span className="l">Match</span><span className="b">{job && notRead(job) ? "Not read yet" : "No required skills listed"}</span>
       </div>
     );
   }
@@ -568,7 +569,7 @@ export function MatchBox({ cov, job }) {
 function NoProfileBox({ onOpenProfile }) {
   return (
     <button type="button" className="match-box none add" onClick={() => onOpenProfile?.()}>
-      <span className="n">?%</span><span className="l">Match</span><span className="b">{ADD_PROFILE}</span>
+      <span className="n sm">Your match</span><span className="b">{ADD_PROFILE}</span>
     </button>
   );
 }
