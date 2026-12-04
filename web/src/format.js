@@ -130,12 +130,19 @@ export const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 export function timeAgo(iso, now = Date.now()) {
   if (!iso) return "—";
   const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return "—";
   const s = Math.max(0, (now - t) / 1000);
   if (s < 90) return "just now";
   const m = s / 60; if (m < 60) return `${Math.round(m)} min ago`;
   const h = m / 60; if (h < 36) return `${Math.round(h)} h ago`;
-  const d = h / 24; if (d < 45) return `${Math.round(d)} days ago`;
-  return dateShort(iso);
+  const d = h / 24; if (d < 14) return `${Math.round(d)} days ago`;
+  // Every row date is relative, however old (HIR-626): a list that says "14 days ago" on
+  // one row and "19 Oct 2026" on the next makes the reader convert. The full date stays
+  // in the opened job's meta line.
+  if (d < 56) return `${Math.round(d / 7)} weeks ago`;
+  if (d < 365) return `${Math.max(2, Math.round(d / 30.44))} months ago`;
+  const y = Math.round(d / 365.25);
+  return `${y} year${y === 1 ? "" : "s"} ago`;
 }
 
 // A job is "new" for its first 24 hours on the board, counted from when the poll first
