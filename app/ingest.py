@@ -341,10 +341,12 @@ _FDE_ROLE = re.compile(
     r"|\bcustomer\s+ai\s+engineer"
     r"|(?=.*\b(?:client|customer)[\s-]facing\b).*\bengineer", re.I)
 # 2. A title whose job is not AI/ML work, with an AI word beside it, leaves the AI families
-#    for the software engineer track (collected in Berlin and New York only, not shown, not
-#    read): DevOps/SRE, mobile, frontend, data and analytics engineering, chip and board
-#    design, support, networking, cyber security, and AI-trainer gigs. Unless the title also
-#    names an AI/ML role outright ("Machine Learning Scientist / Data Engineer" stays ML).
+#    for the software engineer track (not shown, read later; still collected everywhere,
+#    since the track's Berlin-and-New-York limit is only for its own titles, see
+#    outside_track_places): DevOps/SRE, mobile, frontend, data and analytics engineering,
+#    chip and board design, support, networking, cyber security, and AI-trainer gigs.
+#    Unless the title also names an AI/ML role outright ("Machine Learning Scientist / Data
+#    Engineer" stays ML).
 _NOT_AI_ROLE = re.compile(
     r"\bdevops\b|\bsre\b|\bsite\s+reliability\b"
     r"|\bandroid\b|\bios\b|\bmobile\s+(?:developer|engineer|app)"
@@ -492,7 +494,14 @@ def stops(p: Posting, *, require_city: bool = True, trust_title: bool = False):
 
 def outside_track_places(p: Posting) -> bool:
     """True when the posting's title is a track limited to some places (app/scope.py) and
-    the posting names none of them. Pure."""
+    the posting names none of them. Pure.
+
+    The limit holds only for titles the track's own pattern takes. A title the built-in
+    AI/ML rule passes is collected everywhere, as it was before HIR-536, even when the
+    HIR-536 non-AI rule files it under the software engineer track: that rule changes
+    which track a job is on, not whether it is collected."""
+    if _ai_ml_title(p.title or ""):
+        return False
     allowed = scope.track_places(family_of(p.title))
     return allowed is not None and not set(places_of(p.location_raw, p.title, p.description_text)) & set(allowed)
 

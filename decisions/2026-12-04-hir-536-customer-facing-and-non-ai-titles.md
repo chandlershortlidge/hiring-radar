@@ -23,9 +23,11 @@ Engineer"): "Senior Machine Learning Scientist / Data Engineer" stays ML.
 
 Why the software engineer track and not a new "other" family: it is the one non-AI family
 the database already allows, it is collected but not shown and not read by the model, and
-a new family would need a database change. Its city limit applies to new postings: a
-non-AI posting outside Berlin and New York is no longer stored. Stored jobs are never
-removed: they only change family.
+a new family would need a database change. These postings are stored hidden and read
+later, like the rest of the track. The track's Berlin-and-New-York limit is not applied to
+them: it holds only for titles the track's own pattern takes, so a title the built-in AI/ML
+rule lets in is still collected in every place (`outside_track_places`), and nothing is
+newly dropped from collection. Stored jobs are never removed: they only change family.
 
 **Stored jobs** move through the repair workflow with `scripts/refamily_jobs.py` (dry run
 first). The rules have no SQL copy in the migrations, unlike HIR-408's; the tests check the
