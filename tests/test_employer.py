@@ -120,3 +120,81 @@ def test_ingest_stores_the_employer_and_dedups_on_it():
     # The same job straight from the employer merges into it instead of becoming a second row.
     second = ingest.ingest_one(conn, _posting("Flo Health", text, "https://flo.health/careers/1"))
     assert second.job_id == first.job_id
+
+
+@pytest.mark.parametrize("company, text, url, want", [
+    # HIR-623: the employer cleanup's dry run of 2026-12-04 would have stored these.
+    # A place is never the employer: 2079 and 2991 would have become "New York".
+    ("Digital Waffle", "New York is hiring like never before. Ship real features.", None,
+     "via Digital Waffle"),
+    # A skill is never the employer: 2697 "LLM", 2737 "LLMs", 271 "Kubernetes".
+    ("Energy Jobline ZR", "LLM is a must. Join Next.js experts.", None, "via Energy Jobline ZR"),
+    ("SportsTechJobs", "LLMs is a plus. Flo Health is looking for a Senior ML Engineer.", None, "Flo Health"),
+    ("Talantir", "Employment Type: Full-timeCompany: Market MuseAbout the CompanyMarket Muse is a "
+     "forward-thinking company. Familiarity with MLOps, Docker, Kubernetes is a plus.", None, "Market Muse"),
+    # A job board is never the employer: 1593 "Wehrtyou" would have become "Arbeitnow".
+    ("Wehrtyou", "Find jobs on Arbeitnow. Hudson River Trading (HRT) is seeking an AI Research "
+     "Engineer. HRT is proud of our diverse staff; HRT is an equal opportunity employer.",
+     "https://www.arbeitnow.co.uk/jobs/companies/wehrtyou/ai-research-engineer-london-56669",
+     "Hudson River Trading"),
+    # Page navigation glued in front by the scrape: 80 would have become "AboutContact".
+    ("All European Careers", "AboutContact\nAI Data Scientist in Berlin.", None, "via All European"),
+])
+def test_the_employer_reader_never_picks_a_place_a_skill_a_board_or_page_navigation(company, text, url, want):
+    assert employer.employer_of(company, text, url) == want
+
+
+@pytest.mark.parametrize("name", [
+    "Databricks", "Snowflake", "Weights & Biases", "Pinecone", "Qdrant", "Chroma", "Hugging Face",
+])
+def test_a_vendor_that_is_also_a_skill_can_still_be_the_employer(name):
+    # These are on the skill list and are employers too (review of PR #399).
+    assert employer.employer_of("The Briefed", f"{name} is hiring a Solutions Engineer.") == name
+
+
+def test_gemini_and_remote_are_never_read_as_the_employer_of_a_repost():
+    # Far more often a model and a work mode than the employer (decided in PR #399).
+    assert employer.employer_of("Jobot", "Gemini is a plus. Remote is possible.") == "via Jobot"
+
+
+def test_one_feed_slug_gets_one_spelling():
+    # HIR-623: "scaleai" became "Scale" on some jobs and "Scale AI" on others.
+    assert employer.employer_of("scaleai", "Scale is the data engine for AI.") == "Scale AI"
+    assert employer.employer_of("scaleai", "Scale AI builds data for frontier models.") == "Scale AI"
+
+
+# --- "Confidential" is no employer (HIR-601) ----------------------------------------------
+
+@pytest.mark.parametrize("company", ["Confidential", "confidential", "CONFIDENTIAL", "Vertraulich",
+                                     "Undisclosed", "Confidential Company"])
+def test_3076_a_confidential_name_with_no_client_named_is_unnamed_client(company):
+    assert employer.employer_of(company, "Für unseren Kunden suchen wir einen KI-Entwickler.") == "Unnamed client"
+
+
+def test_2143_a_confidential_name_takes_the_employer_its_posting_names():
+    text = "Avanti is hiring a Machine Learning Engineer. Join Avanti and build credit models."
+    assert employer.employer_of("Confidential", text) == "Avanti"
+
+
+def test_an_unnamed_client_mark_is_read_again_so_a_later_run_can_still_find_the_employer():
+    assert employer.employer_of("Unnamed client", "Nothing named here.") == "Unnamed client"
+    assert employer.employer_of("Unnamed client", "Avanti is hiring an ML Engineer.") == "Avanti"
+
+
+def test_a_company_with_confidential_in_a_longer_name_is_left_alone():
+    assert employer.employer_of("Confidential Computing Consortium", "jd") == "Confidential Computing Consortium"
+
+
+@pytest.mark.parametrize("company", ["eFinancialCareers", "FDE Times", "Talent.com", "Jobster",
+                                     "ContentBuffer", "Sptix AI LLP",
+                                     "Venturefizz Product Management Community"])
+def test_the_boards_of_the_2026_12_04_audit_are_never_shown_as_the_employer(company):
+    # HIR-600: 2263/1762/1607/1188, 1520/1495/1491, 2012, 2621, 1042, 1742, 1709.
+    assert employer.employer_of(company, "We are hiring.") == f"via {company}"
+
+
+@pytest.mark.parametrize("name", ["CompanyCam", "ContactOut", "EmployerOne", "AboutYou", "Agno", "Make",
+                                  "AboutYou GmbH", "CompanyCam Inc", "FastCompany"])
+def test_real_names_that_start_like_page_navigation_or_a_skill_are_kept(name):
+    # Second review of PR #399: only navigation glued in front of a longer name is dropped.
+    assert employer.employer_of("Jobot", f"{name} is hiring a Machine Learning Engineer.") == name

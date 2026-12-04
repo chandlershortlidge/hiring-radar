@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// HIR-605: the tabs, the Jobs tab's strip and the Market tab (docs/city-page-ux-spec.md §0, §9).
+// HIR-605, HIR-627: the tabs, the skills line above the job list and the Skill demand tab (docs/city-page-ux-spec.md §0, §9).
 // The last block drives the whole page with a stand-in server, so what it holds is what a
 // visitor does: select bars, follow the button, change tabs, find the selection still there.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +7,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import App from "./App.jsx";
-import { GapsPanel, SelectionBand, Strip, cityFit, marketHeading } from "./MarketTab.jsx";
+import { CHART_LEAVES_OUT, FitLine, GapsPanel, SelectionBand, cityFit, marketHeading } from "./MarketTab.jsx";
 import RelatedSkills from "./RelatedSkills.jsx";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -15,7 +15,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const ROWS = Array.from({ length: 20 }, (_, i) => ({ skill_id: `s${i + 1}`, display: `S${i + 1}`, count: 100 - i * 5, by_city: {} }));
 const data = { total: 200, skills: ROWS };
 const profile = { skills: ["s1", "s2", "s4", "s17"] };
-const text = (el) => renderToStaticMarkup(el).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const text = (el) => renderToStaticMarkup(el).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 const none = () => {};
 
 describe("the profile against a market", () => {
@@ -33,28 +33,34 @@ describe("the profile against a market", () => {
   });
 });
 
-describe("the strip on Jobs", () => {
-  const strip = (props) => text(<Strip place="Berlin" profile={profile} data={data} requirement="required" selected={[]}
-    names={{ s1: "LLMs", s2: "RAG" }} onRemove={none} onExplore={none} href="/berlin/market" {...props} />);
+describe("the skills line above the job list", () => {
+  const line = (props) => text(<FitLine place="Berlin" profile={profile} data={data} requirement="required" selected={[]}
+    names={{ s1: "LLMs", s2: "RAG" }} onRemove={none} onOpenProfile={none} {...props} />);
 
-  it("says how many top skills you have and the two most-asked you lack", () => {
-    expect(strip()).toBe("You have 3 of the top 15 skills in Berlin. Most-asked you lack: S3 (45%), S5 (40%) · Explore the market →");
+  it("says how many of the place's top skills you have, and names the three most-asked you lack, without percentages", () => {
+    expect(line()).toBe("You have 3 of Berlin's top 15 skills · missing S3 S5 S6");
+    expect(line()).not.toContain("%");
+  });
+
+  it("shows the missing skills as pale tags, and no link to the Skill demand tab", () => {
+    const html = renderToStaticMarkup(<FitLine place="Berlin" profile={profile} data={data} requirement="required" selected={[]} names={{}} onRemove={none} onOpenProfile={none} />);
+    expect(html.match(/class="fit-tag"/g)).toHaveLength(3);
+    expect(html).not.toContain("Explore");
   });
 
   it("names no gap when the profile has them all", () => {
-    expect(strip({ profile: { skills: ["s1", "s2"] }, data: { total: 10, skills: ROWS.slice(0, 2) } }))
-      .toBe("You have 2 of the top 2 skills in Berlin. · Explore the market →");
+    expect(line({ profile: { skills: ["s1", "s2"] }, data: { total: 10, skills: ROWS.slice(0, 2) } }))
+      .toBe("You have 2 of Berlin's top 2 skills");
   });
 
-  it("makes no claim about the visitor without profile skills or numbers", () => {
-    for (const p of [{ profile: null }, { profile: { skills: [] } }, { data: null }, { data: { total: 0, skills: [] } }]) {
-      expect(strip(p)).not.toContain("You have");
-    }
+  it("offers to add a profile without one, and says nothing while the numbers load", () => {
+    for (const p of [{ profile: null }, { profile: { skills: [] } }]) expect(line(p)).toBe("Add a profile to see how you match");
+    for (const p of [{ data: null }, { data: { total: 0, skills: [] } }]) expect(line(p)).toBe("");
   });
 
   it("shows the selected skills instead, and says listing when nice-to-have counts", () => {
-    expect(strip({ selected: ["s1", "s2"] })).toBe("Showing jobs requiring LLMs + RAG Explore the market →");
-    expect(strip({ selected: ["s1"], requirement: "all" })).toContain("Showing jobs listing LLMs");
+    expect(line({ selected: ["s1", "s2"] })).toBe("Showing jobs requiring LLMs + RAG");
+    expect(line({ selected: ["s1"], requirement: "all" })).toContain("Showing jobs listing LLMs");
   });
 });
 
@@ -141,14 +147,50 @@ describe("the tabs, driven as a visitor would", () => {
     await click(host.querySelectorAll(".bar-row")[0]);
     await click(host.querySelector(".sel-go"));
     expect(window.location.pathname).toBe("/berlin/ai-engineer");
-    expect(host.querySelector(".strip").textContent).toContain("Showing jobs requiring S1");
+    expect(host.querySelector(".fit-line").textContent).toContain("Showing jobs requiring S1");
     expect(asked.some((a) => a.startsWith("/api/jobs?") && a.includes("skill=s1"))).toBe(true);
     await click(tab("Compare cities"));
     expect(window.location.pathname).toBe("/compare/berlin+munich");
     expect(tab("Compare cities").getAttribute("aria-current")).toBe("page");
-    await click(tab("Market"));
+    await click(tab("Skill demand"));
     expect(window.location.pathname).toBe("/berlin/ai-engineer/market");
     expect(host.querySelectorAll(".sel-band .chip-filter")).toHaveLength(1);
+  });
+
+  // HIR-627: two rows between the filters and the first job — the tabs with search and
+  // Saved, then the count with the sort and the skills line. No banner, no strip.
+  it("puts search and Saved in the tab row on Jobs, and the count, sort and skills line in one row under it", async () => {
+    await click(tab("Jobs"));
+    const tools = host.querySelector(".tabs .tabs-tools");
+    expect(tools.querySelector("#q")).not.toBeNull();
+    expect(tools.querySelector(".saved-toggle")).not.toBeNull();
+    const head = host.querySelector(".jobs-head.city");
+    expect(head.querySelector(".l").textContent).toBe("0 open jobsSortNewestOldestMost repostedCompany A–Z");
+    expect(head.querySelector("label[for=sort]").className).toBe("sr");
+    expect(head.querySelector(".r .fit-line").textContent).toBe("Add a profile to see how you match");
+    expect(head.querySelector(".r .chip-add")).not.toBeNull();
+    expect(host.querySelectorAll(".jobs-head")).toHaveLength(1);
+    expect(host.querySelector(".card.jobs #q")).toBeNull();
+    for (const gone of ["Explore the market", "Connect your AI assistant"]) expect(host.textContent).not.toContain(gone);
+  });
+
+  it("names the second tab Skill demand, on the tab and in the browser's title, and leaves the tab row bare there", async () => {
+    expect(tab("Skill demand").getAttribute("aria-current")).toBe("page");
+    expect(tab("Market")).toBeUndefined();
+    expect(document.title).toBe("Skill demand · Berlin · Hiring Radar");
+    expect(host.querySelector(".tabs-tools")).toBeNull();
+    expect(host.querySelector(".jobs-head")).toBeNull();
+  });
+
+  // HIR-614: the chart's count is lower than the job list's (it leaves out short postings,
+  // sales roles and carried-over jobs), so the line under the chart says so — on Skill
+  // demand only, where the count sits in the heading beside the Jobs tab.
+  it("says under the chart why the Jobs tab can list more, on Skill demand only", async () => {
+    expect(host.querySelector(".chart-note").textContent).toContain(CHART_LEAVES_OUT);
+    await click(tab("Compare cities"));
+    expect(host.textContent).not.toContain(CHART_LEAVES_OUT);
+    await click(tab("Jobs"));
+    expect(host.textContent).not.toContain(CHART_LEAVES_OUT);
   });
 
   it("comes back from Compare to All of Germany, not to its first city", async () => {

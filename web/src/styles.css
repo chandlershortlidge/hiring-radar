@@ -78,14 +78,29 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--butt
 /* layout */
 .main { max-width: 1200px; margin: 0 auto; padding: 16px 24px 48px; display: flex; flex-direction: column; gap: 16px; }
 .card { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
-/* the tabs under the query, and the Jobs tab's strip (HIR-605) */
+/* the tabs under the query (HIR-605); on Jobs the list's search box and Saved sit on the
+   right of the same row, and the list's head under it is the second and last row (HIR-627) */
 .tabs { background: var(--paper); border-bottom: 1px solid var(--cp-line); }
-.tabs-in { max-width: 1200px; margin: 0 auto; padding: 0 24px; display: flex; gap: 24px; overflow-x: auto; }
+.tabs-in { max-width: 1200px; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; gap: 8px 24px; }
+.tabs-list { display: flex; gap: 24px; min-width: 0; overflow-x: auto; }
+.tabs-tools { margin-left: auto; }
+.tabs-tools:empty { display: none; }
+.list-tools { display: flex; align-items: center; gap: 10px; }
+.tabs-tools { padding: 6px 0; }
+.tabs-tools .search input { width: 300px; height: 34px; }
+.jobs-head.city select.sel { height: 34px; border-color: var(--line); font-weight: 600; }
 .tabs a { display: inline-flex; align-items: center; min-height: 44px; border-bottom: 3px solid transparent; color: var(--cp-muted); font-weight: 500; text-decoration: none; white-space: nowrap; }
 .tabs a:hover { color: var(--cp-ink); }
 .tabs a[aria-current="page"] { border-bottom-color: var(--cp-plum); color: var(--cp-plum); font-weight: 600; }
-.strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 16px; background: var(--cp-plum-pale); border-radius: 8px; color: var(--cp-ink); font-size: 13.5px; }
-.strip-go { font-weight: 600; color: var(--cp-plum); white-space: nowrap; }
+.jobs-head.city { flex-wrap: wrap; padding: 8px 20px; min-height: 48px; }
+.jobs-head.city .l { flex: 0 1 auto; gap: 8px; }
+.jobs-head.city h2 { font-weight: 700; }
+.jobs-head.city .r { flex: 1 1 auto; justify-content: flex-end; gap: 6px 8px; font-size: 12.5px; color: var(--cp-muted); }
+.jobs-head.city .chip-add { height: auto; padding: 0; border: 0; background: none; color: var(--cp-plum); }
+.jobs-head.city .chip-add:hover { text-decoration: underline; }
+.fit-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.fit-line .link-btn { font-size: 12.5px; }
+.fit-tag { padding: 1px 8px; border-radius: 10px; background: var(--cp-plum-pale); color: var(--cp-ink); font-size: 12px; }
 .sel-skill { display: inline-flex; align-items: center; gap: 8px; }
 .below:empty { display: none; }
 /* the Market tab: the chart beside a column that stays in view (spec §9) */
@@ -310,6 +325,16 @@ select.sel { padding-right: 28px; }
 .saved-toggle { height: 32px; padding: 0 12px; }
 .saved-toggle.on { border-color: var(--plum); background: var(--ground); }
 .saved-toggle.on svg { fill: var(--plum); color: var(--plum); }
+/* "Advanced filters" beside the job list's search box and its panel (HIR-189). The button is
+   the Saved toggle's size so the tools row keeps one height; it turns plum while a filter in
+   the panel is set. The panel opens under it, right-aligned, since the row ends at the right. */
+.adv { position: relative; display: inline-flex; }
+.adv-toggle { height: 32px; padding: 0 12px; cursor: pointer; }
+.adv-toggle.on { border-color: var(--plum); background: var(--plum); color: #fff; }
+.adv-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; width: min(320px, calc(100vw - 32px)); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; background: var(--paper); border: 1px solid var(--warm-grey); border-radius: 8px; box-shadow: 0 8px 24px rgba(31, 26, 28, .12); }
+.adv-pop label { font-size: 13px; font-weight: 600; }
+.adv-pop .search, .adv-pop .search input { width: 100%; }
+.adv-note { margin: 0; font-size: 12.5px; color: var(--ink-2); }
 .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
 .status i { width: 8px; height: 8px; border-radius: 50%; background: var(--plum); }
 .status.closed { color: var(--ink-3); } .status.closed i { background: transparent; border: 1.5px solid var(--ink-3); }
@@ -412,6 +437,12 @@ select.sel { padding-right: 28px; }
 .posting-wrap { display: flex; flex-direction: column; gap: 8px; }
 .posting { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 var(--sans); max-width: 76ch; color: var(--cp-ink); }
 .posting-wrap .link.more { align-self: flex-start; }
+/* a posting with heading, bold or bullet marks, drawn (HIR-632): the same box and type as
+   the plain block, one blank line between paragraphs, headings no bigger than the text */
+.posting.marked .para + .para { margin-top: 1.55em; }
+.posting.marked p, .posting.marked ul, .posting.marked .posting-h { margin: 0; }
+.posting.marked ul { padding-left: 1.25em; white-space: normal; }
+.posting.marked .posting-h { font-size: 14px; font-weight: 600; color: var(--cp-ink); }
 .detail .meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; padding-top: 12px; border-top: 1px solid var(--cp-line); font-size: 12.5px; color: var(--cp-muted); }
 .detail .meta a { font-size: 12.5px; }
 /* job page (/jobs/{id}): the same pane, on a card of its own */
@@ -460,11 +491,6 @@ select.sel { padding-right: 28px; }
 .hero h1 { margin: 0; font-size: 46px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; color: var(--paper); text-shadow: 0 2px 12px rgba(0, 0, 0, .75); }
 .hero h1 mark { box-shadow: none; text-decoration: underline; text-decoration-color: var(--coral); text-decoration-thickness: 3px; text-underline-offset: 8px; }
 
-/* the Connect-Claude strip: small and plum, never a full-width band (docs/style.md) */
-.mcp { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 12px 20px; background: var(--plum); color: #fff; border-radius: 8px; font-size: 13.5px; }
-.mcp-tag { margin-right: 10px; font: 400 11px var(--mono); letter-spacing: .06em; color: var(--butter); }
-.mcp-go { display: inline-flex; align-items: center; min-height: 32px; padding: 0 14px; border: 1px solid var(--butter); border-radius: 16px; color: var(--butter); font: 600 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; text-decoration: none; }
-.mcp-go:hover { background: var(--butter); color: var(--plum); }
 /* the connect page (HIR-339) */
 .connect-page .card { padding: 20px; }
 .connect-page h1 { margin: 0 0 8px; font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
@@ -473,7 +499,6 @@ select.sel { padding-right: 28px; }
 .connect-page .btn.primary { text-decoration: none; }
 .connect-url { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
 .connect-url code { font: 13px var(--mono); overflow-wrap: anywhere; }
-.jobs > .mcp { border-radius: 7px 7px 0 0; }
 
 /* query bar: the band that says which market you are looking at (HIR-188) */
 .qbar { background: var(--paper); border-bottom: 1px solid var(--line); }
@@ -596,8 +621,16 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .cmp-head, .cmp-row { grid-template-columns: 96px repeat(var(--cols, 2), minmax(0,1fr)); gap: 8px; }
   .cmp-row .cb b { font-size: 11px; } .cmp-row .cb span { display: none; }
   .qbar-in { padding: 12px 16px; }
-  .tabs-in { padding: 0 16px; }
-  .strip { gap: 4px 8px; padding: 10px 12px; }
+  /* the tabs scroll sideways if they must; search and Saved drop under them, and the
+     list's head stacks the count and sort over the skills line (HIR-627) */
+  .tabs-in { padding: 0 16px; flex-wrap: wrap; }
+  .tabs-list { flex: 1 1 100%; }
+  .tabs-tools { flex: 1 1 100%; margin-left: 0; padding-bottom: 10px; }
+  .list-tools .search { flex: 1 1 auto; }
+  .tabs-tools .search input { width: 100%; height: 44px; }
+  .jobs-head.city select.sel { height: 44px; }
+  .jobs-head.city { padding: 10px 16px; }
+  .jobs-head.city .r { flex: 1 1 100%; justify-content: flex-start; }
   .qb { width: 100%; gap: 8px; }
   .qb-in { display: none; }
   .qb > .picker, .qb .qb-btn, .qb .qb-add, .qb .token { width: 100%; }
@@ -609,7 +642,6 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .qb-go { width: 100%; }
   .hero { background-image: url(/hero-sm.webp); }
   .hero-in { min-height: max(420px, calc(100svh - 220px)); padding: 40px 16px; gap: 24px; } .hero h1 { font-size: 30px; }
-  .mcp { padding: 12px 16px; }
   /* a market takes two lines: the city and its open jobs, then its three skills */
   .market-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; padding: 12px 16px; }
   .mk-city { grid-column: 1 / 3; } .mk-open { grid-column: 3; justify-self: end; }
@@ -630,4 +662,11 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .pane-title h2 { font-size: 20px; }
   .page .detail { padding: 16px; }
   .drawer { width: 100%; }
+}
+
+/* narrowest phones (HIR-282): below about 380px the middle marker touches "…% of jobs"
+   (360px) or runs into it (320px). Keep the start and the end, which says what the scale
+   measures; each bar prints its own percentage anyway. Skill chart only, as above. */
+@media (max-width: 380px) {
+  .bars-head .axis span:nth-child(3) { display: none; }
 }

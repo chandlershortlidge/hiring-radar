@@ -18,6 +18,7 @@
 // Does NOT: fetch the profile from anywhere but this browser (profile.js), or rank on the
 // server; Best match asks for the newest FIT_MAX jobs and orders them here (HIR-51).
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "./api.js";
 import { Ext, Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
@@ -27,8 +28,8 @@ import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
 import { FlagNote, FlagToggle, useFlag } from "./FlagButton.jsx";
-import { ConnectStrip } from "./ConnectClaude.jsx";
 import { flagView } from "./flagView.js";
+import { MarkedPosting, hasMarks } from "./postingText.jsx";
 
 // The sorts the server does, with the plain names the spec gives them (§8a: no window in
 // a label). Best match is the one sort the server cannot do: it never learns the profile.
@@ -42,7 +43,7 @@ const PAGE = 20;
 const FIT_MAX = 200;
 
 export default function JobList({ filters, setFilters, profile, taxonomy, demand = null, refreshKey, onOpenPage,
-  taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onOpenProfile, market = null, connect = null,
+  taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onOpenProfile, market = null, cityHead = null,
   defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, skillChips = true, sortPick = null, onSortPick }) {
   // Best match is where the list opens with a profile, Newest without one (spec §8). A sort
   // the visitor picked is kept; only the default follows the profile.
@@ -58,10 +59,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const [shown, setShown] = useState(PAGE);   // only Best match pages locally; see FIT_MAX
   const [loading, setLoading] = useState(false);
   const [q, setQ] = useState(filters.query);
-  // The posting-text search (HIR-67) had a second box here, next to this one. It is off the
-  // MVP page (HIR-187): two unexplained search boxes side by side, and the pair is what made
-  // the toolbar wrap to two rows. `filters.text` still exists and `/api/jobs` still accepts
-  // it — it is simply always "" from the UI until an advanced-filters drawer offers it again.
+  // The posting-text search (HIR-67) is not a second box beside this one: two unexplained
+  // search boxes side by side confused people and pushed the toolbar onto two rows
+  // (HIR-187). It lives in the "Advanced filters" panel beside the search box (HIR-189).
   // Saved jobs (HIR-99): ids live only in this browser. The Saved view fetches each saved
   // job by its id — the one request no filter touches — so a job that has since closed, or
   // left the current window, still shows with its status instead of silently vanishing.
@@ -117,8 +117,21 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       .then((r) => setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })));
   const left = byMatch ? Math.min(ordered.length, page.total) - rows.length : page.total - rows.length;
 
-  // The job in the pane: the address, else the last click, else the first row.
-  const shownId = openId ?? (rows.some((j) => j.id === picked) ? picked : rows[0]?.id ?? null);
+  // A sort or filter change moves the pane to the first job of the new list (HIR-625): the
+  // last click is forgotten and the address drops the job it named. City, family and
+  // compare mode are left out of the key: the address owns those, and a new address brings
+  // its own job (or none), so landing on /berlin/jobs/42 keeps job 42.
+  const { cities: _c, compare: _m, families: _f, ...own } = filters;
+  const viewKey = JSON.stringify([own, sort, savedOn]);
+  const lastView = useRef(viewKey);
+  useEffect(() => {
+    if (lastView.current === viewKey) return;
+    lastView.current = viewKey;
+    setPicked(null);
+    if (openId) onClose?.();
+  }, [viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const shownId = paneJobId(rows, openId, picked);
   const shownJob = rows.find((j) => j.id === shownId) || null;
   const open = (id) => { setPicked(id); setCursor(id); onOpen?.(id); };
 
@@ -167,59 +180,86 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     </span>
   );
   const allChips = reqChip ? [...chips, reqChip] : chips;
+  const countText = `${page.total} ${filters.window === "open" ? "open " : ""}jobs`;
+  const savedButton = (
+    <button type="button" className={`pill saved-toggle${savedOn ? " on" : ""}`} aria-pressed={savedOn}
+      onClick={() => setSavedOn((v) => !v)} title="Only the jobs you starred. Saved jobs live in this browser; the server never sees them.">
+      <Star />Saved · {savedIds.length}
+    </button>
+  );
+  const savedNote = <span className="muted" style={{ fontSize: 13 }}>in the current sort · a saved job that closed stays listed</span>;
+  const copyButton = (
+    <button type="button" className="btn" disabled={!rows.length}
+      title="Puts one “company — title — link” line per saved job on the clipboard"
+      onClick={() => navigator.clipboard.writeText(copyLines(rows)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>
+      {copied ? "Copied" : "Copy as list"}
+    </button>
+  );
+  const searchBox = (<>
+    <label htmlFor="q" className="sr">Search company or title</label>
+    <div className="search"><Search /><input id="q" type="search" className="inp" placeholder="Search company or title" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+    <AdvancedFilters text={filters.text} setFilters={setFilters} />
+  </>);
+  const sortSelect = (
+    <select id="sort" className="sel" value={sort} onChange={(e) => setSort(e.target.value)}>
+      {profile && <option value={MATCH}>Best match</option>}
+      {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+    </select>
+  );
+  const filterLine = (<>
+    {chips.map(chipFor)}
+    {skillChips && filters.skillIds.length > 0 && <span className="muted" style={{ fontSize: 12.5 }}>Requires</span>}
+    {/* on a city page the line beside the count holds these chips (HIR-605, HIR-627) */}
+    {skillChips && filters.skillIds.map((id) => (
+      <span key={id} className="chip-filter">{taxonomy[id] || id}
+        <button type="button" aria-label={`Remove ${taxonomy[id] || id} from the skill filter`}
+          onClick={() => setFilters((f) => ({ ...f, skillIds: f.skillIds.filter((x) => x !== id) }))}><X size={12} /></button>
+      </span>
+    ))}
+    <AddSkillChip selected={filters.skillIds} suggestions={suggestions} taxonomy={taxonomyRows}
+      aliases={aliases} onAdd={onAddSkill} />
+    {reqChip && chipFor(reqChip)}
+    {allChips.length + filters.skillIds.length >= 2 && (
+      <button type="button" className="btn ghost clear-filters" onClick={() => setFilters(clearChips(allChips))}>Clear filters</button>
+    )}
+  </>);
+  // A city page's Jobs tab (HIR-627, spec §0): the search box and Saved sit in the tab row
+  // (`cityHead.tools`, the box the tabs leave for them; in place here until it exists), and
+  // the list's own head is one row — the count with the sort beside it as one phrase
+  // ("21 open jobs · Best match"), and on the right the skills line (`cityHead.fit`), the
+  // filter chips and Add skill. The Saved view puts Copy as list there instead.
+  const tools = <div className="list-tools">{!savedOn && searchBox}{savedButton}</div>;
+  const cityTop = cityHead && (<>
+    {cityHead.tools ? createPortal(tools, cityHead.tools) : tools}
+    <div className="jobs-head city">
+      <div className="l">
+        <h2 id="jobs-title">{savedOn ? "Saved jobs" : countText}</h2>
+        <label htmlFor="sort" className="sr">Sort</label>
+        {sortSelect}
+      </div>
+      <div className="r">
+        {savedOn ? <>{savedNote}{copyButton}</> : <>{cityHead.fit}{filterLine}</>}
+      </div>
+    </div>
+  </>);
   return (
     <section className="card jobs" aria-labelledby="jobs-title">
-      {/* On a city page the Connect-MCP strip sits on top of the list (HIR-285).
-          `connect` is what opens the connect page, or nothing where there is no strip. */}
-      {connect && <ConnectStrip onOpen={connect} />}
+      {cityHead ? cityTop : (
       <div className="jobs-head">
         <div className="l">
-          <h2 id="jobs-title">{savedOn ? "Saved jobs" : <>{page.total} {filters.window === "open" ? "open " : ""}jobs <span>· {scope}</span></>}</h2>
-          <button type="button" className={`pill saved-toggle${savedOn ? " on" : ""}`} aria-pressed={savedOn}
-            onClick={() => setSavedOn((v) => !v)} title="Only the jobs you starred. Saved jobs live in this browser; the server never sees them.">
-            <Star />Saved · {savedIds.length}
-          </button>
-          {savedOn && <span className="muted" style={{ fontSize: 13 }}>in the current sort · a saved job that closed stays listed</span>}
+          <h2 id="jobs-title">{savedOn ? "Saved jobs" : <>{countText} <span>· {scope}</span></>}</h2>
+          {savedButton}
+          {savedOn && savedNote}
         </div>
         {/* The filter chips get a line of their own under the heading (HIR-80): three or four
             of them beside the count and the search box crowded both. */}
-        {!savedOn && (
-          <div className="jobs-chips">
-            {chips.map(chipFor)}
-            {skillChips && filters.skillIds.length > 0 && <span className="muted" style={{ fontSize: 12.5 }}>Requires</span>}
-            {/* on a city page the strip above the list holds these chips (HIR-605) */}
-            {skillChips && filters.skillIds.map((id) => (
-              <span key={id} className="chip-filter">{taxonomy[id] || id}
-                <button type="button" aria-label={`Remove ${taxonomy[id] || id} from the skill filter`}
-                  onClick={() => setFilters((f) => ({ ...f, skillIds: f.skillIds.filter((x) => x !== id) }))}><X size={12} /></button>
-              </span>
-            ))}
-            <AddSkillChip selected={filters.skillIds} suggestions={suggestions} taxonomy={taxonomyRows}
-              aliases={aliases} onAdd={onAddSkill} />
-            {reqChip && chipFor(reqChip)}
-            {allChips.length + filters.skillIds.length >= 2 && (
-              <button type="button" className="btn ghost clear-filters" onClick={() => setFilters(clearChips(allChips))}>Clear filters</button>
-            )}
-          </div>
-        )}
+        {!savedOn && <div className="jobs-chips">{filterLine}</div>}
         <div className="r">
-          {savedOn ? (
-            <button type="button" className="btn" disabled={!rows.length}
-              title="Puts one “company — title — link” line per saved job on the clipboard"
-              onClick={() => navigator.clipboard.writeText(copyLines(rows)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>
-              {copied ? "Copied" : "Copy as list"}
-            </button>
-          ) : (<>
-            <label htmlFor="q" className="sr">Search company or title</label>
-            <div className="search"><Search /><input id="q" type="search" className="inp" placeholder="Search company or title" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-          </>)}
+          {savedOn ? copyButton : searchBox}
           <label htmlFor="sort" className="muted" style={{ fontSize: 12.5 }}>Sort</label>
-          <select id="sort" className="sel" value={sort} onChange={(e) => setSort(e.target.value)}>
-            {profile && <option value={MATCH}>Best match</option>}
-            {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
+          {sortSelect}
         </div>
-      </div>
+      </div>)}
       <div className={`jobs-body${openId ? " has-open" : ""}`}>
         <div className="list">
           <div className="rows">
@@ -229,9 +269,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             ))}
             {savedOn && !savedJobs && savedIds.length > 0 && <div className="empty">Loading your saved jobs…</div>}
             {savedOn && !rows.length && (savedJobs || !savedIds.length) && <div className="empty">Nothing saved yet. Star a job to keep it here.</div>}
-            {/* The "no posting contains those words" variant of this message went with the
-                posting-text box (HIR-187): nothing in the UI can set `filters.text` any more. */}
-            {!savedOn && !loading && !rows.length && <div className="empty">No jobs match. Widen the time window or clear the skill filter.</div>}
+            {!savedOn && !loading && !rows.length && <div className="empty">{emptyMessage(filters.text)}</div>}
           </div>
           <div className="jobs-foot">
             {!savedOn && left > 0 && <button type="button" className="btn" onClick={more}>Load {Math.min(PAGE, left)} more</button>}
@@ -247,6 +285,63 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       </div>
     </section>
   );
+}
+
+// The job in the pane: the address, else the last click, else the first row. Each only
+// while it is in the list, so the pane is never blank while the list has rows (HIR-625).
+// What the empty list says. With words in the posting-text search it names them as the
+// likely cause (HIR-67, back with the box in HIR-189): every word has to be in the posting.
+export function emptyMessage(text = "") {
+  const words = (text || "").trim();
+  if (!words) return "No jobs match. Widen the time window or clear the skill filter.";
+  return `No posting contains ${words.split(/\s+/).length > 1 ? "all of those words" : "that word"}. Every word you type has to appear somewhere in the posting.`;
+}
+
+// The "Advanced filters" button beside the company-and-title search, and the small panel it
+// opens: the posting-text search (HIR-189). The button says when a filter is set in it
+// ("Advanced filters · 1"), because a filter you cannot see is one you forget you set. The
+// box writes `filters.text` a quarter-second after the last key, as the search box does;
+// Clear empties it at once. Closes on a click elsewhere or Escape, as the seniority menu does.
+export function AdvancedFilters({ text = "", setFilters }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(text);
+  const box = useRef(null);
+  // A reset from outside (the filters going back to their defaults) empties the box too.
+  useEffect(() => { if (!text) setDraft(""); }, [text]);
+  useEffect(() => {
+    const t = setTimeout(() => setFilters((f) => (f.text === draft ? f : { ...f, text: draft })), 250);
+    return () => clearTimeout(t);
+  }, [draft, setFilters]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  const on = (text || "").trim() ? 1 : 0;
+  const clear = () => { setDraft(""); setFilters((f) => ({ ...f, text: "" })); };
+  return (
+    <div className="adv" ref={box}>
+      <button type="button" className={`pill adv-toggle${on ? " on" : ""}`} aria-expanded={open} aria-controls="adv-panel"
+        onClick={() => setOpen((v) => !v)}>Advanced filters{on ? ` · ${on}` : ""}</button>
+      {open && (
+        <div id="adv-panel" className="adv-pop" role="group" aria-label="Advanced filters">
+          <label htmlFor="jd">Search the posting text</label>
+          <div className="search"><Search /><input id="jd" type="search" className="inp" placeholder="e.g. kubernetes terraform"
+            value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus /></div>
+          <p className="adv-note">Matches every word you type anywhere in the whole posting. The other box matches only the company and the title.</p>
+          {draft && <button type="button" className="btn ghost" onClick={clear}>Clear</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function paneJobId(rows, openId, picked) {
+  const inRows = (id) => id !== null && id !== undefined && rows.some((j) => j.id === id);
+  return inRows(openId) ? openId : inRows(picked) ? picked : rows[0]?.id ?? null;
 }
 
 // What the list shows under Best match: the jobs we still saw listed in the last SEEN_DAYS
@@ -368,8 +463,9 @@ export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onS
   return (
     <aside className="pane" aria-label="The opened job">
       {onBack && <button type="button" className="btn ghost pane-back" onClick={onBack}>← Back to the list</button>}
-      {!job && <div className="empty">Pick a job on the left to read it here.</div>}
-      {job && <Detail job={job} d={d} failed={failed} onRetry={() => setFailed(false)} profile={profile} taxonomy={taxonomy}
+      {/* Keyed on the job, so a newly opened job starts with its description, its extra
+          nice-to-haves and any skill quote closed (HIR-628). */}
+      {job && <Detail key={job.id} job={job} d={d} failed={failed} onRetry={() => setFailed(false)} profile={profile} taxonomy={taxonomy}
         cov={cov} onOpenPage={onOpenPage} saved={saved} onSave={onSave} onAddToProfile={onAddToProfile} onOpenProfile={onOpenProfile} flag={flag} />}
     </aside>
   );
@@ -429,7 +525,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       <div className="detail">{head}
         {flag && <FlagNote flag={flag} id={`flag-note-${d.id}`} />}
         <div className="cover unread"><b>Not read yet.</b> {UNREAD_TITLE}</div>
-        <Posting d={d} all={allText} onAll={() => setAllText(true)} />
+        <Posting d={d} all={allText} onAll={setAllText} />
         <DetailMeta d={d} onOpenPage={onOpenPage} />
       </div>
     );
@@ -549,7 +645,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       {d.legacy && (
         <div className="cover">Imported from the old project with the old extractor's skills and no posting text, so it is <b>left out of the chart</b> and never re-extracted. Add the posting via a link or screenshot to replace it.</div>
       )}
-      <Posting d={d} all={allText} onAll={() => setAllText(true)} />
+      <Posting d={d} all={allText} onAll={setAllText} />
       <DetailMeta d={d} onOpenPage={onOpenPage} />
     </div>
   );
@@ -591,16 +687,28 @@ function NoProfileBox({ onOpenProfile }) {
   );
 }
 
-// The posting text as scraped (spec §5): two paragraphs, then "Read the rest".
+// The posting text as scraped (spec §5): two paragraphs, then "Read the rest". Expanded,
+// it ends in "Show less", which collapses it and, if the visitor had scrolled past the
+// heading, brings the heading back into view rather than leaving them lower down (HIR-628).
+// `onAll(open)` sets the state, which `Detail` keeps.
 function Posting({ d, all, onAll }) {
+  const heading = useRef(null);
   const paras = paragraphs(d.description_text);
   if (!paras.length) return null;
+  const long = paras.length > PARAS_SHOWN;
   const shown = all ? paras : paras.slice(0, PARAS_SHOWN);
+  // Judged on the whole posting, so opening "Read the rest" never switches how it is drawn.
+  const marked = hasMarks(paras);
+  const less = () => {
+    onAll(false);
+    heading.current?.scrollIntoView?.({ block: "nearest" });
+  };
   return (
     <div className="sec posting-wrap">
-      <h4>Description</h4>
-      <pre className="posting">{shown.join("\n\n")}</pre>
-      {!all && paras.length > PARAS_SHOWN && <button type="button" className="link more" onClick={onAll}>Read the rest ▾</button>}
+      <h4 ref={heading}>Description</h4>
+      {marked ? <MarkedPosting paras={shown} /> : <pre className="posting">{shown.join("\n\n")}</pre>}
+      {long && !all && <button type="button" className="link more" onClick={() => onAll(true)}>Read the rest ▾</button>}
+      {long && all && <button type="button" className="link more" onClick={less}>Show less ▴</button>}
     </div>
   );
 }

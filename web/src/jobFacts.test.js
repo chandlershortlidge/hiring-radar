@@ -29,8 +29,8 @@ const labels = (d) => factBoxes(d).map((b) => b.label);
 
 describe("which boxes", () => {
   it("Europe shows Language, the US shows Salary, always four", () => {
-    expect(labels(job())).toEqual(["Seniority", "Education", "Work mode", "Language"]);
-    expect(labels(job({ region: "us" }))).toEqual(["Seniority", "Education", "Work mode", "Salary"]);
+    expect(labels(job())).toEqual(["Seniority", "Education", "On-site · Hybrid · Remote", "Language"]);
+    expect(labels(job({ region: "us" }))).toEqual(["Seniority", "Education", "On-site · Hybrid · Remote", "Salary"]);
     expect(labels(job({ facts: null }))).toHaveLength(4);
     // An older response without a region: the city decides.
     expect(labels(job({ region: undefined, city: "Austin" }))[3]).toBe("Salary");
