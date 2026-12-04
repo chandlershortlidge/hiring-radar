@@ -4,7 +4,7 @@ import { ALL_FAMILIES_LABEL, COMPARE_DEFAULT, DEGREE_FILTERS, EXTRA_FILTER_NAMES
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
 import { useProfile } from "./profile.js";
-import { FitLine, GapsPanel, SelectionBand, Tabs, marketHeading } from "./MarketTab.jsx";
+import { CHART_LEAVES_OUT, FitLine, GapsPanel, SelectionBand, Tabs, marketHeading } from "./MarketTab.jsx";
 import { Person, Radar } from "./icons.jsx";
 import QueryBar from "./QueryBar.jsx";
 import { Tagline, heroPlace } from "./HomeHero.jsx";
@@ -379,7 +379,7 @@ export default function App() {
                   jobs, so neither is drawn until the answer is in (HIR-318). */}
               {!skills ? <ChartStatus failed={skillsFailed} onRetry={reload} />
                 : <SkillChart data={skills} selected={filters.skillIds} onSelect={(id) => selectSkill(id, true)}
-                    profile={profile?.skills.length ? profile : null} note={chartNote}
+                    profile={profile?.skills.length ? profile : null} note={`${chartNote} ${CHART_LEAVES_OUT}`}
                     jobsLabel={filters.window === "open" ? `open ${roleLabel}` : winLabel ? `${roleLabel} ${winLabel}` : roleLabel}
                     aliases={taxAliases} />}
             </section></Panel>
