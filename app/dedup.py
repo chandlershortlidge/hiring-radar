@@ -136,11 +136,17 @@ def _words(text: str) -> list[str]:
     return _NONWORD.sub(" ", _fold(text)).split()
 
 
-def shingles(text: str, n: int = SHINGLE) -> set[str]:
+@lru_cache(maxsize=16384)
+def shingles(text: str, n: int = SHINGLE) -> frozenset[str]:
+    """The text's word n-grams. Cached (HIR-591): the stored-job duplicate scan compares
+    each open job with every job kept before it, so without the cache each posting's
+    shingles were rebuilt on every comparison and the scan on the live site's few thousand
+    open jobs ran past the repair workflow's 20-minute limit. Frozen, so a caller can never
+    change the cached copy another caller gets."""
     w = _words(text)
     if len(w) < n:
-        return {" ".join(w)} if w else set()
-    return {" ".join(w[i:i + n]) for i in range(len(w) - n + 1)}
+        return frozenset({" ".join(w)}) if w else frozenset()
+    return frozenset(" ".join(w[i:i + n]) for i in range(len(w) - n + 1))
 
 
 def similarity(a: str, b: str) -> float:
@@ -167,8 +173,13 @@ def titles_agree(a: str, b: str) -> bool:
     return _title_containment(a, b) >= TITLE_CONTAINED
 
 
+@lru_cache(maxsize=65536)
+def _title_words(title: str) -> frozenset[str]:
+    return frozenset(title_key(title).split())
+
+
 def _title_containment(a: str, b: str) -> float:
-    wa, wb = set(title_key(a).split()), set(title_key(b).split())
+    wa, wb = _title_words(a), _title_words(b)
     if not wa or not wb:
         return 0.0
     return len(wa & wb) / min(len(wa), len(wb))
