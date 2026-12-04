@@ -64,7 +64,7 @@ def listing(state: dict) -> tuple[list[str], int]:
 
 
 def _location(job: dict) -> str | None:
-    city = (job.get("city") or (job.get("office") or {}).get("city") or {})
+    city = job.get("city") or (job.get("office") or {}).get("city") or {}
     place = ", ".join(p for p in (city.get("cityName"), city.get("countryName")) if p) or None
     if job.get("workplaceType") == "REMOTE":
         return f"{place} (remote)" if place else "Remote"

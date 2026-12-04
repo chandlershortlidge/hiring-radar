@@ -24,6 +24,7 @@ SKILLS = ("modified", "taxonomy/skills.json")
 
 # --- the four branches the ticket names ----------------------------------------------
 
+
 @pytest.mark.parametrize("touched", [EXTRACTOR, SKILLS])
 def test_gated_file_with_a_new_dev_result_passes(touched):
     ok, message = eg.decide([touched, ("added", RESULT)], version_match=False)
@@ -53,6 +54,7 @@ def test_nothing_relevant_touched_passes_whatever_the_version_check_says(version
 
 # --- what counts as touching, and as a new result ------------------------------------
 
+
 @pytest.mark.parametrize("status", ["added", "modified", "removed", "renamed", "renamed-from"])
 def test_any_kind_of_change_to_a_gated_file_trips_the_gate(status):
     assert not eg.decide([(status, "app/extract.py")], version_match=False)[0]
@@ -69,8 +71,8 @@ def test_lookalike_paths_do_not_trip_the_gate(path):
 @pytest.mark.parametrize(
     "change",
     [
-        ("modified", RESULT),                                              # an old run edited
-        ("renamed", RESULT),                                               # an old run moved
+        ("modified", RESULT),  # an old run edited
+        ("renamed", RESULT),  # an old run moved
         ("added", "evals/results/20261112T101500Z_heldout_x2-abc123/summary.json"),
         ("added", "evals/results/20261112T101500Z_dev_x2-abc123/summary.md"),
         ("added", "evals/results/20261112T101500Z_dev_x2-abc123/predictions.jsonl"),
@@ -94,6 +96,7 @@ def test_failure_message_names_the_rule_and_the_two_commands():
 
 # --- when the version check is consulted ---------------------------------------------
 
+
 def test_version_check_is_needed_only_when_it_would_decide():
     assert eg.needs_version_check([EXTRACTOR])
     assert not eg.needs_version_check([EXTRACTOR, ("added", RESULT)])
@@ -106,6 +109,7 @@ def test_parse_changes_reads_status_and_path_and_skips_blank_lines():
 
 
 # --- end to end, as CI calls it ------------------------------------------------------
+
 
 def _run(tmp_path, monkeypatch, lines, match):
     calls = []

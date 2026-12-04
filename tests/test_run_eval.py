@@ -20,16 +20,28 @@ def test_heldout_requires_explicit_flag(monkeypatch):
 
 def test_missing_api_key_exits_before_any_call(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.setattr(run_eval, "make_client", lambda: pytest.fail("client should not be created"))
+    monkeypatch.setattr(
+        run_eval, "make_client", lambda: pytest.fail("client should not be created")
+    )
     with pytest.raises(SystemExit, match="ANTHROPIC_API_KEY"):
         run_eval.main([])
 
 
 def _one_golden(tmp_path):
     (tmp_path / "evals/goldens").mkdir(parents=True)
-    (tmp_path / "evals/goldens/golden_001.json").write_text(json.dumps({
-        "id": "g1", "split": "dev", "source_sha256": "x", "job_description": "Python",
-        "expected": [{"skill_id": "python", "requirement": "required", "raw_text": "Python"}]}))
+    (tmp_path / "evals/goldens/golden_001.json").write_text(
+        json.dumps(
+            {
+                "id": "g1",
+                "split": "dev",
+                "source_sha256": "x",
+                "job_description": "Python",
+                "expected": [
+                    {"skill_id": "python", "requirement": "required", "raw_text": "Python"}
+                ],
+            }
+        )
+    )
 
 
 def test_all_errors_prints_cause_and_writes_nothing(monkeypatch, tmp_path, capsys):
@@ -40,7 +52,9 @@ def test_all_errors_prints_cause_and_writes_nothing(monkeypatch, tmp_path, capsy
     def boom(**kw):
         raise RuntimeError("401 invalid x-api-key")
 
-    monkeypatch.setattr(run_eval, "make_client", lambda: SimpleNamespace(messages=SimpleNamespace(create=boom)))
+    monkeypatch.setattr(
+        run_eval, "make_client", lambda: SimpleNamespace(messages=SimpleNamespace(create=boom))
+    )
     with pytest.raises(SystemExit, match="Every Golden failed"):
         run_eval.main(["--repeats", "1", "--model", "m"])
     assert "401 invalid x-api-key" in capsys.readouterr().out
@@ -51,13 +65,26 @@ def test_full_run_writes_results_with_mocked_model(monkeypatch, tmp_path):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     monkeypatch.setattr(run_eval, "ROOT", tmp_path)
     (tmp_path / "evals/goldens").mkdir(parents=True)
-    (tmp_path / "evals/goldens/golden_001.json").write_text(json.dumps({
-        "id": "g1", "split": "dev", "source_sha256": "x", "job_description": "Python and LangChain",
-        "expected": [{"skill_id": "python", "requirement": "required", "raw_text": "Python"},
-                     {"skill_id": "langchain", "requirement": "required", "raw_text": "LangChain"}]}))
+    (tmp_path / "evals/goldens/golden_001.json").write_text(
+        json.dumps(
+            {
+                "id": "g1",
+                "split": "dev",
+                "source_sha256": "x",
+                "job_description": "Python and LangChain",
+                "expected": [
+                    {"skill_id": "python", "requirement": "required", "raw_text": "Python"},
+                    {"skill_id": "langchain", "requirement": "required", "raw_text": "LangChain"},
+                ],
+            }
+        )
+    )
 
-    tool = SimpleNamespace(type="tool_use", name="record_skills",
-                           input={"skills": [{"skill_id": "python", "requirement": "required", "raw_text": "Python"}]})
+    tool = SimpleNamespace(
+        type="tool_use",
+        name="record_skills",
+        input={"skills": [{"skill_id": "python", "requirement": "required", "raw_text": "Python"}]},
+    )
     resp = SimpleNamespace(stop_reason="tool_use", content=[tool], usage=None)
     client = SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: resp))
     monkeypatch.setattr(run_eval, "make_client", lambda: client)
@@ -71,8 +98,8 @@ def test_full_run_writes_results_with_mocked_model(monkeypatch, tmp_path):
     assert len((out / "predictions.jsonl").read_text().splitlines()) == 2
     md = (out / "summary.md").read_text()
     assert "Most-missed skills" in md
-    assert "## By city" in md              # the per-city split rides along (HIR-242)
-    assert "not recorded" in md            # this key matches no labelling run's pick
+    assert "## By city" in md  # the per-city split rides along (HIR-242)
+    assert "not recorded" in md  # this key matches no labelling run's pick
 
 
 def _capture_cap(monkeypatch, tmp_path, argv):
@@ -87,11 +114,15 @@ def _capture_cap(monkeypatch, tmp_path, argv):
     _one_golden(tmp_path)
 
     seen = []
-    tool = SimpleNamespace(type="tool_use", name="record_skills",
-                           input={"skills": [{"skill_id": "python", "requirement": "required",
-                                              "raw_text": "Python"}]})
+    tool = SimpleNamespace(
+        type="tool_use",
+        name="record_skills",
+        input={"skills": [{"skill_id": "python", "requirement": "required", "raw_text": "Python"}]},
+    )
     resp = SimpleNamespace(stop_reason="tool_use", content=[tool], usage=None)
-    client = SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: (seen.append(kw), resp)[1]))
+    client = SimpleNamespace(
+        messages=SimpleNamespace(create=lambda **kw: (seen.append(kw), resp)[1])
+    )
     monkeypatch.setattr(run_eval, "make_client", lambda: client)
 
     run_eval.main(argv)
@@ -100,8 +131,9 @@ def _capture_cap(monkeypatch, tmp_path, argv):
 
 
 def test_max_tokens_flag_raises_the_cap_for_this_run(monkeypatch, tmp_path):
-    seen, summary, _ = _capture_cap(monkeypatch, tmp_path,
-                                    ["--repeats", "1", "--model", "m", "--max-tokens", "8192"])
+    seen, summary, _ = _capture_cap(
+        monkeypatch, tmp_path, ["--repeats", "1", "--model", "m", "--max-tokens", "8192"]
+    )
     assert seen[0]["max_tokens"] == 8192
     assert summary["meta"]["max_tokens"] == 8192
 
@@ -117,8 +149,9 @@ def test_without_the_flag_the_cap_is_the_extractors_own(monkeypatch, tmp_path):
 def test_the_run_records_which_cap_it_used(monkeypatch, tmp_path):
     """The run id and extractor_version do not encode the cap, so two runs of one model
     under different caps would otherwise be indistinguishable afterwards."""
-    _, _, md = _capture_cap(monkeypatch, tmp_path,
-                            ["--repeats", "1", "--model", "m", "--max-tokens", "8192"])
+    _, _, md = _capture_cap(
+        monkeypatch, tmp_path, ["--repeats", "1", "--model", "m", "--max-tokens", "8192"]
+    )
     assert "output cap 8192" in md
 
 
@@ -129,16 +162,43 @@ def _goldens_and_client(tmp_path):
     so creating them inside the make_client lambda would be too late.
     """
     (tmp_path / "evals/goldens").mkdir(parents=True)
-    (tmp_path / "evals/goldens/golden_001.json").write_text(json.dumps({
-        "id": "g1", "split": "dev", "source_sha256": "x",
-        "job_description": "Requirements: Python. We run on Kubernetes.",
-        "expected": [{"skill_id": "python", "requirement": "required", "raw_text": "Python"}]}))
+    (tmp_path / "evals/goldens/golden_001.json").write_text(
+        json.dumps(
+            {
+                "id": "g1",
+                "split": "dev",
+                "source_sha256": "x",
+                "job_description": "Requirements: Python. We run on Kubernetes.",
+                "expected": [
+                    {"skill_id": "python", "requirement": "required", "raw_text": "Python"}
+                ],
+            }
+        )
+    )
 
-    skills = SimpleNamespace(type="tool_use", name="record_skills", input={"skills": [
-        {"skill_id": "python", "requirement": "required", "raw_text": "Python"},
-        {"skill_id": "kubernetes", "requirement": "required", "raw_text": "Kubernetes"}]})
-    verdicts = SimpleNamespace(type="tool_use", name="record_verdicts", input={"verdicts": [
-        {"skill": "kubernetes", "verdict": "model_wrong", "reason": "only in the stack blurb"}]})
+    skills = SimpleNamespace(
+        type="tool_use",
+        name="record_skills",
+        input={
+            "skills": [
+                {"skill_id": "python", "requirement": "required", "raw_text": "Python"},
+                {"skill_id": "kubernetes", "requirement": "required", "raw_text": "Kubernetes"},
+            ]
+        },
+    )
+    verdicts = SimpleNamespace(
+        type="tool_use",
+        name="record_verdicts",
+        input={
+            "verdicts": [
+                {
+                    "skill": "kubernetes",
+                    "verdict": "model_wrong",
+                    "reason": "only in the stack blurb",
+                }
+            ]
+        },
+    )
 
     def create(**kw):
         name = kw["tools"][0]["name"]
@@ -153,8 +213,11 @@ def test_the_extras_judge_is_off_unless_asked_for(monkeypatch, tmp_path):
     monkeypatch.setattr(run_eval, "ROOT", tmp_path)
     client = _goldens_and_client(tmp_path)
     monkeypatch.setattr(run_eval, "make_client", lambda: client)
-    monkeypatch.setattr(run_eval.extras_judge, "judge_golden",
-                        lambda *a, **kw: pytest.fail("the judge should not run"))
+    monkeypatch.setattr(
+        run_eval.extras_judge,
+        "judge_golden",
+        lambda *a, **kw: pytest.fail("the judge should not run"),
+    )
 
     run_eval.main(["--repeats", "1", "--model", "m"])
 
@@ -174,8 +237,9 @@ def test_the_extras_judge_writes_a_verdict_per_extra_on_run_1(monkeypatch, tmp_p
     [out] = list((tmp_path / "evals/results").iterdir())
     rows = [json.loads(line) for line in (out / "predictions.jsonl").read_text().splitlines()]
     assert rows[0]["extras_verdicts"] == [
-        {"skill_id": "kubernetes", "verdict": "model_wrong", "reason": "only in the stack blurb"}]
-    assert "extras_verdicts" not in rows[1]          # run 2 is not judged twice
+        {"skill_id": "kubernetes", "verdict": "model_wrong", "reason": "only in the stack blurb"}
+    ]
+    assert "extras_verdicts" not in rows[1]  # run 2 is not judged twice
     summary = json.loads((out / "summary.json").read_text())
     assert summary["meta"]["extras_verdicts"]["model_wrong"] == 1
     assert "extras judge over run 1" in capsys.readouterr().out
@@ -196,8 +260,11 @@ def test_the_extras_judge_goes_through_the_experiment_when_langsmith_is_on(monke
         name, url = "x", None
 
         def trace(self, g):
-            return nullcontext(SimpleNamespace(mapping=lambda e: None, result=lambda p: None,
-                                               record=lambda s: None))
+            return nullcontext(
+                SimpleNamespace(
+                    mapping=lambda e: None, result=lambda p: None, record=lambda s: None
+                )
+            )
 
         def judged(self, golden_id, inputs, call):
             judged.append((golden_id, inputs["model"]))
@@ -208,13 +275,12 @@ def test_the_extras_judge_goes_through_the_experiment_when_langsmith_is_on(monke
 
     monkeypatch.setattr(run_eval.langsmith_eval, "start", lambda *a, **kw: Exp())
     wrapped = []
-    monkeypatch.setattr(run_eval.langsmith_eval, "wrap_client",
-                        lambda c: wrapped.append(c) or c)
+    monkeypatch.setattr(run_eval.langsmith_eval, "wrap_client", lambda c: wrapped.append(c) or c)
 
     run_eval.main(["--repeats", "1", "--model", "m", "--extras-judge"])
 
     assert judged == [("g1", run_eval.extras_judge.DEFAULT_JUDGE_MODEL)]
-    assert len(wrapped) == 1                    # the extractor's client only
+    assert len(wrapped) == 1  # the extractor's client only
     [out] = list((tmp_path / "evals/results").iterdir())
     row = json.loads((out / "predictions.jsonl").read_text().splitlines()[0])
     assert row["extras_verdicts"][0]["verdict"] == "model_wrong"
@@ -240,8 +306,11 @@ def test_langsmith_is_not_touched_without_a_key(monkeypatch, tmp_path):
     monkeypatch.setattr(run_eval, "ROOT", tmp_path)
     client = _goldens_and_client(tmp_path)
     monkeypatch.setattr(run_eval, "make_client", lambda: client)
-    monkeypatch.setattr(run_eval.langsmith_eval, "start",
-                        lambda *a, **kw: pytest.fail("start() must not be reached"))
+    monkeypatch.setattr(
+        run_eval.langsmith_eval,
+        "start",
+        lambda *a, **kw: pytest.fail("start() must not be reached"),
+    )
     # conftest already unsets the key; this asserts run_eval asks before it connects.
     monkeypatch.setattr(run_eval.langsmith_eval, "enabled", lambda: False)
     run_eval.main(["--repeats", "1", "--model", "m", "--no-langsmith"])
@@ -253,14 +322,16 @@ def test_prompt_trial_reaches_the_request_and_only_this_run(monkeypatch, tmp_pat
     after the rules and before the skill list, the run is marked as a trial, and its
     extractor version is not the live one, so it can never pass for the live extractor."""
     from app.taxonomy import Taxonomy
+
     trial = tmp_path / "trial.md"
     trial.write_text("10. TRIAL RULE\n")
     live = extract.system_prompt(Taxonomy.load())
-    seen, summary, md = _capture_cap(monkeypatch, tmp_path,
-                                     ["--repeats", "1", "--model", "m", "--prompt-trial", str(trial)])
+    seen, summary, md = _capture_cap(
+        monkeypatch, tmp_path, ["--repeats", "1", "--model", "m", "--prompt-trial", str(trial)]
+    )
     sent = seen[0]["system"][0]["text"]
     rules = extract.PRINCIPLES.rstrip("\n")
-    assert sent == rules + "\n\n10. TRIAL RULE\n" + live[len(extract.PRINCIPLES):]
+    assert sent == rules + "\n\n10. TRIAL RULE\n" + live[len(extract.PRINCIPLES) :]
     assert sent.index("10. TRIAL RULE") < sent.index("TAXONOMY (version")
     assert extract.system_prompt(Taxonomy.load()) == live
     assert summary["meta"]["prompt_trial"] == {"file": "trial.md", "text": "10. TRIAL RULE\n"}
@@ -270,6 +341,7 @@ def test_prompt_trial_reaches_the_request_and_only_this_run(monkeypatch, tmp_pat
 
 def test_without_a_trial_the_prompt_is_the_live_one(monkeypatch, tmp_path):
     from app.taxonomy import Taxonomy
+
     seen, summary, _ = _capture_cap(monkeypatch, tmp_path, ["--repeats", "1", "--model", "m"])
     assert seen[0]["system"][0]["text"] == extract.system_prompt(Taxonomy.load())
     assert "prompt_trial" not in summary["meta"]

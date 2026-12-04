@@ -18,14 +18,19 @@ We use Snowflake internally."""
 
 @pytest.fixture
 def tax():
-    return Taxonomy({"version": 7, "skills": [
-        {"id": "python", "display": "Python"},
-        {"id": "llms", "display": "LLMs", "aliases": ["large language models"]},
-        {"id": "langchain", "display": "LangChain"},
-        {"id": "kubernetes", "display": "Kubernetes"},
-        {"id": "react", "display": "React"},
-        {"id": "react-agent-pattern", "display": "ReAct"},
-    ]})
+    return Taxonomy(
+        {
+            "version": 7,
+            "skills": [
+                {"id": "python", "display": "Python"},
+                {"id": "llms", "display": "LLMs", "aliases": ["large language models"]},
+                {"id": "langchain", "display": "LangChain"},
+                {"id": "kubernetes", "display": "Kubernetes"},
+                {"id": "react", "display": "React"},
+                {"id": "react-agent-pattern", "display": "ReAct"},
+            ],
+        }
+    )
 
 
 def item(sid, raw, req="required"):
@@ -33,6 +38,7 @@ def item(sid, raw, req="required"):
 
 
 # --- parse_skills -------------------------------------------------------------
+
 
 def test_known_ids_pass_through_sorted(tax):
     m, p, r = ex.parse_skills([item("python", "Python"), item("langchain", "LangChain")], tax, JD)
@@ -86,8 +92,14 @@ def test_bad_requirement_is_rejected(tax):
 
 
 def test_duplicate_skill_keeps_one_and_required_wins(tax):
-    m, _, _ = ex.parse_skills([item("kubernetes", "Kubernetes", "nice_to_have"),
-                               item("kubernetes", "Kubernetes", "required")], tax, JD)
+    m, _, _ = ex.parse_skills(
+        [
+            item("kubernetes", "Kubernetes", "nice_to_have"),
+            item("kubernetes", "Kubernetes", "required"),
+        ],
+        tax,
+        JD,
+    )
     assert m == [ex.Mention("kubernetes", "required", "Kubernetes")]
 
 
@@ -106,26 +118,36 @@ def test_required_already_set_is_never_downgraded_by_a_later_nice_to_have(tax):
     # The reverse of test_duplicate_skill_keeps_one_and_required_wins: once required is
     # recorded for a skill, a later nice_to_have report of the same skill must not
     # overwrite it.
-    m, _, _ = ex.parse_skills([item("kubernetes", "Kubernetes", "required"),
-                               item("kubernetes", "Kubernetes", "nice_to_have")], tax, JD)
+    m, _, _ = ex.parse_skills(
+        [
+            item("kubernetes", "Kubernetes", "required"),
+            item("kubernetes", "Kubernetes", "nice_to_have"),
+        ],
+        tax,
+        JD,
+    )
     assert m == [ex.Mention("kubernetes", "required", "Kubernetes")]
 
 
 def test_duplicate_proposed_skill_keeps_the_required_one(tax):
     # The same "required wins" rule, on the proposed (unmapped) side rather than mentions.
-    m, p, _ = ex.parse_skills([item("new:Rust", "Rust", "nice_to_have"),
-                               item("new:Rust", "Rust", "required")], tax, JD)
+    m, p, _ = ex.parse_skills(
+        [item("new:Rust", "Rust", "nice_to_have"), item("new:Rust", "Rust", "required")], tax, JD
+    )
     assert m == []
     assert p == [ex.Proposed("Rust", "required", "Rust")]
 
 
-@pytest.mark.parametrize("bad_item,reason", [
-    ("not a dict", "not an object"),
-    (item("python", "Python", "mandatory"), "bad requirement"),
-    (item("python", "text nobody wrote"), "raw_text not found in job text"),
-    (item("cobol", "Python"), "unknown skill_id"),  # not new:-prefixed and not resolvable
-    (item("new:Unmapped Thing", "LangChain"), None),  # accepted into proposed, not rejected
-])
+@pytest.mark.parametrize(
+    "bad_item,reason",
+    [
+        ("not a dict", "not an object"),
+        (item("python", "Python", "mandatory"), "bad requirement"),
+        (item("python", "text nobody wrote"), "raw_text not found in job text"),
+        (item("cobol", "Python"), "unknown skill_id"),  # not new:-prefixed and not resolvable
+        (item("new:Unmapped Thing", "LangChain"), None),  # accepted into proposed, not rejected
+    ],
+)
 def test_a_bad_or_unresolved_skill_does_not_stop_the_rest_of_the_list(tax, bad_item, reason):
     # Each `continue` in parse_skills must never become a `break`: one malformed or
     # unmapped item must not silently drop every skill listed after it -- the "job stored
@@ -137,6 +159,7 @@ def test_a_bad_or_unresolved_skill_does_not_stop_the_rest_of_the_list(tax, bad_i
 
 
 # --- request + version -----------------------------------------------------------
+
 
 def test_request_uses_auto_tool_choice_and_caches_system_prompt(tax):
     # Forced tool_choice ("tool"/"any") is rejected by current models, so the call asks
@@ -173,6 +196,7 @@ def test_extractor_version_changes_with_taxonomy_and_model(tax):
 
 # --- extract() with a fake client -------------------------------------------------
 
+
 class FakeClient:
     def __init__(self, response):
         self.response = response
@@ -185,13 +209,23 @@ class FakeClient:
 
 
 def response(items=None, stop="tool_use", name="record_skills", n_blocks=1):
-    blocks = [SimpleNamespace(type="tool_use", name=name, input={"skills": items or []}) for _ in range(n_blocks)]
-    usage = SimpleNamespace(input_tokens=100, output_tokens=20, cache_read_input_tokens=80, cache_creation_input_tokens=0)
+    blocks = [
+        SimpleNamespace(type="tool_use", name=name, input={"skills": items or []})
+        for _ in range(n_blocks)
+    ]
+    usage = SimpleNamespace(
+        input_tokens=100,
+        output_tokens=20,
+        cache_read_input_tokens=80,
+        cache_creation_input_tokens=0,
+    )
     return SimpleNamespace(stop_reason=stop, content=blocks, usage=usage)
 
 
 def test_extract_end_to_end_with_fake_client(tax):
-    client = FakeClient(response([item("python", "Python"), item("new:Rust", "Rust", "nice_to_have")]))
+    client = FakeClient(
+        response([item("python", "Python"), item("new:Rust", "Rust", "nice_to_have")])
+    )
     out = ex.extract(JD, tax, client, model="m")
     assert [m.skill_id for m in out.mentions] == ["python"]
     assert [p.label for p in out.proposed] == ["Rust"]
@@ -222,8 +256,16 @@ def test_extract_carries_the_models_whole_tool_call_and_the_model_name(tax):
     assert len(out.raw_output["skills"]) == 2 and len(out.mentions) == 1
 
 
-@pytest.mark.parametrize("resp", [response(stop="max_tokens"), response(stop="refusal"),
-                                  response(n_blocks=0), response(n_blocks=2), response(name="other")])
+@pytest.mark.parametrize(
+    "resp",
+    [
+        response(stop="max_tokens"),
+        response(stop="refusal"),
+        response(n_blocks=0),
+        response(n_blocks=2),
+        response(name="other"),
+    ],
+)
 def test_extract_raises_on_anything_but_one_tool_call(tax, resp):
     with pytest.raises(ex.ExtractionError):
         ex.extract(JD, tax, FakeClient(resp), model="m")
@@ -242,12 +284,12 @@ def test_extract_raises_on_cutoff_even_with_a_real_partial_tool_call(tax):
 
 def test_extract_raises_on_partial_refusal(tax):
     # The refusal case in the parameterized test has an empty skill list
-    # which the empty answer rule rejects it anyway, 
+    # which the empty answer rule rejects it anyway,
     # so only this test depends on the refusal rule.
     resp = response(items=[item("python", "Python")], stop="refusal")
     with pytest.raises(ex.ExtractionError, match="stop_reason"):
         ex.extract(JD, tax, FakeClient(resp), model="m")
-    
+
 
 def test_extract_raises_when_the_model_answers_with_text_instead_of_calling_the_tool(tax):
     # The failure path "auto" introduces that forced tool_choice could not produce.
@@ -271,18 +313,32 @@ def test_extract_raises_when_the_tool_call_carries_nothing(tax):
 def test_extract_keeps_zero_skills_when_an_attribute_was_found(tax):
     # The other half of HIR-172: zero skills is legitimate for a posting that still
     # states a seniority, so that stays a success and the job gets stamped.
-    tool = SimpleNamespace(type="tool_use", name="record_skills", input={
-        "skills": [], "seniority": "senior", "seniority_basis": "stated",
-        "seniority_signal": "Senior AI Engineer"})
-    out = ex.extract(SEN_JD, tax, FakeClient(
-        SimpleNamespace(stop_reason="tool_use", content=[tool], usage=None)), model="m")
+    tool = SimpleNamespace(
+        type="tool_use",
+        name="record_skills",
+        input={
+            "skills": [],
+            "seniority": "senior",
+            "seniority_basis": "stated",
+            "seniority_signal": "Senior AI Engineer",
+        },
+    )
+    out = ex.extract(
+        SEN_JD,
+        tax,
+        FakeClient(SimpleNamespace(stop_reason="tool_use", content=[tool], usage=None)),
+        model="m",
+    )
     assert out.mentions == [] and out.seniority.level == "senior"
 
 
-@pytest.mark.parametrize("items,attr", [
-    ([item("new:Rust", "Rust", "nice_to_have")], "proposed"),
-    ([item("cobol", "Python")], "rejected"),
-])
+@pytest.mark.parametrize(
+    "items,attr",
+    [
+        ([item("new:Rust", "Rust", "nice_to_have")], "proposed"),
+        ([item("cobol", "Python")], "rejected"),
+    ],
+)
 def test_extract_keeps_a_call_that_found_only_proposed_or_rejected_skills(tax, items, attr):
     # Those are reads that produced something, so they are not the empty shape.
     out = ex.extract(JD, tax, FakeClient(response(items)), model="m")
@@ -293,22 +349,43 @@ def test_prompt_contains_no_golden_specific_text(tax):
     # Guard for the AGENTS.md rule: no JD wording copied into the prompt.
     # The production phrases below are dev-Golden wording we deliberately did not copy
     # when the rules they illustrate went into the prompt (DECISIONS 2026-10-29).
-    for phrase in ("Agentic Coding Patterns", "Golden", "full-stack competence", "Elasticsearch, pgvector",
-                   "structured operation", "production-quality agentic systems", "highly relevant",
-                   "production-oriented LLM workflows", "production-grade applications",
-                   # HIR-178: the appetite rule is illustrated in LABELING.md with the Goldens
-                   # that motivated it, but the prompt states it generically. These are the
-                   # dev/held-out JD phrases a first draft of rule 6 copied in by mistake.
-                   "dive deep into", "scikit-learn) and", "agentic ecosystems",
-                   "deepen this expertise", "love to hear from you"):
+    for phrase in (
+        "Agentic Coding Patterns",
+        "Golden",
+        "full-stack competence",
+        "Elasticsearch, pgvector",
+        "structured operation",
+        "production-quality agentic systems",
+        "highly relevant",
+        "production-oriented LLM workflows",
+        "production-grade applications",
+        # HIR-178: the appetite rule is illustrated in LABELING.md with the Goldens
+        # that motivated it, but the prompt states it generically. These are the
+        # dev/held-out JD phrases a first draft of rule 6 copied in by mistake.
+        "dive deep into",
+        "scikit-learn) and",
+        "agentic ecosystems",
+        "deepen this expertise",
+        "love to hear from you",
+    ):
         assert phrase not in ex.PRINCIPLES
 
 
 # --- the appetite rule (HIR-178) -------------------------------------------------
 
-APPETITE_WORDS = ("eager to", "eagerness to", "interest in", "interested in", "keen to",
-                  "curious about", "excited by", "hungry to", "willing to learn",
-                  "Interesse an", "Lust auf")
+APPETITE_WORDS = (
+    "eager to",
+    "eagerness to",
+    "interest in",
+    "interested in",
+    "keen to",
+    "curious about",
+    "excited by",
+    "hungry to",
+    "willing to learn",
+    "Interesse an",
+    "Lust auf",
+)
 
 
 def test_appetite_words_are_named_in_the_prompt_and_the_guide():
@@ -352,7 +429,7 @@ def test_stack_rule_is_in_the_prompt_and_the_old_required_rule_is_gone():
     keys and the extractor are judged by two rules (HIR-389)."""
     flat = " ".join(ex.PRINCIPLES.split())
     assert 'An unmarked entry in a tech-stack list is "required"' not in flat
-    assert 'company\'s own tools or stack' in flat
+    assert "company's own tools or stack" in flat
     block = flat.split("company's own tools or stack")[1]
     assert '"nice_to_have"' in block.split(".")[0] + block.split(".")[1]
     assert "that ask decides its label" in flat
@@ -364,60 +441,102 @@ def test_stack_only_tools_are_stored_nice_to_have_and_a_tool_also_required_stays
     """A posting with a stack section: what the model reads as stack-only stays
     nice-to-have, and a tool both asked for and in the stack keeps its required label even
     when the model also reports the stack mention (one mention per skill, required wins)."""
-    client = FakeClient(response([
-        item("python", "Strong Python"),
-        item("python", "Python, Kubernetes", "nice_to_have"),
-        item("langchain", "Experience with LangChain"),
-        item("kubernetes", "Kubernetes", "nice_to_have"),
-        item("llms", "LLMs", "nice_to_have"),
-    ]))
+    client = FakeClient(
+        response(
+            [
+                item("python", "Strong Python"),
+                item("python", "Python, Kubernetes", "nice_to_have"),
+                item("langchain", "Experience with LangChain"),
+                item("kubernetes", "Kubernetes", "nice_to_have"),
+                item("llms", "LLMs", "nice_to_have"),
+            ]
+        )
+    )
     out = ex.extract(STACK_JD, tax, client, model="m")
     got = {m.skill_id: m.requirement for m in out.mentions}
-    assert got == {"python": "required", "langchain": "required",
-                   "kubernetes": "nice_to_have", "llms": "nice_to_have"}
+    assert got == {
+        "python": "required",
+        "langchain": "required",
+        "kubernetes": "nice_to_have",
+        "llms": "nice_to_have",
+    }
 
 
 # --- seniority -------------------------------------------------------------------
 
-SEN_JD = "Senior AI Engineer (m/w/d). Requirements: 5+ years building production ML systems. Python."
+SEN_JD = (
+    "Senior AI Engineer (m/w/d). Requirements: 5+ years building production ML systems. Python."
+)
 
 
 def test_seniority_stated_with_quoted_signal():
-    s = ex.parse_seniority({"seniority": "senior", "seniority_basis": "stated", "seniority_signal": "Senior AI Engineer"}, SEN_JD)
+    s = ex.parse_seniority(
+        {
+            "seniority": "senior",
+            "seniority_basis": "stated",
+            "seniority_signal": "Senior AI Engineer",
+        },
+        SEN_JD,
+    )
     assert s == ex.Seniority("senior", "stated", "Senior AI Engineer")
 
 
 def test_seniority_inferred_keeps_level_even_if_signal_is_not_verbatim():
-    s = ex.parse_seniority({"seniority": "senior", "seniority_basis": "inferred", "seniority_signal": "five years experience"}, SEN_JD)
+    s = ex.parse_seniority(
+        {
+            "seniority": "senior",
+            "seniority_basis": "inferred",
+            "seniority_signal": "five years experience",
+        },
+        SEN_JD,
+    )
     assert s == ex.Seniority("senior", "inferred", None)
 
 
 def test_seniority_stated_without_signal_is_dropped():
-    s = ex.parse_seniority({"seniority": "senior", "seniority_basis": "stated", "seniority_signal": None}, SEN_JD)
+    s = ex.parse_seniority(
+        {"seniority": "senior", "seniority_basis": "stated", "seniority_signal": None}, SEN_JD
+    )
     assert s == ex.NO_SENIORITY
 
 
-@pytest.mark.parametrize("data", [
-    {"seniority": None, "seniority_basis": None, "seniority_signal": None},
-    {"seniority": "lead", "seniority_basis": "stated", "seniority_signal": "Senior AI Engineer"},
-    {"seniority": "mid", "seniority_basis": None, "seniority_signal": None},
-    {},
-])
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"seniority": None, "seniority_basis": None, "seniority_signal": None},
+        {
+            "seniority": "lead",
+            "seniority_basis": "stated",
+            "seniority_signal": "Senior AI Engineer",
+        },
+        {"seniority": "mid", "seniority_basis": None, "seniority_signal": None},
+        {},
+    ],
+)
 def test_seniority_invalid_or_absent_is_no_seniority(data):
     assert ex.parse_seniority(data, SEN_JD) == ex.NO_SENIORITY
 
 
 def test_extract_carries_seniority(tax):
-    tool = SimpleNamespace(type="tool_use", name="record_skills", input={
-        "skills": [item("python", "Python")], "seniority": "senior", "seniority_basis": "stated",
-        "seniority_signal": "Senior AI Engineer"})
+    tool = SimpleNamespace(
+        type="tool_use",
+        name="record_skills",
+        input={
+            "skills": [item("python", "Python")],
+            "seniority": "senior",
+            "seniority_basis": "stated",
+            "seniority_signal": "Senior AI Engineer",
+        },
+    )
     resp = SimpleNamespace(stop_reason="tool_use", content=[tool], usage=None)
     out = ex.extract(SEN_JD, tax, FakeClient(resp), model="m")
     assert out.seniority.level == "senior" and [m.skill_id for m in out.mentions] == ["python"]
 
 
 def test_tool_schema_requires_seniority_fields():
-    assert {"seniority", "seniority_basis", "seniority_signal"} <= set(ex.TOOL["input_schema"]["required"])
+    assert {"seniority", "seniority_basis", "seniority_signal"} <= set(
+        ex.TOOL["input_schema"]["required"]
+    )
     levels = ex.TOOL["input_schema"]["properties"]["seniority"]["anyOf"]
     assert levels == [{"type": "string", "enum": ["junior", "mid", "senior"]}, {"type": "null"}]
 
@@ -446,125 +565,316 @@ def test_no_enum_sits_on_a_union_type():
 
 # --- German and degree -------------------------------------------------------------
 
-ATTR_JD = ("Requirements: M.Sc. in Computer Science or a related field, or equivalent practical experience. "
-           "Fluent English; German is a plus. Python.")
+ATTR_JD = (
+    "Requirements: M.Sc. in Computer Science or a related field, or equivalent practical experience. "
+    "Fluent English; German is a plus. Python."
+)
 
 
 def test_german_stated_with_quote():
-    g = ex.parse_german({"german": "nice_to_have", "german_basis": "stated", "german_signal": "German is a plus"}, ATTR_JD)
+    g = ex.parse_german(
+        {"german": "nice_to_have", "german_basis": "stated", "german_signal": "German is a plus"},
+        ATTR_JD,
+    )
     assert g == ex.German("nice_to_have", "stated", "German is a plus")
 
 
 def test_german_stated_without_a_found_quote_is_not_mentioned():
-    assert ex.parse_german({"german": "required", "german_basis": "stated", "german_signal": "fluent German"}, ATTR_JD) == ex.NO_GERMAN
-    assert ex.parse_german({"german": "required", "german_basis": "stated", "german_signal": None}, ATTR_JD) == ex.NO_GERMAN
+    assert (
+        ex.parse_german(
+            {"german": "required", "german_basis": "stated", "german_signal": "fluent German"},
+            ATTR_JD,
+        )
+        == ex.NO_GERMAN
+    )
+    assert (
+        ex.parse_german(
+            {"german": "required", "german_basis": "stated", "german_signal": None}, ATTR_JD
+        )
+        == ex.NO_GERMAN
+    )
 
 
 def test_german_inferred_carries_no_signal():
-    g = ex.parse_german({"german": "required", "german_basis": "inferred", "german_signal": "Deutschkenntnisse"}, "Wir suchen...")
+    g = ex.parse_german(
+        {"german": "required", "german_basis": "inferred", "german_signal": "Deutschkenntnisse"},
+        "Wir suchen...",
+    )
     assert g == ex.German("required", "inferred", None)
 
 
-@pytest.mark.parametrize("data", [{}, {"german": None, "german_basis": None, "german_signal": None},
-                                  {"german": "mandatory", "german_basis": "stated", "german_signal": "German is a plus"},
-                                  {"german": "required", "german_basis": None, "german_signal": "German is a plus"}])
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"german": None, "german_basis": None, "german_signal": None},
+        {"german": "mandatory", "german_basis": "stated", "german_signal": "German is a plus"},
+        {"german": "required", "german_basis": None, "german_signal": "German is a plus"},
+    ],
+)
 def test_german_invalid_or_absent(data):
     assert ex.parse_german(data, ATTR_JD) == ex.NO_GERMAN
 
 
 def test_degree_with_or_equivalent():
-    d = ex.parse_degree({"degree": "master", "degree_requirement": "required", "degree_or_equivalent": True,
-                         "degree_signal": "M.Sc. in Computer Science or a related field, or equivalent practical experience"}, ATTR_JD)
-    assert d == ex.Degree("master", "required", True, "M.Sc. in Computer Science or a related field, or equivalent practical experience")
+    d = ex.parse_degree(
+        {
+            "degree": "master",
+            "degree_requirement": "required",
+            "degree_or_equivalent": True,
+            "degree_signal": "M.Sc. in Computer Science or a related field, or equivalent practical experience",
+        },
+        ATTR_JD,
+    )
+    assert d == ex.Degree(
+        "master",
+        "required",
+        True,
+        "M.Sc. in Computer Science or a related field, or equivalent practical experience",
+    )
 
 
 def test_degree_needs_a_quoted_signal():
-    assert ex.parse_degree({"degree": "master", "degree_requirement": "required", "degree_or_equivalent": False, "degree_signal": None}, ATTR_JD) == ex.NO_DEGREE
-    assert ex.parse_degree({"degree": "master", "degree_requirement": "required", "degree_or_equivalent": False, "degree_signal": "PhD"}, ATTR_JD) == ex.NO_DEGREE
+    assert (
+        ex.parse_degree(
+            {
+                "degree": "master",
+                "degree_requirement": "required",
+                "degree_or_equivalent": False,
+                "degree_signal": None,
+            },
+            ATTR_JD,
+        )
+        == ex.NO_DEGREE
+    )
+    assert (
+        ex.parse_degree(
+            {
+                "degree": "master",
+                "degree_requirement": "required",
+                "degree_or_equivalent": False,
+                "degree_signal": "PhD",
+            },
+            ATTR_JD,
+        )
+        == ex.NO_DEGREE
+    )
 
 
-@pytest.mark.parametrize("data", [{}, {"degree": None, "degree_requirement": None, "degree_or_equivalent": True, "degree_signal": "M.Sc."},
-                                  {"degree": "diploma", "degree_requirement": "required", "degree_or_equivalent": False, "degree_signal": "M.Sc."},
-                                  {"degree": "master", "degree_requirement": None, "degree_or_equivalent": False, "degree_signal": "M.Sc."}])
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {
+            "degree": None,
+            "degree_requirement": None,
+            "degree_or_equivalent": True,
+            "degree_signal": "M.Sc.",
+        },
+        {
+            "degree": "diploma",
+            "degree_requirement": "required",
+            "degree_or_equivalent": False,
+            "degree_signal": "M.Sc.",
+        },
+        {
+            "degree": "master",
+            "degree_requirement": None,
+            "degree_or_equivalent": False,
+            "degree_signal": "M.Sc.",
+        },
+    ],
+)
 def test_degree_invalid_or_absent(data):
     assert ex.parse_degree(data, ATTR_JD) == ex.NO_DEGREE
 
 
 def test_extract_carries_german_and_degree(tax):
-    tool = SimpleNamespace(type="tool_use", name="record_skills", input={
-        "skills": [item("python", "Python")], "seniority": None, "seniority_basis": None, "seniority_signal": None,
-        "german": "nice_to_have", "german_basis": "stated", "german_signal": "German is a plus",
-        "degree": "master", "degree_requirement": "required", "degree_or_equivalent": True, "degree_signal": "M.Sc. in Computer Science"})
-    out = ex.extract(ATTR_JD, tax, FakeClient(SimpleNamespace(stop_reason="tool_use", content=[tool], usage=None)), model="m")
-    assert out.german.requirement == "nice_to_have" and out.degree == ex.Degree("master", "required", True, "M.Sc. in Computer Science")
+    tool = SimpleNamespace(
+        type="tool_use",
+        name="record_skills",
+        input={
+            "skills": [item("python", "Python")],
+            "seniority": None,
+            "seniority_basis": None,
+            "seniority_signal": None,
+            "german": "nice_to_have",
+            "german_basis": "stated",
+            "german_signal": "German is a plus",
+            "degree": "master",
+            "degree_requirement": "required",
+            "degree_or_equivalent": True,
+            "degree_signal": "M.Sc. in Computer Science",
+        },
+    )
+    out = ex.extract(
+        ATTR_JD,
+        tax,
+        FakeClient(SimpleNamespace(stop_reason="tool_use", content=[tool], usage=None)),
+        model="m",
+    )
+    assert out.german.requirement == "nice_to_have" and out.degree == ex.Degree(
+        "master", "required", True, "M.Sc. in Computer Science"
+    )
 
 
 def test_tool_schema_requires_german_and_degree_fields():
     req = set(ex.TOOL["input_schema"]["required"])
-    assert {"german", "german_basis", "german_signal", "degree", "degree_requirement", "degree_or_equivalent", "degree_signal"} <= req
+    assert {
+        "german",
+        "german_basis",
+        "german_signal",
+        "degree",
+        "degree_requirement",
+        "degree_or_equivalent",
+        "degree_signal",
+    } <= req
     assert ex.TOOL["input_schema"]["properties"]["degree_or_equivalent"] == {"type": "boolean"}
 
 
 # A requirement sentence and a responsibility sentence, so the fixture can show that only
 # the first grounds a value. The quality-expectation phrasing is here for the same reason.
-PROD_JD = ("You have shipped production systems and owned them end-to-end. "
-           "You will deploy models to production and write production-grade code. "
-           "Experience with production ML is a plus.")
+PROD_JD = (
+    "You have shipped production systems and owned them end-to-end. "
+    "You will deploy models to production and write production-grade code. "
+    "Experience with production ML is a plus."
+)
 
 
 def test_production_required_with_quote():
-    pr = ex.parse_production({"production": "required", "production_basis": "stated",
-                              "production_signal": "You have shipped production systems"}, PROD_JD)
+    pr = ex.parse_production(
+        {
+            "production": "required",
+            "production_basis": "stated",
+            "production_signal": "You have shipped production systems",
+        },
+        PROD_JD,
+    )
     assert pr == ex.Production("required", "stated", "You have shipped production systems")
 
 
 def test_production_nice_to_have_with_quote():
-    pr = ex.parse_production({"production": "nice_to_have", "production_basis": "stated",
-                              "production_signal": "Experience with production ML is a plus"}, PROD_JD)
+    pr = ex.parse_production(
+        {
+            "production": "nice_to_have",
+            "production_basis": "stated",
+            "production_signal": "Experience with production ML is a plus",
+        },
+        PROD_JD,
+    )
     assert pr == ex.Production("nice_to_have", "stated", "Experience with production ML is a plus")
 
 
 def test_production_without_a_found_quote_is_not_mentioned():
-    assert ex.parse_production({"production": "required", "production_basis": "stated",
-                                "production_signal": "five years in production"}, PROD_JD) == ex.NO_PRODUCTION
-    assert ex.parse_production({"production": "required", "production_basis": "stated",
-                                "production_signal": None}, PROD_JD) == ex.NO_PRODUCTION
+    assert (
+        ex.parse_production(
+            {
+                "production": "required",
+                "production_basis": "stated",
+                "production_signal": "five years in production",
+            },
+            PROD_JD,
+        )
+        == ex.NO_PRODUCTION
+    )
+    assert (
+        ex.parse_production(
+            {"production": "required", "production_basis": "stated", "production_signal": None},
+            PROD_JD,
+        )
+        == ex.NO_PRODUCTION
+    )
 
 
 def test_production_has_no_inferred_basis():
     """Unlike German, nothing about the posting's form implies the demand: 'inferred' is invalid."""
-    assert ex.parse_production({"production": "required", "production_basis": "inferred",
-                                "production_signal": None}, PROD_JD) == ex.NO_PRODUCTION
+    assert (
+        ex.parse_production(
+            {"production": "required", "production_basis": "inferred", "production_signal": None},
+            PROD_JD,
+        )
+        == ex.NO_PRODUCTION
+    )
 
 
-@pytest.mark.parametrize("data", [
-    {},
-    {"production": None, "production_basis": None, "production_signal": None},
-    {"production": "mandatory", "production_basis": "stated", "production_signal": "You have shipped production systems"},
-    {"production": "required", "production_basis": None, "production_signal": "You have shipped production systems"},
-])
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"production": None, "production_basis": None, "production_signal": None},
+        {
+            "production": "mandatory",
+            "production_basis": "stated",
+            "production_signal": "You have shipped production systems",
+        },
+        {
+            "production": "required",
+            "production_basis": None,
+            "production_signal": "You have shipped production systems",
+        },
+    ],
+)
 def test_production_invalid_or_absent(data):
     assert ex.parse_production(data, PROD_JD) == ex.NO_PRODUCTION
 
 
 def test_extract_carries_production(tax):
-    tool = SimpleNamespace(type="tool_use", name="record_skills", input={
-        "skills": [item("python", "Python")], "seniority": None, "seniority_basis": None, "seniority_signal": None,
-        "german": None, "german_basis": None, "german_signal": None,
-        "degree": None, "degree_requirement": None, "degree_or_equivalent": False, "degree_signal": None,
-        "production": "required", "production_basis": "stated",
-        "production_signal": "You have shipped production systems"})
-    out = ex.extract(PROD_JD, tax, FakeClient(SimpleNamespace(stop_reason="tool_use", content=[tool], usage=None)), model="m")
-    assert out.production == ex.Production("required", "stated", "You have shipped production systems")
+    tool = SimpleNamespace(
+        type="tool_use",
+        name="record_skills",
+        input={
+            "skills": [item("python", "Python")],
+            "seniority": None,
+            "seniority_basis": None,
+            "seniority_signal": None,
+            "german": None,
+            "german_basis": None,
+            "german_signal": None,
+            "degree": None,
+            "degree_requirement": None,
+            "degree_or_equivalent": False,
+            "degree_signal": None,
+            "production": "required",
+            "production_basis": "stated",
+            "production_signal": "You have shipped production systems",
+        },
+    )
+    out = ex.extract(
+        PROD_JD,
+        tax,
+        FakeClient(SimpleNamespace(stop_reason="tool_use", content=[tool], usage=None)),
+        model="m",
+    )
+    assert out.production == ex.Production(
+        "required", "stated", "You have shipped production systems"
+    )
 
 
 def test_extraction_defaults_to_no_production(tax):
     """A tool call with no production keys at all must not invent a value."""
-    tool = SimpleNamespace(type="tool_use", name="record_skills", input={
-        "skills": [item("python", "Python")], "seniority": None, "seniority_basis": None, "seniority_signal": None,
-        "german": None, "german_basis": None, "german_signal": None,
-        "degree": None, "degree_requirement": None, "degree_or_equivalent": False, "degree_signal": None})
-    out = ex.extract(PROD_JD, tax, FakeClient(SimpleNamespace(stop_reason="tool_use", content=[tool], usage=None)), model="m")
+    tool = SimpleNamespace(
+        type="tool_use",
+        name="record_skills",
+        input={
+            "skills": [item("python", "Python")],
+            "seniority": None,
+            "seniority_basis": None,
+            "seniority_signal": None,
+            "german": None,
+            "german_basis": None,
+            "german_signal": None,
+            "degree": None,
+            "degree_requirement": None,
+            "degree_or_equivalent": False,
+            "degree_signal": None,
+        },
+    )
+    out = ex.extract(
+        PROD_JD,
+        tax,
+        FakeClient(SimpleNamespace(stop_reason="tool_use", content=[tool], usage=None)),
+        model="m",
+    )
     assert out.production == ex.NO_PRODUCTION
 
 
@@ -573,7 +883,8 @@ def test_tool_schema_requires_production_fields():
     assert {"production", "production_basis", "production_signal"} <= req
     # A nullable enum must be anyOf, and 'stated' is the only basis there is.
     assert ex.TOOL["input_schema"]["properties"]["production_basis"] == {
-        "anyOf": [{"type": "string", "enum": ["stated"]}, {"type": "null"}]}
+        "anyOf": [{"type": "string", "enum": ["stated"]}, {"type": "null"}]
+    }
 
 
 def test_prompt_describes_production_markers_and_excludes_responsibilities():
@@ -624,11 +935,17 @@ def test_prompt_allows_soft_optional_phrasing_for_nice_to_have():
 
 def test_prompt_keeps_degrees_and_languages_out_of_skills():
     # Rule 2 still excludes them from skills; the attribute blocks are additive.
-    assert "degrees, years of experience" in ex.PRINCIPLES and "Also report the degree" in ex.PRINCIPLES
+    assert (
+        "degrees, years of experience" in ex.PRINCIPLES
+        and "Also report the degree" in ex.PRINCIPLES
+    )
 
 
 def test_extraction_input_puts_the_title_on_top():
-    assert ex.extraction_input("Senior AI Engineer", "We build agents.") == "Senior AI Engineer\n\nWe build agents."
+    assert (
+        ex.extraction_input("Senior AI Engineer", "We build agents.")
+        == "Senior AI Engineer\n\nWe build agents."
+    )
 
 
 def test_extraction_input_leaves_text_that_already_opens_with_the_title():
@@ -654,9 +971,20 @@ def grouped(sid, raw, group, req="required"):
 
 
 def test_members_of_a_group_keep_its_number_and_a_lone_skill_has_none(tax):
-    m, _, _ = ex.parse_skills([grouped("python", "Python", 1), grouped("kubernetes", "Kubernetes", 1),
-                               grouped("langchain", "LangChain", None)], tax, GROUP_JD)
-    assert {x.skill_id: x.alternative_group for x in m} == {"python": 1, "kubernetes": 1, "langchain": None}
+    m, _, _ = ex.parse_skills(
+        [
+            grouped("python", "Python", 1),
+            grouped("kubernetes", "Kubernetes", 1),
+            grouped("langchain", "LangChain", None),
+        ],
+        tax,
+        GROUP_JD,
+    )
+    assert {x.skill_id: x.alternative_group for x in m} == {
+        "python": 1,
+        "kubernetes": 1,
+        "langchain": None,
+    }
 
 
 def test_an_item_without_the_field_is_a_lone_skill(tax):
@@ -666,51 +994,83 @@ def test_an_item_without_the_field_is_a_lone_skill(tax):
 
 
 def test_groups_are_renumbered_from_one_in_the_models_order(tax):
-    m, _, _ = ex.parse_skills([grouped("python", "Python", 7), grouped("kubernetes", "Kubernetes", 7),
-                               grouped("react", "React", 3, "nice_to_have"),
-                               grouped("react-agent-pattern", "ReAct", 3, "nice_to_have")], tax, GROUP_JD)
+    m, _, _ = ex.parse_skills(
+        [
+            grouped("python", "Python", 7),
+            grouped("kubernetes", "Kubernetes", 7),
+            grouped("react", "React", 3, "nice_to_have"),
+            grouped("react-agent-pattern", "ReAct", 3, "nice_to_have"),
+        ],
+        tax,
+        GROUP_JD,
+    )
     assert {x.skill_id: x.alternative_group for x in m} == {
-        "react": 1, "react-agent-pattern": 1, "python": 2, "kubernetes": 2}
+        "react": 1,
+        "react-agent-pattern": 1,
+        "python": 2,
+        "kubernetes": 2,
+    }
 
 
 def test_a_group_left_with_one_member_loses_its_number(tax):
     """Rust is not in this taxonomy: it goes to the queue, and Python is an alternative to nothing."""
-    m, p, _ = ex.parse_skills([grouped("python", "Python", 1), grouped("new:Rust", "Rust", 1)], tax, GROUP_JD)
+    m, p, _ = ex.parse_skills(
+        [grouped("python", "Python", 1), grouped("new:Rust", "Rust", 1)], tax, GROUP_JD
+    )
     assert m == [ex.Mention("python", "required", "Python", None)]
     assert [x.label for x in p] == ["Rust"]
 
 
 def test_a_rejected_partner_also_leaves_a_lone_member(tax):
-    m, _, r = ex.parse_skills([grouped("python", "Python", 1), grouped("kubernetes", "not in the text", 1)],
-                              tax, GROUP_JD)
+    m, _, r = ex.parse_skills(
+        [grouped("python", "Python", 1), grouped("kubernetes", "not in the text", 1)], tax, GROUP_JD
+    )
     assert m == [ex.Mention("python", "required", "Python", None)] and len(r) == 1
 
 
 @pytest.mark.parametrize("bad", [0, -1, True, "1", 1.5])
 def test_a_malformed_group_number_counts_as_none(tax, bad):
-    m, _, _ = ex.parse_skills([grouped("python", "Python", bad), grouped("kubernetes", "Kubernetes", bad)],
-                              tax, GROUP_JD)
+    m, _, _ = ex.parse_skills(
+        [grouped("python", "Python", bad), grouped("kubernetes", "Kubernetes", bad)], tax, GROUP_JD
+    )
     assert {x.alternative_group for x in m} == {None}
 
 
 def test_a_standalone_ask_beats_the_same_skill_as_an_option(tax):
     """Asked for on its own and again as one option: it is a requirement by itself."""
-    m, _, _ = ex.parse_skills([grouped("python", "Python", 1), grouped("kubernetes", "Kubernetes", 1),
-                               grouped("python", "Python", None)], tax, GROUP_JD)
+    m, _, _ = ex.parse_skills(
+        [
+            grouped("python", "Python", 1),
+            grouped("kubernetes", "Kubernetes", 1),
+            grouped("python", "Python", None),
+        ],
+        tax,
+        GROUP_JD,
+    )
     assert {x.skill_id: x.alternative_group for x in m} == {"python": None, "kubernetes": None}
 
 
 def test_required_still_beats_nice_to_have_whatever_the_group(tax):
-    m, _, _ = ex.parse_skills([grouped("python", "Python", None, "nice_to_have"),
-                               grouped("python", "Python", 1), grouped("kubernetes", "Kubernetes", 1)],
-                              tax, GROUP_JD)
+    m, _, _ = ex.parse_skills(
+        [
+            grouped("python", "Python", None, "nice_to_have"),
+            grouped("python", "Python", 1),
+            grouped("kubernetes", "Kubernetes", 1),
+        ],
+        tax,
+        GROUP_JD,
+    )
     assert {x.skill_id: (x.requirement, x.alternative_group) for x in m} == {
-        "python": ("required", 1), "kubernetes": ("required", 1)}
+        "python": ("required", 1),
+        "kubernetes": ("required", 1),
+    }
 
 
 def test_the_group_field_is_nullable_without_a_type_list():
     """Strict tool schemas reject a type list combined with other keywords; anyOf is the safe shape."""
-    field = ex.TOOL["input_schema"]["properties"]["skills"]["items"]["properties"]["alternative_group"]
+    field = ex.TOOL["input_schema"]["properties"]["skills"]["items"]["properties"][
+        "alternative_group"
+    ]
     assert field["anyOf"] == [{"type": "integer"}, {"type": "null"}]
 
 
@@ -727,6 +1087,7 @@ def test_prompt_says_grouping_never_drops_the_broad_skill(tax):
 
 # --- the degree level (HIR-245, HIR-335) ---------------------------------------------
 
+
 def test_degree_rule_is_the_lowest_level_in_both_prompt_and_guide():
     """The model and the answer keys must record the same level for "Bachelor's or
     Master's", or every two-level posting is a miss (HIR-335)."""
@@ -742,18 +1103,28 @@ def test_degree_rule_is_the_lowest_level_in_both_prompt_and_guide():
 
 # --- the live reader is the one measured (HIR-409) -----------------------------------------
 
+
 def _model_and_cap(env_model):
     """DEFAULT_MODEL and MAX_TOKENS as a fresh process sees them, so no reload leaks here."""
     import os
     import subprocess
     import sys
+
     env = {k: v for k, v in os.environ.items() if k != "HIRING_RADAR_MODEL"}
     if env_model:
         env["HIRING_RADAR_MODEL"] = env_model
-    out = subprocess.run([sys.executable, "-c",
-                          "from app.extract import DEFAULT_MODEL, MAX_TOKENS; print(DEFAULT_MODEL, MAX_TOKENS)"],
-                         env=env, capture_output=True, text=True, check=True,
-                         cwd=Path(__file__).parent.parent).stdout.split()
+    out = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from app.extract import DEFAULT_MODEL, MAX_TOKENS; print(DEFAULT_MODEL, MAX_TOKENS)",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=Path(__file__).parent.parent,
+    ).stdout.split()
     return out[0], int(out[1])
 
 
@@ -769,5 +1140,7 @@ def test_going_back_is_one_setting():
 def test_the_live_rules_carry_round_3_verbatim_where_the_trial_put_them():
     """The sealed check (HIR-383) scored the rules with round 3 placed after the closing line.
     A reworded or moved copy is an unmeasured prompt."""
-    trial = (Path(__file__).parent.parent / "evals/experiments/trials/hir-368-round-3.md").read_text()
+    trial = (
+        Path(__file__).parent.parent / "evals/experiments/trials/hir-368-round-3.md"
+    ).read_text()
     assert ex.PRINCIPLES.endswith("Do not reply with text.\n\n" + trial.strip() + "\n")

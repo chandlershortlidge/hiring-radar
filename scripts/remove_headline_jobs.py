@@ -39,7 +39,9 @@ from app import db  # noqa: E402
 from app.sources.jsearch import SOURCE as JSEARCH, is_headline  # noqa: E402
 
 
-def classify(conn: sqlite3.Connection, keep: set[int] = frozenset()) -> tuple[list[dict], list[dict]]:
+def classify(
+    conn: sqlite3.Connection, keep: set[int] = frozenset()
+) -> tuple[list[dict], list[dict]]:
     """Pure read: (jobs to remove, headline-titled jobs this script will not remove).
 
     The second list is for a human to look at; this script never deletes from it. A job
@@ -49,7 +51,8 @@ def classify(conn: sqlite3.Connection, keep: set[int] = frozenset()) -> tuple[li
         "SELECT j.id, j.company, j.title, "
         "  (SELECT COUNT(*) FROM skill_mention m WHERE m.job_id = j.id) AS mentions, "
         "  (SELECT GROUP_CONCAT(DISTINCT s.source) FROM job_source s WHERE s.job_id = j.id) AS sources "
-        "FROM job j ORDER BY j.id").fetchall()
+        "FROM job j ORDER BY j.id"
+    ).fetchall()
     removable: list[dict] = []
     held: list[dict] = []
     for r in rows:
@@ -57,8 +60,13 @@ def classify(conn: sqlite3.Connection, keep: set[int] = frozenset()) -> tuple[li
             continue
         sources = [s for s in (r["sources"] or "").split(",") if s]
         row = dict(r)
-        row["held_because"] = ("asked to keep" if r["id"] in keep
-                               else None if JSEARCH in sources else "not from jsearch")
+        row["held_because"] = (
+            "asked to keep"
+            if r["id"] in keep
+            else None
+            if JSEARCH in sources
+            else "not from jsearch"
+        )
         (held if row["held_because"] else removable).append(row)
     return removable, held
 
@@ -73,7 +81,8 @@ def remove(conn: sqlite3.Connection, commit: bool = True, keep: set[int] = froze
     if not conn.execute("PRAGMA foreign_keys").fetchone()[0]:
         raise RuntimeError(
             "foreign keys are off: deleting a job would orphan its skill mentions. "
-            "Open the database with app.db.connect.")
+            "Open the database with app.db.connect."
+        )
     removable, held = classify(conn, keep)
     try:
         for r in removable:
@@ -88,9 +97,15 @@ def remove(conn: sqlite3.Connection, commit: bool = True, keep: set[int] = froze
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--keep", type=int, action="append", default=[], metavar="JOB_ID",
-                    help="a headline job to leave alone (repeatable), e.g. the only stored "
-                         "copy of a posting we hold nowhere else")
+    ap.add_argument(
+        "--keep",
+        type=int,
+        action="append",
+        default=[],
+        metavar="JOB_ID",
+        help="a headline job to leave alone (repeatable), e.g. the only stored "
+        "copy of a posting we hold nowhere else",
+    )
     args = ap.parse_args()
     conn = db.connect(os.environ.get("HIRING_RADAR_DB", "data/hiring-radar.db"))
     db.migrate(conn)
@@ -100,9 +115,11 @@ def main() -> None:
         print(f"{verb} job {r['id']}: {r['company']!r} — {r['title']!r} ({r['mentions']} mentions)")
     for r in result["kept"]:
         print(f"KEPT job {r['id']} ({r['held_because']}): {r['company']!r} — {r['title']!r}")
-    print(f"{verb}: {len(result['removed'])} job(s), "
-          f"{sum(r['mentions'] for r in result['removed'])} skill mention(s); "
-          f"kept: {len(result['kept'])}")
+    print(
+        f"{verb}: {len(result['removed'])} job(s), "
+        f"{sum(r['mentions'] for r in result['removed'])} skill mention(s); "
+        f"kept: {len(result['kept'])}"
+    )
 
 
 if __name__ == "__main__":

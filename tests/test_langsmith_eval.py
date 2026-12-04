@@ -13,10 +13,14 @@ from app.extract import Extraction, Mention, Proposed
 
 
 def golden(gid="g1", split="dev", **extra):
-    return {"id": gid, "split": split, "source_sha256": "abc",
-            "job_description": "We want Python and SQL",
-            "expected": [{"skill_id": "python", "requirement": "required", "raw_text": "Python"}],
-            **extra}
+    return {
+        "id": gid,
+        "split": split,
+        "source_sha256": "abc",
+        "job_description": "We want Python and SQL",
+        "expected": [{"skill_id": "python", "requirement": "required", "raw_text": "Python"}],
+        **extra,
+    }
 
 
 class FakeClient:
@@ -47,8 +51,11 @@ class FakeClient:
 
     def create_examples(self, dataset_id=None, examples=None):
         for e in examples:
-            self._examples.append(SimpleNamespace(id=uuid4(), metadata=e["metadata"],
-                                                  inputs=e["inputs"], outputs=e["outputs"]))
+            self._examples.append(
+                SimpleNamespace(
+                    id=uuid4(), metadata=e["metadata"], inputs=e["inputs"], outputs=e["outputs"]
+                )
+            )
         self.created.extend(examples)
 
     def update_examples(self, dataset_id=None, updates=None):
@@ -71,14 +78,22 @@ class FakeClient:
         self.feedback_kw.append(kw)
 
 
-META = {"run_id": "20261104T120000Z_dev_x2-abc", "split": "dev", "n_goldens": 1, "repeats": 3,
-        "model": "m", "extractor_version": "x2-abc", "taxonomy_version": 7}
+META = {
+    "run_id": "20261104T120000Z_dev_x2-abc",
+    "split": "dev",
+    "n_goldens": 1,
+    "repeats": 3,
+    "model": "m",
+    "extractor_version": "x2-abc",
+    "taxonomy_version": 7,
+}
 
 
 # --- off by default ---------------------------------------------------------------
 
+
 def test_disabled_without_a_key():
-    assert ls.enabled() is False           # conftest unset it
+    assert ls.enabled() is False  # conftest unset it
     assert ls.start([golden()], META) is None
 
 
@@ -94,6 +109,7 @@ def test_enabled_only_reads_the_api_key(monkeypatch):
 
 # --- the held-out guard -----------------------------------------------------------
 
+
 def test_a_heldout_golden_is_refused_before_anything_is_sent():
     client = FakeClient()
     with pytest.raises(ValueError, match="only the dev split"):
@@ -103,14 +119,16 @@ def test_a_heldout_golden_is_refused_before_anything_is_sent():
 
 # --- the dataset ------------------------------------------------------------------
 
+
 def test_example_carries_the_labels_the_eval_scores():
     inputs, outputs, metadata = ls.example_payload(
-        golden(title="Data Engineer", german="required", production=None))
+        golden(title="Data Engineer", german="required", production=None)
+    )
     assert inputs == {"job_description": "We want Python and SQL", "title": "Data Engineer"}
     assert outputs["expected"][0]["skill_id"] == "python"
     assert outputs["german"] == "required"
-    assert outputs["production"] is None      # the key is present, so the label is "not mentioned"
-    assert "seniority" not in outputs         # unlabeled stays absent, not null
+    assert outputs["production"] is None  # the key is present, so the label is "not mentioned"
+    assert "seniority" not in outputs  # unlabeled stays absent, not null
     assert metadata == {"golden_id": "g1", "split": "dev", "source_sha256": "abc"}
 
 
@@ -125,11 +143,13 @@ def test_a_new_dataset_gets_one_example_per_golden():
 def test_a_golden_already_there_is_updated_not_duplicated():
     existing_id = uuid4()
     ds = SimpleNamespace(id=uuid4(), name=ls.DATASET_NAME)
-    client = FakeClient(datasets={ls.DATASET_NAME: ds},
-                        examples=[SimpleNamespace(id=existing_id, metadata={"golden_id": "g1"})])
+    client = FakeClient(
+        datasets={ls.DATASET_NAME: ds},
+        examples=[SimpleNamespace(id=existing_id, metadata={"golden_id": "g1"})],
+    )
     _, examples = ls.sync_dataset(client, [golden(), golden("g2")])
-    assert [u["id"] for u in client.updated] == [existing_id]   # g1 in place
-    assert len(client.created) == 1                             # g2 is new
+    assert [u["id"] for u in client.updated] == [existing_id]  # g1 in place
+    assert len(client.created) == 1  # g2 is new
     assert examples["g1"] == existing_id
 
 
@@ -145,6 +165,7 @@ def test_a_dataset_failure_does_not_stop_the_eval(capsys):
 
 # --- the experiment ---------------------------------------------------------------
 
+
 def test_the_experiment_is_named_after_the_extractor_version(monkeypatch):
     monkeypatch.setenv("LANGSMITH_API_KEY", "x")
     client = FakeClient()
@@ -152,7 +173,7 @@ def test_the_experiment_is_named_after_the_extractor_version(monkeypatch):
     monkeypatch.setitem(sys.modules, "langsmith", SimpleNamespace(Client=lambda: client))
 
     exp = ls.start([golden()], META)
-    assert exp.name == "x2-abc-20261104T120000Z"       # version, then the run's timestamp
+    assert exp.name == "x2-abc-20261104T120000Z"  # version, then the run's timestamp
     [project] = client.projects
     assert project.num_repetitions == 3
     assert project.metadata["taxonomy_version"] == 7
@@ -167,12 +188,21 @@ def test_finish_puts_the_whole_run_scores_on_the_experiment():
     assert pid == project.id
     assert kw["metadata"]["summary_scores"] == {"f1": 0.8}
     assert kw["metadata"]["per_repeat"] == [
-        {"precision": 0.9, "recall": None, "f1": None, "rank_spearman": None,
-         "top10_overlap": None, "grounding_accuracy": None, "n_errors": 0}]
+        {
+            "precision": 0.9,
+            "recall": None,
+            "f1": None,
+            "rank_spearman": None,
+            "top10_overlap": None,
+            "grounding_accuracy": None,
+            "n_errors": 0,
+        }
+    ]
     assert kw["end_time"] is not None
 
 
 # --- the span ---------------------------------------------------------------------
+
 
 class FakeRunTree:
     def __init__(self):
@@ -185,25 +215,39 @@ class FakeRunTree:
         self.outputs = outputs
 
     def create_child(self, name, run_type=None, inputs=None):
-        child = SimpleNamespace(name=name, run_type=run_type, inputs=inputs, outputs=None,
-                                end=lambda outputs=None: setattr(child, "outputs", outputs),
-                                post=lambda: self.children.append(child))
+        child = SimpleNamespace(
+            name=name,
+            run_type=run_type,
+            inputs=inputs,
+            outputs=None,
+            end=lambda outputs=None: setattr(child, "outputs", outputs),
+            post=lambda: self.children.append(child),
+        )
         return child
 
 
 def test_the_mapping_step_is_a_child_span_showing_kept_and_rejected():
     rt = FakeRunTree()
     span = ls.Span(FakeClient(), rt)
-    span.mapping(Extraction(
-        mentions=[Mention("python", "required", "Python")],
-        proposed=[Proposed("Polars", "required", "Polars")],
-        rejected=[{"item": {}, "reason": "unknown skill_id"}],
-        taxonomy_version=7))
+    span.mapping(
+        Extraction(
+            mentions=[Mention("python", "required", "Python")],
+            proposed=[Proposed("Polars", "required", "Polars")],
+            rejected=[{"item": {}, "reason": "unknown skill_id"}],
+            taxonomy_version=7,
+        )
+    )
     [child] = rt.children
     assert (child.name, child.run_type) == ("taxonomy_mapping", "parser")
     assert child.inputs == {"taxonomy_version": 7}
-    assert child.outputs["kept"] == [{"skill_id": "python", "requirement": "required",
-                                      "raw_text": "Python", "alternative_group": None}]
+    assert child.outputs["kept"] == [
+        {
+            "skill_id": "python",
+            "requirement": "required",
+            "raw_text": "Python",
+            "alternative_group": None,
+        }
+    ]
     assert child.outputs["proposed"][0]["label"] == "Polars"
     assert child.outputs["rejected"][0]["reason"] == "unknown skill_id"
 
@@ -213,11 +257,17 @@ def test_per_golden_scores_are_attached_as_feedback():
     span = ls.Span(client, FakeRunTree())
     score = ev.score_golden(
         "g1",
-        [{"skill_id": "python", "requirement": "required"},
-         {"skill_id": "sql", "requirement": "required"}],
-        [{"skill_id": "python", "requirement": "required"},
-         {"skill_id": "dbt", "requirement": "required"}],
-        grounding=(1, 2), german=("required", "required"))
+        [
+            {"skill_id": "python", "requirement": "required"},
+            {"skill_id": "sql", "requirement": "required"},
+        ],
+        [
+            {"skill_id": "python", "requirement": "required"},
+            {"skill_id": "dbt", "requirement": "required"},
+        ],
+        grounding=(1, 2),
+        german=("required", "required"),
+    )
     span.record(score)
     span.flush()
     got = dict(client.feedback)
@@ -226,7 +276,7 @@ def test_per_golden_scores_are_attached_as_feedback():
     assert got["grounding"] == pytest.approx(0.5)
     assert got["extras"] == 1.0 and got["missed"] == 1.0
     assert got["german"] == 1.0
-    assert "seniority" not in got      # this Golden carries no seniority label
+    assert "seniority" not in got  # this Golden carries no seniority label
 
 
 def test_feedback_names_the_session_so_it_is_not_orphaned():
@@ -260,6 +310,7 @@ def test_a_failed_golden_puts_its_error_on_the_trace():
 
 # --- the hook into run_once -------------------------------------------------------
 
+
 def test_run_once_drives_the_span_for_every_golden():
     seen = []
 
@@ -286,8 +337,14 @@ def test_run_once_drives_the_span_for_every_golden():
         return Extraction(mentions=[Mention("python", "required", "Python")])
 
     ev.run_once([golden(), golden("g2")], extract_fn, trace=lambda g: Recorder(g["id"]))
-    assert seen == [("mapping", "g1", 1), ("result", "g1", False), ("record", "g1", 1),
-                    ("mapping", "g2", 1), ("result", "g2", False), ("record", "g2", 1)]
+    assert seen == [
+        ("mapping", "g1", 1),
+        ("result", "g1", False),
+        ("record", "g1", 1),
+        ("mapping", "g2", 1),
+        ("result", "g2", False),
+        ("record", "g2", 1),
+    ]
 
 
 def test_a_failing_extraction_is_still_scored_and_reported():
@@ -301,7 +358,7 @@ def test_a_failing_extraction_is_still_scored_and_reported():
             return False
 
         def mapping(self, extraction):
-            seen.append("mapping")       # must not happen: there is nothing to map
+            seen.append("mapping")  # must not happen: there is nothing to map
 
         def result(self, prediction):
             seen.append(("result", prediction["error"]))
@@ -326,6 +383,7 @@ def test_run_once_without_a_trace_hook_is_unchanged():
 
 
 # --- the extras judge inside the Golden's trace (HIR-162) -------------------------
+
 
 def _experiment_with_traces(monkeypatch, repeats=2, golden_ids=("g1",)):
     """An Experiment whose traces are fake run trees; returns (exp, [root trees opened])."""
@@ -355,18 +413,20 @@ def test_a_judge_call_is_one_child_of_run_1s_trace_and_opens_no_trace(monkeypatc
     assert len(roots) == 2
     verdicts = [Verdict("kubernetes", "model_wrong", "only in the blurb")]
 
-    got = exp.judged("g1", {"extras": [{"skill_id": "kubernetes"}], "model": "m"},
-                     lambda: verdicts)
+    got = exp.judged("g1", {"extras": [{"skill_id": "kubernetes"}], "model": "m"}, lambda: verdicts)
 
     assert got == verdicts
-    assert len(roots) == 2                        # no new top-level trace
+    assert len(roots) == 2  # no new top-level trace
     run1, run2 = roots
-    [child] = run1.children                       # run 1, not the later repeat
+    [child] = run1.children  # run 1, not the later repeat
     assert run2.children == []
     assert (child.name, child.run_type) == ("extras_judge", "chain")
     assert child.inputs["model"] == "m"
-    assert child.outputs == {"verdicts": [
-        {"skill_id": "kubernetes", "verdict": "model_wrong", "reason": "only in the blurb"}]}
+    assert child.outputs == {
+        "verdicts": [
+            {"skill_id": "kubernetes", "verdict": "model_wrong", "reason": "only in the blurb"}
+        ]
+    }
 
 
 def test_a_golden_without_a_trace_is_judged_untraced(monkeypatch):

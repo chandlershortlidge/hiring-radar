@@ -138,9 +138,17 @@ EXTRACTOR = "app/extract.py"
 # comment between definitions) is not. The enum tuples are in because the tool schema is
 # built from them.
 GUARDED_EXTRACTOR = (
-    "DEFAULT_MODEL", "INPUT_FORMAT", "PRINCIPLES", "TOOL",
-    "SENIORITY_LEVELS", "REQUIREMENT_LEVELS", "DEGREE_LEVELS",
-    "taxonomy_block", "system_prompt", "extraction_input", "build_request",
+    "DEFAULT_MODEL",
+    "INPUT_FORMAT",
+    "PRINCIPLES",
+    "TOOL",
+    "SENIORITY_LEVELS",
+    "REQUIREMENT_LEVELS",
+    "DEGREE_LEVELS",
+    "taxonomy_block",
+    "system_prompt",
+    "extraction_input",
+    "build_request",
 )
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 # GitHub computes mergeability lazily; right after a check finishes it can say "unknown"
@@ -197,8 +205,10 @@ def destructive_sql(path, patch):
         for m in DESTRUCTIVE_SQL.finditer(line[1:]):
             table = m.group("table")
             if table[0] in "{%?":
-                findings.append(f"{path} runs '{m.group('verb').upper()}' on a table named only when it runs, "
-                                "which could be a jobs table")
+                findings.append(
+                    f"{path} runs '{m.group('verb').upper()}' on a table named only when it runs, "
+                    "which could be a jobs table"
+                )
             elif _is_job_table(table):
                 findings.append(f"{path} runs '{m.group(0)}' on a jobs table")
     return findings
@@ -263,20 +273,28 @@ def path_stops(files, patches=None, extract_source=None):
     for name in names:
         patch = patches.get(name)
         if patch is None and name in patches and name.endswith((".py", ".sql", ".sh")):
-            stops.append(f"it changes {name}, which is too large to read here for a delete on the jobs tables")
+            stops.append(
+                f"it changes {name}, which is too large to read here for a delete on the jobs tables"
+            )
             continue
         stops.extend(destructive_sql(name, patch))
     score = [n for n in names if any(fnmatch.fnmatchcase(n, pat) for pat in SCORE_PATHS)]
     if score:
-        stops.append("it changes how the score is measured (the labelling guide, the eval's rules or "
-                     "stop lines, or the Goldens): " + ", ".join(score))
+        stops.append(
+            "it changes how the score is measured (the labelling guide, the eval's rules or "
+            "stop lines, or the Goldens): " + ", ".join(score)
+        )
     if EXTRACTOR in names:
         patch = patches.get(EXTRACTOR)
         if patch is None or extract_source is None:
-            stops.append("it changes the extractor and the diff could not be read against its instructions, "
-                         "so it is treated as changing them")
+            stops.append(
+                "it changes the extractor and the diff could not be read against its instructions, "
+                "so it is treated as changing them"
+            )
         elif touches_guarded(patch, guarded_ranges(extract_source)):
-            stops.append("it changes the extractor's instructions (its principles, prompt, tool schema or model)")
+            stops.append(
+                "it changes the extractor's instructions (its principles, prompt, tool schema or model)"
+            )
     return stops
 
 
@@ -289,11 +307,13 @@ def is_clean_undo(pr, clean_revert):
     could open the same PR by hand; the proof is the tree, which no one can fake."""
     labels = {lbl["name"] for lbl in pr.get("labels", [])}
     m = UNDO_TITLE.match(pr.get("title") or "")
-    return (UNDO in labels
-            and m is not None
-            and (pr.get("head") or {}).get("ref") == f"undo/pr-{m.group(1)}"
-            and pr.get("commits", 1) == 1
-            and bool(clean_revert))
+    return (
+        UNDO in labels
+        and m is not None
+        and (pr.get("head") or {}).get("ref") == f"undo/pr-{m.group(1)}"
+        and pr.get("commits", 1) == 1
+        and bool(clean_revert)
+    )
 
 
 def decide(pr, files, own_check_only=False, fixes_only=False, clean_revert=False, stops=()):
@@ -314,22 +334,32 @@ def decide(pr, files, own_check_only=False, fixes_only=False, clean_revert=False
     undo = is_clean_undo(pr, clean_revert)
     if PASSED not in labels and not undo:
         if UNDO in labels:
-            return False, (f"labelled '{UNDO}' but not a clean revert opened by the bot (a hand edit, a "
-                           f"second commit, or a person's PR): it waits for '{PASSED}' like any other PR")
+            return False, (
+                f"labelled '{UNDO}' but not a clean revert opened by the bot (a hand edit, a "
+                f"second commit, or a person's PR): it waits for '{PASSED}' like any other PR"
+            )
         return False, f"no '{PASSED}' label: the reviewer has not passed it"
     if STOP in labels:
         return False, f"labelled '{STOP}': it waits for Chandler"
     if stops:
         return False, "it is Chandler's merge: " + "; ".join(stops)
     if fixes_only and fixes.PR_LABEL not in labels:
-        return False, (f"fixes-only mode is on and it has no '{fixes.PR_LABEL}' label: only repairs "
-                       "merge until Chandler turns the mode off")
+        return False, (
+            f"fixes-only mode is on and it has no '{fixes.PR_LABEL}' label: only repairs "
+            "merge until Chandler turns the mode off"
+        )
     state = pr.get("mergeable_state")
     how = "a clean undo (bot-opened, byte-identical revert)" if undo else "reviewed"
     if state == "unstable" and own_check_only:
-        return True, f"{how}, every check but the merger's own green, branch up to date, no path stop"
+        return (
+            True,
+            f"{how}, every check but the merger's own green, branch up to date, no path stop",
+        )
     if state != "clean":
-        return False, f"GitHub says '{state}', not 'clean' (checks still running or failed, or the branch is behind)"
+        return (
+            False,
+            f"GitHub says '{state}', not 'clean' (checks still running or failed, or the branch is behind)",
+        )
     return True, f"{how}, checks green, branch up to date, no path stop"
 
 
@@ -353,8 +383,11 @@ class Linear:
         self.post = post or self._post
 
     def _post(self, payload):
-        req = urllib.request.Request(LINEAR_URL, data=json.dumps(payload).encode(),
-                                     headers={"content-type": "application/json", "authorization": self.key})
+        req = urllib.request.Request(
+            LINEAR_URL,
+            data=json.dumps(payload).encode(),
+            headers={"content-type": "application/json", "authorization": self.key},
+        )
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.load(r)
 
@@ -365,10 +398,13 @@ class Linear:
         return out["data"]
 
     def open_issues(self, title):
-        d = self.q("""query($team: ID!, $title: String!) {
+        d = self.q(
+            """query($team: ID!, $title: String!) {
             issues(first: 5, filter: {team: {id: {eq: $team}}, title: {eq: $title},
                    state: {type: {nin: ["completed", "canceled"]}}}) { nodes { id identifier title state { type } } } }""",
-                   team=TEAM_ID, title=title)
+            team=TEAM_ID,
+            title=title,
+        )
         return d["issues"]["nodes"]
 
 
@@ -401,8 +437,13 @@ def _api(path):
 def _files(repo, n):
     """(names, patches) for the PR: GitHub's file list, with each file's diff. A file whose
     diff GitHub did not send (too large, or binary) maps to None."""
-    out = _gh("api", f"repos/{repo}/pulls/{n}/files", "--paginate", "--jq",
-              ".[] | {filename, patch} | tojson")
+    out = _gh(
+        "api",
+        f"repos/{repo}/pulls/{n}/files",
+        "--paginate",
+        "--jq",
+        ".[] | {filename, patch} | tojson",
+    )
     names, patches = [], {}
     for line in out.splitlines():
         if not line.strip():
@@ -438,24 +479,43 @@ def _mark_stopped(repo, n, labels, stops):
     label is not commented on again at every event."""
     if STOP in labels:
         return
-    body = ("**Waits for Chandler** (the merger, HIR-610): this pull request is his merge, whatever "
-            "the review said, because " + "; ".join(stops) + ". It keeps the `needs-chandler` label "
-            "until he merges it or removes the label.")
+    body = (
+        "**Waits for Chandler** (the merger, HIR-610): this pull request is his merge, whatever "
+        "the review said, because " + "; ".join(stops) + ". It keeps the `needs-chandler` label "
+        "until he merges it or removes the label."
+    )
     _gh("api", "-X", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={STOP}")
     _gh("api", "-X", "POST", f"repos/{repo}/issues/{n}/comments", "-f", f"body={body}")
 
 
 def _pr_for_branch(repo, branch):
-    out = _gh("pr", "list", "--repo", repo, "--head", branch, "--state", "open",
-              "--json", "number", "--jq", ".[].number")
+    out = _gh(
+        "pr",
+        "list",
+        "--repo",
+        repo,
+        "--head",
+        branch,
+        "--state",
+        "open",
+        "--json",
+        "number",
+        "--jq",
+        ".[].number",
+    )
     nums = out.split()
     return int(nums[0]) if nums else None
 
 
 def _checks(repo, sha):
     """(name, status, conclusion) for the latest run of every check on a commit."""
-    out = _gh("api", f"repos/{repo}/commits/{sha}/check-runs?per_page=100", "--paginate",
-              "--jq", '.check_runs[] | [.name, .status, .conclusion // ""] | @tsv')
+    out = _gh(
+        "api",
+        f"repos/{repo}/commits/{sha}/check-runs?per_page=100",
+        "--paginate",
+        "--jq",
+        '.check_runs[] | [.name, .status, .conclusion // ""] | @tsv',
+    )
     return [tuple((line.split("\t") + ["", ""])[:3]) for line in out.splitlines() if line.strip()]
 
 
@@ -484,8 +544,10 @@ def required_green(checks, required=None):
     latest = {}
     for name, status, conclusion in checks:
         latest.setdefault(name, (status, conclusion))
-    return all(name in latest and latest[name][0] == "completed" and latest[name][1] in GREEN
-               for name in required)
+    return all(
+        name in latest and latest[name][0] == "completed" and latest[name][1] in GREEN
+        for name in required
+    )
 
 
 def _pr(repo, n, sleep):
@@ -500,9 +562,16 @@ def _pr(repo, n, sleep):
 
 def _only_waiting_on_checks(pr, files, fixes_only=False, clean_revert=False, stops=()):
     """True when the PR is 'unstable' and would merge if GitHub said 'clean' instead."""
-    return (pr.get("mergeable_state") == "unstable"
-            and decide({**pr, "mergeable_state": "clean"}, files, fixes_only=fixes_only,
-                       clean_revert=clean_revert, stops=stops)[0])
+    return (
+        pr.get("mergeable_state") == "unstable"
+        and decide(
+            {**pr, "mergeable_state": "clean"},
+            files,
+            fixes_only=fixes_only,
+            clean_revert=clean_revert,
+            stops=stops,
+        )[0]
+    )
 
 
 def _git(*args, check=True):
@@ -545,7 +614,11 @@ def _clean_revert(repo, pr):
 def _undo_candidate(pr):
     """Worth computing the revert for: labelled `undo`, titled `Undo #N`, not already passed."""
     labels = {lbl["name"] for lbl in pr.get("labels", [])}
-    return UNDO in labels and PASSED not in labels and UNDO_TITLE.match(pr.get("title") or "") is not None
+    return (
+        UNDO in labels
+        and PASSED not in labels
+        and UNDO_TITLE.match(pr.get("title") or "") is not None
+    )
 
 
 def _fixes_only_now():
@@ -610,9 +683,16 @@ def run(repo, n, sleep=time.sleep):
     # refuses the merge if the head has moved since.
     merge, reason = decide(pr, files, own_check_only, frozen, clean, stops)
     if not merge:
-        if pr.get("mergeable_state") == "behind" and decide({**pr, "mergeable_state": "clean"}, files,
-                                                             fixes_only=frozen, clean_revert=clean,
-                                                             stops=stops)[0]:
+        if (
+            pr.get("mergeable_state") == "behind"
+            and decide(
+                {**pr, "mergeable_state": "clean"},
+                files,
+                fixes_only=frozen,
+                clean_revert=clean,
+                stops=stops,
+            )[0]
+        ):
             _update_branch(repo, n, seen_head)
             return False
         print(f"PR #{n} not merged: {reason}.")
@@ -662,8 +742,10 @@ def _update_branch(repo, n, head):
         env["GH_TOKEN"] = os.environ["UPDATE_TOKEN"]
     out = subprocess.run(["gh", *args], capture_output=True, text=True, env=env, check=False)
     if out.returncode == 0:
-        print(f"PR #{n} was behind main: branch brought up to date; its checks rerun and the merger "
-              "looks again when they finish.")
+        print(
+            f"PR #{n} was behind main: branch brought up to date; its checks rerun and the merger "
+            "looks again when they finish."
+        )
     else:
         print(f"PR #{n} is behind main and the branch update failed: {out.stderr.strip()[:200]}")
 

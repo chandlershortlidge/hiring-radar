@@ -97,19 +97,23 @@ def stored_extraction(conn: sqlite3.Connection, job_id: int) -> list[dict]:
     """What the extractor stored for one job: the predicted side of the comparison."""
     rows = conn.execute(
         "SELECT skill_id, requirement FROM skill_mention WHERE job_id = ? ORDER BY skill_id",
-        (job_id,)).fetchall()
+        (job_id,),
+    ).fetchall()
     return [{"skill_id": r[0], "requirement": r[1]} for r in rows]
 
 
 def compare(expected_by_id: dict[str, list[dict]], predicted_by_id: dict[str, list[dict]]) -> dict:
     """Score labeller-agreed labels (expected) against stored extraction (predicted). Pure."""
-    scores = [score_golden(gid, expected_by_id[gid], predicted_by_id.get(gid, []))
-              for gid in sorted(expected_by_id)]
+    scores = [
+        score_golden(gid, expected_by_id[gid], predicted_by_id.get(gid, []))
+        for gid in sorted(expected_by_id)
+    ]
     return summarize(scores, expected_by_id, predicted_by_id)
 
 
-def unsure_rule(items: list[dict], decisions: dict[int, str],
-                by_model: set[int]) -> tuple[dict[str, list[dict]], dict[str, set[str]], int]:
+def unsure_rule(
+    items: list[dict], decisions: dict[int, str], by_model: set[int]
+) -> tuple[dict[str, list[dict]], dict[str, set[str]], int]:
     """The unsure rule over one run's queue, as (confirmed, set aside, waiting). Pure.
 
     - `confirmed`: golden id -> skills a person has answered in favour of, to be added to
@@ -145,10 +149,12 @@ def unsure_rule(items: list[dict], decisions: dict[int, str],
             continue
         for s in skills:
             confirmed.setdefault(gid, []).append(
-                {"skill_id": s["skill_id"], "requirement": s["requirement"]})
+                {"skill_id": s["skill_id"], "requirement": s["requirement"]}
+            )
     if unreadable:
-        raise SystemExit("the review queue has verdicts this script cannot read:\n  "
-                         + "\n  ".join(unreadable))
+        raise SystemExit(
+            "the review queue has verdicts this script cannot read:\n  " + "\n  ".join(unreadable)
+        )
     return confirmed, set_aside, waiting
 
 
@@ -160,14 +166,14 @@ def run_decisions(run_dir: Path) -> tuple[list[dict], dict[int, str], set[int]]:
     items = json.loads((run_dir / "items.json").read_text())
     decisions = dict(agent_label.parse_queue((run_dir / "review_queue.md").read_text()))
     record = agent_label.load_adjudication(run_dir)
-    by_model = {int(n) for n, v in (record.get("items") or {}).items()
-                if v.get("by") == "model"}
+    by_model = {int(n) for n, v in (record.get("items") or {}).items() if v.get("by") == "model"}
     return items, decisions, by_model
 
 
 @dataclass
 class Run:
     """One labelling run, ready to score."""
+
     expected: dict[str, list[dict]] = field(default_factory=dict)
     job_of: dict[str, int] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
@@ -188,11 +194,14 @@ def load_run(run_id: str) -> Run:
     merged = json.loads((run_dir / "merged.json").read_text())
     picks = json.loads((run_dir / "picks.json").read_text())
     confirmed, set_aside, waiting = unsure_rule(*run_decisions(run_dir))
-    out = Run(job_of={p["golden_id"]: p["job_id"] for p in picks},
-              set_aside=set_aside, waiting=waiting)
+    out = Run(
+        job_of={p["golden_id"]: p["job_id"] for p in picks}, set_aside=set_aside, waiting=waiting
+    )
     for gid, m in merged.items():
-        skills = [{"skill_id": s["skill_id"], "requirement": s["requirement"]}
-                  for s in (m.get("accepted_skills") or [])]
+        skills = [
+            {"skill_id": s["skill_id"], "requirement": s["requirement"]}
+            for s in (m.get("accepted_skills") or [])
+        ]
         skills += confirmed.get(gid, [])
         if skills:
             out.expected[gid] = skills
@@ -207,9 +216,14 @@ def score_run(run_id: str) -> tuple[dict, Run]:
     run = load_run(run_id)
     conn = connect(DB)
     try:
-        predicted = {gid: [p for p in stored_extraction(conn, run.job_of[gid])
-                           if p["skill_id"] not in run.set_aside.get(gid, ())]
-                     for gid in run.expected}
+        predicted = {
+            gid: [
+                p
+                for p in stored_extraction(conn, run.job_of[gid])
+                if p["skill_id"] not in run.set_aside.get(gid, ())
+            ]
+            for gid in run.expected
+        }
     finally:
         conn.close()
     return compare(run.expected, predicted), run
@@ -251,33 +265,43 @@ def labellers(run_dir: Path) -> list[str]:
     return sorted(found)
 
 
-def panel_line(new_id: str, new_panel: list[str], base_id: str,
-               base_panel: list[str]) -> str | None:
+def panel_line(
+    new_id: str, new_panel: list[str], base_id: str, base_panel: list[str]
+) -> str | None:
     """The one line that goes before the numbers, or None when the panels match. Pure.
 
     Three cases: the two runs used the same labellers (nothing to say); one of them does
     not record its labellers (cannot be shown to be even, so say that); the sets differ
     (say how, and on what the comparison should be read).
     """
+
     def names(panel):
         return ", ".join(panel)
 
     if not new_panel or not base_panel:
-        unknown = [rid for rid, panel in ((new_id, new_panel), (base_id, base_panel))
-                   if not panel]
-        return ("uneven panel: cannot tell — "
-                + plural(len(unknown), "run", "runs") + " " + ", ".join(unknown)
-                + " does not record which labellers it used, so the comparison below "
-                  "cannot be shown to have been labelled the same way in both cities; "
-                  "read it on the labellers both runs share.")
+        unknown = [rid for rid, panel in ((new_id, new_panel), (base_id, base_panel)) if not panel]
+        return (
+            "uneven panel: cannot tell — "
+            + plural(len(unknown), "run", "runs")
+            + " "
+            + ", ".join(unknown)
+            + " does not record which labellers it used, so the comparison below "
+            "cannot be shown to have been labelled the same way in both cities; "
+            "read it on the labellers both runs share."
+        )
     if sorted(new_panel) == sorted(base_panel):
         return None
     shared = sorted(set(new_panel) & set(base_panel))
-    return (f"uneven panel: this run was labelled by {names(new_panel)}; the baseline by "
-            f"{names(base_panel)}. The two runs' agreed labels therefore mean different "
-            "things, so the city-against-city comparison below should be read on the "
-            + (f"labellers both runs share ({names(shared)})." if shared
-               else "labellers both runs share — and they share none."))
+    return (
+        f"uneven panel: this run was labelled by {names(new_panel)}; the baseline by "
+        f"{names(base_panel)}. The two runs' agreed labels therefore mean different "
+        "things, so the city-against-city comparison below should be read on the "
+        + (
+            f"labellers both runs share ({names(shared)})."
+            if shared
+            else "labellers both runs share — and they share none."
+        )
+    )
 
 
 def per_posting(s: dict) -> dict:
@@ -297,9 +321,12 @@ def per_posting(s: dict) -> dict:
 def line(name: str, s: dict) -> str:
     def pct(x):
         return "n/a" if x is None else f"{x:.3f}"
-    return (f"{name}: precision {pct(s['precision'])}  recall {pct(s['recall'])}  "
-            f"F1 {pct(s['f1'])}  requirement accuracy {pct(s['requirement_accuracy'])}  "
-            f"(tp {s['tp']} fp {s['fp']} fn {s['fn']})")
+
+    return (
+        f"{name}: precision {pct(s['precision'])}  recall {pct(s['recall'])}  "
+        f"F1 {pct(s['f1'])}  requirement accuracy {pct(s['requirement_accuracy'])}  "
+        f"(tp {s['tp']} fp {s['fp']} fn {s['fn']})"
+    )
 
 
 def plural(n: int, one: str, many: str) -> str:
@@ -309,38 +336,62 @@ def plural(n: int, one: str, many: str) -> str:
 def counts_line(run_id: str, run: Run) -> str:
     """The three numbers the report leads with, after the score: what was scored, what was
     set aside unchecked, and how long the hand-check queue is (HIR-159)."""
-    return (f"run {run_id}: {plural(len(run.expected), 'posting', 'postings')} scored, "
-            f"{plural(run.n_set_aside, 'skill', 'skills')} set aside unchecked, "
-            f"{plural(run.waiting, 'item', 'items')} waiting in the hand-check queue"
-            + (f"; {plural(len(run.skipped), 'posting', 'postings')} skipped "
-               "(panel agreed on nothing): " + ", ".join(run.skipped) if run.skipped else ""))
+    return (
+        f"run {run_id}: {plural(len(run.expected), 'posting', 'postings')} scored, "
+        f"{plural(run.n_set_aside, 'skill', 'skills')} set aside unchecked, "
+        f"{plural(run.waiting, 'item', 'items')} waiting in the hand-check queue"
+        + (
+            f"; {plural(len(run.skipped), 'posting', 'postings')} skipped "
+            "(panel agreed on nothing): " + ", ".join(run.skipped)
+            if run.skipped
+            else ""
+        )
+    )
 
 
 def per_posting_line(name: str, s: dict) -> str:
     p = per_posting(s)
     if p["n"] == 0:
         return f"{name}: no postings scored"
-    return (f"{name}: {p['agreed']:.1f} agreed labels per posting, "
-            f"{p['extras']:.1f} unagreed extras per posting")
+    return (
+        f"{name}: {p['agreed']:.1f} agreed labels per posting, "
+        f"{p['extras']:.1f} unagreed extras per posting"
+    )
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--run", required=True, help="a labelling run id under evals/labeling/")
-    ap.add_argument("--baseline-run", default=None, metavar="RUN",
-                    help="a second run, on the city that is the bar (usually Berlin)")
-    ap.add_argument("--worse-by", type=float, default=0.05,
-                    help="how much lower in F1 counts as clearly worse (default 0.05)")
-    ap.add_argument("--extras-worse-by", type=float, default=0.5,
-                    help="how many more unagreed extras per posting count as a real "
-                         "difference rather than an arithmetic one (default 0.5)")
+    ap.add_argument(
+        "--baseline-run",
+        default=None,
+        metavar="RUN",
+        help="a second run, on the city that is the bar (usually Berlin)",
+    )
+    ap.add_argument(
+        "--worse-by",
+        type=float,
+        default=0.05,
+        help="how much lower in F1 counts as clearly worse (default 0.05)",
+    )
+    ap.add_argument(
+        "--extras-worse-by",
+        type=float,
+        default=0.5,
+        help="how many more unagreed extras per posting count as a real "
+        "difference rather than an arithmetic one (default 0.5)",
+    )
     args = ap.parse_args()
 
     # Before any numbers: was this even a comparison between two cities, or between two
     # panels? (HIR-149.) Only with a baseline — one run alone is not a comparison.
     if args.baseline_run:
-        warning = panel_line(args.run, labellers(LABELING_DIR / args.run),
-                             args.baseline_run, labellers(LABELING_DIR / args.baseline_run))
+        warning = panel_line(
+            args.run,
+            labellers(LABELING_DIR / args.run),
+            args.baseline_run,
+            labellers(LABELING_DIR / args.baseline_run),
+        )
         if warning:
             print(warning + "\n")
 
@@ -356,23 +407,31 @@ def main() -> None:
         if s["f1"] is not None and b["f1"] is not None:
             d = s["f1"] - b["f1"]
             worse = d < -args.worse_by
-            print(f"F1 difference: {d:+.3f}  — "
-                  + ("clearly worse, file a follow-up" if worse else "not clearly worse"))
+            print(
+                f"F1 difference: {d:+.3f}  — "
+                + ("clearly worse, file a follow-up" if worse else "not clearly worse")
+            )
             # A lower F1 on a flat extras count is the arithmetic of a shorter yardstick,
             # not worse extraction (HIR-139). Still a follow-up — but one that should start
             # by reading the extras, not the prompt.
             pn, pb = per_posting(s), per_posting(b)
             if worse and pn["extras"] is not None and pb["extras"] is not None:
                 de = pn["extras"] - pb["extras"]
-                print(f"unagreed extras per posting: {de:+.1f}  — "
-                      + ("the extras count held while F1 fell, so check whether this city's "
-                         "postings simply name fewer skills before reading it as worse "
-                         "extraction"
-                         if de <= args.extras_worse_by
-                         else "the extractor is adding more extras here, not just scoring "
-                              "against a shorter yardstick"))
-    print("\nThese labels are model-written and unreviewed: they are not Goldens. "
-          f"The review queue is evals/labeling/{args.run}/review_queue.md.")
+                print(
+                    f"unagreed extras per posting: {de:+.1f}  — "
+                    + (
+                        "the extras count held while F1 fell, so check whether this city's "
+                        "postings simply name fewer skills before reading it as worse "
+                        "extraction"
+                        if de <= args.extras_worse_by
+                        else "the extractor is adding more extras here, not just scoring "
+                        "against a shorter yardstick"
+                    )
+                )
+    print(
+        "\nThese labels are model-written and unreviewed: they are not Goldens. "
+        f"The review queue is evals/labeling/{args.run}/review_queue.md."
+    )
 
 
 if __name__ == "__main__":

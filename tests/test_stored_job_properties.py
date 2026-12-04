@@ -25,19 +25,50 @@ from app import db, dedup, geo, html_text, ingest, pipeline
 from app.sources import Posting
 
 SOURCES = ("greenhouse", "ashby", "arbeitnow", "jsearch")
-COMPANIES = ("Acme GmbH", "acme", "ACME  GmbH", "Zeta Global", "", "  ", "-", "GmbH", None, "Logen.ai")
-TITLES = ("AI Engineer", "Senior AI Engineer (m/w/d)", "ML Engineer", "Data Scientist", "Applied Scientist",
-          "MLOps Engineer", "Sales Engineer, AI")
+COMPANIES = (
+    "Acme GmbH",
+    "acme",
+    "ACME  GmbH",
+    "Zeta Global",
+    "",
+    "  ",
+    "-",
+    "GmbH",
+    None,
+    "Logen.ai",
+)
+TITLES = (
+    "AI Engineer",
+    "Senior AI Engineer (m/w/d)",
+    "ML Engineer",
+    "Data Scientist",
+    "Applied Scientist",
+    "MLOps Engineer",
+    "Sales Engineer, AI",
+)
 LOCATIONS = ("Berlin", "Berlin; Munich", "Remote (EU)", "Remote", "Munich, Germany", "New York, NY")
-TEXTS = ("We build agents in Python.", "<p>We build <strong>RAG</strong> systems.</p><ul><li>Python</li></ul>",
-         "&lt;p&gt;Escaped markup&lt;/p&gt;&lt;p&gt;again&lt;/p&gt;", "Fully remote team. LLM evals.")
+TEXTS = (
+    "We build agents in Python.",
+    "<p>We build <strong>RAG</strong> systems.</p><ul><li>Python</li></ul>",
+    "&lt;p&gt;Escaped markup&lt;/p&gt;&lt;p&gt;again&lt;/p&gt;",
+    "Fully remote team. LLM evals.",
+)
 DAYS = ("2026-11-01T07:00:00Z", "2026-11-02T07:00:00Z", "2026-11-03T07:00:00Z")
 
-posting = st.builds(Posting, st.sampled_from(SOURCES), st.sampled_from(("1", "2", "3", "4")),
-                    st.just("https://example.com/job"), st.sampled_from(COMPANIES), st.sampled_from(TITLES),
-                    st.sampled_from(LOCATIONS), st.sampled_from(TEXTS))
+posting = st.builds(
+    Posting,
+    st.sampled_from(SOURCES),
+    st.sampled_from(("1", "2", "3", "4")),
+    st.just("https://example.com/job"),
+    st.sampled_from(COMPANIES),
+    st.sampled_from(TITLES),
+    st.sampled_from(LOCATIONS),
+    st.sampled_from(TEXTS),
+)
 fetches = st.lists(st.lists(posting, min_size=1, max_size=4), min_size=1, max_size=len(DAYS))
-dropped = st.lists(st.tuples(st.sampled_from(SOURCES), st.sampled_from(("1", "2"))), max_size=2, unique=True)
+dropped = st.lists(
+    st.tuples(st.sampled_from(SOURCES), st.sampled_from(("1", "2"))), max_size=2, unique=True
+)
 
 
 @pytest.fixture(scope="module")
@@ -55,8 +86,10 @@ def test_every_stored_job_keeps_the_storing_rules(template, days, dropped_ids, n
     try:
         template.backup(conn)
         with conn:
-            conn.executemany("INSERT INTO dropped_posting VALUES (?, ?, 'v1', ?)",
-                             [(s, i, DAYS[0]) for s, i in dropped_ids])
+            conn.executemany(
+                "INSERT INTO dropped_posting VALUES (?, ?, 'v1', ?)",
+                [(s, i, DAYS[0]) for s, i in dropped_ids],
+            )
         for day, fetch in zip(DAYS, days):
             # One fetch per source per day, as the collector runs them.
             for source in SOURCES:
@@ -68,10 +101,15 @@ def test_every_stored_job_keeps_the_storing_rules(template, days, dropped_ids, n
             assert dedup.company_key(job["company"]), job["company"]
             assert not html_text.looks_like_markup(job["description_text"])
             assert job["family"] == ingest.family_of(job["title"])
-            assert job["city"] == geo.place_of(job["location_raw"], job["title"], job["description_text"])
+            assert job["city"] == geo.place_of(
+                job["location_raw"], job["title"], job["description_text"]
+            )
             assert job["first_seen"] <= job["last_seen"]
             assert not ingest.sales_title(job["title"])
-            sources = {r[0] for r in conn.execute("SELECT source FROM job_source WHERE job_id=?", (job["id"],))}
+            sources = {
+                r[0]
+                for r in conn.execute("SELECT source FROM job_source WHERE job_id=?", (job["id"],))
+            }
             if not sources & set(ingest.REPOST_SOURCES):
                 assert job["repost_count"] == 0
         stored_ids = set(conn.execute("SELECT source, source_job_id FROM job_source").fetchall())

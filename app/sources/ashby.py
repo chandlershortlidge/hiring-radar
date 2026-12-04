@@ -37,7 +37,11 @@ def _office(o: dict) -> list[str]:
     name = o.get("location").strip() if isinstance(o.get("location"), str) else ""
     address = o.get("address") if isinstance(o.get("address"), dict) else {}
     postal = address.get("postalAddress") if isinstance(address.get("postalAddress"), dict) else {}
-    city = postal.get("addressLocality").strip() if isinstance(postal.get("addressLocality"), str) else ""
+    city = (
+        postal.get("addressLocality").strip()
+        if isinstance(postal.get("addressLocality"), str)
+        else ""
+    )
     out = [name] if name else []
     if city and city.lower() not in name.lower() and "remote" not in city.lower():
         out.append(city)
@@ -65,16 +69,18 @@ def parse(payload: dict, company: str | None = None) -> list[Posting]:
         text = j.get("descriptionPlain") or html_to_text(j.get("descriptionHtml") or "")
         if not text or not j.get("title"):
             continue
-        out.append(Posting(
-            source=SOURCE,
-            source_job_id=str(j["id"]),
-            url=j.get("jobUrl", ""),
-            company=company,
-            title=j["title"].strip(),
-            location_raw=_locations(j),
-            description_text=text.strip(),
-            posted_at=j.get("publishedAt"),
-        ))
+        out.append(
+            Posting(
+                source=SOURCE,
+                source_job_id=str(j["id"]),
+                url=j.get("jobUrl", ""),
+                company=company,
+                title=j["title"].strip(),
+                location_raw=_locations(j),
+                description_text=text.strip(),
+                posted_at=j.get("publishedAt"),
+            )
+        )
     return out
 
 

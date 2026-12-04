@@ -33,10 +33,13 @@ sys.path.insert(0, str(ROOT))
 
 from app.db import connect  # noqa: E402
 from app.extract import extraction_input  # noqa: E402
+
 GOLDENS = ROOT / "evals" / "goldens"
 DB = Path(os.environ.get("HIRING_RADAR_DB", ROOT / "data" / "hiring-radar.db"))
 
-_DE = re.compile(r"\b(und|der|die|das|wir|mit|für|oder|sie|ihre|eine|bei|von|zu|auf|deine?|ist)\b", re.I)
+_DE = re.compile(
+    r"\b(und|der|die|das|wir|mit|für|oder|sie|ihre|eine|bei|von|zu|auf|deine?|ist)\b", re.I
+)
 _EN = re.compile(r"\b(and|the|we|with|for|or|you|your|our|a|at|of|to|on|is)\b", re.I)
 
 
@@ -95,7 +98,8 @@ CANDIDATE_SQL = (
     " EXISTS (SELECT 1 FROM job_source s WHERE s.job_id = j.id AND s.source = 'arbeitsagentur') AS ba,"
     " (SELECT GROUP_CONCAT(s.source) FROM job_source s WHERE s.job_id = j.id) AS sources"
     " FROM job j WHERE (j.extracted_version IS NULL OR j.extracted_version != 'legacy')"
-    " ORDER BY ba DESC, j.first_seen DESC")
+    " ORDER BY ba DESC, j.first_seen DESC"
+)
 
 
 def candidates(conn, used: set[str]) -> list:
@@ -111,10 +115,19 @@ def draft(gid: str, text: str, title: str | None = None) -> dict:
     """source_sha256 hashes the stored description (the dedup key); job_description is what
     the extractor is sent, title on top, so the eval sees the same input as production."""
     return {
-        "id": gid, "split": "heldout", "draft": True,
-        "seniority": None, "seniority_basis": None, "seniority_signal": None,
-        "german": None, "german_basis": None, "german_signal": None,
-        "degree": None, "degree_requirement": None, "degree_or_equivalent": False, "degree_signal": None,
+        "id": gid,
+        "split": "heldout",
+        "draft": True,
+        "seniority": None,
+        "seniority_basis": None,
+        "seniority_signal": None,
+        "german": None,
+        "german_basis": None,
+        "german_signal": None,
+        "degree": None,
+        "degree_requirement": None,
+        "degree_or_equivalent": False,
+        "degree_signal": None,
         "source_sha256": sha(text),
         "job_description": extraction_input(title, text),
         "expected": [],
@@ -122,7 +135,9 @@ def draft(gid: str, text: str, title: str | None = None) -> dict:
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--german", type=int, default=0, help="pick N German-language postings")
     ap.add_argument("--ids", type=int, nargs="*", default=[], help="specific job ids")
     ap.add_argument("--dry-run", action="store_true")
@@ -135,7 +150,9 @@ def main(argv=None):
     rows = candidates(conn, used)
     picks = [r for r in rows if r["id"] in set(args.ids)]
     if args.german:
-        picks += [r for r in rows if r["id"] not in set(args.ids) and is_german(r["description_text"])][:args.german]
+        picks += [
+            r for r in rows if r["id"] not in set(args.ids) and is_german(r["description_text"])
+        ][: args.german]
     if not picks:
         sys.exit("no matching jobs (already Goldens, legacy, or none German)")
 
@@ -144,9 +161,14 @@ def main(argv=None):
         print(f"{gid}  job {r['id']}  {r['company']} · {r['title']}")
         if not args.dry_run:
             path = GOLDENS / f"{gid}.json"
-            path.write_text(json.dumps(draft(gid, r["description_text"], r["title"]), indent=2, ensure_ascii=False) + "\n")
+            path.write_text(
+                json.dumps(
+                    draft(gid, r["description_text"], r["title"]), indent=2, ensure_ascii=False
+                )
+                + "\n"
+            )
     if not args.dry_run:
-        print("Label each file per evals/LABELING.md, then delete the \"draft\" key.")
+        print('Label each file per evals/LABELING.md, then delete the "draft" key.')
 
 
 if __name__ == "__main__":

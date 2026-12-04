@@ -21,8 +21,19 @@ dev = [
     "httpx>=0.28.1",
     "hypothesis>=6.170.15",
     "pytest>=8",
+    "ruff>=0.17.6",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+# The commit hook passes file names; this keeps ruff's own exclusions applying to them.
+force-exclude = true
+
+[tool.ruff.lint]
+# Real errors only (HIR-308): pyflakes (unused/undefined names) and syntax errors.
+# No style rules; the formatter owns spacing.
+select = ["F", "E9"]

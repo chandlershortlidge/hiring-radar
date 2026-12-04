@@ -31,7 +31,9 @@ def test_request_carries_image_and_general_prompt():
 
 def response(text="Hello", stop="end_turn", blocks=None):
     content = blocks if blocks is not None else [SimpleNamespace(type="text", text=text)]
-    return SimpleNamespace(stop_reason=stop, content=content, usage=SimpleNamespace(input_tokens=1, output_tokens=2))
+    return SimpleNamespace(
+        stop_reason=stop, content=content, usage=SimpleNamespace(input_tokens=1, output_tokens=2)
+    )
 
 
 class FakeClient:
@@ -51,8 +53,15 @@ def test_transcribe_returns_text_hash_and_type():
     assert t.media_type == "image/png" and t.usage == {"input_tokens": 1, "output_tokens": 2}
 
 
-@pytest.mark.parametrize("resp", [response(stop="max_tokens"), response(stop="refusal"),
-                                  response(text="   "), response(blocks=[])])
+@pytest.mark.parametrize(
+    "resp",
+    [
+        response(stop="max_tokens"),
+        response(stop="refusal"),
+        response(text="   "),
+        response(blocks=[]),
+    ],
+)
 def test_transcribe_raises_on_bad_responses(resp):
     with pytest.raises(tr.TranscriptionError):
         tr.transcribe(PNG, FakeClient(resp), "m")

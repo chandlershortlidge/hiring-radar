@@ -12,7 +12,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
-spec = importlib.util.spec_from_file_location("merge_reviewed", ROOT / "scripts" / "merge_reviewed.py")
+spec = importlib.util.spec_from_file_location(
+    "merge_reviewed", ROOT / "scripts" / "merge_reviewed.py"
+)
 mr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mr)
 
@@ -74,8 +76,11 @@ def test_any_failed_condition_stops_the_merge(kwargs, files, why):
 def test_a_reviewed_rule_file_pr_merges(monkeypatch):
     # HIR-610: the agents' own rules are no longer a stop; the merge log and the same-day
     # alert tell Chandler, and the undo takes it back.
-    for files in (CODE + ["AGENTS.md"], CODE + [".claude/agents/reviewer.md"],
-                  ["scripts/merge_reviewed.py", ".github/workflows/ci.yml"]):
+    for files in (
+        CODE + ["AGENTS.md"],
+        CODE + [".claude/agents/reviewer.md"],
+        ["scripts/merge_reviewed.py", ".github/workflows/ci.yml"],
+    ):
         assert mr.path_stops(files, {}) == []
         assert mr.decide(pr(), files, stops=mr.path_stops(files, {}))[0] is True
 
@@ -90,35 +95,47 @@ def test_a_path_stop_never_merges_here_even_when_passed():
 
 # --- HIR-610: the two path stops --------------------------------------------------------
 
+
 def patch(*lines):
     return "@@ -1,3 +1,4 @@\n" + "\n".join(lines)
 
 
-@pytest.mark.parametrize("sql", [
-    "DELETE FROM job WHERE id = ?",
-    "delete from jobs",
-    'DELETE FROM "job_place" WHERE job_id = ?',
-    "DROP TABLE job_facts;",
-    "DROP TABLE IF EXISTS skill_mention",
-    "TRUNCATE TABLE posting",
-    "TRUNCATE postings",
-    "cur.execute(f'DELETE FROM {table} WHERE job_id=?')",
-])
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "DELETE FROM job WHERE id = ?",
+        "delete from jobs",
+        'DELETE FROM "job_place" WHERE job_id = ?',
+        "DROP TABLE job_facts;",
+        "DROP TABLE IF EXISTS skill_mention",
+        "TRUNCATE TABLE posting",
+        "TRUNCATE postings",
+        "cur.execute(f'DELETE FROM {table} WHERE job_id=?')",
+    ],
+)
 def test_destructive_sql_on_a_jobs_table_is_a_stop(sql):
     for where in ("app/migrations/0099_x.sql", "scripts/fix.py", "app/repair.py"):
         stops = mr.path_stops([where], {where: patch(" x", f"+{sql}", " y")})
         assert len(stops) == 1 and where in stops[0] and "jobs table" in stops[0]
 
 
-@pytest.mark.parametrize("sql", [
-    "DELETE FROM url_check WHERE id = ?",
-    "DROP TABLE feed_run",
-    "TRUNCATE TABLE screenshot",
-    "SELECT * FROM job WHERE id = ?",
-    "UPDATE job SET title = ? WHERE id = ?",
-])
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "DELETE FROM url_check WHERE id = ?",
+        "DROP TABLE feed_run",
+        "TRUNCATE TABLE screenshot",
+        "SELECT * FROM job WHERE id = ?",
+        "UPDATE job SET title = ? WHERE id = ?",
+    ],
+)
 def test_sql_on_another_table_or_that_does_not_delete_is_no_stop(sql):
-    assert mr.path_stops(["app/migrations/0099_x.sql"], {"app/migrations/0099_x.sql": patch(f"+{sql}")}) == []
+    assert (
+        mr.path_stops(
+            ["app/migrations/0099_x.sql"], {"app/migrations/0099_x.sql": patch(f"+{sql}")}
+        )
+        == []
+    )
 
 
 def test_only_added_lines_count_for_destructive_sql():
@@ -132,19 +149,32 @@ def test_a_code_file_too_large_to_read_is_a_stop_and_a_binary_is_not():
     assert mr.path_stops(["web/public/logo.png"], {"web/public/logo.png": None}) == []
 
 
-@pytest.mark.parametrize("path", [
-    "evals/LABELING.md", "evals/LABELER_PROMPT.md", "evals/goldens/golden_012.json",
-    "scripts/eval_table.py", "scripts/run_eval.py",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "evals/LABELING.md",
+        "evals/LABELER_PROMPT.md",
+        "evals/goldens/golden_012.json",
+        "scripts/eval_table.py",
+        "scripts/run_eval.py",
+    ],
+)
 def test_each_score_measurement_path_is_a_stop(path):
     stops = mr.path_stops(CODE + [path], {})
     assert len(stops) == 1 and path in stops[0] and "score is measured" in stops[0]
 
 
-@pytest.mark.parametrize("path", [
-    "evals/results/20261203T100000Z_dev_x2-abc/summary.json", "evals/labeling/x/review_queue.md",
-    "evals/experiments/README.md", "scripts/eval_gate.py", "AGENTS.md", "app/migrations/0099_add.sql",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "evals/results/20261203T100000Z_dev_x2-abc/summary.json",
+        "evals/labeling/x/review_queue.md",
+        "evals/experiments/README.md",
+        "scripts/eval_gate.py",
+        "AGENTS.md",
+        "app/migrations/0099_add.sql",
+    ],
+)
 def test_results_label_batches_and_rule_files_are_no_stop(path):
     assert mr.path_stops(CODE + [path], {}) == []
 
@@ -202,14 +232,22 @@ def test_a_hunk_outside_the_extractors_instructions_is_no_stop():
     p = _hunk_at(EXTRACT, n, removed=True)
     assert mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT) == []
     # A new definition added right after a guarded one is outside it.
-    end = max(e for s, e in mr.guarded_ranges(EXTRACT) if s == _line_of(EXTRACT, 'PRINCIPLES = """'))
+    end = max(
+        e for s, e in mr.guarded_ranges(EXTRACT) if s == _line_of(EXTRACT, 'PRINCIPLES = """')
+    )
     p = _hunk_at(EXTRACT, end + 1, added="EXTRA = 1")
     assert mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT) == []
 
 
 def test_an_extractor_diff_that_cannot_be_read_is_a_stop():
-    assert any("could not be read" in s for s in mr.path_stops(["app/extract.py"], {"app/extract.py": None}, EXTRACT))
-    assert any("could not be read" in s for s in mr.path_stops(["app/extract.py"], {"app/extract.py": patch("+x")}, None))
+    assert any(
+        "could not be read" in s
+        for s in mr.path_stops(["app/extract.py"], {"app/extract.py": None}, EXTRACT)
+    )
+    assert any(
+        "could not be read" in s
+        for s in mr.path_stops(["app/extract.py"], {"app/extract.py": patch("+x")}, None)
+    )
 
 
 def test_run_labels_and_explains_a_stop_once_and_does_not_merge(monkeypatch):
@@ -217,7 +255,9 @@ def test_run_labels_and_explains_a_stop_once_and_does_not_merge(monkeypatch):
     monkeypatch.setattr(mr, "_gh", gh)
     assert mr.run("o/r", 7, sleep=lambda s: None) is False
     assert [a[:3] for a in gh.acts] == [("api", "-X", "POST"), ("api", "-X", "POST")]
-    assert "labels[]=needs-chandler" in gh.acts[0] and any("Waits for Chandler" in a for a in gh.acts[1])
+    assert "labels[]=needs-chandler" in gh.acts[0] and any(
+        "Waits for Chandler" in a for a in gh.acts[1]
+    )
     assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
     # Already labelled: nothing is posted again.
     gh = FakeGh([pr(labels=("review-passed", "needs-chandler"))], files=["evals/LABELING.md"])
@@ -234,7 +274,11 @@ def test_run_reads_the_extractors_base_source_only_when_the_file_is_in_the_pr(mo
     assert mr.run("o/r", 7, sleep=lambda s: None) is True
     assert asked == []
     n = _line_of(EXTRACT, "def parse_seniority(") + 2
-    gh = FakeGh([pr()], files=["app/extract.py"], patches={"app/extract.py": _hunk_at(EXTRACT, n, removed=True)})
+    gh = FakeGh(
+        [pr()],
+        files=["app/extract.py"],
+        patches={"app/extract.py": _hunk_at(EXTRACT, n, removed=True)},
+    )
     monkeypatch.setattr(mr, "_gh", gh)
     assert mr.run("o/r", 7, sleep=lambda s: None) is True
     assert asked == ["app/extract.py"]
@@ -257,7 +301,9 @@ class FakeGh:
             self.acts.append(args)  # a label or a comment (HIR-610)
             return ""
         if args[0] == "api" and args[1].endswith("/files"):
-            return "\n".join(json.dumps({"filename": f, "patch": self.patches.get(f, " x")}) for f in self.files)
+            return "\n".join(
+                json.dumps({"filename": f, "patch": self.patches.get(f, " x")}) for f in self.files
+            )
         if args[0] == "api" and "/check-runs" in args[1]:
             names = self.running.pop(0) if len(self.running) > 1 else self.running[0]
             rows = [f"{name}\tin_progress\t" for name in names]
@@ -377,8 +423,12 @@ def test_run_stops_waiting_when_the_pr_is_stopped_meanwhile(monkeypatch):
 
 
 OWN = (mr.OWN_CHECK,)
-TESTS_GREEN = (("Python tests", "success"), ("Frontend build", "success"), ("Rules gate", "success"),
-               ("Deploy and watch", "skipped"))
+TESTS_GREEN = (
+    ("Python tests", "success"),
+    ("Frontend build", "success"),
+    ("Rules gate", "success"),
+    ("Deploy and watch", "skipped"),
+)
 
 
 def test_the_own_check_name_is_the_job_name_in_the_workflow():
@@ -428,7 +478,11 @@ def test_run_does_not_merge_past_a_failed_required_check(monkeypatch):
     gh = FakeGh(
         [pr(mergeable_state="unstable")],
         running=[OWN],
-        finished=(("Python tests", "failure"), ("Frontend build", "success"), ("Rules gate", "success")),
+        finished=(
+            ("Python tests", "failure"),
+            ("Frontend build", "success"),
+            ("Rules gate", "success"),
+        ),
     )
     monkeypatch.setattr(mr, "_gh", gh)
     waits = []
@@ -508,8 +562,14 @@ def test_main_with_no_pr_for_the_branch_is_a_quiet_no(monkeypatch, capsys):
 # --- an undo PR merges with no reviewer only as a clean revert (HIR-597) --------------------
 
 
-def undo_pr(author="chandlershortlidge", labels=("undo",), commits=1, title="Undo #12: Faster charts",
-            branch="undo/pr-12", **kw):
+def undo_pr(
+    author="chandlershortlidge",
+    labels=("undo",),
+    commits=1,
+    title="Undo #12: Faster charts",
+    branch="undo/pr-12",
+    **kw,
+):
     p = pr(labels=labels, **kw)
     p.update({"title": title, "user": {"login": author}, "commits": commits})
     p["head"] = {**(p.get("head") or {}), "ref": branch}
@@ -549,7 +609,9 @@ def test_an_undo_that_is_a_path_stop_still_stops_for_chandler_and_a_rule_file_do
 
 def test_an_undo_still_needs_green_checks_and_no_stop_label():
     assert mr.decide(undo_pr(mergeable_state="blocked"), CODE, clean_revert=True)[0] is False
-    assert mr.decide(undo_pr(labels=("undo", "needs-chandler")), CODE, clean_revert=True)[0] is False
+    assert (
+        mr.decide(undo_pr(labels=("undo", "needs-chandler")), CODE, clean_revert=True)[0] is False
+    )
 
 
 def test_a_reviewed_undo_merges_as_any_reviewed_pr_whatever_the_tree():
@@ -578,7 +640,9 @@ def test_run_leaves_an_undo_with_a_different_tree_open(monkeypatch):
 def test_run_never_computes_a_revert_for_an_ordinary_pr(monkeypatch):
     gh = FakeGh([pr()])
     monkeypatch.setattr(mr, "_gh", gh)
-    monkeypatch.setattr(mr, "_clean_revert", lambda repo, p: (_ for _ in ()).throw(AssertionError("asked")))
+    monkeypatch.setattr(
+        mr, "_clean_revert", lambda repo, p: (_ for _ in ()).throw(AssertionError("asked"))
+    )
     assert mr.run("o/r", 7, sleep=lambda s: None) is True
 
 
@@ -610,7 +674,9 @@ def test_paused_is_true_only_for_an_open_issue_with_the_exact_title():
 def test_the_merger_declines_when_paused_and_touches_nothing(monkeypatch, capsys):
     gh = FakeGh([pr()])
     monkeypatch.setattr(mr, "_gh", gh)
-    monkeypatch.setattr(mr, "_pause_state", lambda: (True, "agents are paused (AGENTS PAUSED is open)"))
+    monkeypatch.setattr(
+        mr, "_pause_state", lambda: (True, "agents are paused (AGENTS PAUSED is open)")
+    )
     assert mr.run("o/r", 7, sleep=lambda s: None) is False
     assert gh.acts == []
     assert "agents are paused (AGENTS PAUSED is open); not merging" in capsys.readouterr().out
@@ -660,13 +726,18 @@ def test_the_merger_workflow_passes_the_linear_key():
 
 # --- HIR-624: required checks only; a reviewed PR that fell behind is brought up to date ---
 
+
 def test_required_checks_come_from_the_protections_file():
     assert set(mr.required_checks()) == {"Python tests", "Frontend build", "Rules gate"}
 
 
 def test_required_green_ignores_checks_that_are_not_required():
-    rows = [("Python tests", "completed", "success"), ("Frontend build", "completed", "success"),
-            ("Rules gate", "completed", "success"), ("Before/after screenshots", "completed", "failure")]
+    rows = [
+        ("Python tests", "completed", "success"),
+        ("Frontend build", "completed", "success"),
+        ("Rules gate", "completed", "success"),
+        ("Before/after screenshots", "completed", "failure"),
+    ]
     assert mr.required_green(rows)
     assert not mr.required_green(rows[1:])  # one required check never ran
     assert not mr.required_green([("Python tests", "in_progress", "")] + rows[1:])

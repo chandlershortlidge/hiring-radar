@@ -224,7 +224,8 @@ LOG_LINE = re.compile(
 # A repair of a pull request that collided with main (HIR-305). It starts with "repair",
 # not a ticket id, so LOG_LINE never reads it: a failed repair is not a failed ticket.
 REPAIR_LINE = re.compile(
-    r"^\s*[-*]\s*repair\s+#(\d+)\b[^|\n]*\|.*?\|\s*result:\s*([a-z-]+)", re.MULTILINE)
+    r"^\s*[-*]\s*repair\s+#(\d+)\b[^|\n]*\|.*?\|\s*result:\s*([a-z-]+)", re.MULTILINE
+)
 # A pull request with one of these is waiting for Chandler, not for an agent.
 NEEDS_CHANDLER = "needs-chandler"
 PRIORITY_NAME = {1: "Urgent", 2: "High", 3: "Medium", 4: "Low"}
@@ -289,10 +290,21 @@ def repairs(collided, log, stop=None, fixes_only=False):
             why = "a run may still be working on it; the next run looks again"
         else:
             held = bool(fixes_only) and not waiting and not fixes.is_fix(item.get("labels"))
-            start.append({"pr": item["pr"], "ticket": item["ticket"], "review": not waiting and not held,
-                          "why": "collides with main" + (
-                              "; waiting for Chandler, so it is repaired and left for him" if waiting else
-                              "; not a fix, so in fixes-only mode it is repaired and left open" if held else "")})
+            start.append(
+                {
+                    "pr": item["pr"],
+                    "ticket": item["ticket"],
+                    "review": not waiting and not held,
+                    "why": "collides with main"
+                    + (
+                        "; waiting for Chandler, so it is repaired and left for him"
+                        if waiting
+                        else "; not a fix, so in fixes-only mode it is repaired and left open"
+                        if held
+                        else ""
+                    ),
+                }
+            )
             continue
         skipped.append({"pr": item["pr"], "ticket": item.get("ticket"), "why": why})
     return {"start": start, "skipped": skipped}
@@ -340,10 +352,18 @@ def rereviews(sent_back, stop=None, fixes_only=False):
         elif fixes_only and not fixes.is_fix(item.get("labels")):
             why = "not a fix, so in fixes-only mode it stays open and unreviewed"
         else:
-            start.append({"pr": item["pr"], "ticket": item["ticket"],
-                          "why": "sent back, then " + (
-                              "changed by a new commit" if commit and commit > sent else
-                              "repaired after a collision with main")})
+            start.append(
+                {
+                    "pr": item["pr"],
+                    "ticket": item["ticket"],
+                    "why": "sent back, then "
+                    + (
+                        "changed by a new commit"
+                        if commit and commit > sent
+                        else "repaired after a collision with main"
+                    ),
+                }
+            )
             continue
         skipped.append({"pr": item["pr"], "ticket": item.get("ticket"), "why": why})
     return {"start": start, "skipped": skipped}
@@ -356,23 +376,32 @@ def spent_on(log, today):
 
 def reread_started_on(log, today):
     """Did a run today already start a ticket that re-reads the stored jobs?"""
-    return any(date == today and REREAD in why and result != NOT_STARTED
-               for date, _, why, result, _ in _lines(log))
+    return any(
+        date == today and REREAD in why and result != NOT_STARTED
+        for date, _, why, result, _ in _lines(log)
+    )
 
 
 def ran_between(log, start, end):
     """How many different tickets were started from `start` to `end` (days, inclusive)."""
-    return len({ticket for date, ticket, result, _ in read_log(log)
-                if date and start <= date <= end and result != NOT_STARTED})
+    return len(
+        {
+            ticket
+            for date, ticket, result, _ in read_log(log)
+            if date and start <= date <= end and result != NOT_STARTED
+        }
+    )
 
 
 def runs_alone(ticket, failed):
     """Could an agent take this ticket with nobody asked: no label that bars it, nothing
     open blocking it, not failed twice. Says nothing about whether its turn has come."""
     labels = {str(name).lower() for name in ticket.get("labels") or []}
-    return (not any(name in labels for name in NEVER_LABELS)
-            and not ticket.get("blocked")
-            and failed.get(ticket["id"], 0) < MAX_FAILURES)
+    return (
+        not any(name in labels for name in NEVER_LABELS)
+        and not ticket.get("blocked")
+        and failed.get(ticket["id"], 0) < MAX_FAILURES
+    )
 
 
 def monday_text(log, today, tickets, decisions_waiting, queue_min=5, approvals_waiting=None):
@@ -385,19 +414,25 @@ def monday_text(log, today, tickets, decisions_waiting, queue_min=5, approvals_w
     end = (day - datetime.timedelta(days=1)).isoformat()
     ran = ran_between(log, start, end)
     failed = failures(log)
-    left = sum(1 for t in tickets if t.get("state") in ("Todo", "Backlog") and runs_alone(t, failed))
+    left = sum(
+        1 for t in tickets if t.get("state") in ("Todo", "Backlog") and runs_alone(t, failed)
+    )
 
     def n(count, noun):
         return f"{count} {noun}{'' if count == 1 else 's'}"
 
-    text = (f"Agents ran {n(ran, 'ticket')} last week ({start} to {end}). "
-            f"{n(left, 'ticket')} left can run without you. "
-            f"{n(decisions_waiting, 'decision')} to think about "
-            f"{'is' if decisions_waiting == 1 else 'are'} waiting for you")
+    text = (
+        f"Agents ran {n(ran, 'ticket')} last week ({start} to {end}). "
+        f"{n(left, 'ticket')} left can run without you. "
+        f"{n(decisions_waiting, 'decision')} to think about "
+        f"{'is' if decisions_waiting == 1 else 'are'} waiting for you"
+    )
     text += "." if approvals_waiting is None else f", and {approvals_waiting} to approve."
     if left < queue_min:
-        text += (" The queue of tickets that can run without you is nearly empty: the project is"
-                 " now waiting on your decisions, not on agents.")
+        text += (
+            " The queue of tickets that can run without you is nearly empty: the project is"
+            " now waiting on your decisions, not on agents."
+        )
     return text
 
 
@@ -410,7 +445,9 @@ AGENT_HEADING = re.compile(
     r"^(brief|doing:|decided for you|review:|lead agent|hands-on brief|answered|pace|"
     r"decisions waiting for you|needs chandler|follow-ups|"
     # the two headings a question is put to him under (HIR-297)
-    r"to approve|to think about)(?![a-z])", re.IGNORECASE)
+    r"to approve|to think about)(?![a-z])",
+    re.IGNORECASE,
+)
 # The comment a worker leaves when its pull request is open.
 PR_LINK = re.compile(r"github\.com/[^\s/]+/[^\s/]+/pull/\d+")
 
@@ -450,10 +487,12 @@ THINK_DAYS = 7
 
 
 def _decision_order(item):
-    return (0 if item.get("blocks_milestone") else 1,
-            0 if item.get("blocks_todo") else 1,
-            item.get("since") or "9999",
-            item["id"])
+    return (
+        0 if item.get("blocks_milestone") else 1,
+        0 if item.get("blocks_todo") else 1,
+        item.get("since") or "9999",
+        item["id"],
+    )
 
 
 def to_decide(decisions, today):
@@ -472,12 +511,18 @@ def to_decide(decisions, today):
     for item in decisions:
         labels = {str(name).lower() for name in item.get("labels") or []}
         kind = item.get("kind")
-        if (item.get("answered") or item.get("needs_him") or kind == YOURS
-                or any(name in labels for name in NOT_A_QUESTION)):
+        if (
+            item.get("answered")
+            or item.get("needs_him")
+            or kind == YOURS
+            or any(name in labels for name in NOT_A_QUESTION)
+        ):
             his.append(item)
         elif kind == THINK:
             try:
-                overdue = (day - datetime.date.fromisoformat(item.get("asked") or "")).days >= THINK_DAYS
+                overdue = (
+                    day - datetime.date.fromisoformat(item.get("asked") or "")
+                ).days >= THINK_DAYS
             except ValueError:
                 overdue = False  # in doubt, it is still his
             (decide if overdue else his).append(item)
@@ -508,8 +553,8 @@ def monday_decisions(decisions, max_questions=10, max_yours=3, max_think=3):
     yours = [item["id"] for item in waiting if item.get("kind") == YOURS]
     thinking = [item["id"] for item in waiting if item.get("kind") == THINK]
     approving = [item["id"] for item in waiting if item.get("kind") not in (THINK, YOURS)]
-    think = thinking[:min(max_think, max_questions)]
-    approve = approving[:max_questions - len(think)]
+    think = thinking[: min(max_think, max_questions)]
+    approve = approving[: max_questions - len(think)]
     more_think, more_approve = len(thinking) - len(think), len(approving) - len(approve)
     ask, more = think + approve, more_think + more_approve
     if not ask:
@@ -518,9 +563,16 @@ def monday_decisions(decisions, max_questions=10, max_yours=3, max_think=3):
         text = f"{more} more {'is' if more == 1 else 'are'} waiting for you."
     else:
         text = "That is every decision waiting for you."
-    return {"think": think, "approve": approve, "ask": ask, "more": more,
-            "more_think": more_think, "more_approve": more_approve,
-            "yours": yours[:max_yours], "text": text}
+    return {
+        "think": think,
+        "approve": approve,
+        "ask": ask,
+        "more": more,
+        "more_think": more_think,
+        "more_approve": more_approve,
+        "yours": yours[:max_yours],
+        "text": text,
+    }
 
 
 def _order(ticket):
@@ -546,9 +598,25 @@ def _why(ticket):
     return "; ".join(parts)
 
 
-def pick(tickets, log, today, cap_eur, decisions_waiting=0, red=(), max_decisions=10, queue_min=5,
-         decisions=None, max_questions=10, max_yours=3, answers=None, max_think=3,
-         approvals_waiting=None, collided=None, fixes_only=None, sent_back=None):
+def pick(
+    tickets,
+    log,
+    today,
+    cap_eur,
+    decisions_waiting=0,
+    red=(),
+    max_decisions=10,
+    queue_min=5,
+    decisions=None,
+    max_questions=10,
+    max_yours=3,
+    answers=None,
+    max_think=3,
+    approvals_waiting=None,
+    collided=None,
+    fixes_only=None,
+    sent_back=None,
+):
     """The run's answer: what may start, what may not and why. `fixes_only` is the
     setting from config/lead_agent.json (HIR-341); None means there is no such mode."""
     frozen = fixes.sentence(fixes_only, today)
@@ -556,24 +624,36 @@ def pick(tickets, log, today, cap_eur, decisions_waiting=0, red=(), max_decision
     failed = failures(log)
     alone = [t for t in tickets if t.get("state") == "Todo" and runs_alone(t, failed)]
     result = {
-        "stop": None, "picked": [], "skipped": [], "spent_eur": spent, "cap_eur": cap_eur,
+        "stop": None,
+        "picked": [],
+        "skipped": [],
+        "spent_eur": spent,
+        "cap_eur": cap_eur,
         "decisions_waiting": decisions_waiting,
         "fixes_only": frozen,
-        "queue": {"run_alone_in_todo": len(alone), "left_after_pick": len(alone),
-                  "pull": max(0, queue_min - len(alone))},
+        "queue": {
+            "run_alone_in_todo": len(alone),
+            "left_after_pick": len(alone),
+            "pull": max(0, queue_min - len(alone)),
+        },
     }
     if datetime.date.fromisoformat(today).weekday() == 0:
         result["monday"] = (frozen + " " if frozen else "") + monday_text(
-            log, today, tickets, decisions_waiting, queue_min, approvals_waiting)
+            log, today, tickets, decisions_waiting, queue_min, approvals_waiting
+        )
     if decisions is not None:
         decide, his = to_decide(decisions, today)
         result["monday_decisions"] = monday_decisions(his, max_questions, max_yours, max_think)
         result["monday_decisions"]["decide"] = decide
     if answers is not None:
         result["answer_candidates"] = [
-            {"id": item["id"],
-             "candidates": answer_candidates(item.get("question_at"), item.get("comments"))}
-            for item in answers]
+            {
+                "id": item["id"],
+                "candidates": answer_candidates(item.get("question_at"), item.get("comments")),
+            }
+            for item in answers
+        ]
+
     def done():
         if collided is not None:
             result["repairs"] = repairs(collided, log, result["stop"], bool(frozen))
@@ -593,12 +673,15 @@ def pick(tickets, log, today, cap_eur, decisions_waiting=0, red=(), max_decision
     # (HIR-304); a red main branch, or a robot ticket an agent could still work, does.
     repair_tickets = [t for t in tickets if t.get("repair")]
     waiting = bool(repair_tickets) and all(
-        "attended" in {str(n).lower() for n in t.get("labels") or []} for t in repair_tickets)
+        "attended" in {str(n).lower() for n in t.get("labels") or []} for t in repair_tickets
+    )
     holding = [name for name in red if not (name == ROBOT and waiting)]
     if holding != red:
-        result["red_waiting"] = (f"{ROBOT} is red, but its only open tickets "
-                                 f"({', '.join(t['id'] for t in repair_tickets)}) wait for "
-                                 "Chandler; other work continues")
+        result["red_waiting"] = (
+            f"{ROBOT} is red, but its only open tickets "
+            f"({', '.join(t['id'] for t in repair_tickets)}) wait for "
+            "Chandler; other work continues"
+        )
     left = cap_eur - spent
     reread_today = reread_started_on(log, today)
     # Each area holds one ticket at a time: the one under way, or the first picked here.
@@ -626,20 +709,32 @@ def pick(tickets, log, today, cap_eur, decisions_waiting=0, red=(), max_decision
         elif failed.get(ticket["id"], 0) >= MAX_FAILURES:
             skip(ticket, "failed twice already; it goes to Monday's summary, not a third try")
         elif frozen and not fixes.is_fix(labels, ticket.get("repair")):
-            skip(ticket, "fixes-only mode is on; only a ticket labelled Bug, or the repair "
-                         "for a red check, is started")
+            skip(
+                ticket,
+                "fixes-only mode is on; only a ticket labelled Bug, or the repair "
+                "for a red check, is started",
+            )
         elif holding and not ticket.get("repair"):
             skip(ticket, f"{' and '.join(holding)} must be green first; only the repair is started")
         elif est is None:
-            skip(ticket, "its model-call spend cannot be known from here; a spend question for Chandler")
+            skip(
+                ticket,
+                "its model-call spend cannot be known from here; a spend question for Chandler",
+            )
         elif est > left + 1e-9:
             skip(ticket, f"would spend €{est:.2f} with €{left:.2f} left under today's cap")
         elif area in busy:
-            skip(ticket, f"{busy[area]} is changing the same area ({area}); this one waits for it to merge")
+            skip(
+                ticket,
+                f"{busy[area]} is changing the same area ({area}); this one waits for it to merge",
+            )
         elif may_decide and decisions_waiting + likely >= max_decisions:
-            skip(ticket, f"likely to add a decision for Chandler to think about, and "
-                         f"{decisions_waiting + likely} are already waiting or under way "
-                         f"(the limit is {max_decisions})")
+            skip(
+                ticket,
+                f"likely to add a decision for Chandler to think about, and "
+                f"{decisions_waiting + likely} are already waiting or under way "
+                f"(the limit is {max_decisions})",
+            )
         elif ticket.get("rereads") and reread_today:
             skip(ticket, "a re-read of the stored jobs was already started today; one a day")
         else:
@@ -657,10 +752,21 @@ def pick(tickets, log, today, cap_eur, decisions_waiting=0, red=(), max_decision
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Which tickets the lead agent may start in this run.")
-    parser.add_argument("state", nargs="?", default="-",
-                        help="JSON file with today, decisions_waiting, red, log and tickets (- = stdin)")
-    parser.add_argument("--cap", type=float, default=None, help="daily cap in euros (default: config/lead_agent.json)")
+    parser = argparse.ArgumentParser(
+        description="Which tickets the lead agent may start in this run."
+    )
+    parser.add_argument(
+        "state",
+        nargs="?",
+        default="-",
+        help="JSON file with today, decisions_waiting, red, log and tickets (- = stdin)",
+    )
+    parser.add_argument(
+        "--cap",
+        type=float,
+        default=None,
+        help="daily cap in euros (default: config/lead_agent.json)",
+    )
     args = parser.parse_args(argv)
 
     config = json.loads(CONFIG.read_text())
@@ -669,8 +775,10 @@ def main(argv=None):
     state = json.loads(text)
     missing = [key for key in ("today", "decisions_waiting", "red") if key not in state]
     if missing:
-        parser.error(f"the state has no {' or '.join(missing)}; a run that did not look must not "
-                     "be read as nothing waiting and nothing red")
+        parser.error(
+            f"the state has no {' or '.join(missing)}; a run that did not look must not "
+            "be read as nothing waiting and nothing red"
+        )
     answer = pick(
         state.get("tickets", []),
         state.get("log", []),

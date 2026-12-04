@@ -40,9 +40,19 @@ def test_the_card_names_the_endpoint_and_every_tool_the_server_has(client, tmp_p
     assert r.headers["content-type"].startswith("application/mcp-server-card+json")
     assert r.headers["access-control-allow-origin"] == "*"
     card = r.json()
-    assert {"$schema", "name", "version", "description"} <= card.keys()     # the draft's required fields
-    assert card["remotes"] == [{"type": "streamable-http", "url": "https://hiringradar.app/mcp",
-                                "supportedProtocolVersions": card["remotes"][0]["supportedProtocolVersions"]}]
+    assert {
+        "$schema",
+        "name",
+        "version",
+        "description",
+    } <= card.keys()  # the draft's required fields
+    assert card["remotes"] == [
+        {
+            "type": "streamable-http",
+            "url": "https://hiringradar.app/mcp",
+            "supportedProtocolVersions": card["remotes"][0]["supportedProtocolVersions"],
+        }
+    ]
     meta = card["_meta"][discovery.META_KEY]
     assert [t["name"] for t in meta["tools"]] == tool_names(tmp_path)
     assert all(t["description"] for t in meta["tools"])
@@ -62,7 +72,9 @@ def test_a_tool_added_to_the_server_appears_in_the_card_and_in_llms_txt(tmp_path
         return {}
 
     card = asyncio.run(discovery.server_card(s))
-    assert {"name": "brand_new_tool", "description": "Count something new."} in card["_meta"][discovery.META_KEY]["tools"]
+    assert {"name": "brand_new_tool", "description": "Count something new."} in card["_meta"][
+        discovery.META_KEY
+    ]["tools"]
     assert "- brand_new_tool: Count something new." in asyncio.run(discovery.llms_txt(s))
 
 
@@ -106,11 +118,14 @@ def test_the_discovery_pages_win_over_the_built_site(tmp_path, monkeypatch):
 @pytest.mark.parametrize("path", discovery.OPEN_PATHS)
 def test_the_web_server_answers_the_discovery_pages_without_the_password(path):
     assert not asks_for_password(CADDYFILE, path), (
-        f"deploy/Caddyfile asks for the password at {path}: add it to the open `@mcp` paths")
+        f"deploy/Caddyfile asks for the password at {path}: add it to the open `@mcp` paths"
+    )
 
 
 @pytest.mark.parametrize("method", ["GET", "HEAD"])
-@pytest.mark.parametrize("path", ["/", "/berlin", "/jobs/12", "/api/stats", "/api/jobs/12", "/.well-known/other"])
+@pytest.mark.parametrize(
+    "path", ["/", "/berlin", "/jobs/12", "/api/stats", "/api/jobs/12", "/.well-known/other"]
+)
 def test_anyone_can_read_the_site_without_the_password(path, method):
     """The dashboard is public for reading (HIR-519): a link in a job application opens."""
     assert not asks_for_password(CADDYFILE, path, method)
@@ -136,12 +151,17 @@ def test_everything_that_writes_and_the_admin_page_still_ask_for_the_password(tm
     for method, path in writes:
         assert asks_for_password(CADDYFILE, path, method), f"{method} {path} is open to anyone"
     for path in ("/admin", "/admin/"):
-        assert asks_for_password(CADDYFILE, path, "GET") and asks_for_password(CADDYFILE, path, "HEAD")
+        assert asks_for_password(CADDYFILE, path, "GET") and asks_for_password(
+            CADDYFILE, path, "HEAD"
+        )
 
 
 def test_every_answer_from_the_site_carries_a_link_to_the_card_and_llms_txt():
     [line] = [l.strip() for l in CADDYFILE.splitlines() if l.strip().startswith("header Link ")]
-    assert "<https://hiringradar.app/mcp/server-card>" in line and "<https://hiringradar.app/llms.txt>" in line
+    assert (
+        "<https://hiringradar.app/mcp/server-card>" in line
+        and "<https://hiringradar.app/llms.txt>" in line
+    )
 
 
 def test_the_registry_entry_says_what_the_card_says(client):
@@ -149,9 +169,11 @@ def test_the_registry_entry_says_what_the_card_says(client):
     for key in ("name", "title", "description", "version", "websiteUrl"):
         assert REGISTRY[key] == card[key], key
     assert REGISTRY["remotes"] == [{"type": r["type"], "url": r["url"]} for r in card["remotes"]]
-    assert len(REGISTRY["description"]) <= 100          # the Registry refuses a longer one
+    assert len(REGISTRY["description"]) <= 100  # the Registry refuses a longer one
     assert re.fullmatch(r"[a-zA-Z0-9.-]+/[a-zA-Z0-9._-]+", REGISTRY["name"])
-    assert REGISTRY["name"].split("/")[0] == "app.hiringradar"   # proved by the hiringradar.app domain
+    assert (
+        REGISTRY["name"].split("/")[0] == "app.hiringradar"
+    )  # proved by the hiringradar.app domain
     assert REGISTRY["$schema"].startswith("https://static.modelcontextprotocol.io/schemas/")
 
 
@@ -159,6 +181,9 @@ def test_the_page_head_and_text_point_to_the_endpoint():
     page = (ROOT / "web" / "index.html").read_text()
     head, body = page.split("</head>")
     assert '<meta name="mcp-server" content="https://hiringradar.app/mcp" />' in head
-    assert 'type="application/mcp-server-card+json" href="https://hiringradar.app/mcp/server-card"' in head
+    assert (
+        'type="application/mcp-server-card+json" href="https://hiringradar.app/mcp/server-card"'
+        in head
+    )
     assert 'href="https://hiringradar.app/llms.txt"' in head
     assert "For AI agents" in body and "https://hiringradar.app/mcp" in body

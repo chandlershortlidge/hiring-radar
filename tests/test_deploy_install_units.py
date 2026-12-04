@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DEPLOY = ROOT / "deploy"
 SCRIPT = DEPLOY / "install-units.sh"
 UNITS = sorted(p.name for p in DEPLOY.glob("hiring-radar*.service")) + sorted(
-    p.name for p in DEPLOY.glob("hiring-radar*.timer"))
+    p.name for p in DEPLOY.glob("hiring-radar*.timer")
+)
 TIMERS = [u for u in UNITS if u.endswith(".timer")]
 
 FAKE_SYSTEMCTL = """#!/usr/bin/env bash
@@ -44,17 +45,29 @@ def run(tmp_path, dest, src=DEPLOY, fake_exit="0"):
     fake.chmod(0o755)
     calls = tmp_path / "calls"
     calls.write_text("")
-    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}",
-           "FAKE_CALLS": str(calls), "FAKE_EXIT": fake_exit}
-    p = subprocess.run(["bash", str(SCRIPT), str(src), str(dest)], env=env,
-                       capture_output=True, text=True, timeout=30)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "FAKE_CALLS": str(calls),
+        "FAKE_EXIT": fake_exit,
+    }
+    p = subprocess.run(
+        ["bash", str(SCRIPT), str(src), str(dest)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
     return p, calls.read_text().splitlines()
 
 
 def test_the_repo_has_the_units_this_file_expects():
     assert "hiring-radar.service" in UNITS
-    assert {"hiring-radar-poll.timer", "hiring-radar-backup.timer",
-            "hiring-radar-caretaker.timer"} <= set(TIMERS)
+    assert {
+        "hiring-radar-poll.timer",
+        "hiring-radar-backup.timer",
+        "hiring-radar-caretaker.timer",
+    } <= set(TIMERS)
 
 
 def test_identical_folders_install_nothing_and_stay_green(tmp_path):
@@ -102,8 +115,11 @@ def test_a_change_reloads_systemd_and_a_changed_timer_is_restarted(tmp_path):
     (dest / "hiring-radar-poll.timer").write_text("old\n")
     p, calls = run(tmp_path, dest)
     assert p.returncode == 0, p.stderr
-    assert calls == ["daemon-reload", "enable --now " + " ".join(TIMERS),
-                     "restart hiring-radar-poll.timer"]
+    assert calls == [
+        "daemon-reload",
+        "enable --now " + " ".join(TIMERS),
+        "restart hiring-radar-poll.timer",
+    ]
 
 
 def test_a_changed_service_is_never_started_or_restarted(tmp_path):

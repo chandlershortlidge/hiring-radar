@@ -44,13 +44,16 @@ def connect_readonly(path: str | Path, same_thread: bool = True) -> sqlite3.Conn
     (it would fail): a command that only reads must not record a branch's unmerged
     migration as applied (HIR-265). same_thread=False as for `connect`: the MCP tools open
     and close their connection on different threadpool threads (HIR-501)."""
-    conn = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True,
-                           check_same_thread=same_thread)
+    conn = sqlite3.connect(
+        f"{Path(path).resolve().as_uri()}?mode=ro", uri=True, check_same_thread=same_thread
+    )
     conn.row_factory = sqlite3.Row
     return conn
 
 
-def pending_migrations(applied: set[int], migrations_dir: Path = MIGRATIONS_DIR) -> list[tuple[int, Path]]:
+def pending_migrations(
+    applied: set[int], migrations_dir: Path = MIGRATIONS_DIR
+) -> list[tuple[int, Path]]:
     """Pure: which migration files still need applying, in order.
 
     Two files sharing a version is an error even when that version is already applied:

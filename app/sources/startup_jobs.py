@@ -54,17 +54,25 @@ def parse(payload) -> list[Posting]:
             # Name the country so geo can judge the region: "Remote (Germany)" counts.
             country = _get(loc, "country") if isinstance(loc, dict) else None
             remote = f"remote, {country}" if country else "remote"
-            location = f"{location} ({remote})" if location else f"Remote ({country})" if country else "Remote"
-        out.append(Posting(
-            source=SOURCE,
-            source_job_id=str(_get(j, "id", "slug")),
-            url=_get(j, "url", "apply_url", default=""),
-            company=company,
-            title=str(title).strip(),
-            location_raw=location,
-            description_text=text,
-            posted_at=_get(j, "published_at", "created_at", "posted_at"),
-        ))
+            location = (
+                f"{location} ({remote})"
+                if location
+                else f"Remote ({country})"
+                if country
+                else "Remote"
+            )
+        out.append(
+            Posting(
+                source=SOURCE,
+                source_job_id=str(_get(j, "id", "slug")),
+                url=_get(j, "url", "apply_url", default=""),
+                company=company,
+                title=str(title).strip(),
+                location_raw=location,
+                description_text=text,
+                posted_at=_get(j, "published_at", "created_at", "posted_at"),
+            )
+        )
     return out
 
 
@@ -81,7 +89,9 @@ def next_url(payload, url: str) -> str | None:
     return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(params)))
 
 
-def fetch(search: str, country: str | None = None, max_pages: int = 3, api_key: str | None = None) -> list[Posting]:
+def fetch(
+    search: str, country: str | None = None, max_pages: int = 3, api_key: str | None = None
+) -> list[Posting]:
     key = api_key or os.environ.get("STARTUP_JOBS_API_KEY")
     if not key:
         raise RuntimeError("STARTUP_JOBS_API_KEY is not set")

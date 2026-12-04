@@ -7,6 +7,8 @@ from datetime import datetime, timedelta
 # a named constant: change it here and every ranking changes together.
 
 Z = 1.96
+
+
 def confidence_adjusted_score(covered, total, z=Z):
     """Score how well a CV covers a job's required skills, allowing for how little evidence there is.
 
@@ -39,6 +41,8 @@ def confidence_adjusted_score(covered, total, z=Z):
 
 
 SKILLS_FLOOR = 4
+
+
 def are_job_skills_thinly_listed(skill_count):
     """Say whether a job lists too few required skills to be ranked on its own numbers.
 
@@ -58,7 +62,7 @@ def are_job_skills_thinly_listed(skill_count):
     if skill_count < SKILLS_FLOOR:
         return True
 
-    return False 
+    return False
 
 
 def skills_rank_scorer(covered, total):
@@ -179,8 +183,11 @@ def skill_sides(job):
             "nice": [s["skill_id"] for s in job["skills"] if s["requirement"] != "required"],
             "groups": [ids for _, ids in sorted(by_group.items()) if len(ids) > 1],
         }
-    return {"required": job.get("required_skills") or [], "nice": job.get("nice_skills") or [],
-            "groups": job.get("required_groups") or []}
+    return {
+        "required": job.get("required_skills") or [],
+        "nice": job.get("nice_skills") or [],
+        "groups": job.get("required_groups") or [],
+    }
 
 
 def requirement_units(job):
@@ -188,7 +195,9 @@ def requirement_units(job):
     of ids) met by any one member. "Python, Go or Java" and Docker are two requirements."""
     sides = skill_sides(job)
     grouped = {sid for g in sides["groups"] for sid in g}
-    return [sid for sid in sides["required"] if sid not in grouped] + [list(g) for g in sides["groups"]]
+    return [sid for sid in sides["required"] if sid not in grouped] + [
+        list(g) for g in sides["groups"]
+    ]
 
 
 def _unit_met(unit, have):

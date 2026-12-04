@@ -51,9 +51,9 @@ class RepairLine:
     old_company: str | None
     company: str | None = None
     rule: str | None = None
-    merged_into: int | None = None   # this row was folded into that older row
-    absorbed: int | None = None      # that newer duplicate was folded into this row
-    note: str = ""                   # why unresolved, or where the fallback came from
+    merged_into: int | None = None  # this row was folded into that older row
+    absorbed: int | None = None  # that newer duplicate was folded into this row
+    note: str = ""  # why unresolved, or where the fallback came from
 
     def line(self) -> str:
         if self.company is None:
@@ -77,8 +77,9 @@ def tables_referencing_job(conn: sqlite3.Connection) -> list[tuple[str, str]]:
     orphaned from their job where the key is ON DELETE SET NULL."""
     rows = conn.execute(
         'SELECT m.name AS tbl, f."from" AS col FROM sqlite_master m'
-        ' JOIN pragma_foreign_key_list(m.name) f'
-        " WHERE m.type = 'table' AND lower(f.\"table\") = 'job'").fetchall()
+        " JOIN pragma_foreign_key_list(m.name) f"
+        " WHERE m.type = 'table' AND lower(f.\"table\") = 'job'"
+    ).fetchall()
     return sorted({(r["tbl"], r["col"]) for r in rows})
 
 
@@ -96,8 +97,10 @@ def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int, *, retire: bool =
     reading itself stays on the record in extraction_log, which is moved, not deleted. A
     kept row with no reading of its own stays unstamped and is read again on the next run."""
     if not conn.execute("PRAGMA foreign_keys").fetchone()[0]:
-        raise RuntimeError("foreign keys are off: merging a job would orphan the duplicate's "
-                           "rows instead of moving them. Open the database with app.db.connect.")
+        raise RuntimeError(
+            "foreign keys are off: merging a job would orphan the duplicate's "
+            "rows instead of moving them. Open the database with app.db.connect."
+        )
     for table in _READING_TABLES:
         conn.execute(f"DELETE FROM {table} WHERE job_id=?", (drop,))
     for table, col in tables_referencing_job(conn):
@@ -108,14 +111,18 @@ def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int, *, retire: bool =
     conn.execute(
         "UPDATE job SET first_seen = min(first_seen, (SELECT first_seen FROM job WHERE id=:drop)),"
         "               last_seen  = max(last_seen,  (SELECT last_seen  FROM job WHERE id=:drop))"
-        " WHERE id=:keep", {"keep": keep, "drop": drop})
+        " WHERE id=:keep",
+        {"keep": keep, "drop": drop},
+    )
     if retire:
         conn.execute("UPDATE job SET duplicate_of=? WHERE id=?", (keep, drop))
         return
     conn.execute("DELETE FROM job WHERE id=?", (drop,))
 
 
-def _resolve(url: str | None, stored_title: str, fetch_page) -> tuple[str | None, str | None, str | None, str]:
+def _resolve(
+    url: str | None, stored_title: str, fetch_page
+) -> tuple[str | None, str | None, str | None, str]:
     """(company, rule, new_title, note) for one blank-company job. The live page is the
     primary source; the stored title and URL answer when the page is dead or says nothing.
     new_title is set only when a title tail was used as the company."""
@@ -140,21 +147,32 @@ def _resolve(url: str | None, stored_title: str, fetch_page) -> tuple[str | None
     if company:
         new_title = split_title_tail(stored_title.strip())[0] if rule == "title tail" else None
         return company, f"stored {rule}", new_title, note
-    return None, None, None, note or "no company on the page, in the stored title, or in the hostname"
+    return (
+        None,
+        None,
+        None,
+        note or "no company on the page, in the stored title, or in the hostname",
+    )
 
 
-def _merge_if_duplicate(conn: sqlite3.Connection, job_id: int, company: str,
-                        title: str, text: str) -> tuple[int | None, int | None]:
+def _merge_if_duplicate(
+    conn: sqlite3.Connection, job_id: int, company: str, title: str, text: str
+) -> tuple[int | None, int | None]:
     """(merged_into, absorbed) after folding this job with its duplicate, if it has one."""
-    cands = [dedup.Candidate(r["id"], r["company"], r["title"], r["description_text"])
-             for r in conn.execute("SELECT id, company, title, description_text FROM job"
-                                   " WHERE id != ? AND company IS NOT NULL AND duplicate_of IS NULL",
-                                   (job_id,))]
+    cands = [
+        dedup.Candidate(r["id"], r["company"], r["title"], r["description_text"])
+        for r in conn.execute(
+            "SELECT id, company, title, description_text FROM job"
+            " WHERE id != ? AND company IS NOT NULL AND duplicate_of IS NULL",
+            (job_id,),
+        )
+    ]
     m = dedup.find_match(company, title, text, cands)
     if m is None:
         return None, None
-    rows = conn.execute("SELECT id FROM job WHERE id IN (?,?) ORDER BY first_seen, id",
-                        (job_id, m.job_id)).fetchall()
+    rows = conn.execute(
+        "SELECT id FROM job WHERE id IN (?,?) ORDER BY first_seen, id", (job_id, m.job_id)
+    ).fetchall()
     keep, drop = rows[0]["id"], rows[1]["id"]
     merge_jobs(conn, keep, drop)
     return (keep, None) if drop == job_id else (None, drop)
@@ -163,12 +181,17 @@ def _merge_if_duplicate(conn: sqlite3.Connection, job_id: int, company: str,
 def repair_companies(conn: sqlite3.Connection, fetch_page=fetch_text) -> list[RepairLine]:
     """Repair every blank-company job. Writes but never commits; the caller commits
     (--apply) or rolls back (the default dry run shows the same lines either way)."""
-    rows = conn.execute("SELECT id, company, title, description_text FROM job"
-                        " WHERE company IS NULL OR trim(company) = ''").fetchall()
+    rows = conn.execute(
+        "SELECT id, company, title, description_text FROM job"
+        " WHERE company IS NULL OR trim(company) = ''"
+    ).fetchall()
     out: list[RepairLine] = []
     for r in rows:
-        src = conn.execute("SELECT url FROM job_source WHERE job_id=? AND url IS NOT NULL"
-                           " AND url != '' ORDER BY first_seen LIMIT 1", (r["id"],)).fetchone()
+        src = conn.execute(
+            "SELECT url FROM job_source WHERE job_id=? AND url IS NOT NULL"
+            " AND url != '' ORDER BY first_seen LIMIT 1",
+            (r["id"],),
+        ).fetchone()
         url = src["url"] if src else None
         company, rule, new_title, note = _resolve(url, r["title"] or "", fetch_page)
         if company is None:
@@ -185,7 +208,9 @@ def repair_companies(conn: sqlite3.Connection, fetch_page=fetch_text) -> list[Re
             params.append(ingest.family_of(title))
         params.append(r["id"])
         conn.execute(f"UPDATE job SET {sets} WHERE id=?", params)
-        merged_into, absorbed = _merge_if_duplicate(conn, r["id"], company, title, r["description_text"])
+        merged_into, absorbed = _merge_if_duplicate(
+            conn, r["id"], company, title, r["description_text"]
+        )
         out.append(RepairLine(r["id"], r["company"], company, rule, merged_into, absorbed, note))
     return out
 
@@ -212,9 +237,11 @@ def merge_open_duplicates(conn: sqlite3.Connection, now: str) -> list[DuplicateL
     job here. Closed jobs are left alone: they are not shown, so a copy among them costs
     nothing, and folding them would rewrite history for no one."""
     oc, params = open_clause(now)
-    rows = conn.execute(f"SELECT j.id, j.company, j.title, j.description_text FROM job j"
-                        f" WHERE {oc} AND j.company IS NOT NULL ORDER BY j.first_seen, j.id",
-                        params).fetchall()
+    rows = conn.execute(
+        f"SELECT j.id, j.company, j.title, j.description_text FROM job j"
+        f" WHERE {oc} AND j.company IS NOT NULL ORDER BY j.first_seen, j.id",
+        params,
+    ).fetchall()
     kept: list[dedup.Candidate] = []
     labels: dict[int, str] = {}
     out: list[DuplicateLine] = []
@@ -245,13 +272,19 @@ def repair_titles(conn: sqlite3.Connection) -> list[TitleLine]:
     """Re-tidy every stored title under today's rule (HIR-540). Writes, never commits; running
     it twice changes nothing the second time, because a tidied title tidies to itself."""
     out = []
-    rows = conn.execute("SELECT id, title, location_raw, description_text, company FROM job"
-                        " WHERE title IS NOT NULL ORDER BY id").fetchall()
+    rows = conn.execute(
+        "SELECT id, title, location_raw, description_text, company FROM job"
+        " WHERE title IS NOT NULL ORDER BY id"
+    ).fetchall()
     for r in rows:
-        new = titles.stored_title(r["location_raw"], r["title"], r["description_text"], r["company"])
+        new = titles.stored_title(
+            r["location_raw"], r["title"], r["description_text"], r["company"]
+        )
         if new == r["title"]:
             continue
-        conn.execute("UPDATE job SET title=?, title_key=?, family=? WHERE id=?",
-                     (new, dedup.title_key(new), ingest.family_of(new), r["id"]))
+        conn.execute(
+            "UPDATE job SET title=?, title_key=?, family=? WHERE id=?",
+            (new, dedup.title_key(new), ingest.family_of(new), r["id"]),
+        )
         out.append(TitleLine(r["id"], r["title"], new))
     return out

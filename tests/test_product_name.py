@@ -24,8 +24,12 @@ ROOT = Path(__file__).resolve().parent.parent
 AS_A_NAME = re.compile(r"hiring-radar(?![-\w/]|\.\w|://)", re.I)
 
 # Docs written for people. The decisions logs are a dated record and stay as written.
-PROSE = ["README.md", "AGENTS.md", "deploy/README.md", *sorted(p.relative_to(ROOT).as_posix()
-                                                            for p in (ROOT / "docs").glob("*.md"))]
+PROSE = [
+    "README.md",
+    "AGENTS.md",
+    "deploy/README.md",
+    *sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "docs").glob("*.md")),
+]
 
 
 def prose_uses(text: str) -> list[str]:
@@ -48,9 +52,16 @@ def test_the_check_catches_the_name_and_lets_identifiers_through():
     assert prose_uses("hiring-radar's server") == ["hiring-radar's server"]
     assert prose_uses("# hiring-radar") == ["# hiring-radar"]
     assert prose_uses("not by hiring-radar: read") == ["not by hiring-radar: read"]
-    for ok in ["Hiring Radar collects jobs.", "the `hiring-radar` id", "```\nclaude mcp add hiring-radar\n```",
-               "see https://github.com/x/hiring-radar/pull/1", "[PR](https://github.com/x/hiring-radar)",
-               "the unit hiring-radar-poll.service", "data/hiring-radar.db", "hiring-radar://skills"]:
+    for ok in [
+        "Hiring Radar collects jobs.",
+        "the `hiring-radar` id",
+        "```\nclaude mcp add hiring-radar\n```",
+        "see https://github.com/x/hiring-radar/pull/1",
+        "[PR](https://github.com/x/hiring-radar)",
+        "the unit hiring-radar-poll.service",
+        "data/hiring-radar.db",
+        "hiring-radar://skills",
+    ]:
         assert prose_uses(ok) == [], ok
 
 
@@ -76,8 +87,13 @@ def test_the_mcp_server_shows_people_the_name_and_keeps_its_id(tmp_path):
 
     async def run():
         async with app.router.lifespan_context(app):
-            http = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://test")
-            async with http, Client(streamable_http_client("http://test/mcp", http_client=http)) as client:
+            http = httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app), base_url="http://test"
+            )
+            async with (
+                http,
+                Client(streamable_http_client("http://test/mcp", http_client=http)) as client,
+            ):
                 tools = (await client.list_tools()).tools
                 resources = (await client.list_resources()).resources
                 return client.server_info, tools, resources
@@ -85,13 +101,20 @@ def test_the_mcp_server_shows_people_the_name_and_keeps_its_id(tmp_path):
     info, tools, resources = asyncio.run(run())
     assert (info.name, info.title) == ("hiring-radar", "Hiring Radar")
     assert info.description == discovery.DESCRIPTION
-    readable = [info.description, mcp_server.INSTRUCTIONS, *(t.description for t in tools),
-                *(r.description or "" for r in resources), *(r.name for r in resources)]
+    readable = [
+        info.description,
+        mcp_server.INSTRUCTIONS,
+        *(t.description for t in tools),
+        *(r.description or "" for r in resources),
+        *(r.name for r in resources),
+    ]
     assert [s for s in readable if AS_A_NAME.search(s)] == []
 
 
 def test_the_server_card_and_the_registry_entry_carry_the_same_title(tmp_path):
-    card = asyncio.run(discovery.server_card(mcp_server.build_server(tmp_path / "t.db", TAX, lambda: NOW)))
+    card = asyncio.run(
+        discovery.server_card(mcp_server.build_server(tmp_path / "t.db", TAX, lambda: NOW))
+    )
     registry = (ROOT / "deploy" / "mcp-registry" / "server.json").read_text()
     assert card["title"] == "Hiring Radar"
     assert '"title": "Hiring Radar"' in registry

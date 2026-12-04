@@ -55,8 +55,9 @@ def test_no_instruction_runs_a_gh_pr_command(path):
     A line may name those commands to say they fail; it may not carry one with arguments,
     which is what an instruction to run it looks like.
     """
-    runs = re.findall(r"gh pr (?:list|create|edit|merge|checks|view) +[-<\d][^`\n]*",
-                      path.read_text())
+    runs = re.findall(
+        r"gh pr (?:list|create|edit|merge|checks|view) +[-<\d][^`\n]*", path.read_text()
+    )
     assert runs == []
 
 
@@ -72,7 +73,9 @@ POINT_AT_THE_LIST = RULE_FILES + [
 
 def the_list():
     """The six numbered items under AGENTS.md "What Chandler is asked", by number."""
-    section = AGENTS_MD.read_text().split("### What Chandler is asked")[1].split("**Small calls:")[0]
+    section = (
+        AGENTS_MD.read_text().split("### What Chandler is asked")[1].split("**Small calls:")[0]
+    )
     items = re.split(r"^(\d)\. \*\*", section, flags=re.M)[1:]
     return {int(n): " ".join(text.split()) for n, text in zip(items[::2], items[1::2])}
 
@@ -109,19 +112,32 @@ def test_every_agent_and_skill_points_at_the_list_and_keeps_no_copy(path):
 
 # --- the big side comes in two kinds: to think about, to approve (HIR-297) -----------------
 
+
 def the_two_kinds():
     """AGENTS.md's paragraph block on the two kinds of big call, as one line of text."""
-    section = AGENTS_MD.read_text().split("**Big calls come in two kinds")[1].split("How the list is used:")[0]
+    section = (
+        AGENTS_MD.read_text()
+        .split("**Big calls come in two kinds")[1]
+        .split("How the list is used:")[0]
+    )
     return " ".join(section.split())
 
 
 def test_the_list_says_what_he_thinks_through_and_what_he_only_approves():
     text = the_two_kinds()
-    for skill in ("how quality is measured", "the model and its instructions", "cost engineering",
-                  "how the system is designed", "data-science work on the collected data"):
+    for skill in (
+        "how quality is measured",
+        "the model and its instructions",
+        "cost engineering",
+        "how the system is designed",
+        "data-science work on the collected data",
+    ):
         assert skill in text, skill
-    for chore in ("launch chores (domain, legal pages, analytics)", "deleting stored data",
-                  "changes to the agents' own rules"):
+    for chore in (
+        "launch chores (domain, legal pages, analytics)",
+        "deleting stored data",
+        "changes to the agents' own rules",
+    ):
         assert chore in text, chore
 
 
@@ -140,7 +156,9 @@ def test_the_senior_agent_says_the_kind_and_doubt_never_costs_his_thinking_time(
     text = the_two_kinds()
     assert "The **senior agent**" in text
     assert "When unsure whether a call teaches a career skill, it is to approve" in text
-    assert "Anything about how quality is measured is always to think about, never downgraded." in text
+    assert (
+        "Anything about how quality is measured is always to think about, never downgraded." in text
+    )
 
 
 def test_the_split_puts_nothing_on_the_list_and_takes_nothing_off_it():
@@ -152,6 +170,7 @@ def test_the_split_puts_nothing_on_the_list_and_takes_nothing_off_it():
 
 
 # --- a recommendation to approve is decided, not asked (HIR-315) ---------------------------
+
 
 def decided_not_asked():
     """AGENTS.md's block on which big calls are decided for him, as one line of text."""
@@ -188,18 +207,28 @@ def test_money_stored_data_and_how_quality_is_measured_keep_their_safety():
 def test_what_only_he_can_do_goes_under_yours_this_week_at_most_three():
     text = decided_not_asked()
     assert "**Yours this week**" in text and "at most three; the rest wait" in text
-    for action in ("A merge that one of the two path stops requires from him",
-                   "a credential, account, payment or setting only he can change",
-                   "work that has to run by hand on his Mac or the server"):
+    for action in (
+        "A merge that one of the two path stops requires from him",
+        "a credential, account, payment or setting only he can change",
+        "work that has to run by hand on his Mac or the server",
+    ):
         assert action in text, action
     # HIR-610: a rule change is no longer one of them.
     assert "A pull request that changes the agents' own rules is not one of them" in text
 
 
-@pytest.mark.parametrize("name", [
-    ".claude/agents/senior.md", ".claude/agents/decider.md", ".claude/agents/reviewer.md",
-    ".claude/skills/work-issue/SKILL.md", ".claude/skills/work-issue-orchestrator/SKILL.md",
-    ".claude/skills/lead-agent/SKILL.md", ".github/pull_request_template.md"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        ".claude/agents/senior.md",
+        ".claude/agents/decider.md",
+        ".claude/agents/reviewer.md",
+        ".claude/skills/work-issue/SKILL.md",
+        ".claude/skills/work-issue-orchestrator/SKILL.md",
+        ".claude/skills/lead-agent/SKILL.md",
+        ".github/pull_request_template.md",
+    ],
+)
 def test_every_agent_and_skill_points_at_that_paragraph(name):
     text = " ".join((ROOT / name).read_text().split())
     assert "A recommendation to approve is decided, not asked" in text
@@ -219,7 +248,9 @@ def test_the_senior_agent_decides_and_the_lead_agent_only_hands_over():
 
 def test_monday_and_the_speed_limit_are_written_where_the_list_is():
     text = " ".join(AGENTS_MD.read_text().split())
-    assert "**To think about**, at most 3 a week" in text and "**To approve**, the rest of the" in text
+    assert (
+        "**To think about**, at most 3 a week" in text and "**To approve**, the rest of the" in text
+    )
     assert "Only the to-think-about pile slows the lead agent down." in text
     assert "Recommendations waiting for his yes do not count" in text
 
@@ -235,12 +266,16 @@ def test_every_agent_and_skill_knows_the_two_kinds_and_keeps_no_copy_of_the_care
 
 def test_a_rules_pull_request_needs_no_approval_lines_but_a_path_stop_does():
     # HIR-610: the three lines to approve are for the two path stops only.
-    gate = " ".join(AGENTS_MD.read_text().split("### The rules gate")[1].split("### Undoing a merge")[0].split())
+    gate = " ".join(
+        AGENTS_MD.read_text().split("### The rules gate")[1].split("### Undoing a merge")[0].split()
+    )
     assert "merges after review like any other PR" in gate and "`rule-change`" in gate
     assert "No approval lines, no block in the description, no `needs-chandler`" in gate
     reviewer = " ".join(REVIEWER.read_text().split())
     assert "No three approval lines are needed for a rule file" in reviewer
-    assert "**The two path stops**" in reviewer and "opens with the three lines to approve" in reviewer
+    assert (
+        "**The two path stops**" in reviewer and "opens with the three lines to approve" in reviewer
+    )
     template = (ROOT / ".github" / "pull_request_template.md").read_text()
     assert "**Recommend:**" in template and "**What it is:**" in template and "**Why:**" in template
     assert "Only for those" in template
@@ -317,17 +352,24 @@ def test_the_next_run_reviews_it_again_whatever_its_label():
 # --- HIR-608: the pause switch is the first step of every unattended session ---------------
 
 
-@pytest.mark.parametrize("name, heading", [
-    (".claude/skills/lead-agent/SKILL.md", "## 0. Can this run work at all?"),
-    (".claude/skills/work-issue-orchestrator/SKILL.md", "## 1. Pick"),
-])
+@pytest.mark.parametrize(
+    "name, heading",
+    [
+        (".claude/skills/lead-agent/SKILL.md", "## 0. Can this run work at all?"),
+        (".claude/skills/work-issue-orchestrator/SKILL.md", "## 1. Pick"),
+    ],
+)
 def test_the_pause_check_is_the_first_thing_each_unattended_skill_does(name, heading):
     text = (ROOT / name).read_text()
     first = text.split(heading, 1)[1].split("\n## ", 1)[0]
     first = " ".join(first.split())
     pause = first.index("**AGENTS PAUSED**")
     # The pause check comes before any pick, state read or worker start in that step.
-    for later in ("Lead agent log**. If there is none", "state Todo, no open blockers", "`gh api user"):
+    for later in (
+        "Lead agent log**. If there is none",
+        "state Todo, no open blockers",
+        "`gh api user",
+    ):
         if later in first:
             assert pause < first.index(later), (name, later)
     assert "Agents are paused (AGENTS PAUSED is open); nothing started" in first

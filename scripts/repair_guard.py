@@ -23,7 +23,9 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent
 NAME = re.compile(r"^[a-z0-9_]+\.py$")
 # DELETE FROM job (quoted or not), but not job_place, job_source, ...
-DELETES_JOBS = re.compile(r"""DELETE\s+FROM\s+\\?["'`]?job\\?["'`]?(?![A-Za-z0-9_])""", re.IGNORECASE)
+DELETES_JOBS = re.compile(
+    r"""DELETE\s+FROM\s+\\?["'`]?job\\?["'`]?(?![A-Za-z0-9_])""", re.IGNORECASE
+)
 # The workflow's own helpers are not repairs.
 NOT_REPAIRS = {"repair_guard.py", "repair_report.py"}
 
@@ -39,8 +41,10 @@ def check(name: str, scripts: Path = SCRIPTS) -> str | None:
         return f"there is no scripts/{name} on main"
     text = path.read_text(encoding="utf-8")
     if m := DELETES_JOBS.search(text):
-        return (f"scripts/{name} deletes stored jobs ({m.group(0)!r}); deleting jobs is "
-                "Chandler's call, never this workflow's")
+        return (
+            f"scripts/{name} deletes stored jobs ({m.group(0)!r}); deleting jobs is "
+            "Chandler's call, never this workflow's"
+        )
     if "--apply" not in text:
         return f"scripts/{name} has no --apply switch, so it has no dry run to try first"
     return None

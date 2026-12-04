@@ -21,23 +21,47 @@ import repair_guard  # noqa: E402
 
 # --- a years range is read at its midpoint ------------------------------------------------
 
-@pytest.mark.parametrize("job, title, signal, want", [
-    (2229, "AI Innovation Engineer NCE (m/f/d) 79836",
-     "Approximately 2-5 years of experience developing software", "mid"),
-    (2240, "AI Innovation Engineer NCE", "Etwa 2–5 Jahre Erfahrung in der Entwicklung", "mid"),
-    (271, "Machine Learning Engineer/Machine Learning Specialist",
-     "2–5 years of experience in machine learning or AI-related roles", "mid"),
-    (3142, "Forward Deployed Engineer – AI", "5-7+ years of experience", "senior"),
-    (1487, "Internal Acceleration, Research Engineer (ASIC)",
-     "at least 1-5+ years of experience building and shipping software", "mid"),
-])
+
+@pytest.mark.parametrize(
+    "job, title, signal, want",
+    [
+        (
+            2229,
+            "AI Innovation Engineer NCE (m/f/d) 79836",
+            "Approximately 2-5 years of experience developing software",
+            "mid",
+        ),
+        (2240, "AI Innovation Engineer NCE", "Etwa 2–5 Jahre Erfahrung in der Entwicklung", "mid"),
+        (
+            271,
+            "Machine Learning Engineer/Machine Learning Specialist",
+            "2–5 years of experience in machine learning or AI-related roles",
+            "mid",
+        ),
+        (3142, "Forward Deployed Engineer – AI", "5-7+ years of experience", "senior"),
+        (
+            1487,
+            "Internal Acceleration, Research Engineer (ASIC)",
+            "at least 1-5+ years of experience building and shipping software",
+            "mid",
+        ),
+    ],
+)
 def test_a_years_range_is_read_at_its_midpoint(job, title, signal, want):
-    assert settle(title, "junior" if job != 3142 else "mid", "inferred", signal) == (want, "inferred", signal)
+    assert settle(title, "junior" if job != 3142 else "mid", "inferred", signal) == (
+        want,
+        "inferred",
+        signal,
+    )
 
 
 def test_3147_a_null_reading_takes_the_one_range_in_the_text():
     text = "What we look for: often 3–5+ years of experience shipping ML systems."
-    assert settle("Machine Learning (ML) Engineer", None, None, None, text) == ("mid", "inferred", "3–5+ years")
+    assert settle("Machine Learning (ML) Engineer", None, None, None, text) == (
+        "mid",
+        "inferred",
+        "3–5+ years",
+    )
 
 
 def test_two_different_ranges_in_the_text_leave_a_null_reading_alone():
@@ -47,64 +71,114 @@ def test_two_different_ranges_in_the_text_leave_a_null_reading_alone():
 
 # --- the title decides when it names one level --------------------------------------------
 
-@pytest.mark.parametrize("job, title, read, want", [
-    (2811, "(Senior) Agentic AI Algorithm Engineer (f/m/d)", (None, None, None), "senior"),
-    (1006, "(Senior) Data Scientist – Machine Learning & Optimization",
-     ("mid", "inferred", "3–5 Jahre Berufserfahrung"), "senior"),
-    (188, "(Senior) AI Web & GTM Engineer (f/m/d)", ("mid", "inferred", "3–5 years of experience"), "senior"),
-    (1149, "(Senior) GenAI Engineer", (None, None, None), "senior"),
-    (1194, "Senior Python Engineer (ML) - DV Required", (None, None, None), "senior"),
-    (1964, "Ai Software Engineer, Senior to Lead Consultant - Remote", (None, None, None), "senior"),
-    (777, "AI & Automation Engineer / Technical Project Lead (w/m/d)",
-     ("mid", "inferred", "Mehrjährige Berufserfahrung"), "senior"),
-    (290, "(Junior) AI Security Engineer (m/w/d)", (None, None, None), "junior"),
-])
+
+@pytest.mark.parametrize(
+    "job, title, read, want",
+    [
+        (2811, "(Senior) Agentic AI Algorithm Engineer (f/m/d)", (None, None, None), "senior"),
+        (
+            1006,
+            "(Senior) Data Scientist – Machine Learning & Optimization",
+            ("mid", "inferred", "3–5 Jahre Berufserfahrung"),
+            "senior",
+        ),
+        (
+            188,
+            "(Senior) AI Web & GTM Engineer (f/m/d)",
+            ("mid", "inferred", "3–5 years of experience"),
+            "senior",
+        ),
+        (1149, "(Senior) GenAI Engineer", (None, None, None), "senior"),
+        (1194, "Senior Python Engineer (ML) - DV Required", (None, None, None), "senior"),
+        (
+            1964,
+            "Ai Software Engineer, Senior to Lead Consultant - Remote",
+            (None, None, None),
+            "senior",
+        ),
+        (
+            777,
+            "AI & Automation Engineer / Technical Project Lead (w/m/d)",
+            ("mid", "inferred", "Mehrjährige Berufserfahrung"),
+            "senior",
+        ),
+        (290, "(Junior) AI Security Engineer (m/w/d)", (None, None, None), "junior"),
+    ],
+)
 def test_a_title_with_one_level_decides(job, title, read, want):
     level, basis, signal = settle(title, *read)
     assert (level, basis) == (want, "stated") and signal and signal.lower() in title.lower()
 
 
-@pytest.mark.parametrize("job, title, want", [
-    (2782, "Machine Learning Software Engineer 1", "junior"),
-    (None, "Software Engineer II, ML", "mid"),
-    (None, "Applied Scientist III", "mid"),
-    (2774, "Machine Learning Engineer 5 - Ads Platform Engineering", "senior"),
-    (None, "ML Engineer IV", "senior"),
-])
+@pytest.mark.parametrize(
+    "job, title, want",
+    [
+        (2782, "Machine Learning Software Engineer 1", "junior"),
+        (None, "Software Engineer II, ML", "mid"),
+        (None, "Applied Scientist III", "mid"),
+        (2774, "Machine Learning Engineer 5 - Ads Platform Engineering", "senior"),
+        (None, "ML Engineer IV", "senior"),
+    ],
+)
 def test_a_level_number_maps_1_junior_2_3_mid_4_up_senior(job, title, want):
     assert settle(title, None, None, None)[0] == want
 
 
 def test_2087_associate_is_never_senior():
-    assert settle("Associate Data Engineer, AI Studio", "senior", "inferred",
-                  "Coach and mentor junior team members")[:2] == ("junior", "stated")
+    assert settle(
+        "Associate Data Engineer, AI Studio",
+        "senior",
+        "inferred",
+        "Coach and mentor junior team members",
+    )[:2] == ("junior", "stated")
     # 1650: "Senior Associate" is not senior either.
-    assert settle("GenAI Python Systems Engineer – Senior Associate", "mid", "inferred",
-                  "At least 3 years")[0] == "mid"
-    assert settle("GenAI Python Systems Engineer – Senior Associate", "senior", "inferred",
-                  "Lead the team")[:2] == ("mid", "stated")
+    assert (
+        settle(
+            "GenAI Python Systems Engineer – Senior Associate",
+            "mid",
+            "inferred",
+            "At least 3 years",
+        )[0]
+        == "mid"
+    )
+    assert settle(
+        "GenAI Python Systems Engineer – Senior Associate", "senior", "inferred", "Lead the team"
+    )[:2] == ("mid", "stated")
     assert title_level("Associate Director, Machine Learning") is None
 
 
-@pytest.mark.parametrize("title", [
-    "(Mid)-Senior Software Engineer (m/w/d)",       # 2253: two levels, the reading stays
-    "Junior/Senior ML Engineer",
-    "ML Engineer (all levels)",
-    "AI Engineer (m/f/d) 79836",                    # a requisition number is not a level
-])
+@pytest.mark.parametrize(
+    "title",
+    [
+        "(Mid)-Senior Software Engineer (m/w/d)",  # 2253: two levels, the reading stays
+        "Junior/Senior ML Engineer",
+        "ML Engineer (all levels)",
+        "AI Engineer (m/f/d) 79836",  # a requisition number is not a level
+    ],
+)
 def test_a_title_naming_two_levels_or_none_leaves_the_reading(title):
-    assert settle(title, "mid", "inferred", "Mehrjährige Erfahrung") == ("mid", "inferred", "Mehrjährige Erfahrung")
+    assert settle(title, "mid", "inferred", "Mehrjährige Erfahrung") == (
+        "mid",
+        "inferred",
+        "Mehrjährige Erfahrung",
+    )
 
 
 # --- "internal" is not "intern" ------------------------------------------------------------
 
+
 def test_1487_internal_is_not_intern():
     assert title_level("Internal Acceleration, Research Engineer (ASIC)") is None
-    assert settle("Internal Tools AI Engineer", "junior", "stated", "Internal") == (None, None, None)
+    assert settle("Internal Tools AI Engineer", "junior", "stated", "Internal") == (
+        None,
+        None,
+        None,
+    )
     assert settle("AI Intern (m/w/d)", None, None, None)[0] == "junior"
 
 
 # --- stored by the pipeline, and repaired on stored jobs -----------------------------------
+
 
 @pytest.fixture
 def conn(tmp_path):
@@ -114,17 +188,26 @@ def conn(tmp_path):
 
 
 def _job(conn, job_id, title, text="jd"):
-    conn.execute("INSERT INTO job (id, company, title, title_key, city, description_text, first_seen, last_seen)"
-                 " VALUES (?, 'Acme', ?, 'x', 'Berlin', ?, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
-                 (job_id, title, text))
+    conn.execute(
+        "INSERT INTO job (id, company, title, title_key, city, description_text, first_seen, last_seen)"
+        " VALUES (?, 'Acme', ?, 'x', 'Berlin', ?, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+        (job_id, title, text),
+    )
     conn.commit()
 
 
 def test_the_pipeline_stores_the_settled_seniority_for_2240(conn):
     signal = "Etwa 2–5 Jahre Erfahrung"
     _job(conn, 2240, "AI Innovation Engineer NCE", f"Wir suchen: {signal} in KI.")
-    pipeline.store_extraction(conn, 2240, Extraction(seniority=Seniority("junior", "inferred", signal),
-                                                     extractor_version="x", taxonomy_version=1))
+    pipeline.store_extraction(
+        conn,
+        2240,
+        Extraction(
+            seniority=Seniority("junior", "inferred", signal),
+            extractor_version="x",
+            taxonomy_version=1,
+        ),
+    )
     row = conn.execute("SELECT seniority, seniority_basis, seniority_signal FROM job").fetchone()
     assert tuple(row) == ("mid", "inferred", signal)
 
@@ -134,23 +217,40 @@ def test_reseniority_script_dry_run_then_apply_for_2229_2811_2087(tmp_path):
     c = db.connect(path)
     db.migrate(c)
     stored = {
-        2229: ("AI Innovation Engineer NCE", "junior", "inferred", "Approximately 2-5 years of experience"),
+        2229: (
+            "AI Innovation Engineer NCE",
+            "junior",
+            "inferred",
+            "Approximately 2-5 years of experience",
+        ),
         2811: ("(Senior) Agentic AI Algorithm Engineer (f/m/d)", None, None, None),
-        2087: ("Associate Data Engineer, AI Studio", "senior", "inferred", "Coach and mentor junior team members"),
+        2087: (
+            "Associate Data Engineer, AI Studio",
+            "senior",
+            "inferred",
+            "Coach and mentor junior team members",
+        ),
         9001: ("Senior ML Engineer", "senior", "stated", "Senior"),
     }
     for job_id, (title, level, basis, signal) in stored.items():
-        c.execute("INSERT INTO job (id, company, title, title_key, city, description_text, first_seen, last_seen,"
-                  " read_version, seniority, seniority_basis, seniority_signal) VALUES (?, 'Acme', ?, 'x', 'Berlin',"
-                  " 'jd', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z', 'v1', ?, ?, ?)",
-                  (job_id, title, level, basis, signal))
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, description_text, first_seen, last_seen,"
+            " read_version, seniority, seniority_basis, seniority_signal) VALUES (?, 'Acme', ?, 'x', 'Berlin',"
+            " 'jd', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z', 'v1', ?, ?, ?)",
+            (job_id, title, level, basis, signal),
+        )
     c.commit()
     c.close()
 
     def run(*args):
-        return subprocess.run([sys.executable, str(ROOT / "scripts" / "reseniority_jobs.py"), *args],
-                              env={**os.environ, "HIRING_RADAR_DB": str(path)}, cwd=ROOT,
-                              capture_output=True, text=True, check=True).stdout
+        return subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "reseniority_jobs.py"), *args],
+            env={**os.environ, "HIRING_RADAR_DB": str(path)},
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
 
     def levels():
         with sqlite3.connect(path) as conn:

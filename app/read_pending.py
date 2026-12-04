@@ -32,11 +32,11 @@ from app.reread_cost import RereadCost, cost_of_reading
 
 @dataclass
 class PendingRead:
-    what: str                # "Chicago", "research", or "research in Chicago"
-    to_read: list[int]       # the waiting jobs, oldest first
-    left_for_track: int      # in the city, on a track still set to read later: left out
+    what: str  # "Chicago", "research", or "research in Chicago"
+    to_read: list[int]  # the waiting jobs, oldest first
+    left_for_track: int  # in the city, on a track still set to read later: left out
     cost: RereadCost
-    cap: float | None        # euros; None when only the count and cost were asked for
+    cap: float | None  # euros; None when only the count and cost were asked for
 
     @property
     def over_cap(self) -> bool:
@@ -46,19 +46,29 @@ class PendingRead:
         n = len(self.to_read)
         cap = "" if self.cap is None else f" (cap €{self.cap:.2f})"
         how = "" if self.cost.measured else ", an estimate: too few stored readings to measure from"
-        out = [f"read-pending {self.what}: {n} job{'' if n == 1 else 's'} waiting to be read, "
-               f"about €{self.cost.eur_total:.2f} as one batch{cap}{how}"]
+        out = [
+            f"read-pending {self.what}: {n} job{'' if n == 1 else 's'} waiting to be read, "
+            f"about €{self.cost.eur_total:.2f} as one batch{cap}{how}"
+        ]
         if self.left_for_track:
-            out.append(f"left out: {self.left_for_track} more on a career track still set to read "
-                       f"later ({', '.join(scope.read_later_tracks())}); name the track with "
-                       f"--family to read them")
+            out.append(
+                f"left out: {self.left_for_track} more on a career track still set to read "
+                f"later ({', '.join(scope.read_later_tracks())}); name the track with "
+                f"--family to read them"
+            )
         if self.over_cap:
             out.append(f"STOPPED, nothing read: over the €{self.cap:.2f} cap. The jobs stay stored")
         return out
 
 
-def plan(conn: sqlite3.Connection, version: str, city: str | None = None, family: str | None = None,
-         cap: float | None = None, now: str | None = None) -> PendingRead:
+def plan(
+    conn: sqlite3.Connection,
+    version: str,
+    city: str | None = None,
+    family: str | None = None,
+    cap: float | None = None,
+    now: str | None = None,
+) -> PendingRead:
     """Which jobs a bulk read of `city` and/or `family` would read, and what it costs.
     Reads only. Raises ValueError on a place or track that is not collected."""
     if not city and not family:
@@ -67,9 +77,16 @@ def plan(conn: sqlite3.Connection, version: str, city: str | None = None, family
         raise ValueError(f"{city!r} is not a collected place; one of: {', '.join(scope.places())}")
     if family and family not in scope.tracks():
         raise ValueError(f"{family!r} is not a career track; one of: {', '.join(scope.tracks())}")
-    rows = pending_jobs(conn, version, place=city or None, family=family or None, include_held=True, now=now)
+    rows = pending_jobs(
+        conn, version, place=city or None, family=family or None, include_held=True, now=now
+    )
     skip = set() if family else set(scope.read_later_tracks())
     to_read = [r["id"] for r in rows if r["family"] not in skip]
     what = f"{family} in {city}" if city and family else (family or city)
-    return PendingRead(what=what, to_read=to_read, left_for_track=len(rows) - len(to_read),
-                       cost=cost_of_reading(conn, len(to_read)), cap=cap)
+    return PendingRead(
+        what=what,
+        to_read=to_read,
+        left_for_track=len(rows) - len(to_read),
+        cost=cost_of_reading(conn, len(to_read)),
+        cap=cap,
+    )

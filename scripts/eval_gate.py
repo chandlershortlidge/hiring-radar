@@ -59,7 +59,8 @@ def gated_paths(changes):
 def added_results(changes):
     """Dev summaries this PR adds. A modified or renamed one is not a new measurement."""
     return sorted(
-        _norm(p) for status, p in changes
+        _norm(p)
+        for status, p in changes
         if status.strip() == "added" and fnmatch.fnmatchcase(_norm(p), RESULT_PATTERN)
     )
 
@@ -96,7 +97,7 @@ def decide(changes, version_match):
         f"This PR changes:\n{listed}\nand adds no dev eval result, and the last committed "
         "one measured a different\nextractor (scripts/eval_table.py --version-check says "
         f"DIFFERENT).\n\n{RULE}\n\nRun these on the branch, paste the second one's table "
-        f"into the PR description under\n\"## Eval (dev)\", and commit the whole "
+        f'into the PR description under\n"## Eval (dev)", and commit the whole '
         f"evals/results/<run_id>/ directory:\n\n{COMMANDS}"
     )
 
@@ -122,8 +123,11 @@ def baseline_measured_this_extractor():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--changes-file", required=True,
-                    help="file holding one '<status><TAB><path>' line per changed file")
+    ap.add_argument(
+        "--changes-file",
+        required=True,
+        help="file holding one '<status><TAB><path>' line per changed file",
+    )
     args = ap.parse_args(argv)
 
     with open(args.changes_file, encoding="utf-8") as fh:

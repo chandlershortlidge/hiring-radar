@@ -11,15 +11,20 @@ _spec.loader.exec_module(ec)
 
 
 def _usage(inp=0, read=0, write=0, out=0):
-    return {"input_tokens": inp, "cache_read_input_tokens": read,
-            "cache_creation_input_tokens": write, "output_tokens": out}
+    return {
+        "input_tokens": inp,
+        "cache_read_input_tokens": read,
+        "cache_creation_input_tokens": write,
+        "output_tokens": out,
+    }
 
 
 def _write_run(tmp_path, model, rows, run_id="20261119T000000Z_dev_x2-test"):
     d = tmp_path / "evals/results" / run_id
     d.mkdir(parents=True)
-    (d / "summary.json").write_text(json.dumps(
-        {"meta": {"run_id": run_id, "model": model, "split": "dev"}}))
+    (d / "summary.json").write_text(
+        json.dumps({"meta": {"run_id": run_id, "model": model, "split": "dev"}})
+    )
     with (d / "predictions.jsonl").open("w") as f:
         for i, usage in enumerate(rows, 1):
             f.write(json.dumps({"run": 1, "golden_id": f"golden_{i:03d}", "usage": usage}) + "\n")
@@ -71,7 +76,9 @@ def test_a_reading_that_errored_is_left_out_of_the_mean(tmp_path):
     cheaper per reading than it is."""
     d = tmp_path / "evals/results/20261119T000000Z_dev_x2-test"
     d.mkdir(parents=True)
-    (d / "summary.json").write_text(json.dumps({"meta": {"run_id": "r", "model": "claude-haiku-5-5"}}))
+    (d / "summary.json").write_text(
+        json.dumps({"meta": {"run_id": "r", "model": "claude-haiku-5-5"}})
+    )
     with (d / "predictions.jsonl").open("w") as f:
         f.write(json.dumps({"golden_id": "golden_001", "usage": _usage(inp=1000, out=100)}) + "\n")
         f.write(json.dumps({"golden_id": "golden_002", "error": "boom"}) + "\n")
@@ -82,8 +89,11 @@ def test_a_reading_that_errored_is_left_out_of_the_mean(tmp_path):
 
 
 def test_summarize_counts_readings_and_the_largest_prompt(tmp_path):
-    d = _write_run(tmp_path, "claude-haiku-5-5",
-                   [_usage(inp=10_000, out=500), _usage(inp=30_000, read=5_000, out=700)])
+    d = _write_run(
+        tmp_path,
+        "claude-haiku-5-5",
+        [_usage(inp=10_000, out=500), _usage(inp=30_000, read=5_000, out=700)],
+    )
     s = ec.summarize(d)
 
     assert s["model"] == "claude-haiku-5-5"
@@ -95,10 +105,18 @@ def test_summarize_counts_readings_and_the_largest_prompt(tmp_path):
 
 
 def test_the_table_names_both_runs_and_says_the_prompts_stayed_under_the_band(tmp_path):
-    a = _write_run(tmp_path, "claude-sonnet-5-5", [_usage(inp=10_000, out=500)],
-                   run_id="20261119T000000Z_dev_x2-sonnet")
-    b = _write_run(tmp_path, "claude-haiku-5-5", [_usage(inp=10_000, out=500)],
-                   run_id="20261119T000001Z_dev_x2-haiku")
+    a = _write_run(
+        tmp_path,
+        "claude-sonnet-5-5",
+        [_usage(inp=10_000, out=500)],
+        run_id="20261119T000000Z_dev_x2-sonnet",
+    )
+    b = _write_run(
+        tmp_path,
+        "claude-haiku-5-5",
+        [_usage(inp=10_000, out=500)],
+        run_id="20261119T000001Z_dev_x2-haiku",
+    )
     out = ec.render([ec.summarize(a), ec.summarize(b)])
 
     assert "claude-sonnet-5-5" in out and "claude-haiku-5-5" in out

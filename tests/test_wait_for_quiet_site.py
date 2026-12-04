@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-_spec = importlib.util.spec_from_file_location("wait_for_quiet_site", ROOT / "scripts" / "wait_for_quiet_site.py")
+_spec = importlib.util.spec_from_file_location(
+    "wait_for_quiet_site", ROOT / "scripts" / "wait_for_quiet_site.py"
+)
 wq = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(wq)
 
@@ -34,6 +36,7 @@ def answers(*seq):
         if isinstance(x, Exception):
             raise x
         return x
+
     return list_busy
 
 
@@ -74,14 +77,22 @@ def fake_gh(payload, seen):
     def run(cmd, **kw):
         seen.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(payload))
+
     return run
 
 
 def test_busy_runs_asks_only_for_screenshot_runs_in_progress():
     seen = []
-    payload = {"workflow_runs": [{"id": 7, "head_branch": "past-bug-tests", "pull_requests": []}, {"id": 8}]}
+    payload = {
+        "workflow_runs": [
+            {"id": 7, "head_branch": "past-bug-tests", "pull_requests": []},
+            {"id": 8},
+        ]
+    }
     assert wq.busy_runs("o/r", run=fake_gh(payload, seen)) == ["past-bug-tests", "run 8"]
-    assert seen == [["gh", "api", "repos/o/r/actions/workflows/pr-demo.yml/runs?status=in_progress&per_page=20"]]
+    assert seen == [
+        ["gh", "api", "repos/o/r/actions/workflows/pr-demo.yml/runs?status=in_progress&per_page=20"]
+    ]
 
 
 def test_busy_runs_with_nothing_running():
@@ -91,6 +102,7 @@ def test_busy_runs_with_nothing_running():
 def test_busy_runs_raises_on_gh_failure_so_wait_can_report_it():
     def run(cmd, **kw):
         raise subprocess.CalledProcessError(1, cmd)
+
     with pytest.raises(subprocess.CalledProcessError):
         wq.busy_runs("o/r", run=run)
 
@@ -101,11 +113,12 @@ def test_site_watch_waits_before_both_robot_runs():
     wf = (ROOT / ".github" / "workflows" / "site-watch.yml").read_text()
     assert wf.count("python3 .quiet/scripts/wait_for_quiet_site.py") == 2
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-    release = ci[ci.index("  release:"):]
+    release = ci[ci.index("  release:") :]
     assert "actions: read" in release.split("uses:")[0]
 
 
 # --- The screenshot job's side (HIR-550) ------------------------------------------------
+
 
 def job(name, status="in_progress", wait_step=None):
     steps = [] if wait_step is None else [{"name": wq.ROBOT_WAIT_STEP, "status": wait_step}]
@@ -128,7 +141,9 @@ def test_a_rollback_between_two_robot_runs_counts_as_on_the_site():
 
 
 def test_finished_or_unrelated_jobs_are_not_on_the_site():
-    assert not wq.on_site(job("Deploy and watch / Robot visitor", status="completed", wait_step="completed"))
+    assert not wq.on_site(
+        job("Deploy and watch / Robot visitor", status="completed", wait_step="completed")
+    )
     assert not wq.on_site(job("Python tests"))
     assert not wq.on_site(job("Deploy and watch / Deploy / Deploy to VM"))
 
@@ -144,6 +159,7 @@ def fake_gh_paths(by_path, seen):
     def run(cmd, **kw):
         seen.append(cmd[-1])
         return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(by_path[cmd[-1]]))
+
     return run
 
 
@@ -153,13 +169,17 @@ def test_busy_robots_finds_the_robot_inside_a_release_run():
     by_path = {
         RUNS.format("ci.yml"): {"workflow_runs": [{"id": 5}]},
         RUNS.format("site-watch.yml"): {"workflow_runs": []},
-        jobs: {"jobs": [
-            job("Python tests", status="completed"),
-            job("Deploy and watch / Robot visitor", wait_step="completed"),
-        ]},
+        jobs: {
+            "jobs": [
+                job("Python tests", status="completed"),
+                job("Deploy and watch / Robot visitor", wait_step="completed"),
+            ]
+        },
     }
     seen = []
-    assert wq.busy_robots("o/r", run=fake_gh_paths(by_path, seen)) == ["Deploy and watch / Robot visitor"]
+    assert wq.busy_robots("o/r", run=fake_gh_paths(by_path, seen)) == [
+        "Deploy and watch / Robot visitor"
+    ]
     assert seen == [RUNS.format("ci.yml"), jobs, RUNS.format("site-watch.yml")]
 
 
@@ -179,7 +199,11 @@ def test_screenshots_go_ahead_after_the_limit_or_an_error():
     out, _, lines = run_wait(lambda: ["Robot visitor"], poll=20, max_wait=40, kind="robot")
     assert out == "gave-up" and "the screenshots go ahead" in lines[-1]
     out, _, lines = run_wait(answers(RuntimeError("HTTP 403")), kind="robot")
-    assert out == "error" and lines[-1].startswith("::warning::") and "the screenshots go ahead" in lines[-1]
+    assert (
+        out == "error"
+        and lines[-1].startswith("::warning::")
+        and "the screenshots go ahead" in lines[-1]
+    )
 
 
 # The step and job names the script looks for are the ones site-watch.yml uses, and the

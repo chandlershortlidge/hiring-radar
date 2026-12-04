@@ -32,7 +32,14 @@ from tests.test_queries import NOW, add, ts
 # Jobs chosen so every filter the tests use keeps some and drops some.
 JOBS = [
     ("Acme", "AI Engineer", "Berlin", ts(1), [("python", "required"), ("rag", "required")], "mid"),
-    ("Beta", "AI Engineer", "Berlin", ts(2), [("python", "required"), ("rag", "nice_to_have")], "senior"),
+    (
+        "Beta",
+        "AI Engineer",
+        "Berlin",
+        ts(2),
+        [("python", "required"), ("rag", "nice_to_have")],
+        "senior",
+    ),
     ("Gamma", "ML Engineer", "Berlin", ts(3), [("rag", "required"), ("aws", "required")], "junior"),
     ("Delta", "AI Engineer", "San Francisco", ts(0), [("rag", "required")], "mid"),
     ("Old", "AI Engineer", "Berlin", ts(200), [("rag", "required")], "mid"),  # long closed
@@ -67,6 +74,7 @@ def search(server, **args) -> dict:
 
 # --- search_jobs ---------------------------------------------------------------------
 
+
 def test_search_jobs_filters_and_shape(server):
     r = search(server, skills=["RAG"], city=["Berlin"], family=["ai-engineer"])
     assert r["total"] == 1 and [j["company"] for j in r["jobs"]] == ["Acme"]
@@ -82,7 +90,11 @@ def test_search_jobs_filters_and_shape(server):
 
 def test_search_jobs_accepts_skill_names_and_aliases(server):
     by_id = search(server, skills=["rag"])
-    assert search(server, skills=["Retrieval Augmented Generation"]) == by_id == search(server, skills=["RAG"])
+    assert (
+        search(server, skills=["Retrieval Augmented Generation"])
+        == by_id
+        == search(server, skills=["RAG"])
+    )
 
 
 def test_search_jobs_rejects_what_the_api_rejects(server):
@@ -100,17 +112,28 @@ def test_search_jobs_pages(server):
     assert {j["id"] for j in first["jobs"]}.isdisjoint(j["id"] for j in second["jobs"])
 
 
-@pytest.mark.parametrize("args, params", [
-    ({}, {}),
-    ({"skills": ["rag"], "city": ["Berlin"]}, {"skill": "rag", "city": "Berlin"}),
-    ({"skills": ["rag", "python"], "requirement": "all"}, {"skill": ["rag", "python"], "requirement": "all"}),
-    ({"seniority": ["mid", "senior"], "sort": "company"}, {"seniority": ["mid", "senior"], "sort": "company"}),
-    ({"family": ["ml-engineer"], "window": "all"}, {"family": "ml-engineer", "window": "all"}),
-    ({"german": "not_required", "degree": "open", "production": "any"},
-     {"german": "not_required", "degree": "open", "production": "any"}),
-    ({"company_or_title": "acm", "text": "posting"}, {"q": "acm", "text": "posting"}),
-    ({"limit": 2, "offset": 1, "window": "all"}, {"limit": 2, "offset": 1, "window": "all"}),
-])
+@pytest.mark.parametrize(
+    "args, params",
+    [
+        ({}, {}),
+        ({"skills": ["rag"], "city": ["Berlin"]}, {"skill": "rag", "city": "Berlin"}),
+        (
+            {"skills": ["rag", "python"], "requirement": "all"},
+            {"skill": ["rag", "python"], "requirement": "all"},
+        ),
+        (
+            {"seniority": ["mid", "senior"], "sort": "company"},
+            {"seniority": ["mid", "senior"], "sort": "company"},
+        ),
+        ({"family": ["ml-engineer"], "window": "all"}, {"family": "ml-engineer", "window": "all"}),
+        (
+            {"german": "not_required", "degree": "open", "production": "any"},
+            {"german": "not_required", "degree": "open", "production": "any"},
+        ),
+        ({"company_or_title": "acm", "text": "posting"}, {"q": "acm", "text": "posting"}),
+        ({"limit": 2, "offset": 1, "window": "all"}, {"limit": 2, "offset": 1, "window": "all"}),
+    ],
+)
 def test_search_jobs_matches_the_dashboard_job_list(db_path, server, args, params):
     """Same filters → the same jobs in the same order, and the same total, as /api/jobs."""
     api = TestClient(create_app(db_path, TAX)).get("/api/jobs", params=params).json()
@@ -118,13 +141,17 @@ def test_search_jobs_matches_the_dashboard_job_list(db_path, server, args, param
     assert tool["total"] == api["total"]
     assert [j["id"] for j in tool["jobs"]] == [j["id"] for j in api["jobs"]]
     for t, a in zip(tool["jobs"], api["jobs"]):
-        assert (t["required_skills"], t["nice_to_have_skills"], t["status"]) == \
-               (a["required_skills"], a["nice_skills"], a["status"])
+        assert (t["required_skills"], t["nice_to_have_skills"], t["status"]) == (
+            a["required_skills"],
+            a["nice_skills"],
+            a["status"],
+        )
 
 
 # --- search_postings ------------------------------------------------------------------
 # Each JOBS posting's text names its company, title and skills ("Acme AI Engineer wants
 # python, rag ..."), so a skill id doubles as a word to search for.
+
 
 def postings(server, **args) -> dict:
     return call(server, "search_postings", **args).structured_content
@@ -132,12 +159,12 @@ def postings(server, **args) -> dict:
 
 def test_search_postings_counts_matches_per_city_and_career_track(server):
     r = postings(server, text="rag")
-    assert r["total"] == 4                                   # Old mentions rag too, but is closed
+    assert r["total"] == 4  # Old mentions rag too, but is closed
     assert r["by_city"] == {"Berlin": 3, "San Francisco": 1}
     assert r["by_family"] == {"ai-engineer": 3, "ml-engineer": 1}
     assert list(r["by_city"]) == ["Berlin", "San Francisco"]  # largest first
     assert {j["company"] for j in r["jobs"]} == {"Acme", "Beta", "Gamma", "Delta"}
-    assert r["jobs"][0].keys() == search(server)["jobs"][0].keys()   # the same shape as search_jobs
+    assert r["jobs"][0].keys() == search(server)["jobs"][0].keys()  # the same shape as search_jobs
     # Every word must appear; window "all" reaches closed jobs.
     assert postings(server, text="rag python")["total"] == 2
     assert postings(server, text="RAG", window="all")["total"] == 5
@@ -161,7 +188,13 @@ def test_search_postings_with_limit_zero_returns_only_the_counts(server):
 
 
 def test_search_postings_finds_nothing_for_a_word_no_posting_has(server):
-    assert postings(server, text="kubernetes") == {"total": 0, "by_city": {}, "by_family": {}, "offset": 0, "jobs": []}
+    assert postings(server, text="kubernetes") == {
+        "total": 0,
+        "by_city": {},
+        "by_family": {},
+        "offset": 0,
+        "jobs": [],
+    }
 
 
 def test_search_postings_rejects_what_search_jobs_rejects_and_an_empty_text(server):
@@ -178,19 +211,22 @@ def test_search_postings_rejects_what_search_jobs_rejects_and_an_empty_text(serv
         call(server, "search_postings", text="rag", seniority=["intern"])
 
 
-@pytest.mark.parametrize("args", [
-    {"text": "rag"},
-    {"text": "rag", "city": ["Berlin"], "family": ["ai-engineer"]},
-    {"text": "rag", "skills": ["python"], "requirement": "all", "sort": "company"},
-    {"text": "posting body", "window": "all", "seniority": ["mid"], "company_or_title": "a"},
-    {"text": "rag", "limit": 2, "offset": 1, "window": "all"},
-])
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"text": "rag"},
+        {"text": "rag", "city": ["Berlin"], "family": ["ai-engineer"]},
+        {"text": "rag", "skills": ["python"], "requirement": "all", "sort": "company"},
+        {"text": "posting body", "window": "all", "seniority": ["mid"], "company_or_title": "a"},
+        {"text": "rag", "limit": 2, "offset": 1, "window": "all"},
+    ],
+)
 def test_search_postings_lists_what_search_jobs_lists(server, args):
     """The same filters give the same total and the same jobs, in the same order, as
     search_jobs with the same text, so the counts and the list cannot disagree."""
     tool, jobs = postings(server, **args), search(server, **args)
     assert tool["total"] == jobs["total"] and tool["jobs"] == jobs["jobs"]
-    assert sum(tool["by_family"].values()) == tool["total"]          # every JOBS posting has a track
+    assert sum(tool["by_family"].values()) == tool["total"]  # every JOBS posting has a track
 
 
 def test_search_postings_accepts_exactly_the_search_jobs_values(server):
@@ -202,6 +238,7 @@ def test_search_postings_accepts_exactly_the_search_jobs_values(server):
 
 
 # --- get_job ------------------------------------------------------------------------
+
 
 def acme_id(server) -> int:
     """The id of the first job in JOBS (Acme: python and rag required, mid, Berlin)."""
@@ -221,9 +258,17 @@ def test_get_job_matches_the_dashboard_job_page(db_path, server):
     job_id = acme_id(server)
     api = TestClient(create_app(db_path, TAX)).get(f"/api/jobs/{job_id}").json()
     tool = call(server, "get_job", job_id=job_id).structured_content
-    assert (tool["company"], tool["title"], tool["status"]) == (api["company"], api["title"], api["status"])
-    assert tool["required_skills"] == [s["skill_id"] for s in api["skills"] if s["requirement"] == "required"]
-    assert tool["nice_to_have_skills"] == [s["skill_id"] for s in api["skills"] if s["requirement"] == "nice_to_have"]
+    assert (tool["company"], tool["title"], tool["status"]) == (
+        api["company"],
+        api["title"],
+        api["status"],
+    )
+    assert tool["required_skills"] == [
+        s["skill_id"] for s in api["skills"] if s["requirement"] == "required"
+    ]
+    assert tool["nice_to_have_skills"] == [
+        s["skill_id"] for s in api["skills"] if s["requirement"] == "nice_to_have"
+    ]
 
 
 def test_get_job_rejects_an_id_that_does_not_exist(server):
@@ -245,11 +290,18 @@ def grouped_server(db_path):
     c = db.connect(db_path)
     for company, mentions in GROUPED.items():
         job_id = add(c, company, "AI Engineer", "Berlin", "greenhouse", ts(1), [], "mid")
-        store_extraction(c, job_id, Extraction(
-            seniority=Seniority("mid", "stated", "mid"),
-            mentions=[Mention(sid, "required", sid, group) for sid, group in mentions]
-                     + [Mention("llms", "nice_to_have", "llms")] * (company == "Babel"),
-            proposed=[], extractor_version="t", taxonomy_version=3))
+        store_extraction(
+            c,
+            job_id,
+            Extraction(
+                seniority=Seniority("mid", "stated", "mid"),
+                mentions=[Mention(sid, "required", sid, group) for sid, group in mentions]
+                + [Mention("llms", "nice_to_have", "llms")] * (company == "Babel"),
+                proposed=[],
+                extractor_version="t",
+                taxonomy_version=3,
+            ),
+        )
     c.close()
     return mcp_server.build_server(db_path, TAX, lambda: NOW)
 
@@ -269,7 +321,9 @@ def test_get_job_writes_a_group_of_alternatives_as_one_requirement(grouped_serve
     # search_jobs writes the same job the same way.
     listed = {j["company"]: j for j in search(grouped_server, window="all")["jobs"]}
     for company in ("Babel", "Lyceum", "Acme"):
-        assert listed[company]["required_skills"] == job_of(grouped_server, company)["required_skills"]
+        assert (
+            listed[company]["required_skills"] == job_of(grouped_server, company)["required_skills"]
+        )
 
 
 @pytest.mark.parametrize("company", ["Babel", "Lyceum", "Acme"])
@@ -277,10 +331,13 @@ def test_get_job_counts_requirements_as_match_profile_does(grouped_server, compa
     """The requirements get_job lists are match_profile's total for the job, with or
     without a group."""
     job = job_of(grouped_server, company)
-    ranked = call(grouped_server, "match_profile", skills=["python"], limit=50).structured_content["jobs"]
+    ranked = call(grouped_server, "match_profile", skills=["python"], limit=50).structured_content[
+        "jobs"
+    ]
     total = next(j["total"] for j in ranked if j["id"] == job["id"])
     assert len(job["required_skills"]) == total
     assert total == {"Babel": 2, "Lyceum": 1, "Acme": 2}[company]
+
 
 # Nice-to-have groups (HIR-487): Cobalt requires Python and would like Docker, and AWS or
 # Azure ("nice to have: AWS or Azure"). Its required list has no group.
@@ -288,11 +345,22 @@ def test_get_job_counts_requirements_as_match_profile_does(grouped_server, compa
 def nice_grouped_server(db_path):
     c = db.connect(db_path)
     job_id = add(c, "Cobalt", "AI Engineer", "Berlin", "greenhouse", ts(1), [], "mid")
-    store_extraction(c, job_id, Extraction(
-        seniority=Seniority("mid", "stated", "mid"),
-        mentions=[Mention("python", "required", "python"), Mention("docker", "nice_to_have", "docker"),
-                  Mention("aws", "nice_to_have", "aws", 1), Mention("azure", "nice_to_have", "azure", 1)],
-        proposed=[], extractor_version="t", taxonomy_version=3))
+    store_extraction(
+        c,
+        job_id,
+        Extraction(
+            seniority=Seniority("mid", "stated", "mid"),
+            mentions=[
+                Mention("python", "required", "python"),
+                Mention("docker", "nice_to_have", "docker"),
+                Mention("aws", "nice_to_have", "aws", 1),
+                Mention("azure", "nice_to_have", "azure", 1),
+            ],
+            proposed=[],
+            extractor_version="t",
+            taxonomy_version=3,
+        ),
+    )
     c.close()
     return mcp_server.build_server(db_path, TAX, lambda: NOW)
 
@@ -309,7 +377,9 @@ def test_a_nice_to_have_group_is_one_item_in_every_job_tool(nice_grouped_server)
     # A job with no nice-to-have group keeps a plain list of ids, in all three tools.
     assert job_of(server, "Beta")["nice_to_have_skills"] == ["rag"]
     assert search(server, company_or_title="Beta")["jobs"][0]["nice_to_have_skills"] == ["rag"]
-    assert call(server, "search_postings", text="Beta").structured_content["jobs"][0]["nice_to_have_skills"] == ["rag"]
+    assert call(server, "search_postings", text="Beta").structured_content["jobs"][0][
+        "nice_to_have_skills"
+    ] == ["rag"]
     # The score is untouched: a nice-to-have group never counts as a requirement.
     ranked = call(server, "match_profile", skills=["python"], limit=50).structured_content["jobs"]
     assert next(j for j in ranked if j["company"] == "Cobalt")["total"] == 1
@@ -343,20 +413,24 @@ def test_skill_demand_counts_the_skills_of_one_city(server):
     assert counts(r) == {"python": 2, "rag": 2, "aws": 1}
 
 
-@pytest.mark.parametrize("args, params", [
-    ({}, {}),
-    ({"city": ["Berlin"]}, {"city": "Berlin"}),
-    ({"seniority": ["mid", "senior"]}, {"seniority": ["mid", "senior"]}),
-    ({"family": ["ml-engineer"], "window": "all"}, {"family": "ml-engineer", "window": "all"}),
-    ({"requirement": "all"}, {"requirement": "all"}),
-])
+@pytest.mark.parametrize(
+    "args, params",
+    [
+        ({}, {}),
+        ({"city": ["Berlin"]}, {"city": "Berlin"}),
+        ({"seniority": ["mid", "senior"]}, {"seniority": ["mid", "senior"]}),
+        ({"family": ["ml-engineer"], "window": "all"}, {"family": "ml-engineer", "window": "all"}),
+        ({"requirement": "all"}, {"requirement": "all"}),
+    ],
+)
 def test_skill_demand_matches_the_dashboard_skill_list(db_path, server, args, params):
     """Same filters -> the same total and the same count per skill as /api/skills."""
     api = TestClient(create_app(db_path, TAX)).get("/api/skills", params=params).json()
     tool = demand(server, **args)
     assert tool["total"] == api["total"]
-    assert [(s["skill_id"], s["count"], s["pct"]) for s in tool["skills"]] == \
-           [(s["skill_id"], s["count"], s["pct"]) for s in api["skills"]]
+    assert [(s["skill_id"], s["count"], s["pct"]) for s in tool["skills"]] == [
+        (s["skill_id"], s["count"], s["pct"]) for s in api["skills"]
+    ]
 
 
 def test_skill_demand_rejects_what_the_api_rejects(server):
@@ -371,9 +445,16 @@ def test_skill_demand_accepts_exactly_the_api_values(server):
     tool = next(t for t in asyncio.run(server.list_tools()) if t.name == "skill_demand")
     props = tool.input_schema["properties"]
     hints = typing.get_type_hints(server._tool_manager.get_tool("skill_demand").fn)
-    expected = {"city": {*CITIES, REMOTE_EU}, "seniority": set(q.SENIORITIES), "family": set(q.FAMILIES),
-                "requirement": set(q.REQUIREMENTS), "window": set(q.WINDOWS), "german": set(q.GERMAN_FILTERS),
-                "degree": set(q.DEGREE_FILTERS), "production": set(q.PRODUCTION_FILTERS)}
+    expected = {
+        "city": {*CITIES, REMOTE_EU},
+        "seniority": set(q.SENIORITIES),
+        "family": set(q.FAMILIES),
+        "requirement": set(q.REQUIREMENTS),
+        "window": set(q.WINDOWS),
+        "german": set(q.GERMAN_FILTERS),
+        "degree": set(q.DEGREE_FILTERS),
+        "production": set(q.PRODUCTION_FILTERS),
+    }
     for name, values in expected.items():
         assert _enum(hints[name]) == values, name
         assert name in props, name
@@ -381,7 +462,11 @@ def test_skill_demand_accepts_exactly_the_api_values(server):
 
 
 def test_skill_demand_counts_nice_to_have_skills_when_asked_for_all(server):
-    assert counts(demand(server, city=["Berlin"], requirement="all")) == {"python": 2, "rag": 3, "aws": 1}
+    assert counts(demand(server, city=["Berlin"], requirement="all")) == {
+        "python": 2,
+        "rag": 3,
+        "aws": 1,
+    }
 
 
 def test_skill_demand_includes_closed_jobs_when_the_window_is_all(server):
@@ -410,6 +495,7 @@ def test_skill_demand_is_empty_when_nothing_matches(server):
 # that need rows lower it to 1, and lift queries.BASELINE_CEILING, which a handful of jobs
 # crosses easily; the tool and the dashboard read the same constants.
 
+
 def related(server, **args) -> dict:
     return call(server, "related_skills", **args).structured_content
 
@@ -425,37 +511,71 @@ def test_related_skills_lists_what_the_jobs_with_a_skill_also_list(server, every
     # Berlin's three open jobs all list rag (Beta only as nice-to-have, so not by default).
     assert (r["total"], r["selected_count"]) == (3, 2)
     rows = {s["skill_id"]: s for s in r["skills"]}
-    assert set(rows) == {"python", "aws"}                         # rag itself is left out
-    assert (rows["python"]["count"], rows["python"]["pct"], rows["python"]["base_pct"]) == (1, 50.0, 66.7)
-    assert rows["aws"]["lift"] == 1.5                             # (1/2) / (1/3)
+    assert set(rows) == {"python", "aws"}  # rag itself is left out
+    assert (rows["python"]["count"], rows["python"]["pct"], rows["python"]["base_pct"]) == (
+        1,
+        50.0,
+        66.7,
+    )
+    assert rows["aws"]["lift"] == 1.5  # (1/2) / (1/3)
 
 
 def test_related_skills_ands_several_skills(server, every_row):
     r = related(server, skills=["rag", "python"], city=["Berlin"])
-    assert r["selected_count"] == 1 and r["skills"] == []         # only Acme; it lists nothing else
+    assert r["selected_count"] == 1 and r["skills"] == []  # only Acme; it lists nothing else
 
 
-@pytest.mark.parametrize("args, params", [
-    ({"skills": ["rag"]}, {"skill": "rag"}),
-    ({"skills": ["rag"], "city": ["Berlin"]}, {"skill": "rag", "city": "Berlin"}),
-    ({"skills": ["python", "rag"], "requirement": "all"}, {"skill": ["python", "rag"], "requirement": "all"}),
-    ({"skills": ["rag"], "seniority": ["mid", "junior"], "window": "all"},
-     {"skill": "rag", "seniority": ["mid", "junior"], "window": "all"}),
-    ({"skills": ["rag"], "family": ["ai-engineer"], "german": "none", "degree": "open", "production": "any"},
-     {"skill": "rag", "family": "ai-engineer", "german": "none", "degree": "open", "production": "any"}),
-])
-def test_related_skills_matches_the_dashboard_related_panel(db_path, server, every_row, args, params):
+@pytest.mark.parametrize(
+    "args, params",
+    [
+        ({"skills": ["rag"]}, {"skill": "rag"}),
+        ({"skills": ["rag"], "city": ["Berlin"]}, {"skill": "rag", "city": "Berlin"}),
+        (
+            {"skills": ["python", "rag"], "requirement": "all"},
+            {"skill": ["python", "rag"], "requirement": "all"},
+        ),
+        (
+            {"skills": ["rag"], "seniority": ["mid", "junior"], "window": "all"},
+            {"skill": "rag", "seniority": ["mid", "junior"], "window": "all"},
+        ),
+        (
+            {
+                "skills": ["rag"],
+                "family": ["ai-engineer"],
+                "german": "none",
+                "degree": "open",
+                "production": "any",
+            },
+            {
+                "skill": "rag",
+                "family": "ai-engineer",
+                "german": "none",
+                "degree": "open",
+                "production": "any",
+            },
+        ),
+    ],
+)
+def test_related_skills_matches_the_dashboard_related_panel(
+    db_path, server, every_row, args, params
+):
     """Same skills and filters -> the same numbers as /api/skills/related."""
     api = TestClient(create_app(db_path, TAX)).get("/api/skills/related", params=params).json()
     tool = related(server, **args)
     assert (tool["total"], tool["selected_count"]) == (api["total"], api["selected_count"])
     keys = ("skill_id", "count", "pct", "base_pct", "lift")
-    assert [tuple(s[k] for k in keys) for s in tool["skills"]] == [tuple(s[k] for k in keys) for s in api["skills"]]
+    assert [tuple(s[k] for k in keys) for s in tool["skills"]] == [
+        tuple(s[k] for k in keys) for s in api["skills"]
+    ]
 
 
 def test_related_skills_matches_the_dashboard_with_the_real_cutoff(db_path, server):
     """Without the lowered cut-off every row here is too rare: both answer with none."""
-    api = TestClient(create_app(db_path, TAX)).get("/api/skills/related", params={"skill": "rag"}).json()
+    api = (
+        TestClient(create_app(db_path, TAX))
+        .get("/api/skills/related", params={"skill": "rag"})
+        .json()
+    )
     tool = related(server, skills=["rag"])
     assert tool == {"selected_count": api["selected_count"], "total": api["total"], "skills": []}
     assert tool["selected_count"] > 0
@@ -463,8 +583,12 @@ def test_related_skills_matches_the_dashboard_with_the_real_cutoff(db_path, serv
 
 def test_related_skills_accepts_skill_names_and_aliases(server, every_row):
     by_id = related(server, skills=["rag"])
-    assert related(server, skills=["Retrieval Augmented Generation"]) == by_id == related(server, skills=["RAG"])
-    assert by_id["skills"]                                        # not two empty answers
+    assert (
+        related(server, skills=["Retrieval Augmented Generation"])
+        == by_id
+        == related(server, skills=["RAG"])
+    )
+    assert by_id["skills"]  # not two empty answers
 
 
 def test_related_skills_suggests_ids_for_an_unknown_skill(server):
@@ -474,7 +598,9 @@ def test_related_skills_suggests_ids_for_an_unknown_skill(server):
 
 def test_a_misspelled_full_name_is_matched_against_display_names_and_aliases(server):
     """HIR-442: models send the full name, so a typo in it must still find the skill."""
-    with pytest.raises(ToolError, match=r"unknown skill 'retrieval augmented generaton'; did you mean rag\b"):
+    with pytest.raises(
+        ToolError, match=r"unknown skill 'retrieval augmented generaton'; did you mean rag\b"
+    ):
         call(server, "related_skills", skills=["retrieval augmented generaton"])
     with pytest.raises(ToolError, match=r"did you mean rag\b"):
         call(server, "search_jobs", skills=["Retreival-Augmented Generation"])
@@ -482,18 +608,32 @@ def test_a_misspelled_full_name_is_matched_against_display_names_and_aliases(ser
 
 def test_suggestions_are_ids_and_name_a_skill_once():
     """A skill whose id, name and alias all come close is suggested once, by its id."""
-    tax = Taxonomy({"version": 1, "skills": [
-        {"id": "rag", "display": "RAG", "aliases": ["retrieval augmented generation", "retrieval-augmented generation"]},
-        {"id": "python", "display": "Python"}]})
+    tax = Taxonomy(
+        {
+            "version": 1,
+            "skills": [
+                {
+                    "id": "rag",
+                    "display": "RAG",
+                    "aliases": ["retrieval augmented generation", "retrieval-augmented generation"],
+                },
+                {"id": "python", "display": "Python"},
+            ],
+        }
+    )
     with pytest.raises(ToolError) as e:
-        call(mcp_server.build_server(Path("unused.db"), tax, lambda: NOW), "related_skills", skills=["retrieval augmented generatio"])
+        call(
+            mcp_server.build_server(Path("unused.db"), tax, lambda: NOW),
+            "related_skills",
+            skills=["retrieval augmented generatio"],
+        )
     assert str(e.value).endswith("did you mean rag?")
 
 
 def test_related_skills_needs_at_least_one_skill(server):
     with pytest.raises(ToolError, match="at least one skill"):
         call(server, "related_skills", skills=[])
-    with pytest.raises(ToolError):                                # missing: the schema requires it
+    with pytest.raises(ToolError):  # missing: the schema requires it
         call(server, "related_skills", city=["Berlin"])
     tool = next(t for t in asyncio.run(server.list_tools()) if t.name == "related_skills")
     assert "skills" in tool.input_schema["required"]
@@ -511,9 +651,16 @@ def test_related_skills_accepts_exactly_the_api_values(server):
     tool = next(t for t in asyncio.run(server.list_tools()) if t.name == "related_skills")
     props = tool.input_schema["properties"]
     hints = typing.get_type_hints(server._tool_manager.get_tool("related_skills").fn)
-    expected = {"city": {*CITIES, REMOTE_EU}, "seniority": set(q.SENIORITIES), "family": set(q.FAMILIES),
-                "requirement": set(q.REQUIREMENTS), "window": set(q.WINDOWS), "german": set(q.GERMAN_FILTERS),
-                "degree": set(q.DEGREE_FILTERS), "production": set(q.PRODUCTION_FILTERS)}
+    expected = {
+        "city": {*CITIES, REMOTE_EU},
+        "seniority": set(q.SENIORITIES),
+        "family": set(q.FAMILIES),
+        "requirement": set(q.REQUIREMENTS),
+        "window": set(q.WINDOWS),
+        "german": set(q.GERMAN_FILTERS),
+        "degree": set(q.DEGREE_FILTERS),
+        "production": set(q.PRODUCTION_FILTERS),
+    }
     for name, values in expected.items():
         assert _enum(hints[name]) == values, name
         assert name in props, name
@@ -522,7 +669,9 @@ def test_related_skills_accepts_exactly_the_api_values(server):
 
 def test_related_skills_description_states_the_real_cutoffs(server):
     """The tool's description names the top-10 and 5-job rules in words; they must stay true."""
-    doc = next(t for t in asyncio.run(server.list_tools()) if t.name == "related_skills").description
+    doc = next(
+        t for t in asyncio.run(server.list_tools()) if t.name == "related_skills"
+    ).description
     assert f"up to {q.RELATED_LIMIT} other skills" in doc
     assert f"fewer than {q.MIN_CO_JOBS} of the selected jobs" in doc
 
@@ -538,12 +687,12 @@ SALARY_JOBS = [
     ("Scale", "San Francisco", ["rag", "python"], (180_000, 225_000, "USD", "year")),
     ("DoorDash", "San Francisco", ["rag"], (130_600, 192_000, "USD", "year")),
     ("Chime", "San Francisco", ["rag"], (133_000, 185_000, "USD", "year")),
-    ("Hourly", "San Francisco", ["rag"], (90, 120, "USD", "hour")),       # not in the median
-    ("Quiet", "San Francisco", ["rag"], None),                             # states no pay
+    ("Hourly", "San Francisco", ["rag"], (90, 120, "USD", "hour")),  # not in the median
+    ("Quiet", "San Francisco", ["rag"], None),  # states no pay
     ("Steady", "San Francisco", ["rag"], (150_000, 150_000, "USD", "year")),
     ("Lima", "San Francisco", ["rag"], (100_000, 140_000, "USD", "year")),
     ("BerlinCo", "Berlin", ["rag", "python"], None),
-    ("Pounds", "London", ["rag"], (90_000, 110_000, "GBP", "year")),      # not in the median
+    ("Pounds", "London", ["rag"], (90_000, 110_000, "GBP", "year")),  # not in the median
 ]
 
 
@@ -553,11 +702,22 @@ def salary_db(tmp_path, monkeypatch):
     c = db.connect(path)
     db.migrate(c)
     for days, (company, city, skills, pay) in enumerate(SALARY_JOBS):
-        job_id = add(c, company, "AI Engineer", city, "greenhouse", ts(days), [(s, "required") for s in skills], "mid")
+        job_id = add(
+            c,
+            company,
+            "AI Engineer",
+            city,
+            "greenhouse",
+            ts(days),
+            [(s, "required") for s in skills],
+            "mid",
+        )
         smin, smax, cur, period = pay or (None, None, None, None)
-        c.execute("INSERT INTO job_facts (job_id, facts_version, model, read_at, salary_min, salary_max,"
-                  " salary_currency, salary_period) VALUES (?, 'f1-test', 'm', ?, ?, ?, ?, ?)",
-                  (job_id, NOW, smin, smax, cur, period))
+        c.execute(
+            "INSERT INTO job_facts (job_id, facts_version, model, read_at, salary_min, salary_max,"
+            " salary_currency, salary_period) VALUES (?, 'f1-test', 'm', ?, ?, ?, ?, ?)",
+            (job_id, NOW, smin, smax, cur, period),
+        )
     # Every job is still being advertised today: open, whatever day it was first seen.
     c.execute("UPDATE job SET last_seen=?", (ts(0),))
     c.execute("UPDATE job_source SET last_seen=?", (ts(0),))
@@ -574,9 +734,22 @@ def salary_server(salary_db):
 
 def test_search_jobs_sorts_by_salary_highest_first_and_no_pay_last(salary_server):
     r = search(salary_server, city=["San Francisco"], sort="salary")
-    assert [j["company"] for j in r["jobs"]] == \
-        ["Anthropic", "Scale", "DoorDash", "Chime", "Steady", "Lima", "Hourly", "Quiet"]
-    assert r["jobs"][0]["salary"] == {"min": 280_000, "max": 320_000, "currency": "USD", "period": "year"}
+    assert [j["company"] for j in r["jobs"]] == [
+        "Anthropic",
+        "Scale",
+        "DoorDash",
+        "Chime",
+        "Steady",
+        "Lima",
+        "Hourly",
+        "Quiet",
+    ]
+    assert r["jobs"][0]["salary"] == {
+        "min": 280_000,
+        "max": 320_000,
+        "currency": "USD",
+        "period": "year",
+    }
     assert r["jobs"][-1]["salary"] is None
 
 
@@ -594,7 +767,11 @@ def test_min_salary_keeps_jobs_whose_max_reaches_it(salary_server):
 
 
 def test_search_jobs_salary_sort_matches_the_dashboard_job_list(salary_db, salary_server):
-    api = TestClient(create_app(salary_db, TAX)).get("/api/jobs", params={"sort": "salary", "window": "all"}).json()
+    api = (
+        TestClient(create_app(salary_db, TAX))
+        .get("/api/jobs", params={"sort": "salary", "window": "all"})
+        .json()
+    )
     tool = search(salary_server, sort="salary", window="all")
     assert [j["id"] for j in tool["jobs"]] == [j["id"] for j in api["jobs"]]
     assert [j["salary"] for j in tool["jobs"]] == [j["salary"] for j in api["jobs"]]
@@ -629,7 +806,9 @@ def test_related_skills_gives_the_median_salary_of_the_jobs_it_counts(salary_ser
 
 
 def test_salary_descriptions_state_the_real_cutoff_and_what_pay_means(salary_server):
-    docs = {t.name: " ".join(t.description.split()) for t in asyncio.run(salary_server.list_tools())}
+    docs = {
+        t.name: " ".join(t.description.split()) for t in asyncio.run(salary_server.list_tools())
+    }
     assert f"null when salary_n is below {q.MIN_SALARY_JOBS}," in docs["skill_demand"]
     assert f"null when salary_n is below {q.MIN_SALARY_JOBS}." in docs["related_skills"]
     for name in ("search_jobs", "get_job", "skill_demand"):
@@ -667,33 +846,60 @@ def test_rising_skills_lists_risers_and_fallers(rising_server):
     r = rising(rising_server, city=["Berlin"], family=["ai-engineer"])
     assert (r["status"], r["reason"], r["window_days"]) == ("ok", None, q.RISING_DAYS)
     assert r["current"]["open_jobs"] == r["previous"]["open_jobs"] == 30
-    assert r["risers"] == [{"skill_id": "agents", "current_count": 8, "previous_count": 0,
-                            "current_share": 26.7, "previous_share": 0.0, "change": 26.7}]
+    assert r["risers"] == [
+        {
+            "skill_id": "agents",
+            "current_count": 8,
+            "previous_count": 0,
+            "current_share": 26.7,
+            "previous_share": 0.0,
+            "change": 26.7,
+        }
+    ]
     assert [s["skill_id"] for s in r["fallers"]] == ["docker"]
 
 
-@pytest.mark.parametrize("args, params", [
-    ({}, {}),
-    ({"city": ["Berlin"], "family": ["ai-engineer"]}, {"city": "Berlin", "family": "ai-engineer"}),
-    ({"city": ["Berlin"], "requirement": "all"}, {"city": "Berlin", "requirement": "all"}),
-    ({"city": ["San Francisco"]}, {"city": "San Francisco"}),             # no jobs there: few_jobs
-    ({"city": ["Berlin", "Munich"]}, {"city": ["Berlin", "Munich"]}),     # Munich too new: new_city
-])
+@pytest.mark.parametrize(
+    "args, params",
+    [
+        ({}, {}),
+        (
+            {"city": ["Berlin"], "family": ["ai-engineer"]},
+            {"city": "Berlin", "family": "ai-engineer"},
+        ),
+        ({"city": ["Berlin"], "requirement": "all"}, {"city": "Berlin", "requirement": "all"}),
+        ({"city": ["San Francisco"]}, {"city": "San Francisco"}),  # no jobs there: few_jobs
+        (
+            {"city": ["Berlin", "Munich"]},
+            {"city": ["Berlin", "Munich"]},
+        ),  # Munich too new: new_city
+    ],
+)
 def test_rising_skills_matches_the_dashboard_rising_panel(rising_db, rising_server, args, params):
     """Same filters -> the same answer as /api/skills/rising, less the display names it adds."""
-    api = TestClient(create_app(rising_db, rs.TAX, skill_added=rs.ADDED)).get("/api/skills/rising", params=params).json()
+    api = (
+        TestClient(create_app(rising_db, rs.TAX, skill_added=rs.ADDED))
+        .get("/api/skills/rising", params=params)
+        .json()
+    )
     for row in api["risers"] + api["fallers"]:
         row.pop("display")
     assert rising(rising_server, **args) == api
 
 
-def test_rising_skills_with_no_city_leaves_out_a_new_place_as_the_dashboard_does(rising_db, rising_server, monkeypatch):
+def test_rising_skills_with_no_city_leaves_out_a_new_place_as_the_dashboard_does(
+    rising_db, rising_server, monkeypatch
+):
     """HIR-442: one place launched too recently is left out and named; the rest still answer."""
     monkeypatch.setitem(geo.COLLECTING_SINCE, "San Jose", q._days_ago(rs.NOW, 10)[:10])
     r = rising(rising_server)
     assert r["status"] == "ok" and "Berlin" in r["places"]["included"]
     assert [w["place"] for w in r["places"]["excluded"]] == ["San Jose"]
-    api = TestClient(create_app(rising_db, rs.TAX, skill_added=rs.ADDED)).get("/api/skills/rising").json()
+    api = (
+        TestClient(create_app(rising_db, rs.TAX, skill_added=rs.ADDED))
+        .get("/api/skills/rising")
+        .json()
+    )
     for row in api["risers"] + api["fallers"]:
         row.pop("display")
     assert r == api
@@ -702,16 +908,29 @@ def test_rising_skills_with_no_city_leaves_out_a_new_place_as_the_dashboard_does
 def test_rising_skills_says_when_there_is_not_enough_data_yet(db_path, server):
     """At the test clock Berlin's collection has not begun: not enough data, with the day it will be."""
     r = rising(server, city=["Berlin"])
-    assert (r["status"], r["reason"], r["risers"], r["fallers"]) == ("not_enough_data", "new_city", [], [])
-    assert r["ready_from"] == "2026-12-13"                         # 18 Oct + 2 x 28 days
-    api = TestClient(create_app(db_path, TAX, skill_added={})).get("/api/skills/rising", params={"city": "Berlin"}).json()
+    assert (r["status"], r["reason"], r["risers"], r["fallers"]) == (
+        "not_enough_data",
+        "new_city",
+        [],
+        [],
+    )
+    assert r["ready_from"] == "2026-12-13"  # 18 Oct + 2 x 28 days
+    api = (
+        TestClient(create_app(db_path, TAX, skill_added={}))
+        .get("/api/skills/rising", params={"city": "Berlin"})
+        .json()
+    )
     assert r == api
 
 
 def test_rising_skills_reads_the_api_skill_added_dates_by_default(rising_db):
     """Without injected dates the server reads the recorded ones, as create_app does."""
     tool = mcp_server.build_server(rising_db, rs.TAX, lambda: rs.NOW)
-    api = TestClient(create_app(rising_db, rs.TAX)).get("/api/skills/rising", params={"city": "Berlin"}).json()
+    api = (
+        TestClient(create_app(rising_db, rs.TAX))
+        .get("/api/skills/rising", params={"city": "Berlin"})
+        .json()
+    )
     for row in api["risers"] + api["fallers"]:
         row.pop("display")
     assert rising(tool, city=["Berlin"]) == api
@@ -723,7 +942,7 @@ def test_rising_skills_rejects_what_the_api_rejects(rising_server):
     with pytest.raises(ToolError):
         call(rising_server, "rising_skills", requirement="sometimes")
     with pytest.raises(ToolError):
-        call(rising_server, "rising_skills", city=["Paris"])          # a place we do not offer
+        call(rising_server, "rising_skills", city=["Paris"])  # a place we do not offer
 
 
 def test_rising_skills_offers_only_the_three_filters_it_reads(rising_server):
@@ -732,7 +951,11 @@ def test_rising_skills_offers_only_the_three_filters_it_reads(rising_server):
     tool = next(t for t in asyncio.run(rising_server.list_tools()) if t.name == "rising_skills")
     assert set(tool.input_schema["properties"]) == {"city", "family", "requirement"}
     hints = typing.get_type_hints(rising_server._tool_manager.get_tool("rising_skills").fn)
-    expected = {"city": {*CITIES, REMOTE_EU}, "family": set(q.FAMILIES), "requirement": set(q.REQUIREMENTS)}
+    expected = {
+        "city": {*CITIES, REMOTE_EU},
+        "family": set(q.FAMILIES),
+        "requirement": set(q.REQUIREMENTS),
+    }
     for name, values in expected.items():
         assert _enum(hints[name]) == values, name
     assert tool.annotations.read_only_hint is True
@@ -740,7 +963,9 @@ def test_rising_skills_offers_only_the_three_filters_it_reads(rising_server):
 
 def test_rising_skills_description_states_the_real_thresholds(rising_server):
     """The description names the period length, the row cap and the smallest move in words."""
-    doc = next(t for t in asyncio.run(rising_server.list_tools()) if t.name == "rising_skills").description
+    doc = next(
+        t for t in asyncio.run(rising_server.list_tools()) if t.name == "rising_skills"
+    ).description
     assert f"last {q.RISING_DAYS} days" in doc and f"{q.RISING_DAYS} days before" in doc
     assert f"up to {q.RISING_LIMIT} skills each" in doc
     assert f"at least {q.RISING_MIN_CHANGE:g} point" in doc
@@ -749,7 +974,11 @@ def test_rising_skills_description_states_the_real_thresholds(rising_server):
 def _enum(arg) -> set:
     """The values a tool argument's type allows: Literal, list[Literal], or either | None."""
     out = set()
-    for t in (typing.get_args(arg) if typing.get_origin(arg) in (typing.Union, types.UnionType) else (arg,)):
+    for t in (
+        typing.get_args(arg)
+        if typing.get_origin(arg) in (typing.Union, types.UnionType)
+        else (arg,)
+    ):
         if typing.get_origin(t) is list:
             t = typing.get_args(t)[0]
         if typing.get_origin(t) is typing.Literal:
@@ -762,9 +991,17 @@ def test_search_jobs_accepts_exactly_the_api_values(server):
     tool = asyncio.run(server.list_tools())[0]
     props = tool.input_schema["properties"]
     hints = typing.get_type_hints(server._tool_manager.get_tool("search_jobs").fn)
-    expected = {"city": {*CITIES, REMOTE_EU}, "seniority": set(q.SENIORITIES), "family": set(q.FAMILIES),
-                "requirement": set(q.REQUIREMENTS), "window": set(q.WINDOWS), "german": set(q.GERMAN_FILTERS),
-                "degree": set(q.DEGREE_FILTERS), "production": set(q.PRODUCTION_FILTERS), "sort": set(q.SORTS)}
+    expected = {
+        "city": {*CITIES, REMOTE_EU},
+        "seniority": set(q.SENIORITIES),
+        "family": set(q.FAMILIES),
+        "requirement": set(q.REQUIREMENTS),
+        "window": set(q.WINDOWS),
+        "german": set(q.GERMAN_FILTERS),
+        "degree": set(q.DEGREE_FILTERS),
+        "production": set(q.PRODUCTION_FILTERS),
+        "sort": set(q.SORTS),
+    }
     for name, values in expected.items():
         assert _enum(hints[name]) == values, name
         assert name in props, name
@@ -778,15 +1015,53 @@ def test_search_jobs_accepts_exactly_the_api_values(server):
 # these check the tool around them: which jobs it ranks, the order, and what it returns.
 
 MATCH_JOBS = [  # company, title, city, when, skills, seniority
-    ("Alpha", "AI Engineer", "Berlin", ts(1), [("python", "required"), ("rag", "required"),
-                                               ("llms", "required"), ("docker", "required")], "mid"),
-    ("German", "AI Engineer", "Berlin", ts(2), [("python", "required"), ("rag", "required")], "mid"),
-    ("Senior", "Senior AI Engineer", "Berlin", ts(3), [("python", "required"), ("rag", "required"),
-                                                      ("aws", "required"), ("docker", "required")], None),
-    ("Nice", "AI Engineer", "Berlin", ts(4), [("python", "required"), ("rag", "required"), ("llms", "nice_to_have")], None),
+    (
+        "Alpha",
+        "AI Engineer",
+        "Berlin",
+        ts(1),
+        [("python", "required"), ("rag", "required"), ("llms", "required"), ("docker", "required")],
+        "mid",
+    ),
+    (
+        "German",
+        "AI Engineer",
+        "Berlin",
+        ts(2),
+        [("python", "required"), ("rag", "required")],
+        "mid",
+    ),
+    (
+        "Senior",
+        "Senior AI Engineer",
+        "Berlin",
+        ts(3),
+        [("python", "required"), ("rag", "required"), ("aws", "required"), ("docker", "required")],
+        None,
+    ),
+    (
+        "Nice",
+        "AI Engineer",
+        "Berlin",
+        ts(4),
+        [("python", "required"), ("rag", "required"), ("llms", "nice_to_have")],
+        None,
+    ),
     ("Plain", "AI Engineer", "Berlin", ts(5), [("python", "required"), ("rag", "required")], None),
-    ("Munich", "ML Engineer", "Munich", ts(6), [("python", "required"), ("aws", "required"), ("docker", "required"),
-                                                 ("rust-lang", "required"), ("rag", "required")], None),
+    (
+        "Munich",
+        "ML Engineer",
+        "Munich",
+        ts(6),
+        [
+            ("python", "required"),
+            ("aws", "required"),
+            ("docker", "required"),
+            ("rust-lang", "required"),
+            ("rag", "required"),
+        ],
+        None,
+    ),
     ("Unknown", "AI Engineer", "Berlin", ts(7), [("python", "nice_to_have")], None),
     ("Stale", "AI Engineer", "Berlin", ts(31), [("python", "required"), ("rag", "required")], None),
 ]
@@ -800,7 +1075,9 @@ def match_db(tmp_path, monkeypatch):
     db.migrate(c)
     for company, title, city, when, skills, seniority in MATCH_JOBS:
         add(c, company, title, city, "greenhouse", when, skills, seniority)
-    c.execute("UPDATE job SET german='required', german_basis='stated', german_signal='Deutsch' WHERE company='German'")
+    c.execute(
+        "UPDATE job SET german='required', german_basis='stated', german_signal='Deutsch' WHERE company='German'"
+    )
     # Every job is still being advertised today, so the 30-day rule, not the open window,
     # is what leaves Stale out.
     c.execute("UPDATE job SET last_seen=?", (ts(0),))
@@ -836,8 +1113,13 @@ def test_match_profile_ranks_best_fit_first_and_gated_jobs_last(match_server):
     alpha = r["jobs"][0]
     assert (alpha["covered"], alpha["total"], alpha["score"]) == (3, 4, 0.75)
     assert alpha["missing_required"] == ["docker"] and alpha["gated_by"] == []
-    assert alpha["rank_score"] == pytest.approx(0.3006, abs=1e-4) and alpha["few_skills_listed"] is False
-    assert alpha["places"] == ["Berlin"] and alpha["first_seen"] == ts(1)[:10] and alpha["url"] is None
+    assert (
+        alpha["rank_score"] == pytest.approx(0.3006, abs=1e-4)
+        and alpha["few_skills_listed"] is False
+    )
+    assert (
+        alpha["places"] == ["Berlin"] and alpha["first_seen"] == ts(1)[:10] and alpha["url"] is None
+    )
     by = {j["company"]: j for j in r["jobs"]}
     assert by["Plain"]["few_skills_listed"] is True and by["Plain"]["score"] == 1
     assert by["Unknown"]["score"] is None and by["Unknown"]["total"] == 0
@@ -846,7 +1128,7 @@ def test_match_profile_ranks_best_fit_first_and_gated_jobs_last(match_server):
 
 def test_match_profile_profile_fields_lift_the_gates(match_server):
     r = match(match_server, skills=["python", "rag", "llms"], german=True)
-    assert all(j["gated_by"] == [] for j in r["jobs"])     # no level given: no seniority gate
+    assert all(j["gated_by"] == [] for j in r["jobs"])  # no level given: no seniority gate
     assert companies_of(r)[:3] == ["Alpha", "Nice", "German"]
 
 
@@ -877,12 +1159,24 @@ def test_match_profile_order_matches_the_dashboard_best_fit(match_db, match_serv
     web/src/profile.js. app/fit.py gives profile.js's answers (tests/test_fit_cases.py), so
     running it over /api/jobs is the dashboard's ranking."""
     from app import fit
+
     for city in ([], ["Berlin"], ["Munich"]):
-        api = TestClient(create_app(match_db, TAX)).get(
-            "/api/jobs", params={"city": city, "sort": "newest", "limit": 200}).json()
-        profile = {"skills": ["python", "rag", "llms"], "seniority": "mid", "german": False,
-                   "production": False, "degree": ""}
-        dashboard = [j["id"] for j in fit.rank_jobs(profile, fit.seen_lately(fit.recent_jobs(api["jobs"], NOW), NOW))]
+        api = (
+            TestClient(create_app(match_db, TAX))
+            .get("/api/jobs", params={"city": city, "sort": "newest", "limit": 200})
+            .json()
+        )
+        profile = {
+            "skills": ["python", "rag", "llms"],
+            "seniority": "mid",
+            "german": False,
+            "production": False,
+            "degree": "",
+        }
+        dashboard = [
+            j["id"]
+            for j in fit.rank_jobs(profile, fit.seen_lately(fit.recent_jobs(api["jobs"], NOW), NOW))
+        ]
         assert [j["id"] for j in match(match_server, **MID, city=city or None)["jobs"]] == dashboard
 
 
@@ -890,8 +1184,24 @@ def test_match_profile_leaves_out_an_open_job_not_seen_for_over_a_week(match_db,
     """HIR-569: a hand-added or search-only job stays open 30 days after we last saw it,
     but match_profile leaves it out once it is unseen for more than 7 days."""
     c = db.connect(match_db)
-    unseen_8 = add(c, "Unseen8", "AI Engineer", "Berlin", "paste", ts(10), [("python", "required"), ("rag", "required")])
-    unseen_6 = add(c, "Unseen6", "AI Engineer", "Berlin", "paste", ts(10), [("python", "required"), ("rag", "required")])
+    unseen_8 = add(
+        c,
+        "Unseen8",
+        "AI Engineer",
+        "Berlin",
+        "paste",
+        ts(10),
+        [("python", "required"), ("rag", "required")],
+    )
+    unseen_6 = add(
+        c,
+        "Unseen6",
+        "AI Engineer",
+        "Berlin",
+        "paste",
+        ts(10),
+        [("python", "required"), ("rag", "required")],
+    )
     for job_id, days in ((unseen_8, 8), (unseen_6, 6)):
         c.execute("UPDATE job SET last_seen=? WHERE id=?", (ts(days), job_id))
         c.execute("UPDATE job_source SET last_seen=? WHERE job_id=?", (ts(days), job_id))
@@ -900,26 +1210,37 @@ def test_match_profile_leaves_out_an_open_job_not_seen_for_over_a_week(match_db,
     ranked = companies_of(match(match_server, **MID, limit=50))
     assert "Unseen6" in ranked and "Unseen8" not in ranked
     # Still open: nothing is closed by this, only left out of the ranking.
-    listed = {j["company"]: j["status"] for j in search(match_server, window="open", limit=50)["jobs"]}
+    listed = {
+        j["company"]: j["status"] for j in search(match_server, window="open", limit=50)["jobs"]
+    }
     assert listed["Unseen8"] == listed["Unseen6"] == "open"
 
 
 def test_match_profile_rejects_bad_input(match_server):
-    for bad in ({"skills": []}, {"skills": ["telepathy"]}, {"skills": ["python"], "since": "yesterday"},
-                {"skills": ["python"], "limit": 0}, {"skills": ["python"], "limit": 51},
-                {"skills": ["python"], "degree": "diploma"}, {"skills": ["python"], "seniority": "lead"},
-                {"skills": ["python"], "city": ["Paris"]}):
+    for bad in (
+        {"skills": []},
+        {"skills": ["telepathy"]},
+        {"skills": ["python"], "since": "yesterday"},
+        {"skills": ["python"], "limit": 0},
+        {"skills": ["python"], "limit": 51},
+        {"skills": ["python"], "degree": "diploma"},
+        {"skills": ["python"], "seniority": "lead"},
+        {"skills": ["python"], "city": ["Paris"]},
+    ):
         with pytest.raises(ToolError):
             call(match_server, "match_profile", **bad)
 
 
 def test_match_profile_offers_the_dashboard_profile_values(match_server):
     from app import fit
+
     hints = typing.get_type_hints(match_server._tool_manager.get_tool("match_profile").fn)
     assert _enum(hints["seniority"]) == set(q.SENIORITIES)
     # The profile's degrees, with "none" for the dashboard's empty string.
     assert _enum(hints["degree"]) == {"none", *(d for d in fit.DEGREE_RANK if d)}
-    assert _enum(hints["city"]) == {*CITIES, REMOTE_EU} and _enum(hints["family"]) == set(q.FAMILIES)
+    assert _enum(hints["city"]) == {*CITIES, REMOTE_EU} and _enum(hints["family"]) == set(
+        q.FAMILIES
+    )
     tool = next(t for t in asyncio.run(match_server.list_tools()) if t.name == "match_profile")
     assert tool.annotations.read_only_hint is True
     for gate in fit.GATES:
@@ -931,11 +1252,19 @@ def test_match_profile_offers_the_dashboard_profile_values(match_server):
 # Ingest stores a posting first and the model reads it later; in between it has no skills
 # and no requirements, which must never look like a read posting that asks for nothing.
 
+
 def add_unread(path, company="Fresh", city="Berlin", when=None) -> int:
     """A posting ingest stored and the model has not read: a job with no reading at all."""
     c = db.connect(path)
-    p = Posting("greenhouse", f"greenhouse-{company}", "", company, "AI Engineer", city,
-                f"{company} AI Engineer. Fließend Deutsch, production experience, python, rag." * 20)
+    p = Posting(
+        "greenhouse",
+        f"greenhouse-{company}",
+        "",
+        company,
+        "AI Engineer",
+        city,
+        f"{company} AI Engineer. Fließend Deutsch, production experience, python, rag." * 20,
+    )
     job_id = ingest_one(c, p, when or ts(0), require_city=False, trust_title=True).job_id
     c.commit()
     c.close()
@@ -982,6 +1311,7 @@ def test_every_tool_that_returns_jobs_says_what_happens_to_a_posting_not_read_ye
 
 # --- the database is read-only to the tools (HIR-501) ----------------------------------
 
+
 def test_the_tools_connection_refuses_a_write(db_path):
     with mcp_server.open_db(db_path) as c:
         before = c.execute("SELECT count(*) FROM job").fetchone()[0]
@@ -1018,7 +1348,16 @@ def test_a_tool_reads_rows_a_second_writing_connection_has_just_written(db_path,
     try:
         assert writer.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
         before = {j["company"] for j in search(server, city=["Berlin"])["jobs"]}
-        add(writer, "Writer", "AI Engineer", "Berlin", "greenhouse", ts(1), [("python", "required")], "mid")
+        add(
+            writer,
+            "Writer",
+            "AI Engineer",
+            "Berlin",
+            "greenhouse",
+            ts(1),
+            [("python", "required")],
+            "mid",
+        )
         after = {j["company"] for j in search(server, city=["Berlin"])["jobs"]}
         assert after == before | {"Writer"}
     finally:
@@ -1027,11 +1366,16 @@ def test_a_tool_reads_rows_a_second_writing_connection_has_just_written(db_path,
 
 # --- the skill list (a resource)-----------------------------------------------------
 
+
 def test_the_skill_list_is_a_resource_with_every_skill(server):
     """One resource, read without arguments: every skill with its id, name, spellings and
     parents, and nothing else (no `reviewed`, which is our own bookkeeping)."""
     (res,) = asyncio.run(server.list_resources())
-    assert (str(res.uri), res.name, res.mime_type) == (mcp_server.SKILLS_URI, "skills", "application/json")
+    assert (str(res.uri), res.name, res.mime_type) == (
+        mcp_server.SKILLS_URI,
+        "skills",
+        "application/json",
+    )
     for tool in ("search_jobs", "skill_demand", "related_skills", "parents"):
         assert tool in res.description, tool
     (content,) = asyncio.run(server.read_resource(mcp_server.SKILLS_URI))
@@ -1040,7 +1384,12 @@ def test_the_skill_list_is_a_resource_with_every_skill(server):
     assert [s["id"] for s in body["skills"]] == sorted(TAX.skills)
     for s in body["skills"]:
         t = TAX.skills[s["id"]]
-        assert s == {"id": t.id, "display": t.display, "aliases": list(t.aliases), "parents": list(t.parents)}
+        assert s == {
+            "id": t.id,
+            "display": t.display,
+            "aliases": list(t.aliases),
+            "parents": list(t.parents),
+        }
 
 
 def test_the_skill_list_matches_the_dashboard_taxonomy(db_path, server):
@@ -1058,6 +1407,7 @@ def test_no_skill_tree_tool(server):
 
 # --- the server over HTTP ------------------------------------------------------------
 
+
 def test_an_mcp_client_calls_search_jobs_over_http(db_path):
     """End to end: a real MCP client, over Streamable HTTP, through the whole FastAPI app
     (route, rate limit, lifespan), with no network."""
@@ -1065,18 +1415,30 @@ def test_an_mcp_client_calls_search_jobs_over_http(db_path):
 
     async def run():
         async with app.router.lifespan_context(app):
-            http = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://hiring-radar.test")
+            http = httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app), base_url="http://hiring-radar.test"
+            )
             url = "http://hiring-radar.test/mcp"
             async with http, Client(streamable_http_client(url, http_client=http)) as client:
                 names = [t.name for t in (await client.list_tools()).tools]
-                result = await client.call_tool("search_jobs", {"skills": ["rag"], "city": ["Berlin"],
-                                                                 "family": ["ai-engineer"]})
+                result = await client.call_tool(
+                    "search_jobs",
+                    {"skills": ["rag"], "city": ["Berlin"], "family": ["ai-engineer"]},
+                )
                 resources = [str(r.uri) for r in (await client.list_resources()).resources]
                 skills = await client.read_resource(mcp_server.SKILLS_URI)
                 return names, result, resources, skills
 
     names, result, resources, skills = asyncio.run(run())
-    assert names == ["search_jobs", "search_postings", "get_job", "skill_demand", "related_skills", "rising_skills", "match_profile"]
+    assert names == [
+        "search_jobs",
+        "search_postings",
+        "get_job",
+        "skill_demand",
+        "related_skills",
+        "rising_skills",
+        "match_profile",
+    ]
     assert not result.is_error
     assert [j["company"] for j in result.structured_content["jobs"]] == ["Acme"]
     assert resources == [mcp_server.SKILLS_URI]
@@ -1093,22 +1455,30 @@ def test_an_older_mcp_client_keeps_one_connection_through_the_rate_limit(db_path
 
     async def run():
         async with app.router.lifespan_context(app):
-            http = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://hiring-radar.test")
+            http = httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app), base_url="http://hiring-radar.test"
+            )
             url = "http://hiring-radar.test/mcp"
-            async with http, Client(streamable_http_client(url, http_client=http), mode="legacy") as client:
+            async with (
+                http,
+                Client(streamable_http_client(url, http_client=http), mode="legacy") as client,
+            ):
                 await client.list_tools()
-                return await client.call_tool("search_jobs", {"skills": ["rag"], "city": ["Berlin"]})
+                return await client.call_tool(
+                    "search_jobs", {"skills": ["rag"], "city": ["Berlin"]}
+                )
 
     result = asyncio.run(run())
     assert not result.is_error
     limit = route.app
-    (tokens, _), = limit.sessions.buckets.values()       # one connection, however many requests
-    assert tokens <= mcp_server.BURST - 4                # initialize, initialized, list_tools, call_tool
+    ((tokens, _),) = limit.sessions.buckets.values()  # one connection, however many requests
+    assert tokens <= mcp_server.BURST - 4  # initialize, initialized, list_tools, call_tool
     assert len(limit.new_sessions.buckets) == 1
 
 
 # The rate limit (HIR-444): per connection (MCP session), with a ceiling per address and a
 # cap on new connections per address.
+
 
 def limiter(**numbers):
     """A RateLimit over an app that answers 200, a clock to move by hand, and `hit(ip, session,
@@ -1116,12 +1486,24 @@ def limiter(**numbers):
     t = [0.0]
 
     async def app(scope, receive, send):
-        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/plain")]})
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"content-type", b"text/plain")],
+            }
+        )
         await send({"type": "http.response.body", "body": b""})
 
     limit = mcp_server.RateLimit(app, clock=lambda: t[0], **numbers)
 
-    def hit(ip, session=None, version=None, method="POST", body=b'{"jsonrpc": "2.0", "id": 7, "method": "ping"}'):
+    def hit(
+        ip,
+        session=None,
+        version=None,
+        method="POST",
+        body=b'{"jsonrpc": "2.0", "id": 7, "method": "ping"}',
+    ):
         sent = []
 
         async def send(m):
@@ -1132,7 +1514,13 @@ def limiter(**numbers):
 
         headers = [(b"mcp-session-id", session.encode())] if session else []
         headers += [(b"mcp-protocol-version", version.encode())] if version else []
-        asyncio.run(limit({"type": "http", "method": method, "client": (ip, 1), "headers": headers}, receive, send))
+        asyncio.run(
+            limit(
+                {"type": "http", "method": method, "client": (ip, 1), "headers": headers},
+                receive,
+                send,
+            )
+        )
         hit.body = b"".join(m.get("body", b"") for m in sent[1:])
         return sent[0]["status"], {k.decode(): v.decode() for k, v in sent[0]["headers"]}
 
@@ -1150,13 +1538,13 @@ def test_rate_limit_gives_each_connection_from_one_address_its_own_bucket():
     """Two users of one assistant arrive from the same address: one running out of
     requests does not slow the other."""
     _, t, hit = limiter(burst=3, rate=1.0)
-    a, b = connect(hit), connect(hit)                    # opening a connection takes one of its 3
+    a, b = connect(hit), connect(hit)  # opening a connection takes one of its 3
     assert a != b
     assert [hit("1.1.1.1", a)[0] for _ in range(3)] == [200, 200, 429]
     assert [hit("1.1.1.1", b)[0] for _ in range(2)] == [200, 200]
     status, headers = hit("1.1.1.1", a)
     assert status == 429 and headers["retry-after"] == "1"
-    t[0] += 1.0                                          # one second refills one request
+    t[0] += 1.0  # one second refills one request
     assert hit("1.1.1.1", a)[0] == 200
 
 
@@ -1177,12 +1565,12 @@ def test_rate_limit_hands_a_session_id_to_a_request_without_one_only():
 
 def test_rate_limit_ceiling_per_address_answers_429_whatever_the_connection():
     _, t, hit = limiter(ip_burst=4, ip_rate=1.0)
-    a, b = connect(hit), connect(hit)                    # 2 of the address's 4
+    a, b = connect(hit), connect(hit)  # 2 of the address's 4
     assert [hit("1.1.1.1", a)[0], hit("1.1.1.1", b)[0]] == [200, 200]
     status, headers = hit("1.1.1.1", a)
     assert status == 429 and headers["retry-after"] == "1"
-    assert hit("1.1.1.1")[0] == 429                      # and no new connection either
-    assert hit("2.2.2.2", a)[0] == 200                   # another address has its own ceiling
+    assert hit("1.1.1.1")[0] == 429  # and no new connection either
+    assert hit("2.2.2.2", a)[0] == 200  # another address has its own ceiling
     t[0] += 1.0
     assert hit("1.1.1.1", b)[0] == 200
 
@@ -1194,8 +1582,8 @@ def test_rate_limit_caps_new_connections_per_address():
     connect(hit)
     status, headers = hit("1.1.1.1")
     assert status == 429 and headers["retry-after"] == "1" and "mcp-session-id" not in headers
-    assert hit("1.1.1.1", a)[0] == 200                   # a connection already open carries on
-    assert hit("2.2.2.2")[0] == 200                      # another address opens its own
+    assert hit("1.1.1.1", a)[0] == 200  # a connection already open carries on
+    assert hit("2.2.2.2")[0] == 200  # another address opens its own
     t[0] += 1.0
     assert hit("1.1.1.1")[0] == 200
 
@@ -1207,7 +1595,7 @@ def test_rate_limit_counts_an_unknown_session_id_as_a_new_connection():
     old = "0123456789abcdef0123456789abcdef"
     status, headers = hit("1.1.1.1", old)
     assert status == 200 and "mcp-session-id" not in headers and old in limit.sessions
-    assert [hit("1.1.1.1", old)[0] for _ in range(2)] == [200, 429]      # its own bucket from here on
+    assert [hit("1.1.1.1", old)[0] for _ in range(2)] == [200, 429]  # its own bucket from here on
     status, headers = hit("1.1.1.1", "x" * 5000)
     assert status == 200 and "x" * 5000 not in limit.sessions
     assert mcp_server._SESSION_ID.fullmatch(headers["mcp-session-id"])
@@ -1241,6 +1629,7 @@ def test_rate_limit_answers_405_to_a_listening_stream():
 # The refusal (HIR-218): a JSON-RPC error the client hands its model, saying which limit,
 # its numbers and how long to wait.
 
+
 def refusal(hit, *args, **kwargs):
     status, headers = hit(*args, **kwargs)
     assert status == 429 and headers["content-type"] == "application/json"
@@ -1251,14 +1640,16 @@ def test_refusal_over_a_connections_allowance_says_which_limit_and_how_long_to_w
     _, t, hit = limiter(burst=2, rate=0.5)
     a = connect(hit)
     hit("1.1.1.1", a)
-    t[0] += 0.5                                          # a quarter of a request back: 1.5 s to wait
+    t[0] += 0.5  # a quarter of a request back: 1.5 s to wait
     headers, msg = refusal(hit, "1.1.1.1", a)
     assert headers["retry-after"] == "2"
-    assert msg["jsonrpc"] == "2.0" and msg["id"] == 7    # the refused request's own id
+    assert msg["jsonrpc"] == "2.0" and msg["id"] == 7  # the refused request's own id
     assert msg["error"]["code"] == mcp_server.RATE_LIMITED
     assert msg["error"]["data"] == {"retry_after": 2, "limit": "connection"}
-    assert msg["error"]["message"] == ("Hiring Radar's request limit for this connection is used up: up to 2 "
-                                       "requests at once, then about 30 a minute. Try again in 2 seconds.")
+    assert msg["error"]["message"] == (
+        "Hiring Radar's request limit for this connection is used up: up to 2 "
+        "requests at once, then about 30 a minute. Try again in 2 seconds."
+    )
 
 
 def test_refusal_names_the_address_ceiling_and_says_it_is_shared():
@@ -1266,11 +1657,18 @@ def test_refusal_names_the_address_ceiling_and_says_it_is_shared():
     a = connect(hit)
     hit("1.1.1.1", a)
     headers, msg = refusal(hit, "1.1.1.1", a)
-    assert headers["retry-after"] == "1" and msg["error"]["data"] == {"retry_after": 1, "limit": "address"}
-    assert "network address is used up: up to 2 requests at once, then about 60 a minute, shared by everyone" \
+    assert headers["retry-after"] == "1" and msg["error"]["data"] == {
+        "retry_after": 1,
+        "limit": "address",
+    }
+    assert (
+        "network address is used up: up to 2 requests at once, then about 60 a minute, shared by everyone"
         in msg["error"]["message"]
+    )
     assert msg["error"]["message"].endswith("Try again in 1 second.")
-    _, msg = refusal(hit, "1.1.1.1", version="2026-07-28")   # the protocol with no connections meets it too
+    _, msg = refusal(
+        hit, "1.1.1.1", version="2026-07-28"
+    )  # the protocol with no connections meets it too
     assert msg["error"]["data"]["limit"] == "address"
 
 
@@ -1283,10 +1681,17 @@ def test_refusal_of_a_new_connection_says_to_keep_the_open_one():
     assert "Keep using the connection already open" in msg["error"]["message"]
 
 
-@pytest.mark.parametrize("body", [b"not json", b'[{"jsonrpc": "2.0", "id": 1, "method": "ping"}]',
-                                  b'{"jsonrpc": "2.0", "id": true}', b'{"jsonrpc": "2.0", "method": "x"}',
-                                  b'{"id": 1, "pad": "' + b"x" * 70_000 + b'"}'],
-                         ids=["not-json", "batch", "bool-id", "notification", "too-large"])
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"not json",
+        b'[{"jsonrpc": "2.0", "id": 1, "method": "ping"}]',
+        b'{"jsonrpc": "2.0", "id": true}',
+        b'{"jsonrpc": "2.0", "method": "x"}',
+        b'{"id": 1, "pad": "' + b"x" * 70_000 + b'"}',
+    ],
+    ids=["not-json", "batch", "bool-id", "notification", "too-large"],
+)
 def test_refusal_answers_a_null_id_when_the_request_has_no_usable_one(body):
     """A batch, a body that is not JSON, a notification or a body too large to read: id null,
     which JSON-RPC allows when the id cannot be read."""
@@ -1301,17 +1706,22 @@ def test_a_real_mcp_client_over_its_limit_gets_the_message_not_a_server_error(db
     the limit fails with our sentence, which is what the person's assistant reads."""
     app = create_app(db_path, TAX)
     (route,) = [r for r in app.router.routes if getattr(r, "path", None) == "/mcp"]
-    route.app.sessions.burst = 4                         # initialize, initialized, tools/list, one tool call
+    route.app.sessions.burst = 4  # initialize, initialized, tools/list, one tool call
 
     async def run():
         async with app.router.lifespan_context(app):
-            http = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://hiring-radar.test")
+            http = httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app), base_url="http://hiring-radar.test"
+            )
             url = "http://hiring-radar.test/mcp"
-            async with http, Client(streamable_http_client(url, http_client=http), mode="legacy") as client:
+            async with (
+                http,
+                Client(streamable_http_client(url, http_client=http), mode="legacy") as client,
+            ):
                 first = await client.call_tool("search_jobs", {"city": ["Berlin"]})
                 try:
                     await client.call_tool("search_jobs", {"city": ["Berlin"]})
-                except Exception as e:                   # noqa: BLE001 - whatever the library raises
+                except Exception as e:  # noqa: BLE001 - whatever the library raises
                     return first, e
                 return first, None
 
@@ -1329,11 +1739,23 @@ def test_the_app_serves_mcp_behind_the_rate_limit(db_path):
     (route,) = [r for r in app.router.routes if getattr(r, "path", None) == "/mcp"]
     assert isinstance(route.app, mcp_server.RateLimit)
     route.app.sessions.burst = 2
-    initialize = {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
-        "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}}
+    initialize = {
+        "jsonrpc": "2.0",
+        "id": 0,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        },
+    }
     ping = {"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {}}
-    headers = {"accept": "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18"}
+    headers = {
+        "accept": "application/json, text/event-stream",
+        "mcp-protocol-version": "2025-06-18",
+    }
     with TestClient(app) as c:
+
         def connect_and_ping():
             hello = c.post("/mcp", json=initialize, headers=headers)
             assert hello.status_code == 200 and hello.json()["result"]["serverInfo"]
@@ -1341,5 +1763,9 @@ def test_the_app_serves_mcp_behind_the_rate_limit(db_path):
             return [c.post("/mcp", json=ping, headers=mine) for _ in range(2)]
 
         first, second = connect_and_ping()
-        assert first.status_code == 200 and second.status_code == 429 and second.headers["retry-after"] == "1"
+        assert (
+            first.status_code == 200
+            and second.status_code == 429
+            and second.headers["retry-after"] == "1"
+        )
         assert connect_and_ping()[0].status_code == 200

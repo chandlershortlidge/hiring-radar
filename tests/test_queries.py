@@ -16,14 +16,27 @@ def ts(days_ago: int) -> str:
 
 
 def add(conn, company, title, city, source, when, skills, seniority=None, sid=None, proposed=()):
-    p = Posting(source, sid or (f"{source}-{company}-{title}" if source in q.FEED_SOURCES else ""), "", company, title, city,
-                f"{company} {title} wants " + ", ".join(s for s, _ in skills)
-                + f" {company} {title} posting body." * 20)  # past MIN_TEXT_CHARS: a full posting
+    p = Posting(
+        source,
+        sid or (f"{source}-{company}-{title}" if source in q.FEED_SOURCES else ""),
+        "",
+        company,
+        title,
+        city,
+        f"{company} {title} wants "
+        + ", ".join(s for s, _ in skills)
+        + f" {company} {title} posting body." * 20,
+    )  # past MIN_TEXT_CHARS: a full posting
     job_id = ingest_one(conn, p, when, require_city=False, trust_title=True).job_id
-    ex = Extraction(seniority=Seniority(seniority, "stated", seniority) if seniority else Seniority(None, None, None),
-                    mentions=[Mention(s, r, s) for s, r in skills],
-                    proposed=[Proposed(l, "required", l) for l in proposed],
-                    extractor_version="t", taxonomy_version=3)
+    ex = Extraction(
+        seniority=Seniority(seniority, "stated", seniority)
+        if seniority
+        else Seniority(None, None, None),
+        mentions=[Mention(s, r, s) for s, r in skills],
+        proposed=[Proposed(l, "required", l) for l in proposed],
+        extractor_version="t",
+        taxonomy_version=3,
+    )
     store_extraction(conn, job_id, ex)
     return job_id
 
@@ -33,15 +46,62 @@ def conn(tmp_path):
     c = db.connect(tmp_path / "t.db")
     db.migrate(c)
     # Berlin, feed, open: python+rag required, aws nice
-    add(c, "Acme", "AI Engineer", "Berlin", "arbeitnow", ts(1), [("python", "required"), ("rag", "required"), ("aws", "nice_to_have")], "mid")
+    add(
+        c,
+        "Acme",
+        "AI Engineer",
+        "Berlin",
+        "arbeitnow",
+        ts(1),
+        [("python", "required"), ("rag", "required"), ("aws", "nice_to_have")],
+        "mid",
+    )
     # Berlin, feed, closed (last seen 10 days ago)
-    add(c, "Beta", "ML Engineer", "Berlin", "arbeitnow", ts(10), [("python", "required"), ("docker", "required")], "senior")
+    add(
+        c,
+        "Beta",
+        "ML Engineer",
+        "Berlin",
+        "arbeitnow",
+        ts(10),
+        [("python", "required"), ("docker", "required")],
+        "senior",
+    )
     # SF, feed, open
-    add(c, "Gamma", "AI Engineer", "San Francisco", "greenhouse", ts(0), [("python", "required"), ("aws", "required")], "junior")
+    add(
+        c,
+        "Gamma",
+        "AI Engineer",
+        "San Francisco",
+        "greenhouse",
+        ts(0),
+        [("python", "required"), ("aws", "required")],
+        "junior",
+    )
     # Berlin, manual (screenshot) 20 days ago: still open under the 30-day rule
-    add(c, "Delta", "Junior AI Engineer", "Berlin", "screenshot", ts(20), [("rag", "required")], "junior", proposed=["Rust", "DSPy"])
+    add(
+        c,
+        "Delta",
+        "Junior AI Engineer",
+        "Berlin",
+        "screenshot",
+        ts(20),
+        [("rag", "required")],
+        "junior",
+        proposed=["Rust", "DSPy"],
+    )
     # Berlin, manual 70 days ago: closed
-    add(c, "Epsilon", "AI Engineer", "Berlin", "paste", ts(70), [("python", "required")], None, proposed=["rust"])
+    add(
+        c,
+        "Epsilon",
+        "AI Engineer",
+        "Berlin",
+        "paste",
+        ts(70),
+        [("python", "required")],
+        None,
+        proposed=["rust"],
+    )
     return c
 
 
@@ -59,8 +119,10 @@ def test_search_sources_use_the_manual_rule_and_never_keep_a_closed_feed_job_ope
     add(conn, "Eta", "AI Engineer", "Berlin", "arbeitsagentur", ts(70), [("python", "required")])
     # Beta's arbeitnow listing went stale 10 days ago; JSearch re-finding it today must not reopen it.
     beta = conn.execute("SELECT id FROM job WHERE company='Beta'").fetchone()[0]
-    conn.execute("INSERT INTO job_source (job_id, source, source_job_id, first_seen, last_seen) VALUES (?,?,?,?,?)",
-                 (beta, "jsearch", "js-beta", ts(0), ts(0)))
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, first_seen, last_seen) VALUES (?,?,?,?,?)",
+        (beta, "jsearch", "js-beta", ts(0), ts(0)),
+    )
     conn.execute("UPDATE job SET last_seen=? WHERE id=?", (ts(0), beta))
     s = {j["company"]: j["status"] for j in q.list_jobs(conn, q.Filters(window="all"), NOW)["jobs"]}
     assert (s["Zeta"], s["Eta"], s["Beta"]) == ("open", "closed", "closed")
@@ -91,7 +153,7 @@ def test_a_search_or_hand_added_job_unseen_for_40_days_is_closed(conn):
 OPEN_AGREEMENT_CASES = [
     # Complete feed: open while a feed listed it within FEED_OPEN_DAYS (3 days = 72h).
     ("feed-71h", (("arbeitnow", 71),), "open"),
-    ("feed-72h", (("arbeitnow", 72),), "open"),            # exactly on the edge counts as open
+    ("feed-72h", (("arbeitnow", 72),), "open"),  # exactly on the edge counts as open
     ("feed-73h", (("arbeitnow", 73),), "closed"),
     # Manual add: assumed open for MANUAL_OPEN_DAYS (30 days = 720h).
     ("manual-719h", (("paste", 719),), "open"),
@@ -117,33 +179,46 @@ def _hours_ago(hours: int) -> str:
 def test_open_clause_and_status_agree_on_every_case(tmp_path):
     """The SQL rule and its Python twin must call the same jobs open, and call them right."""
     assert (q.FEED_OPEN_DAYS, q.MANUAL_OPEN_DAYS) == (3, 30), (
-        "the offsets in OPEN_AGREEMENT_CASES are absolute hours; update them with the window")
+        "the offsets in OPEN_AGREEMENT_CASES are absolute hours; update them with the window"
+    )
     c = db.connect(tmp_path / "open.db")
     db.migrate(c)
     name_of = {}
     for name, sources, _ in OPEN_AGREEMENT_CASES:
         # ingest keeps job.last_seen at the most recent sighting from any source.
-        cur = c.execute("INSERT INTO job (company, title, description_text, first_seen, last_seen)"
-                        " VALUES (?, 'AI Engineer', 'jd', ?, ?)",
-                        (name, _hours_ago(max(h for _, h in sources)),
-                         _hours_ago(min(h for _, h in sources))))
+        cur = c.execute(
+            "INSERT INTO job (company, title, description_text, first_seen, last_seen)"
+            " VALUES (?, 'AI Engineer', 'jd', ?, ?)",
+            (name, _hours_ago(max(h for _, h in sources)), _hours_ago(min(h for _, h in sources))),
+        )
         name_of[cur.lastrowid] = name
         for source, hours in sources:
-            c.execute("INSERT INTO job_source (job_id, source, source_job_id, first_seen, last_seen)"
-                      " VALUES (?, ?, ?, ?, ?)",
-                      (cur.lastrowid, source, f"{name}-{source}",
-                       _hours_ago(hours), _hours_ago(hours)))
+            c.execute(
+                "INSERT INTO job_source (job_id, source, source_job_id, first_seen, last_seen)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (cur.lastrowid, source, f"{name}-{source}", _hours_ago(hours), _hours_ago(hours)),
+            )
     c.commit()
 
     clause, params = q.open_clause(NOW)
-    sql_open = {name_of[r["id"]] for r in c.execute(f"SELECT j.id FROM job j WHERE {clause}", params)}
-    py_open = {name_of[row["id"]] for row in c.execute("SELECT id, last_seen FROM job").fetchall()
-               if q._status(row, NOW, c.execute(
-                   "SELECT source, last_seen FROM job_source WHERE job_id = ?",
-                   (row["id"],)).fetchall()) == "open"}
+    sql_open = {
+        name_of[r["id"]] for r in c.execute(f"SELECT j.id FROM job j WHERE {clause}", params)
+    }
+    py_open = {
+        name_of[row["id"]]
+        for row in c.execute("SELECT id, last_seen FROM job").fetchall()
+        if q._status(
+            row,
+            NOW,
+            c.execute(
+                "SELECT source, last_seen FROM job_source WHERE job_id = ?", (row["id"],)
+            ).fetchall(),
+        )
+        == "open"
+    }
 
     expected = {name for name, _, status in OPEN_AGREEMENT_CASES if status == "open"}
-    assert 0 < len(expected) < len(OPEN_AGREEMENT_CASES)   # the cases split both ways
+    assert 0 < len(expected) < len(OPEN_AGREEMENT_CASES)  # the cases split both ways
     assert sql_open == expected
     assert py_open == expected
     assert sql_open == py_open
@@ -167,7 +242,9 @@ def test_skill_frequency_with_nice_to_have_and_window_all(conn):
 
 
 def test_filters_city_and_seniority(conn):
-    r = q.skill_frequency(conn, q.Filters(cities=("Berlin",), seniorities=("junior",), window="all"), NOW)
+    r = q.skill_frequency(
+        conn, q.Filters(cities=("Berlin",), seniorities=("junior",), window="all"), NOW
+    )
     assert r["total"] == 1 and [s["skill_id"] for s in r["skills"]] == ["rag"]
     assert q.city_totals(conn, q.Filters(window="all"), NOW) == {"Berlin": 4, "San Francisco": 1}
 
@@ -176,32 +253,65 @@ def test_a_job_posted_for_two_cities_counts_under_both(conn):
     """HIR-289: jupus posts one Senior Applied AI Engineer for Berlin, Hamburg, Frankfurt and
     Munich. It is in every one of those cities' filters and per-city counts, and still one
     job in the all-markets total."""
-    add(conn, "jupus", "Senior Applied AI Engineer", "Cologne; Berlin; Frankfurt; Munich; Hamburg",
-        "ashby", ts(0), [("python", "required")])
+    add(
+        conn,
+        "jupus",
+        "Senior Applied AI Engineer",
+        "Cologne; Berlin; Frankfurt; Munich; Hamburg",
+        "ashby",
+        ts(0),
+        [("python", "required")],
+    )
     s = q.stats(conn, NOW, 1)
     assert s["open"] == 4
-    assert s["open_by_city"] == {"Berlin": 3, "San Francisco": 1, "Hamburg": 1, "Frankfurt": 1, "Munich": 1}
+    assert s["open_by_city"] == {
+        "Berlin": 3,
+        "San Francisco": 1,
+        "Hamburg": 1,
+        "Frankfurt": 1,
+        "Munich": 1,
+    }
     for city in ("Berlin", "Munich", "Hamburg", "Frankfurt"):
         jobs = q.list_jobs(conn, q.Filters(cities=(city,)), NOW)["jobs"]
         assert "jupus" in {j["company"] for j in jobs}
     jobs = q.list_jobs(conn, q.Filters(cities=("Berlin", "Munich")), NOW)["jobs"]
-    assert [j["company"] for j in jobs].count("jupus") == 1     # once, not once per city
+    assert [j["company"] for j in jobs].count("jupus") == 1  # once, not once per city
     [jupus] = [j for j in jobs if j["company"] == "jupus"]
-    assert jupus["city"] == "Berlin" and jupus["places"] == ["Berlin", "Hamburg", "Frankfurt", "Munich"]
+    assert jupus["city"] == "Berlin" and jupus["places"] == [
+        "Berlin",
+        "Hamburg",
+        "Frankfurt",
+        "Munich",
+    ]
     assert q.job_detail(conn, jupus["id"], NOW)["places"] == jupus["places"]
     r = q.skill_frequency(conn, q.Filters(), NOW)
     python = {x["skill_id"]: x for x in r["skills"]}["python"]
-    assert r["total"] == 4 and python["count"] == 3              # Acme, Gamma, jupus
-    assert python["by_city"] == {"Berlin": 2, "San Francisco": 1, "Hamburg": 1, "Frankfurt": 1, "Munich": 1}
+    assert r["total"] == 4 and python["count"] == 3  # Acme, Gamma, jupus
+    assert python["by_city"] == {
+        "Berlin": 2,
+        "San Francisco": 1,
+        "Hamburg": 1,
+        "Frankfurt": 1,
+        "Munich": 1,
+    }
     assert q.city_totals(conn, q.Filters(), NOW)["Munich"] == 1
     assert q.skill_frequency(conn, q.Filters(cities=("Munich",)), NOW)["total"] == 1
 
 
 def test_list_jobs_filters_search_sort_and_status(conn):
     r = q.list_jobs(conn, q.Filters(window="all"), NOW)
-    assert r["total"] == 5 and [j["company"] for j in r["jobs"]][:2] == ["Gamma", "Acme"]  # newest first
+    assert r["total"] == 5 and [j["company"] for j in r["jobs"]][:2] == [
+        "Gamma",
+        "Acme",
+    ]  # newest first
     statuses = {j["company"]: j["status"] for j in r["jobs"]}
-    assert statuses == {"Acme": "open", "Beta": "closed", "Gamma": "open", "Delta": "open", "Epsilon": "closed"}
+    assert statuses == {
+        "Acme": "open",
+        "Beta": "closed",
+        "Gamma": "open",
+        "Delta": "open",
+        "Epsilon": "closed",
+    }
     r = q.list_jobs(conn, q.Filters(window="all", skill_ids=("rag",)), NOW)
     assert {j["company"] for j in r["jobs"]} == {"Acme", "Delta"}
     r = q.list_jobs(conn, q.Filters(window="all", query="ml eng"), NOW)
@@ -223,7 +333,11 @@ def test_job_detail(conn):
     jid = q.list_jobs(conn, q.Filters(window="all", query="acme"), NOW)["jobs"][0]["id"]
     d = q.job_detail(conn, jid, NOW)
     assert d["company"] == "Acme" and d["status"] == "open" and d["seniority"] == "mid"
-    assert [(s["skill_id"], s["requirement"]) for s in d["skills"]] == [("python", "required"), ("rag", "required"), ("aws", "nice_to_have")]
+    assert [(s["skill_id"], s["requirement"]) for s in d["skills"]] == [
+        ("python", "required"),
+        ("rag", "required"),
+        ("aws", "nice_to_have"),
+    ]
     assert d["sources"][0]["source"] == "arbeitnow"
     assert q.job_detail(conn, 999, NOW) is None
 
@@ -232,22 +346,36 @@ def test_job_detail_shows_a_posting_stored_as_markup_as_text(conn):
     """A posting stored before ingest cleaned markup still has it on its row (job 1679,
     HIR-420). The page and the MCP read the text from here, so here it is text."""
     jid = q.list_jobs(conn, q.Filters(window="all", query="acme"), NOW)["jobs"][0]["id"]
-    stored = ('<div><p><span style="font-size: 12pt; font-family: helvetica">RAG &amp; agents&nbsp;team</span></p>'
-              '<ul><li>Python</li></ul><script>alert(1)</script></div>')
+    stored = (
+        '<div><p><span style="font-size: 12pt; font-family: helvetica">RAG &amp; agents&nbsp;team</span></p>'
+        "<ul><li>Python</li></ul><script>alert(1)</script></div>"
+    )
     conn.execute("UPDATE job SET description_text = ? WHERE id = ?", (stored, jid))
     assert q.job_detail(conn, jid, NOW)["description_text"] == "RAG & agents\xa0team\n\n- Python"
-    assert conn.execute("SELECT description_text FROM job WHERE id = ?", (jid,)).fetchone()[0] == stored
+    assert (
+        conn.execute("SELECT description_text FROM job WHERE id = ?", (jid,)).fetchone()[0]
+        == stored
+    )
 
 
 def test_german_and_degree_filters(conn):
     # Acme: German required, master's or equivalent. Gamma: German nice, bachelor required. Beta: nothing.
-    conn.execute("UPDATE job SET german='required', german_basis='stated', german_signal='German', degree='master',"
-                 " degree_requirement='required', degree_or_equivalent=1, degree_signal='M.Sc. or equivalent' WHERE company='Acme'")
-    conn.execute("UPDATE job SET german='nice_to_have', german_basis='stated', german_signal='German is a plus', degree='bachelor',"
-                 " degree_requirement='required', degree_or_equivalent=0, degree_signal='B.Sc.' WHERE company='Gamma'")
+    conn.execute(
+        "UPDATE job SET german='required', german_basis='stated', german_signal='German', degree='master',"
+        " degree_requirement='required', degree_or_equivalent=1, degree_signal='M.Sc. or equivalent' WHERE company='Acme'"
+    )
+    conn.execute(
+        "UPDATE job SET german='nice_to_have', german_basis='stated', german_signal='German is a plus', degree='bachelor',"
+        " degree_requirement='required', degree_or_equivalent=0, degree_signal='B.Sc.' WHERE company='Gamma'"
+    )
     names = lambda f: {j["company"] for j in q.list_jobs(conn, f, NOW)["jobs"]}
     assert names(q.Filters(window="all", german="required")) == {"Acme"}
-    assert names(q.Filters(window="all", german="not_required")) == {"Beta", "Gamma", "Delta", "Epsilon"}
+    assert names(q.Filters(window="all", german="not_required")) == {
+        "Beta",
+        "Gamma",
+        "Delta",
+        "Epsilon",
+    }
     assert names(q.Filters(window="all", german="none")) == {"Beta", "Delta", "Epsilon"}
     assert names(q.Filters(window="all", degree="required")) == {"Gamma"}
     assert names(q.Filters(window="all", degree="open")) == {"Acme", "Beta", "Delta", "Epsilon"}
@@ -255,23 +383,40 @@ def test_german_and_degree_filters(conn):
     assert q.skill_frequency(conn, q.Filters(window="all", german="required"), NOW)["total"] == 1
     s = q.stats(conn, NOW, 1)
     assert s["open_german_required"] == 1 and s["open_degree_required"] == 1
-    d = q.job_detail(conn, q.list_jobs(conn, q.Filters(window="all", query="acme"), NOW)["jobs"][0]["id"], NOW)
-    assert d["degree"] == "master" and d["degree_or_equivalent"] is True and d["german_signal"] == "German"
+    d = q.job_detail(
+        conn, q.list_jobs(conn, q.Filters(window="all", query="acme"), NOW)["jobs"][0]["id"], NOW
+    )
+    assert (
+        d["degree"] == "master"
+        and d["degree_or_equivalent"] is True
+        and d["german_signal"] == "German"
+    )
 
 
 def test_production_filters_stats_and_detail(conn):
     # Acme: production required. Gamma: nice_to_have. Everything else: not asked for.
-    conn.execute("UPDATE job SET production='required', production_basis='stated',"
-                 " production_signal='You have shipped production systems' WHERE company='Acme'")
-    conn.execute("UPDATE job SET production='nice_to_have', production_basis='stated',"
-                 " production_signal='production ML is a plus' WHERE company='Gamma'")
+    conn.execute(
+        "UPDATE job SET production='required', production_basis='stated',"
+        " production_signal='You have shipped production systems' WHERE company='Acme'"
+    )
+    conn.execute(
+        "UPDATE job SET production='nice_to_have', production_basis='stated',"
+        " production_signal='production ML is a plus' WHERE company='Gamma'"
+    )
     names = lambda f: {j["company"] for j in q.list_jobs(conn, f, NOW)["jobs"]}
     assert names(q.Filters(window="all", production="required")) == {"Acme"}
     # not_required means the same for production as for German: not asked for, or optional.
-    assert names(q.Filters(window="all", production="not_required")) == {"Beta", "Gamma", "Delta", "Epsilon"}
+    assert names(q.Filters(window="all", production="not_required")) == {
+        "Beta",
+        "Gamma",
+        "Delta",
+        "Epsilon",
+    }
     assert names(q.Filters(window="all", production="none")) == {"Beta", "Delta", "Epsilon"}
     assert names(q.Filters(window="all", production="any")) == names(q.Filters(window="all"))
-    assert q.skill_frequency(conn, q.Filters(window="all", production="required"), NOW)["total"] == 1
+    assert (
+        q.skill_frequency(conn, q.Filters(window="all", production="required"), NOW)["total"] == 1
+    )
     assert q.stats(conn, NOW, 1)["open_production_required"] == 1
     jid = q.list_jobs(conn, q.Filters(window="all", query="acme"), NOW)["jobs"][0]["id"]
     d = q.job_detail(conn, jid, NOW)
@@ -283,22 +428,39 @@ def test_production_filters_stats_and_detail(conn):
 
 
 def test_production_and_german_filters_are_independent(conn):
-    conn.execute("UPDATE job SET german='required', german_basis='stated', german_signal='German' WHERE company='Acme'")
-    conn.execute("UPDATE job SET production='required', production_basis='stated',"
-                 " production_signal='shipped production systems' WHERE company='Gamma'")
+    conn.execute(
+        "UPDATE job SET german='required', german_basis='stated', german_signal='German' WHERE company='Acme'"
+    )
+    conn.execute(
+        "UPDATE job SET production='required', production_basis='stated',"
+        " production_signal='shipped production systems' WHERE company='Gamma'"
+    )
     names = lambda f: {j["company"] for j in q.list_jobs(conn, f, NOW)["jobs"]}
     # the headline set: no German asked for and no production experience asked for
-    assert names(q.Filters(window="all", german="not_required", production="not_required")) \
-        == {"Beta", "Delta", "Epsilon"}
+    assert names(q.Filters(window="all", german="not_required", production="not_required")) == {
+        "Beta",
+        "Delta",
+        "Epsilon",
+    }
     assert names(q.Filters(window="all", german="required", production="required")) == set()
 
 
 def test_legacy_jobs_stay_out_of_the_chart_but_in_the_list(conn):
-    jid = add(conn, "Zeta", "AI Engineer", "Berlin", "paste", ts(1), [("python", "required"), ("docker", "required")])
+    jid = add(
+        conn,
+        "Zeta",
+        "AI Engineer",
+        "Berlin",
+        "paste",
+        ts(1),
+        [("python", "required"), ("docker", "required")],
+    )
     conn.execute("UPDATE job SET extracted_version='legacy' WHERE id=?", (jid,))
     f = q.Filters(window="all")
-    assert q.skill_frequency(conn, f, NOW)["total"] == 5            # not 6
-    assert {s["skill_id"]: s["count"] for s in q.skill_frequency(conn, f, NOW)["skills"]}["docker"] == 1
+    assert q.skill_frequency(conn, f, NOW)["total"] == 5  # not 6
+    assert {s["skill_id"]: s["count"] for s in q.skill_frequency(conn, f, NOW)["skills"]}[
+        "docker"
+    ] == 1
     assert q.city_totals(conn, f, NOW) == {"Berlin": 4, "San Francisco": 1}
     r = q.list_jobs(conn, f, NOW)
     assert r["total"] == 6 and {j["company"]: j["legacy"] for j in r["jobs"]}["Zeta"] is True
@@ -309,7 +471,15 @@ def test_legacy_jobs_stay_out_of_the_chart_but_in_the_list(conn):
 def test_a_job_the_model_has_not_read_yet_says_so_in_the_list_and_the_detail(conn):
     """HIR-484: a stored posting with no reading has no skills because nobody looked yet,
     not because it asks for none. `read` is what tells the two apart."""
-    p = Posting("greenhouse", "greenhouse-fresh", "", "Fresh", "AI Engineer", "Berlin", "Fresh posting body. " * 40)
+    p = Posting(
+        "greenhouse",
+        "greenhouse-fresh",
+        "",
+        "Fresh",
+        "AI Engineer",
+        "Berlin",
+        "Fresh posting body. " * 40,
+    )
     fresh = ingest_one(conn, p, ts(0), require_city=False, trust_title=True).job_id
     jobs = {j["company"]: j for j in q.list_jobs(conn, q.Filters(window="all"), NOW)["jobs"]}
     assert jobs["Fresh"]["read"] is False and jobs["Fresh"]["required_skills"] == []
@@ -324,11 +494,19 @@ def test_stored_sales_jobs_stay_out_of_the_charts_but_in_the_list(conn):
     """HIR-246: a sales posting stored before the title filter refused it is not deleted,
     and does not count in the chart, the city totals, the related panel or the skill tree."""
     from app import skill_tree
+
     f = q.Filters(window="all", requirement="all")
     before = q.skill_frequency(conn, f, NOW)
     tree_before = skill_tree.fetch_jobs(conn, f, NOW)
-    jid = add(conn, "Oediv", "PreSales Engineer Data & AI", "Berlin", "arbeitnow", ts(0),
-              [("python", "required"), ("kubernetes", "required")])
+    jid = add(
+        conn,
+        "Oediv",
+        "PreSales Engineer Data & AI",
+        "Berlin",
+        "arbeitnow",
+        ts(0),
+        [("python", "required"), ("kubernetes", "required")],
+    )
     after = q.skill_frequency(conn, f, NOW)
     assert after == before and after["total"] == 5
     assert "kubernetes" not in {s["skill_id"] for s in after["skills"]}
@@ -336,14 +514,25 @@ def test_stored_sales_jobs_stay_out_of_the_charts_but_in_the_list(conn):
     assert skill_tree.fetch_jobs(conn, f, NOW) == tree_before
     r = q.list_jobs(conn, q.Filters(window="all"), NOW)
     assert r["total"] == 6 and "Oediv" in {j["company"] for j in r["jobs"]}
-    assert conn.execute("SELECT count(*) FROM skill_mention WHERE job_id=?", (jid,)).fetchone()[0] == 2
+    assert (
+        conn.execute("SELECT count(*) FROM skill_mention WHERE job_id=?", (jid,)).fetchone()[0] == 2
+    )
 
 
 def _stored_before_the_block(conn, url, company="Northwind Intelligence"):
     """A job as it was stored before ingest refused its site: added with a harmless link,
     which is then set to the one it really had (ingest would not store it today)."""
-    jid = add(conn, company, "AI/ML Engineer, LLM Applications", "Berlin", "jsearch", ts(0),
-              [("python", "required"), ("kubernetes", "required")], sid="scam-1", proposed=["Keyword Dump"])
+    jid = add(
+        conn,
+        company,
+        "AI/ML Engineer, LLM Applications",
+        "Berlin",
+        "jsearch",
+        ts(0),
+        [("python", "required"), ("kubernetes", "required")],
+        sid="scam-1",
+        proposed=["Keyword Dump"],
+    )
     conn.execute("UPDATE job_source SET url = ? WHERE job_id = ?", (url, jid))
     conn.commit()
     return jid
@@ -354,25 +543,48 @@ def test_a_stored_job_from_a_fake_posting_site_is_in_no_public_read(conn):
     out of the job list, the charts, the counts, its own page and the suggested skills."""
     from app import skill_tree
     from app.ingest import BLOCKED_SITES
+
     everything, chart = q.Filters(window="all"), q.Filters(window="all", requirement="all")
-    before = (q.list_jobs(conn, everything, NOW), q.skill_frequency(conn, chart, NOW), q.stats(conn, NOW, 0),
-              q.city_totals(conn, chart, NOW), skill_tree.fetch_jobs(conn, chart, NOW), q.proposed_skills(conn),
-              q.text_counts(conn, q.Filters(window="all", text="posting"), NOW))
-    jid = _stored_before_the_block(conn, "https://kerjainti.web.id/?jobs=en-job-ai-ml-engineer-llm-applications-1")
-    after = (q.list_jobs(conn, everything, NOW), q.skill_frequency(conn, chart, NOW), q.stats(conn, NOW, 0),
-             q.city_totals(conn, chart, NOW), skill_tree.fetch_jobs(conn, chart, NOW), q.proposed_skills(conn),
-             q.text_counts(conn, q.Filters(window="all", text="posting"), NOW))
+    before = (
+        q.list_jobs(conn, everything, NOW),
+        q.skill_frequency(conn, chart, NOW),
+        q.stats(conn, NOW, 0),
+        q.city_totals(conn, chart, NOW),
+        skill_tree.fetch_jobs(conn, chart, NOW),
+        q.proposed_skills(conn),
+        q.text_counts(conn, q.Filters(window="all", text="posting"), NOW),
+    )
+    jid = _stored_before_the_block(
+        conn, "https://kerjainti.web.id/?jobs=en-job-ai-ml-engineer-llm-applications-1"
+    )
+    after = (
+        q.list_jobs(conn, everything, NOW),
+        q.skill_frequency(conn, chart, NOW),
+        q.stats(conn, NOW, 0),
+        q.city_totals(conn, chart, NOW),
+        skill_tree.fetch_jobs(conn, chart, NOW),
+        q.proposed_skills(conn),
+        q.text_counts(conn, q.Filters(window="all", text="posting"), NOW),
+    )
     assert after == before
     assert q.job_detail(conn, jid, NOW) is None and not q.is_public(conn, jid)
     # Nothing was deleted, and the tools that work behind the site can still read it.
-    assert conn.execute("SELECT count(*) FROM skill_mention WHERE job_id=?", (jid,)).fetchone()[0] == 2
-    assert q.job_detail(conn, jid, NOW, include_incubating=True)["company"] == "Northwind Intelligence"
+    assert (
+        conn.execute("SELECT count(*) FROM skill_mention WHERE job_id=?", (jid,)).fetchone()[0] == 2
+    )
+    assert (
+        q.job_detail(conn, jid, NOW, include_incubating=True)["company"] == "Northwind Intelligence"
+    )
     # Every blocked site hides, in any spelling of the link; a job with no link is shown.
     for i, site in enumerate(BLOCKED_SITES):
-        other = add(conn, f"Fake{i}", "AI Engineer", "Berlin", "paste", ts(0), [("python", "required")])
+        other = add(
+            conn, f"Fake{i}", "AI Engineer", "Berlin", "paste", ts(0), [("python", "required")]
+        )
         assert q.is_public(conn, other)
-        conn.execute("INSERT INTO job_source (job_id, source, url, first_seen, last_seen) VALUES (?, 'url', ?, ?, ?)",
-                     (other, f"HTTP://Sub.{site.upper()}/x", ts(0), ts(0)))
+        conn.execute(
+            "INSERT INTO job_source (job_id, source, url, first_seen, last_seen) VALUES (?, 'url', ?, ?, ?)",
+            (other, f"HTTP://Sub.{site.upper()}/x", ts(0), ts(0)),
+        )
         assert not q.is_public(conn, other)
 
 
@@ -386,6 +598,7 @@ def test_the_chart_hides_exactly_the_titles_ingest_refuses_as_sales(conn):
     """One list, two readers: the SQL built from it and ingest.sales_title must agree."""
     from app.ingest import sales_title
     from tests.test_ingest import NOT_SALES_TITLES, SALES_TITLES
+
     titles = SALES_TITLES + NOT_SALES_TITLES
     for i, t in enumerate(titles):
         add(conn, f"Co{i}", t, "Berlin", "paste", ts(0), [("python", "required")])
@@ -395,10 +608,19 @@ def test_the_chart_hides_exactly_the_titles_ingest_refuses_as_sales(conn):
 
 
 def test_too_short_jobs_stay_out_of_the_chart_but_in_the_list(conn):
-    p = Posting("screenshot", "", "", "Theta", "AI Engineer", "Berlin", "Theta AI Engineer. Python.")
+    p = Posting(
+        "screenshot", "", "", "Theta", "AI Engineer", "Berlin", "Theta AI Engineer. Python."
+    )
     jid = ingest_one(conn, p, ts(1), require_city=False, trust_title=True).job_id
-    store_extraction(conn, jid, Extraction(mentions=[Mention("python", "required", "Python")],
-                                           extractor_version="t", taxonomy_version=3))
+    store_extraction(
+        conn,
+        jid,
+        Extraction(
+            mentions=[Mention("python", "required", "Python")],
+            extractor_version="t",
+            taxonomy_version=3,
+        ),
+    )
     f = q.Filters(window="all")
     assert q.skill_frequency(conn, f, NOW)["total"] == 5  # not 6
     assert q.city_totals(conn, f, NOW) == {"Berlin": 4, "San Francisco": 1}
@@ -411,11 +633,17 @@ def test_too_short_jobs_stay_out_of_the_chart_but_in_the_list(conn):
 
 def test_proposed_grouping_and_resolution(conn):
     groups = q.proposed_skills(conn)
-    assert [(g["label"], g["count"]) for g in groups] == [("Rust", 2), ("DSPy", 1)]  # case-insensitive group
+    assert [(g["label"], g["count"]) for g in groups] == [
+        ("Rust", 2),
+        ("DSPy", 1),
+    ]  # case-insensitive group
     rust = groups[0]
     n = q.resolve_proposed(conn, rust["ids"], "accepted", "rust-lang", taxonomy_version=3)
     assert n == 2
-    assert conn.execute("SELECT count(*) FROM skill_mention WHERE skill_id='rust-lang'").fetchone()[0] == 2
+    assert (
+        conn.execute("SELECT count(*) FROM skill_mention WHERE skill_id='rust-lang'").fetchone()[0]
+        == 2
+    )
     assert q.proposed_skills(conn) and q.proposed_skills(conn)[0]["label"] == "DSPy"
     n = q.resolve_proposed(conn, q.proposed_skills(conn)[0]["ids"], "rejected", None, 3)
     assert n == 1 and q.proposed_skills(conn) == []
@@ -428,19 +656,46 @@ def test_proposed_grouping_and_resolution(conn):
 # skill_frequency's output on the fixture above, captured before related_skills factored
 # the group/sort/pct block out into _skill_rows. The panel must not move the chart.
 FREQ_SNAPSHOT = {
-    "default": {"total": 3, "skills": [
-        {"skill_id": "python", "count": 2, "by_city": {"Berlin": 1, "San Francisco": 1}, "pct": 66.7},
-        {"skill_id": "rag", "count": 2, "by_city": {"Berlin": 2}, "pct": 66.7},
-        {"skill_id": "aws", "count": 1, "by_city": {"San Francisco": 1}, "pct": 33.3}]},
-    "all_all": {"total": 5, "skills": [
-        {"skill_id": "python", "count": 4, "by_city": {"Berlin": 3, "San Francisco": 1}, "pct": 80.0},
-        {"skill_id": "aws", "count": 2, "by_city": {"Berlin": 1, "San Francisco": 1}, "pct": 40.0},
-        {"skill_id": "rag", "count": 2, "by_city": {"Berlin": 2}, "pct": 40.0},
-        {"skill_id": "docker", "count": 1, "by_city": {"Berlin": 1}, "pct": 20.0}]},
-    "berlin_all": {"total": 4, "skills": [
-        {"skill_id": "python", "count": 3, "by_city": {"Berlin": 3}, "pct": 75.0},
-        {"skill_id": "rag", "count": 2, "by_city": {"Berlin": 2}, "pct": 50.0},
-        {"skill_id": "docker", "count": 1, "by_city": {"Berlin": 1}, "pct": 25.0}]},
+    "default": {
+        "total": 3,
+        "skills": [
+            {
+                "skill_id": "python",
+                "count": 2,
+                "by_city": {"Berlin": 1, "San Francisco": 1},
+                "pct": 66.7,
+            },
+            {"skill_id": "rag", "count": 2, "by_city": {"Berlin": 2}, "pct": 66.7},
+            {"skill_id": "aws", "count": 1, "by_city": {"San Francisco": 1}, "pct": 33.3},
+        ],
+    },
+    "all_all": {
+        "total": 5,
+        "skills": [
+            {
+                "skill_id": "python",
+                "count": 4,
+                "by_city": {"Berlin": 3, "San Francisco": 1},
+                "pct": 80.0,
+            },
+            {
+                "skill_id": "aws",
+                "count": 2,
+                "by_city": {"Berlin": 1, "San Francisco": 1},
+                "pct": 40.0,
+            },
+            {"skill_id": "rag", "count": 2, "by_city": {"Berlin": 2}, "pct": 40.0},
+            {"skill_id": "docker", "count": 1, "by_city": {"Berlin": 1}, "pct": 20.0},
+        ],
+    },
+    "berlin_all": {
+        "total": 4,
+        "skills": [
+            {"skill_id": "python", "count": 3, "by_city": {"Berlin": 3}, "pct": 75.0},
+            {"skill_id": "rag", "count": 2, "by_city": {"Berlin": 2}, "pct": 50.0},
+            {"skill_id": "docker", "count": 1, "by_city": {"Berlin": 1}, "pct": 25.0},
+        ],
+    },
 }
 FREQ_CASES = {
     "default": q.Filters(),
@@ -481,7 +736,15 @@ RELATED_JOBS = [
 @pytest.fixture
 def wide(conn):
     for company, city, skills in RELATED_JOBS:
-        add(conn, company, "AI Engineer", city, "arbeitnow", ts(1), [(s, "required") for s in skills])
+        add(
+            conn,
+            company,
+            "AI Engineer",
+            city,
+            "arbeitnow",
+            ts(1),
+            [(s, "required") for s in skills],
+        )
     return conn
 
 
@@ -492,11 +755,15 @@ def test_related_skills_counts_shares_and_lift(wide):
     r = q.related_skills(wide, ALL, NOW)
     assert (r["selected_count"], r["total"]) == (10, 20)
     by = {s["skill_id"]: s for s in r["skills"]}
-    assert "python" not in by                                    # the selected skill is excluded
-    assert "kubernetes" not in by                                # 4 co-occurring jobs, under MIN_CO_JOBS
+    assert "python" not in by  # the selected skill is excluded
+    assert "kubernetes" not in by  # 4 co-occurring jobs, under MIN_CO_JOBS
     assert set(by) == {"docker", "pytorch", "aws", "rag"}
     assert (by["docker"]["count"], by["docker"]["pct"], by["docker"]["base_pct"]) == (6, 60.0, 30.0)
-    assert (by["pytorch"]["count"], by["pytorch"]["pct"], by["pytorch"]["base_pct"]) == (5, 50.0, 25.0)
+    assert (by["pytorch"]["count"], by["pytorch"]["pct"], by["pytorch"]["base_pct"]) == (
+        5,
+        50.0,
+        25.0,
+    )
     assert (by["aws"]["count"], by["aws"]["pct"], by["aws"]["base_pct"]) == (5, 50.0, 50.0)
     assert (by["rag"]["count"], by["rag"]["pct"], by["rag"]["base_pct"]) == (5, 50.0, 75.0)
     # Returned by pct desc, then count desc: docker (60%) first, then the three at 50% by id.
@@ -515,7 +782,7 @@ def test_related_skills_leaves_out_a_skill_in_most_of_the_set(pair, monkeypatch)
     monkeypatch.setattr(q, "BASELINE_CEILING", 0.75)
     r = q.related_skills(pair, f, NOW)
     assert {s["skill_id"] for s in r["skills"]} == {"docker"}
-    assert (r["selected_count"], r["total"]) == (10, 15)     # the counts are untouched
+    assert (r["selected_count"], r["total"]) == (10, 15)  # the counts are untouched
 
 
 def test_related_skills_keeps_a_skill_exactly_at_the_ceiling(wide):
@@ -528,11 +795,15 @@ def test_related_skills_keeps_a_skill_exactly_at_the_ceiling(wide):
 def test_related_skills_baseline_follows_the_filters(wide):
     f = q.Filters(window="all", skill_ids=("python",), cities=("Berlin",))
     r = q.related_skills(wide, f, NOW)
-    assert (r["selected_count"], r["total"]) == (9, 15)     # Berlin only
+    assert (r["selected_count"], r["total"]) == (9, 15)  # Berlin only
     docker = next(s for s in r["skills"] if s["skill_id"] == "docker")
     freq = {s["skill_id"]: s for s in q.skill_frequency(wide, f, NOW)["skills"]}
-    assert docker["base_pct"] == freq["docker"]["pct"] == 40.0   # the same filter set, not all 20 jobs
-    unfiltered = next(s for s in q.related_skills(wide, ALL, NOW)["skills"] if s["skill_id"] == "docker")
+    assert (
+        docker["base_pct"] == freq["docker"]["pct"] == 40.0
+    )  # the same filter set, not all 20 jobs
+    unfiltered = next(
+        s for s in q.related_skills(wide, ALL, NOW)["skills"] if s["skill_id"] == "docker"
+    )
     assert unfiltered["base_pct"] == 30.0 and docker["base_pct"] != unfiltered["base_pct"]
     # aws is in 5 of python's jobs overall but only 4 of Berlin's: the threshold follows the filter too.
     assert "aws" not in {s["skill_id"] for s in r["skills"]}
@@ -541,44 +812,58 @@ def test_related_skills_baseline_follows_the_filters(wide):
 def test_related_skills_caps_the_list_at_ten(wide):
     # Eight more skills, each in five of python's jobs and nowhere else: lift 2.0, count 5.
     # Plus "zz-six", in six of them: the same lift, a higher count, the last id of the lot.
-    ids = [r[0] for r in wide.execute(
-        "SELECT job_id FROM skill_mention WHERE skill_id='python' ORDER BY job_id LIMIT 6")]
+    ids = [
+        r[0]
+        for r in wide.execute(
+            "SELECT job_id FROM skill_mention WHERE skill_id='python' ORDER BY job_id LIMIT 6"
+        )
+    ]
     for skill, n_jobs in [(f"extra{n:02d}", 5) for n in range(8)] + [("zz-six", 6)]:
         for job_id in ids[:n_jobs]:
-            wide.execute("INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text,"
-                         " taxonomy_version, extractor_version) VALUES (?,?,?,?,?,?)",
-                         (job_id, skill, "required", "x", 3, "t"))
+            wide.execute(
+                "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text,"
+                " taxonomy_version, extractor_version) VALUES (?,?,?,?,?,?)",
+                (job_id, skill, "required", "x", 3, "t"),
+            )
     r = q.related_skills(wide, ALL, NOW)
     # Thirteen rows qualify. Eleven tie on lift at 2.0, so the selection's count tiebreak
     # decides the last slot: zz-six (6 jobs) is in and pytorch (5, but an earlier id) is out,
     # and aws (lift 1.0) and rag (0.667) never get close.
     assert len(r["skills"]) == 10
-    assert [s["skill_id"] for s in r["skills"]] == ["docker", "zz-six"] + [f"extra{n:02d}" for n in range(8)]
+    assert [s["skill_id"] for s in r["skills"]] == ["docker", "zz-six"] + [
+        f"extra{n:02d}" for n in range(8)
+    ]
     assert [s["pct"] for s in r["skills"]] == [60.0, 60.0] + [50.0] * 8
 
 
 def test_related_skills_needs_a_selected_skill_that_jobs_require(wide):
-    assert q.related_skills(wide, q.Filters(window="all"), NOW) == {"selected_count": 0, "total": 20, "skills": []}
+    assert q.related_skills(wide, q.Filters(window="all"), NOW) == {
+        "selected_count": 0,
+        "total": 20,
+        "skills": [],
+    }
     r = q.related_skills(wide, q.Filters(window="all", skill_ids=("nothing-asks-for-this",)), NOW)
     assert r == {"selected_count": 0, "total": 20, "skills": []}
 
 
 # --- several skills at once, ANDed (HIR-75) ----------------------------------------------
 
+
 def test_list_jobs_ands_the_selected_skills(conn):
     """Two skills means both, not either: only the job carrying each one is listed."""
-    by_skills = lambda *ids: {j["company"] for j in q.list_jobs(
-        conn, q.Filters(window="all", skill_ids=ids), NOW)["jobs"]}
+    by_skills = lambda *ids: {
+        j["company"] for j in q.list_jobs(conn, q.Filters(window="all", skill_ids=ids), NOW)["jobs"]
+    }
     assert by_skills("python") == {"Acme", "Beta", "Gamma", "Epsilon"}
     assert by_skills("docker") == {"Beta"}
-    assert by_skills("python", "docker") == {"Beta"}          # Beta alone has both
+    assert by_skills("python", "docker") == {"Beta"}  # Beta alone has both
     assert by_skills("python", "rag") == {"Acme"}
-    assert by_skills("docker", "rag") == set()                # no job has both
-    assert by_skills("python", "rag", "aws") == set()          # aws is nice-to-have on Acme
+    assert by_skills("docker", "rag") == set()  # no job has both
+    assert by_skills("python", "rag", "aws") == set()  # aws is nice-to-have on Acme
 
 
 def test_list_jobs_skill_set_follows_the_requirement_filter(conn):
-    """"Required + nice-to-have" widens an AND the same way it widens a single skill."""
+    """ "Required + nice-to-have" widens an AND the same way it widens a single skill."""
     f = q.Filters(window="all", requirement="all", skill_ids=("python", "aws"))
     assert {j["company"] for j in q.list_jobs(conn, f, NOW)["jobs"]} == {"Acme", "Gamma"}
     strict = q.Filters(window="all", skill_ids=("python", "aws"))
@@ -590,16 +875,22 @@ def test_list_jobs_and_semantics_on_the_wide_set(wide):
     got = {j["company"] for j in q.list_jobs(wide, f, NOW, limit=50)["jobs"]}
     assert got == {"Beta", "Co01", "Co02", "Co03", "Co04", "Co05"}
     both = q.list_jobs(wide, f, NOW, limit=50)["total"]
-    python_only = q.list_jobs(wide, q.Filters(window="all", skill_ids=("python",)), NOW, limit=50)["total"]
-    assert both == 6 < python_only == 10        # adding a skill can only narrow the list
+    python_only = q.list_jobs(wide, q.Filters(window="all", skill_ids=("python",)), NOW, limit=50)[
+        "total"
+    ]
+    assert both == 6 < python_only == 10  # adding a skill can only narrow the list
 
 
 # Fifteen jobs, built so the numbers for the pair (python, docker) are exact. Over the whole
 # set: 10 require python, 8 require docker, 8 require both. Among those 8, pytorch is in 6
 # (at or over MIN_CO_JOBS, so it survives); its baseline is 13 of the 15, over
 # BASELINE_CEILING, so the fixture lifts the ceiling to keep the arithmetic in view.
-PAIR_JOBS = ([("python", "docker", "pytorch")] * 6 + [("python", "docker")] * 2
-             + [("python", "pytorch")] * 2 + [("pytorch",)] * 5)
+PAIR_JOBS = (
+    [("python", "docker", "pytorch")] * 6
+    + [("python", "docker")] * 2
+    + [("python", "pytorch")] * 2
+    + [("pytorch",)] * 5
+)
 
 
 @pytest.fixture
@@ -608,31 +899,46 @@ def pair(tmp_path, monkeypatch):
     c = db.connect(tmp_path / "pair.db")
     db.migrate(c)
     for n, skills in enumerate(PAIR_JOBS, start=1):
-        add(c, f"Pa{n:02d}", "AI Engineer", "Berlin", "arbeitnow", ts(1), [(s, "required") for s in skills])
+        add(
+            c,
+            f"Pa{n:02d}",
+            "AI Engineer",
+            "Berlin",
+            "arbeitnow",
+            ts(1),
+            [(s, "required") for s in skills],
+        )
     return c
 
 
 def test_related_skills_excludes_every_selected_skill(pair):
     one = q.related_skills(pair, q.Filters(window="all", skill_ids=("python",)), NOW)
     assert (one["selected_count"], one["total"]) == (10, 15)
-    assert {s["skill_id"] for s in one["skills"]} == {"docker", "pytorch"}   # docker is a row...
+    assert {s["skill_id"] for s in one["skills"]} == {"docker", "pytorch"}  # docker is a row...
 
     both = q.related_skills(pair, q.Filters(window="all", skill_ids=("python", "docker")), NOW)
     assert (both["selected_count"], both["total"]) == (8, 15)
-    assert {s["skill_id"] for s in both["skills"]} == {"pytorch"}            # ...until it is selected
+    assert {s["skill_id"] for s in both["skills"]} == {"pytorch"}  # ...until it is selected
     row = both["skills"][0]
     assert (row["count"], row["pct"], row["base_pct"]) == (6, 75.0, 86.7)
-    assert row["lift"] == 0.865            # (6/8) / (13/15), from the counts
+    assert row["lift"] == 0.865  # (6/8) / (13/15), from the counts
 
 
 def test_related_skills_conditional_set_is_the_jobs_requiring_all_of_them(pair):
     """`selected_count` is the AND, so it can only shrink as skills are added."""
-    counts = [q.related_skills(pair, q.Filters(window="all", skill_ids=ids), NOW)["selected_count"]
-              for ids in [("python",), ("python", "docker"), ("python", "docker", "pytorch")]]
+    counts = [
+        q.related_skills(pair, q.Filters(window="all", skill_ids=ids), NOW)["selected_count"]
+        for ids in [("python",), ("python", "docker"), ("python", "docker", "pytorch")]
+    ]
     assert counts == [10, 8, 6]
     # The baseline is the whole filter set either way, never the conditional one.
-    assert {r["total"] for r in [q.related_skills(pair, q.Filters(window="all", skill_ids=ids), NOW)
-                                 for ids in [("python",), ("python", "docker")]]} == {15}
+    assert {
+        r["total"]
+        for r in [
+            q.related_skills(pair, q.Filters(window="all", skill_ids=ids), NOW)
+            for ids in [("python",), ("python", "docker")]
+        ]
+    } == {15}
 
 
 def test_related_skills_empty_list_distinguishes_pruned_from_no_such_jobs(wide):
@@ -641,11 +947,14 @@ def test_related_skills_empty_list_distinguishes_pruned_from_no_such_jobs(wide):
     pruned = q.related_skills(wide, q.Filters(window="all", skill_ids=("python", "docker")), NOW)
     assert pruned["selected_count"] == 6 and pruned["skills"] == []
     # No job requires all of them: nothing to say anything about.
-    none = q.related_skills(wide, q.Filters(window="all", skill_ids=("python", "nothing-asks-for-this")), NOW)
+    none = q.related_skills(
+        wide, q.Filters(window="all", skill_ids=("python", "nothing-asks-for-this")), NOW
+    )
     assert none == {"selected_count": 0, "total": 20, "skills": []}
 
 
 # --- posting-text search (HIR-67) -------------------------------------------------------
+
 
 def test_fts_query_sanitizes_what_a_person_typed():
     assert q.fts_query("langfuse") == '"langfuse"'
@@ -700,7 +1009,9 @@ def test_text_index_follows_the_job_row(conn):
     jid = add_text(conn, "Theta", body("Langfuse and Phoenix for tracing."))
     assert companies(conn, text="langfuse") == {"Theta"}
     # Re-transcribing or re-fetching a posting replaces its text; the index follows.
-    conn.execute("UPDATE job SET description_text=? WHERE id=?", (body("Braintrust for tracing."), jid))
+    conn.execute(
+        "UPDATE job SET description_text=? WHERE id=?", (body("Braintrust for tracing."), jid)
+    )
     assert companies(conn, text="langfuse") == set()
     assert companies(conn, text="braintrust") == {"Theta"}
     # Every poll touches last_seen on every live job; that must not disturb the index.
@@ -721,24 +1032,39 @@ def test_text_index_is_backfilled_for_jobs_stored_before_the_migration(tmp_path)
     c.commit()
     # Inserted directly rather than through ingest_one: ingest writes every column the
     # current schema has (family, from 017), and this database is deliberately behind.
-    c.execute("INSERT INTO job (company, title, title_key, city, location_raw, description_text,"
-              " first_seen, last_seen) VALUES ('Theta', 'AI Engineer', 'ai engineer', 'Berlin',"
-              " 'Berlin', ?, ?, ?)", (body("An on-call rotation."), ts(1), ts(1)))
+    c.execute(
+        "INSERT INTO job (company, title, title_key, city, location_raw, description_text,"
+        " first_seen, last_seen) VALUES ('Theta', 'AI Engineer', 'ai engineer', 'Berlin',"
+        " 'Berlin', ?, ?, ?)",
+        (body("An on-call rotation."), ts(1), ts(1)),
+    )
     c.commit()
     assert not c.execute("SELECT name FROM sqlite_master WHERE name='job_fts'").fetchall()
     # Every migration from 14 on, in order: 14 is the index itself, and the later ones must
     # apply cleanly on top of it. Derived from the directory so a new migration does not need
     # this number edited — the test is about the backfill, not about how many migrations exist.
-    expected = sorted(int(p.name[:3]) for p in db.MIGRATIONS_DIR.glob("*.sql") if int(p.name[:3]) >= 14)
+    expected = sorted(
+        int(p.name[:3]) for p in db.MIGRATIONS_DIR.glob("*.sql") if int(p.name[:3]) >= 14
+    )
     assert db.migrate(c) == expected
     assert companies(c, text="on-call") == {"Theta"}
 
 
 # --- job family filter (HIR-186) --------------------------------------------------------
 
+
 def test_family_filter_narrows_the_job_set(conn):
     """The families tuple is an OR, like seniorities: () means every family."""
-    add(conn, "Theta", "Senior Data Scientist", "Berlin", "arbeitnow", ts(1), [("python", "required")], "senior")
+    add(
+        conn,
+        "Theta",
+        "Senior Data Scientist",
+        "Berlin",
+        "arbeitnow",
+        ts(1),
+        [("python", "required")],
+        "senior",
+    )
     assert companies(conn) == {"Acme", "Beta", "Gamma", "Delta", "Epsilon", "Theta"}
     assert companies(conn, families=("data-scientist",)) == {"Theta"}
     assert companies(conn, families=("ml-engineer",)) == {"Beta"}
@@ -747,7 +1073,16 @@ def test_family_filter_narrows_the_job_set(conn):
 
 
 def test_family_filter_narrows_the_chart(conn):
-    add(conn, "Theta", "Senior Data Scientist", "Berlin", "arbeitnow", ts(1), [("docker", "required")], "senior")
+    add(
+        conn,
+        "Theta",
+        "Senior Data Scientist",
+        "Berlin",
+        "arbeitnow",
+        ts(1),
+        [("docker", "required")],
+        "senior",
+    )
     all_fams = q.skill_frequency(conn, q.Filters(window="all"), NOW)
     only_ds = q.skill_frequency(conn, q.Filters(window="all", families=("data-scientist",)), NOW)
     assert only_ds["total"] == 1 and all_fams["total"] == 6
@@ -755,7 +1090,16 @@ def test_family_filter_narrows_the_chart(conn):
 
 
 def test_family_filter_combines_with_city_and_seniority(conn):
-    add(conn, "Theta", "Senior Data Scientist", "San Francisco", "greenhouse", ts(1), [("python", "required")], "senior")
+    add(
+        conn,
+        "Theta",
+        "Senior Data Scientist",
+        "San Francisco",
+        "greenhouse",
+        ts(1),
+        [("python", "required")],
+        "senior",
+    )
     assert companies(conn, families=("data-scientist",), cities=("Berlin",)) == set()
     assert companies(conn, families=("data-scientist",), cities=("San Francisco",)) == {"Theta"}
     assert companies(conn, families=("data-scientist",), seniorities=("junior",)) == set()
@@ -771,13 +1115,16 @@ def test_stats_counts_open_jobs_per_family(conn):
 
 
 def test_the_job_list_reports_each_job_family(conn):
-    jobs = {j["company"]: j["family"] for j in q.list_jobs(conn, q.Filters(window="all"), NOW)["jobs"]}
+    jobs = {
+        j["company"]: j["family"] for j in q.list_jobs(conn, q.Filters(window="all"), NOW)["jobs"]
+    }
     assert jobs["Acme"] == "ai-engineer" and jobs["Beta"] == "ml-engineer"
     acme = conn.execute("SELECT id FROM job WHERE company='Acme'").fetchone()[0]
     assert q.job_detail(conn, acme, NOW)["family"] == "ai-engineer"
 
 
 # --- how much work the chart's request does (HIR-372) -----------------------------------
+
 
 def _chart_work(tmp_path, name, skills_per_other_job):
     """SQLite's own step count for the Berlin chart, with 60 Munich jobs in the database
@@ -787,7 +1134,15 @@ def _chart_work(tmp_path, name, skills_per_other_job):
     names = [f"skill{i}" for i in range(skills_per_other_job)]
     add(c, "Acme", "AI Engineer", "Berlin", "arbeitnow", ts(1), [("python", "required")])
     for i in range(60):
-        add(c, f"Co{i}", f"AI Engineer {i}", "Munich", "arbeitnow", ts(1), [(s, "required") for s in names])
+        add(
+            c,
+            f"Co{i}",
+            f"AI Engineer {i}",
+            "Munich",
+            "arbeitnow",
+            ts(1),
+            [(s, "required") for s in names],
+        )
     steps = [0]
     c.set_progress_handler(lambda: steps.__setitem__(0, steps[0] + 1) or 0, 10)
     r = q.skill_frequency(c, q.Filters(cities=("Berlin",)), NOW)
@@ -807,18 +1162,26 @@ def test_the_chart_reads_only_the_skills_of_the_jobs_it_counts(tmp_path):
 
 # --- rules mutation testing found untested (HIR-583) ------------------------------------
 
-@pytest.mark.parametrize("field, value, column, stored", [
-    ("german", "required", "german", "required"),
-    ("degree", "required", "degree", "bachelor"),
-    ("production", "required", "production", "required"),
-])
-def test_german_degree_and_production_filters_built_by_make_filters_reach_the_job_list(conn, field, value, column, stored):
+
+@pytest.mark.parametrize(
+    "field, value, column, stored",
+    [
+        ("german", "required", "german", "required"),
+        ("degree", "required", "degree", "bachelor"),
+        ("production", "required", "production", "required"),
+    ],
+)
+def test_german_degree_and_production_filters_built_by_make_filters_reach_the_job_list(
+    conn, field, value, column, stored
+):
     """The dashboard and the assistant tools build their filters through make_filters; if
     it dropped one of these three, the filter would be silently ignored."""
     hit = add(conn, "Hit", "AI Engineer", "Berlin", "paste", ts(0), [("python", "required")])
     conn.execute("UPDATE job SET german=NULL, degree=NULL, production=NULL")
-    conn.execute(f"UPDATE job SET {column}=?, degree_requirement='required', degree_or_equivalent=0 WHERE id=?",
-                 (stored, hit))
+    conn.execute(
+        f"UPDATE job SET {column}=?, degree_requirement='required', degree_or_equivalent=0 WHERE id=?",
+        (stored, hit),
+    )
     filters = q.make_filters(set(), window="all", **{field: value})
     assert getattr(filters, field) == value
     assert [j["id"] for j in q.list_jobs(conn, filters, NOW)["jobs"]] == [hit]
@@ -830,16 +1193,23 @@ def test_a_job_in_an_unlaunched_city_is_shown_under_its_first_public_place(conn,
     public: the list and its page show its first public place instead. Tools behind the
     site, which may see unlaunched places, show the job's own city."""
     from app import scope
+
     jid = add(conn, "Iota", "AI Engineer", "Munich", "paste", ts(0), [("python", "required")])
     conn.execute("UPDATE job SET city='Munich' WHERE id=?", (jid,))
-    conn.executemany("INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)",
-                     [(jid, "Munich"), (jid, "Hamburg"), (jid, "Berlin")])
+    conn.executemany(
+        "INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)",
+        [(jid, "Munich"), (jid, "Hamburg"), (jid, "Berlin")],
+    )
     monkeypatch.setitem(scope.PLACE_STATE, "Munich", scope.INCUBATING)
     shown = {j["id"]: j for j in q.list_jobs(conn, q.Filters(window="all"), NOW, limit=100)["jobs"]}
     assert shown[jid]["city"] == "Berlin" and shown[jid]["places"] == ["Berlin", "Hamburg"]
     assert q.job_detail(conn, jid, NOW)["city"] == "Berlin"
-    behind = {j["id"]: j for j in q.list_jobs(conn, q.Filters(window="all"), NOW, limit=100,
-                                              include_incubating=True)["jobs"]}
+    behind = {
+        j["id"]: j
+        for j in q.list_jobs(
+            conn, q.Filters(window="all"), NOW, limit=100, include_incubating=True
+        )["jobs"]
+    }
     assert behind[jid]["city"] == "Munich"
     assert q.job_detail(conn, jid, NOW, include_incubating=True)["city"] == "Munich"
     # A job in a public city keeps its own city for everyone.
@@ -848,10 +1218,19 @@ def test_a_job_in_an_unlaunched_city_is_shown_under_its_first_public_place(conn,
 
 
 def test_only_a_short_job_is_marked_as_a_fragment_on_its_page(conn):
-    p = Posting("screenshot", "", "", "Theta", "AI Engineer", "Berlin", "Theta AI Engineer. Python.")
+    p = Posting(
+        "screenshot", "", "", "Theta", "AI Engineer", "Berlin", "Theta AI Engineer. Python."
+    )
     short = ingest_one(conn, p, ts(1), require_city=False, trust_title=True).job_id
-    store_extraction(conn, short, Extraction(mentions=[Mention("python", "required", "Python")],
-                                             extractor_version="t", taxonomy_version=3))
+    store_extraction(
+        conn,
+        short,
+        Extraction(
+            mentions=[Mention("python", "required", "Python")],
+            extractor_version="t",
+            taxonomy_version=3,
+        ),
+    )
     full = conn.execute("SELECT id FROM job WHERE company='Acme'").fetchone()[0]
     assert q.job_detail(conn, short, NOW)["too_short"] is True
     assert q.job_detail(conn, full, NOW)["too_short"] is False
@@ -860,5 +1239,8 @@ def test_only_a_short_job_is_marked_as_a_fragment_on_its_page(conn):
 def test_the_job_page_says_whether_a_screenshot_is_stored(conn):
     jid = conn.execute("SELECT id FROM job WHERE company='Acme'").fetchone()[0]
     assert q.job_detail(conn, jid, NOW)["has_screenshot"] is False
-    conn.execute("INSERT INTO screenshot (job_id, sha256, media_type, bytes) VALUES (?, 'x', 'image/png', x'00')", (jid,))
+    conn.execute(
+        "INSERT INTO screenshot (job_id, sha256, media_type, bytes) VALUES (?, 'x', 'image/png', x'00')",
+        (jid,),
+    )
     assert q.job_detail(conn, jid, NOW)["has_screenshot"] is True

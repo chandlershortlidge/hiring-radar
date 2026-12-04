@@ -70,7 +70,9 @@ def candidates(conn: sqlite3.Connection) -> list[dict]:
         "  (SELECT COUNT(*) FROM skill_mention m WHERE m.job_id = j.id) AS mentions, "
         "  (SELECT COUNT(*) FROM extraction_reject r WHERE r.job_id = j.id) AS rejects, "
         "  (SELECT GROUP_CONCAT(DISTINCT s.source) FROM job_source s WHERE s.job_id = j.id) AS sources "
-        "FROM job j WHERE j.location_raw LIKE ? ORDER BY j.id", (f"%{STAMP}",)).fetchall()
+        "FROM job j WHERE j.location_raw LIKE ? ORDER BY j.id",
+        (f"%{STAMP}",),
+    ).fetchall()
     out: list[dict] = []
     for r in rows:
         if ARBEITNOW not in [s for s in (r["sources"] or "").split(",") if s]:
@@ -79,9 +81,19 @@ def candidates(conn: sqlite3.Connection) -> list[dict]:
         place = _place_today(bare, r["title"], r["description_text"])
         if place == r["city"]:
             continue
-        out.append({"id": r["id"], "company": r["company"], "title": r["title"],
-                    "city": r["city"], "location_raw": r["location_raw"], "bare": bare,
-                    "place_today": place, "mentions": r["mentions"], "rejects": r["rejects"]})
+        out.append(
+            {
+                "id": r["id"],
+                "company": r["company"],
+                "title": r["title"],
+                "city": r["city"],
+                "location_raw": r["location_raw"],
+                "bare": bare,
+                "place_today": place,
+                "mentions": r["mentions"],
+                "rejects": r["rejects"],
+            }
+        )
     return out
 
 
@@ -94,14 +106,16 @@ def remove(conn: sqlite3.Connection, confirm: set[int], commit: bool = True) -> 
     if not conn.execute("PRAGMA foreign_keys").fetchone()[0]:
         raise RuntimeError(
             "foreign keys are off: deleting a job would orphan its skill mentions. "
-            "Open the database with app.db.connect.")
+            "Open the database with app.db.connect."
+        )
     found = candidates(conn)
     unknown = confirm - {c["id"] for c in found}
     if unknown:
         raise RuntimeError(
             f"not candidates for this cleanup: {sorted(unknown)}. Today's intake places "
             "these jobs exactly as they are stored, or they never carried the stamp; "
-            "run --dry-run to see the candidate list.")
+            "run --dry-run to see the candidate list."
+        )
     removing = [c for c in found if c["id"] in confirm]
     try:
         for c in removing:
@@ -116,25 +130,37 @@ def remove(conn: sqlite3.Connection, confirm: set[int], commit: bool = True) -> 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--confirm", type=int, action="append", default=[], metavar="JOB_ID",
-                    help="a candidate to delete (repeatable). Required: the script never "
-                         "picks for you, because geo cannot tell an untracked German city "
-                         "from a non-EU one (HIR-102) and the German ones stay.")
+    ap.add_argument(
+        "--confirm",
+        type=int,
+        action="append",
+        default=[],
+        metavar="JOB_ID",
+        help="a candidate to delete (repeatable). Required: the script never "
+        "picks for you, because geo cannot tell an untracked German city "
+        "from a non-EU one (HIR-102) and the German ones stay.",
+    )
     args = ap.parse_args()
     conn = db.connect(os.environ.get("HIRING_RADAR_DB", "data/hiring-radar.db"))
     db.migrate(conn)
     result = remove(conn, confirm=set(args.confirm), commit=not args.dry_run)
     verb = "would remove" if args.dry_run else "removed"
     for c in result["removed"]:
-        print(f"{verb} job {c['id']}: {c['company']!r} — {c['title']!r} "
-              f"[{c['location_raw']!r} -> today {c['place_today']!r}] "
-              f"({c['mentions']} mentions, {c['rejects']} rejects)")
+        print(
+            f"{verb} job {c['id']}: {c['company']!r} — {c['title']!r} "
+            f"[{c['location_raw']!r} -> today {c['place_today']!r}] "
+            f"({c['mentions']} mentions, {c['rejects']} rejects)"
+        )
     for c in result["left"]:
-        print(f"CANDIDATE job {c['id']} (not confirmed): {c['company']!r} — {c['title']!r} "
-              f"[{c['bare']!r} -> today {c['place_today']!r}]")
-    print(f"{verb}: {len(result['removed'])} job(s), "
-          f"{sum(c['mentions'] for c in result['removed'])} skill mention(s); "
-          f"candidates left: {len(result['left'])}")
+        print(
+            f"CANDIDATE job {c['id']} (not confirmed): {c['company']!r} — {c['title']!r} "
+            f"[{c['bare']!r} -> today {c['place_today']!r}]"
+        )
+    print(
+        f"{verb}: {len(result['removed'])} job(s), "
+        f"{sum(c['mentions'] for c in result['removed'])} skill mention(s); "
+        f"candidates left: {len(result['left'])}"
+    )
 
 
 if __name__ == "__main__":

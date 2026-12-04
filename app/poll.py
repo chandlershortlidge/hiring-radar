@@ -91,8 +91,10 @@ def select_region(feeds: list[dict], region: str | None) -> list[dict]:
 def region_line(region: str, feeds: list[dict]) -> str:
     """The first line of a regional poll's log: the cities it covers and what it fetches."""
     shared = sum(1 for f in feeds if len(feed_regions(f)) > 1)
-    return (f"region {region}: covers {', '.join(geo.region_places(region))}; "
-            f"{len(feeds)} feeds, {shared} of them also fetched by the other region's run (company boards)")
+    return (
+        f"region {region}: covers {', '.join(geo.region_places(region))}; "
+        f"{len(feeds)} feeds, {shared} of them also fetched by the other region's run (company boards)"
+    )
 
 
 # Posting fields an adapter fills when the source gives them. One that was there last week
@@ -105,14 +107,27 @@ def posting_fields(postings: list) -> list[str]:
     return [f for f in OPTIONAL_FIELDS if any(getattr(p, f, None) for p in postings)]
 
 
-def record_run(conn: sqlite3.Connection, feed: dict, postings: list | None,
-               error: str | None = None, day: str | None = None) -> None:
+def record_run(
+    conn: sqlite3.Connection,
+    feed: dict,
+    postings: list | None,
+    error: str | None = None,
+    day: str | None = None,
+) -> None:
     """Keep one feed's result in feed_run. `postings` is None when the fetch raised."""
     source = registry.BY_NAME.get(feed["type"])
-    conn.execute("INSERT INTO feed_run (day, label, kind, ok, seen, error, fields) VALUES (?,?,?,?,?,?,?)",
-                 (day or datetime.now(timezone.utc).date().isoformat(), feed_label(feed),
-                  source.kind if source else "unknown", int(postings is not None),
-                  len(postings or []), error, json.dumps(posting_fields(postings or []))))
+    conn.execute(
+        "INSERT INTO feed_run (day, label, kind, ok, seen, error, fields) VALUES (?,?,?,?,?,?,?)",
+        (
+            day or datetime.now(timezone.utc).date().isoformat(),
+            feed_label(feed),
+            source.kind if source else "unknown",
+            int(postings is not None),
+            len(postings or []),
+            error,
+            json.dumps(posting_fields(postings or [])),
+        ),
+    )
     conn.commit()
 
 
@@ -122,8 +137,10 @@ def board_history(conn: sqlite3.Connection, feed: dict) -> tuple[int, str | None
     token = feed.get("token")
     if not token:
         return 0, None
-    row = conn.execute("SELECT count(*), max(last_seen) FROM job_source WHERE source=? AND url LIKE ?",
-                       (feed["type"], f"%/{token}/%")).fetchone()
+    row = conn.execute(
+        "SELECT count(*), max(last_seen) FROM job_source WHERE source=? AND url LIKE ?",
+        (feed["type"], f"%/{token}/%"),
+    ).fetchone()
     return (int(row[0]), row[1]) if row else (0, None)
 
 
@@ -140,13 +157,19 @@ def jsearch_requests(conn: sqlite3.Connection, month: str) -> int:
     """JSearch requests spent in `month` (YYYY-MM, UTC): one per recorded JSearch feed run,
     failed runs included since a failed call may still have been billed. Every JSearch feed
     asks for one page; a feed with `num_pages` above 1 would be undercounted (HIR-352)."""
-    row = conn.execute("SELECT count(*) FROM feed_run WHERE label LIKE 'jsearch:%' AND day LIKE ?",
-                       (f"{month}-%",)).fetchone()
+    row = conn.execute(
+        "SELECT count(*) FROM feed_run WHERE label LIKE 'jsearch:%' AND day LIKE ?", (f"{month}-%",)
+    ).fetchone()
     return int(row[0])
 
 
-def poll_feeds(conn: sqlite3.Connection, feeds: list[dict], fetch=fetch_feed, log=print,
-               jsearch_cap: int = jsearch.MONTHLY_CAP) -> Report:
+def poll_feeds(
+    conn: sqlite3.Connection,
+    feeds: list[dict],
+    fetch=fetch_feed,
+    log=print,
+    jsearch_cap: int = jsearch.MONTHLY_CAP,
+) -> Report:
     """Fetch and ingest each feed. JSearch feeds are skipped, not fetched, once this month's
     JSearch requests reach `jsearch_cap`: past the plan's limit every request is billed, so
     the searches stop until the month turns while every other feed carries on (HIR-352)."""
@@ -167,11 +190,24 @@ def poll_feeds(conn: sqlite3.Connection, feeds: list[dict], fetch=fetch_feed, lo
         r = ingest(conn, postings)
         log(f"{label}: {r.line()}")
         if r.seen == 0 and (known := _known_postings(conn, feed)):
-            log(f"{label}: WARNING seen=0 but {known} postings from this board are already in the "
-                f"database; the board may have changed its page format (adapter needs checking)")
-        for k in ("seen", "still_listed", "merged", "reposts", "new", "skipped_title", "skipped_city",
-                  "skipped_company", "skipped_agency", "skipped_unreadable", "skipped_blocked",
-                  "skipped_track_place"):
+            log(
+                f"{label}: WARNING seen=0 but {known} postings from this board are already in the "
+                f"database; the board may have changed its page format (adapter needs checking)"
+            )
+        for k in (
+            "seen",
+            "still_listed",
+            "merged",
+            "reposts",
+            "new",
+            "skipped_title",
+            "skipped_city",
+            "skipped_company",
+            "skipped_agency",
+            "skipped_unreadable",
+            "skipped_blocked",
+            "skipped_track_place",
+        ):
             setattr(total, k, getattr(total, k) + getattr(r, k))
         total.new_job_ids += r.new_job_ids
     return total

@@ -15,7 +15,9 @@ def test_every_state_is_live_or_incubating():
 def test_every_place_is_one_geo_recognises():
     """A name geo cannot find in a location string would be collected by nothing."""
     unknown = sorted(set(scope.PLACE_STATE) - {*geo.CITIES, geo.REMOTE_EU})
-    assert not unknown, f"{unknown} are in app/scope.py's PLACE_STATE but app/geo.py does not know them"
+    assert not unknown, (
+        f"{unknown} are in app/scope.py's PLACE_STATE but app/geo.py does not know them"
+    )
 
 
 def test_collection_reads_every_place_and_track_whatever_its_state():
@@ -35,7 +37,9 @@ def test_every_track_pattern_is_a_regular_expression_and_the_first_five_have_non
         if track.title_pattern is not None:
             re.compile(track.title_pattern)
     for name in ("ai-engineer", "ml-engineer", "data-scientist", "ml-platform", "research"):
-        assert scope.TRACKS[name].title_pattern is None, f"{name} is sorted by the built-in title rule"
+        assert scope.TRACKS[name].title_pattern is None, (
+            f"{name} is sorted by the built-in title rule"
+        )
 
 
 def test_a_state_is_read_when_asked_not_when_imported(monkeypatch):
@@ -50,6 +54,7 @@ def test_a_state_is_read_when_asked_not_when_imported(monkeypatch):
 
 # --- read now or later (HIR-396) -----------------------------------------------------------
 
+
 def test_every_read_setting_is_now_or_later_and_names_a_collected_place():
     assert set(scope.PLACE_READ.values()) <= set(scope.READS)
     assert {t.read for t in scope.TRACKS.values()} <= set(scope.READS)
@@ -59,7 +64,11 @@ def test_every_read_setting_is_now_or_later_and_names_a_collected_place():
 
 def test_only_an_incubating_place_or_track_reads_later():
     """A live one set to read later would put jobs with no skills on the dashboard."""
-    live = sorted({*scope.read_later_places()} & {*scope.live_places()}
-                  | {*scope.read_later_tracks()} & {*scope.live_tracks()})
-    assert not live, (f"{live} are live and set to read later in app/scope.py: run "
-                      f"`python -m app read-pending` for each and set it to read now before it goes live")
+    live = sorted(
+        {*scope.read_later_places()} & {*scope.live_places()}
+        | {*scope.read_later_tracks()} & {*scope.live_tracks()}
+    )
+    assert not live, (
+        f"{live} are live and set to read later in app/scope.py: run "
+        f"`python -m app read-pending` for each and set it to read now before it goes live"
+    )

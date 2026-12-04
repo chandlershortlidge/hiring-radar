@@ -17,9 +17,17 @@ NUDGE = "Re-run checks: none started"
 
 
 def pr(n, minutes_ago, check_runs=0, subjects=("HIR-1 step 1: a change",), labels=()):
-    pushed = {15: "2026-12-04T05:45:00Z", 14: "2026-12-04T05:46:00Z", 30: "2026-12-04T05:30:00Z"}[minutes_ago]
-    return {"pr": n, "ticket": f"HIR-{n}", "labels": list(labels), "pushed_at": pushed,
-            "check_runs": check_runs, "subjects": list(subjects)}
+    pushed = {15: "2026-12-04T05:45:00Z", 14: "2026-12-04T05:46:00Z", 30: "2026-12-04T05:30:00Z"}[
+        minutes_ago
+    ]
+    return {
+        "pr": n,
+        "ticket": f"HIR-{n}",
+        "labels": list(labels),
+        "pushed_at": pushed,
+        "check_runs": check_runs,
+        "subjects": list(subjects),
+    }
 
 
 def numbers(answer, key):

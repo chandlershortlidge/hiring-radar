@@ -29,7 +29,7 @@ LINEAR_URL = "https://api.linear.app/graphql"
 LOG_TITLE = "Lead agent log"
 HEADING = "# The lead agent's week"
 FAILED = "failed"
-MAX_PAGES = 20          # 2,000 run comments; the log grows by a handful a day
+MAX_PAGES = 20  # 2,000 run comments; the log grows by a handful a day
 MAX_NEEDS = 10
 
 # The same two patterns as scripts/lead_pick.py (LOG_LINE, REPAIR_LINE).
@@ -38,7 +38,8 @@ LOG_LINE = re.compile(
     re.MULTILINE,
 )
 REPAIR_LINE = re.compile(
-    r"^\s*[-*]\s*repair\s+#(\d+)\b[^|\n]*\|.*?\|\s*result:\s*([a-z-]+)", re.MULTILINE)
+    r"^\s*[-*]\s*repair\s+#(\d+)\b[^|\n]*\|.*?\|\s*result:\s*([a-z-]+)", re.MULTILINE
+)
 # A line of the log comment that starts one of its named fields ("Held:", "Queue:", ...).
 FIELD = re.compile(r"^\s*\**([A-Z][A-Za-z ]{1,30}):\**\s*(.*)$")
 TICKET = re.compile(r"\bHIR-\d+\b", re.I)
@@ -46,6 +47,7 @@ PR_NUMBER = re.compile(r"(?:#|/pull/)(\d+)\b")
 
 
 # --- pure --------------------------------------------------------------------------------
+
 
 def _in(day: str, start: str, end: str) -> bool:
     return start <= day <= end
@@ -108,8 +110,9 @@ def covered(item: str, waiting: list[dict]) -> bool:
     for p in waiting:
         tickets |= {t.upper() for t in TICKET.findall(p.get("title") or "")}
         tickets |= {t.upper() for t in TICKET.findall((p.get("head") or {}).get("ref") or "")}
-    return (any(n in numbers for n in PR_NUMBER.findall(item))
-            or any(t.upper() in tickets for t in TICKET.findall(item)))
+    return any(n in numbers for n in PR_NUMBER.findall(item)) or any(
+        t.upper() in tickets for t in TICKET.findall(item)
+    )
 
 
 def section(log: list[dict], start: str, end: str, waiting: list[dict]) -> str:
@@ -124,7 +127,9 @@ def section(log: list[dict], start: str, end: str, waiting: list[dict]) -> str:
         counts: dict[str, int] = {}
         for r in results.values():
             counts[r] = counts.get(r, 0) + 1
-        parts = ", ".join(f"{c} {r}" for r, c in sorted(counts.items(), key=lambda x: (-x[1], x[0])))
+        parts = ", ".join(
+            f"{c} {r}" for r, c in sorted(counts.items(), key=lambda x: (-x[1], x[0]))
+        )
         k = len(results)
         head += f" and started {k} ticket{'s' if k != 1 else ''}: {parts}."
     else:
@@ -133,7 +138,9 @@ def section(log: list[dict], start: str, end: str, waiting: list[dict]) -> str:
     twice = failed_twice(log, start, end)
     lines += ["## Failed twice, not tried again", ""]
     if twice:
-        lines += [f"- {'The repair of pull request ' + k if k.startswith('#') else k}" for k in twice]
+        lines += [
+            f"- {'The repair of pull request ' + k if k.startswith('#') else k}" for k in twice
+        ]
     else:
         lines.append("Nothing failed twice.")
     lines.append("")
@@ -142,7 +149,7 @@ def section(log: list[dict], start: str, end: str, waiting: list[dict]) -> str:
         for item in needs_items(c["body"]):
             if item not in items and not covered(item, waiting):
                 items.append(item)
-    lines += ["## Its \"needs you\" lines not listed above", ""]
+    lines += ['## Its "needs you" lines not listed above', ""]
     if items:
         lines += [f"- {i}" for i in items[:MAX_NEEDS]]
         if len(items) > MAX_NEEDS:
@@ -154,10 +161,13 @@ def section(log: list[dict], start: str, end: str, waiting: list[dict]) -> str:
 
 # --- reading Linear ----------------------------------------------------------------------
 
-QUERY = """query($team: ID!, $after: String) {
+QUERY = (
+    """query($team: ID!, $after: String) {
   issues(first: 5, filter: {team: {id: {eq: $team}}, title: {eq: "%s"}}) {
     nodes { comments(first: 100, after: $after) {
-      nodes { body createdAt } pageInfo { hasNextPage endCursor } } } } }""" % LOG_TITLE
+      nodes { body createdAt } pageInfo { hasNextPage endCursor } } } } }"""
+    % LOG_TITLE
+)
 
 
 def fetch(key: str, team_id: str, post_json) -> list[dict]:
@@ -165,8 +175,11 @@ def fetch(key: str, team_id: str, post_json) -> list[dict]:
     headers) is injected so tests never reach Linear."""
     out, after = [], None
     for _ in range(MAX_PAGES):
-        r = post_json(LINEAR_URL, {"query": QUERY, "variables": {"team": team_id, "after": after}},
-                      {"Authorization": key, "Content-Type": "application/json"})
+        r = post_json(
+            LINEAR_URL,
+            {"query": QUERY, "variables": {"team": team_id, "after": after}},
+            {"Authorization": key, "Content-Type": "application/json"},
+        )
         if r.get("errors") or "data" not in r:
             raise RuntimeError(f"Linear: {str(r.get('errors') or r)[:200]}")
         nodes = r["data"]["issues"]["nodes"]
@@ -180,15 +193,18 @@ def fetch(key: str, team_id: str, post_json) -> list[dict]:
     return out
 
 
-def week_text(start: str, end: str, waiting: list[dict], key: str | None, team_id: str,
-              post_json) -> str:
+def week_text(
+    start: str, end: str, waiting: list[dict], key: str | None, team_id: str, post_json
+) -> str:
     """The section, or one plain line saying the log could not be read. Never raises."""
     if not key:
         return f"{HEADING}\n\nNot read: there is no Linear key on the server.\n"
     try:
         log = fetch(key, team_id, post_json)
     except Exception as e:  # noqa: BLE001 - any failure here must not stop the Monday post
-        return (f"{HEADING}\n\nLinear could not be read this morning ({type(e).__name__}: "
-                f"{str(e)[:120]}), so this week has nothing from the lead agent's log. "
-                f'Its runs are the comments on the "{LOG_TITLE}" issue.\n')
+        return (
+            f"{HEADING}\n\nLinear could not be read this morning ({type(e).__name__}: "
+            f"{str(e)[:120]}), so this week has nothing from the lead agent's log. "
+            f'Its runs are the comments on the "{LOG_TITLE}" issue.\n'
+        )
     return section(log, start, end, waiting)

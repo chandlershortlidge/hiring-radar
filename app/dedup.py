@@ -28,20 +28,22 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 
-THRESHOLD = 0.7        # shingle Jaccard at or above this = same posting
-SHINGLE = 3            # words per shingle
+THRESHOLD = 0.7  # shingle Jaccard at or above this = same posting
+SHINGLE = 3  # words per shingle
 
 # The second path: a short text wholly inside a long one. Jaccard cannot see this, because
 # the union it divides by grows with the longer text — Cloover's snippet sat at 0.68 against
 # the full posting it is a literal prefix of. Containment is 1.0 there. All three guards
 # below are needed together; the numbers come from the 246 stored jobs (HIR-113):
-CONTAINED = 0.9        # of the shorter text's shingles must appear in the longer one...
-MIN_CONTAINED = 60     # ...which must itself be at least this many shingles (~60 words),
-                       #    since less text than that cannot establish identity; and
+CONTAINED = 0.9  # of the shorter text's shingles must appear in the longer one...
+MIN_CONTAINED = 60  # ...which must itself be at least this many shingles (~60 words),
+#    since less text than that cannot establish identity; and
 TITLE_CONTAINED = 1.0  # every word of the shorter title must appear in the longer one.
-                       #    Without this last guard two different pplwise roles sharing a
-                       #    recruiter's boilerplate reach containment 0.93 and would merge.
-_GENDER_TAG = re.compile(r"\(\s*[mfwdx]\s*(/\s*[mfwdx]\s*){1,2}\)|\(all genders\)|\ball genders\b", re.I)
+#    Without this last guard two different pplwise roles sharing a
+#    recruiter's boilerplate reach containment 0.93 and would merge.
+_GENDER_TAG = re.compile(
+    r"\(\s*[mfwdx]\s*(/\s*[mfwdx]\s*){1,2}\)|\(all genders\)|\ball genders\b", re.I
+)
 _SUFFIX = re.compile(r"\b(gmbh|ag|se|inc\.?|ltd\.?|llc|co\.?|kg|ug|b\.?v\.?|s\.?a\.?)\b\.?", re.I)
 _NONWORD = re.compile(r"[^a-z0-9]+")
 
@@ -52,23 +54,29 @@ _NONWORD = re.compile(r"[^a-z0-9]+")
 # "(vor Ort)"). A bracket that names anything else ("Werkstudent (Marketing)") is part of
 # the role and has to match like the rest of the title.
 _BRACKET = re.compile(r"\(([^()]*)\)|\[([^\[\]]*)\]")
-_MODE_WORDS = frozenset((
-    "on site onsite on-site vor ort remote hybrid hybride homeoffice home office mobile mobiles "
-    "arbeiten full time fulltime part parttime vollzeit teilzeit in and or und oder"
-).split())
+_MODE_WORDS = frozenset(
+    (
+        "on site onsite on-site vor ort remote hybrid hybride homeoffice home office mobile mobiles "
+        "arbeiten full time fulltime part parttime vollzeit teilzeit in and or und oder"
+    ).split()
+)
 # The language of a posting, from words every posting in it uses and the other language
 # never does. Words both languages share ("in", "an", "also", "will", "die") are left out.
-_DE_WORDS = frozenset((
-    "und der das ist wir ihr ihre ihren ihrer mit für von zu auf bei ein eine einen einem "
-    "einer nicht auch oder dich dein deine deinen uns unser unsere unseren werden wird sind "
-    "im den dem des sowie über als du"
-).split())
-_EN_WORDS = frozenset((
-    "the and is we you your our with for of to on at not or are be this that from have "
-    "will as by"
-).split())
-LANG_MIN = 8       # common words needed before a text is said to be in a language at all,
-LANG_RATIO = 3.0   # and how many times the other language's count they must reach.
+_DE_WORDS = frozenset(
+    (
+        "und der das ist wir ihr ihre ihren ihrer mit für von zu auf bei ein eine einen einem "
+        "einer nicht auch oder dich dein deine deinen uns unser unsere unseren werden wird sind "
+        "im den dem des sowie über als du"
+    ).split()
+)
+_EN_WORDS = frozenset(
+    (
+        "the and is we you your our with for of to on at not or are be this that from have "
+        "will as by"
+    ).split()
+)
+LANG_MIN = 8  # common words needed before a text is said to be in a language at all,
+LANG_RATIO = 3.0  # and how many times the other language's count they must reach.
 
 # Two different company names may only share a posting when their texts are this alike
 # (HIR-538): the aggregator repost. Well above THRESHOLD, because nothing else (no shared
@@ -79,11 +87,13 @@ ELSEWHERE = 0.9
 # beyond the ones _SUFFIX already removes, group/holding words, and country or region
 # branches ("AWS EMEA SARL", "Google Germany", "Control Risks Group Holdings Ltd"). Removed
 # only from the end of the name, and never the name's last word.
-_TRAILING = frozenset((
-    "gmbh ag se inc ltd llc co kg ug bv sa sarl sas sl srl spa plc limited corp corporation "
-    "nv ab oy pte pty kgaa mbh holding holdings group "
-    "emea europe eu dach germany deutschland uk us usa ireland france netherlands international"
-).split())
+_TRAILING = frozenset(
+    (
+        "gmbh ag se inc ltd llc co kg ug bv sa sarl sas sl srl spa plc limited corp corporation "
+        "nv ab oy pte pty kgaa mbh holding holdings group "
+        "emea europe eu dach germany deutschland uk us usa ireland france netherlands international"
+    ).split()
+)
 
 # One employer known under two names, as seen in stored jobs (HIR-526's audit). Keys and
 # values are names after the rest of company_key has run. Add a pair only from a split
@@ -146,7 +156,7 @@ def shingles(text: str, n: int = SHINGLE) -> frozenset[str]:
     w = _words(text)
     if len(w) < n:
         return frozenset({" ".join(w)}) if w else frozenset()
-    return frozenset(" ".join(w[i:i + n]) for i in range(len(w) - n + 1))
+    return frozenset(" ".join(w[i : i + n]) for i in range(len(w) - n + 1))
 
 
 def similarity(a: str, b: str) -> float:
@@ -186,7 +196,7 @@ def _title_containment(a: str, b: str) -> float:
 
 
 def language(text: str) -> str | None:
-    """"de", "en", or None when the text is too short or too mixed to say. Offline: counts
+    """ "de", "en", or None when the text is too short or too mixed to say. Offline: counts
     common words of each language, no model call. Used only to recognise a translated twin."""
     words = _words(text)
     de = sum(w in _DE_WORDS for w in words)
@@ -224,8 +234,9 @@ def is_translated_twin(title_a: str, text_a: str, title_b: str, text_b: str) -> 
     return la is not None and lb is not None and la != lb
 
 
-def is_same_posting(title_a: str, text_a: str, title_b: str, text_b: str,
-                    threshold: float = THRESHOLD) -> bool:
+def is_same_posting(
+    title_a: str, text_a: str, title_b: str, text_b: str, threshold: float = THRESHOLD
+) -> bool:
     """Do these two postings (already known to be at the same company) say the same thing?
 
     True on any of three paths. First, an exact `title_key` match (HIR-108): the same
@@ -253,8 +264,10 @@ def is_same_posting(title_a: str, text_a: str, title_b: str, text_b: str,
     sa, sb = shingles(text_a), shingles(text_b)
     if min(len(sa), len(sb)) < MIN_CONTAINED:
         return False
-    return (containment(text_a, text_b) >= CONTAINED
-            and _title_containment(title_a, title_b) >= TITLE_CONTAINED)
+    return (
+        containment(text_a, text_b) >= CONTAINED
+        and _title_containment(title_a, title_b) >= TITLE_CONTAINED
+    )
 
 
 def is_repost_elsewhere(title_a: str, text_a: str, title_b: str, text_b: str) -> bool:
@@ -274,8 +287,7 @@ def is_repost_elsewhere(title_a: str, text_a: str, title_b: str, text_b: str) ->
     if min(len(sa), len(sb)) < MIN_CONTAINED:
         return False
     common = len(sa & sb)
-    return (common / len(sa | sb) >= ELSEWHERE
-            or common / min(len(sa), len(sb)) >= CONTAINED)
+    return common / len(sa | sb) >= ELSEWHERE or common / min(len(sa), len(sb)) >= CONTAINED
 
 
 @dataclass(frozen=True)
@@ -289,13 +301,18 @@ class Candidate:
 @dataclass(frozen=True)
 class Match:
     job_id: int
-    similarity: float   # the plain Jaccard, reported as measured — so a match found on the
-                        # containment path, or on an exact title_key match, can carry a
-                        # value far below THRESHOLD (even near 0). Informational.
+    similarity: float  # the plain Jaccard, reported as measured — so a match found on the
+    # containment path, or on an exact title_key match, can carry a
+    # value far below THRESHOLD (even near 0). Informational.
 
 
-def find_match(company: str | None, title: str, description_text: str,
-               candidates: list[Candidate], threshold: float = THRESHOLD) -> Match | None:
+def find_match(
+    company: str | None,
+    title: str,
+    description_text: str,
+    candidates: list[Candidate],
+    threshold: float = THRESHOLD,
+) -> Match | None:
     """The best existing job this posting is a copy of, or None.
 
     At the same normalized company, `is_same_posting`; at a different non-blank one, the

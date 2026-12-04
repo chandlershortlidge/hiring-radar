@@ -44,6 +44,7 @@ from uuid import uuid4
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+
 # The protocol versions that have sessions, from the module that routes requests on it.
 from mcp.server.streamable_http_manager import HANDSHAKE_PROTOCOL_VERSIONS
 from mcp.server.transport_security import TransportSecuritySettings
@@ -67,7 +68,9 @@ DESCRIPTION = "Read-only AI/ML job-market data: which skills job postings ask fo
 WEBSITE = "https://hiringradar.app"
 
 # Every tool is read-only and only reads our own database.
-READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+READ_ONLY = ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
+)
 
 # The accepted values, as types the tool's schema shows the model. Built from the same
 # constants the API validates against; tests/test_mcp_server.py checks they stay equal.
@@ -142,8 +145,11 @@ class LoggedServer(MCPServer):
         tool = name if self._tool_manager.get_tool(name) is not None else mcp_usage.UNKNOWN_TOOL
         client = mcp_usage.client_of(_user_agent(context))
         at, started, error = self.now(), time.perf_counter(), None
-        with (mcp_usage.db_timer() as db_seconds, mcp_output.collecting() as changes,
-              langsmith_live.mcp_call(tool, client) as trace):
+        with (
+            mcp_usage.db_timer() as db_seconds,
+            mcp_output.collecting() as changes,
+            langsmith_live.mcp_call(tool, client) as trace,
+        ):
             try:
                 result = await super().call_tool(name, arguments, context)
                 if getattr(result, "is_error", False):
@@ -155,10 +161,19 @@ class LoggedServer(MCPServer):
             finally:
                 ms, db_ms = 1000 * (time.perf_counter() - started), 1000 * db_seconds[0]
                 # What the output checks changed in the answer (HIR-450, app/mcp_output.py).
-                trace.finish({"ok": error is None, "error": error, "duration_ms": round(ms, 1),
-                              "db_ms": round(db_ms, 1), "output_checks": list(changes)})
+                trace.finish(
+                    {
+                        "ok": error is None,
+                        "error": error,
+                        "duration_ms": round(ms, 1),
+                        "db_ms": round(db_ms, 1),
+                        "output_checks": list(changes),
+                    }
+                )
                 if self.usage_db is not None:
-                    call = mcp_usage.Call(at, tool, error, ms, db_ms, client, mcp_output.log_line(changes))
+                    call = mcp_usage.Call(
+                        at, tool, error, ms, db_ms, client, mcp_output.log_line(changes)
+                    )
                     await asyncio.to_thread(mcp_usage.record, self.usage_db, call)
 
 
@@ -171,17 +186,28 @@ def _user_agent(context) -> str | None:
     return headers.get("user-agent") if headers else None
 
 
-def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
-                 skill_added: dict[str, str] | None = None,
-                 limits: mcp_output.Limits | None = None) -> MCPServer:
+def build_server(
+    db_path: Path,
+    tax: Taxonomy,
+    now: Callable[[], str],
+    skill_added: dict[str, str] | None = None,
+    limits: mcp_output.Limits | None = None,
+) -> MCPServer:
     """The MCP server with every tool registered. `now` is injected so tests can fix the
     clock, exactly as the API's routes do; `skill_added` (the day each skill joined the
     list, read only by rising_skills) likewise, defaulting to the recorded dates; `limits`
     (the output checks' size limits) likewise, defaulting to config/mcp_output.json. Every
     tool call is written to the usage log in the same database (HIR-448)."""
-    server = LoggedServer(NAME, title=TITLE, description=DESCRIPTION, website_url=WEBSITE,
-                          instructions=INSTRUCTIONS, version=VERSION,
-                          usage_db=db_path, now=now)
+    server = LoggedServer(
+        NAME,
+        title=TITLE,
+        description=DESCRIPTION,
+        website_url=WEBSITE,
+        instructions=INSTRUCTIONS,
+        version=VERSION,
+        usage_db=db_path,
+        now=now,
+    )
     added = load_added() if skill_added is None else skill_added
     sizes = mcp_output.load_limits() if limits is None else limits
 
@@ -189,11 +215,15 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         """Register `fn` as a read-only tool whose answer passes the output checks
         (HIR-450, app/mcp_output.py) before it leaves: only the fields its schema lists,
         employer text cleaned, posting text cut and marked as untrusted."""
+
         @functools.wraps(fn)
         def checked(*args, **kwargs):
-            out, changes = mcp_output.check(fn.__name__, fn(*args, **kwargs), sizes, job_id=kwargs.get("job_id"))
+            out, changes = mcp_output.check(
+                fn.__name__, fn(*args, **kwargs), sizes, job_id=kwargs.get("job_id")
+            )
             mcp_output.note(changes)
             return out
+
         checked.__doc__ = f"{fn.__doc__.rstrip()}\n\n        {mcp_output.tool_note(fn.__name__)}\n"
         return server.tool(annotations=READ_ONLY)(checked)
 
@@ -311,10 +341,20 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         if min_salary is not None and min_salary < 0:
             raise ToolError("min_salary must be 0 or more")
         try:
-            f = q.make_filters(tax.skills, cities=city or (), seniorities=seniority or (),
-                               families=family or (), requirement=requirement, window=window,
-                               german=german, degree=degree, production=production,
-                               skill_ids=skill_ids(skills or []), query=company_or_title, text=text)
+            f = q.make_filters(
+                tax.skills,
+                cities=city or (),
+                seniorities=seniority or (),
+                families=family or (),
+                requirement=requirement,
+                window=window,
+                german=german,
+                degree=degree,
+                production=production,
+                skill_ids=skill_ids(skills or []),
+                query=company_or_title,
+                text=text,
+            )
         except ValueError as e:
             raise ToolError(str(e)) from None
         with connect() as conn:
@@ -377,7 +417,7 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         search_postings(text="Claude", limit=0)
         """
         if not q.fts_query(text):
-            raise ToolError("text must name at least one word to find, e.g. \"Claude\"")
+            raise ToolError('text must name at least one word to find, e.g. "Claude"')
         if not 0 <= limit <= MAX_JOBS:
             raise ToolError(f"limit must be between 0 and {MAX_JOBS}")
         if offset < 0:
@@ -385,16 +425,30 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         if min_salary is not None and min_salary < 0:
             raise ToolError("min_salary must be 0 or more")
         try:
-            f = q.make_filters(tax.skills, cities=city or (), seniorities=seniority or (),
-                               families=family or (), requirement=requirement, window=window,
-                               german=german, degree=degree, production=production,
-                               skill_ids=skill_ids(skills or []), query=company_or_title, text=text)
+            f = q.make_filters(
+                tax.skills,
+                cities=city or (),
+                seniorities=seniority or (),
+                families=family or (),
+                requirement=requirement,
+                window=window,
+                german=german,
+                degree=degree,
+                production=production,
+                skill_ids=skill_ids(skills or []),
+                query=company_or_title,
+                text=text,
+            )
         except ValueError as e:
             raise ToolError(str(e)) from None
         at = now()
         with connect() as conn:
             counts = q.text_counts(conn, f, at, min_salary)
-            jobs = q.list_jobs(conn, f, at, sort, limit, offset, min_salary=min_salary)["jobs"] if limit else []
+            jobs = (
+                q.list_jobs(conn, f, at, sort, limit, offset, min_salary=min_salary)["jobs"]
+                if limit
+                else []
+            )
         return {**counts, "offset": offset, "jobs": [_job(j) for j in jobs]}
 
     @tool
@@ -442,16 +496,29 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         required_skills = fit.requirement_units(detail)
         nice_to_have_skills = _nice_units(detail)
         return {
-            "company": detail["company"], "title": detail["title"], "places": detail["places"],
-            "family": detail["family"], "seniority": detail["seniority"],
-            "first_seen": detail["first_seen"][:10], "last_seen": detail["last_seen"][:10], "status": detail["status"],
+            "company": detail["company"],
+            "title": detail["title"],
+            "places": detail["places"],
+            "family": detail["family"],
+            "seniority": detail["seniority"],
+            "first_seen": detail["first_seen"][:10],
+            "last_seen": detail["last_seen"][:10],
+            "status": detail["status"],
             "url": next((s["url"] for s in detail["sources"] if s["url"]), None),
-            "required_skills": required_skills, "nice_to_have_skills": nice_to_have_skills,
-            "german": detail["german"], "production": detail["production"], "read": detail["read"],
-            "degree": None if detail["degree"] is None else {
-                "level": detail["degree"], "requirement": detail["degree_requirement"],
-                "or_equivalent_experience": detail["degree_or_equivalent"]},
-            "salary": detail["salary"], "description_text": detail["description_text"]
+            "required_skills": required_skills,
+            "nice_to_have_skills": nice_to_have_skills,
+            "german": detail["german"],
+            "production": detail["production"],
+            "read": detail["read"],
+            "degree": None
+            if detail["degree"] is None
+            else {
+                "level": detail["degree"],
+                "requirement": detail["degree_requirement"],
+                "or_equivalent_experience": detail["degree_or_equivalent"],
+            },
+            "salary": detail["salary"],
+            "description_text": detail["description_text"],
         }
 
     @tool
@@ -463,8 +530,7 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         window: Window = "open",
         german: German = "any",
         degree: Degree = "any",
-        production: Production = "any"
-        
+        production: Production = "any",
     ) -> dict[str, Any]:
         """Find which skills job postings ask for most, with the same filters and numbers
         as the Hiring Radar dashboard's skill list. Every filter is optional; filters
@@ -502,9 +568,17 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         skill_demand(city=["Berlin"], family=["ai-engineer"])
         """
         try:
-            f = q.make_filters(tax.skills, cities=city or (), seniorities=seniority or (),
-                                        families=family or (), requirement=requirement, window=window,
-                                        german=german, degree=degree, production=production)
+            f = q.make_filters(
+                tax.skills,
+                cities=city or (),
+                seniorities=seniority or (),
+                families=family or (),
+                requirement=requirement,
+                window=window,
+                german=german,
+                degree=degree,
+                production=production,
+            )
         except ValueError as e:
             raise ToolError(str(e)) from None
         at = now()
@@ -565,12 +639,20 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         related_skills(skills=["rag"], city=["Berlin"])
         """
         if not skills:
-            raise ToolError("skills must name at least one skill, e.g. [\"rag\"]")
+            raise ToolError('skills must name at least one skill, e.g. ["rag"]')
         try:
-            f = q.make_filters(tax.skills, cities=city or (), seniorities=seniority or (),
-                               families=family or (), requirement=requirement, window=window,
-                               german=german, degree=degree, production=production,
-                               skill_ids=skill_ids(skills))
+            f = q.make_filters(
+                tax.skills,
+                cities=city or (),
+                seniorities=seniority or (),
+                families=family or (),
+                requirement=requirement,
+                window=window,
+                german=german,
+                degree=degree,
+                production=production,
+                skill_ids=skill_ids(skills),
+            )
         except ValueError as e:
             raise ToolError(str(e)) from None
         at = now()
@@ -632,7 +714,9 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         rising_skills(city=["Berlin"], family=["ai-engineer"])
         """
         try:
-            f = q.make_filters(tax.skills, cities=city or (), families=family or (), requirement=requirement)
+            f = q.make_filters(
+                tax.skills, cities=city or (), families=family or (), requirement=requirement
+            )
         except ValueError as e:
             raise ToolError(str(e)) from None
         with connect() as conn:
@@ -714,15 +798,20 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
                       city=["Berlin"], since="2026-11-22")
         """
         if not skills:
-            raise ToolError("skills must name at least one skill, e.g. [\"python\", \"rag\"]")
+            raise ToolError('skills must name at least one skill, e.g. ["python", "rag"]')
         if not 1 <= limit <= MAX_JOBS:
             raise ToolError(f"limit must be between 1 and {MAX_JOBS}")
         try:
             day = None if since is None else date.fromisoformat(since).isoformat()
         except ValueError:
-            raise ToolError(f"since must be an ISO date like \"2026-11-22\", not {since!r}") from None
-        profile = {"skills": skill_ids(skills), "seniority": seniority or "", "german": german,
-                   "production": production, "degree": "" if degree == "none" else degree}
+            raise ToolError(f'since must be an ISO date like "2026-11-22", not {since!r}') from None
+        profile = {
+            "skills": skill_ids(skills),
+            "seniority": seniority or "",
+            "german": german,
+            "production": production,
+            "degree": "" if degree == "none" else degree,
+        }
         try:
             f = q.make_filters(tax.skills, cities=city or (), families=family or ())
         except ValueError as e:
@@ -750,18 +839,38 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
         # like a fit with nothing to fail (HIR-484). Left out, and counted.
         not_read = sum(not j["read"] for j in jobs)
         ranked = fit.rank_jobs(profile, [j for j in jobs if j["read"]], demand)
-        return {"ranked": len(ranked), "not_read_yet": not_read, "jobs": [_match(j, fit.fit(profile, j, demand), profile) for j in ranked[:limit]]}
+        return {
+            "ranked": len(ranked),
+            "not_read_yet": not_read,
+            "jobs": [_match(j, fit.fit(profile, j, demand), profile) for j in ranked[:limit]],
+        }
 
     # --- resources ------------------------------------------------------------------
 
-    @server.resource(SKILLS_URI, name="skills", title="The skill list", mime_type="application/json",
-                     description=SKILLS_DESCRIPTION)
+    @server.resource(
+        SKILLS_URI,
+        name="skills",
+        title="The skill list",
+        mime_type="application/json",
+        description=SKILLS_DESCRIPTION,
+    )
     def skills() -> str:
         # Every skill, as the dashboard's /api/taxonomy lists them. Skills belong to no
         # place or career track, so nothing here is incubating and nothing is left out.
-        return json.dumps({"version": tax.version, "skills": [
-            {"id": s.id, "display": s.display, "aliases": list(s.aliases), "parents": list(s.parents)}
-            for s in sorted(tax.skills.values(), key=lambda s: s.id)]})
+        return json.dumps(
+            {
+                "version": tax.version,
+                "skills": [
+                    {
+                        "id": s.id,
+                        "display": s.display,
+                        "aliases": list(s.aliases),
+                        "parents": list(s.parents),
+                    }
+                    for s in sorted(tax.skills.values(), key=lambda s: s.id)
+                ],
+            }
+        )
 
     return server
 
@@ -769,10 +878,19 @@ def build_server(db_path: Path, tax: Taxonomy, now: Callable[[], str],
 def _match(j: dict, f: dict, profile: dict) -> dict:
     """One job as match_profile returns it: who and where, then how the profile fits it."""
     return {
-        "id": j["id"], "company": j["company"], "title": j["title"], "places": j["places"],
-        "url": next((s["url"] for s in j["sources"] if s["url"]), None), "first_seen": j["first_seen"][:10],
-        "score": f["score"], "rank_score": f["rank_score"], "covered": f["covered"], "total": f["total"],
-        "few_skills_listed": f["thin"], "missing_required": f["missing"], "gated_by": fit.gates(profile, j),
+        "id": j["id"],
+        "company": j["company"],
+        "title": j["title"],
+        "places": j["places"],
+        "url": next((s["url"] for s in j["sources"] if s["url"]), None),
+        "first_seen": j["first_seen"][:10],
+        "score": f["score"],
+        "rank_score": f["rank_score"],
+        "covered": f["covered"],
+        "total": f["total"],
+        "few_skills_listed": f["thin"],
+        "missing_required": f["missing"],
+        "gated_by": fit.gates(profile, j),
         "salary": j["salary"],
     }
 
@@ -799,16 +917,29 @@ def _nice_units(job: dict) -> list:
 def _job(j: dict) -> dict:
     """One job as a tool returns it: what a reader needs, not the dashboard's bookkeeping."""
     return {
-        "id": j["id"], "company": j["company"], "title": j["title"], "places": j["places"],
-        "family": j["family"], "seniority": j["seniority"],
-        "first_seen": j["first_seen"][:10], "last_seen": j["last_seen"][:10], "status": j["status"],
+        "id": j["id"],
+        "company": j["company"],
+        "title": j["title"],
+        "places": j["places"],
+        "family": j["family"],
+        "seniority": j["seniority"],
+        "first_seen": j["first_seen"][:10],
+        "last_seen": j["last_seen"][:10],
+        "status": j["status"],
         "url": next((s["url"] for s in j["sources"] if s["url"]), None),
-        "required_skills": fit.requirement_units(j), "nice_to_have_skills": _nice_units(j),
-        "german": j["german"], "production": j["production"],
-        "degree": None if j["degree"] is None else {
-            "level": j["degree"], "requirement": j["degree_requirement"],
-            "or_equivalent_experience": j["degree_or_equivalent"]},
-        "read": j["read"], "salary": j["salary"],
+        "required_skills": fit.requirement_units(j),
+        "nice_to_have_skills": _nice_units(j),
+        "german": j["german"],
+        "production": j["production"],
+        "degree": None
+        if j["degree"] is None
+        else {
+            "level": j["degree"],
+            "requirement": j["degree_requirement"],
+            "or_equivalent_experience": j["degree_or_equivalent"],
+        },
+        "read": j["read"],
+        "salary": j["salary"],
     }
 
 
@@ -817,9 +948,9 @@ def _job(j: dict) -> dict:
 # The rate limit (HIR-444; numbers and reasons in
 # decisions/2026-11-23-hir-444-mcp-rate-limit-per-connection.md). Each allowance is a token
 # bucket: bursts of up to its BURST requests, refilled at its RATE a second.
-BURST, RATE = 30, 1.0           # one connection (MCP session): 60 a minute sustained
-IP_BURST, IP_RATE = 300, 5.0    # everything from one address: the ceiling against abuse
-NEW_BURST, NEW_RATE = 60, 1.0   # new connections from one address
+BURST, RATE = 30, 1.0  # one connection (MCP session): 60 a minute sustained
+IP_BURST, IP_RATE = 300, 5.0  # everything from one address: the ceiling against abuse
+NEW_BURST, NEW_RATE = 60, 1.0  # new connections from one address
 _MAX_VISITORS = 10_000  # forget idle visitors past this, so a table cannot grow forever
 MAX_SKILLS_TO_RETURN = 50
 _SESSION_ID = re.compile(r"[0-9a-f]{32}")  # the ids `RateLimit` hands out; nothing else is taken on
@@ -844,7 +975,9 @@ class Buckets:
             self.buckets[who] = (tokens, now)
             return (1 - tokens) / self.rate
         if len(self.buckets) >= _MAX_VISITORS and who not in self.buckets:
-            full = [k for k, (t, at) in self.buckets.items() if t + (now - at) * self.rate >= self.burst]
+            full = [
+                k for k, (t, at) in self.buckets.items() if t + (now - at) * self.rate >= self.burst
+            ]
             for k in full or list(self.buckets):
                 del self.buckets[k]
         self.buckets[who] = (tokens - 1, now)
@@ -878,18 +1011,29 @@ class RateLimit:
     The address is uvicorn's: the API listens on 127.0.0.1 behind Caddy, and uvicorn takes
     the visitor's address from Caddy's X-Forwarded-For header."""
 
-    def __init__(self, app, burst: int = BURST, rate: float = RATE, clock: Callable[[], float] = time.monotonic,
-                 ip_burst: int = IP_BURST, ip_rate: float = IP_RATE,
-                 new_burst: int = NEW_BURST, new_rate: float = NEW_RATE):
+    def __init__(
+        self,
+        app,
+        burst: int = BURST,
+        rate: float = RATE,
+        clock: Callable[[], float] = time.monotonic,
+        ip_burst: int = IP_BURST,
+        ip_rate: float = IP_RATE,
+        new_burst: int = NEW_BURST,
+        new_rate: float = NEW_RATE,
+    ):
         self.app = app
         self.sessions = Buckets(burst, rate, clock)
         self.new_sessions = Buckets(new_burst, new_rate, clock)
         self.addresses = Buckets(ip_burst, ip_rate, clock)
 
-    def allow(self, address: str, session: str, version: str) -> tuple[float, str | None, str | None]:
+    def allow(
+        self, address: str, session: str, version: str
+    ) -> tuple[float, str | None, str | None]:
         """(0 if the request may go ahead, else the seconds until it may; the session id to
         hand the client, if this request began a connection and brought no usable id; which
         allowance refused it, a key of `_REFUSED`, or None)."""
+
         def first(*checks: tuple[str, Buckets, str]) -> tuple[float, str | None]:
             for name, buckets, who in checks:
                 if wait := buckets.take(who):
@@ -900,28 +1044,45 @@ class RateLimit:
             wait, which = first(("address", self.addresses, address))
             return wait, None, which
         if session in self.sessions:
-            wait, which = first(("connection", self.sessions, session), ("address", self.addresses, address))
+            wait, which = first(
+                ("connection", self.sessions, session), ("address", self.addresses, address)
+            )
             return wait, None, which
         issued = None if _SESSION_ID.fullmatch(session) else uuid4().hex
-        wait, which = first(("new_connections", self.new_sessions, address), ("address", self.addresses, address),
-                            ("connection", self.sessions, issued or session))
+        wait, which = first(
+            ("new_connections", self.new_sessions, address),
+            ("address", self.addresses, address),
+            ("connection", self.sessions, issued or session),
+        )
         return wait, None if wait else issued, which
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        if scope.get("method") == "GET":  # before the count: a client's retries cost its user nothing
-            return await _plain(send, 405, b"This server offers no listening stream: POST only.\n",
-                                (b"allow", b"POST"))
+        if (
+            scope.get("method") == "GET"
+        ):  # before the count: a client's retries cost its user nothing
+            return await _plain(
+                send,
+                405,
+                b"This server offers no listening stream: POST only.\n",
+                (b"allow", b"POST"),
+            )
         headers = {k: v.decode("latin-1") for k, v in scope.get("headers") or []}
-        wait, issued, which = self.allow((scope.get("client") or ("unknown",))[0],
-                                         headers.get(b"mcp-session-id", ""), headers.get(b"mcp-protocol-version", ""))
+        wait, issued, which = self.allow(
+            (scope.get("client") or ("unknown",))[0],
+            headers.get(b"mcp-session-id", ""),
+            headers.get(b"mcp-protocol-version", ""),
+        )
         if wait:
             return await self._refuse(send, wait, which, await _request_id(receive))
 
         async def send_with_id(message):
             if issued and message["type"] == "http.response.start":
-                message = {**message, "headers": [*message.get("headers", []), (b"mcp-session-id", issued.encode())]}
+                message = {
+                    **message,
+                    "headers": [*message.get("headers", []), (b"mcp-session-id", issued.encode())],
+                }
             await send(message)
 
         await self.app(scope, receive, send_with_id)
@@ -933,14 +1094,37 @@ class RateLimit:
         caller as that error; a plain-text body reaches the model as "Server returned an
         error response", which tells the person nothing."""
         seconds = max(1, math.ceil(wait))
-        buckets = {"connection": self.sessions, "new_connections": self.new_sessions,
-                   "address": self.addresses}[which]
-        message = _REFUSED[which].format(burst=round(buckets.burst), per_minute=round(buckets.rate * 60),
-                                         wait=f"{seconds} second{'s' if seconds != 1 else ''}")
-        body = json.dumps({"jsonrpc": "2.0", "id": request_id, "error": {
-            "code": RATE_LIMITED, "message": message, "data": {"retry_after": seconds, "limit": which}}})
-        await send({"type": "http.response.start", "status": 429,
-                    "headers": [(b"retry-after", str(seconds).encode()), (b"content-type", b"application/json")]})
+        buckets = {
+            "connection": self.sessions,
+            "new_connections": self.new_sessions,
+            "address": self.addresses,
+        }[which]
+        message = _REFUSED[which].format(
+            burst=round(buckets.burst),
+            per_minute=round(buckets.rate * 60),
+            wait=f"{seconds} second{'s' if seconds != 1 else ''}",
+        )
+        body = json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "error": {
+                    "code": RATE_LIMITED,
+                    "message": message,
+                    "data": {"retry_after": seconds, "limit": which},
+                },
+            }
+        )
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 429,
+                "headers": [
+                    (b"retry-after", str(seconds).encode()),
+                    (b"content-type", b"application/json"),
+                ],
+            }
+        )
         await send({"type": "http.response.body", "body": body.encode()})
 
 
@@ -949,13 +1133,13 @@ class RateLimit:
 RATE_LIMITED = -32000  # JSON-RPC's range for errors a server defines
 _REFUSED = {
     "connection": "Hiring Radar's request limit for this connection is used up: up to {burst} requests "
-                  "at once, then about {per_minute} a minute. Try again in {wait}.",
+    "at once, then about {per_minute} a minute. Try again in {wait}.",
     "new_connections": "Too many new connections to Hiring Radar from this network address: up to {burst} "
-                       "at once, then about {per_minute} a minute. Keep using the connection already open "
-                       "(send back its Mcp-Session-Id), or try again in {wait}.",
+    "at once, then about {per_minute} a minute. Keep using the connection already open "
+    "(send back its Mcp-Session-Id), or try again in {wait}.",
     "address": "Hiring Radar's request limit for this network address is used up: up to {burst} requests "
-               "at once, then about {per_minute} a minute, shared by everyone connecting from it (an "
-               "assistant's servers count as one address). Try again in {wait}.",
+    "at once, then about {per_minute} a minute, shared by everyone connecting from it (an "
+    "assistant's servers count as one address). Try again in {wait}.",
 }
 _MAX_BODY_READ = 65_536  # a refused request's body is read only to find its id
 
@@ -982,8 +1166,13 @@ async def _request_id(receive) -> str | int | None:
 
 
 async def _plain(send, status: int, body: bytes, header: tuple[bytes, bytes]) -> None:
-    await send({"type": "http.response.start", "status": status,
-                "headers": [header, (b"content-type", b"text/plain")]})
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [header, (b"content-type", b"text/plain")],
+        }
+    )
     await send({"type": "http.response.body", "body": body})
 
 
@@ -991,9 +1180,12 @@ def endpoint(server: MCPServer) -> RateLimit:
     """The ASGI app the FastAPI app serves at PATH, rate limited. The app's lifespan must
     run `server.session_manager.run()`."""
     inner = server.streamable_http_app(
-        streamable_http_path=PATH, stateless_http=True, json_response=True,
+        streamable_http_path=PATH,
+        stateless_http=True,
+        json_response=True,
         # The SDK's DNS-rebinding guard defends a server on a visitor's own machine; this one
         # is public, holds no credentials and only reads public data, and Caddy fixes the host.
-        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
     (route,) = [r for r in inner.routes if getattr(r, "path", None) == PATH]
     return RateLimit(route.app)

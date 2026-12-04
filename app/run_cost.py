@@ -34,20 +34,26 @@ RUN_ALERT_EUR = 5.0
 
 POLL, LAUNCH, REREAD, BULK_READ, ADD, EVAL = "poll", "launch", "re-read", "bulk-read", "add", "eval"
 # Order on the page and in the Monday line; the plain words each kind is shown as.
-KIND_WORDS = {POLL: "daily collection", LAUNCH: "city launch", REREAD: "re-read",
-              BULK_READ: "bulk read", ADD: "added by hand", EVAL: "eval"}
+KIND_WORDS = {
+    POLL: "daily collection",
+    LAUNCH: "city launch",
+    REREAD: "re-read",
+    BULK_READ: "bulk read",
+    ADD: "added by hand",
+    EVAL: "eval",
+}
 
 
 @dataclass(frozen=True)
 class Run:
-    id: int | None            # None for an eval run, which has no database row
+    id: int | None  # None for an eval run, which has no database row
     kind: str
     model: str
-    started_at: str           # ISO 8601 UTC; an eval run's is read from its run id
+    started_at: str  # ISO 8601 UTC; an eval run's is read from its run id
     readings: int
     cost_eur: float
     batch: bool = False
-    label: str = ""           # an eval run's id
+    label: str = ""  # an eval run's id
 
     @property
     def day(self) -> str:
@@ -56,11 +62,14 @@ class Run:
     def words(self) -> str:
         """One plain sentence for the alert."""
         what = KIND_WORDS.get(self.kind, self.kind)
-        return (f"The {what} run of {self.started_at[:16].replace('T', ' ')} UTC cost €{self.cost_eur:.2f}, "
-                f"above the €{RUN_ALERT_EUR:.0f} alert for one run ({self.readings:,} postings read, {self.model}).")
+        return (
+            f"The {what} run of {self.started_at[:16].replace('T', ' ')} UTC cost €{self.cost_eur:.2f}, "
+            f"above the €{RUN_ALERT_EUR:.0f} alert for one run ({self.readings:,} postings read, {self.model})."
+        )
 
 
 # --- writing --------------------------------------------------------------------------------
+
 
 def record(conn: sqlite3.Connection, kind: str, report, started_at: str, batch: bool) -> int | None:
     """Write the run `report` (a pipeline.ExtractReport) describes. Returns the row id, or
@@ -72,20 +81,45 @@ def record(conn: sqlite3.Connection, kind: str, report, started_at: str, batch: 
         cur = conn.execute(
             "INSERT INTO model_run (kind, model, batch, started_at, attempted, readings, input_tokens,"
             " output_tokens, cache_read_tokens, cache_write_tokens, cost_eur) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (kind, report.model, int(batch), started_at, report.attempted, report.succeeded,
-             int(t.input), int(t.output), int(t.cache_read), int(t.cache_write), report.cost_eur))
+            (
+                kind,
+                report.model,
+                int(batch),
+                started_at,
+                report.attempted,
+                report.succeeded,
+                int(t.input),
+                int(t.output),
+                int(t.cache_read),
+                int(t.cache_write),
+                report.cost_eur,
+            ),
+        )
     return cur.lastrowid
 
 
 # --- reading --------------------------------------------------------------------------------
 
+
 def runs(conn: sqlite3.Connection, since: str, until: str) -> list[Run]:
     """The recorded runs that started on days `since`..`until` (YYYY-MM-DD, both included)."""
     rows = conn.execute(
         "SELECT id, kind, model, batch, started_at, readings, cost_eur FROM model_run"
-        " WHERE substr(started_at, 1, 10) BETWEEN ? AND ? ORDER BY started_at, id", (since, until)).fetchall()
-    return [Run(r["id"], r["kind"], r["model"], r["started_at"], r["readings"], r["cost_eur"], bool(r["batch"]))
-            for r in rows]
+        " WHERE substr(started_at, 1, 10) BETWEEN ? AND ? ORDER BY started_at, id",
+        (since, until),
+    ).fetchall()
+    return [
+        Run(
+            r["id"],
+            r["kind"],
+            r["model"],
+            r["started_at"],
+            r["readings"],
+            r["cost_eur"],
+            bool(r["batch"]),
+        )
+        for r in rows
+    ]
 
 
 def _usage_tokens(raw) -> Tokens | None:
@@ -121,7 +155,7 @@ def eval_runs(results: Path) -> list[Run]:
                 n += 1
         run_id = meta.get("run_id") or summary.parent.name
         try:
-            stamp = run_id[:16]   # 20261125T091600Z
+            stamp = run_id[:16]  # 20261125T091600Z
             started = f"{stamp[0:4]}-{stamp[4:6]}-{stamp[6:8]}T{stamp[9:11]}:{stamp[11:13]}:{stamp[13:15]}Z"
             date.fromisoformat(started[:10])
         except ValueError:
@@ -137,7 +171,7 @@ class DayKind:
     runs: int
     readings: int
     cost_eur: float
-    over: bool                # one of its runs was above RUN_ALERT_EUR
+    over: bool  # one of its runs was above RUN_ALERT_EUR
 
     @property
     def per_posting(self) -> float | None:
@@ -150,11 +184,19 @@ def by_day_and_kind(rows: list[Run]) -> list[DayKind]:
     for r in rows:
         groups.setdefault((r.day, r.kind), []).append(r)
     order = {k: i for i, k in enumerate(KIND_WORDS)}
-    keys = sorted(groups, key=lambda k: order.get(k[1], len(order)))   # kinds in order ...
-    keys.sort(key=lambda k: k[0], reverse=True)                         # ... within newest day first
-    return [DayKind(d, k, len(groups[d, k]), sum(r.readings for r in groups[d, k]),
-                    sum(r.cost_eur for r in groups[d, k]),
-                    any(r.cost_eur > RUN_ALERT_EUR for r in groups[d, k])) for d, k in keys]
+    keys = sorted(groups, key=lambda k: order.get(k[1], len(order)))  # kinds in order ...
+    keys.sort(key=lambda k: k[0], reverse=True)  # ... within newest day first
+    return [
+        DayKind(
+            d,
+            k,
+            len(groups[d, k]),
+            sum(r.readings for r in groups[d, k]),
+            sum(r.cost_eur for r in groups[d, k]),
+            any(r.cost_eur > RUN_ALERT_EUR for r in groups[d, k]),
+        )
+        for d, k in keys
+    ]
 
 
 @dataclass(frozen=True)
@@ -172,8 +214,11 @@ def per_model(conn: sqlite3.Connection, since: str) -> list[ModelCost]:
     re-reads pay: the record does not say which readings went as a batch, and nearly all
     of them did. This is the before and after of a model switch."""
     acc: dict[str, list] = {}
-    for row in conn.execute("SELECT model, usage, created_at FROM extraction_log WHERE created_at >= ?"
-                            " ORDER BY created_at", (since,)):
+    for row in conn.execute(
+        "SELECT model, usage, created_at FROM extraction_log WHERE created_at >= ?"
+        " ORDER BY created_at",
+        (since,),
+    ):
         tokens = _usage_tokens(row["usage"])
         if tokens is None:
             continue
@@ -202,11 +247,17 @@ def week_text(rows: list[Run], start: str, end: str) -> str:
     parts = ", ".join(f"{KIND_WORDS.get(k, k)} €{split[k]:.2f}" for k in KIND_WORDS if k in split)
     polls = [r for r in rows if r.kind == POLL]
     read = sum(r.readings for r in polls)
-    per = (f"; the daily collection paid €{sum(r.cost_eur for r in polls) / read:.4f} a posting read"
-           if read else "")
+    per = (
+        f"; the daily collection paid €{sum(r.cost_eur for r in polls) / read:.4f} a posting read"
+        if read
+        else ""
+    )
     over = over_alert(rows)
-    alert = (f" {len(over)} run{'' if len(over) == 1 else 's'} cost more than the €{RUN_ALERT_EUR:.0f} alert."
-             if over else "")
+    alert = (
+        f" {len(over)} run{'' if len(over) == 1 else 's'} cost more than the €{RUN_ALERT_EUR:.0f} alert."
+        if over
+        else ""
+    )
     return f"{head} ({parts}){per}.{alert}\n"
 
 

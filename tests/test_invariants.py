@@ -13,26 +13,49 @@ import pytest
 from app import db, invariants
 from app.extract import Degree, Extraction, German, Mention, Production, Seniority
 from app.ingest import ingest_one
-from app.pipeline import log_extraction, store_extraction
+from app.pipeline import store_extraction
 from app.sources import Posting
 
 WHEN = "2026-11-20T07:00:00Z"
-BODY = (" We build retrieval and agent systems for customers. You write Python every day, ship"
-        " services in Docker containers and train models in PyTorch. The team is small and"
-        " reviews each other's work carefully.") * 4
+BODY = (
+    " We build retrieval and agent systems for customers. You write Python every day, ship"
+    " services in Docker containers and train models in PyTorch. The team is small and"
+    " reviews each other's work carefully."
+) * 4
 
 
-def add(conn, company="Acme", title="AI Engineer", location="Berlin, Germany", source="greenhouse", sid=None):
-    p = Posting(source, sid or f"{company}-{title}-{location}", f"https://boards.example/{company}", company, title,
-                location, f"{title} at {company}." + BODY)
+def add(
+    conn,
+    company="Acme",
+    title="AI Engineer",
+    location="Berlin, Germany",
+    source="greenhouse",
+    sid=None,
+):
+    p = Posting(
+        source,
+        sid or f"{company}-{title}-{location}",
+        f"https://boards.example/{company}",
+        company,
+        title,
+        location,
+        f"{title} at {company}." + BODY,
+    )
     job_id = ingest_one(conn, p, WHEN, require_city=False, trust_title=True).job_id
-    ex = Extraction(seniority=Seniority("mid", "stated", "AI Engineer"),
-                    german=German(None, None, None), degree=Degree(None, None, False, None),
-                    production=Production(None, None, None),
-                    mentions=[Mention("python", "required", "Python"), Mention("docker", "required", "Docker"),
-                              Mention("pytorch", "nice_to_have", "PyTorch", 1),
-                              Mention("kubernetes", "nice_to_have", "containers", 1)],
-                    extractor_version="x1", taxonomy_version=3)
+    ex = Extraction(
+        seniority=Seniority("mid", "stated", "AI Engineer"),
+        german=German(None, None, None),
+        degree=Degree(None, None, False, None),
+        production=Production(None, None, None),
+        mentions=[
+            Mention("python", "required", "Python"),
+            Mention("docker", "required", "Docker"),
+            Mention("pytorch", "nice_to_have", "PyTorch", 1),
+            Mention("kubernetes", "nice_to_have", "containers", 1),
+        ],
+        extractor_version="x1",
+        taxonomy_version=3,
+    )
     text = conn.execute("SELECT description_text FROM job WHERE id=?", (job_id,)).fetchone()[0]
     store_extraction(conn, job_id, ex, "model", text)
     return job_id
@@ -63,8 +86,12 @@ def new_job(conn, **kw):
 def _dup(conn):
     """Ingest merges this (that is dedup working), so it is written past ingest, as a
     pre-HIR-108 row was."""
-    raw(conn, "INSERT INTO job (company, title, city, description_text, first_seen, last_seen, family)"
-              " VALUES ('Acme GmbH', 'AI Engineer (m/w/d)', 'Berlin', 'x', ?, ?, 'ai-engineer')", (WHEN, WHEN))
+    raw(
+        conn,
+        "INSERT INTO job (company, title, city, description_text, first_seen, last_seen, family)"
+        " VALUES ('Acme GmbH', 'AI Engineer (m/w/d)', 'Berlin', 'x', ?, ?, 'ai-engineer')",
+        (WHEN, WHEN),
+    )
     return conn.execute("SELECT max(id) FROM job").fetchone()[0]
 
 
@@ -103,28 +130,41 @@ def _dropped(conn):
 
 def _proposal(conn):
     j = new_job(conn)
-    raw(conn, "INSERT INTO proposed_skill (job_id, label, raw_text, status) VALUES (?, 'Rust', 'Rust', 'accepted')", (j,))
+    raw(
+        conn,
+        "INSERT INTO proposed_skill (job_id, label, raw_text, status) VALUES (?, 'Rust', 'Rust', 'accepted')",
+        (j,),
+    )
     return conn.execute("SELECT max(id) FROM proposed_skill").fetchone()[0]
 
 
 def _check(conn):
     j = new_job(conn)
-    raw(conn, "INSERT INTO url_check (url, checked_at, verdict, job_id, feed_had_it) VALUES ('u', ?, 'not_found', ?, 0)", (WHEN, j))
+    raw(
+        conn,
+        "INSERT INTO url_check (url, checked_at, verdict, job_id, feed_had_it) VALUES ('u', ?, 'not_found', ?, 0)",
+        (WHEN, j),
+    )
     return conn.execute("SELECT max(id) FROM url_check").fetchone()[0]
 
 
 def _dangling(conn):
-    raw(conn, "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text, taxonomy_version, extractor_version)"
-              " VALUES (9999, 'python', 'required', 'Python', 3, 'x1')")
+    raw(
+        conn,
+        "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text, taxonomy_version, extractor_version)"
+        " VALUES (9999, 'python', 'required', 'Python', 3, 'x1')",
+    )
     return conn.execute("SELECT max(id) FROM skill_mention").fetchone()[0]
 
 
 def _upd(sql):
     """Break a fresh job with one UPDATE of its own row(s); `?` is its id."""
+
     def go(conn):
         j = new_job(conn)
         raw(conn, sql, (j,))
         return j
+
     return go
 
 
@@ -142,16 +182,24 @@ BREAK = {
     "remote-is-eu": _remote_us,
     "timestamp-shape": _upd("UPDATE job SET last_seen='2026-11-20T07:00:00+00:00' WHERE id=?"),
     "seen-order": _upd("UPDATE job SET first_seen='2026-12-01T00:00:00Z' WHERE id=?"),
-    "seen-covers-sightings": _upd("UPDATE job_source SET last_seen='2026-12-01T00:00:00Z' WHERE job_id=?"),
+    "seen-covers-sightings": _upd(
+        "UPDATE job_source SET last_seen='2026-12-01T00:00:00Z' WHERE job_id=?"
+    ),
     "feed-id": _upd("UPDATE job_source SET source_job_id=NULL WHERE job_id=?"),
     "repost-count": _upd("UPDATE job SET repost_count=3 WHERE id=?"),
     "no-fake-sites": _upd("UPDATE job_source SET url='https://kerjainti.web.id/x' WHERE job_id=?"),
     "read-has-skills": _upd("DELETE FROM skill_mention WHERE job_id=?"),
     "one-reading": _upd("UPDATE skill_mention SET extractor_version='x0' WHERE job_id=?"),
     "unread-no-skills": _upd("UPDATE job SET read_version=NULL, extracted_version=NULL WHERE id=?"),
-    "known-skill": _upd("UPDATE skill_mention SET skill_id='no-such-skill' WHERE job_id=? AND skill_id='python'"),
-    "grounded": _upd("UPDATE skill_mention SET raw_text='COBOL' WHERE job_id=? AND skill_id='python'"),
-    "groups-have-partners": _upd("UPDATE skill_mention SET alternative_group=NULL WHERE job_id=? AND skill_id='pytorch'"),
+    "known-skill": _upd(
+        "UPDATE skill_mention SET skill_id='no-such-skill' WHERE job_id=? AND skill_id='python'"
+    ),
+    "grounded": _upd(
+        "UPDATE skill_mention SET raw_text='COBOL' WHERE job_id=? AND skill_id='python'"
+    ),
+    "groups-have-partners": _upd(
+        "UPDATE skill_mention SET alternative_group=NULL WHERE job_id=? AND skill_id='pytorch'"
+    ),
     "whole-answers": _upd("UPDATE job SET seniority_basis=NULL WHERE id=?"),
     "version-stamps": _upd("UPDATE job SET read_version=NULL WHERE id=?"),
     "blank-twice-dropped": _upd("UPDATE job SET blank_extractions=2 WHERE id=?"),
@@ -181,7 +229,12 @@ def test_each_rule_catches_the_row_that_breaks_it(conn, key):
 
 def test_every_rule_names_a_known_guard_and_a_source():
     for r in invariants.RULES:
-        assert r.guard in (invariants.CONSTRAINT, invariants.PROPERTY, invariants.EVERY_STATE, invariants.MONITOR)
+        assert r.guard in (
+            invariants.CONSTRAINT,
+            invariants.PROPERTY,
+            invariants.EVERY_STATE,
+            invariants.MONITOR,
+        )
         assert r.sentence.endswith(".") and r.source and r.consequence
 
 
@@ -189,7 +242,10 @@ def test_the_check_runs_read_only_and_prints_one_row_per_rule(conn, tmp_path, ca
     conn.close()
     assert invariants.main([str(tmp_path / "copy.db")]) == 0
     out = capsys.readouterr().out
-    assert len([l for l in out.splitlines() if l.startswith("| ") and "---" not in l]) == len(invariants.RULES) + 1
+    assert (
+        len([l for l in out.splitlines() if l.startswith("| ") and "---" not in l])
+        == len(invariants.RULES) + 1
+    )
     ro = db.connect_readonly(tmp_path / "copy.db")
     with pytest.raises(sqlite3.OperationalError):
         ro.execute("DELETE FROM job")
@@ -204,7 +260,9 @@ def test_json_output_carries_counts_and_at_most_five_examples(conn, tmp_path, ca
     assert company["broken"] == 7 and len(company["examples"]) == 5
 
 
-@pytest.mark.parametrize("path", ["/var/lib/hiring-radar/hiring-radar.db", "/var/lib/hiring-radar/../hiring-radar/x.db"])
+@pytest.mark.parametrize(
+    "path", ["/var/lib/hiring-radar/hiring-radar.db", "/var/lib/hiring-radar/../hiring-radar/x.db"]
+)
 def test_the_live_database_is_refused(path):
     with pytest.raises(SystemExit, match="live database"):
         invariants.main([path])
@@ -215,6 +273,7 @@ def test_a_copy_retired_into_another_job_breaks_no_rule(conn):
     places or skills: no rule over jobs may list it, nor the job it went into. The kept job
     is the newer id here, so the duplicates rule cannot pass by listing only the newer row."""
     from app.repair import merge_jobs
+
     copy = new_job(conn, company="Delta", title="Research Engineer")
     kept = new_job(conn, company="Omega", title="Applied Scientist")
     assert kept != copy

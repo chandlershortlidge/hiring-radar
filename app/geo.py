@@ -78,7 +78,13 @@ CITIES: dict[str, tuple[str, ...]] = {
     # HIR-302. Bellevue and Redmond only with their state: both names exist elsewhere in
     # the US. Never a bare "LA": "LA" alone is also Louisiana's code and a word in Spanish
     # and French. San Jose holds the South Bay towns; "Bay Area" alone stays San Francisco.
-    "Seattle": ("seattle", "bellevue, wa", "bellevue, washington", "redmond, wa", "redmond, washington"),
+    "Seattle": (
+        "seattle",
+        "bellevue, wa",
+        "bellevue, washington",
+        "redmond, wa",
+        "redmond, washington",
+    ),
     "Los Angeles": ("los angeles", "la, ca", "santa monica"),
     "Chicago": ("chicago",),
     "San Jose": ("san jose", "santa clara", "sunnyvale", "mountain view", "palo alto", "cupertino"),
@@ -95,18 +101,18 @@ ACTIVE_CITIES: tuple[str, ...] = scope.places()
 # that compares two periods may use a period that starts before this date. A newly launched
 # city gets its launch day here; tests/test_geo.py fails while an active place has none.
 COLLECTING_SINCE: dict[str, str] = {
-    "Berlin": "2026-10-18",          # the first live polls
-    REMOTE_EU: "2026-10-26",         # DECISIONS 2026-10-26
-    "San Francisco": "2026-11-03",   # HIR-12
-    "New York": "2026-11-03",        # HIR-132
-    "Hamburg": "2026-11-08",         # HIR-165
+    "Berlin": "2026-10-18",  # the first live polls
+    REMOTE_EU: "2026-10-26",  # DECISIONS 2026-10-26
+    "San Francisco": "2026-11-03",  # HIR-12
+    "New York": "2026-11-03",  # HIR-132
+    "Hamburg": "2026-11-08",  # HIR-165
     "Frankfurt": "2026-11-08",
     "Munich": "2026-11-08",
-    "Austin": "2026-11-19",          # HIR-252
+    "Austin": "2026-11-19",  # HIR-252
     "Boston": "2026-11-19",
     "London": "2026-11-19",
     "Amsterdam": "2026-11-19",
-    "Seattle": "2026-11-19",         # HIR-302
+    "Seattle": "2026-11-19",  # HIR-302
     "Los Angeles": "2026-11-19",
     "Chicago": "2026-11-19",
     "San Jose": "2026-11-19",
@@ -118,16 +124,28 @@ COLLECTING_SINCE: dict[str, str] = {
 EUROPE, US = "europe", "us"
 REGIONS: tuple[str, ...] = (EUROPE, US)
 REGION_OF: dict[str, str] = {
-    "Berlin": EUROPE, REMOTE_EU: EUROPE, "Hamburg": EUROPE, "Frankfurt": EUROPE,
-    "Munich": EUROPE, "London": EUROPE, "Amsterdam": EUROPE,
-    "San Francisco": US, "New York": US, "Austin": US, "Boston": US,
-    "Seattle": US, "Los Angeles": US, "Chicago": US, "San Jose": US,
+    "Berlin": EUROPE,
+    REMOTE_EU: EUROPE,
+    "Hamburg": EUROPE,
+    "Frankfurt": EUROPE,
+    "Munich": EUROPE,
+    "London": EUROPE,
+    "Amsterdam": EUROPE,
+    "San Francisco": US,
+    "New York": US,
+    "Austin": US,
+    "Boston": US,
+    "Seattle": US,
+    "Los Angeles": US,
+    "Chicago": US,
+    "San Jose": US,
 }
 
 
 def region_places(region: str) -> list[str]:
     """The active places a region's collection covers, in ACTIVE_CITIES order."""
     return [p for p in ACTIVE_CITIES if REGION_OF.get(p) == region]
+
 
 # Places that share a tracked city's name (HIR-252). Each is a lookbehind and lookahead
 # wrapped around the city's match: "London, Ontario", "London, ON" and "New London, CT" are
@@ -148,29 +166,44 @@ _NOT_THIS_CITY: dict[str, tuple[str, str]] = {
 # Area wording ("Bay Area", "SF Bay Area", "San Francisco Bay Area") is set aside.
 _BAY_AREA = re.compile(r"\b(?:san francisco |sf )?bay area\b", re.I)
 
-_PATTERNS = {city: re.compile(_NOT_THIS_CITY.get(city, ("", ""))[0]
-                              + r"\b(" + "|".join(re.escape(a) for a in aliases) + r")\b"
-                              + _NOT_THIS_CITY.get(city, ("", ""))[1], re.I)
-             for city, aliases in CITIES.items()}
+_PATTERNS = {
+    city: re.compile(
+        _NOT_THIS_CITY.get(city, ("", ""))[0]
+        + r"\b("
+        + "|".join(re.escape(a) for a in aliases)
+        + r")\b"
+        + _NOT_THIS_CITY.get(city, ("", ""))[1],
+        re.I,
+    )
+    for city, aliases in CITIES.items()
+}
 
-_REMOTE = re.compile(r"\b(remote|remotely|home ?office|work from home|wfh|telecommute|anywhere|worldwide)\b", re.I)
+_REMOTE = re.compile(
+    r"\b(remote|remotely|home ?office|work from home|wfh|telecommute|anywhere|worldwide)\b", re.I
+)
 
 # Regions a Berlin resident can work remotely from. DACH and Germany are subsets of that.
 _EU_WIDE = re.compile(
-    r"\b(europe|european|eu|eea|emea|dach|cet|cest|germany|deutschland|deutschlandweit|bundesweit)\b", re.I)
+    r"\b(europe|european|eu|eea|emea|dach|cet|cest|germany|deutschland|deutschlandweit|bundesweit)\b",
+    re.I,
+)
 
 # Words that carry no region: what is left of "Fully remote / work from anywhere" after
 # removing them is nothing, so that is a no-region remote posting.
-_FILLER = frozenset("""
+_FILLER = frozenset(
+    """
 remote remotely fully full 100 first friendly only based position role job work working from home office
 homeoffice wfh telecommute anywhere worldwide global globally international distributed or and in
 within the any location locations ok possible hybrid flexible timezone timezones time zone zones
-""".split())
+""".split()
+)
 
 # Countries a residence sentence can name to put a posting out of reach. No EU region is
 # on this list: matching it only ever makes a posting drop out.
-_NON_EU_COUNTRY = (r"(?:US|U\.S\.|USA|U\.S\.A\.|United States|Canada|North America"
-                   r"|Latin America|LATAM|India|UK|United Kingdom)(?!\w)")
+_NON_EU_COUNTRY = (
+    r"(?:US|U\.S\.|USA|U\.S\.A\.|United States|Canada|North America"
+    r"|Latin America|LATAM|India|UK|United Kingdom)(?!\w)"
+)
 
 # A description restricting a no-region remote posting to a non-EU country, in either of
 # the shapes postings write it (HIR-109): imperative ("candidates must be located in the
@@ -183,16 +216,22 @@ _NON_EU_COUNTRY = (r"(?:US|U\.S\.|USA|U\.S\.A\.|United States|Canada|North Ameri
 # sponsorship is not available"; "overlap with PST".
 _NON_EU_ONLY = re.compile(
     r"\b(?:must|need to|needs to|required to|should)\s+(?:be\s+)?"
-    r"(?:located|based|resid\w*|living|live)\s+in\s+(?:the\s+)?" + _NON_EU_COUNTRY
-    + r"|\bremote\s+(?:with)?in\s+(?:the\s+)?" + _NON_EU_COUNTRY
-    + r"|\bremote\s+from\s+(?:the\s+)?" + _NON_EU_COUNTRY
-    + r"|(?:^|(?<=[.\n]))\s*(?:based|located)\s+in\s+(?:the\s+)?" + _NON_EU_COUNTRY
+    r"(?:located|based|resid\w*|living|live)\s+in\s+(?:the\s+)?"
+    + _NON_EU_COUNTRY
+    + r"|\bremote\s+(?:with)?in\s+(?:the\s+)?"
+    + _NON_EU_COUNTRY
+    + r"|\bremote\s+from\s+(?:the\s+)?"
+    + _NON_EU_COUNTRY
+    + r"|(?:^|(?<=[.\n]))\s*(?:based|located)\s+in\s+(?:the\s+)?"
+    + _NON_EU_COUNTRY
     + r"|\b(?:roles?|position|job|candidates?|applicants?|hires?|you)\b[^.;\n]{0,30}?"
-      r"\b(?:based|located|residing)\s+in\s+(?:the\s+)?" + _NON_EU_COUNTRY
+    r"\b(?:based|located|residing)\s+in\s+(?:the\s+)?"
+    + _NON_EU_COUNTRY
     + r"|\bauthori[sz]ed to work in the (?:US|U\.S\.|United States)\b"
     + r"|\b(?:US|U\.S\.|USA)[- ]only\b"
     + r"|\b(?:US|U\.S\.) (?:citizens?|residents?|persons?)\b",
-    re.I)
+    re.I,
+)
 
 # Countries and regions outside the EU a title can tie a remote job to (HIR-455, widened in
 # HIR-510: the first list was only the six the description rule names, so "Remote -
@@ -202,35 +241,140 @@ _NON_EU_ONLY = re.compile(
 # counts: a Switzerland- or Norway-only job is not one a Berlin resident can take.
 _TITLE_NON_EU_NAMES = (
     # Europe outside the EU
-    "United Kingdom", "Great Britain", "England", "Scotland", "Wales", "Northern Ireland",
-    "Switzerland", "Norway", "Iceland", "Liechtenstein", "Ukraine", "Serbia", "Albania",
-    "Bosnia", "Montenegro", "North Macedonia", "Macedonia", "Kosovo", "Moldova", "Belarus",
-    "Russia", "Turkey", "Türkiye", "Turkiye", "Georgia", "Armenia", "Azerbaijan",
+    "United Kingdom",
+    "Great Britain",
+    "England",
+    "Scotland",
+    "Wales",
+    "Northern Ireland",
+    "Switzerland",
+    "Norway",
+    "Iceland",
+    "Liechtenstein",
+    "Ukraine",
+    "Serbia",
+    "Albania",
+    "Bosnia",
+    "Montenegro",
+    "North Macedonia",
+    "Macedonia",
+    "Kosovo",
+    "Moldova",
+    "Belarus",
+    "Russia",
+    "Turkey",
+    "Türkiye",
+    "Turkiye",
+    "Georgia",
+    "Armenia",
+    "Azerbaijan",
     # The Americas
-    "United States", "North America", "Latin America", "South America", "Central America",
-    "Americas", "Canada", "Mexico", "Brazil", "Argentina", "Chile", "Colombia", "Peru",
-    "Uruguay", "Paraguay", "Bolivia", "Ecuador", "Venezuela", "Costa Rica", "Panama",
-    "Guatemala", "Honduras", "El Salvador", "Nicaragua", "Cuba", "Dominican Republic",
-    "Puerto Rico", "Jamaica", "Trinidad",
+    "United States",
+    "North America",
+    "Latin America",
+    "South America",
+    "Central America",
+    "Americas",
+    "Canada",
+    "Mexico",
+    "Brazil",
+    "Argentina",
+    "Chile",
+    "Colombia",
+    "Peru",
+    "Uruguay",
+    "Paraguay",
+    "Bolivia",
+    "Ecuador",
+    "Venezuela",
+    "Costa Rica",
+    "Panama",
+    "Guatemala",
+    "Honduras",
+    "El Salvador",
+    "Nicaragua",
+    "Cuba",
+    "Dominican Republic",
+    "Puerto Rico",
+    "Jamaica",
+    "Trinidad",
     # Asia and the Pacific
-    "Asia", "Asia Pacific", "Asia-Pacific", "Oceania", "Australia", "New Zealand", "India",
-    "Pakistan", "Bangladesh", "Sri Lanka", "Nepal", "China", "Hong Kong", "Taiwan", "Japan",
-    "South Korea", "Korea", "Singapore", "Malaysia", "Indonesia", "Philippines", "Thailand",
-    "Vietnam", "Viet Nam", "Cambodia", "Kazakhstan", "Uzbekistan",
+    "Asia",
+    "Asia Pacific",
+    "Asia-Pacific",
+    "Oceania",
+    "Australia",
+    "New Zealand",
+    "India",
+    "Pakistan",
+    "Bangladesh",
+    "Sri Lanka",
+    "Nepal",
+    "China",
+    "Hong Kong",
+    "Taiwan",
+    "Japan",
+    "South Korea",
+    "Korea",
+    "Singapore",
+    "Malaysia",
+    "Indonesia",
+    "Philippines",
+    "Thailand",
+    "Vietnam",
+    "Viet Nam",
+    "Cambodia",
+    "Kazakhstan",
+    "Uzbekistan",
     # The Middle East and Africa
-    "Middle East", "Israel", "United Arab Emirates", "Dubai", "Saudi Arabia", "Qatar",
-    "Bahrain", "Kuwait", "Oman", "Lebanon", "Egypt", "Africa", "South Africa", "Nigeria",
-    "Kenya", "Ghana", "Morocco", "Tunisia", "Algeria", "Ethiopia", "Rwanda", "Uganda",
+    "Middle East",
+    "Israel",
+    "United Arab Emirates",
+    "Dubai",
+    "Saudi Arabia",
+    "Qatar",
+    "Bahrain",
+    "Kuwait",
+    "Oman",
+    "Lebanon",
+    "Egypt",
+    "Africa",
+    "South Africa",
+    "Nigeria",
+    "Kenya",
+    "Ghana",
+    "Morocco",
+    "Tunisia",
+    "Algeria",
+    "Ethiopia",
+    "Rwanda",
+    "Uganda",
     "Tanzania",
 )
 # Short forms count in capitals only: a title is not a residence sentence, and "Join us"
 # or "Contact us" must not read as the United States.
-_TITLE_NON_EU_SHORT = ("USA", "US", r"U\.S\.A\.", r"U\.S\.", "UK", "LATAM", "APAC", "MENA",
-                       "UAE", "KSA", "ANZ", "NZ")
+_TITLE_NON_EU_SHORT = (
+    "USA",
+    "US",
+    r"U\.S\.A\.",
+    r"U\.S\.",
+    "UK",
+    "LATAM",
+    "APAC",
+    "MENA",
+    "UAE",
+    "KSA",
+    "ANZ",
+    "NZ",
+)
 _TITLE_NON_EU_COUNTRY = re.compile(
-    r"(?<![\w.])(?:(?-i:" + "|".join(_TITLE_NON_EU_SHORT) + r")|"
+    r"(?<![\w.])(?:(?-i:"
+    + "|".join(_TITLE_NON_EU_SHORT)
+    + r")|"
     + "|".join(re.escape(n) for n in sorted(_TITLE_NON_EU_NAMES, key=len, reverse=True))
-    + r")(?!\w)", re.I)
+    + r")(?!\w)",
+    re.I,
+)
 _ONLY = re.compile(r"\bonly\b", re.I)
 
 # Non-EU evidence in a posting's own text (HIR-534). Unlike the residence sentence above,
@@ -250,19 +394,31 @@ _NON_EU_NAME = _TITLE_NON_EU_COUNTRY.pattern
 _UK = r"(?:(?-i:UK|U\.K\.)|United Kingdom|Great Britain|Britain|England|Scotland|London)"
 _DAYS = r"(?:\d|one|two|three|four|five)(?:\s*(?:-|to|or)\s*(?:\d|two|three|four|five))?\s+days?\b"
 _NON_EU_EVIDENCE = re.compile(
-    r"\bfind jobs in (?:the )?" + _NON_EU_NAME + r"\s+on arbeitnow\b"
-    + r"|\b" + _UK + r"\s+office\b[^.\n]{0,60}?\b" + _DAYS
-    + r"|\b" + _DAYS + r"[^.\n]{0,40}?\b(?:in|at|from)\s+(?:our|the)\s+" + _UK + r"\s+office\b"
+    r"\bfind jobs in (?:the )?"
+    + _NON_EU_NAME
+    + r"\s+on arbeitnow\b"
+    + r"|\b"
+    + _UK
+    + r"\s+office\b[^.\n]{0,60}?\b"
+    + _DAYS
+    + r"|\b"
+    + _DAYS
+    + r"[^.\n]{0,40}?\b(?:in|at|from)\s+(?:our|the)\s+"
+    + _UK
+    + r"\s+office\b"
     + r"|\b(?:right|eligib\w*|authori[sz]\w*|entitle\w*|permission)\s+to\s+work\s+in\s+(?:the\s+)?"
-      r"(?:(?-i:UK|U\.K\.)|United Kingdom|Great Britain|Britain)(?!\w)"
+    r"(?:(?-i:UK|U\.K\.)|United Kingdom|Great Britain|Britain)(?!\w)"
     + r"|\b(?-i:UK|U\.K\.)\s+security\s+clearance\b"
     + r"|(?<![\w.])(?-i:US|U\.S\.)\s+(?:government\s+|security\s+|secret\s+)*clearance\b"
     + r"|\b(?:active|current)\s+(?:top\s+secret|secret|TS/SCI)\b[^.\n]{0,40}?\bclearance\b"
     + r"|\bTS/SCI\b"
     + r"|(?<![\w.])(?-i:US|U\.S\.)\s+citizenship\b"
     + r"|\bremote\s*[-–—,]\s*(?:(?-i:USA|US|U\.S\.)|United States)(?![\w-])"
-    + r"|\bremote\b[^.\n]{0,15}?\(\s*" + _NON_EU_NAME + r"\s+(?:preferred|only)\b",
-    re.I)
+    + r"|\bremote\b[^.\n]{0,15}?\(\s*"
+    + _NON_EU_NAME
+    + r"\s+(?:preferred|only)\b",
+    re.I,
+)
 
 # Pay in pounds or Swiss francs (HIR-534). Weaker than the evidence above — a UK company can
 # hire across Europe and quote pounds — so it counts only when neither the title nor the
@@ -276,7 +432,9 @@ _NON_EU_PAY = re.compile(r"£\s?\d|(?<![\w.])(?-i:GBP|CHF)(?!\w)", re.I)
 # Berlin, London and NYC") out of it.
 _OFFICE_IN = re.compile(
     r"\b(?:our|the|an?)\s+(?:\w+\s+)?office\s+in\s+(?:the\s+(?:heart|centre|center)\s+of\s+)?"
-    r"(?:central\s+)?([^.;\n]{1,40})", re.I)
+    r"(?:central\s+)?([^.;\n]{1,40})",
+    re.I,
+)
 
 # A posting open to remote workers anywhere in the world (HIR-575). Chandler, 2026-12-02:
 # worldwide remote counts as Remote (EU), because a candidate in the EU can take the job.
@@ -293,7 +451,8 @@ _WORLDWIDE_REMOTE = re.compile(
     r"|\b(?:work|working)\s+from\s+anywhere\s+in\s+the\s+world\b"
     r"|\bhires?\s+(?:new\s+)?team\s+members\s+in\s+countries\s+around\s+the\s+world\b"
     r"|\bfully\s+remote,?\s+(?:and\s+)?global\s+team\b",
-    re.I)
+    re.I,
+)
 
 # The arbeitnow country footer: what the board is, not where the job may be done.
 _BOARD_FOOTER = re.compile(r"^find jobs in\b", re.I)
@@ -302,7 +461,9 @@ _BOARD_FOOTER = re.compile(r"^find jobs in\b", re.I)
 # Description phrases strong enough to stand in for an empty location. Plain "remote" is
 # not: hybrid postings say "remote days".
 _STRONG_REMOTE_TEXT = re.compile(
-    r"\b(fully remote|100\s?% remote|remote[- ]first|remote[- ]only|work from anywhere|fully distributed)\b", re.I)
+    r"\b(fully remote|100\s?% remote|remote[- ]first|remote[- ]only|work from anywhere|fully distributed)\b",
+    re.I,
+)
 
 
 def names_eu_region(location_raw: str | None) -> bool:
@@ -334,8 +495,11 @@ def _cities_in(location_raw: str | None) -> list[str]:
     if not location_raw:
         return []
     cities = [c for c, pat in _PATTERNS.items() if pat.search(location_raw)]
-    if "San Jose" in cities and "San Francisco" in cities \
-            and not _PATTERNS["San Francisco"].search(_BAY_AREA.sub(" ", location_raw)):
+    if (
+        "San Jose" in cities
+        and "San Francisco" in cities
+        and not _PATTERNS["San Francisco"].search(_BAY_AREA.sub(" ", location_raw))
+    ):
         cities.remove("San Francisco")
     return cities
 
@@ -387,9 +551,12 @@ def title_restricts_to_non_eu(title: str | None) -> bool:
     "(US only)"), and names no EU-wide region or Germany. The remote word or "only" is
     what keeps "AI Engineer, US Market" out of it: that title says who the customers are,
     not where the engineer may live."""
-    return bool(title and _TITLE_NON_EU_COUNTRY.search(title)
-                and (_REMOTE.search(title) or _ONLY.search(title))
-                and not _EU_WIDE.search(title))
+    return bool(
+        title
+        and _TITLE_NON_EU_COUNTRY.search(title)
+        and (_REMOTE.search(title) or _ONLY.search(title))
+        and not _EU_WIDE.search(title)
+    )
 
 
 def worldwide_remote(title: str | None, text: str | None) -> bool:
@@ -415,10 +582,14 @@ def text_ties_to_non_eu(title: str | None, text: str | None) -> bool:
             continue
         start = max(text.rfind(".", 0, m.start()), text.rfind("\n", 0, m.start())) + 1
         ends = [i for i in (text.find(".", m.end()), text.find("\n", m.end())) if i != -1]
-        if not _EU_WIDE.search(text[start:min(ends) if ends else len(text)]):
+        if not _EU_WIDE.search(text[start : min(ends) if ends else len(text)]):
             return True
-    return bool(not worldwide and _NON_EU_PAY.search(text)
-                and not _EU_WIDE.search(text) and not (title and _EU_WIDE.search(title)))
+    return bool(
+        not worldwide
+        and _NON_EU_PAY.search(text)
+        and not _EU_WIDE.search(text)
+        and not (title and _EU_WIDE.search(title))
+    )
 
 
 def office_city(text: str | None) -> str | None:
@@ -433,7 +604,9 @@ def office_city(text: str | None) -> str | None:
     return None
 
 
-def is_remote_eu(location_raw: str | None, title: str | None = None, text: str | None = None) -> bool:
+def is_remote_eu(
+    location_raw: str | None, title: str | None = None, text: str | None = None
+) -> bool:
     if title_restricts_to_non_eu(title) or text_ties_to_non_eu(title, text):
         return False
     kind = _remote_kind(location_raw, title, text)
@@ -442,12 +615,16 @@ def is_remote_eu(location_raw: str | None, title: str | None = None, text: str |
     return kind == "open" and not (text and _NON_EU_ONLY.search(text))
 
 
-def place_of(location_raw: str | None, title: str | None = None, text: str | None = None) -> str | None:
+def place_of(
+    location_raw: str | None, title: str | None = None, text: str | None = None
+) -> str | None:
     """A tracked city, else REMOTE_EU, else None: the first of `places_of`."""
     return (places_of(location_raw, title, text) or [None])[0]
 
 
-def places_of(location_raw: str | None, title: str | None = None, text: str | None = None) -> list[str]:
+def places_of(
+    location_raw: str | None, title: str | None = None, text: str | None = None
+) -> list[str]:
     """Every place the posting names, in CITIES order: each tracked city its location
     mentions, or [REMOTE_EU] when it names none and is EU-remote, or []. The first is
     `place_of`; a city match still wins over remote, so "Berlin or remote" is ["Berlin"]
@@ -462,12 +639,16 @@ def places_of(location_raw: str | None, title: str | None = None, text: str | No
     return [office] if office else [REMOTE_EU]
 
 
-def active_places(location_raw: str | None, title: str | None = None, text: str | None = None) -> list[str]:
+def active_places(
+    location_raw: str | None, title: str | None = None, text: str | None = None
+) -> list[str]:
     """places_of, keeping only ACTIVE_CITIES."""
     return [p for p in places_of(location_raw, title, text) if p in ACTIVE_CITIES]
 
 
-def active_place(location_raw: str | None, title: str | None = None, text: str | None = None) -> str | None:
+def active_place(
+    location_raw: str | None, title: str | None = None, text: str | None = None
+) -> str | None:
     """The place if it is tracked AND active, else None. This is the filter ingest uses."""
     place = place_of(location_raw, title, text)
     return place if place in ACTIVE_CITIES else None

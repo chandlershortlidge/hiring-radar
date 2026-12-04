@@ -64,8 +64,10 @@ TOOL = {
                 "items": {
                     "type": "object",
                     "properties": {
-                        "skill": {"type": "string",
-                                  "description": "the extra skill, copied exactly as given"},
+                        "skill": {
+                            "type": "string",
+                            "description": "the extra skill, copied exactly as given",
+                        },
                         "verdict": {"type": "string", "enum": list(VERDICTS)},
                         "reason": {"type": "string", "description": "one sentence"},
                     },
@@ -83,26 +85,31 @@ TOOL = {
 @dataclass(frozen=True)
 class Verdict:
     skill_id: str
-    verdict: str          # one of VERDICTS, or "error" when the call failed
+    verdict: str  # one of VERDICTS, or "error" when the call failed
     reason: str
 
 
 def build_request(jd_text: str, gold_ids: list[str], extras: list[dict], model: str) -> dict:
     """extras: [{"skill_id": ..., "raw_text": ...}] — the quote is what the judge weighs."""
-    listed = "\n".join(f"- {e['skill_id']}: quoted as \"{e.get('raw_text') or '(no quote)'}\""
-                       for e in extras)
+    listed = "\n".join(
+        f'- {e["skill_id"]}: quoted as "{e.get("raw_text") or "(no quote)"}"' for e in extras
+    )
     return {
         "model": model,
         "max_tokens": MAX_TOKENS,
         "system": [{"type": "text", "text": PROMPT, "cache_control": {"type": "ephemeral"}}],
         "tools": [TOOL],
         "tool_choice": {"type": "auto"},
-        "messages": [{"role": "user", "content":
-                      f"<job_posting>\n{jd_text}\n</job_posting>\n\n"
-                      f"<reference_labels>\n{', '.join(gold_ids) or '(none)'}\n"
-                      f"</reference_labels>\n\n"
-                      f"<skills_to_judge>\n{listed}\n</skills_to_judge>\n\n"
-                      f"Call record_verdicts with one verdict per skill to judge."}],
+        "messages": [
+            {
+                "role": "user",
+                "content": f"<job_posting>\n{jd_text}\n</job_posting>\n\n"
+                f"<reference_labels>\n{', '.join(gold_ids) or '(none)'}\n"
+                f"</reference_labels>\n\n"
+                f"<skills_to_judge>\n{listed}\n</skills_to_judge>\n\n"
+                f"Call record_verdicts with one verdict per skill to judge.",
+            }
+        ],
     }
 
 
@@ -112,8 +119,11 @@ def parse(response, extras: list[dict]) -> list[Verdict]:
     A missing or malformed verdict becomes "unclear" rather than being dropped, so the
     count of verdicts always matches the count of extras and nothing goes missing quietly.
     """
-    blocks = [b for b in response.content
-              if getattr(b, "type", None) == "tool_use" and b.name == TOOL["name"]]
+    blocks = [
+        b
+        for b in response.content
+        if getattr(b, "type", None) == "tool_use" and b.name == TOOL["name"]
+    ]
     got: dict[str, Verdict] = {}
     if len(blocks) == 1:
         for item in blocks[0].input.get("verdicts") or []:
@@ -123,12 +133,15 @@ def parse(response, extras: list[dict]) -> list[Verdict]:
             verdict = item.get("verdict")
             if sid and verdict in VERDICTS:
                 got[sid] = Verdict(sid, verdict, str(item.get("reason", "")).strip())
-    return [got.get(e["skill_id"], Verdict(e["skill_id"], "unclear", "no verdict returned"))
-            for e in extras]
+    return [
+        got.get(e["skill_id"], Verdict(e["skill_id"], "unclear", "no verdict returned"))
+        for e in extras
+    ]
 
 
-def judge_golden(jd_text: str, gold_ids: list[str], extras: list[dict], client,
-                 model: str = DEFAULT_JUDGE_MODEL) -> list[Verdict]:
+def judge_golden(
+    jd_text: str, gold_ids: list[str], extras: list[dict], client, model: str = DEFAULT_JUDGE_MODEL
+) -> list[Verdict]:
     """One call for one Golden's extras. Never raises: a failure comes back as "error"."""
     if not extras:
         return []

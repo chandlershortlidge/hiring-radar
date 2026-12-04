@@ -10,9 +10,14 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = sorted((ROOT / ".claude").rglob("*.md")) + [ROOT / "AGENTS.md", ROOT / ".github" / "pull_request_template.md"]
+FILES = sorted((ROOT / ".claude").rglob("*.md")) + [
+    ROOT / "AGENTS.md",
+    ROOT / ".github" / "pull_request_template.md",
+]
 
-ABOUT_A_REMOVED_TEST = re.compile(r"remov\w* (?:a |the )?tests?\b|removed tests?\b|skip ?/ ?xfail", re.I)
+ABOUT_A_REMOVED_TEST = re.compile(
+    r"remov\w* (?:a |the )?tests?\b|removed tests?\b|skip ?/ ?xfail", re.I
+)
 # "is asked" as in the old heading "a removed test is asked"; not the section title
 # "What Chandler is asked".
 WAITS = re.compile(r"\bwaits? for (?:chandler|him)\b|(?<!Chandler )\bis asked\b", re.I)
@@ -34,7 +39,7 @@ def leftovers(text):
     out = []
     for i, c in enumerate(cs):
         if WAITS.search(c) and not NEGATED.search(c):
-            if any(ABOUT_A_REMOVED_TEST.search(x) for x in cs[max(0, i - 2): i + 1]):
+            if any(ABOUT_A_REMOVED_TEST.search(x) for x in cs[max(0, i - 2) : i + 1]):
                 out.append(c)
     return out
 
@@ -54,12 +59,18 @@ def test_the_check_catches_the_old_wording():
 
 
 def test_no_rule_file_says_a_removed_test_waits_for_chandler():
-    found = {str(p.relative_to(ROOT)): leftovers(p.read_text(encoding="utf-8")) for p in FILES if p.exists()}
+    found = {
+        str(p.relative_to(ROOT)): leftovers(p.read_text(encoding="utf-8"))
+        for p in FILES
+        if p.exists()
+    }
     assert {k: v for k, v in found.items() if v} == {}
 
 
 def test_the_reviewer_ties_each_removed_test_to_a_ticket_line_and_sends_back_otherwise():
-    text = re.sub(r"\s+", " ", (ROOT / ".claude" / "agents" / "reviewer.md").read_text(encoding="utf-8"))
+    text = re.sub(
+        r"\s+", " ", (ROOT / ".claude" / "agents" / "reviewer.md").read_text(encoding="utf-8")
+    )
     assert "which line of the ticket removes that behaviour" in text
     assert "restore the test, or say in the ticket why the behaviour goes" in text
     assert "Never `needs-chandler` for a removed test" in text

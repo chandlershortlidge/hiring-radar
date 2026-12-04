@@ -15,8 +15,10 @@ from hypothesis import assume, example, given, strategies as st
 
 from app import dedup
 
-VOCAB = ("ai engineer senior python rag llm berlin team build agents data pipeline cloud "
-         "aws docker kubernetes remote hybrid years experience we you our gmbh m w d und").split()
+VOCAB = (
+    "ai engineer senior python rag llm berlin team build agents data pipeline cloud "
+    "aws docker kubernetes remote hybrid years experience we you our gmbh m w d und"
+).split()
 SPACES = (" ", "  ", "\n", "\t", "\r\n", " \n ")
 
 free_text = st.text(max_size=60)
@@ -72,7 +74,7 @@ def test_extra_whitespace_does_not_stop_a_posting_matching_itself(data, p):
 
 
 @given(posting, st.sampled_from(RECASE), st.sampled_from(RECASE))
-@example(("", "0ß"), str.upper, str.upper)   # what the first sweep found: ß is SS in capitals
+@example(("", "0ß"), str.upper, str.upper)  # what the first sweep found: ß is SS in capitals
 def test_letter_case_does_not_stop_a_posting_matching_itself(p, recase_title, recase_body):
     title, body = p
     assume(not (is_blank(title) and is_blank(body)))
@@ -83,7 +85,9 @@ def test_letter_case_does_not_stop_a_posting_matching_itself(p, recase_title, re
 def test_similarity_is_between_0_and_1(a, b):
     assert 0.0 <= dedup.similarity(a, b) <= 1.0
     assert 0.0 <= dedup.containment(a, b) <= 1.0
-    match = dedup.find_match("Acme", "AI Engineer", a, [dedup.Candidate(1, "Acme", "AI Engineer", b)])
+    match = dedup.find_match(
+        "Acme", "AI Engineer", a, [dedup.Candidate(1, "Acme", "AI Engineer", b)]
+    )
     assert match is not None and 0.0 <= match.similarity <= 1.0
 
 
@@ -93,8 +97,14 @@ def test_a_blank_posting_is_never_a_duplicate(blank_title, blank_body, other):
     assert not dedup.is_same_posting(blank_title, blank_body, title, body)
     assert not dedup.is_same_posting(title, body, blank_title, blank_body)
     assert not dedup.is_same_posting(blank_title, blank_body, blank_title, blank_body)
-    assert dedup.find_match("Acme", blank_title, blank_body, [dedup.Candidate(1, "Acme", title, body)]) is None
-    assert dedup.find_match("Acme", title, body, [dedup.Candidate(1, "Acme", blank_title, blank_body)]) is None
+    assert (
+        dedup.find_match("Acme", blank_title, blank_body, [dedup.Candidate(1, "Acme", title, body)])
+        is None
+    )
+    assert (
+        dedup.find_match("Acme", title, body, [dedup.Candidate(1, "Acme", blank_title, blank_body)])
+        is None
+    )
 
 
 @given(titles, blank, posting)
@@ -102,7 +112,9 @@ def test_no_text_matches_only_on_the_exact_title(title, blank_body, other):
     """A posting with a title and no text is a duplicate of another only when the two titles
     normalize to the same thing: the one path that needs no text (HIR-108)."""
     other_title, other_body = other
-    same_title = bool(dedup.title_key(title)) and dedup.title_key(title) == dedup.title_key(other_title)
+    same_title = bool(dedup.title_key(title)) and dedup.title_key(title) == dedup.title_key(
+        other_title
+    )
     assert dedup.is_same_posting(title, blank_body, other_title, other_body) == same_title
 
 
@@ -119,9 +131,36 @@ def test_a_posting_with_no_company_never_matches(blank_company, new, stored):
 # open). Companies must match before any text is compared, so a name that reads as two
 # companies hides every duplicate behind it.
 
-NAME_WORDS = ("Zeta", "Global", "Control", "Risks", "Acme", "Botgenossen", "Caspar", "Health",
-              "Über", "Logen.ai", "Deep", "Mind", "Data", "Labs")
-KNOWN_SUFFIXES = ("GmbH", "AG", "SE", "Inc.", "Inc", "Ltd", "Ltd.", "LLC", "KG", "UG", "B.V.", "S.A.")
+NAME_WORDS = (
+    "Zeta",
+    "Global",
+    "Control",
+    "Risks",
+    "Acme",
+    "Botgenossen",
+    "Caspar",
+    "Health",
+    "Über",
+    "Logen.ai",
+    "Deep",
+    "Mind",
+    "Data",
+    "Labs",
+)
+KNOWN_SUFFIXES = (
+    "GmbH",
+    "AG",
+    "SE",
+    "Inc.",
+    "Inc",
+    "Ltd",
+    "Ltd.",
+    "LLC",
+    "KG",
+    "UG",
+    "B.V.",
+    "S.A.",
+)
 GROUP_SUFFIXES = ("Group Holdings", "Group Holdings Ltd", "GmbH & Co. KG", "Holding GmbH")
 
 name = st.lists(st.sampled_from(NAME_WORDS), min_size=1, max_size=3, unique=True).map(" ".join)
