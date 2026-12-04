@@ -12,7 +12,9 @@ name: Repair stored jobs
 # 2. deploy/repair-on-vm.sh, on the server: checks last night's backup, tries the script on
 #    a copy (refusing it if the copy loses jobs), and with apply=true takes a fresh backup
 #    and runs it on the live database.
-# 3. scripts/repair_report.py posts what happened, and the output, on the ticket.
+# 3. scripts/repair_report.py posts what happened, and the output, on the ticket. A server
+#    step stopped before the script ended (time limit, cancel) is posted as "did not
+#    finish" and the run ends red (HIR-619).
 #
 # Needs LINEAR_API_KEY (as site-watch.yml); without it the run goes red and the comment
 # text is in its log. Shares the "deploy" queue, so it never runs during a deploy.
@@ -78,20 +80,46 @@ jobs:
           service_account: github-deployer@hiring-radar-512318.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v2
         if: steps.check.outputs.rc == '0'
+      # Its own limit, under the job's 20 minutes (HIR-619): a step that runs out of time
+      # fails, and the steps below still post "did not finish" and turn the run red. Had the
+      # job's limit been hit instead, GitHub would cancel the whole job and end it grey.
       - name: Run on the server
         id: vm
         if: steps.check.outputs.rc == '0'
+        timeout-minutes: 17
         env:
           SCRIPT: ${{ inputs.script }}
           BLOB: ${{ steps.check.outputs.blob }}
           APPLY: ${{ inputs.apply }}
         run: |
           set -o pipefail
+          date +%s > vm-started.txt
           mode=dry; [ "$APPLY" = true ] && mode=apply
           rc=0
           bash deploy/vm-ssh.sh "sudo bash /opt/hiring-radar/app/deploy/repair-on-vm.sh $SCRIPT $mode $BLOB" \
             2>&1 | tee repair-out.txt || rc=$?
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
+      # How the run ended, for the two steps below (HIR-619). A server step that was stopped
+      # (timed out or cancelled) never records its code; it must not borrow the request
+      # check's 0 and read as a success. That case is "unfinished".
+      - name: Work out how the run ended
+        id: end
+        if: always()
+        env:
+          CHECK_RC: ${{ steps.check.outputs.rc }}
+          VM_RC: ${{ steps.vm.outputs.rc }}
+          VM_OUTCOME: ${{ steps.vm.outcome }}
+        run: |
+          if [ "$CHECK_RC" != 0 ]; then rc=${CHECK_RC:-1}
+          elif [ -n "$VM_RC" ]; then rc=$VM_RC
+          elif [ "$VM_OUTCOME" = skipped ] || [ -z "$VM_OUTCOME" ]; then rc=1  # never started (login to Google failed)
+          else rc=unfinished
+          fi
+          minutes=
+          [ -f vm-started.txt ] && minutes=$(( ($(date +%s) - $(cat vm-started.txt)) / 60 ))
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
+          echo "the repair ended with: $rc"
       - name: Post on the ticket
         if: always()
         env:
@@ -99,13 +127,15 @@ jobs:
           SCRIPT: ${{ inputs.script }}
           TICKET: ${{ inputs.ticket }}
           APPLY: ${{ inputs.apply }}
-          RC: ${{ steps.vm.outputs.rc || steps.check.outputs.rc || '1' }}
+          RC: ${{ steps.end.outputs.rc || 'unfinished' }}
+          MINUTES: ${{ steps.end.outputs.minutes }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           mode=dry; [ "$APPLY" = true ] && mode=apply
           python3 scripts/repair_report.py --ticket "$TICKET" --script "$SCRIPT" --mode "$mode" \
-            --rc "$RC" --output repair-out.txt --run-url "$RUN_URL"
+            --rc "$RC" --minutes "$MINUTES" --output repair-out.txt --run-url "$RUN_URL"
       - name: Fail the run when the repair did not succeed
+        if: always()
         env:
-          RC: ${{ steps.vm.outputs.rc || steps.check.outputs.rc || '1' }}
+          RC: ${{ steps.end.outputs.rc || 'unfinished' }}
         run: '[ "$RC" = 0 ] || { echo "::error::repair ended with code $RC"; exit 1; }'
