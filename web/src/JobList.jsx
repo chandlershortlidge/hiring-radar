@@ -22,7 +22,7 @@ import { api } from "./api.js";
 import { Ext, Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, WORK_MODES, factBoxes, isUS, rowSalary } from "./jobFacts.js";
-import { SEEN_DAYS, fit, matchBand, matchKey, orderByMatch, seenLately, skillSides } from "./profile.js";
+import { SEEN_DAYS, fit, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
@@ -261,16 +261,18 @@ export function bestMatchList(profile, jobs, demand = null, now = Date.now()) {
   return { ranked: orderByMatch(profile, recent, demand), recent: recent.length };
 }
 
-// The match pill (spec §2): "NN% match" in one of four plum bands, or the count for a
-// thinly listed job (SKILL_FLOOR: a posting naming two required skills has told us too
-// little for a percentage, HIR-154). Null — no pill at all — when nothing is covered,
+// The match pill (spec §2): "NN% match" in one of four plum bands, or "Low match" under
+// LOW_MATCH (HIR-626). Always a percentage, never a "1/3" count: a thinly listed job
+// (SKILL_FLOOR) prints the ratio it is ranked by, 2 of 2 read as 2 of 4, so the number and
+// the colour agree with where it sorts. Null — no pill at all — when nothing is covered,
 // the job lists no required skills, there is no profile, or the posting is not read yet.
 // There is never a 0% pill.
 export function matchPill(cov, job = null) {
   if (job && notRead(job)) return null;
-  const key = matchKey(cov);
+  const key = matchShare(cov);
   if (key === null) return null;
-  const text = cov.thin ? `${cov.covered}/${cov.total} match` : `${Math.max(1, Math.round(cov.score * 100))}% match`;
+  const pct = matchPct(key);
+  const text = pct === null ? "Low match" : `${pct}% match`;
   return { text, band: matchBand(key) };
 }
 
@@ -288,7 +290,6 @@ export function missingNames(missing, taxonomy) {
   return missing.map(unit).join(", ");
 }
 
-const FEW_SKILLS = "few skills listed";
 
 // The pill's tooltip: the required skills the profile lacks, most-asked-for first, so the
 // first name in the list is the one worth learning next. "A full match" is only ever said
@@ -297,7 +298,7 @@ const FEW_SKILLS = "few skills listed";
 export function fitTitle(cov, taxonomy) {
   const head = `You cover ${cov.covered} of ${cov.total} required skills`;
   if (cov.missing.length) return `${head}. Missing, most asked for first: ${missingNames(cov.missing, taxonomy)}`;
-  if (cov.thin) return `${head} — but ${FEW_SKILLS}, so this is not a full match`;
+  if (cov.thin) return `${head} — the posting lists only a few, so it ranks below fuller ones`;
   return `${head} — a full match`;
 }
 
@@ -556,23 +557,22 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
 
 // The match box (spec §3): the big number, "MATCH", a hairline and the basis. First in
 // reading order on purpose. A job with nothing to score — no required skills read, or
-// not read yet — gets the pale box with "?%", never a made-up number.
+// not read yet — gets the pale box: "Low" when the posting names no required skills (Chandler,
+// 4 Dec: no "?%"), and "…" while the posting waits to be read. Never a made-up number.
 export function MatchBox({ cov, job }) {
-  const key = job && notRead(job) ? null : matchKey(cov);
+  const key = job && notRead(job) ? null : matchShare(cov);
   const scored = Boolean(cov && cov.total) && !(job && notRead(job));
   if (!scored) {
-    // A posting that was read but asks for nothing as required (only nice-to-haves) says
-    // so, instead of "No skills read" above a list of skills (Lyceum's intern posting).
-    const unread = job && notRead(job);
-    const someSkills = Boolean(job?.skills?.length || job?.nice_skills?.length);
-    const why = unread ? "Not read yet" : someSkills ? "No required skills" : "No skills read";
     return (
-      <div className="match-box none" aria-label={`Match: ${why.toLowerCase()} for this posting`}>
-        <span className="n">?%</span><span className="l">Match</span><span className="b">{why}</span>
+      <div className="match-box none" aria-label={job && notRead(job) ? "Match: not read yet" : "Low match: the posting lists no required skills"}>
+        <span className="n">{job && notRead(job) ? "…" : "Low"}</span><span className="l">Match</span><span className="b">{job && notRead(job) ? "Not read yet" : "No required skills listed"}</span>
       </div>
     );
   }
-  const big = cov.thin ? `${cov.covered}/${cov.total}` : `${Math.round(cov.score * 100)}%`;
+  // The same number as the row's pill, or "Low" under LOW_MATCH (HIR-626); nothing covered
+  // is low too. The basis line below keeps the plain count.
+  const pct = matchPct(key);
+  const big = pct === null ? "Low" : `${pct}%`;
   return (
     <div className={`match-box ${matchBand(key ?? 0)}`} aria-label={`Match: ${cov.covered} of ${cov.total} required skills`}>
       <span className="n">{big}</span><span className="l">Match</span>
@@ -586,7 +586,7 @@ export function MatchBox({ cov, job }) {
 function NoProfileBox({ onOpenProfile }) {
   return (
     <button type="button" className="match-box none add" onClick={() => onOpenProfile?.()}>
-      <span className="n">?%</span><span className="l">Match</span><span className="b">{ADD_PROFILE}</span>
+      <span className="n sm">Your match</span><span className="b">{ADD_PROFILE}</span>
     </button>
   );
 }

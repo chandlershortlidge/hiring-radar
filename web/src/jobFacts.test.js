@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Detail, MatchBox } from "./JobList.jsx";
+import { Detail } from "./JobList.jsx";
 import { EMPTY, fit } from "./profile.js";
 import {
   NOT_SPECIFIED, educationBox, factBoxes, languageBox, salaryBox, salaryText, seniorityBox, workModeBox, yearsLine,
@@ -133,7 +133,7 @@ describe("the opened job", () => {
     expect(html).toContain(">Required<");
     expect(html).not.toContain("Your skills");
     // HIR-606: the match box is the invitation to add a profile, never a score
-    expect(html).toContain('<span class="n">?%</span><span class="l">Match</span><span class="b">Add profile to see match</span></button>');
+    expect(html).toContain('<span class="n sm">Your match</span><span class="b">Add profile to see match</span></button>');
     expect(html).not.toContain("2 required");
     expect(html).toContain("Have these skills? Add your profile and every job gets a match score.");
     expect(html).toMatch(/Nice to have.*<button[^>]*>Add your profile<\/button>/s);
@@ -219,19 +219,5 @@ describe("the opened job", () => {
     expect(html).not.toContain('class="chip more"');
     const few = job({ skills: many.slice(0, 6) });
     expect(renderToStaticMarkup(createElement(Detail, { job: few, d: few, profile: null, taxonomy: {}, cov: null }))).not.toContain("more</button>");
-  });
-});
-
-// Lyceum's intern posting asks for nothing as required: the match box must not say
-// "No skills read" above a list of nice-to-have skills.
-describe("the empty match box", () => {
-  const box = (j) => renderToStaticMarkup(createElement(MatchBox, { cov: { total: 0, covered: 0 }, job: j }));
-  it("says No required skills when the posting only lists nice-to-haves", () => {
-    const j = job({ skills: [{ skill_id: "linux", requirement: "nice_to_have", raw_text: "Linux", display: "Linux" }] });
-    expect(box(j)).toContain("No required skills");
-    expect(box(j)).not.toContain("No skills read");
-  });
-  it("says No skills read when the posting has no skills at all", () => {
-    expect(box(job({ skills: [], required_skills: [], nice_skills: [] }))).toContain("No skills read");
   });
 });
