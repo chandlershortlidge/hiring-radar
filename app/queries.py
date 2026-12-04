@@ -179,9 +179,15 @@ _FEED_SEEN = (f"EXISTS (SELECT 1 FROM job_source s WHERE s.job_id = j.id AND s.s
               f" AND s.last_seen >= ?)")
 
 
+# A job retired as a copy of another (HIR-591, migration 038) is neither open nor public,
+# whatever its dates say: its row is kept so nothing is deleted, but it shows nowhere.
+_NOT_RETIRED = "j.duplicate_of IS NULL"
+
+
 def open_clause(now: str) -> tuple[str, list]:
-    """SQL (over alias j) that is true when the job counts as open (rule above FEED_SOURCES)."""
-    return (f"({_FEED_SEEN} OR (NOT {_HAS_FEED} AND j.last_seen >= ?))",
+    """SQL (over alias j) that is true when the job counts as open (rule above FEED_SOURCES).
+    A retired copy (`duplicate_of` set) is never open."""
+    return (f"({_NOT_RETIRED} AND ({_FEED_SEEN} OR (NOT {_HAS_FEED} AND j.last_seen >= ?)))",
             [_days_ago(now, FEED_OPEN_DAYS), _days_ago(now, MANUAL_OPEN_DAYS)])
 
 
@@ -195,8 +201,9 @@ def public_clause() -> tuple[str, list]:
     all (some hand-added ones) is shown as before. Nor a job any of whose links goes to a
     site known to publish fake postings (HIR-441): ingest no longer stores those, and this
     keeps the ones stored before out of every public read, with nothing deleted. Built
-    from ingest's own tuple, so the two cannot drift."""
-    parts = ["NOT EXISTS (SELECT 1 FROM job_source bs WHERE bs.job_id = j.id AND ("
+    from ingest's own tuple, so the two cannot drift. Nor a copy retired into another job
+    (HIR-591), in any window."""
+    parts = [_NOT_RETIRED, "NOT EXISTS (SELECT 1 FROM job_source bs WHERE bs.job_id = j.id AND ("
              + " OR ".join("instr(lower(bs.url), ?) > 0" for _ in BLOCKED_SITES) + "))"]
     params = list(BLOCKED_SITES)
     tracks, places = list(scope.incubating_tracks()), list(scope.incubating_places())

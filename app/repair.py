@@ -13,7 +13,8 @@ deleted). Rows nothing could fix are reported and left untouched.
 
 `merge_open_duplicates` runs today's dedup rules over the open jobs, oldest first, and
 folds each copy into the oldest job it duplicates: what ingest would have done had those
-rules been in place when the copy arrived.
+rules been in place when the copy arrived. The copy is retired, not deleted (HIR-591): its
+row stays, marked `duplicate_of` the kept job, with nothing left on it to show.
 
 `repair_titles` gives every stored job, open or closed, the title ingest would store today
 (`titles.stored_title`), with its title key and job family recomputed from it. The skill
@@ -81,9 +82,13 @@ def tables_referencing_job(conn: sqlite3.Connection) -> list[tuple[str, str]]:
     return sorted({(r["tbl"], r["col"]) for r in rows})
 
 
-def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int) -> None:
+def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int, *, retire: bool = False) -> None:
     """Fold the duplicate row `drop` into `keep`: drop the duplicate's reading, move every
     other reference, widen the seen window, delete the duplicate row.
+
+    With retire=True the duplicate row is kept instead, marked `duplicate_of = keep`
+    (HIR-591): it has no sources, places or skills left, and every open, public and dedup
+    read skips it, so it is gone from the site without a job being deleted.
 
     The kept row keeps its own reading whole and the duplicate's is dropped. Unioning the
     two left the job carrying skills from both while stamped as read once, so the chart
@@ -104,6 +109,9 @@ def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int) -> None:
         "UPDATE job SET first_seen = min(first_seen, (SELECT first_seen FROM job WHERE id=:drop)),"
         "               last_seen  = max(last_seen,  (SELECT last_seen  FROM job WHERE id=:drop))"
         " WHERE id=:keep", {"keep": keep, "drop": drop})
+    if retire:
+        conn.execute("UPDATE job SET duplicate_of=? WHERE id=?", (keep, drop))
+        return
     conn.execute("DELETE FROM job WHERE id=?", (drop,))
 
 
@@ -140,7 +148,8 @@ def _merge_if_duplicate(conn: sqlite3.Connection, job_id: int, company: str,
     """(merged_into, absorbed) after folding this job with its duplicate, if it has one."""
     cands = [dedup.Candidate(r["id"], r["company"], r["title"], r["description_text"])
              for r in conn.execute("SELECT id, company, title, description_text FROM job"
-                                   " WHERE id != ? AND company IS NOT NULL", (job_id,))]
+                                   " WHERE id != ? AND company IS NOT NULL AND duplicate_of IS NULL",
+                                   (job_id,))]
     m = dedup.find_match(company, title, text, cands)
     if m is None:
         return None, None
@@ -193,8 +202,10 @@ class DuplicateLine:
 
 
 def merge_open_duplicates(conn: sqlite3.Connection, now: str) -> list[DuplicateLine]:
-    """Fold every open job that duplicates an older open job into it (HIR-538). Writes but
-    never commits; the caller commits (--apply) or rolls back (the dry run).
+    """Fold every open job that duplicates an older open job into it (HIR-538), and retire
+    the copy rather than delete it (HIR-591): its row stays, marked as a duplicate of the
+    kept job. Writes but never commits; the caller commits (--apply) or rolls back (the
+    dry run).
 
     Oldest first, so each copy is compared only with the jobs kept before it and goes into
     the oldest of them: merge_jobs keeps the earlier first_seen, which is always the kept
@@ -215,7 +226,7 @@ def merge_open_duplicates(conn: sqlite3.Connection, now: str) -> list[DuplicateL
             kept.append(dedup.Candidate(r["id"], r["company"], r["title"] or "", text))
             labels[r["id"]] = label
             continue
-        merge_jobs(conn, m.job_id, r["id"])
+        merge_jobs(conn, m.job_id, r["id"], retire=True)
         out.append(DuplicateLine(m.job_id, r["id"], labels[m.job_id], label))
     return out
 
