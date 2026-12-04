@@ -254,12 +254,30 @@ describe("Connect Claude", () => {
 
   // Chandler, 3 Dec: the name a visitor reads is always "Hiring Radar", never "hiring-radar".
   it("writes the name as Hiring Radar in everything a visitor reads", () => {
-    for (const path of ["/", "/berlin", "/connect"]) {
+    for (const path of ["/", "/berlin", "/berlin/market", "/berlin/jobs/1", "/jobs/1", "/compare/berlin+munich", "/connect"]) {
       const text = firstPaint(path).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
       expect(text).not.toMatch(/hiring-radar(?!\.app)/i);
       expect(firstPaint(path)).not.toMatch(/aria-label="[^"]*hiring-radar/);
     }
     expect(readFileSync(new URL("../index.html", import.meta.url), "utf8")).toContain("<title>Hiring Radar</title>");
+  });
+
+  // HIR-584: text that only shows once data arrives is not in the first paint above, so the
+  // source is checked too. The lowercase name may appear only as an identifier: a storage
+  // key ("hiring-radar.saved.v1", "hiring-radar:flagger"), the repo's address, or the tag
+  // on a console message.
+  it("uses the lowercase name in the site's source only as an identifier", () => {
+    const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+    const files = Object.entries(import.meta.glob(["./*.{js,jsx}", "!./*.test.{js,jsx}"], { query: "?raw", import: "default", eager: true }));
+    expect(files.length).toBeGreaterThan(10);
+    const named = [];
+    for (const [file, src] of [["index.html", html], ...files]) {
+      const left = src.replace(/"hiring-radar[.:][\w.:-]+"/g, "")
+        .replace(/github\.com\/chandlershortlidge\/hiring-radar\//g, "")
+        .replace(/`\[hiring-radar\] /g, "");
+      if (/hiring-radar/i.test(left)) named.push(file);
+    }
+    expect(named).toEqual([]);
   });
 
   it("names no single assistant on the pill or the strip", () => {

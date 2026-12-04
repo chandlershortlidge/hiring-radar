@@ -4,11 +4,13 @@ Two of them. No test ever logs in to the server: `check` ends by copying the che
 there (app/send_checks.py, HIR-294), and on a Mac with gcloud a CLI test of `check` would
 do it for real, so the switch is off for every test.
 
-And no test ever reaches LangSmith. scripts/run_eval.py calls
-load_dotenv() at import, so a developer's real LANGSMITH_API_KEY is in the environment
-while the suite runs, and app/langsmith_eval.enabled() would say yes — a mocked eval test
+And no test ever reaches LangSmith. scripts/run_eval.py and app/__main__.py load `.env` at
+import, and in a worktree the main checkout's `.env` after it (app/env.py, HIR-299), so a
+developer's real LANGSMITH_API_KEY is in the environment while the suite runs, whichever of
+the two files holds it, and app/langsmith_eval.enabled() would say yes — a mocked eval test
 then uploads its fixture Goldens and opens an experiment in the real account. That
-happened once while HIR-78 was being built. Unsetting the key for every test makes the
+happened once while HIR-78 was being built. Unsetting the key before every test, after all
+imports and so after both files were read, makes the
 issue's "no test sends anything to LangSmith" an environment guarantee rather than
 something each new test has to remember.
 

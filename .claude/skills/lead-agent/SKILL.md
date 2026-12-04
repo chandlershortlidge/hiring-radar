@@ -20,8 +20,8 @@ has failed twice.
 You start with no memory. Everything you know is in Linear, GitHub and this repo. Read
 `AGENTS.md` ("What Chandler is asked", "Who merges", "The lead agent") before step 1.
 
-`dry-run` means: do steps 0, 1 and 4, print what you would label, unstick, pick and pull
-into Todo, and write nothing anywhere.
+`dry-run` means: do steps 0, 1 and 4, print what you would label, unstick, pick and move
+out of Backlog, and write nothing anywhere.
 
 ## Never
 
@@ -31,10 +31,9 @@ under "Needs you" in the log (step 7) as one plain question with a recommendatio
 - Anything on the big side of the list in AGENTS.md "What Chandler is asked". A small
   call on that list is not yours either: a worker takes it to the senior agent (that
   section, "Small calls", HIR-278), and you report it in the log.
-- Reorder the launch order, remove a `parked` or `attended` label (except `attended` on a
-  ticket that carries an agent's question to him which he has answered, step 2a), or move
-  a ticket out of Backlog unless the launch-order document lists it or a check filed it
-  (the caretaker, the robot visitor, a mutation test, an audit).
+- Reorder the launch order, or remove an `attended` label (except `attended` on a
+  ticket that carries an agent's question to him which he has answered, step 2a).
+- Leave a ticket in Backlog at the end of a run, or file one there (step 2, HIR-554).
 - Answer a question that is waiting for him, act on your own recommendation, or change a
   pull request's `needs-chandler` label. Handing a waiting ticket to the `senior` agent
   when the script names it under `decide` (step 2a, HIR-315) is not answering it: the
@@ -98,7 +97,7 @@ step 3 starts a fresh reviewer on each as usual.
    (Not `gh auth status`: in a cloud run it reports a bad token while `gh api` works. For
    the same reason every pull-request command below is `gh api`, never `gh pr …`, HIR-151.)
 4. Find the open Linear issue titled exactly **Lead agent log**. If there is none, create
-   it: team Hiring-radar, the roadmap project, state Backlog, label `attended` (so no
+   it: team Hiring-radar, the roadmap project, state Todo, label `attended` (so no
    agent picks it), description "One comment per run of the lead agent (HIR-266,
    HIR-280). The Monday summary reads it." Read its comments (`list_comments`); they are
    your memory. A day has several log comments, one per run (HIR-280): an earlier run
@@ -130,9 +129,9 @@ step 3 starts a fresh reviewer on each as usual.
   keeping those whose `merged_at` is after the last log comment.
 - **The launch order:** the Linear document "Autopilot: launch order to 16 Dec" in the
   roadmap project. Its rule and its order are binding; you never edit it.
-- **Tickets:** every issue in the team in Todo, In Progress or In Review, and every issue
-  created since the last log comment. On Mondays also every issue in Backlog (step 7's
-  three numbers count them).
+- **Tickets:** every issue in the team in Backlog, Todo, In Progress or In Review, and
+  every issue created since the last log comment. Backlog is read every run: step 2
+  empties it.
 - **The decisions waiting for Chandler** (HIR-280, HIR-297). Count them now, in two
   piles; step 4 needs both numbers. One for each open ticket labelled `attended` that is
   waiting on an answer from him, and one for each open pull request labelled
@@ -149,7 +148,7 @@ step 3 starts a fresh reviewer on each as usual.
   not wait for him at all since HIR-610. A waiting question
   that names no kind goes to the `senior` agent, which says the kind and writes it in
   that kind's form: post its reply on the ticket under that heading, with no @mention
-  (he reads it on Monday). You never choose the kind yourself. Not counted: tickets labelled `hands-on` or `parked`; an `attended`
+  (he reads it on Monday). You never choose the kind yourself. Not counted: tickets labelled `hands-on`; an `attended`
   ticket that is work he does with an agent rather than a question (an eval session, a
   cost session); the log issue itself; a ticket he has already answered (step 2a: its
   newest **Answered** comment is newer than its question). What counts as his decision is
@@ -161,22 +160,44 @@ step 3 starts a fresh reviewer on each as usual.
 **File.** A red robot-visitor, uptime or main-branch run with no open ticket gets one.
 Search Linear for an existing ticket first; a twin is worse than a comment. Write it for
 someone who has not read the code: what a visitor would see, since when, the run link.
+File it in Todo with priority Urgent, never in Backlog.
 
-**Sort.** Every ticket created since the last log comment that has none of `autopilot`,
-`attended`, `hands-on`, `parked` gets one of the first two, by the list in AGENTS.md
-"What Chandler is asked": work on the big side of that list → `attended`; everything
-else, small calls included → `autopilot`. When in doubt which side, it is big.
-You never apply `hands-on` or `parked`; those are Chandler's. Two more cases get
-`attended`, because a cloud run cannot do them (DECISIONS 2026-11-12, HIR-266):
+**Sort.** Every open ticket that has none of `autopilot`, `attended`, `hands-on` gets one
+of the first two, by the list in AGENTS.md "What Chandler is asked": work on the big side
+of that list → `attended`; everything else, small calls included → `autopilot`. When in
+doubt which side, it is big. You never apply `hands-on`; that is Chandler's. The label
+`parked` is no longer used (HIR-554): never apply it. Two more cases get `attended`,
+because a cloud run cannot do them (DECISIONS 2026-11-12, HIR-266):
 
 - the ticket needs the live database or the server (running a one-off there, reading
   stored jobs);
 - nothing else. A ticket that changes the skill list stays `autopilot`; step 4 holds it
   back on spend, and it is listed under "Needs you" as a spend question.
 
-**Move to Todo, in the same run:** a new bug that drops or mis-shows real postings, or that
-a visitor would notice; a ticket the launch-order document lists whose turn has come; an
-audit ticket marked High. Everything else stays in Backlog until step 6 pulls it.
+**Empty Backlog, every run** (HIR-554, Chandler 1 Dec: "unless it's just an idea with no
+shape, it's todo or urgent. no more backlog."). Agents are not short of hours, so nothing
+waits there. Each ticket in Backlog, once sorted, ends this step in one of three places:
+
+- **Done or Canceled, with a one-line comment saying why**, when it is obsolete, already
+  done, or a twin of another open ticket (then mark it a duplicate of that one).
+- **Canceled, with the comment "Canceled: an idea with no shape yet — no clear outcome or
+  'done when'. Reopen it once it has one."**, when it is a bare idea: nobody could say
+  what done looks like from the ticket. When in doubt whether it has a shape, it has one:
+  move it to Todo.
+- **Todo**, everything else, whatever its label. Set priority Urgent when it is urgent: it
+  drops or mis-shows real postings, a visitor would notice it, or it is an audit ticket
+  marked High. A Todo ticket's place in the queue is still the launch order's and the
+  script's (step 4), not yours.
+
+**Report tickets are dealt with the same day.** The automated report tickets (the
+data-quality audit, the caretaker's fix list, the missed jobs, the city check) are each
+acted on, by an `autopilot` worker or by Chandler for an `attended` one, and closed the
+day they arrive. Only the newest of each kind stays open: when a newer one of the same
+kind exists, close the older with a comment naming the newer one, after carrying any of
+its items the newer one does not repeat into a comment on the newer one.
+
+List every ticket moved, closed or canceled under "Sorted" in the log, with its new state
+and the one-line reason.
 
 ## 2a. Apply Chandler's answers (HIR-277)
 
@@ -309,6 +330,27 @@ change for 12 hours; anything younger belongs to a run that may still be alive.
 - **A ticket In Progress with no open pull request and no change for 24 hours** → its run
   died. Comment on the ticket "Lead agent: no run is live on this; returned to Todo",
   set it to Todo. It is then picked or not like any other.
+- **Its checks never started** (HIR-586) → every open pull request, whatever its labels
+  and stuck or not. GitHub sometimes never starts a pull request's checks, and a pull
+  request with no checks cannot merge. Write a JSON file in a scratch folder in the shape
+  `scripts/checks_nudge.py` documents: `now` (UTC), and per pull request its number,
+  ticket, labels, `pushed_at` (step 1's
+  `gh api repos/:owner/:repo/commits/<head sha> --jq .commit.committer.date`),
+  `check_runs` (the `total_count` of step 1's check-runs call) and `subjects`
+  (`gh api "repos/:owner/:repo/commits?sha=<head sha>&per_page=3" --jq '.[].commit.message | split("\n")[0]'`).
+  Run `uv run python scripts/checks_nudge.py <file>`; it decides, you do not.
+  - `nudge` → push an empty commit titled exactly "Re-run checks: none started" to the
+    pull request's branch, through the API so no clone is needed:
+    `gh api repos/:owner/:repo/git/commits -f message="$(printf 'Re-run checks: none started\n\nAgent: %s' "$HR_AGENT")" -f tree=<head commit's tree sha> -f 'parents[]=<head sha>' --jq .sha`,
+    then `gh api -X PATCH repos/:owner/:repo/git/refs/heads/<head.ref> -f sha=<that sha>`.
+    The tree sha is `gh api repos/:owner/:repo/commits/<head sha> --jq .commit.tree.sha`.
+    The `Agent:` line is there because the commit bypasses the hook that adds it.
+    Reopening the pull request is not enough: on 2 Dec it did not start them. List it
+    under "Unstuck" as "#n (HIR-n): checks never started; empty commit pushed (try 1 of
+    2)".
+  - `label` → two empty commits did not start them. Label the pull request
+    `needs-chandler`, no third commit, and put the script's `line` under "Needs you".
+  - `leave` → nothing. Checks that are queued or in progress are slow, not stuck.
 
 ## 4. Pick this run's work
 
@@ -325,13 +367,12 @@ in the shape `scripts/lead_pick.py` documents. At the top level:
   exception (HIR-304): a red robot visitor whose open tickets are all labelled
   `attended`, waiting for Chandler, holds nothing back, since only he can unblock it.
 - `log`: every comment on the log issue, as `{"date": "YYYY-MM-DD", "body": ...}`.
-- `tickets`: every ticket in Todo, In Progress or In Review (on Mondays, Backlog too).
-  The ones under way are never picked; they are there because each holds its area. A
-  Backlog ticket needs only `id`, `state`, `labels` and `blocked`: it is counted, never
-  picked. The robot visitor's open tickets are handed over in every run, whatever their
-  state, with `id`, `state`, `labels`, `blocked` and `repair: true`: one waiting for
-  Chandler sits in Backlog, and without it the script cannot see that the only fix left
-  is his (HIR-304).
+- `tickets`: every ticket in Todo, In Progress or In Review. Step 2 has emptied
+  Backlog, so none is in it. The ones under way are never picked; they are there because
+  each holds its area. The robot visitor's open tickets are handed over in every run,
+  whatever their state, with `id`, `state`, `labels`, `blocked` and `repair: true`: one
+  waiting for Chandler is labelled `attended`, and without it the script cannot see that
+  the only fix left is his (HIR-304).
 - `decisions`: every run (HIR-315; before it, only on Mondays). Every
   open `attended` ticket except the log issue, each as `id`, `labels`, `kind`
   (`"think"` for a decision he thinks through, `"approve"` for a recommendation he says
@@ -516,16 +557,11 @@ day lost to one refusal is too much (Chandler, 26 Nov).
 
 ## 6. Keep the queue fed, and Chandler's lanes stocked
 
-- **Five run-alone tickets waiting in Todo** (HIR-280). `queue.pull` in the script's
-  answer is how many more to move from Backlog to Todo so the next run has work. Move that
-  many, in this order: tickets the launch-order document lists, in its order; then tickets
-  filed by the caretaker, the robot visitor, the mutation test and the audit, oldest
-  first. Only tickets that can run alone (no `attended`, `hands-on` or `parked`, nothing
-  open blocking them). While the decisions waiting are at the limit, pull only tickets
-  whose `may_add_decision` would be false. You still never remove a `parked` or
-  `attended` label and never reorder the launch order. If there is nothing left to pull,
-  say so under "Queue" in the log: the project is then waiting on Chandler's decisions,
-  not on agents.
+- **Five run-alone tickets waiting in Todo** (HIR-280). Since HIR-554 every ticket is
+  already in Todo after step 2, so there is nothing to pull. When `queue.pull` in the
+  script's answer is above 0, fewer than five tickets that can run alone are left: say
+  "nothing left to pull" under "Queue" in the log. The project is then waiting on
+  Chandler's decisions, not on agents.
 
 - **Two `hands-on` tickets with a brief ready.** Look at the `hands-on` tickets in Todo,
   in launch order. If fewer than two carry a comment headed **Hands-on brief**, write one
@@ -553,7 +589,7 @@ shape, because the next run and the Monday summary read it:
 Needs you: <one plain sentence per item, or "nothing">
 Held: <tickets held because 10 decisions are already waiting for Chandler to think about, or "nothing">
 Decided for you: <each call the senior agent decided in this run, small calls and recommendations taken for him alike: what, why, how to undo, and "(PR #n)" or "(no PR)"; or "nothing">
-Sorted: <tickets labelled or moved in this run, with the label, or "nothing">
+Sorted: <tickets labelled, moved to Todo, closed or canceled in this run, with the label or state and the one-line reason, or "nothing">
 Queue: <how many run-alone tickets are waiting in Todo after this run, and which were pulled in; or "nothing left to pull">
 Unstuck: <pull requests given a fresh worker or reviewer, among them each one fixed after it was sent back and reviewed again, or "nothing">
 Usage limit: <only when it was reached: "reached", and what was cut short>

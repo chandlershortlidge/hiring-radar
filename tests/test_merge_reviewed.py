@@ -298,6 +298,7 @@ def test_run_does_nothing_when_a_condition_fails(monkeypatch):
 
 
 SHOTS = ("Before/after screenshots",)
+PY = ("Python tests",)  # a required check (HIR-624: only these are waited for)
 
 
 def test_run_waits_for_a_check_still_running_then_merges(monkeypatch):
@@ -305,7 +306,7 @@ def test_run_waits_for_a_check_still_running_then_merges(monkeypatch):
     # read 'unstable', declined, and nothing made it look again (PR #158, 12 Nov).
     gh = FakeGh(
         [pr(mergeable_state="unstable"), pr(mergeable_state="unstable"), pr()],
-        running=[SHOTS, SHOTS],
+        running=[PY, PY],
     )
     monkeypatch.setattr(mr, "_gh", gh)
     waits = []
@@ -318,7 +319,7 @@ def test_run_gives_github_a_moment_after_the_last_check_finishes(monkeypatch):
     # The check is done but the PR still reads 'unstable' for one more look.
     gh = FakeGh(
         [pr(mergeable_state="unstable"), pr(mergeable_state="unstable"), pr()],
-        running=[SHOTS, ()],
+        running=[PY, ()],
     )
     monkeypatch.setattr(mr, "_gh", gh)
     waits = []
@@ -328,7 +329,7 @@ def test_run_gives_github_a_moment_after_the_last_check_finishes(monkeypatch):
 
 def test_run_does_not_merge_when_the_check_it_waited_for_fails(monkeypatch):
     # A failed check leaves the PR 'unstable' with nothing running: still a no.
-    gh = FakeGh([pr(mergeable_state="unstable")], running=[SHOTS, ()])
+    gh = FakeGh([pr(mergeable_state="unstable")], running=[PY, ()])
     monkeypatch.setattr(mr, "_gh", gh)
     waits = []
     assert mr.run("o/r", 7, sleep=waits.append) is False
@@ -337,7 +338,7 @@ def test_run_does_not_merge_when_the_check_it_waited_for_fails(monkeypatch):
 
 
 def test_run_stops_waiting_for_a_check_that_never_finishes(monkeypatch):
-    gh = FakeGh([pr(mergeable_state="unstable")], running=[SHOTS])
+    gh = FakeGh([pr(mergeable_state="unstable")], running=[PY])
     monkeypatch.setattr(mr, "_gh", gh)
     waits = []
     assert mr.run("o/r", 7, sleep=waits.append) is False
@@ -356,7 +357,7 @@ def test_run_stops_waiting_for_a_check_that_never_finishes(monkeypatch):
     ],
 )
 def test_run_waits_only_when_a_running_check_is_all_that_is_missing(monkeypatch, kwargs, files):
-    gh = FakeGh([pr(**kwargs)], files=files, running=[SHOTS])
+    gh = FakeGh([pr(**kwargs)], files=files, running=[PY])
     monkeypatch.setattr(mr, "_gh", gh)
     waits = []
     assert mr.run("o/r", 7, sleep=waits.append) is False
@@ -367,7 +368,7 @@ def test_run_stops_waiting_when_the_pr_is_stopped_meanwhile(monkeypatch):
     # Adding 'needs-chandler' while the merger waits is still how a person stops it.
     gh = FakeGh(
         [pr(mergeable_state="unstable"), pr(labels=("review-passed", "needs-chandler"))],
-        running=[SHOTS],
+        running=[PY],
     )
     monkeypatch.setattr(mr, "_gh", gh)
     waits = []
@@ -376,7 +377,8 @@ def test_run_stops_waiting_when_the_pr_is_stopped_meanwhile(monkeypatch):
 
 
 OWN = (mr.OWN_CHECK,)
-TESTS_GREEN = (("Python tests", "success"), ("Rules gate", "success"), ("Deploy and watch", "skipped"))
+TESTS_GREEN = (("Python tests", "success"), ("Frontend build", "success"), ("Rules gate", "success"),
+               ("Deploy and watch", "skipped"))
 
 
 def test_the_own_check_name_is_the_job_name_in_the_workflow():
@@ -397,9 +399,9 @@ def test_run_merges_when_its_own_check_is_the_only_one_still_running(monkeypatch
     assert merge[:2] == ("pr", "merge") and "--match-head-commit" in merge and "abc123" in merge
 
 
-def test_run_waits_for_the_other_check_but_not_for_its_own(monkeypatch):
-    # Screenshots still running next to the merger's own check: wait for the screenshots,
-    # then merge although the PR still reads 'unstable' (its own check is why).
+def test_run_does_not_wait_for_the_screenshots_once_the_required_checks_are_green(monkeypatch):
+    # HIR-624: the screenshots are not a required check, so they hold nothing; the required
+    # checks are green, so it merges at once although GitHub still reads 'unstable'.
     gh = FakeGh(
         [pr(mergeable_state="unstable")],
         running=[OWN + SHOTS, OWN],
@@ -408,14 +410,25 @@ def test_run_waits_for_the_other_check_but_not_for_its_own(monkeypatch):
     monkeypatch.setattr(mr, "_gh", gh)
     waits = []
     assert mr.run("o/r", 7, sleep=waits.append) is True
-    assert waits == [mr.PENDING_WAIT_S]
+    assert waits == []
 
 
-def test_run_does_not_merge_past_a_failed_check_because_its_own_is_running(monkeypatch):
+def test_run_merges_past_a_failed_screenshots_check_because_it_is_not_required(monkeypatch):
+    # HIR-624, 4 Dec: five reviewed PRs with green required checks sat open for hours because
+    # the screenshots check failed or was cancelled. GitHub would merge them; so does this.
+    gh = FakeGh(
+        [pr(mergeable_state="unstable")],
+        finished=TESTS_GREEN + (("Before/after screenshots", "failure"),),
+    )
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+
+
+def test_run_does_not_merge_past_a_failed_required_check(monkeypatch):
     gh = FakeGh(
         [pr(mergeable_state="unstable")],
         running=[OWN],
-        finished=TESTS_GREEN + (("Before/after screenshots", "failure"),),
+        finished=(("Python tests", "failure"), ("Frontend build", "success"), ("Rules gate", "success")),
     )
     monkeypatch.setattr(mr, "_gh", gh)
     waits = []
@@ -643,3 +656,50 @@ def test_pause_state_reads_the_switch_from_linear(monkeypatch):
 def test_the_merger_workflow_passes_the_linear_key():
     workflow = (ROOT / ".github" / "workflows" / "merge-reviewed.yml").read_text()
     assert "LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}" in workflow
+
+
+# --- HIR-624: required checks only; a reviewed PR that fell behind is brought up to date ---
+
+def test_required_checks_come_from_the_protections_file():
+    assert set(mr.required_checks()) == {"Python tests", "Frontend build", "Rules gate"}
+
+
+def test_required_green_ignores_checks_that_are_not_required():
+    rows = [("Python tests", "completed", "success"), ("Frontend build", "completed", "success"),
+            ("Rules gate", "completed", "success"), ("Before/after screenshots", "completed", "failure")]
+    assert mr.required_green(rows)
+    assert not mr.required_green(rows[1:])  # one required check never ran
+    assert not mr.required_green([("Python tests", "in_progress", "")] + rows[1:])
+
+
+def test_a_reviewed_pr_behind_main_gets_its_branch_updated(monkeypatch):
+    gh = FakeGh([pr(mergeable_state="behind")])
+    monkeypatch.setattr(mr, "_gh", gh)
+    calls = []
+    monkeypatch.setattr(mr, "_update_branch", lambda repo, n, head: calls.append((n, head)))
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert calls == [(7, "abc123")]
+
+
+def test_a_stopped_pr_behind_main_is_left_alone(monkeypatch):
+    gh = FakeGh([pr(mergeable_state="behind", labels=("review-passed", "needs-chandler"))])
+    monkeypatch.setattr(mr, "_gh", gh)
+    calls = []
+    monkeypatch.setattr(mr, "_update_branch", lambda repo, n, head: calls.append(n))
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert calls == []
+
+
+def test_after_a_merge_every_other_reviewed_pr_is_brought_up_to_date(monkeypatch):
+    gh = FakeGh([pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    monkeypatch.setattr(mr, "_reviewed_open_prs", lambda repo: [7, 8, 9])
+    calls = []
+    monkeypatch.setattr(mr, "_update_branch", lambda repo, n, head: calls.append(n))
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    assert calls == [8, 9]
+
+
+def test_the_merger_workflow_passes_a_persons_token_for_branch_updates():
+    workflow = (ROOT / ".github" / "workflows" / "merge-reviewed.yml").read_text()
+    assert "UPDATE_TOKEN: ${{ secrets.UNDO_PR_TOKEN }}" in workflow
