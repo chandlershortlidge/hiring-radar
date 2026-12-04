@@ -1,8 +1,7 @@
-// The places the site points at connecting an assistant to it (HIR-285, HIR-339): a
-// coral-outlined pill in the header on every page, and a small plum strip, under the hero
-// on the home page and on top of the jobs list on a city page. Chandler asked for it to be
-// highlighted and rejected a full-width band as "very distracting". Both lead to the
-// connect page at /connect.
+// The place the site points at connecting an assistant to it (HIR-285, HIR-339): a
+// coral-outlined "Connect MCP" pill in the header on every page, leading to the connect
+// page at /connect. The plum strip that also stood on top of a city page's job list went
+// with HIR-627 (Chandler, 4 Dec: the header button already offers the connection).
 //
 // The connect page (HIR-339, Chandler's 23 Nov scope note): one click for Claude, through
 // Anthropic's install link that opens the "Add custom connector" dialog with our name and
@@ -42,15 +41,6 @@ const follow = (onOpen) => (e) => {
 
 export function ConnectPill({ onOpen }) {
   return <a className="pill connect" href="/connect" onClick={follow(onOpen)}>Connect MCP</a>;
-}
-
-export function ConnectStrip({ onOpen }) {
-  return (
-    <aside className="mcp" aria-label="Connect MCP">
-      <span><span className="mcp-tag">MCP</span>Connect your AI assistant to this job board.</span>
-      <a className="mcp-go" href="/connect" onClick={follow(onOpen)}>Connect</a>
-    </aside>
-  );
 }
 
 function CopyAddress() {
