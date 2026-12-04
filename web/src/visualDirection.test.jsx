@@ -12,7 +12,7 @@ import FilterPills, { germanLabel, seniorityLabel } from "./FilterPills.jsx";
 import { HeroChart, Tagline, heroFacts, heroPlace, heroRoles } from "./HomeHero.jsx";
 import { CLAUDE_INSTALL_URL, ConnectPill, ConnectStrip, PROVIDER_DOCS } from "./ConnectClaude.jsx";
 import { matchBand } from "./profile.js";
-import { placeBySlug } from "./format.js";
+import { ALL_GERMANY, PLACES, placeBySlug } from "./format.js";
 
 const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
 const firstPaint = (pathname) => {
@@ -109,8 +109,35 @@ describe("the home page's headline and chart", () => {
 
   it("starts the pickers on the lead market, so View jobs is one press away", () => {
     const html = firstPaint("/");
-    expect(html).toMatch(/<button[^>]*class="qb-btn"[^>]*>Berlin</);
-    expect(html).not.toContain("Pick a city");
+    expect(html).toMatch(/<button[^>]*class="qb-btn"[^>]*><span class="qb-steady"><span>Berlin</);
+    expect(html).not.toMatch(/<span>Pick a city</); // only the hidden sizer carries it
+  });
+
+  // HIR-478: "Forward Deployed Engineer" made the role picker wider and pushed View jobs
+  // onto a second row. Each picker is now as wide as its longest choice, so the box keeps
+  // one shape: the role picker is a plain <select> (as wide as its longest option on its
+  // own), and the city button carries every place name, hidden, in the shown name's cell.
+  it("sizes the home city button to the longest place name, whichever is chosen", () => {
+    const html = firstPaint("/");
+    const button = html.match(/<button[^>]*class="qb-btn"[^>]*>(.*?)<\/button>/s)[1];
+    for (const name of [...PLACES.map((p) => p.name), ALL_GERMANY.name, "Pick a city"]) {
+      expect(button).toContain(`<span class="qb-sizer" aria-hidden="true">${name}</span>`);
+    }
+    expect(css).toMatch(/\.qb-steady > span \{ grid-area: 1 \/ 1;/);
+    expect(css).toMatch(/\.qb-steady > \.qb-sizer \{ visibility: hidden; \}/);
+  });
+
+  it("keeps the home search box on one row: no picker sized to its choice, nothing wraps", () => {
+    expect(css).not.toContain("field-sizing");
+    expect(css).toMatch(/\.qbar\.landing \.qb \{ flex-wrap: nowrap;/);
+    expect(css).toMatch(/\.qb-picks \{[^}]*flex-wrap: nowrap;/);
+    expect(css).toMatch(/\.qbar\.landing \.qb-go \{ flex: none;/);
+    // on a phone the box fills the width, so the stacked pickers do too
+    expect(css).toMatch(/\.qbar\.landing \{ align-self: stretch; \}/);
+  });
+
+  it("leaves the city page's picker as wide as the city it shows", () => {
+    expect(firstPaint("/berlin")).not.toContain("qb-sizer");
   });
 
   // Chandler, 1 Dec: the home page is the tagline and the search box only, centred on a
