@@ -188,3 +188,20 @@ def test_the_monday_section_carries_it_under_the_tracks_line(conn):
     assert "- software-engineer (career track): 1 posting stored" in text
     assert "\n  - Last week (2026-11-16 to 2026-11-22): 1 new posting; a day: Berlin 0.1, New York 0.0;" in text
     assert "Last week" not in caretaker_run.incubating_text(conn, "2026-11-23T07:00:00Z")
+
+
+# --- HIR-536: titles the non-AI rule moves here keep being collected everywhere ----------
+
+def test_a_non_ai_title_with_an_ai_word_outside_berlin_and_new_york_is_still_stored(conn):
+    p = posting(title="Senior DevOps Engineer AI Services", location="London")
+    assert ingest.screen(p) is None
+    stored = ingest_one(conn, p, WHEN)
+    assert stored.is_new
+    assert conn.execute("SELECT family FROM job WHERE id = ?", (stored.job_id,)).fetchone()[0] == SWE
+
+
+def test_a_plain_software_engineer_in_london_is_still_skipped(conn):
+    p = posting(title="Software Engineer", location="London")
+    assert ingest.screen(p) == ingest.SKIPPED_TRACK_PLACE
+    assert not ingest_one(conn, p, WHEN).is_new
+    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 0
