@@ -17,7 +17,10 @@ that already has a `merge/pr-N` tag, and for each merge commit on the way:
   `key: value` lines, and push it — the tag is the source of truth;
 - post the same facts as one comment on the open Linear ticket titled **Merge log**,
   creating that ticket once if it is missing (like the "Lead agent log");
-- when the merge touched the rules, a migration or spend (HIR-608): also post the facts,
+- read whether it removed or switched off a test (HIR-630): the `tests` line, from the
+  pull request's patches, by the same reading the "Rules gate" check uses;
+- when the merge touched the rules, a migration or spend (HIR-608), or removed a test
+  (HIR-630): also post the facts,
   one plain sentence per flag and the undo command as a comment on the Linear ticket
   **Risky merges** — assigned to Chandler, urgent, created once if missing — so he hears
   about it the same day. A notice, not a stop: nothing waits for him.
@@ -46,7 +49,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from repair_report import Linear as _Linear  # noqa: E402
-from rules_gate import matched_paths  # noqa: E402
+from rules_gate import matched_paths, removed_tests  # noqa: E402
 from site_watch_ticket import CHANDLER_ID  # noqa: E402
 
 TAG_PREFIX = "merge/pr-"
@@ -58,9 +61,10 @@ LOG_DESCRIPTION = ("One comment per merge into main, written by GitHub after eac
                    "The git tag `merge/pr-N` on each merge commit carries the same facts and is the "
                    "source of truth. To undo a merge: `gh workflow run undo-merge.yml -f pr=N`.")
 ALERT_DESCRIPTION = ("One comment per merge that touched the agents' own rules, the database layout "
-                     "(a migration) or what the model is spent on, written by GitHub after each deploy "
-                     "(HIR-608). A notice, not a stop: the merge is live. Each comment ends with the "
-                     "one command that undoes it. Ordinary merges are only on the \"Merge log\" ticket.")
+                     "(a migration) or what the model is spent on, or that removed or switched off a "
+                     "test, written by GitHub after each deploy (HIR-608, HIR-630). A notice, not a "
+                     "stop: the merge is live. Each comment ends with the one command that undoes it. "
+                     "Ordinary merges are only on the \"Merge log\" ticket.")
 # What the model is spent on (HIR-608): the extractor and its prompt, the pipeline, the
 # skill list, the feed list, and any prompt or threshold file under evals/.
 SPEND_PATHS = ("app/extract.py", "app/pipeline.py", "taxonomy/skills.json", "config/feeds.json")
@@ -70,6 +74,8 @@ RISK_SENTENCES = {
     "rules": "It changed the agents' own rules: what they may do without you has changed.",
     "migration": "It changed the database layout: reverting the code does not put the data back.",
     "spend": "It changed what the model is spent on: the next reads can cost more or read differently.",
+    "tests": ("It removed or switched off tests: the reviewer found the ticket explains why, "
+              "but nothing checks that behaviour any more."),
 }
 # How far back one run looks when it finds no tagged merge: only the newest merge, so the
 # first run after this lands does not tag months of history.
@@ -78,7 +84,8 @@ UNDO_TITLE = re.compile(r"^Undo #(\d+)\b")
 TICKET_IN_BRANCH = re.compile(r"\bhir-(\d+)\b", re.IGNORECASE)
 MIGRATION = re.compile(r"^app/migrations/[^/]+\.sql$")
 # The nine facts, in the order they are written. `undoes` and `run` are extra lines.
-# `spend` comes last, so the lines before it read as they did before HIR-608.
+# `spend` comes last, so the lines before it read as they did before HIR-608. `tests`
+# (HIR-630) is written after them, always, like `run`: yes with the test names, or no.
 FACT_KEYS = ("merged", "change", "ticket", "pr", "rules", "migration", "site", "backup", "undo", "spend")
 
 
@@ -107,8 +114,24 @@ def spend_files(files):
     return sorted({f.strip() for f in files if f.strip() in SPEND_PATHS or SPEND_EVALS.match(f.strip())})
 
 
+def _name(f):
+    return f if isinstance(f, str) else f.get("filename", "")
+
+
+def tests_fact(files):
+    """`yes (<what was removed>; ...)` when the merge removed or switched off a test, else
+    `no`. `files` is GitHub's file list with patches; a bare file name carries neither patch
+    nor status, so it never counts as a removal (HIR-630)."""
+    dicts = [f if isinstance(f, dict) else {"filename": f, "patch": ""} for f in files]
+    found = removed_tests(dicts)
+    return f"yes ({'; '.join(found)})" if found else "no"
+
+
 def facts(repo, pr, branch, title, merged_at, files, outcome, backup, run_url):
-    """The nine facts for one merge, as an ordered dict of plain `key: value` strings."""
+    """The facts for one merge, as an ordered dict of plain `key: value` strings. `files`
+    is GitHub's file list: dicts with filename, status and patch, or bare file names."""
+    tests = tests_fact(files)
+    files = [_name(f) for f in files]
     rules = matched_paths(files)
     migrations = migration_files(files)
     spend = spend_files(files)
@@ -123,6 +146,7 @@ def facts(repo, pr, branch, title, merged_at, files, outcome, backup, run_url):
         "backup": backup or "unknown",
         "undo": undo_command(pr),
         "spend": f"yes ({', '.join(spend)})" if spend else "no",
+        "tests": tests,
     }
     undone = UNDO_TITLE.match(title or "")
     if undone:
@@ -144,8 +168,8 @@ def comment_body(f):
 
 
 def risk_flags(f):
-    """The flags that make a merge risky (HIR-608), in RISK_SENTENCES order: those of
-    `rules`, `migration` and `spend` whose fact starts with "yes"."""
+    """The flags that make a merge risky (HIR-608, HIR-630), in RISK_SENTENCES order: those
+    of `rules`, `migration`, `spend` and `tests` whose fact starts with "yes"."""
     return [k for k in RISK_SENTENCES if str(f.get(k, "no")).startswith("yes")]
 
 
@@ -201,8 +225,11 @@ class GitHub:
         return json.loads(_run("gh", "api", f"repos/{self.repo}/pulls/{n}"))
 
     def files(self, n):
-        out = _run("gh", "api", f"repos/{self.repo}/pulls/{n}/files", "--paginate", "--jq", ".[].filename")
-        return out.splitlines()
+        """GitHub's file list with patches (filename, status, patch, previous_filename), so
+        the `tests` fact can see a removed test as the "Rules gate" check does."""
+        out = _run("gh", "api", f"repos/{self.repo}/pulls/{n}/files", "--paginate", "--jq",
+                   ".[] | {filename, status, previous_filename, patch} | tojson")
+        return [json.loads(line) for line in out.splitlines() if line.strip()]
 
 
 class Linear(_Linear):

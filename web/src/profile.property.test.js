@@ -94,13 +94,14 @@ describe("the fit score, for any profile and job", () => {
         expect(score).toBeGreaterThanOrEqual(0);
         expect(score).toBeLessThanOrEqual(1);
       }
-      // What the row prints: a whole percentage from 1 to 100 when it prints one at all;
-      // nothing covered is no pill, never "0% match" (HIR-604).
+      // What the row prints: nothing covered is no pill, never "0% match" (HIR-604); any
+      // other job, thinly listed or not, "Low match" or a whole percentage from 30 to 100,
+      // never an "N/M" count (HIR-626).
       const pill = matchPill(f);
       if (f.covered === 0) { expect(pill).toBeNull(); return; }
       const shown = /^(\d+)% match$/.exec(pill.text);
-      expect(f.thin || shown !== null).toBe(true);
-      if (shown) { expect(Number(shown[1])).toBeGreaterThanOrEqual(1); expect(Number(shown[1])).toBeLessThanOrEqual(100); }
+      expect(pill.text === "Low match" || shown !== null).toBe(true);
+      if (shown) { expect(Number(shown[1])).toBeGreaterThanOrEqual(30); expect(Number(shown[1])).toBeLessThanOrEqual(100); }
     }));
   });
 
