@@ -6,3 +6,4 @@ to have it repaired. A last pull request deletes this file.
 
 ## Lines
 - Line from test pull request B.
+- Line from test pull request A.

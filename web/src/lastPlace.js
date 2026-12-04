@@ -1,6 +1,7 @@
 // What the browser remembers between visits: the market you were last looking at, and the
-// three you looked at most recently (HIR-188). A returning visitor lands on their last
-// city instead of the home grid, and the picker opens with a "Recent" group at the top.
+// three you looked at most recently (HIR-188). The picker opens with a "Recent" group at
+// the top. The last market is only where a job's page, opened straight from a link, closes
+// back to: the main address always shows the home page (HIR-595).
 //
 // Stored in localStorage, never sent anywhere — same care as the profile: a browser with
 // storage switched off, or a quota error, must not take the page down, so every read and
