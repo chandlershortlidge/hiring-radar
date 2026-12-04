@@ -631,3 +631,10 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .page .detail { padding: 16px; }
   .drawer { width: 100%; }
 }
+
+/* narrowest phones (HIR-282): below about 380px the middle marker touches "…% of jobs"
+   (360px) or runs into it (320px). Keep the start and the end, which says what the scale
+   measures; each bar prints its own percentage anyway. Skill chart only, as above. */
+@media (max-width: 380px) {
+  .bars-head .axis span:nth-child(3) { display: none; }
+}
