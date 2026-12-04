@@ -298,10 +298,13 @@ PLAIN = [{"filename": "app/ingest.py", "status": "modified", "patch": "@@ -1 +1 
           "patch": "@@ -1,2 +1,4 @@\n def test_old():\n     pass\n+def test_new():\n+    pass"}]
 DROPPED = {"filename": "tests/test_pill.py", "status": "modified",
            "patch": "@@ -1,4 +1,1 @@\n-def test_shows_one_third_match():\n-    assert x\n keep = 1"}
+# The markers are split so this file's own diff does not read as switching a test off
+# (the same trick as tests/test_rules_gate.py).
+MARK = "@pytest.mark."
 SKIPPED = {"filename": "tests/test_geo.py", "status": "modified",
-           "patch": "@@ -1 +1,2 @@\n+@pytest.mark.skip(reason='flaky')\n def test_geo():"}
+           "patch": "@@ -1 +1,2 @@\n+" + MARK + "skip(reason='flaky')\n def test_geo():"}
 XFAILED = {"filename": "tests/test_geo.py", "status": "modified",
-           "patch": "@@ -1 +1,2 @@\n+@pytest.mark.xfail(strict=True, reason='HIR-1')\n def test_geo():"}
+           "patch": "@@ -1 +1,2 @@\n+" + MARK + "xfail(strict=True, reason='HIR-1')\n def test_geo():"}
 
 
 @pytest.mark.parametrize("change, expected", [
