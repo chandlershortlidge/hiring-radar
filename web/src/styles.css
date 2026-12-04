@@ -325,6 +325,16 @@ select.sel { padding-right: 28px; }
 .saved-toggle { height: 32px; padding: 0 12px; }
 .saved-toggle.on { border-color: var(--plum); background: var(--ground); }
 .saved-toggle.on svg { fill: var(--plum); color: var(--plum); }
+/* "Advanced filters" beside the job list's search box and its panel (HIR-189). The button is
+   the Saved toggle's size so the tools row keeps one height; it turns plum while a filter in
+   the panel is set. The panel opens under it, right-aligned, since the row ends at the right. */
+.adv { position: relative; display: inline-flex; }
+.adv-toggle { height: 32px; padding: 0 12px; cursor: pointer; }
+.adv-toggle.on { border-color: var(--plum); background: var(--plum); color: #fff; }
+.adv-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; width: min(320px, calc(100vw - 32px)); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; background: var(--paper); border: 1px solid var(--warm-grey); border-radius: 8px; box-shadow: 0 8px 24px rgba(31, 26, 28, .12); }
+.adv-pop label { font-size: 13px; font-weight: 600; }
+.adv-pop .search, .adv-pop .search input { width: 100%; }
+.adv-note { margin: 0; font-size: 12.5px; color: var(--ink-2); }
 .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
 .status i { width: 8px; height: 8px; border-radius: 50%; background: var(--plum); }
 .status.closed { color: var(--ink-3); } .status.closed i { background: transparent; border: 1.5px solid var(--ink-3); }

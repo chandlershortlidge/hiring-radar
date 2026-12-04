@@ -59,10 +59,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const [shown, setShown] = useState(PAGE);   // only Best match pages locally; see FIT_MAX
   const [loading, setLoading] = useState(false);
   const [q, setQ] = useState(filters.query);
-  // The posting-text search (HIR-67) had a second box here, next to this one. It is off the
-  // MVP page (HIR-187): two unexplained search boxes side by side, and the pair is what made
-  // the toolbar wrap to two rows. `filters.text` still exists and `/api/jobs` still accepts
-  // it — it is simply always "" from the UI until an advanced-filters drawer offers it again.
+  // The posting-text search (HIR-67) is not a second box beside this one: two unexplained
+  // search boxes side by side confused people and pushed the toolbar onto two rows
+  // (HIR-187). It lives in the "Advanced filters" panel beside the search box (HIR-189).
   // Saved jobs (HIR-99): ids live only in this browser. The Saved view fetches each saved
   // job by its id — the one request no filter touches — so a job that has since closed, or
   // left the current window, still shows with its status instead of silently vanishing.
@@ -199,6 +198,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const searchBox = (<>
     <label htmlFor="q" className="sr">Search company or title</label>
     <div className="search"><Search /><input id="q" type="search" className="inp" placeholder="Search company or title" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+    <AdvancedFilters text={filters.text} setFilters={setFilters} />
   </>);
   const sortSelect = (
     <select id="sort" className="sel" value={sort} onChange={(e) => setSort(e.target.value)}>
@@ -269,9 +269,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             ))}
             {savedOn && !savedJobs && savedIds.length > 0 && <div className="empty">Loading your saved jobs…</div>}
             {savedOn && !rows.length && (savedJobs || !savedIds.length) && <div className="empty">Nothing saved yet. Star a job to keep it here.</div>}
-            {/* The "no posting contains those words" variant of this message went with the
-                posting-text box (HIR-187): nothing in the UI can set `filters.text` any more. */}
-            {!savedOn && !loading && !rows.length && <div className="empty">No jobs match. Widen the time window or clear the skill filter.</div>}
+            {!savedOn && !loading && !rows.length && <div className="empty">{emptyMessage(filters.text)}</div>}
           </div>
           <div className="jobs-foot">
             {!savedOn && left > 0 && <button type="button" className="btn" onClick={more}>Load {Math.min(PAGE, left)} more</button>}
@@ -291,6 +289,56 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
 
 // The job in the pane: the address, else the last click, else the first row. Each only
 // while it is in the list, so the pane is never blank while the list has rows (HIR-625).
+// What the empty list says. With words in the posting-text search it names them as the
+// likely cause (HIR-67, back with the box in HIR-189): every word has to be in the posting.
+export function emptyMessage(text = "") {
+  const words = (text || "").trim();
+  if (!words) return "No jobs match. Widen the time window or clear the skill filter.";
+  return `No posting contains ${words.split(/\s+/).length > 1 ? "all of those words" : "that word"}. Every word you type has to appear somewhere in the posting.`;
+}
+
+// The "Advanced filters" button beside the company-and-title search, and the small panel it
+// opens: the posting-text search (HIR-189). The button says when a filter is set in it
+// ("Advanced filters · 1"), because a filter you cannot see is one you forget you set. The
+// box writes `filters.text` a quarter-second after the last key, as the search box does;
+// Clear empties it at once. Closes on a click elsewhere or Escape, as the seniority menu does.
+export function AdvancedFilters({ text = "", setFilters }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(text);
+  const box = useRef(null);
+  // A reset from outside (the filters going back to their defaults) empties the box too.
+  useEffect(() => { if (!text) setDraft(""); }, [text]);
+  useEffect(() => {
+    const t = setTimeout(() => setFilters((f) => (f.text === draft ? f : { ...f, text: draft })), 250);
+    return () => clearTimeout(t);
+  }, [draft, setFilters]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  const on = (text || "").trim() ? 1 : 0;
+  const clear = () => { setDraft(""); setFilters((f) => ({ ...f, text: "" })); };
+  return (
+    <div className="adv" ref={box}>
+      <button type="button" className={`pill adv-toggle${on ? " on" : ""}`} aria-expanded={open} aria-controls="adv-panel"
+        onClick={() => setOpen((v) => !v)}>Advanced filters{on ? ` · ${on}` : ""}</button>
+      {open && (
+        <div id="adv-panel" className="adv-pop" role="group" aria-label="Advanced filters">
+          <label htmlFor="jd">Search the posting text</label>
+          <div className="search"><Search /><input id="jd" type="search" className="inp" placeholder="e.g. kubernetes terraform"
+            value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus /></div>
+          <p className="adv-note">Matches every word you type anywhere in the whole posting. The other box matches only the company and the title.</p>
+          {draft && <button type="button" className="btn ghost" onClick={clear}>Clear</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function paneJobId(rows, openId, picked) {
   const inRows = (id) => id !== null && id !== undefined && rows.some((j) => j.id === id);
   return inRows(openId) ? openId : inRows(picked) ? picked : rows[0]?.id ?? null;
