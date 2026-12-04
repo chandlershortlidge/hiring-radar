@@ -1,14 +1,16 @@
 // What the row says about a match, on the two pure text builders only: no DOM, no network.
 // HIR-604: the row's pill reads "NN% match" in one of four plum bands (docs/city-page-ux-spec.md
 // §2, §6), and there is never a 0% pill.
-// HIR-154: a job that lists fewer required skills than a posting normally does shows the
-// count without a percentage and is never called a full match. HIR-161 put "fewer" at 3 or
+// HIR-154: a job that lists fewer required skills than a posting normally does is never
+// called a full match (HIR-626 took its "1/3" count away: it prints a percentage too). HIR-161 put "fewer" at 3 or
 // fewer, so the cases below are written in absolute counts as well as in SKILL_FLOOR: a
 // test that only ever says SKILL_FLOOR - 1 passes at any threshold, including the 7 that
 // was the bug.
 import { describe, expect, it } from "vitest";
-import { fitTitle, matchPill } from "./JobList.jsx";
-import { fit, EMPTY, SKILL_FLOOR } from "./profile.js";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MatchBox, fitTitle, matchPill } from "./JobList.jsx";
+import { fit, EMPTY, LOW_MATCH, SKILL_FLOOR } from "./profile.js";
 
 const me = (skills) => ({ ...EMPTY, skills });
 const job = (required) => ({ id: 1, required_skills: required, nice_skills: [] });
@@ -26,15 +28,30 @@ const TAX = { lack0: "Kubernetes", lack1: "Go" };
 const fitBadge = (c) => matchPill(c)?.text ?? null;
 
 describe("fitBadge", () => {
-  it("names the count plainly, without a percentage, at 3 asks or fewer", () => {
-    expect(fitBadge(cov(2, 2))).toBe("2/2 match");
-    expect(fitBadge(cov(1, 3))).toBe("1/3 match");
-    expect(fitBadge(cov(3, 3))).toBe("3/3 match");
-    // The last thin width, whatever the threshold is set to.
-    expect(fitBadge(cov(SKILL_FLOOR - 1, SKILL_FLOOR - 1)))
-      .toBe(`${SKILL_FLOOR - 1}/${SKILL_FLOOR - 1} match`);
-    // ...and the tooltip is where "few skills listed" is said.
+  // HIR-626: no more "1/3 match" counts. A thin job prints the ratio it is ranked by
+  // (covered over SKILL_FLOOR), so 2 of 2 reads 50%, not a "100%" the tooltip contradicts.
+  it("prints a percentage at 3 asks or fewer too, never an N/M count", () => {
+    expect(fitBadge(cov(2, 2))).toBe("50% match");
+    expect(fitBadge(cov(3, 3))).toBe("75% match");
+    expect(fitBadge(cov(2, 3))).toBe("50% match");
+    expect(fitBadge(cov(1, 3))).toBe("Low match");   // 1 of 4 = 25%
+    expect(fitBadge(cov(1, 2))).toBe("Low match");
+    for (let total = 1; total < SKILL_FLOOR; total += 1) {
+      for (let covered = 1; covered <= total; covered += 1) expect(fitBadge(cov(covered, total))).not.toMatch(/\//);
+    }
+    // ...and the tooltip is still where "few skills listed" is said.
     expect(fitTitle(cov(2, 2), TAX)).toContain("few skills listed");
+  });
+
+  // HIR-626: under LOW_MATCH (30%) the pill says "Low match", in the palest band.
+  it("says Low match below 30% and the number from 30% up", () => {
+    expect(fitBadge(cov(1, 4))).toBe("Low match");   // 25%
+    expect(fitBadge(cov(2, 7))).toBe("Low match");   // 28.6%, prints as 29
+    expect(fitBadge(cov(3, 10))).toBe("30% match");
+    expect(fitBadge(cov(2, 6))).toBe("33% match");
+    expect(fitBadge(cov(1, 20))).toBe("Low match");  // 5%
+    expect(matchPill(cov(1, 4)).band).toBe("m0");
+    expect(LOW_MATCH).toBe(0.3);
   });
 
   it("shows the percentage from 4 asks upwards", () => {
@@ -100,5 +117,33 @@ describe("fitTitle", () => {
     expect(fitTitle(cov(1, 3), TAX)).toBe(
       "You cover 1 of 3 required skills. Missing, most asked for first: Kubernetes, Go");
     expect(fitTitle(cov(8, 10), TAX)).toContain("Missing, most asked for first: Kubernetes, Go");
+  });
+});
+
+// HIR-626, spec §3: the opened job's big number matches the row's pill, "Low" under 30%,
+// and never an N/M count. The basis line under it keeps the plain count.
+describe("MatchBox", () => {
+  const box = (c) => renderToStaticMarkup(createElement(MatchBox, { cov: c, job: { read: true } }));
+  const big = (c) => box(c).match(/<span class="n">([^<]*)<\/span>/)[1];
+
+  it("prints the same percentage as the pill", () => {
+    expect(big(cov(2, 6))).toBe("33%");
+    expect(big(cov(8, 10))).toBe("80%");
+    expect(big(cov(2, 2))).toBe("50%");
+  });
+
+  it("says Low under 30%, with MATCH under it and the count kept on the basis line", () => {
+    expect(big(cov(1, 4))).toBe("Low");
+    expect(big(cov(1, 3))).toBe("Low");
+    expect(big(cov(0, 5))).toBe("Low");
+    expect(box(cov(1, 3))).toContain(">Match<");
+    expect(box(cov(1, 3))).toContain("1 of 3 required");
+    expect(box(cov(1, 3))).toContain("match-box m0");
+  });
+
+  it("never shows an N/M count as the big number", () => {
+    for (let total = 1; total <= 8; total += 1) {
+      for (let covered = 0; covered <= total; covered += 1) expect(big(cov(covered, total))).not.toMatch(/\//);
+    }
   });
 });

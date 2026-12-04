@@ -22,7 +22,7 @@ import { api } from "./api.js";
 import { Ext, Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, WORK_MODES, factBoxes, isUS, rowSalary } from "./jobFacts.js";
-import { SEEN_DAYS, fit, matchBand, matchKey, orderByMatch, seenLately, skillSides } from "./profile.js";
+import { SEEN_DAYS, fit, matchBand, matchKey, matchPct, orderByMatch, seenLately, skillSides } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
@@ -257,16 +257,18 @@ export function bestMatchList(profile, jobs, demand = null, now = Date.now()) {
   return { ranked: orderByMatch(profile, recent, demand), recent: recent.length };
 }
 
-// The match pill (spec §2): "NN% match" in one of four plum bands, or the count for a
-// thinly listed job (SKILL_FLOOR: a posting naming two required skills has told us too
-// little for a percentage, HIR-154). Null — no pill at all — when nothing is covered,
+// The match pill (spec §2): "NN% match" in one of four plum bands, or "Low match" under
+// LOW_MATCH (HIR-626). Always a percentage, never a "1/3" count: a thinly listed job
+// (SKILL_FLOOR) prints the ratio it is ranked by, 2 of 2 read as 2 of 4, so the number and
+// the colour agree with where it sorts. Null — no pill at all — when nothing is covered,
 // the job lists no required skills, there is no profile, or the posting is not read yet.
 // There is never a 0% pill.
 export function matchPill(cov, job = null) {
   if (job && notRead(job)) return null;
   const key = matchKey(cov);
   if (key === null) return null;
-  const text = cov.thin ? `${cov.covered}/${cov.total} match` : `${Math.max(1, Math.round(cov.score * 100))}% match`;
+  const pct = matchPct(key);
+  const text = pct === null ? "Low match" : `${pct}% match`;
   return { text, band: matchBand(key) };
 }
 
@@ -550,7 +552,10 @@ export function MatchBox({ cov, job }) {
       </div>
     );
   }
-  const big = cov.thin ? `${cov.covered}/${cov.total}` : `${Math.round(cov.score * 100)}%`;
+  // The same number as the row's pill, or "Low" under LOW_MATCH (HIR-626); nothing covered
+  // is low too. The basis line below keeps the plain count.
+  const pct = matchPct(key);
+  const big = pct === null ? "Low" : `${pct}%`;
   return (
     <div className={`match-box ${matchBand(key ?? 0)}`} aria-label={`Match: ${cov.covered} of ${cov.total} required skills`}>
       <span className="n">{big}</span><span className="l">Match</span>

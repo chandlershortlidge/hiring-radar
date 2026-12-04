@@ -200,8 +200,8 @@ export function wilsonLower(covered, total, z = Z) {
 // the Advisor — sorts on `rank_score` so they all agree.
 //
 // `thin` says the job named fewer required skills than a posting normally does. It is why
-// the row shows the count without a percentage and never says "full match": at this end
-// of the scale the ratio is a fact about the extraction, not about the fit.
+// the pill prints the ranking ratio rather than `score` and never says "full match": at
+// this end of the scale the ratio is a fact about the extraction, not about the fit.
 //
 // `demand` maps a skill id to how many jobs ask for it, and only orders `missing`. Without
 // it the ids keep the order they arrived in, so the result stays deterministic either way.
@@ -277,6 +277,20 @@ export const MATCH_BANDS = [[0.8, "m80"], [0.6, "m60"], [0.45, "m45"], [0, "m0"]
 export function matchBand(key) {
   if (key === null || key === undefined) return null;
   return MATCH_BANDS.find(([floor]) => key >= floor)[1];
+}
+
+// Below this the pill says "Low match" and the match box "Low" instead of a number
+// (HIR-626, spec §2, §3): a weak overlap reads as weak, not as a precise small percentage.
+// Chandler set 30% "for now"; it sits in the palest band, so the colour does not change.
+export const LOW_MATCH = 0.3;
+
+// The whole-number percentage the pill and the match box print for a key, or null when
+// it is under LOW_MATCH — compared after rounding, so a job printed as "30%" is never
+// also called low. Never 0: a key is only ever given for at least one covered skill.
+export function matchPct(key) {
+  if (key === null || key === undefined) return null;
+  const pct = Math.max(1, Math.round(key * 100));
+  return pct < Math.round(LOW_MATCH * 100) ? null : pct;
 }
 
 // Best match, as the spec orders it: match descending, ties newest first, and the jobs
