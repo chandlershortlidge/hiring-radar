@@ -24,9 +24,10 @@ Cost: about â‚¬0.0002 a job at the batch rate; the reader refuses a run above â‚
 (job_facts.RUN_CAP_EUR) and reads nothing. To stop the daily reading altogether, set
 HIRING_RADAR_FACTS=off on the server (deploy/README.md).
 
-Safe to run twice: the second run reads only what is still missing. To undo: nothing to
-undo that the poll would not write anyway; `DELETE FROM job_facts WHERE read_at >= '<run
-start>'` puts the jobs back in the queue.
+Safe to run twice: the second run reads only what is still missing. To undo: nothing
+needs undoing, because the daily poll writes the same facts rows. To put the jobs back in
+the queue anyway, remove the facts rows this run wrote (those read after it started); the
+next poll reads them again.
 
     uv run python scripts/read_job_facts.py            # dry run: the counts and the cost
     uv run python scripts/read_job_facts.py --apply    # read the queue (needs ANTHROPIC_API_KEY)
