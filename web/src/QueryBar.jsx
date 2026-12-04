@@ -40,6 +40,8 @@ export default function QueryBar({
   // The home page's search box (HIR-474; Chandler, 1 Dec): each picker under a short label
   // that reads as one sentence, "Find a job as [family] in [city]", with View jobs beside
   // them. The compare link is gone from here; a comparison starts from a city page.
+  // It keeps one shape whatever is picked (HIR-478): each picker is as wide as its longest
+  // choice and the row never wraps; on a phone it stacks into three full-width rows.
   if (landing && !compare) {
     return (
       <div className="qbar landing">
@@ -55,7 +57,7 @@ export default function QueryBar({
               </div>
               <div className="qb-field">
                 <span className="qb-lbl">in</span>
-                <CityPicker value={place} counts={counts} recent={recent} onPick={onPlace} onRequestCity={onRequestCity} />
+                <CityPicker value={place} counts={counts} recent={recent} onPick={onPlace} onRequestCity={onRequestCity} steady />
               </div>
             </div>
             <button type="button" className="qb-go" onClick={onViewJobs}>View jobs →</button>
