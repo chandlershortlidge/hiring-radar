@@ -1,0 +1,59 @@
+# A cancelled deploy is re-run, so the latest main always reaches the site.
+#
+# Only one deploy runs at a time and only one may wait behind it: GitHub cancels a
+# waiting deploy when a newer one arrives. That is harmless while the newer one carries
+# everything, but on 4 Dec the cancelled deploy was the last in line twice (a repair run,
+# which shares the deploy queue, or a newer queued run that was itself cancelled), and
+# two merged fixes never went live until someone re-ran the deploy by hand.
+#
+# After every CI run on main and every repair run, this looks at the newest commit on
+# main. If no CI run for that commit is running, waiting or has passed, and the newest
+# one was cancelled (or there is none), it starts CI on main once. A run that failed for
+# real (tests, or the robot visitor rolling back) is left alone: that needs a fix, not a
+# retry.
+name: Redeploy if cancelled
+
+on:
+  workflow_run:
+    workflows: ["CI", "Repair stored jobs"]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: redeploy-if-cancelled
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.event.workflow_run.head_branch == 'main' || github.event.workflow_run.name == 'Repair stored jobs'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-run the deploy of main if its last one was cancelled
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$REPO/commits/main" --jq .sha)
+          runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&per_page=20" \
+            --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")]')
+          active=$(echo "$runs" | jq '[.[] | select(.status != "completed")] | length')
+          passed=$(echo "$runs" | jq '[.[] | select(.conclusion == "success")] | length')
+          newest=$(echo "$runs" | jq -r 'sort_by(.created_at) | last | .conclusion // "none"')
+          dispatched=$(echo "$runs" | jq '[.[] | select(.event == "workflow_dispatch")] | length')
+          echo "main ${head:0:8}: active=$active passed=$passed newest=$newest dispatched=$dispatched"
+          if [ "$active" -gt 0 ] || [ "$passed" -gt 0 ]; then
+            echo "a deploy of main is running, waiting or done: nothing to do"; exit 0
+          fi
+          if [ "$newest" != "cancelled" ] && [ "$newest" != "none" ]; then
+            echo "the last deploy of main ended '$newest', not cancelled: left for a person"; exit 0
+          fi
+          # At most two re-runs per commit, so a queue that keeps cancelling cannot loop.
+          if [ "$dispatched" -ge 2 ]; then
+            echo "::warning::main ${head:0:8} was re-deployed twice and cancelled each time; leaving it"; exit 0
+          fi
+          gh workflow run ci.yml --repo "$REPO" --ref main
+          echo "started a deploy of main ${head:0:8}"

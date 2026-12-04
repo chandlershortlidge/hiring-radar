@@ -29,13 +29,16 @@ from dataclasses import dataclass
 from app.extract import DEFAULT_MODEL
 
 # Per million tokens, in US dollars, from the published Anthropic price list.
-# (input, output, cache read, cache write) — a cached read is a tenth of the input price
-# and writing the cache is a quarter more, which matters here because the extractor's
-# system prompt carries the whole skill list and is cached on every call after the first.
+# (input, output, cache read, cache write). Writing the cache costs a quarter more than
+# the input price, and a cached read costs less — how much less is set per model, not by
+# one rule: Claude Sonnet 5.5 and Claude Opus 5.5 charge a twentieth of the input price,
+# Claude Sonnet 5 and Claude Haiku 5.5 a tenth (HIR-364). It matters here because the
+# extractor's system prompt carries the whole skill list and is cached on every call
+# after the first. Copy a new model's four prices from the price list; don't derive them.
 MODEL_PRICES_USD_PER_MTOK: dict[str, tuple[float, float, float, float]] = {
-    "claude-sonnet-5-5": (2.00, 10.00, 0.20, 2.50),
+    "claude-sonnet-5-5": (2.00, 10.00, 0.10, 2.50),
     "claude-sonnet-5": (2.00, 10.00, 0.20, 2.50),
-    "claude-opus-5-5": (4.00, 20.00, 0.40, 5.00),
+    "claude-opus-5-5": (4.00, 20.00, 0.20, 5.00),
     "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
 }
 
