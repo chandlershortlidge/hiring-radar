@@ -330,6 +330,27 @@ change for 12 hours; anything younger belongs to a run that may still be alive.
 - **A ticket In Progress with no open pull request and no change for 24 hours** → its run
   died. Comment on the ticket "Lead agent: no run is live on this; returned to Todo",
   set it to Todo. It is then picked or not like any other.
+- **Its checks never started** (HIR-586) → every open pull request, whatever its labels
+  and stuck or not. GitHub sometimes never starts a pull request's checks, and a pull
+  request with no checks cannot merge. Write a JSON file in a scratch folder in the shape
+  `scripts/checks_nudge.py` documents: `now` (UTC), and per pull request its number,
+  ticket, labels, `pushed_at` (step 1's
+  `gh api repos/:owner/:repo/commits/<head sha> --jq .commit.committer.date`),
+  `check_runs` (the `total_count` of step 1's check-runs call) and `subjects`
+  (`gh api "repos/:owner/:repo/commits?sha=<head sha>&per_page=3" --jq '.[].commit.message | split("\n")[0]'`).
+  Run `uv run python scripts/checks_nudge.py <file>`; it decides, you do not.
+  - `nudge` → push an empty commit titled exactly "Re-run checks: none started" to the
+    pull request's branch, through the API so no clone is needed:
+    `gh api repos/:owner/:repo/git/commits -f message="$(printf 'Re-run checks: none started\n\nAgent: %s' "$HR_AGENT")" -f tree=<head commit's tree sha> -f 'parents[]=<head sha>' --jq .sha`,
+    then `gh api -X PATCH repos/:owner/:repo/git/refs/heads/<head.ref> -f sha=<that sha>`.
+    The tree sha is `gh api repos/:owner/:repo/commits/<head sha> --jq .commit.tree.sha`.
+    The `Agent:` line is there because the commit bypasses the hook that adds it.
+    Reopening the pull request is not enough: on 2 Dec it did not start them. List it
+    under "Unstuck" as "#n (HIR-n): checks never started; empty commit pushed (try 1 of
+    2)".
+  - `label` → two empty commits did not start them. Label the pull request
+    `needs-chandler`, no third commit, and put the script's `line` under "Needs you".
+  - `leave` → nothing. Checks that are queued or in progress are slow, not stuck.
 
 ## 4. Pick this run's work
 
