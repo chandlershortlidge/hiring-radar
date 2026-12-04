@@ -114,6 +114,8 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--butt
 .related { padding: 20px 24px; display: flex; flex-direction: column; gap: 14px; }
 .related-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .related-head p { margin: 4px 0 0; color: var(--ink-2); font-size: 12.5px; max-width: 70ch; }
+.related-head .info-tip { display: inline-flex; vertical-align: -3px; color: var(--ink-3); cursor: help; }
+.related-head .info-tip:hover, .related-head .info-tip:focus-visible { color: var(--ink); }
 .related-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
 .related-row { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 7px 0; border: 0; border-top: 1px solid var(--line-2); background: transparent; text-align: left; cursor: pointer; }
 .related-list li:first-child .related-row { border-top: 0; }
@@ -272,6 +274,8 @@ select.sel { padding-right: 28px; }
 .jobs-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .jobs-head h2 span { font-weight: 400; color: var(--ink-2); }
 .jobs-head .l { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; }
+.jobs-head .jobs-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 100%; min-width: 0; }
+.jobs-head .jobs-chips:empty { display: none; }
 .jobs-head .r { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; flex: 1 1 100%; }
 .jobs-head .r .search { flex: 1 1 180px; }
 .jobs-head .search input { width: 100%; min-width: 0; }
