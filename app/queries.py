@@ -179,9 +179,15 @@ _FEED_SEEN = (f"EXISTS (SELECT 1 FROM job_source s WHERE s.job_id = j.id AND s.s
               f" AND s.last_seen >= ?)")
 
 
+# A job retired as a copy of another (HIR-591, migration 038) is neither open nor public,
+# whatever its dates say: its row is kept so nothing is deleted, but it shows nowhere.
+_NOT_RETIRED = "j.duplicate_of IS NULL"
+
+
 def open_clause(now: str) -> tuple[str, list]:
-    """SQL (over alias j) that is true when the job counts as open (rule above FEED_SOURCES)."""
-    return (f"({_FEED_SEEN} OR (NOT {_HAS_FEED} AND j.last_seen >= ?))",
+    """SQL (over alias j) that is true when the job counts as open (rule above FEED_SOURCES).
+    A retired copy (`duplicate_of` set) is never open."""
+    return (f"({_NOT_RETIRED} AND ({_FEED_SEEN} OR (NOT {_HAS_FEED} AND j.last_seen >= ?)))",
             [_days_ago(now, FEED_OPEN_DAYS), _days_ago(now, MANUAL_OPEN_DAYS)])
 
 
@@ -195,8 +201,9 @@ def public_clause() -> tuple[str, list]:
     all (some hand-added ones) is shown as before. Nor a job any of whose links goes to a
     site known to publish fake postings (HIR-441): ingest no longer stores those, and this
     keeps the ones stored before out of every public read, with nothing deleted. Built
-    from ingest's own tuple, so the two cannot drift."""
-    parts = ["NOT EXISTS (SELECT 1 FROM job_source bs WHERE bs.job_id = j.id AND ("
+    from ingest's own tuple, so the two cannot drift. Nor a copy retired into another job
+    (HIR-591), in any window."""
+    parts = [_NOT_RETIRED, "NOT EXISTS (SELECT 1 FROM job_source bs WHERE bs.job_id = j.id AND ("
              + " OR ".join("instr(lower(bs.url), ?) > 0" for _ in BLOCKED_SITES) + "))"]
     params = list(BLOCKED_SITES)
     tracks, places = list(scope.incubating_tracks()), list(scope.incubating_places())
@@ -772,7 +779,9 @@ def list_jobs(conn: sqlite3.Connection, filters: Filters, now: str, sort: str = 
                 german, degree and production requirements, read (False while
                 the model has not read the posting yet: then those are unknown), and
                 salary ({min, max, currency, period}, or None when the posting
-                states no pay).
+                states no pay), and work_mode (on_site, hybrid, remote, or None when the
+                posting does not say or the facts reading has not run; HIR-604, for the
+                list row's work-mode tag).
             limit, offset: as passed in.
         When nothing matches, total is 0 and jobs is an empty list.
     """
@@ -782,7 +791,7 @@ def list_jobs(conn: sqlite3.Connection, filters: Filters, now: str, sort: str = 
     rows = conn.execute(
         f"SELECT j.id, j.company, j.title, j.city, j.family, j.seniority, j.seniority_basis, j.first_seen, j.last_seen,"
         f" j.repost_count, j.extracted_version, length(j.description_text) AS text_len, j.german, j.degree, j.degree_requirement, j.degree_or_equivalent, j.production,"
-        f" f.salary_min, f.salary_max, f.salary_currency, f.salary_period"
+        f" f.salary_min, f.salary_max, f.salary_currency, f.salary_period, f.work_mode"
         f" FROM job j LEFT JOIN job_facts f ON f.job_id = j.id WHERE {where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
         params + [limit, offset]).fetchall()
     job_ids = [row["id"] for row in rows]

@@ -37,7 +37,7 @@ describe("the header's buttons", () => {
   // HIR-477 took the "All markets" pill out: the logo already goes home.
   it("offers the profile and Connect Claude on a city page, and no more", () => {
     const words = header.replace(/<svg.*?<\/svg>/gs, "").replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
-    expect(words[0]).toBe("Set up your profile");
+    expect(words[0]).toBe("Add your profile");
     expect(words[1].trim()).toBe("Connect MCP");
     // Two pills and no main button: whatever else Connect MCP says sits inside its own pill.
     expect(header.match(/class="pill\b/g)).toHaveLength(2);
@@ -113,26 +113,34 @@ describe("the text Chandler had removed", () => {
   });
 
   it("names the city chart for screen readers, and keeps one <h1> on the page", () => {
-    const html = page("/berlin");
+    const html = page("/berlin/market");
     expect(html).toContain('<section class="card chart" aria-label="Skills asked for in Berlin">');
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toMatch(/<h1 id="chart-title" class="chart-h">Berlin – All AI &amp; data roles<\/h1>/);
+    expect(html).toContain('<h1 id="chart-title" class="chart-h">Berlin · All jobs</h1>');
   });
 
   // Chandler, 30 Nov: "where we had the wording before, we should put the city name."
   it("shows the city's name and the role above the city chart", () => {
-    const html = page("/berlin");
-    expect(html).toContain('<h1 id="chart-title" class="chart-h">Berlin – All AI &amp; data roles</h1>');
+    const html = page("/berlin/market");
+    expect(html).toContain('<h1 id="chart-title" class="chart-h">Berlin · All jobs</h1>');
     expect(html).not.toContain('class="sr">Skills asked for');
   });
 
   it("names the job family next to the city, so it stays in view while scrolling", () => {
-    expect(page("/berlin/ai-engineer")).toContain('<h1 id="chart-title" class="chart-h">Berlin – AI Engineer</h1>');
+    expect(page("/berlin/ai-engineer/market")).toContain('<h1 id="chart-title" class="chart-h">Berlin · AI Engineer</h1>');
+  });
+
+  // HIR-605: the chart left the Jobs tab, which still has one heading for screen readers.
+  it("keeps one <h1> on the Jobs tab, and no chart", () => {
+    const html = page("/berlin/ai-engineer");
+    expect(html.match(/<h1\b/g)).toHaveLength(1);
+    expect(html).toContain('<h1 class="sr">Berlin – AI Engineer</h1>');
+    expect(html).not.toContain('class="card chart"');
   });
 
   it("shows the compared cities' names above the compare chart from the first paint", () => {
     const html = page("/compare/berlin+munich");
-    expect(html).toContain('<h1 id="chart-title" class="chart-h">Berlin vs Munich – All AI &amp; data roles</h1>');
+    expect(html).toContain('<h1 id="chart-title" class="chart-h">Berlin vs Munich – All jobs</h1>');
     expect(html).not.toContain("Every market");
   });
 

@@ -8,13 +8,11 @@ import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import App from "./App.jsx";
-import FitLine, { cityFit } from "./FitLine.jsx";
-import SkillChart from "./SkillChart.jsx";
 import FilterPills, { germanLabel, seniorityLabel } from "./FilterPills.jsx";
 import { HeroChart, Tagline, heroFacts, heroPlace, heroRoles } from "./HomeHero.jsx";
 import { CLAUDE_INSTALL_URL, ConnectPill, ConnectStrip, PROVIDER_DOCS } from "./ConnectClaude.jsx";
-import { isBestFit } from "./JobList.jsx";
-import { placeBySlug } from "./format.js";
+import { matchBand } from "./profile.js";
+import { ALL_GERMANY, PLACES, placeBySlug } from "./format.js";
 
 const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
 const firstPaint = (pathname) => {
@@ -111,8 +109,35 @@ describe("the home page's headline and chart", () => {
 
   it("starts the pickers on the lead market, so View jobs is one press away", () => {
     const html = firstPaint("/");
-    expect(html).toMatch(/<button[^>]*class="qb-btn"[^>]*>Berlin</);
-    expect(html).not.toContain("Pick a city");
+    expect(html).toMatch(/<button[^>]*class="qb-btn"[^>]*><span class="qb-steady"><span>Berlin</);
+    expect(html).not.toMatch(/<span>Pick a city</); // only the hidden sizer carries it
+  });
+
+  // HIR-478: "Forward Deployed Engineer" made the role picker wider and pushed View jobs
+  // onto a second row. Each picker is now as wide as its longest choice, so the box keeps
+  // one shape: the role picker is a plain <select> (as wide as its longest option on its
+  // own), and the city button carries every place name, hidden, in the shown name's cell.
+  it("sizes the home city button to the longest place name, whichever is chosen", () => {
+    const html = firstPaint("/");
+    const button = html.match(/<button[^>]*class="qb-btn"[^>]*>(.*?)<\/button>/s)[1];
+    for (const name of [...PLACES.map((p) => p.name), ALL_GERMANY.name, "Pick a city"]) {
+      expect(button).toContain(`<span class="qb-sizer" aria-hidden="true">${name}</span>`);
+    }
+    expect(css).toMatch(/\.qb-steady > span \{ grid-area: 1 \/ 1;/);
+    expect(css).toMatch(/\.qb-steady > \.qb-sizer \{ visibility: hidden; \}/);
+  });
+
+  it("keeps the home search box on one row: no picker sized to its choice, nothing wraps", () => {
+    expect(css).not.toContain("field-sizing");
+    expect(css).toMatch(/\.qbar\.landing \.qb \{ flex-wrap: nowrap;/);
+    expect(css).toMatch(/\.qb-picks \{[^}]*flex-wrap: nowrap;/);
+    expect(css).toMatch(/\.qbar\.landing \.qb-go \{ flex: none;/);
+    // on a phone the box fills the width, so the stacked pickers do too
+    expect(css).toMatch(/\.qbar\.landing \{ align-self: stretch; \}/);
+  });
+
+  it("leaves the city page's picker as wide as the city it shows", () => {
+    expect(firstPaint("/berlin")).not.toContain("qb-sizer");
   });
 
   // Chandler, 1 Dec: the home page is the tagline and the search box only, centred on a
@@ -144,92 +169,6 @@ describe("the home page's headline and chart", () => {
     expect(css).toMatch(/\.hero::before \{[^}]*radial-gradient/);
     expect(css).toMatch(/\.hero h1 \{[^}]*color: var\(--paper\); text-shadow:/);
     expect(css).toMatch(/\.hero h1 mark \{[^}]*text-decoration-color: var\(--coral\)/);
-  });
-});
-
-describe("the fit line on a city page", () => {
-  const profile = { skills: ["s1", "s2", "s4", "s17"] };
-
-  it("counts the profile against the 15 most-asked-for skills, not the whole chart", () => {
-    const f = cityFit(profile, ROWS, 200);
-    expect([f.have, f.of]).toEqual([3, 15]); // s17 is in the profile but outside the top 15
-  });
-
-  it("names the three biggest gaps, most asked for first, with their share of jobs", () => {
-    expect(cityFit(profile, ROWS, 200).gaps).toEqual([
-      { id: "s3", name: "S3", pct: 45 }, { id: "s5", name: "S5", pct: 40 }, { id: "s6", name: "S6", pct: 38 },
-    ]);
-  });
-
-  it("says how many skills there are when the market has fewer than 15", () => {
-    const f = cityFit(profile, ROWS.slice(0, 4), 200);
-    expect([f.have, f.of]).toEqual([3, 4]);
-    expect(f.gaps.map((g) => g.id)).toEqual(["s3"]);
-  });
-
-  it("names no gap when the profile has them all", () => {
-    expect(cityFit({ skills: ["s1", "s2"] }, ROWS.slice(0, 2), 10)).toEqual({ have: 2, of: 2, gaps: [] });
-  });
-
-  // HIR-411: the headline band is gone; the gaps are one small line inside the chart card.
-  const data = { total: 200, skills: ROWS };
-  const chart = (props) => renderToStaticMarkup(<SkillChart data={data} selected={[]} onSelect={() => {}} {...props} />);
-  // The line's buttons, as React elements, so a click can be made without a browser.
-  const chips = (props) => {
-    const line = FitLine({ profile, data, ...props });
-    return [line.props.children].flat(Infinity).filter((c) => c?.type === "button");
-  };
-
-  it("is one line of gap chips and a short count, with no headline", () => {
-    const html = renderToStaticMarkup(<FitLine profile={profile} data={data} />);
-    expect(html).toMatch(/^<div class="gaps"><span>Gaps:<\/span><button /);
-    expect(html.match(/<button /g)).toHaveLength(3);
-    expect(html).toContain('>S3 <span class="mono">45%</span></button>');
-    expect(html).toContain('<span class="gaps-count">3 of 15 in your profile</span>');
-    expect(html).not.toMatch(/You have|<h2|<mark|eyebrow/);
-  });
-
-  it("sits inside the chart card, after the find box and before the bars", () => {
-    const html = chart({ profile, gaps: true });
-    const [find, line, bars] = ['class="chart-find"', 'class="gaps"', 'class="bars-head"'].map((s) => html.indexOf(s));
-    expect(find).toBeGreaterThan(-1);
-    expect(line).toBeGreaterThan(find);
-    expect(bars).toBeGreaterThan(line);
-  });
-
-  it("filters the jobs as a click on that skill's bar does", () => {
-    const onSelect = vi.fn();
-    const [first, second] = chips({ onSelect });
-    first.props.onClick({ shiftKey: false, metaKey: false });
-    second.props.onClick({ shiftKey: true, metaKey: false });
-    expect(onSelect.mock.calls).toEqual([["s3", false], ["s5", true]]);
-  });
-
-  it("shows a chip as active while its skill is filtering the jobs", () => {
-    expect(chips({ selected: ["s5"] }).map((c) => c.props["aria-pressed"])).toEqual([false, true, false]);
-    expect(css).toMatch(/\.gap-chip\[aria-pressed="true"\]\s*\{/);
-  });
-
-  it("says only the count when the profile has all of the top skills", () => {
-    const html = renderToStaticMarkup(<FitLine profile={{ skills: ["s1", "s2"] }} data={{ total: 10, skills: ROWS.slice(0, 2) }} />);
-    expect(html).toBe('<div class="gaps"><span class="gaps-count">2 of 2 in your profile</span></div>');
-  });
-
-  it("is not shown without profile skills, or before the chart's numbers are in", () => {
-    for (const [p, d] of [[null, data], [{ skills: [] }, data], [profile, null], [profile, { total: 0, skills: [] }]]) {
-      expect(renderToStaticMarkup(<FitLine profile={p} data={d} />)).toBe("");
-    }
-  });
-
-  it("leaves the chart card as it was with no profile, and off a single city's page", () => {
-    expect(chart({ gaps: true })).toBe(chart({}));
-    expect(chart({ profile: { skills: [] }, gaps: true })).toBe(chart({ profile: { skills: [] } }));
-    expect(chart({ profile })).not.toContain('class="gaps"');
-  });
-
-  it("has left no headline band on the page or in the stylesheet", () => {
-    expect(firstPaint("/berlin")).not.toMatch(/fitline|You have/);
-    expect(css).not.toContain("fitline");
   });
 });
 
@@ -335,47 +274,76 @@ describe("Connect Claude", () => {
 });
 
 describe("a city page's layout", () => {
-  it("puts the chart and the jobs side by side for one city, and in one column for a comparison", () => {
-    expect(firstPaint("/berlin")).toContain('<main class="main split">');
-    expect(firstPaint("/compare/berlin+munich")).toContain('<main class="main">');
-    expect(css).toMatch(/@media \(max-width: 1099px\) \{ \.main\.split \{ grid-template-columns: minmax\(0, 1fr\); \} \}/);
+  // HIR-604 (docs/city-page-ux-spec.md §1): the chart sits above the jobs, full width, and
+  // the jobs card is the list, 400px wide, beside the opened job's pane.
+  // HIR-605: the chart has a tab of its own; Jobs is the strip and the list.
+  it("puts the chart on Market and Compare, and the job list on Jobs and Compare", () => {
+    const [jobs, market, compare] = ["/berlin", "/berlin/market", "/compare/berlin+munich"].map(firstPaint);
+    expect([jobs, market, compare].map((h) => h.includes('class="card chart"'))).toEqual([false, true, true]);
+    expect([jobs, market, compare].map((h) => h.includes('class="card jobs"'))).toEqual([true, false, true]);
   });
 
-  // HIR-345: the jobs list is far longer than the chart, so the chart has to follow it down.
-  it("keeps the chart in view beside the jobs on a wide screen, never taller than the window", () => {
-    const wide = css.slice(css.indexOf("@media (min-width: 1100px) {"));
-    expect(wide).toMatch(/\.main\.split > \.lead \{ position: sticky; top: 16px; max-height: calc\(100vh - 32px\); overflow-y: auto; \}/);
-    // the jobs get half the page, not the smaller share
-    expect(css).toContain(".main.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }");
+  it("keeps the opened job in view beside the list on a wide screen, never taller than the window", () => {
+    expect(css).toContain(".jobs-body { display: grid; grid-template-columns: 400px minmax(0, 1fr); align-items: start; }");
+    expect(css).toMatch(/\.pane \{ position: sticky; top: 16px; max-height: calc\(100vh - 32px\); overflow-y: auto;/);
   });
 
-  it("moves What's rising out of the column that stays in view, to under the jobs", () => {
+  it("makes the list and the pane two screens on a phone", () => {
+    const phone = css.slice(css.lastIndexOf("@media (max-width: 720px) {"));
+    expect(phone).toContain(".jobs-body.has-open .pane { display: flex; }");
+    expect(phone).toContain(".jobs-body.has-open .list { display: none; }");
+    expect(phone).toContain(".jobs-body .pane { display: none;");
+    // the way back to the list exists only where the pane replaced it
+    expect(css).toMatch(/\.pane-back \{ display: none;/);
+    expect(phone).toContain(".pane-back { display: inline-flex; }");
+  });
+
+  it("puts What's rising under the jobs, and only on the Jobs tab", () => {
     const html = firstPaint("/berlin");
-    const [lead, side, jobs, below] = ['<div class="stack lead">', '<div class="stack side">', '<section class="card jobs"', '<div class="below">'].map((t) => html.indexOf(t));
-    expect(lead).toBeGreaterThan(-1);
-    expect(side).toBeGreaterThan(lead);
-    expect(jobs).toBeGreaterThan(side);
-    expect(below).toBeGreaterThan(jobs);
-    // a comparison has no single market to follow, so no such card and no empty box for it
+    expect(html.indexOf('<div class="below">')).toBeGreaterThan(html.indexOf('<section class="card jobs"'));
+    expect(firstPaint("/berlin/market")).not.toContain('class="below"');
     expect(firstPaint("/compare/berlin+munich")).not.toContain('class="below"');
   });
 
-  it("stacks in the old order on a narrow screen: chart, what's rising, related skills, jobs", () => {
-    const narrow = css.slice(css.lastIndexOf("@media (max-width: 1099px) {\n"));
-    for (const rule of [".main.split > .stack { display: contents; }", ".main.split > .lead > * { order: 3; }", ".main.split > .lead > :first-child { order: 1; }",
-      ".main.split > .side > .below { order: 2; }", ".main.split > .side > :first-child { order: 4; }"]) expect(narrow).toContain(rule);
+  it("keeps the panels beside the Market chart in view, and stacks them on a narrow screen", () => {
+    expect(css).toMatch(/\.market-side \{ position: sticky;/);
+    expect(css).toContain(".market-side { position: static; max-height: none; }");
+  });
+
+  it("draws Market's bars in the spec's two plums", () => {
+    expect(css).toContain(".main.market .fill { background: var(--cp-plum); }");
+    expect(css).toContain(".main.market .fill.gap { background: var(--cp-plum-45); }");
   });
 });
 
-describe("the butter best-fit badge", () => {
-  it("is for 90% and up", () => {
-    expect(isBestFit({ score: 0.9, thin: false })).toBe(true);
-    expect(isBestFit({ score: 1, thin: false })).toBe(true);
-    expect(isBestFit({ score: 0.89, thin: false })).toBe(false);
+// HIR-604 (spec §6): the match pill's four plum bands, stepped, one tint each.
+describe("the match pill's four bands", () => {
+  it("steps at 80, 60 and 45 percent", () => {
+    expect(matchBand(0.8)).toBe("m80");
+    expect(matchBand(1)).toBe("m80");
+    expect(matchBand(0.79)).toBe("m60");
+    expect(matchBand(0.6)).toBe("m60");
+    expect(matchBand(0.59)).toBe("m45");
+    expect(matchBand(0.45)).toBe("m45");
+    expect(matchBand(0.44)).toBe("m0");
+    expect(matchBand(0.01)).toBe("m0");
+    expect(matchBand(null)).toBeNull();
   });
 
-  it("is never given to a job that listed too few skills to score, or has no score", () => {
-    expect(isBestFit({ score: 1, thin: true })).toBe(false);
-    expect(isBestFit({ score: null, thin: false })).toBe(false);
+  it("is drawn in the spec's exact tints, white text on the two darker ones", () => {
+    expect(css).toContain("--cp-plum: #5E3A66;");
+    expect(css).toContain("--cp-plum-60: #8A6392;");
+    expect(css).toContain("--cp-plum-45: #C4A8C8;");
+    expect(css).toContain("--cp-plum-pale: #EDE3EF;");
+    expect(css).toContain(".fit.m80 { background: var(--cp-plum); color: #fff; }");
+    expect(css).toContain(".fit.m60 { background: var(--cp-plum-60); color: #fff; }");
+    expect(css).toContain(".fit.m45 { background: var(--cp-plum-45); color: var(--cp-ink); }");
+    expect(css).toContain(".fit.m0 { background: var(--cp-plum-pale); color: var(--cp-ink); }");
+  });
+
+  it("never fills with coral: the New pill and the German tag are peach with a coral line", () => {
+    expect(css).toContain(".tag.german { background: var(--cp-peach); border-color: var(--cp-coral); }");
+    expect(css).toMatch(/\.new-tag \{[^}]*background: var\(--cp-peach\)/);
+    expect(css).not.toMatch(/background(-color)?:\s*var\(--cp-coral\)/);
   });
 });

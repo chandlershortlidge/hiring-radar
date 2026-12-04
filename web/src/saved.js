@@ -11,8 +11,7 @@
 // What this file does NOT do: application status (applied / interviewing — Dossier's job,
 // HIR-11/HIR-15), notes, or server-side saving (HIR-19 part C).
 import { useCallback, useEffect, useState } from "react";
-import { rankJobs } from "./profile.js";
-import { notRead } from "./format.js";
+import { orderByMatch } from "./profile.js";
 
 const KEY = "hiring-radar.saved.v1";
 
@@ -51,9 +50,10 @@ export function useSaved() {
 // The server's SORTS (app/queries.py), re-spoken in the browser: the Saved view has the
 // whole (small) set in hand, so it sorts locally instead of telling the server which jobs
 // to order. "Best fit" reuses rankJobs over a newest-first base, exactly what the main
-// list does, so both views rank identically. One difference, on purpose (HIR-391): the
-// main list first drops jobs older than FIT_DAYS; this view ranks every saved job
-// whatever its age, because the visitor saved them on purpose.
+// list does (since HIR-604 the spec's Best match order, profile.js orderByMatch), so both
+// views rank identically. One difference, on purpose: the main list leaves out jobs not
+// seen listed for a week (HIR-569); this view ranks every saved job whatever its age,
+// because the visitor saved them on purpose.
 const COMPARE = {
   newest: (a, b) => b.first_seen.localeCompare(a.first_seen) || b.id - a.id,
   oldest: (a, b) => a.first_seen.localeCompare(b.first_seen) || a.id - b.id,
@@ -65,10 +65,9 @@ export function sortJobs(jobs, sort, profile = null, demand = null) {
   const newest = [...jobs].sort(COMPARE.newest);
   if (sort === "fit") {
     if (!profile) return newest;
-    // A saved posting the model has not read yet has nothing to score (HIR-486). The main
-    // list leaves it out of Best fit; here it was saved on purpose, so it stays, below
-    // every read job, newest first, with its "not read yet" mark.
-    return [...rankJobs(profile, newest.filter((j) => !notRead(j)), demand), ...newest.filter(notRead)];
+    // A saved posting the model has not read yet has nothing to score (HIR-486): it sits
+    // with the jobs that have no match pill, at the end, newest first, with its mark.
+    return orderByMatch(profile, newest, demand);
   }
   return COMPARE[sort] ? [...jobs].sort(COMPARE[sort]) : newest;
 }

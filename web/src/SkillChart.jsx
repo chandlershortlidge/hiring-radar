@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { axisMax, pct, pctInt } from "./format.js";
-import FitLine from "./FitLine.jsx";
 import { Search } from "./icons.jsx";
 import { filterSkills } from "./skillMatch.js";
 
@@ -76,10 +75,7 @@ function Tip({ anchor, children }) {
 // which jobs, e.g. "open AI Engineer jobs"), and that a click filters. It used to list the
 // other cities too; on one city's page that was noise (HIR-479). A comparison of cities
 // has its own chart, where each city is a column.
-//
-// `gaps` (HIR-411) puts the line naming the visitor's biggest gaps between the find box and
-// the bars. App turns it on for a single city's page; FitLine.jsx says when it draws.
-export default function SkillChart({ data, selected, onSelect, profile, note, jobsLabel = "jobs", aliases = {}, gaps = false }) {
+export default function SkillChart({ data, selected, onSelect, profile, note, jobsLabel = "jobs", aliases = {} }) {
   const [shown, setShown] = useState(PAGE);
   // { id, x, top }: which bar, and the screen point the box hangs from
   const [hover, setHover] = useState(null);
@@ -114,7 +110,6 @@ export default function SkillChart({ data, selected, onSelect, profile, note, jo
         </div>
         {find.trim() && <span className="muted">{rows.length} of {skills.length} skills match “{find.trim()}”</span>}
       </div>
-      {gaps && <FitLine profile={profile} data={data} selected={selected} onSelect={onSelect} />}
       <div className="bars-head">
         <span>Skill</span>
         <div className="axis">

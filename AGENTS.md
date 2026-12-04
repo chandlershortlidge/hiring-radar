@@ -121,7 +121,7 @@ carry.
    live ruleset and repository flags with `config/github-protections.json` and files or
    comments on the Linear ticket "GitHub protections drifted" the same day. **Never change
    the ruleset on GitHub from a session**; change the expected file in a PR, which the
-   rules gate holds for Chandler.
+   reviewer passes and the same-day alert reports.
 
 Once per clone, so `.githooks/pre-commit` actually runs:
 
@@ -534,8 +534,11 @@ so this is not a judgment call:
   the same extractor. Chandler cleared a stop on it that day by merging; this is that
   clearance written down. The table shows their drop unflagged.
 
-Either kind of stop is on the list of what Chandler is asked ("What Chandler is asked",
-below, item 2): say so in the PR, don't merge, and ask.
+**Either kind of stop is a refusal, not a question** (HIR-610): the PR does not merge as it
+is, and the reviewer sends it back to its author with the table. It never reaches Chandler.
+The author fixes the change so the score holds, or files a ticket if it thinks the stop
+line itself is wrong — changing a stop line is on his list ("What Chandler is asked",
+item 2) and is one of the two path stops.
 
 Flips are counted by rescoring both runs' stored predictions, so if the table says they
 **could not be counted**, read it: either a run has no `predictions.jsonl`, or the Goldens
@@ -574,31 +577,41 @@ any subagent this session starts, still follow the version the folder held when 
 the next one. On 4 Nov an agent spent a long investigation diagnosing the reviewer from the
 branch while the reviewer it was watching ran a version two tickets older (HIR-145).
 
-### The rules gate: a PR that changes the agents' own rules asks Chandler first
+### The rules gate: a rule change is labelled and told, a removed test is asked
 
-**No PR that touches the agents' own rules merges on its own** (Chandler's decision
-2026-11-04, HIR-142). Since HIR-136 a reviewed PR merges itself, and that would include a PR
-that rewrites how review and merging work: an agent could change its own rules and the change
-would land without Chandler ever seeing it.
+**A PR that changes the agents' own rules merges after review like any other PR**
+(Chandler's decision 2026-12-02, HIR-579 / HIR-610, decisions/2026-12-03-hir-610). From
+2026-11-04 (HIR-142) to HIR-610 no such PR merged without him, because an agent could
+otherwise rewrite how review and merging work and the change would land unseen. Three
+things replaced that stop, and all three are in code: every commit names its agent
+(HIR-483), every merge is logged with a `rules` fact and undone with one command
+("Undoing a merge", below), and a merge that touched the rules reaches him the same day
+on the **Risky merges** ticket (HIR-608). He is told, not asked.
 
-The trigger is a file list, not a judgment. The diff touches any of:
+The trigger is still a file list, not a judgment. The diff touches any of:
 
 - anything under `.claude/` — agents, skills, settings
 - `AGENTS.md`
 - `.github/pull_request_template.md`
-- anything under `.github/workflows/` — the automated checks are part of the gate
-- `scripts/rules_gate.py` — the gate's own code, so a PR cannot rewrite the check into
-  one that always passes
+- anything under `.github/workflows/` — the automated checks themselves
+- `scripts/rules_gate.py` and `scripts/merge_reviewed.py` — the gate's own code and the
+  merger that decides what merges
 
-**Or it removes a test** (HIR-332): a test file deleted, a test function or `it(...)` /
-`test(...)` removed and not re-added elsewhere in the PR (a move is fine), or a skip / xfail
-marker added. Making a failing test pass by deleting or skipping it is the cheapest way to a
-green suite, and it hides exactly the bugs the test was there for. In a back-test of 100
-merged PRs, 8 removed or skipped tests with no one asked. Most were legitimate (the feature
-went too), and that is the bullet's job to say.
+Then the "Rules gate" check (`scripts/rules_gate.py`, `.github/workflows/rules-gate.yml`)
+adds the label **`rule-change`** to the PR, and the reviewer says what changed in its
+review comment — one plain-words bullet per rule change, written by the reviewer from the
+diff, because a second reader saying what changed is the point. No approval lines, no
+block in the description, no `needs-chandler`. The merger merges it once the review
+passes and the checks are green.
 
-Then the PR gets `needs-chandler`, does not merge, and its description carries this block,
-with nothing more in it:
+**What the check still stops: a removed test** (HIR-332): a test file deleted, a test
+function or `it(...)` / `test(...)` removed and not re-added elsewhere in the PR (a move is
+fine), or a skip / xfail marker added. Making a failing test pass by deleting or skipping it
+is the cheapest way to a green suite, and it hides exactly the bugs the test was there for.
+In a back-test of 100 merged PRs, 8 removed or skipped tests with no one asked. Most were
+legitimate (the feature went too), and that is the bullet's job to say. Such a PR gets
+`needs-chandler`, does not merge, and its description carries this block, with nothing
+more in it:
 
 > Changes were made to .claude/agents/skills:
 >
@@ -607,34 +620,27 @@ with nothing more in it:
 >
 > Did you authorize these?
 
-One bullet per change, in plain words. No paragraph, no diff walkthrough. **The reviewer
-writes the bullets; the agent that made the change does not** — the point of the gate is a
-second reader saying what changed. Chandler does not read these files. He discusses what goes
-in them beforehand, so the only question is whether he authorized this one. He answers by
-merging, or by sending it back.
+One bullet per removed test, in plain words: what it checked and whether the behaviour it
+guarded is gone too. **The reviewer writes the bullets; the agent that made the change does
+not.** Chandler answers by merging, or by sending it back. The check is red until the block
+is there, and re-runs when the PR description is edited.
 
-**Above the block, at the very top of the description, sit the three lines of a
-recommendation to approve** (HIR-297; the form is in "What Chandler is asked", "Big calls
-come in two kinds"): Recommend, What it is, Why. A rule change is a call he approves, not
-one he is asked to think through. **The author writes those three lines**, because the
-recommendation is the author's; the reviewer checks they are there and in form, sends the
-PR back when they are not, and still writes the bullets itself.
+**Two path stops are still his merge, whatever the review said** ("What Chandler is
+asked", below, "the two path stops"): a PR that deletes stored jobs, and a PR that changes
+how the score is measured. Those are not the rules gate's; the merger reads them from the
+diff itself and labels them `needs-chandler` with a comment naming the reason.
 
-**Two enforcers, because one of them is itself a rule file.** The reviewer applies the rule
-(`.claude/agents/reviewer.md`). And `scripts/rules_gate.py` runs in CI on every PR
-(`.github/workflows/rules-gate.yml`, check name "Rules gate"): it reads the PR's own changed
-files and fails when one of them is a rule file, or a test was removed, and the block is
-absent. It runs on `pull_request_target`, from the **base branch's** copy of the workflow and
-the script (HIR-332), so a PR that rewrites the gate is judged by the version it is trying to
-change, never by its own rewrite. That half is the
-backstop — it still fires on a PR that edits the reviewer's instructions out of existence. It
-re-runs when the PR description is edited, which is how it goes green once the reviewer has
-added the block.
+**The check runs from the base branch.** `scripts/rules_gate.py` runs in CI on every PR on
+`pull_request_target`, from the **base branch's** copy of the workflow and the script
+(HIR-332), reading the PR's file list and description through the API and checking out
+nothing from the PR, so a PR that rewrites the gate is judged by the version it is trying
+to change. It labels with the workflow's own token; nothing from the PR runs.
 
 A failing check only blocks a merge once it is on the repository's required-checks list, and
 **that list is Chandler's to change, never an agent's** (DECISIONS 2026-11-04). It is a
 repository setting, so no diff can show a change to it — which is exactly why it is the one
-gate an agent cannot edit through a PR.
+gate an agent cannot edit through a PR. The daily "Protections watch" run tells him the
+same day if it drifts.
 
 ### Undoing a merge
 
@@ -655,7 +661,8 @@ fails that run loudly after the tag is pushed, so nothing is lost.
 `rules`, `migration` or `spend` is yes, the same script also comments on the Linear
 ticket **Risky merges** — assigned to him, urgent, created once if missing — with the
 facts, one plain sentence per flag saying what kind of risk it is, and the undo command.
-It is a notice, not a stop: the merge is live, nothing waits for him. Ordinary merges stay
+It is a notice, not a stop: the merge is live, nothing waits for him. Since HIR-610 this
+is how a change to the agents' own rules reaches him. Ordinary merges stay
 in the merge log only. A failed alert fails the run loudly, like a failed log line.
 
 The one command:
@@ -670,8 +677,8 @@ compares trees; a revert that needed a hand edit or has a second commit waits fo
 `review-passed` like any PR. The job pushes and opens the PR with Chandler's own token (the
 repository secret `UNDO_PR_TOKEN`, expires 3 Dec 2027): a PR opened with the workflow's
 built-in token gets no events and no checks GitHub counts, so it can never merge (drill of
-3 Dec 2026). Who opened the undo PR is therefore not a condition; the tree is. Every other stop stays: an undo that touches
-a rule file or the labelling guide waits for Chandler. The deploy then logs the undo as a
+3 Dec 2026). Who opened the undo PR is therefore not a condition; the tree is. Every other stop stays: an undo that is itself
+one of the two path stops waits for Chandler. The deploy then logs the undo as a
 normal merge.
 
 **It refuses a merge that added or changed a migration** unless started with
@@ -813,9 +820,9 @@ come in two kinds", below). The first kind reaches him; the second is decided fo
 2. **Anything that changes the score or how it is measured** — *all big, nothing small:*
    the labelling guide (`evals/LABELING.md`) or an attribute's definition; the extractor's
    instructions (`PRINCIPLES`, the prompt, the tool schema) or its model; the eval's rules
-   and stop lines; his own hand labels (Goldens, unless the issue asks for them); and an
-   eval result over either stop line (the eval gate above: a per-Golden attribute score
-   that lost more than 2 Goldens, or a skill score down more than 0.02).
+   and stop lines; his own hand labels (Goldens, unless the issue asks for them). An eval
+   result over either stop line is not a question for him: the eval gate above sends the
+   PR back to its author (HIR-610).
 3. **Product decisions about what visitors see** — *big:* adding or removing a feature, the
    homepage and visual direction, the wording of public claims. *Small:* a wording or
    layout fix, an error message, or which existing filter a bug fix restores, when there
@@ -846,8 +853,32 @@ come in two kinds", below). The first kind reaches him; the second is decided fo
    spend up to €10 that no ticket called for. (A re-read up to €10 that a ticket's own
    change sets off is neither: the PR states the figure and the merge is the approval,
    "Deciding alone vs. stopping" above.)
-6. **Agents changing their own rules** — *all big, nothing small:* the rules gate above:
-   one short "Did you authorize these?" list in the PR.
+6. **Agents changing their own rules** — *all big, nothing small* as a call, but since
+   HIR-610 he is told, not asked (the rules gate above): the PR is labelled
+   `rule-change`, the reviewer lists the changes in plain words, the merge is logged and
+   reaches him the same day, and one command undoes it.
+
+A change to the agents' own rules is not on this list: it merges after review, is logged
+and alerted the same day, and is undone with one command.
+
+**The two path stops** (HIR-610). Two kinds of pull request are his merge whatever the
+review said, and GitHub's merger (`scripts/merge_reviewed.py`, `path_stops`) reads them
+from the diff and labels them `needs-chandler` itself, with a comment naming the reason:
+
+- **Deleting stored jobs** — a line added anywhere in the diff that deletes rows from,
+  drops or empties a jobs table (`job`, any `job_*` table, the postings, the skill
+  mentions), in a migration or anywhere else, or on a table named only at run time; a
+  script under `scripts/` the repair workflow would refuse for the same reason.
+- **Changing how the score is measured** — the labelling guide (`evals/LABELING.md`) or
+  the labeller's instructions, the extractor's instructions (the `PRINCIPLES` text, the
+  prompt, the tool schema and the model in `app/extract.py` — those definitions, not the
+  parsers around them), the eval's rules and stop lines (`scripts/eval_table.py`,
+  `scripts/run_eval.py`), and the Goldens. Eval results under `evals/results/` are not a
+  stop: every extractor PR adds one.
+
+Such a PR opens with the three lines to approve at the top of its description. The
+reviewer labels it too (no @mention; he reads it on Monday), and his hand-set
+`needs-chandler` label still stops any merge.
 
 **Small calls: the senior agent decides, Monday reports** (Chandler, 2026-11-12, HIR-278:
 a question whose answer is always "do what you recommend" is an interruption, not a
@@ -875,13 +906,12 @@ decision).
   applying his answer records it in the decisions log (a new file in `decisions/`) and
   changes this list, in a PR that
   passes the rules gate like any other.
-- **What stays in code whatever this list says.** A PR that touches the labelling guide or
-  the agents' own rule files is never merged by GitHub's merger
-  (`scripts/merge_reviewed.py`) and never passes the rules gate without his answer.
-  HIR-278 asked for one more small call, "a PR that only carries out a rule change he
-  already approved in a ticket merges after review". It was left out: agents act under
-  his own GitHub and Linear logins, so no label or comment can show that he, not an agent,
-  approved a ticket.
+- **What stays in code whatever this list says.** A PR that is one of the two path stops
+  (above) is not merged by GitHub's merger (`scripts/merge_reviewed.py`): it labels the
+  PR `needs-chandler` and he merges it himself. HIR-278 asked for "a PR that only carries out a rule change he already
+  approved in a ticket merges after review"; HIR-610 went further and every rule change
+  merges after review, because the merge log, the same-day alert and the one-command undo
+  (HIR-597, HIR-608) now show him what changed and let him take it back.
 
 **Big calls come in two kinds: to think about, and to approve** (Chandler, 2026-11-14,
 HIR-297: "shrink the scope of tickets that I make decisions about to stuff that will help
@@ -962,12 +992,11 @@ limit of one question a week: he talks the questions through with Claude by voic
   - *how quality is measured:* always to think about, so it always gets its week; when
     the recommendation is then taken, the reason goes into the decisions log in the
     same pull request.
-- **An action only he can take is not a decision.** A merge that the rules gate or the
-  labelling guide requires from him (both are refused in code, below); a credential,
-  account, payment or setting only he can change; work that has to run by hand on his
-  Mac or the server. These go under **Yours this week** on Monday, one line each, at
-  most three; the rest wait. A pull request that changes the agents' own rules still
-  opens with its three lines and still waits for his merge.
+- **An action only he can take is not a decision.** A merge that one of the two path
+  stops requires from him (refused in code, below); a credential, account, payment or
+  setting only he can change; work that has to run by hand on his Mac or the server.
+  These go under **Yours this week** on Monday, one line each, at most three; the rest
+  wait. A pull request that changes the agents' own rules is not one of them (HIR-610).
 - **Who decides.** The senior agent, and nobody else: never the worker that asked, the
   decider, the reviewer or the lead agent. The reviewer checks the line like a small
   call's: the call is one this paragraph lets the senior agent decide, the undo is real,
@@ -1072,8 +1101,9 @@ attended`, or the Linear label `attended` on the issue. He applies that label, o
 filing an issue whose work is on the big side of his list above. Attended means the brief waits for his
 "go" and the PR waits for his merge.
 
-What keeps the default safe is his list above, the reviewer's file checks and the rules
-gate, which apply to every run regardless of label.
+What keeps the default safe is his list above, the reviewer's file checks, the two path
+stops and the merge log with its same-day alert, which apply to every run regardless of
+label.
 
 **Who merges.** A worker never merges its own PR. For an `autopilot` issue the
 `reviewer` agent (`.claude/agents/reviewer.md`, fresh context, Fable) merges when CI is
@@ -1095,16 +1125,16 @@ labelled `needs-chandler`.
 **The reviewer also labels a passed PR `review-passed`, and GitHub merges it from there**
 (HIR-262). `.github/workflows/merge-reviewed.yml` runs `scripts/merge_reviewed.py` when that
 label is added and whenever a required check finishes, and merges the PR when it is
-`clean`, carries no `needs-chandler`, and touches neither a rule file nor the labelling
-guide. It is the fallback for a session whose own safety check refuses the merge command (the
+`clean`, carries no `needs-chandler`, and is not one of the two path stops (which it
+labels `needs-chandler` itself). It is the fallback for a session whose own safety check refuses the merge command (the
 Mac setup under "Starting a session"); no session setting can block it. Removing the label
 or adding `needs-chandler` stops it. **Only the reviewer adds `review-passed`** — a worker
 labelling its own PR is merging its own PR. The workflow cannot bring a branch up to date
 (a push made with a workflow's token starts no checks), so that stays the reviewer's job,
 below; and because a merge made with that token fires no `push`, the script starts the CI
 workflow on main itself, which is what deploys. A PR that changes the agents' own
-rules is never merged by any run — the rules gate above. At most one PR that re-reads every
-job (taxonomy, prompt, model) merges per day. PRs for `attended` issues always wait for
+rules merges this way too since HIR-610 (the rules gate above). At most one PR that
+re-reads every job (taxonomy, prompt, model) merges per day. PRs for `attended` issues always wait for
 a person.
 
 **No person presses anything: the reviewer merges, or labels the PR and GitHub does it**

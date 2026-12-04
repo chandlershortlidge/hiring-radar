@@ -474,7 +474,8 @@ def _candidates(conn: sqlite3.Connection, company: str | None, title: str) -> li
     # ones dedup can match across names (HIR-538). The title test is cheap, so the costly
     # text cleaning and comparison run on a handful of rows, not the whole table.
     rows = conn.execute(
-        "SELECT id, company, title, description_text FROM job WHERE company IS NOT NULL").fetchall()
+        "SELECT id, company, title, description_text FROM job WHERE company IS NOT NULL"
+        " AND duplicate_of IS NULL").fetchall()   # never a copy retired into another job (HIR-591)
     ck = dedup.company_key(company)
     # Cleaned like the incoming posting, so a job stored as markup before HIR-420 still
     # matches its own posting arriving as text from another source.
@@ -521,7 +522,7 @@ def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
     # The title as stored, without the board's junk around it (HIR-540). After the screen
     # and the place, which read the title as the feed sent it; `stored_title` never changes
     # where a job is placed, so a later re-read of the stored row agrees with this one.
-    title = titles.stored_title(p.location_raw, p.title, p.description_text)
+    title = titles.stored_title(p.location_raw, p.title, p.description_text, p.company)
 
     with conn:
         if p.source_job_id:

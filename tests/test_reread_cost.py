@@ -258,12 +258,19 @@ def newest_migration():
     return max(int(f.name[:3]) for f in db.MIGRATIONS_DIR.glob("*.sql"))
 
 
+# A migration the estimate does not read: the open rule reads migration 038's column
+# (HIR-591), so a database missing 038 is the "older than this code" case tested below.
+# 036 only adds a table ingest reads, which is the shape of the usual "one behind" branch.
+NOT_READ_BY_THE_ESTIMATE = 36
+
+
 def test_the_command_leaves_a_database_one_migration_behind_exactly_as_it_was(
         tmp_path, monkeypatch, capsys):
-    newest = newest_migration()
-    path = database_behind(tmp_path, lambda v: v != newest)
+    behind = NOT_READ_BY_THE_ESTIMATE
+    assert behind < newest_migration()
+    path = database_behind(tmp_path, lambda v: v != behind)
     before = schema_state(path)
-    assert (newest,) not in before[0]
+    assert (behind,) not in before[0]
     monkeypatch.setattr(cli, "DB_PATH", path)
     cli.main(["reread-cost"])
     out = capsys.readouterr().out
@@ -295,6 +302,18 @@ def test_a_database_too_old_for_the_estimate_is_reported_and_left_alone(tmp_path
         cli.main(["reread-cost"])
     assert "older than this code" in str(stop.value)
     assert "Nothing was changed" in str(stop.value)
+    assert schema_state(path) == before
+
+
+def test_a_database_without_the_retired_copies_column_is_reported_and_left_alone(tmp_path, monkeypatch):
+    """The open rule reads job.duplicate_of (migration 038, HIR-591): a database without it
+    gets the "bring it up to date" answer, never a migration."""
+    path = database_behind(tmp_path, lambda v: v != 38)
+    before = schema_state(path)
+    monkeypatch.setattr(cli, "DB_PATH", path)
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["reread-cost"])
+    assert "older than this code" in str(stop.value) and "duplicate_of" in str(stop.value)
     assert schema_state(path) == before
 
 

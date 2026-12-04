@@ -14,18 +14,31 @@ import { Plus } from "./icons.jsx";
 //
 // The rows arrive as a prop: App makes the one request, because the add-skill popover in the
 // chip row (HIR-79) suggests the same rows in the same order and must not ask for them again.
+//
+// On the Market tab (`market`, HIR-605) the panel always has a place beside the chart: it
+// says when its rows are loading or could not load, and with nothing selected it shows the
+// top skill as an example (`example`) and says so.
 const MIN_CO_JOBS = 5;   // queries.MIN_CO_JOBS, stated in the description below
 
-export default function RelatedSkills({ filters, skillNames, onAdd, data }) {
+export default function RelatedSkills({ filters, skillNames, onAdd, data, market = false, example = false, failed = false }) {
   const several = filters.skillIds.length > 1;
-  if (!filters.skillIds.length || !data) return null;
-  if (!data.skills.length && !several) return null;
+  if (!filters.skillIds.length) return null;
   const names = listAnd(skillNames);
+  if (!data) {
+    return market ? (
+      <section className="card related" aria-labelledby="related-title">
+        <div className="related-head"><h2 id="related-title">Jobs requiring {names} also require</h2>
+          <p role={failed ? "alert" : "status"}>{failed ? "This list could not be loaded." : "Loading…"}</p></div>
+      </section>
+    ) : null;
+  }
+  if (!data.skills.length && !several && !market) return null;
 
   return (
     <section className="card related" aria-labelledby="related-title">
       <div className="related-head">
         <h2 id="related-title">Jobs requiring {names} also require</h2>
+        {example && <p><b>An example, using the top skill.</b> Click a bar to choose your own.</p>}
         {data.skills.length > 0 ? (
           <p>
             {data.selected_count} of the {data.total} jobs in view require {names}. These
