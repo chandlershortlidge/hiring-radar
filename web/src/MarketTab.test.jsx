@@ -7,7 +7,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import App from "./App.jsx";
-import { FitLine, GapsPanel, SelectionBand, cityFit, marketHeading } from "./MarketTab.jsx";
+import { CHART_LEAVES_OUT, FitLine, GapsPanel, SelectionBand, cityFit, marketHeading } from "./MarketTab.jsx";
 import RelatedSkills from "./RelatedSkills.jsx";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -180,6 +180,17 @@ describe("the tabs, driven as a visitor would", () => {
     expect(document.title).toBe("Skill demand · Berlin · Hiring Radar");
     expect(host.querySelector(".tabs-tools")).toBeNull();
     expect(host.querySelector(".jobs-head")).toBeNull();
+  });
+
+  // HIR-614: the chart's count is lower than the job list's (it leaves out short postings,
+  // sales roles and carried-over jobs), so the line under the chart says so — on Skill
+  // demand only, where the count sits in the heading beside the Jobs tab.
+  it("says under the chart why the Jobs tab can list more, on Skill demand only", async () => {
+    expect(host.querySelector(".chart-note").textContent).toContain(CHART_LEAVES_OUT);
+    await click(tab("Compare cities"));
+    expect(host.textContent).not.toContain(CHART_LEAVES_OUT);
+    await click(tab("Jobs"));
+    expect(host.textContent).not.toContain(CHART_LEAVES_OUT);
   });
 
   it("comes back from Compare to All of Germany, not to its first city", async () => {
