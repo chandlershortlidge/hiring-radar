@@ -28,7 +28,7 @@ from mcp.server.streamable_http_manager import HANDSHAKE_PROTOCOL_VERSIONS
 
 from app import mcp_server
 
-SITE = "https://hiringradar.app"
+SITE = mcp_server.WEBSITE
 MCP_URL = SITE + mcp_server.PATH
 CARD_PATH = mcp_server.PATH + "/server-card"
 CARD_PATHS = (CARD_PATH, "/.well-known/mcp/server-card.json", "/.well-known/mcp.json")
@@ -39,9 +39,8 @@ OPEN_PATHS = (*CARD_PATHS, CATALOG_PATH, LLMS_PATH)  # answered without the dash
 # The registry-style name (reverse DNS of the domain), the same in the card and in
 # deploy/mcp-registry/server.json.
 NAME = "app.hiringradar/hiring-radar"
-TITLE = "Hiring Radar"
-# At most 100 characters: the MCP Registry refuses a longer description.
-DESCRIPTION = "Read-only AI/ML job-market data: which skills job postings ask for, by city, seniority and role."
+TITLE = mcp_server.TITLE
+DESCRIPTION = mcp_server.DESCRIPTION
 ACCESS = "No sign-in. Read-only. Rate limited per connection."
 
 CARD_SCHEMA = "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json"

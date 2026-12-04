@@ -1,6 +1,6 @@
 # Operating the VM
 
-Where hiring-radar runs: one GCP Compute Engine VM, project `hiring-radar-512318`, zone
+Where Hiring Radar runs: one GCP Compute Engine VM, project `hiring-radar-512318`, zone
 `europe-west3-a`, instance `hiring-radar` (e2-micro, Debian 12, 20 GB disk). Port 22 is
 reachable only from Google's IAP range, so SSH goes through IAP. The dashboard is behind
 Caddy (HTTPS) at `hiringradar.app`: open for reading, with basic auth on the admin page and
