@@ -289,3 +289,72 @@ def test_the_alert_ticket_is_created_once_for_chandler_urgent_and_attended():
     assert fields["priority"] == 1
     assert fields["labelIds"] == ["lbl-attended"]
     assert [v["body"] for q, v in calls if "body" in v] == ["first", "second"]
+
+
+# --- removed tests (HIR-630) ---------------------------------------------------------------
+
+PLAIN = [{"filename": "app/ingest.py", "status": "modified", "patch": "@@ -1 +1 @@\n-a = 1\n+a = 2"},
+         {"filename": "tests/test_ingest.py", "status": "modified",
+          "patch": "@@ -1,2 +1,4 @@\n def test_old():\n     pass\n+def test_new():\n+    pass"}]
+DROPPED = {"filename": "tests/test_pill.py", "status": "modified",
+           "patch": "@@ -1,4 +1,1 @@\n-def test_shows_one_third_match():\n-    assert x\n keep = 1"}
+SKIPPED = {"filename": "tests/test_geo.py", "status": "modified",
+           "patch": "@@ -1 +1,2 @@\n+@pytest.mark.skip(reason='flaky')\n def test_geo():"}
+XFAILED = {"filename": "tests/test_geo.py", "status": "modified",
+           "patch": "@@ -1 +1,2 @@\n+@pytest.mark.xfail(strict=True, reason='HIR-1')\n def test_geo():"}
+
+
+@pytest.mark.parametrize("change, expected", [
+    (DROPPED, "test removed: test_shows_one_third_match (tests/test_pill.py)"),
+    (SKIPPED, "a test is switched off (skip/xfail) in tests/test_geo.py"),
+    (XFAILED, "a test is switched off (skip/xfail) in tests/test_geo.py"),
+    ({"filename": "tests/test_gone.py", "status": "removed"}, "test file deleted: tests/test_gone.py"),
+])
+def test_a_removed_or_switched_off_test_sets_the_tests_fact(change, expected):
+    f = ml.facts(REPO, 12, "b", "t", "d", PLAIN + [change], "up", BACKUP, RUN)
+    assert f["tests"].startswith("yes (") and expected in f["tests"]
+    assert "tests: yes" in ml.tag_message(f)
+    assert "- tests: yes" in ml.comment_body(f)
+
+
+def test_a_plain_diff_has_no_tests_fact_and_the_other_facts_still_read_file_names():
+    f = ml.facts(REPO, 12, "b", "t", "d", PLAIN, "up", BACKUP, RUN)
+    assert f["tests"] == "no"
+    assert ml.alert_body(f) == ""
+    # Dicts and bare names give the same rule, migration and spend facts.
+    g = ml.facts(REPO, 12, "b", "t", "d", PLAIN + [{"filename": "AGENTS.md", "status": "modified", "patch": ""}],
+                 "up", BACKUP, RUN)
+    assert g["rules"] == "yes (AGENTS.md)"
+    # A moved test is not a removal.
+    moved = [{"filename": "tests/test_a.py", "status": "modified", "patch": "-def test_x():"},
+             {"filename": "tests/test_b.py", "status": "modified", "patch": "+def test_x():"}]
+    assert ml.facts(REPO, 12, "b", "t", "d", moved, "up", BACKUP, RUN)["tests"] == "no"
+    # The nine facts and spend keep their place; tests comes after them.
+    keys = [line.split(":")[0] for line in ml.tag_message(f).splitlines()]
+    assert keys[: len(ml.FACT_KEYS) + 1] == list(ml.FACT_KEYS) + ["tests"]
+
+
+def test_a_merge_that_removed_a_test_lands_on_risky_merges_with_the_test_name():
+    git = FakeGit([M3, M2], tagged={"merge/pr-11"})
+    done, linear = _run(git, github=FakeGitHub(PLAIN + [DROPPED]))
+    assert done == ["merge/pr-12"]
+    assert len(linear.bodies) == 1 and len(linear.alerts) == 1
+    body = linear.alerts[0]
+    assert ml.RISK_SENTENCES["tests"] in body
+    assert "test_shows_one_third_match" in body
+    for other in ("rules", "migration", "spend"):
+        assert ml.RISK_SENTENCES[other] not in body
+
+
+def test_github_files_are_read_with_their_patches(monkeypatch):
+    seen = []
+
+    def fake_run(*cmd):
+        seen.append(cmd)
+        return '{"filename": "tests/test_a.py", "status": "removed", "previous_filename": null, "patch": null}\n'
+
+    monkeypatch.setattr(ml, "_run", fake_run)
+    files = ml.GitHub("o/r").files(5)
+    assert files == [{"filename": "tests/test_a.py", "status": "removed", "previous_filename": None, "patch": None}]
+    assert "patch" in seen[0][-1]
+    assert ml.tests_fact(files) == "yes (test file deleted: tests/test_a.py)"
