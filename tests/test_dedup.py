@@ -388,3 +388,28 @@ def test_active_places_are_berlin_eu_remote_and_san_francisco():
     assert active_city("Remote") == "Remote (EU)"
     assert active_city("Remote - US") is None
     assert active_city("Tokyo, Japan") is None
+
+
+def test_each_postings_shingles_are_built_once_however_many_comparisons(monkeypatch):
+    """HIR-591: the stored-job duplicate scan compares each open job with every job kept
+    before it. Rebuilding a posting's shingles on every comparison made the scan of the
+    live site's open jobs run past the repair workflow's 20-minute limit. Each text's words
+    are now split once, so the work per comparison is a set intersection."""
+    dedup.shingles.cache_clear()
+    calls = []
+    real = dedup._words
+    monkeypatch.setattr(dedup, "_words", lambda text: calls.append(text) or real(text))
+    texts = [f"posting {i} " + " ".join(f"w{i}x{j}" for j in range(80)) for i in range(40)]
+    kept = []
+    for i, text in enumerate(texts):
+        # Same title at forty different companies: every pair reaches the text comparison.
+        assert dedup.find_match(f"Company {i}", "AI Engineer", text, kept) is None
+        kept.append(dedup.Candidate(i, f"Company {i}", "AI Engineer", text))
+    assert len(calls) <= len(texts)
+
+
+def test_shingles_cannot_be_changed_by_a_caller():
+    """Cached, so the set a caller gets is shared: it must be frozen."""
+    s = dedup.shingles("one two three four")
+    assert isinstance(s, frozenset)
+    assert s == {"one two three", "two three four"}
