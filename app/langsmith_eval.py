@@ -95,7 +95,7 @@ def sync_dataset(client, goldens: list[dict], name: str = DATASET_NAME):
     dataset = _safe("read dataset", client.read_dataset, dataset_name=name)
     if dataset is None:
         dataset = _safe("create dataset", client.create_dataset, name,
-                        description="Dev-split Goldens for the hiring-radar skill extractor "
+                        description="Dev-split Goldens for the Hiring Radar skill extractor "
                                     "(HIR-78). Held-out Goldens are never uploaded.")
     if dataset is None:
         return None, {}

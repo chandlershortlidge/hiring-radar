@@ -76,7 +76,7 @@ def create_app(db_path: Path = DB_PATH, taxonomy: Taxonomy | None = None,
         async with mcp.session_manager.run():
             yield
 
-    app = FastAPI(title="hiring-radar", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Hiring Radar", version="0.1.0", lifespan=lifespan)
     app.add_route(mcp_server.PATH, mcp_server.endpoint(mcp), include_in_schema=False)
     _record_snapshot(db_path, tax)
 

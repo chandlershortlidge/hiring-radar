@@ -134,7 +134,7 @@ Nothing smaller than 10.5px. No third font family.
 - A coral-outlined "Connect MCP" pill in the header on every page, phones included.
 - Both lead to the connect page (/connect, HIR-339, HIR-556): sections for ChatGPT,
   Claude, Gemini and Grok in alphabetical order. Claude's is a peach "Add to Claude"
-  button that opens its add-connector window with hiring-radar filled in; the others
+  button that opens its add-connector window with Hiring Radar filled in; the others
   show the address with a copy button and three steps each.
 - The strip's sentence is a placeholder until the launch wording is settled.
 
