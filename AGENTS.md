@@ -165,7 +165,7 @@ Then, for the rest of the session:
 
 ## What this project is
 
-**hiring-radar** — answers one question: *what skills is the AI-engineering job market
+**Hiring Radar** — answers one question: *what skills is the AI-engineering job market
 asking for, and how does that differ by city?* Job descriptions come in from job-board
 feeds, pasted links or text, or screenshots; a model maps each one to skill ids in a
 versioned taxonomy; the dashboard aggregates by document frequency. Extraction quality
@@ -449,6 +449,13 @@ Three layout rules:
   ticket's to fix gets `@pytest.mark.xfail(strict=True, reason="HIR-n: ...")` naming the
   ticket that will fix it; that ticket removes the mark. Bugs in what the model reads get a
   Golden instead, and source or setup breakages get neither.
+- **The product is written Hiring Radar** (HIR-584, Chandler 3 Dec 2026): two words, both
+  capitalised, in anything a person or an assistant reads: page text, titles, buttons,
+  messages, the MCP server's display name and descriptions, the README and docs prose.
+  `hiring-radar` stays only where it is a technical identifier: the repo name and URL,
+  the domain, Python package and module names, file paths, storage keys, and the MCP
+  server's id (its `name`, and the id in `claude mcp add`). `docs/style.md` "The name";
+  `tests/test_product_name.py` and `web/src/visualDirection.test.jsx` fail if it slips.
 
 ### The MCP server
 

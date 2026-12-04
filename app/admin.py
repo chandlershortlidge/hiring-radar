@@ -431,7 +431,7 @@ def page(rows: list[Row], spending: list[Spend], now: str, model_costs: Costs | 
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>hiring-radar admin</title><style>{_CSS}</style></head>
+<title>Hiring Radar admin</title><style>{_CSS}</style></head>
 <body><main>
 <h1>What is collected</h1>
 <p>Every city and career track, live or incubating (collected in the background and shown nowhere public).
