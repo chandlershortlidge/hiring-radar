@@ -48,7 +48,7 @@ from app.check import default_fetch_board, parse_ats_url
 from app.extract import DEFAULT_MODEL
 from app import ingest
 from app.geo import active_place
-from app.ingest import AGENCY_WORDS, agency_name_word
+from app.ingest import AGENCY_WORDS, agency_name_word  # noqa: F401 (re-export, tested)
 from app.poll import FEEDS_PATH
 from app.sources import registry
 

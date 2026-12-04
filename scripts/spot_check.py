@@ -300,7 +300,7 @@ def segments(posting: str) -> list[tuple[int, int]]:
     put every `-` on its own line and a reviewer shown three lines would be shown two
     dashes and one bullet.
     """
-    lines, spans, pos = posting.splitlines(), [], 0
+    lines, pos = posting.splitlines(), 0
     raw = []
     for line in lines:
         raw.append((pos, pos + len(line), line))

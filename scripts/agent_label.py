@@ -71,7 +71,6 @@ from app.db import connect  # noqa: E402
 from app.extract import DEFAULT_MODEL as EXTRACTOR_MODEL  # noqa: E402
 from app.extract import DEGREE_LEVELS, REQUIREMENT_LEVELS, SENIORITY_LEVELS  # noqa: E402
 from app.extract import _norm as norm_text  # noqa: E402
-from app.extract import extraction_input  # noqa: E402
 from app.taxonomy import Taxonomy  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("new_goldens", ROOT / "scripts" / "new_goldens.py")
@@ -376,7 +375,6 @@ def merge(golden_id: str, posting: str, a: dict, b: dict,
 
     sa, sb = skills_by_id(a), skills_by_id(b)
     unsure = uncertain_skills(a) | uncertain_skills(b)
-    bad_ids = {s.split(":", 1)[1] for s in by_scope if s.startswith("skill:")}
 
     def queue(kind, key, reason, a_side, b_side, quote, problems=()):
         out.review.append({

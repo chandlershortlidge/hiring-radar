@@ -960,7 +960,7 @@ def test_apply_still_refuses_an_undecided_item_on_a_posting_that_stays(tmp_path,
     keep = next(gid[n] for n in sorted(gid) if n not in scope)
     out, = set(scope.values()) - {keep}
     first_kept = min(n for n in gid if gid[n] == keep and n not in scope)
-    _answer(queue, lambda n, b: (f"no marketing role" if scope.get(n) == out else
+    _answer(queue, lambda n, b: ("no marketing role" if scope.get(n) == out else
                                  "yes" if n in scope else
                                  "?" if n == first_kept else "ok"))
     with pytest.raises(SystemExit) as e:
@@ -1255,7 +1255,7 @@ def test_propose_writes_a_line_the_judge_reads(tmp_path, monkeypatch, capsys):
     after = queue.read_text()
     assert al.parse_proposals(after) == {n: ("B", "rule 3: the required mention wins")}
     assert dict(al.parse_queue(after))[n] == "?"           # a proposal is not a decision
-    assert after.replace(f"PROPOSED: B - rule 3: the required mention wins\n\n", "") == before
+    assert after.replace("PROPOSED: B - rule 3: the required mention wins\n\n", "") == before
     assert len(client.calls) == 1                          # spot-checks and scope are skipped
     assert (run_dir / "propose" / f"{n:03d}.json").exists()
     adj = json.loads((run_dir / "adjudication.json").read_text())

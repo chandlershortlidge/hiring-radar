@@ -32,7 +32,7 @@ place or belongs to an incubating track.
 
 import sqlite3
 import statistics
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 
 from app import scope

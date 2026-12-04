@@ -8,7 +8,6 @@ One migrated database is built per test and copied in memory for each generated 
 running every migration 200 times would cost more than the property itself.
 """
 
-import sqlite3
 
 import pytest
 from hypothesis import event, given, strategies as st

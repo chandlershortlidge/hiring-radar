@@ -198,6 +198,7 @@ résumés and scoring a person against a posting stay out.
 ```bash
 uv sync                      # Python deps
 uv run pytest                # tests — model calls are always mocked
+uv run ruff format . && uv run ruff check .   # format + real-error lint; the commit hook formats staged files, CI (the "Python tests" check) fails a PR that is not (HIR-308)
 
 # Property tests (HIR-333): a rule stated once, checked against generated inputs. Hypothesis in
 # tests/test_*_properties.py, fast-check in web/src/*.property.test.js. They run inside the two

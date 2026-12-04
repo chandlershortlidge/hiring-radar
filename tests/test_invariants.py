@@ -13,7 +13,7 @@ import pytest
 from app import db, invariants
 from app.extract import Degree, Extraction, German, Mention, Production, Seniority
 from app.ingest import ingest_one
-from app.pipeline import log_extraction, store_extraction
+from app.pipeline import store_extraction
 from app.sources import Posting
 
 WHEN = "2026-11-20T07:00:00Z"
