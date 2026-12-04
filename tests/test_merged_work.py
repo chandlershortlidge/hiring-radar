@@ -249,4 +249,6 @@ def test_the_cli_hands_the_pull_request_half_to_the_monday_post(tmp_path, monkey
     monkeypatch.setattr(run, "report", lambda conn, day, post, **kw: seen.update(kw))
     monkeypatch.delenv("LINEAR_API_KEY", raising=False)
     cli.cmd_caretaker(argparse.Namespace(day=MONDAY, no_post=True))
-    assert seen["changes"] is mw.week_text
+    assert seen["changes"].func is mw.week_text
+    # the lead agent's week rides along (HIR-274); with no key it says so in one line
+    assert "no Linear key" in seen["changes"].keywords["lead"](START, END, [])
