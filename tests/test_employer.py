@@ -191,3 +191,10 @@ def test_a_company_with_confidential_in_a_longer_name_is_left_alone():
 def test_the_boards_of_the_2026_12_04_audit_are_never_shown_as_the_employer(company):
     # HIR-600: 2263/1762/1607/1188, 1520/1495/1491, 2012, 2621, 1042, 1742, 1709.
     assert employer.employer_of(company, "We are hiring.") == f"via {company}"
+
+
+@pytest.mark.parametrize("name", ["CompanyCam", "ContactOut", "EmployerOne", "AboutYou", "Agno", "Make",
+                                  "AboutYou GmbH", "CompanyCam Inc", "FastCompany"])
+def test_real_names_that_start_like_page_navigation_or_a_skill_are_kept(name):
+    # Second review of PR #399: only navigation glued in front of a longer name is dropped.
+    assert employer.employer_of("Jobot", f"{name} is hiring a Machine Learning Engineer.") == name

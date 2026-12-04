@@ -22,7 +22,7 @@ import { api } from "./api.js";
 import { Ext, Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, WORK_MODES, factBoxes, isUS, rowSalary } from "./jobFacts.js";
-import { SEEN_DAYS, fit, matchBand, matchKey, orderByMatch, seenLately, skillSides } from "./profile.js";
+import { SEEN_DAYS, fit, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
@@ -117,8 +117,21 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       .then((r) => setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })));
   const left = byMatch ? Math.min(ordered.length, page.total) - rows.length : page.total - rows.length;
 
-  // The job in the pane: the address, else the last click, else the first row.
-  const shownId = openId ?? (rows.some((j) => j.id === picked) ? picked : rows[0]?.id ?? null);
+  // A sort or filter change moves the pane to the first job of the new list (HIR-625): the
+  // last click is forgotten and the address drops the job it named. City, family and
+  // compare mode are left out of the key: the address owns those, and a new address brings
+  // its own job (or none), so landing on /berlin/jobs/42 keeps job 42.
+  const { cities: _c, compare: _m, families: _f, ...own } = filters;
+  const viewKey = JSON.stringify([own, sort, savedOn]);
+  const lastView = useRef(viewKey);
+  useEffect(() => {
+    if (lastView.current === viewKey) return;
+    lastView.current = viewKey;
+    setPicked(null);
+    if (openId) onClose?.();
+  }, [viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const shownId = paneJobId(rows, openId, picked);
   const shownJob = rows.find((j) => j.id === shownId) || null;
   const open = (id) => { setPicked(id); setCursor(id); onOpen?.(id); };
 
@@ -179,10 +192,14 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             onClick={() => setSavedOn((v) => !v)} title="Only the jobs you starred. Saved jobs live in this browser; the server never sees them.">
             <Star />Saved · {savedIds.length}
           </button>
-          {!savedOn && chips.map(chipFor)}
-          {!savedOn && skillChips && filters.skillIds.length > 0 && <span className="muted" style={{ fontSize: 12.5 }}>Requires</span>}
           {savedOn && <span className="muted" style={{ fontSize: 13 }}>in the current sort · a saved job that closed stays listed</span>}
-          {!savedOn && <>
+        </div>
+        {/* The filter chips get a line of their own under the heading (HIR-80): three or four
+            of them beside the count and the search box crowded both. */}
+        {!savedOn && (
+          <div className="jobs-chips">
+            {chips.map(chipFor)}
+            {skillChips && filters.skillIds.length > 0 && <span className="muted" style={{ fontSize: 12.5 }}>Requires</span>}
             {/* on a city page the strip above the list holds these chips (HIR-605) */}
             {skillChips && filters.skillIds.map((id) => (
               <span key={id} className="chip-filter">{taxonomy[id] || id}
@@ -196,8 +213,8 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             {allChips.length + filters.skillIds.length >= 2 && (
               <button type="button" className="btn ghost clear-filters" onClick={() => setFilters(clearChips(allChips))}>Clear filters</button>
             )}
-          </>}
-        </div>
+          </div>
+        )}
         <div className="r">
           {savedOn ? (
             <button type="button" className="btn" disabled={!rows.length}
@@ -245,6 +262,13 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   );
 }
 
+// The job in the pane: the address, else the last click, else the first row. Each only
+// while it is in the list, so the pane is never blank while the list has rows (HIR-625).
+export function paneJobId(rows, openId, picked) {
+  const inRows = (id) => id !== null && id !== undefined && rows.some((j) => j.id === id);
+  return inRows(openId) ? openId : inRows(picked) ? picked : rows[0]?.id ?? null;
+}
+
 // What the list shows under Best match: the jobs we still saw listed in the last SEEN_DAYS
 // days (HIR-569), in the spec's order (profile.js orderByMatch): match descending, ties
 // newest, the jobs with no pill last. A posting the model has not read yet has no pill,
@@ -257,16 +281,18 @@ export function bestMatchList(profile, jobs, demand = null, now = Date.now()) {
   return { ranked: orderByMatch(profile, recent, demand), recent: recent.length };
 }
 
-// The match pill (spec §2): "NN% match" in one of four plum bands, or the count for a
-// thinly listed job (SKILL_FLOOR: a posting naming two required skills has told us too
-// little for a percentage, HIR-154). Null — no pill at all — when nothing is covered,
+// The match pill (spec §2): "NN% match" in one of four plum bands, or "Low match" under
+// LOW_MATCH (HIR-626). Always a percentage, never a "1/3" count: a thinly listed job
+// (SKILL_FLOOR) prints the ratio it is ranked by, 2 of 2 read as 2 of 4, so the number and
+// the colour agree with where it sorts. Null — no pill at all — when nothing is covered,
 // the job lists no required skills, there is no profile, or the posting is not read yet.
 // There is never a 0% pill.
 export function matchPill(cov, job = null) {
   if (job && notRead(job)) return null;
-  const key = matchKey(cov);
+  const key = matchShare(cov);
   if (key === null) return null;
-  const text = cov.thin ? `${cov.covered}/${cov.total} match` : `${Math.max(1, Math.round(cov.score * 100))}% match`;
+  const pct = matchPct(key);
+  const text = pct === null ? "Low match" : `${pct}% match`;
   return { text, band: matchBand(key) };
 }
 
@@ -284,7 +310,6 @@ export function missingNames(missing, taxonomy) {
   return missing.map(unit).join(", ");
 }
 
-const FEW_SKILLS = "few skills listed";
 
 // The pill's tooltip: the required skills the profile lacks, most-asked-for first, so the
 // first name in the list is the one worth learning next. "A full match" is only ever said
@@ -293,7 +318,7 @@ const FEW_SKILLS = "few skills listed";
 export function fitTitle(cov, taxonomy) {
   const head = `You cover ${cov.covered} of ${cov.total} required skills`;
   if (cov.missing.length) return `${head}. Missing, most asked for first: ${missingNames(cov.missing, taxonomy)}`;
-  if (cov.thin) return `${head} — but ${FEW_SKILLS}, so this is not a full match`;
+  if (cov.thin) return `${head} — the posting lists only a few, so it ranks below fuller ones`;
   return `${head} — a full match`;
 }
 
@@ -363,8 +388,9 @@ export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onS
   return (
     <aside className="pane" aria-label="The opened job">
       {onBack && <button type="button" className="btn ghost pane-back" onClick={onBack}>← Back to the list</button>}
-      {!job && <div className="empty">Pick a job on the left to read it here.</div>}
-      {job && <Detail job={job} d={d} failed={failed} onRetry={() => setFailed(false)} profile={profile} taxonomy={taxonomy}
+      {/* Keyed on the job, so a newly opened job starts with its description, its extra
+          nice-to-haves and any skill quote closed (HIR-628). */}
+      {job && <Detail key={job.id} job={job} d={d} failed={failed} onRetry={() => setFailed(false)} profile={profile} taxonomy={taxonomy}
         cov={cov} onOpenPage={onOpenPage} saved={saved} onSave={onSave} onAddToProfile={onAddToProfile} onOpenProfile={onOpenProfile} flag={flag} />}
     </aside>
   );
@@ -424,7 +450,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       <div className="detail">{head}
         {flag && <FlagNote flag={flag} id={`flag-note-${d.id}`} />}
         <div className="cover unread"><b>Not read yet.</b> {UNREAD_TITLE}</div>
-        <Posting d={d} all={allText} onAll={() => setAllText(true)} />
+        <Posting d={d} all={allText} onAll={setAllText} />
         <DetailMeta d={d} onOpenPage={onOpenPage} />
       </div>
     );
@@ -451,21 +477,34 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
   // (spec §4). Not a taxonomy skill, so it is a chip of its own and never added to the profile.
   const germanPlus = !isUS(d) && d.german === "nice_to_have";
   const niceShown = allNice ? nice : nice.slice(0, NICE_SHOWN);
-  const names = (ms) => ms.length === 1 ? ms[0].display
-    : `${ms.slice(0, -1).map((m) => m.display).join(", ")} or ${ms[ms.length - 1].display}`;
-  // A chip: plum with a tick when the skill is in the profile, white with a trailing "+"
-  // when it is not (one click adds it to the profile), plain white with no profile. A
-  // ticked or plain chip shows the posting's own words for the skill.
   const chip = (ms) => {
-    const had = Boolean(profile) && ms.some((m) => have.has(m.skill_id));
-    const shown = (had && ms.find((m) => have.has(m.skill_id))) || ms[0];
-    const on = ms.some((m) => quote?.skill_id === m.skill_id);
+    // A group of alternatives is one requirement, but its members are shown one by one in
+    // a labelled box, so a long group stays readable (HIR-603 follow-up: an eight-way group
+    // on Lyceum's posting ran together as one unreadable pill).
+    if (ms.length > 1) {
+      const had = Boolean(profile) && ms.some((m) => have.has(m.skill_id));
+      return (
+        <span key={ms.map((m) => m.skill_id).join("|")} className={`chip-group${had ? " met" : ""}`}
+          title="Any one of these meets the ask">
+          <span className="chip-group-label">{had && <span className="tick">✓ </span>}Any one of</span>
+          {ms.map((m) => one(m))}
+        </span>
+      );
+    }
+    return one(ms[0]);
+  };
+  // One skill: plum with a tick when it is in the profile, white with a trailing "+" when it
+  // is not (one click adds it to the profile), plain white with no profile. A ticked or plain
+  // chip shows the posting's own words for the skill.
+  const one = (m) => {
+    const had = Boolean(profile) && have.has(m.skill_id);
+    const on = quote?.skill_id === m.skill_id;
     const addable = Boolean(profile) && !had && Boolean(onAddToProfile);
-    const title = addable ? `Add ${names(ms)} to your profile` : ms.length > 1 ? "Any one of these meets the ask. Show the quote" : "Show the quote";
     return (
-      <button key={ms.map((m) => m.skill_id).join("|")} type="button" className={`chip${had ? " have" : ""}${on ? " on" : ""}`}
-        title={title} onClick={() => (addable ? onAddToProfile(ms[0].skill_id) : setQuote(on ? null : shown))}>
-        {had && <span className="tick">✓</span>}{names(ms)}{addable && <span className="plus">+</span>}
+      <button key={m.skill_id} type="button" className={`chip${had ? " have" : ""}${on ? " on" : ""}`}
+        title={addable ? `Add ${m.display} to your profile` : "Show the quote"}
+        onClick={() => (addable ? onAddToProfile(m.skill_id) : setQuote(on ? null : m))}>
+        {had && <span className="tick">✓</span>}{m.display}{addable && <span className="plus">+</span>}
       </button>
     );
   };
@@ -531,7 +570,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       {d.legacy && (
         <div className="cover">Imported from the old project with the old extractor's skills and no posting text, so it is <b>left out of the chart</b> and never re-extracted. Add the posting via a link or screenshot to replace it.</div>
       )}
-      <Posting d={d} all={allText} onAll={() => setAllText(true)} />
+      <Posting d={d} all={allText} onAll={setAllText} />
       <DetailMeta d={d} onOpenPage={onOpenPage} />
     </div>
   );
@@ -539,18 +578,22 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
 
 // The match box (spec §3): the big number, "MATCH", a hairline and the basis. First in
 // reading order on purpose. A job with nothing to score — no required skills read, or
-// not read yet — gets the pale box with "?%", never a made-up number.
+// not read yet — gets the pale box: "Low" when the posting names no required skills (Chandler,
+// 4 Dec: no "?%"), and "…" while the posting waits to be read. Never a made-up number.
 export function MatchBox({ cov, job }) {
-  const key = job && notRead(job) ? null : matchKey(cov);
+  const key = job && notRead(job) ? null : matchShare(cov);
   const scored = Boolean(cov && cov.total) && !(job && notRead(job));
   if (!scored) {
     return (
-      <div className="match-box none" aria-label="Match: no skills read for this posting">
-        <span className="n">?%</span><span className="l">Match</span><span className="b">{job && notRead(job) ? "Not read yet" : "No skills read"}</span>
+      <div className="match-box none" aria-label={job && notRead(job) ? "Match: not read yet" : "Low match: the posting lists no required skills"}>
+        <span className="n">{job && notRead(job) ? "…" : "Low"}</span><span className="l">Match</span><span className="b">{job && notRead(job) ? "Not read yet" : "No required skills listed"}</span>
       </div>
     );
   }
-  const big = cov.thin ? `${cov.covered}/${cov.total}` : `${Math.round(cov.score * 100)}%`;
+  // The same number as the row's pill, or "Low" under LOW_MATCH (HIR-626); nothing covered
+  // is low too. The basis line below keeps the plain count.
+  const pct = matchPct(key);
+  const big = pct === null ? "Low" : `${pct}%`;
   return (
     <div className={`match-box ${matchBand(key ?? 0)}`} aria-label={`Match: ${cov.covered} of ${cov.total} required skills`}>
       <span className="n">{big}</span><span className="l">Match</span>
@@ -564,21 +607,31 @@ export function MatchBox({ cov, job }) {
 function NoProfileBox({ onOpenProfile }) {
   return (
     <button type="button" className="match-box none add" onClick={() => onOpenProfile?.()}>
-      <span className="n">?%</span><span className="l">Match</span><span className="b">{ADD_PROFILE}</span>
+      <span className="n sm">Your match</span><span className="b">{ADD_PROFILE}</span>
     </button>
   );
 }
 
-// The posting text as scraped (spec §5): two paragraphs, then "Read the rest".
+// The posting text as scraped (spec §5): two paragraphs, then "Read the rest". Expanded,
+// it ends in "Show less", which collapses it and, if the visitor had scrolled past the
+// heading, brings the heading back into view rather than leaving them lower down (HIR-628).
+// `onAll(open)` sets the state, which `Detail` keeps.
 function Posting({ d, all, onAll }) {
+  const heading = useRef(null);
   const paras = paragraphs(d.description_text);
   if (!paras.length) return null;
+  const long = paras.length > PARAS_SHOWN;
   const shown = all ? paras : paras.slice(0, PARAS_SHOWN);
+  const less = () => {
+    onAll(false);
+    heading.current?.scrollIntoView?.({ block: "nearest" });
+  };
   return (
     <div className="sec posting-wrap">
-      <h4>Description</h4>
+      <h4 ref={heading}>Description</h4>
       <pre className="posting">{shown.join("\n\n")}</pre>
-      {!all && paras.length > PARAS_SHOWN && <button type="button" className="link more" onClick={onAll}>Read the rest ▾</button>}
+      {long && !all && <button type="button" className="link more" onClick={() => onAll(true)}>Read the rest ▾</button>}
+      {long && all && <button type="button" className="link more" onClick={less}>Show less ▴</button>}
     </div>
   );
 }

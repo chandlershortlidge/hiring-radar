@@ -6,7 +6,12 @@ hiringradar.app {
 	# the pages that tell an agent where it is (HIR-480, app/discovery.py).
 	@mcp path /mcp /mcp/server-card /llms.txt /.well-known/ai-catalog.json /.well-known/mcp.json /.well-known/mcp/server-card.json
 	handle @mcp {
-		reverse_proxy 127.0.0.1:8000
+		reverse_proxy 127.0.0.1:8000 {
+			# While the app restarts on a deploy (a few seconds) the port refuses
+			# connections. Wait for it instead of answering a visitor with a 502.
+			lb_try_duration 30s
+			lb_try_interval 250ms
+		}
 	}
 	# Reading the dashboard is open to anyone (HIR-519): every GET or HEAD except the
 	# admin page. Lines in one matcher must all hold.
@@ -15,7 +20,12 @@ hiringradar.app {
 		not path /admin /admin/*
 	}
 	handle @public {
-		reverse_proxy 127.0.0.1:8000
+		reverse_proxy 127.0.0.1:8000 {
+			# While the app restarts on a deploy (a few seconds) the port refuses
+			# connections. Wait for it instead of answering a visitor with a 502.
+			lb_try_duration 30s
+			lb_try_interval 250ms
+		}
 	}
 	# Everything else asks for the password: the admin page, and every request that
 	# writes (flagging a job, taking a flag off, a note on a flag), now and later.
@@ -23,7 +33,12 @@ hiringradar.app {
 		basicauth {
 			chandler REPLACE_WITH_BCRYPT_HASH
 		}
-		reverse_proxy 127.0.0.1:8000
+		reverse_proxy 127.0.0.1:8000 {
+			# While the app restarts on a deploy (a few seconds) the port refuses
+			# connections. Wait for it instead of answering a visitor with a 502.
+			lb_try_duration 30s
+			lb_try_interval 250ms
+		}
 	}
 }
 

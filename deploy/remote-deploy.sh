@@ -27,6 +27,35 @@ rm -f "$DIST_TARBALL"
 echo "→ systemd units"
 bash "$APP/deploy/install-units.sh"
 
+# The Caddyfile in the repo is the one that serves, so a change to it ships with the
+# deploy. The live file holds the password hash, which the repo never sees: keep it, put
+# the rest of the committed file around it, and reload only if Caddy accepts the result.
+# Reloading is graceful: no request is dropped. Before the restart, so this deploy's own
+# restart already waits for the app instead of answering 502 (Sentry, 4 Dec).
+echo "→ caddy config"
+LIVE=/etc/caddy/Caddyfile
+auth_line=$(grep -E '^[[:space:]]+[^[:space:]#]+ \$2[aby]\$' "$LIVE" | head -1 || true)
+if [ -n "$auth_line" ]; then
+  user=$(echo "$auth_line" | awk '{print $1}'); hash=$(echo "$auth_line" | awk '{print $2}')
+  tmp=$(mktemp)
+  sed -e "s|^\([[:space:]]*\)chandler REPLACE_WITH_BCRYPT_HASH|\1$user $hash|" \
+      "$APP/deploy/Caddyfile" > "$tmp"
+  if grep -q REPLACE_WITH_BCRYPT_HASH "$tmp"; then
+    echo "   ! placeholder not filled; live Caddy config left as it is" >&2
+  elif cmp -s "$tmp" "$LIVE"; then
+    echo "   unchanged"
+  elif caddy validate --adapter caddyfile --config "$tmp" >/dev/null 2>&1; then
+    install -m 644 -o root -g root "$tmp" "$LIVE"
+    systemctl reload caddy
+    echo "   updated and reloaded"
+  else
+    echo "   ! new Caddyfile does not validate; live Caddy config left as it is" >&2
+  fi
+  rm -f "$tmp"
+else
+  echo "   ! no password line in the live Caddyfile; left as it is" >&2
+fi
+
 echo "→ restart"
 systemctl restart hiring-radar
 

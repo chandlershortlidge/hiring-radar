@@ -275,3 +275,79 @@ def test_workflow_logs_in_through_vm_ssh_and_queues_behind_deploys():
     assert "group: deploy" in text
     assert "scripts/repair_guard.py" in text and "scripts/repair_report.py" in text
     assert "refs/heads/main" in text
+
+
+# --- a run stopped before the script ended (HIR-619) ----------------------------------------
+
+@pytest.mark.parametrize("mode", ["dry", "apply"])
+def test_report_for_a_stopped_run_says_it_did_not_finish(mode):
+    text = repair_report.outcome(mode, "unfinished", 17)
+    assert text.startswith("Did not finish: the run was stopped after 17 minutes before the script ended.")
+    assert "may be partly changed" in text and "restore from the backup" in text
+    assert "what applying it would change" not in text and "Applied" not in text
+
+
+def test_a_stopped_run_is_posted_as_unfinished_on_the_ticket(tmp_path):
+    out = tmp_path / "out.txt"
+    out.write_text("----- dry run -----\n")
+    fake = FakeLinear()
+    rc = repair_report.main(["--ticket", "HIR-591", "--script", "merge_duplicates.py", "--mode", "dry",
+                             "--rc", "unfinished", "--minutes", "", "--output", str(out),
+                             "--run-url", "https://run/1"], linear=fake)
+    assert rc == 0
+    body = fake.sent[1]["variables"]["body"]
+    assert "Did not finish: the run was stopped before the script ended" in body
+    assert "what applying it would change" not in body
+
+
+def test_report_rejects_a_code_that_is_neither_a_number_nor_unfinished(tmp_path):
+    with pytest.raises(SystemExit):
+        repair_report.main(["--ticket", "HIR-1", "--script", "x.py", "--mode", "dry", "--rc", "",
+                            "--output", str(tmp_path / "none"), "--run-url", "u"], linear=FakeLinear())
+
+
+def _job() -> dict:
+    import yaml
+    return yaml.safe_load(WORKFLOW.read_text())["jobs"]["repair"]
+
+
+def _steps() -> dict:
+    return {s.get("name"): s for s in _job()["steps"]}
+
+
+def _end_of_run(tmp_path, check_rc, vm_rc, vm_outcome) -> str:
+    """Run the workflow's own "Work out how the run ended" step; return the code it records."""
+    step = _steps()["Work out how the run ended"]
+    gh_out = tmp_path / "gh-out"
+    gh_out.write_text("")
+    env = {**os.environ, "CHECK_RC": check_rc, "VM_RC": vm_rc, "VM_OUTCOME": vm_outcome,
+           "GITHUB_OUTPUT": str(gh_out)}
+    subprocess.run(["bash", "-e", "-c", step["run"]], env=env, cwd=tmp_path, check=True, capture_output=True)
+    return dict(line.split("=", 1) for line in gh_out.read_text().splitlines())["rc"]
+
+
+@pytest.mark.parametrize("check_rc,vm_rc,vm_outcome,want", [
+    ("0", "", "cancelled", "unfinished"),   # cancelled: the server step recorded no code
+    ("0", "", "failure", "unfinished"),     # its own time limit ran out
+    ("0", "0", "success", "0"),
+    ("0", "4", "success", "4"),
+    ("2", "", "skipped", "2"),              # refused by the request check
+    ("", "", "skipped", "1"),               # the check itself broke
+    ("0", "", "skipped", "1"),              # never reached the server (login to Google failed)
+])
+def test_a_stopped_server_step_never_borrows_the_checks_success(tmp_path, check_rc, vm_rc, vm_outcome, want):
+    assert _end_of_run(tmp_path, check_rc, vm_rc, vm_outcome) == want
+
+
+def test_an_unfinished_run_is_posted_and_ends_red():
+    steps = _steps()
+    vm, post, fail = (steps["Run on the server"], steps["Post on the ticket"],
+                      steps["Fail the run when the repair did not succeed"])
+    # The server step stops under the job's limit, so the job is not cancelled (which would
+    # end it grey) and the steps after it still run.
+    assert vm["timeout-minutes"] < _job()["timeout-minutes"]
+    for step in (post, fail):
+        assert step["if"] == "always()"
+        assert step["env"]["RC"].startswith("${{ steps.end.outputs.rc")
+    r = subprocess.run(["bash", "-c", fail["run"]], env={**os.environ, "RC": "unfinished"}, capture_output=True)
+    assert r.returncode == 1

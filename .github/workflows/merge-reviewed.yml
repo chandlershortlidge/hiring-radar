@@ -69,6 +69,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }} # the pause switch (HIR-608)
+          # Brings a reviewed PR that fell behind main up to date (HIR-624). A person's token:
+          # a branch update pushed with the workflow's own token starts no checks.
+          UPDATE_TOKEN: ${{ secrets.UNDO_PR_TOKEN }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number || github.event.inputs.pr || github.event.workflow_run.pull_requests[0].number }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
