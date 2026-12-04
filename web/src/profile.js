@@ -271,6 +271,14 @@ export function matchKey(cov) {
   return cov.covered / Math.max(cov.total, SKILL_FLOOR);
 }
 
+// What the pill and the match box print (Chandler, 4 Dec): the plain share of required
+// skills covered, so "2 of 2" reads 100%. Only the order uses the floor (matchKey above):
+// a thinly listed job still sorts like a half match, but is never shown as one.
+export function matchShare(cov) {
+  if (!cov || !cov.total || !cov.covered) return null;
+  return cov.covered / cov.total;
+}
+
 // The pill's four plum bands (spec §6), stepped not continuous: the class name of the band
 // a score falls in. Null for no score.
 export const MATCH_BANDS = [[0.8, "m80"], [0.6, "m60"], [0.45, "m45"], [0, "m0"]];

@@ -22,7 +22,7 @@ import { api } from "./api.js";
 import { Ext, Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, WORK_MODES, factBoxes, isUS, rowSalary } from "./jobFacts.js";
-import { SEEN_DAYS, fit, matchBand, matchKey, matchPct, orderByMatch, seenLately, skillSides } from "./profile.js";
+import { SEEN_DAYS, fit, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
@@ -265,7 +265,7 @@ export function bestMatchList(profile, jobs, demand = null, now = Date.now()) {
 // There is never a 0% pill.
 export function matchPill(cov, job = null) {
   if (job && notRead(job)) return null;
-  const key = matchKey(cov);
+  const key = matchShare(cov);
   if (key === null) return null;
   const pct = matchPct(key);
   const text = pct === null ? "Low match" : `${pct}% match`;
@@ -286,7 +286,6 @@ export function missingNames(missing, taxonomy) {
   return missing.map(unit).join(", ");
 }
 
-const FEW_SKILLS = "few skills listed";
 
 // The pill's tooltip: the required skills the profile lacks, most-asked-for first, so the
 // first name in the list is the one worth learning next. "A full match" is only ever said
@@ -295,7 +294,7 @@ const FEW_SKILLS = "few skills listed";
 export function fitTitle(cov, taxonomy) {
   const head = `You cover ${cov.covered} of ${cov.total} required skills`;
   if (cov.missing.length) return `${head}. Missing, most asked for first: ${missingNames(cov.missing, taxonomy)}`;
-  if (cov.thin) return `${head} — but ${FEW_SKILLS}, so this is not a full match`;
+  if (cov.thin) return `${head} — the posting lists only a few, so it ranks below fuller ones`;
   return `${head} — a full match`;
 }
 
@@ -543,7 +542,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
 // reading order on purpose. A job with nothing to score — no required skills read, or
 // not read yet — gets the pale box with "?%", never a made-up number.
 export function MatchBox({ cov, job }) {
-  const key = job && notRead(job) ? null : matchKey(cov);
+  const key = job && notRead(job) ? null : matchShare(cov);
   const scored = Boolean(cov && cov.total) && !(job && notRead(job));
   if (!scored) {
     return (

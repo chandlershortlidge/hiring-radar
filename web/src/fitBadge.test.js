@@ -28,19 +28,20 @@ const TAX = { lack0: "Kubernetes", lack1: "Go" };
 const fitBadge = (c) => matchPill(c)?.text ?? null;
 
 describe("fitBadge", () => {
-  // HIR-626: no more "1/3 match" counts. A thin job prints the ratio it is ranked by
-  // (covered over SKILL_FLOOR), so 2 of 2 reads 50%, not a "100%" the tooltip contradicts.
+  // HIR-626: no more "1/3 match" counts. A thin job prints its plain share (Chandler,
+  // 4 Dec: "why would someone who had 2/2 skills show 50% match"); only the order uses the floor.
   it("prints a percentage at 3 asks or fewer too, never an N/M count", () => {
-    expect(fitBadge(cov(2, 2))).toBe("50% match");
-    expect(fitBadge(cov(3, 3))).toBe("75% match");
-    expect(fitBadge(cov(2, 3))).toBe("50% match");
-    expect(fitBadge(cov(1, 3))).toBe("Low match");   // 1 of 4 = 25%
-    expect(fitBadge(cov(1, 2))).toBe("Low match");
+    expect(fitBadge(cov(2, 2))).toBe("100% match");
+    expect(fitBadge(cov(3, 3))).toBe("100% match");
+    expect(fitBadge(cov(2, 3))).toBe("67% match");
+    expect(fitBadge(cov(1, 3))).toBe("33% match");
+    expect(fitBadge(cov(1, 2))).toBe("50% match");
+    expect(fitBadge(cov(1, 4))).toBe("Low match");   // 25%
     for (let total = 1; total < SKILL_FLOOR; total += 1) {
       for (let covered = 1; covered <= total; covered += 1) expect(fitBadge(cov(covered, total))).not.toMatch(/\//);
     }
-    // ...and the tooltip is still where "few skills listed" is said.
-    expect(fitTitle(cov(2, 2), TAX)).toContain("few skills listed");
+    // ...and the tooltip is where the short list is explained.
+    expect(fitTitle(cov(2, 2), TAX)).toContain("lists only a few");
   });
 
   // HIR-626: under LOW_MATCH (30%) the pill says "Low match", in the palest band.
@@ -78,8 +79,7 @@ describe("fitBadge", () => {
     expect(matchPill(cov(3, 4), { read: true })).not.toBeNull();
   });
 
-  // Spec §6: four bands, stepped. A thin job is banded on the ratio it is judged by
-  // (2 of 2 reads as 2 of SKILL_FLOOR), the same ratio the list sorts it by.
+  // Spec §6: four bands, stepped, on the share the pill prints.
   it("draws the pill in the band its score falls in", () => {
     expect(matchPill(cov(8, 10)).band).toBe("m80");    // 80%
     expect(matchPill(cov(10, 10)).band).toBe("m80");
@@ -89,15 +89,15 @@ describe("fitBadge", () => {
     expect(matchPill(cov(2, 4)).band).toBe("m45");     // 50%, the floor width
     expect(matchPill(cov(4, 10)).band).toBe("m0");     // 40%
     expect(matchPill(cov(1, 10)).band).toBe("m0");
-    expect(matchPill(cov(2, 2)).band).toBe("m45");     // judged as 2 of 4
-    expect(matchPill(cov(3, 3)).band).toBe("m60");     // judged as 3 of 4
+    expect(matchPill(cov(2, 2)).band).toBe("m80");     // 100%
+    expect(matchPill(cov(1, 2)).band).toBe("m45");     // 50%
   });
 });
 
 describe("fitTitle", () => {
-  it("refuses 'a full match' to a job that listed too little, and says why", () => {
+  it("says a thinly listed job ranks lower, and why", () => {
     expect(fitTitle(cov(2, 2), TAX)).toBe(
-      "You cover 2 of 2 required skills — but few skills listed, so this is not a full match");
+      "You cover 2 of 2 required skills — the posting lists only a few, so it ranks below fuller ones");
   });
 
   it("still calls a full list fully covered a full match", () => {
@@ -108,9 +108,9 @@ describe("fitTitle", () => {
   });
 
   // HIR-161: 3 asks is still too few to call a match, 4 is not.
-  it("draws the 'not a full match' line between 3 asks and 4", () => {
+  it("draws the 'ranks below fuller ones' line between 3 asks and 4", () => {
     expect(fitTitle(cov(3, 3), TAX)).toBe(
-      "You cover 3 of 3 required skills — but few skills listed, so this is not a full match");
+      "You cover 3 of 3 required skills — the posting lists only a few, so it ranks below fuller ones");
   });
 
   it("names the missing skills first whatever the list's length", () => {
@@ -129,16 +129,16 @@ describe("MatchBox", () => {
   it("prints the same percentage as the pill", () => {
     expect(big(cov(2, 6))).toBe("33%");
     expect(big(cov(8, 10))).toBe("80%");
-    expect(big(cov(2, 2))).toBe("50%");
+    expect(big(cov(2, 2))).toBe("100%");
   });
 
   it("says Low under 30%, with MATCH under it and the count kept on the basis line", () => {
     expect(big(cov(1, 4))).toBe("Low");
-    expect(big(cov(1, 3))).toBe("Low");
+    expect(big(cov(1, 5))).toBe("Low");
     expect(big(cov(0, 5))).toBe("Low");
-    expect(box(cov(1, 3))).toContain(">Match<");
-    expect(box(cov(1, 3))).toContain("1 of 3 required");
-    expect(box(cov(1, 3))).toContain("match-box m0");
+    expect(box(cov(1, 4))).toContain(">Match<");
+    expect(box(cov(1, 4))).toContain("1 of 4 required");
+    expect(box(cov(1, 4))).toContain("match-box m0");
   });
 
   it("never shows an N/M count as the big number", () => {

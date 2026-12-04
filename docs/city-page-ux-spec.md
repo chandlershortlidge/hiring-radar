@@ -35,7 +35,7 @@ Rules:
 - Seniority and work mode are tags (22 px, 4 px radius, 1 px line, white fill). "Not specified" is a tag like any other.
 - **New pill**: 18 px, fully rounded, peach fill `#F5C4B3`, dark text. Window is 24 h; nothing older carries it.
 - **German required tag**: same shape as the other tags, peach fill `#F5C4B3`, coral line `#D85A30`. It is the only warm element on an EU list row, so the eye finds it.
-- **Match pill**: 20 px, fully rounded, 12 px semibold, `NN% match`. Fill steps with the score (plum scale, §6). Always a percentage, never a count like "1/3 match": a posting that lists three or fewer required skills shows the score it is ranked by (2 of 2 is read as 2 of 4, so "50% match"), and its tooltip says few skills were listed. **Below 30 %** the pill says **Low match** instead of a number, in the palest band. There is never a 0 % pill: a job with no skill overlap shows no pill. A job the reader could not extract skills from shows no pill either.
+- **Match pill**: 20 px, fully rounded, 12 px semibold, `NN% match`. Fill steps with the score (plum scale, §6). Always a percentage, never a count like "1/3 match": the pill prints the plain share of required skills covered, so 2 of 2 reads "100% match". A posting that lists three or fewer required skills still sorts below fuller ones in Best match, and its tooltip says so. **Below 30 %** the pill says **Low match** instead of a number, in the palest band. There is never a 0 % pill: a job with no skill overlap shows no pill. A job the reader could not extract skills from shows no pill either.
 - **No profile**: every row carries the pale plum pill "Add profile to see match" (user's wording) in the match slot; it opens the profile drawer.
 - Selected row: pale plum fill `#EDE3EF`, 3 px plum left edge `#5E3A66`.
 
@@ -139,3 +139,4 @@ Full-width explorer, on its own tab.
 - 2026-12-02: moved to project root; the `claude/` copy is retired.
 - 2026-12-03: approved. §0 page structure (Jobs · Market · Compare tabs, strip replaces chart), §10 Market tab, EU/US split, Language states, fact-box heights.
 - 2026-12-04: §2, §3, §6 — match pill and match box always a percentage (no "1/3" counts), "Low match" / "Low" below 30 %; every row age relative, never a calendar date (HIR-626).
+- 2026-12-04: the pill prints the plain share (2 of 2 = 100%); the short-list discount stays in the sort only (Chandler).
