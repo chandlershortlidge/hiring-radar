@@ -78,7 +78,11 @@ def has_next(payload: dict) -> bool:
     if not listings(payload):
         return False
     try:
-        page, size, total = int(payload["page"]), int(payload["size"]), int(payload["maxErgebnisse"])
+        page, size, total = (
+            int(payload["page"]),
+            int(payload["size"]),
+            int(payload["maxErgebnisse"]),
+        )
     except (KeyError, TypeError, ValueError):
         return False
     return page * size < total
@@ -97,7 +101,7 @@ def _cities(locations) -> list[str]:
 # "Standorte: Berlin, Düsseldorf, …" — the line a multi-city posting's text names its
 # places on (HIR-518). The places are on the label's line, or on the next non-empty line.
 _STANDORTE = re.compile(r"^\W*standort(?:e|\(e\))?\W*:[ \t*_]*(.*)$", re.IGNORECASE | re.MULTILINE)
-_STANDORTE_MAX = 300   # longer than any list of cities; a sentence is not a list
+_STANDORTE_MAX = 300  # longer than any list of cities; a sentence is not a list
 
 
 def standorte(text: str | None) -> list[str]:
@@ -107,7 +111,7 @@ def standorte(text: str | None) -> list[str]:
     for m in _STANDORTE.finditer(text or ""):
         line = m.group(1).strip()
         if not line:
-            rest = text[m.end():].lstrip("\n")
+            rest = text[m.end() :].lstrip("\n")
             line = next((l.strip() for l in rest.splitlines() if l.strip()), "")
         line = line.strip("*_ ")
         if not line or len(line) > _STANDORTE_MAX:
@@ -124,10 +128,12 @@ def places(listing: dict, details: dict, text: str | None = None) -> str | None:
     (seen live: Berlin in search, Leipzig first in details). The details' places and the
     text's "Standorte:" line follow, so a job open in nine cities counts in each tracked
     one (HIR-518); before, only the first place was kept."""
-    names = (_cities(listing.get("stellenlokationen"))
-             + [n for n in [(listing.get("arbeitsort") or {}).get("ort")] if n]
-             + _cities(details.get("stellenlokationen"))
-             + standorte(text))
+    names = (
+        _cities(listing.get("stellenlokationen"))
+        + [n for n in [(listing.get("arbeitsort") or {}).get("ort")] if n]
+        + _cities(details.get("stellenlokationen"))
+        + standorte(text)
+    )
     seen, out = set(), []
     for n in names:
         if n.lower() not in seen:
@@ -140,8 +146,11 @@ def parse(listing: dict, details: dict) -> Posting | None:
     """One search result plus its details → a Posting, or None when there is no description.
     The location is every place the posting names (`places`)."""
     text = html_to_text(details.get("stellenangebotsBeschreibung") or "")
-    title = (listing.get("stellenangebotsTitel") or details.get("stellenangebotsTitel")
-             or listing.get("titel"))
+    title = (
+        listing.get("stellenangebotsTitel")
+        or details.get("stellenangebotsTitel")
+        or listing.get("titel")
+    )
     if not text or not title:
         return None
     location = places(listing, details, text)
@@ -154,13 +163,17 @@ def parse(listing: dict, details: dict) -> Posting | None:
         title=str(title).strip(),
         location_raw=location,
         description_text=text,
-        posted_at=(listing.get("datumErsteVeroeffentlichung") or details.get("datumErsteVeroeffentlichung")
-                   or listing.get("aktuelleVeroeffentlichungsdatum")),
+        posted_at=(
+            listing.get("datumErsteVeroeffentlichung")
+            or details.get("datumErsteVeroeffentlichung")
+            or listing.get("aktuelleVeroeffentlichungsdatum")
+        ),
     )
 
 
-def search_url(search: str, where: str | None, radius_km: int | None, days: int | None,
-               page: int, size: int) -> str:
+def search_url(
+    search: str, where: str | None, radius_km: int | None, days: int | None, page: int, size: int
+) -> str:
     params = {"was": search, "angebotsart": 1, "page": page, "size": size}
     if where:
         params["wo"] = where
@@ -175,12 +188,20 @@ def details_url(refnr: str) -> str:
     return f"{BASE}/pc/v4/jobdetails/{base64.b64encode(refnr.encode()).decode()}"
 
 
-def fetch(search: str, where: str | None = "Berlin", radius_km: int | None = 25,
-          days: int | None = 30, max_pages: int = 2, size: int = 50,
-          title_filter: Callable[[str], bool] | None = None) -> list[Posting]:
+def fetch(
+    search: str,
+    where: str | None = "Berlin",
+    radius_km: int | None = 25,
+    days: int | None = 30,
+    max_pages: int = 2,
+    size: int = 50,
+    title_filter: Callable[[str], bool] | None = None,
+) -> list[Posting]:
     out, page = [], 1
     while page <= max_pages:
-        payload = fetch_json(search_url(search, where, radius_km, days, page, size), headers=HEADERS)
+        payload = fetch_json(
+            search_url(search, where, radius_km, days, page, size), headers=HEADERS
+        )
         for l in listings(payload):
             if not wanted(l, title_filter):
                 continue

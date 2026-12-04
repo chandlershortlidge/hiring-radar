@@ -31,6 +31,7 @@ Did you authorize these?
 
 # --- which paths trip the gate -------------------------------------------------------
 
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -73,6 +74,7 @@ def test_matched_paths_sorts_and_dedupes():
 
 # --- is the block there --------------------------------------------------------------
 
+
 def test_the_block_is_recognized():
     assert rg.block_problem(BLOCK) is None
 
@@ -108,6 +110,7 @@ def test_an_empty_body_is_a_missing_block():
 
 # --- the gate's verdict --------------------------------------------------------------
 
+
 def test_a_pr_that_touches_no_rule_file_passes_without_a_block():
     ok, message = rg.report(["app/extract.py", "tests/test_extract.py"], "")
     assert ok
@@ -137,6 +140,7 @@ def test_a_pr_that_edits_the_gate_itself_is_labelled_not_stopped():
 
 
 # --- the CLI, as CI calls it ---------------------------------------------------------
+
 
 def _run(tmp_path, paths, body):
     paths_file = tmp_path / "changed.txt"
@@ -193,7 +197,10 @@ STALE = [
 
 
 def _rule_texts():
-    paths = sorted((ROOT / ".claude").rglob("*.md")) + [ROOT / ".github" / "pull_request_template.md", ROOT / "AGENTS.md"]
+    paths = sorted((ROOT / ".claude").rglob("*.md")) + [
+        ROOT / ".github" / "pull_request_template.md",
+        ROOT / "AGENTS.md",
+    ]
     return {p.relative_to(ROOT).as_posix(): p.read_text(encoding="utf-8") for p in paths}
 
 
@@ -221,13 +228,23 @@ def f(filename, patch=None, status="modified", previous=None):
     return d
 
 
-@pytest.mark.parametrize("path", ["tests/test_dedup.py", "tests/sub/helpers.py", "web/src/profile.test.js",
-                                  "web/e2e/before-after.spec.js", "app/x_test.py"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "tests/test_dedup.py",
+        "tests/sub/helpers.py",
+        "web/src/profile.test.js",
+        "web/e2e/before-after.spec.js",
+        "app/x_test.py",
+    ],
+)
 def test_test_paths_are_recognized(path):
     assert rg.is_test_path(path)
 
 
-@pytest.mark.parametrize("path", ["app/dedup.py", "web/src/profile.js", "scripts/rules_gate.py", "README.md"])
+@pytest.mark.parametrize(
+    "path", ["app/dedup.py", "web/src/profile.js", "scripts/rules_gate.py", "README.md"]
+)
 def test_non_test_paths_are_not(path):
     assert not rg.is_test_path(path)
 
@@ -235,18 +252,21 @@ def test_non_test_paths_are_not(path):
 def test_a_deleted_python_test_is_found():
     patch = "@@ -1,4 +1,1 @@\n-def test_blank_is_not_a_duplicate():\n-    assert x\n context"
     assert rg.removed_tests([f("tests/test_dedup.py", patch)]) == [
-        "test removed: test_blank_is_not_a_duplicate (tests/test_dedup.py)"]
+        "test removed: test_blank_is_not_a_duplicate (tests/test_dedup.py)"
+    ]
 
 
 def test_a_deleted_js_test_is_found():
-    patch = "-  it(\"keeps original order on a tie\", () => {\n-  });"
+    patch = '-  it("keeps original order on a tie", () => {\n-  });'
     out = rg.removed_tests([f("web/src/profile.test.js", patch)])
     assert out == ["test removed: keeps original order on a tie (web/src/profile.test.js)"]
 
 
 def test_a_moved_test_is_not_a_removal():
-    files = [f("tests/test_a.py", "-def test_moves():\n-    pass"),
-             f("tests/test_b.py", "+def test_moves():\n+    pass")]
+    files = [
+        f("tests/test_a.py", "-def test_moves():\n-    pass"),
+        f("tests/test_b.py", "+def test_moves():\n+    pass"),
+    ]
     assert rg.removed_tests(files) == []
 
 
@@ -256,16 +276,25 @@ def test_an_edited_test_body_is_not_a_removal():
 
 
 def test_a_deleted_test_file_is_found():
-    assert rg.removed_tests([f("tests/test_old.py", status="removed")]) == ["test file deleted: tests/test_old.py"]
+    assert rg.removed_tests([f("tests/test_old.py", status="removed")]) == [
+        "test file deleted: tests/test_old.py"
+    ]
 
 
 def test_a_renamed_test_file_with_no_patch_is_fine():
-    assert rg.removed_tests([f("tests/test_new.py", status="renamed", previous="tests/test_old.py")]) == []
+    assert (
+        rg.removed_tests([f("tests/test_new.py", status="renamed", previous="tests/test_old.py")])
+        == []
+    )
 
 
-@pytest.mark.parametrize("line", [SKIP_PY, XFAIL_PY + "(reason='flaky')", f"    {SKIP_JS}(\"x\", () => {{"])
+@pytest.mark.parametrize(
+    "line", [SKIP_PY, XFAIL_PY + "(reason='flaky')", f'    {SKIP_JS}("x", () => {{']
+)
 def test_an_added_skip_is_found(line):
-    out = rg.removed_tests([f("tests/test_x.py" if "pytest" in line else "web/src/a.test.js", "+" + line)])
+    out = rg.removed_tests(
+        [f("tests/test_x.py" if "pytest" in line else "web/src/a.test.js", "+" + line)]
+    )
     assert len(out) == 1 and "switched off" in out[0]
 
 
@@ -291,12 +320,16 @@ def test_a_pr_that_removes_a_test_needs_the_block():
 
 
 def test_an_ordinary_pr_with_patches_still_passes():
-    files = [f("app/dedup.py", "-x = 1\n+x = 2"), f("tests/test_dedup.py", "+def test_new():\n+    pass")]
+    files = [
+        f("app/dedup.py", "-x = 1\n+x = 2"),
+        f("tests/test_dedup.py", "+def test_new():\n+    pass"),
+    ]
     assert rg.report(["app/dedup.py", "tests/test_dedup.py"], "Fix.", files)[0]
 
 
 def test_cli_reads_the_jsonl_file_list(tmp_path):
     import json
+
     jl = tmp_path / "files.jsonl"
     jl.write_text(json.dumps(f("tests/test_dedup.py", "-def test_gone():")) + "\n")
     body = tmp_path / "body.md"

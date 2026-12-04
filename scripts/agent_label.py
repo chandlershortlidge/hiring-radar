@@ -83,7 +83,7 @@ PROMPT_FILE = ROOT / "evals" / "LABELER_PROMPT.md"
 GUIDE_FILE = ROOT / "evals" / "LABELING.md"
 
 DEFAULT_MODEL_A = "claude-opus-5-5"
-DEFAULT_MODEL_B = "gpt-6.1-sol"   # verified against OpenAI /v1/models, 2026-10-27
+DEFAULT_MODEL_B = "gpt-6.1-sol"  # verified against OpenAI /v1/models, 2026-10-27
 DEFAULT_MODEL_C = "gemini-4-argon"  # verified against Google /v1beta/models, 2026-10-30
 # Gemini speaks the OpenAI chat API here, so call_openai is reused rather than adding a
 # second SDK. Verified live against gemini-4-argon, 2026-10-30.
@@ -130,6 +130,7 @@ ROLE_FAMILIES = (
 
 # --- pure parts -------------------------------------------------------------------
 
+
 def only_track(conn, rows, family: str) -> list:
     """The candidate rows whose stored career track is `family`. A track launch checks that
     track's postings alone (HIR-408), narrowing the pool the way --city does."""
@@ -162,10 +163,12 @@ def labeler_prompt(prompt_md: str, guide_md: str, tax: Taxonomy) -> str:
     instructions for the labeler, so it is dropped."""
     body = prompt_md.split("\n---\n", 1)[-1].strip()
     body = body.replace("{LABELING.md, verbatim}", guide_md.strip())
-    body = body.replace("{TAXONOMY (version N) - id: Display [aliases], one skill per line}",
-                        taxonomy_lines(tax))
-    body = body.replace("{TAXONOMY (version N) — id: Display [aliases], one skill per line}",
-                        taxonomy_lines(tax))
+    body = body.replace(
+        "{TAXONOMY (version N) - id: Display [aliases], one skill per line}", taxonomy_lines(tax)
+    )
+    body = body.replace(
+        "{TAXONOMY (version N) — id: Display [aliases], one skill per line}", taxonomy_lines(tax)
+    )
     # The posting arrives as the user turn; drop its placeholder block from the system text.
     return re.sub(r"<posting>.*?</posting>\n*", "", body, flags=re.S)
 
@@ -195,7 +198,7 @@ def parse_response(text: str) -> dict:
         elif ch == "}":
             depth -= 1
             if depth == 0:
-                return json.loads(s[start:i + 1])
+                return json.loads(s[start : i + 1])
     raise ValueError("unterminated JSON object in response")
 
 
@@ -230,8 +233,12 @@ def auto_check(parsed: dict, posting: str, tax: Taxonomy) -> list[dict]:
             add(scope, "missing skill_id")
         elif sid not in tax.skills:
             resolved = tax.resolve(sid)
-            add(scope, f"skill_id not in the taxonomy (did it mean {resolved!r}?)"
-                if resolved else "skill_id not in the taxonomy")
+            add(
+                scope,
+                f"skill_id not in the taxonomy (did it mean {resolved!r}?)"
+                if resolved
+                else "skill_id not in the taxonomy",
+            )
         else:
             seen[sid] += 1
         req = item.get("requirement")
@@ -247,12 +254,22 @@ def auto_check(parsed: dict, posting: str, tax: Taxonomy) -> list[dict]:
         v = parsed.get(field_name)
         if v is None or v in allowed:
             return True
-        add(scope, f'{field_name} is {v!r}' + (' - the string "null", not JSON null'
-                                               if isinstance(v, str) and v.lower() in ("null", "none", "")
-                                               else f", not one of {allowed}"))
+        add(
+            scope,
+            f"{field_name} is {v!r}"
+            + (
+                ' - the string "null", not JSON null'
+                if isinstance(v, str) and v.lower() in ("null", "none", "")
+                else f", not one of {allowed}"
+            ),
+        )
         return False
 
-    for attr, allowed in (("seniority", SENIORITIES), ("german", REQUIREMENTS), ("degree", DEGREES)):
+    for attr, allowed in (
+        ("seniority", SENIORITIES),
+        ("german", REQUIREMENTS),
+        ("degree", DEGREES),
+    ):
         scope = f"field:{attr}"
         enum_ok(attr, allowed, scope)
         if attr != "degree":
@@ -265,15 +282,27 @@ def auto_check(parsed: dict, posting: str, tax: Taxonomy) -> list[dict]:
         scope, value, basis = f"field:{attr}", parsed.get(attr), parsed.get(f"{attr}_basis")
         signal = parsed.get(f"{attr}_signal")
         if (value is None) != (basis is None):
-            add(scope, f"{attr}={value!r} but {attr}_basis={basis!r}; a value needs a basis and vice versa")
+            add(
+                scope,
+                f"{attr}={value!r} but {attr}_basis={basis!r}; a value needs a basis and vice versa",
+            )
         if basis == "stated" and signal is None:
-            add(scope, f'{attr}_basis is "stated" but {attr}_signal is null; a stated label quotes the text')
+            add(
+                scope,
+                f'{attr}_basis is "stated" but {attr}_signal is null; a stated label quotes the text',
+            )
     if parsed.get("german_basis") == "inferred" and parsed.get("german_signal") is not None:
-        add("field:german", 'german_basis is "inferred" (the posting is written in German), '
-                            "so german_signal must be null")
+        add(
+            "field:german",
+            'german_basis is "inferred" (the posting is written in German), '
+            "so german_signal must be null",
+        )
     if parsed.get("seniority_basis") == "inferred" and parsed.get("seniority_signal") is None:
-        add("field:seniority", 'seniority_basis is "inferred" but seniority_signal is null; '
-                               "an inferred level still quotes what it was read from")
+        add(
+            "field:seniority",
+            'seniority_basis is "inferred" but seniority_signal is null; '
+            "an inferred level still quotes what it was read from",
+        )
 
     degree, dreq = parsed.get("degree"), parsed.get("degree_requirement")
     or_eq, dsig = parsed.get("degree_or_equivalent"), parsed.get("degree_signal")
@@ -288,7 +317,9 @@ def auto_check(parsed: dict, posting: str, tax: Taxonomy) -> list[dict]:
         if dreq not in REQUIREMENTS:
             add("field:degree", f"degree is {degree!r} but degree_requirement is {dreq!r}")
         if dsig is None:
-            add("field:degree", "degree is set but degree_signal is null; a degree is always stated")
+            add(
+                "field:degree", "degree is set but degree_signal is null; a degree is always stated"
+            )
     if not isinstance(or_eq, bool):
         add("field:degree", f"degree_or_equivalent is {or_eq!r}, not a boolean")
 
@@ -319,8 +350,11 @@ def skills_by_id(parsed: dict) -> dict[str, dict]:
             continue
         sid = str(item.get("skill_id", "")).strip()
         if sid and sid not in out:
-            out[sid] = {"skill_id": sid, "requirement": item.get("requirement"),
-                        "raw_text": item.get("raw_text")}
+            out[sid] = {
+                "skill_id": sid,
+                "requirement": item.get("requirement"),
+                "raw_text": item.get("raw_text"),
+            }
     return out
 
 
@@ -338,12 +372,15 @@ def excerpt(posting: str, quote, width: int = 140) -> str:
             m = re.search(pattern, posting, flags=re.I)
             if m:
                 a, b = max(0, m.start() - 60), min(len(posting), m.end() + 60)
-                before, after = posting[a:m.start()], posting[m.end():b]
+                before, after = posting[a : m.start()], posting[m.end() : b]
                 # snap to word boundaries, so the quote is not buried in a half word
                 before = before.split(" ", 1)[-1] if a > 0 and " " in before else before
                 after = after.rsplit(" ", 1)[0] if b < len(posting) and " " in after else after
-                return (("..." if a > 0 else "") + " ".join((before + m.group(0) + after).split())
-                        + ("..." if b < len(posting) else ""))
+                return (
+                    ("..." if a > 0 else "")
+                    + " ".join((before + m.group(0) + after).split())
+                    + ("..." if b < len(posting) else "")
+                )
         return f"(not found in the posting) {' '.join(str(quote).split())[:width]}"
     return " ".join(posting.splitlines()[0:1])[:width]
 
@@ -351,6 +388,7 @@ def excerpt(posting: str, quote, width: int = 140) -> str:
 @dataclass
 class Merged:
     """One posting after merge: what was accepted, and what a person has to decide."""
+
     golden_id: str
     accepted_skills: list[dict] = field(default_factory=list)
     accepted_attrs: dict = field(default_factory=dict)
@@ -359,8 +397,9 @@ class Merged:
     signal_mismatches: list[str] = field(default_factory=list)
 
 
-def merge(golden_id: str, posting: str, a: dict, b: dict,
-          a_problems: list[dict], b_problems: list[dict]) -> Merged:
+def merge(
+    golden_id: str, posting: str, a: dict, b: dict, a_problems: list[dict], b_problems: list[dict]
+) -> Merged:
     """Accept what both labelers said; queue everything else.
 
     Queued, per skill and per field: a disagreement (an id only one labeler gave, a
@@ -377,12 +416,18 @@ def merge(golden_id: str, posting: str, a: dict, b: dict,
     unsure = uncertain_skills(a) | uncertain_skills(b)
 
     def queue(kind, key, reason, a_side, b_side, quote, problems=()):
-        out.review.append({
-            "kind": kind, "key": key, "reason": reason,
-            "a": a_side, "b": b_side,
-            "excerpt": excerpt(posting, quote),
-            "problems": list(problems), "decision": "?",
-        })
+        out.review.append(
+            {
+                "kind": kind,
+                "key": key,
+                "reason": reason,
+                "a": a_side,
+                "b": b_side,
+                "excerpt": excerpt(posting, quote),
+                "problems": list(problems),
+                "decision": "?",
+            }
+        )
 
     for sid in sorted(sa.keys() & sb.keys()):
         ia, ib = sa[sid], sb[sid]
@@ -431,7 +476,8 @@ def merge(golden_id: str, posting: str, a: dict, b: dict,
             out.accepted_attrs[attr] = ga
             if ga.get(f"{attr}_signal") != gb.get(f"{attr}_signal"):
                 out.signal_mismatches.append(
-                    f"{golden_id} {attr}: A {ga.get(f'{attr}_signal')!r} vs B {gb.get(f'{attr}_signal')!r}")
+                    f"{golden_id} {attr}: A {ga.get(f'{attr}_signal')!r} vs B {gb.get(f'{attr}_signal')!r}"
+                )
 
     for side, parsed in (("A", a), ("B", b)):
         for item in parsed.get("unmapped") or []:
@@ -478,10 +524,19 @@ def agreement(merged: list[Merged], raw: dict) -> dict:
     f1 = 2 * precision * recall / (precision + recall) if precision and recall else None
     return {
         "n_postings": len(merged),
-        "skills": {"tp": tp, "fp": fp, "fn": fn, "precision": precision, "recall": recall, "f1": f1},
+        "skills": {
+            "tp": tp,
+            "fp": fp,
+            "fn": fn,
+            "precision": precision,
+            "recall": recall,
+            "f1": f1,
+        },
         "requirement_agreement": req_same / tp if tp else None,
-        "attributes": {attr: {"agreed": k, "n": n, "rate": k / n if n else None}
-                       for attr, (k, n) in attrs.items()},
+        "attributes": {
+            attr: {"agreed": k, "n": n, "rate": k / n if n else None}
+            for attr, (k, n) in attrs.items()
+        },
     }
 
 
@@ -509,16 +564,23 @@ DECISIONS = {
     # An agreed label written under a rule that has changed since (HIR-381, the degree rule).
     "rule-change": "`ok` (right under today's rule) / `drop` / JSON (what it should be)",
     # The posting's "any one of" groups, as one answer (HIR-387).
-    "groups": "a JSON list of groups of the skill ids below, e.g. `[[\"bash\", \"python\"]]`, "
-              "or `[]` when no skills are offered in place of each other",
+    "groups": 'a JSON list of groups of the skill ids below, e.g. `[["bash", "python"]]`, '
+    "or `[]` when no skills are offered in place of each other",
 }
 # The order a human works the queue in: scope first (a `no` there skips the rest of that
 # posting's items), then the items that need a judgment between two labelers, then the blind
 # spot-check sample last, so the sample is not read in the light of the disagreements above it.
 # `rule-change` items are never made by `label`; `recheck` appends them after the rest.
-REASON_ORDER = {"in-scope": 0, "disagreement": 1, "uncertain": 2,
-                "mapping": 3, "check-failed": 4, "spot-check": 5, "rule-change": 6,
-                "groups": 7}
+REASON_ORDER = {
+    "in-scope": 0,
+    "disagreement": 1,
+    "uncertain": 2,
+    "mapping": 3,
+    "check-failed": 4,
+    "spot-check": 5,
+    "rule-change": 6,
+    "groups": 7,
+}
 # Reasons whose item carries one agreed label rather than two answers to choose between.
 AGREED_REASONS = ("uncertain", "spot-check", "rule-change")
 
@@ -563,27 +625,42 @@ are then ignored, so you can answer `no` and skip them.
 def fmt_value(kind: str, value: dict) -> str:
     """One labeled skill or attribute as a queue line, without saying who labeled it."""
     if kind == "skill":
-        return (f"`{value['skill_id']}` · {value['requirement']} · "
-                f"raw_text: {json.dumps(value.get('raw_text'), ensure_ascii=False)}")
+        return (
+            f"`{value['skill_id']}` · {value['requirement']} · "
+            f"raw_text: {json.dumps(value.get('raw_text'), ensure_ascii=False)}"
+        )
     return " · ".join(
         f"{k.split('_', 1)[-1] if '_' in k else 'value'}={json.dumps(v, ensure_ascii=False)}"
-        for k, v in value.items())
+        for k, v in value.items()
+    )
 
 
 def render_item(n: int, item: dict) -> str:
     lines = [f"## {n}. {item['golden_id']} - {item['kind']} `{item['key']}` ({item['reason']})", ""]
     lines += [f"> {item['excerpt']}", ""]
     if item["kind"] == "scope":
-        lines += [f"- {item['company']} · {item['title']}",
-                  f"- {item['place']} · {item['language']} · {item['source']} · "
-                  f"{item['n_skills']} skill{'' if item['n_skills'] == 1 else 's'} labeled"]
-        lines += ["", f"Options: {DECISIONS[item['reason']]}", "",
-                  f"DECISION: {item.get('decision', '?')}", ""]
+        lines += [
+            f"- {item['company']} · {item['title']}",
+            f"- {item['place']} · {item['language']} · {item['source']} · "
+            f"{item['n_skills']} skill{'' if item['n_skills'] == 1 else 's'} labeled",
+        ]
+        lines += [
+            "",
+            f"Options: {DECISIONS[item['reason']]}",
+            "",
+            f"DECISION: {item.get('decision', '?')}",
+            "",
+        ]
         return "\n".join(lines)
     if item["kind"] == "groups":
         lines += ["- " + fmt_value("skill", s) for s in item["skills"]]
-        lines += ["", f"Options: {DECISIONS[item['reason']]}", "",
-                  f"DECISION: {item.get('decision', '?')}", ""]
+        lines += [
+            "",
+            f"Options: {DECISIONS[item['reason']]}",
+            "",
+            f"DECISION: {item.get('decision', '?')}",
+            "",
+        ]
         return "\n".join(lines)
     if item["reason"] in ("spot-check", "rule-change"):
         # Blind on purpose: both labelers agreed, so printing them twice only invites
@@ -599,22 +676,32 @@ def render_item(n: int, item: dict) -> str:
                 lines.append(f"- {label}: " + fmt_value(item["kind"], value))
     if item["problems"]:
         lines += ["", "Auto-check:"] + [f"- {p}" for p in item["problems"]]
-    lines += ["", f"Options: {DECISIONS[item['reason']]}", "",
-              f"DECISION: {item.get('decision', '?')}", ""]
+    lines += [
+        "",
+        f"Options: {DECISIONS[item['reason']]}",
+        "",
+        f"DECISION: {item.get('decision', '?')}",
+        "",
+    ]
     return "\n".join(lines)
 
 
 def render_queue(run_id: str, meta: dict, items: list[dict]) -> str:
-    head = QUEUE_HEADER.format(**{**meta, "run_id": run_id, "n_items": len(items),
-                                  "n_postings": len({i["golden_id"] for i in items})})
+    head = QUEUE_HEADER.format(
+        **{
+            **meta,
+            "run_id": run_id,
+            "n_items": len(items),
+            "n_postings": len({i["golden_id"] for i in items}),
+        }
+    )
     return head + "\n" + "\n".join(render_item(n, i) for n, i in enumerate(items, 1))
 
 
 def parse_queue(text: str) -> list[tuple[int, str]]:
     """The decision after each numbered item, in order: (item number, decision as written)."""
     out = []
-    for m in re.finditer(r"^##\s+(\d+)\..*?^DECISION:[ \t]*(.*?)[ \t]*$",
-                         text, flags=re.M | re.S):
+    for m in re.finditer(r"^##\s+(\d+)\..*?^DECISION:[ \t]*(.*?)[ \t]*$", text, flags=re.M | re.S):
         out.append((int(m.group(1)), m.group(2).strip()))
     return out
 
@@ -648,7 +735,9 @@ def apply_decision(item: dict, decision: str):
             base = dict(item.get("a") or item.get("b") or {})
             base.update(override)
             base.setdefault("skill_id", item["key"].split("|")[0])
-            missing = {"skill_id", "requirement", "raw_text"} - {k for k, v in base.items() if v is not None}
+            missing = {"skill_id", "requirement", "raw_text"} - {
+                k for k, v in base.items() if v is not None
+            }
             if missing:
                 raise ValueError(f"override is missing {sorted(missing)}")
             return [{k: base[k] for k in ("skill_id", "requirement", "raw_text")}], None
@@ -696,11 +785,18 @@ def apply_decision(item: dict, decision: str):
     raise ValueError(f"{decision!r} is not one of A / B / both / drop / ok / a JSON object")
 
 
-def final_golden(base: dict, skills: list[dict], attrs: dict,
-                 labeled_by: list[str], adjudicated: dict[str, str],
-                 spot_checked_by: str | None = None,
-                 third_labeler: str | None = None, reviewed: set[str] | None = None,
-                 split: str = "heldout", groups: dict[str, int] | None = None) -> dict:
+def final_golden(
+    base: dict,
+    skills: list[dict],
+    attrs: dict,
+    labeled_by: list[str],
+    adjudicated: dict[str, str],
+    spot_checked_by: str | None = None,
+    third_labeler: str | None = None,
+    reviewed: set[str] | None = None,
+    split: str = "heldout",
+    groups: dict[str, int] | None = None,
+) -> dict:
     """A Golden in the shape evals/goldens/ already uses, plus HIR-70 provenance.
 
     `adjudicated` maps each decided field to who decided it, "human" or "model". `reviewed`
@@ -738,11 +834,19 @@ def final_golden(base: dict, skills: list[dict], attrs: dict,
     out["adjudicated_by_model"] = sorted(f for f, by in adjudicated.items() if by == "model")
     out["spot_checked_by"] = spot_checked_by
     out["job_description"] = base["job_description"]
-    out["expected"] = [{"skill_id": s["skill_id"], "requirement": s["requirement"],
-                        "raw_text": s["raw_text"],
-                        **({"alternative_group": groups[s["skill_id"]]}
-                           if groups and s["skill_id"] in groups else {})}
-                       for s in sorted(skills, key=lambda s: s["skill_id"])]
+    out["expected"] = [
+        {
+            "skill_id": s["skill_id"],
+            "requirement": s["requirement"],
+            "raw_text": s["raw_text"],
+            **(
+                {"alternative_group": groups[s["skill_id"]]}
+                if groups and s["skill_id"] in groups
+                else {}
+            ),
+        }
+        for s in sorted(skills, key=lambda s: s["skill_id"])
+    ]
     return out
 
 
@@ -788,6 +892,7 @@ Rule on what the posting supports, not on what the proposal says. Agreeing with 
 proposal because it is there is worth nothing; the whole point of asking you is that you
 are a third reader."""
 
+
 # The proposer reads the same item with the same rules and answers in the same form, so the
 # rules it proposes under and the rules the judge rules under are identical by construction
 # (HIR-379). Only the framing changes: it is the first reader, so there is no proposal to see.
@@ -801,17 +906,19 @@ def _swap(text: str, old: str, new: str) -> str:
 
 def proposer_system(judge_system: str) -> str:
     """The judge's system prompt reframed for the first reader, rules untouched."""
-    return _swap(_swap(_swap(
-        judge_system,
-        "You adjudicate one item", "You propose a decision on one item"),
-        "the item comes to you with both answers and a proposed decision from an earlier "
-        "reviewer. Your job is to rule on that one item.",
-        "the item comes to you with both answers. You are the first reader: propose the\n"
-        "decision. A separate judge rules on your proposal afterwards."),
+    return _swap(
+        _swap(
+            _swap(judge_system, "You adjudicate one item", "You propose a decision on one item"),
+            "the item comes to you with both answers and a proposed decision from an earlier "
+            "reviewer. Your job is to rule on that one item.",
+            "the item comes to you with both answers. You are the first reader: propose the\n"
+            "decision. A separate judge rules on your proposal afterwards.",
+        ),
         "Rule on what the posting supports, not on what the proposal says. Agreeing with the "
         "proposal because it is there is worth nothing; the whole point of asking you is that "
         "you are a third reader.",
-        "Rule on what the posting supports, not on which labeler sounds more confident.")
+        "Rule on what the posting supports, not on which labeler sounds more confident.",
+    )
 
 
 PROPOSE_SYSTEM = proposer_system(JUDGE_SYSTEM)
@@ -827,10 +934,12 @@ DEFAULT_PROPOSER = "claude-sonnet-5-5"
 
 # --- degree items: the guide's own Degree rule, not the skill rules (HIR-381) ------------
 
+
 def guide_section(guide_md: str, heading: str) -> str:
     """One `## heading` section of the labelling guide, verbatim, without its heading line."""
-    m = re.search(rf"^##[ \t]+{re.escape(heading)}[ \t]*$(.*?)(?=^##[ \t]|\Z)",
-                  guide_md, flags=re.M | re.S)
+    m = re.search(
+        rf"^##[ \t]+{re.escape(heading)}[ \t]*$(.*?)(?=^##[ \t]|\Z)", guide_md, flags=re.M | re.S
+    )
     if not m or not m.group(1).strip():
         raise ValueError(f"the labelling guide has no `## {heading}` section")
     return m.group(1).strip()
@@ -845,23 +954,31 @@ def degree_judge_system(guide_md: str) -> str:
     prompt says outright that an agreed label may predate it.
     """
     rule = guide_section(guide_md, "Degree")
-    text = _swap(JUDGE_SYSTEM, "from a review queue of job-posting skill labels.",
-                 "from a review queue of job-posting labels. The item is the posting's degree "
-                 "label.")
-    text = _swap(text, "The rules, in priority order. Rule 1 beats rule 2, and so on:\n\n"
-                 + JUDGE_RULES,
-                 "The rule is the labelling guide's Degree section, quoted in full. It is the "
-                 "only policy you may use:\n\n<degree-rule>\n" + rule + "\n</degree-rule>\n\n"
-                 "These labels were written under an older rule that recorded the highest "
-                 "degree level a posting names. Where the posting names several levels, an "
-                 "agreed label can be wrong under the rule above even though both labelers "
-                 "gave it.")
-    text = _swap(text, "citing the rule number you applied", "citing the part of the rule you applied")
-    return _swap(text, '{"seniority": null, "seniority_basis": null, "seniority_signal": null} '
-                 "for an attribute.",
-                 '{"degree": "bachelor", "degree_requirement": "required", '
-                 '"degree_or_equivalent": false, "degree_signal": "BS or MS in Computer '
-                 'Science"} for a degree.')
+    text = _swap(
+        JUDGE_SYSTEM,
+        "from a review queue of job-posting skill labels.",
+        "from a review queue of job-posting labels. The item is the posting's degree label.",
+    )
+    text = _swap(
+        text,
+        "The rules, in priority order. Rule 1 beats rule 2, and so on:\n\n" + JUDGE_RULES,
+        "The rule is the labelling guide's Degree section, quoted in full. It is the "
+        "only policy you may use:\n\n<degree-rule>\n" + rule + "\n</degree-rule>\n\n"
+        "These labels were written under an older rule that recorded the highest "
+        "degree level a posting names. Where the posting names several levels, an "
+        "agreed label can be wrong under the rule above even though both labelers "
+        "gave it.",
+    )
+    text = _swap(
+        text, "citing the rule number you applied", "citing the part of the rule you applied"
+    )
+    return _swap(
+        text,
+        '{"seniority": null, "seniority_basis": null, "seniority_signal": null} for an attribute.',
+        '{"degree": "bachelor", "degree_requirement": "required", '
+        '"degree_or_equivalent": false, "degree_signal": "BS or MS in Computer '
+        'Science"} for a degree.',
+    )
 
 
 def systems_for(item: dict, guide_md: str | None = None) -> tuple[str, str, str]:
@@ -876,6 +993,7 @@ def systems_for(item: dict, guide_md: str | None = None) -> tuple[str, str, str]
         judge = degree_judge_system(guide_md)
         return judge, proposer_system(judge), guide_section(guide_md, "Degree")
     return JUDGE_SYSTEM, PROPOSE_SYSTEM, JUDGE_RULES
+
 
 # --- "any one of" groups: the guide's alternative_group section (HIR-387) ---------------
 
@@ -916,18 +1034,20 @@ def groups_systems(guide_md: str) -> tuple[str, str, str]:
     judge = GROUPS_SYSTEM.format(
         rule=rule,
         opening="You rule on one item from a review queue of job-posting labels: which of a "
-                "posting's skills it\noffers in place of each other. An earlier reviewer has "
-                "proposed an answer. Your job is to rule on\nthat one item.",
+        "posting's skills it\noffers in place of each other. An earlier reviewer has "
+        "proposed an answer. Your job is to rule on\nthat one item.",
         closing="Rule on what the posting supports, not on what the proposal says. Agreeing "
-                "with the\nproposal because it is there is worth nothing; the whole point of "
-                "asking you is that you\nare a second reader.")
+        "with the\nproposal because it is there is worth nothing; the whole point of "
+        "asking you is that you\nare a second reader.",
+    )
     propose = GROUPS_SYSTEM.format(
         rule=rule,
         opening="You propose a decision on one item from a review queue of job-posting labels: "
-                "which of a\nposting's skills it offers in place of each other. You are the "
-                "first reader: propose the\ndecision. A separate judge rules on your proposal "
-                "afterwards.",
-        closing="Rule on what the posting supports.")
+        "which of a\nposting's skills it offers in place of each other. You are the "
+        "first reader: propose the\ndecision. A separate judge rules on your proposal "
+        "afterwards.",
+        closing="Rule on what the posting supports.",
+    )
     return judge, propose, rule
 
 
@@ -940,7 +1060,7 @@ def parse_groups(item: dict, text: str) -> list[list[str]]:
     except json.JSONDecodeError:
         value = None
     if not isinstance(value, list):
-        raise ValueError(f"{text!r} is not a JSON list of groups, e.g. [[\"bash\", \"python\"]] or []")
+        raise ValueError(f'{text!r} is not a JSON list of groups, e.g. [["bash", "python"]] or []')
     known = {s["skill_id"] for s in item["skills"]}
     seen: set[str] = set()
     out = []
@@ -951,8 +1071,10 @@ def parse_groups(item: dict, text: str) -> list[list[str]]:
         if len(ids) < 2:
             raise ValueError(f"group {group!r} has fewer than two skills")
         if set(ids) - known:
-            raise ValueError(f"group {group!r} names skills this posting was not labeled with: "
-                             f"{sorted(set(ids) - known)}")
+            raise ValueError(
+                f"group {group!r} names skills this posting was not labeled with: "
+                f"{sorted(set(ids) - known)}"
+            )
         if set(ids) & seen:
             raise ValueError(f"{sorted(set(ids) & seen)} is in two groups")
         seen |= set(ids)
@@ -960,8 +1082,9 @@ def parse_groups(item: dict, text: str) -> list[list[str]]:
     return sorted(out)
 
 
-def group_candidates(gid: str, accepted: list[dict], items: list[dict],
-                     decisions: dict[int, str]) -> list[dict]:
+def group_candidates(
+    gid: str, accepted: list[dict], items: list[dict], decisions: dict[int, str]
+) -> list[dict]:
     """The skills a posting's answer key can still hold: the agreed ones, what a decided queue
     item adds, and both labelers' versions of an item still open. Wider than the key will be;
     `number_groups` drops a member that does not reach it."""
@@ -981,8 +1104,9 @@ def group_candidates(gid: str, accepted: list[dict], items: list[dict],
     return [out[sid] for sid in sorted(out)]
 
 
-def groups_items(items: list[dict], merged: dict, picks: dict, decisions: dict[int, str],
-                 skip: set[str]) -> tuple[list[dict], list[str]]:
+def groups_items(
+    items: list[dict], merged: dict, picks: dict, decisions: dict[int, str], skip: set[str]
+) -> tuple[list[dict], list[str]]:
     """One `groups` item per posting with two or more skills to group, and the postings with
     fewer, which need no reading: nothing in them can be grouped. A posting that already has
     a `groups` item is left alone, so a second run adds nothing."""
@@ -995,10 +1119,20 @@ def groups_items(items: list[dict], merged: dict, picks: dict, decisions: dict[i
         if len(skills) < 2:
             nothing.append(gid)
             continue
-        new.append({"golden_id": gid, "kind": "groups", "key": "alternative_group",
-                    "reason": "groups", "skills": skills, "a": None, "b": None,
-                    "excerpt": " ".join(picks[gid]["job_description"].splitlines()[0:1])[:140],
-                    "problems": [], "decision": "?"})
+        new.append(
+            {
+                "golden_id": gid,
+                "kind": "groups",
+                "key": "alternative_group",
+                "reason": "groups",
+                "skills": skills,
+                "a": None,
+                "b": None,
+                "excerpt": " ".join(picks[gid]["job_description"].splitlines()[0:1])[:140],
+                "problems": [],
+                "decision": "?",
+            }
+        )
     return new, nothing
 
 
@@ -1065,7 +1199,7 @@ def heading_above(posting: str, at: int) -> str:
     before = posting[:at]
     lines = before.splitlines()
     if lines and not before.endswith(("\n", "\r")):
-        lines.pop()          # `at` cut this line mid-way; a fragment is not a heading
+        lines.pop()  # `at` cut this line mid-way; a fragment is not a heading
     for line in reversed(lines):
         if looks_like_heading(line):
             return line.strip().strip("*#").strip()
@@ -1087,8 +1221,12 @@ def wide_excerpt(posting: str, quote, width: int = 600) -> str:
     a, b = max(0, m.start() - width), min(len(posting), m.end() + width)
     head = heading_above(posting, m.start())
     body = " ".join(posting[a:b].split())
-    return (f"section heading above the quote: {head}\n" if head else "") + \
-        ("..." if a > 0 else "") + body + ("..." if b < len(posting) else "")
+    return (
+        (f"section heading above the quote: {head}\n" if head else "")
+        + ("..." if a > 0 else "")
+        + body
+        + ("..." if b < len(posting) else "")
+    )
 
 
 def judge_question(item: dict, posting: str, proposed: str | None, reason: str | None) -> str:
@@ -1098,17 +1236,31 @@ def judge_question(item: dict, posting: str, proposed: str | None, reason: str |
     if item["kind"] == "groups":
         # The whole posting: whether a skill is also asked for on its own elsewhere decides
         # whether it leaves a group, and that can be anywhere in the text.
-        lines = [f"posting: {item['golden_id']}", "item: the posting's alternative groups (groups)",
-                 "", "<posting>", posting.strip(), "</posting>", "",
-                 "skills labeled for this posting:",
-                 *("- " + fmt_value("skill", s) for s in item["skills"]),
-                 "", f"options: {DECISIONS['groups']}"]
+        lines = [
+            f"posting: {item['golden_id']}",
+            "item: the posting's alternative groups (groups)",
+            "",
+            "<posting>",
+            posting.strip(),
+            "</posting>",
+            "",
+            "skills labeled for this posting:",
+            *("- " + fmt_value("skill", s) for s in item["skills"]),
+            "",
+            f"options: {DECISIONS['groups']}",
+        ]
         if proposed is not None:
-            lines += ["", f"proposed decision: {proposed}",
-                      f"proposer's reason: {reason or '(none given)'}"]
+            lines += [
+                "",
+                f"proposed decision: {proposed}",
+                f"proposer's reason: {reason or '(none given)'}",
+            ]
         return "\n".join(lines)
-    quote = (item.get("a") or item.get("b") or {}).get("raw_text") if item["kind"] == "skill" \
+    quote = (
+        (item.get("a") or item.get("b") or {}).get("raw_text")
+        if item["kind"] == "skill"
         else (item.get("a") or item.get("b") or {}).get(f"{item['key']}_signal")
+    )
     if item["kind"] == "attribute" and item["key"] == "degree":
         # The whole posting: the lowest-level rule turns on every level the posting names,
         # and a second level ("Master's preferred") often sits lines away from the quote.
@@ -1116,9 +1268,13 @@ def judge_question(item: dict, posting: str, proposed: str | None, reason: str |
         context = ["<posting>", posting.strip(), "</posting>"]
     else:
         context = ["<posting-excerpt>", wide_excerpt(posting, quote), "</posting-excerpt>"]
-    lines = [f"posting: {item['golden_id']}",
-             f"item: {item['kind']} `{item['key']}` ({item['reason']})", "",
-             *context, ""]
+    lines = [
+        f"posting: {item['golden_id']}",
+        f"item: {item['kind']} `{item['key']}` ({item['reason']})",
+        "",
+        *context,
+        "",
+    ]
     if item["reason"] in AGREED_REASONS:
         # Both labelers said the same thing: one flagged itself unsure, or the label is a
         # spot-check, or it was written under a rule that has changed since.
@@ -1127,14 +1283,19 @@ def judge_question(item: dict, posting: str, proposed: str | None, reason: str |
         for side in ("a", "b"):
             value = item.get(side)
             label = "A" if side == "a" else "B"
-            lines.append(f"- {label}: " + (fmt_value(item["kind"], value) if value
-                                           else "(did not label this)"))
+            lines.append(
+                f"- {label}: "
+                + (fmt_value(item["kind"], value) if value else "(did not label this)")
+            )
     if item["problems"]:
         lines += ["", "auto-check problems:"] + [f"- {p}" for p in item["problems"]]
     lines += ["", f"options: {DECISIONS[item['reason']]}"]
     if proposed is not None:
-        lines += ["", f"proposed decision: {proposed}",
-                  f"proposer's reason: {reason or '(none given)'}"]
+        lines += [
+            "",
+            f"proposed decision: {proposed}",
+            f"proposer's reason: {reason or '(none given)'}",
+        ]
     return "\n".join(lines)
 
 
@@ -1277,7 +1438,7 @@ def write_decisions(text: str, new: dict[int, str]) -> str:
             continue
         if m.group(2).strip() not in ("?", ""):
             raise ValueError(f"item {n} already says {m.group(2)!r}; refusing to overwrite it")
-        out += [text[last:m.start(2)], todo.pop(n)]
+        out += [text[last : m.start(2)], todo.pop(n)]
         last = m.end(2)
     if todo:
         raise ValueError(f"items not found in the queue: {sorted(todo)}")
@@ -1305,7 +1466,7 @@ def write_proposals(text: str, new: dict[int, tuple[str, str]]) -> str:
         verdict, why = todo.pop(n)
         why = " ".join((why or "").split())
         line = f"PROPOSED: {verdict}" + (f" - {why}" if why else "")
-        out += [text[last:m.start(3)], line, "\n\n"]
+        out += [text[last : m.start(3)], line, "\n\n"]
         last = m.start(3)
     if todo:
         raise ValueError(f"items not found in the queue: {sorted(todo)}")
@@ -1342,7 +1503,7 @@ def reset_decisions(text: str, numbers) -> str:
     for m in re.finditer(r"^##\s+(\d+)\..*?^DECISION:[ \t]*(.*?)[ \t]*$", text, flags=re.M | re.S):
         if int(m.group(1)) not in want:
             continue
-        out += [text[last:m.start(2)], "?"]
+        out += [text[last : m.start(2)], "?"]
         last = m.end(2)
     out.append(text[last:])
     return "".join(out)
@@ -1375,13 +1536,18 @@ def out_of_scope_goldens(items: list[dict], decisions: dict[int, str]) -> set[st
 
 # --- picking ----------------------------------------------------------------------
 
+
 def describe(row) -> dict:
     sources = sorted(set((row["sources"] or "").split(","))) if row["sources"] else []
     return {
-        "job_id": row["id"], "company": row["company"], "title": row["title"],
-        "place": row["city"] or "?", "seniority": row["seniority"] or "none",
+        "job_id": row["id"],
+        "company": row["company"],
+        "title": row["title"],
+        "place": row["city"] or "?",
+        "seniority": row["seniority"] or "none",
         "language": "de" if ng.is_german(row["description_text"]) else "en",
-        "source": sources[0] if sources else "?", "sources": sources,
+        "source": sources[0] if sources else "?",
+        "sources": sources,
         "role": role_family(row["title"]),
     }
 
@@ -1436,7 +1602,9 @@ def pick(rows, count: int, seed: int, quotas: dict, unmet: list | None = None) -
         if r["id"] in taken:
             continue
         d = info[r["id"]]
-        strata.setdefault((d["seniority"], d["language"], d["source"], d["role"], d["place"]), []).append(r)
+        strata.setdefault(
+            (d["seniority"], d["language"], d["source"], d["role"], d["place"]), []
+        ).append(r)
     order = sorted(strata, key=lambda k: (-len(strata[k]), k))
     while len(picked) < count and any(strata[k] for k in order):
         for k in order:
@@ -1451,19 +1619,24 @@ def pick(rows, count: int, seed: int, quotas: dict, unmet: list | None = None) -
 
 # --- model calls ------------------------------------------------------------------
 
+
 def call_anthropic(client, model: str, system: str, user: str) -> str:
     response = client.messages.create(
-        model=model, max_tokens=MAX_TOKENS,
+        model=model,
+        max_tokens=MAX_TOKENS,
         system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-        messages=[{"role": "user", "content": user}])
+        messages=[{"role": "user", "content": user}],
+    )
     return "".join(b.text for b in response.content if getattr(b, "type", None) == "text")
 
 
 def call_openai(client, model: str, system: str, user: str) -> str:
     response = client.chat.completions.create(
-        model=model, response_format={"type": "json_object"},
+        model=model,
+        response_format={"type": "json_object"},
         max_completion_tokens=MAX_TOKENS,
-        messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
+        messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+    )
     choice = response.choices[0]
     # A label cut off mid-JSON must fail loudly: truncated JSON sometimes still parses
     # (a closed array with the tail missing), and a short label would silently become a
@@ -1479,12 +1652,15 @@ PROVIDERS = {"anthropic": call_anthropic, "openai": call_openai, "google": call_
 def make_client(provider: str):
     if provider == "anthropic":
         import anthropic  # imported here so tests never need credentials
+
         return anthropic.Anthropic()
     if provider == "openai":
         import openai
+
         return openai.OpenAI()
     if provider == "google":
         import openai
+
         key = os.environ.get("GEMINI_API_KEY")
         if not key:
             raise SystemExit("GEMINI_API_KEY is not set; it belongs in .env")
@@ -1501,13 +1677,15 @@ def check_models(model_a: str, model_b: str, extractor: str = EXTRACTOR_MODEL):
             raise SystemExit(
                 f"labeler {name} is {model!r}, the extractor's model. A labeler must not be the "
                 f"thing being measured (HIR-70). Pass --model-{name.lower()} with another model, "
-                f"or change HIRING_RADAR_MODEL.")
+                f"or change HIRING_RADAR_MODEL."
+            )
     if model_a == model_b:
-        raise SystemExit(f"both labelers are {model_a!r}; two copies of one model are not two labelers.")
+        raise SystemExit(
+            f"both labelers are {model_a!r}; two copies of one model are not two labelers."
+        )
 
 
-def check_extra_model(role: str, model: str, labelers: list[str],
-                      extractor: str = EXTRACTOR_MODEL):
+def check_extra_model(role: str, model: str, labelers: list[str], extractor: str = EXTRACTOR_MODEL):
     """Refuse a judge or third labeler that already has a stake in the answer.
 
     The extractor is the thing being measured. A labeler from this run would be ruling on its
@@ -1517,11 +1695,13 @@ def check_extra_model(role: str, model: str, labelers: list[str],
     if model == extractor:
         raise SystemExit(
             f"the {role} is {model!r}, the extractor's model. The {role} must not be the thing "
-            f"being measured (HIR-70). Pass another model, or change HIRING_RADAR_MODEL.")
+            f"being measured (HIR-70). Pass another model, or change HIRING_RADAR_MODEL."
+        )
     if model in labelers:
         raise SystemExit(
             f"the {role} is {model!r}, which labeled this run. A model cannot rule on its own "
-            f"label; pick one that is neither labeler ({', '.join(labelers)}).")
+            f"label; pick one that is neither labeler ({', '.join(labelers)})."
+        )
 
 
 def label_posting(posting: str, system: str, provider: str, model: str, client) -> dict:
@@ -1536,6 +1716,7 @@ def label_posting(posting: str, system: str, provider: str, model: str, client) 
 
 
 # --- commands ---------------------------------------------------------------------
+
 
 def run_id_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_label"
@@ -1554,14 +1735,20 @@ def cmd_label(args):
         if queue.exists() and not args.force:
             # A scope item ships pre-answered `yes`, so "has a decision" means "differs from
             # what the queue was written with" -- otherwise every queue looks decided.
-            was = {n: i.get("decision", "?") for n, i
-                   in enumerate(json.loads((run_dir / "items.json").read_text()), 1)}
-            decided = [n for n, d in parse_queue(queue.read_text())
-                       if d not in ("?", "") and d != was.get(n, "?")]
+            was = {
+                n: i.get("decision", "?")
+                for n, i in enumerate(json.loads((run_dir / "items.json").read_text()), 1)
+            }
+            decided = [
+                n
+                for n, d in parse_queue(queue.read_text())
+                if d not in ("?", "") and d != was.get(n, "?")
+            ]
             if decided:
                 raise SystemExit(
                     f"{queue} already has {len(decided)} decisions, and a re-merge rewrites it. "
-                    f"Run `apply --run {args.run}` first, or pass --force to throw them away.")
+                    f"Run `apply --run {args.run}` first, or pass --force to throw them away."
+                )
         picks = json.loads((run_dir / "picks.json").read_text())
     else:
         conn = connect(ng.DB)
@@ -1587,14 +1774,24 @@ def cmd_label(args):
         picks = []
         for i, r in enumerate(chosen, start=top + 1):
             base = ng.draft(f"golden_{i:03d}", r["description_text"], r["title"])
-            picks.append({**describe(r), "golden_id": base["id"],
-                          "source_sha256": base["source_sha256"],
-                          "job_description": base["job_description"]})
+            picks.append(
+                {
+                    **describe(r),
+                    "golden_id": base["id"],
+                    "source_sha256": base["source_sha256"],
+                    "job_description": base["job_description"],
+                }
+            )
         print(f"{len(picks)} picks (seed {args.seed}):")
         for p in picks:
-            print(f"  {p['golden_id']}  job {p['job_id']:>4}  {p['seniority']:<6} {p['language']} "
-                  f"{p['source']:<14} {p['role']:<14} {p['place']:<12} {p['company']} · {p['title']}")
-        counts = {k: Counter(p[k] for p in picks) for k in ("seniority", "language", "source", "role", "place")}
+            print(
+                f"  {p['golden_id']}  job {p['job_id']:>4}  {p['seniority']:<6} {p['language']} "
+                f"{p['source']:<14} {p['role']:<14} {p['place']:<12} {p['company']} · {p['title']}"
+            )
+        counts = {
+            k: Counter(p[k] for p in picks)
+            for k in ("seniority", "language", "source", "role", "place")
+        }
         for k, c in counts.items():
             print(f"  {k}: " + ", ".join(f"{v}={n}" for v, n in sorted(c.items())))
         for u in unmet:
@@ -1623,17 +1820,24 @@ def cmd_label(args):
                 # The prompt is part of the key: LABELING.md and the taxonomy are inlined
                 # into it, so a guide edit changes what the labeler was asked. Without this,
                 # a --run re-merge silently reuses labels made under the old rules.
-                if (cached.get("model") == model
-                        and cached.get("posting_sha256") == ng.sha(p["job_description"])
-                        and cached.get("prompt_sha256") == prompt_sha):
+                if (
+                    cached.get("model") == model
+                    and cached.get("posting_sha256") == ng.sha(p["job_description"])
+                    and cached.get("prompt_sha256") == prompt_sha
+                ):
                     record = cached
             if record is None:
                 if provider not in clients:
                     clients[provider] = make_client(provider)
                 print(f"  labeling {p['golden_id']} with {name} ({model})", flush=True)
-                record = label_posting(p["job_description"], prompt, provider, model, clients[provider])
-                record |= {"labeler": name, "posting_sha256": ng.sha(p["job_description"]),
-                           "prompt_sha256": prompt_sha}
+                record = label_posting(
+                    p["job_description"], prompt, provider, model, clients[provider]
+                )
+                record |= {
+                    "labeler": name,
+                    "posting_sha256": ng.sha(p["job_description"]),
+                    "prompt_sha256": prompt_sha,
+                }
                 path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
             raw[p["golden_id"]][name] = record
 
@@ -1643,31 +1847,49 @@ def cmd_label(args):
         gid = p["golden_id"]
         bad = [n for n in ("A", "B") if raw[gid][n].get("error")]
         if bad:
-            failed.append(f"{gid}: labeler {'/'.join(bad)} returned no usable JSON "
-                          f"({raw[gid][bad[0]]['error']})")
+            failed.append(
+                f"{gid}: labeler {'/'.join(bad)} returned no usable JSON "
+                f"({raw[gid][bad[0]]['error']})"
+            )
             continue
         a, b = raw[gid]["A"]["parsed"], raw[gid]["B"]["parsed"]
         usable[gid] = {"A": a, "B": b}
-        merged.append(merge(gid, p["job_description"], a, b,
-                            auto_check(a, p["job_description"], tax),
-                            auto_check(b, p["job_description"], tax)))
+        merged.append(
+            merge(
+                gid,
+                p["job_description"],
+                a,
+                b,
+                auto_check(a, p["job_description"], tax),
+                auto_check(b, p["job_description"], tax),
+            )
+        )
 
     by_gid = {m.golden_id: m for m in merged}
     pick_by_gid = {p["golden_id"]: p for p in picks}
     # One scope item per posting, first and pre-answered `yes`: the queue is also where a
     # posting that slipped past the title and city filters gets ruled out, and that has to
     # be a recorded decision rather than a deleted file.
-    items = [{"golden_id": m.golden_id, "kind": "scope", "key": "in_scope",
-              "reason": "in-scope", "a": None, "b": None,
-              "excerpt": excerpt(pick_by_gid[m.golden_id]["job_description"], None),
-              "company": pick_by_gid[m.golden_id]["company"],
-              "title": pick_by_gid[m.golden_id]["title"],
-              "place": pick_by_gid[m.golden_id]["place"],
-              "language": pick_by_gid[m.golden_id]["language"],
-              "source": pick_by_gid[m.golden_id]["source"],
-              "n_skills": len(m.accepted_skills),
-              "problems": [], "decision": "yes"}
-             for m in merged]
+    items = [
+        {
+            "golden_id": m.golden_id,
+            "kind": "scope",
+            "key": "in_scope",
+            "reason": "in-scope",
+            "a": None,
+            "b": None,
+            "excerpt": excerpt(pick_by_gid[m.golden_id]["job_description"], None),
+            "company": pick_by_gid[m.golden_id]["company"],
+            "title": pick_by_gid[m.golden_id]["title"],
+            "place": pick_by_gid[m.golden_id]["place"],
+            "language": pick_by_gid[m.golden_id]["language"],
+            "source": pick_by_gid[m.golden_id]["source"],
+            "n_skills": len(m.accepted_skills),
+            "problems": [],
+            "decision": "yes",
+        }
+        for m in merged
+    ]
     items += [{"golden_id": m.golden_id, **i} for m in merged for i in m.review]
     sample = spot_check_sample(merged, args.spot_check, args.seed)
     posting_by_gid = {p["golden_id"]: p["job_description"] for p in picks}
@@ -1680,38 +1902,73 @@ def cmd_label(args):
         else:
             value = m.accepted_attrs[key]
             quote = value.get(f"{key}_signal")
-        items.append({"golden_id": gid, "kind": kind, "key": key, "reason": "spot-check",
-                      "a": value, "b": value, "excerpt": excerpt(posting_by_gid[gid], quote),
-                      "problems": [], "decision": "?"})
+        items.append(
+            {
+                "golden_id": gid,
+                "kind": kind,
+                "key": key,
+                "reason": "spot-check",
+                "a": value,
+                "b": value,
+                "excerpt": excerpt(posting_by_gid[gid], quote),
+                "problems": [],
+                "decision": "?",
+            }
+        )
 
     items.sort(key=lambda i: (REASON_ORDER[i["reason"]], i["golden_id"], i["kind"], i["key"]))
 
     meta = {
-        "run_id": run_dir.name, "seed": args.seed,
-        "provider_a": args.provider_a, "model_a": args.model_a,
-        "provider_b": args.provider_b, "model_b": args.model_b,
-        "extractor": EXTRACTOR_MODEL, "spot_n": len(sample), "spot_pool": pool_n,
+        "run_id": run_dir.name,
+        "seed": args.seed,
+        "provider_a": args.provider_a,
+        "model_a": args.model_a,
+        "provider_b": args.provider_b,
+        "model_b": args.model_b,
+        "extractor": EXTRACTOR_MODEL,
+        "spot_n": len(sample),
+        "spot_pool": pool_n,
     }
     (run_dir / "items.json").write_text(json.dumps(items, indent=2, ensure_ascii=False) + "\n")
     (run_dir / "review_queue.md").write_text(render_queue(run_dir.name, meta, items))
-    (run_dir / "merged.json").write_text(json.dumps(
-        {m.golden_id: {"accepted_skills": m.accepted_skills, "accepted_attrs": m.accepted_attrs,
-                       "unmapped": m.unmapped} for m in merged}, indent=2, ensure_ascii=False) + "\n")
+    (run_dir / "merged.json").write_text(
+        json.dumps(
+            {
+                m.golden_id: {
+                    "accepted_skills": m.accepted_skills,
+                    "accepted_attrs": m.accepted_attrs,
+                    "unmapped": m.unmapped,
+                }
+                for m in merged
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+        + "\n"
+    )
 
     summary = {
         **meta,
         "taxonomy_version": tax.version,
-        "n_picked": len(picks), "n_labeled": len(merged), "failed": failed,
+        "n_picked": len(picks),
+        "n_labeled": len(merged),
+        "failed": failed,
         "agreement": agreement(merged, usable),
         "accepted_skills": sum(len(m.accepted_skills) for m in merged),
         "accepted_attributes": sum(len(m.accepted_attrs) for m in merged),
         "review_items": Counter(i["reason"] for i in items),
-        "spot_check": {"n": len(sample), "pool": pool_n, "seed": args.seed,
-                       "sample": [list(s) for s in sample]},
+        "spot_check": {
+            "n": len(sample),
+            "pool": pool_n,
+            "seed": args.seed,
+            "sample": [list(s) for s in sample],
+        },
         "signal_mismatches": [s for m in merged for s in m.signal_mismatches],
         "unmapped": sorted({u.get("label", "") for m in merged for u in m.unmapped}),
     }
-    (run_dir / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False, default=dict) + "\n")
+    (run_dir / "summary.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False, default=dict) + "\n"
+    )
     (run_dir / "summary.md").write_text(render_summary(summary))
     print(render_summary(summary))
     if failed:
@@ -1721,37 +1978,54 @@ def cmd_label(args):
 
 def render_summary(s: dict, spot: dict | None = None) -> str:
     sk, ag = s["agreement"]["skills"], s["agreement"]
+
     def f(x):
         return "—" if x is None else f"{x:.3f}"
+
     lines = [
-        f"# Labeling run {s['run_id']}", "",
+        f"# Labeling run {s['run_id']}",
+        "",
         f"- labeler A: `{s['model_a']}` ({s['provider_a']}); labeler B: `{s['model_b']}` ({s['provider_b']})",
         f"- extractor (excluded as a labeler): `{s['extractor']}`; taxonomy v{s['taxonomy_version']}",
         f"- postings picked {s['n_picked']}, labeled by both {s['n_labeled']}, failed {len(s['failed'])}",
         "",
-        "## Labeler agreement (A as reference)", "",
+        "## Labeler agreement (A as reference)",
+        "",
         f"- skills: precision {f(sk['precision'])}, recall {f(sk['recall'])}, F1 {f(sk['f1'])} "
         f"(tp {sk['tp']}, B-only {sk['fp']}, A-only {sk['fn']})",
         f"- requirement, on ids both gave: {f(ag['requirement_agreement'])}",
     ]
     for attr, v in ag["attributes"].items():
         lines.append(f"- {attr}: {f(v['rate'])} ({v['agreed']}/{v['n']})")
-    lines += ["", "## Merge", "",
-              f"- accepted on agreement: {s['accepted_skills']} skills, {s['accepted_attributes']} attributes",
-              "- review queue: " + (", ".join(f"{n} {r}" for r, n in sorted(s["review_items"].items())) or "empty"),
-              f"- spot-check: {s['spot_check']['n']} of {s['spot_check']['pool']} accepted labels, "
-              f"seed {s['spot_check']['seed']}"]
+    lines += [
+        "",
+        "## Merge",
+        "",
+        f"- accepted on agreement: {s['accepted_skills']} skills, {s['accepted_attributes']} attributes",
+        "- review queue: "
+        + (", ".join(f"{n} {r}" for r, n in sorted(s["review_items"].items())) or "empty"),
+        f"- spot-check: {s['spot_check']['n']} of {s['spot_check']['pool']} accepted labels, "
+        f"seed {s['spot_check']['seed']}",
+    ]
     if s["signal_mismatches"]:
-        lines += ["", "Agreed value, different quoted signal (A's kept):"] + \
-                 [f"- {m}" for m in s["signal_mismatches"]]
+        lines += ["", "Agreed value, different quoted signal (A's kept):"] + [
+            f"- {m}" for m in s["signal_mismatches"]
+        ]
     if s["unmapped"]:
-        lines += ["", "No taxonomy entry fits (a taxonomy gap, never a Golden label):",
-                  "- " + ", ".join(s["unmapped"])]
+        lines += [
+            "",
+            "No taxonomy entry fits (a taxonomy gap, never a Golden label):",
+            "- " + ", ".join(s["unmapped"]),
+        ]
     if spot:
         lo, hi = spot["wilson_95"]
-        lines += ["", "## Spot-check error rate (after review)", "",
-                  f"- {spot['errors']} errors in {spot['n']} reviewed labels = {f(spot['rate'])}",
-                  f"- 95% Wilson interval: {f(lo)} to {f(hi)}"]
+        lines += [
+            "",
+            "## Spot-check error rate (after review)",
+            "",
+            f"- {spot['errors']} errors in {spot['n']} reviewed labels = {f(spot['rate'])}",
+            f"- 95% Wilson interval: {f(lo)} to {f(hi)}",
+        ]
         if spot["wrong"]:
             lines += ["", "Wrong labels found:"] + [f"- {w}" for w in spot["wrong"]]
     return "\n".join(lines) + "\n"
@@ -1782,8 +2056,9 @@ def cmd_apply(args):
     # error rate is a further model check, and nothing it confirms counts as reviewed.
     answered_by = drawn.get("answered_by") or "human"
     # A posting with fewer than two skills to group was settled without a reading (HIR-387).
-    settled_groups: dict[str, list] = {gid: [] for gid in
-                                       (record.get("groups") or {}).get("nothing_to_group", [])}
+    settled_groups: dict[str, list] = {
+        gid: [] for gid in (record.get("groups") or {}).get("nothing_to_group", [])
+    }
 
     # Scope first: a posting ruled out of scope is not a Golden, so none of its other
     # decisions matter and its spot-checks must not count toward the error rate.
@@ -1792,8 +2067,10 @@ def cmd_apply(args):
         if item["kind"] != "scope":
             continue
         if decisions.get(n, "?") in ("?", ""):
-            raise SystemExit(f"item {n} ({item['golden_id']} scope) still says `?`. Every "
-                             f"posting needs an in-scope answer before anything else is read.")
+            raise SystemExit(
+                f"item {n} ({item['golden_id']} scope) still says `?`. Every "
+                f"posting needs an in-scope answer before anything else is read."
+            )
         try:
             keep, why = parse_scope(decisions[n])
         except ValueError as e:
@@ -1823,30 +2100,45 @@ def cmd_apply(args):
         lines = [f"{len(taken)} of these Goldens already exist for a different posting:"]
         for gid, was, path in taken:
             held = json.loads(path.read_text())
-            lines.append(f"  {gid}: on disk {held.get('company')!r} "
-                         f"({was[:10]}), this run {picks[gid]['company']!r} "
-                         f"({picks[gid]['source_sha256'][:10]})")
-        raise SystemExit("\n".join(lines) + (
-            f"\n\nThis run was numbered before another run applied its Goldens, so the two "
-            f"claim the same ids. Writing them would overwrite the postings already there. "
-            f"Renumber this run's picks from {free} (picks.json, items.json, merged.json, "
-            f"review_queue.md and raw/) and run apply again; the decisions in the queue are "
-            f"keyed by item number, so renumbering does not disturb them."))
+            lines.append(
+                f"  {gid}: on disk {held.get('company')!r} "
+                f"({was[:10]}), this run {picks[gid]['company']!r} "
+                f"({picks[gid]['source_sha256'][:10]})"
+            )
+        raise SystemExit(
+            "\n".join(lines)
+            + (
+                f"\n\nThis run was numbered before another run applied its Goldens, so the two "
+                f"claim the same ids. Writing them would overwrite the postings already there. "
+                f"Renumber this run's picks from {free} (picks.json, items.json, merged.json, "
+                f"review_queue.md and raw/) and run apply again; the decisions in the queue are "
+                f"keyed by item number, so renumbering does not disturb them."
+            )
+        )
 
     # An out-of-scope posting's items are never read, so demanding decisions on them would
     # be busy-work on labels that cannot reach a Golden.
-    missing = [n for n, item in enumerate(items, 1)
-               if decisions.get(n, "?") in ("?", "")
-               and item["golden_id"] not in out_of_scope]
+    missing = [
+        n
+        for n, item in enumerate(items, 1)
+        if decisions.get(n, "?") in ("?", "") and item["golden_id"] not in out_of_scope
+    ]
     if missing:
-        skipped = sum(1 for n, item in enumerate(items, 1)
-                      if decisions.get(n, "?") in ("?", "")
-                      and item["golden_id"] in out_of_scope)
+        skipped = sum(
+            1
+            for n, item in enumerate(items, 1)
+            if decisions.get(n, "?") in ("?", "") and item["golden_id"] in out_of_scope
+        )
         raise SystemExit(
             f"{len(missing)} of {len(items)} items still say `?` (first: {missing[:8]})."
-            + (f" {skipped} more are left undecided on postings you ruled out of scope, which "
-               f"is fine." if skipped else "")
-            + " Decide them, then run apply again.")
+            + (
+                f" {skipped} more are left undecided on postings you ruled out of scope, which "
+                f"is fine."
+                if skipped
+                else ""
+            )
+            + " Decide them, then run apply again."
+        )
 
     for n, item in enumerate(items, 1):
         gid, decision = item["golden_id"], decisions[n]
@@ -1916,14 +2208,25 @@ def cmd_apply(args):
             third_by_gid[gid] = json.loads(path.read_text()).get("model")
 
     # Build every Golden before writing anything, so a refusal below leaves the disk as it was.
-    built = {gid: final_golden({**picks[gid], "id": gid}, list(skills[gid].values()),
-                               attrs.get(gid, {}), labeled_by, adjudicated[gid],
-                               spot_by_gid.get(gid), third_by_gid.get(gid),
-                               reviewed[gid], split=args.split,
-                               groups=(number_groups(settled_groups[gid], skills[gid],
-                                                     picks[gid]["job_description"])
-                                       if gid in settled_groups else None))
-             for gid in sorted(skills)}
+    built = {
+        gid: final_golden(
+            {**picks[gid], "id": gid},
+            list(skills[gid].values()),
+            attrs.get(gid, {}),
+            labeled_by,
+            adjudicated[gid],
+            spot_by_gid.get(gid),
+            third_by_gid.get(gid),
+            reviewed[gid],
+            split=args.split,
+            groups=(
+                number_groups(settled_groups[gid], skills[gid], picks[gid]["job_description"])
+                if gid in settled_groups
+                else None
+            ),
+        )
+        for gid in sorted(skills)
+    }
     texts = {gid: json.dumps(g, indent=2, ensure_ascii=False) + "\n" for gid, g in built.items()}
 
     # A correction made to a Golden after this run wrote it is lost to a rewrite from the
@@ -1937,25 +2240,39 @@ def cmd_apply(args):
     if args.only:
         unknown = sorted(set(args.only) - set(built))
         if unknown:
-            raise SystemExit(f"--only names {', '.join(unknown)}, which this run does not "
-                             f"write. Its Goldens: {', '.join(built) or 'none'}.")
+            raise SystemExit(
+                f"--only names {', '.join(unknown)}, which this run does not "
+                f"write. Its Goldens: {', '.join(built) or 'none'}."
+            )
         built = {gid: g for gid, g in built.items() if gid in args.only}
     else:
         changed = changed_since_applied(run_dir, texts)
         if changed:
-            lines = [f"{len(changed)} of this run's Goldens were changed on disk after this "
-                     f"run last wrote them. Writing now would undo those changes:", ""]
+            lines = [
+                f"{len(changed)} of this run's Goldens were changed on disk after this "
+                f"run last wrote them. Writing now would undo those changes:",
+                "",
+            ]
             for gid, disk, text in changed:
-                lines += difflib.unified_diff(disk.splitlines(), text.splitlines(),
-                                              f"{gid} on disk", f"{gid} as this run would write it",
-                                              n=1, lineterm="")
+                lines += difflib.unified_diff(
+                    disk.splitlines(),
+                    text.splitlines(),
+                    f"{gid} on disk",
+                    f"{gid} as this run would write it",
+                    n=1,
+                    lineterm="",
+                )
                 lines.append("")
             ids = " ".join(gid for gid, _, _ in changed)
-            raise SystemExit("\n".join(lines) + (
-                "\nNothing was written. Lines marked - are on disk and would be lost. If they "
-                "are a correction, carry it into this run's decisions first. To write only "
-                "some of this run's Goldens and leave the rest as they are, name them with "
-                f"--only. To overwrite these deliberately, name them too: --only {ids}"))
+            raise SystemExit(
+                "\n".join(lines)
+                + (
+                    "\nNothing was written. Lines marked - are on disk and would be lost. If they "
+                    "are a correction, carry it into this run's decisions first. To write only "
+                    "some of this run's Goldens and leave the rest as they are, name them with "
+                    f"--only. To overwrite these deliberately, name them too: --only {ids}"
+                )
+            )
 
     if out_of_scope and not args.dry_run:
         excluded = ng.excluded_path()
@@ -1965,11 +2282,18 @@ def cmd_apply(args):
             pk = picks[gid]
             if pk["source_sha256"] in known:
                 continue
-            record["excluded"].append({
-                "golden_id": gid, "source_sha256": pk["source_sha256"],
-                "company": pk["company"], "title": pk["title"],
-                "reason": why, "excluded_on": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-                "run": args.run, "labeled_by": [summary["model_a"], summary["model_b"]]})
+            record["excluded"].append(
+                {
+                    "golden_id": gid,
+                    "source_sha256": pk["source_sha256"],
+                    "company": pk["company"],
+                    "title": pk["title"],
+                    "reason": why,
+                    "excluded_on": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+                    "run": args.run,
+                    "labeled_by": [summary["model_a"], summary["model_b"]],
+                }
+            )
         excluded.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
 
     written = []
@@ -1977,40 +2301,56 @@ def cmd_apply(args):
         path = GOLDENS / f"{gid}.json"
         if not args.dry_run:
             path.write_text(texts[gid])
-        written.append(f"{gid}  {golden['split']}  {len(golden['expected'])} skills  "
-                       f"{len(golden['adjudicated'])} adjudicated"
-                       f"{'  spot-checked by ' + golden['spot_checked_by'] if golden['spot_checked_by'] else ''}")
+        written.append(
+            f"{gid}  {golden['split']}  {len(golden['expected'])} skills  "
+            f"{len(golden['adjudicated'])} adjudicated"
+            f"{'  spot-checked by ' + golden['spot_checked_by'] if golden['spot_checked_by'] else ''}"
+        )
 
     lo, hi = wilson(spot_errors, spot_n)
-    spot = {"n": spot_n, "errors": spot_errors, "rate": spot_errors / spot_n if spot_n else None,
-            "wilson_95": [lo, hi], "wrong": spot_wrong,
-            # Not "sample": that key already holds the 80 labels the pool was drawn from.
-            "sample_items": sorted(sampled) or None,
-            "answered_by": answered_by if sampled else None}
+    spot = {
+        "n": spot_n,
+        "errors": spot_errors,
+        "rate": spot_errors / spot_n if spot_n else None,
+        "wilson_95": [lo, hi],
+        "wrong": spot_wrong,
+        # Not "sample": that key already holds the 80 labels the pool was drawn from.
+        "sample_items": sorted(sampled) or None,
+        "answered_by": answered_by if sampled else None,
+    }
     summary["spot_check"] |= spot
     if not args.dry_run:
-        (run_dir / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+        (run_dir / "summary.json").write_text(
+            json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+        )
         (run_dir / "summary.md").write_text(render_summary(summary, spot))
-        save_applied(run_dir, {**load_applied(run_dir),
-                               **{gid: sha256_text(texts[gid]) for gid in built}})
+        save_applied(
+            run_dir, {**load_applied(run_dir), **{gid: sha256_text(texts[gid]) for gid in built}}
+        )
     print(("(dry run) " if args.dry_run else "") + f"{len(written)} Goldens:")
     print("\n".join("  " + w for w in written))
     if out_of_scope:
         print(f"\n{len(out_of_scope)} ruled out of scope -> {ng.excluded_path()}:")
         for gid, why in sorted(out_of_scope.items()):
-            print(f"  {gid}  {picks[gid]['company']} · {picks[gid]['title']}"
-                  f"{'  — ' + why if why else ''}")
+            print(
+                f"  {gid}  {picks[gid]['company']} · {picks[gid]['title']}"
+                f"{'  — ' + why if why else ''}"
+            )
     print()
     print(render_summary(summary, spot).split("## Spot-check")[-1].strip())
     if not args.dry_run:
         if args.split == "heldout":
-            print(f"\nWritten to {GOLDENS}. The held-out eval is a separate, release-point "
-                  f"step: uv run python scripts/run_eval.py --split heldout --i-am-releasing")
+            print(
+                f"\nWritten to {GOLDENS}. The held-out eval is a separate, release-point "
+                f"step: uv run python scripts/run_eval.py --split heldout --i-am-releasing"
+            )
         else:
-            print(f"\nWritten to {GOLDENS} as `dev` Goldens, so they are part of the eval "
-                  f"gate from now on and may be looked at while tuning. The next extractor "
-                  f"change is measured against a baseline that includes them, so commit a "
-                  f"fresh dev run: uv run python scripts/run_eval.py")
+            print(
+                f"\nWritten to {GOLDENS} as `dev` Goldens, so they are part of the eval "
+                f"gate from now on and may be looked at while tuning. The next extractor "
+                f"change is measured against a baseline that includes them, so commit a "
+                f"fresh dev run: uv run python scripts/run_eval.py"
+            )
 
 
 def sha256_text(text: str) -> str:
@@ -2065,7 +2405,9 @@ def load_adjudication(run_dir: Path) -> dict:
 
 
 def save_adjudication(run_dir: Path, data: dict):
-    (run_dir / "adjudication.json").write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    (run_dir / "adjudication.json").write_text(
+        json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    )
 
 
 def cmd_judge(args):
@@ -2082,8 +2424,10 @@ def cmd_judge(args):
     proposer = (load_adjudication(run_dir).get("proposer") or {}).get("model")
     if proposer and args.model == proposer:
         # A judge agreeing with its own proposal settles the item with one reader.
-        raise SystemExit(f"the judge is {args.model!r}, which wrote this run's proposals. "
-                         f"A model cannot rule on its own proposal; pick another judge.")
+        raise SystemExit(
+            f"the judge is {args.model!r}, which wrote this run's proposals. "
+            f"A model cannot rule on its own proposal; pick another judge."
+        )
     skip = out_of_scope_goldens(items, decisions)
     only_keys = set(getattr(args, "key", None) or ())
 
@@ -2099,8 +2443,10 @@ def cmd_judge(args):
 
     print(f"{len(targets)} undecided items with a proposal, judge `{args.model}` ({args.provider})")
     if no_proposal:
-        print(f"  {len(no_proposal)} undecided items carry no PROPOSED line and are left alone: "
-              + ", ".join(str(n) for n, _ in no_proposal))
+        print(
+            f"  {len(no_proposal)} undecided items carry no PROPOSED line and are left alone: "
+            + ", ".join(str(n) for n, _ in no_proposal)
+        )
     if args.dry_run or not targets:
         return
 
@@ -2112,7 +2458,9 @@ def cmd_judge(args):
         proposed, reason = proposals[n]
         system, _, rules = systems_for(item)
         rules_used.add(rules)
-        question = judge_question(item, picks[item["golden_id"]]["job_description"], proposed, reason)
+        question = judge_question(
+            item, picks[item["golden_id"]]["job_description"], proposed, reason
+        )
         key = ng.sha(system + "\n" + question + "\n" + args.model)
         path = cache / f"{n:03d}.json"
         record = None
@@ -2123,12 +2471,25 @@ def cmd_judge(args):
         if record is None:
             if client is None:
                 client = make_client(args.provider)
-            print(f"  judging {n:>3} {item['golden_id']} {item['kind']} `{item['key']}`", flush=True)
+            print(
+                f"  judging {n:>3} {item['golden_id']} {item['kind']} `{item['key']}`", flush=True
+            )
             raw = PROVIDERS[args.provider](client, args.model, system, question)
-            record = {"item": n, "golden_id": item["golden_id"], "kind": item["kind"],
-                      "key": item["key"], "reason": item["reason"], "provider": args.provider,
-                      "model": args.model, "proposed": proposed, "key_sha256": key, "raw": raw,
-                      "decision": None, "why": None, "error": None}
+            record = {
+                "item": n,
+                "golden_id": item["golden_id"],
+                "kind": item["kind"],
+                "key": item["key"],
+                "reason": item["reason"],
+                "provider": args.provider,
+                "model": args.model,
+                "proposed": proposed,
+                "key_sha256": key,
+                "raw": raw,
+                "decision": None,
+                "why": None,
+                "error": None,
+            }
             try:
                 parsed = parse_response(raw)
                 record["decision"] = parsed.get("decision")
@@ -2149,38 +2510,63 @@ def cmd_judge(args):
             unusable.append(f"{where}: judge said {text!r}, which this item does not allow ({e})")
             continue
         if verdicts_agree(item, proposed, record["decision"]):
-            agreed[n] = {"n": n, "golden_id": item["golden_id"], "kind": item["kind"],
-                         "key": item["key"], "reason": item["reason"], "mode": "judge",
-                         "by": "model", "model": args.model, "proposed": proposed,
-                         "decision": settled_decision(item, proposed, text),
-                         "judge_said": text, "why": record["why"]}
+            agreed[n] = {
+                "n": n,
+                "golden_id": item["golden_id"],
+                "kind": item["kind"],
+                "key": item["key"],
+                "reason": item["reason"],
+                "mode": "judge",
+                "by": "model",
+                "model": args.model,
+                "proposed": proposed,
+                "decision": settled_decision(item, proposed, text),
+                "judge_said": text,
+                "why": record["why"],
+            }
         else:
             disagreed.append((n, item, proposed, text, record["why"]))
 
     if agreed:
         (run_dir / "review_queue.md").write_text(
-            write_decisions(queue_text, {n: v["decision"] for n, v in agreed.items()}))
+            write_decisions(queue_text, {n: v["decision"] for n, v in agreed.items()})
+        )
         adj = load_adjudication(run_dir)
         adj["items"].update({str(n): v for n, v in agreed.items()})
         # A second pass re-rules whatever is still `?`, so the totals are counted from the
         # items themselves; a per-pass record keeps what each run did.
         adj.setdefault("judge_passes", []).append(
-            {"model": args.model, "provider": args.provider, "ruled": len(targets),
-             "agreed": len(agreed), "disagreed": len(disagreed), "unusable": len(unusable),
-             **({"keys": sorted(only_keys), "rules": sorted(rules_used)} if only_keys else {})})
+            {
+                "model": args.model,
+                "provider": args.provider,
+                "ruled": len(targets),
+                "agreed": len(agreed),
+                "disagreed": len(disagreed),
+                "unusable": len(unusable),
+                **({"keys": sorted(only_keys), "rules": sorted(rules_used)} if only_keys else {}),
+            }
+        )
         settled = sum(1 for v in adj["items"].values() if v.get("mode") == "judge")
-        adj["judge"] = {"model": args.model, "provider": args.provider,
-                        "ruled": settled + len(disagreed) + len(unusable),
-                        "agreed": settled, "open": len(disagreed) + len(unusable),
-                        "rules": JUDGE_RULES}
+        adj["judge"] = {
+            "model": args.model,
+            "provider": args.provider,
+            "ruled": settled + len(disagreed) + len(unusable),
+            "agreed": settled,
+            "open": len(disagreed) + len(unusable),
+            "rules": JUDGE_RULES,
+        }
         save_adjudication(run_dir, adj)
 
-    print(f"\njudge agreed with the proposal on {len(agreed)}/{len(targets)} items "
-          f"-> recorded with by=model")
+    print(
+        f"\njudge agreed with the proposal on {len(agreed)}/{len(targets)} items "
+        f"-> recorded with by=model"
+    )
     if disagreed:
         print(f"\n{len(disagreed)} left at `?` for you - judge disagreed with the proposal:")
         for n, item, proposed, got, why in disagreed:
-            print(f"\n  [{n}] {item['golden_id']} {item['kind']} `{item['key']}` ({item['reason']})")
+            print(
+                f"\n  [{n}] {item['golden_id']} {item['kind']} `{item['key']}` ({item['reason']})"
+            )
             print(f"      proposed: {proposed}   judge: {got}")
             print(f"      judge's reason: {why or '(none given)'}")
     if unusable:
@@ -2206,8 +2592,10 @@ def cmd_propose(args):
     was = (load_adjudication(run_dir).get("proposer") or {}).get("model")
     if was and was != args.model and proposals:
         # The judge refuses one recorded proposer; a second proposer would slip past that.
-        raise SystemExit(f"this run's proposals were written by {was!r}; propose with that "
-                         f"model, so the judge's check on the proposer still holds.")
+        raise SystemExit(
+            f"this run's proposals were written by {was!r}; propose with that "
+            f"model, so the judge's check on the proposer still holds."
+        )
 
     targets, held = [], []
     for n, item in enumerate(items, 1):
@@ -2219,11 +2607,14 @@ def cmd_propose(args):
             continue
         (held if skipped_key(item, keys) else targets).append((n, item))
 
-    print(f"{len(targets)} undecided items without a proposal, proposer `{args.model}` "
-          f"({args.provider})")
+    print(
+        f"{len(targets)} undecided items without a proposal, proposer `{args.model}` "
+        f"({args.provider})"
+    )
     if held:
-        print(f"  {len(held)} left for a person by --skip-key: "
-              + ", ".join(str(n) for n, _ in held))
+        print(
+            f"  {len(held)} left for a person by --skip-key: " + ", ".join(str(n) for n, _ in held)
+        )
     if args.dry_run or not targets:
         return
 
@@ -2245,12 +2636,24 @@ def cmd_propose(args):
         if record is None:
             if client is None:
                 client = make_client(args.provider)
-            print(f"  proposing {n:>3} {item['golden_id']} {item['kind']} `{item['key']}`", flush=True)
+            print(
+                f"  proposing {n:>3} {item['golden_id']} {item['kind']} `{item['key']}`", flush=True
+            )
             raw = PROVIDERS[args.provider](client, args.model, system, question)
-            record = {"item": n, "golden_id": item["golden_id"], "kind": item["kind"],
-                      "key": item["key"], "reason": item["reason"], "provider": args.provider,
-                      "model": args.model, "key_sha256": key, "raw": raw,
-                      "decision": None, "why": None, "error": None}
+            record = {
+                "item": n,
+                "golden_id": item["golden_id"],
+                "kind": item["kind"],
+                "key": item["key"],
+                "reason": item["reason"],
+                "provider": args.provider,
+                "model": args.model,
+                "key_sha256": key,
+                "raw": raw,
+                "decision": None,
+                "why": None,
+                "error": None,
+            }
             try:
                 parsed = parse_response(raw)
                 record["decision"] = parsed.get("decision")
@@ -2267,7 +2670,9 @@ def cmd_propose(args):
         try:
             apply_decision(item, text)
         except (ValueError, json.JSONDecodeError) as e:
-            unusable.append(f"{where}: proposer said {text!r}, which this item does not allow ({e})")
+            unusable.append(
+                f"{where}: proposer said {text!r}, which this item does not allow ({e})"
+            )
             continue
         written[n] = (text, record["why"] or "")
 
@@ -2278,15 +2683,31 @@ def cmd_propose(args):
         # A second, narrower pass (HIR-381) is recorded beside the first, not over it: the
         # first pass's record says which items it left for a person and under what rules.
         was = adj.get("proposer") or {}
-        adj["proposer"] = {**was, "model": args.model, "provider": args.provider,
-                           "proposed": len(written) + len(proposals)}
+        adj["proposer"] = {
+            **was,
+            "model": args.model,
+            "provider": args.provider,
+            "proposed": len(written) + len(proposals),
+        }
         adj.setdefault("proposer_passes", []).append(
-            {"model": args.model, "provider": args.provider, "keys": sorted(only_keys),
-             "proposed": len(written), "unusable": len(unusable), "rules": sorted(rules_used)})
+            {
+                "model": args.model,
+                "provider": args.provider,
+                "keys": sorted(only_keys),
+                "proposed": len(written),
+                "unusable": len(unusable),
+                "rules": sorted(rules_used),
+            }
+        )
     else:
-        adj["proposer"] = {"model": args.model, "provider": args.provider,
-                           "proposed": len(written) + len(proposals), "unusable": len(unusable),
-                           "skip_keys": sorted(keys), "rules": JUDGE_RULES}
+        adj["proposer"] = {
+            "model": args.model,
+            "provider": args.provider,
+            "proposed": len(written) + len(proposals),
+            "unusable": len(unusable),
+            "skip_keys": sorted(keys),
+            "rules": JUDGE_RULES,
+        }
     save_adjudication(run_dir, adj)
 
     print(f"\nwrote {len(written)} PROPOSED lines")
@@ -2301,10 +2722,14 @@ def cmd_propose(args):
 # bachelor, as the guide reads it. Over-matching costs one model call; under-matching lets
 # an old-rule label into an answer key, so the patterns lean wide.
 DEGREE_PATTERNS = {
-    "bachelor": (r"\b(bachelor|undergraduate|degree|studium|hochschulabschluss)",
-                 r"\b(B\.?S\.?|B\.?Sc\.?|B\.?A\.?|B\.?Eng\.?)(?![A-Za-z])"),
-    "master": (r"\b(master|graduate degree|advanced degree|postgraduate)",
-               r"\b(M\.?S\.?|M\.?Sc\.?|M\.?Eng\.?|MBA)(?![A-Za-z])"),
+    "bachelor": (
+        r"\b(bachelor|undergraduate|degree|studium|hochschulabschluss)",
+        r"\b(B\.?S\.?|B\.?Sc\.?|B\.?A\.?|B\.?Eng\.?)(?![A-Za-z])",
+    ),
+    "master": (
+        r"\b(master|graduate degree|advanced degree|postgraduate)",
+        r"\b(M\.?S\.?|M\.?Sc\.?|M\.?Eng\.?|MBA)(?![A-Za-z])",
+    ),
     "phd": (r"\b(ph\.?\s?d|doctora|promotion)", None),
 }
 
@@ -2315,8 +2740,12 @@ def degree_levels_named(text: str) -> set[str]:
     "Master's degree" names master, not master and a plain degree: the word "degree" after a
     level is removed before a bare "degree" is looked for."""
     out = set()
-    bare = re.sub(r"(master|bachelor|graduate|advanced|doctoral|ph\.?\s?d)['’]?s?\s+degree", "",
-                  text, flags=re.I)
+    bare = re.sub(
+        r"(master|bachelor|graduate|advanced|doctoral|ph\.?\s?d)['’]?s?\s+degree",
+        "",
+        text,
+        flags=re.I,
+    )
     for level, (words, caps) in DEGREE_PATTERNS.items():
         haystack = bare if level == "bachelor" else text
         if re.search(words, haystack, flags=re.I) or (caps and re.search(caps, text)):
@@ -2324,8 +2753,9 @@ def degree_levels_named(text: str) -> set[str]:
     return out
 
 
-def rule_change_items(items: list[dict], merged: dict, picks: dict, key: str,
-                      skip: set[str]) -> list[dict]:
+def rule_change_items(
+    items: list[dict], merged: dict, picks: dict, key: str, skip: set[str]
+) -> list[dict]:
     """Queue items for agreed labels the changed rule could move (HIR-381).
 
     Only `degree` so far: an agreed, non-null degree in a posting that names more than one
@@ -2345,9 +2775,19 @@ def rule_change_items(items: list[dict], merged: dict, picks: dict, key: str,
         posting = picks[gid]["job_description"]
         if len(degree_levels_named(posting)) < 2:
             continue
-        out.append({"golden_id": gid, "kind": "attribute", "key": key, "reason": "rule-change",
-                    "a": group, "b": group, "excerpt": excerpt(posting, group.get(f"{key}_signal")),
-                    "problems": [], "decision": "?"})
+        out.append(
+            {
+                "golden_id": gid,
+                "kind": "attribute",
+                "key": key,
+                "reason": "rule-change",
+                "a": group,
+                "b": group,
+                "excerpt": excerpt(posting, group.get(f"{key}_signal")),
+                "problems": [],
+                "decision": "?",
+            }
+        )
     return out
 
 
@@ -2366,20 +2806,25 @@ def cmd_recheck(args):
         return recheck_groups(args, run_dir, items, picks, queue_text, merged, decisions, skip)
     new = rule_change_items(items, merged, picks, args.key, skip)
     first = len(items) + 1
-    print(f"{len(new)} agreed `{args.key}` labels in postings naming more than one level"
-          + (f" -> items {first}-{first + len(new) - 1}" if new else ""))
+    print(
+        f"{len(new)} agreed `{args.key}` labels in postings naming more than one level"
+        + (f" -> items {first}-{first + len(new) - 1}" if new else "")
+    )
     for n, item in enumerate(new, first):
         print(f"  [{n}] {item['golden_id']}  {fmt_value('attribute', item['a'])}")
     if args.dry_run or not new:
         return
     numbered = list(enumerate(new, first))
     (run_dir / "items.json").write_text(
-        json.dumps(items + new, indent=2, ensure_ascii=False) + "\n")
+        json.dumps(items + new, indent=2, ensure_ascii=False) + "\n"
+    )
     (run_dir / "review_queue.md").write_text(
-        queue_text.rstrip("\n") + "\n\n" + "\n".join(render_item(n, i) for n, i in numbered))
+        queue_text.rstrip("\n") + "\n\n" + "\n".join(render_item(n, i) for n, i in numbered)
+    )
     adj = load_adjudication(run_dir)
     adj.setdefault("rule_change", []).append(
-        {"key": args.key, "rule": "lowest level named (HIR-245)", "items": [n for n, _ in numbered]})
+        {"key": args.key, "rule": "lowest level named (HIR-245)", "items": [n for n, _ in numbered]}
+    )
     save_adjudication(run_dir, adj)
 
 
@@ -2389,9 +2834,11 @@ def recheck_groups(args, run_dir, items, picks, queue_text, merged, decisions, s
     groups, so without this no Golden from the batch is scored on grouping."""
     new, nothing = groups_items(items, merged, picks, decisions, skip)
     first = len(items) + 1
-    print(f"{len(new)} postings with two or more skills to group"
-          + (f" -> items {first}-{first + len(new) - 1}" if new else "")
-          + f"; {len(nothing)} with fewer, nothing to group")
+    print(
+        f"{len(new)} postings with two or more skills to group"
+        + (f" -> items {first}-{first + len(new) - 1}" if new else "")
+        + f"; {len(nothing)} with fewer, nothing to group"
+    )
     for n, item in enumerate(new, first):
         print(f"  [{n}] {item['golden_id']}  {len(item['skills'])} skills")
     if args.dry_run or not (new or nothing):
@@ -2399,12 +2846,16 @@ def recheck_groups(args, run_dir, items, picks, queue_text, merged, decisions, s
     numbered = list(enumerate(new, first))
     if new:
         (run_dir / "items.json").write_text(
-            json.dumps(items + new, indent=2, ensure_ascii=False) + "\n")
+            json.dumps(items + new, indent=2, ensure_ascii=False) + "\n"
+        )
         (run_dir / "review_queue.md").write_text(
-            queue_text.rstrip("\n") + "\n\n" + "\n".join(render_item(n, i) for n, i in numbered))
+            queue_text.rstrip("\n") + "\n\n" + "\n".join(render_item(n, i) for n, i in numbered)
+        )
     adj = load_adjudication(run_dir)
-    record = adj.setdefault("groups", {"rule": f"LABELING.md `{GROUPS_HEADING}` (HIR-251)",
-                                       "items": [], "nothing_to_group": []})
+    record = adj.setdefault(
+        "groups",
+        {"rule": f"LABELING.md `{GROUPS_HEADING}` (HIR-251)", "items": [], "nothing_to_group": []},
+    )
     record["items"] += [n for n, _ in numbered]
     record["nothing_to_group"] = sorted(set(record["nothing_to_group"]) | set(nothing))
     save_adjudication(run_dir, adj)
@@ -2445,8 +2896,10 @@ def cmd_third(args):
             continue
         targets.append((n, item))
     needed = sorted({item["golden_id"] for _, item in targets})
-    print(f"{len(targets)} agreed spot-check labels over {len(needed)} postings; "
-          f"third labeler `{args.model}` ({args.provider})")
+    print(
+        f"{len(targets)} agreed spot-check labels over {len(needed)} postings; "
+        f"third labeler `{args.model}` ({args.provider})"
+    )
     if not targets:
         return
 
@@ -2459,7 +2912,8 @@ def cmd_third(args):
             raise SystemExit(
                 f"the labeler prompt has changed since this run ({gid}: {was} -> {prompt_sha}). "
                 f"A third labeler asked a different question cannot be compared with A and B; "
-                f"check out the LABELING.md and taxonomy/skills.json of the run first.")
+                f"check out the LABELING.md and taxonomy/skills.json of the run first."
+            )
     if args.dry_run:
         return
 
@@ -2470,18 +2924,24 @@ def cmd_third(args):
         record = None
         if path.exists():
             cached = json.loads(path.read_text())
-            if (cached.get("model") == args.model
-                    and cached.get("posting_sha256") == ng.sha(picks[gid]["job_description"])
-                    and cached.get("prompt_sha256") == prompt_sha):
+            if (
+                cached.get("model") == args.model
+                and cached.get("posting_sha256") == ng.sha(picks[gid]["job_description"])
+                and cached.get("prompt_sha256") == prompt_sha
+            ):
                 record = cached
         if record is None:
             if client is None:
                 client = make_client(args.provider)
             print(f"  labeling {gid} with C ({args.model})", flush=True)
-            record = label_posting(picks[gid]["job_description"], prompt,
-                                   args.provider, args.model, client)
-            record |= {"labeler": "C", "posting_sha256": ng.sha(picks[gid]["job_description"]),
-                       "prompt_sha256": prompt_sha}
+            record = label_posting(
+                picks[gid]["job_description"], prompt, args.provider, args.model, client
+            )
+            record |= {
+                "labeler": "C",
+                "posting_sha256": ng.sha(picks[gid]["job_description"]),
+                "prompt_sha256": prompt_sha,
+            }
             path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
         if record.get("error"):
             failed.append(f"{gid}: {record['error']}")
@@ -2499,51 +2959,94 @@ def cmd_third(args):
         agrees, mine = third_agrees(item, parsed)
         rows.append(("skill" if item["kind"] == "skill" else item["key"], agrees))
         if agrees:
-            agreed[n] = {"n": n, "golden_id": item["golden_id"], "kind": item["kind"],
-                         "key": item["key"], "reason": item["reason"], "mode": "third",
-                         "by": "model", "model": args.model, "decision": "ok"}
+            agreed[n] = {
+                "n": n,
+                "golden_id": item["golden_id"],
+                "kind": item["kind"],
+                "key": item["key"],
+                "reason": item["reason"],
+                "mode": "third",
+                "by": "model",
+                "model": args.model,
+                "decision": "ok",
+            }
         else:
-            differences.append({"n": n, "golden_id": item["golden_id"], "kind": item["kind"],
-                                "key": item["key"],
-                                "agreed": item.get("a") or item.get("b"), "third": mine})
+            differences.append(
+                {
+                    "n": n,
+                    "golden_id": item["golden_id"],
+                    "kind": item["kind"],
+                    "key": item["key"],
+                    "agreed": item.get("a") or item.get("b"),
+                    "third": mine,
+                }
+            )
 
-    check = {"model": args.model, "provider": args.provider, "prompt_sha256": prompt_sha,
-             "n_items": len(rows), "agreed": len(agreed), "differed": len(differences),
-             "rate": len(differences) / len(rows) if rows else None,
-             "wilson_95": list(wilson(len(differences), len(rows))) if rows else None,
-             "by_field": by_field(rows), "differences": differences,
-             "auto_check_problems": problems, "failed": failed,
-             "not_compared": unlabeled}
-    (run_dir / "third_check.json").write_text(json.dumps(check, indent=2, ensure_ascii=False) + "\n")
+    check = {
+        "model": args.model,
+        "provider": args.provider,
+        "prompt_sha256": prompt_sha,
+        "n_items": len(rows),
+        "agreed": len(agreed),
+        "differed": len(differences),
+        "rate": len(differences) / len(rows) if rows else None,
+        "wilson_95": list(wilson(len(differences), len(rows))) if rows else None,
+        "by_field": by_field(rows),
+        "differences": differences,
+        "auto_check_problems": problems,
+        "failed": failed,
+        "not_compared": unlabeled,
+    }
+    (run_dir / "third_check.json").write_text(
+        json.dumps(check, indent=2, ensure_ascii=False) + "\n"
+    )
 
     if agreed and not args.no_record:
         (run_dir / "review_queue.md").write_text(
-            write_decisions(queue_text, {n: "ok" for n in agreed}))
+            write_decisions(queue_text, {n: "ok" for n in agreed})
+        )
         adj = load_adjudication(run_dir)
-        adj["third_labeler"] = {k: check[k] for k in
-                                ("model", "provider", "n_items", "agreed", "differed", "rate",
-                                 "wilson_95", "by_field")}
+        adj["third_labeler"] = {
+            k: check[k]
+            for k in (
+                "model",
+                "provider",
+                "n_items",
+                "agreed",
+                "differed",
+                "rate",
+                "wilson_95",
+                "by_field",
+            )
+        }
         adj["items"].update({str(n): v for n, v in agreed.items()})
         save_adjudication(run_dir, adj)
 
     lo, hi = check["wilson_95"] or (0.0, 0.0)
     rate = "\u2014" if check["rate"] is None else f"{check['rate']:.3f}"
-    print(f"\nthird labeler differed on {len(differences)}/{len(rows)} agreed labels "
-          f"({rate}, Wilson 95% [{lo:.3f}, {hi:.3f}])")
+    print(
+        f"\nthird labeler differed on {len(differences)}/{len(rows)} agreed labels "
+        f"({rate}, Wilson 95% [{lo:.3f}, {hi:.3f}])"
+    )
     print(f"{'field':<12}{'n':>5}{'agreed':>8}{'differed':>10}{'rate':>8}")
     for name, slot in sorted(check["by_field"].items()):
-        print(f"{name:<12}{slot['n']:>5}{slot['agreed']:>8}{slot['differed']:>10}"
-              f"{slot['rate']:>8.3f}")
+        print(
+            f"{name:<12}{slot['n']:>5}{slot['agreed']:>8}{slot['differed']:>10}{slot['rate']:>8.3f}"
+        )
     if differences:
         print(f"\n{len(differences)} left at `?` for you:")
         for d in differences:
-            third = "(did not label this)" if d["third"] is None else fmt_value(d["kind"], d["third"])
+            third = (
+                "(did not label this)" if d["third"] is None else fmt_value(d["kind"], d["third"])
+            )
             print(f"\n  [{d['n']}] {d['golden_id']} {d['kind']} `{d['key']}`")
             print(f"      agreed by A and B: {fmt_value(d['kind'], d['agreed'])}")
             print(f"      third labeler:     {third}")
     if not args.no_record:
-        print(f"\n{len(agreed)} recorded `ok` on three-way agreement (by=model, not a human "
-              f"spot-check).")
+        print(
+            f"\n{len(agreed)} recorded `ok` on three-way agreement (by=model, not a human "
+            f"spot-check)."
+        )
     for label, rows_ in (("FAILED", failed), ("auto-check problems", problems)):
         if rows_:
             print(f"\n{label}:\n" + "\n".join("  " + r for r in rows_))
@@ -2562,38 +3065,56 @@ def cmd_sample(args):
     pool = [int(n) for n, v in adj.get("items", {}).items() if v.get("mode") == "third"]
     by = args.answered_by
     if not pool:
-        raise SystemExit(f"no three-way-agreed labels in {run_dir / 'adjudication.json'}; "
-                         f"run `third --run {args.run}` first.")
+        raise SystemExit(
+            f"no three-way-agreed labels in {run_dir / 'adjudication.json'}; "
+            f"run `third --run {args.run}` first."
+        )
     if adj.get("spot_check_sample") and not args.force:
         drawn = adj["spot_check_sample"]
-        raise SystemExit(f"this run already has a spot-check sample of {len(drawn['items'])} "
-                         f"(seed {drawn['seed']}, answered by {drawn.get('answered_by')}): "
-                         f"{drawn['items']}. Pass --force to draw a new one.")
+        raise SystemExit(
+            f"this run already has a spot-check sample of {len(drawn['items'])} "
+            f"(seed {drawn['seed']}, answered by {drawn.get('answered_by')}): "
+            f"{drawn['items']}. Pass --force to draw a new one."
+        )
 
     chosen = human_sample_pick(pool, args.n, args.seed)
     by_n = {n: item for n, item in enumerate(items, 1)}
     if not args.dry_run:
         (run_dir / "review_queue.md").write_text(reset_decisions(queue_text, chosen))
-        adj["spot_check_sample"] = {"n": len(chosen), "asked": args.n, "seed": args.seed,
-                                    "pool": len(pool), "items": chosen, "answered_by": by}
+        adj["spot_check_sample"] = {
+            "n": len(chosen),
+            "asked": args.n,
+            "seed": args.seed,
+            "pool": len(pool),
+            "items": chosen,
+            "answered_by": by,
+        }
         for n in chosen:
             # No longer a model's call: a person is about to read the posting for this one.
             # `mode` stays "third" - the label is still one all three agreed on, and it is what
             # the pool is drawn from, so a redraw must still see it.
-            adj["items"][str(n)] |= {"by": "human" if by == "human" else "model",
-                                     "answered_by": by, "third_agreed": True, "decision": None}
+            adj["items"][str(n)] |= {
+                "by": "human" if by == "human" else "model",
+                "answered_by": by,
+                "third_agreed": True,
+                "decision": None,
+            }
         save_adjudication(run_dir, adj)
 
-    print(f"spot-check for {by}: {len(chosen)} of {len(pool)} three-way-agreed labels, "
-          f"seed {args.seed}\n")
+    print(
+        f"spot-check for {by}: {len(chosen)} of {len(pool)} three-way-agreed labels, "
+        f"seed {args.seed}\n"
+    )
     for n in chosen:
         item = by_n[n]
         print(f"[{n}] {item['golden_id']} - {item['kind']} `{item['key']}`")
         print(f"    > {item['excerpt']}")
         print(f"    agreed label: {fmt_value(item['kind'], item.get('a') or item.get('b'))}\n")
     if not args.dry_run:
-        print(f"These {len(chosen)} are back at `?` in {run_dir / 'review_queue.md'}; "
-              f"{by} answers each one `ok` or what it should be.")
+        print(
+            f"These {len(chosen)} are back at `?` in {run_dir / 'review_queue.md'}; "
+            f"{by} answers each one `ok` or what it should be."
+        )
 
 
 def item_range(text: str) -> set[int]:
@@ -2617,8 +3138,10 @@ def renumber_plan(run_dir: Path, start: int | None) -> dict[str, str]:
     picks = json.loads((run_dir / "picks.json").read_text())
     old = [p["golden_id"] for p in picks]
     if len(set(old)) != len(old):
-        raise SystemExit(f"{run_dir.name} uses the same Golden id for two postings: "
-                         f"{sorted(i for i in set(old) if old.count(i) > 1)}")
+        raise SystemExit(
+            f"{run_dir.name} uses the same Golden id for two postings: "
+            f"{sorted(i for i in set(old) if old.count(i) > 1)}"
+        )
     top = ng.existing()[1]
     first = top + 1 if start is None else start
     plan = {gid: f"golden_{first + i:03d}" for i, gid in enumerate(old)}
@@ -2632,10 +3155,13 @@ def renumber_plan(run_dir: Path, start: int | None) -> dict[str, str]:
         if (held.get("source_sha256") or "") != by_sha[gid]:
             clash.append(f"  {new} is already {held.get('company')!r}")
     if clash:
-        raise SystemExit(f"renumbering {run_dir.name} from golden_{first:03d} would land on "
-                         f"ids that hold other postings:\n" + "\n".join(clash) +
-                         f"\n\nThe highest id in use is golden_{top:03d}; renumber from "
-                         f"golden_{top + 1:03d} instead.")
+        raise SystemExit(
+            f"renumbering {run_dir.name} from golden_{first:03d} would land on "
+            f"ids that hold other postings:\n"
+            + "\n".join(clash)
+            + f"\n\nThe highest id in use is golden_{top:03d}; renumber from "
+            f"golden_{top + 1:03d} instead."
+        )
     return plan
 
 
@@ -2692,111 +3218,205 @@ def cmd_renumber(args):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    lab = sub.add_parser("label", help="pick, label with A and B, check, merge, write the review queue")
+    lab = sub.add_parser(
+        "label", help="pick, label with A and B, check, merge, write the review queue"
+    )
     lab.add_argument("--count", type=int, default=24, help="postings to label (default 24)")
-    lab.add_argument("--seed", type=int, default=SEED, help="seeds the picks and the spot-check sample")
-    lab.add_argument("--remote-eu", type=int, default=2,
-                     help="at least N 'Remote (EU)' postings; their extraction is unmeasured (default 2)")
-    lab.add_argument("--german", type=int, default=6, help="at least N German-language postings (default 6)")
-    lab.add_argument("--city", default=None, metavar="CITY",
-                     help="pick only postings in this city (a city launch checks that city alone)")
-    lab.add_argument("--family", default=None, metavar="TRACK",
-                     help="pick only postings in this career track, e.g. forward-deployed-engineer"
-                          " (a track launch checks that track alone)")
-    lab.add_argument("--source", type=kv, action="append", default=[], metavar="NAME=N",
-                     help="at least N postings from that feed, repeatable")
-    lab.add_argument("--seniority", type=kv, action="append", default=[], metavar="LEVEL=N",
-                     help="at least N at that stored level (junior/mid/senior/none), repeatable")
+    lab.add_argument(
+        "--seed", type=int, default=SEED, help="seeds the picks and the spot-check sample"
+    )
+    lab.add_argument(
+        "--remote-eu",
+        type=int,
+        default=2,
+        help="at least N 'Remote (EU)' postings; their extraction is unmeasured (default 2)",
+    )
+    lab.add_argument(
+        "--german", type=int, default=6, help="at least N German-language postings (default 6)"
+    )
+    lab.add_argument(
+        "--city",
+        default=None,
+        metavar="CITY",
+        help="pick only postings in this city (a city launch checks that city alone)",
+    )
+    lab.add_argument(
+        "--family",
+        default=None,
+        metavar="TRACK",
+        help="pick only postings in this career track, e.g. forward-deployed-engineer"
+        " (a track launch checks that track alone)",
+    )
+    lab.add_argument(
+        "--source",
+        type=kv,
+        action="append",
+        default=[],
+        metavar="NAME=N",
+        help="at least N postings from that feed, repeatable",
+    )
+    lab.add_argument(
+        "--seniority",
+        type=kv,
+        action="append",
+        default=[],
+        metavar="LEVEL=N",
+        help="at least N at that stored level (junior/mid/senior/none), repeatable",
+    )
     lab.add_argument("--provider-a", default="anthropic", choices=sorted(PROVIDERS))
-    lab.add_argument("--model-a", default=DEFAULT_MODEL_A, help=f"labeler A (default {DEFAULT_MODEL_A})")
+    lab.add_argument(
+        "--model-a", default=DEFAULT_MODEL_A, help=f"labeler A (default {DEFAULT_MODEL_A})"
+    )
     lab.add_argument("--provider-b", default="openai", choices=sorted(PROVIDERS))
-    lab.add_argument("--model-b", default=DEFAULT_MODEL_B, help=f"labeler B (default {DEFAULT_MODEL_B})")
-    lab.add_argument("--spot-check", type=int, default=SPOT_CHECK_N,
-                     help=f"accepted labels to sample for review (default {SPOT_CHECK_N})")
+    lab.add_argument(
+        "--model-b", default=DEFAULT_MODEL_B, help=f"labeler B (default {DEFAULT_MODEL_B})"
+    )
+    lab.add_argument(
+        "--spot-check",
+        type=int,
+        default=SPOT_CHECK_N,
+        help=f"accepted labels to sample for review (default {SPOT_CHECK_N})",
+    )
     lab.add_argument("--run", help="re-merge an existing run from its cached labeler outputs")
-    lab.add_argument("--force", action="store_true",
-                     help="with --run: rewrite review_queue.md even though it holds decisions")
+    lab.add_argument(
+        "--force",
+        action="store_true",
+        help="with --run: rewrite review_queue.md even though it holds decisions",
+    )
     lab.add_argument("--dry-run", action="store_true", help="list the picks and stop")
     lab.set_defaults(fn=cmd_label)
 
-    app = sub.add_parser("apply", help="apply the decisions in review_queue.md and write the Goldens")
+    app = sub.add_parser(
+        "apply", help="apply the decisions in review_queue.md and write the Goldens"
+    )
     app.add_argument("--run", required=True)
-    app.add_argument("--split", default="heldout", choices=SPLITS,
-                     help="which eval split these Goldens join (default heldout; `dev` grows the set the gate tunes against, HIR-164)")
-    app.add_argument("--only", nargs="+", metavar="GOLDEN_ID",
-                     help="write only these Goldens and leave the rest of the batch as it is on "
-                          "disk; a Golden named here is written even if it was changed since "
-                          "this run last wrote it (HIR-376)")
+    app.add_argument(
+        "--split",
+        default="heldout",
+        choices=SPLITS,
+        help="which eval split these Goldens join (default heldout; `dev` grows the set the gate tunes against, HIR-164)",
+    )
+    app.add_argument(
+        "--only",
+        nargs="+",
+        metavar="GOLDEN_ID",
+        help="write only these Goldens and leave the rest of the batch as it is on "
+        "disk; a Golden named here is written even if it was changed since "
+        "this run last wrote it (HIR-376)",
+    )
     app.add_argument("--dry-run", action="store_true")
     app.set_defaults(fn=cmd_apply)
 
     ren = sub.add_parser("renumber", help="move a run's postings onto free Golden ids before apply")
     ren.add_argument("--run", required=True)
-    ren.add_argument("--start", type=int, default=None, metavar="N",
-                     help="number from golden_N (default: the first id no Golden and no "
-                          "excluded entry holds)")
+    ren.add_argument(
+        "--start",
+        type=int,
+        default=None,
+        metavar="N",
+        help="number from golden_N (default: the first id no Golden and no excluded entry holds)",
+    )
     ren.add_argument("--dry-run", action="store_true", help="print the moves and stop")
     ren.set_defaults(fn=cmd_renumber)
 
-    jud = sub.add_parser("judge", help="a third model rules on the undecided items that carry a proposal")
+    jud = sub.add_parser(
+        "judge", help="a third model rules on the undecided items that carry a proposal"
+    )
     jud.add_argument("--run", required=True)
     jud.add_argument("--provider", default="google", choices=sorted(PROVIDERS))
-    jud.add_argument("--model", default=DEFAULT_MODEL_C, help=f"the judge (default {DEFAULT_MODEL_C})")
+    jud.add_argument(
+        "--model", default=DEFAULT_MODEL_C, help=f"the judge (default {DEFAULT_MODEL_C})"
+    )
     jud.add_argument("--items", type=item_range, help="only these item numbers, e.g. 30-121")
-    jud.add_argument("--key", action="append", metavar="ATTR",
-                     help="only this attribute's items, its agreed spot-check items included "
-                          "(e.g. degree, re-read under a changed rule), or alternative_group "
-                          "for each posting's groups")
+    jud.add_argument(
+        "--key",
+        action="append",
+        metavar="ATTR",
+        help="only this attribute's items, its agreed spot-check items included "
+        "(e.g. degree, re-read under a changed rule), or alternative_group "
+        "for each posting's groups",
+    )
     jud.add_argument("--dry-run", action="store_true", help="list what would be judged and stop")
     jud.set_defaults(fn=cmd_judge)
 
-    pro = sub.add_parser("propose", help="a model with no stake writes the PROPOSED lines the judge rules on")
+    pro = sub.add_parser(
+        "propose", help="a model with no stake writes the PROPOSED lines the judge rules on"
+    )
     pro.add_argument("--run", required=True)
     pro.add_argument("--provider", default="anthropic", choices=sorted(PROVIDERS))
-    pro.add_argument("--model", default=DEFAULT_PROPOSER,
-                     help=f"the proposer (default {DEFAULT_PROPOSER})")
+    pro.add_argument(
+        "--model", default=DEFAULT_PROPOSER, help=f"the proposer (default {DEFAULT_PROPOSER})"
+    )
     pro.add_argument("--items", type=item_range, help="only these item numbers, e.g. 30-121")
-    pro.add_argument("--skip-key", action="append", metavar="ATTR",
-                     help="leave this attribute's items for a person, repeatable (e.g. degree)")
-    pro.add_argument("--key", action="append", metavar="ATTR",
-                     help="only this attribute's items, its agreed spot-check items included "
-                          "(e.g. degree, re-read under a changed rule), or alternative_group "
-                          "for each posting's groups")
+    pro.add_argument(
+        "--skip-key",
+        action="append",
+        metavar="ATTR",
+        help="leave this attribute's items for a person, repeatable (e.g. degree)",
+    )
+    pro.add_argument(
+        "--key",
+        action="append",
+        metavar="ATTR",
+        help="only this attribute's items, its agreed spot-check items included "
+        "(e.g. degree, re-read under a changed rule), or alternative_group "
+        "for each posting's groups",
+    )
     pro.add_argument("--dry-run", action="store_true", help="list what would be proposed and stop")
     pro.set_defaults(fn=cmd_propose)
 
     thi = sub.add_parser("third", help="a blind third labeler over the agreed spot-check labels")
     thi.add_argument("--run", required=True)
     thi.add_argument("--provider", default="google", choices=sorted(PROVIDERS))
-    thi.add_argument("--model", default=DEFAULT_MODEL_C,
-                     help=f"the third labeler (default {DEFAULT_MODEL_C})")
+    thi.add_argument(
+        "--model", default=DEFAULT_MODEL_C, help=f"the third labeler (default {DEFAULT_MODEL_C})"
+    )
     thi.add_argument("--items", type=item_range, help="only these item numbers")
-    thi.add_argument("--skip-key", action="append", metavar="ATTR",
-                     help="leave this attribute's items for a person, repeatable (e.g. degree)")
-    thi.add_argument("--no-record", action="store_true",
-                     help="report the comparison without writing `ok` on three-way agreement")
+    thi.add_argument(
+        "--skip-key",
+        action="append",
+        metavar="ATTR",
+        help="leave this attribute's items for a person, repeatable (e.g. degree)",
+    )
+    thi.add_argument(
+        "--no-record",
+        action="store_true",
+        help="report the comparison without writing `ok` on three-way agreement",
+    )
     thi.add_argument("--dry-run", action="store_true", help="list what would be labeled and stop")
     thi.set_defaults(fn=cmd_third)
 
-    smp = sub.add_parser("sample", help="draw the human spot-check from the three-way-agreed labels")
+    smp = sub.add_parser(
+        "sample", help="draw the human spot-check from the three-way-agreed labels"
+    )
     smp.add_argument("--run", required=True)
     smp.add_argument("--n", type=int, default=15, help="labels for a person to check (default 15)")
     smp.add_argument("--seed", type=int, default=SEED, help=f"seeds the sample (default {SEED})")
-    smp.add_argument("--answered-by", default="human", metavar="WHO",
-                     help="who answers it: `human` (the default, and the point of drawing one) "
-                          "or a model id, which keeps what it confirms out of `*_reviewed`")
+    smp.add_argument(
+        "--answered-by",
+        default="human",
+        metavar="WHO",
+        help="who answers it: `human` (the default, and the point of drawing one) "
+        "or a model id, which keeps what it confirms out of `*_reviewed`",
+    )
     smp.add_argument("--force", action="store_true", help="draw a new sample over an existing one")
     smp.add_argument("--dry-run", action="store_true", help="print the sample without recording it")
     smp.set_defaults(fn=cmd_sample)
 
     rec = sub.add_parser("recheck", help="queue the agreed labels a changed rule could move")
     rec.add_argument("--run", required=True)
-    rec.add_argument("--key", default="degree", choices=("degree", "alternative_group"),
-                     help="degree: queue agreed degrees the lowest-level rule could move; "
-                          "alternative_group: queue each posting's \"any one of\" groups")
+    rec.add_argument(
+        "--key",
+        default="degree",
+        choices=("degree", "alternative_group"),
+        help="degree: queue agreed degrees the lowest-level rule could move; "
+        'alternative_group: queue each posting\'s "any one of" groups',
+    )
     rec.add_argument("--dry-run", action="store_true", help="list what would be added and stop")
     rec.set_defaults(fn=cmd_recheck)
 

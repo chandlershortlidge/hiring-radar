@@ -10,39 +10,82 @@ from app import db, employer, ingest
 from app.sources import Posting
 
 
-@pytest.mark.parametrize("company, text, url, want", [
-    # Recruiters and reposting sites: the employer is read off the posting.
-    ("Loomans & Matz AG", "On behalf of KPMG we are looking for an AI Engineer.", None, "KPMG"),
-    ("Primetime", "Melotech is a music-tech company. Join Melotech!", None, "Melotech"),
-    ("Latent Roles", "Join Melotech as a Machine Learning Engineer.", None, "Melotech"),
-    ("Primetime", "Our client, Machine Learning Reply is hiring.", None, "Machine Learning Reply"),
-    ("SportsTechJobs", "About Sport Alliance\nSport Alliance is a software company.", None, "Sport Alliance"),
-    ("Talantir", "Talantir is a platform. Market Muse is hiring a data scientist.", None, "Market Muse"),
-    ("SportsTechJobs", "Flo Health is looking for a Senior ML Engineer.", None, "Flo Health"),
-    ("The Briefed", "About OpenAI\nOpenAI is an AI research and deployment company.", None, "OpenAI"),
-    ("Abundant Code", "Today Capgemini is seeking a Data Scientist.", None, "Capgemini"),
-    ("Tradermath", "Come shape the future of IMC's technology.", None, "IMC"),
-    # The link's site, spelled out in the text, wins over everything else.
-    ("wehrtyou", "Hudson River Trading (HRT) brings a scientific approach. Join our team.",
-     "https://www.hudsonrivertrading.com/careers/job/?gh_jid=1", "Hudson River Trading"),
-])
+@pytest.mark.parametrize(
+    "company, text, url, want",
+    [
+        # Recruiters and reposting sites: the employer is read off the posting.
+        ("Loomans & Matz AG", "On behalf of KPMG we are looking for an AI Engineer.", None, "KPMG"),
+        ("Primetime", "Melotech is a music-tech company. Join Melotech!", None, "Melotech"),
+        ("Latent Roles", "Join Melotech as a Machine Learning Engineer.", None, "Melotech"),
+        (
+            "Primetime",
+            "Our client, Machine Learning Reply is hiring.",
+            None,
+            "Machine Learning Reply",
+        ),
+        (
+            "SportsTechJobs",
+            "About Sport Alliance\nSport Alliance is a software company.",
+            None,
+            "Sport Alliance",
+        ),
+        (
+            "Talantir",
+            "Talantir is a platform. Market Muse is hiring a data scientist.",
+            None,
+            "Market Muse",
+        ),
+        ("SportsTechJobs", "Flo Health is looking for a Senior ML Engineer.", None, "Flo Health"),
+        (
+            "The Briefed",
+            "About OpenAI\nOpenAI is an AI research and deployment company.",
+            None,
+            "OpenAI",
+        ),
+        ("Abundant Code", "Today Capgemini is seeking a Data Scientist.", None, "Capgemini"),
+        ("Tradermath", "Come shape the future of IMC's technology.", None, "IMC"),
+        # The link's site, spelled out in the text, wins over everything else.
+        (
+            "wehrtyou",
+            "Hudson River Trading (HRT) brings a scientific approach. Join our team.",
+            "https://www.hudsonrivertrading.com/careers/job/?gh_jid=1",
+            "Hudson River Trading",
+        ),
+    ],
+)
 def test_a_reposter_is_replaced_by_the_employer_its_posting_names(company, text, url, want):
     assert employer.employer_of(company, text, url) == want
 
 
 def test_a_reposter_whose_posting_names_no_employer_is_marked_via():
     # A staffing firm with an unnamed client is not shown as the employer (HIR-590).
-    assert employer.employer_of("Primetime", "We are hiring for a fast-growing scale-up.") == "via Primetime"
+    assert (
+        employer.employer_of("Primetime", "We are hiring for a fast-growing scale-up.")
+        == "via Primetime"
+    )
 
 
-@pytest.mark.parametrize("company", [
-    "Jobot", "Turing", "Tenth Revolution Group", "Hawksworth", "Digital Waffle", "Care IT Services",
-])
+@pytest.mark.parametrize(
+    "company",
+    [
+        "Jobot",
+        "Turing",
+        "Tenth Revolution Group",
+        "Hawksworth",
+        "Digital Waffle",
+        "Care IT Services",
+    ],
+)
 def test_the_recruiters_of_the_2026_12_03_audit_are_never_shown_as_the_employer(company):
     # HIR-590: jobs 3025, 3013, 3086, 3088, 2991, 3005.
     assert employer.is_reposter(company)
-    assert employer.employer_of(company, "Our client, Helsing is hiring an ML Engineer.") == "Helsing"
-    assert employer.employer_of(company, "Für unseren Kunden suchen wir einen ML Engineer.") == f"via {company}"
+    assert (
+        employer.employer_of(company, "Our client, Helsing is hiring an ML Engineer.") == "Helsing"
+    )
+    assert (
+        employer.employer_of(company, "Für unseren Kunden suchen wir einen ML Engineer.")
+        == f"via {company}"
+    )
 
 
 def test_a_via_mark_is_read_again_as_the_reposter():
@@ -50,7 +93,11 @@ def test_a_via_mark_is_read_again_as_the_reposter():
     # second run over a job left marked changes nothing.
     assert employer.employer_of("via Jobot", "On behalf of KPMG we are hiring.") == "KPMG"
     assert employer.employer_of("via Jobot", "We are hiring.") == "via Jobot"
-    assert employer.is_via("via Jobot") and not employer.is_via("Via Rail") and not employer.is_via("Jobot")
+    assert (
+        employer.is_via("via Jobot")
+        and not employer.is_via("Via Rail")
+        and not employer.is_via("Jobot")
+    )
 
 
 def test_a_real_employer_is_never_read_off_its_own_text():
@@ -62,91 +109,160 @@ def test_the_employer_found_is_never_another_reposter():
     assert employer.employer_of("Primetime", "Join SportsTechJobs today.") == "via Primetime"
 
 
-@pytest.mark.parametrize("company, text, want", [
-    ("Vinteden", "Vinted is Europe's largest online C2C marketplace.", "Vinted"),
-    ("Coreweaveu", "CoreWeave, the AI hyperscaler, is growing.", "CoreWeave"),
-    ("Tomtom", "At TomTom, you'll build maps.", "TomTom"),
-    ("gitlab", "GitLab is the most comprehensive DevSecOps platform.", "GitLab"),
-    ("scaleai", "Scale AI is accelerating AI.", "Scale AI"),
-    ("samsungsemiconductor", "Samsung Semiconductor is hiring.", "Samsung Semiconductor"),
-    ("zscaler", "No mention of the name here.", "zscaler"),     # nothing to spell it from
-    ("Delta", "DELTA DELTA DELTA", "Delta"),                     # a shouted heading is not a spelling
-])
+@pytest.mark.parametrize(
+    "company, text, want",
+    [
+        ("Vinteden", "Vinted is Europe's largest online C2C marketplace.", "Vinted"),
+        ("Coreweaveu", "CoreWeave, the AI hyperscaler, is growing.", "CoreWeave"),
+        ("Tomtom", "At TomTom, you'll build maps.", "TomTom"),
+        ("gitlab", "GitLab is the most comprehensive DevSecOps platform.", "GitLab"),
+        ("scaleai", "Scale AI is accelerating AI.", "Scale AI"),
+        ("samsungsemiconductor", "Samsung Semiconductor is hiring.", "Samsung Semiconductor"),
+        ("zscaler", "No mention of the name here.", "zscaler"),  # nothing to spell it from
+        ("Delta", "DELTA DELTA DELTA", "Delta"),  # a shouted heading is not a spelling
+    ],
+)
 def test_a_slug_takes_the_spelling_the_posting_uses(company, text, want):
     assert employer.employer_of(company, text) == want
 
 
-@pytest.mark.parametrize("company, want", [
-    # HIR-590: Ashby and Greenhouse board slugs, and second names, beside the display name.
-    ("archer56", "Archer"), ("Archer", "Archer"),
-    ("axon", "Axon"), ("Axon", "Axon"),
-    ("flagshippioneeringinc", "Flagship Pioneering"),
-    ("OpenAI, Inc.", "OpenAI"), ("OpenAI", "OpenAI"),
-    ("DoorDash High Volume", "DoorDash"), ("DoorDash", "DoorDash"),
-])
+@pytest.mark.parametrize(
+    "company, want",
+    [
+        # HIR-590: Ashby and Greenhouse board slugs, and second names, beside the display name.
+        ("archer56", "Archer"),
+        ("Archer", "Archer"),
+        ("axon", "Axon"),
+        ("Axon", "Axon"),
+        ("flagshippioneeringinc", "Flagship Pioneering"),
+        ("OpenAI, Inc.", "OpenAI"),
+        ("OpenAI", "OpenAI"),
+        ("DoorDash High Volume", "DoorDash"),
+        ("DoorDash", "DoorDash"),
+    ],
+)
 def test_one_employer_has_one_spelling_whatever_the_posting_says(company, want):
-    assert employer.employer_of(company, "FL121 is a new company from Flagship. No other names.") == want
+    assert (
+        employer.employer_of(company, "FL121 is a new company from Flagship. No other names.")
+        == want
+    )
 
 
-@pytest.mark.parametrize("company, want", [
-    ("020 Cisco Systems, Inc.", "Cisco Systems, Inc."),
-    ("810 Visa Inc.", "Visa Inc."),
-    ("Deliveroo ", "Deliveroo"),
-    ("  Acme   Robotics ", "Acme Robotics"),
-    ("SAP Careers", "SAP"),
-    ("Ernst & Young", "EY"),
-    ("Ernst and Young GmbH", "EY"),
-    ("AWS EMEA SARL", "Amazon Web Services"),
-    ("AWS", "Amazon Web Services"),
-    ("3M", "3M"),                       # a number that is the name stays
-    ("1&1 Versatel", "1&1 Versatel"),
-    (None, None),
-])
+@pytest.mark.parametrize(
+    "company, want",
+    [
+        ("020 Cisco Systems, Inc.", "Cisco Systems, Inc."),
+        ("810 Visa Inc.", "Visa Inc."),
+        ("Deliveroo ", "Deliveroo"),
+        ("  Acme   Robotics ", "Acme Robotics"),
+        ("SAP Careers", "SAP"),
+        ("Ernst & Young", "EY"),
+        ("Ernst and Young GmbH", "EY"),
+        ("AWS EMEA SARL", "Amazon Web Services"),
+        ("AWS", "Amazon Web Services"),
+        ("3M", "3M"),  # a number that is the name stays
+        ("1&1 Versatel", "1&1 Versatel"),
+        (None, None),
+    ],
+)
 def test_names_are_tidied(company, want):
     assert employer.employer_of(company, "") == want
 
 
 def _posting(company: str, text: str, url: str = "https://example.com/jobs/1") -> Posting:
-    return Posting(source="url", source_job_id="", url=url, company=company,
-                   title="Machine Learning Engineer", location_raw="Berlin", description_text=text)
+    return Posting(
+        source="url",
+        source_job_id="",
+        url=url,
+        company=company,
+        title="Machine Learning Engineer",
+        location_raw="Berlin",
+        description_text=text,
+    )
 
 
 def test_ingest_stores_the_employer_and_dedups_on_it():
     conn = db.connect(":memory:")
     db.migrate(conn)
-    text = "Flo Health is looking for a Senior ML Engineer. " + " ".join(f"word{i}" for i in range(120))
+    text = "Flo Health is looking for a Senior ML Engineer. " + " ".join(
+        f"word{i}" for i in range(120)
+    )
     first = ingest.ingest_one(conn, _posting("SportsTechJobs", text))
-    assert conn.execute("SELECT company FROM job WHERE id=?", (first.job_id,)).fetchone()[0] == "Flo Health"
+    assert (
+        conn.execute("SELECT company FROM job WHERE id=?", (first.job_id,)).fetchone()[0]
+        == "Flo Health"
+    )
     # The same job straight from the employer merges into it instead of becoming a second row.
     second = ingest.ingest_one(conn, _posting("Flo Health", text, "https://flo.health/careers/1"))
     assert second.job_id == first.job_id
 
 
-@pytest.mark.parametrize("company, text, url, want", [
-    # HIR-623: the employer cleanup's dry run of 2026-12-04 would have stored these.
-    # A place is never the employer: 2079 and 2991 would have become "New York".
-    ("Digital Waffle", "New York is hiring like never before. Ship real features.", None,
-     "via Digital Waffle"),
-    # A skill is never the employer: 2697 "LLM", 2737 "LLMs", 271 "Kubernetes".
-    ("Energy Jobline ZR", "LLM is a must. Join Next.js experts.", None, "via Energy Jobline ZR"),
-    ("SportsTechJobs", "LLMs is a plus. Flo Health is looking for a Senior ML Engineer.", None, "Flo Health"),
-    ("Talantir", "Employment Type: Full-timeCompany: Market MuseAbout the CompanyMarket Muse is a "
-     "forward-thinking company. Familiarity with MLOps, Docker, Kubernetes is a plus.", None, "Market Muse"),
-    # A job board is never the employer: 1593 "Wehrtyou" would have become "Arbeitnow".
-    ("Wehrtyou", "Find jobs on Arbeitnow. Hudson River Trading (HRT) is seeking an AI Research "
-     "Engineer. HRT is proud of our diverse staff; HRT is an equal opportunity employer.",
-     "https://www.arbeitnow.co.uk/jobs/companies/wehrtyou/ai-research-engineer-london-56669",
-     "Hudson River Trading"),
-    # Page navigation glued in front by the scrape: 80 would have become "AboutContact".
-    ("All European Careers", "AboutContact\nAI Data Scientist in Berlin.", None, "via All European"),
-])
-def test_the_employer_reader_never_picks_a_place_a_skill_a_board_or_page_navigation(company, text, url, want):
+@pytest.mark.parametrize(
+    "company, text, url, want",
+    [
+        # HIR-623: the employer cleanup's dry run of 2026-12-04 would have stored these.
+        # A place is never the employer: 2079 and 2991 would have become "New York".
+        (
+            "Digital Waffle",
+            "New York is hiring like never before. Ship real features.",
+            None,
+            "via Digital Waffle",
+        ),
+        # A skill is never the employer: 2697 "LLM", 2737 "LLMs", 271 "Kubernetes".
+        (
+            "Energy Jobline ZR",
+            "LLM is a must. Join Next.js experts.",
+            None,
+            "via Energy Jobline ZR",
+        ),
+        (
+            "SportsTechJobs",
+            "LLMs is a plus. Flo Health is looking for a Senior ML Engineer.",
+            None,
+            "Flo Health",
+        ),
+        (
+            "Talantir",
+            "Employment Type: Full-timeCompany: Market MuseAbout the CompanyMarket Muse is a "
+            "forward-thinking company. Familiarity with MLOps, Docker, Kubernetes is a plus.",
+            None,
+            "Market Muse",
+        ),
+        # A job board is never the employer: 1593 "Wehrtyou" would have become "Arbeitnow".
+        (
+            "Wehrtyou",
+            "Find jobs on Arbeitnow. Hudson River Trading (HRT) is seeking an AI Research "
+            "Engineer. HRT is proud of our diverse staff; HRT is an equal opportunity employer.",
+            "https://www.arbeitnow.co.uk/jobs/companies/wehrtyou/ai-research-engineer-london-56669",
+            "Hudson River Trading",
+        ),
+        # Page navigation glued in front by the scrape: 80 would have become "AboutContact".
+        (
+            "All European Careers",
+            "AboutContact\nAI Data Scientist in Berlin.",
+            None,
+            "via All European",
+        ),
+    ],
+)
+def test_the_employer_reader_never_picks_a_place_a_skill_a_board_or_page_navigation(
+    company, text, url, want
+):
     assert employer.employer_of(company, text, url) == want
 
 
-@pytest.mark.parametrize("name", [
-    "Databricks", "Snowflake", "Weights & Biases", "Pinecone", "Qdrant", "Chroma", "Hugging Face",
-])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Databricks",
+        "Snowflake",
+        "Weights & Biases",
+        "Pinecone",
+        "Qdrant",
+        "Chroma",
+        "Hugging Face",
+    ],
+)
 def test_a_vendor_that_is_also_a_skill_can_still_be_the_employer(name):
     # These are on the skill list and are employers too (review of PR #399).
     assert employer.employer_of("The Briefed", f"{name} is hiring a Solutions Engineer.") == name
@@ -160,15 +276,30 @@ def test_gemini_and_remote_are_never_read_as_the_employer_of_a_repost():
 def test_one_feed_slug_gets_one_spelling():
     # HIR-623: "scaleai" became "Scale" on some jobs and "Scale AI" on others.
     assert employer.employer_of("scaleai", "Scale is the data engine for AI.") == "Scale AI"
-    assert employer.employer_of("scaleai", "Scale AI builds data for frontier models.") == "Scale AI"
+    assert (
+        employer.employer_of("scaleai", "Scale AI builds data for frontier models.") == "Scale AI"
+    )
 
 
 # --- "Confidential" is no employer (HIR-601) ----------------------------------------------
 
-@pytest.mark.parametrize("company", ["Confidential", "confidential", "CONFIDENTIAL", "Vertraulich",
-                                     "Undisclosed", "Confidential Company"])
+
+@pytest.mark.parametrize(
+    "company",
+    [
+        "Confidential",
+        "confidential",
+        "CONFIDENTIAL",
+        "Vertraulich",
+        "Undisclosed",
+        "Confidential Company",
+    ],
+)
 def test_3076_a_confidential_name_with_no_client_named_is_unnamed_client(company):
-    assert employer.employer_of(company, "Für unseren Kunden suchen wir einen KI-Entwickler.") == "Unnamed client"
+    assert (
+        employer.employer_of(company, "Für unseren Kunden suchen wir einen KI-Entwickler.")
+        == "Unnamed client"
+    )
 
 
 def test_2143_a_confidential_name_takes_the_employer_its_posting_names():
@@ -182,19 +313,43 @@ def test_an_unnamed_client_mark_is_read_again_so_a_later_run_can_still_find_the_
 
 
 def test_a_company_with_confidential_in_a_longer_name_is_left_alone():
-    assert employer.employer_of("Confidential Computing Consortium", "jd") == "Confidential Computing Consortium"
+    assert (
+        employer.employer_of("Confidential Computing Consortium", "jd")
+        == "Confidential Computing Consortium"
+    )
 
 
-@pytest.mark.parametrize("company", ["eFinancialCareers", "FDE Times", "Talent.com", "Jobster",
-                                     "ContentBuffer", "Sptix AI LLP",
-                                     "Venturefizz Product Management Community"])
+@pytest.mark.parametrize(
+    "company",
+    [
+        "eFinancialCareers",
+        "FDE Times",
+        "Talent.com",
+        "Jobster",
+        "ContentBuffer",
+        "Sptix AI LLP",
+        "Venturefizz Product Management Community",
+    ],
+)
 def test_the_boards_of_the_2026_12_04_audit_are_never_shown_as_the_employer(company):
     # HIR-600: 2263/1762/1607/1188, 1520/1495/1491, 2012, 2621, 1042, 1742, 1709.
     assert employer.employer_of(company, "We are hiring.") == f"via {company}"
 
 
-@pytest.mark.parametrize("name", ["CompanyCam", "ContactOut", "EmployerOne", "AboutYou", "Agno", "Make",
-                                  "AboutYou GmbH", "CompanyCam Inc", "FastCompany"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "CompanyCam",
+        "ContactOut",
+        "EmployerOne",
+        "AboutYou",
+        "Agno",
+        "Make",
+        "AboutYou GmbH",
+        "CompanyCam Inc",
+        "FastCompany",
+    ],
+)
 def test_real_names_that_start_like_page_navigation_or_a_skill_are_kept(name):
     # Second review of PR #399: only navigation glued in front of a longer name is dropped.
     assert employer.employer_of("Jobot", f"{name} is hiring a Machine Learning Engineer.") == name

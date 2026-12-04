@@ -42,7 +42,13 @@ def test_unknown_parent_and_cycles_are_rejected():
 
 
 def test_ancestors_are_transitive():
-    t = tax([s("vertex-ai", "Vertex AI", parents=["gcp"]), s("gcp", "GCP", parents=["cloud"]), s("cloud", "Cloud")])
+    t = tax(
+        [
+            s("vertex-ai", "Vertex AI", parents=["gcp"]),
+            s("gcp", "GCP", parents=["cloud"]),
+            s("cloud", "Cloud"),
+        ]
+    )
     assert t.ancestors("vertex-ai") == {"gcp", "cloud"}
     assert t.ancestors("cloud") == set()
 
@@ -76,6 +82,7 @@ def test_every_golden_has_a_valid_seniority_label():
 
 
 # --- HIR-72: taxonomy v5, the HIR-70 label gaps ---------------------------------------
+
 
 def test_ambiguous_bare_labels_still_resolve_to_nothing():
     # DECISIONS 2026-10-20 and 2026-11-01: "Triton" is ambiguous between NVIDIA's inference
@@ -115,10 +122,16 @@ def test_german_phrases_fold_onto_their_english_entry():
 def test_v5_entries_absorb_their_spelling_variants():
     t = Taxonomy.load()
     for label, expected in [
-        ("Spring", "spring-boot"), ("SpringBoot", "spring-boot"), ("Spring/SpringBoot", "spring-boot"),
-        ("distillation", "knowledge-distillation"), ("Model Distillation", "knowledge-distillation"),
-        ("model quantization", "quantization"), ("quantization-aware training", "quantization"),
-        ("CUDA", "cuda"), ("KServe", "kserve"), ("Speculative Decoding", "speculative-decoding"),
+        ("Spring", "spring-boot"),
+        ("SpringBoot", "spring-boot"),
+        ("Spring/SpringBoot", "spring-boot"),
+        ("distillation", "knowledge-distillation"),
+        ("Model Distillation", "knowledge-distillation"),
+        ("model quantization", "quantization"),
+        ("quantization-aware training", "quantization"),
+        ("CUDA", "cuda"),
+        ("KServe", "kserve"),
+        ("Speculative Decoding", "speculative-decoding"),
         ("NVIDIA Dynamo", "nvidia-dynamo"),
     ]:
         assert t.resolve(label) == expected, label
@@ -126,17 +139,22 @@ def test_v5_entries_absorb_their_spelling_variants():
 
 # --- HIR-97: taxonomy v6, the spellings the first real CV run missed -------------------
 
+
 def test_v6_cv_spellings_resolve():
     # Every phrase here is one the HIR-14 matcher met in a real CV and could not map
     # (DECISIONS 2026-11-01). The singular "LLM" is the load-bearing one: `llms` is the
     # most-asked-for skill, and the taxonomy had only the plural and "LLM APIs".
     t = Taxonomy.load()
     for label, expected in [
-        ("LLM", "llms"), ("llm", "llms"),
-        ("ChromaDB", "vector-databases"), ("Chroma", "vector-databases"),
+        ("LLM", "llms"),
+        ("llm", "llms"),
+        ("ChromaDB", "vector-databases"),
+        ("Chroma", "vector-databases"),
         ("Postgres", "postgresql"),
-        ("tool-call", "tool-calling"), ("tool calls", "tool-calling"),
-        ("spaCy", "nlp"), ("Named Entity Recognition", "nlp"),
+        ("tool-call", "tool-calling"),
+        ("tool calls", "tool-calling"),
+        ("spaCy", "nlp"),
+        ("Named Entity Recognition", "nlp"),
         ("OpenCV", "computer-vision"),
     ]:
         assert t.resolve(label) == expected, label
@@ -153,21 +171,33 @@ def test_v6_cv_spellings_clear_the_browser_matchers_minimum():
     # shorter than that would resolve server-side and still never tick a chip. "llm" is
     # exactly 3 and passes; this test fails if a future alias sneaks under the bar.
     t = Taxonomy.load()
-    for label in ("llm", "chroma", "chromadb", "postgres", "tool-call", "tool calls",
-                  "spacy", "named entity recognition", "opencv"):
+    for label in (
+        "llm",
+        "chroma",
+        "chromadb",
+        "postgres",
+        "tool-call",
+        "tool calls",
+        "spacy",
+        "named entity recognition",
+        "opencv",
+    ):
         assert len(label) >= 3, label
         assert t.resolve(label) is not None, label
 
 
 # --- HIR-101: taxonomy v7, the German and short-form spellings the Golden pass found ---
 
+
 def test_v7_german_spellings_resolve():
     # Every phrase here is one a Golden posting uses and the taxonomy spelled only in
     # English before v7 (DECISIONS 2026-11-01, HIR-101). Aliases, so no new chart row.
     t = Taxonomy.load()
     for label, expected in [
-        ("Vektordatenbanken", "vector-databases"), ("Vector DB", "vector-databases"),
-        ("Container", "containerization"), ("Containerisierung", "containerization"),
+        ("Vektordatenbanken", "vector-databases"),
+        ("Vector DB", "vector-databases"),
+        ("Container", "containerization"),
+        ("Containerisierung", "containerization"),
         ("Softwareentwicklung", "software-engineering"),
         ("Architekturdesign", "software-architecture"),
         ("Machine-Learning-Konzepte", "machine-learning"),
@@ -178,7 +208,8 @@ def test_v7_german_spellings_resolve():
         ("Versionierung", "model-versioning"),
         ("Versionskontrolle", "git"),
         ("Feinabstimmung", "fine-tuning"),
-        ("automatisierte Tests", "testing"), ("Testautomatisierung", "testing"),
+        ("automatisierte Tests", "testing"),
+        ("Testautomatisierung", "testing"),
         ("Netzwerke", "networking"),
         ("statistische Methoden", "statistics"),
         ("Orchestrierungs-Frameworks", "llm-orchestration"),
@@ -237,12 +268,32 @@ def test_v7_aliases_clear_the_browser_matchers_minimum_except_s3():
     # job posting's stack list and is silently ignored in a CV, where "S3" is as likely a
     # model number. DECISIONS 2026-11-01 records the exception.
     t = Taxonomy.load()
-    v7 = ["vektordatenbanken", "vector db", "container", "containerisierung",
-          "softwareentwicklung", "architekturdesign", "machine-learning-konzepte",
-          "verteilte systeme", "datenpipelines", "datenmodelle", "evaluierung",
-          "versionierung", "versionskontrolle", "feinabstimmung", "automatisierte tests",
-          "testautomatisierung", "netzwerke", "statistische methoden",
-          "orchestrierungs-frameworks", "spark", "huggingface", "nodejs", "bedrock", "s3"]
+    v7 = [
+        "vektordatenbanken",
+        "vector db",
+        "container",
+        "containerisierung",
+        "softwareentwicklung",
+        "architekturdesign",
+        "machine-learning-konzepte",
+        "verteilte systeme",
+        "datenpipelines",
+        "datenmodelle",
+        "evaluierung",
+        "versionierung",
+        "versionskontrolle",
+        "feinabstimmung",
+        "automatisierte tests",
+        "testautomatisierung",
+        "netzwerke",
+        "statistische methoden",
+        "orchestrierungs-frameworks",
+        "spark",
+        "huggingface",
+        "nodejs",
+        "bedrock",
+        "s3",
+    ]
     for label in v7:
         assert t.resolve(label) is not None, label
         if label == "s3":
@@ -253,16 +304,23 @@ def test_v7_aliases_clear_the_browser_matchers_minimum_except_s3():
 
 # --- HIR-128: taxonomy v8, the seven that cleared 3 jobs in the SF queue ---------------
 
+
 def test_v8_entries_resolve_with_their_spellings():
     # DECISIONS 2026-11-03. Each of these cleared the 2026-10-20 bar of 3 jobs counting
     # only jobs at the current extractor stamp; the aliases are spellings the SF postings
     # used. `temporal` is the durable-execution engine, capitalised in all three postings.
     t = Taxonomy.load()
     for label, expected in [
-        ("Ansible", "ansible"), ("NCCL", "nccl"), ("nccl", "nccl"),
-        ("Bash", "bash"), ("bash scripting", "bash"),
-        ("Redis", "redis"), ("Temporal", "temporal"), ("temporal.io", "temporal"),
-        ("SageMaker", "sagemaker"), ("aws sagemaker", "sagemaker"),
+        ("Ansible", "ansible"),
+        ("NCCL", "nccl"),
+        ("nccl", "nccl"),
+        ("Bash", "bash"),
+        ("bash scripting", "bash"),
+        ("Redis", "redis"),
+        ("Temporal", "temporal"),
+        ("temporal.io", "temporal"),
+        ("SageMaker", "sagemaker"),
+        ("aws sagemaker", "sagemaker"),
         ("amazon sagemaker", "sagemaker"),
     ]:
         assert t.resolve(label) == expected, label
@@ -281,19 +339,40 @@ def test_v11_adds_the_queue_batch_after_the_german_launch():
     # The 27 suggestions at 3+ distinct postings on 11 Nov. DECISIONS 2026-11-11 (HIR-219).
     t = Taxonomy.load()
     for label, expected in [
-        ("Angular", "angular"), ("Ruby on Rails", "ruby-on-rails"), ("Ruby", "ruby"),
-        ("Azure AI Foundry", "azure-ai-foundry"), ("Azure AI Studio", "azure-ai-foundry"),
-        ("Jenkins", "jenkins"), ("SLURM", "slurm"), ("Azure Key Vault", "azure-key-vault"),
-        ("Microsoft Entra ID", "microsoft-entra-id"), ("Entra ID", "microsoft-entra-id"),
-        ("Azure AD", "microsoft-entra-id"), ("MongoDB", "mongodb"), (".NET", "dotnet"),
-        ("Microsoft Fabric", "microsoft-fabric"), ("Nest.js", "nestjs"), ("NestJS", "nestjs"),
-        ("Azure DevOps", "azure-devops"), ("Playwright", "playwright"), ("PowerBI", "power-bi"),
-        ("FSDP", "fsdp"), ("PydanticAI", "pydanticai"), ("OpenShift", "openshift"),
-        ("Azure AI Search", "azure-ai-search"), ("Transformers", "transformers"),
-        ("Megatron", "megatron-lm"), ("Megatron-LM", "megatron-lm"), ("Hadoop", "hadoop"),
-        ("Semantic Kernel", "semantic-kernel"), ("OAuth 2.0", "oauth"), ("OAuth/OIDC", "oauth"),
-        ("Bazel", "bazel"), ("Secrets Management", "secrets-management"),
-        ("ArgoCD", "argocd"), ("Argo CD", "argocd"),
+        ("Angular", "angular"),
+        ("Ruby on Rails", "ruby-on-rails"),
+        ("Ruby", "ruby"),
+        ("Azure AI Foundry", "azure-ai-foundry"),
+        ("Azure AI Studio", "azure-ai-foundry"),
+        ("Jenkins", "jenkins"),
+        ("SLURM", "slurm"),
+        ("Azure Key Vault", "azure-key-vault"),
+        ("Microsoft Entra ID", "microsoft-entra-id"),
+        ("Entra ID", "microsoft-entra-id"),
+        ("Azure AD", "microsoft-entra-id"),
+        ("MongoDB", "mongodb"),
+        (".NET", "dotnet"),
+        ("Microsoft Fabric", "microsoft-fabric"),
+        ("Nest.js", "nestjs"),
+        ("NestJS", "nestjs"),
+        ("Azure DevOps", "azure-devops"),
+        ("Playwright", "playwright"),
+        ("PowerBI", "power-bi"),
+        ("FSDP", "fsdp"),
+        ("PydanticAI", "pydanticai"),
+        ("OpenShift", "openshift"),
+        ("Azure AI Search", "azure-ai-search"),
+        ("Transformers", "transformers"),
+        ("Megatron", "megatron-lm"),
+        ("Megatron-LM", "megatron-lm"),
+        ("Hadoop", "hadoop"),
+        ("Semantic Kernel", "semantic-kernel"),
+        ("OAuth 2.0", "oauth"),
+        ("OAuth/OIDC", "oauth"),
+        ("Bazel", "bazel"),
+        ("Secrets Management", "secrets-management"),
+        ("ArgoCD", "argocd"),
+        ("Argo CD", "argocd"),
     ]:
         assert t.resolve(label) == expected, label
     # Entra ID is its own entry under Active Directory, not a spelling of it.
@@ -339,6 +418,7 @@ def test_v8_parents_follow_the_existing_precedents():
 
 # --- HIR-177: taxonomy v9, the "test" word boundary ---
 
+
 def test_v9_testing_is_displayed_as_software_testing_but_keeps_its_id():
     # The chart reads "Software Testing"; the id stays `testing` because 72 stored postings
     # and the Golden set point at it, and an id is never renamed once rows reference it
@@ -363,14 +443,21 @@ def test_v9_the_test_sharing_phrases_land_on_their_own_skills():
     # taxonomy/README.md, "Skill boundaries". DECISIONS 2026-11-05, HIR-177.
     t = Taxonomy.load()
     for label, expected in [
-        ("A/B test", "a-b-testing"), ("A/B testing", "a-b-testing"),
-        ("split test", "a-b-testing"), ("split testing", "a-b-testing"),
-        ("statistical testing", "statistics"), ("hypothesis testing", "statistics"),
+        ("A/B test", "a-b-testing"),
+        ("A/B testing", "a-b-testing"),
+        ("split test", "a-b-testing"),
+        ("split testing", "a-b-testing"),
+        ("statistical testing", "statistics"),
+        ("hypothesis testing", "statistics"),
         ("significance testing", "statistics"),
-        ("model evaluation", "evaluation"), ("llm evaluation", "evaluation"),
-        ("evaluation frameworks", "evaluation"), ("Evaluierung", "evaluation"),
-        ("automated testing", "testing"), ("integration testing", "testing"),
-        ("test automation", "testing"), ("automatisierte Tests", "testing"),
+        ("model evaluation", "evaluation"),
+        ("llm evaluation", "evaluation"),
+        ("evaluation frameworks", "evaluation"),
+        ("Evaluierung", "evaluation"),
+        ("automated testing", "testing"),
+        ("integration testing", "testing"),
+        ("test automation", "testing"),
+        ("automatisierte Tests", "testing"),
         ("Testautomatisierung", "testing"),
     ]:
         assert t.resolve(label) == expected, label
@@ -391,6 +478,7 @@ def test_v9_the_boundary_is_written_down_where_a_labeller_reaches_it():
 
 
 # --- HIR-181: taxonomy v10, the AI-assisted-coding skill in the market's own words ---
+
 
 def test_v10_ai_coding_tools_is_the_display_name_and_the_id_is_unchanged():
     # The chart reads "AI Coding Tools" — one posting uses exactly that phrase and four
@@ -417,14 +505,28 @@ def test_v10_the_market_spellings_resolve():
     # the 61 distinct quotes behind its 70 jobs — not guessed. DECISIONS 2026-11-05.
     t = Taxonomy.load()
     for label in (
-        "AI Coding Tools", "AI coding tools", "AI coding assistants", "AI coding agents",
-        "coding agents", "coding agent", "Agentic Coding", "agentic coding tools",
-        "AI-assisted coding", "coding copilots", "AI-assisted development tools",
-        "AI-assisted developer tooling", "AI-powered development tools",
-        "AI-powered developer tools", "AI dev tools", "GenAI coding tools",
+        "AI Coding Tools",
+        "AI coding tools",
+        "AI coding assistants",
+        "AI coding agents",
+        "coding agents",
+        "coding agent",
+        "Agentic Coding",
+        "agentic coding tools",
+        "AI-assisted coding",
+        "coding copilots",
+        "AI-assisted development tools",
+        "AI-assisted developer tooling",
+        "AI-powered development tools",
+        "AI-powered developer tools",
+        "AI dev tools",
+        "GenAI coding tools",
         # the German postings
-        "KI-Coding-Agenten", "AI-Coding-Copiloten", "KI-gestützte Tools",
-        "KI-Entwicklungstools", "Coding-Agenten",
+        "KI-Coding-Agenten",
+        "AI-Coding-Copiloten",
+        "KI-gestützte Tools",
+        "KI-Entwicklungstools",
+        "Coding-Agenten",
     ):
         assert t.resolve(label) == "ai-developer-tooling", label
 
@@ -496,8 +598,11 @@ def test_hir386_the_old_display_name_still_resolves():
     # Same reason as the v9 and v10 renames above: without it the old name would go down
     # the model's "new skill" path instead of counting, and a CV saying it would not match.
     t = Taxonomy.load()
-    for label in ("Structured data extraction", "structured data extraction",
-                  "Document processing & extraction"):
+    for label in (
+        "Structured data extraction",
+        "structured data extraction",
+        "Document processing & extraction",
+    ):
         assert t.resolve(label) == "structured-data-extraction", label
 
 
@@ -518,8 +623,13 @@ def test_hir392_agent_harnesses_is_a_skill_under_agents():
     s = t.skills["agent-harnesses"]
     assert s.display == "Agent harnesses"
     assert s.parents == ("agents",)
-    for label in ("Agent harnesses", "agent harness", "agent harnesses",
-                  "agentic harness", "Agentic harnesses"):
+    for label in (
+        "Agent harnesses",
+        "agent harness",
+        "agent harnesses",
+        "agentic harness",
+        "Agentic harnesses",
+    ):
         assert t.resolve(label) == "agent-harnesses", label
 
 
@@ -537,6 +647,7 @@ def test_hir386_genai_does_not_swallow_genai_coding_tools():
     # The longer spelling still lands on AI Coding Tools, both when a label is resolved and
     # when a posting's text is searched for the new spellings.
     from app.targeted_reread import names_pattern
+
     t = Taxonomy.load()
     assert t.resolve("GenAI coding tools") == "ai-developer-tooling"
     assert t.resolve("GenAI") == "llms"
@@ -561,10 +672,12 @@ def test_no_skill_id_has_disappeared_from_the_taxonomy():
     current = set(Taxonomy.load().skills)
     gone = sorted(known - current)
     assert not gone, (
-        "skill id(s) removed or renamed: " + ", ".join(gone)
+        "skill id(s) removed or renamed: "
+        + ", ".join(gone)
         + ". Every job that mentions one loses that skill from the chart, with no error"
-          " anywhere, and the stored rows still point at it. Keep the id and change the"
-          " display name, or add the old spelling as an alias of the new entry.")
+        " anywhere, and the stored rows still point at it. Keep the id and change the"
+        " display name, or add the old spelling as an alias of the new entry."
+    )
 
 
 def test_every_current_skill_id_is_recorded():
@@ -572,9 +685,11 @@ def test_every_current_skill_id_is_recorded():
     known = set(json.loads(KNOWN_IDS.read_text()))
     missing = sorted(set(Taxonomy.load().skills) - known)
     assert not missing, (
-        "new skill id(s) not recorded: " + ", ".join(missing)
+        "new skill id(s) not recorded: "
+        + ", ".join(missing)
         + ". Run `uv run python scripts/record_skill_ids.py` and commit"
-          " tests/fixtures/skill_ids.json with them.")
+        " tests/fixtures/skill_ids.json with them."
+    )
 
 
 def test_the_recorded_list_is_sorted_and_has_no_duplicates():

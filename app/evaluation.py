@@ -35,16 +35,18 @@ class GoldenScore:
     fn: list[str]
     requirement_matches: int
     error: str | None = None
-    seniority_expected: str | None = None   # None is a label ("no usable signal") when seniority_labeled
+    seniority_expected: str | None = (
+        None  # None is a label ("no usable signal") when seniority_labeled
+    )
     seniority_predicted: str | None = None
-    seniority_labeled: bool = False         # the Golden carries a seniority key; only then is it scored
+    seniority_labeled: bool = False  # the Golden carries a seniority key; only then is it scored
     # German and degree: scored whenever the Golden carries the key, so "not mentioned"
     # (None) is a label like any other. Each is a tuple so a mismatch in any part counts.
-    german: tuple | None = None             # (expected, predicted) or None = unlabeled
-    degree: tuple | None = None             # ((level, or_equivalent), (level, or_equivalent)) or None
+    german: tuple | None = None  # (expected, predicted) or None = unlabeled
+    degree: tuple | None = None  # ((level, or_equivalent), (level, or_equivalent)) or None
     # Production: same shape as German, plus the quoted signals so a right class reached
     # through the wrong clause is visible (HIR-69).
-    production: tuple | None = None         # (expected, predicted) or None = unlabeled
+    production: tuple | None = None  # (expected, predicted) or None = unlabeled
     production_signal: tuple | None = None  # (expected_signal, predicted_signal)
     # Grounding (HIR-78): quoted evidence that is really in the posting, out of every quote
     # the model offered. Gold-independent — it asks whether the model invented its evidence,
@@ -57,17 +59,26 @@ class GoldenScore:
     group_pairs: tuple | None = None
 
 
-def score_golden(golden_id: str, expected: list[dict], predicted: list[dict],
-                 seniority_expected: str | None = None, seniority_predicted: str | None = None,
-                 german: tuple | None = None, degree: tuple | None = None,
-                 seniority_labeled: bool | None = None, production: tuple | None = None,
-                 production_signal: tuple | None = None,
-                 grounding: tuple[int, int] = (0, 0), groups_reviewed: bool = False) -> GoldenScore:
+def score_golden(
+    golden_id: str,
+    expected: list[dict],
+    predicted: list[dict],
+    seniority_expected: str | None = None,
+    seniority_predicted: str | None = None,
+    german: tuple | None = None,
+    degree: tuple | None = None,
+    seniority_labeled: bool | None = None,
+    production: tuple | None = None,
+    production_signal: tuple | None = None,
+    grounding: tuple[int, int] = (0, 0),
+    groups_reviewed: bool = False,
+) -> GoldenScore:
     exp = {e["skill_id"]: e["requirement"] for e in expected}
     pred = {p["skill_id"]: p["requirement"] for p in predicted}
     tp = sorted(exp.keys() & pred.keys())
-    group_pairs = ((group_pairs_of(expected, tp), group_pairs_of(predicted, tp))
-                   if groups_reviewed else None)
+    group_pairs = (
+        (group_pairs_of(expected, tp), group_pairs_of(predicted, tp)) if groups_reviewed else None
+    )
     return GoldenScore(
         golden_id=golden_id,
         tp=tp,
@@ -76,7 +87,9 @@ def score_golden(golden_id: str, expected: list[dict], predicted: list[dict],
         requirement_matches=sum(1 for s in tp if exp[s] == pred[s]),
         seniority_expected=seniority_expected,
         seniority_predicted=seniority_predicted,
-        seniority_labeled=seniority_expected is not None if seniority_labeled is None else seniority_labeled,
+        seniority_labeled=seniority_expected is not None
+        if seniority_labeled is None
+        else seniority_labeled,
         german=german,
         degree=degree,
         production=production,
@@ -158,20 +171,33 @@ def per_class(pairs: list[tuple]) -> dict:
         tp = sum(1 for e, pr in pairs if e == c and pr == c)
         fp = sum(1 for e, pr in pairs if e != c and pr == c)
         fn = sum(1 for e, pr in pairs if e == c and pr != c)
-        out[_label(c)] = {"support": tp + fn, "tp": tp, "fp": fp, "fn": fn,
-                          "precision": tp / (tp + fp) if tp + fp else None,
-                          "recall": tp / (tp + fn) if tp + fn else None}
+        out[_label(c)] = {
+            "support": tp + fn,
+            "tp": tp,
+            "fp": fp,
+            "fn": fn,
+            "precision": tp / (tp + fp) if tp + fp else None,
+            "recall": tp / (tp + fn) if tp + fn else None,
+        }
     return out
 
 
 def confusion(pairs: list[tuple]) -> dict:
     """{expected: {predicted: n}}, every cell present so an empty one reads as zero."""
-    return {_label(e): {_label(pr): sum(1 for a, b in pairs if a == e and b == pr)
-                        for pr in PRODUCTION_CLASSES} for e in PRODUCTION_CLASSES}
+    return {
+        _label(e): {
+            _label(pr): sum(1 for a, b in pairs if a == e and b == pr) for pr in PRODUCTION_CLASSES
+        }
+        for e in PRODUCTION_CLASSES
+    }
 
 
-def summarize(scores: list[GoldenScore], expected_by_id: dict[str, list[dict]],
-              predicted_by_id: dict[str, list[dict]], k: int = 10) -> dict:
+def summarize(
+    scores: list[GoldenScore],
+    expected_by_id: dict[str, list[dict]],
+    predicted_by_id: dict[str, list[dict]],
+    k: int = 10,
+) -> dict:
     tp = sum(len(s.tp) for s in scores)
     fp = sum(len(s.fp) for s in scores)
     fn = sum(len(s.fn) for s in scores)
@@ -180,8 +206,11 @@ def summarize(scores: list[GoldenScore], expected_by_id: dict[str, list[dict]],
     f1 = (2 * precision * recall / (precision + recall)) if precision and recall else None
     req_acc = sum(s.requirement_matches for s in scores) / tp if tp else None
     labeled = [s for s in scores if s.seniority_labeled]
-    sen_acc = (sum(1 for s in labeled if s.seniority_predicted == s.seniority_expected) / len(labeled)
-               if labeled else None)
+    sen_acc = (
+        sum(1 for s in labeled if s.seniority_predicted == s.seniority_expected) / len(labeled)
+        if labeled
+        else None
+    )
 
     ger = [s.german for s in scores if s.german is not None]
     ger_acc = sum(1 for e, p in ger if e == p) / len(ger) if ger else None
@@ -191,8 +220,7 @@ def summarize(scores: list[GoldenScore], expected_by_id: dict[str, list[dict]],
     prod_acc = sum(1 for e, p in prod if e == p) / len(prod) if prod else None
     # A right class off the wrong clause is not a win: count signal agreement separately,
     # over the Goldens where both sides set a class (HIR-69).
-    sig = [h for s in scores
-           if (h := signal_hit(s.production, s.production_signal)) is not None]
+    sig = [h for s in scores if (h := signal_hit(s.production, s.production_signal)) is not None]
     sig_ok = sum(sig)
 
     reviewed = [s.group_pairs for s in scores if s.group_pairs is not None]
@@ -213,14 +241,21 @@ def summarize(scores: list[GoldenScore], expected_by_id: dict[str, list[dict]],
     return {
         "n_goldens": len(scores),
         "n_errors": sum(1 for s in scores if s.error),
-        "tp": tp, "fp": fp, "fn": fn,
-        "precision": precision, "recall": recall, "f1": f1,
+        "tp": tp,
+        "fp": fp,
+        "fn": fn,
+        "precision": precision,
+        "recall": recall,
+        "f1": f1,
         "requirement_accuracy": req_acc,
         "seniority_accuracy": sen_acc,
         "seniority_n": len(labeled),
-        "german_accuracy": ger_acc, "german_n": len(ger),
-        "degree_accuracy": deg_acc, "degree_n": len(deg),
-        "production_accuracy": prod_acc, "production_n": len(prod),
+        "german_accuracy": ger_acc,
+        "german_n": len(ger),
+        "degree_accuracy": deg_acc,
+        "degree_n": len(deg),
+        "production_accuracy": prod_acc,
+        "production_n": len(prod),
         "production_per_class": per_class(prod),
         "production_confusion": confusion(prod),
         "production_signal_agreement": sig_ok / len(sig) if sig else None,
@@ -231,7 +266,8 @@ def summarize(scores: list[GoldenScore], expected_by_id: dict[str, list[dict]],
         "group_n": len(reviewed),
         "rank_spearman": rho,
         f"top{k}_overlap": len(set(gold_top) & set(pred_top)) / k if gold_top else None,
-        "gold_top": gold_top, "pred_top": pred_top,
+        "gold_top": gold_top,
+        "pred_top": pred_top,
     }
 
 
@@ -248,8 +284,13 @@ class RunResult:
 # hundreds of mentions and keep the 0.02 rule. See DECISIONS 2026-11-04 (HIR-164).
 # production_signal_agreement joined them in HIR-169: it is counted on only the 8-9 Goldens
 # where the production class agrees, so one posting is ~12% of it.
-ATTRIBUTE_METRICS = ("seniority_accuracy", "german_accuracy", "degree_accuracy",
-                     "production_accuracy", "production_signal_agreement")
+ATTRIBUTE_METRICS = (
+    "seniority_accuracy",
+    "german_accuracy",
+    "degree_accuracy",
+    "production_accuracy",
+    "production_signal_agreement",
+)
 
 
 def signal_hit(production: tuple | None, signal: tuple | None) -> bool | None:
@@ -264,9 +305,13 @@ def signal_hit(production: tuple | None, signal: tuple | None) -> bool | None:
     e, p = signal or (None, None)
     return bool(e and p and (e in p or p in e))
 
+
 # metric name -> the GoldenScore/attribute_pairs key holding its (expected, predicted) pair
-_PAIR_OF = {"german_accuracy": "german", "degree_accuracy": "degree",
-            "production_accuracy": "production"}
+_PAIR_OF = {
+    "german_accuracy": "german",
+    "degree_accuracy": "degree",
+    "production_accuracy": "production",
+}
 
 
 def attribute_pairs(g: dict, prediction: dict) -> dict:
@@ -288,11 +333,16 @@ def attribute_pairs(g: dict, prediction: dict) -> dict:
         "seniority_predicted": sen.get("level"),
         "seniority_labeled": "seniority" in g,
         "german": (g["german"], ger.get("requirement")) if "german" in g else None,
-        "degree": ((g["degree"], bool(g.get("degree_or_equivalent"))),
-                   (deg.get("level"), deg.get("or_equivalent")) if deg else (None, False)
-                   ) if "degree" in g else None,
+        "degree": (
+            (g["degree"], bool(g.get("degree_or_equivalent"))),
+            (deg.get("level"), deg.get("or_equivalent")) if deg else (None, False),
+        )
+        if "degree" in g
+        else None,
         "production": (g["production"], prod.get("requirement")) if "production" in g else None,
-        "production_signal": (g.get("production_signal"), prod.get("signal")) if "production" in g else None,
+        "production_signal": (g.get("production_signal"), prod.get("signal"))
+        if "production" in g
+        else None,
     }
 
 
@@ -305,7 +355,8 @@ def attribute_hits(g: dict, prediction: dict) -> dict[str, bool | None]:
     p = attribute_pairs(g, prediction)
     hits: dict[str, bool | None] = {
         "seniority_accuracy": (p["seniority_predicted"] == p["seniority_expected"])
-        if p["seniority_labeled"] else None,
+        if p["seniority_labeled"]
+        else None,
     }
     for metric, key in _PAIR_OF.items():
         pair = p[key]
@@ -325,12 +376,25 @@ def _score_one(g: dict, extract_fn, span):
     except Exception as e:  # one bad Golden must not hide the rest of the run
         prediction = {"error": f"{type(e).__name__}: {e}"}
         score = GoldenScore(
-            g["id"], [], [], sorted(x["skill_id"] for x in g["expected"]), 0, error=str(e),
-            **attribute_pairs(g, prediction))
+            g["id"],
+            [],
+            [],
+            sorted(x["skill_id"] for x in g["expected"]),
+            0,
+            error=str(e),
+            **attribute_pairs(g, prediction),
+        )
         return [], prediction, score
 
-    pred = [{"skill_id": m.skill_id, "requirement": m.requirement, "raw_text": m.raw_text,
-             "alternative_group": getattr(m, "alternative_group", None)} for m in ex.mentions]
+    pred = [
+        {
+            "skill_id": m.skill_id,
+            "requirement": m.requirement,
+            "raw_text": m.raw_text,
+            "alternative_group": getattr(m, "alternative_group", None),
+        }
+        for m in ex.mentions
+    ]
     sen = getattr(ex, "seniority", None)
     ger = getattr(ex, "german", None)
     deg = getattr(ex, "degree", None)
@@ -347,11 +411,14 @@ def _score_one(g: dict, extract_fn, span):
     }
     if span is not None:
         span.mapping(ex)
-    score = score_golden(g["id"], g["expected"], pred,
-                         grounding=grounding(g["job_description"], ex.mentions,
-                                             ex.proposed, ex.rejected),
-                         groups_reviewed=bool(g.get("groups_reviewed")),
-                         **attribute_pairs(g, prediction))
+    score = score_golden(
+        g["id"],
+        g["expected"],
+        pred,
+        grounding=grounding(g["job_description"], ex.mentions, ex.proposed, ex.rejected),
+        groups_reviewed=bool(g.get("groups_reviewed")),
+        **attribute_pairs(g, prediction),
+    )
     return pred, prediction, score
 
 
@@ -366,7 +433,7 @@ def run_once(goldens: list[dict], extract_fn, trace=None) -> RunResult:
     scores, predicted_by_id, predictions = [], {}, {}
     expected_by_id = {g["id"]: g["expected"] for g in goldens}
     for g in goldens:
-        with (trace(g) if trace else nullcontext()) as span:
+        with trace(g) if trace else nullcontext() as span:
             pred, prediction, score = _score_one(g, extract_fn, span)
             if span is not None:
                 span.result(prediction)
@@ -377,9 +444,21 @@ def run_once(goldens: list[dict], extract_fn, trace=None) -> RunResult:
     return RunResult(summarize(scores, expected_by_id, predicted_by_id), scores, predictions)
 
 
-METRICS = ("precision", "recall", "f1", "requirement_accuracy", "seniority_accuracy", "german_accuracy", "degree_accuracy",
-           "production_accuracy", "production_signal_agreement", "grounding_accuracy", "group_f1",
-           "rank_spearman", "top10_overlap")
+METRICS = (
+    "precision",
+    "recall",
+    "f1",
+    "requirement_accuracy",
+    "seniority_accuracy",
+    "german_accuracy",
+    "degree_accuracy",
+    "production_accuracy",
+    "production_signal_agreement",
+    "grounding_accuracy",
+    "group_f1",
+    "rank_spearman",
+    "top10_overlap",
+)
 
 
 def across_runs(runs: list[RunResult]) -> dict:

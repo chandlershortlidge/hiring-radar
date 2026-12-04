@@ -47,17 +47,23 @@ def _safe(what: str, fn, *a, **kw):
     try:
         return fn(*a, **kw)
     except Exception as e:  # noqa: BLE001 - any client, network or auth failure is non-fatal
-        print(f"  [langsmith] {what} failed, continuing without it: {type(e).__name__}: {e}",
-              file=sys.stderr, flush=True)
+        print(
+            f"  [langsmith] {what} failed, continuing without it: {type(e).__name__}: {e}",
+            file=sys.stderr,
+            flush=True,
+        )
         return None
 
 
 def _by_golden_id(client, dataset_id) -> dict:
-    return {(ex.metadata or {}).get("golden_id"): ex.id
-            for ex in client.list_examples(dataset_id=dataset_id)}
+    return {
+        (ex.metadata or {}).get("golden_id"): ex.id
+        for ex in client.list_examples(dataset_id=dataset_id)
+    }
 
 
 # --- dataset ----------------------------------------------------------------------
+
 
 def example_payload(g: dict) -> tuple[dict, dict, dict]:
     """(inputs, outputs, metadata) for one Golden, as a LangSmith example.
@@ -67,18 +73,25 @@ def example_payload(g: dict) -> tuple[dict, dict, dict]:
     Golden has no German label" stays distinguishable from "German: not mentioned".
     """
     if g.get("split") != DEV_SPLIT:
-        raise ValueError(f"Golden {g.get('id')!r} is split {g.get('split')!r}; "
-                         f"only the {DEV_SPLIT} split goes to LangSmith")
+        raise ValueError(
+            f"Golden {g.get('id')!r} is split {g.get('split')!r}; "
+            f"only the {DEV_SPLIT} split goes to LangSmith"
+        )
     inputs = {"job_description": g["job_description"]}
     if g.get("title"):
         inputs["title"] = g["title"]
     outputs = {"expected": g["expected"]}
-    for key in ("seniority", "german", "degree", "degree_or_equivalent", "production",
-                "production_signal"):
+    for key in (
+        "seniority",
+        "german",
+        "degree",
+        "degree_or_equivalent",
+        "production",
+        "production_signal",
+    ):
         if key in g:
             outputs[key] = g[key]
-    metadata = {"golden_id": g["id"], "split": g["split"],
-                "source_sha256": g.get("source_sha256")}
+    metadata = {"golden_id": g["id"], "split": g["split"], "source_sha256": g.get("source_sha256")}
     return inputs, outputs, metadata
 
 
@@ -94,9 +107,13 @@ def sync_dataset(client, goldens: list[dict], name: str = DATASET_NAME):
 
     dataset = _safe("read dataset", client.read_dataset, dataset_name=name)
     if dataset is None:
-        dataset = _safe("create dataset", client.create_dataset, name,
-                        description="Dev-split Goldens for the Hiring Radar skill extractor "
-                                    "(HIR-78). Held-out Goldens are never uploaded.")
+        dataset = _safe(
+            "create dataset",
+            client.create_dataset,
+            name,
+            description="Dev-split Goldens for the Hiring Radar skill extractor "
+            "(HIR-78). Held-out Goldens are never uploaded.",
+        )
     if dataset is None:
         return None, {}
 
@@ -104,8 +121,14 @@ def sync_dataset(client, goldens: list[dict], name: str = DATASET_NAME):
     create, update = [], []
     for g, (inputs, outputs, metadata) in zip(goldens, payloads):
         if g["id"] in existing:
-            update.append({"id": existing[g["id"]], "inputs": inputs, "outputs": outputs,
-                           "metadata": metadata})
+            update.append(
+                {
+                    "id": existing[g["id"]],
+                    "inputs": inputs,
+                    "outputs": outputs,
+                    "metadata": metadata,
+                }
+            )
         else:
             create.append({"inputs": inputs, "outputs": outputs, "metadata": metadata})
 
@@ -120,13 +143,14 @@ def sync_dataset(client, goldens: list[dict], name: str = DATASET_NAME):
 
 # --- experiment -------------------------------------------------------------------
 
+
 class Span:
     """One Golden's trace. Collects the scores and posts them once the trace has closed."""
 
     def __init__(self, client, run_tree, session_id=None):
         self.client = client
         self.run_tree = run_tree
-        self.session_id = session_id   # the experiment's project id, in feedback's terms
+        self.session_id = session_id  # the experiment's project id, in feedback's terms
         self._feedback: list[tuple[str, float]] = []
 
     def mapping(self, extraction) -> None:
@@ -134,16 +158,22 @@ class Span:
         turned into, what was kept, and what was rejected with the reason."""
         if self.run_tree is None:
             return
-        child = _safe("mapping span", self.run_tree.create_child, "taxonomy_mapping",
-                      run_type="parser",
-                      inputs={"taxonomy_version": getattr(extraction, "taxonomy_version", None)})
+        child = _safe(
+            "mapping span",
+            self.run_tree.create_child,
+            "taxonomy_mapping",
+            run_type="parser",
+            inputs={"taxonomy_version": getattr(extraction, "taxonomy_version", None)},
+        )
         if child is None:
             return
-        child.end(outputs={
-            "kept": [vars(m) for m in extraction.mentions],
-            "proposed": [vars(p) for p in extraction.proposed],
-            "rejected": extraction.rejected,
-        })
+        child.end(
+            outputs={
+                "kept": [vars(m) for m in extraction.mentions],
+                "proposed": [vars(p) for p in extraction.proposed],
+                "rejected": extraction.rejected,
+            }
+        )
         _safe("mapping span", child.post)
 
     def result(self, prediction: dict) -> None:
@@ -163,11 +193,12 @@ class Span:
         out = {
             "skill_precision": precision,
             "skill_recall": recall,
-            "skill_f1": (2 * precision * recall / (precision + recall)
-                         if precision and recall else None),
+            "skill_f1": (
+                2 * precision * recall / (precision + recall) if precision and recall else None
+            ),
             "requirement_accuracy": score.requirement_matches / tp if tp else None,
             "grounding": score.grounded / score.quotes if score.quotes else None,
-            "extras": float(fp),   # a count, not a rate: what the extras judge looks at
+            "extras": float(fp),  # a count, not a rate: what the extras judge looks at
             "missed": float(fn),
         }
         if score.seniority_labeled:
@@ -187,9 +218,15 @@ class Span:
             # rejected outright next to a run_id ("project_id cannot be provided if run_id
             # or trace_id is provided"). session_id takes the same value — the experiment's
             # project id. A live run found that the hard way.
-            _safe(f"feedback {key}", self.client.create_feedback,
-                  run_id=self.run_tree.id, key=key, score=value,
-                  trace_id=self.run_tree.trace_id, session_id=self.session_id)
+            _safe(
+                f"feedback {key}",
+                self.client.create_feedback,
+                run_id=self.run_tree.id,
+                key=key,
+                score=value,
+                trace_id=self.run_tree.trace_id,
+                session_id=self.session_id,
+            )
 
 
 class Experiment:
@@ -253,8 +290,9 @@ class Experiment:
         parent = self._first.get(golden_id)
         child = None
         if parent is not None:
-            child = _safe("judge span", parent.create_child, "extras_judge",
-                          run_type="chain", inputs=inputs)
+            child = _safe(
+                "judge span", parent.create_child, "extras_judge", run_type="chain", inputs=inputs
+            )
         verdicts = call()
         if child is not None:
             _safe("judge span", child.end, outputs={"verdicts": [vars(v) for v in verdicts]})
@@ -271,14 +309,31 @@ class Experiment:
         pid = getattr(self.project, "id", None)
         if pid is None:
             return
-        _safe("close experiment", self.client.update_project, pid,
-              metadata={**meta,
-                        "summary_scores": {k: v.get("mean") for k, v in aggregate.items()},
-                        "per_repeat": [{k: r.get(k) for k in
-                                        ("precision", "recall", "f1", "rank_spearman",
-                                         "top10_overlap", "grounding_accuracy", "n_errors")}
-                                       for r in run_summaries]},
-              end_time=datetime.now(timezone.utc))
+        _safe(
+            "close experiment",
+            self.client.update_project,
+            pid,
+            metadata={
+                **meta,
+                "summary_scores": {k: v.get("mean") for k, v in aggregate.items()},
+                "per_repeat": [
+                    {
+                        k: r.get(k)
+                        for k in (
+                            "precision",
+                            "recall",
+                            "f1",
+                            "rank_spearman",
+                            "top10_overlap",
+                            "grounding_accuracy",
+                            "n_errors",
+                        )
+                    }
+                    for r in run_summaries
+                ],
+            },
+            end_time=datetime.now(timezone.utc),
+        )
 
 
 def start(goldens: list[dict], meta: dict, dataset_name: str = DATASET_NAME):
@@ -297,13 +352,17 @@ def start(goldens: list[dict], meta: dict, dataset_name: str = DATASET_NAME):
 
     dataset_id, examples = sync_dataset(client, goldens, dataset_name)
     name = f"{meta['extractor_version']}-{meta['run_id'].split('_')[0]}"
-    project = _safe("create experiment", client.create_project, name,
-                    reference_dataset_id=dataset_id,
-                    metadata=meta,
-                    num_examples=len(goldens),
-                    num_repetitions=meta.get("repeats"),
-                    description=f"Dev eval of extractor {meta['extractor_version']} "
-                                f"(taxonomy v{meta.get('taxonomy_version')}).")
+    project = _safe(
+        "create experiment",
+        client.create_project,
+        name,
+        reference_dataset_id=dataset_id,
+        metadata=meta,
+        num_examples=len(goldens),
+        num_repetitions=meta.get("repeats"),
+        description=f"Dev eval of extractor {meta['extractor_version']} "
+        f"(taxonomy v{meta.get('taxonomy_version')}).",
+    )
     if project is None:
         return None
     return Experiment(client, project, examples)

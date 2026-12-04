@@ -80,8 +80,16 @@ BACKUP_STAMP = Path("/var/lib/hiring-radar/last-backup-ok")
 # The committed eval results, costed into the Monday summary's model spend (HIR-449).
 EVAL_RESULTS = ct.ROOT / "evals" / "results"
 # Log rows that are bookkeeping, not findings; the weekly summary leaves them out.
-BOOKKEEPING = ("spend", "weekly_summary", "urgent_sent", "miss_ticket", "fix_ticket", "rerun_done",
-               "hit_rate_issue", "hit_rate_history")
+BOOKKEEPING = (
+    "spend",
+    "weekly_summary",
+    "urgent_sent",
+    "miss_ticket",
+    "fix_ticket",
+    "rerun_done",
+    "hit_rate_issue",
+    "hit_rate_history",
+)
 
 
 def _day(d: str, n: int) -> str:
@@ -90,12 +98,26 @@ def _day(d: str, n: int) -> str:
 
 # --- reading -----------------------------------------------------------------------------
 
+
 def load_runs(conn: sqlite3.Connection, since: str, until: str) -> list[FeedRun]:
     """Every recorded feed run from `since` to `until`, oldest first."""
-    rows = conn.execute("SELECT day, label, kind, ok, seen, error, fields FROM feed_run "
-                        "WHERE day >= ? AND day <= ? ORDER BY day, id", (since, until)).fetchall()
-    return [FeedRun(r["label"], r["kind"], bool(r["ok"]), r["seen"], r["error"],
-                    frozenset(json.loads(r["fields"])), r["day"]) for r in rows]
+    rows = conn.execute(
+        "SELECT day, label, kind, ok, seen, error, fields FROM feed_run "
+        "WHERE day >= ? AND day <= ? ORDER BY day, id",
+        (since, until),
+    ).fetchall()
+    return [
+        FeedRun(
+            r["label"],
+            r["kind"],
+            bool(r["ok"]),
+            r["seen"],
+            r["error"],
+            frozenset(json.loads(r["fields"])),
+            r["day"],
+        )
+        for r in rows
+    ]
 
 
 def latest_today(runs: list[FeedRun], day: str) -> dict[str, FeedRun]:
@@ -111,10 +133,14 @@ def city_counts(conn: sqlite3.Connection, at: str) -> dict[str, int]:
     """Open jobs per city as of `at` (the dashboard's open rule), counting only jobs we
     already knew then, so yesterday's figure can be asked of today's database."""
     from app.queries import open_clause
+
     oc, params = open_clause(at)
     # Every place a job is posted for, as the dashboard counts them (HIR-289).
-    rows = conn.execute(f"SELECT jpl.place, count(*) n FROM job j JOIN job_place jpl ON jpl.job_id = j.id"
-                        f" WHERE {oc} AND j.first_seen <= ? GROUP BY jpl.place", [*params, at]).fetchall()
+    rows = conn.execute(
+        f"SELECT jpl.place, count(*) n FROM job j JOIN job_place jpl ON jpl.job_id = j.id"
+        f" WHERE {oc} AND j.first_seen <= ? GROUP BY jpl.place",
+        [*params, at],
+    ).fetchall()
     return {r["place"]: r["n"] for r in rows}
 
 
@@ -123,12 +149,16 @@ def pending_count(conn: sqlite3.Connection) -> int:
     from app.extract import DEFAULT_MODEL, extractor_version
     from app.pipeline import jobs_needing_extraction
     from app.taxonomy import Taxonomy
+
     return len(jobs_needing_extraction(conn, extractor_version(Taxonomy.load(), DEFAULT_MODEL)))
 
 
 def log_rows(conn: sqlite3.Connection, since: str, until: str) -> list[dict]:
-    rows = conn.execute("SELECT day, mode, subject, finding, action, detail, data, done FROM caretaker_log "
-                        "WHERE day >= ? AND day <= ? ORDER BY id", (since, until)).fetchall()
+    rows = conn.execute(
+        "SELECT day, mode, subject, finding, action, detail, data, done FROM caretaker_log "
+        "WHERE day >= ? AND day <= ? ORDER BY id",
+        (since, until),
+    ).fetchall()
     return [{**dict(r), "data": json.loads(r["data"]), "done": bool(r["done"])} for r in rows]
 
 
@@ -140,7 +170,11 @@ def write_log(conn: sqlite3.Connection, findings: list[Finding], day: str) -> No
     conn.executemany(
         "INSERT INTO caretaker_log (day, mode, subject, finding, action, detail, data, done) "
         "VALUES (?,?,?,?,?,?,?,0)",
-        [(day, MODE, f.subject, f.finding, f.action, f.detail, json.dumps(f.data)) for f in findings])
+        [
+            (day, MODE, f.subject, f.finding, f.action, f.detail, json.dumps(f.data))
+            for f in findings
+        ],
+    )
     conn.commit()
 
 
@@ -149,18 +183,37 @@ def cost_findings(conn: sqlite3.Connection, day: str) -> list[Finding]:
     (HIR-449), unless an earlier morning already reported it. Two days, because the nightly
     collection can finish either side of midnight; the run id keeps it from being reported
     twice."""
-    seen = {r["data"].get("run_id") for r in log_rows(conn, _day(day, ct.FEED_HISTORY_DAYS), day)
-            if r["finding"] == "run_over_cost"}
-    return [Finding(f"model_run:{r.id}", "run_over_cost", "report", r.words(),
-                    {"run_id": r.id, "kind": r.kind, "eur": round(r.cost_eur, 4)})
-            for r in run_cost.over_alert(run_cost.runs(conn, _day(day, 1), day)) if r.id not in seen]
+    seen = {
+        r["data"].get("run_id")
+        for r in log_rows(conn, _day(day, ct.FEED_HISTORY_DAYS), day)
+        if r["finding"] == "run_over_cost"
+    }
+    return [
+        Finding(
+            f"model_run:{r.id}",
+            "run_over_cost",
+            "report",
+            r.words(),
+            {"run_id": r.id, "kind": r.kind, "eur": round(r.cost_eur, 4)},
+        )
+        for r in run_cost.over_alert(run_cost.runs(conn, _day(day, 1), day))
+        if r.id not in seen
+    ]
 
 
 # --- the morning judgement ---------------------------------------------------------------
 
-def morning(conn: sqlite3.Connection, day: str, feeds_doc: dict, rejected: set, search=None,
-            fetch_board=None, now: datetime | None = None,
-            backup_stamp: Path | None = None) -> list[Finding]:
+
+def morning(
+    conn: sqlite3.Connection,
+    day: str,
+    feeds_doc: dict,
+    rejected: set,
+    search=None,
+    fetch_board=None,
+    now: datetime | None = None,
+    backup_stamp: Path | None = None,
+) -> list[Finding]:
     """Judge `day`'s collection and log the findings. `search(query) -> [url]` is the Brave
     search, None when there is no key; `fetch_board(source, token)` fetches a board. Both are
     injected so tests never reach the network. `backup_stamp` is the file the nightly backup
@@ -179,8 +232,14 @@ def morning(conn: sqlite3.Connection, day: str, feeds_doc: dict, rejected: set, 
 
     found = ct.judge_collection(day, list(today.values()))
     if search is None:
-        found.append(Finding("caretaker", "no_search_key", "report",
-                             "There is no Brave key on the server, so moved boards were not searched for."))
+        found.append(
+            Finding(
+                "caretaker",
+                "no_search_key",
+                "report",
+                "There is no Brave key on the server, so moved boards were not searched for.",
+            )
+        )
     for feed in feeds_doc["feeds"]:
         label = poll.feed_label(feed)
         if not feed.get("enabled", True):
@@ -197,14 +256,23 @@ def morning(conn: sqlite3.Connection, day: str, feeds_doc: dict, rejected: set, 
         source = registry.BY_NAME.get(feed["type"])
         if source and source.kind == "board":
             n, last_seen = poll.board_history(conn, feed)
-            find_move = (lambda f=feed: ct.find_moved_board(f, search, budget, known, rejected, fetch_board)
-                         ) if search else (lambda: None)
+            find_move = (
+                (
+                    lambda f=feed: ct.find_moved_board(
+                        f, search, budget, known, rejected, fetch_board
+                    )
+                )
+                if search
+                else (lambda: None)
+            )
             found += ct.judge_board(feed, run, history, n, last_seen, find_move)
         else:
             found += ct.judge_feed(run, history)
     found += ct.judge_pending(pending_count(conn))
     stamp = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
-    found += ct.judge_cities(city_counts(conn, stamp(now)), city_counts(conn, stamp(now - timedelta(days=1))))
+    found += ct.judge_cities(
+        city_counts(conn, stamp(now)), city_counts(conn, stamp(now - timedelta(days=1)))
+    )
     if backup_stamp is not None:
         try:
             stamp = Path(backup_stamp).read_text()
@@ -214,14 +282,21 @@ def morning(conn: sqlite3.Connection, day: str, feeds_doc: dict, rejected: set, 
     found += ct.spend_findings(budget)
     found += cost_findings(conn, day)
     if budget.spent > start_spent:
-        found.append(Finding("caretaker", "spend", "none",
-                             f"Spent €{budget.spent - start_spent:.3f} on board searches.",
-                             {"eur": round(budget.spent - start_spent, 4)}))
+        found.append(
+            Finding(
+                "caretaker",
+                "spend",
+                "none",
+                f"Spent €{budget.spent - start_spent:.3f} on board searches.",
+                {"eur": round(budget.spent - start_spent, 4)},
+            )
+        )
     write_log(conn, found, day)
     return found
 
 
 # --- reporting ---------------------------------------------------------------------------
+
 
 def _as_findings(rows: list[dict]) -> list[Finding]:
     return [Finding(r["subject"], r["finding"], r["action"], r["detail"], r["data"]) for r in rows]
@@ -240,8 +315,10 @@ def weekly_due(conn: sqlite3.Connection, day: str) -> tuple[str, str] | None:
     if date.fromisoformat(day).weekday() != 0:
         return None
     start, end = _day(day, 7), _day(day, 1)
-    if any(r["finding"] == "weekly_summary" and r["data"].get("week_start") == start
-           for r in log_rows(conn, day, day)):
+    if any(
+        r["finding"] == "weekly_summary" and r["data"].get("week_start") == start
+        for r in log_rows(conn, day, day)
+    ):
         return None
     return start, end
 
@@ -264,8 +341,9 @@ def jsearch_usage_text(conn: sqlite3.Connection, end: str) -> str:
     return line + "\n"
 
 
-def incubating_text(conn: sqlite3.Connection, now: str | None = None,
-                    week: tuple[str, str] | None = None) -> str:
+def incubating_text(
+    conn: sqlite3.Connection, now: str | None = None, week: tuple[str, str] | None = None
+) -> str:
     """The Monday lines for the places and career tracks collected in the background and
     not shown yet (HIR-398): one each, from the rows the admin page shows (app/admin.py),
     so the two print the same numbers. "" when nothing is incubating. With `week` (its
@@ -274,21 +352,36 @@ def incubating_text(conn: sqlite3.Connection, now: str | None = None,
     from app.extract import DEFAULT_MODEL, extractor_version
     from app.ingest import now_iso
     from app.taxonomy import Taxonomy
+
     rows = admin.overview(conn, now or now_iso(), extractor_version(Taxonomy.load(), DEFAULT_MODEL))
-    weeks = {r.name: admin.week_volume(conn, r.name, *week) for r in rows
-             if week and r.kind == admin.TRACK and r.state == scope.INCUBATING}
+    weeks = {
+        r.name: admin.week_volume(conn, r.name, *week)
+        for r in rows
+        if week and r.kind == admin.TRACK and r.state == scope.INCUBATING
+    }
     return admin.incubating_section(rows, weeks)
 
 
 def post_json(url: str, payload: dict, headers: dict) -> dict:
-    req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
+    req = urllib.request.Request(
+        url, data=json.dumps(payload).encode(), headers=headers, method="POST"
+    )
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read())
 
 
-def report(conn: sqlite3.Connection, day: str, post=None, log=print, changes=None, site_watch=None,
-           feeds: list[dict] | None = None, mode: dict | None | bool = False, rerun=None,
-           history=None) -> None:
+def report(
+    conn: sqlite3.Connection,
+    day: str,
+    post=None,
+    log=print,
+    changes=None,
+    site_watch=None,
+    feeds: list[dict] | None = None,
+    mode: dict | None | bool = False,
+    rerun=None,
+    history=None,
+) -> None:
     """Send the urgent note and, on Mondays, the weekly summary; then file the day's
     job-source fixes as one ticket and, last, re-run a failed collection once (`rerun()`,
     injected; None re-runs nothing) (HIR-261). `post(title, body)` returns
@@ -304,40 +397,84 @@ def report(conn: sqlite3.Connection, day: str, post=None, log=print, changes=Non
     pull requests; injected so tests never reach Linear, and None leaves both out.
     `mode` is the fixes-only setting (app/fixes_only.py, HIR-341): while it is on, the
     summary's first line says so. False reads config/lead_agent.json; None is "no mode"."""
-    if (items := urgent_now(conn, day)):
-        body = "The caretaker found something that cannot wait for Monday:\n\n" + \
-               "\n".join(f"- {i}" for i in items) + "\n"
+    if items := urgent_now(conn, day):
+        body = (
+            "The caretaker found something that cannot wait for Monday:\n\n"
+            + "\n".join(f"- {i}" for i in items)
+            + "\n"
+        )
         posted = post(f"Caretaker: needs you now ({day})", body) if post else None
         log(body + (f"posted as {posted}" if posted else "(not posted: no Linear key)"))
-        write_log(conn, [Finding("caretaker", "urgent_sent", "none", "Urgent note sent.",
-                                 {"posted": posted, "items": items})], day)
-    if (week := weekly_due(conn, day)):
+        write_log(
+            conn,
+            [
+                Finding(
+                    "caretaker",
+                    "urgent_sent",
+                    "none",
+                    "Urgent note sent.",
+                    {"posted": posted, "items": items},
+                )
+            ],
+            day,
+        )
+    if week := weekly_due(conn, day):
         start, end = week
         robot_first, robot_week = site_watch(start, end) if site_watch else ("", "")
         frozen = fixes_only.sentence(fixes_only.load() if mode is False else mode, day)
-        body = ((frozen + "\n\n" if frozen else "")
-                + (robot_first + "\n" if robot_first else "")
-                + (changes(start, end) + "\n" if changes else "")
-                + (robot_week + "\n" if robot_week else "")
-                + weekly_text(conn, start, end)
-                + "\n" + jsearch_usage_text(conn, end)
-                + "\n" + run_cost.week_text(run_cost.week_rows(conn, start, end, EVAL_RESULTS), start, end)
-                + "\n" + mcp_usage.week_text(conn, start, end)
-                + (("\n" + background) if (background := incubating_text(conn, week=(start, end))) else "")
-                + "\n" + misses.week_section(misses.records(conn, start, end), start, end)
-                + "\n" + misses.trend_section(misses.records(conn), end,
-                                               poll.load_feeds() if feeds is None else feeds))
+        body = (
+            (frozen + "\n\n" if frozen else "")
+            + (robot_first + "\n" if robot_first else "")
+            + (changes(start, end) + "\n" if changes else "")
+            + (robot_week + "\n" if robot_week else "")
+            + weekly_text(conn, start, end)
+            + "\n"
+            + jsearch_usage_text(conn, end)
+            + "\n"
+            + run_cost.week_text(run_cost.week_rows(conn, start, end, EVAL_RESULTS), start, end)
+            + "\n"
+            + mcp_usage.week_text(conn, start, end)
+            + (
+                ("\n" + background)
+                if (background := incubating_text(conn, week=(start, end)))
+                else ""
+            )
+            + "\n"
+            + misses.week_section(misses.records(conn, start, end), start, end)
+            + "\n"
+            + misses.trend_section(
+                misses.records(conn), end, poll.load_feeds() if feeds is None else feeds
+            )
+        )
         posted = post(f"Monday summary: {start} to {end}", body) if post else None
         log(body + (f"\nposted as {posted}" if posted else "\n(not posted: no Linear key)"))
-        write_log(conn, [Finding("caretaker", "weekly_summary", "none", "Weekly summary made.",
-                                 {"posted": posted, "week_start": start})], day)
+        write_log(
+            conn,
+            [
+                Finding(
+                    "caretaker",
+                    "weekly_summary",
+                    "none",
+                    "Weekly summary made.",
+                    {"posted": posted, "week_start": start},
+                )
+            ],
+            day,
+        )
     hit_rate_issue(conn, day, post, log, feeds)
     hit_rate_history(conn, day, history, log)
     fix_ticket(conn, day, post, log)
     miss_tickets(conn, day, post, log)
-    boards_to_add.file_ticket(conn, boards_to_add.load_config()[0], post,
-                              datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), log)
-    rerun_once(conn, day, rerun, log)   # last: a collection takes minutes, the posts do not wait for it
+    boards_to_add.file_ticket(
+        conn,
+        boards_to_add.load_config()[0],
+        post,
+        datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        log,
+    )
+    rerun_once(
+        conn, day, rerun, log
+    )  # last: a collection takes minutes, the posts do not wait for it
 
 
 def _fix_key(r: dict) -> list:
@@ -357,11 +494,14 @@ def fix_ticket(conn: sqlite3.Connection, day: str, post=None, log=print) -> str 
     if any(r["finding"] == "fix_ticket" for r in today):
         return None
     # Only a ticket that reached Linear counts: a morning without the key filed nothing.
-    filed = [k for r in log_rows(conn, _day(day, FIX_QUIET_DAYS - 1), day)
-             if r["finding"] == "fix_ticket" and r["data"].get("posted")
-             for k in r["data"].get("fixes", [])]
+    filed = [
+        k
+        for r in log_rows(conn, _day(day, FIX_QUIET_DAYS - 1), day)
+        if r["finding"] == "fix_ticket" and r["data"].get("posted")
+        for k in r["data"].get("fixes", [])
+    ]
     fixes: dict[str, dict] = {}
-    for r in today:   # one fix per board: the latest, if the check ran twice today
+    for r in today:  # one fix per board: the latest, if the check ran twice today
         if r["action"] in ct.FEED_FIXES and _fix_key(r) not in filed:
             fixes[r["subject"]] = r
     if not fixes:
@@ -369,8 +509,19 @@ def fix_ticket(conn: sqlite3.Connection, day: str, post=None, log=print) -> str 
     title, body = ct.fix_ticket_text(list(fixes.values()), day)
     posted = post(title, body) if post else None
     log(f"{title}\n{body}" + (f"posted as {posted}" if posted else "(not posted: no Linear key)"))
-    write_log(conn, [Finding("caretaker", "fix_ticket", "none", title,
-                             {"posted": posted, "fixes": [_fix_key(r) for r in fixes.values()]})], day)
+    write_log(
+        conn,
+        [
+            Finding(
+                "caretaker",
+                "fix_ticket",
+                "none",
+                title,
+                {"posted": posted, "fixes": [_fix_key(r) for r in fixes.values()]},
+            )
+        ],
+        day,
+    )
     return title
 
 
@@ -383,9 +534,15 @@ def rerun_once(conn: sqlite3.Connection, day: str, rerun=None, log=print) -> boo
     if MODE != "act" or rerun is None:
         return False
     rows = log_rows(conn, day, day)
-    if not any(r["action"] == "rerun_collection" for r in rows) or any(r["finding"] == "rerun_done" for r in rows):
+    if not any(r["action"] == "rerun_collection" for r in rows) or any(
+        r["finding"] == "rerun_done" for r in rows
+    ):
         return False
-    write_log(conn, [Finding("caretaker", "rerun_done", "none", f"Re-ran the {day} collection once.")], day)
+    write_log(
+        conn,
+        [Finding("caretaker", "rerun_done", "none", f"Re-ran the {day} collection once.")],
+        day,
+    )
     log(f"Re-running the {day} collection once.")
     rerun()
     return True
@@ -398,8 +555,11 @@ def miss_tickets(conn: sqlite3.Connection, day: str, post=None, log=print) -> li
     next morning with the same misses, does not file it again."""
     start = _day(day, 6)
     week = misses.records(conn, start, day)
-    recent = {r["data"].get("reason") for r in log_rows(conn, _day(day, misses.TICKET_QUIET_DAYS - 1), day)
-              if r["finding"] == "miss_ticket"}
+    recent = {
+        r["data"].get("reason")
+        for r in log_rows(conn, _day(day, misses.TICKET_QUIET_DAYS - 1), day)
+        if r["finding"] == "miss_ticket"
+    }
     filed = []
     for reason, n in misses.over_threshold(week):
         if reason in recent:
@@ -407,14 +567,26 @@ def miss_tickets(conn: sqlite3.Connection, day: str, post=None, log=print) -> li
         title, body = misses.ticket_text(reason, n, week, start, day)
         posted = post(title, body) if post else None
         log(f"{title}\n" + (f"posted as {posted}" if posted else "(not posted: no Linear key)"))
-        write_log(conn, [Finding("misses", "miss_ticket", "none", title,
-                                 {"posted": posted, "reason": reason, "count": n})], day)
+        write_log(
+            conn,
+            [
+                Finding(
+                    "misses",
+                    "miss_ticket",
+                    "none",
+                    title,
+                    {"posted": posted, "reason": reason, "count": n},
+                )
+            ],
+            day,
+        )
         filed.append(reason)
     return filed
 
 
-def hit_rate_issue(conn: sqlite3.Connection, day: str, post=None, log=print,
-                   feeds: list[dict] | None = None) -> str | None:
+def hit_rate_issue(
+    conn: sqlite3.Connection, day: str, post=None, log=print, feeds: list[dict] | None = None
+) -> str | None:
     """On a Monday, post last week's hit rate of checked job links as its own Linear issue
     (HIR-505), so the numbers can be read without the server. Once per week: only an
     issue that reached Linear counts, so a Monday without the key files it on the next
@@ -422,15 +594,27 @@ def hit_rate_issue(conn: sqlite3.Connection, day: str, post=None, log=print,
     if date.fromisoformat(day).weekday() != 0:
         return None
     start, end = _day(day, 7), _day(day, 1)
-    if any(r["finding"] == "hit_rate_issue" and r["data"].get("week_start") == start
-           and r["data"].get("posted") for r in log_rows(conn, day, day)):
+    if any(
+        r["finding"] == "hit_rate_issue"
+        and r["data"].get("week_start") == start
+        and r["data"].get("posted")
+        for r in log_rows(conn, day, day)
+    ):
         return None
-    title, body = misses.hit_rate_issue(misses.records(conn), start, end,
-                                        poll.load_feeds() if feeds is None else feeds)
+    title, body = misses.hit_rate_issue(
+        misses.records(conn), start, end, poll.load_feeds() if feeds is None else feeds
+    )
     posted = post(title, body) if post else None
     log(f"{title}\n" + (f"posted as {posted}" if posted else "(not posted: no Linear key)"))
-    write_log(conn, [Finding("misses", "hit_rate_issue", "none", title,
-                             {"posted": posted, "week_start": start})], day)
+    write_log(
+        conn,
+        [
+            Finding(
+                "misses", "hit_rate_issue", "none", title, {"posted": posted, "week_start": start}
+            )
+        ],
+        day,
+    )
     return title if posted else None
 
 
@@ -443,18 +627,25 @@ def hit_rate_history(conn: sqlite3.Connection, day: str, append=None, log=print)
     if date.fromisoformat(day).weekday() != 0:
         return False
     start, end = _day(day, 7), _day(day, 1)
-    if any(r["finding"] == "hit_rate_history" and r["data"].get("week_start") == start
-           and r["data"].get("added") for r in log_rows(conn, day, day)):
+    if any(
+        r["finding"] == "hit_rate_history"
+        and r["data"].get("week_start") == start
+        and r["data"].get("added")
+        for r in log_rows(conn, day, day)
+    ):
         return False
     row = misses.history_row(misses.records(conn, start, end), start)
     try:
         added = bool(append(row, f"| {start} |")) if append else False
         said = "added" if added else "(already there)" if append else "(not posted: no Linear key)"
-    except Exception as e:   # a Linear failure must not stop the morning's other posts
+    except Exception as e:  # a Linear failure must not stop the morning's other posts
         added, said = False, f"(not added: {type(e).__name__}: {str(e)[:200]})"
     log(f"{misses.HISTORY_TITLE}: {row}\n{said}")
-    write_log(conn, [Finding("misses", "hit_rate_history", "none", row,
-                             {"added": added, "week_start": start})], day)
+    write_log(
+        conn,
+        [Finding("misses", "hit_rate_history", "none", row, {"added": added, "week_start": start})],
+        day,
+    )
     return added
 
 

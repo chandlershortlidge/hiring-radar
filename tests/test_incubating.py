@@ -22,22 +22,36 @@ from app.sources import Posting
 from tests.test_api import TAX
 from tests.test_queries import NOW, ts
 
-FIRST_SEEN = ts(40)          # the day the collector first saw every job below
+FIRST_SEEN = ts(40)  # the day the collector first saw every job below
 BODY = " The team ships models to production and writes about it at length." * 12
 
 
 def collect(conn, company, title, location, skills=("python",), proposed=(), sid=None):
     """One posting through the feed path (title and city filters on), seen on FIRST_SEEN
     and again today, then read. Returns what ingest said about the first sighting."""
-    p = Posting("greenhouse", sid or f"{company}-{title}", f"https://example.com/{company}", company, title,
-                location, f"{company} is hiring a {title}." + BODY)
+    p = Posting(
+        "greenhouse",
+        sid or f"{company}-{title}",
+        f"https://example.com/{company}",
+        company,
+        title,
+        location,
+        f"{company} is hiring a {title}." + BODY,
+    )
     first = ingest.ingest_one(conn, p, FIRST_SEEN)
     if first.job_id is not None:
         ingest.ingest_one(conn, p, ts(0))
-        store_extraction(conn, first.job_id, Extraction(
-            seniority=Seniority(None, None, None), mentions=[Mention(s, "required", s) for s in skills],
-            proposed=[Proposed(label, "required", label) for label in proposed],
-            extractor_version="t", taxonomy_version=3))
+        store_extraction(
+            conn,
+            first.job_id,
+            Extraction(
+                seniority=Seniority(None, None, None),
+                mentions=[Mention(s, "required", s) for s in skills],
+                proposed=[Proposed(label, "required", label) for label in proposed],
+                extractor_version="t",
+                taxonomy_version=3,
+            ),
+        )
     return first
 
 
@@ -49,7 +63,9 @@ def path(tmp_path, monkeypatch):
     collect(conn, "Acme", "AI Engineer", "Berlin", ("python", "rag"))
     collect(conn, "Windy", "AI Engineer", "Chicago, IL", ("python", "aws"), proposed=["Zig"])
     collect(conn, "Both", "ML Engineer", "Berlin; Chicago, IL", ("python",))
-    collect(conn, "Lab", "Research Engineer, LLMs", "Berlin", ("python", "docker"), proposed=["Mojo"])
+    collect(
+        conn, "Lab", "Research Engineer, LLMs", "Berlin", ("python", "docker"), proposed=["Mojo"]
+    )
     conn.close()
     monkeypatch.setattr("app.api.now_iso", lambda: NOW)
     return path
@@ -87,33 +103,55 @@ def incubate_track(monkeypatch, track="research"):
 
 # --- collection treats both states alike ---------------------------------------------------
 
+
 def test_an_incubating_city_is_collected_exactly_like_a_live_one(conn, monkeypatch):
     incubate_city(monkeypatch)
     stored = collect(conn, "Lake", "AI Engineer", "Chicago, IL")
     assert stored.kind == ingest.NEW
     # Still listed, a second source merged in, and every place recorded: nothing differs.
-    again = Posting("greenhouse", "Lake-AI Engineer", "", "Lake", "AI Engineer", "Chicago, IL",
-                    "Lake is hiring a AI Engineer." + BODY)
+    again = Posting(
+        "greenhouse",
+        "Lake-AI Engineer",
+        "",
+        "Lake",
+        "AI Engineer",
+        "Chicago, IL",
+        "Lake is hiring a AI Engineer." + BODY,
+    )
     assert ingest.ingest_one(conn, again, ts(0)).kind == ingest.STILL_LISTED
-    other = Posting("lever", "x1", "", "Lake", "AI Engineer", "Chicago, IL", "Lake is hiring a AI Engineer." + BODY)
+    other = Posting(
+        "lever",
+        "x1",
+        "",
+        "Lake",
+        "AI Engineer",
+        "Chicago, IL",
+        "Lake is hiring a AI Engineer." + BODY,
+    )
     assert ingest.ingest_one(conn, other, ts(0)).kind == ingest.MERGED
-    assert [r[0] for r in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (stored.job_id,))] == ["Chicago"]
+    assert [
+        r[0] for r in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (stored.job_id,))
+    ] == ["Chicago"]
 
 
 def test_an_incubating_track_is_collected_exactly_like_a_live_one(conn, monkeypatch):
     incubate_track(monkeypatch)
     stored = collect(conn, "Deep", "Research Engineer", "Berlin")
     assert stored.kind == ingest.NEW
-    assert conn.execute("SELECT family FROM job WHERE id = ?", (stored.job_id,)).fetchone()[0] == "research"
+    assert (
+        conn.execute("SELECT family FROM job WHERE id = ?", (stored.job_id,)).fetchone()[0]
+        == "research"
+    )
 
 
 # --- an incubating city: nothing public shows it -------------------------------------------
 
+
 def test_an_incubating_citys_jobs_are_stored_but_absent_from_the_public_api(api, conn, monkeypatch):
-    assert companies(api) == {"Acme", "Windy", "Both", "Lab"}          # all live: all shown
+    assert companies(api) == {"Acme", "Windy", "Both", "Lab"}  # all live: all shown
     incubate_city(monkeypatch)
     windy, both = job_id(conn, "Windy"), job_id(conn, "Both")
-    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 4   # still stored
+    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 4  # still stored
 
     # The job list: gone, and not found by asking for the city, the company or its text.
     assert companies(api) == {"Acme", "Both", "Lab"}
@@ -132,7 +170,7 @@ def test_an_incubating_citys_jobs_are_stored_but_absent_from_the_public_api(api,
     # The chart, compare mode's per-city numbers, the tree, the related panel.
     skills = api.get("/api/skills", params={"window": "all"}).json()
     assert skills["total"] == 3 and skills["city_totals"] == {"Berlin": 3}
-    assert "aws" not in {s["skill_id"] for s in skills["skills"]}        # only Windy asked for it
+    assert "aws" not in {s["skill_id"] for s in skills["skills"]}  # only Windy asked for it
     assert all(set(s["by_city"]) <= {"Berlin"} for s in skills["skills"])
     assert api.get("/api/skills", params={"window": "all", "city": "Chicago"}).json()["total"] == 0
     assert api.get("/api/skills/tree", params={"window": "all"}).json()["total"] == 3
@@ -146,7 +184,9 @@ def test_an_incubating_citys_jobs_are_stored_but_absent_from_the_public_api(api,
     # A job posted for a live city too is shown, as a job in its live city only.
     job = api.get(f"/api/jobs/{both}").json()
     assert job["places"] == ["Berlin"] and job["city"] == "Berlin"
-    listed = next(j for j in api.get("/api/jobs", params={"window": "all"}).json()["jobs"] if j["id"] == both)
+    listed = next(
+        j for j in api.get("/api/jobs", params={"window": "all"}).json()["jobs"] if j["id"] == both
+    )
     assert listed["places"] == ["Berlin"] and listed["city"] == "Berlin"
 
 
@@ -158,35 +198,51 @@ def test_whats_rising_never_reads_an_incubating_city(api, conn, monkeypatch):
     assert (r["status"], r["reason"], r["ready_from"]) == ("not_enough_data", "new_city", None)
 
     old = {place: "2020-01-01" for place in scope.places()}
-    everywhere = q.rising_skills(conn, q.Filters(), NOW, {}, collecting_since={**old, "Chicago": NOW[:10]})
+    everywhere = q.rising_skills(
+        conn, q.Filters(), NOW, {}, collecting_since={**old, "Chicago": NOW[:10]}
+    )
     assert everywhere["reason"] != "new_city"
-    assert everywhere["current"]["open_jobs"] == 3                       # Windy is not counted
+    assert everywhere["current"]["open_jobs"] == 3  # Windy is not counted
     monkeypatch.setitem(scope.PLACE_STATE, "Chicago", scope.LIVE)
-    left_out = q.rising_skills(conn, q.Filters(), NOW, {}, collecting_since={**old, "Chicago": NOW[:10]})
-    assert left_out["reason"] != "new_city"                              # a live new city is left out (HIR-442)
+    left_out = q.rising_skills(
+        conn, q.Filters(), NOW, {}, collecting_since={**old, "Chicago": NOW[:10]}
+    )
+    assert left_out["reason"] != "new_city"  # a live new city is left out (HIR-442)
     assert [w["place"] for w in left_out["places"]["excluded"]] == ["Chicago"]
-    held_back = q.rising_skills(conn, q.Filters(cities=("Chicago",)), NOW, {}, collecting_since={**old, "Chicago": NOW[:10]})
-    assert held_back["reason"] == "new_city"                             # and named, it still holds the answer back
+    held_back = q.rising_skills(
+        conn, q.Filters(cities=("Chicago",)), NOW, {}, collecting_since={**old, "Chicago": NOW[:10]}
+    )
+    assert held_back["reason"] == "new_city"  # and named, it still holds the answer back
 
 
-def test_switching_a_city_to_live_shows_its_jobs_with_their_original_first_seen(api, conn, monkeypatch):
+def test_switching_a_city_to_live_shows_its_jobs_with_their_original_first_seen(
+    api, conn, monkeypatch
+):
     incubate_city(monkeypatch)
     windy = job_id(conn, "Windy")
     assert api.get(f"/api/jobs/{windy}").status_code == 404
 
-    monkeypatch.setitem(scope.PLACE_STATE, "Chicago", scope.LIVE)       # the one-line switch
+    monkeypatch.setitem(scope.PLACE_STATE, "Chicago", scope.LIVE)  # the one-line switch
     job = api.get(f"/api/jobs/{windy}").json()
-    assert job["first_seen"] == FIRST_SEEN and job["places"] == ["Chicago"] and job["status"] == "open"
+    assert (
+        job["first_seen"] == FIRST_SEEN and job["places"] == ["Chicago"] and job["status"] == "open"
+    )
     assert companies(api, city="Chicago") == {"Windy", "Both"}
     assert api.get("/api/stats").json()["open_by_city"] == {"Berlin": 3, "Chicago": 2}
-    assert api.get("/api/skills", params={"window": "all"}).json()["city_totals"] == {"Berlin": 3, "Chicago": 2}
+    assert api.get("/api/skills", params={"window": "all"}).json()["city_totals"] == {
+        "Berlin": 3,
+        "Chicago": 2,
+    }
     # Nothing was collected again: the same four rows, each seen first on the first day.
     assert [r[0] for r in conn.execute("SELECT DISTINCT first_seen FROM job")] == [FIRST_SEEN]
 
 
 # --- an incubating track -------------------------------------------------------------------
 
-def test_an_incubating_tracks_jobs_are_stored_but_absent_from_the_public_api(api, conn, monkeypatch):
+
+def test_an_incubating_tracks_jobs_are_stored_but_absent_from_the_public_api(
+    api, conn, monkeypatch
+):
     incubate_track(monkeypatch)
     lab = job_id(conn, "Lab")
     assert companies(api) == {"Acme", "Windy", "Both"}
@@ -202,7 +258,9 @@ def test_an_incubating_tracks_jobs_are_stored_but_absent_from_the_public_api(api
     assert {g["label"] for g in api.get("/api/proposed").json()["groups"]} == {"Zig"}
 
 
-def test_switching_a_track_to_live_shows_its_jobs_with_their_original_first_seen(api, conn, monkeypatch):
+def test_switching_a_track_to_live_shows_its_jobs_with_their_original_first_seen(
+    api, conn, monkeypatch
+):
     incubate_track(monkeypatch)
     lab = job_id(conn, "Lab")
     monkeypatch.setitem(scope.TRACKS, "research", scope.Track(scope.LIVE))
@@ -231,8 +289,14 @@ def allow_track_in_database(conn, name: str) -> None:
 
 
 def test_a_new_tracks_pattern_widens_collection_without_touching_the_live_tracks(monkeypatch):
-    live_titles = ["Senior AI Engineer", "Machine Learning Engineer", "Software Engineer, AI Platform",
-                   "Data Scientist", "MLOps Engineer", "Research Engineer, LLMs"]
+    live_titles = [
+        "Senior AI Engineer",
+        "Machine Learning Engineer",
+        "Software Engineer, AI Platform",
+        "Data Scientist",
+        "MLOps Engineer",
+        "Research Engineer, LLMs",
+    ]
     # The list as it was before software engineer was added for real (HIR-397).
     monkeypatch.delitem(scope.TRACKS, "software-engineer")
     before = [(ingest.in_scope_title(t), ingest.family_of(t)) for t in live_titles]
@@ -246,35 +310,53 @@ def test_a_new_tracks_pattern_widens_collection_without_touching_the_live_tracks
     assert ingest.family_of("Software Engineer, AI Platform") == "ai-engineer"
     # A sales title stays out whatever the track; a title no rule knows keeps the old default.
     assert not ingest.in_scope_title("Software Sales Engineer")
-    assert not ingest.in_scope_title("Accountant") and ingest.family_of("Accountant") == "ai-engineer"
+    assert (
+        not ingest.in_scope_title("Accountant") and ingest.family_of("Accountant") == "ai-engineer"
+    )
 
 
 def test_a_new_incubating_track_is_collected_hidden_and_then_switched_live(api, conn, monkeypatch):
-    plain = Posting("greenhouse", "s1", "", "Stack", "Senior Software Engineer", "Berlin", "Stack hires." + BODY)
-    monkeypatch.delitem(scope.TRACKS, "software-engineer")   # as before HIR-397 added it for real
-    assert ingest.ingest_one(conn, plain, FIRST_SEEN).kind == ingest.SKIPPED_TITLE   # today: not collected
+    plain = Posting(
+        "greenhouse", "s1", "", "Stack", "Senior Software Engineer", "Berlin", "Stack hires." + BODY
+    )
+    monkeypatch.delitem(scope.TRACKS, "software-engineer")  # as before HIR-397 added it for real
+    assert (
+        ingest.ingest_one(conn, plain, FIRST_SEEN).kind == ingest.SKIPPED_TITLE
+    )  # today: not collected
 
     monkeypatch.setitem(scope.TRACKS, "software-engineer", SOFTWARE)
     allow_track_in_database(conn, "software-engineer")
     # The rebuild kept every stored job's track and the triggers that follow the table.
     assert dict(conn.execute("SELECT family, count(*) FROM job GROUP BY family")) == {
-        "ai-engineer": 2, "ml-engineer": 1, "research": 1}
+        "ai-engineer": 2,
+        "ml-engineer": 1,
+        "research": 1,
+    }
     stored = collect(conn, "Stack", "Senior Software Engineer", "Berlin", sid="s1")
     assert stored.kind == ingest.NEW
-    assert conn.execute("SELECT family FROM job WHERE id = ?", (stored.job_id,)).fetchone()[0] == "software-engineer"
-    assert conn.execute("SELECT place FROM job_place WHERE job_id = ?", (stored.job_id,)).fetchone()[0] == "Berlin"
+    assert (
+        conn.execute("SELECT family FROM job WHERE id = ?", (stored.job_id,)).fetchone()[0]
+        == "software-engineer"
+    )
+    assert (
+        conn.execute("SELECT place FROM job_place WHERE job_id = ?", (stored.job_id,)).fetchone()[0]
+        == "Berlin"
+    )
 
     assert "Stack" not in companies(api) and companies(api, text="Stack") == set()
     assert api.get(f"/api/jobs/{stored.job_id}").status_code == 404
     assert api.get("/api/jobs", params={"family": "software-engineer"}).status_code == 422
     assert api.get("/api/stats").json()["jobs"] == 4
 
-    monkeypatch.setitem(scope.TRACKS, "software-engineer", scope.Track(scope.LIVE, SOFTWARE.title_pattern))
+    monkeypatch.setitem(
+        scope.TRACKS, "software-engineer", scope.Track(scope.LIVE, SOFTWARE.title_pattern)
+    )
     assert companies(api, family="software-engineer") == {"Stack"}
     assert api.get(f"/api/jobs/{stored.job_id}").json()["first_seen"] == FIRST_SEEN
 
 
 # --- every MCP tool ------------------------------------------------------------------------
+
 
 def _tool(server, name, **args):
     return asyncio.run(server.call_tool(name, args)).structured_content
@@ -288,12 +370,16 @@ def _check_search_jobs(server, hidden_id, hidden_company, hidden_place):
 
 
 def _check_search_postings(server, hidden_id, hidden_company, hidden_place):
-    found = _tool(server, "search_postings", text="production", window="all", limit=50)   # in every posting
+    found = _tool(
+        server, "search_postings", text="production", window="all", limit=50
+    )  # in every posting
     assert hidden_company not in {j["company"] for j in found["jobs"]} and found["total"] == 3
     assert _tool(server, "search_postings", text=hidden_company, window="all")["total"] == 0
-    assert sum(found["by_family"].values()) == 3                 # the hidden job is in no track's count
+    assert sum(found["by_family"].values()) == 3  # the hidden job is in no track's count
     if hidden_place:
-        assert hidden_place not in found["by_city"] and all(hidden_place not in j["places"] for j in found["jobs"])
+        assert hidden_place not in found["by_city"] and all(
+            hidden_place not in j["places"] for j in found["jobs"]
+        )
     else:
         assert "research" not in found["by_family"]
 
@@ -309,22 +395,27 @@ def _check_skill_demand(server, hidden_id, hidden_company, hidden_place):
 
 def _check_related_skills(server, hidden_id, hidden_company, hidden_place):
     r = _tool(server, "related_skills", skills=["python"], window="all")
-    assert (r["total"], r["selected_count"]) == (3, 3)   # every job lists python; the hidden one is not counted
+    assert (r["total"], r["selected_count"]) == (
+        3,
+        3,
+    )  # every job lists python; the hidden one is not counted
 
 
 def _check_rising_skills(server, hidden_id, hidden_company, hidden_place):
-    if hidden_place:                                     # asked for by name: like a place we do not collect
+    if hidden_place:  # asked for by name: like a place we do not collect
         r = _tool(server, "rising_skills", city=[hidden_place])
         assert (r["status"], r["reason"], r["ready_from"]) == ("not_enough_data", "new_city", None)
-    with pytest.MonkeyPatch.context() as mp:             # every place collected long enough to compare
+    with pytest.MonkeyPatch.context() as mp:  # every place collected long enough to compare
         for place in scope.places():
             mp.setitem(geo.COLLECTING_SINCE, place, "2020-01-01")
         r = _tool(server, "rising_skills")
-    assert r["current"]["open_jobs"] == r["previous"]["open_jobs"] == 3   # the hidden job is not counted
+    assert (
+        r["current"]["open_jobs"] == r["previous"]["open_jobs"] == 3
+    )  # the hidden job is not counted
 
 
 def _check_match_profile(server, hidden_id, hidden_company, hidden_place):
-    with pytest.MonkeyPatch.context() as mp:             # every job counts as recent, so a leak would show
+    with pytest.MonkeyPatch.context() as mp:  # every job counts as recent, so a leak would show
         mp.setattr(mcp_server.fit, "recent_jobs", lambda jobs, now: jobs)
         r = _tool(server, "match_profile", skills=["python"])
     assert r["ranked"] == 3 and hidden_company not in {j["company"] for j in r["jobs"]}
@@ -332,9 +423,15 @@ def _check_match_profile(server, hidden_id, hidden_company, hidden_place):
 
 
 # One check per tool: what the tool must not give away about an incubating job.
-TOOL_CHECKS = {"search_jobs": _check_search_jobs, "search_postings": _check_search_postings, "get_job": _check_get_job, "skill_demand": _check_skill_demand,
-               "related_skills": _check_related_skills, "rising_skills": _check_rising_skills,
-               "match_profile": _check_match_profile}
+TOOL_CHECKS = {
+    "search_jobs": _check_search_jobs,
+    "search_postings": _check_search_postings,
+    "get_job": _check_get_job,
+    "skill_demand": _check_skill_demand,
+    "related_skills": _check_related_skills,
+    "rising_skills": _check_rising_skills,
+    "match_profile": _check_match_profile,
+}
 
 
 def test_every_mcp_tool_has_an_incubating_check(path):
@@ -346,19 +443,24 @@ def test_every_mcp_tool_has_an_incubating_check(path):
 @pytest.mark.parametrize("tool", sorted(TOOL_CHECKS))
 def test_no_mcp_tool_shows_an_incubating_citys_jobs(path, conn, monkeypatch, tool):
     incubate_city(monkeypatch)
-    TOOL_CHECKS[tool](mcp_server.build_server(path, TAX, lambda: NOW), job_id(conn, "Windy"), "Windy", "Chicago")
+    TOOL_CHECKS[tool](
+        mcp_server.build_server(path, TAX, lambda: NOW), job_id(conn, "Windy"), "Windy", "Chicago"
+    )
 
 
 @pytest.mark.parametrize("tool", sorted(TOOL_CHECKS))
 def test_no_mcp_tool_shows_an_incubating_tracks_jobs(path, conn, monkeypatch, tool):
     incubate_track(monkeypatch)
-    TOOL_CHECKS[tool](mcp_server.build_server(path, TAX, lambda: NOW), job_id(conn, "Lab"), "Lab", None)
+    TOOL_CHECKS[tool](
+        mcp_server.build_server(path, TAX, lambda: NOW), job_id(conn, "Lab"), "Lab", None
+    )
 
 
 def test_mcp_tools_do_not_offer_an_incubating_place_or_track(monkeypatch):
     """The lists a tool's form shows the model are built when the server starts, which is
     when a changed state takes effect on the live site (a deploy restarts it)."""
     import importlib
+
     incubate_city(monkeypatch)
     incubate_track(monkeypatch)
     try:
@@ -374,6 +476,7 @@ def test_mcp_tools_do_not_offer_an_incubating_place_or_track(monkeypatch):
 
 # --- the tools behind the site can see it --------------------------------------------------
 
+
 def test_labelling_and_eval_tools_can_still_read_incubating_jobs(conn, monkeypatch):
     incubate_city(monkeypatch)
     incubate_track(monkeypatch)
@@ -382,22 +485,39 @@ def test_labelling_and_eval_tools_can_still_read_incubating_jobs(conn, monkeypat
     assert q.list_jobs(conn, everything, NOW)["total"] == 2
     seen = q.list_jobs(conn, everything, NOW, include_incubating=True)
     assert seen["total"] == 4
-    assert next(j for j in seen["jobs"] if j["company"] == "Both")["places"] == ["Berlin", "Chicago"]
-    assert q.list_jobs(conn, q.Filters(window="all", cities=("Chicago",)), NOW, include_incubating=True)["total"] == 2
+    assert next(j for j in seen["jobs"] if j["company"] == "Both")["places"] == [
+        "Berlin",
+        "Chicago",
+    ]
+    assert (
+        q.list_jobs(
+            conn, q.Filters(window="all", cities=("Chicago",)), NOW, include_incubating=True
+        )["total"]
+        == 2
+    )
     assert q.job_detail(conn, windy, NOW) is None
     assert q.job_detail(conn, windy, NOW, include_incubating=True)["places"] == ["Chicago"]
     assert q.job_detail(conn, lab, NOW, include_incubating=True)["family"] == "research"
     assert {g["label"] for g in q.proposed_skills(conn)} == set()
     assert {g["label"] for g in q.proposed_skills(conn, include_incubating=True)} == {"Zig", "Mojo"}
     # The stored rows themselves are what the sampling scripts read: untouched.
-    assert conn.execute("SELECT count(*) FROM job j JOIN job_place p ON p.job_id = j.id"
-                        " WHERE p.place = 'Chicago'").fetchone()[0] == 2
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM job j JOIN job_place p ON p.job_id = j.id"
+            " WHERE p.place = 'Chicago'"
+        ).fetchone()[0]
+        == 2
+    )
 
 
 def test_with_nothing_incubating_the_public_rule_adds_nothing_to_a_query(monkeypatch):
     """Every place and track live: each query runs exactly as it did before this rule existed."""
     monkeypatch.setattr(scope, "PLACE_STATE", {p: scope.LIVE for p in scope.PLACE_STATE})
-    monkeypatch.setattr(scope, "TRACKS", {t: dataclasses.replace(v, state=scope.LIVE) for t, v in scope.TRACKS.items()})
+    monkeypatch.setattr(
+        scope,
+        "TRACKS",
+        {t: dataclasses.replace(v, state=scope.LIVE) for t, v in scope.TRACKS.items()},
+    )
     # What is left are the two rules that have nothing to do with incubating: no copy
     # retired into another job (HIR-591), and no job whose link goes to a site known for
     # fake postings (HIR-441).

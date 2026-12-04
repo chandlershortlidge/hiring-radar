@@ -51,12 +51,15 @@ _LEADING_NUMBER = re.compile(r"^#\d+\s+")
 # ("HybridJob ID: 5566", HIR-592): that mode goes with the id.
 _JOB_ID = re.compile(
     r"\s*[-|·,]?\s*(?:\b(?:remote|hybrid|on-?site)(?=(?:job|req|ref))|\b)"
-    r"(?:job|req(?:uisition)?|ref(?:erence)?)\s*(?:id|no\.?|number|#)\s*[:#]?\s*\S+.*$", re.I)
+    r"(?:job|req(?:uisition)?|ref(?:erence)?)\s*(?:id|no\.?|number|#)\s*[:#]?\s*\S+.*$",
+    re.I,
+)
 _TRAILING_ID = re.compile(r"\s+[A-Z]{0,4}-?\d{5,}$")
 
 _MONEY = re.compile(
     r"(?:\bup\s+to\s+)?(?:[$€£]\s?\d|\b\d[\d.,]*\s?k?\s?(?:€|eur|usd|gbp|chf)\b|\b(?:eur|usd|gbp|chf)\s?\d)",
-    re.I)
+    re.I,
+)
 
 # Where a title's trailing pieces start. Spaced hyphens only: "AI-Engineer" is one word.
 _SEPARATOR = re.compile(r"\s+(?:·|\||-{1,2}|–|—)\s*|\s*(?:·|\|)\s*|\s+(?:–|—)")
@@ -65,7 +68,8 @@ _BOARD = re.compile(
     r"^(?:view role|view job|apply now|apply|jobs? at\b.*|careers?(?: at\b.*)?|hiring now|new|"
     r"linkedin|indeed|stepstone|glassdoor|learn4good|xing|join|welcome to the jungle)$"
     r"|\b\d+\+?\s+(?:minutes?|hours?|days?|weeks?|months?)\s+ago\b",
-    re.I)
+    re.I,
+)
 _REQ_ID = re.compile(r"^(?:#|id\s*:?\s*)?[A-Z]{0,4}-?\d{4,}$", re.I)
 
 # Words that say how or where, never what: a piece made only of these and place names is
@@ -74,38 +78,141 @@ _MODE_WORDS = re.compile(
     r"\b(?:remote|remotely|hybrid|on-?site|in-?office|office|home ?office|wfh|fully|first|friendly|"
     r"flexible|based|only|with|equity|w2|c2c|or|and|in|within|from|anywhere|worldwide|global|"
     r"possible|days?|week|\d+%?)\b",
-    re.I)
+    re.I,
+)
 _EU_PLACES = (
-    "Europe", "European Union", "EU", "EMEA", "DACH", "Germany", "Deutschland", "Austria",
-    "Österreich", "Netherlands", "Nederland", "Belgium", "France", "Spain", "Portugal", "Italy",
-    "Ireland", "Poland", "Sweden", "Denmark", "Finland", "Czechia", "Czech Republic", "Greece",
-    "Romania", "Hungary", "Luxembourg", "Estonia", "Latvia", "Lithuania", "Croatia", "Bulgaria",
-    "Slovakia", "Slovenia", "Cyprus", "Malta", "Paris", "Madrid", "Barcelona", "Lisbon",
-    "Dublin", "Vienna", "Wien", "Zurich", "Zürich", "Cologne", "Köln", "Düsseldorf",
-    "Stuttgart", "Leipzig", "Dresden", "Hannover", "Nuremberg", "Nürnberg", "Rotterdam",
-    "Utrecht", "Eindhoven", "The Hague", "Brussels", "Copenhagen", "Stockholm", "Warsaw",
-    "Prague", "Milan", "Rome", "Athens", "Helsinki", "Oslo", "Edinburgh", "Manchester",
-    "Cambridge", "Oxford", "Toronto", "Montreal", "Vancouver", "Bangalore", "Bengaluru",
-    "Tel Aviv", "Sydney", "Melbourne", "Tokyo", "Singapore", "Remote US", "Bay Area",
-    "Silicon Valley", "Palo Alto", "Menlo Park", "Redwood City", "Denver", "Atlanta",
-    "Washington", "Washington DC", "Pittsburgh", "Philadelphia", "Miami", "Dallas", "Houston",
-    "San Diego", "Portland", "Raleigh", "Salt Lake City", "Phoenix", "Minneapolis",
+    "Europe",
+    "European Union",
+    "EU",
+    "EMEA",
+    "DACH",
+    "Germany",
+    "Deutschland",
+    "Austria",
+    "Österreich",
+    "Netherlands",
+    "Nederland",
+    "Belgium",
+    "France",
+    "Spain",
+    "Portugal",
+    "Italy",
+    "Ireland",
+    "Poland",
+    "Sweden",
+    "Denmark",
+    "Finland",
+    "Czechia",
+    "Czech Republic",
+    "Greece",
+    "Romania",
+    "Hungary",
+    "Luxembourg",
+    "Estonia",
+    "Latvia",
+    "Lithuania",
+    "Croatia",
+    "Bulgaria",
+    "Slovakia",
+    "Slovenia",
+    "Cyprus",
+    "Malta",
+    "Paris",
+    "Madrid",
+    "Barcelona",
+    "Lisbon",
+    "Dublin",
+    "Vienna",
+    "Wien",
+    "Zurich",
+    "Zürich",
+    "Cologne",
+    "Köln",
+    "Düsseldorf",
+    "Stuttgart",
+    "Leipzig",
+    "Dresden",
+    "Hannover",
+    "Nuremberg",
+    "Nürnberg",
+    "Rotterdam",
+    "Utrecht",
+    "Eindhoven",
+    "The Hague",
+    "Brussels",
+    "Copenhagen",
+    "Stockholm",
+    "Warsaw",
+    "Prague",
+    "Milan",
+    "Rome",
+    "Athens",
+    "Helsinki",
+    "Oslo",
+    "Edinburgh",
+    "Manchester",
+    "Cambridge",
+    "Oxford",
+    "Toronto",
+    "Montreal",
+    "Vancouver",
+    "Bangalore",
+    "Bengaluru",
+    "Tel Aviv",
+    "Sydney",
+    "Melbourne",
+    "Tokyo",
+    "Singapore",
+    "Remote US",
+    "Bay Area",
+    "Silicon Valley",
+    "Palo Alto",
+    "Menlo Park",
+    "Redwood City",
+    "Denver",
+    "Atlanta",
+    "Washington",
+    "Washington DC",
+    "Pittsburgh",
+    "Philadelphia",
+    "Miami",
+    "Dallas",
+    "Houston",
+    "San Diego",
+    "Portland",
+    "Raleigh",
+    "Salt Lake City",
+    "Phoenix",
+    "Minneapolis",
 )
 _PLACE_NAMES = re.compile(
-    r"(?<![\w.])(?:" + "|".join(
-        re.escape(n) for n in sorted({a for aliases in geo.CITIES.values() for a in aliases}
-                                     | set(_EU_PLACES) | {"SF", "NY", "LA"}, key=len, reverse=True))
-    + r")(?!\w)", re.I)
+    r"(?<![\w.])(?:"
+    + "|".join(
+        re.escape(n)
+        for n in sorted(
+            {a for aliases in geo.CITIES.values() for a in aliases}
+            | set(_EU_PLACES)
+            | {"SF", "NY", "LA"},
+            key=len,
+            reverse=True,
+        )
+    )
+    + r")(?!\w)",
+    re.I,
+)
 # US state codes, in capitals only; the ones that are also a word ("IN", "OR", "ME") are left out.
 _STATE_CODES = re.compile(
-    r"(?<![\w.])(?-i:CA|NY|WA|MA|TX|IL|CO|NJ|GA|NC|VA|PA|FL|UT|AZ|MN|MI|OH|DC|MD|CT)(?!\w)")
+    r"(?<![\w.])(?-i:CA|NY|WA|MA|TX|IL|CO|NJ|GA|NC|VA|PA|FL|UT|AZ|MN|MI|OH|DC|MD|CT)(?!\w)"
+)
 
 
 # Legal-form endings a company name may or may not carry: "CADFEM Germany GmbH" and
 # "CADFEM" name the same employer.
 _LEGAL = re.compile(
     r"\b(?:gmbh|ag|se|kg|ug|mbh|co|llc|inc|ltd|limited|plc|bv|b\.v|nv|sa|sas|sarl|srl|spa|ab|as|oy|"
-    r"corp|corporation|company|group|holding|holdings)\b\.?", re.I)
+    r"corp|corporation|company|group|holding|holdings)\b\.?",
+    re.I,
+)
 
 
 def _company_words(name: str) -> str:
@@ -122,7 +229,7 @@ def _is_company(piece: str, company: str | None) -> bool:
         return False
     if got == want:
         return True
-    return got.startswith(want + " ") and _is_place_or_mode(got[len(want):])
+    return got.startswith(want + " ") and _is_place_or_mode(got[len(want) :])
 
 
 # "at <Company> <City>, <State>" at the end (HIR-592): what follows the last " at " is an
@@ -155,8 +262,11 @@ def _is_junk(piece: str, keep_places: bool) -> bool:
 def _ends_in_place(piece: str) -> bool:
     """A comma piece that is a place and nothing else: it names one, and the rest is work
     mode words. "Post-Training" and "Machine Learning" are not."""
-    named = _PLACE_NAMES.search(piece) or _STATE_CODES.search(piece) \
+    named = (
+        _PLACE_NAMES.search(piece)
+        or _STATE_CODES.search(piece)
         or geo._TITLE_NON_EU_COUNTRY.search(piece)
+    )
     return bool(named) and _is_place_or_mode(piece)
 
 
@@ -165,33 +275,45 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
         at = _AT_PLACE.search(title)
         # The word before the comma is the city, the piece after it a state or country:
         # "at Services LLC Seattle, WA".
-        if at and at.start() > 0 and not keep_places and _ends_in_place(at[2]) \
-                and any(_ends_in_place(" ".join(at[1].split()[-k:])) for k in (1, 2, 3)):
-            title = title[:at.start()].rstrip()
+        if (
+            at
+            and at.start() > 0
+            and not keep_places
+            and _ends_in_place(at[2])
+            and any(_ends_in_place(" ".join(at[1].split()[-k:])) for k in (1, 2, 3))
+        ):
+            title = title[: at.start()].rstrip()
             continue
         paren = re.search(r"\s*\(([^()]*)\)\s*$", title)
-        if paren and paren.start() > 0 and not re.fullmatch(_GENDER, paren[1].strip(), re.I) \
-                and _is_junk(paren[1], keep_places):
-            title = title[:paren.start()].rstrip()
+        if (
+            paren
+            and paren.start() > 0
+            and not re.fullmatch(_GENDER, paren[1].strip(), re.I)
+            and _is_junk(paren[1], keep_places)
+        ):
+            title = title[: paren.start()].rstrip()
             continue
         last = None
         for m in _SEPARATOR.finditer(title):
             if m.start() > 0:
                 last = m
-        if last is not None and (_is_junk(title[last.end():], keep_places)
-                                 or _is_company(title[last.end():], company)):
-            title = title[:last.start()].rstrip()
+        if last is not None and (
+            _is_junk(title[last.end() :], keep_places) or _is_company(title[last.end() :], company)
+        ):
+            title = title[: last.start()].rstrip()
             continue
         # A trailing ", <place>" (HIR-592). Commas also start real subtitles
         # ("Research Scientist, Post-Training"), so only a named place goes.
         comma = re.search(r",\s*([^,]+)$", title)
         if comma and comma.start() > 0 and not keep_places and _ends_in_place(comma[1]):
-            title = title[:comma.start()].rstrip()
+            title = title[: comma.start()].rstrip()
             continue
         return title
 
 
-def clean_title(title: str | None, keep_places: bool = False, company: str | None = None) -> str | None:
+def clean_title(
+    title: str | None, keep_places: bool = False, company: str | None = None
+) -> str | None:
     """The job title without the scraped junk around it. Pure; see the module docstring.
 
     keep_places keeps trailing places and work modes; everything else is still removed.
@@ -213,14 +335,14 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
     t = original
     m = _SEMI_GENDER.search(t)
     if m:
-        t = t[:m.start()] + f" ({re.sub(r'\s+', '', m[1]) if '/' in m[1] else m[1]})"
+        t = t[: m.start()] + f" ({re.sub(r'\s+', '', m[1]) if '/' in m[1] else m[1]})"
         t = _LOST_OPEN.sub(r"(\1)", t)
     t = _ARBEITNOW.sub("", t)
     t = _LEADING_NUMBER.sub("", t)
     t = _JOB_ID.sub("", t)
     money = _MONEY.search(t)
     if money and money.start() > 0:
-        t = t[:money.start()]
+        t = t[: money.start()]
     t = t.strip(" -–—|·,;:/")
     t = _strip_tail(t, keep_places, company)
     t = _TRAILING_ID.sub("", t)
@@ -233,18 +355,26 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
 
 def _placed(location_raw: str | None, title: str | None, text: str | None) -> tuple:
     """Everything the place rules read from a title, for one posting."""
-    return (geo.places_of(location_raw, title, text), geo.is_remote_eu(location_raw, title, text),
-            geo.title_restricts_to_non_eu(title), geo.text_ties_to_non_eu(title, text))
+    return (
+        geo.places_of(location_raw, title, text),
+        geo.is_remote_eu(location_raw, title, text),
+        geo.title_restricts_to_non_eu(title),
+        geo.text_ties_to_non_eu(title, text),
+    )
 
 
-def stored_title(location_raw: str | None, title: str | None, text: str | None,
-                 company: str | None = None) -> str | None:
+def stored_title(
+    location_raw: str | None, title: str | None, text: str | None, company: str | None = None
+) -> str | None:
     """The title to store for a posting: `clean_title`, unless that would change where the
     place rules put the posting; then the least tidying that does not."""
     if not title:
         return title
     before = _placed(location_raw, title, text)
-    for candidate in (clean_title(title, company=company), clean_title(title, keep_places=True, company=company)):
+    for candidate in (
+        clean_title(title, company=company),
+        clean_title(title, keep_places=True, company=company),
+    ):
         if candidate == title or _placed(location_raw, candidate, text) == before:
             return candidate
     return _tidy_spaces(title)

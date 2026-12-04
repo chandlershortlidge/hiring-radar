@@ -31,12 +31,13 @@ LINEAR_URL = "https://api.linear.app/graphql"
 PATH_TITLE = re.compile(r'^Site watch: "(.*)" fails$')
 UPTIME_TITLE = "Site watch: the site does not answer"
 DOWN_TITLE = "Site down and rollback failed"
-ROLLED_BACK = "The deploy was rolled back"     # scripts/site_watch_ticket.py, WHAT_HAPPENED["deploy"]
+ROLLED_BACK = "The deploy was rolled back"  # scripts/site_watch_ticket.py, WHAT_HAPPENED["deploy"]
 ATTENDED = "attended"
 HEADING = "# The robot visitor"
 
 
 # --- pure --------------------------------------------------------------------------------
+
 
 def is_robot_ticket(title: str) -> bool:
     return bool(PATH_TITLE.match(title)) or title in (UPTIME_TITLE, DOWN_TITLE)
@@ -73,13 +74,19 @@ def how(i: dict) -> str:
     if i["title"] == UPTIME_TITLE:
         return "found by the outside check that runs every five minutes"
     if ROLLED_BACK in (i.get("description") or ""):
-        return "right after a change went live; the change was rolled back, so the site kept working"
-    return "found on the morning check; nothing was rolled back, because no change had just gone live"
+        return (
+            "right after a change went live; the change was rolled back, so the site kept working"
+        )
+    return (
+        "found on the morning check; nothing was rolled back, because no change had just gone live"
+    )
 
 
 def needs_you(issues: list[dict]) -> str:
     """The block for the top of the Monday post, or "" when nothing waits for Chandler."""
-    waiting = [i for i in issues if is_open(i) and (ATTENDED in i["labels"] or i["title"] == DOWN_TITLE)]
+    waiting = [
+        i for i in issues if is_open(i) and (ATTENDED in i["labels"] or i["title"] == DOWN_TITLE)
+    ]
     if not waiting:
         return ""
     lines = ["# The live site: needs you", ""]
@@ -87,8 +94,10 @@ def needs_you(issues: list[dict]) -> str:
         if i["title"] == DOWN_TITLE:
             lines.append(f"- {what(i['title'])}. Open since {_day(i['created'])}: {_ref(i)}.")
         else:
-            lines.append(f"- {what(i['title'])} again after two fixes in 30 days, so no agent is "
-                         f"working on it. Open since {_day(i['created'])}: {_ref(i)}.")
+            lines.append(
+                f"- {what(i['title'])} again after two fixes in 30 days, so no agent is "
+                f"working on it. Open since {_day(i['created'])}: {_ref(i)}."
+            )
     return "\n".join(lines) + "\n"
 
 
@@ -103,45 +112,75 @@ def report(issues: list[dict], start: str, end: str) -> str:
     lines = [HEADING, ""]
     if broke:
         lines += ["## What broke", ""]
-        lines += [f"- {_day(i['created'])}: {what(i['title'])}, {how(i)} ({_ref(i)})." for i in broke]
+        lines += [
+            f"- {_day(i['created'])}: {what(i['title'])}, {how(i)} ({_ref(i)})." for i in broke
+        ]
         lines.append("")
     if fixed:
         lines += ["## What was fixed", ""]
         for i in fixed:
-            again = [j for j in issues if j["title"] == i["title"] and j["created"] > i["completed"]]
-            tail = (f"it broke again on {_day(min(j['created'] for j in again))}" if again
-                    else "the robot visitor has not seen it break since")
-            lines.append(f"- {_day(i['completed'])}: the fix for {_ref(i)} went in "
-                         f"({what(i['title'])} on {_day(i['created'])}); {tail}.")
+            again = [
+                j for j in issues if j["title"] == i["title"] and j["created"] > i["completed"]
+            ]
+            tail = (
+                f"it broke again on {_day(min(j['created'] for j in again))}"
+                if again
+                else "the robot visitor has not seen it break since"
+            )
+            lines.append(
+                f"- {_day(i['completed'])}: the fix for {_ref(i)} went in "
+                f"({what(i['title'])} on {_day(i['created'])}); {tail}."
+            )
         lines.append("")
     if still:
         lines += ["## Still open", ""]
         for i in still:
-            who = ("waiting for you" if ATTENDED in i["labels"] or i["title"] == DOWN_TITLE
-                   else "for an agent to fix")
-            lines.append(f"- {what(i['title'])}, open since {_day(i['created'])}, {who} ({_ref(i)}).")
+            who = (
+                "waiting for you"
+                if ATTENDED in i["labels"] or i["title"] == DOWN_TITLE
+                else "for an agent to fix"
+            )
+            lines.append(
+                f"- {what(i['title'])}, open since {_day(i['created'])}, {who} ({_ref(i)})."
+            )
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
 
 # --- reading Linear ----------------------------------------------------------------------
 
+
 def fetch(start: str, key: str, team_id: str, post_json) -> list[dict]:
     """The robot's tickets touched since `start` (a date) or still open. One request.
     post_json(url, payload, headers) is injected so tests never reach Linear."""
-    q = ("""query($team: ID!) { issues(first: 250, filter: {team: {id: {eq: $team}}, title: {startsWith: "Site "},
+    q = (
+        """query($team: ID!) { issues(first: 250, filter: {team: {id: {eq: $team}}, title: {startsWith: "Site "},
              or: [{updatedAt: {gte: "%sT00:00:00.000Z"}}, {state: {type: {nin: ["completed", "canceled"]}}}]})
              { nodes { identifier title description url createdAt completedAt canceledAt
-                       labels { nodes { name } } } } }""" % start)
-    r = post_json(LINEAR_URL, {"query": q, "variables": {"team": team_id}},
-                  {"Authorization": key, "Content-Type": "application/json"})
+                       labels { nodes { name } } } } }"""
+        % start
+    )
+    r = post_json(
+        LINEAR_URL,
+        {"query": q, "variables": {"team": team_id}},
+        {"Authorization": key, "Content-Type": "application/json"},
+    )
     if r.get("errors") or "data" not in r:
         raise RuntimeError(f"Linear: {str(r.get('errors') or r)[:200]}")
-    return [{"id": n["identifier"], "title": n["title"], "description": n.get("description") or "",
-             "url": n.get("url"), "created": n["createdAt"], "completed": n.get("completedAt"),
-             "canceled": n.get("canceledAt"),
-             "labels": [x["name"] for x in (n.get("labels") or {}).get("nodes", [])]}
-            for n in r["data"]["issues"]["nodes"] if is_robot_ticket(n["title"])]
+    return [
+        {
+            "id": n["identifier"],
+            "title": n["title"],
+            "description": n.get("description") or "",
+            "url": n.get("url"),
+            "created": n["createdAt"],
+            "completed": n.get("completedAt"),
+            "canceled": n.get("canceledAt"),
+            "labels": [x["name"] for x in (n.get("labels") or {}).get("nodes", [])],
+        }
+        for n in r["data"]["issues"]["nodes"]
+        if is_robot_ticket(n["title"])
+    ]
 
 
 def week_text(start: str, end: str, key: str | None, team_id: str, post_json) -> tuple[str, str]:
@@ -152,7 +191,9 @@ def week_text(start: str, end: str, key: str | None, team_id: str, post_json) ->
     try:
         issues = fetch(start, key, team_id, post_json)
     except Exception as e:  # noqa: BLE001 - any failure here must not stop the Monday post
-        return "", (f"{HEADING}\n\nLinear could not be read this morning ({type(e).__name__}: "
-                    f"{str(e)[:120]}), so this week has no list of what broke on the live site. "
-                    "The robot visitor's tickets all start with \"Site watch\".\n")
+        return "", (
+            f"{HEADING}\n\nLinear could not be read this morning ({type(e).__name__}: "
+            f"{str(e)[:120]}), so this week has no list of what broke on the live site. "
+            'The robot visitor\'s tickets all start with "Site watch".\n'
+        )
     return needs_you(issues), report(issues, start, end)

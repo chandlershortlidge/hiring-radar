@@ -18,10 +18,11 @@ spec.loader.exec_module(co)
 
 
 def block(ours, base, theirs):
-    return (f"{co.OURS} ours\n{ours}{co.BASE} base\n{base}{co.SEP}\n{theirs}{co.THEIRS} theirs\n")
+    return f"{co.OURS} ours\n{ours}{co.BASE} base\n{base}{co.SEP}\n{theirs}{co.THEIRS} theirs\n"
 
 
 # --- pure --------------------------------------------------------------------------------
+
 
 def test_two_additions_at_one_place_are_both_kept_branch_first():
     text, add_only = co.keep_both("# Log\n" + block("entry A\n", "", "entry B\n") + "old entry\n")
@@ -54,20 +55,25 @@ def test_a_collision_that_never_closes_is_not_add_only():
 ADD_ONLY = block("A\n", "", "B\n")
 
 
-@pytest.mark.parametrize("path, stages, merged, what", [
-    ("DECISIONS.md", {1: "a", 2: "b", 3: "c"}, ADD_ONLY, "keep"),
-    ("docs/list.txt", {1: "a", 2: "b", 3: "c"}, ADD_ONLY, "keep"),
-    # both sides only added, but it is code or data: two additions can break each other
-    ("app/queries.py", {1: "a", 2: "b", 3: "c"}, ADD_ONLY, "senior"),
-    ("config/feeds.json", {1: "a", 2: "b", 3: "c"}, ADD_ONLY, "senior"),
-    # the same lines changed on both sides, prose or not
-    ("AGENTS.md", {1: "a", 2: "b", 3: "c"}, block("new\n", "old\n", "other\n"), "senior"),
-    # one side deleted the file; both sides created it; git cannot merge it as text
-    ("notes.md", {1: "a", 3: "c"}, None, "senior"),
-    ("notes.md", {2: "b", 3: "c"}, None, "senior"),
-    ("logo.md", {1: "a", 2: "b", 3: "c"}, None, "senior"),
-])
-def test_only_add_only_prose_is_kept_everything_else_goes_to_the_senior_agent(path, stages, merged, what):
+@pytest.mark.parametrize(
+    "path, stages, merged, what",
+    [
+        ("DECISIONS.md", {1: "a", 2: "b", 3: "c"}, ADD_ONLY, "keep"),
+        ("docs/list.txt", {1: "a", 2: "b", 3: "c"}, ADD_ONLY, "keep"),
+        # both sides only added, but it is code or data: two additions can break each other
+        ("app/queries.py", {1: "a", 2: "b", 3: "c"}, ADD_ONLY, "senior"),
+        ("config/feeds.json", {1: "a", 2: "b", 3: "c"}, ADD_ONLY, "senior"),
+        # the same lines changed on both sides, prose or not
+        ("AGENTS.md", {1: "a", 2: "b", 3: "c"}, block("new\n", "old\n", "other\n"), "senior"),
+        # one side deleted the file; both sides created it; git cannot merge it as text
+        ("notes.md", {1: "a", 3: "c"}, None, "senior"),
+        ("notes.md", {2: "b", 3: "c"}, None, "senior"),
+        ("logo.md", {1: "a", 2: "b", 3: "c"}, None, "senior"),
+    ],
+)
+def test_only_add_only_prose_is_kept_everything_else_goes_to_the_senior_agent(
+    path, stages, merged, what
+):
     got, why = co.verdict(path, stages, merged)
     assert got == what
     assert bool(why) == (what == "senior")
@@ -75,8 +81,11 @@ def test_only_add_only_prose_is_kept_everything_else_goes_to_the_senior_agent(pa
 
 # --- on a real merge ---------------------------------------------------------------------
 
+
 def git(repo, *args):
-    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout
+    return subprocess.run(
+        ["git", *args], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout
 
 
 @pytest.fixture
@@ -98,7 +107,9 @@ def collided(tmp_path):
     git(repo, "commit", "-q", "-m", "base")
 
     def change(who, limit):
-        (repo / "log.md").write_text(f"# Log\n\n## entry from {who}\n\n{who} text\n\n## old entry\n\ntext\n")
+        (repo / "log.md").write_text(
+            f"# Log\n\n## entry from {who}\n\n{who} text\n\n## old entry\n\ntext\n"
+        )
         (repo / "code.py").write_text(f"def a():\n    return 1\n\n\ndef {who}():\n    return 2\n")
         (repo / "rule.md").write_text(f"The limit is {limit}.\n")
         git(repo, "add", "-A")
@@ -116,15 +127,19 @@ def collided(tmp_path):
     return repo
 
 
-def test_the_log_keeps_both_entries_and_the_code_and_the_rule_are_left_for_the_senior_agent(collided):
+def test_the_log_keeps_both_entries_and_the_code_and_the_rule_are_left_for_the_senior_agent(
+    collided,
+):
     before = {name: (collided / name).read_text() for name in ("code.py", "rule.md")}
     answer = co.repair(apply=True, cwd=collided)
 
     assert answer["kept_both"] == ["log.md"]
     assert [item["path"] for item in answer["for_senior"]] == ["code.py", "rule.md"]
     log = (collided / "log.md").read_text()
-    assert log == ("# Log\n\n## entry from branch\n\nbranch text\n\n"
-                   "## entry from main\n\nmain text\n\n## old entry\n\ntext\n")
+    assert log == (
+        "# Log\n\n## entry from branch\n\nbranch text\n\n"
+        "## entry from main\n\nmain text\n\n## old entry\n\ntext\n"
+    )
     # the two it may not judge are exactly as git left them, and still unmerged
     assert {name: (collided / name).read_text() for name in before} == before
     assert git(collided, "diff", "--name-only", "--diff-filter=U").split() == ["code.py", "rule.md"]

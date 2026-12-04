@@ -34,9 +34,9 @@ from app.discover import MAX_LAUNCH_COST_EUR
 @dataclass
 class LaunchRead:
     city: str
-    to_read: list[int]       # new jobs in the city that still need a reading
-    other_new: int           # new jobs placed elsewhere, left unread
-    stale_left: int          # older jobs in this copy waiting for a reading, left unread
+    to_read: list[int]  # new jobs in the city that still need a reading
+    other_new: int  # new jobs placed elsewhere, left unread
+    stale_left: int  # older jobs in this copy waiting for a reading, left unread
     cost: RereadCost
 
     @property
@@ -45,27 +45,44 @@ class LaunchRead:
 
     def lines(self) -> list[str]:
         n = len(self.to_read)
-        out = [f"launch {self.city}: reading {n} new job{'' if n == 1 else 's'} in {self.city}, "
-               f"about €{self.cost.eur_total:.2f} (cap €{MAX_LAUNCH_COST_EUR:.0f})"]
+        out = [
+            f"launch {self.city}: reading {n} new job{'' if n == 1 else 's'} in {self.city}, "
+            f"about €{self.cost.eur_total:.2f} (cap €{MAX_LAUNCH_COST_EUR:.0f})"
+        ]
         if self.other_new or self.stale_left:
-            out.append(f"left unread: {self.other_new} new jobs placed in other cities and "
-                       f"{self.stale_left} older jobs waiting for a reading (out of date or never read). "
-                       f"This is the "
-                       f"Mac's copy of the database; the server reads its own jobs, so reading "
-                       f"them here would buy nothing")
+            out.append(
+                f"left unread: {self.other_new} new jobs placed in other cities and "
+                f"{self.stale_left} older jobs waiting for a reading (out of date or never read). "
+                f"This is the "
+                f"Mac's copy of the database; the server reads its own jobs, so reading "
+                f"them here would buy nothing"
+            )
         if self.over_cap:
-            out.append(f"STOPPED, nothing read: over the €{MAX_LAUNCH_COST_EUR:.0f} launch cap. "
-                       f"The jobs stay stored; `python -m app extract` reads them if wanted")
+            out.append(
+                f"STOPPED, nothing read: over the €{MAX_LAUNCH_COST_EUR:.0f} launch cap. "
+                f"The jobs stay stored; `python -m app extract` reads them if wanted"
+            )
         return out
 
 
-def plan(conn: sqlite3.Connection, new_job_ids: list[int], city: str, version: str,
-         now: str | None = None) -> LaunchRead:
+def plan(
+    conn: sqlite3.Connection,
+    new_job_ids: list[int],
+    city: str,
+    version: str,
+    now: str | None = None,
+) -> LaunchRead:
     """Which of `new_job_ids` to read for `city`, and what is left alone. Reads only."""
     queue = pending_count(conn, version, now=now)
     pending_new = [r["id"] for r in pending_jobs(conn, version, job_ids=new_job_ids, now=now)]
-    in_city = {r["id"] for r in pending_jobs(conn, version, job_ids=new_job_ids, place=city, now=now)}
+    in_city = {
+        r["id"] for r in pending_jobs(conn, version, job_ids=new_job_ids, place=city, now=now)
+    }
     to_read = [i for i in pending_new if i in in_city]
-    return LaunchRead(city=city, to_read=to_read, other_new=len(pending_new) - len(to_read),
-                      stale_left=queue - len(pending_new),
-                      cost=cost_of_reading(conn, len(to_read)))
+    return LaunchRead(
+        city=city,
+        to_read=to_read,
+        other_new=len(pending_new) - len(to_read),
+        stale_left=queue - len(pending_new),
+        cost=cost_of_reading(conn, len(to_read)),
+    )

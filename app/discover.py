@@ -56,7 +56,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT / "config" / "discover.json"
 REJECTED_PATH = ROOT / "config" / "boards_rejected.json"
 
-Board = tuple[str, str]   # (source, token), e.g. ("greenhouse", "intercom")
+Board = tuple[str, str]  # (source, token), e.g. ("greenhouse", "intercom")
 BOARD_SOURCES = registry.BOARD_SOURCES
 
 
@@ -145,7 +145,7 @@ class Candidate:
 
 @dataclass
 class Report:
-    queries: list[tuple[str, int]] = field(default_factory=list)   # (query, result count)
+    queries: list[tuple[str, int]] = field(default_factory=list)  # (query, result count)
     urls: int = 0
     unparsed: int = 0
     found: int = 0
@@ -154,8 +154,14 @@ class Report:
     candidates: list[Candidate] = field(default_factory=list)
 
 
-def run(config: dict, feeds_doc: dict, rejected_doc: dict, search,
-        fetch_board=default_fetch_board, city: str | None = None) -> Report:
+def run(
+    config: dict,
+    feeds_doc: dict,
+    rejected_doc: dict,
+    search,
+    fetch_board=default_fetch_board,
+    city: str | None = None,
+) -> Report:
     """search(query) -> list[url]; fetch_board(source, token) -> list[Posting].
 
     With `city`, a candidate's relevant roles are counted in that city only — what a
@@ -185,18 +191,24 @@ def run(config: dict, feeds_doc: dict, rejected_doc: dict, search,
 
 
 def report_lines(r: Report) -> list[str]:
-    lines = [f"search: {q} → {n} results" if n else f"search: {q} → 0 results (check the query)"
-             for q, n in r.queries]
-    lines.append(f"{len(r.queries)} Brave searches; {r.urls} URLs → {r.found} boards "
-                 f"({r.unparsed} URLs were not a board job page); "
-                 f"{r.known} already in feeds.json, {r.rejected} rejected before")
+    lines = [
+        f"search: {q} → {n} results" if n else f"search: {q} → 0 results (check the query)"
+        for q, n in r.queries
+    ]
+    lines.append(
+        f"{len(r.queries)} Brave searches; {r.urls} URLs → {r.found} boards "
+        f"({r.unparsed} URLs were not a board job page); "
+        f"{r.known} already in feeds.json, {r.rejected} rejected before"
+    )
     relevant = [c for c in r.candidates if c.relevant and not c.error]
     nothing = [c for c in r.candidates if not c.relevant and not c.error]
     failed = [c for c in r.candidates if c.error]
     lines.append(f"new boards with relevant roles: {len(relevant)}")
     for c in relevant:
-        lines.append(f"  {c.board[0]}:{c.board[1]}: {c.total} jobs, {len(c.relevant)} relevant: "
-                     + "; ".join(c.relevant))
+        lines.append(
+            f"  {c.board[0]}:{c.board[1]}: {c.total} jobs, {len(c.relevant)} relevant: "
+            + "; ".join(c.relevant)
+        )
         lines.append(f"    feeds.json: {json.dumps(feeds_entry(c.board))}")
     lines.append(f"nothing relevant now: {len(nothing)}")
     for c in nothing:
@@ -213,9 +225,9 @@ def report_lines(r: Report) -> list[str]:
 # Chandler's SF choices (HIR-123) turned into code. Every threshold here is his, written on
 # the HIR-132 ticket; none of it is this module's judgment to re-tune.
 
-MIN_ROLES_TO_ADD = 5          # "add every board with 5 or more roles that pass the filters"
-MAX_LAUNCH_COST_EUR = 10.0    # stop and report rather than add, above this
-MAX_DAILY_POSTINGS = 5000     # ...or above this many postings added to the daily download
+MIN_ROLES_TO_ADD = 5  # "add every board with 5 or more roles that pass the filters"
+MAX_LAUNCH_COST_EUR = 10.0  # stop and report rather than add, above this
+MAX_DAILY_POSTINGS = 5000  # ...or above this many postings added to the daily download
 
 # One extraction call, measured against app/extract.py by hand. The system prompt with the
 # taxonomy inlined is ~3.9k tokens; a posting runs ~1.7k; the tool schema and the JSON
@@ -230,6 +242,7 @@ EXTRACT_OUTPUT_TOKENS = reread_cost.ESTIMATE_OUTPUT_TOKENS
 EUR_PER_USD = reread_cost.EUR_PER_USD
 USD_PER_MTOK_IN, USD_PER_MTOK_OUT = reread_cost.MODEL_PRICES_USD_PER_MTOK[DEFAULT_MODEL][:2]
 
+
 # The screen for "recruitment agency or job aggregator", which the policy skips. The word
 # list and the match live in app/ingest.py beside the title filter, because the same rule
 # now also decides whether a country-wide source's posting is stored (DECISIONS 2026-11-09,
@@ -243,22 +256,26 @@ def agency_word(board: Board, company: str | None = None) -> str | None:
 
 def estimate_extraction_cost_eur(n_postings: int) -> float:
     """What reading `n_postings` once with the current extractor costs, in euros. Pure."""
-    usd = n_postings * (EXTRACT_INPUT_TOKENS / 1e6 * USD_PER_MTOK_IN
-                        + EXTRACT_OUTPUT_TOKENS / 1e6 * USD_PER_MTOK_OUT)
+    usd = n_postings * (
+        EXTRACT_INPUT_TOKENS / 1e6 * USD_PER_MTOK_IN
+        + EXTRACT_OUTPUT_TOKENS / 1e6 * USD_PER_MTOK_OUT
+    )
     return usd * EUR_PER_USD
 
 
 @dataclass
 class LaunchDecision:
     board: Board
-    verdict: str                  # "add" | "skip-agency" | "too-few-roles" | "failed"
+    verdict: str  # "add" | "skip-agency" | "too-few-roles" | "failed"
     why: str
     roles: list[str] = field(default_factory=list)
     total: int = 0
 
 
-def launch_decisions(candidates: list[Candidate], min_roles: int = MIN_ROLES_TO_ADD,
-                     ) -> list[LaunchDecision]:
+def launch_decisions(
+    candidates: list[Candidate],
+    min_roles: int = MIN_ROLES_TO_ADD,
+) -> list[LaunchDecision]:
     """The policy, applied to each candidate. Pure; the order of the checks is the policy's.
 
     A board that failed to fetch is reported, never added — an empty role list from a dead
@@ -269,16 +286,24 @@ def launch_decisions(candidates: list[Candidate], min_roles: int = MIN_ROLES_TO_
         n = len(c.relevant)
         if c.error:
             out.append(LaunchDecision(c.board, "failed", c.error, c.relevant, c.total))
-        elif (w := agency_word(c.board)):
-            out.append(LaunchDecision(c.board, "skip-agency", f"name contains {w!r}",
-                                      c.relevant, c.total))
+        elif w := agency_word(c.board):
+            out.append(
+                LaunchDecision(c.board, "skip-agency", f"name contains {w!r}", c.relevant, c.total)
+            )
         elif n >= min_roles:
-            out.append(LaunchDecision(c.board, "add", f"{n} roles in the city",
-                                      c.relevant, c.total))
+            out.append(
+                LaunchDecision(c.board, "add", f"{n} roles in the city", c.relevant, c.total)
+            )
         else:
-            out.append(LaunchDecision(c.board, "too-few-roles",
-                                      f"{n} roles, under the {min_roles} needed; left unrecorded",
-                                      c.relevant, c.total))
+            out.append(
+                LaunchDecision(
+                    c.board,
+                    "too-few-roles",
+                    f"{n} roles, under the {min_roles} needed; left unrecorded",
+                    c.relevant,
+                    c.total,
+                )
+            )
     return out
 
 
@@ -294,29 +319,47 @@ def launch_caps(decisions: list[LaunchDecision]) -> tuple[float, int, str | None
     cost = estimate_extraction_cost_eur(to_read)
     breach = None
     if cost > MAX_LAUNCH_COST_EUR:
-        breach = (f"reading {to_read} new postings would cost about €{cost:.2f}, "
-                  f"over the €{MAX_LAUNCH_COST_EUR:.0f} cap")
+        breach = (
+            f"reading {to_read} new postings would cost about €{cost:.2f}, "
+            f"over the €{MAX_LAUNCH_COST_EUR:.0f} cap"
+        )
     elif daily > MAX_DAILY_POSTINGS:
-        breach = (f"the {len(adds)} boards carry {daily} postings to download daily, "
-                  f"over the {MAX_DAILY_POSTINGS} cap")
+        breach = (
+            f"the {len(adds)} boards carry {daily} postings to download daily, "
+            f"over the {MAX_DAILY_POSTINGS} cap"
+        )
     return cost, daily, breach
 
 
-def launch_report_lines(city: str, decisions: list[LaunchDecision],
-                        cost: float, daily: int, breach: str | None, applied: bool) -> list[str]:
-    by = lambda v: [d for d in decisions if d.verdict == v]   # noqa: E731
+def launch_report_lines(
+    city: str,
+    decisions: list[LaunchDecision],
+    cost: float,
+    daily: int,
+    breach: str | None,
+    applied: bool,
+) -> list[str]:
+    by = lambda v: [d for d in decisions if d.verdict == v]  # noqa: E731
     lines = [f"launch {city}: {len(decisions)} new boards judged"]
-    for verdict, heading in (("add", "added"), ("skip-agency", "skipped (agency/aggregator)"),
-                             ("too-few-roles", "left unrecorded"), ("failed", "FAILED to fetch")):
+    for verdict, heading in (
+        ("add", "added"),
+        ("skip-agency", "skipped (agency/aggregator)"),
+        ("too-few-roles", "left unrecorded"),
+        ("failed", "FAILED to fetch"),
+    ):
         ds = by(verdict)
         if not ds:
             continue
         lines.append(f"{heading}: {len(ds)}")
         for d in ds:
-            lines.append(f"  {d.board[0]}:{d.board[1]}: {d.why}"
-                         + (f" — {'; '.join(d.roles[:6])}" if d.roles else ""))
-    lines.append(f"one-time model reading: about €{cost:.2f} (cap €{MAX_LAUNCH_COST_EUR:.0f}); "
-                 f"{daily} postings added to the daily download (cap {MAX_DAILY_POSTINGS})")
+            lines.append(
+                f"  {d.board[0]}:{d.board[1]}: {d.why}"
+                + (f" — {'; '.join(d.roles[:6])}" if d.roles else "")
+            )
+    lines.append(
+        f"one-time model reading: about €{cost:.2f} (cap €{MAX_LAUNCH_COST_EUR:.0f}); "
+        f"{daily} postings added to the daily download (cap {MAX_DAILY_POSTINGS})"
+    )
     if breach:
         lines.append(f"STOPPED, nothing added: {breach}")
     elif not applied:
@@ -324,8 +367,10 @@ def launch_report_lines(city: str, decisions: list[LaunchDecision],
     else:
         lines.append(f"{len(by('add'))} boards written to config/feeds.json")
         if by("add"):
-            lines.append("first collection, reading only this city's new jobs (HIR-380): "
-                         + first_collection_command(city, by("add")))
+            lines.append(
+                "first collection, reading only this city's new jobs (HIR-380): "
+                + first_collection_command(city, by("add"))
+            )
     return lines
 
 
@@ -339,6 +384,7 @@ def first_collection_command(city: str, adds: list[LaunchDecision]) -> str:
 
 
 # --- approval: the only writes ---------------------------------------------------------
+
 
 def add_board(board: Board, path: Path = FEEDS_PATH, company: str | None = None) -> bool:
     """Append the board to feeds.json, one object per line like the rest. False if present."""
@@ -364,5 +410,5 @@ def _write_one_per_line(path: Path, doc: dict, key: str) -> None:
     head = {k: v for k, v in doc.items() if k != key}
     parts = [f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in head.items()]
     items = ",\n".join(f"    {json.dumps(x, ensure_ascii=False)}" for x in doc[key])
-    parts.append(f'  {json.dumps(key)}: [\n{items}\n  ]' if items else f"  {json.dumps(key)}: []")
+    parts.append(f"  {json.dumps(key)}: [\n{items}\n  ]" if items else f"  {json.dumps(key)}: []")
     path.write_text("{\n" + ",\n".join(parts) + "\n}\n")

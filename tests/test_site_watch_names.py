@@ -104,7 +104,9 @@ def _spec() -> str:
 
 
 def _labels() -> list[tuple[str, str]]:
-    found = [(p.name, label) for p in sorted(WEB.rglob("*.jsx")) for label in aria_labels(p.read_text())]
+    found = [
+        (p.name, label) for p in sorted(WEB.rglob("*.jsx")) for label in aria_labels(p.read_text())
+    ]
     assert found, f"no aria-label found under {WEB}; this test has stopped reading the dashboard"
     return found
 
@@ -146,7 +148,9 @@ def test_an_exact_locator_is_never_flagged():
 
 def test_the_label_reader_takes_a_template_literal_whole():
     src = """<button aria-label={`${g.name}, ${g.pct}% of jobs, not in your profile. ${sel ? "Remove from" : "Filter"} job list`} />"""
-    assert aria_labels(src) == ['`${g.name}, ${g.pct}% of jobs, not in your profile. ${sel ? "Remove from" : "Filter"} job list`']
+    assert aria_labels(src) == [
+        '`${g.name}, ${g.pct}% of jobs, not in your profile. ${sel ? "Remove from" : "Filter"} job list`'
+    ]
 
 
 def test_the_locator_reader_skips_a_regular_expression_name():

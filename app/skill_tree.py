@@ -58,12 +58,12 @@ PAD = 150
 # Everything below is sized against a 1000-unit reference box and scaled to the box the
 # tree actually needs, so a node and its label stay the same size on screen however deep
 # the tree goes. (Growing RING on its own changes nothing: the box grows with it.)
-NAME_SIZE = 13          # the node's name, the only thing written on the drawing
-TIP_SIZE = 11           # the two shares, which live in the hover/focus tooltip
+NAME_SIZE = 13  # the node's name, the only thing written on the drawing
+TIP_SIZE = 11  # the two shares, which live in the hover/focus tooltip
 LINE_H = 1.35
-LABEL_GAP = 7           # from the edge of a node's circle to the start of its name
-MIN_R, MAX_R = 6, 26    # node radius: area carries the mentioned share
-MIN_BAND = 4            # the thinnest ring band drawn when required < mentioned
+LABEL_GAP = 7  # from the edge of a node's circle to the start of its name
+MIN_R, MAX_R = 6, 26  # node radius: area carries the mentioned share
+MIN_BAND = 4  # the thinnest ring band drawn when required < mentioned
 HUB_R = 23
 # How far a label may slide to get out of the way, in half-label steps. Running out of
 # steps means the drawing is too crowded for its node count — lower MAX_NODES rather than
@@ -120,8 +120,10 @@ def fetch_jobs(conn: sqlite3.Connection, f: Filters, now: str) -> tuple[int, lis
     total = conn.execute(f"SELECT count(*) FROM job j WHERE {job_clause}", job_params).fetchone()[0]
     per: dict[int, tuple[set, set]] = {}
     for r in conn.execute(
-            f"SELECT m.job_id, m.skill_id, m.requirement FROM skill_mention m"
-            f" JOIN job j ON j.id = m.job_id WHERE {job_clause}", job_params):
+        f"SELECT m.job_id, m.skill_id, m.requirement FROM skill_mention m"
+        f" JOIN job j ON j.id = m.job_id WHERE {job_clause}",
+        job_params,
+    ):
         mentioned, required = per.setdefault(r["job_id"], (set(), set()))
         mentioned.add(r["skill_id"])
         if r["requirement"] == "required":
@@ -139,13 +141,14 @@ def _counts(jobs: list[tuple[set, set]]) -> tuple[Counter, Counter, Counter]:
         required.update(r)
         ordered = sorted(m)
         for i, a in enumerate(ordered):
-            for b in ordered[i + 1:]:
+            for b in ordered[i + 1 :]:
                 co[(a, b)] += 1
     return mentioned, required, co
 
 
-def _pick_parents(order: list[str], mentioned: Counter, co: Counter,
-                  min_conditional: float) -> dict[str, tuple[str, float]]:
+def _pick_parents(
+    order: list[str], mentioned: Counter, co: Counter, min_conditional: float
+) -> dict[str, tuple[str, float]]:
     """{child: (parent, P(parent|child))} for every node that clears min_conditional.
 
     `order` is the nodes by prevalence desc, id asc. A candidate parent has to be
@@ -180,7 +183,9 @@ def _pick_parents(order: list[str], mentioned: Counter, co: Counter,
     return parents
 
 
-def _layout(roots: list[str], children: dict[str, list[str]]) -> tuple[dict[str, float], dict[str, int]]:
+def _layout(
+    roots: list[str], children: dict[str, list[str]]
+) -> tuple[dict[str, float], dict[str, int]]:
     """({node: angle in degrees}, {node: depth}) for a radial tree drawn outward.
 
     Every leaf gets an equal slice of the full circle, so sibling subtrees never overlap
@@ -210,7 +215,7 @@ def _layout(roots: list[str], children: dict[str, list[str]]) -> tuple[dict[str,
         depth[n] = d
         kids = children.get(n, [])
         if not kids:
-            angle[n] = (start + 0.5) * step      # a leaf owns exactly one slice
+            angle[n] = (start + 0.5) * step  # a leaf owns exactly one slice
             return
         at = start
         for k in kids:
@@ -238,9 +243,14 @@ def _subtree_sizes(order: list[str], children: dict[str, list[str]]) -> dict[str
     return size
 
 
-def _pick_branches(roots: list[str], children: dict[str, list[str]], order: list[str],
-                   trunk_share: float = TRUNK_SHARE, hues: int = BRANCH_HUES,
-                   min_branch: int = MIN_BRANCH) -> tuple[dict[str, str], dict[str, int]]:
+def _pick_branches(
+    roots: list[str],
+    children: dict[str, list[str]],
+    order: list[str],
+    trunk_share: float = TRUNK_SHARE,
+    hues: int = BRANCH_HUES,
+    min_branch: int = MIN_BRANCH,
+) -> tuple[dict[str, str], dict[str, int]]:
     """({node: the branch head it belongs to}, {branch head: hue index}).
 
     One hue per *root* is useless here: the tree normally has a single root (python) with
@@ -277,8 +287,13 @@ def _pick_branches(roots: list[str], children: dict[str, list[str]], order: list
     return branch, {h: i for i, h in enumerate(big_enough[:hues])}
 
 
-def _place_labels(nodes: list[dict], cx: float, size: float, font: float,
-                  obstacles: list[tuple[float, float, float, float]]) -> None:
+def _place_labels(
+    nodes: list[dict],
+    cx: float,
+    size: float,
+    font: float,
+    obstacles: list[tuple[float, float, float, float]],
+) -> None:
     """Give every node a label box that touches nothing else, in place.
 
     A name sits beside its node, on the side of the picture the node is on. Where that
@@ -308,7 +323,7 @@ def _place_labels(nodes: list[dict], cx: float, size: float, font: float,
         gap = LABEL_GAP * (font / NAME_SIZE)
         sides = [1, -1] if n["x"] >= cx else [-1, 1]
         best, best_side = None, sides[0]
-        for side in sides:                 # the node's own side first, the other as relief
+        for side in sides:  # the node's own side first, the other as relief
             x0 = n["x"] + n["r"] + gap if side > 0 else n["x"] - n["r"] - gap - w
             for d in offsets:
                 box = (x0, n["y"] + d - h / 2, x0 + w, n["y"] + d + h / 2)
@@ -317,7 +332,7 @@ def _place_labels(nodes: list[dict], cx: float, size: float, font: float,
                     break
             if best:
                 break
-        if best is None:                   # too crowded to place: leave it where it lands
+        if best is None:  # too crowded to place: leave it where it lands
             side = sides[0]
             x0 = n["x"] + n["r"] + gap if side > 0 else n["x"] - n["r"] - gap - w
             best, best_side = (x0, n["y"] - h / 2, x0 + w, n["y"] + h / 2), side
@@ -327,16 +342,27 @@ def _place_labels(nodes: list[dict], cx: float, size: float, font: float,
         placed.append(best)
         cy_label = (best[1] + best[3]) / 2
         n["label_x"] = round(best[0] if best_side > 0 else best[2], 1)
-        n["label_y"] = round(cy_label + font * 0.35, 1)      # baseline, optically centred
+        n["label_y"] = round(cy_label + font * 0.35, 1)  # baseline, optically centred
         n["label_anchor"] = "start" if best_side > 0 else "end"
         moved = abs(cy_label - n["y"]) > 1 or best_side != (1 if n["x"] >= cx else -1)
-        n["leader"] = (f"M{round(n['x'] + best_side * n['r'], 1)},{n['y']}"
-                       f" L{round(n['label_x'] - best_side * 3, 1)},{round(cy_label, 1)}") if moved else None
+        n["leader"] = (
+            (
+                f"M{round(n['x'] + best_side * n['r'], 1)},{n['y']}"
+                f" L{round(n['label_x'] - best_side * 3, 1)},{round(cy_label, 1)}"
+            )
+            if moved
+            else None
+        )
 
 
-def build_tree(total: int, jobs: list[tuple[set, set]], display: dict[str, str] | None = None,
-               min_jobs: int = MIN_JOBS, max_nodes: int = MAX_NODES,
-               min_conditional: float = MIN_CONDITIONAL) -> dict:
+def build_tree(
+    total: int,
+    jobs: list[tuple[set, set]],
+    display: dict[str, str] | None = None,
+    min_jobs: int = MIN_JOBS,
+    max_nodes: int = MAX_NODES,
+    min_conditional: float = MIN_CONDITIONAL,
+) -> dict:
     """The whole tree as plain data, every coordinate included — see the module docstring.
 
     Returns {'total', 'size', 'font', 'centre', 'nodes', 'edges'}. A node's `parent` is
@@ -355,8 +381,9 @@ def build_tree(total: int, jobs: list[tuple[set, set]], display: dict[str, str] 
     """
     display = display or {}
     mentioned, required, co = _counts(jobs)
-    order = sorted((s for s in mentioned if mentioned[s] >= min_jobs),
-                   key=lambda s: (-mentioned[s], s))[:max_nodes]
+    order = sorted(
+        (s for s in mentioned if mentioned[s] >= min_jobs), key=lambda s: (-mentioned[s], s)
+    )[:max_nodes]
     parents = _pick_parents(order, mentioned, co, min_conditional)
     children: dict[str, list[str]] = {}
     for child in order:
@@ -394,10 +421,10 @@ def build_tree(total: int, jobs: list[tuple[set, set]], display: dict[str, str] 
             return f"M{cx},{cy} L{x2},{y2}"
         r = RING * depth[parent]
         x0, y0 = point(r, angle[parent])
-        if abs(angle[child] - angle[parent]) < 0.01:      # dead ahead: no arc to draw
+        if abs(angle[child] - angle[parent]) < 0.01:  # dead ahead: no arc to draw
             return f"M{x0},{y0} L{x2},{y2}"
         xm, ym = point(r, angle[child])
-        sweep = 1 if angle[child] > angle[parent] else 0   # angles grow clockwise on screen
+        sweep = 1 if angle[child] > angle[parent] else 0  # angles grow clockwise on screen
         large = 1 if abs(angle[child] - angle[parent]) > 180 else 0
         return f"M{x0},{y0} A{r},{r} 0 {large} {sweep} {xm},{ym} L{x2},{y2}"
 
@@ -415,15 +442,21 @@ def build_tree(total: int, jobs: list[tuple[set, set]], display: dict[str, str] 
 
     def tip_box(n: str, x: float, y: float, r: float, m_pct: float, r_pct: float) -> dict:
         """The tooltip that carries the two shares, now that only the name is drawn."""
-        lines = [f"mentioned in {mentioned[n]} of {total} jobs · {m_pct}%",
-                 f"required in {required[n]} · {r_pct}%"]
+        lines = [
+            f"mentioned in {mentioned[n]} of {total} jobs · {m_pct}%",
+            f"required in {required[n]} · {r_pct}%",
+        ]
         w = max(_mono_width(l, tip_font) for l in lines) + 16 * k
         h = 2 * tip_font * LINE_H + 10 * k
         # Opposite the label, so the tip never covers the name it belongs to.
         tx = x - (r + 8 * k) - w if x >= cx else x + r + 8 * k
-        return {"x": round(min(max(tx, 2 * k), size - w - 2 * k), 1),
-                "y": round(min(max(y - h / 2, 2 * k), size - h - 2 * k), 1),
-                "w": round(w, 1), "h": round(h, 1), "lines": lines}
+        return {
+            "x": round(min(max(tx, 2 * k), size - w - 2 * k), 1),
+            "y": round(min(max(y - h / 2, 2 * k), size - h - 2 * k), 1),
+            "w": round(w, 1),
+            "h": round(h, 1),
+            "lines": lines,
+        }
 
     # Every node is placed: the first in `order` has nothing more prevalent above it, so
     # it is always a root, and the rest hang off one.
@@ -434,23 +467,34 @@ def build_tree(total: int, jobs: list[tuple[set, set]], display: dict[str, str] 
         m_pct = round(100 * mentioned[n] / total, 1) if total else 0.0
         r_pct = round(100 * required[n] / total, 1) if total else 0.0
         head = branch.get(n)
-        nodes.append({
-            "skill_id": n, "display": display.get(n, n),
-            "mentioned": mentioned[n], "required": required[n],
-            "mentioned_pct": m_pct, "required_pct": r_pct,
-            "depth": depth[n], "angle": round(angle[n], 2), "x": x, "y": y,
-            "r": r, "core_r": core_r(n, r),
-            "branch": head, "branch_index": branch_index.get(head) if head else None,
-            "parent": parents[n][0] if n in parents else None,
-            "parent_share": round(parents[n][1], 3) if n in parents else None,
-            "children": list(children.get(n, [])),
-            "tip": tip_box(n, x, y, r, m_pct, r_pct),
-        })
+        nodes.append(
+            {
+                "skill_id": n,
+                "display": display.get(n, n),
+                "mentioned": mentioned[n],
+                "required": required[n],
+                "mentioned_pct": m_pct,
+                "required_pct": r_pct,
+                "depth": depth[n],
+                "angle": round(angle[n], 2),
+                "x": x,
+                "y": y,
+                "r": r,
+                "core_r": core_r(n, r),
+                "branch": head,
+                "branch_index": branch_index.get(head) if head else None,
+                "parent": parents[n][0] if n in parents else None,
+                "parent_share": round(parents[n][1], 3) if n in parents else None,
+                "children": list(children.get(n, [])),
+                "tip": tip_box(n, x, y, r, m_pct, r_pct),
+            }
+        )
     nodes.sort(key=lambda s: (s["depth"], s["angle"], s["skill_id"]))
 
     # Names last: they have to dodge the nodes and the hub, which are now all placed.
-    blocks = [(nd["x"] - nd["r"], nd["y"] - nd["r"], nd["x"] + nd["r"], nd["y"] + nd["r"])
-              for nd in nodes]
+    blocks = [
+        (nd["x"] - nd["r"], nd["y"] - nd["r"], nd["x"] + nd["r"], nd["y"] + nd["r"]) for nd in nodes
+    ]
     hub = HUB_R * k
     blocks.append((cx - hub, cy - hub, cx + hub, cy + hub))
     _place_labels(nodes, cx, size, font, blocks)
@@ -462,16 +506,33 @@ def build_tree(total: int, jobs: list[tuple[set, set]], display: dict[str, str] 
         n = node["skill_id"]
         parent = node["parent"]
         x1, y1 = xy(parent) if parent else (cx, cy)
-        edges.append({"parent": parent, "child": n, "share": node["parent_share"],
-                      "x1": x1, "y1": y1, "x2": node["x"], "y2": node["y"],
-                      "path": edge_path(n, parent)})
-    return {"total": total, "size": size, "centre": {"x": cx, "y": cy},
-            "font": round(font, 2), "tip_font": round(tip_font, 2), "hub_r": round(hub, 1),
-            "nodes": nodes, "edges": edges}
+        edges.append(
+            {
+                "parent": parent,
+                "child": n,
+                "share": node["parent_share"],
+                "x1": x1,
+                "y1": y1,
+                "x2": node["x"],
+                "y2": node["y"],
+                "path": edge_path(n, parent),
+            }
+        )
+    return {
+        "total": total,
+        "size": size,
+        "centre": {"x": cx, "y": cy},
+        "font": round(font, 2),
+        "tip_font": round(tip_font, 2),
+        "hub_r": round(hub, 1),
+        "nodes": nodes,
+        "edges": edges,
+    }
 
 
-def skill_tree(conn: sqlite3.Connection, f: Filters, now: str,
-               display: dict[str, str] | None = None) -> dict:
+def skill_tree(
+    conn: sqlite3.Connection, f: Filters, now: str, display: dict[str, str] | None = None
+) -> dict:
     """The I/O wrapper: read the filtered job set, then lay it out."""
     total, jobs = fetch_jobs(conn, f, now)
     return build_tree(total, jobs, display)

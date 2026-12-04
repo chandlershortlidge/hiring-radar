@@ -28,7 +28,9 @@ PROJECT = "hiring-radar"
 
 # What the VM is. The deploy's install step runs here and nowhere else.
 PLATFORM_TAGS = ("manylinux", "musllinux", "linux_x86_64", "any")
-NOT_THIS_PLATFORM = re.compile(r"sys_platform\s*==\s*'(win32|darwin)'|platform_system\s*==\s*'(Windows|Darwin)'")
+NOT_THIS_PLATFORM = re.compile(
+    r"sys_platform\s*==\s*'(win32|darwin)'|platform_system\s*==\s*'(Windows|Darwin)'"
+)
 
 
 @pytest.fixture(scope="module")
@@ -100,15 +102,14 @@ def _has_a_wheel_for(pkg, major, minor):
     return False
 
 
-def test_every_package_the_server_installs_has_a_wheel_for_the_pinned_python(
-        lock, pinned_python):
+def test_every_package_the_server_installs_has_a_wheel_for_the_pinned_python(lock, pinned_python):
     """The check that would have caught HIR-235 before the deploy, not during it."""
     major, minor = pinned_python
-    missing = [p["name"] for p in _runtime_closure(lock)
-               if not _has_a_wheel_for(p, major, minor)]
+    missing = [p["name"] for p in _runtime_closure(lock) if not _has_a_wheel_for(p, major, minor)]
     assert not missing, (
         f"these packages have no ready-made build for Python {major}.{minor} on linux, so "
-        f"the deploy would try to compile them on a VM with no compiler: {missing}")
+        f"the deploy would try to compile them on a VM with no compiler: {missing}"
+    )
 
 
 def test_the_check_notices_a_package_that_would_have_to_be_compiled(lock, pinned_python):

@@ -82,20 +82,30 @@ def _arbeitsagentur(feed: dict) -> list[Posting]:
     # the body because app.ingest derives its repost list from this module.
     from app.ingest import in_scope_title
 
-    return arbeitsagentur.fetch(feed["search"], feed.get("where", "Berlin"), feed.get("radius_km", 25),
-                                feed.get("days", 30), feed.get("max_pages", 2), feed.get("size", 50),
-                                title_filter=in_scope_title)
+    return arbeitsagentur.fetch(
+        feed["search"],
+        feed.get("where", "Berlin"),
+        feed.get("radius_km", 25),
+        feed.get("days", 30),
+        feed.get("max_pages", 2),
+        feed.get("size", 50),
+        title_filter=in_scope_title,
+    )
 
 
 def _jsearch(feed: dict) -> list[Posting]:
-    return jsearch.fetch(feed["search"], feed.get("country", "de"), feed.get("date_posted", "week"),
-                         feed.get("num_pages", 1))
+    return jsearch.fetch(
+        feed["search"],
+        feed.get("country", "de"),
+        feed.get("date_posted", "week"),
+        feed.get("num_pages", 1),
+    )
 
 
 @dataclass(frozen=True)
 class Source:
-    name: str                       # the value stored in job_source.source
-    kind: str                       # one of KINDS
+    name: str  # the value stored in job_source.source
+    kind: str  # one of KINDS
     fetch: FeedFetch | None = None  # None for a manual source: a person brings the posting
     # Boards only. `domain` is the board system's own web domain: a link on it, or on any
     # subdomain of it, is on a system we read. `search_sites` are the `site:` targets a web
@@ -107,8 +117,13 @@ class Source:
 # Order is load-bearing only in that derived lists keep it; it is boards, then complete
 # feeds, then searches, then the manual ways a person adds a job.
 SOURCES: tuple[Source, ...] = (
-    Source("greenhouse", "board", _greenhouse, "greenhouse.io",
-           ("job-boards.greenhouse.io", "boards.greenhouse.io")),
+    Source(
+        "greenhouse",
+        "board",
+        _greenhouse,
+        "greenhouse.io",
+        ("job-boards.greenhouse.io", "boards.greenhouse.io"),
+    ),
     Source("lever", "board", _lever, "lever.co", ("jobs.lever.co",)),
     Source("ashby", "board", _ashby, "ashbyhq.com", ("jobs.ashbyhq.com",)),
     Source("join", "board", _join, "join.com", ("join.com/companies",)),

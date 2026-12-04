@@ -49,13 +49,19 @@ def api_key() -> str:
 
 def parse(payload: dict) -> list[str]:
     """A web-search response → its result URLs, in rank order."""
-    if isinstance(payload, dict) and "web" not in payload and payload.get("type") == "search" \
-            and isinstance(payload.get("query"), dict):
-        return []   # Brave's zero-result shape (brave_zero.json)
+    if (
+        isinstance(payload, dict)
+        and "web" not in payload
+        and payload.get("type") == "search"
+        and isinstance(payload.get("query"), dict)
+    ):
+        return []  # Brave's zero-result shape (brave_zero.json)
     try:
         results = payload["web"]["results"]
     except (KeyError, TypeError):
-        raise ShapeError(f"no web.results in Brave response (keys: {sorted(payload or {})})") from None
+        raise ShapeError(
+            f"no web.results in Brave response (keys: {sorted(payload or {})})"
+        ) from None
     return [r["url"] for r in results if isinstance(r, dict) and r.get("url")]
 
 
@@ -64,5 +70,9 @@ def search_url(query: str, count: int = 20) -> str:
 
 
 def fetch(query: str, key: str, count: int = 20) -> list[str]:
-    return parse(fetch_json(search_url(query, count), headers={"X-Subscription-Token": key,
-                                                               "Accept": "application/json"}))
+    return parse(
+        fetch_json(
+            search_url(query, count),
+            headers={"X-Subscription-Token": key, "Accept": "application/json"},
+        )
+    )

@@ -13,20 +13,28 @@ from app.pipeline import store_extraction
 from app.sources import Posting
 
 NOW = "2026-11-11T12:00:00Z"
-TEXT = ("Expertise in Python, Rust, Go, Java or other programming language. Docker required. "
-        + "A long posting body. " * 40)
+TEXT = (
+    "Expertise in Python, Rust, Go, Java or other programming language. Docker required. "
+    + "A long posting body. " * 40
+)
 
 
 def add(conn, company, mentions):
     p = Posting("arbeitnow", f"a-{company}", "", company, "AI Engineer", "Berlin", TEXT)
     job_id = ingest_one(conn, p, q._days_ago(NOW, 1), require_city=False, trust_title=True).job_id
-    store_extraction(conn, job_id, Extraction(mentions=mentions, extractor_version="t", taxonomy_version=3))
+    store_extraction(
+        conn, job_id, Extraction(mentions=mentions, extractor_version="t", taxonomy_version=3)
+    )
     return job_id
 
 
-GROUPED = [Mention("python", "required", "Python", 1), Mention("rust", "required", "Rust", 1),
-           Mention("go", "required", "Go", 1), Mention("java", "required", "Java", 1),
-           Mention("docker", "required", "Docker")]
+GROUPED = [
+    Mention("python", "required", "Python", 1),
+    Mention("rust", "required", "Rust", 1),
+    Mention("go", "required", "Go", 1),
+    Mention("java", "required", "Java", 1),
+    Mention("docker", "required", "Docker"),
+]
 FLAT = [Mention(m.skill_id, m.requirement, m.raw_text) for m in GROUPED]
 
 
@@ -39,7 +47,11 @@ def conn(tmp_path):
 
 def test_group_number_is_stored_and_a_standalone_skill_has_none(conn):
     job = add(conn, "Acme", GROUPED)
-    rows = dict(conn.execute("SELECT skill_id, alternative_group FROM skill_mention WHERE job_id=?", (job,)).fetchall())
+    rows = dict(
+        conn.execute(
+            "SELECT skill_id, alternative_group FROM skill_mention WHERE job_id=?", (job,)
+        ).fetchall()
+    )
     assert rows == {"python": 1, "rust": 1, "go": 1, "java": 1, "docker": None}
 
 
@@ -64,12 +76,17 @@ def test_a_job_without_groups_lists_none(conn):
 
 
 def test_a_nice_to_have_group_is_not_a_required_group(conn):
-    add(conn, "Acme", [Mention("python", "nice_to_have", "Python", 1), Mention("go", "nice_to_have", "Go", 1)])
+    add(
+        conn,
+        "Acme",
+        [Mention("python", "nice_to_have", "Python", 1), Mention("go", "nice_to_have", "Go", 1)],
+    )
     assert q.list_jobs(conn, q.Filters(window="all"), NOW)["jobs"][0]["required_groups"] == []
 
 
 def test_the_chart_counts_a_grouped_job_exactly_like_an_ungrouped_one(tmp_path):
     """Chandler's decision: every member stays required, so the chart does not change."""
+
     def chart(mentions, name):
         c = db.connect(tmp_path / f"{name}.db")
         db.migrate(c)

@@ -21,8 +21,12 @@ KEY = "ANTHROPIC_API_KEY"
 
 
 def git(cwd, *args):
-    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-                   cwd=cwd, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+    )
 
 
 @pytest.fixture
@@ -35,7 +39,7 @@ def worktree(tmp_path, monkeypatch):
     git(main, "commit", "-q", "--allow-empty", "-m", "first")
     git(main, "worktree", "add", "-q", str(tmp_path / "ticket"))
     (main / ".env").write_text(f"{KEY}=from-main\n")
-    monkeypatch.setenv(KEY, "placeholder")      # recorded, so the teardown restores the original
+    monkeypatch.setenv(KEY, "placeholder")  # recorded, so the teardown restores the original
     monkeypatch.delenv(KEY)
     monkeypatch.setattr(env, "ROOT", tmp_path / "ticket")
     return tmp_path / "ticket"
@@ -50,6 +54,7 @@ def fresh(name, path):
 
 
 # --- the shared loader, and the order it keeps --------------------------------------
+
 
 def test_a_key_only_in_the_main_checkouts_env_is_found(worktree):
     env.load_env()
@@ -78,11 +83,12 @@ def test_the_main_checkout_reads_only_its_own_env(worktree):
 
 # --- each entry point uses it -------------------------------------------------------
 
+
 def test_the_command_line_uses_the_shared_loader_on_its_own_checkout(worktree, monkeypatch):
     seen = []
     monkeypatch.setattr(env, "load_env", lambda root=None: seen.append(root))
     fresh("cli", ROOT / "app" / "__main__.py")
-    assert seen == [ROOT]                       # its own checkout; the loader does the rest
+    assert seen == [ROOT]  # its own checkout; the loader does the rest
 
 
 def test_run_eval_finds_the_main_checkouts_key(worktree):
@@ -97,7 +103,7 @@ def test_import_legacy_finds_the_main_checkouts_key(worktree):
 
 def test_agent_label_finds_the_main_checkouts_key(worktree, monkeypatch):
     mod = fresh("agent_label", ROOT / "scripts" / "agent_label.py")
-    assert KEY not in os.environ                # nothing is loaded at import
+    assert KEY not in os.environ  # nothing is loaded at import
     monkeypatch.delenv("HIRING_RADAR_DB", raising=False)
     mod.load_settings()
     assert os.environ[KEY] == "from-main"

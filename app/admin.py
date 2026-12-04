@@ -46,17 +46,26 @@ PLACE, TRACK = "place", "track"
 
 # --- how ready an incubating row is ---------------------------------------------------------
 
+
 @dataclass(frozen=True)
 class Ready:
     """What is on record towards switching an incubating place or track to live."""
-    skill_list: bool | None       # None for a place: every place uses the one shared list
-    goldens: int                  # reviewed Goldens drawn from its postings
-    launch_sample: str | None     # day of the latest labelling sample drawn only from it
+
+    skill_list: bool | None  # None for a place: every place uses the one shared list
+    goldens: int  # reviewed Goldens drawn from its postings
+    launch_sample: str | None  # day of the latest labelling sample drawn only from it
 
     def text(self) -> str:
-        skills = {None: "skill list: the shared one", True: "skill list: yes",
-                  False: "skill list: not yet"}[self.skill_list]
-        sample = f"launch check sample: {self.launch_sample}" if self.launch_sample else "launch check sample: none"
+        skills = {
+            None: "skill list: the shared one",
+            True: "skill list: yes",
+            False: "skill list: not yet",
+        }[self.skill_list]
+        sample = (
+            f"launch check sample: {self.launch_sample}"
+            if self.launch_sample
+            else "launch check sample: none"
+        )
         return f"{skills}; Goldens: {self.goldens}; {sample}"
 
 
@@ -111,20 +120,21 @@ def readiness(kind: str, name: str, runs: list[tuple[str, list[dict]]], goldens:
 
 # --- the rows -----------------------------------------------------------------------------
 
+
 @dataclass(frozen=True)
 class Row:
-    kind: str                # PLACE or TRACK
+    kind: str  # PLACE or TRACK
     name: str
-    state: str               # scope.LIVE or scope.INCUBATING
-    read: str                # scope.READ_NOW or scope.READ_LATER
+    state: str  # scope.LIVE or scope.INCUBATING
+    read: str  # scope.READ_NOW or scope.READ_LATER
     stored: int
     open_now: int
-    waiting: int             # stored and still to be read by the model, held on purpose or not
-    first_day: str | None    # YYYY-MM-DD the first posting was stored; None with nothing stored
-    last_day: str | None     # YYYY-MM-DD a posting was last seen
-    days: int                # first_day to last_day, both included; 0 with nothing stored
-    sources: int             # kinds of source that supplied a posting
-    ready: Ready | None      # incubating rows only
+    waiting: int  # stored and still to be read by the model, held on purpose or not
+    first_day: str | None  # YYYY-MM-DD the first posting was stored; None with nothing stored
+    last_day: str | None  # YYYY-MM-DD a posting was last seen
+    days: int  # first_day to last_day, both included; 0 with nothing stored
+    sources: int  # kinds of source that supplied a posting
+    ready: Ready | None  # incubating rows only
 
 
 def _member(kind: str) -> str:
@@ -134,21 +144,47 @@ def _member(kind: str) -> str:
     return "j.family = ?"
 
 
-def _row(conn: sqlite3.Connection, kind: str, name: str, state: str, read: str, now: str,
-         version: str, ready: Ready | None) -> Row:
+def _row(
+    conn: sqlite3.Connection,
+    kind: str,
+    name: str,
+    state: str,
+    read: str,
+    now: str,
+    version: str,
+    ready: Ready | None,
+) -> Row:
     member = _member(kind)
     stored, first, last = conn.execute(
-        f"SELECT count(*), min(j.first_seen), max(j.last_seen) FROM job j WHERE {member}", [name]).fetchone()
+        f"SELECT count(*), min(j.first_seen), max(j.last_seen) FROM job j WHERE {member}", [name]
+    ).fetchone()
     open_sql, open_params = open_clause(now)
-    open_now = conn.execute(f"SELECT count(*) FROM job j WHERE {member} AND {open_sql}",
-                            [name, *open_params]).fetchone()[0]
+    open_now = conn.execute(
+        f"SELECT count(*) FROM job j WHERE {member} AND {open_sql}", [name, *open_params]
+    ).fetchone()[0]
     where = {"place": name} if kind == PLACE else {"family": name}
     waiting = pending_count(conn, version, include_held=True, now=now, **where)
-    sources = conn.execute(f"SELECT count(DISTINCT s.source) FROM job_source s JOIN job j ON j.id = s.job_id"
-                           f" WHERE {member}", [name]).fetchone()[0]
+    sources = conn.execute(
+        f"SELECT count(DISTINCT s.source) FROM job_source s JOIN job j ON j.id = s.job_id"
+        f" WHERE {member}",
+        [name],
+    ).fetchone()[0]
     first_day, last_day = (first[:10], last[:10]) if stored else (None, None)
     days = (date.fromisoformat(last_day) - date.fromisoformat(first_day)).days + 1 if stored else 0
-    return Row(kind, name, state, read, stored, open_now, waiting, first_day, last_day, days, sources, ready)
+    return Row(
+        kind,
+        name,
+        state,
+        read,
+        stored,
+        open_now,
+        waiting,
+        first_day,
+        last_day,
+        days,
+        sources,
+        ready,
+    )
 
 
 def overview(conn: sqlite3.Connection, now: str, version: str, evals: Path = EVALS) -> list[Row]:
@@ -160,10 +196,32 @@ def overview(conn: sqlite3.Connection, now: str, version: str, evals: Path = EVA
     def ready(kind, name, state):
         return readiness(kind, name, runs, goldens) if state == scope.INCUBATING else None
 
-    rows = [_row(conn, PLACE, place, state, scope.PLACE_READ.get(place, scope.READ_NOW), now, version,
-                 ready(PLACE, place, state)) for place, state in scope.PLACE_STATE.items()]
-    rows += [_row(conn, TRACK, name, track.state, track.read, now, version, ready(TRACK, name, track.state))
-             for name, track in scope.TRACKS.items()]
+    rows = [
+        _row(
+            conn,
+            PLACE,
+            place,
+            state,
+            scope.PLACE_READ.get(place, scope.READ_NOW),
+            now,
+            version,
+            ready(PLACE, place, state),
+        )
+        for place, state in scope.PLACE_STATE.items()
+    ]
+    rows += [
+        _row(
+            conn,
+            TRACK,
+            name,
+            track.state,
+            track.read,
+            now,
+            version,
+            ready(TRACK, name, track.state),
+        )
+        for name, track in scope.TRACKS.items()
+    ]
     return rows
 
 
@@ -176,17 +234,22 @@ def incubating_line(row: Row) -> str:
     kind = "city" if row.kind == PLACE else "career track"
     if not row.stored:
         return f"- {row.name} ({kind}): nothing stored yet. Ready? {row.ready.text()}."
-    return (f"- {row.name} ({kind}): {_n(row.stored, 'posting')} stored, {row.open_now:,} open now, "
-            f"{row.waiting:,} waiting to be read, {_n(row.days, 'day')} collected "
-            f"({row.first_day} to {row.last_day}). Ready? {row.ready.text()}.")
+    return (
+        f"- {row.name} ({kind}): {_n(row.stored, 'posting')} stored, {row.open_now:,} open now, "
+        f"{row.waiting:,} waiting to be read, {_n(row.days, 'day')} collected "
+        f"({row.first_day} to {row.last_day}). Ready? {row.ready.text()}."
+    )
 
 
 def incubating_section(rows: list[Row], weeks: dict[str, str] | None = None) -> str:
     """The Monday summary's part: one line per incubating place or track, or "" when
     nothing is incubating, so the summary is then exactly what it was. `weeks` gives a
     row's week line (`week_volume`), printed under it."""
-    lines = [incubating_line(r) + (f"\n  - {weeks[r.name]}" if r.name in (weeks or {}) else "")
-             for r in rows if r.state == scope.INCUBATING]
+    lines = [
+        incubating_line(r) + (f"\n  - {weeks[r.name]}" if r.name in (weeks or {}) else "")
+        for r in rows
+        if r.state == scope.INCUBATING
+    ]
     if not lines:
         return ""
     return "# Collected in the background, not shown yet\n\n" + "\n".join(lines) + "\n"
@@ -200,31 +263,45 @@ def week_volume(conn: sqlite3.Connection, track: str, start: str, end: str) -> s
     since = f"{start}T00:00:00Z"
     until = (date.fromisoformat(end) + timedelta(days=1)).isoformat() + "T00:00:00Z"
     days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
-    new = conn.execute("SELECT count(*) FROM job WHERE family = ? AND first_seen >= ? AND first_seen < ?",
-                       (track, since, until)).fetchone()[0]
+    new = conn.execute(
+        "SELECT count(*) FROM job WHERE family = ? AND first_seen >= ? AND first_seen < ?",
+        (track, since, until),
+    ).fetchone()[0]
     places = scope.track_places(track) or scope.places()
-    per_place = {p: conn.execute(
-        "SELECT count(*) FROM job j JOIN job_place jp ON jp.job_id = j.id WHERE j.family = ?"
-        " AND jp.place = ? AND j.first_seen >= ? AND j.first_seen < ?", (track, p, since, until)).fetchone()[0]
-        for p in places}
+    per_place = {
+        p: conn.execute(
+            "SELECT count(*) FROM job j JOIN job_place jp ON jp.job_id = j.id WHERE j.family = ?"
+            " AND jp.place = ? AND j.first_seen >= ? AND j.first_seen < ?",
+            (track, p, since, until),
+        ).fetchone()[0]
+        for p in places
+    }
     sightings = conn.execute(
         "SELECT s.source, count(*) AS n,"
         " sum(s.id != (SELECT min(f.id) FROM job_source f WHERE f.job_id = s.job_id)) AS copies"
         " FROM job_source s JOIN job j ON j.id = s.job_id WHERE j.family = ?"
         " AND s.first_seen >= ? AND s.first_seen < ? GROUP BY s.source ORDER BY n DESC, s.source",
-        (track, since, until)).fetchall()
+        (track, since, until),
+    ).fetchall()
     head = f"Last week ({start} to {end}): "
     if not new and not sightings:
         return head + "nothing new stored."
     listed = sum(r["n"] for r in sightings)
-    a_day = ", ".join(f"{p} {per_place[p] / days:.1f}" for p in places if per_place[p] or scope.track_places(track))
+    a_day = ", ".join(
+        f"{p} {per_place[p] / days:.1f}"
+        for p in places
+        if per_place[p] or scope.track_places(track)
+    )
     shares = ", ".join(f"{r['source']} {round(100 * r['n'] / listed)}%" for r in sightings)
     copies = sum(r["copies"] or 0 for r in sightings)
-    return (head + f"{_n(new, 'new posting')}; a day: {a_day or 'none in any place'}; "
-            f"from: {shares}; {_n(copies, 'duplicate')} caught (a listing of a posting already stored).")
+    return (
+        head + f"{_n(new, 'new posting')}; a day: {a_day or 'none in any place'}; "
+        f"from: {shares}; {_n(copies, 'duplicate')} caught (a listing of a posting already stored)."
+    )
 
 
 # --- the month's spending -----------------------------------------------------------------
+
 
 @dataclass(frozen=True)
 class Spend:
@@ -239,7 +316,9 @@ def model_reading(conn: sqlite3.Connection, month: str) -> tuple[float, int, int
     `month` (YYYY-MM), each priced at its model's full rate. An upper bound: a reading
     sent as a batch cost half, and the record does not say which were."""
     eur, priced, blank = 0.0, 0, 0
-    for row in conn.execute("SELECT model, usage FROM extraction_log WHERE created_at LIKE ?", (f"{month}-%",)):
+    for row in conn.execute(
+        "SELECT model, usage FROM extraction_log WHERE created_at LIKE ?", (f"{month}-%",)
+    ):
         try:
             usage = json.loads(row["usage"])
         except (ValueError, TypeError):
@@ -255,7 +334,9 @@ def model_reading(conn: sqlite3.Connection, month: str) -> tuple[float, int, int
 def search_spend(conn: sqlite3.Connection, month: str) -> float:
     """Euros the morning caretaker recorded spending on board searches in `month`."""
     total = 0.0
-    for row in conn.execute("SELECT data FROM caretaker_log WHERE finding = 'spend' AND day LIKE ?", (f"{month}-%",)):
+    for row in conn.execute(
+        "SELECT data FROM caretaker_log WHERE finding = 'spend' AND day LIKE ?", (f"{month}-%",)
+    ):
         try:
             total += float(json.loads(row["data"]).get("eur", 0))
         except (ValueError, TypeError, AttributeError):
@@ -268,34 +349,46 @@ def spend(conn: sqlite3.Connection, month: str) -> list[Spend]:
     eur, priced, blank = model_reading(conn, month)
     searches = search_spend(conn, month)
     return [
-        Spend("Model reading",
-              f"at most €{eur:.2f} ({_n(priced, 'reading')})",
-              f"no monthly limit; one city launch or bulk read stops above €{MAX_LAUNCH_COST_EUR:.0f}",
-              "Priced at the full rate; readings sent as a batch cost half."
-              + (f" {_n(blank, 'reading')} came with no token counts and could not be priced." if blank else "")),
-        Spend("Google for Jobs searches (JSearch)",
-              f"{_n(poll.jsearch_requests(conn, month), 'request')}",
-              f"{jsearch.MONTHLY_CAP:,} requests a month",
-              "At the limit those searches stop until the month turns."),
-        Spend("Board searches (Brave)",
-              f"€{searches:.2f} (about {_n(round(searches / caretaker.SEARCH_EUR), 'search', 'searches')})",
-              f"€{caretaker.DAILY_CAP_EUR:.2f} a day",
-              "The morning caretaker's searches for boards that moved. The searches a city launch runs are not counted anywhere."),
+        Spend(
+            "Model reading",
+            f"at most €{eur:.2f} ({_n(priced, 'reading')})",
+            f"no monthly limit; one city launch or bulk read stops above €{MAX_LAUNCH_COST_EUR:.0f}",
+            "Priced at the full rate; readings sent as a batch cost half."
+            + (
+                f" {_n(blank, 'reading')} came with no token counts and could not be priced."
+                if blank
+                else ""
+            ),
+        ),
+        Spend(
+            "Google for Jobs searches (JSearch)",
+            f"{_n(poll.jsearch_requests(conn, month), 'request')}",
+            f"{jsearch.MONTHLY_CAP:,} requests a month",
+            "At the limit those searches stop until the month turns.",
+        ),
+        Spend(
+            "Board searches (Brave)",
+            f"€{searches:.2f} (about {_n(round(searches / caretaker.SEARCH_EUR), 'search', 'searches')})",
+            f"€{caretaker.DAILY_CAP_EUR:.2f} a day",
+            "The morning caretaker's searches for boards that moved. The searches a city launch runs are not counted anywhere.",
+        ),
     ]
 
 
 # --- what each model run cost (HIR-449) ---------------------------------------------------
 
-COST_DAYS = 30           # how far back the per-day table goes
-MODEL_HISTORY_DAYS = 60  # how far back cost per posting by model looks: long enough to span a switch
+COST_DAYS = 30  # how far back the per-day table goes
+MODEL_HISTORY_DAYS = (
+    60  # how far back cost per posting by model looks: long enough to span a switch
+)
 EVAL_RUNS_SHOWN = 10
 
 
 @dataclass(frozen=True)
 class Costs:
-    days: list            # run_cost.DayKind, newest day first, eval runs included
-    models: list          # run_cost.ModelCost, oldest model first
-    evals: list           # run_cost.Run for the latest eval runs, newest first
+    days: list  # run_cost.DayKind, newest day first, eval runs included
+    models: list  # run_cost.ModelCost, oldest model first
+    evals: list  # run_cost.Run for the latest eval runs, newest first
 
 
 def costs(conn: sqlite3.Connection, now: str, results: Path = EVALS / "results") -> Costs:
@@ -304,9 +397,11 @@ def costs(conn: sqlite3.Connection, now: str, results: Path = EVALS / "results")
     since = run_cost.days_before(now[:10], COST_DAYS - 1)
     evals = run_cost.eval_runs(results)
     recent = run_cost.runs(conn, since, now[:10]) + [r for r in evals if r.day >= since]
-    return Costs(run_cost.by_day_and_kind(recent),
-                 run_cost.per_model(conn, run_cost.days_before(now[:10], MODEL_HISTORY_DAYS)),
-                 sorted(evals, key=lambda r: r.started_at, reverse=True)[:EVAL_RUNS_SHOWN])
+    return Costs(
+        run_cost.by_day_and_kind(recent),
+        run_cost.per_model(conn, run_cost.days_before(now[:10], MODEL_HISTORY_DAYS)),
+        sorted(evals, key=lambda r: r.started_at, reverse=True)[:EVAL_RUNS_SHOWN],
+    )
 
 
 def _eur(x: float | None, places: int = 2) -> str:
@@ -321,18 +416,51 @@ def _table(head, body: str) -> str:
 def _costs_html(c: Costs) -> str:
     alert = run_cost.RUN_ALERT_EUR
     days = "".join(
-        f"<tr{' class=incubating' if d.over else ''}>" + _cell(d.day)
-        + _cell(run_cost.KIND_WORDS.get(d.kind, d.kind)) + _cell(d.runs, "n") + _cell(d.readings, "n")
-        + _cell(_eur(d.cost_eur), "n") + _cell(_eur(d.per_posting, 4), "n") + "</tr>" for d in c.days)
+        f"<tr{' class=incubating' if d.over else ''}>"
+        + _cell(d.day)
+        + _cell(run_cost.KIND_WORDS.get(d.kind, d.kind))
+        + _cell(d.runs, "n")
+        + _cell(d.readings, "n")
+        + _cell(_eur(d.cost_eur), "n")
+        + _cell(_eur(d.per_posting, 4), "n")
+        + "</tr>"
+        for d in c.days
+    )
     models = "".join(
-        "<tr>" + _cell(m.model) + _cell(m.first_day) + _cell(m.last_day) + _cell(m.readings, "n")
-        + _cell(_eur(m.eur_per_reading, 4), "n") + "</tr>" for m in c.models)
+        "<tr>"
+        + _cell(m.model)
+        + _cell(m.first_day)
+        + _cell(m.last_day)
+        + _cell(m.readings, "n")
+        + _cell(_eur(m.eur_per_reading, 4), "n")
+        + "</tr>"
+        for m in c.models
+    )
     evals = "".join(
-        f"<tr{' class=incubating' if e.cost_eur > alert else ''}>" + _cell(e.label)
-        + _cell(e.model) + _cell(e.readings, "n") + _cell(_eur(e.cost_eur), "n") + "</tr>" for e in c.evals)
+        f"<tr{' class=incubating' if e.cost_eur > alert else ''}>"
+        + _cell(e.label)
+        + _cell(e.model)
+        + _cell(e.readings, "n")
+        + _cell(_eur(e.cost_eur), "n")
+        + "</tr>"
+        for e in c.evals
+    )
     none = "<p>None recorded yet.</p>"
-    day_head = (("Day", 0), ("Kind of run", 0), ("Runs", 1), ("Postings read", 1), ("Cost", 1), ("Per posting", 1))
-    model_head = (("Model", 0), ("First reading", 0), ("Last reading", 0), ("Postings read", 1), ("Per posting", 1))
+    day_head = (
+        ("Day", 0),
+        ("Kind of run", 0),
+        ("Runs", 1),
+        ("Postings read", 1),
+        ("Cost", 1),
+        ("Per posting", 1),
+    )
+    model_head = (
+        ("Model", 0),
+        ("First reading", 0),
+        ("Last reading", 0),
+        ("Postings read", 1),
+        ("Per posting", 1),
+    )
     eval_head = (("Run", 0), ("Model", 0), ("Readings", 1), ("Cost", 1))
     return f"""<h2>Model cost</h2>
 <p>What each run of the model actually cost, from the token counts the provider sent back. A highlighted row
@@ -365,11 +493,26 @@ def mcp_use(conn: sqlite3.Connection, now: str) -> list[mcp_usage.Day]:
 
 def _mcp_html(days: list[mcp_usage.Day]) -> str:
     body = "".join(
-        f"<tr{' class=incubating' if d.crashes else ''}>" + _cell(d.day) + _cell(d.tool) + _cell(d.calls, "n")
-        + _cell(d.errors, "n") + _cell(f"{100 * d.error_rate:.0f}%", "n") + _cell(d.crashes, "n")
-        + _cell(f"{d.slowest_ms / 1000:.2f} s", "n") + "</tr>" for d in days)
-    head = (("Day", 0), ("Tool", 0), ("Calls", 1), ("Failed", 1), ("Error rate", 1), ("Crashed", 1),
-            ("Slowest call", 1))
+        f"<tr{' class=incubating' if d.crashes else ''}>"
+        + _cell(d.day)
+        + _cell(d.tool)
+        + _cell(d.calls, "n")
+        + _cell(d.errors, "n")
+        + _cell(f"{100 * d.error_rate:.0f}%", "n")
+        + _cell(d.crashes, "n")
+        + _cell(f"{d.slowest_ms / 1000:.2f} s", "n")
+        + "</tr>"
+        for d in days
+    )
+    head = (
+        ("Day", 0),
+        ("Tool", 0),
+        ("Calls", 1),
+        ("Failed", 1),
+        ("Error rate", 1),
+        ("Crashed", 1),
+        ("Slowest call", 1),
+    )
     return f"""<h2>MCP use, last {MCP_DAYS} days</h2>
 <p>Every call an assistant made to one of the tools at /mcp, per day and tool. "Failed" counts every call that
 returned an error; "Crashed" is the part where the tool itself broke rather than refusing a bad request (an unknown
@@ -403,30 +546,63 @@ def _cell(value, cls: str = "") -> str:
 
 
 def _rows_table(rows: list[Row], first_column: str) -> str:
-    head = "".join(f"<th{' class=n' if n else ''}>{html.escape(h)}</th>" for h, n in (
-        (first_column, 0), ("State", 0), ("Read", 0), ("Stored", 1), ("Open now", 1), ("Waiting to be read", 1),
-        ("First collected", 0), ("Last seen", 0), ("Days collected", 1), ("Sources", 1), ("Ready?", 0)))
+    head = "".join(
+        f"<th{' class=n' if n else ''}>{html.escape(h)}</th>"
+        for h, n in (
+            (first_column, 0),
+            ("State", 0),
+            ("Read", 0),
+            ("Stored", 1),
+            ("Open now", 1),
+            ("Waiting to be read", 1),
+            ("First collected", 0),
+            ("Last seen", 0),
+            ("Days collected", 1),
+            ("Sources", 1),
+            ("Ready?", 0),
+        )
+    )
     body = "".join(
-        f"<tr class={html.escape(r.state)!r}>" + _cell(r.name) + _cell(r.state) + _cell(r.read)
-        + _cell(r.stored, "n") + _cell(r.open_now, "n") + _cell(r.waiting, "n") + _cell(r.first_day)
-        + _cell(r.last_day) + _cell(r.days, "n") + _cell(r.sources, "n")
-        + _cell(r.ready.text() if r.ready else "", "wrap") + "</tr>" for r in rows)
+        f"<tr class={html.escape(r.state)!r}>"
+        + _cell(r.name)
+        + _cell(r.state)
+        + _cell(r.read)
+        + _cell(r.stored, "n")
+        + _cell(r.open_now, "n")
+        + _cell(r.waiting, "n")
+        + _cell(r.first_day)
+        + _cell(r.last_day)
+        + _cell(r.days, "n")
+        + _cell(r.sources, "n")
+        + _cell(r.ready.text() if r.ready else "", "wrap")
+        + "</tr>"
+        for r in rows
+    )
     return f"<div class=scroll><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>"
 
 
 # The dashboard shows its "doesn't belong here" button only in a browser where this page
 # has loaded (HIR-519, web/src/flagger.js): the site is open for reading, flagging is not,
 # and this page sits behind the web server's password, so loading it proves the sign-in.
-FLAGGER_KEY = "hiring-radar:flagger"   # web/src/flagger.js FLAGGER_KEY
-_FLAGGER_SCRIPT = f"<script>try{{localStorage.setItem({json.dumps(FLAGGER_KEY)},\"1\")}}catch(e){{}}</script>"
+FLAGGER_KEY = "hiring-radar:flagger"  # web/src/flagger.js FLAGGER_KEY
+_FLAGGER_SCRIPT = (
+    f'<script>try{{localStorage.setItem({json.dumps(FLAGGER_KEY)},"1")}}catch(e){{}}</script>'
+)
 
 
-def page(rows: list[Row], spending: list[Spend], now: str, model_costs: Costs | None = None,
-         mcp_days: list[mcp_usage.Day] | None = None) -> str:
+def page(
+    rows: list[Row],
+    spending: list[Spend],
+    now: str,
+    model_costs: Costs | None = None,
+    mcp_days: list[mcp_usage.Day] | None = None,
+) -> str:
     """The whole page as HTML. Pure; every value is escaped. `model_costs` left out leaves
     the model-cost section off; `mcp_days` left out (None) the MCP use section."""
-    spend_rows = "".join("<tr>" + _cell(s.what) + _cell(s.used) + _cell(s.limit) + _cell(s.note, "wrap") + "</tr>"
-                         for s in spending)
+    spend_rows = "".join(
+        "<tr>" + _cell(s.what) + _cell(s.used) + _cell(s.limit) + _cell(s.note, "wrap") + "</tr>"
+        for s in spending
+    )
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

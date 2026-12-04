@@ -14,17 +14,28 @@ DAY = "2026-11-12"
 
 
 def posting(title="AI Engineer", location="Berlin", company="Doctolib", **kw):
-    return Posting(source="ashby", source_job_id=title, url="https://x/1", company=company, title=title,
-                   location_raw=location, description_text="Build ML systems in Berlin.", **kw)
+    return Posting(
+        source="ashby",
+        source_job_id=title,
+        url="https://x/1",
+        company=company,
+        title=title,
+        location_raw=location,
+        description_text="Build ML systems in Berlin.",
+        **kw,
+    )
 
 
 def feeds_doc():
-    return {"_comment": "x", "feeds": [
-        {"type": "arbeitnow", "enabled": True, "max_pages": 5},
-        {"type": "greenhouse", "enabled": True, "token": "doctolib", "company": "Doctolib"},
-        {"type": "lever", "enabled": True, "token": "pipedrive", "company": "Pipedrive"},
-        {"type": "ashby", "enabled": False, "token": "turnedoff", "company": "Turned Off"},
-    ]}
+    return {
+        "_comment": "x",
+        "feeds": [
+            {"type": "arbeitnow", "enabled": True, "max_pages": 5},
+            {"type": "greenhouse", "enabled": True, "token": "doctolib", "company": "Doctolib"},
+            {"type": "lever", "enabled": True, "token": "pipedrive", "company": "Pipedrive"},
+            {"type": "ashby", "enabled": False, "token": "turnedoff", "company": "Turned Off"},
+        ],
+    }
 
 
 def search_returning(urls):
@@ -33,34 +44,61 @@ def search_returning(urls):
     def search(q):
         calls.append(q)
         return urls
+
     search.calls = calls
     return search
 
 
 # --- noticing ----------------------------------------------------------------------------
 
+
 def test_gone_board_is_switched_to_the_companys_new_board():
     """The Doctolib case: the old board answers 404, the company is now on Ashby."""
     feed = feeds_doc()["feeds"][1]
-    search = search_returning(["https://jobs.ashbyhq.com/doctolib/0b8f6f8e-3a1c-4d5e-9f00-1a2b3c4d5e6f", "https://jobs.ashbyhq.com/other/1c8f6f8e-3a1c-4d5e-9f00-1a2b3c4d5e6f"])
+    search = search_returning(
+        [
+            "https://jobs.ashbyhq.com/doctolib/0b8f6f8e-3a1c-4d5e-9f00-1a2b3c4d5e6f",
+            "https://jobs.ashbyhq.com/other/1c8f6f8e-3a1c-4d5e-9f00-1a2b3c4d5e6f",
+        ]
+    )
     fetch = {("ashby", "doctolib"): [posting()], ("ashby", "other"): [posting(company="Other")]}
-    run = FeedRun("greenhouse:doctolib", "board", ok=False, error="HTTPError: HTTP Error 404: Not Found", day=DAY)
-    found = ct.judge_board(feed, run, [], known_postings=3, last_seen="2026-10-23T08:00:49Z",
-                           find_move=lambda: ct.find_moved_board(feed, search, Budget(), set(), set(),
-                                                                 lambda s, t: fetch[(s, t)]))
-    assert [(f.finding, f.action, f.data["to"]) for f in found] == [("board_moved", "switch", ["ashby", "doctolib"])]
+    run = FeedRun(
+        "greenhouse:doctolib",
+        "board",
+        ok=False,
+        error="HTTPError: HTTP Error 404: Not Found",
+        day=DAY,
+    )
+    found = ct.judge_board(
+        feed,
+        run,
+        [],
+        known_postings=3,
+        last_seen="2026-10-23T08:00:49Z",
+        find_move=lambda: ct.find_moved_board(
+            feed, search, Budget(), set(), set(), lambda s, t: fetch[(s, t)]
+        ),
+    )
+    assert [(f.finding, f.action, f.data["to"]) for f in found] == [
+        ("board_moved", "switch", ["ashby", "doctolib"])
+    ]
 
 
 def test_empty_board_with_no_new_home_is_paused():
     """The Pipedrive case: answers, returns nothing, last posting seen weeks ago."""
     run = FeedRun("lever:pipedrive", "board", ok=True, seen=0, day=DAY)
-    found = ct.judge_board(feeds_doc()["feeds"][2], run, [], 1, "2026-10-23T08:00:33Z", lambda: None)
+    found = ct.judge_board(
+        feeds_doc()["feeds"][2], run, [], 1, "2026-10-23T08:00:33Z", lambda: None
+    )
     assert [(f.finding, f.action) for f in found] == [("board_dead", "pause")]
 
 
 def test_board_quiet_for_less_than_three_days_is_left_alone():
     run = FeedRun("lever:pipedrive", "board", ok=True, seen=0, day=DAY)
-    assert ct.judge_board({}, run, [], 1, "2026-11-10T07:00:00Z", lambda: pytest.fail("searched")) == []
+    assert (
+        ct.judge_board({}, run, [], 1, "2026-11-10T07:00:00Z", lambda: pytest.fail("searched"))
+        == []
+    )
 
 
 def test_gone_board_without_a_new_home_is_reported_not_paused_on_day_one():
@@ -76,7 +114,9 @@ def test_timeout_is_an_error_not_a_gone_board():
 
 
 def test_a_field_missing_since_last_week_is_a_shape_change():
-    past = FeedRun("join:x", "board", True, 5, fields=frozenset({"company", "location_raw"}), day="2026-11-08")
+    past = FeedRun(
+        "join:x", "board", True, 5, fields=frozenset({"company", "location_raw"}), day="2026-11-08"
+    )
     run = FeedRun("join:x", "board", True, 5, fields=frozenset({"company"}), day=DAY)
     found = ct.judge_board({}, run, [past], 5, "2026-11-12T07:00:00Z", lambda: None)
     assert [(f.finding, f.data["missing"]) for f in found] == [("shape_changed", ["location_raw"])]
@@ -87,10 +127,17 @@ def test_posting_fields_reads_the_optional_fields():
 
 
 def test_feed_far_below_its_median_is_reported():
-    hist = [FeedRun("arbeitnow", "feed", True, n, day=f"2026-11-0{i}") for i, n in enumerate([100, 90, 110, 95, 105], 1)]
-    assert [f.finding for f in ct.judge_feed(FeedRun("arbeitnow", "feed", True, 40, day=DAY), hist)] == ["feed_low"]
+    hist = [
+        FeedRun("arbeitnow", "feed", True, n, day=f"2026-11-0{i}")
+        for i, n in enumerate([100, 90, 110, 95, 105], 1)
+    ]
+    assert [
+        f.finding for f in ct.judge_feed(FeedRun("arbeitnow", "feed", True, 40, day=DAY), hist)
+    ] == ["feed_low"]
     assert ct.judge_feed(FeedRun("arbeitnow", "feed", True, 60, day=DAY), hist) == []
-    assert ct.judge_feed(FeedRun("arbeitnow", "feed", True, 1, day=DAY), hist[:4]) == []  # too little history
+    assert (
+        ct.judge_feed(FeedRun("arbeitnow", "feed", True, 1, day=DAY), hist[:4]) == []
+    )  # too little history
 
 
 def test_collection_missing_or_all_failed_is_rerun():
@@ -120,13 +167,21 @@ def test_paused_board_comes_back_when_postings_return():
 
 def test_moved_board_must_be_the_same_company_and_have_postings_we_keep():
     feed = feeds_doc()["feeds"][1]
-    search = search_returning(["https://jobs.lever.co/acme/1", "https://jobs.ashbyhq.com/doctolib/2"])
-    fetch = {("lever", "acme"): [posting(company="Acme")],                      # other company
-             ("ashby", "doctolib"): [posting(location="Lisbon")]}               # nothing we keep
-    assert ct.find_moved_board(feed, search, Budget(), set(), set(), lambda s, t: fetch[(s, t)]) is None
+    search = search_returning(
+        ["https://jobs.lever.co/acme/1", "https://jobs.ashbyhq.com/doctolib/2"]
+    )
+    fetch = {
+        ("lever", "acme"): [posting(company="Acme")],  # other company
+        ("ashby", "doctolib"): [posting(location="Lisbon")],
+    }  # nothing we keep
+    assert (
+        ct.find_moved_board(feed, search, Budget(), set(), set(), lambda s, t: fetch[(s, t)])
+        is None
+    )
 
 
 # --- never does --------------------------------------------------------------------------
+
 
 def test_never_deletes_a_board_or_any_entry():
     doc = feeds_doc()
@@ -134,15 +189,22 @@ def test_never_deletes_a_board_or_any_entry():
     assert len(paused["feeds"]) == len(doc["feeds"])
     entry = next(f for f in paused["feeds"] if f.get("token") == "pipedrive")
     assert entry["enabled"] is False and entry["paused"]["since"] == DAY
-    assert doc["feeds"][2]["enabled"] is True                     # input not mutated
+    assert doc["feeds"][2]["enabled"] is True  # input not mutated
     with pytest.raises(Refused):
         Finding("lever:pipedrive", "x", "delete", "remove it")
 
 
 def test_never_touches_extractor_skill_list_or_rule_files():
-    for target in ("app/extract.py", "taxonomy/skills.json", "app/migrations/099_x.sql",
-                   ".claude/agents/caretaker.md", "AGENTS.md", ".github/workflows/ci.yml",
-                   "config/boards_rejected.json", "app/geo.py"):
+    for target in (
+        "app/extract.py",
+        "taxonomy/skills.json",
+        "app/migrations/099_x.sql",
+        ".claude/agents/caretaker.md",
+        "AGENTS.md",
+        ".github/workflows/ci.yml",
+        "config/boards_rejected.json",
+        "app/geo.py",
+    ):
         with pytest.raises(Refused):
             ct.write_feeds(feeds_doc(), ct.ROOT / target)
 
@@ -155,16 +217,35 @@ def test_writes_a_feeds_copy_outside_the_repo(tmp_path):
 
 def test_never_adds_a_board_for_another_company_or_a_second_entry():
     doc = feeds_doc()
-    other = Finding("greenhouse:doctolib", "board_moved", "switch", "x",
-                    {"to": ["ashby", "acme"], "company": "Acme"})
+    other = Finding(
+        "greenhouse:doctolib",
+        "board_moved",
+        "switch",
+        "x",
+        {"to": ["ashby", "acme"], "company": "Acme"},
+    )
     with pytest.raises(Refused):
         ct.apply(doc, other, DAY)
-    dup = Finding("greenhouse:doctolib", "board_moved", "switch", "x",
-                  {"to": ["lever", "pipedrive"], "company": "Pipedrive"})
+    dup = Finding(
+        "greenhouse:doctolib",
+        "board_moved",
+        "switch",
+        "x",
+        {"to": ["lever", "pipedrive"], "company": "Pipedrive"},
+    )
     with pytest.raises(Refused):
         ct.apply(doc, dup, DAY)
-    ok = ct.apply(doc, Finding("greenhouse:doctolib", "board_moved", "switch", "x",
-                               {"to": ["ashby", "doctolib"], "company": "Doctolib"}), DAY)
+    ok = ct.apply(
+        doc,
+        Finding(
+            "greenhouse:doctolib",
+            "board_moved",
+            "switch",
+            "x",
+            {"to": ["ashby", "doctolib"], "company": "Doctolib"},
+        ),
+        DAY,
+    )
     assert len(ok["feeds"]) == len(doc["feeds"])
     moved = next(f for f in ok["feeds"] if f.get("moved_from"))
     assert (moved["type"], moved["token"], moved["company"]) == ("ashby", "doctolib", "Doctolib")
@@ -189,7 +270,7 @@ def test_never_turns_on_a_city():
 def test_never_spends_past_the_daily_cap():
     feed = feeds_doc()["feeds"][1]
     search = search_returning([])
-    budget = Budget(spent=ct.DAILY_CAP_EUR - 2 * ct.SEARCH_EUR)   # room for two searches today
+    budget = Budget(spent=ct.DAILY_CAP_EUR - 2 * ct.SEARCH_EUR)  # room for two searches today
     ct.find_moved_board(feed, search, budget, set(), set(), lambda s, t: [])
     assert len(search.calls) == 2 and budget.hit
     assert budget.spent <= ct.DAILY_CAP_EUR
@@ -203,26 +284,71 @@ def test_never_calls_a_model():
 
 # --- reporting ---------------------------------------------------------------------------
 
+
 def test_weekly_summary_groups_by_latest_finding_and_says_report_only():
-    rows = [ct.as_row(Finding("lever:pipedrive", "board_dead", "pause", "Pipedrive is quiet."), "2026-11-10", "report", False),
-            ct.as_row(Finding("greenhouse:doctolib", "board_moved", "switch", "Doctolib moved."), "2026-11-10", "report", False),
-            ct.as_row(Finding("arbeitnow", "feed_low", "report", "Arbeitnow is low."), "2026-11-11", "report", False)]
+    rows = [
+        ct.as_row(
+            Finding("lever:pipedrive", "board_dead", "pause", "Pipedrive is quiet."),
+            "2026-11-10",
+            "report",
+            False,
+        ),
+        ct.as_row(
+            Finding("greenhouse:doctolib", "board_moved", "switch", "Doctolib moved."),
+            "2026-11-10",
+            "report",
+            False,
+        ),
+        ct.as_row(
+            Finding("arbeitnow", "feed_low", "report", "Arbeitnow is low."),
+            "2026-11-11",
+            "report",
+            False,
+        ),
+    ]
     text = ct.weekly_summary(rows, "2026-11-09", "2026-11-15", acting=False)
     assert "report-only" in text and "## What it would have fixed" in text
-    assert text.index("Doctolib moved") < text.index("Pipedrive is quiet") < text.index("Arbeitnow is low")
+    assert (
+        text.index("Doctolib moved")
+        < text.index("Pipedrive is quiet")
+        < text.index("Arbeitnow is low")
+    )
     assert ct.weekly_summary([], "a", "b", acting=True).endswith("Every source worked all week.")
-    acted = ct.weekly_summary(rows, "2026-11-09", "2026-11-15", acting=True)        # HIR-261
+    acted = ct.weekly_summary(rows, "2026-11-09", "2026-11-15", acting=True)  # HIR-261
     assert "report-only" not in acted and "would have" not in acted
     assert "## What it fixed or filed to fix" in acted and "## What it filed to pause" in acted
 
 
 # --- the day's fixes as a ticket, and back (HIR-261) --------------------------------------
 
+
 def fix_rows():
-    return [ct.as_row(Finding("lever:pipedrive", "board_dead", "pause", "lever:pipedrive is quiet, so pause it.",
-                              {"last_seen": "2026-10-23T08:00:00Z"}), DAY, "act", False),
-            ct.as_row(Finding("greenhouse:doctolib", "board_moved", "switch", "Doctolib moved to ashby:doctolib.",
-                              {"to": ["ashby", "doctolib"], "relevant": 3, "company": "Doctolib"}), DAY, "act", False)]
+    return [
+        ct.as_row(
+            Finding(
+                "lever:pipedrive",
+                "board_dead",
+                "pause",
+                "lever:pipedrive is quiet, so pause it.",
+                {"last_seen": "2026-10-23T08:00:00Z"},
+            ),
+            DAY,
+            "act",
+            False,
+        ),
+        ct.as_row(
+            Finding(
+                "greenhouse:doctolib",
+                "board_moved",
+                "switch",
+                "Doctolib moved to ashby:doctolib.",
+                {"to": ["ashby", "doctolib"], "relevant": 3, "company": "Doctolib"},
+            ),
+            DAY,
+            "act",
+            False,
+        ),
+    ]
 
 
 def test_a_fix_ticket_reads_back_as_the_same_fixes_and_applies_only_them():
@@ -232,28 +358,39 @@ def test_a_fix_ticket_reads_back_as_the_same_fixes_and_applies_only_them():
     assert ct.NO_SPEND_LINE in body
     assert body.index("+++ Agent notes") < body.index("```json") < body.rindex("+++")
     back = ct.fixes_from_text(body)
-    assert back == [Finding(r["subject"], r["finding"], r["action"], r["detail"], r["data"]) for r in fix_rows()]
+    assert back == [
+        Finding(r["subject"], r["finding"], r["action"], r["detail"], r["data"]) for r in fix_rows()
+    ]
     doc = feeds_doc()
     after = ct.apply_fixes(doc, body)
     assert after["feeds"][0] == doc["feeds"][0] and after["feeds"][3] == doc["feeds"][3]
-    assert after["feeds"][1] == {"type": "ashby", "enabled": True, "token": "doctolib", "company": "Doctolib",
-                                 "moved_from": "greenhouse:doctolib"}
+    assert after["feeds"][1] == {
+        "type": "ashby",
+        "enabled": True,
+        "token": "doctolib",
+        "company": "Doctolib",
+        "moved_from": "greenhouse:doctolib",
+    }
     assert after["feeds"][2]["enabled"] is False and after["feeds"][2]["paused"]["since"] == DAY
-    assert after["_comment"] == "x" and doc["feeds"][2]["enabled"] is True          # input not mutated
+    assert after["_comment"] == "x" and doc["feeds"][2]["enabled"] is True  # input not mutated
 
 
 def test_a_fix_ticket_carries_only_edits_of_the_job_source_list():
-    rerun = ct.as_row(Finding("collection", "collection_missing", "rerun_collection", "x"), DAY, "act", False)
+    rerun = ct.as_row(
+        Finding("collection", "collection_missing", "rerun_collection", "x"), DAY, "act", False
+    )
     with pytest.raises(Refused):
         ct.fix_ticket_text([rerun], DAY)
     _, body = ct.fix_ticket_text(fix_rows(), DAY)
-    for tampered in (body.replace('"action": "pause"', '"action": "rerun_collection"'),
-                     body.replace('"action": "pause"', '"action": "delete"'),
-                     body.replace('"day": "2026-11-12"', '"day": "soon"'),
-                     body.replace('"subject": "lever:pipedrive",', ""),
-                     body + body,                                   # two blocks: which one?
-                     "no block at all",
-                     '```json\n{"caretaker_fixes": []}\n```'):
+    for tampered in (
+        body.replace('"action": "pause"', '"action": "rerun_collection"'),
+        body.replace('"action": "pause"', '"action": "delete"'),
+        body.replace('"day": "2026-11-12"', '"day": "soon"'),
+        body.replace('"subject": "lever:pipedrive",', ""),
+        body + body,  # two blocks: which one?
+        "no block at all",
+        '```json\n{"caretaker_fixes": []}\n```',
+    ):
         with pytest.raises(Refused):
             ct.fixes_from_text(tampered)
 
@@ -262,14 +399,18 @@ def test_applying_a_ticket_is_all_or_nothing_and_keeps_every_never_does_line():
     _, body = ct.fix_ticket_text(fix_rows(), DAY)
     doc = feeds_doc()
     once = ct.apply_fixes(doc, body)
-    with pytest.raises(Refused):                 # the switch was already made: nothing to match
+    with pytest.raises(Refused):  # the switch was already made: nothing to match
         ct.apply_fixes(once, body)
-    other_company = body.replace('"doctolib"\n', '"acme"\n').replace('"company": "Doctolib"', '"company": "Acme"')
+    other_company = body.replace('"doctolib"\n', '"acme"\n').replace(
+        '"company": "Doctolib"', '"company": "Acme"'
+    )
     assert other_company != body
     with pytest.raises(Refused):
         ct.apply_fixes(doc, other_company)
-    person_disabled = ct.fix_ticket_text([ct.as_row(
-        Finding("ashby:turnedoff", "board_back", "unpause", "x"), DAY, "act", False)], DAY)[1]
+    person_disabled = ct.fix_ticket_text(
+        [ct.as_row(Finding("ashby:turnedoff", "board_back", "unpause", "x"), DAY, "act", False)],
+        DAY,
+    )[1]
     with pytest.raises(Refused):
         ct.apply_fixes(doc, person_disabled)
     no_target = body.replace('"to": [', '"elsewhere": [')
@@ -283,6 +424,7 @@ def test_apply_fixes_refuses_anything_but_the_feeds_file(tmp_path, monkeypatch, 
     import argparse
 
     import app.__main__ as cli
+
     _, body = ct.fix_ticket_text(fix_rows(), DAY)
     ticket = tmp_path / "ticket.md"
     ticket.write_text(body)
@@ -295,11 +437,13 @@ def test_apply_fixes_refuses_anything_but_the_feeds_file(tmp_path, monkeypatch, 
     assert "2 fixes written to feeds.json" in capsys.readouterr().out
     assert sorted(p.name for p in tmp_path.iterdir()) == ["feeds.json", "ticket.md"]
 
-    with pytest.raises(SystemExit, match="refused, nothing was written"):   # a second time: already made
+    with pytest.raises(
+        SystemExit, match="refused, nothing was written"
+    ):  # a second time: already made
         cli.cmd_caretaker_apply_fixes(argparse.Namespace(file=str(ticket)))
     assert json.loads(feeds.read_text()) == written
 
-    monkeypatch.setattr(cli, "FEEDS_PATH", tmp_path / "skills.json")        # any other file name
+    monkeypatch.setattr(cli, "FEEDS_PATH", tmp_path / "skills.json")  # any other file name
     (tmp_path / "skills.json").write_text(json.dumps(feeds_doc()))
     with pytest.raises(SystemExit, match="writes only feeds.json"):
         cli.cmd_caretaker_apply_fixes(argparse.Namespace(file=str(ticket)))
@@ -315,15 +459,15 @@ def test_urgent_only_for_two_failed_days_or_the_cap():
 
 # --- the nightly backup (HIR-114) ---------------------------------------------------------
 
-BACKUP_NOW = datetime(2026, 11, 12, 9, 0, tzinfo=timezone.utc)      # 10:00 Berlin
+BACKUP_NOW = datetime(2026, 11, 12, 9, 0, tzinfo=timezone.utc)  # 10:00 Berlin
 
 
 def test_a_backup_from_last_night_is_fine():
-    assert ct.judge_backup("2026-11-12T02:00:00Z\n", BACKUP_NOW) == []          # 7 hours old
+    assert ct.judge_backup("2026-11-12T02:00:00Z\n", BACKUP_NOW) == []  # 7 hours old
 
 
 def test_a_backup_missed_last_night_is_urgent():
-    found = ct.judge_backup("2026-11-11T03:00:00Z\n", BACKUP_NOW)              # 30 hours old
+    found = ct.judge_backup("2026-11-11T03:00:00Z\n", BACKUP_NOW)  # 30 hours old
     assert [(f.subject, f.finding) for f in found] == [("backup", "backup_stale")]
     assert "30 hours ago" in found[0].detail
     assert ct.urgent(found, []) == [found[0].detail]
@@ -352,6 +496,7 @@ def test_post_to_linear_sends_one_issue_and_raises_on_refusal():
     def post(url, payload, headers):
         sent.append((url, payload, headers))
         return {"data": {"issueCreate": {"success": True, "issue": {"identifier": "HIR-999"}}}}
+
     assert ct.post_to_linear("t", "b", "key", "team", post) == "HIR-999"
     assert sent[0][1]["variables"]["input"] == {"teamId": "team", "title": "t", "description": "b"}
     with pytest.raises(RuntimeError):

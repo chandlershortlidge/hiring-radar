@@ -9,8 +9,10 @@ from app import extras_judge as ej
 
 JD = "Requirements: Python, SQL. We run our platform on Kubernetes."
 GOLD = ["python", "sql"]
-EXTRAS = [{"skill_id": "kubernetes", "raw_text": "Kubernetes"},
-          {"skill_id": "dbt", "raw_text": "dbt"}]
+EXTRAS = [
+    {"skill_id": "kubernetes", "raw_text": "Kubernetes"},
+    {"skill_id": "dbt", "raw_text": "dbt"},
+]
 
 
 def reply(verdicts):
@@ -23,6 +25,7 @@ def client_returning(verdicts, seen=None):
         if seen is not None:
             seen.append(kw)
         return reply(verdicts)
+
     return SimpleNamespace(messages=SimpleNamespace(create=create))
 
 
@@ -30,13 +33,18 @@ def test_a_golden_with_no_extras_is_never_sent():
     def boom(**kw):
         raise AssertionError("no call should be made")
 
-    assert ej.judge_golden(JD, GOLD, [], SimpleNamespace(messages=SimpleNamespace(create=boom))) == []
+    assert (
+        ej.judge_golden(JD, GOLD, [], SimpleNamespace(messages=SimpleNamespace(create=boom))) == []
+    )
 
 
 def test_verdicts_come_back_in_the_order_asked():
-    client = client_returning([
-        {"skill": "dbt", "verdict": "model_wrong", "reason": "not in the posting"},
-        {"skill": "kubernetes", "verdict": "gold_missed_it", "reason": "named in requirements"}])
+    client = client_returning(
+        [
+            {"skill": "dbt", "verdict": "model_wrong", "reason": "not in the posting"},
+            {"skill": "kubernetes", "verdict": "gold_missed_it", "reason": "named in requirements"},
+        ]
+    )
     out = ej.judge_golden(JD, GOLD, EXTRAS, client)
     assert [v.skill_id for v in out] == ["kubernetes", "dbt"]
     assert out[0].verdict == "gold_missed_it"
@@ -44,16 +52,26 @@ def test_verdicts_come_back_in_the_order_asked():
 
 
 def test_a_missing_verdict_becomes_unclear_rather_than_vanishing():
-    out = ej.judge_golden(JD, GOLD, EXTRAS, client_returning(
-        [{"skill": "kubernetes", "verdict": "gold_missed_it", "reason": "r"}]))
+    out = ej.judge_golden(
+        JD,
+        GOLD,
+        EXTRAS,
+        client_returning([{"skill": "kubernetes", "verdict": "gold_missed_it", "reason": "r"}]),
+    )
     assert [(v.skill_id, v.verdict) for v in out] == [
-        ("kubernetes", "gold_missed_it"), ("dbt", "unclear")]
+        ("kubernetes", "gold_missed_it"),
+        ("dbt", "unclear"),
+    ]
     assert out[1].reason == "no verdict returned"
 
 
 def test_an_unknown_verdict_string_is_not_trusted():
-    out = ej.judge_golden(JD, GOLD, [EXTRAS[0]], client_returning(
-        [{"skill": "kubernetes", "verdict": "probably_fine", "reason": "r"}]))
+    out = ej.judge_golden(
+        JD,
+        GOLD,
+        [EXTRAS[0]],
+        client_returning([{"skill": "kubernetes", "verdict": "probably_fine", "reason": "r"}]),
+    )
     assert out[0].verdict == "unclear"
 
 
@@ -92,8 +110,14 @@ def test_an_extra_with_no_quote_still_goes_to_the_judge():
 
 
 def test_tally_counts_every_verdict_kind():
-    out = ej.tally([ej.Verdict("a", "gold_missed_it", ""), ej.Verdict("b", "gold_missed_it", ""),
-                    ej.Verdict("c", "model_wrong", ""), ej.Verdict("d", "error", "")])
+    out = ej.tally(
+        [
+            ej.Verdict("a", "gold_missed_it", ""),
+            ej.Verdict("b", "gold_missed_it", ""),
+            ej.Verdict("c", "model_wrong", ""),
+            ej.Verdict("d", "error", ""),
+        ]
+    )
     assert out == {"gold_missed_it": 2, "model_wrong": 1, "unclear": 0, "error": 1}
 
 

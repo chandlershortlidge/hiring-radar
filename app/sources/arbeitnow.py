@@ -30,6 +30,7 @@ _HOST_COUNTRY = {
     "www.arbeitnow.fr": "France",
 }
 
+
 def host_country(url: str | None) -> str:
     """The country of the arbeitnow site a posting's URL is on; Germany, arbeitnow's own
     jurisdiction, when the host is not one of its sites."""
@@ -97,17 +98,22 @@ def parse(payload: dict) -> list[Posting]:
         if not text or not j.get("title"):
             continue
         created = j.get("created_at")
-        out.append(Posting(
-            source=SOURCE,
-            source_job_id=str(j["slug"]),
-            url=j.get("url", ""),
-            company=j.get("company_name"),
-            title=j["title"].strip(),
-            location_raw=_location(j),
-            description_text=text,
-            posted_at=datetime.fromtimestamp(created, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            if isinstance(created, (int, float)) else None,
-        ))
+        out.append(
+            Posting(
+                source=SOURCE,
+                source_job_id=str(j["slug"]),
+                url=j.get("url", ""),
+                company=j.get("company_name"),
+                title=j["title"].strip(),
+                location_raw=_location(j),
+                description_text=text,
+                posted_at=datetime.fromtimestamp(created, tz=timezone.utc).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"
+                )
+                if isinstance(created, (int, float))
+                else None,
+            )
+        )
     return out
 
 

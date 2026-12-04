@@ -50,7 +50,8 @@ from app.queries import MIN_TEXT_CHARS, open_clause  # noqa: E402
 # Words that state a work mode. Only to count jobs whose location line or title says it
 # while the posting text doesn't; never used to fill a job's work mode.
 MODE_WORDS = re.compile(
-    r"\b(hybrid|remote|on[- ]?site|in[- ]office|vor ort|home[- ]?office|mobiles arbeiten)\b", re.I)
+    r"\b(hybrid|remote|on[- ]?site|in[- ]office|vor ort|home[- ]?office|mobiles arbeiten)\b", re.I
+)
 
 
 def census(conn: sqlite3.Connection, now: str | None = None, version: str | None = None) -> dict:
@@ -63,9 +64,18 @@ def census(conn: sqlite3.Connection, now: str | None = None, version: str | None
         f" length(j.description_text) >= {MIN_TEXT_CHARS}"
         f"   AND (j.extracted_version IS NULL OR j.extracted_version != 'legacy') AS readable,"
         f" f.facts_version, f.work_mode"
-        f" FROM job j LEFT JOIN job_facts f ON f.job_id = j.id WHERE {open_rule}", params).fetchall()
-    out = {"open": len(rows), "no_reading": 0, "older_reading": 0, "unreadable": 0,
-           "current_mode_empty": 0, "mode_only_outside_text": 0, "not_specified": 0}
+        f" FROM job j LEFT JOIN job_facts f ON f.job_id = j.id WHERE {open_rule}",
+        params,
+    ).fetchall()
+    out = {
+        "open": len(rows),
+        "no_reading": 0,
+        "older_reading": 0,
+        "unreadable": 0,
+        "current_mode_empty": 0,
+        "mode_only_outside_text": 0,
+        "not_specified": 0,
+    }
     for r in rows:
         if r["facts_version"] != version or not r["work_mode"]:
             out["not_specified"] += 1
@@ -89,7 +99,7 @@ def census_lines(c: dict) -> list[str]:
         f"reading from an older version of the reader: {c['older_reading']}",
         f"current reading, work mode empty: {c['current_mode_empty']}",
         f"  of those, work mode named only in the location line or title: {c['mode_only_outside_text']}",
-        f"work mode shows \"Not specified\": {c['not_specified']} of {c['open']} ({share:.0f}%)",
+        f'work mode shows "Not specified": {c["not_specified"]} of {c["open"]} ({share:.0f}%)',
     ]
 
 
@@ -128,8 +138,10 @@ def main(argv: list[str] | None = None) -> int:
 
     report = job_facts.read_pending(conn, batch=True, log=lambda _line: None)
     if report.skipped_over_cap:
-        print(f"nothing read: {report.skipped_over_cap} jobs are above the reader's"
-              f" €{job_facts.RUN_CAP_EUR:.0f} cap")
+        print(
+            f"nothing read: {report.skipped_over_cap} jobs are above the reader's"
+            f" €{job_facts.RUN_CAP_EUR:.0f} cap"
+        )
         return 1
     print(report.line())
     for line in failure_lines(report.failed):

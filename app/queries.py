@@ -90,7 +90,7 @@ DEGREE_FILTERS = {
     "open": "(j.degree IS NULL OR j.degree_or_equivalent = 1 OR j.degree_requirement = 'nice_to_have')",
     "required": "(j.degree IS NOT NULL AND j.degree_or_equivalent = 0 AND j.degree_requirement = 'required')",
 }
-LEGACY_VERSION = "legacy"   # jobs imported with the hackathon extractor's skills and no real JD text
+LEGACY_VERSION = "legacy"  # jobs imported with the hackathon extractor's skills and no real JD text
 _NOT_LEGACY = "(j.extracted_version IS NULL OR j.extracted_version != 'legacy')"
 # Below this many characters the stored text is a fragment (a cut-off screenshot
 # transcript, a teaser), not a posting: extraction finds little or nothing, and counting
@@ -101,8 +101,13 @@ _LONG_ENOUGH = f"length(j.description_text) >= {MIN_TEXT_CHARS}"
 # above; ingest no longer stores them, and nothing is deleted (DECISIONS 2026-11-16,
 # HIR-246). Built from ingest's own tuple so the two cannot drift; tests/test_queries.py
 # checks this SQL and ingest.sales_title agree title by title.
-_NOT_SALES = "(" + " AND ".join(
-    f"lower(coalesce(j.title, '')) NOT LIKE '%{phrase}%'" for phrase in SALES_TITLE_PHRASES) + ")"
+_NOT_SALES = (
+    "("
+    + " AND ".join(
+        f"lower(coalesce(j.title, '')) NOT LIKE '%{phrase}%'" for phrase in SALES_TITLE_PHRASES
+    )
+    + ")"
+)
 # related_skills: how many of the selected skill's jobs a skill must share before it is
 # worth showing (below that, one odd stack of skills reads as a 4x lift), and how many of
 # the ranked rows the panel gets. DECISIONS 2026-10-28.
@@ -128,26 +133,39 @@ def _days_ago(now: str, days: int) -> str:
 
 @dataclass(frozen=True)
 class Filters:
-    cities: tuple[str, ...] = ()          # () = all
-    seniorities: tuple[str, ...] = ()     # () = all, including unknown
-    families: tuple[str, ...] = ()        # () = all; every job has one (HIR-186)
-    german: str = "any"                   # key of GERMAN_FILTERS
-    degree: str = "any"                   # key of DEGREE_FILTERS
-    production: str = "any"               # key of PRODUCTION_FILTERS
-    requirement: str = "required"         # 'required' | 'all'
-    window: str = "open"                  # 'open' | '30d' | '90d' | 'all'
+    cities: tuple[str, ...] = ()  # () = all
+    seniorities: tuple[str, ...] = ()  # () = all, including unknown
+    families: tuple[str, ...] = ()  # () = all; every job has one (HIR-186)
+    german: str = "any"  # key of GERMAN_FILTERS
+    degree: str = "any"  # key of DEGREE_FILTERS
+    production: str = "any"  # key of PRODUCTION_FILTERS
+    requirement: str = "required"  # 'required' | 'all'
+    window: str = "open"  # 'open' | '30d' | '90d' | 'all'
     # Job list and related panel only, never the chart. Several ids mean AND: the jobs
     # that list every one of them. () = no skill filter.
     skill_ids: tuple[str, ...] = ()
-    query: str = ""                       # job list only: company/title substring
-    text: str = ""                        # job list only: words that must appear in the posting text
+    query: str = ""  # job list only: company/title substring
+    text: str = ""  # job list only: words that must appear in the posting text
 
 
 # --- the job set ----------------------------------------------------------------------
 
-def make_filters(known_skills, *, cities=(), seniorities=(), families=(), requirement="required",
-                 window="open", german="any", degree="any", production="any", skill_ids=(), query="",
-                 text="") -> Filters:
+
+def make_filters(
+    known_skills,
+    *,
+    cities=(),
+    seniorities=(),
+    families=(),
+    requirement="required",
+    window="open",
+    german="any",
+    degree="any",
+    production="any",
+    skill_ids=(),
+    query="",
+    text="",
+) -> Filters:
     """Filters from request values, or ValueError naming the first bad one. The one check
     shared by the dashboard API and the MCP tools, so both accept exactly the same values.
     Cities are not checked: a place we don't collect matches no jobs. Several skill ids
@@ -171,16 +189,30 @@ def make_filters(known_skills, *, cities=(), seniorities=(), families=(), requir
     for skill_id in skill_ids:
         if skill_id not in known_skills:
             raise ValueError(f"unknown skill {skill_id!r}")
-    return Filters(cities=tuple(cities), seniorities=tuple(seniorities), families=tuple(families),
-                   requirement=requirement, window=window, german=german, degree=degree,
-                   production=production, skill_ids=tuple(dict.fromkeys(skill_ids)), query=query, text=text)
+    return Filters(
+        cities=tuple(cities),
+        seniorities=tuple(seniorities),
+        families=tuple(families),
+        requirement=requirement,
+        window=window,
+        german=german,
+        degree=degree,
+        production=production,
+        skill_ids=tuple(dict.fromkeys(skill_ids)),
+        query=query,
+        text=text,
+    )
 
 
-_HAS_FEED =f"EXISTS (SELECT 1 FROM job_source s WHERE s.job_id = j.id AND s.source IN {FEED_SOURCES})"
+_HAS_FEED = (
+    f"EXISTS (SELECT 1 FROM job_source s WHERE s.job_id = j.id AND s.source IN {FEED_SOURCES})"
+)
 
 
-_FEED_SEEN = (f"EXISTS (SELECT 1 FROM job_source s WHERE s.job_id = j.id AND s.source IN {FEED_SOURCES}"
-              f" AND s.last_seen >= ?)")
+_FEED_SEEN = (
+    f"EXISTS (SELECT 1 FROM job_source s WHERE s.job_id = j.id AND s.source IN {FEED_SOURCES}"
+    f" AND s.last_seen >= ?)"
+)
 
 
 # A job retired as a copy of another (HIR-591, migration 038) is neither open nor public,
@@ -191,8 +223,10 @@ _NOT_RETIRED = "j.duplicate_of IS NULL"
 def open_clause(now: str) -> tuple[str, list]:
     """SQL (over alias j) that is true when the job counts as open (rule above FEED_SOURCES).
     A retired copy (`duplicate_of` set) is never open."""
-    return (f"({_NOT_RETIRED} AND ({_FEED_SEEN} OR (NOT {_HAS_FEED} AND j.last_seen >= ?)))",
-            [_days_ago(now, FEED_OPEN_DAYS), _days_ago(now, MANUAL_OPEN_DAYS)])
+    return (
+        f"({_NOT_RETIRED} AND ({_FEED_SEEN} OR (NOT {_HAS_FEED} AND j.last_seen >= ?)))",
+        [_days_ago(now, FEED_OPEN_DAYS), _days_ago(now, MANUAL_OPEN_DAYS)],
+    )
 
 
 def _marks(values) -> str:
@@ -207,18 +241,24 @@ def public_clause() -> tuple[str, list]:
     keeps the ones stored before out of every public read, with nothing deleted. Built
     from ingest's own tuple, so the two cannot drift. Nor a copy retired into another job
     (HIR-591), in any window."""
-    parts = [_NOT_RETIRED, "NOT EXISTS (SELECT 1 FROM job_source bs WHERE bs.job_id = j.id AND ("
-             + " OR ".join("instr(lower(bs.url), ?) > 0" for _ in BLOCKED_SITES) + "))"]
+    parts = [
+        _NOT_RETIRED,
+        "NOT EXISTS (SELECT 1 FROM job_source bs WHERE bs.job_id = j.id AND ("
+        + " OR ".join("instr(lower(bs.url), ?) > 0" for _ in BLOCKED_SITES)
+        + "))",
+    ]
     params = list(BLOCKED_SITES)
     tracks, places = list(scope.incubating_tracks()), list(scope.incubating_places())
     if tracks:
         parts.append(f"(j.family IS NULL OR j.family NOT IN ({_marks(tracks)}))")
         params += tracks
     if places:
-        parts.append(f"(NOT EXISTS (SELECT 1 FROM job_place ipl WHERE ipl.job_id = j.id"
-                     f" AND ipl.place IN ({_marks(places)}))"
-                     f" OR EXISTS (SELECT 1 FROM job_place lpl WHERE lpl.job_id = j.id"
-                     f" AND lpl.place NOT IN ({_marks(places)})))")
+        parts.append(
+            f"(NOT EXISTS (SELECT 1 FROM job_place ipl WHERE ipl.job_id = j.id"
+            f" AND ipl.place IN ({_marks(places)}))"
+            f" OR EXISTS (SELECT 1 FROM job_place lpl WHERE lpl.job_id = j.id"
+            f" AND lpl.place NOT IN ({_marks(places)})))"
+        )
         params += places + places
     return " AND ".join(parts), params
 
@@ -233,11 +273,17 @@ def _public_place(column: str) -> tuple[str, list]:
 def is_public(conn: sqlite3.Connection, job_id: int) -> bool:
     """Does this job exist and may the public see it?"""
     public_rule, public_params = public_clause()
-    return conn.execute(f"SELECT 1 FROM job j WHERE j.id = ? AND {public_rule}", [job_id] + public_params).fetchone() is not None
+    return (
+        conn.execute(
+            f"SELECT 1 FROM job j WHERE j.id = ? AND {public_rule}", [job_id] + public_params
+        ).fetchone()
+        is not None
+    )
 
 
-def job_set_clause(filters: Filters, now: str, include_legacy: bool = False,
-                   include_incubating: bool = False) -> tuple[str, list]:
+def job_set_clause(
+    filters: Filters, now: str, include_legacy: bool = False, include_incubating: bool = False
+) -> tuple[str, list]:
     """WHERE fragment (over alias j) selecting the jobs the filters describe.
 
     Unless include_incubating, only jobs the public may see (`public_clause`), and a city
@@ -256,14 +302,19 @@ def job_set_clause(filters: Filters, now: str, include_legacy: bool = False,
     if not include_incubating:
         public_rule, public_params = public_clause()
         if public_params:
-            parts.append(public_rule); params += public_params
+            parts.append(public_rule)
+            params += public_params
         cities = tuple(city for city in filters.cities if city not in scope.incubating_places())
     if filters.cities and not cities:
-        parts.append("0=1")      # only incubating places were asked for: no job, as for a place we do not collect
+        parts.append(
+            "0=1"
+        )  # only incubating places were asked for: no job, as for a place we do not collect
     elif cities:
         # Any of the job's places, not only its first: a Berlin + Munich job is in both (HIR-289).
-        parts.append(f"EXISTS (SELECT 1 FROM job_place jpl WHERE jpl.job_id = j.id"
-                     f" AND jpl.place IN ({_marks(cities)}))")
+        parts.append(
+            f"EXISTS (SELECT 1 FROM job_place jpl WHERE jpl.job_id = j.id"
+            f" AND jpl.place IN ({_marks(cities)}))"
+        )
         params += list(cities)
     if filters.seniorities:
         parts.append(f"j.seniority IN ({','.join('?' * len(filters.seniorities))})")
@@ -279,7 +330,8 @@ def job_set_clause(filters: Filters, now: str, include_legacy: bool = False,
         parts.append(PRODUCTION_FILTERS[filters.production])
     if filters.window == "open":
         open_rule, open_params = open_clause(now)
-        parts.append(open_rule); params += open_params
+        parts.append(open_rule)
+        params += open_params
     elif filters.window in ("30d", "90d"):
         parts.append("j.last_seen >= ?")
         params.append(_days_ago(now, 30 if filters.window == "30d" else 90))
@@ -306,13 +358,16 @@ def _skills_clause(filters: Filters, prefix: str = "sm") -> tuple[str, list]:
     for index, skill_id in enumerate(filters.skill_ids):
         alias = f"{prefix}{index}"
         mention_clause, mention_params = _mention_clause(filters, alias)
-        parts.append(f"EXISTS (SELECT 1 FROM skill_mention {alias}"
-                     f" WHERE {alias}.job_id = j.id AND {alias}.skill_id = ? AND {mention_clause})")
+        parts.append(
+            f"EXISTS (SELECT 1 FROM skill_mention {alias}"
+            f" WHERE {alias}.job_id = j.id AND {alias}.skill_id = ? AND {mention_clause})"
+        )
         params += [skill_id] + mention_params
     return (" AND ".join(parts) or "1=1"), params
 
 
 # --- posting-text search ----------------------------------------------------------------
+
 
 def fts_query(text: str) -> str:
     """Turn what a person typed into an FTS5 MATCH expression: every word must appear.
@@ -332,6 +387,7 @@ _FTS_CLAUSE = "j.id IN (SELECT rowid FROM job_fts WHERE job_fts MATCH ?)"
 
 # --- stats ------------------------------------------------------------------------------
 
+
 def stats(conn: sqlite3.Connection, now: str, skills_tracked: int) -> dict:
     """The header's counts. Every one is over the jobs the public may see (HIR-395): an
     incubating place or track adds to none of them, and is no key of the two breakdowns."""
@@ -340,32 +396,73 @@ def stats(conn: sqlite3.Connection, now: str, skills_tracked: int) -> dict:
     open_rule, open_params = open_clause(now)
     open_rule, open_params = f"{public_rule} AND {open_rule}", public_params + open_params
     place_clause, place_params = _public_place("jpl.place")
-    total = conn.execute(f"SELECT count(*) FROM job j WHERE {public_rule}", public_params).fetchone()[0]
-    open_total = conn.execute(f"SELECT count(*) FROM job j WHERE {open_rule}", open_params).fetchone()[0]
-    by_city = {row["place"]: row["n"] for row in conn.execute(
-        f"SELECT jpl.place, count(*) n FROM job j JOIN job_place jpl ON jpl.job_id = j.id WHERE {open_rule} AND {place_clause}"
-        f" GROUP BY jpl.place", open_params + place_params)}
-    by_family = {row["family"]: row["n"] for row in conn.execute(
-        f"SELECT j.family, count(*) n FROM job j WHERE {open_rule} AND j.family IS NOT NULL GROUP BY j.family", open_params)}
+    total = conn.execute(
+        f"SELECT count(*) FROM job j WHERE {public_rule}", public_params
+    ).fetchone()[0]
+    open_total = conn.execute(
+        f"SELECT count(*) FROM job j WHERE {open_rule}", open_params
+    ).fetchone()[0]
+    by_city = {
+        row["place"]: row["n"]
+        for row in conn.execute(
+            f"SELECT jpl.place, count(*) n FROM job j JOIN job_place jpl ON jpl.job_id = j.id WHERE {open_rule} AND {place_clause}"
+            f" GROUP BY jpl.place",
+            open_params + place_params,
+        )
+    }
+    by_family = {
+        row["family"]: row["n"]
+        for row in conn.execute(
+            f"SELECT j.family, count(*) n FROM job j WHERE {open_rule} AND j.family IS NOT NULL GROUP BY j.family",
+            open_params,
+        )
+    }
     companies = conn.execute(
-        f"SELECT count(DISTINCT lower(j.company)) FROM job j WHERE j.company IS NOT NULL AND {public_rule}", public_params).fetchone()[0]
-    last = conn.execute(f"SELECT max(j.last_seen) FROM job j WHERE {public_rule}", public_params).fetchone()[0]
-    legacy = conn.execute(f"SELECT count(*) FROM job j WHERE j.extracted_version = ? AND {public_rule}",
-                          [LEGACY_VERSION] + public_params).fetchone()[0]
-    too_short = conn.execute(f"SELECT count(*) FROM job j WHERE {_NOT_LEGACY} AND NOT {_LONG_ENOUGH} AND {public_rule}",
-                             public_params).fetchone()[0]
-    open_german = conn.execute(f"SELECT count(*) FROM job j WHERE {open_rule} AND {GERMAN_FILTERS['required']}", open_params).fetchone()[0]
-    open_degree = conn.execute(f"SELECT count(*) FROM job j WHERE {open_rule} AND {DEGREE_FILTERS['required']}", open_params).fetchone()[0]
-    open_production = conn.execute(f"SELECT count(*) FROM job j WHERE {open_rule} AND {PRODUCTION_FILTERS['required']}", open_params).fetchone()[0]
-    return {"jobs": total, "open": open_total, "open_by_city": by_city, "open_by_family": by_family,
-            "companies": companies,
-            "skills_tracked": skills_tracked, "last_updated": last, "legacy": legacy, "too_short": too_short,
-            "open_german_required": open_german, "open_degree_required": open_degree,
-            "open_production_required": open_production,
-            "open_rule": {"feed_days": FEED_OPEN_DAYS, "manual_days": MANUAL_OPEN_DAYS}}
+        f"SELECT count(DISTINCT lower(j.company)) FROM job j WHERE j.company IS NOT NULL AND {public_rule}",
+        public_params,
+    ).fetchone()[0]
+    last = conn.execute(
+        f"SELECT max(j.last_seen) FROM job j WHERE {public_rule}", public_params
+    ).fetchone()[0]
+    legacy = conn.execute(
+        f"SELECT count(*) FROM job j WHERE j.extracted_version = ? AND {public_rule}",
+        [LEGACY_VERSION] + public_params,
+    ).fetchone()[0]
+    too_short = conn.execute(
+        f"SELECT count(*) FROM job j WHERE {_NOT_LEGACY} AND NOT {_LONG_ENOUGH} AND {public_rule}",
+        public_params,
+    ).fetchone()[0]
+    open_german = conn.execute(
+        f"SELECT count(*) FROM job j WHERE {open_rule} AND {GERMAN_FILTERS['required']}",
+        open_params,
+    ).fetchone()[0]
+    open_degree = conn.execute(
+        f"SELECT count(*) FROM job j WHERE {open_rule} AND {DEGREE_FILTERS['required']}",
+        open_params,
+    ).fetchone()[0]
+    open_production = conn.execute(
+        f"SELECT count(*) FROM job j WHERE {open_rule} AND {PRODUCTION_FILTERS['required']}",
+        open_params,
+    ).fetchone()[0]
+    return {
+        "jobs": total,
+        "open": open_total,
+        "open_by_city": by_city,
+        "open_by_family": by_family,
+        "companies": companies,
+        "skills_tracked": skills_tracked,
+        "last_updated": last,
+        "legacy": legacy,
+        "too_short": too_short,
+        "open_german_required": open_german,
+        "open_degree_required": open_degree,
+        "open_production_required": open_production,
+        "open_rule": {"feed_days": FEED_OPEN_DAYS, "manual_days": MANUAL_OPEN_DAYS},
+    }
 
 
 # --- skill frequencies -----------------------------------------------------------------
+
 
 def _skill_rows(rows, total: int, with_cities: bool = True) -> list[dict]:
     """One row per skill from (skill_id, city, n) rows: count, pct over `total`, by_city.
@@ -376,8 +473,10 @@ def _skill_rows(rows, total: int, with_cities: bool = True) -> list[dict]:
     """
     by_skill: dict[str, dict] = {}
     for row in rows:
-        skill = by_skill.setdefault(row["skill_id"], {"skill_id": row["skill_id"], "count": 0}
-                           | ({"by_city": {}} if with_cities else {}))
+        skill = by_skill.setdefault(
+            row["skill_id"],
+            {"skill_id": row["skill_id"], "count": 0} | ({"by_city": {}} if with_cities else {}),
+        )
         skill["count"] += row["n"]
         if with_cities and row["city"]:
             skill["by_city"][row["city"]] = skill["by_city"].get(row["city"], 0) + row["n"]
@@ -400,16 +499,20 @@ def skill_frequency(conn: sqlite3.Connection, filters: Filters, now: str) -> dic
     rows = conn.execute(
         f"{jobs_cte} SELECT m.skill_id, count(DISTINCT m.job_id) n FROM js"
         f" CROSS JOIN skill_mention m ON m.job_id = js.id"
-        f" WHERE {mention_clause} GROUP BY m.skill_id", job_params + mention_params).fetchall()
+        f" WHERE {mention_clause} GROUP BY m.skill_id",
+        job_params + mention_params,
+    ).fetchall()
     # Per place on a query of its own: a job in two places counts once in `count` and once
     # in each place's `by_city` (HIR-289), so the two cannot come from one grouping.
     by_place: dict[str, dict] = {}
     place_clause, place_params = _public_place("jpl.place")
     for row in conn.execute(
-            f"{jobs_cte} SELECT m.skill_id, jpl.place, count(DISTINCT m.job_id) n FROM js"
-            f" CROSS JOIN skill_mention m ON m.job_id = js.id"
-            f" CROSS JOIN job_place jpl ON jpl.job_id = js.id"
-            f" WHERE {mention_clause} AND {place_clause} GROUP BY m.skill_id, jpl.place", job_params + mention_params + place_params):
+        f"{jobs_cte} SELECT m.skill_id, jpl.place, count(DISTINCT m.job_id) n FROM js"
+        f" CROSS JOIN skill_mention m ON m.job_id = js.id"
+        f" CROSS JOIN job_place jpl ON jpl.job_id = js.id"
+        f" WHERE {mention_clause} AND {place_clause} GROUP BY m.skill_id, jpl.place",
+        job_params + mention_params + place_params,
+    ):
         by_place.setdefault(row["skill_id"], {})[row["place"]] = row["n"]
     skills = _skill_rows(rows, total, with_cities=False)
     for skill in skills:
@@ -443,7 +546,7 @@ def related_skills(conn: sqlite3.Connection, filters: Filters, now: str) -> dict
     A skill in more than BASELINE_CEILING of the whole set (Python, most days) is dropped
     too, judged from the counts: next to any selection it reads near 100% and says nothing.
     """
-    base = skill_frequency(conn, filters, now)      # the baseline, by construction the same filter set
+    base = skill_frequency(conn, filters, now)  # the baseline, by construction the same filter set
     total = base["total"]
     base_count = {skill["skill_id"]: skill for skill in base["skills"]}
     empty = {"selected_count": 0, "total": total, "skills": []}
@@ -453,19 +556,25 @@ def related_skills(conn: sqlite3.Connection, filters: Filters, now: str) -> dict
     mention_clause, mention_params = _mention_clause(filters)
     # The same clause list_jobs uses to narrow to the jobs listing every selected skill.
     selected_clause, selected_params = _skills_clause(filters)
-    selected_count = conn.execute(f"SELECT count(*) FROM job j WHERE {job_clause} AND {selected_clause}", job_params + selected_params).fetchone()[0]
+    selected_count = conn.execute(
+        f"SELECT count(*) FROM job j WHERE {job_clause} AND {selected_clause}",
+        job_params + selected_params,
+    ).fetchone()[0]
     if not selected_count:
         return empty
     exclude_clause = f"m.skill_id NOT IN ({','.join('?' * len(filters.skill_ids))})"
     rows = conn.execute(
         f"SELECT m.skill_id, count(DISTINCT j.id) n FROM skill_mention m JOIN job j ON j.id = m.job_id"
         f" WHERE {job_clause} AND {mention_clause} AND {selected_clause} AND {exclude_clause} GROUP BY m.skill_id",
-        job_params + mention_params + selected_params + list(filters.skill_ids)).fetchall()
+        job_params + mention_params + selected_params + list(filters.skill_ids),
+    ).fetchall()
     skills = []
     for skill in _skill_rows(rows, selected_count, with_cities=False):
         if skill["count"] < MIN_CO_JOBS:
             continue
-        base_job_count = base_count[skill["skill_id"]]["count"]   # a subset's skill is always in the baseline
+        base_job_count = base_count[skill["skill_id"]][
+            "count"
+        ]  # a subset's skill is always in the baseline
         if base_job_count > BASELINE_CEILING * total:
             continue
         skill["base_pct"] = base_count[skill["skill_id"]]["pct"]
@@ -479,8 +588,9 @@ def related_skills(conn: sqlite3.Connection, filters: Filters, now: str) -> dict
     return {"selected_count": selected_count, "total": total, "skills": top}
 
 
-def skill_salaries(conn: sqlite3.Connection, filters: Filters, now: str,
-                   skill_ids: list[str]) -> dict[str, dict]:
+def skill_salaries(
+    conn: sqlite3.Connection, filters: Filters, now: str, skill_ids: list[str]
+) -> dict[str, dict]:
     """The typical stated salary of the jobs behind each of `skill_ids` (HIR-557).
 
     The jobs are the ones skill_frequency counts for a skill under the same filters, and,
@@ -502,16 +612,25 @@ def skill_salaries(conn: sqlite3.Connection, filters: Filters, now: str,
     selected_clause, selected_params = _skills_clause(filters)
     mids: dict[str, list[float]] = {}
     for row in conn.execute(
-            f"SELECT DISTINCT m.skill_id, j.id, f.salary_min, f.salary_max FROM job j"
-            f" JOIN skill_mention m ON m.job_id = j.id JOIN job_facts f ON f.job_id = j.id"
-            f" WHERE {job_clause} AND {mention_clause} AND {selected_clause}"
-            f" AND m.skill_id IN ({_marks(skill_ids)})"
-            f" AND f.salary_min IS NOT NULL AND f.salary_currency = ? AND f.salary_period = ?",
-            job_params + mention_params + selected_params + list(skill_ids) + [SALARY_CURRENCY, SALARY_PERIOD]):
+        f"SELECT DISTINCT m.skill_id, j.id, f.salary_min, f.salary_max FROM job j"
+        f" JOIN skill_mention m ON m.job_id = j.id JOIN job_facts f ON f.job_id = j.id"
+        f" WHERE {job_clause} AND {mention_clause} AND {selected_clause}"
+        f" AND m.skill_id IN ({_marks(skill_ids)})"
+        f" AND f.salary_min IS NOT NULL AND f.salary_currency = ? AND f.salary_period = ?",
+        job_params
+        + mention_params
+        + selected_params
+        + list(skill_ids)
+        + [SALARY_CURRENCY, SALARY_PERIOD],
+    ):
         mids.setdefault(row["skill_id"], []).append((row["salary_min"] + row["salary_max"]) / 2)
     for sid, values in mids.items():
-        out[sid] = {"median_salary_mid": round(statistics.median(values)) if len(values) >= MIN_SALARY_JOBS else None,
-                    "salary_n": len(values)}
+        out[sid] = {
+            "median_salary_mid": round(statistics.median(values))
+            if len(values) >= MIN_SALARY_JOBS
+            else None,
+            "salary_n": len(values),
+        }
     return out
 
 
@@ -519,14 +638,22 @@ def city_totals(conn: sqlite3.Connection, filters: Filters, now: str) -> dict[st
     """Jobs per city in the filtered set — the denominators for compare mode."""
     job_clause, job_params = job_set_clause(filters, now)
     place_clause, place_params = _public_place("jpl.place")
-    return {row["place"]: row["n"] for row in conn.execute(
-        f"SELECT jpl.place, count(*) n FROM job j JOIN job_place jpl ON jpl.job_id = j.id WHERE {job_clause} AND {place_clause}"
-        f" GROUP BY jpl.place", job_params + place_params)}
+    return {
+        row["place"]: row["n"]
+        for row in conn.execute(
+            f"SELECT jpl.place, count(*) n FROM job j JOIN job_place jpl ON jpl.job_id = j.id WHERE {job_clause} AND {place_clause}"
+            f" GROUP BY jpl.place",
+            job_params + place_params,
+        )
+    }
 
 
 # --- what's rising ----------------------------------------------------------------------
 
-def _open_during(conn: sqlite3.Connection, filters: Filters, start: str, end: str) -> tuple[int, dict[str, int]]:
+
+def _open_during(
+    conn: sqlite3.Connection, filters: Filters, start: str, end: str
+) -> tuple[int, dict[str, int]]:
     """(jobs open at any moment between start and end, {skill_id: how many of them list it}).
 
     Open during a period = first seen by its end, and still open at its start by the
@@ -534,17 +661,27 @@ def _open_during(conn: sqlite3.Connection, filters: Filters, start: str, end: st
     period it was open in, and a job that stays open counts in both periods compared."""
     base_clause, base_params = job_set_clause(replace(filters, window="all"), end)
     open_rule, open_params = open_clause(start)
-    where, params = f"{base_clause} AND j.first_seen <= ? AND {open_rule}", base_params + [end] + open_params
+    where, params = (
+        f"{base_clause} AND j.first_seen <= ? AND {open_rule}",
+        base_params + [end] + open_params,
+    )
     mention_clause, mention_params = _mention_clause(filters)
     total = conn.execute(f"SELECT count(*) FROM job j WHERE {where}", params).fetchone()[0]
     rows = conn.execute(
         f"SELECT m.skill_id, count(DISTINCT j.id) n FROM skill_mention m JOIN job j ON j.id = m.job_id"
-        f" WHERE {where} AND {mention_clause} GROUP BY m.skill_id", params + mention_params)
+        f" WHERE {where} AND {mention_clause} GROUP BY m.skill_id",
+        params + mention_params,
+    )
     return total, {row["skill_id"]: row["n"] for row in rows}
 
 
-def rising_skills(conn: sqlite3.Connection, filters: Filters, now: str, skill_added: dict[str, str],
-                  collecting_since: dict[str, str] = COLLECTING_SINCE) -> dict:
+def rising_skills(
+    conn: sqlite3.Connection,
+    filters: Filters,
+    now: str,
+    skill_added: dict[str, str],
+    collecting_since: dict[str, str] = COLLECTING_SINCE,
+) -> dict:
     """Skills asked for by a larger or smaller share of open jobs in the last RISING_DAYS
     days than in the RISING_DAYS before (HIR-232), for the filters' cities and families.
 
@@ -575,10 +712,17 @@ def rising_skills(conn: sqlite3.Connection, filters: Filters, now: str, skill_ad
     more; each row carries both counts and both shares.
     """
     current_start, previous_start = _days_ago(now, RISING_DAYS), _days_ago(now, 2 * RISING_DAYS)
-    result = {"status": "not_enough_data", "reason": "new_city", "ready_from": None, "window_days": RISING_DAYS,
-           "current": {"start": current_start, "end": now, "open_jobs": None},
-           "previous": {"start": previous_start, "end": current_start, "open_jobs": None},
-           "places": {"included": [], "excluded": []}, "risers": [], "fallers": []}
+    result = {
+        "status": "not_enough_data",
+        "reason": "new_city",
+        "ready_from": None,
+        "window_days": RISING_DAYS,
+        "current": {"start": current_start, "end": now, "open_jobs": None},
+        "previous": {"start": previous_start, "end": current_start, "open_jobs": None},
+        "places": {"included": [], "excluded": []},
+        "risers": [],
+        "fallers": [],
+    }
     hidden = scope.incubating_places()
     ready, waiting = [], []
     for place in filters.cities or scope.live_places():
@@ -586,8 +730,13 @@ def rising_skills(conn: sqlite3.Connection, filters: Filters, now: str, skill_ad
         if since is not None and since <= previous_start[:10]:
             ready.append(place)
         else:
-            ready_from = None if since is None else (datetime.strptime(since, "%Y-%m-%d")
-                                                     + timedelta(days=2 * RISING_DAYS)).strftime("%Y-%m-%d")
+            ready_from = (
+                None
+                if since is None
+                else (
+                    datetime.strptime(since, "%Y-%m-%d") + timedelta(days=2 * RISING_DAYS)
+                ).strftime("%Y-%m-%d")
+            )
             waiting.append({"place": place, "ready_from": ready_from})
     result["places"]["excluded"] = waiting
     if waiting and (filters.cities or not ready):
@@ -609,21 +758,36 @@ def rising_skills(conn: sqlite3.Connection, filters: Filters, now: str, skill_ad
     for skill_id in sorted(set(current_counts) | set(previous_counts)):
         if skill_added.get(skill_id, "9999-12-31") > previous_start[:10]:
             continue
-        calculation = skill_change_calculation(current_counts.get(skill_id, 0), current_total, previous_counts.get(skill_id, 0), previous_total)
+        calculation = skill_change_calculation(
+            current_counts.get(skill_id, 0),
+            current_total,
+            previous_counts.get(skill_id, 0),
+            previous_total,
+        )
         if calculation is None:
             continue
         comparable = True
         if abs(calculation["total_change"]) >= RISING_MIN_CHANGE:
-            rows.append({"skill_id": skill_id, "current_count": current_counts.get(skill_id, 0), "previous_count": previous_counts.get(skill_id, 0),
-                         "current_share": round(calculation["current_share"], 1),
-                         "previous_share": round(calculation["previous_share"], 1),
-                         "change": round(calculation["total_change"], 1)})
+            rows.append(
+                {
+                    "skill_id": skill_id,
+                    "current_count": current_counts.get(skill_id, 0),
+                    "previous_count": previous_counts.get(skill_id, 0),
+                    "current_share": round(calculation["current_share"], 1),
+                    "previous_share": round(calculation["previous_share"], 1),
+                    "change": round(calculation["total_change"], 1),
+                }
+            )
     if not comparable:
         return {**result, "reason": "few_jobs"}
     rows.sort(key=lambda row: (-abs(row["change"]), row["skill_id"]))
-    return {**result, "status": "ok", "reason": None,
-            "risers": [row for row in rows if row["change"] > 0][:RISING_LIMIT],
-            "fallers": [row for row in rows if row["change"] < 0][:RISING_LIMIT]}
+    return {
+        **result,
+        "status": "ok",
+        "reason": None,
+        "risers": [row for row in rows if row["change"] > 0][:RISING_LIMIT],
+        "fallers": [row for row in rows if row["change"] < 0][:RISING_LIMIT],
+    }
 
 
 # --- jobs -------------------------------------------------------------------------------
@@ -631,14 +795,18 @@ def rising_skills(conn: sqlite3.Connection, filters: Filters, now: str, skill_ad
 _PLACE_ORDER = {place: position for position, place in enumerate([*CITIES, REMOTE_EU])}
 
 
-def _places(conn: sqlite3.Connection, job_ids: list[int], include_incubating: bool = False) -> dict[int, list[str]]:
+def _places(
+    conn: sqlite3.Connection, job_ids: list[int], include_incubating: bool = False
+) -> dict[int, list[str]]:
     """{job id: every place it is posted for}, in geo's order, so the job's own city (the
     first place) leads (HIR-289). Incubating places are left out unless asked for."""
     places_by_job: dict[int, list[str]] = {job_id: [] for job_id in job_ids}
     place_clause, place_params = ("1=1", []) if include_incubating else _public_place("place")
     if job_ids:
-        for row in conn.execute(f"SELECT job_id, place FROM job_place WHERE job_id IN ({_marks(job_ids)}) AND {place_clause}",
-                              job_ids + place_params):
+        for row in conn.execute(
+            f"SELECT job_id, place FROM job_place WHERE job_id IN ({_marks(job_ids)}) AND {place_clause}",
+            job_ids + place_params,
+        ):
             places_by_job[row["job_id"]].append(row["place"])
     for job_places in places_by_job.values():
         job_places.sort(key=lambda place: (_PLACE_ORDER.get(place, len(_PLACE_ORDER)), place))
@@ -678,8 +846,12 @@ def _salary(row) -> dict | None:
     columns, or None when the posting states no pay."""
     if row["salary_min"] is None:
         return None
-    return {"min": row["salary_min"], "max": row["salary_max"],
-            "currency": row["salary_currency"], "period": row["salary_period"]}
+    return {
+        "min": row["salary_min"],
+        "max": row["salary_max"],
+        "currency": row["salary_currency"],
+        "period": row["salary_period"],
+    }
 
 
 def _status(row, now: str, sources: list[dict]) -> str:
@@ -690,8 +862,9 @@ def _status(row, now: str, sources: list[dict]) -> str:
     return "open" if row["last_seen"] >= _days_ago(now, MANUAL_OPEN_DAYS) else "closed"
 
 
-def _job_list_clause(filters: Filters, now: str, include_incubating: bool = False,
-                     min_salary: int | None = None) -> tuple[str, list]:
+def _job_list_clause(
+    filters: Filters, now: str, include_incubating: bool = False, min_salary: int | None = None
+) -> tuple[str, list]:
     """WHERE fragment (over alias j) for the job list's jobs: the job set (legacy and short
     postings included, as the list shows them), every selected skill, the company/title
     words and the posting-text words. One clause for list_jobs and text_counts, so a
@@ -700,11 +873,13 @@ def _job_list_clause(filters: Filters, now: str, include_incubating: bool = Fals
     min_salary (the MCP tools only, HIR-557; the dashboard has no such filter, so it is
     not one of Filters): only jobs whose stated salary max is at least this, in the
     job's own currency and period. A job that states no pay is left out."""
-    job_clause, job_params = job_set_clause(filters, now, include_legacy=True, include_incubating=include_incubating)
+    job_clause, job_params = job_set_clause(
+        filters, now, include_legacy=True, include_incubating=include_incubating
+    )
     params = list(job_params)
     where = [job_clause]
     if filters.skill_ids:
-        skill_clause, skill_params = _skills_clause(filters, "m")      # every selected skill, ANDed
+        skill_clause, skill_params = _skills_clause(filters, "m")  # every selected skill, ANDed
         where.append(skill_clause)
         params += skill_params
     if filters.query.strip():
@@ -721,7 +896,9 @@ def _job_list_clause(filters: Filters, now: str, include_incubating: bool = Fals
     return " AND ".join(where), params
 
 
-def text_counts(conn: sqlite3.Connection, filters: Filters, now: str, min_salary: int | None = None) -> dict:
+def text_counts(
+    conn: sqlite3.Connection, filters: Filters, now: str, min_salary: int | None = None
+) -> dict:
     """How many jobs match the job list's filters, in all, per place and per career track:
     the numbers behind "how many Berlin AI engineer jobs mention Claude?" (HIR-400).
 
@@ -742,19 +919,34 @@ def text_counts(conn: sqlite3.Connection, filters: Filters, now: str, min_salary
         place_params = place_params + list(filters.cities)
     places = conn.execute(
         f"SELECT jpl.place, count(DISTINCT j.id) n FROM job j JOIN job_place jpl ON jpl.job_id = j.id"
-        f" WHERE {where_sql} AND {place_clause} GROUP BY jpl.place", params + place_params).fetchall()
+        f" WHERE {where_sql} AND {place_clause} GROUP BY jpl.place",
+        params + place_params,
+    ).fetchall()
     families = conn.execute(
         f"SELECT j.family, count(*) n FROM job j WHERE {where_sql} AND j.family IS NOT NULL GROUP BY j.family",
-        params).fetchall()
-    by_city = sorted(places, key=lambda r: (-r["n"], _PLACE_ORDER.get(r["place"], len(_PLACE_ORDER)), r["place"]))
+        params,
+    ).fetchall()
+    by_city = sorted(
+        places, key=lambda r: (-r["n"], _PLACE_ORDER.get(r["place"], len(_PLACE_ORDER)), r["place"])
+    )
     by_family = sorted(families, key=lambda r: (-r["n"], r["family"]))
-    return {"total": total, "by_city": {r["place"]: r["n"] for r in by_city},
-            "by_family": {r["family"]: r["n"] for r in by_family}}
+    return {
+        "total": total,
+        "by_city": {r["place"]: r["n"] for r in by_city},
+        "by_family": {r["family"]: r["n"] for r in by_family},
+    }
 
 
-def list_jobs(conn: sqlite3.Connection, filters: Filters, now: str, sort: str = "newest",
-              limit: int = 20, offset: int = 0, include_incubating: bool = False,
-              min_salary: int | None = None) -> dict:
+def list_jobs(
+    conn: sqlite3.Connection,
+    filters: Filters,
+    now: str,
+    sort: str = "newest",
+    limit: int = 20,
+    offset: int = 0,
+    include_incubating: bool = False,
+    min_salary: int | None = None,
+) -> dict:
     """Find the jobs that match a set of filters, one page at a time.
 
     This is the dashboard's job list and the search_jobs tool's search: both call it,
@@ -801,29 +993,47 @@ def list_jobs(conn: sqlite3.Connection, filters: Filters, now: str, sort: str = 
         f" j.repost_count, j.extracted_version, length(j.description_text) AS text_len, j.german, j.degree, j.degree_requirement, j.degree_or_equivalent, j.production,"
         f" f.salary_min, f.salary_max, f.salary_currency, f.salary_period, f.work_mode"
         f" FROM job j LEFT JOIN job_facts f ON f.job_id = j.id WHERE {where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
-        params + [limit, offset]).fetchall()
+        params + [limit, offset],
+    ).fetchall()
     job_ids = [row["id"] for row in rows]
     sources_by_job: dict[int, list] = {job_id: [] for job_id in job_ids}
     if job_ids:
         for source_row in conn.execute(
-                f"SELECT job_id, source, url, first_seen, last_seen, found_via FROM job_source"
-                f" WHERE job_id IN ({','.join('?' * len(job_ids))}) ORDER BY first_seen", job_ids):
-            sources_by_job[source_row["job_id"]].append({"source": source_row["source"], "url": source_row["url"], "first_seen": source_row["first_seen"],
-                                      "last_seen": source_row["last_seen"], "found_via": source_row["found_via"]})
-    skill_counts: dict[int, dict] = {job_id: {"required": 0, "nice_to_have": 0} for job_id in job_ids}
+            f"SELECT job_id, source, url, first_seen, last_seen, found_via FROM job_source"
+            f" WHERE job_id IN ({','.join('?' * len(job_ids))}) ORDER BY first_seen",
+            job_ids,
+        ):
+            sources_by_job[source_row["job_id"]].append(
+                {
+                    "source": source_row["source"],
+                    "url": source_row["url"],
+                    "first_seen": source_row["first_seen"],
+                    "last_seen": source_row["last_seen"],
+                    "found_via": source_row["found_via"],
+                }
+            )
+    skill_counts: dict[int, dict] = {
+        job_id: {"required": 0, "nice_to_have": 0} for job_id in job_ids
+    }
     required: dict[int, list] = {job_id: [] for job_id in job_ids}
     nice: dict[int, list] = {job_id: [] for job_id in job_ids}
     groups: dict[int, dict] = {job_id: {} for job_id in job_ids}
     nice_groups: dict[int, dict] = {job_id: {} for job_id in job_ids}
     if job_ids:
         for mention in conn.execute(
-                f"SELECT job_id, skill_id, requirement, alternative_group FROM skill_mention"
-                f" WHERE job_id IN ({','.join('?' * len(job_ids))}) ORDER BY skill_id", job_ids):
+            f"SELECT job_id, skill_id, requirement, alternative_group FROM skill_mention"
+            f" WHERE job_id IN ({','.join('?' * len(job_ids))}) ORDER BY skill_id",
+            job_ids,
+        ):
             skill_counts[mention["job_id"]][mention["requirement"]] += 1
-            (required if mention["requirement"] == "required" else nice)[mention["job_id"]].append(mention["skill_id"])
+            (required if mention["requirement"] == "required" else nice)[mention["job_id"]].append(
+                mention["skill_id"]
+            )
             if mention["alternative_group"] is not None:
                 by_group = groups if mention["requirement"] == "required" else nice_groups
-                by_group[mention["job_id"]].setdefault(mention["alternative_group"], []).append(mention["skill_id"])
+                by_group[mention["job_id"]].setdefault(mention["alternative_group"], []).append(
+                    mention["skill_id"]
+                )
     places = _places(conn, job_ids, include_incubating)
     jobs = []
     for row in rows:
@@ -850,16 +1060,22 @@ def list_jobs(conn: sqlite3.Connection, filters: Filters, now: str, sort: str = 
         # Required skills that are alternatives to each other ("Python, Go or Java"): the
         # match counts each list as one requirement, met by any member (HIR-251). Lists of
         # two or more ids, in group-number order; every id is also in required_skills.
-        job["required_groups"] = [group for _, group in sorted(groups[row["id"]].items()) if len(group) > 1]
+        job["required_groups"] = [
+            group for _, group in sorted(groups[row["id"]].items()) if len(group) > 1
+        ]
         # The same for nice-to-have skills ("nice to have: AWS or GCP"), so the assistant
         # tools can write such a group as one item (HIR-487). The match does not read it:
         # nice-to-have skills only break ties, one id at a time.
-        job["nice_groups"] = [group for _, group in sorted(nice_groups[row["id"]].items()) if len(group) > 1]
+        job["nice_groups"] = [
+            group for _, group in sorted(nice_groups[row["id"]].items()) if len(group) > 1
+        ]
         jobs.append(job)
     return {"total": total, "jobs": jobs, "limit": limit, "offset": offset}
 
 
-def job_detail(conn: sqlite3.Connection, job_id: int, now: str, include_incubating: bool = False) -> dict | None:
+def job_detail(
+    conn: sqlite3.Connection, job_id: int, now: str, include_incubating: bool = False
+) -> dict | None:
     """One job in full, or None when there is no such job. A job the public may not see
     yet (`public_clause`) is "no such job" too, unless include_incubating (HIR-395)."""
     if not include_incubating and not is_public(conn, job_id):
@@ -869,7 +1085,9 @@ def job_detail(conn: sqlite3.Connection, job_id: int, now: str, include_incubati
         " german, german_basis, german_signal, degree, degree_requirement, degree_or_equivalent, degree_signal,"
         " production, production_basis, production_signal,"
         " first_seen, last_seen, repost_count, extracted_version, description_text, length(description_text) AS text_len"
-        " FROM job WHERE id = ?", (job_id,)).fetchone()
+        " FROM job WHERE id = ?",
+        (job_id,),
+    ).fetchone()
     if not row:
         return None
     job = dict(row)
@@ -878,21 +1096,39 @@ def job_detail(conn: sqlite3.Connection, job_id: int, now: str, include_incubati
     job["description_text"] = clean_posting_text(job["description_text"] or "")
     job["places"] = _places(conn, [job_id], include_incubating)[job_id]
     job["city"] = _shown_city(job["city"], job["places"], include_incubating)
-    job["sources"] = [dict(source) for source in conn.execute(
-        "SELECT source, source_job_id, url, found_via, first_seen, last_seen, posted_at FROM job_source"
-        " WHERE job_id = ? ORDER BY first_seen", (job_id,))]
+    job["sources"] = [
+        dict(source)
+        for source in conn.execute(
+            "SELECT source, source_job_id, url, found_via, first_seen, last_seen, posted_at FROM job_source"
+            " WHERE job_id = ? ORDER BY first_seen",
+            (job_id,),
+        )
+    ]
     job["status"] = _status(row, now, job["sources"])
-    job["read"] = job["extracted_version"] is not None   # as in list_jobs (HIR-484)
+    job["read"] = job["extracted_version"] is not None  # as in list_jobs (HIR-484)
     job["legacy"] = job["extracted_version"] == LEGACY_VERSION
     job["too_short"] = not job["legacy"] and (job.pop("text_len") or 0) < MIN_TEXT_CHARS
     job["degree_or_equivalent"] = bool(job["degree_or_equivalent"])
-    job["skills"] = [dict(mention) for mention in conn.execute(
-        "SELECT skill_id, requirement, raw_text, alternative_group FROM skill_mention WHERE job_id = ?"
-        " ORDER BY requirement = 'required' DESC, skill_id", (job_id,))]
-    job["proposed"] = [dict(proposal) for proposal in conn.execute(
-        "SELECT id, label, raw_text, status FROM proposed_skill WHERE job_id = ? ORDER BY id", (job_id,))]
-    job["has_screenshot"] = conn.execute("SELECT 1 FROM screenshot WHERE job_id = ?", (job_id,)).fetchone() is not None
+    job["skills"] = [
+        dict(mention)
+        for mention in conn.execute(
+            "SELECT skill_id, requirement, raw_text, alternative_group FROM skill_mention WHERE job_id = ?"
+            " ORDER BY requirement = 'required' DESC, skill_id",
+            (job_id,),
+        )
+    ]
+    job["proposed"] = [
+        dict(proposal)
+        for proposal in conn.execute(
+            "SELECT id, label, raw_text, status FROM proposed_skill WHERE job_id = ? ORDER BY id",
+            (job_id,),
+        )
+    ]
+    job["has_screenshot"] = (
+        conn.execute("SELECT 1 FROM screenshot WHERE job_id = ?", (job_id,)).fetchone() is not None
+    )
     from app import geo, job_facts  # here, not on top: job_facts imports this module
+
     # The opened job's summary and plain facts (HIR-545); None until the facts reading ran.
     job["facts"] = job_facts.facts_for(conn, job_id)
     job["salary"] = _salary(job["facts"]) if job["facts"] else None
@@ -903,7 +1139,10 @@ def job_detail(conn: sqlite3.Connection, job_id: int, now: str, include_incubati
 
 # --- proposed skills ------------------------------------------------------------------
 
-def proposed_skills(conn: sqlite3.Connection, status: str = "pending", include_incubating: bool = False) -> list[dict]:
+
+def proposed_skills(
+    conn: sqlite3.Connection, status: str = "pending", include_incubating: bool = False
+) -> list[dict]:
     """Grouped by label (case-insensitive): one row per label with every job that proposed it.
     Jobs the public may not see yet, and what only they proposed, are left out unless
     include_incubating (HIR-395): the review queue names each job's company and title."""
@@ -911,15 +1150,32 @@ def proposed_skills(conn: sqlite3.Connection, status: str = "pending", include_i
     rows = conn.execute(
         "SELECT p.id, p.label, p.raw_text, p.status, p.resolved_skill_id, j.id job_id, j.company, j.title, j.city, j.first_seen"
         f" FROM proposed_skill p JOIN job j ON j.id = p.job_id WHERE p.status = ? AND {public_rule} ORDER BY p.id",
-        [status] + public_params).fetchall()
+        [status] + public_params,
+    ).fetchall()
     groups: dict[str, dict] = {}
     for row in rows:
         key = row["label"].strip().lower()
-        group = groups.setdefault(key, {"label": row["label"], "status": row["status"], "ids": [], "jobs": [],
-                                    "resolved_skill_id": row["resolved_skill_id"]})
+        group = groups.setdefault(
+            key,
+            {
+                "label": row["label"],
+                "status": row["status"],
+                "ids": [],
+                "jobs": [],
+                "resolved_skill_id": row["resolved_skill_id"],
+            },
+        )
         group["ids"].append(row["id"])
-        group["jobs"].append({"job_id": row["job_id"], "company": row["company"], "title": row["title"], "city": row["city"],
-                          "raw_text": row["raw_text"], "first_seen": row["first_seen"]})
+        group["jobs"].append(
+            {
+                "job_id": row["job_id"],
+                "company": row["company"],
+                "title": row["title"],
+                "city": row["city"],
+                "raw_text": row["raw_text"],
+                "first_seen": row["first_seen"],
+            }
+        )
     sorted_groups = list(groups.values())
     sorted_groups.sort(key=lambda group: (-len(group["jobs"]), group["label"].lower()))
     for group in sorted_groups:
@@ -927,8 +1183,14 @@ def proposed_skills(conn: sqlite3.Connection, status: str = "pending", include_i
     return sorted_groups
 
 
-def resolve_proposed(conn: sqlite3.Connection, proposal_ids: list[int], status: str, resolved_skill_id: str | None,
-                     taxonomy_version: int, extractor_version: str = "review") -> int:
+def resolve_proposed(
+    conn: sqlite3.Connection,
+    proposal_ids: list[int],
+    status: str,
+    resolved_skill_id: str | None,
+    taxonomy_version: int,
+    extractor_version: str = "review",
+) -> int:
     """Reject, or accept as an alias of an existing taxonomy skill (adds the mention to each job).
 
     Accepting as a *new* skill is a taxonomy edit (taxonomy/skills.json) followed by
@@ -946,14 +1208,25 @@ def resolve_proposed(conn: sqlite3.Connection, proposal_ids: list[int], status: 
             rows = conn.execute(
                 f"SELECT p.job_id, p.raw_text, m.requirement req FROM proposed_skill p"
                 f" LEFT JOIN skill_mention m ON m.job_id = p.job_id AND m.skill_id = ?"
-                f" WHERE p.id IN ({placeholders}) AND p.status = 'pending'", [resolved_skill_id] + proposal_ids).fetchall()
+                f" WHERE p.id IN ({placeholders}) AND p.status = 'pending'",
+                [resolved_skill_id] + proposal_ids,
+            ).fetchall()
             for row in rows:
                 if row["req"] is None:  # not already on the job
                     conn.execute(
                         "INSERT OR IGNORE INTO skill_mention (job_id, skill_id, requirement, raw_text, taxonomy_version, extractor_version)"
                         " VALUES (?,?,?,?,?,?)",
-                        (row["job_id"], resolved_skill_id, "required", row["raw_text"], taxonomy_version, extractor_version))
+                        (
+                            row["job_id"],
+                            resolved_skill_id,
+                            "required",
+                            row["raw_text"],
+                            taxonomy_version,
+                            extractor_version,
+                        ),
+                    )
         cursor = conn.execute(
             f"UPDATE proposed_skill SET status = ?, resolved_skill_id = ? WHERE id IN ({placeholders}) AND status = 'pending'",
-            [status, resolved_skill_id] + proposal_ids)
+            [status, resolved_skill_id] + proposal_ids,
+        )
         return cursor.rowcount

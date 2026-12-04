@@ -33,10 +33,16 @@ ROOT = Path(__file__).resolve().parent.parent
 # request enters when its own prompt passes LONG_PROMPT_TOKENS input tokens.
 PRICES = {
     "claude-sonnet-5-5": {
-        "input": 2.00, "cache_write": 2.50, "cache_read": 0.10, "output": 10.00,
+        "input": 2.00,
+        "cache_write": 2.50,
+        "cache_read": 0.10,
+        "output": 10.00,
     },
     "claude-haiku-5-5": {
-        "input": 0.10, "cache_write": 0.125, "cache_read": 0.01, "output": 0.50,
+        "input": 0.10,
+        "cache_write": 0.125,
+        "cache_read": 0.01,
+        "output": 0.50,
         "over": {"input": 0.50, "cache_write": 0.625, "cache_read": 0.05, "output": 2.50},
     },
 }
@@ -124,8 +130,10 @@ def fmt_cost(x: float | None) -> str:
 
 
 def render(summaries: list[dict]) -> str:
-    lines = ["| run | model | readings | in | cache read | cache write | out | $/reading | $/run |",
-             "|---|---|---|---|---|---|---|---|---|"]
+    lines = [
+        "| run | model | readings | in | cache read | cache write | out | $/reading | $/run |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
     for s in summaries:
         m = s["means"]
         lines.append(
@@ -134,12 +142,21 @@ def render(summaries: list[dict]) -> str:
             f"| {m['cache_creation_input_tokens']:.0f} | {m['output_tokens']:.0f} "
             f"| {fmt_cost(s['cost_per_reading'])} | {fmt_cost(s['total_cost'])} |"
         )
-    lines += ["", "Token columns are means per reading. Prices per million tokens as published "
-                  "on 2026-11-19, standard (non-batch) rates.", ""]
+    lines += [
+        "",
+        "Token columns are means per reading. Prices per million tokens as published "
+        "on 2026-11-19, standard (non-batch) rates.",
+        "",
+    ]
     for s in summaries:
-        band = (f"{s['over_long_band']} of {s['n_readings']} readings sent a prompt over "
-                f"{LONG_PROMPT_TOKENS:,} tokens") if s["over_long_band"] else \
-               f"every prompt stayed under {LONG_PROMPT_TOKENS:,} tokens"
+        band = (
+            (
+                f"{s['over_long_band']} of {s['n_readings']} readings sent a prompt over "
+                f"{LONG_PROMPT_TOKENS:,} tokens"
+            )
+            if s["over_long_band"]
+            else f"every prompt stayed under {LONG_PROMPT_TOKENS:,} tokens"
+        )
         lines.append(f"- {s['run_id']}: largest prompt {s['max_prompt_tokens']:,} tokens; {band}.")
     return "\n".join(lines) + "\n"
 

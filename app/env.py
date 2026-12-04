@@ -24,7 +24,7 @@ def main_checkout_env(root: Path) -> Path | None:
         gitdir = root / (root / ".git").read_text().split("gitdir:", 1)[1].strip()
         common = (gitdir / (gitdir / "commondir").read_text().strip()).resolve()
     except (OSError, IndexError):
-        return None                      # a normal checkout (`.git` is a directory), or no git at all
+        return None  # a normal checkout (`.git` is a directory), or no git at all
     return common.parent / ".env"
 
 
@@ -34,5 +34,5 @@ def load_env(root: Path | None = None) -> None:
     time so a test can point it at a scratch worktree."""
     root = ROOT if root is None else root
     load_dotenv(root / ".env")
-    if (shared := main_checkout_env(root)):
+    if shared := main_checkout_env(root):
         load_dotenv(shared)

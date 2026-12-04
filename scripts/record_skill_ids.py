@@ -51,8 +51,11 @@ def main() -> int:
         print(f"dated {len(dated) - len(dates)} new skill id(s) in taxonomy/added.json")
 
     for sid in removed:
-        print(f"ERROR: skill id {sid!r} is recorded but no longer in taxonomy/skills.json; "
-              f"every job that mentions it loses that skill from the chart", file=sys.stderr)
+        print(
+            f"ERROR: skill id {sid!r} is recorded but no longer in taxonomy/skills.json; "
+            f"every job that mentions it loses that skill from the chart",
+            file=sys.stderr,
+        )
     return 1 if removed else 0
 
 

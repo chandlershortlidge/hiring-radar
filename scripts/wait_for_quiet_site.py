@@ -64,8 +64,14 @@ def busy_runs(repo, run=subprocess.run):
     """The screenshot runs in progress right now, named by branch. Raises on an API error.
     (GitHub often leaves a run's pull_requests list empty, so the branch is what names it.)"""
     out = run(
-        ["gh", "api", f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?status=in_progress&per_page=20"],
-        capture_output=True, text=True, check=True,
+        [
+            "gh",
+            "api",
+            f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?status=in_progress&per_page=20",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
     runs = json.loads(out).get("workflow_runs", [])
     return [r.get("head_branch") or f"run {r.get('id')}" for r in runs]
@@ -88,19 +94,33 @@ def on_site(job):
 
 def busy_robots(repo, run=subprocess.run):
     """The robot visitor and rollback jobs on the live site right now, by name. Raises on an API error."""
+
     def api(path):
-        return json.loads(run(["gh", "api", path], capture_output=True, text=True, check=True).stdout)
+        return json.loads(
+            run(["gh", "api", path], capture_output=True, text=True, check=True).stdout
+        )
 
     busy = []
     for wf in ROBOT_WORKFLOWS:
-        for r in api(f"repos/{repo}/actions/workflows/{wf}/runs?status=in_progress&per_page=20").get("workflow_runs", []):
-            jobs = api(f"repos/{repo}/actions/runs/{r['id']}/jobs?filter=latest&per_page=100").get("jobs", [])
+        for r in api(
+            f"repos/{repo}/actions/workflows/{wf}/runs?status=in_progress&per_page=20"
+        ).get("workflow_runs", []):
+            jobs = api(f"repos/{repo}/actions/runs/{r['id']}/jobs?filter=latest&per_page=100").get(
+                "jobs", []
+            )
             busy += [j["name"] for j in jobs if on_site(j)]
     return busy
 
 
-def wait(list_busy, sleep=time.sleep, clock=time.monotonic, max_wait=MAX_WAIT, poll=POLL, log=print,
-         kind="screenshots"):
+def wait(
+    list_busy,
+    sleep=time.sleep,
+    clock=time.monotonic,
+    max_wait=MAX_WAIT,
+    poll=POLL,
+    log=print,
+    kind="screenshots",
+):
     """Wait while list_busy() returns anything. Returns 'quiet', 'gave-up' or 'error'."""
     what, ahead, risk = WAITS[kind]
     start = clock()
@@ -116,7 +136,9 @@ def wait(list_busy, sleep=time.sleep, clock=time.monotonic, max_wait=MAX_WAIT, p
             return "quiet"
         waited = clock() - start
         if waited >= max_wait:
-            log(f"::warning::{what} still running after {int(waited)}s ({', '.join(busy)}); {ahead}, and {risk}")
+            log(
+                f"::warning::{what} still running after {int(waited)}s ({', '.join(busy)}); {ahead}, and {risk}"
+            )
             return "gave-up"
         log(f"waiting: {what} loading the live site ({', '.join(busy)})")
         sleep(poll)
@@ -126,8 +148,13 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--repo", required=True)
     ap.add_argument("--max-wait", type=int, default=MAX_WAIT)
-    ap.add_argument("--for", dest="kind", choices=sorted(WAITS), default="screenshots",
-                    help="screenshots: the robot waits for screenshot jobs; robot: a screenshot job waits for the robot")
+    ap.add_argument(
+        "--for",
+        dest="kind",
+        choices=sorted(WAITS),
+        default="screenshots",
+        help="screenshots: the robot waits for screenshot jobs; robot: a screenshot job waits for the robot",
+    )
     a = ap.parse_args(argv)
     lister = busy_robots if a.kind == "robot" else busy_runs
     wait(lambda: lister(a.repo), max_wait=a.max_wait, kind=a.kind)

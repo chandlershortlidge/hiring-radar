@@ -30,8 +30,10 @@ class ImportReport:
     skipped: list[tuple[str, str]] = field(default_factory=list)
 
     def line(self) -> str:
-        return (f"label answers: runs={self.runs} files={self.files} inserted={self.inserted} "
-                f"already={self.already} skipped={len(self.skipped)}")
+        return (
+            f"label answers: runs={self.runs} files={self.files} inserted={self.inserted} "
+            f"already={self.already} skipped={len(self.skipped)}"
+        )
 
 
 def _golden_id(path: Path, doc: dict) -> str:
@@ -64,7 +66,8 @@ def answer_row(path: Path, run: str, doc: dict) -> dict:
         # The parsed answer is the soft label's raw material; `raw` keeps the reply verbatim so a
         # future parser can do better than today's on the files that failed it.
         "answer": json.dumps(doc["parsed"], ensure_ascii=False, sort_keys=True, default=str)
-                  if isinstance(doc.get("parsed"), dict) else None,
+        if isinstance(doc.get("parsed"), dict)
+        else None,
         "raw": doc.get("raw"),
         "error": doc.get("error"),
         "posting_sha256": doc.get("posting_sha256") or doc.get("posting_sha"),
@@ -109,7 +112,9 @@ def import_answers(conn: sqlite3.Connection, runs_dir: Path = RUNS_DIR, log=prin
                 "INSERT OR IGNORE INTO label_answer"
                 " (run, golden_id, labeler, provider, model, answer, raw, error, posting_sha256, prompt_sha256)"
                 " VALUES (:run,:golden_id,:labeler,:provider,:model,:answer,:raw,:error,"
-                ":posting_sha256,:prompt_sha256)", rows)
+                ":posting_sha256,:prompt_sha256)",
+                rows,
+            )
         added = conn.execute("SELECT count(*) FROM label_answer").fetchone()[0] - before
         report.inserted += added
         report.already += len(rows) - added

@@ -74,6 +74,7 @@ on top.
 ("Computer Science or related", "a quantitative field"). Null if no subject is named.
 """
 
+
 def _nullable(t: str) -> dict:
     return {"type": [t, "null"]}
 
@@ -81,6 +82,7 @@ def _nullable(t: str) -> dict:
 def _nullable_enum(values) -> dict:
     # A nullable enum must be anyOf: the API rejects an enum inside a union `type` (extract.py).
     return {"anyOf": [{"type": "string", "enum": list(values)}, {"type": "null"}]}
+
 
 TOOL = {
     "name": "record_facts",
@@ -105,9 +107,22 @@ TOOL = {
             "education_field": _nullable("string"),
             "education_signal": _nullable("string"),
         },
-        "required": ["summary", "duties", "work_mode", "work_mode_signal", "years_min", "years_max",
-                     "years_signal", "salary_min", "salary_max", "salary_currency", "salary_period",
-                     "salary_signal", "education_field", "education_signal"],
+        "required": [
+            "summary",
+            "duties",
+            "work_mode",
+            "work_mode_signal",
+            "years_min",
+            "years_max",
+            "years_signal",
+            "salary_min",
+            "salary_max",
+            "salary_currency",
+            "salary_period",
+            "salary_signal",
+            "education_field",
+            "education_signal",
+        ],
     },
 }
 
@@ -140,7 +155,9 @@ def facts_version(model: str = DEFAULT_MODEL) -> str:
     return "f1-" + hashlib.sha256(blob.encode()).hexdigest()[:10]
 
 
-def build_request(title: str | None, text: str, place: str | None, model: str = DEFAULT_MODEL) -> dict:
+def build_request(
+    title: str | None, text: str, place: str | None, model: str = DEFAULT_MODEL
+) -> dict:
     where = f"The job's location: {place}." if place else "The job's location is not known."
     return {
         "model": model,
@@ -148,12 +165,17 @@ def build_request(title: str | None, text: str, place: str | None, model: str = 
         "system": [{"type": "text", "text": PROMPT, "cache_control": {"type": "ephemeral"}}],
         "tools": [TOOL],
         "tool_choice": {"type": "auto"},
-        "messages": [{"role": "user", "content":
-                      f"{where}\n\n<job_posting>\n{extraction_input(title, text)}\n</job_posting>"}],
+        "messages": [
+            {
+                "role": "user",
+                "content": f"{where}\n\n<job_posting>\n{extraction_input(title, text)}\n</job_posting>",
+            }
+        ],
     }
 
 
 # --- validation -------------------------------------------------------------------
+
 
 def _quote(signal, text: str) -> str | None:
     if not isinstance(signal, str):
@@ -176,16 +198,31 @@ def _int(value) -> int | None:
 def parse_facts(data: dict, text: str) -> Facts:
     """Validate one answer against the posting it came from; drop anything unsupported."""
     summary = _short(data.get("summary"), SUMMARY_MAX)
-    duties = tuple(d for d in (_short(x, DUTY_MAX) for x in (data.get("duties") or [])
-                               if isinstance(data.get("duties"), list)) if d)[:MAX_DUTIES]
+    duties = tuple(
+        d
+        for d in (
+            _short(x, DUTY_MAX)
+            for x in (data.get("duties") or [])
+            if isinstance(data.get("duties"), list)
+        )
+        if d
+    )[:MAX_DUTIES]
 
     mode, mode_sig = data.get("work_mode"), _quote(data.get("work_mode_signal"), text)
     if mode not in WORK_MODES or not mode_sig:
         mode, mode_sig = None, None
 
-    ymin, ymax, ysig = _int(data.get("years_min")), _int(data.get("years_max")), _quote(data.get("years_signal"), text)
-    if (not ysig or ymin is None or not 0 <= ymin <= 40
-            or (ymax is not None and not ymin <= ymax <= 40)):
+    ymin, ymax, ysig = (
+        _int(data.get("years_min")),
+        _int(data.get("years_max")),
+        _quote(data.get("years_signal"), text),
+    )
+    if (
+        not ysig
+        or ymin is None
+        or not 0 <= ymin <= 40
+        or (ymax is not None and not ymin <= ymax <= 40)
+    ):
         ymin = ymax = ysig = None
 
     smin, smax = _int(data.get("salary_min")), _int(data.get("salary_max"))
@@ -193,50 +230,95 @@ def parse_facts(data: dict, text: str) -> Facts:
     ssig = _quote(data.get("salary_signal"), text)
     if smin is not None and smax is None:
         smax = smin
-    if (not ssig or cur not in CURRENCIES or period not in PERIODS or smin is None
-            or smin <= 0 or smax < smin):
+    if (
+        not ssig
+        or cur not in CURRENCIES
+        or period not in PERIODS
+        or smin is None
+        or smin <= 0
+        or smax < smin
+    ):
         smin = smax = cur = period = ssig = None
 
-    efield, esig = _short(data.get("education_field"), FIELD_MAX), _quote(data.get("education_signal"), text)
+    efield, esig = (
+        _short(data.get("education_field"), FIELD_MAX),
+        _quote(data.get("education_signal"), text),
+    )
     if not efield or not esig:
         efield = esig = None
 
-    return Facts(summary, duties, mode, mode_sig, ymin, ymax, ysig, smin, smax, cur, period, ssig, efield, esig)
+    return Facts(
+        summary,
+        duties,
+        mode,
+        mode_sig,
+        ymin,
+        ymax,
+        ysig,
+        smin,
+        smax,
+        cur,
+        period,
+        ssig,
+        efield,
+        esig,
+    )
 
 
 def facts_from_message(response, text: str) -> Facts:
     if getattr(response, "stop_reason", None) in ("max_tokens", "refusal"):
         raise FactsError(f"call did not complete: stop_reason={response.stop_reason!r}")
-    blocks = [b for b in response.content if getattr(b, "type", None) == "tool_use" and b.name == TOOL["name"]]
+    blocks = [
+        b
+        for b in response.content
+        if getattr(b, "type", None) == "tool_use" and b.name == TOOL["name"]
+    ]
     if len(blocks) != 1:
         raise FactsError(f"expected one {TOOL['name']} call, got {len(blocks)}")
     facts = parse_facts(dict(blocks[0].input), text)
     if not facts.summary and not facts.duties:
         raise FactsError("answer carried no summary and no duties")
     usage = getattr(response, "usage", None)
-    keys = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-    return Facts(**{**facts.__dict__, "usage": {k: getattr(usage, k, None) for k in keys} if usage else {}})
+    keys = (
+        "input_tokens",
+        "output_tokens",
+        "cache_read_input_tokens",
+        "cache_creation_input_tokens",
+    )
+    return Facts(
+        **{**facts.__dict__, "usage": {k: getattr(usage, k, None) for k in keys} if usage else {}}
+    )
 
 
 # --- the queue --------------------------------------------------------------------
+
 
 def _pending_where(version: str, now: str, job_ids: list[int] | None) -> tuple[str, list]:
     stale = "NOT EXISTS (SELECT 1 FROM job_facts f WHERE f.job_id = j.id AND f.facts_version = ?)"
     if job_ids is not None:
         return f"j.id IN ({','.join('?' * len(job_ids))}) AND {stale}", [*job_ids, version]
     open_rule, open_params = open_clause(now)
-    return (f"{open_rule} AND {stale} AND length(j.description_text) >= {MIN_TEXT_CHARS}"
-            " AND (j.extracted_version IS NULL OR j.extracted_version != 'legacy')",
-            [*open_params, version])
+    return (
+        f"{open_rule} AND {stale} AND length(j.description_text) >= {MIN_TEXT_CHARS}"
+        " AND (j.extracted_version IS NULL OR j.extracted_version != 'legacy')",
+        [*open_params, version],
+    )
 
 
-def pending_jobs(conn: sqlite3.Connection, version: str, now: str | None = None,
-                 job_ids: list[int] | None = None, limit: int | None = None) -> list[sqlite3.Row]:
+def pending_jobs(
+    conn: sqlite3.Connection,
+    version: str,
+    now: str | None = None,
+    job_ids: list[int] | None = None,
+    limit: int | None = None,
+) -> list[sqlite3.Row]:
     if job_ids is not None and not job_ids:
         return []
     where, params = _pending_where(version, now or now_iso(), job_ids)
-    sql = (f"SELECT j.id, j.title, j.description_text, j.city FROM job j WHERE {where} ORDER BY j.id"
-           + (f" LIMIT {int(limit)}" if limit else ""))
+    sql = (
+        f"SELECT j.id, j.title, j.description_text, j.city FROM job j WHERE {where} ORDER BY j.id"
+        + (f" LIMIT {int(limit)}" if limit else "")
+    )
     return conn.execute(sql, params).fetchall()
 
 
@@ -247,10 +329,28 @@ def store(conn: sqlite3.Connection, job_id: int, facts: Facts, version: str, mod
             " work_mode, work_mode_signal, years_min, years_max, years_signal, salary_min, salary_max,"
             " salary_currency, salary_period, salary_signal, education_field, education_signal, usage)"
             " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (job_id, version, model, now_iso(), facts.summary, json.dumps(list(facts.duties)),
-             facts.work_mode, facts.work_mode_signal, facts.years_min, facts.years_max, facts.years_signal,
-             facts.salary_min, facts.salary_max, facts.salary_currency, facts.salary_period,
-             facts.salary_signal, facts.education_field, facts.education_signal, json.dumps(facts.usage)))
+            (
+                job_id,
+                version,
+                model,
+                now_iso(),
+                facts.summary,
+                json.dumps(list(facts.duties)),
+                facts.work_mode,
+                facts.work_mode_signal,
+                facts.years_min,
+                facts.years_max,
+                facts.years_signal,
+                facts.salary_min,
+                facts.salary_max,
+                facts.salary_currency,
+                facts.salary_period,
+                facts.salary_signal,
+                facts.education_field,
+                facts.education_signal,
+                json.dumps(facts.usage),
+            ),
+        )
 
 
 def facts_for(conn: sqlite3.Connection, job_id: int) -> dict | None:
@@ -258,23 +358,34 @@ def facts_for(conn: sqlite3.Connection, job_id: int) -> dict | None:
     row = conn.execute("SELECT * FROM job_facts WHERE job_id = ?", (job_id,)).fetchone()
     if not row:
         return None
-    out = {k: row[k] for k in row.keys() if k not in ("job_id", "usage", "model", "facts_version", "read_at")}
+    out = {
+        k: row[k]
+        for k in row.keys()
+        if k not in ("job_id", "usage", "model", "facts_version", "read_at")
+    }
     out["duties"] = json.loads(row["duties"] or "[]")
     return out
 
 
 # --- cost -------------------------------------------------------------------------
 
+
 def mean_tokens(conn: sqlite3.Connection, sample: int = 200) -> Tokens | None:
-    rows = conn.execute("SELECT usage FROM job_facts WHERE usage IS NOT NULL ORDER BY read_at DESC LIMIT ?",
-                        (sample,)).fetchall()
+    rows = conn.execute(
+        "SELECT usage FROM job_facts WHERE usage IS NOT NULL ORDER BY read_at DESC LIMIT ?",
+        (sample,),
+    ).fetchall()
     usages = [json.loads(r["usage"]) for r in rows if r["usage"] not in (None, "{}")]
     if len(usages) < 20:
         return None
     n = len(usages)
     avg = lambda k: sum((u.get(k) or 0) for u in usages) / n  # noqa: E731
-    return Tokens(avg("input_tokens"), avg("output_tokens"), avg("cache_read_input_tokens"),
-                  avg("cache_creation_input_tokens"))
+    return Tokens(
+        avg("input_tokens"),
+        avg("output_tokens"),
+        avg("cache_read_input_tokens"),
+        avg("cache_creation_input_tokens"),
+    )
 
 
 # A run whose estimate is above this reads nothing and says so: the catch-up of every open
@@ -283,7 +394,9 @@ def mean_tokens(conn: sqlite3.Connection, sample: int = 200) -> Tokens | None:
 RUN_CAP_EUR = 5.0
 
 
-def estimate_eur(conn: sqlite3.Connection, n: int, model: str = DEFAULT_MODEL, batch: bool = True) -> tuple[float, bool]:
+def estimate_eur(
+    conn: sqlite3.Connection, n: int, model: str = DEFAULT_MODEL, batch: bool = True
+) -> tuple[float, bool]:
     """(euros for n readings, whether the per-reading figure is measured rather than estimated)."""
     measured = mean_tokens(conn)
     return n * price_eur(measured or ESTIMATE, model, batch=batch), measured is not None
@@ -292,12 +405,19 @@ def estimate_eur(conn: sqlite3.Connection, n: int, model: str = DEFAULT_MODEL, b
 def cost_line(conn: sqlite3.Connection, model: str = DEFAULT_MODEL, batch: bool = True) -> str:
     n = len(pending_jobs(conn, facts_version(model)))
     eur, measured = estimate_eur(conn, n, model, batch)
-    how = "averaged over stored readings" if measured else "estimated, too few readings stored to average"
-    return (f"{n} open job{'' if n == 1 else 's'} to read for their summary and facts:"
-            f" about €{eur:.2f} ({how}, {'batch' if batch else 'standard'} rate)")
+    how = (
+        "averaged over stored readings"
+        if measured
+        else "estimated, too few readings stored to average"
+    )
+    return (
+        f"{n} open job{'' if n == 1 else 's'} to read for their summary and facts:"
+        f" about €{eur:.2f} ({how}, {'batch' if batch else 'standard'} rate)"
+    )
 
 
 # --- running ----------------------------------------------------------------------
+
 
 @dataclass
 class FactsReport:
@@ -308,13 +428,19 @@ class FactsReport:
     skipped_over_cap: int = 0
 
     def line(self) -> str:
-        return (f"facts: {self.succeeded}/{self.attempted} read, {len(self.failed)} failed,"
-                f" €{self.cost_eur:.3f}")
+        return (
+            f"facts: {self.succeeded}/{self.attempted} read, {len(self.failed)} failed,"
+            f" €{self.cost_eur:.3f}"
+        )
 
 
 def _tokens(usage: dict) -> Tokens:
-    return Tokens(usage.get("input_tokens") or 0, usage.get("output_tokens") or 0,
-                  usage.get("cache_read_input_tokens") or 0, usage.get("cache_creation_input_tokens") or 0)
+    return Tokens(
+        usage.get("input_tokens") or 0,
+        usage.get("output_tokens") or 0,
+        usage.get("cache_read_input_tokens") or 0,
+        usage.get("cache_creation_input_tokens") or 0,
+    )
 
 
 def default_call_fn(client=None):
@@ -338,7 +464,9 @@ def default_batch_fn(client=None, poll_interval: float = BATCH_POLL_INTERVAL_S):
         while b.processing_status != "ended":
             time.sleep(poll_interval)
             b = held["client"].messages.batches.retrieve(b.id)
-        return {item.custom_id: item.result for item in held["client"].messages.batches.results(b.id)}
+        return {
+            item.custom_id: item.result for item in held["client"].messages.batches.results(b.id)
+        }
 
     return call
 
@@ -350,7 +478,9 @@ def _apply(conn, row, response_or_exc, version, model, report, batch, log):
         log(f"  facts failed for job {row['id']}: {response_or_exc}")
         return
     try:
-        facts = facts_from_message(response_or_exc, extraction_input(row["title"], row["description_text"]))
+        facts = facts_from_message(
+            response_or_exc, extraction_input(row["title"], row["description_text"])
+        )
     except FactsError as e:
         report.failed.append((row["id"], str(e)))
         log(f"  facts failed for job {row['id']}: {e}")
@@ -368,9 +498,17 @@ def switched_off() -> bool:
     return os.environ.get("HIRING_RADAR_FACTS", "").strip().lower() == "off"
 
 
-def read_pending(conn: sqlite3.Connection, *, job_ids: list[int] | None = None, limit: int | None = None,
-                 batch: bool = False, call_fn=None, batch_fn=None, model: str = DEFAULT_MODEL,
-                 log=print) -> FactsReport:
+def read_pending(
+    conn: sqlite3.Connection,
+    *,
+    job_ids: list[int] | None = None,
+    limit: int | None = None,
+    batch: bool = False,
+    call_fn=None,
+    batch_fn=None,
+    model: str = DEFAULT_MODEL,
+    log=print,
+) -> FactsReport:
     """Read every queued job (or the named ones). `batch=True` sends one Message Batch."""
     report = FactsReport()
     if switched_off():
@@ -381,11 +519,16 @@ def read_pending(conn: sqlite3.Connection, *, job_ids: list[int] | None = None, 
         return report
     eur, _ = estimate_eur(conn, len(rows), model, batch)
     if eur > RUN_CAP_EUR:
-        log(f"  facts: {len(rows)} jobs would cost about €{eur:.2f}, above the €{RUN_CAP_EUR:.0f} cap;"
-            " nothing read. Run `python -m app read-facts --limit N` to read part of the queue.")
+        log(
+            f"  facts: {len(rows)} jobs would cost about €{eur:.2f}, above the €{RUN_CAP_EUR:.0f} cap;"
+            " nothing read. Run `python -m app read-facts --limit N` to read part of the queue."
+        )
         report.skipped_over_cap = len(rows)
         return report
-    requests = {str(r["id"]): build_request(r["title"], r["description_text"], r["city"], model) for r in rows}
+    requests = {
+        str(r["id"]): build_request(r["title"], r["description_text"], r["city"], model)
+        for r in rows
+    }
     if batch:
         batch_fn = batch_fn or default_batch_fn()
         log(f"  facts batch: submitting {len(rows)} reading{'' if len(rows) == 1 else 's'}")

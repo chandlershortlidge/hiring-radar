@@ -82,8 +82,12 @@ def legacy_mentions(rows: list[dict], tax: Taxonomy) -> tuple[list[Mention], lis
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--screenshots", type=Path, required=True, help="folder with job-N.png / live-*.png")
-    ap.add_argument("--city", default=None, help="force this city on every imported job (e.g. Berlin)")
+    ap.add_argument(
+        "--screenshots", type=Path, required=True, help="folder with job-N.png / live-*.png"
+    )
+    ap.add_argument(
+        "--city", default=None, help="force this city on every imported job (e.g. Berlin)"
+    )
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--no-extract", action="store_true")
     args = ap.parse_args(argv)
@@ -135,10 +139,23 @@ def main(argv=None):
             counts[group] += 1
             continue
 
-        p = Posting(source="screenshot", source_job_id="", url="", company=j["company"], title=j["title"],
-                    location_raw=location, description_text=text, posted_at=when)
-        res = add.add_by_hand(conn, p, "linkedin", when=when,
-                              screenshot=Screenshot(data, sha, "image/png") if data else None)
+        p = Posting(
+            source="screenshot",
+            source_job_id="",
+            url="",
+            company=j["company"],
+            title=j["title"],
+            location_raw=location,
+            description_text=text,
+            posted_at=when,
+        )
+        res = add.add_by_hand(
+            conn,
+            p,
+            "linkedin",
+            when=when,
+            screenshot=Screenshot(data, sha, "image/png") if data else None,
+        )
         if not res.is_new:
             counts["skipped"] += 1
             print(f"  {res.kind} (dedup) — skipped")
@@ -150,14 +167,22 @@ def main(argv=None):
             counts["unmapped"] += len(unmapped)
             if unmapped:
                 print(f"  unmapped legacy labels: {unmapped}")
-            store_extraction(conn, job_id, Extraction(mentions=mentions, extractor_version="legacy",
-                                                      taxonomy_version=tax.version))
+            store_extraction(
+                conn,
+                job_id,
+                Extraction(
+                    mentions=mentions, extractor_version="legacy", taxonomy_version=tax.version
+                ),
+            )
 
-    print(f"\nimported: A(golden text)={counts['A']} B(transcribed)={counts['B']} C(legacy skills)={counts['C']} "
-          f"skipped={counts['skipped']} unmapped_labels={counts['unmapped']}")
+    print(
+        f"\nimported: A(golden text)={counts['A']} B(transcribed)={counts['B']} C(legacy skills)={counts['C']} "
+        f"skipped={counts['skipped']} unmapped_labels={counts['unmapped']}"
+    )
     if not args.dry_run and not args.no_extract:
-        report = extract_pending(conn, tax, client=client or make_client(),
-                                 run_kind=langsmith_live.BACKFILL)
+        report = extract_pending(
+            conn, tax, client=client or make_client(), run_kind=langsmith_live.BACKFILL
+        )
         print(report.line())
 
 

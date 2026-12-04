@@ -4,8 +4,18 @@ the sentence a person reads (HIR-428)."""
 import pytest
 
 from app import check, db, ingest, misses
-from app.check import (ALREADY_HAD, LINKEDIN_ONLY, LOCATION_FILTER, NOT_IN_SOURCES, OTHER,
-                       TITLE_FILTER, UNREADABLE_SYSTEM, check_posting, check_url, log_check)
+from app.check import (
+    ALREADY_HAD,
+    LINKEDIN_ONLY,
+    LOCATION_FILTER,
+    NOT_IN_SOURCES,
+    OTHER,
+    TITLE_FILTER,
+    UNREADABLE_SYSTEM,
+    check_posting,
+    check_url,
+    log_check,
+)
 from app.sources import Posting
 
 FEEDS = [{"type": "greenhouse", "enabled": True, "token": "acme", "company": "Acme"}]
@@ -25,7 +35,9 @@ def posting(url, title="AI Engineer", location="Berlin", company="Acme", source=
 def conn(tmp_path):
     c = db.connect(tmp_path / "t.db")
     db.migrate(c)
-    conn_dropped = "INSERT INTO dropped_posting (source, source_job_id, extractor_version, dropped_at)"
+    conn_dropped = (
+        "INSERT INTO dropped_posting (source, source_job_id, extractor_version, dropped_at)"
+    )
     c.execute(conn_dropped + " VALUES ('greenhouse', '13', 'v', '2026-11-20T07:00:00Z')")
     return c
 
@@ -41,7 +53,9 @@ def _pasted(url, **kw):
 
 
 def _fetched(url, board):
-    return lambda conn: check_url(conn, url, FEEDS, fetch_page=lambda u: PAGE, fetch_board=lambda s, t: board)
+    return lambda conn: check_url(
+        conn, url, FEEDS, fetch_page=lambda u: PAGE, fetch_board=lambda s, t: board
+    )
 
 
 LINKEDIN = "https://www.linkedin.com/jobs/view/123"
@@ -54,57 +68,90 @@ SUPPORTED_UNREAD = "https://jobs.lever.co/zeta"
 CASES = {
     "board not collected": (_pasted(gh(1, "other")), NOT_IN_SOURCES, "board greenhouse:other"),
     "board not collected, and the job would be dropped anyway": (
-        _pasted(gh(2, "other"), location="United Kingdom; France; Germany"), NOT_IN_SOURCES,
+        _pasted(gh(2, "other"), location="United Kingdom; France; Germany"),
+        NOT_IN_SOURCES,
         "board greenhouse:other; would also be dropped: location 'United Kingdom; France; Germany' is neither "
-        "a tracked city nor EU-remote (remote tied to a non-EU country, or no remote signal)"),
+        "a tracked city nor EU-remote (remote tied to a non-EU country, or no remote signal)",
+    ),
     "board no longer lists the job": (
-        _fetched(gh(3), []), OTHER, "closed or re-posted under a new id on board greenhouse:acme"),
+        _fetched(gh(3), []),
+        OTHER,
+        "closed or re-posted under a new id on board greenhouse:acme",
+    ),
     "title filter": (
-        _pasted(gh(4), title="Office Manager"), TITLE_FILTER,
-        "title 'Office Manager' fails the title filter (needs an AI/ML term and a role term)"),
+        _pasted(gh(4), title="Office Manager"),
+        TITLE_FILTER,
+        "title 'Office Manager' fails the title filter (needs an AI/ML term and a role term)",
+    ),
     "location filter": (
-        _pasted(gh(5), location="Paris, France"), LOCATION_FILTER,
+        _pasted(gh(5), location="Paris, France"),
+        LOCATION_FILTER,
         "location 'Paris, France' is neither a tracked city nor EU-remote "
-        "(remote tied to a non-EU country, or no remote signal)"),
+        "(remote tied to a non-EU country, or no remote signal)",
+    ),
     "title and location filters": (
-        _pasted(gh(6), title="Office Manager", location="Paris, France"), TITLE_FILTER,
+        _pasted(gh(6), title="Office Manager", location="Paris, France"),
+        TITLE_FILTER,
         "title 'Office Manager' fails the title filter (needs an AI/ML term and a role term); "
         "location 'Paris, France' is neither a tracked city nor EU-remote "
-        "(remote tied to a non-EU country, or no remote signal)"),
+        "(remote tied to a non-EU country, or no remote signal)",
+    ),
     "location and agency": (
-        _pasted(gh(7), location="Paris, France", company="Hays Recruiting", source="arbeitnow"), LOCATION_FILTER,
+        _pasted(gh(7), location="Paris, France", company="Hays Recruiting", source="arbeitnow"),
+        LOCATION_FILTER,
         "location 'Paris, France' is neither a tracked city nor EU-remote "
         "(remote tied to a non-EU country, or no remote signal); company 'Hays Recruiting' reads as a "
-        "recruitment agency or job portal ('recruit'), which the country-wide sources screen out"),
+        "recruitment agency or job portal ('recruit'), which the country-wide sources screen out",
+    ),
     "dropped on purpose, by neither filter": (
-        _pasted(gh(8), company="Hays Recruiting", source="arbeitnow"), OTHER,
+        _pasted(gh(8), company="Hays Recruiting", source="arbeitnow"),
+        OTHER,
         "board greenhouse:acme is polled and the collector drops the job on purpose: company 'Hays Recruiting' "
-        "reads as a recruitment agency or job portal ('recruit'), which the country-wide sources screen out"),
+        "reads as a recruitment agency or job portal ('recruit'), which the country-wide sources screen out",
+    ),
     "already dropped as unreadable": (
-        _pasted(gh(13)), OTHER,
-        f"board greenhouse:acme is polled and the collector drops the job on purpose: {check.DROPPED_UNREADABLE}"),
+        _pasted(gh(13)),
+        OTHER,
+        f"board greenhouse:acme is polled and the collector drops the job on purpose: {check.DROPPED_UNREADABLE}",
+    ),
     "nothing stops it": (
-        _pasted(gh(9)), OTHER,
-        "board greenhouse:acme is polled and the job passes both filters: posted since the last poll, or a feed bug"),
+        _pasted(gh(9)),
+        OTHER,
+        "board greenhouse:acme is polled and the job passes both filters: posted since the last poll, or a feed bug",
+    ),
     "embedded link that names no board": (
-        _fetched(EMBED, []), OTHER, "a Greenhouse link embedded on a company page that does not name the board"),
+        _fetched(EMBED, []),
+        OTHER,
+        "a Greenhouse link embedded on a company page that does not name the board",
+    ),
     "linkedin": (_pasted(LINKEDIN), LINKEDIN_ONLY, None),
     "a careers system we cannot read": (_pasted(PERSONIO), UNREADABLE_SYSTEM, "personio"),
     "a company's own site": (_pasted(OWN_SITE), UNREADABLE_SYSTEM, "careers.bcg.com"),
     "own site, and the job would be dropped anyway": (
-        _pasted(OWN_SITE + "2", title="Office Manager"), UNREADABLE_SYSTEM,
+        _pasted(OWN_SITE + "2", title="Office Manager"),
+        UNREADABLE_SYSTEM,
         "careers.bcg.com; would also be dropped: title 'Office Manager' fails the title filter "
-        "(needs an AI/ML term and a role term)"),
-    "job board copy": (_pasted(JOB_BOARD), OTHER, "posted on a job board or recruiter site (www.get-in-it.de)"),
+        "(needs an AI/ML term and a role term)",
+    ),
+    "job board copy": (
+        _pasted(JOB_BOARD),
+        OTHER,
+        "posted on a job board or recruiter site (www.get-in-it.de)",
+    ),
     "a link on a system we read, not to one job": (
-        _pasted(SUPPORTED_UNREAD), UNREADABLE_SYSTEM, "a lever link the checker could not read as one job (jobs.lever.co)"),
+        _pasted(SUPPORTED_UNREAD),
+        UNREADABLE_SYSTEM,
+        "a lever link the checker could not read as one job (jobs.lever.co)",
+    ),
 }
 
 
 def stored(conn, case):
     result = CASES[case][0](conn)
     log_check(conn, result, None, "2026-11-20T08:00:00Z")
-    row = conn.execute("SELECT reason, reason_detail FROM url_check ORDER BY id DESC LIMIT 1").fetchone()
+    row = conn.execute(
+        "SELECT reason, reason_detail FROM url_check ORDER BY id DESC LIMIT 1"
+    ).fetchone()
     return result, (row["reason"], row["reason_detail"])
 
 
@@ -120,12 +167,20 @@ def test_each_outcome_is_stored_under_its_reason_with_its_detail(conn, case):
 # only their sentence. Taken on main before reasons were stored as data: the counts must
 # not move.
 OLD_LOG = [
-    ("https://jobs.ashbyhq.com/zeta/0a1b2c3d-0000-0000-0000-000000000000", "not_found", 0,
-     'board ashby:zeta is not in config/feeds.json — add {"type": "ashby", "enabled": true, '
-     '"token": "zeta", "company": "Zeta AI"}'),
-    ("https://boards.greenhouse.io/acme/jobs/90", "not_found", 0,
-     "board greenhouse:acme is polled; ingest would drop it: location 'Lagos' is neither a tracked city "
-     "nor EU-remote (remote tied to a non-EU country, or no remote signal)"),
+    (
+        "https://jobs.ashbyhq.com/zeta/0a1b2c3d-0000-0000-0000-000000000000",
+        "not_found",
+        0,
+        'board ashby:zeta is not in config/feeds.json — add {"type": "ashby", "enabled": true, '
+        '"token": "zeta", "company": "Zeta AI"}',
+    ),
+    (
+        "https://boards.greenhouse.io/acme/jobs/90",
+        "not_found",
+        0,
+        "board greenhouse:acme is polled; ingest would drop it: location 'Lagos' is neither a tracked city "
+        "nor EU-remote (remote tied to a non-EU country, or no remote signal)",
+    ),
     ("https://boards.greenhouse.io/acme/jobs/91", "found", 1, None),
 ]
 REPORT = """\
@@ -157,8 +212,11 @@ by careers system:
 
 def test_the_report_over_a_fixed_log_prints_the_same_counts(conn):
     for url, verdict, had, sentence in OLD_LOG:
-        conn.execute("INSERT INTO url_check (url, checked_at, verdict, feed_had_it, diagnosis)"
-                     " VALUES (?, '2026-10-20T08:00:00Z', ?, ?, ?)", (url, verdict, had, sentence))
+        conn.execute(
+            "INSERT INTO url_check (url, checked_at, verdict, feed_had_it, diagnosis)"
+            " VALUES (?, '2026-10-20T08:00:00Z', ?, ?, ?)",
+            (url, verdict, had, sentence),
+        )
     for case in CASES:
         stored(conn, case)
     assert "\n".join(misses.report_lines(misses.records(conn), None, None)) == REPORT
@@ -166,8 +224,11 @@ def test_the_report_over_a_fixed_log_prints_the_same_counts(conn):
 
 # --- the sentence is for a person: rewording it moves no reason --------------------------
 
+
 @pytest.mark.parametrize("case", CASES)
-def test_rewording_the_sentence_leaves_the_stored_reason_and_detail_as_they_were(conn, case, monkeypatch):
+def test_rewording_the_sentence_leaves_the_stored_reason_and_detail_as_they_were(
+    conn, case, monkeypatch
+):
     monkeypatch.setattr(check, "_sentence", lambda *a, **k: "worded some other way entirely")
     result, got = stored(conn, case)
     assert result.diagnosis == "worded some other way entirely"
@@ -175,7 +236,9 @@ def test_rewording_the_sentence_leaves_the_stored_reason_and_detail_as_they_were
 
 
 @pytest.mark.parametrize("case", CASES)
-def test_rewording_what_stopped_the_posting_leaves_the_stored_reason_as_it_was(conn, case, monkeypatch):
+def test_rewording_what_stopped_the_posting_leaves_the_stored_reason_as_it_was(
+    conn, case, monkeypatch
+):
     monkeypatch.setattr(check, "_why_stopped", lambda stop, posting: "the collector said no")
     assert stored(conn, case)[1][0] == CASES[case][1]
 
@@ -189,13 +252,22 @@ def test_the_cases_above_reach_every_outcome_and_every_check_carries_one(conn):
     assert seen == set(check.OUTCOMES)
 
 
-STOP_NAMES = (ingest.SKIPPED_TITLE, ingest.SKIPPED_CITY, ingest.SKIPPED_COMPANY, ingest.SKIPPED_AGENCY,
-              ingest.SKIPPED_UNREADABLE, ingest.SKIPPED_BLOCKED, "a_check_added_to_the_collector_later")
+STOP_NAMES = (
+    ingest.SKIPPED_TITLE,
+    ingest.SKIPPED_CITY,
+    ingest.SKIPPED_COMPANY,
+    ingest.SKIPPED_AGENCY,
+    ingest.SKIPPED_UNREADABLE,
+    ingest.SKIPPED_BLOCKED,
+    "a_check_added_to_the_collector_later",
+)
 
 
 @pytest.mark.parametrize("outcome", check.OUTCOMES)
 @pytest.mark.parametrize("stop", (None, *STOP_NAMES))
-@pytest.mark.parametrize("url", (gh(1), EMBED, LINKEDIN, PERSONIO, OWN_SITE, JOB_BOARD, SUPPORTED_UNREAD))
+@pytest.mark.parametrize(
+    "url", (gh(1), EMBED, LINKEDIN, PERSONIO, OWN_SITE, JOB_BOARD, SUPPORTED_UNREAD)
+)
 def test_no_outcome_is_ever_filed_as_unrecognised(outcome, stop, url):
     stops = (check.Stop(stop, "in words"),) if stop else ()
     reason, detail = check.filed(url, check.Diagnosis(outcome, "greenhouse:acme", stops))
@@ -205,4 +277,6 @@ def test_no_outcome_is_ever_filed_as_unrecognised(outcome, stop, url):
 
 def test_only_a_sentence_the_checker_never_wrote_is_unrecognised():
     assert check.miss_reason(gh(1), "not_found", False, "worded some other way entirely") == (
-        OTHER, "unrecognised check result: worded some other way entirely")
+        OTHER,
+        "unrecognised check result: worded some other way entirely",
+    )

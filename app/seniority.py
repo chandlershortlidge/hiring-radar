@@ -33,17 +33,23 @@ import re
 
 _JUNIOR = re.compile(
     r"\(junior\)|\bjunior\b|\bjr\.?(?=\s|$)|\bintern\b|\binternship\b|\bwerkstudent(?:in)?\b"
-    r"|\bworking\s+student\b|\bgraduate\b|\bentry[\s-]level\b|\bpraktik(?:um|ant)\b", re.I)
+    r"|\bworking\s+student\b|\bgraduate\b|\bentry[\s-]level\b|\bpraktik(?:um|ant)\b",
+    re.I,
+)
 _SENIOR = re.compile(
-    r"\(senior\)|\bsenior\b|\bsr\.?(?=\s|$)|\bstaff\b|\bprincipal\b|\blead\b|\bhead\s+of\b", re.I)
+    r"\(senior\)|\bsenior\b|\bsr\.?(?=\s|$)|\bstaff\b|\bprincipal\b|\blead\b|\bhead\s+of\b", re.I
+)
 _MID = re.compile(r"\(mid\)|\bmid[\s-]?level\b|\bmedior\b|\bmid\b", re.I)
 _ALL_LEVELS = re.compile(r"\ball\s+levels\b|\bany\s+level\b", re.I)
 _ASSOCIATE = re.compile(r"\bassociate\b(?!\s+(?:director|principal|partner|vice|vp|head))", re.I)
-_NUMBER = re.compile(r"\b(?:engineer|scientist|developer|researcher|analyst)\s+(iv|v|i{1,3}|[1-9])(?![\w.])", re.I)
+_NUMBER = re.compile(
+    r"\b(?:engineer|scientist|developer|researcher|analyst)\s+(iv|v|i{1,3}|[1-9])(?![\w.])", re.I
+)
 _ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5}
 
 _YEARS_RANGE = re.compile(
-    r"(\d{1,2})\s*\+?\s*(?:-|–|—|to|bis)\s*(\d{1,2})\s*\+?\s*(?:years?|yrs?|jahren?)\b", re.I)
+    r"(\d{1,2})\s*\+?\s*(?:-|–|—|to|bis)\s*(\d{1,2})\s*\+?\s*(?:years?|yrs?|jahren?)\b", re.I
+)
 _INTERNAL = re.compile(r"\binternal\b", re.I)
 
 
@@ -93,12 +99,17 @@ def _range_level(signal: str | None) -> tuple[str, str] | None:
     return _level_of_years((low + high) / 2), m.group(0)
 
 
-def settle(title: str | None, level: str | None, basis: str | None, signal: str | None,
-           text: str | None = None) -> tuple[str | None, str | None, str | None]:
+def settle(
+    title: str | None,
+    level: str | None,
+    basis: str | None,
+    signal: str | None,
+    text: str | None = None,
+) -> tuple[str | None, str | None, str | None]:
     """The (level, basis, signal) to store for a job (module docstring). Pure."""
     named = title_level(title)
     if named:
-        if named[0] == level and basis:     # the reading already agrees: keep its own signal
+        if named[0] == level and basis:  # the reading already agrees: keep its own signal
             return level, basis, signal
         return named[0], "stated", named[1]
     if level and basis == "inferred":

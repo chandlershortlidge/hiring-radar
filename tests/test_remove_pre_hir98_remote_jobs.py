@@ -8,15 +8,16 @@ from app import db
 
 _spec = importlib.util.spec_from_file_location(
     "remove_pre_hir98_remote_jobs",
-    Path(__file__).parent.parent / "scripts" / "remove_pre_hir98_remote_jobs.py")
+    Path(__file__).parent.parent / "scripts" / "remove_pre_hir98_remote_jobs.py",
+)
 script = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(script)
 
 # The shapes seen on the 2026-11-01 production backup (HIR-110). Every one of these was
 # stored with the pre-HIR-98 stamp; what differs is where today's intake would put it.
-ZURICH = "Zürich (remote, Germany)"          # non-EU: today's intake drops it
-STUTTGART = "Stuttgart (remote, Germany)"    # untracked German city: a person's call (HIR-102)
-BERLIN = "Berlin (remote, Germany)"          # a city match wins, stored city unchanged
+ZURICH = "Zürich (remote, Germany)"  # non-EU: today's intake drops it
+STUTTGART = "Stuttgart (remote, Germany)"  # untracked German city: a person's call (HIR-102)
+BERLIN = "Berlin (remote, Germany)"  # a city match wins, stored city unchanged
 REMOTE_JOB = "Remote job (remote, Germany)"  # the feed's own literal, still EU-remote today
 
 
@@ -24,17 +25,25 @@ def _add_job(conn, company, location_raw, city, source="arbeitnow", mentions=0, 
     job = conn.execute(
         "INSERT INTO job (company, title, title_key, city, location_raw, description_text, "
         "first_seen, last_seen) VALUES (?, 'AI Engineer', 'ai engineer', ?, ?, 'jd', 't1', 't2')",
-        (company, city, location_raw)).lastrowid
-    conn.execute("INSERT INTO job_source (job_id, source, source_job_id, first_seen, last_seen) "
-                 "VALUES (?, ?, ?, 't1', 't2')", (job, source, f"sid-{job}"))
+        (company, city, location_raw),
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, first_seen, last_seen) "
+        "VALUES (?, ?, ?, 't1', 't2')",
+        (job, source, f"sid-{job}"),
+    )
     for i in range(mentions):
-        conn.execute("INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text, "
-                     "taxonomy_version, extractor_version) VALUES (?, ?, 'required', 'q', 1, 'v1')",
-                     (job, f"skill-{i}"))
+        conn.execute(
+            "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text, "
+            "taxonomy_version, extractor_version) VALUES (?, ?, 'required', 'q', 1, 'v1')",
+            (job, f"skill-{i}"),
+        )
     for i in range(rejects):
-        conn.execute("INSERT INTO extraction_reject (job_id, reason, skill_id, raw_text, item, "
-                     "extractor_version) VALUES (?, 'unknown_skill', ?, 'q', '{}', 'v1')",
-                     (job, f"junk-{i}"))
+        conn.execute(
+            "INSERT INTO extraction_reject (job_id, reason, skill_id, raw_text, item, "
+            "extractor_version) VALUES (?, 'unknown_skill', ?, 'q', '{}', 'v1')",
+            (job, f"junk-{i}"),
+        )
     conn.commit()
     return job
 
@@ -63,8 +72,9 @@ def test_only_rows_todays_intake_would_place_differently_are_candidates(conn):
 def test_a_stamp_from_a_feed_that_supplies_its_own_country_is_not_a_candidate(conn):
     # startup_jobs builds the same string out of the feed's own location.country, so it was
     # never fabricated — whatever the location looks like.
-    _add_job(conn, "Kubermatic GmbH", "Hamburg (remote, Germany)", "Remote (EU)",
-             source="startup_jobs")
+    _add_job(
+        conn, "Kubermatic GmbH", "Hamburg (remote, Germany)", "Remote (EU)", source="startup_jobs"
+    )
 
     assert script.candidates(conn) == []
 

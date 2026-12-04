@@ -8,7 +8,8 @@ import pytest
 from app import db
 
 _spec = importlib.util.spec_from_file_location(
-    "fix_employer_names", Path(__file__).parent.parent / "scripts" / "fix_employer_names.py")
+    "fix_employer_names", Path(__file__).parent.parent / "scripts" / "fix_employer_names.py"
+)
 script = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(script)
 
@@ -25,9 +26,14 @@ def conn():
 def _add(conn, company, text="jd", title="ML Engineer", url=None):
     job = conn.execute(
         "INSERT INTO job (company, title, title_key, city, location_raw, description_text, first_seen, last_seen)"
-        " VALUES (?, ?, ?, 'Berlin', 'Berlin', ?, ?, ?)", (company, title, title.lower(), text, NOW, NOW)).lastrowid
-    conn.execute("INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
-                 " VALUES (?, 'url', NULL, ?, ?, ?)", (job, url, NOW, NOW))
+        " VALUES (?, ?, ?, 'Berlin', 'Berlin', ?, ?, ?)",
+        (company, title, title.lower(), text, NOW, NOW),
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+        " VALUES (?, 'url', NULL, ?, ?, ?)",
+        (job, url, NOW, NOW),
+    )
     conn.commit()
     return job
 
@@ -45,16 +51,25 @@ def test_dry_run_lists_and_writes_nothing(conn):
 
 
 def test_apply_renames_reposters_and_tidies_names_and_leaves_the_rest(conn):
-    hrt = _add(conn, "wehrtyou", "Hudson River Trading brings a scientific approach.",
-               url="https://www.hudsonrivertrading.com/careers/job/1")
+    hrt = _add(
+        conn,
+        "wehrtyou",
+        "Hudson River Trading brings a scientific approach.",
+        url="https://www.hudsonrivertrading.com/careers/job/1",
+    )
     cisco = _add(conn, "020 Cisco Systems, Inc.")
     vinted = _add(conn, "Vinteden", "Vinted is Europe's largest marketplace.")
     kept = _add(conn, "Primetime", "We are hiring for a fast-growing scale-up.")
     fine = _add(conn, "Acme Robotics", "Join Melotech is not our name.")
     script.apply(conn, script.renames(conn), commit=True)
     assert [_company(conn, j) for j in (hrt, cisco, vinted, kept, fine)] == [
-        "Hudson River Trading", "Cisco Systems, Inc.", "Vinted", "via Primetime", "Acme Robotics"]
-    assert script.renames(conn) == []          # a second run finds nothing
+        "Hudson River Trading",
+        "Cisco Systems, Inc.",
+        "Vinted",
+        "via Primetime",
+        "Acme Robotics",
+    ]
+    assert script.renames(conn) == []  # a second run finds nothing
 
 
 def test_a_rename_that_makes_two_jobs_alike_is_listed(conn):
@@ -75,23 +90,36 @@ def test_a_recruiter_with_no_client_named_is_stored_via_it_and_a_second_run_find
 
 def test_another_link_that_names_the_employer_wins_over_the_via_mark(conn):
     job = _add(conn, "Hawksworth", "Melotech builds music software.", url="https://example.org/1")
-    conn.execute("INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
-                 " VALUES (?, 'url', NULL, 'https://www.melotech.com/jobs/2', ?, ?)", (job, NOW, NOW))
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+        " VALUES (?, 'url', NULL, 'https://www.melotech.com/jobs/2', ?, ?)",
+        (job, NOW, NOW),
+    )
     conn.commit()
     assert [c["new"] for c in script.renames(conn)] == ["Melotech"]
 
 
 def test_board_slugs_and_second_names_become_one_spelling(conn):
     # HIR-590: archer56 (1427-1431), axon (1382-1386), OpenAI, Inc. (2999), DoorDash High Volume (3002).
-    jobs = {name: _add(conn, name) for name in ("archer56", "axon", "OpenAI, Inc.", "DoorDash High Volume")}
+    jobs = {
+        name: _add(conn, name)
+        for name in ("archer56", "axon", "OpenAI, Inc.", "DoorDash High Volume")
+    }
     script.apply(conn, script.renames(conn), commit=True)
     assert {n: _company(conn, j) for n, j in jobs.items()} == {
-        "archer56": "Archer", "axon": "Axon", "OpenAI, Inc.": "OpenAI", "DoorDash High Volume": "DoorDash"}
+        "archer56": "Archer",
+        "axon": "Axon",
+        "OpenAI, Inc.": "OpenAI",
+        "DoorDash High Volume": "DoorDash",
+    }
 
 
 # --- "Confidential" is no employer (HIR-601) ----------------------------------------------
 
-def test_3076_confidential_with_no_client_named_becomes_unnamed_client_and_a_second_run_finds_nothing(conn):
+
+def test_3076_confidential_with_no_client_named_becomes_unnamed_client_and_a_second_run_finds_nothing(
+    conn,
+):
     job = _add(conn, "Confidential", "Für unseren Kunden suchen wir einen KI-Entwickler (m/w/d).")
     script.apply(conn, script.renames(conn), commit=True)
     assert _company(conn, job) == "Unnamed client"
@@ -99,7 +127,9 @@ def test_3076_confidential_with_no_client_named_becomes_unnamed_client_and_a_sec
 
 
 def test_2143_confidential_whose_posting_names_avanti_is_stored_as_avanti(conn):
-    job = _add(conn, "Confidential", "About Avanti\nAvanti is hiring an ML Engineer to build our models.")
+    job = _add(
+        conn, "Confidential", "About Avanti\nAvanti is hiring an ML Engineer to build our models."
+    )
     script.apply(conn, script.renames(conn), commit=True)
     assert _company(conn, job) == "Avanti"
 

@@ -56,8 +56,11 @@ ATTR_FIELDS = {
     "degree": ("degree", "degree_requirement", "degree_or_equivalent", "degree_signal"),
 }
 # A true flag means a person already read that attribute, so it is not in the pool.
-REVIEWED_FLAG = {"seniority": "seniority_reviewed", "german": "attrs_reviewed",
-                 "degree": "attrs_reviewed"}
+REVIEWED_FLAG = {
+    "seniority": "seniority_reviewed",
+    "german": "attrs_reviewed",
+    "degree": "attrs_reviewed",
+}
 
 # What a reviewer may answer for each kind of item. Free text after `wrong:` is kept
 # verbatim for an attribute, where the correction can be a value, a basis or both.
@@ -69,29 +72,109 @@ ALIASES_SHOWN = 4
 # Words that would carry each attribute if the posting mentioned it at all. Shown for a
 # null label, where the question is "did the models miss it", and there is no quote to bold.
 TRIGGERS = {
-    "seniority": ("junior", "senior", "lead", "principal", "staff", "head of", "intern",
-                  "working student", "graduate", "entry-level", "years of experience",
-                  "years' experience", "jahre", "berufserfahrung"),
+    "seniority": (
+        "junior",
+        "senior",
+        "lead",
+        "principal",
+        "staff",
+        "head of",
+        "intern",
+        "working student",
+        "graduate",
+        "entry-level",
+        "years of experience",
+        "years' experience",
+        "jahre",
+        "berufserfahrung",
+    ),
     "german": ("german", "deutsch", "sprache", "muttersprache", "c1", "c2", "b2"),
-    "degree": ("degree", "bachelor", "master", "phd", "msc", "bsc", "doctorate",
-               "abschluss", "studium", "studiert", "hochschul", "universit"),
+    "degree": (
+        "degree",
+        "bachelor",
+        "master",
+        "phd",
+        "msc",
+        "bsc",
+        "doctorate",
+        "abschluss",
+        "studium",
+        "studiert",
+        "hochschul",
+        "universit",
+    ),
 }
 
 HEADING_KINDS = (
     # (kind, substrings that identify it) - checked in order, so "nice to have" beats the
     # generic requirements words when a heading carries both.
-    ("optional", ("nice to have", "nice-to-have", "nice to haves", "bonus", "preferred",
-                  "plus", "advantage", "wünschenswert", "von vorteil", "optional",
-                  "desirable", "ideally")),
-    ("tech stack", ("tech stack", "our stack", "technologies", "toolchain", "tooling",
-                    "technologien", "you will work with")),
-    ("responsibilities", ("responsibilit", "what you will do", "what you'll do", "your role",
-                          "your tasks", "deine aufgaben", "aufgaben", "the role", "day to day",
-                          "day-to-day", "deine rolle")),
-    ("requirements", ("requirement", "qualification", "qualifikation", "looking for", "you bring",
-                      "your profile", "about you", "dein profil", "bringst du",
-                      "mitbringen", "must have", "must-have", "skills", "experience",
-                      "we expect", "who you are", "sollten sie")),
+    (
+        "optional",
+        (
+            "nice to have",
+            "nice-to-have",
+            "nice to haves",
+            "bonus",
+            "preferred",
+            "plus",
+            "advantage",
+            "wünschenswert",
+            "von vorteil",
+            "optional",
+            "desirable",
+            "ideally",
+        ),
+    ),
+    (
+        "tech stack",
+        (
+            "tech stack",
+            "our stack",
+            "technologies",
+            "toolchain",
+            "tooling",
+            "technologien",
+            "you will work with",
+        ),
+    ),
+    (
+        "responsibilities",
+        (
+            "responsibilit",
+            "what you will do",
+            "what you'll do",
+            "your role",
+            "your tasks",
+            "deine aufgaben",
+            "aufgaben",
+            "the role",
+            "day to day",
+            "day-to-day",
+            "deine rolle",
+        ),
+    ),
+    (
+        "requirements",
+        (
+            "requirement",
+            "qualification",
+            "qualifikation",
+            "looking for",
+            "you bring",
+            "your profile",
+            "about you",
+            "dein profil",
+            "bringst du",
+            "mitbringen",
+            "must have",
+            "must-have",
+            "skills",
+            "experience",
+            "we expect",
+            "who you are",
+            "sollten sie",
+        ),
+    ),
 )
 
 
@@ -111,6 +194,7 @@ def classify_heading(heading: str) -> str:
 
 
 # --- the pool ---------------------------------------------------------------------
+
 
 def batch_goldens(goldens_dir: Path = GOLDENS) -> list[dict]:
     """The model-labelled held-out Goldens, by what the files say rather than a list of ids.
@@ -160,17 +244,21 @@ def pool(goldens: list[dict]) -> list[tuple[str, str, str]]:
     return sorted(items)
 
 
-def draw(items: list[tuple[str, str, str]], n_skills: int, n_per_attr: int,
-         seed: int) -> list[tuple[str, str, str]]:
+def draw(
+    items: list[tuple[str, str, str]], n_skills: int, n_per_attr: int, seed: int
+) -> list[tuple[str, str, str]]:
     """A seeded sample: `n_skills` skills, plus `n_per_attr` of each attribute.
 
     Stratified rather than drawn flat, because attributes are ~1 label in 6 and a flat draw
     of 30 can miss a whole attribute. Each stratum is sampled from a sorted list with its
     own `Random(seed)`, so adding a stratum cannot shift the ones beside it.
     """
-    out = list(random.Random(seed).sample(
-        sorted(i for i in items if i[1] == "skill"),
-        min(n_skills, sum(1 for i in items if i[1] == "skill"))))
+    out = list(
+        random.Random(seed).sample(
+            sorted(i for i in items if i[1] == "skill"),
+            min(n_skills, sum(1 for i in items if i[1] == "skill")),
+        )
+    )
     for attr in ATTRS:
         stratum = sorted(i for i in items if i[1] == "attribute" and i[2] == attr)
         out += random.Random(seed).sample(stratum, min(n_per_attr, len(stratum)))
@@ -178,6 +266,7 @@ def draw(items: list[tuple[str, str, str]], n_skills: int, n_per_attr: int,
 
 
 # --- locating a label in its posting ----------------------------------------------
+
 
 def locate(posting: str, quote: str | None) -> re.Match | None:
     """The quote in the posting, matched across whatever whitespace wrapping introduced."""
@@ -188,8 +277,8 @@ def locate(posting: str, quote: str | None) -> re.Match | None:
 
 
 BULLET_CHARS = ("-", "*", "•", "·", "–", "", "‣", "")
-MAX_SEGMENT = 300      # longer than this and a "bullet" is really a flattened paragraph
-WINDOW = 200           # characters each side of the quote when that happens
+MAX_SEGMENT = 300  # longer than this and a "bullet" is really a flattened paragraph
+WINDOW = 200  # characters each side of the quote when that happens
 
 
 def is_bullet(text: str) -> bool:
@@ -335,8 +424,9 @@ def context_block(posting: str, match: re.Match, around: int = 1) -> list[str]:
         out = []
         for i in range(lo, hi):
             s, e = spans[i]
-            out.append(_bold_in(posting, s, e, match) if i == here
-                       else " ".join(posting[s:e].split()))
+            out.append(
+                _bold_in(posting, s, e, match) if i == here else " ".join(posting[s:e].split())
+            )
         return out
     a = max(0, match.start() - WINDOW)
     b = min(len(posting), match.end() + WINDOW)
@@ -346,9 +436,9 @@ def context_block(posting: str, match: re.Match, around: int = 1) -> list[str]:
 
 def _bold_in(posting: str, start: int, end: int, match: re.Match) -> str:
     """The span `start:end`, whitespace-collapsed, with the match wrapped in `**`."""
-    pre = " ".join(posting[start:match.start()].split())
-    hit = " ".join(posting[match.start():match.end()].split())
-    post = " ".join(posting[match.end():end].split())
+    pre = " ".join(posting[start : match.start()].split())
+    hit = " ".join(posting[match.start() : match.end()].split())
+    post = " ".join(posting[match.end() : end].split())
     out = f"**{hit}**"
     if pre:
         out = pre + ("" if pre.endswith(("(", "[", "/")) else " ") + out
@@ -357,8 +447,9 @@ def _bold_in(posting: str, start: int, end: int, match: re.Match) -> str:
     return out
 
 
-def other_headings(posting: str, skill: object, determining: re.Match | None,
-                   limit: int = 3) -> list[str]:
+def other_headings(
+    posting: str, skill: object, determining: re.Match | None, limit: int = 3
+) -> list[str]:
     """Headings of the posting's *other* mentions of this skill, nearest name first.
 
     Rule: one criterion per skill, and `raw_text` quotes the mention that determined the
@@ -422,12 +513,16 @@ def skill_item(golden: dict, skill_id: str, tax: Taxonomy) -> dict:
         ctx["lines"] = context_block(posting, m)
         ctx["heading"] = section_heading(posting, m.start())
         ctx["kind"] = classify_heading(ctx["heading"])
-    return {"golden_id": golden["id"], "kind": "skill", "key": skill_id,
-            "label": f"{skill_id} ({names}) · {e['requirement']}",
-            "value": {k: e[k] for k in ("skill_id", "requirement", "raw_text")},
-            "context": ctx,
-            "also_under": other_headings(posting, skill, m) if skill else [],
-            "corrections": list(SKILL_CORRECTIONS)}
+    return {
+        "golden_id": golden["id"],
+        "kind": "skill",
+        "key": skill_id,
+        "label": f"{skill_id} ({names}) · {e['requirement']}",
+        "value": {k: e[k] for k in ("skill_id", "requirement", "raw_text")},
+        "context": ctx,
+        "also_under": other_headings(posting, skill, m) if skill else [],
+        "corrections": list(SKILL_CORRECTIONS),
+    }
 
 
 def attribute_item(golden: dict, attr: str) -> dict:
@@ -436,8 +531,13 @@ def attribute_item(golden: dict, attr: str) -> dict:
     value = {f: golden.get(f) for f in ATTR_FIELDS[attr]}
     signal = golden.get(f"{attr}_signal")
     m = locate(posting, signal)
-    ctx = {"heading": "", "kind": "intro prose", "lines": [], "located": m is not None,
-           "triggers": []}
+    ctx = {
+        "heading": "",
+        "kind": "intro prose",
+        "lines": [],
+        "located": m is not None,
+        "triggers": [],
+    }
     if m:
         ctx["lines"] = context_block(posting, m)
         ctx["heading"] = section_heading(posting, m.start())
@@ -445,60 +545,85 @@ def attribute_item(golden: dict, attr: str) -> dict:
     if golden.get(attr) is None:
         ctx["triggers"] = trigger_hits(posting, attr)
     shown = ", ".join(f"{k}={json.dumps(v)}" for k, v in value.items() if k != f"{attr}_signal")
-    return {"golden_id": golden["id"], "kind": "attribute", "key": attr,
-            "label": f"{attr}: {shown}", "value": value, "context": ctx,
-            "also_under": [], "corrections": []}
+    return {
+        "golden_id": golden["id"],
+        "kind": "attribute",
+        "key": attr,
+        "label": f"{attr}: {shown}",
+        "value": value,
+        "context": ctx,
+        "also_under": [],
+        "corrections": [],
+    }
 
 
 def render_item(n: int, total: int, item: dict) -> str:
     """One item in the format HIR-92 specifies, with the judgment lines left to fill."""
-    out = [f"## {n} of {total} — {item['golden_id']} · {item['kind']}",
-           f"LABEL: {item['label']}", ""]
+    out = [
+        f"## {n} of {total} — {item['golden_id']} · {item['kind']}",
+        f"LABEL: {item['label']}",
+        "",
+    ]
     ctx = item["context"]
     if ctx["lines"]:
         for line in ctx["lines"]:
             out.append("  " + line.strip())
         head = f'"{ctx["heading"]}"' if ctx["heading"] else "no heading above it"
-        out.append(f'  (section: {head} — {ctx["kind"]})')
+        out.append(f"  (section: {head} — {ctx['kind']})")
     elif ctx["triggers"]:
         out.append(f"  the label is null. Every line mentioning {item['key']}'s trigger words:")
         out += [f"  • {t}" for t in ctx["triggers"]]
     elif item["kind"] == "attribute" and item["value"].get(item["key"]) is None:
-        out.append(f"  the label is null, and the posting never mentions "
-                   f"{item['key']}'s trigger words.")
+        out.append(
+            f"  the label is null, and the posting never mentions {item['key']}'s trigger words."
+        )
     else:
         out.append("  (the quoted phrase was not found in the posting — check it by hand)")
     if item["also_under"]:
         out.append(f"  also under: {', '.join(item['also_under'])}")
     out.append("")
-    for question in (("asked of the candidate?", "required or nice-to-have?")
-                     if item["kind"] == "skill"
-                     else ("value right?", "basis right?", "signal supports it?")):
+    for question in (
+        ("asked of the candidate?", "required or nice-to-have?")
+        if item["kind"] == "skill"
+        else ("value right?", "basis right?", "signal supports it?")
+    ):
         out.append(f"  ✓ {question:<26} {TODO}")
-    out += ["", f"  watch for: {TODO}", "",
-            f"→ ok, or: wrong: <{' | '.join(item['corrections'])}>" if item["corrections"]
-            else "→ ok, or: wrong: <the value it should be>", ""]
+    out += [
+        "",
+        f"  watch for: {TODO}",
+        "",
+        f"→ ok, or: wrong: <{' | '.join(item['corrections'])}>"
+        if item["corrections"]
+        else "→ ok, or: wrong: <the value it should be>",
+        "",
+    ]
     return "\n".join(out)
 
 
 def render_packet(meta: dict, items: list[dict], per_batch: int = 10) -> str:
     """The whole packet: batches of ten, numbered across the sample."""
-    out = [f"# Human spot-check — {meta['run_id']}", "",
-           f"{meta['n']} labels from {meta['n_goldens']} Goldens, seed {meta['seed']}, "
-           f"drawn from a pool of {meta['pool']} labels no person had read.",
-           "",
-           "Answer per batch: `all ok`, or name the ones that are wrong "
-           "(`3 wrong: nice_to_have`).", ""]
+    out = [
+        f"# Human spot-check — {meta['run_id']}",
+        "",
+        f"{meta['n']} labels from {meta['n_goldens']} Goldens, seed {meta['seed']}, "
+        f"drawn from a pool of {meta['pool']} labels no person had read.",
+        "",
+        "Answer per batch: `all ok`, or name the ones that are wrong (`3 wrong: nice_to_have`).",
+        "",
+    ]
     total = len(items)
     for start in range(0, total, per_batch):
-        out.append(f"---\n\n# Batch {start // per_batch + 1} "
-                   f"(items {start + 1}–{min(start + per_batch, total)})\n")
-        for i, item in enumerate(items[start:start + per_batch], start=start + 1):
+        out.append(
+            f"---\n\n# Batch {start // per_batch + 1} "
+            f"(items {start + 1}–{min(start + per_batch, total)})\n"
+        )
+        for i, item in enumerate(items[start : start + per_batch], start=start + 1):
             out.append(render_item(i, total, item))
     return "\n".join(out)
 
 
 # --- the reply ---------------------------------------------------------------------
+
 
 def parse_batch_reply(text: str, numbers: list[int]) -> dict[int, str]:
     """A compact reply over one batch as {item number: verdict}.
@@ -531,12 +656,13 @@ def parse_batch_reply(text: str, numbers: list[int]) -> dict[int, str]:
 
 def tally(items: list[dict], verdicts: dict[str, str]) -> dict:
     """The error rate with its 95% Wilson interval, overall and per kind."""
+
     def rate(subset):
         n = len(subset)
         k = sum(1 for it in subset if not verdicts[key_of(it)].startswith("ok"))
         low, high = wilson(k, n)
-        return {"errors": k, "n": n, "rate": (k / n) if n else None,
-                "wilson95": [low, high]}
+        return {"errors": k, "n": n, "rate": (k / n) if n else None, "wilson95": [low, high]}
+
     out = {"overall": rate(items)}
     for kind in ("skill", "attribute"):
         subset = [it for it in items if it["kind"] == kind]
@@ -547,8 +673,11 @@ def tally(items: list[dict], verdicts: dict[str, str]) -> dict:
 
 def key_of(item: dict) -> str:
     """How an item is addressed in `verdicts` and in a Golden's provenance list."""
-    return (f"{item['golden_id']}:skill:{item['key']}" if item["kind"] == "skill"
-            else f"{item['golden_id']}:{item['key']}")
+    return (
+        f"{item['golden_id']}:skill:{item['key']}"
+        if item["kind"] == "skill"
+        else f"{item['golden_id']}:{item['key']}"
+    )
 
 
 def provenance_key(item: dict) -> str:
@@ -571,30 +700,40 @@ def stamp(golden: dict, keys: list[str]) -> dict:
 
 # --- commands ----------------------------------------------------------------------
 
+
 def cmd_sample(args):
     tax = Taxonomy.load()
     goldens = batch_goldens()
     by_id = {g["id"]: g for g in goldens}
     items_pool = pool(goldens)
     drawn = draw(items_pool, args.skills, args.per_attr, args.seed)
-    items = [skill_item(by_id[gid], key, tax) if kind == "skill"
-             else attribute_item(by_id[gid], key)
-             for gid, kind, key in drawn]
+    items = [
+        skill_item(by_id[gid], key, tax) if kind == "skill" else attribute_item(by_id[gid], key)
+        for gid, kind, key in drawn
+    ]
     run_id = args.run_id or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ_spotcheck")
     out_dir = ROOT / "evals" / "labeling" / run_id
     out_dir.mkdir(parents=True, exist_ok=True)
-    meta = {"run_id": run_id, "seed": args.seed, "n": len(items),
-            "n_goldens": len(goldens), "pool": len(items_pool),
-            "pool_skills": sum(1 for i in items_pool if i[1] == "skill"),
-            "pool_attributes": sum(1 for i in items_pool if i[1] == "attribute"),
-            "goldens": [g["id"] for g in goldens],
-            "drawn_from": "held-out Goldens with a model `labeled_by`, "
-                          "minus every label a person had already read"}
+    meta = {
+        "run_id": run_id,
+        "seed": args.seed,
+        "n": len(items),
+        "n_goldens": len(goldens),
+        "pool": len(items_pool),
+        "pool_skills": sum(1 for i in items_pool if i[1] == "skill"),
+        "pool_attributes": sum(1 for i in items_pool if i[1] == "attribute"),
+        "goldens": [g["id"] for g in goldens],
+        "drawn_from": "held-out Goldens with a model `labeled_by`, "
+        "minus every label a person had already read",
+    }
     (out_dir / "sample.json").write_text(
-        json.dumps({"meta": meta, "items": items}, indent=1, ensure_ascii=False) + "\n")
+        json.dumps({"meta": meta, "items": items}, indent=1, ensure_ascii=False) + "\n"
+    )
     (out_dir / "packet.md").write_text(render_packet(meta, items) + "\n")
-    print(f"{len(items)} items of {len(items_pool)} eligible labels "
-          f"({meta['pool_skills']} skills, {meta['pool_attributes']} attributes), seed {args.seed}")
+    print(
+        f"{len(items)} items of {len(items_pool)} eligible labels "
+        f"({meta['pool_skills']} skills, {meta['pool_attributes']} attributes), seed {args.seed}"
+    )
     print(f"  {out_dir / 'sample.json'}")
     print(f"  {out_dir / 'packet.md'}")
 
@@ -618,18 +757,29 @@ def cmd_apply(args):
             # 2-space indent, literal UTF-8: the Goldens' committed style. Writing
             # anything else reformats an authoritative fixture end to end and buries
             # the one added field under a whole-file diff.
-            path.write_text(json.dumps(stamp(json.loads(path.read_text()), keys),
-                                       indent=2, ensure_ascii=False) + "\n")
-    wrong = {key_of(it): verdicts[key_of(it)] for it in items
-             if not verdicts[key_of(it)].startswith("ok")}
-    summary = {"meta": sample["meta"], "stats": stats, "verdicts": verdicts,
-               "corrections_to_decide": wrong,
-               "stamped": {g: sorted(k) for g, k in sorted(by_golden.items())}}
+            path.write_text(
+                json.dumps(stamp(json.loads(path.read_text()), keys), indent=2, ensure_ascii=False)
+                + "\n"
+            )
+    wrong = {
+        key_of(it): verdicts[key_of(it)]
+        for it in items
+        if not verdicts[key_of(it)].startswith("ok")
+    }
+    summary = {
+        "meta": sample["meta"],
+        "stats": stats,
+        "verdicts": verdicts,
+        "corrections_to_decide": wrong,
+        "stamped": {g: sorted(k) for g, k in sorted(by_golden.items())},
+    }
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False) + "\n")
     o = stats["overall"]
-    print(f"{o['errors']} errors of {o['n']}, "
-          f"Wilson 95% [{o['wilson95'][0]:.3f}, {o['wilson95'][1]:.3f}]"
-          + ("  (dry run: no Golden written)" if args.dry_run else ""))
+    print(
+        f"{o['errors']} errors of {o['n']}, "
+        f"Wilson 95% [{o['wilson95'][0]:.3f}, {o['wilson95'][1]:.3f}]"
+        + ("  (dry run: no Golden written)" if args.dry_run else "")
+    )
     for kind in ("skill", "attribute"):
         if kind in stats:
             s = stats[kind]
@@ -643,8 +793,9 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("sample", help="draw the seeded sample and render the packet")
     s.add_argument("--skills", type=int, default=24)
-    s.add_argument("--per-attr", type=int, default=2,
-                   help="per attribute (seniority, German, degree)")
+    s.add_argument(
+        "--per-attr", type=int, default=2, help="per attribute (seniority, German, degree)"
+    )
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--run-id")
     s.set_defaults(func=cmd_sample)

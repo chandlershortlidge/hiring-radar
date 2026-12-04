@@ -62,7 +62,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\napplied: {len(found)} job(s) moved to another family")
     else:
         conn.rollback()
-        print(f"\ndry run: {len(found)} job(s) would move to another family, nothing written; re-run with --apply")
+        print(
+            f"\ndry run: {len(found)} job(s) would move to another family, nothing written; re-run with --apply"
+        )
     return 0
 
 

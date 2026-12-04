@@ -9,7 +9,9 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("prune_evidence", ROOT / "scripts" / "prune_evidence.py")
+spec = importlib.util.spec_from_file_location(
+    "prune_evidence", ROOT / "scripts" / "prune_evidence.py"
+)
 pe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pe)
 
@@ -17,8 +19,9 @@ ID = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
 
 
 def git(*args, cwd):
-    return subprocess.run(["git", *ID, *args], cwd=cwd, check=True, text=True,
-                          capture_output=True).stdout.strip()
+    return subprocess.run(
+        ["git", *ID, *args], cwd=cwd, check=True, text=True, capture_output=True
+    ).stdout.strip()
 
 
 def make_remote(tmp_path, runs):
@@ -48,7 +51,11 @@ def make_remote(tmp_path, runs):
 
 def remote_state(bare):
     tip = git("rev-parse", "pr-evidence", cwd=bare)
-    return tip, git("rev-list", "--count", tip, cwd=bare), git("rev-parse", f"{tip}^{{tree}}", cwd=bare)
+    return (
+        tip,
+        git("rev-list", "--count", tip, cwd=bare),
+        git("rev-parse", f"{tip}^{{tree}}", cwd=bare),
+    )
 
 
 def test_history_collapses_to_one_commit_with_the_same_files(tmp_path):
@@ -60,7 +67,7 @@ def test_history_collapses_to_one_commit_with_the_same_files(tmp_path):
 
     _, count_after, tree_after = remote_state(bare)
     assert count_after == "1"
-    assert tree_after == tree          # every current picture keeps its path, so its URL
+    assert tree_after == tree  # every current picture keeps its path, so its URL
 
 
 def test_running_again_changes_nothing(tmp_path):
@@ -83,7 +90,7 @@ def test_a_push_in_between_is_not_overwritten(tmp_path):
 
     assert pe.prune(f"file://{bare}", before_push=screenshot_run_pushes) == "moved"
     _, count, _ = remote_state(bare)
-    assert count == "4"                # the new run's commit is still there
+    assert count == "4"  # the new run's commit is still there
     assert "pr-9.png" in git("ls-tree", "--name-only", "pr-evidence", cwd=bare)
 
 

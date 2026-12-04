@@ -31,8 +31,14 @@ settings.register_profile("ci", derandomize=True, max_examples=200, deadline=Non
 settings.register_profile("sweep", derandomize=False, max_examples=2000, deadline=None)
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "ci"))
 
-LANGSMITH_VARS = ("LANGSMITH_API_KEY", "LANGSMITH_TRACING", "LANGCHAIN_API_KEY",
-                  "LANGCHAIN_TRACING_V2", "LANGSMITH_PROJECT", "LANGCHAIN_PROJECT")
+LANGSMITH_VARS = (
+    "LANGSMITH_API_KEY",
+    "LANGSMITH_TRACING",
+    "LANGCHAIN_API_KEY",
+    "LANGCHAIN_TRACING_V2",
+    "LANGSMITH_PROJECT",
+    "LANGCHAIN_PROJECT",
+)
 
 
 @pytest.fixture(autouse=True)

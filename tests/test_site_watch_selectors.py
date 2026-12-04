@@ -59,11 +59,19 @@ def dashboard_classes(files: dict[str, str]) -> set[str]:
     out = set()
     for name, src in files.items():
         if name.endswith(".css"):
-            out.update(re.findall(r"\.(-?[A-Za-z_][\w-]*)", re.sub(r"/\*.*?\*/", "", src, flags=re.S)))
+            out.update(
+                re.findall(r"\.(-?[A-Za-z_][\w-]*)", re.sub(r"/\*.*?\*/", "", src, flags=re.S))
+            )
             continue
         for m in re.finditer(r"className=", src):
             i = m.end()
-            value = src[i + 1 : src.index(src[i], i + 1)] if src[i] in "\"'" else _balanced(src, i) if src[i] == "{" else ""
+            value = (
+                src[i + 1 : src.index(src[i], i + 1)]
+                if src[i] in "\"'"
+                else _balanced(src, i)
+                if src[i] == "{"
+                else ""
+            )
             out.update(re.findall(r"[A-Za-z_][\w-]*", value))
     return out
 
@@ -79,8 +87,11 @@ def clicked_names(spec: str) -> set[str]:
 
 
 def _files() -> dict[str, str]:
-    found = {str(p.relative_to(WEB)): p.read_text() for p in sorted(WEB.rglob("*"))
-             if p.suffix in {".jsx", ".js", ".css"} and ".test." not in p.name}
+    found = {
+        str(p.relative_to(WEB)): p.read_text()
+        for p in sorted(WEB.rglob("*"))
+        if p.suffix in {".jsx", ".js", ".css"} and ".test." not in p.name
+    }
     assert found, f"nothing read under {WEB}"
     return found
 
@@ -106,8 +117,12 @@ def without_comments(src: str) -> str:
 
 def test_every_link_the_robot_visitor_clicks_by_name_is_on_the_dashboard():
     text = "\n".join(without_comments(s) for s in _files().values())
-    missing = sorted(n for n in clicked_names(_spec()) if f'"{n}"' not in text and f">{n}<" not in text)
-    assert missing == [], f"the robot visitor clicks a link named {missing}, which the dashboard no longer has"
+    missing = sorted(
+        n for n in clicked_names(_spec()) if f'"{n}"' not in text and f">{n}<" not in text
+    )
+    assert missing == [], (
+        f"the robot visitor clicks a link named {missing}, which the dashboard no longer has"
+    )
 
 
 def test_the_readers_still_find_both_sides():
@@ -132,7 +147,9 @@ def test_a_name_only_a_comment_mentions_does_not_count():
 
 
 def test_attribute_tests_and_template_classes_are_read_right():
-    assert selector_classes("""page.locator('[role="alert"].panel', { hasText: "x" })""") == {"panel"}
+    assert selector_classes("""page.locator('[role="alert"].panel', { hasText: "x" })""") == {
+        "panel"
+    }
     dash = {"A.jsx": '<main className={`main${onMarket ? " market" : ""}`} />'}
     assert {"main", "market"} <= dashboard_classes(dash)
     assert dashboard_classes({"s.css": "/* .gone */ .kept:hover { color: red; }"}) == {"kept"}
