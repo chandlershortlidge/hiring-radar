@@ -46,8 +46,7 @@ async function serve(page, dist) {
   await page.route("**/*", async (route) => {
     const req = route.request();
     const url = new URL(req.url());
-    // The real page's web fonts load as on the live site; anything else off-site is refused.
-    if (url.host === "fonts.googleapis.com" || url.host === "fonts.gstatic.com") return route.continue();
+    // Everything off-site is refused: the fonts ship with the page itself (HIR-641).
     if (url.host !== "radar.test") return route.abort();
     if (url.pathname.startsWith("/api/")) {
       if (req.method() !== "GET") return route.abort(); // never write to the live site
