@@ -124,6 +124,8 @@
     {"type": "greenhouse", "enabled": true, "token": "deliveroo", "company": "deliveroo"},
     {"type": "ashby", "enabled": true, "token": "bjakcareer", "company": "bjakcareer"},
     {"type": "ashby", "enabled": true, "token": "mistral.ai", "company": "mistral.ai"},
+    {"type": "ashby", "enabled": true, "token": "taktile", "company": "Taktile"},
+    {"type": "greenhouse", "enabled": true, "token": "scout24", "company": "Scout24"},
     {"type": "ashby", "enabled": true, "token": "faculty", "company": "faculty"},
     {"type": "ashby", "enabled": true, "token": "prosus", "company": "prosus"},
     {"type": "greenhouse", "enabled": true, "token": "metropolis", "company": "metropolis"},
