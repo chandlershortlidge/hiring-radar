@@ -125,7 +125,8 @@ def test_impossible_years_are_dropped(change):
         {"salary_min": 90000, "salary_max": 80000},
         {"salary_currency": "BTC"},
         {"salary_period": "week"},
-        {"salary_min": None},
+        {"salary_min": None, "salary_max": None},
+        {"salary_min": None, "salary_max": 0},
     ],
 )
 def test_impossible_salaries_are_dropped(change):
@@ -136,6 +137,63 @@ def test_impossible_salaries_are_dropped(change):
 def test_a_single_salary_figure_is_both_ends():
     f = job_facts.parse_facts({**ANSWER, "salary_max": None}, POSTING)
     assert (f.salary_min, f.salary_max) == (78000, 78000)
+
+
+# HIR-570: two pay lines that were stated in the posting but stored empty.
+HOURLY = "Hourly Base Pay Rate\n\n$28—$68 USD\n\nEqual Opportunity Employment Policy"
+UP_TO = "Salary: Up to £90,000 + Excellent Benefits"
+
+
+def _salary(answer, text):
+    f = job_facts.parse_facts({**ANSWER, **answer}, text)
+    return (f.salary_min, f.salary_max, f.salary_currency, f.salary_period)
+
+
+@pytest.mark.parametrize("signal", ["$28—$68 USD", "$28-$68 USD", "$28–$68 USD"])
+def test_an_hourly_range_with_a_long_dash_is_kept_however_the_dash_is_copied(signal):
+    answer = dict(
+        salary_min=28,
+        salary_max=68,
+        salary_currency="USD",
+        salary_period="hour",
+        salary_signal=signal,
+    )
+    assert _salary(answer, HOURLY) == (28, 68, "USD", "hour")
+
+
+def test_up_to_a_figure_keeps_the_max_with_no_min():
+    answer = dict(
+        salary_min=None,
+        salary_max=90000,
+        salary_currency="GBP",
+        salary_period="year",
+        salary_signal="Up to £90,000",
+    )
+    assert _salary(answer, UP_TO) == (None, 90000, "GBP", "year")
+
+
+def test_the_reader_is_told_that_up_to_is_a_max_alone():
+    assert '"up to X" with no lower figure is min null, max X' in job_facts.PROMPT
+
+
+def test_an_up_to_salary_reaches_the_api_sort_and_filter(conn):
+    a, b = add(conn, "a1", UP_TO * 40), add(conn, "a2")
+    up_to = dict(
+        salary_min=None,
+        salary_max=90000,
+        salary_currency="GBP",
+        salary_period="year",
+        salary_signal="Up to £90,000",
+    )
+    job_facts.store(conn, a, job_facts.parse_facts({**ANSWER, **up_to}, UP_TO), "v", "m")
+    job_facts.store(conn, b, job_facts.parse_facts(ANSWER, POSTING), "v", "m")
+    salary = {"min": None, "max": 90000, "currency": "GBP", "period": "year"}
+    now = now_iso()
+    assert queries.job_detail(conn, a, now, include_incubating=True)["salary"] == salary
+    listed = queries.list_jobs(
+        conn, queries.Filters(), now, "salary", 10, 0, include_incubating=True, min_salary=89000
+    )["jobs"]
+    assert [(j["id"], j["salary"]) for j in listed] == [(a, salary)]
 
 
 def test_an_unknown_work_mode_is_dropped():
