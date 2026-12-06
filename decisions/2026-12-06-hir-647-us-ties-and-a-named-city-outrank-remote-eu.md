@@ -29,8 +29,9 @@ wins. None of the nine jobs needed it. Job 1842 (Together AI, "US base salary ra
 taken out of Remote (EU) by hand in the cleanup, as the ticket names it.
 
 **Stored jobs.** `scripts/untag_non_eu_remote.py` applies both decisions to stored jobs:
-it reads each sighting's link, takes Remote (EU) off and adds the named city. 1842 goes
-through its `--ids`.
+it reads each sighting's link, takes Remote (EU) off and adds the named city.
+`scripts/untag_us_remote_hir647.py` runs it with 1842 named by hand, so the repair
+workflow (which passes no options) can run the whole cleanup after the merge.
 
 **To undo:** in `app/geo.py`, drop the W2 / "Remote United States" branches from
 `_NON_EU_EVIDENCE`, `_US_BENEFIT` from `text_ties_to_non_eu`, and the `named_cities` /
