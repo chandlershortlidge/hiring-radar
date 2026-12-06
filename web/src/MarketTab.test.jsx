@@ -102,7 +102,7 @@ describe("the tabs, driven as a visitor would", () => {
   const reply = (url) => {
     const u = new URL(url, "http://x");
     asked.push(u.pathname + u.search);
-    if (u.pathname === "/api/stats") return { open_by_city: { Berlin: 50, Munich: 40 }, last_updated: null };
+    if (u.pathname === "/api/stats") return { open_by_city: { Berlin: 50, Munich: 40 }, open_by_family_city: { "ai-engineer": { Berlin: 50, Munich: 40 } }, last_updated: null };
     if (u.pathname === "/api/taxonomy") return { version: 1, skills: ROWS.map((s) => ({ id: s.skill_id, display: s.display, aliases: [] })) };
     if (u.pathname === "/api/skills") return { ...data, city_totals: { Berlin: 50, Munich: 40 } };
     if (u.pathname === "/api/skills/related") return { selected_count: 41, total: 200, skills: [{ skill_id: "s9", display: "S9", pct: 50, base_pct: 30 }] };
