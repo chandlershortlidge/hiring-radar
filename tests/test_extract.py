@@ -1061,9 +1061,7 @@ def tax507():
 def test_hir507_an_option_beside_off_list_options_is_not_required_alone(
     tax507, known, partner, raw
 ):
-    m, p, _ = ex.parse_skills(
-        [grouped(known, raw, 1), grouped(partner, raw, 1)], tax507, HIR507_JD
-    )
+    m, p, _ = ex.parse_skills([grouped(known, raw, 1), grouped(partner, raw, 1)], tax507, HIR507_JD)
     assert m == [ex.Mention(known, "nice_to_have", raw, None)]
     assert len(p) == 1
 
