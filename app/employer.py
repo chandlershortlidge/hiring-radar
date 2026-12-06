@@ -172,7 +172,9 @@ _CUES = tuple(
         # HIR-623): the same cue, after a lower-case letter instead of a word boundary.
         rf"(?<=[a-z])(?:Company|Employer):\s+{_NAME}",
         rf"{_NAME}\s+(?i:is|are)\s+(?i:seeking|hiring|looking for|searching for|recruiting)\b",
-        rf"{_NAME}\s+(?i:is)\s+(?i:a|an|the)\s",
+        # Not "X is a plus / bonus / must": that names a requirement, not the employer
+        # ("German is a bonus", HIR-600).
+        rf"{_NAME}\s+(?i:is)\s+(?i:a|an|the)\s+(?!(?i:(?:big|huge|strong|definite|great)\s+)?(?:plus|bonus|must|advantage|requirement|prerequisite|benefit|nice)\b)",
         rf"(?i:\bjoin|\babout)\s+{_NAME}",
         rf"(?i:\bat)\s+{_NAME},\s+(?i:we|you)\b",
         rf"(?i:\bfuture of)\s+{_NAME}['’]s\b",
@@ -264,12 +266,15 @@ _PLACE_WORDS = frozenset(
     (
         "germany deutschland europe emea dach uk unitedkingdom england usa us unitedstates america "
         "northamerica netherlands france spain italy switzerland austria ireland poland remote"
+        # Languages (HIR-600): "German is a bonus" made job 933 "German".
+        " german deutsch english englisch french französisch spanish italian dutch polish"
     ).split()
 )
 # Written as their names and keyed through company_key, so "Weights & Biases" matches
 # however a posting spells it. "Gemini" and "Remote" stay blocked on purpose: in postings
 # they are far more often a model and a work mode ("Gemini is a plus", "Remote is
-# possible") than the employer of a repost.
+# possible") than the employer of a repost. So does "Tableau" (HIR-600): it made a
+# reposted analytics-engineer job (1063) "Tableau", and Tableau hires as Salesforce.
 _VENDOR_SKILLS = frozenset(
     dedup.company_key(n)
     for n in (
@@ -285,7 +290,6 @@ _VENDOR_SKILLS = frozenset(
         "n8n",
         "Zapier",
         "Docker",
-        "Tableau",
         "Dagster",
         "Prefect",
         "Cursor",

@@ -35,9 +35,10 @@ gets the correction alone, so a later sighting cannot add it.
 
 HIR-647: US ties count too (a 401(k), "W2 candidates", "Remote United States", a link on
 JobLeads' US site, why "link"), and a job whose own "Location:" line, title, office
-sentence or JobLeads link names a tracked city moves to that city (why "named"; a job taken
-out for another reason gets that city as well). Each sighting's link is read: the one on
-JobLeads' US site or naming a town, else the first.
+sentence or JobLeads US-site link names a tracked city moves to that city (why "named", only
+when its stored location names no city; a job taken out for another reason gets that city
+as well). Each sighting's link is read: the one on JobLeads' US site, else the first.
+JobLeads' European sites name the town of the search, not of the job, so they are not read.
 
 Does NOT delete a job, touch its skills, or call a model. A job left with no place is out
 of every city and out of the remote view, but still counts when no place is chosen, as a
@@ -98,10 +99,10 @@ def candidates(conn: sqlite3.Connection) -> list[dict]:
         urls = [
             x[0] for x in conn.execute("SELECT url FROM job_source WHERE job_id = ?", (r["id"],))
         ]
-        # The sighting whose link says most about the place (JobLeads' US site or town,
-        # HIR-647), else the first.
+        # The sighting whose link says most about the place (JobLeads' US site, HIR-647),
+        # else the first.
         link = next(
-            (u for u in urls if geo.link_us(u) or geo.named_cities(None, None, u)),
+            (u for u in urls if geo.link_us(u)),
             urls[0] if urls else None,
         )
         today = geo.places_of(r["location_raw"], r["title"], r["description_text"], link)
@@ -130,8 +131,15 @@ def candidates(conn: sqlite3.Connection) -> list[dict]:
             today and today[0] in geo.CITIES and geo.office_city(r["description_text"]) == today[0]
         ):
             why = OFFICE  # "our office in Berlin": that city, not remote (HIR-534)
-        elif today and today[0] in geo.named_cities(r["title"], r["description_text"], link):
-            why = NAMED  # its own Location line, title or link names the city (HIR-647)
+        elif (
+            today
+            and not geo.city_of(r["location_raw"])
+            and today[0] in geo.named_cities(r["title"], r["description_text"], link)
+        ):
+            # Its own Location line, title or link names the city (HIR-647). Only when the stored
+            # location names none: a job whose location is "Berlin" is Berlin by that, and its
+            # Remote (EU) place from another sighting is not this cleanup's (job 998).
+            why = NAMED
         else:
             continue  # placed differently today for some other reason: not this cleanup
         # The tracked city today's rule gives it instead (an office, a named city), if any.

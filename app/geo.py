@@ -656,7 +656,10 @@ _TITLE_TAIL = re.compile(r"\s[-–—|@]\s|[(\[]")
 
 # JobLeads' links carry the country site and the listing's town (HIR-647):
 # jobleads.com/us/job/<slug>--seattle--e582…, …-remote--chicago--e015…. The US site lists
-# US jobs; the town is the one the listing is for.
+# US jobs, and its town is the one the listing is for. The town is read on the US site only:
+# the European sites write the town of the search that found the job (a remote Projekt 3T
+# role, "100 % remote innerhalb von Deutschland", is …--berlin--; FullStack's US-only role,
+# job 1826, is …--geldern--), not where it is done.
 _JOBLEADS = re.compile(
     r"^https?://(?:www\.)?jobleads\.com/([a-z]{2})/job/[^?#]*?--([a-z0-9-]+)--e[0-9a-f]+/?(?:[?#]|$)",
     re.I,
@@ -672,7 +675,8 @@ def link_us(url: str | None) -> bool:
 def named_cities(title: str | None, text: str | None, url: str | None = None) -> list[str]:
     """The tracked cities a posting names as its own place outside the location field
     (HIR-647), in CITIES order: its "Location: …" line, the part of its title after the role,
-    an office sentence ("based in our New York office"), or JobLeads' town in the link. []
+    an office sentence ("based in our New York office"), or the town in a link on JobLeads'
+    US site. []
     when none does. A remote posting with no city in its location counts under these."""
     found: list[str] = []
     for m in _LOCATION_LINE.finditer(text or ""):
@@ -687,7 +691,7 @@ def named_cities(title: str | None, text: str | None, url: str | None = None) ->
             ):
                 found.append(city)
     m = _JOBLEADS.match(url or "")
-    if m:
+    if m and m.group(1).lower() == "us":
         found += _cities_in(m.group(2).replace("-", " "))
     return [c for c in CITIES if c in found]
 

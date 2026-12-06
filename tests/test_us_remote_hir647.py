@@ -273,3 +273,120 @@ def test_ingest_stores_3291_under_chicago_from_its_link(conn):
 
     assert stored.job_id is not None
     assert _places(conn, stored.job_id) == {"Chicago"}
+
+
+# The 6 Dec dry run (repair run 47637315508) also listed jobs it should not have. JobLeads'
+# European sites name the town of the search, not of the job, so only the US site's town is
+# read; and a job whose stored location already names its city is not this cleanup's.
+PROJEKT3T_2806_URL = (
+    "https://www.jobleads.com/de/job/senior-conversational-ai-engineer-gn-voice-chat-agents"
+    "--berlin--e8bb6f765d5c0b726b55836758e77cb57"
+)
+PROJEKT3T_2806 = (
+    "100 % remote innerhalb von Deutschland möglich\n\nFür unseren Mandanten, einen der großen "
+    "Finanzdienstleister in Deutschland, suchen wir einen Senior Conversational AI Engineer.\n"
+    "• Bis zu 100 % remote, Teamtreffen nach Absprache."
+)
+FIONEER_322_URL = (
+    "https://www.jobleads.com/de/job/ai-engineer-for-banking-solutions"
+    "--berlin--edc5c00f46271ed9fe12ebc28b1a985ab"
+)
+FIONEER_322 = (
+    "At SAP Fioneer, innovation drives everything we do. Global collaboration - Work with "
+    "colleagues and clients across continents Flexibility - Remote-first with occasional travel."
+)
+# Alignerr's 411 and 1101 are not public, so their text was not read; their AI-trainer remote
+# contracts reach us through JobLeads' German site, filed under the search's town.
+ALIGNERR_1101_URL = (
+    "https://www.jobleads.com/de/job/software-engineer-machine-learning-ai-training"
+    "--berlin--e0123456789abcdef0123456789abcdef0"
+)
+EIGHTBIT_1177 = (
+    "• Location: Remote\n• Start: from 01.01.2027\n• Remote share: almost complete\n"
+    "Project details\n• Start: 2027-01\n• Remote: remote\n• Location: Berlin, Deutschland, DE\n"
+)
+LOOPFORGE_998 = "Founding engineer: AI that reads mechanical designs (Berlin / remote EU):\n"
+
+
+def test_2806_projekt3t_jobleads_germany_town_is_not_berlin():
+    title = "Senior Conversational AI Engineer (gn) - Voice & Chat Agents"
+    location = "Beliebiger Ort   •  über JobLeads; Remote (Germany)"
+    assert geo.places_of(location, title, PROJEKT3T_2806, PROJEKT3T_2806_URL) == [REMOTE_EU]
+
+
+def test_322_sap_fioneer_jobleads_germany_town_is_not_berlin():
+    location = "Beliebiger Ort   •  über JobLeads; Remote"
+    title = "AI engineer for banking solutions"
+    assert geo.places_of(location, title, FIONEER_322, FIONEER_322_URL) == [REMOTE_EU]
+
+
+def test_1101_alignerr_jobleads_germany_town_is_not_berlin():
+    location = "Beliebiger Ort   •  über JobLeads; Remote (Germany)"
+    title = "Software Engineer – Machine Learning (AI Training)"
+    text = "Remote contract. Help train AI models by reviewing code."
+    assert geo.places_of(location, title, text, ALIGNERR_1101_URL) == [REMOTE_EU]
+
+
+def test_1177_eightbit_location_line_berlin_is_berlin():
+    """Kept on purpose: the posting's own "Location: Berlin, Deutschland, DE" line names the
+    place of work beside "Location: Remote", and "Berlin or remote" is Berlin."""
+    location = "Beliebiger Ort   •  über 9am | Freelancer; Remote (Germany)"
+    title = "Senior Test Engineer - AI Process Automation"
+    assert geo.places_of(location, title, EIGHTBIT_1177) == ["Berlin"]
+
+
+def test_cleanup_leaves_the_jobleads_germany_jobs_alone(conn):
+    jobs = [
+        _add_job(conn, "Senior Conversational AI Engineer", PROJEKT3T_2806, url=PROJEKT3T_2806_URL),
+        _add_job(
+            conn,
+            "AI engineer for banking solutions",
+            FIONEER_322,
+            location="Beliebiger Ort   •  über JobLeads; Remote",
+            url=FIONEER_322_URL,
+        ),
+        _add_job(
+            conn,
+            "Software Engineer (AI Training) — Remote Contract",
+            "Remote contract. Help train AI models by reviewing code.",
+            location="Beliebiger Ort   •  über LinkedIn; Remote",
+            url=ALIGNERR_1101_URL,
+        ),
+    ]
+
+    result = script.untag(conn, commit=True)
+
+    assert result == {"fixed": [], "look": []}
+    assert all(_places(conn, j) == {REMOTE_EU} for j in jobs)
+
+
+def test_cleanup_998_loopforgelab_located_in_berlin_is_not_touched(conn):
+    """Its stored location is "Berlin", so today's rule gives Berlin by the location; its
+    Remote (EU) place came from another sighting and is not this cleanup's to remove."""
+    job = _add_job(
+        conn,
+        "Founding engineer, AI on CAD geometry (co-founder equity)",
+        LOOPFORGE_998,
+        location="Berlin",
+        url=PROJEKT3T_2806_URL,
+        places=("Berlin", REMOTE_EU),
+    )
+
+    assert script.untag(conn, commit=True) == {"fixed": [], "look": []}
+    assert _places(conn, job) == {"Berlin", REMOTE_EU}
+
+
+def test_cleanup_1177_eightbit_moves_to_berlin(conn):
+    job = _add_job(
+        conn,
+        "Senior Test Engineer - AI Process Automation",
+        EIGHTBIT_1177,
+        location="Beliebiger Ort   •  über 9am | Freelancer; Remote (Germany)",
+    )
+
+    result = script.untag(conn, commit=True)
+
+    assert [(c["id"], c["why"], c["city_after"]) for c in result["fixed"]] == [
+        (job, script.NAMED, "Berlin")
+    ]
+    assert _places(conn, job) == {"Berlin"}

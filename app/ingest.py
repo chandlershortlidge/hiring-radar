@@ -510,11 +510,16 @@ _NOT_AI_ROLE = re.compile(
     r"|\bpower\s+(?:systems?|electronics|supply|supplies|delivery|conversion)\b|\bpsu\b"
     r"|\bthermal\s+management\b"
     r"|\bhigh[\s-]speed\s+(?:communication|interconnect|serdes|signal)|\bsignal\s+integrity\b"
-    r"|\bdesign\s+verification\b|\b(?:accelerator|silicon|hardware)\s+validation\b|\bcad\b"
+    r"|\bdesign\s+verification\b|\b(?:accelerator|silicon|hardware)\s+validation\b"
+    # CAD only as the job itself ("CAD Automation Engineer"), not as what the AI works on
+    # ("AI on CAD geometry" is geometric deep learning). Legal only as legal engineering
+    # or a law student ("Jura"): "AI Legal Engineer" titles include AI product roles, so
+    # the title alone cannot tell them from lawyer roles (HIR-649 follow-up).
+    r"|\bcad\s+(?:automation\s+)?(?:engineer|designer|developer|specialist|technician)"
     r"|\bmechanical\s+engineer"
     r"|(?-i:\bIT\b)[\s-]+(?:\w+[\s-]+)?(?:systems?|admin\w*|infrastructure|support)\b"
     r"|\bseo\b"
-    r"|\bjura\b|\blegal\s+engineer"
+    r"|\bjura\b|\blegal\s+engineering\b"
     r"|\bdevsecops\b"
     r"|\b(?:cloud|software|platform)\s+quality\s+engineer"
     r"|\bmac(?:os)?\s+expert\b",
