@@ -6,29 +6,49 @@ import pytest
 from app import db
 
 _spec = importlib.util.spec_from_file_location(
-    "reextract_blank_jobs", Path(__file__).parent.parent / "scripts" / "reextract_blank_jobs.py")
+    "reextract_blank_jobs", Path(__file__).parent.parent / "scripts" / "reextract_blank_jobs.py"
+)
 reextract_blank_jobs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(reextract_blank_jobs)
 
 
-def _add_job(conn, *, version="x2-abc", chars=2000, seniority=None, german=None,
-             degree=None, production=None, mentions=0, rejects=0, proposed=0):
+def _add_job(
+    conn,
+    *,
+    version="x2-abc",
+    chars=2000,
+    seniority=None,
+    german=None,
+    degree=None,
+    production=None,
+    mentions=0,
+    rejects=0,
+    proposed=0,
+):
     """A stored job; by default the blank shape HIR-172 is about (job 569's)."""
     job = conn.execute(
         "INSERT INTO job (company, title, title_key, city, description_text, first_seen, last_seen,"
         " extracted_version, seniority, german, degree, production)"
         " VALUES ('Acme', 'AI Engineer', 'ai engineer', 'Berlin', ?, 't1', 't2', ?, ?, ?, ?, ?)",
-        ("x" * chars, version, seniority, german, degree, production)).lastrowid
+        ("x" * chars, version, seniority, german, degree, production),
+    ).lastrowid
     for i in range(mentions):
-        conn.execute("INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text,"
-                     " taxonomy_version, extractor_version) VALUES (?, ?, 'required', 'quote', 1, 'v1')",
-                     (job, f"skill-{i}"))
+        conn.execute(
+            "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text,"
+            " taxonomy_version, extractor_version) VALUES (?, ?, 'required', 'quote', 1, 'v1')",
+            (job, f"skill-{i}"),
+        )
     for _ in range(rejects):
-        conn.execute("INSERT INTO extraction_reject (job_id, reason, skill_id, raw_text, item,"
-                     " extractor_version) VALUES (?, 'unknown skill_id', 'cobol', 'q', '{}', 'v1')", (job,))
+        conn.execute(
+            "INSERT INTO extraction_reject (job_id, reason, skill_id, raw_text, item,"
+            " extractor_version) VALUES (?, 'unknown skill_id', 'cobol', 'q', '{}', 'v1')",
+            (job,),
+        )
     for i in range(proposed):
-        conn.execute("INSERT INTO proposed_skill (job_id, label, raw_text) VALUES (?, ?, 'q')",
-                     (job, f"Rust{i}"))
+        conn.execute(
+            "INSERT INTO proposed_skill (job_id, label, raw_text) VALUES (?, ?, 'q')",
+            (job, f"Rust{i}"),
+        )
     conn.commit()
     return job
 
@@ -65,17 +85,20 @@ def test_dry_run_changes_nothing(conn):
     assert _version(conn, job) == "x2-abc"
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"seniority": "senior"},            # zero skills but a stated seniority: a real extraction
-    {"german": "required"},
-    {"degree": "master"},
-    {"production": "required"},
-    {"mentions": 1},
-    {"rejects": 1},
-    {"proposed": 1},
-    {"version": "legacy"},              # carries the old summary, never re-extracted
-    {"version": None},                  # already pending
-])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"seniority": "senior"},  # zero skills but a stated seniority: a real extraction
+        {"german": "required"},
+        {"degree": "master"},
+        {"production": "required"},
+        {"mentions": 1},
+        {"rejects": 1},
+        {"proposed": 1},
+        {"version": "legacy"},  # carries the old summary, never re-extracted
+        {"version": None},  # already pending
+    ],
+)
 def test_leaves_every_other_shape_alone(conn, kwargs):
     job = _add_job(conn, **kwargs)
     result = reextract_blank_jobs.unstamp(conn)

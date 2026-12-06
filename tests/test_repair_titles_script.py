@@ -16,8 +16,10 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import repair_guard  # noqa: E402
 
-JD = ("AI Engineer. Requirements: 3+ years Python, experience with LLM applications, RAG "
-      "pipelines and vector databases. Nice to have: Kubernetes, AWS. We build agents in Berlin.")
+JD = (
+    "AI Engineer. Requirements: 3+ years Python, experience with LLM applications, RAG "
+    "pipelines and vector databases. Nice to have: Kubernetes, AWS. We build agents in Berlin."
+)
 
 # The tracked titles of the 2026-12-04 audit, by job id: (stored, tidied).
 TRACKED = {
@@ -34,18 +36,26 @@ def path(tmp_path):
     c = db.connect(p)
     db.migrate(c)
     for job_id, (title, _) in [*TRACKED.items(), (UNTOUCHED[0], (UNTOUCHED[1], None))]:
-        c.execute("INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
-                  " family, first_seen, last_seen) VALUES (?, 'Acme', ?, 'x', 'Berlin', 'Berlin', ?,"
-                  " 'ai-engineer', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')", (job_id, title, JD))
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+            " family, first_seen, last_seen) VALUES (?, 'Acme', ?, 'x', 'Berlin', 'Berlin', ?,"
+            " 'ai-engineer', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (job_id, title, JD),
+        )
     c.commit()
     c.close()
     return p
 
 
 def run(path, *args):
-    return subprocess.run([sys.executable, str(ROOT / "scripts" / "repair_titles.py"), *args],
-                          env={**os.environ, "HIRING_RADAR_DB": str(path)}, cwd=ROOT,
-                          capture_output=True, text=True, check=True).stdout
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "repair_titles.py"), *args],
+        env={**os.environ, "HIRING_RADAR_DB": str(path)},
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
 
 
 def titles(path):

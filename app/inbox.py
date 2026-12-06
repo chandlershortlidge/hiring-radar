@@ -87,21 +87,51 @@ def _row(rec: dict) -> Row:
         job = rec.get("board_job_id")
         if not isinstance(job, int) or job <= 0:
             raise BadRecord(f"a hit needs the board's job number: {rec}")
-        return Row(url, source, "found", 1, company, city, careers_system(url), ALREADY_HAD,
-                   f"board job {job}", title)
+        return Row(
+            url,
+            source,
+            "found",
+            1,
+            company,
+            city,
+            careers_system(url),
+            ALREADY_HAD,
+            f"board job {job}",
+            title,
+        )
     if result != MISS:
         raise BadRecord(f"result must be '{HIT}' or '{MISS}': {rec}")
     if rec.get("no_company_link"):
         # The scan found no posting of the company's own: the job only exists on the job
         # site. On LinkedIn that is the fixed list's own reason; on Indeed it is "other".
         reason = LINKEDIN_ONLY if source == "linkedin" else OTHER
-        return Row(url, source, "not_found", 0, company, city, careers_system(url), reason,
-                   NO_COMPANY_LINK, title)
+        return Row(
+            url,
+            source,
+            "not_found",
+            0,
+            company,
+            city,
+            careers_system(url),
+            reason,
+            NO_COMPANY_LINK,
+            title,
+        )
     reason = rec.get("reason")
     if reason not in MISS_REASONS or reason == ALREADY_HAD:
         raise BadRecord(f"a miss needs a reason from the fixed list (not already_had): {rec}")
-    return Row(url, source, "not_found", 0, company, city, careers_system(url), reason,
-               (rec.get("detail") or "").strip(), title)
+    return Row(
+        url,
+        source,
+        "not_found",
+        0,
+        company,
+        city,
+        careers_system(url),
+        reason,
+        (rec.get("detail") or "").strip(),
+        title,
+    )
 
 
 def parse(records: list) -> list[Row]:
@@ -109,7 +139,7 @@ def parse(records: list) -> list[Row]:
     if not isinstance(records, list):
         raise BadRecord("the records must be a JSON list")
     rows = [_row(r if isinstance(r, dict) else {}) for r in records]
-    return list({r.url: r for r in rows}.values())   # the same job twice in a batch is one check
+    return list({r.url: r for r in rows}.values())  # the same job twice in a batch is one check
 
 
 def save(conn: sqlite3.Connection, rows: list[Row], now: str) -> tuple[int, int]:
@@ -123,8 +153,20 @@ def save(conn: sqlite3.Connection, rows: list[Row], now: str) -> tuple[int, int]
                 "INSERT INTO url_check (url, checked_at, found_via, verdict, job_id, feed_had_it,"
                 " diagnosis, company, city, careers_system, reason, reason_detail, check_source)"
                 " VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'inbox')",
-                (r.url, now, r.found_via, r.verdict, r.feed_had_it, misses.INBOX_PREFIX + r.title,
-                 r.company, r.city, r.careers_system, r.reason, r.detail or None))
+                (
+                    r.url,
+                    now,
+                    r.found_via,
+                    r.verdict,
+                    r.feed_had_it,
+                    misses.INBOX_PREFIX + r.title,
+                    r.company,
+                    r.city,
+                    r.careers_system,
+                    r.reason,
+                    r.detail or None,
+                ),
+            )
             saved += 1
     except Exception:
         conn.rollback()

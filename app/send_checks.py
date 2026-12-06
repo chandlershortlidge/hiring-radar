@@ -34,16 +34,39 @@ from app import misses
 
 SERVER_DB = "/var/lib/hiring-radar/hiring-radar.db"
 # Where the server is and how `make ssh` reaches it: deploy/README.md.
-SSH = ("gcloud", "compute", "ssh", "hiring-radar", "--zone", "europe-west3-a",
-       "--project", "hiring-radar-512318", "--tunnel-through-iap")
+SSH = (
+    "gcloud",
+    "compute",
+    "ssh",
+    "hiring-radar",
+    "--zone",
+    "europe-west3-a",
+    "--project",
+    "hiring-radar-512318",
+    "--tunnel-through-iap",
+)
 # Run as the app's user from the checkout, as the units in deploy/ do.
-REMOTE = ("sudo -n -u hiring-radar sh -c 'cd /opt/hiring-radar/app && "
-          f"HIRING_RADAR_DB={SERVER_DB} .venv/bin/python -m app receive-checks'")
+REMOTE = (
+    "sudo -n -u hiring-radar sh -c 'cd /opt/hiring-radar/app && "
+    f"HIRING_RADAR_DB={SERVER_DB} .venv/bin/python -m app receive-checks'"
+)
 TIMEOUT_S = 120
 SWITCH = "HIRING_RADAR_SEND_CHECKS"
 
-FIELDS = ("url", "checked_at", "found_via", "verdict", "feed_had_it", "diagnosis",
-          "company", "city", "careers_system", "reason", "reason_detail", "check_source")
+FIELDS = (
+    "url",
+    "checked_at",
+    "found_via",
+    "verdict",
+    "feed_had_it",
+    "diagnosis",
+    "company",
+    "city",
+    "careers_system",
+    "reason",
+    "reason_detail",
+    "check_source",
+)
 REQUIRED = ("url", "checked_at", "verdict", "feed_had_it")
 
 
@@ -65,11 +88,22 @@ def outgoing(conn: sqlite3.Connection) -> list[dict]:
     out = []
     for r in rows:
         m = misses.recover(dict(r))
-        out.append({"url": r["url"], "checked_at": r["checked_at"], "found_via": r["found_via"],
-                    "verdict": r["verdict"], "feed_had_it": r["feed_had_it"],
-                    "diagnosis": r["diagnosis"], "company": m.company, "city": m.city,
-                    "careers_system": m.careers_system, "reason": m.reason,
-                    "reason_detail": m.detail or None, "check_source": m.source})
+        out.append(
+            {
+                "url": r["url"],
+                "checked_at": r["checked_at"],
+                "found_via": r["found_via"],
+                "verdict": r["verdict"],
+                "feed_had_it": r["feed_had_it"],
+                "diagnosis": r["diagnosis"],
+                "company": m.company,
+                "city": m.city,
+                "careers_system": m.careers_system,
+                "reason": m.reason,
+                "reason_detail": m.detail or None,
+                "check_source": m.source,
+            }
+        )
     return out
 
 
@@ -89,12 +123,15 @@ def receive(conn: sqlite3.Connection, records: list[dict]) -> tuple[int, int]:
     added = 0
     try:
         for rec in records:
-            if conn.execute("SELECT 1 FROM url_check WHERE url=? AND checked_at=?",
-                            (rec["url"], rec["checked_at"])).fetchone():
+            if conn.execute(
+                "SELECT 1 FROM url_check WHERE url=? AND checked_at=?",
+                (rec["url"], rec["checked_at"]),
+            ).fetchone():
                 continue
             conn.execute(
                 f"INSERT INTO url_check ({', '.join(FIELDS)}) VALUES ({', '.join('?' * len(FIELDS))})",
-                [_value(rec, k) for k in FIELDS])
+                [_value(rec, k) for k in FIELDS],
+            )
             added += 1
     except Exception:
         conn.rollback()
@@ -106,8 +143,13 @@ def receive(conn: sqlite3.Connection, records: list[dict]) -> tuple[int, int]:
 def send(records: list[dict], run=subprocess.run) -> tuple[int, int]:
     """Hand the records to the server. (added there, already held there)."""
     try:
-        done = run([*SSH, "--command", REMOTE], input=json.dumps({"checks": records}),
-                   capture_output=True, text=True, timeout=TIMEOUT_S)
+        done = run(
+            [*SSH, "--command", REMOTE],
+            input=json.dumps({"checks": records}),
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT_S,
+        )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise SendError(f"{type(e).__name__}: {str(e)[:120]}") from e
     # The answer is the last line that is JSON: gcloud and a first-run migration print too.
@@ -125,8 +167,11 @@ def send(records: list[dict], run=subprocess.run) -> tuple[int, int]:
 def enabled(db_path) -> bool:
     """Send from here? Not when switched off, not from the server's own database, and not
     from a machine that has no gcloud to log in with."""
-    return (os.environ.get(SWITCH, "1") != "0" and str(db_path) != SERVER_DB
-            and shutil.which(SSH[0]) is not None)
+    return (
+        os.environ.get(SWITCH, "1") != "0"
+        and str(db_path) != SERVER_DB
+        and shutil.which(SSH[0]) is not None
+    )
 
 
 def after_check(conn: sqlite3.Connection, db_path, log=print, send=send) -> None:

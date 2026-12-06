@@ -2,7 +2,8 @@
 
 Does: expose read endpoints over app/queries.py, the MCP server at /mcp (app/mcp_server.py),
 the pages that tell an agent where that server is (app/discovery.py: /llms.txt, the Server
-Card and the AI Catalog), and the "doesn't belong here" flag on a job (app/flags.py: flag, note, un-flag), which is
+Card and the AI Catalog), the privacy notice and the Impressum (/datenschutz, /impressum),
+and the "doesn't belong here" flag on a job (app/flags.py: flag, note, un-flag), which is
 the only thing a visitor can write. Serves web/dist/ at / when it exists.
 
 Does NOT: add a job or settle a proposed skill (HIR-346 removed both from the site: jobs
@@ -42,6 +43,16 @@ from app.targeted_reread import record_snapshot
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.environ.get("HIRING_RADAR_DB", ROOT / "data" / "hiring-radar.db"))
 WEB_DIST = ROOT / "web" / "dist"
+LEGAL_DIR = ROOT / "app" / "legal"
+LEGAL_PAGES = ("datenschutz", "impressum")  # the privacy notice and the Impressum (HIR-476)
+
+
+def _legal_page(name: str):
+    def page():
+        return FileResponse(LEGAL_DIR / f"{name}.html", media_type="text/html; charset=utf-8")
+
+    return page
+
 
 FoundVia = Literal["linkedin", "indeed", "company_site", "referral", "other"]
 
@@ -63,8 +74,11 @@ def _record_snapshot(db_path: Path, tax: Taxonomy) -> None:
         print(f"warning: could not record the extractor snapshot: {type(e).__name__}: {e}")
 
 
-def create_app(db_path: Path = DB_PATH, taxonomy: Taxonomy | None = None,
-               skill_added: dict[str, str] | None = None) -> FastAPI:
+def create_app(
+    db_path: Path = DB_PATH,
+    taxonomy: Taxonomy | None = None,
+    skill_added: dict[str, str] | None = None,
+) -> FastAPI:
     tax = taxonomy or Taxonomy.load()
     # The day each skill joined the list; only "what's rising" (here and in the MCP) reads it.
     added = load_added() if skill_added is None else skill_added
@@ -89,17 +103,35 @@ def create_app(db_path: Path = DB_PATH, taxonomy: Taxonomy | None = None,
         finally:
             c.close()
 
-    def filters(city: list[str] = Query(default=[]), seniority: list[str] = Query(default=[]),
-                family: list[str] = Query(default=[]),
-                requirement: str = "required", window: str = "open", german: str = "any", degree: str = "any",
-                production: str = "any",
-                skill: list[str] = Query(default=[]), q_: str = Query(default="", alias="q"),
-                text: str = Query(default="")) -> q.Filters:
+    def filters(
+        city: list[str] = Query(default=[]),
+        seniority: list[str] = Query(default=[]),
+        family: list[str] = Query(default=[]),
+        requirement: str = "required",
+        window: str = "open",
+        german: str = "any",
+        degree: str = "any",
+        production: str = "any",
+        skill: list[str] = Query(default=[]),
+        q_: str = Query(default="", alias="q"),
+        text: str = Query(default=""),
+    ) -> q.Filters:
         # The same check the MCP tools use (app/mcp_server.py), so both reject the same values.
         try:
-            return q.make_filters(tax.skills, cities=city, seniorities=seniority, families=family,
-                                  requirement=requirement, window=window, german=german, degree=degree,
-                                  production=production, skill_ids=skill, query=q_, text=text)
+            return q.make_filters(
+                tax.skills,
+                cities=city,
+                seniorities=seniority,
+                families=family,
+                requirement=requirement,
+                window=window,
+                german=german,
+                degree=degree,
+                production=production,
+                skill_ids=skill,
+                query=q_,
+                text=text,
+            )
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
 
@@ -137,8 +169,12 @@ def create_app(db_path: Path = DB_PATH, taxonomy: Taxonomy | None = None,
         """What's rising (HIR-232): skills whose share of open jobs moved between the last
         4 weeks and the 4 before. Reads `city`, `family` and `requirement` only; the other
         filters are ignored, so the two periods always have the most jobs behind them."""
-        r = q.rising_skills(conn, q.Filters(cities=f.cities, families=f.families, requirement=f.requirement),
-                            now_iso(), added)
+        r = q.rising_skills(
+            conn,
+            q.Filters(cities=f.cities, families=f.families, requirement=f.requirement),
+            now_iso(),
+            added,
+        )
         r["risers"], r["fallers"] = with_display(r["risers"]), with_display(r["fallers"])
         return r
 
@@ -152,8 +188,13 @@ def create_app(db_path: Path = DB_PATH, taxonomy: Taxonomy | None = None,
         return skill_tree(conn, f, now_iso(), {k: v.display for k, v in tax.skills.items()})
 
     @app.get("/api/jobs")
-    def get_jobs(f: q.Filters = Depends(filters), sort: str = "newest",
-                 limit: int = Query(20, ge=1, le=200), offset: int = Query(0, ge=0), conn=Depends(conn_dep)):
+    def get_jobs(
+        f: q.Filters = Depends(filters),
+        sort: str = "newest",
+        limit: int = Query(20, ge=1, le=200),
+        offset: int = Query(0, ge=0),
+        conn=Depends(conn_dep),
+    ):
         if sort not in q.SORTS:
             raise HTTPException(422, f"bad sort {sort!r}")
         r = q.list_jobs(conn, f, now_iso(), sort, limit, offset)
@@ -183,8 +224,14 @@ def create_app(db_path: Path = DB_PATH, taxonomy: Taxonomy | None = None,
     def post_flag(job_id: int, body: Flag, conn=Depends(conn_dep)):
         if len(json.dumps(body.view)) > flags.VIEW_MAX_BYTES:
             raise HTTPException(422, "view is too large")
-        flag_id = flags.add_flag(conn, job_id, body.view, body.note, now_iso(),
-                                 skill_names={k: v.display for k, v in tax.skills.items()})
+        flag_id = flags.add_flag(
+            conn,
+            job_id,
+            body.view,
+            body.note,
+            now_iso(),
+            skill_names={k: v.display for k, v in tax.skills.items()},
+        )
         if flag_id is None:
             raise HTTPException(404, "no such job")
         return {"flag_id": flag_id, "flagged": True}
@@ -205,9 +252,18 @@ def create_app(db_path: Path = DB_PATH, taxonomy: Taxonomy | None = None,
 
     @app.get("/api/taxonomy")
     def get_taxonomy():
-        return {"version": tax.version, "skills": [
-            {"id": s.id, "display": s.display, "aliases": list(s.aliases), "parents": list(s.parents)}
-            for s in sorted(tax.skills.values(), key=lambda s: s.id)]}
+        return {
+            "version": tax.version,
+            "skills": [
+                {
+                    "id": s.id,
+                    "display": s.display,
+                    "aliases": list(s.aliases),
+                    "parents": list(s.parents),
+                }
+                for s in sorted(tax.skills.values(), key=lambda s: s.id)
+            ],
+        }
 
     @app.get("/api/proposed")
     def get_proposed(status: str = "pending", conn=Depends(conn_dep)):
@@ -218,7 +274,11 @@ def create_app(db_path: Path = DB_PATH, taxonomy: Taxonomy | None = None,
     # Nothing else lives under /api: an unknown path there is 404 for every method, so it
     # never falls through to the pages below (which would answer a POST with 405 and a GET
     # with the home page). Registered after every real /api route, so it shadows none.
-    @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+    @app.api_route(
+        "/api/{path:path}",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        include_in_schema=False,
+    )
     def no_such_api_route(path: str):
         raise HTTPException(404, "no such route")
 
@@ -231,28 +291,54 @@ def create_app(db_path: Path = DB_PATH, taxonomy: Taxonomy | None = None,
     def get_admin(conn=Depends(conn_dep)):
         now = now_iso()
         rows = admin.overview(conn, now, extractor_version(tax, EXTRACT_MODEL))
-        return HTMLResponse(admin.page(rows, admin.spend(conn, now[:7]), now, admin.costs(conn, now),
-                                       admin.mcp_use(conn, now)),
-                            headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"})
+        return HTMLResponse(
+            admin.page(
+                rows,
+                admin.spend(conn, now[:7]),
+                now,
+                admin.costs(conn, now),
+                admin.mcp_use(conn, now),
+            ),
+            headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"},
+        )
 
     # --- how an agent finds the MCP server (HIR-480, app/discovery.py) ----------------
     # Open without the password, like /mcp itself (deploy/Caddyfile, tests/test_discovery.py).
 
     async def get_server_card():
-        return JSONResponse(await discovery.server_card(mcp), media_type=discovery.CARD_TYPE,
-                            headers=discovery.CARD_HEADERS)
+        return JSONResponse(
+            await discovery.server_card(mcp),
+            media_type=discovery.CARD_TYPE,
+            headers=discovery.CARD_HEADERS,
+        )
 
     for card_path in discovery.CARD_PATHS:
         app.add_api_route(card_path, get_server_card, methods=["GET"], include_in_schema=False)
 
     @app.get(discovery.CATALOG_PATH, include_in_schema=False)
     def get_ai_catalog():
-        return JSONResponse(discovery.catalog(), media_type=discovery.CATALOG_TYPE,
-                            headers=discovery.CARD_HEADERS)
+        return JSONResponse(
+            discovery.catalog(), media_type=discovery.CATALOG_TYPE, headers=discovery.CARD_HEADERS
+        )
 
     @app.get(discovery.LLMS_PATH, include_in_schema=False)
     async def get_llms_txt():
-        return PlainTextResponse(await discovery.llms_txt(mcp), headers={"Cache-Control": "public, max-age=3600"})
+        return PlainTextResponse(
+            await discovery.llms_txt(mcp), headers={"Cache-Control": "public, max-age=3600"}
+        )
+
+    # --- legal pages (HIR-476) -------------------------------------------------------
+    # Plain HTML served by the server, not the app, so the page Google's sign-in review and
+    # a crawler fetch is the text itself. German first, the English version below it.
+
+    for name in LEGAL_PAGES:
+        app.add_api_route(
+            f"/{name}",
+            _legal_page(name),
+            methods=["GET"],
+            include_in_schema=False,
+            response_class=HTMLResponse,
+        )
 
     # --- frontend -------------------------------------------------------------------
 
@@ -275,5 +361,6 @@ app = None  # created lazily by `python -m app serve` or uvicorn factory
 def factory() -> FastAPI:
     # The live server only: tests build the app with create_app and never start Sentry.
     from app import error_reports
+
     error_reports.start()
     return create_app()

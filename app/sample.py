@@ -22,7 +22,9 @@ import sqlite3
 from app import scope
 
 
-def unread(conn: sqlite3.Connection, family: str | None = None, city: str | None = None) -> list[dict]:
+def unread(
+    conn: sqlite3.Connection, family: str | None = None, city: str | None = None
+) -> list[dict]:
     """The never-read postings of `family` and/or `city`, oldest first, each with every
     place it is posted for. Raises ValueError on a place or track that is not collected."""
     if not family and not city:
@@ -42,10 +44,21 @@ def unread(conn: sqlite3.Connection, family: str | None = None, city: str | None
         "SELECT j.id, j.company, j.title, j.family, j.first_seen, j.description_text,"
         " (SELECT GROUP_CONCAT(place, '|') FROM (SELECT place FROM job_place sp"
         "   WHERE sp.job_id = j.id ORDER BY place)) AS places"
-        f" FROM job j WHERE {where} ORDER BY j.id", params).fetchall()
-    return [{"job_id": r["id"], "company": r["company"], "title": r["title"], "family": r["family"],
-             "places": r["places"].split("|") if r["places"] else [], "first_seen": r["first_seen"],
-             "text": r["description_text"]} for r in rows]
+        f" FROM job j WHERE {where} ORDER BY j.id",
+        params,
+    ).fetchall()
+    return [
+        {
+            "job_id": r["id"],
+            "company": r["company"],
+            "title": r["title"],
+            "family": r["family"],
+            "places": r["places"].split("|") if r["places"] else [],
+            "first_seen": r["first_seen"],
+            "text": r["description_text"],
+        }
+        for r in rows
+    ]
 
 
 def spread(postings: list[dict], n: int, seed: int = 0) -> list[dict]:

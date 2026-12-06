@@ -34,8 +34,9 @@ def differences(recorded: dict[str, str], on_disk: dict[str, str]) -> dict[str, 
 
 
 def _on_disk() -> dict[str, str]:
-    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in sorted(MIGRATIONS.glob("*.sql"))}
+    return {
+        p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(MIGRATIONS.glob("*.sql"))
+    }
 
 
 def test_no_committed_migration_was_edited_disappeared_or_went_unrecorded():
@@ -43,21 +44,29 @@ def test_no_committed_migration_was_edited_disappeared_or_went_unrecorded():
     the fingerprint committed with it, and every one has a fingerprint."""
     d = differences(json.loads(FINGERPRINTS.read_text()), _on_disk())
     assert not d["edited"], (
-        "a migration file changed after it was committed: " + ", ".join(d["edited"])
+        "a migration file changed after it was committed: "
+        + ", ".join(d["edited"])
         + ". An edited migration does not re-run on a database that already applied it, so"
-          " production and a fresh database drift apart silently. Restore the file and put"
-          " the change in a new numbered file.")
+        " production and a fresh database drift apart silently. Restore the file and put"
+        " the change in a new numbered file."
+    )
     assert not d["gone"], (
-        "a migration file that was committed is gone: " + ", ".join(d["gone"])
-        + ". A database built from scratch would no longer get what it did.")
+        "a migration file that was committed is gone: "
+        + ", ".join(d["gone"])
+        + ". A database built from scratch would no longer get what it did."
+    )
     assert not d["unrecorded"], (
-        "migration file(s) with no recorded fingerprint: " + ", ".join(d["unrecorded"])
+        "migration file(s) with no recorded fingerprint: "
+        + ", ".join(d["unrecorded"])
         + ". Run `uv run python scripts/record_migration_hashes.py` and commit"
-          " tests/fixtures/migration_sha256.json with them.")
+        " tests/fixtures/migration_sha256.json with them."
+    )
 
 
 def test_an_edited_file_is_reported_as_edited():
-    assert differences({"001_init.sql": "aaa"}, {"001_init.sql": "bbb"})["edited"] == ["001_init.sql"]
+    assert differences({"001_init.sql": "aaa"}, {"001_init.sql": "bbb"})["edited"] == [
+        "001_init.sql"
+    ]
 
 
 def test_a_deleted_file_is_reported_as_gone():

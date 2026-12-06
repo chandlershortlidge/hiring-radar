@@ -79,8 +79,14 @@ from app.env import load_env, main_checkout_env  # noqa: E402,F401  (main_checko
 load_env(ROOT)
 
 from app import add, db, geo, langsmith_live, run_cost, send_checks  # noqa: E402
-from app.check import (assumed_city, check_url, checked_coverage, job_coverage, log_check,  # noqa: E402
-                       reach_breakdown)
+from app.check import (
+    assumed_city,
+    check_url,
+    checked_coverage,
+    job_coverage,
+    log_check,  # noqa: E402
+    reach_breakdown,
+)
 from app.extract import make_client  # noqa: E402
 from app.ingest import Screenshot, job_id_for_screenshot, now_iso  # noqa: E402
 from app.labels import import_answers  # noqa: E402
@@ -110,8 +116,15 @@ def require_anthropic_key():
         sys.exit("ANTHROPIC_API_KEY is not set: add it to .env (see .env.example)")
 
 
-def run_extraction(conn, limit=None, job_ids=None, run_kind=langsmith_live.REREAD, batch=False,
-                   cost_kind=run_cost.REREAD, first_reads_only=False):
+def run_extraction(
+    conn,
+    limit=None,
+    job_ids=None,
+    run_kind=langsmith_live.REREAD,
+    batch=False,
+    cost_kind=run_cost.REREAD,
+    first_reads_only=False,
+):
     """Extract pending jobs; `job_ids` narrows to those jobs. The add commands pass the one job
     they added, so adding a posting never triggers a full re-extract after a version bump.
 
@@ -123,23 +136,32 @@ def run_extraction(conn, limit=None, job_ids=None, run_kind=langsmith_live.REREA
     require_anthropic_key()
     tax = Taxonomy.load()
     started = now_iso()
-    report = extract_pending(conn, tax, limit=limit, job_ids=job_ids, run_kind=run_kind, batch=batch,
-                             first_reads_only=first_reads_only)
+    report = extract_pending(
+        conn,
+        tax,
+        limit=limit,
+        job_ids=job_ids,
+        run_kind=run_kind,
+        batch=batch,
+        first_reads_only=first_reads_only,
+    )
     run_cost.record(conn, cost_kind, report, started, batch)
     print(report.line())
     print(report.log_line(unlogged_extractions(conn)))
-    if (line := report.cost_line()):
+    if line := report.cost_line():
         print(line)
-    if (line := report.grounding_line()):
+    if line := report.grounding_line():
         print(line)
     # The size of the run decides, not whether its jobs were named: a launch's first read
     # and read-pending name hundreds of jobs, and a hand-add's one job can never reach the
     # all-blank threshold (HIR-425).
     if report.all_blank:
-        sys.exit(f"ERROR: extraction produced zero skills across all {report.attempted} jobs"
-                 " — the extractor is broken (prompt, schema, key or model), not the postings."
-                 " Nothing was dropped; the stored answers carry the current version and WILL NOT"
-                 " be retried until the extractor changes (HIR-193).")
+        sys.exit(
+            f"ERROR: extraction produced zero skills across all {report.attempted} jobs"
+            " — the extractor is broken (prompt, schema, key or model), not the postings."
+            " Nothing was dropped; the stored answers carry the current version and WILL NOT"
+            " be retried until the extractor changes (HIR-193)."
+        )
     read_facts(conn, job_ids=job_ids, batch=batch)
     return report
 
@@ -149,6 +171,7 @@ def read_facts(conn, job_ids=None, batch=False, limit=None):
     named jobs, or for every open job still without them. A separate reading, so a failure
     here never undoes or fails the skill reading before it."""
     from app import job_facts
+
     try:
         report = job_facts.read_pending(conn, job_ids=job_ids, batch=batch, limit=limit)
     except Exception as e:  # noqa: BLE001 — the skills are stored; the facts retry next run
@@ -161,6 +184,7 @@ def read_facts(conn, job_ids=None, batch=False, limit=None):
 
 def cmd_read_facts(args):
     from app import job_facts
+
     conn = open_db()
     print(job_facts.cost_line(conn))
     if args.dry_run:
@@ -172,13 +196,14 @@ def cmd_read_facts(args):
 
 def current_version() -> str:
     from app.extract import DEFAULT_MODEL, extractor_version
+
     return extractor_version(Taxonomy.load(), DEFAULT_MODEL)
 
 
 def print_held(conn):
     """One line for the jobs stored unread on purpose, kept apart from anything that
     failed to read; nothing when no place or track is set to read later (HIR-396)."""
-    if (line := held_line(conn, current_version())):
+    if line := held_line(conn, current_version()):
         print(line)
 
 
@@ -205,33 +230,48 @@ def cmd_poll(args):
     print_held(conn)
     if args.no_extract:
         return
-    if args.launch:   # a launch's first collection reads only the city's new jobs (HIR-380)
+    if args.launch:  # a launch's first collection reads only the city's new jobs (HIR-380)
         launch_first_reading(conn, r.new_job_ids, args.launch)
         return
     # A poll of named boards reads only what has never been read; re-reads after a
     # version bump belong to the full daily poll (HIR-576).
-    run_extraction(conn, run_kind=langsmith_live.POLL, batch=True, cost_kind=run_cost.POLL,
-                   first_reads_only=bool(args.only))
+    run_extraction(
+        conn,
+        run_kind=langsmith_live.POLL,
+        batch=True,
+        cost_kind=run_cost.POLL,
+        first_reads_only=bool(args.only),
+    )
 
 
 def launch_first_reading(conn, new_job_ids, city):
     from app import launch_read
     from app.extract import DEFAULT_MODEL, extractor_version
-    plan = launch_read.plan(conn, new_job_ids, city, extractor_version(Taxonomy.load(), DEFAULT_MODEL))
+
+    plan = launch_read.plan(
+        conn, new_job_ids, city, extractor_version(Taxonomy.load(), DEFAULT_MODEL)
+    )
     print()
     for line in plan.lines():
         print(line)
     if plan.over_cap:
         sys.exit(2)
     if plan.to_read:
-        run_extraction(conn, job_ids=plan.to_read, run_kind=langsmith_live.POLL, batch=True,
-                       cost_kind=run_cost.LAUNCH)
+        run_extraction(
+            conn,
+            job_ids=plan.to_read,
+            run_kind=langsmith_live.POLL,
+            batch=True,
+            cost_kind=run_cost.LAUNCH,
+        )
 
 
 def cmd_extract(args):
     conn = open_db()
     print_held(conn)
-    run_extraction(conn, args.limit, run_kind=langsmith_live.REREAD, batch=True, cost_kind=run_cost.REREAD)
+    run_extraction(
+        conn, args.limit, run_kind=langsmith_live.REREAD, batch=True, cost_kind=run_cost.REREAD
+    )
 
 
 def cmd_read_pending(args):
@@ -239,10 +279,13 @@ def cmd_read_pending(args):
     count and its cost come from app/read_pending.py; this prints it, stops on --dry-run or
     above the cap, and otherwise reads exactly those jobs as one batch."""
     from app import read_pending
+
     if not args.dry_run:
         if args.cap is None:
-            sys.exit("read-pending: a real run needs --cap EUR, the most it may spend; "
-                     "--dry-run prints the job count and the cost and reads nothing")
+            sys.exit(
+                "read-pending: a real run needs --cap EUR, the most it may spend; "
+                "--dry-run prints the job count and the cost and reads nothing"
+            )
         require_anthropic_key()
     conn = open_db()
     try:
@@ -256,27 +299,49 @@ def cmd_read_pending(args):
         return
     if plan.over_cap:
         sys.exit(2)
-    if not plan.to_read:   # nothing to read: no run, no trace (an empty list would read nothing, HIR-426)
+    if (
+        not plan.to_read
+    ):  # nothing to read: no run, no trace (an empty list would read nothing, HIR-426)
         return
-    run_extraction(conn, job_ids=plan.to_read, run_kind=langsmith_live.BACKFILL, batch=True,
-                   cost_kind=run_cost.BULK_READ)
-    print("While this place or track is still set to read later in app/scope.py, postings "
-          "collected from now on wait again; set it to read now so the daily collection reads them.")
+    run_extraction(
+        conn,
+        job_ids=plan.to_read,
+        run_kind=langsmith_live.BACKFILL,
+        batch=True,
+        cost_kind=run_cost.BULK_READ,
+    )
+    print(
+        "While this place or track is still set to read later in app/scope.py, postings "
+        "collected from now on wait again; set it to read now so the daily collection reads them."
+    )
 
 
 def cmd_sample(args):
     """Unread postings for building a skill list (HIR-396). No model call, nothing written
     to the database."""
     from app import sample
+
     try:
         pool = sample.unread(open_db(), args.family, args.city)
     except ValueError as e:
         sys.exit(str(e))
     picked = sample.spread(pool, args.n, args.seed)
-    out = json.dumps({"family": args.family, "city": args.city, "seed": args.seed, "asked": args.n,
-                      "available": len(pool), "postings": picked}, indent=2, ensure_ascii=False)
-    summary = (f"sample: {len(picked)} of {len(pool)} unread postings, from "
-               f"{len({p['company'] for p in picked})} employers")
+    out = json.dumps(
+        {
+            "family": args.family,
+            "city": args.city,
+            "seed": args.seed,
+            "asked": args.n,
+            "available": len(pool),
+            "postings": picked,
+        },
+        indent=2,
+        ensure_ascii=False,
+    )
+    summary = (
+        f"sample: {len(picked)} of {len(pool)} unread postings, from "
+        f"{len({p['company'] for p in picked})} employers"
+    )
     if args.out:
         Path(args.out).write_text(out + "\n")
         print(f"{summary}, written to {args.out}")
@@ -290,12 +355,21 @@ def cmd_add_text(args):
     if not text:
         sys.exit("no text on stdin")
     conn = open_db()
-    p = Posting(source="paste", source_job_id="", url=args.url or "", company=args.company,
-                title=args.title, location_raw=args.location, description_text=text)
+    p = Posting(
+        source="paste",
+        source_job_id="",
+        url=args.url or "",
+        company=args.company,
+        title=args.title,
+        location_raw=args.location,
+        description_text=text,
+    )
     res = add.add_by_hand(conn, p, args.found_via)
     print(res.line())
     if res.is_new and not args.no_extract:
-        run_extraction(conn, job_ids=[res.job_id], run_kind=langsmith_live.ADD, cost_kind=run_cost.ADD)
+        run_extraction(
+            conn, job_ids=[res.job_id], run_kind=langsmith_live.ADD, cost_kind=run_cost.ADD
+        )
 
 
 def cmd_add_screenshot(args):
@@ -303,19 +377,31 @@ def cmd_add_screenshot(args):
     require_anthropic_key()  # the transcription below is a model call too
     conn = open_db()
     import hashlib
+
     existing = job_id_for_screenshot(conn, hashlib.sha256(data).hexdigest())
     if existing:
         print(f"already added as job {existing}")
         return
     t = transcribe(data, make_client(), VISION_MODEL)
-    p = Posting(source="screenshot", source_job_id="", url=args.url or "", company=args.company,
-                title=args.title, location_raw=args.location, description_text=t.text)
+    p = Posting(
+        source="screenshot",
+        source_job_id="",
+        url=args.url or "",
+        company=args.company,
+        title=args.title,
+        location_raw=args.location,
+        description_text=t.text,
+    )
     # The image rides the same transaction as the job, so the two cannot come apart and
     # leave a job the next upload of this file would not recognise (HIR-210).
-    res = add.add_by_hand(conn, p, args.found_via, screenshot=Screenshot(data, t.sha256, t.media_type))
+    res = add.add_by_hand(
+        conn, p, args.found_via, screenshot=Screenshot(data, t.sha256, t.media_type)
+    )
     print(res.line())
     if res.is_new and not args.no_extract:
-        run_extraction(conn, job_ids=[res.job_id], run_kind=langsmith_live.ADD, cost_kind=run_cost.ADD)
+        run_extraction(
+            conn, job_ids=[res.job_id], run_kind=langsmith_live.ADD, cost_kind=run_cost.ADD
+        )
 
 
 def check_urls_from(args) -> list[str]:
@@ -331,7 +417,7 @@ def cmd_check(args):
     urls = check_urls_from(args)
     if not urls:
         sys.exit("no URLs given")
-    if len(urls) > 1 and (args.title or args.location):   # --company is fine: one company's board
+    if len(urls) > 1 and (args.title or args.location):  # --company is fine: one company's board
         sys.exit("--title/--location describe one posting; check that URL on its own")
     conn = open_db()
     feeds = load_feeds()
@@ -357,6 +443,7 @@ def cmd_receive_checks(args):
 def cmd_record_inbox(args):
     """The inbox scan's save step (HIR-509): one check per job from the alert emails."""
     from app import inbox
+
     try:
         text = sys.stdin.read() if args.file == "-" else open(args.file).read()
         rows = inbox.parse(json.loads(text))
@@ -370,14 +457,22 @@ def cmd_record_inbox(args):
 
 def check_one(conn, url, feeds, args):
     r = check_url(conn, url, feeds, args.company, args.title, args.location)
-    log_check(conn, r, args.found_via, now_iso(), run_for=args.city,
-              source=getattr(args, "source", "manual"))
+    log_check(
+        conn,
+        r,
+        args.found_via,
+        now_iso(),
+        run_for=args.city,
+        source=getattr(args, "source", "manual"),
+    )
     print(r.line())
     for n in r.notes:
         print(f"  note: {n}")
     if assumed_city(r, args.city):
-        print(f"  note: no location on the page; city recorded as {args.city}, "
-              f"the city this check is run for (--city)")
+        print(
+            f"  note: no location on the page; city recorded as {args.city}, "
+            f"the city this check is run for (--city)"
+        )
     if not args.add or r.posting is None:
         return
     # Every add-by-link rule lives in app/add.py, so no caller can drift from another.
@@ -389,45 +484,63 @@ def check_one(conn, url, feeds, args):
         print("add: refused — no company found on the page; pass --company")
         return
     if d.action == add.TOO_SHORT:
-        print(f"add: refused — only {d.characters} characters of posting text; "
-              f"paste it with add-text instead")
+        print(
+            f"add: refused — only {d.characters} characters of posting text; "
+            f"paste it with add-text instead"
+        )
         return
     res = add.add_by_hand(conn, r.posting, args.found_via, require_city=d.require_city)
     print(f"add: {res.line()}")
     if res.is_new and not args.no_extract:
-        run_extraction(conn, job_ids=[res.job_id], run_kind=langsmith_live.ADD, cost_kind=run_cost.ADD)
+        run_extraction(
+            conn, job_ids=[res.job_id], run_kind=langsmith_live.ADD, cost_kind=run_cost.ADD
+        )
 
 
 def cmd_stats(args):
     conn = open_db()
     print("jobs by city:")
-    for r in conn.execute("SELECT coalesce(city,'(none)') c, count(*) n FROM job GROUP BY c ORDER BY n DESC"):
+    for r in conn.execute(
+        "SELECT coalesce(city,'(none)') c, count(*) n FROM job GROUP BY c ORDER BY n DESC"
+    ):
         print(f"  {r['c']:<16}{r['n']}")
     print("sightings by source:")
-    for r in conn.execute("SELECT source, count(*) n FROM job_source GROUP BY source ORDER BY n DESC"):
+    for r in conn.execute(
+        "SELECT source, count(*) n FROM job_source GROUP BY source ORDER BY n DESC"
+    ):
         print(f"  {r['source']:<16}{r['n']}")
     seen, counted, legacy = job_coverage(conn)
     if counted:
-        print(f"jobs a feed has seen: {seen}/{counted} ({seen / counted:.0%}); "
-              f"{counted - seen} added by hand only (excludes {legacy} legacy imports)")
+        print(
+            f"jobs a feed has seen: {seen}/{counted} ({seen / counted:.0%}); "
+            f"{counted - seen} added by hand only (excludes {legacy} legacy imports)"
+        )
     covered, checked = checked_coverage(conn)
     if checked:
-        print(f"checked URLs (first check each): {checked}, feed already had {covered} ({covered / checked:.0%})")
+        print(
+            f"checked URLs (first check each): {checked}, feed already had {covered} ({covered / checked:.0%})"
+        )
         for kind, n in reach_breakdown(conn, load_feeds()).items():
             print(f"  {kind:<22}{n}")
-    pending = conn.execute("SELECT count(*) FROM proposed_skill WHERE status='pending'").fetchone()[0]
+    pending = conn.execute("SELECT count(*) FROM proposed_skill WHERE status='pending'").fetchone()[
+        0
+    ]
     print(f"proposed skills pending review: {pending}")
 
 
 def cmd_batches(args):
     from app.pipeline import open_batch_lines
+
     for line in open_batch_lines(open_db()):
         print(line)
 
 
 def cmd_miss_reasons(args):
     from app import misses
-    for line in misses.report_lines(misses.records(open_db(), args.since, args.until), args.since, args.until):
+
+    for line in misses.report_lines(
+        misses.records(open_db(), args.since, args.until), args.since, args.until
+    ):
         print(line)
 
 
@@ -436,15 +549,18 @@ def cmd_discover_boards(args):
 
     from app import discover
     from app.sources import brave
+
     if args.reject and not args.reason:
         sys.exit("--reject needs --reason")
-    if args.add or args.reject:   # approval only: no search
+    if args.add or args.reject:  # approval only: no search
         try:
             for b in args.add:
                 added = discover.add_board(discover.parse_board(b))
                 print(f"{b}: {'added to' if added else 'already in'} config/feeds.json")
             for b in args.reject:
-                done = discover.reject_board(discover.parse_board(b), args.reason, date.today().isoformat())
+                done = discover.reject_board(
+                    discover.parse_board(b), args.reason, date.today().isoformat()
+                )
                 print(f"{b}: {'added to' if done else 'already in'} config/boards_rejected.json")
         except ValueError as e:
             sys.exit(str(e))
@@ -454,17 +570,25 @@ def cmd_discover_boards(args):
     except brave.MissingKey as e:
         sys.exit(str(e))
     config = json.loads(discover.CONFIG_PATH.read_text())
-    r = discover.run(config, json.loads(FEEDS_PATH.read_text()), json.loads(discover.REJECTED_PATH.read_text()),
-                     lambda q: brave.fetch(q, key, config.get("count", 20)), city=args.launch)
+    r = discover.run(
+        config,
+        json.loads(FEEDS_PATH.read_text()),
+        json.loads(discover.REJECTED_PATH.read_text()),
+        lambda q: brave.fetch(q, key, config.get("count", 20)),
+        city=args.launch,
+    )
     for line in discover.report_lines(r):
         print(line)
     if not args.launch:
         return
     from app.geo import ACTIVE_CITIES
+
     if args.launch not in ACTIVE_CITIES:
         sys.exit(f"{args.launch!r} is not collected; add it to geo.ACTIVE_CITIES first")
     if args.launch not in geo.REGION_OF:
-        sys.exit(f"{args.launch!r} has no region, so neither daily poll covers it; add it to geo.REGION_OF first")
+        sys.exit(
+            f"{args.launch!r} has no region, so neither daily poll covers it; add it to geo.REGION_OF first"
+        )
     decisions = discover.launch_decisions(r.candidates)
     cost, daily, breach = discover.launch_caps(decisions)
     applied = not breach and not args.dry_run
@@ -478,8 +602,10 @@ def cmd_discover_boards(args):
     if breach:
         sys.exit(2)
     from app.geo import CITIES
-    if args.launch in CITIES:   # the stored jobs whose posting already named it (HIR-331)
+
+    if args.launch in CITIES:  # the stored jobs whose posting already named it (HIR-331)
         from app.backfill_places import backfill, report_lines
+
         print()
         for line in report_lines(backfill(open_db(), city=args.launch, apply=applied), args.launch):
             print(line)
@@ -487,6 +613,7 @@ def cmd_discover_boards(args):
 
 def cmd_backfill_places(args):
     from app.backfill_places import backfill, report_lines
+
     try:
         b = backfill(open_db(), city=args.city, apply=not args.dry_run)
     except ValueError as e:
@@ -500,24 +627,40 @@ def cmd_markup_postings(args):
     (HIR-420). Reads only. The job page shows them as text already; the model read the
     markup, which is what the list is for."""
     from app.html_text import looks_like_markup
+
     conn = open_db()
-    ids = [r["id"] for r in conn.execute("SELECT id, description_text FROM job ORDER BY id")
-           if looks_like_markup(r["description_text"] or "")]
+    ids = [
+        r["id"]
+        for r in conn.execute("SELECT id, description_text FROM job ORDER BY id")
+        if looks_like_markup(r["description_text"] or "")
+    ]
     print(f"stored postings whose text is markup: {len(ids)}")
     by_source: dict[str, list[int]] = {}
     for job_id in ids:
-        first = conn.execute("SELECT source, url FROM job_source WHERE job_id = ? ORDER BY first_seen, id"
-                             " LIMIT 1", (job_id,)).fetchone()
-        name = "(no source)" if first is None else " ".join(
-            x for x in (first["source"], urllib.parse.urlsplit(first["url"] or "").hostname) if x)
+        first = conn.execute(
+            "SELECT source, url FROM job_source WHERE job_id = ? ORDER BY first_seen, id LIMIT 1",
+            (job_id,),
+        ).fetchone()
+        name = (
+            "(no source)"
+            if first is None
+            else " ".join(
+                x
+                for x in (first["source"], urllib.parse.urlsplit(first["url"] or "").hostname)
+                if x
+            )
+        )
         by_source.setdefault(name, []).append(job_id)
     for name, jobs in sorted(by_source.items(), key=lambda kv: -len(kv[1])):
-        print(f"  {name:<44}{len(jobs):>5}   job ids: {', '.join(map(str, jobs[:10]))}{' ...' if len(jobs) > 10 else ''}")
+        print(
+            f"  {name:<44}{len(jobs):>5}   job ids: {', '.join(map(str, jobs[:10]))}{' ...' if len(jobs) > 10 else ''}"
+        )
 
 
 def cmd_merge_duplicates(args):
     from app.ingest import now_iso
     from app.repair import merge_open_duplicates
+
     conn = open_db()
     lines = merge_open_duplicates(conn, now_iso())
     for l in lines:
@@ -527,11 +670,14 @@ def cmd_merge_duplicates(args):
         print(f"\napplied: {len(lines)} duplicate job(s) merged into the job they copy")
     else:
         conn.rollback()
-        print(f"\ndry run — {len(lines)} duplicate job(s) found, nothing written; re-run with --apply")
+        print(
+            f"\ndry run — {len(lines)} duplicate job(s) found, nothing written; re-run with --apply"
+        )
 
 
 def cmd_repair_titles(args):
     from app.repair import repair_titles
+
     conn = open_db()
     lines = repair_titles(conn)
     for l in lines:
@@ -541,11 +687,14 @@ def cmd_repair_titles(args):
         print(f"\napplied: {len(lines)} title(s) tidied")
     else:
         conn.rollback()
-        print(f"\ndry run — {len(lines)} title(s) would change, nothing written; re-run with --apply")
+        print(
+            f"\ndry run — {len(lines)} title(s) would change, nothing written; re-run with --apply"
+        )
 
 
 def cmd_repair_companies(args):
     from app.repair import repair_companies
+
     conn = open_db()
     lines = repair_companies(conn)
     if not lines:
@@ -581,9 +730,12 @@ def cmd_reread_cost(args):
 
     from app.reread_cost import report_lines, reread_cost
     from app.taxonomy import Taxonomy
+
     if not DB_PATH.exists():
-        sys.exit(f"reread-cost: no database at {DB_PATH}. Nothing was created; point "
-                 "HIRING_RADAR_DB at the database to estimate for.")
+        sys.exit(
+            f"reread-cost: no database at {DB_PATH}. Nothing was created; point "
+            "HIRING_RADAR_DB at the database to estimate for."
+        )
     conn = db.connect_readonly(DB_PATH)
     try:
         # This checkout's own skill list: on a branch that only adds skills, the figure
@@ -592,10 +744,12 @@ def cmd_reread_cost(args):
     except sqlite3.OperationalError as e:
         if "no such table" not in str(e) and "no such column" not in str(e):
             raise
-        sys.exit(f"reread-cost: the database at {DB_PATH} is older than this code and lacks "
-                 f"something the estimate reads ({e}). Nothing was changed: reread-cost never "
-                 "updates a database. Bring it up to date with `python -m app migrate` from "
-                 "main, then ask again.")
+        sys.exit(
+            f"reread-cost: the database at {DB_PATH} is older than this code and lacks "
+            f"something the estimate reads ({e}). Nothing was changed: reread-cost never "
+            "updates a database. Bring it up to date with `python -m app migrate` from "
+            "main, then ask again."
+        )
     finally:
         conn.close()
     for line in report_lines(cost):
@@ -606,8 +760,11 @@ def cmd_caretaker_apply_fixes(args):
     """Make the fixes a caretaker ticket carries, in config/feeds.json (HIR-261). Run in
     the pull request that carries the ticket out, never on the server. All or nothing."""
     from app import caretaker
+
     if not args.file:
-        sys.exit("caretaker apply-fixes: name the file holding the ticket's text, or - for standard input")
+        sys.exit(
+            "caretaker apply-fixes: name the file holding the ticket's text, or - for standard input"
+        )
     text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text()
     try:
         fixes = caretaker.fixes_from_text(text)
@@ -617,7 +774,9 @@ def cmd_caretaker_apply_fixes(args):
         sys.exit(f"caretaker apply-fixes: refused, nothing was written: {e}")
     for f in fixes:
         print(f"{f.action:>16}  {f.subject}: {f.detail}")
-    print(f"{len(fixes)} fix{'es' if len(fixes) != 1 else ''} written to {FEEDS_PATH.name}; commit that one file")
+    print(
+        f"{len(fixes)} fix{'es' if len(fixes) != 1 else ''} written to {FEEDS_PATH.name}; commit that one file"
+    )
 
 
 def cmd_caretaker(args):
@@ -632,6 +791,7 @@ def cmd_caretaker(args):
     from app import caretaker_run
     from app.discover import REJECTED_PATH, rejected_boards
     from app.sources import brave
+
     conn = open_db()
     today = datetime.now(timezone.utc).date().isoformat()
     day = args.day or today
@@ -640,42 +800,77 @@ def cmd_caretaker(args):
     # for today: looking back at an earlier day, or a look that posts nothing, re-runs nothing.
     rerun = None
     if day == today and not args.no_post:
-        rerun = lambda: subprocess.run([sys.executable, "-m", "app", "poll", "--region", "europe"],  # noqa: E731
-                                       check=False)
+        rerun = lambda: subprocess.run(
+            [sys.executable, "-m", "app", "poll", "--region", "europe"],  # noqa: E731
+            check=False,
+        )
     try:
         key = brave.api_key()
         search = lambda q: brave.fetch(q, key)  # noqa: E731
     except brave.MissingKey:
         search = None
-    rejected = rejected_boards(json.loads(REJECTED_PATH.read_text())) if REJECTED_PATH.exists() else set()
-    found = caretaker_run.morning(conn, day, json.loads(FEEDS_PATH.read_text()), rejected, search,
-                                  backup_stamp=caretaker_run.BACKUP_STAMP)
+    rejected = (
+        rejected_boards(json.loads(REJECTED_PATH.read_text())) if REJECTED_PATH.exists() else set()
+    )
+    found = caretaker_run.morning(
+        conn,
+        day,
+        json.loads(FEEDS_PATH.read_text()),
+        rejected,
+        search,
+        backup_stamp=caretaker_run.BACKUP_STAMP,
+    )
     for f in found:
         print(f"{f.action:>16}  {f.subject}: {f.detail}")
     if not found:
         print("every source worked")
-    print_held(conn)   # not a finding: these are unread because their place or track says so (HIR-396)
+    print_held(
+        conn
+    )  # not a finding: these are unread because their place or track says so (HIR-396)
     linear_key = os.environ.get("LINEAR_API_KEY", "").strip()
-    post = None if (args.no_post or not linear_key) else caretaker_run.linear_poster(
-        linear_key, os.environ.get("LINEAR_TEAM_ID", caretaker_run.LINEAR_TEAM_ID))
+    post = (
+        None
+        if (args.no_post or not linear_key)
+        else caretaker_run.linear_poster(
+            linear_key, os.environ.get("LINEAR_TEAM_ID", caretaker_run.LINEAR_TEAM_ID)
+        )
+    )
     from functools import partial
     from app import lead_log_week, merged_work, site_watch_week
+
     team = os.environ.get("LINEAR_TEAM_ID", caretaker_run.LINEAR_TEAM_ID)
     # The lead agent's week (HIR-274), read with the same key, after the pull requests.
     lead = lambda start, end, waiting: lead_log_week.week_text(  # noqa: E731
-        start, end, waiting, linear_key, team, caretaker_run.post_json)
-    history = None if post is None else caretaker_run.linear_history(
-        linear_key, os.environ.get("LINEAR_HIT_RATE_DOC", caretaker_run.HIT_RATE_DOC_ID))
+        start, end, waiting, linear_key, team, caretaker_run.post_json
+    )
+    history = (
+        None
+        if post is None
+        else caretaker_run.linear_history(
+            linear_key, os.environ.get("LINEAR_HIT_RATE_DOC", caretaker_run.HIT_RATE_DOC_ID)
+        )
+    )
     caretaker_run.report(
-        conn, day, post, changes=partial(merged_work.week_text, lead=lead), rerun=rerun, history=history,
-        site_watch=lambda start, end: site_watch_week.week_text(start, end, linear_key, team, caretaker_run.post_json))
+        conn,
+        day,
+        post,
+        changes=partial(merged_work.week_text, lead=lead),
+        rerun=rerun,
+        history=history,
+        site_watch=lambda start, end: site_watch_week.week_text(
+            start, end, linear_key, team, caretaker_run.post_json
+        ),
+    )
 
 
 def cmd_flags(args):
     from app import flags
+
     conn = open_db()
     if args.fixed:
-        print(f"closed {flags.mark_fixed(conn, args.fixed, now_iso())} of {len(args.fixed)} flags as fixed")
+        print(
+            f"closed {flags.mark_fixed(conn, args.fixed, now_iso())} of {len(args.fixed)} flags as fixed"
+        )
         return
     print("\n".join(flags.report_lines(flags.open_flags(conn))))
 
@@ -687,132 +882,271 @@ def cmd_migrate(args):
 
 def cmd_serve(args):
     import uvicorn
+
     open_db().close()  # apply migrations before the first request
     print(f"hiring-radar on http://{args.host}:{args.port}  (db: {DB_PATH})")
     uvicorn.run("app.api:factory", factory=True, host=args.host, port=args.port, reload=args.reload)
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m app", description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        prog="python -m app",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("poll"); p.add_argument("--no-extract", action="store_true")
-    p.add_argument("--only", action="append", default=[], metavar="LABEL",
-                   help="poll just this feed, by its log label (e.g. ashby:jupus); repeatable")
-    p.add_argument("--region", choices=geo.REGIONS, default=None,
-                   help="poll only this region's feeds (the VM's two daily runs); default all feeds")
-    p.add_argument("--launch", metavar="CITY", default=None,
-                   help="a city launch's first collection: read only the new jobs placed in CITY, "
-                        "priced first and stopped above the launch cap; older jobs are left unread")
+    p = sub.add_parser("poll")
+    p.add_argument("--no-extract", action="store_true")
+    p.add_argument(
+        "--only",
+        action="append",
+        default=[],
+        metavar="LABEL",
+        help="poll just this feed, by its log label (e.g. ashby:jupus); repeatable",
+    )
+    p.add_argument(
+        "--region",
+        choices=geo.REGIONS,
+        default=None,
+        help="poll only this region's feeds (the VM's two daily runs); default all feeds",
+    )
+    p.add_argument(
+        "--launch",
+        metavar="CITY",
+        default=None,
+        help="a city launch's first collection: read only the new jobs placed in CITY, "
+        "priced first and stopped above the launch cap; older jobs are left unread",
+    )
     p.set_defaults(fn=cmd_poll)
-    p = sub.add_parser("extract"); p.add_argument("--limit", type=int); p.set_defaults(fn=cmd_extract)
-    p = sub.add_parser("read-facts", help="read the summary and facts of open jobs that have none yet")
+    p = sub.add_parser("extract")
+    p.add_argument("--limit", type=int)
+    p.set_defaults(fn=cmd_extract)
+    p = sub.add_parser(
+        "read-facts", help="read the summary and facts of open jobs that have none yet"
+    )
     p.add_argument("--limit", type=int, default=None, help="read at most this many jobs")
     p.add_argument("--direct", action="store_true", help="one call per job instead of one batch")
-    p.add_argument("--dry-run", action="store_true", help="print the job count and the cost, read nothing")
+    p.add_argument(
+        "--dry-run", action="store_true", help="print the job count and the cost, read nothing"
+    )
     p.set_defaults(fn=cmd_read_facts)
-    p = sub.add_parser("read-pending", help="read every waiting job of a place or career track in one batch")
-    p.add_argument("--city", default=None, help="a collected place, e.g. \"New York\"")
+    p = sub.add_parser(
+        "read-pending", help="read every waiting job of a place or career track in one batch"
+    )
+    p.add_argument("--city", default=None, help='a collected place, e.g. "New York"')
     p.add_argument("--family", default=None, help="a career track, e.g. ai-engineer")
-    p.add_argument("--cap", type=float, default=None, metavar="EUR",
-                   help="the most this read may cost; above it nothing is read. Required unless --dry-run")
-    p.add_argument("--dry-run", action="store_true", help="print the job count and the cost, read nothing")
+    p.add_argument(
+        "--cap",
+        type=float,
+        default=None,
+        metavar="EUR",
+        help="the most this read may cost; above it nothing is read. Required unless --dry-run",
+    )
+    p.add_argument(
+        "--dry-run", action="store_true", help="print the job count and the cost, read nothing"
+    )
     p.set_defaults(fn=cmd_read_pending)
-    p = sub.add_parser("sample", help="draw unread postings to build a skill list from; no model call")
+    p = sub.add_parser(
+        "sample", help="draw unread postings to build a skill list from; no model call"
+    )
     p.add_argument("--family", default=None, help="a career track")
     p.add_argument("--city", default=None, help="a collected place")
     p.add_argument("--n", type=int, default=50, help="how many postings (default 50)")
     p.add_argument("--seed", type=int, default=0, help="same seed, same sample (default 0)")
-    p.add_argument("--out", default=None, metavar="FILE", help="write the JSON here instead of printing it")
+    p.add_argument(
+        "--out", default=None, metavar="FILE", help="write the JSON here instead of printing it"
+    )
     p.set_defaults(fn=cmd_sample)
     p = sub.add_parser("add-text")
-    p.add_argument("--company", required=True); p.add_argument("--title", required=True)
-    p.add_argument("--location", default=None); p.add_argument("--url", default=None)
-    p.add_argument("--found-via", default="linkedin", choices=["linkedin", "indeed", "company_site", "referral", "other"])
-    p.add_argument("--no-extract", action="store_true"); p.set_defaults(fn=cmd_add_text)
+    p.add_argument("--company", required=True)
+    p.add_argument("--title", required=True)
+    p.add_argument("--location", default=None)
+    p.add_argument("--url", default=None)
+    p.add_argument(
+        "--found-via",
+        default="linkedin",
+        choices=["linkedin", "indeed", "company_site", "referral", "other"],
+    )
+    p.add_argument("--no-extract", action="store_true")
+    p.set_defaults(fn=cmd_add_text)
     p = sub.add_parser("add-screenshot")
     p.add_argument("path")
-    p.add_argument("--company", required=True); p.add_argument("--title", required=True)
-    p.add_argument("--location", default=None); p.add_argument("--url", default=None)
-    p.add_argument("--found-via", default="linkedin", choices=["linkedin", "indeed", "company_site", "referral", "other"])
-    p.add_argument("--no-extract", action="store_true"); p.set_defaults(fn=cmd_add_screenshot)
+    p.add_argument("--company", required=True)
+    p.add_argument("--title", required=True)
+    p.add_argument("--location", default=None)
+    p.add_argument("--url", default=None)
+    p.add_argument(
+        "--found-via",
+        default="linkedin",
+        choices=["linkedin", "indeed", "company_site", "referral", "other"],
+    )
+    p.add_argument("--no-extract", action="store_true")
+    p.set_defaults(fn=cmd_add_screenshot)
     p = sub.add_parser("check")
     p.add_argument("url", nargs="*")
     p.add_argument("--file", default=None, help="more URLs, one per line; - reads stdin")
-    p.add_argument("--company", default=None); p.add_argument("--title", default=None)
+    p.add_argument("--company", default=None)
+    p.add_argument("--title", default=None)
     p.add_argument("--location", default=None)
-    p.add_argument("--city", default="Berlin", choices=geo.ACTIVE_CITIES,
-                   help="the city these links were collected for: recorded for a link whose page "
-                        "gives no location (default: Berlin). Unlike --location it describes the "
-                        "whole batch and never changes the verdict")
-    p.add_argument("--add", action="store_true", help="ingest the posting if not already stored (and extract)")
-    p.add_argument("--found-via", default="company_site", choices=["linkedin", "indeed", "company_site", "referral", "other"])
-    p.add_argument("--source", default="manual", choices=["manual", "inbox"],
-                   help="who checked these links: manual (by hand, the default) or inbox (an agent "
-                        "reading job-alert emails); the weekly hit rate is split by it")
-    p.add_argument("--no-extract", action="store_true"); p.set_defaults(fn=cmd_check)
-    sub.add_parser("receive-checks", help="store check records sent from another machine (stdin, JSON)"
-                   ).set_defaults(fn=cmd_receive_checks)
+    p.add_argument(
+        "--city",
+        default="Berlin",
+        choices=geo.ACTIVE_CITIES,
+        help="the city these links were collected for: recorded for a link whose page "
+        "gives no location (default: Berlin). Unlike --location it describes the "
+        "whole batch and never changes the verdict",
+    )
+    p.add_argument(
+        "--add", action="store_true", help="ingest the posting if not already stored (and extract)"
+    )
+    p.add_argument(
+        "--found-via",
+        default="company_site",
+        choices=["linkedin", "indeed", "company_site", "referral", "other"],
+    )
+    p.add_argument(
+        "--source",
+        default="manual",
+        choices=["manual", "inbox"],
+        help="who checked these links: manual (by hand, the default) or inbox (an agent "
+        "reading job-alert emails); the weekly hit rate is split by it",
+    )
+    p.add_argument("--no-extract", action="store_true")
+    p.set_defaults(fn=cmd_check)
+    sub.add_parser(
+        "receive-checks", help="store check records sent from another machine (stdin, JSON)"
+    ).set_defaults(fn=cmd_receive_checks)
     p = sub.add_parser("record-inbox", help="save the inbox scan's jobs as checks (JSON list)")
     p.add_argument("--file", required=True, help="the scan's records, a JSON list; - reads stdin")
     p.set_defaults(fn=cmd_record_inbox)
     sub.add_parser("stats").set_defaults(fn=cmd_stats)
-    sub.add_parser("batches", help="bulk readings submitted but not yet collected (HIR-577)"
-                   ).set_defaults(fn=cmd_batches)
-    p = sub.add_parser("miss-reasons", help="why checked jobs were missed: count per reason, city, careers system")
-    p.add_argument("--since", default=None, metavar="YYYY-MM-DD", help="first day counted (default: the first check)")
-    p.add_argument("--until", default=None, metavar="YYYY-MM-DD", help="last day counted (default: today)")
+    sub.add_parser(
+        "batches", help="bulk readings submitted but not yet collected (HIR-577)"
+    ).set_defaults(fn=cmd_batches)
+    p = sub.add_parser(
+        "miss-reasons", help="why checked jobs were missed: count per reason, city, careers system"
+    )
+    p.add_argument(
+        "--since",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="first day counted (default: the first check)",
+    )
+    p.add_argument(
+        "--until", default=None, metavar="YYYY-MM-DD", help="last day counted (default: today)"
+    )
     p.set_defaults(fn=cmd_miss_reasons)
-    p = sub.add_parser("discover-boards", help="find company job boards we don't poll yet (Brave search)")
+    p = sub.add_parser(
+        "discover-boards", help="find company job boards we don't poll yet (Brave search)"
+    )
     p.add_argument("--add", action="append", default=[], metavar="SOURCE:TOKEN")
     p.add_argument("--reject", action="append", default=[], metavar="SOURCE:TOKEN")
     p.add_argument("--reason", default=None)
-    p.add_argument("--launch", metavar="CITY", default=None,
-                   help="judge boards for this one city and add what the written policy allows "
-                        "(5+ roles there, employers only), then report; stops on a spending cap")
-    p.add_argument("--dry-run", action="store_true", help="with --launch: decide and report, write nothing")
+    p.add_argument(
+        "--launch",
+        metavar="CITY",
+        default=None,
+        help="judge boards for this one city and add what the written policy allows "
+        "(5+ roles there, employers only), then report; stops on a spending cap",
+    )
+    p.add_argument(
+        "--dry-run", action="store_true", help="with --launch: decide and report, write nothing"
+    )
     p.set_defaults(fn=cmd_discover_boards)
-    p = sub.add_parser("backfill-places",
-                       help="credit stored jobs, open and closed, with every tracked city their location names")
+    p = sub.add_parser(
+        "backfill-places",
+        help="credit stored jobs, open and closed, with every tracked city their location names",
+    )
     p.add_argument("--city", default=None, help="only this tracked city (default: all of them)")
     p.add_argument("--dry-run", action="store_true", help="count and show, write nothing")
     p.set_defaults(fn=cmd_backfill_places)
-    sub.add_parser("markup-postings", help="count stored postings whose text is web-page markup, by source; reads only"
-                   ).set_defaults(fn=cmd_markup_postings)
-    p = sub.add_parser("merge-duplicates", help="fold open jobs that copy an older open job into it")
-    p.add_argument("--apply", action="store_true", help="write the merges; without it, a dry run that changes nothing")
+    sub.add_parser(
+        "markup-postings",
+        help="count stored postings whose text is web-page markup, by source; reads only",
+    ).set_defaults(fn=cmd_markup_postings)
+    p = sub.add_parser(
+        "merge-duplicates", help="fold open jobs that copy an older open job into it"
+    )
+    p.add_argument(
+        "--apply",
+        action="store_true",
+        help="write the merges; without it, a dry run that changes nothing",
+    )
     p.set_defaults(fn=cmd_merge_duplicates)
-    p = sub.add_parser("repair-titles", help="tidy stored titles the way new ones are tidied (dry run unless --apply)")
-    p.add_argument("--apply", action="store_true", help="write the titles; without it, a dry run that changes nothing")
+    p = sub.add_parser(
+        "repair-titles",
+        help="tidy stored titles the way new ones are tidied (dry run unless --apply)",
+    )
+    p.add_argument(
+        "--apply",
+        action="store_true",
+        help="write the titles; without it, a dry run that changes nothing",
+    )
     p.set_defaults(fn=cmd_repair_titles)
 
-    p = sub.add_parser("repair-companies", help="fill blank companies off each job's stored link, merge duplicates")
-    p.add_argument("--apply", action="store_true", help="write the repairs; without it, a dry run that changes nothing")
+    p = sub.add_parser(
+        "repair-companies", help="fill blank companies off each job's stored link, merge duplicates"
+    )
+    p.add_argument(
+        "--apply",
+        action="store_true",
+        help="write the repairs; without it, a dry run that changes nothing",
+    )
     p.set_defaults(fn=cmd_repair_companies)
-    sub.add_parser("reread-cost",
-                   help="what merging an extractor or skill-list change would spend on re-reading"
-                   ).set_defaults(fn=cmd_reread_cost)
-    p = sub.add_parser("caretaker", help="morning check of every job source; files its fixes as a ticket, "
-                                         "re-runs a failed collection once (HIR-257, HIR-261). "
-                                         "`caretaker apply-fixes FILE` makes a filed ticket's fixes in feeds.json")
-    p.add_argument("action", nargs="?", choices=["apply-fixes"], default=None,
-                   help="apply-fixes: make the fixes in a caretaker ticket's text; without it, the morning check")
-    p.add_argument("file", nargs="?", default=None, help="for apply-fixes: the file holding the ticket's text, or -")
-    p.add_argument("--day", default=None, help="judge this day's poll (YYYY-MM-DD, UTC); default today")
-    p.add_argument("--no-post", action="store_true",
-                   help="print the summaries, post nothing to Linear and re-run nothing")
+    sub.add_parser(
+        "reread-cost",
+        help="what merging an extractor or skill-list change would spend on re-reading",
+    ).set_defaults(fn=cmd_reread_cost)
+    p = sub.add_parser(
+        "caretaker",
+        help="morning check of every job source; files its fixes as a ticket, "
+        "re-runs a failed collection once (HIR-257, HIR-261). "
+        "`caretaker apply-fixes FILE` makes a filed ticket's fixes in feeds.json",
+    )
+    p.add_argument(
+        "action",
+        nargs="?",
+        choices=["apply-fixes"],
+        default=None,
+        help="apply-fixes: make the fixes in a caretaker ticket's text; without it, the morning check",
+    )
+    p.add_argument(
+        "file",
+        nargs="?",
+        default=None,
+        help="for apply-fixes: the file holding the ticket's text, or -",
+    )
+    p.add_argument(
+        "--day", default=None, help="judge this day's poll (YYYY-MM-DD, UTC); default today"
+    )
+    p.add_argument(
+        "--no-post",
+        action="store_true",
+        help="print the summaries, post nothing to Linear and re-run nothing",
+    )
     p.set_defaults(fn=cmd_caretaker)
-    p = sub.add_parser("flags", help="why each job flagged \"doesn't belong here\" showed, grouped by cause")
-    p.add_argument("--fixed", nargs="+", type=int, metavar="ID", default=[],
-                   help="close these flags: their cause is fixed (removes the mark from the job)")
+    p = sub.add_parser(
+        "flags", help='why each job flagged "doesn\'t belong here" showed, grouped by cause'
+    )
+    p.add_argument(
+        "--fixed",
+        nargs="+",
+        type=int,
+        metavar="ID",
+        default=[],
+        help="close these flags: their cause is fixed (removes the mark from the job)",
+    )
     p.set_defaults(fn=cmd_flags)
     sub.add_parser("migrate").set_defaults(fn=cmd_migrate)
-    sub.add_parser("import-labels",
-                   help="load each labeller's own answer from evals/labeling/<run>/raw into the database"
-                   ).set_defaults(fn=cmd_import_labels)
+    sub.add_parser(
+        "import-labels",
+        help="load each labeller's own answer from evals/labeling/<run>/raw into the database",
+    ).set_defaults(fn=cmd_import_labels)
     p = sub.add_parser("serve", help="run the dashboard API (and web/dist if built)")
-    p.add_argument("--host", default="127.0.0.1"); p.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))
-    p.add_argument("--reload", action="store_true"); p.set_defaults(fn=cmd_serve)
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))
+    p.add_argument("--reload", action="store_true")
+    p.set_defaults(fn=cmd_serve)
     args = ap.parse_args(argv)
     args.fn(args)
 

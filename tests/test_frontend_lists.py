@@ -43,8 +43,9 @@ def _source(name: str) -> str:
 
 
 def _body(src: str, name: str, open_: str, close: str) -> str:
-    m = re.search(rf"const {re.escape(name)}\s*=\s*{re.escape(open_)}(.*?){re.escape(close)}\s*;",
-                  src, re.S)
+    m = re.search(
+        rf"const {re.escape(name)}\s*=\s*{re.escape(open_)}(.*?){re.escape(close)}\s*;", src, re.S
+    )
     assert m, f"no `const {name} = {open_}...{close};` declaration found — was it renamed?"
     return m.group(1)
 
@@ -61,8 +62,10 @@ def js_keys(file: str, name: str) -> tuple[str, ...]:
     """The keys of a flat JS object literal, in source order. Quoted or bare."""
     body = _body(_source(file), name, "{", "}")
     assert "{" not in body, f"{name} in {file} is nested; this reader only handles flat objects"
-    keys = tuple(a or b or c for a, b, c in
-                 re.findall(r"""(?:"([^"]+)"|'([^']+)'|([A-Za-z_$][\w$]*))\s*:""", body))
+    keys = tuple(
+        a or b or c
+        for a, b, c in re.findall(r"""(?:"([^"]+)"|'([^']+)'|([A-Za-z_$][\w$]*))\s*:""", body)
+    )
     assert keys, f"{name} in {file} parsed as no keys; it is no longer a flat object literal"
     return keys
 
@@ -71,10 +74,13 @@ def js_names(file: str, name: str) -> tuple[str, ...]:
     """The `name` of every entry in a JS array of object literals, in source order."""
     body = _body(_source(file), name, "[", "]")
     names = tuple(re.findall(r'\bname:\s*"([^"]*)"', body))
-    assert names, f"{name} in {file} parsed as no names; it is no longer an array of {{ name: \"...\" }}"
+    assert names, (
+        f'{name} in {file} parsed as no names; it is no longer an array of {{ name: "..." }}'
+    )
     assert len(names) == body.count("{"), (
         f"{name} in {file} has {body.count('{')} entries but {len(names)} literal names; "
-        f"every entry needs a `name: \"...\"` this reader can see")
+        f'every entry needs a `name: "..."` this reader can see'
+    )
     return names
 
 
@@ -92,8 +98,9 @@ CHOICE_LISTS = [
 ]
 
 
-@pytest.mark.parametrize("name, file, read, server", CHOICE_LISTS,
-                         ids=[f"{f}:{n}" for n, f, _, _ in CHOICE_LISTS])
+@pytest.mark.parametrize(
+    "name, file, read, server", CHOICE_LISTS, ids=[f"{f}:{n}" for n, f, _, _ in CHOICE_LISTS]
+)
 def test_dashboard_offers_exactly_the_choices_the_server_accepts(name, file, read, server):
     """Add a family or a filter choice on the server and this fails until the dashboard
     offers it; drop one and it fails until the dashboard stops sending it."""
@@ -103,10 +110,12 @@ def test_dashboard_offers_exactly_the_choices_the_server_accepts(name, file, rea
     extra = sorted(dashboard - expected)
     assert not missing, (
         f"the server accepts {missing} but web/src/{file}'s {name} does not offer them — "
-        f"add each one there, with the wording a person should read")
+        f"add each one there, with the wording a person should read"
+    )
     assert not extra, (
         f"web/src/{file}'s {name} offers {extra} but the server rejects them with 422 — "
-        f"remove them there, or add them to the server's list")
+        f"remove them there, or add them to the server's list"
+    )
 
 
 def test_the_three_attribute_filters_share_one_set_of_keys():
@@ -128,6 +137,7 @@ def test_the_readers_notice_a_declaration_that_is_gone():
 
 # --- places: the collector, the dashboard and the board search (HIR-312) -----------------
 
+
 def check_places(dashboard, collected) -> None:
     """The dashboard offers exactly the places the collector has switched on and live."""
     missing = sorted(set(collected) - set(dashboard))
@@ -135,25 +145,30 @@ def check_places(dashboard, collected) -> None:
     assert not missing, (
         f"the collector has {missing} switched on and live (app/scope.py PLACE_STATE) but "
         f"web/src/format.js's PLACES does not list them, so their jobs are collected and "
-        f"nobody can pick them — add each one to PLACES")
+        f"nobody can pick them — add each one to PLACES"
+    )
     assert not extra, (
         f"web/src/format.js's PLACES lists {extra} but the collector does not have them "
         f"switched on and live (app/scope.py PLACE_STATE), so the dashboard shows a place that "
         f"never fills — remove them from PLACES, or switch them on (an incubating place is "
-        f"collected but must not be listed until it is live)")
+        f"collected but must not be listed until it is live)"
+    )
 
 
 def check_search_phrases(collected, queries_) -> None:
     """Every switched-on city is named by at least one board-search phrase. EU-remote is
     exempt: it is not a city to search for."""
     unsearched = sorted(
-        city for city in collected
+        city
+        for city in collected
         if city != geo.REMOTE_EU
-        and not any(re.search(rf"\b{re.escape(city)}\b", q, re.I) for q in queries_))
+        and not any(re.search(rf"\b{re.escape(city)}\b", q, re.I) for q in queries_)
+    )
     assert not unsearched, (
         f"{unsearched} are switched on (app/geo.py ACTIVE_CITIES) but no phrase in "
         f"config/discover.json's queries names them, so the search for new job boards "
-        f"never looks there — add the phrases for each")
+        f"never looks there — add the phrases for each"
+    )
 
 
 def _search_phrases() -> list[str]:

@@ -23,8 +23,18 @@ def conn(tmp_path):
     c = db.connect(tmp_path / "t.db")
     db.migrate(c)
     for i in range(3):
-        ingest_one(conn=c, p=Posting("arbeitnow", f"a{i}", "", f"Co{i}", "AI Engineer",
-                                     "Berlin", f"Python and RAG job {i}"))
+        ingest_one(
+            conn=c,
+            p=Posting(
+                "arbeitnow",
+                f"a{i}",
+                "",
+                f"Co{i}",
+                "AI Engineer",
+                "Berlin",
+                f"Python and RAG job {i}",
+            ),
+        )
     return c
 
 
@@ -34,7 +44,8 @@ def log_readings(conn, n, usage):
         conn.execute(
             "INSERT INTO extraction_log (job_id, extractor_version, taxonomy_version, model,"
             " raw_output, usage, input_sha256) VALUES (1, 'x2-old', 2, ?, '{}', ?, 'sha')",
-            (MODEL, json.dumps(usage)))
+            (MODEL, json.dumps(usage)),
+        )
     conn.commit()
 
 
@@ -46,6 +57,7 @@ def close_job(conn, job_id):
 
 
 # --- the price of one reading ---------------------------------------------------------
+
 
 def test_a_reading_is_priced_per_kind_of_token():
     """1M of each kind on Sonnet 5.5: $2 in + $10 out + $0.10 cached + $2.50 written = $14.60."""
@@ -71,8 +83,15 @@ def test_every_priced_model_matches_the_published_price_list():
     assert reread_cost.MODEL_PRICES_USD_PER_MTOK == PUBLISHED_PRICES
 
 
-@pytest.mark.parametrize("model, share", [("claude-sonnet-5-5", 20), ("claude-opus-5-5", 20),
-                                          ("claude-sonnet-5", 10), ("claude-haiku-5-5", 10)])
+@pytest.mark.parametrize(
+    "model, share",
+    [
+        ("claude-sonnet-5-5", 20),
+        ("claude-opus-5-5", 20),
+        ("claude-sonnet-5", 10),
+        ("claude-haiku-5-5", 10),
+    ],
+)
 def test_the_cached_read_discount_is_set_per_model(model, share):
     fresh = reread_cost.price_eur(reread_cost.Tokens(input=1e6), model)
     cached = reread_cost.price_eur(reread_cost.Tokens(cache_read=1e6), model)
@@ -82,14 +101,16 @@ def test_the_cached_read_discount_is_set_per_model(model, share):
 def test_the_same_reading_costs_more_on_a_bigger_model():
     """The tokens are measured, the price is the model's: a switch reprices the same shape."""
     tokens = reread_cost.Tokens(input=1e6, output=1e6)
-    assert (reread_cost.price_eur(tokens, "claude-opus-5-5")
-            == pytest.approx(2 * reread_cost.price_eur(tokens, MODEL)))
+    assert reread_cost.price_eur(tokens, "claude-opus-5-5") == pytest.approx(
+        2 * reread_cost.price_eur(tokens, MODEL)
+    )
 
 
 def test_an_unpriced_model_falls_back_to_the_default_rather_than_raising():
     tokens = reread_cost.Tokens(input=1e6)
-    assert (reread_cost.price_eur(tokens, "some-model-we-have-never-heard-of")
-            == pytest.approx(reread_cost.price_eur(tokens, reread_cost.DEFAULT_MODEL)))
+    assert reread_cost.price_eur(tokens, "some-model-we-have-never-heard-of") == pytest.approx(
+        reread_cost.price_eur(tokens, reread_cost.DEFAULT_MODEL)
+    )
 
 
 def test_batch_pricing_halves_every_rate():
@@ -103,9 +124,12 @@ def test_batch_pricing_halves_every_rate():
 
 # --- averaging the readings we paid for -----------------------------------------------
 
+
 def test_the_average_is_of_the_token_counts_the_provider_reported():
-    usages = [{"input_tokens": 100, "output_tokens": 10},
-              {"input_tokens": 300, "output_tokens": 30}]
+    usages = [
+        {"input_tokens": 100, "output_tokens": 10},
+        {"input_tokens": 300, "output_tokens": 30},
+    ]
     assert reread_cost.mean_tokens(usages) == reread_cost.Tokens(input=200, output=20)
 
 
@@ -128,16 +152,21 @@ def test_only_the_most_recent_readings_are_averaged(conn):
     log_readings(conn, 10, {"input_tokens": 1, "output_tokens": 1})
     log_readings(conn, reread_cost.READINGS_SAMPLED, {"input_tokens": 9000, "output_tokens": 900})
     assert reread_cost.mean_tokens(reread_cost.logged_usages(conn)) == reread_cost.Tokens(
-        input=9000, output=900)
+        input=9000, output=900
+    )
 
 
 # --- the whole figure -----------------------------------------------------------------
 
+
 def test_the_cost_is_the_queue_times_the_average_reading(conn):
     # 3 open jobs never read; every reading cost 1M in + 1M out = $12 at the standard rate,
     # halved to $6 = €5.58 since a re-read always runs as a batch now (HIR-222).
-    log_readings(conn, reread_cost.MIN_READINGS_TO_AVERAGE,
-                 {"input_tokens": 1_000_000, "output_tokens": 1_000_000})
+    log_readings(
+        conn,
+        reread_cost.MIN_READINGS_TO_AVERAGE,
+        {"input_tokens": 1_000_000, "output_tokens": 1_000_000},
+    )
     cost = reread_cost.reread_cost(conn, model=MODEL)
     assert cost.jobs == 3
     assert cost.measured
@@ -149,23 +178,30 @@ def test_the_cost_is_the_queue_times_the_average_reading(conn):
 def test_reread_cost_prices_at_the_batch_rate_not_the_standard_one(conn):
     """A re-read always submits as a batch (HIR-222), so the figure quoted for a merge
     must be half the standard rate, not the full price `price_eur` gives by default."""
-    log_readings(conn, reread_cost.MIN_READINGS_TO_AVERAGE,
-                 {"input_tokens": 1_000_000, "output_tokens": 1_000_000})
+    log_readings(
+        conn,
+        reread_cost.MIN_READINGS_TO_AVERAGE,
+        {"input_tokens": 1_000_000, "output_tokens": 1_000_000},
+    )
     cost = reread_cost.reread_cost(conn, model=MODEL)
     standard = reread_cost.price_eur(cost.tokens, MODEL)
     assert cost.eur_per_reading == pytest.approx(standard * reread_cost.BATCH_DISCOUNT)
 
 
 def test_too_few_readings_is_reported_as_an_estimate_not_smoothed_over(conn):
-    log_readings(conn, reread_cost.MIN_READINGS_TO_AVERAGE - 1,
-                 {"input_tokens": 1_000_000, "output_tokens": 1_000_000})
+    log_readings(
+        conn,
+        reread_cost.MIN_READINGS_TO_AVERAGE - 1,
+        {"input_tokens": 1_000_000, "output_tokens": 1_000_000},
+    )
     cost = reread_cost.reread_cost(conn, model=MODEL)
     assert not cost.measured
     assert cost.readings == 0
     assert cost.found == reread_cost.MIN_READINGS_TO_AVERAGE - 1
     # The fallback is the hand-made token estimate, not the readings that were too few.
-    assert cost.tokens == reread_cost.Tokens(input=reread_cost.ESTIMATE_INPUT_TOKENS,
-                                             output=reread_cost.ESTIMATE_OUTPUT_TOKENS)
+    assert cost.tokens == reread_cost.Tokens(
+        input=reread_cost.ESTIMATE_INPUT_TOKENS, output=reread_cost.ESTIMATE_OUTPUT_TOKENS
+    )
     assert "ESTIMATE, not measured" in "\n".join(reread_cost.report_lines(cost))
 
 
@@ -177,6 +213,7 @@ def test_an_empty_database_says_nothing_would_be_read(tmp_path):
 
 
 # --- the count is the queue's own, so it cannot drift ---------------------------------
+
 
 def test_closed_jobs_are_not_counted_because_they_are_not_re_read(conn):
     """HIR-195: a bump re-reads no job closed for years, so none may be charged for."""
@@ -196,11 +233,14 @@ def test_legacy_imports_are_never_counted(conn):
     assert pipeline.reread_queue_size(conn) == 2
 
 
-@pytest.mark.parametrize("prepare", [
-    lambda c: None,                                                  # all never read
-    lambda c: c.execute("UPDATE job SET extracted_version='x2-old'"),
-    lambda c: c.execute("UPDATE job SET extracted_version='legacy' WHERE id=2"),
-])
+@pytest.mark.parametrize(
+    "prepare",
+    [
+        lambda c: None,  # all never read
+        lambda c: c.execute("UPDATE job SET extracted_version='x2-old'"),
+        lambda c: c.execute("UPDATE job SET extracted_version='legacy' WHERE id=2"),
+    ],
+)
 def test_the_count_always_matches_the_queue_that_actually_runs(conn, prepare):
     """The drift guard: the figure Chandler reads counts the jobs the poll would read.
 
@@ -215,20 +255,29 @@ def test_the_count_always_matches_the_queue_that_actually_runs(conn, prepare):
 
 # --- what the command prints ----------------------------------------------------------
 
+
 def test_the_report_leads_with_the_figure_for_the_pull_request(conn):
-    log_readings(conn, reread_cost.MIN_READINGS_TO_AVERAGE,
-                 {"input_tokens": 1_000_000, "output_tokens": 1_000_000})
+    log_readings(
+        conn,
+        reread_cost.MIN_READINGS_TO_AVERAGE,
+        {"input_tokens": 1_000_000, "output_tokens": 1_000_000},
+    )
     lines = reread_cost.report_lines(reread_cost.reread_cost(conn, model=MODEL))
-    assert "would re-read 3 jobs: about €16.74." in lines[0]   # half of €33.48, HIR-222
+    assert "would re-read 3 jobs: about €16.74." in lines[0]  # half of €33.48, HIR-222
     assert any("Measured from the last 20 readings" in l for l in lines)
 
 
 def test_the_report_gives_the_cost_of_re_reading_every_stored_posting(conn):
     """HIR-303: Chandler's long-term question. Closed jobs count, legacy imports do not;
     priced per reading exactly as the figure above it."""
-    log_readings(conn, reread_cost.MIN_READINGS_TO_AVERAGE,
-                 {"input_tokens": 1_000_000, "output_tokens": 1_000_000})
-    ingest_one(conn=conn, p=Posting("arbeitnow", "a3", "", "Co3", "AI Engineer", "Berlin", "Python job 3"))
+    log_readings(
+        conn,
+        reread_cost.MIN_READINGS_TO_AVERAGE,
+        {"input_tokens": 1_000_000, "output_tokens": 1_000_000},
+    )
+    ingest_one(
+        conn=conn, p=Posting("arbeitnow", "a3", "", "Co3", "AI Engineer", "Berlin", "Python job 3")
+    )
     conn.execute("UPDATE job SET extracted_version='x2-old'")
     conn.execute("UPDATE job SET extracted_version='legacy' WHERE id=4")
     conn.commit()
@@ -237,8 +286,10 @@ def test_the_report_gives_the_cost_of_re_reading_every_stored_posting(conn):
     assert (cost.jobs, cost.stored_jobs) == (2, 3)
     lines = reread_cost.report_lines(cost)
     assert "would re-read 2 jobs: about €11.16." in lines[0]
-    assert any("re-reading every stored posting, open and closed (3 jobs), would cost about €16.74"
-               in l for l in lines)
+    assert any(
+        "re-reading every stored posting, open and closed (3 jobs), would cost about €16.74" in l
+        for l in lines
+    )
 
 
 def test_one_job_is_not_called_jobs(conn):
@@ -249,12 +300,15 @@ def test_one_job_is_not_called_jobs(conn):
 
 # --- the command only reads: it never migrates the database it is pointed at (HIR-265) --
 
+
 def schema_state(path):
     """Everything a migration could change: the applied-migrations list and the schema."""
     c = sqlite3.connect(path)
     try:
-        return (c.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall(),
-                c.execute("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").fetchall())
+        return (
+            c.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall(),
+            c.execute("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").fetchall(),
+        )
     finally:
         c.close()
 
@@ -285,7 +339,8 @@ NOT_READ_BY_THE_ESTIMATE = 36
 
 
 def test_the_command_leaves_a_database_one_migration_behind_exactly_as_it_was(
-        tmp_path, monkeypatch, capsys):
+    tmp_path, monkeypatch, capsys
+):
     behind = NOT_READ_BY_THE_ESTIMATE
     assert behind < newest_migration()
     path = database_behind(tmp_path, lambda v: v != behind)
@@ -300,11 +355,15 @@ def test_the_command_leaves_a_database_one_migration_behind_exactly_as_it_was(
 
 
 def test_the_commands_figure_on_an_up_to_date_database_is_the_one_it_always_gave(
-        tmp_path, conn, monkeypatch, capsys):
-    log_readings(conn, reread_cost.MIN_READINGS_TO_AVERAGE,
-                 {"input_tokens": 1_000_000, "output_tokens": 1_000_000})
+    tmp_path, conn, monkeypatch, capsys
+):
+    log_readings(
+        conn,
+        reread_cost.MIN_READINGS_TO_AVERAGE,
+        {"input_tokens": 1_000_000, "output_tokens": 1_000_000},
+    )
     expected = reread_cost.report_lines(reread_cost.reread_cost(conn, tax=cli.Taxonomy.load()))
-    assert "would re-read 3 jobs: about €0.84." in expected[0]   # Haiku 5.5 rates (HIR-409)
+    assert "would re-read 3 jobs: about €0.84." in expected[0]  # Haiku 5.5 rates (HIR-409)
     conn.close()
     before = schema_state(tmp_path / "t.db")
     monkeypatch.setattr(cli, "DB_PATH", tmp_path / "t.db")
@@ -325,7 +384,9 @@ def test_a_database_too_old_for_the_estimate_is_reported_and_left_alone(tmp_path
     assert schema_state(path) == before
 
 
-def test_a_database_without_the_retired_copies_column_is_reported_and_left_alone(tmp_path, monkeypatch):
+def test_a_database_without_the_retired_copies_column_is_reported_and_left_alone(
+    tmp_path, monkeypatch
+):
     """The open rule reads job.duplicate_of (migration 038, HIR-591): a database without it
     gets the "bring it up to date" answer, never a migration."""
     path = database_behind(tmp_path, lambda v: v != 38)

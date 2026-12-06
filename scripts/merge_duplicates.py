@@ -55,7 +55,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\napplied: {len(lines)} duplicate job(s) retired into the job they copy")
     else:
         conn.rollback()
-        print(f"\ndry run: {len(lines)} duplicate job(s) found, nothing written; re-run with --apply")
+        print(
+            f"\ndry run: {len(lines)} duplicate job(s) found, nothing written; re-run with --apply"
+        )
     return 0
 
 

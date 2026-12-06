@@ -47,8 +47,13 @@ class Taxonomy:
         self.version: int = data["version"]
         self.skills: dict[str, Skill] = {}
         for raw in data["skills"]:
-            s = Skill(raw["id"], raw["display"], tuple(raw.get("aliases", [])),
-                      tuple(raw.get("parents", [])), bool(raw.get("reviewed", False)))
+            s = Skill(
+                raw["id"],
+                raw["display"],
+                tuple(raw.get("aliases", [])),
+                tuple(raw.get("parents", [])),
+                bool(raw.get("reviewed", False)),
+            )
             if s.id in self.skills:
                 raise TaxonomyError(f"duplicate id: {s.id}")
             self.skills[s.id] = s

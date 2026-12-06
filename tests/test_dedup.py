@@ -11,13 +11,17 @@ from app.geo import active_city, city_of
 # summary and once as the full scraped text — the case that forced the exact-title path.
 # They are the cases that set the thresholds, so they are the cases that have to keep
 # holding.
-REAL = json.loads((pathlib.Path(__file__).parent / "fixtures" / "dedup" / "real_cases.json")
-                  .read_text(encoding="utf-8"))
+REAL = json.loads(
+    (pathlib.Path(__file__).parent / "fixtures" / "dedup" / "real_cases.json").read_text(
+        encoding="utf-8"
+    )
+)
 
 
 def _case(name):
     c = REAL[name]
     return c["company"], c["title"], c["description_text"]
+
 
 JD = """AI Engineer. Requirements: 3+ years Python, experience with LLM applications,
 RAG pipelines and vector databases. Nice to have: Kubernetes, AWS. We are a Berlin startup
@@ -43,7 +47,10 @@ def test_a_posting_in_capitals_is_still_the_same_posting():
     assert dedup.similarity(body, body.upper()) == 1.0
     assert dedup.is_same_posting("Großkundenbetreuer KI", "x", "GROSSKUNDENBETREUER KI", "y")
     # Unchanged for everything else: plain letters and umlauts fold as lower() always did.
-    assert dedup.title_key("Senior AI Engineer Geschäftsführung") == "senior ai engineer gesch ftsf hrung"
+    assert (
+        dedup.title_key("Senior AI Engineer Geschäftsführung")
+        == "senior ai engineer gesch ftsf hrung"
+    )
 
 
 def test_title_key_strips_gender_tags():
@@ -60,7 +67,10 @@ def test_similarity_is_high_for_reposts_and_low_for_other_roles():
 
 
 def test_find_match_requires_same_company():
-    cands = [dedup.Candidate(1, "Acme GmbH", "AI Engineer", JD), dedup.Candidate(2, "Other", "AI Engineer", JD)]
+    cands = [
+        dedup.Candidate(1, "Acme GmbH", "AI Engineer", JD),
+        dedup.Candidate(2, "Other", "AI Engineer", JD),
+    ]
     m = dedup.find_match("Acme", "AI Engineer", JD_REPOST, cands)
     assert m and m.job_id == 1 and m.similarity > 0.85
     assert dedup.find_match("Nobody", "AI Engineer", JD, cands) is None
@@ -73,7 +83,10 @@ def test_find_match_does_not_merge_different_roles_at_same_company():
 
 
 def test_find_match_picks_the_closest():
-    cands = [dedup.Candidate(1, "Acme", "AI Engineer", JD_REPOST), dedup.Candidate(2, "Acme", "AI Engineer", JD)]
+    cands = [
+        dedup.Candidate(1, "Acme", "AI Engineer", JD_REPOST),
+        dedup.Candidate(2, "Acme", "AI Engineer", JD),
+    ]
     assert dedup.find_match("Acme", "AI Engineer", JD, cands).job_id == 2
 
 
@@ -81,7 +94,10 @@ def test_find_match_does_not_stop_scanning_after_a_company_mismatch():
     # A continue -> break mutation on the company check would make this the same
     # regression as a stopped loop: a true duplicate further down the candidate list
     # would be missed entirely because the scan never reaches it.
-    cands = [dedup.Candidate(1, "Other Co", "AI Engineer", JD), dedup.Candidate(2, "Acme", "AI Engineer", JD_REPOST)]
+    cands = [
+        dedup.Candidate(1, "Other Co", "AI Engineer", JD),
+        dedup.Candidate(2, "Acme", "AI Engineer", JD_REPOST),
+    ]
     m = dedup.find_match("Acme", "AI Engineer", JD, cands)
     assert m and m.job_id == 2
 
@@ -89,7 +105,10 @@ def test_find_match_does_not_stop_scanning_after_a_company_mismatch():
 def test_find_match_does_not_stop_scanning_after_a_same_company_non_match():
     # Same regression, on the other `continue`: a same-company posting that is a
     # different role must not stop the scan before it reaches the real duplicate.
-    cands = [dedup.Candidate(1, "Acme", "Data Engineer", JD_OTHER), dedup.Candidate(2, "Acme", "AI Engineer", JD_REPOST)]
+    cands = [
+        dedup.Candidate(1, "Acme", "Data Engineer", JD_OTHER),
+        dedup.Candidate(2, "Acme", "AI Engineer", JD_REPOST),
+    ]
     m = dedup.find_match("Acme", "AI Engineer", JD, cands)
     assert m and m.job_id == 2
 
@@ -106,6 +125,7 @@ def test_find_match_honors_a_custom_similarity_threshold():
 
 # --- the containment path (HIR-113) -------------------------------------------------------
 
+
 def test_containment_sees_a_snippet_inside_a_full_posting_where_jaccard_cannot():
     _, _, snippet = _case("cloover_snippet")
     _, _, full = _case("cloover_full")
@@ -113,7 +133,7 @@ def test_containment_sees_a_snippet_inside_a_full_posting_where_jaccard_cannot()
     # because the union grows with the longer text, while the snippet is wholly contained.
     assert 0.6 < dedup.similarity(snippet, full) < dedup.THRESHOLD
     assert dedup.containment(snippet, full) == 1.0
-    assert dedup.containment(full, snippet) == 1.0   # symmetric
+    assert dedup.containment(full, snippet) == 1.0  # symmetric
 
 
 def test_the_real_cloover_duplicate_now_merges():
@@ -144,6 +164,7 @@ def test_identical_title_without_company_match_never_merges():
 
 
 # --- the exact-title path (HIR-108) -------------------------------------------------------
+
 
 def test_identical_company_and_title_merges_even_with_unrelated_text():
     # HIR-108: same company, byte-identical normalized title, text that shares nothing.
@@ -241,17 +262,26 @@ def test_a_translated_twin_still_needs_the_same_company():
 def test_a_different_title_in_the_other_language_does_not_merge():
     # Same company, German and English, but a different role: the title has to match.
     _, _, english = _case("cloover_snippet")
-    assert not dedup.is_same_posting("Senior Data Engineer (vor Ort)", CLOOVER_DE,
-                                     "AI Engineering & Automation Specialist (on-site)", english)
+    assert not dedup.is_same_posting(
+        "Senior Data Engineer (vor Ort)",
+        CLOOVER_DE,
+        "AI Engineering & Automation Specialist (on-site)",
+        english,
+    )
 
 
 def test_a_bracket_that_names_the_role_is_not_dropped():
     # Only a work-mode tag may differ. "(Marketing)" and "(Data Science)" are two roles.
-    assert dedup.title_core("Werkstudent (Marketing)") != dedup.title_core("Werkstudent (Data Science)")
+    assert dedup.title_core("Werkstudent (Marketing)") != dedup.title_core(
+        "Werkstudent (Data Science)"
+    )
     _, _, english = _case("cloover_snippet")
-    assert not dedup.is_same_posting("Werkstudent (Data Science)", CLOOVER_DE,
-                                     "Werkstudent (Marketing)", english)
-    assert dedup.title_core("AI Engineer (Remote / Hybrid)") == dedup.title_core("AI Engineer (Vollzeit)")
+    assert not dedup.is_same_posting(
+        "Werkstudent (Data Science)", CLOOVER_DE, "Werkstudent (Marketing)", english
+    )
+    assert dedup.title_core("AI Engineer (Remote / Hybrid)") == dedup.title_core(
+        "AI Engineer (Vollzeit)"
+    )
 
 
 def test_a_work_mode_tag_alone_does_not_merge_two_texts_in_one_language():
@@ -275,14 +305,17 @@ def test_the_commercetools_repost_with_an_edited_description_merges():
     # HIR-117's second case: commercetools jobs 2 and 16, same company, same title "AI
     # Engineer (m/f/x)", Jaccard 0.603 and containment 0.882 — under both text thresholds.
     # The exact-title path (HIR-108) merges it; this pins that it keeps doing so.
-    edited = JD + (" We offer a hybrid setup, a learning budget, 30 days of holiday, a team"
-                   " offsite twice a year and a modern office in the city centre.")
+    edited = JD + (
+        " We offer a hybrid setup, a learning budget, 30 days of holiday, a team"
+        " offsite twice a year and a modern office in the city centre."
+    )
     assert dedup.similarity(JD, edited) < dedup.THRESHOLD
     cands = [dedup.Candidate(2, "commercetools GmbH", "AI Engineer (m/f/x)", JD)]
     assert dedup.find_match("commercetools", "AI Engineer (m/f/x)", edited, cands).job_id == 2
 
 
 # --- one employer under several names, and reposts by a job board (HIR-538) --------------
+
 
 def test_a_company_name_split_only_by_case_or_spacing_is_one_company():
     # Audit pair 2789/1971: "Alexander Thamm" and "alexanderthamm".
@@ -328,7 +361,7 @@ def test_an_aggregator_repost_under_its_own_name_merges():
 def test_an_aggregator_snippet_of_a_posting_merges_across_names():
     _, snippet_title, snippet = _case("cloover_snippet")
     _, full_title, full = _case("cloover_full")
-    assert dedup.similarity(snippet, full) < dedup.ELSEWHERE   # only containment sees it
+    assert dedup.similarity(snippet, full) < dedup.ELSEWHERE  # only containment sees it
     assert dedup.is_repost_elsewhere(snippet_title, snippet, full_title, full)
     cands = [dedup.Candidate(1, "Cloover", full_title, full)]
     assert dedup.find_match("Scale Jobs Board", snippet_title, snippet, cands).job_id == 1
@@ -338,7 +371,9 @@ def test_the_same_text_under_two_titles_at_one_company_merges():
     # Audit pair 2823/1690: one Process Street posting, stored under two titles.
     _, _, full = _case("cloover_full")
     cands = [dedup.Candidate(1690, "Process Street", "Senior Software Engineer, Berlin", full)]
-    m = dedup.find_match("Process Street", "Senior Software Engineer (Remote, AI SaaS)", full, cands)
+    m = dedup.find_match(
+        "Process Street", "Senior Software Engineer (Remote, AI SaaS)", full, cands
+    )
     assert m and m.job_id == 1690
 
 
@@ -384,7 +419,10 @@ def test_city_of():
 def test_active_places_are_berlin_eu_remote_and_san_francisco():
     assert active_city("Berlin, Germany") == "Berlin"
     # SF is active since 2026-11-03 (DECISIONS, HIR-12), the only non-German exception.
-    assert active_city("San Francisco, CA") == "San Francisco" and city_of("San Francisco, CA") == "San Francisco"
+    assert (
+        active_city("San Francisco, CA") == "San Francisco"
+        and city_of("San Francisco, CA") == "San Francisco"
+    )
     assert active_city("Remote") == "Remote (EU)"
     assert active_city("Remote - US") is None
     assert active_city("Tokyo, Japan") is None

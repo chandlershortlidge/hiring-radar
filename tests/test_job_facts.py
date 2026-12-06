@@ -11,25 +11,42 @@ from app import db, job_facts, queries
 from app.ingest import ingest_one, now_iso
 from app.sources import Posting
 
-POSTING = ("We build search for lawyers. You will build retrieval pipelines and ship LLM features. "
-           "We need 6+ years of experience in software engineering. This role is hybrid, 3 days a week "
-           "in our Berlin office. Salary: €78.000 – €88.000 / year. A Bachelor's degree in Computer "
-           "Science or a related field is required. ") * 2
+POSTING = (
+    "We build search for lawyers. You will build retrieval pipelines and ship LLM features. "
+    "We need 6+ years of experience in software engineering. This role is hybrid, 3 days a week "
+    "in our Berlin office. Salary: €78.000 – €88.000 / year. A Bachelor's degree in Computer "
+    "Science or a related field is required. "
+) * 2
 ANSWER = {
     "summary": "Build search for lawyers. Ship LLM features.",
-    "duties": ["Build retrieval pipelines", "Ship LLM features", "Mentor engineers", "A fourth one"],
-    "work_mode": "hybrid", "work_mode_signal": "This role is hybrid",
-    "years_min": 6, "years_max": None, "years_signal": "6+ years of experience",
-    "salary_min": 78000, "salary_max": 88000, "salary_currency": "EUR", "salary_period": "year",
+    "duties": [
+        "Build retrieval pipelines",
+        "Ship LLM features",
+        "Mentor engineers",
+        "A fourth one",
+    ],
+    "work_mode": "hybrid",
+    "work_mode_signal": "This role is hybrid",
+    "years_min": 6,
+    "years_max": None,
+    "years_signal": "6+ years of experience",
+    "salary_min": 78000,
+    "salary_max": 88000,
+    "salary_currency": "EUR",
+    "salary_period": "year",
     "salary_signal": "€78.000 – €88.000 / year",
     "education_field": "Computer Science or related",
     "education_signal": "Bachelor's degree in Computer Science or a related field",
 }
-USAGE = dict(input_tokens=1500, output_tokens=200, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+USAGE = dict(
+    input_tokens=1500, output_tokens=200, cache_read_input_tokens=0, cache_creation_input_tokens=0
+)
 
 
 def message(answer=None, usage=USAGE, name="record_facts"):
-    block = SimpleNamespace(type="tool_use", name=name, input=answer if answer is not None else ANSWER)
+    block = SimpleNamespace(
+        type="tool_use", name=name, input=answer if answer is not None else ANSWER
+    )
     return SimpleNamespace(stop_reason="tool_use", content=[block], usage=SimpleNamespace(**usage))
 
 
@@ -41,24 +58,47 @@ def conn(tmp_path):
 
 
 def add(conn, sid="a1", text=POSTING, city="Berlin"):
-    res = ingest_one(conn=conn, p=Posting("arbeitnow", sid, "", f"Company {sid}", f"AI Engineer {sid}", city,
-                                          f"{text} Ref {sid}." if len(text) > 100 else text))
+    res = ingest_one(
+        conn=conn,
+        p=Posting(
+            "arbeitnow",
+            sid,
+            "",
+            f"Company {sid}",
+            f"AI Engineer {sid}",
+            city,
+            f"{text} Ref {sid}." if len(text) > 100 else text,
+        ),
+    )
     assert res.job_id or text == "too short", res
     return res.job_id
 
 
 # --- validation ---------------------------------------------------------------------
 
+
 def test_a_full_answer_is_kept_and_duties_are_capped_at_three():
     f = job_facts.parse_facts(ANSWER, POSTING)
     assert f.work_mode == "hybrid" and f.years_min == 6 and f.years_max is None
-    assert (f.salary_min, f.salary_max, f.salary_currency, f.salary_period) == (78000, 88000, "EUR", "year")
+    assert (f.salary_min, f.salary_max, f.salary_currency, f.salary_period) == (
+        78000,
+        88000,
+        "EUR",
+        "year",
+    )
     assert f.education_field == "Computer Science or related"
     assert f.duties == ("Build retrieval pipelines", "Ship LLM features", "Mentor engineers")
 
 
-@pytest.mark.parametrize("key,prefix", [("work_mode_signal", "work_mode"), ("years_signal", "years_min"),
-                                         ("salary_signal", "salary_min"), ("education_signal", "education_field")])
+@pytest.mark.parametrize(
+    "key,prefix",
+    [
+        ("work_mode_signal", "work_mode"),
+        ("years_signal", "years_min"),
+        ("salary_signal", "salary_min"),
+        ("education_signal", "education_field"),
+    ],
+)
 def test_a_fact_whose_quote_is_not_in_the_posting_is_dropped(key, prefix):
     f = job_facts.parse_facts({**ANSWER, key: "words the posting never says"}, POSTING)
     assert getattr(f, prefix) is None
@@ -70,15 +110,24 @@ def test_a_fact_without_any_quote_is_dropped():
     assert f.work_mode is None and f.salary_min is None
 
 
-@pytest.mark.parametrize("change", [
-    {"years_min": 50}, {"years_min": 8, "years_max": 3}, {"years_min": -1}, {"years_min": True}])
+@pytest.mark.parametrize(
+    "change",
+    [{"years_min": 50}, {"years_min": 8, "years_max": 3}, {"years_min": -1}, {"years_min": True}],
+)
 def test_impossible_years_are_dropped(change):
     assert job_facts.parse_facts({**ANSWER, **change}, POSTING).years_min is None
 
 
-@pytest.mark.parametrize("change", [
-    {"salary_min": 0}, {"salary_min": 90000, "salary_max": 80000}, {"salary_currency": "BTC"},
-    {"salary_period": "week"}, {"salary_min": None}])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"salary_min": 0},
+        {"salary_min": 90000, "salary_max": 80000},
+        {"salary_currency": "BTC"},
+        {"salary_period": "week"},
+        {"salary_min": None},
+    ],
+)
 def test_impossible_salaries_are_dropped(change):
     f = job_facts.parse_facts({**ANSWER, **change}, POSTING)
     assert (f.salary_min, f.salary_max, f.salary_currency) == (None, None, None)
@@ -105,12 +154,15 @@ def test_a_reply_without_the_tool_call_is_a_failed_reading():
 
 # --- the queue and storage ----------------------------------------------------------
 
+
 def test_the_queue_holds_open_unread_jobs_only(conn):
     good = add(conn, "a1")
-    add(conn, "a2", text="too short")                     # a fragment is never read
+    add(conn, "a2", text="too short")  # a fragment is never read
     closed = add(conn, "a3")
     conn.execute("UPDATE job SET last_seen = '2020-01-01T00:00:00Z' WHERE id = ?", (closed,))
-    conn.execute("UPDATE job_source SET last_seen = '2020-01-01T00:00:00Z' WHERE job_id = ?", (closed,))
+    conn.execute(
+        "UPDATE job_source SET last_seen = '2020-01-01T00:00:00Z' WHERE job_id = ?", (closed,)
+    )
     legacy = add(conn, "a4")
     conn.execute("UPDATE job SET extracted_version = 'legacy' WHERE id = ?", (legacy,))
     ids = [r["id"] for r in job_facts.pending_jobs(conn, job_facts.facts_version())]
@@ -128,18 +180,28 @@ def test_a_job_read_at_the_current_version_leaves_the_queue_and_an_older_one_ret
 def test_a_named_job_is_read_even_when_closed(conn):
     job = add(conn)
     conn.execute("UPDATE job SET last_seen = '2020-01-01T00:00:00Z' WHERE id = ?", (job,))
-    conn.execute("UPDATE job_source SET last_seen = '2020-01-01T00:00:00Z' WHERE job_id = ?", (job,))
-    assert [r["id"] for r in job_facts.pending_jobs(conn, job_facts.facts_version(), job_ids=[job])] == [job]
+    conn.execute(
+        "UPDATE job_source SET last_seen = '2020-01-01T00:00:00Z' WHERE job_id = ?", (job,)
+    )
+    assert [
+        r["id"] for r in job_facts.pending_jobs(conn, job_facts.facts_version(), job_ids=[job])
+    ] == [job]
     assert job_facts.pending_jobs(conn, job_facts.facts_version(), job_ids=[]) == []
 
 
 def test_the_job_detail_carries_the_facts_and_the_region(conn):
     job = add(conn)
     assert queries.job_detail(conn, job, now_iso())["facts"] is None
-    job_facts.store(conn, job, job_facts.parse_facts(ANSWER, POSTING), job_facts.facts_version(), "m")
+    job_facts.store(
+        conn, job, job_facts.parse_facts(ANSWER, POSTING), job_facts.facts_version(), "m"
+    )
     d = queries.job_detail(conn, job, now_iso())
     assert d["region"] == "europe"
-    assert d["facts"]["duties"] == ["Build retrieval pipelines", "Ship LLM features", "Mentor engineers"]
+    assert d["facts"]["duties"] == [
+        "Build retrieval pipelines",
+        "Ship LLM features",
+        "Mentor engineers",
+    ]
     assert d["facts"]["salary_currency"] == "EUR" and d["facts"]["work_mode"] == "hybrid"
     assert "usage" not in d["facts"]
 
@@ -149,7 +211,9 @@ def test_the_list_row_carries_the_work_mode(conn):
     # work mode; None until the facts reading ran.
     job = add(conn)
     assert queries.list_jobs(conn, queries.Filters(), now_iso())["jobs"][0]["work_mode"] is None
-    job_facts.store(conn, job, job_facts.parse_facts(ANSWER, POSTING), job_facts.facts_version(), "m")
+    job_facts.store(
+        conn, job, job_facts.parse_facts(ANSWER, POSTING), job_facts.facts_version(), "m"
+    )
     assert queries.list_jobs(conn, queries.Filters(), now_iso())["jobs"][0]["work_mode"] == "hybrid"
 
 
@@ -159,6 +223,7 @@ def test_a_us_job_is_in_the_us_region(conn):
 
 
 # --- running ------------------------------------------------------------------------
+
 
 def test_a_direct_run_stores_each_reading_and_reports_failures(conn):
     ok, bad = add(conn, "a1"), add(conn, "a2")
@@ -174,8 +239,8 @@ def test_a_direct_run_stores_each_reading_and_reports_failures(conn):
     assert (r.attempted, r.succeeded, [j for j, _ in r.failed]) == (2, 1, [bad])
     assert r.cost_eur > 0
     assert job_facts.facts_for(conn, ok)["years_min"] == 6
-    assert job_facts.facts_for(conn, bad) is None          # retried next run
-    assert "Berlin" in sent[0]["messages"][0]["content"]   # the city picks the salary range
+    assert job_facts.facts_for(conn, bad) is None  # retried next run
+    assert "Berlin" in sent[0]["messages"][0]["content"]  # the city picks the salary range
 
 
 def test_a_batch_run_stores_results_like_direct_ones(conn):
@@ -183,8 +248,10 @@ def test_a_batch_run_stores_results_like_direct_ones(conn):
 
     def batch(requests):
         assert {r["custom_id"] for r in requests} == {str(a), str(b)}
-        return {str(a): SimpleNamespace(type="succeeded", message=message()),
-                str(b): SimpleNamespace(type="expired")}
+        return {
+            str(a): SimpleNamespace(type="succeeded", message=message()),
+            str(b): SimpleNamespace(type="expired"),
+        }
 
     r = job_facts.read_pending(conn, batch=True, batch_fn=batch, log=lambda *_: None)
     assert (r.succeeded, len(r.failed)) == (1, 1)

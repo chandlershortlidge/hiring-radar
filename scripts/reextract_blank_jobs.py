@@ -77,7 +77,9 @@ def unstamp(conn: sqlite3.Connection, commit: bool = True, min_chars: int = 1000
         for r in blank:
             conn.execute(
                 "UPDATE job SET extracted_version = NULL,"
-                " blank_extractions = max(blank_extractions, 1) WHERE id = ?", (r["id"],))
+                " blank_extractions = max(blank_extractions, 1) WHERE id = ?",
+                (r["id"],),
+            )
     except Exception:
         conn.rollback()
         raise
@@ -88,8 +90,12 @@ def unstamp(conn: sqlite3.Connection, commit: bool = True, min_chars: int = 1000
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--min-chars", type=int, default=1000,
-                    help="leave a blank job alone when its description is shorter than this")
+    ap.add_argument(
+        "--min-chars",
+        type=int,
+        default=1000,
+        help="leave a blank job alone when its description is shorter than this",
+    )
     args = ap.parse_args()
     conn = db.connect(os.environ.get("HIRING_RADAR_DB", "data/hiring-radar.db"))
     db.migrate(conn)
@@ -99,8 +105,10 @@ def main() -> None:
         print(f"{verb} job {r['id']}: {r['company']!r} — {r['title']!r} ({r['chars']} chars)")
     for r in result["skipped"]:
         print(f"SKIPPED job {r['id']} (only {r['chars']} chars): {r['company']!r} — {r['title']!r}")
-    print(f"{verb}: {len(result['unstamped'])} job(s); skipped: {len(result['skipped'])}. "
-          "They are read again on the next poll or extract.")
+    print(
+        f"{verb}: {len(result['unstamped'])} job(s); skipped: {len(result['skipped'])}. "
+        "They are read again on the next poll or extract."
+    )
 
 
 if __name__ == "__main__":

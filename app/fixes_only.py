@@ -71,10 +71,15 @@ def sentence(setting, today):
         return None
     start = datetime.date.fromisoformat(setting["from"])
     until = setting.get("until")
-    end = ("until Chandler turns it off" if until is None
-           else f"up to and including {_plain(datetime.date.fromisoformat(until))}")
-    return (f"The site is in fixes-only mode: since {_plain(start)} agents only repair what "
-            f"breaks and ship nothing new, {end}.")
+    end = (
+        "until Chandler turns it off"
+        if until is None
+        else f"up to and including {_plain(datetime.date.fromisoformat(until))}"
+    )
+    return (
+        f"The site is in fixes-only mode: since {_plain(start)} agents only repair what "
+        f"breaks and ship nothing new, {end}."
+    )
 
 
 def _plain(day):
@@ -89,7 +94,9 @@ def is_fix(labels, repair=False):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Is fixes-only mode on?")
-    parser.add_argument("--config", default=str(CONFIG), help="the lead agent's config file (- = stdin)")
+    parser.add_argument(
+        "--config", default=str(CONFIG), help="the lead agent's config file (- = stdin)"
+    )
     parser.add_argument("--today", default=None, help="YYYY-MM-DD (default: today in Berlin)")
     args = parser.parse_args(argv)
     text = sys.stdin.read() if args.config == "-" else Path(args.config).read_text()

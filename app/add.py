@@ -34,14 +34,14 @@ from app import dedup, ingest
 from app.check import CheckResult
 from app.sources import Posting, registry
 
-MIN_ADD_TEXT = 200   # characters; shorter than any real JD
+MIN_ADD_TEXT = 200  # characters; shorter than any real JD
 
 # What `decide` can ask its caller to do.
-EXISTS = "exists"            # the check already found this posting stored; adding would duplicate it
-UNREADABLE = "unreadable"    # no posting could be read off the page
-NEEDS_COMPANY = "needs_company"   # the page named no company, and a blank company can never dedup
-TOO_SHORT = "too_short"      # the page rendered too little text to be a posting
-STORE = "store"              # go ahead: ingest it, then extract the one job
+EXISTS = "exists"  # the check already found this posting stored; adding would duplicate it
+UNREADABLE = "unreadable"  # no posting could be read off the page
+NEEDS_COMPANY = "needs_company"  # the page named no company, and a blank company can never dedup
+TOO_SHORT = "too_short"  # the page rendered too little text to be a posting
+STORE = "store"  # go ahead: ingest it, then extract the one job
 
 
 @dataclass(frozen=True)
@@ -49,9 +49,9 @@ class AddDecision:
     """What to do with a checked link. `action` is one of the five constants above."""
 
     action: str
-    job_id: int | None = None     # EXISTS: the job it already is
-    require_city: bool = False    # STORE: pass to ingest_one — a page posting needs a known city
-    characters: int = 0           # TOO_SHORT: how much text did come off the page
+    job_id: int | None = None  # EXISTS: the job it already is
+    require_city: bool = False  # STORE: pass to ingest_one — a page posting needs a known city
+    characters: int = 0  # TOO_SHORT: how much text did come off the page
 
     @property
     def stores(self) -> bool:
@@ -83,9 +83,14 @@ def decide(r: CheckResult, min_text: int = MIN_ADD_TEXT) -> AddDecision:
     return AddDecision(STORE, require_city=not is_board)
 
 
-def add_by_hand(conn: sqlite3.Connection, posting: Posting, found_via: str | None,
-                when: str | None = None, require_city: bool = False,
-                screenshot: ingest.Screenshot | None = None) -> ingest.Stored:
+def add_by_hand(
+    conn: sqlite3.Connection,
+    posting: Posting,
+    found_via: str | None,
+    when: str | None = None,
+    require_city: bool = False,
+    screenshot: ingest.Screenshot | None = None,
+) -> ingest.Stored:
     """Store one posting a person added, and say what that did (app/ingest.py `Stored`).
 
     This is the one place the "added by hand" storage settings live, so a new way of adding
@@ -101,5 +106,12 @@ def add_by_hand(conn: sqlite3.Connection, posting: Posting, found_via: str | Non
     `screenshot` is the image the posting was read off, if any. It is written in the same
     transaction as the job, so the two can never come apart.
     """
-    return ingest.ingest_one(conn, posting, when or ingest.now_iso(), require_city=require_city,
-                             found_via=found_via, trust_title=True, screenshot=screenshot)
+    return ingest.ingest_one(
+        conn,
+        posting,
+        when or ingest.now_iso(),
+        require_city=require_city,
+        found_via=found_via,
+        trust_title=True,
+        screenshot=screenshot,
+    )

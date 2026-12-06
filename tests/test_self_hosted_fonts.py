@@ -29,6 +29,9 @@ def test_no_page_source_names_a_google_font_host(path):
 
 def test_the_page_bundles_every_font_weight_it_used_from_google():
     entry = (WEB / "src" / "main.jsx").read_text()
-    for family, weights in (("ibm-plex-sans", (400, 500, 600, 700)), ("ibm-plex-mono", (400, 500, 600))):
+    for family, weights in (
+        ("ibm-plex-sans", (400, 500, 600, 700)),
+        ("ibm-plex-mono", (400, 500, 600)),
+    ):
         for weight in weights:
             assert f'import "@fontsource/{family}/{weight}.css";' in entry, (family, weight)

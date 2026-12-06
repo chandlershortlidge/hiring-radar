@@ -70,11 +70,13 @@ def build_taxonomy(legacy: Path, goldens: list[dict]):
         for s in g["expected_extraction"]["technical_skills"]:
             golden_displays.append(s["canonical"])
 
-    displays = list(dict.fromkeys(
-        golden_displays
-        + sorted(set(alias_to_display.values()))
-        + sorted(set(implications) | {p for ps in implications.values() for p in ps})
-    ))
+    displays = list(
+        dict.fromkeys(
+            golden_displays
+            + sorted(set(alias_to_display.values()))
+            + sorted(set(implications) | {p for ps in implications.values() for p in ps})
+        )
+    )
 
     # Merge case-only variants (e.g. "Prompt Engineering" vs "Prompt engineering").
     by_fold: dict[str, str] = {}
@@ -125,15 +127,23 @@ def convert_goldens(goldens, display_to_id, canon):
             sid = display_to_id[canon(s["canonical"])]
             # One criterion per skill per JD; any required mention wins (DECISIONS legacy 2026-08-29).
             prev = seen.get(sid)
-            if prev is None or (prev["requirement"] != "required" and s["requirement"] == "required"):
-                seen[sid] = {"skill_id": sid, "requirement": s["requirement"], "raw_text": s["raw_text"]}
-        out.append({
-            "id": g["id"],
-            "split": "dev",
-            "source_sha256": g["source_sha256"],
-            "job_description": g["job_description"],
-            "expected": sorted(seen.values(), key=lambda x: x["skill_id"]),
-        })
+            if prev is None or (
+                prev["requirement"] != "required" and s["requirement"] == "required"
+            ):
+                seen[sid] = {
+                    "skill_id": sid,
+                    "requirement": s["requirement"],
+                    "raw_text": s["raw_text"],
+                }
+        out.append(
+            {
+                "id": g["id"],
+                "split": "dev",
+                "source_sha256": g["source_sha256"],
+                "job_description": g["job_description"],
+                "expected": sorted(seen.values(), key=lambda x: x["skill_id"]),
+            }
+        )
     return out
 
 

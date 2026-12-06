@@ -21,8 +21,27 @@ import html
 import re
 from html.parser import HTMLParser
 
-_BLOCK = {"p", "div", "li", "ul", "ol", "br", "h1", "h2", "h3", "h4", "h5", "h6",
-          "tr", "section", "article", "header", "footer", "blockquote", "pre"}
+_BLOCK = {
+    "p",
+    "div",
+    "li",
+    "ul",
+    "ol",
+    "br",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "tr",
+    "section",
+    "article",
+    "header",
+    "footer",
+    "blockquote",
+    "pre",
+}
 _SKIP = {"script", "style", "noscript", "svg", "head"}
 
 
@@ -55,15 +74,18 @@ class _Extractor(HTMLParser):
 # plain postings contain `<`, generics and placeholders like <your name>.
 _TAG = re.compile(
     r"</?(?:p|div|span|br|li|ul|ol|h[1-6]|strong|em|b|i|u|a|font|table|tbody|tr|td|th|"
-    r"section|article|blockquote)(?:\s[^<>]*)?/?>", re.IGNORECASE)
+    r"section|article|blockquote)(?:\s[^<>]*)?/?>",
+    re.IGNORECASE,
+)
 MIN_TAGS = 2
 
 
 def looks_like_markup(text: str) -> bool:
     """True when the text is HTML rather than a posting's words: MIN_TAGS or more
     formatting tags, written out or entity-escaped once."""
-    return (len(_TAG.findall(text)) >= MIN_TAGS
-            or ("&lt;" in text and len(_TAG.findall(html.unescape(text))) >= MIN_TAGS))
+    return len(_TAG.findall(text)) >= MIN_TAGS or (
+        "&lt;" in text and len(_TAG.findall(html.unescape(text))) >= MIN_TAGS
+    )
 
 
 def clean_posting_text(text: str) -> str:
@@ -80,7 +102,7 @@ def clean_posting_text(text: str) -> str:
 def html_to_text(markup: str) -> str:
     parse = "<" in markup
     if not parse:
-        markup = html.unescape(markup)     # plain text, or markup whose tags were escaped
+        markup = html.unescape(markup)  # plain text, or markup whose tags were escaped
         parse = looks_like_markup(markup)
     if parse:
         p = _Extractor()

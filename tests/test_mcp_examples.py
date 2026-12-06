@@ -29,8 +29,17 @@ EXAMPLES = {k: v for k, v in json.loads(EXAMPLES_FILE.read_text()).items() if no
 # so each example has something to find, as it does on the live site. Five Munich jobs with
 # python and docker give the related_skills example a skill seen in enough Python jobs to
 # be listed (queries.MIN_CO_JOBS).
-EXTRA = [(f"Muc{n}", "AI Engineer", "Munich", ts(1), [("python", "required"), ("docker", "required")], "mid")
-         for n in range(5)]
+EXTRA = [
+    (
+        f"Muc{n}",
+        "AI Engineer",
+        "Munich",
+        ts(1),
+        [("python", "required"), ("docker", "required")],
+        "mid",
+    )
+    for n in range(5)
+]
 
 
 @pytest.fixture
@@ -68,7 +77,9 @@ def run_example(server, name: str, seen=()) -> dict:
     args = {}
     for k, v in EXAMPLES[name]["arguments"].items():
         if isinstance(v, dict) and "from" in v:
-            assert v["from"] not in seen + (name,), f"{name}: examples refer to each other in a loop"
+            assert v["from"] not in seen + (name,), (
+                f"{name}: examples refer to each other in a loop"
+            )
             value = run_example(server, v["from"], seen + (name,))
             for p in v["path"].split("."):
                 value = value[int(p)] if isinstance(value, list) else value[p]
@@ -82,22 +93,32 @@ def run_example(server, name: str, seen=()) -> dict:
 
 def test_every_tool_has_an_example_and_every_example_a_tool(server):
     tools = {t.name for t in asyncio.run(server.list_tools())}
-    assert tools - EXAMPLES.keys() == set(), "add an example for each new tool to app/mcp_examples.json"
-    assert EXAMPLES.keys() - tools == set(), "an example in app/mcp_examples.json names a tool the server does not have"
+    assert tools - EXAMPLES.keys() == set(), (
+        "add an example for each new tool to app/mcp_examples.json"
+    )
+    assert EXAMPLES.keys() - tools == set(), (
+        "an example in app/mcp_examples.json names a tool the server does not have"
+    )
 
 
 @pytest.mark.parametrize("name", sorted(EXAMPLES))
 def test_each_example_answers_with_what_it_expects(server, name):
     ex = EXAMPLES[name]
-    assert ex["ask"].strip() and ex["expect"], f"{name}: an example needs an `ask` and at least one `expect` path"
+    assert ex["ask"].strip() and ex["expect"], (
+        f"{name}: an example needs an `ask` and at least one `expect` path"
+    )
     answer = run_example(server, name)
     assert [m for p in ex["expect"] for m in missing(answer, p)] == []
 
 
 # --- the `expect` rule ---------------------------------------------------------------
 
+
 def test_missing_reads_plain_and_list_paths():
-    answer = {"total": 2, "jobs": [{"title": "A", "places": ["Berlin"]}, {"title": "", "places": []}]}
+    answer = {
+        "total": 2,
+        "jobs": [{"title": "A", "places": ["Berlin"]}, {"title": "", "places": []}],
+    }
     assert missing(answer, "total") == []
     assert missing(answer, "jobs[].title") == ["jobs[1].title"]
     assert missing(answer, "jobs[].places") == ["jobs[1].places"]

@@ -1,4 +1,3 @@
-import csv
 import sys
 from pathlib import Path
 
@@ -29,8 +28,15 @@ def test_goldens_match_corpus_hashes():
 
 
 def test_legacy_mentions_map_through_taxonomy_and_dedup():
-    tax = Taxonomy({"version": 1, "skills": [
-        {"id": "python", "display": "Python"}, {"id": "llms", "display": "LLMs", "aliases": ["llm apis"]}]})
+    tax = Taxonomy(
+        {
+            "version": 1,
+            "skills": [
+                {"id": "python", "display": "Python"},
+                {"id": "llms", "display": "LLMs", "aliases": ["llm apis"]},
+            ],
+        }
+    )
     rows = [
         {"canonical": "Python", "raw_text": "Python", "requirement": "nice_to_have"},
         {"canonical": "python", "raw_text": "Strong Python", "requirement": "required"},
@@ -38,7 +44,10 @@ def test_legacy_mentions_map_through_taxonomy_and_dedup():
         {"canonical": "Synthetic Media", "raw_text": "synthetic media", "requirement": "required"},
     ]
     mentions, unmapped = il.legacy_mentions(rows, tax)
-    assert [(m.skill_id, m.requirement) for m in mentions] == [("llms", "required"), ("python", "required")]
+    assert [(m.skill_id, m.requirement) for m in mentions] == [
+        ("llms", "required"),
+        ("python", "required"),
+    ]
     assert unmapped == ["Synthetic Media"]
 
 

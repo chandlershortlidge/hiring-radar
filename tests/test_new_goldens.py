@@ -11,10 +11,14 @@ spec2 = importlib.util.spec_from_file_location("run_eval", ROOT / "scripts" / "r
 re_ = importlib.util.module_from_spec(spec2)
 spec2.loader.exec_module(re_)
 
-DE = ("Wir suchen eine KI-Entwicklerin für unser Team in Berlin. Du arbeitest mit Python und der "
-      "Cloud, bist für die Pipelines zuständig und bringst Erfahrung mit LLMs mit. ") * 4
-EN = ("We are looking for an AI engineer for our team in Berlin. You work with Python and the "
-      "cloud, own the pipelines and bring experience with LLMs. ") * 4
+DE = (
+    "Wir suchen eine KI-Entwicklerin für unser Team in Berlin. Du arbeitest mit Python und der "
+    "Cloud, bist für die Pipelines zuständig und bringst Erfahrung mit LLMs mit. "
+) * 4
+EN = (
+    "We are looking for an AI engineer for our team in Berlin. You work with Python and the "
+    "cloud, own the pipelines and bring experience with LLMs. "
+) * 4
 
 
 def test_is_german():
@@ -28,16 +32,20 @@ SHORT_DE_ENGLISH_TITLE = (
     "betreibst du produktive **LLM-Inferenzplattformen** on-premises und in privaten Clouds. "
     "Du optimierst **GPU-Ressourcen**, Quantisierung und Latenz und integrierst "
     "**Kubernetes**, Docker sowie Observability in sichere, skalierbare AI-Systeme für "
-    "regulierte Produktivumgebungen.")
+    "regulierte Produktivumgebungen."
+)
 SHORT_DE_FREELANCE = (
     "Agentic AI Software Engineer (m/w/d) | Frankfurt | 80% Remote | JBA15245\n\n"
     "Start: Dezember 2026\r\nDauer: 36 Monate\r\nOrt: Frankfurt am Main / 80% Remote\r\n"
     "Projekt-ID: 15245\r\nBewerbungsfrist: 27.11.2026\r\n\r\nLiebes Netzwerk, \r\n"
     "für unseren Kunden in Frankfurt suchen wir einen Agentic AI Software Engineer (m/w/d)."
-    "\r\n\r\nAufgaben:\r\n• Entwicklung KI-gestützter Softwarelösungen und agentischer Workflows")
-SHORT_EN = ("Cortex AI Engineer — Scale AI on the Snowflake Data Cloud\n\nCogniify, Inc. is "
-            "hiring a Snowflake Cortex engineer to build and ship LLM features for our "
-            "customers. You own the pipelines and work with the data team on evaluation.")
+    "\r\n\r\nAufgaben:\r\n• Entwicklung KI-gestützter Softwarelösungen und agentischer Workflows"
+)
+SHORT_EN = (
+    "Cortex AI Engineer — Scale AI on the Snowflake Data Cloud\n\nCogniify, Inc. is "
+    "hiring a Snowflake Cortex engineer to build and ship LLM features for our "
+    "customers. You own the pipelines and work with the data team on evaluation."
+)
 
 
 def test_a_short_german_posting_with_an_english_title_is_german():
@@ -57,23 +65,46 @@ def test_a_long_posting_still_needs_twenty_german_words():
 
 
 def test_drafts_are_empty_heldout_and_skipped_by_the_eval(tmp_path, monkeypatch):
-    goldens = tmp_path / "evals" / "goldens"; goldens.mkdir(parents=True)
-    (goldens / "golden_007.json").write_text(json.dumps({"id": "golden_007", "split": "dev", "job_description": "x",
-                                                         "source_sha256": ng.sha("x"), "expected": []}))
+    goldens = tmp_path / "evals" / "goldens"
+    goldens.mkdir(parents=True)
+    (goldens / "golden_007.json").write_text(
+        json.dumps(
+            {
+                "id": "golden_007",
+                "split": "dev",
+                "job_description": "x",
+                "source_sha256": ng.sha("x"),
+                "expected": [],
+            }
+        )
+    )
     db = tmp_path / "t.db"
     c = sqlite3.connect(db)
-    c.executescript("CREATE TABLE job (id INTEGER PRIMARY KEY, company TEXT, title TEXT, city TEXT,"
-                    " seniority TEXT, description_text TEXT, first_seen TEXT, extracted_version TEXT);"
-                    "CREATE TABLE job_source (job_id INTEGER, source TEXT);")
-    c.executemany("INSERT INTO job VALUES (?,?,?,?,?,?,?,?)", [
-        (1, "A", "KI Engineer", "Berlin", "mid", DE, "2026-10-18", None),
-        (2, "B", "AI Engineer", "Berlin", None, EN, "2026-10-18", None),
-        (3, "C", "KI Engineer", "Berlin", None, DE + " alt", "2026-10-17", "legacy")])
-    c.commit(); c.close()
-    monkeypatch.setattr(ng, "GOLDENS", goldens); monkeypatch.setattr(ng, "DB", db)
+    c.executescript(
+        "CREATE TABLE job (id INTEGER PRIMARY KEY, company TEXT, title TEXT, city TEXT,"
+        " seniority TEXT, description_text TEXT, first_seen TEXT, extracted_version TEXT);"
+        "CREATE TABLE job_source (job_id INTEGER, source TEXT);"
+    )
+    c.executemany(
+        "INSERT INTO job VALUES (?,?,?,?,?,?,?,?)",
+        [
+            (1, "A", "KI Engineer", "Berlin", "mid", DE, "2026-10-18", None),
+            (2, "B", "AI Engineer", "Berlin", None, EN, "2026-10-18", None),
+            (3, "C", "KI Engineer", "Berlin", None, DE + " alt", "2026-10-17", "legacy"),
+        ],
+    )
+    c.commit()
+    c.close()
+    monkeypatch.setattr(ng, "GOLDENS", goldens)
+    monkeypatch.setattr(ng, "DB", db)
     ng.main(["--german", "5"])
     d = json.loads((goldens / "golden_008.json").read_text())
-    assert d["split"] == "heldout" and d["draft"] is True and d["expected"] == [] and d["german"] is None
+    assert (
+        d["split"] == "heldout"
+        and d["draft"] is True
+        and d["expected"] == []
+        and d["german"] is None
+    )
     assert not (goldens / "golden_009.json").exists()  # English and legacy jobs not picked
     monkeypatch.setattr(re_, "ROOT", tmp_path)  # load_goldens reads ROOT/evals/goldens
     assert [g["id"] for g in re_.load_goldens("heldout")] == []
@@ -90,11 +121,20 @@ def test_a_non_golden_file_in_the_goldens_directory_is_not_read_as_a_golden(tmp_
     *.json there read it as a Golden and broke every eval run, dev split included."""
     goldens = tmp_path / "evals" / "goldens"
     goldens.mkdir(parents=True)
-    (goldens / "golden_001.json").write_text(json.dumps(
-        {"id": "golden_001", "split": "heldout", "job_description": "x",
-         "source_sha256": ng.sha("x"), "expected": []}))
-    (goldens / "excluded.json").write_text(json.dumps(
-        {"excluded": [{"golden_id": "golden_002", "source_sha256": "abc"}]}))
+    (goldens / "golden_001.json").write_text(
+        json.dumps(
+            {
+                "id": "golden_001",
+                "split": "heldout",
+                "job_description": "x",
+                "source_sha256": ng.sha("x"),
+                "expected": [],
+            }
+        )
+    )
+    (goldens / "excluded.json").write_text(
+        json.dumps({"excluded": [{"golden_id": "golden_002", "source_sha256": "abc"}]})
+    )
     monkeypatch.setattr(re_, "ROOT", tmp_path)
     assert [g["id"] for g in re_.load_goldens("heldout")] == ["golden_001"]
     # and the excluded list still keeps its posting and its spent number out of the next pick
@@ -109,9 +149,21 @@ def test_a_non_golden_file_in_the_goldens_directory_is_not_read_as_a_golden(tmp_
 # does not contain an appetite word is out of this guard's reach on purpose: whether the
 # appetite governs the skill is a reading, not a string match (golden_014 asks for
 # hands-on exposure and only wants the deepening, so it stays required).
-APPETITE_IN_QUOTE = ("eager to", "eagerness to", "interest in", "interested in", "keen to",
-                     "curious about", "excited by", "hungry to", "willing to learn",
-                     "interesse an", "interesse,", "interesse daran", "lust auf")
+APPETITE_IN_QUOTE = (
+    "eager to",
+    "eagerness to",
+    "interest in",
+    "interested in",
+    "keen to",
+    "curious about",
+    "excited by",
+    "hungry to",
+    "willing to learn",
+    "interesse an",
+    "interesse,",
+    "interesse daran",
+    "lust auf",
+)
 
 
 def test_no_golden_quotes_appetite_wording_and_calls_it_required():

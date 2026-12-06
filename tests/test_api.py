@@ -9,11 +9,24 @@ from app.api import create_app
 from app.taxonomy import Taxonomy
 from tests.test_queries import NOW, RELATED_JOBS, add, ts
 
-TAX = Taxonomy({"version": 3, "skills": [
-    {"id": "python", "display": "Python"},
-    {"id": "rag", "display": "RAG", "aliases": ["Retrieval Augmented Generation"], "parents": ["llms"]},
-    {"id": "llms", "display": "LLMs"}, {"id": "aws", "display": "AWS"}, {"id": "docker", "display": "Docker"},
-    {"id": "rust-lang", "display": "Rust"}]})
+TAX = Taxonomy(
+    {
+        "version": 3,
+        "skills": [
+            {"id": "python", "display": "Python"},
+            {
+                "id": "rag",
+                "display": "RAG",
+                "aliases": ["Retrieval Augmented Generation"],
+                "parents": ["llms"],
+            },
+            {"id": "llms", "display": "LLMs"},
+            {"id": "aws", "display": "AWS"},
+            {"id": "docker", "display": "Docker"},
+            {"id": "rust-lang", "display": "Rust"},
+        ],
+    }
+)
 
 
 @pytest.fixture
@@ -21,9 +34,27 @@ def api(tmp_path, monkeypatch):
     path = tmp_path / "t.db"
     c = db.connect(path)
     db.migrate(c)
-    add(c, "Acme", "AI Engineer", "Berlin", "arbeitnow", ts(1), [("python", "required"), ("rag", "required"), ("aws", "nice_to_have")], "mid")
-    add(c, "Gamma", "AI Engineer", "San Francisco", "greenhouse", ts(0), [("python", "required"), ("aws", "required")], "junior",
-        proposed=["Rust"])
+    add(
+        c,
+        "Acme",
+        "AI Engineer",
+        "Berlin",
+        "arbeitnow",
+        ts(1),
+        [("python", "required"), ("rag", "required"), ("aws", "nice_to_have")],
+        "mid",
+    )
+    add(
+        c,
+        "Gamma",
+        "AI Engineer",
+        "San Francisco",
+        "greenhouse",
+        ts(0),
+        [("python", "required"), ("aws", "required")],
+        "junior",
+        proposed=["Rust"],
+    )
     c.close()
     monkeypatch.setattr("app.api.now_iso", lambda: NOW)
     app = create_app(path, TAX)
@@ -35,8 +66,13 @@ def test_stats_and_skills(api):
     s = client.get("/api/stats").json()
     assert s["jobs"] == 2 and s["open"] == 2 and s["skills_tracked"] == 6
     r = client.get("/api/skills").json()
-    assert r["total"] == 2 and r["skills"][0] == {"skill_id": "python", "count": 2, "by_city": {"Berlin": 1, "San Francisco": 1},
-                                                   "pct": 100.0, "display": "Python"}
+    assert r["total"] == 2 and r["skills"][0] == {
+        "skill_id": "python",
+        "count": 2,
+        "by_city": {"Berlin": 1, "San Francisco": 1},
+        "pct": 100.0,
+        "display": "Python",
+    }
     assert r["city_totals"] == {"Berlin": 1, "San Francisco": 1}
     r = client.get("/api/skills", params={"city": "Berlin", "requirement": "all"}).json()
     assert {s["skill_id"] for s in r["skills"]} == {"python", "rag", "aws"} and r["total"] == 1
@@ -50,9 +86,14 @@ def test_filter_validation(api):
     assert client.get("/api/jobs", params={"seniority": "intern"}).status_code == 422
     assert client.get("/api/jobs", params={"german": "fluent"}).status_code == 422
     assert client.get("/api/jobs", params={"production": "shipped"}).status_code == 422
-    assert client.get("/api/jobs", params={"production": "nice_to_have"}).status_code == 422  # not one of the four keys
+    assert (
+        client.get("/api/jobs", params={"production": "nice_to_have"}).status_code == 422
+    )  # not one of the four keys
     assert client.get("/api/skills", params={"degree": "masters"}).status_code == 422
-    assert client.get("/api/skills", params={"degree": "open", "german": "not_required"}).status_code == 200
+    assert (
+        client.get("/api/skills", params={"degree": "open", "german": "not_required"}).status_code
+        == 200
+    )
     assert client.get("/api/skills", params={"production": "not_required"}).status_code == 200
     assert client.get("/api/jobs", params={"production": "required"}).status_code == 200
     # The largest page the route serves. "Best fit" ranks in the browser and so asks for
@@ -65,7 +106,9 @@ def test_filter_validation(api):
 def test_jobs_and_detail(api):
     client = api
     r = client.get("/api/jobs", params={"skill": "rag"}).json()
-    assert r["total"] == 1 and r["jobs"][0]["company"] == "Acme" and r["jobs"][0]["status"] == "open"
+    assert (
+        r["total"] == 1 and r["jobs"][0]["company"] == "Acme" and r["jobs"][0]["status"] == "open"
+    )
     d = client.get(f"/api/jobs/{r['jobs'][0]['id']}").json()
     assert d["skills"][0]["display"] == "Python" and d["sources"][0]["source"] == "arbeitnow"
     # the stored posting text is served on detail (the job page shows it), never on the list
@@ -92,9 +135,16 @@ def test_taxonomy_endpoint(api):
     client = api
     t = client.get("/api/taxonomy").json()
     # aliases ride along: the chart's filter box matches on them (HIR-67A).
-    assert t["version"] == 3 and {"id": "rag", "display": "RAG",
-                                  "aliases": ["Retrieval Augmented Generation"],
-                                  "parents": ["llms"]} in t["skills"]
+    assert (
+        t["version"] == 3
+        and {
+            "id": "rag",
+            "display": "RAG",
+            "aliases": ["Retrieval Augmented Generation"],
+            "parents": ["llms"],
+        }
+        in t["skills"]
+    )
     assert {"id": "python", "display": "Python", "aliases": [], "parents": []} in t["skills"]
 
 
@@ -102,10 +152,19 @@ def test_taxonomy_endpoint(api):
 
 # The 15-job set from tests/test_queries.py, with a taxonomy of its own so the snapshot
 # below answers for the code and not for taxonomy/skills.json.
-WIDE_TAX = Taxonomy({"version": 3, "skills": [
-    {"id": "python", "display": "Python"}, {"id": "docker", "display": "Docker"},
-    {"id": "pytorch", "display": "PyTorch"}, {"id": "aws", "display": "AWS"},
-    {"id": "rag", "display": "RAG"}, {"id": "kubernetes", "display": "Kubernetes"}]})
+WIDE_TAX = Taxonomy(
+    {
+        "version": 3,
+        "skills": [
+            {"id": "python", "display": "Python"},
+            {"id": "docker", "display": "Docker"},
+            {"id": "pytorch", "display": "PyTorch"},
+            {"id": "aws", "display": "AWS"},
+            {"id": "rag", "display": "RAG"},
+            {"id": "kubernetes", "display": "Kubernetes"},
+        ],
+    }
+)
 
 
 @pytest.fixture
@@ -121,11 +180,17 @@ def wide_api(tmp_path, monkeypatch):
 
 
 def test_repeated_skill_params_are_anded(wide_api):
-    companies = lambda **p: {j["company"] for j in wide_api.get(
-        "/api/jobs", params={"window": "all", "limit": 50, **p}).json()["jobs"]}
+    companies = lambda **p: {
+        j["company"]
+        for j in wide_api.get("/api/jobs", params={"window": "all", "limit": 50, **p}).json()[
+            "jobs"
+        ]
+    }
     assert companies(skill="python") == {f"Co{n:02d}" for n in range(1, 7)}
     assert companies(skill=["python", "docker"]) == {f"Co{n:02d}" for n in range(1, 6)}
-    assert companies(skill=["python", "docker", "kubernetes"]) == {f"Co{n:02d}" for n in range(1, 5)}
+    assert companies(skill=["python", "docker", "kubernetes"]) == {
+        f"Co{n:02d}" for n in range(1, 5)
+    }
     assert companies(skill=["docker", "rag"]) == {"Co01", "Co02", "Co05"}
     # A skill sent twice is the same query as once: the dedup keeps the clause list clean.
     assert companies(skill=["python", "python"]) == companies(skill="python")
@@ -135,10 +200,10 @@ def test_skill_tree_carries_both_shares_and_display_names(wide_api):
     r = wide_api.get("/api/skills/tree", params={"window": "all"}).json()
     assert r["total"] == len(RELATED_JOBS) and r["size"] > 0
     by = {n["skill_id"]: n for n in r["nodes"]}
-    assert by["rag"]["display"] == "RAG"                 # the id resolved through the taxonomy
+    assert by["rag"]["display"] == "RAG"  # the id resolved through the taxonomy
     assert (by["rag"]["mentioned"], by["rag"]["mentioned_pct"]) == (13, 86.7)
-    assert by["rag"]["required_pct"] == 86.7             # every mention in the fixture is required
-    assert {e["child"] for e in r["edges"]} == set(by)   # one edge per node, parent or spoke
+    assert by["rag"]["required_pct"] == 86.7  # every mention in the fixture is required
+    assert {e["child"] for e in r["edges"]} == set(by)  # one edge per node, parent or spoke
 
 
 def test_skill_tree_rejects_a_bad_filter_like_every_other_read(wide_api):
@@ -147,7 +212,9 @@ def test_skill_tree_rejects_a_bad_filter_like_every_other_read(wide_api):
 
 
 def test_related_skills_over_a_skill_set(wide_api):
-    r = wide_api.get("/api/skills/related", params={"window": "all", "skill": ["python", "docker"]}).json()
+    r = wide_api.get(
+        "/api/skills/related", params={"window": "all", "skill": ["python", "docker"]}
+    ).json()
     assert (r["selected_count"], r["total"]) == (5, 15)
     assert "python" not in {s["skill_id"] for s in r["skills"]}
     assert "docker" not in {s["skill_id"] for s in r["skills"]}
@@ -181,7 +248,9 @@ def test_skill_validation_over_a_list(api):
 # and HIR-557 added `salary` (always null: no fixture job has had its facts read), and
 # HIR-487 added `nice_groups` (always [], as `required_groups`), and HIR-604 added
 # `work_mode` (always null: no fixture job has had its facts read).
-SNAPSHOT = json.loads((Path(__file__).parent / "fixtures" / "single_skill_api_snapshot.json").read_text())
+SNAPSHOT = json.loads(
+    (Path(__file__).parent / "fixtures" / "single_skill_api_snapshot.json").read_text()
+)
 
 
 def test_single_skill_responses_are_unchanged(api, wide_api):
@@ -210,14 +279,25 @@ def test_family_filter_and_per_family_counts(api):
     assert jobs["total"] == 2 and {j["family"] for j in jobs["jobs"]} == {"ai-engineer"}
     assert client.get("/api/jobs", params={"family": "data-scientist"}).json()["total"] == 0
     # Repeated params are an OR, the same shape as seniority.
-    assert client.get("/api/jobs", params=[("family", "ai-engineer"), ("family", "research")]).json()["total"] == 2
+    assert (
+        client.get("/api/jobs", params=[("family", "ai-engineer"), ("family", "research")]).json()[
+            "total"
+        ]
+        == 2
+    )
 
 
 # --- adding a job and settling a proposed skill are not on the site (HIR-346) -----------------
 
-@pytest.mark.parametrize("path", ["/api/add/url", "/api/add/text", "/api/add/screenshot", "/api/proposed/resolve"])
+
+@pytest.mark.parametrize(
+    "path", ["/api/add/url", "/api/add/text", "/api/add/screenshot", "/api/proposed/resolve"]
+)
 def test_the_removed_write_routes_answer_404(api, path):
-    assert api.post(path, json={"url": "https://x", "ids": [1], "status": "rejected"}).status_code == 404
+    assert (
+        api.post(path, json={"url": "https://x", "ids": [1], "status": "rejected"}).status_code
+        == 404
+    )
 
 
 def test_the_removed_write_routes_answer_404_when_the_built_site_is_served(tmp_path, monkeypatch):
@@ -231,8 +311,8 @@ def test_the_removed_write_routes_answer_404_when_the_built_site_is_served(tmp_p
     for path in ("/api/add/url", "/api/add/text", "/api/add/screenshot", "/api/proposed/resolve"):
         assert client.post(path, json={}).status_code == 404
     assert client.get("/api/nothing-here").status_code == 404
-    assert client.get("/api/stats").status_code == 200          # the real routes are untouched
-    assert client.get("/berlin").text == "<html>home</html>"    # and so are the pages
+    assert client.get("/api/stats").status_code == 200  # the real routes are untouched
+    assert client.get("/berlin").text == "<html>home</html>"  # and so are the pages
 
 
 def test_stats_no_longer_carries_the_proposed_count(api):

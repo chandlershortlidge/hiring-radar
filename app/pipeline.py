@@ -59,8 +59,17 @@ from dataclasses import dataclass, field
 
 from app import langsmith_live, scope, seniority, targeted_reread
 from app.extract import (
-    DEFAULT_MODEL, EmptyExtractionError, Extraction, ExtractionError, build_request, extract,
-    extraction_from_message, extraction_input, extractor_version, make_client)
+    DEFAULT_MODEL,
+    EmptyExtractionError,
+    Extraction,
+    ExtractionError,
+    build_request,
+    extract,
+    extraction_from_message,
+    extraction_input,
+    extractor_version,
+    make_client,
+)
 from app.grounding import grounding
 from app.ingest import now_iso
 from app.queries import RISING_DAYS, _days_ago, open_clause
@@ -68,9 +77,9 @@ from app.sources import registry
 from app.reread_cost import MODEL_PRICES_USD_PER_MTOK, BATCH_DISCOUNT, Tokens, USAGE_KEYS, price_eur
 from app.taxonomy import Taxonomy
 
-BLANK_READ_LIMIT = 2   # reads that come back with nothing at all before the posting is dropped
-ALL_BLANK_MIN = 3      # a run at least this big where no job yields a single skill is an outage, not sparse postings
-BATCH_POLL_INTERVAL_S = 20   # how often a batch run checks whether the Batch API has finished
+BLANK_READ_LIMIT = 2  # reads that come back with nothing at all before the posting is dropped
+ALL_BLANK_MIN = 3  # a run at least this big where no job yields a single skill is an outage, not sparse postings
+BATCH_POLL_INTERVAL_S = 20  # how often a batch run checks whether the Batch API has finished
 
 
 @dataclass
@@ -83,9 +92,11 @@ class ExtractReport:
     skipped_busy: bool = False
     dropped: list[tuple[int, str]] = field(default_factory=list)
     logged: int = 0
-    reread_queued: int = 0     # stale-stamped jobs in this run's queue (open in the re-read window)
-    carried_over: int = 0      # stale-stamped open jobs moved to the new stamp unread (HIR-224)
-    skipped_closed: int = 0    # stale-stamped jobs left out: closed before the re-read window (HIR-195, HIR-303)
+    reread_queued: int = 0  # stale-stamped jobs in this run's queue (open in the re-read window)
+    carried_over: int = 0  # stale-stamped open jobs moved to the new stamp unread (HIR-224)
+    skipped_closed: int = (
+        0  # stale-stamped jobs left out: closed before the re-read window (HIR-195, HIR-303)
+    )
     # What this run actually spent, in euros, on its successful readings — priced at the
     # Batch API's half rate for a batch run, the standard rate otherwise (HIR-222).
     cost_eur: float = 0.0
@@ -116,8 +127,10 @@ class ExtractReport:
     def line(self) -> str:
         if self.skipped_busy:
             return "extract: skipped, another extraction is running on this database (jobs stay pending)"
-        return (f"extracted={self.succeeded}/{self.attempted} mentions={self.mentions} "
-                f"proposed={self.proposed} failed={len(self.failed)} dropped={len(self.dropped)}")
+        return (
+            f"extracted={self.succeeded}/{self.attempted} mentions={self.mentions} "
+            f"proposed={self.proposed} failed={len(self.failed)} dropped={len(self.dropped)}"
+        )
 
     def log_line(self, unlogged: int) -> str:
         """The second line of the poll report (HIR-170 step 4): how much of the model's own
@@ -142,8 +155,10 @@ class ExtractReport:
         (AGENTS.md "Reporting a run": silence on failures is not cleanliness)."""
         if not self.grounding_failures:
             return None
-        return (f"grounding: {self.grounding_failures} of {self.quotes} quoted snippets were not in "
-                f"the posting they came from — the model is inventing evidence on some jobs")
+        return (
+            f"grounding: {self.grounding_failures} of {self.quotes} quoted snippets were not in "
+            f"the posting they came from — the model is inventing evidence on some jobs"
+        )
 
 
 @contextlib.contextmanager
@@ -183,9 +198,11 @@ def held_clause() -> tuple[str, list]:
         parts.append(f"j.family IN ({','.join('?' * len(tracks))})")
         params += tracks
     if places:
-        parts.append("(EXISTS (SELECT 1 FROM job_place hp WHERE hp.job_id = j.id)"
-                     " AND NOT EXISTS (SELECT 1 FROM job_place hp WHERE hp.job_id = j.id"
-                     f" AND hp.place NOT IN ({','.join('?' * len(places))})))")
+        parts.append(
+            "(EXISTS (SELECT 1 FROM job_place hp WHERE hp.job_id = j.id)"
+            " AND NOT EXISTS (SELECT 1 FROM job_place hp WHERE hp.job_id = j.id"
+            f" AND hp.place NOT IN ({','.join('?' * len(places))})))"
+        )
         params += places
     if not parts:
         return "0", []
@@ -205,15 +222,19 @@ def reread_window_clause(now: str) -> tuple[str, list]:
     return open_clause(_days_ago(now, 2 * RISING_DAYS))
 
 
-def _pending_clause(version: str, now: str | None = None, include_held: bool = False) -> tuple[str, list]:
+def _pending_clause(
+    version: str, now: str | None = None, include_held: bool = False
+) -> tuple[str, list]:
     """WHERE fragment (over alias j) selecting the jobs that need an extraction at `version`.
 
     The one definition of the queue's membership, so a count of it and the queue itself can
     never disagree (HIR-221). Jobs held back by a read-later setting (`held_clause`) are
     left out unless `include_held`, which only a caller naming its jobs passes (HIR-396)."""
     open_sql, open_params = reread_window_clause(now or now_iso())
-    sql = (f"(j.extracted_version IS NULL OR (j.extracted_version != ? AND {open_sql}))"
-           " AND j.extracted_version IS NOT 'legacy'")
+    sql = (
+        f"(j.extracted_version IS NULL OR (j.extracted_version != ? AND {open_sql}))"
+        " AND j.extracted_version IS NOT 'legacy'"
+    )
     params = [version, *open_params]
     if not include_held:
         held_sql, held_params = held_clause()
@@ -227,11 +248,12 @@ def held_count(conn: sqlite3.Connection, version: str, now: str | None = None) -
     setting (HIR-396). Counted apart from the queue, so a report can tell "not read yet,
     as asked" from "should have been read and was not"."""
     held_sql, held_params = held_clause()
-    if not held_params:   # nothing is set to read later: no job can be held, so no query
+    if not held_params:  # nothing is set to read later: no job can be held, so no query
         return 0
     where, params = _pending_clause(version, now, include_held=True)
-    return conn.execute(f"SELECT count(*) FROM job j WHERE {where} AND {held_sql}",
-                        [*params, *held_params]).fetchone()[0]
+    return conn.execute(
+        f"SELECT count(*) FROM job j WHERE {where} AND {held_sql}", [*params, *held_params]
+    ).fetchone()[0]
 
 
 def held_line(conn: sqlite3.Connection, version: str, now: str | None = None) -> str | None:
@@ -240,13 +262,23 @@ def held_line(conn: sqlite3.Connection, version: str, now: str | None = None) ->
     if not n:
         return None
     names = ", ".join((*scope.read_later_places(), *scope.read_later_tracks()))
-    return (f"stored unread on purpose: {n} job{'' if n == 1 else 's'} (read later: {names});"
-            f" `python -m app read-pending` reads them")
+    return (
+        f"stored unread on purpose: {n} job{'' if n == 1 else 's'} (read later: {names});"
+        f" `python -m app read-pending` reads them"
+    )
 
 
-def _pending_where(version: str, *, job_ids: list[int] | None, place: str | None, family: str | None,
-                   include_held: bool, stale_only: bool, now: str | None,
-                   first_reads_only: bool = False) -> tuple[str, list]:
+def _pending_where(
+    version: str,
+    *,
+    job_ids: list[int] | None,
+    place: str | None,
+    family: str | None,
+    include_held: bool,
+    stale_only: bool,
+    now: str | None,
+    first_reads_only: bool = False,
+) -> tuple[str, list]:
     """`_pending_clause` narrowed by the filters `pending_jobs` and `pending_count` take."""
     where, params = _pending_clause(version, now, include_held)
     if stale_only:
@@ -265,10 +297,20 @@ def _pending_where(version: str, *, job_ids: list[int] | None, place: str | None
     return where, params
 
 
-def pending_jobs(conn: sqlite3.Connection, version: str, *, job_ids: list[int] | None = None,
-                 place: str | None = None, family: str | None = None, include_held: bool = False,
-                 stale_only: bool = False, now: str | None = None, limit: int | None = None,
-                 queue_order: bool = False, first_reads_only: bool = False) -> list[sqlite3.Row]:
+def pending_jobs(
+    conn: sqlite3.Connection,
+    version: str,
+    *,
+    job_ids: list[int] | None = None,
+    place: str | None = None,
+    family: str | None = None,
+    include_held: bool = False,
+    stale_only: bool = False,
+    now: str | None = None,
+    limit: int | None = None,
+    queue_order: bool = False,
+    first_reads_only: bool = False,
+) -> list[sqlite3.Row]:
     """The jobs waiting for a reading at `version`: the one public way to ask (HIR-426).
 
     Every filter narrows the queue (`_pending_clause`, HIR-221): `job_ids` to those jobs,
@@ -284,32 +326,65 @@ def pending_jobs(conn: sqlite3.Connection, version: str, *, job_ids: list[int] |
     gives the extraction order instead (never-read first, newest first, HIR-193)."""
     if job_ids is not None and not job_ids:
         return []
-    where, params = _pending_where(version, job_ids=job_ids, place=place, family=family,
-                                   include_held=include_held, stale_only=stale_only, now=now,
-                                   first_reads_only=first_reads_only)
-    sql = (f"SELECT j.id, j.extracted_version, j.title, j.description_text, j.family"
-           f" FROM job j WHERE {where}")
-    sql += " ORDER BY (j.extracted_version IS NOT NULL), j.id DESC" if queue_order else " ORDER BY j.id"
+    where, params = _pending_where(
+        version,
+        job_ids=job_ids,
+        place=place,
+        family=family,
+        include_held=include_held,
+        stale_only=stale_only,
+        now=now,
+        first_reads_only=first_reads_only,
+    )
+    sql = (
+        f"SELECT j.id, j.extracted_version, j.title, j.description_text, j.family"
+        f" FROM job j WHERE {where}"
+    )
+    sql += (
+        " ORDER BY (j.extracted_version IS NOT NULL), j.id DESC"
+        if queue_order
+        else " ORDER BY j.id"
+    )
     if limit:
         sql += f" LIMIT {int(limit)}"
     return conn.execute(sql, params).fetchall()
 
 
-def pending_count(conn: sqlite3.Connection, version: str, *, job_ids: list[int] | None = None,
-                  place: str | None = None, family: str | None = None, include_held: bool = False,
-                  stale_only: bool = False, now: str | None = None) -> int:
+def pending_count(
+    conn: sqlite3.Connection,
+    version: str,
+    *,
+    job_ids: list[int] | None = None,
+    place: str | None = None,
+    family: str | None = None,
+    include_held: bool = False,
+    stale_only: bool = False,
+    now: str | None = None,
+) -> int:
     """How many jobs `pending_jobs` would return with the same filters, without reading
     their text. Same definition, so a count and the read after it cannot disagree."""
     if job_ids is not None and not job_ids:
         return 0
-    where, params = _pending_where(version, job_ids=job_ids, place=place, family=family,
-                                   include_held=include_held, stale_only=stale_only, now=now)
+    where, params = _pending_where(
+        version,
+        job_ids=job_ids,
+        place=place,
+        family=family,
+        include_held=include_held,
+        stale_only=stale_only,
+        now=now,
+    )
     return conn.execute(f"SELECT count(*) FROM job j WHERE {where}", params).fetchone()[0]
 
 
-def jobs_needing_extraction(conn: sqlite3.Connection, version: str, limit: int | None = None,
-                            job_ids: list[int] | None = None, now: str | None = None,
-                            first_reads_only: bool = False) -> list[sqlite3.Row]:
+def jobs_needing_extraction(
+    conn: sqlite3.Connection,
+    version: str,
+    limit: int | None = None,
+    job_ids: list[int] | None = None,
+    now: str | None = None,
+    first_reads_only: bool = False,
+) -> list[sqlite3.Row]:
     """The extraction queue, in the order it is read; `job_ids` narrows to those jobs (the
     add endpoints, a launch's first read, read-pending), and an empty list reads none (HIR-426).
 
@@ -329,8 +404,16 @@ def jobs_needing_extraction(conn: sqlite3.Connection, version: str, limit: int |
     Jobs never read at all come before re-reads, newest first in both: after a version
     bump the queue holds the whole database, and this morning's postings must not sit
     blank on the dashboard for hours behind thousands of re-reads (HIR-193)."""
-    return pending_jobs(conn, version, job_ids=job_ids, include_held=job_ids is not None,
-                        now=now, limit=limit, queue_order=True, first_reads_only=first_reads_only)
+    return pending_jobs(
+        conn,
+        version,
+        job_ids=job_ids,
+        include_held=job_ids is not None,
+        now=now,
+        limit=limit,
+        queue_order=True,
+        first_reads_only=first_reads_only,
+    )
 
 
 def reread_queue_size(conn: sqlite3.Connection, now: str | None = None) -> int:
@@ -342,16 +425,19 @@ def reread_queue_size(conn: sqlite3.Connection, now: str | None = None) -> int:
     return pending_count(conn, "(no version: every stamp is stale)", now=now)
 
 
-def closed_reread_skips(conn: sqlite3.Connection, version: str,
-                        job_ids: list[int] | None = None, now: str | None = None) -> int:
+def closed_reread_skips(
+    conn: sqlite3.Connection, version: str, job_ids: list[int] | None = None, now: str | None = None
+) -> int:
     """How many stale-stamped jobs the queue left out because they closed before the
     re-read window (HIR-195, HIR-303). An empty `job_ids` names no jobs: 0."""
     if job_ids is not None and not job_ids:
         return 0
     open_sql, open_params = reread_window_clause(now or now_iso())
-    sql = ("SELECT count(*) FROM job j"
-           " WHERE j.extracted_version IS NOT NULL AND j.extracted_version != ?"
-           f" AND j.extracted_version != 'legacy' AND NOT {open_sql}")
+    sql = (
+        "SELECT count(*) FROM job j"
+        " WHERE j.extracted_version IS NOT NULL AND j.extracted_version != ?"
+        f" AND j.extracted_version != 'legacy' AND NOT {open_sql}"
+    )
     params: list = [version, *open_params]
     if job_ids is not None:
         sql += f" AND id IN ({','.join('?' * len(job_ids))})"
@@ -365,7 +451,9 @@ def _count_blank_read(conn: sqlite3.Connection, job_id: int) -> int:
     `store_extraction` sets the count back to 0, so this is a run of consecutive blank reads,
     not a lifetime tally: a posting we once read successfully starts again from one (HIR-199)."""
     with conn:
-        conn.execute("UPDATE job SET blank_extractions = blank_extractions + 1 WHERE id = ?", (job_id,))
+        conn.execute(
+            "UPDATE job SET blank_extractions = blank_extractions + 1 WHERE id = ?", (job_id,)
+        )
     return conn.execute("SELECT blank_extractions FROM job WHERE id = ?", (job_id,)).fetchone()[0]
 
 
@@ -376,15 +464,18 @@ def _drop_job(conn: sqlite3.Connection, job_id: int, version: str) -> None:
     ingest can pass over the feed's next listing of it (HIR-176). Hand-added sightings are
     not remembered: a person adding the posting again has chosen it."""
     if not conn.execute("PRAGMA foreign_keys").fetchone()[0]:
-        raise RuntimeError("foreign keys are off: dropping a job would orphan its rows. "
-                           "Open the database with app.db.connect.")
+        raise RuntimeError(
+            "foreign keys are off: dropping a job would orphan its rows. "
+            "Open the database with app.db.connect."
+        )
     manual = registry.MANUAL_SOURCES
     with conn:
         conn.execute(
             "INSERT OR REPLACE INTO dropped_posting (source, source_job_id, extractor_version, dropped_at)"
             " SELECT source, source_job_id, ?, ? FROM job_source"
             f" WHERE job_id = ? AND source_job_id IS NOT NULL AND source NOT IN ({','.join('?' * len(manual))})",
-            (version, now_iso(), job_id, *manual))
+            (version, now_iso(), job_id, *manual),
+        )
         conn.execute("DELETE FROM job WHERE id = ?", (job_id,))
 
 
@@ -394,7 +485,9 @@ def forget_stale_drops(conn: sqlite3.Connection, version: str) -> int:
     A posting the model could not read under one prompt, model or skill list may be
     readable under the next, which is exactly when a fresh try is wanted (HIR-176)."""
     with conn:
-        return conn.execute("DELETE FROM dropped_posting WHERE extractor_version != ?", (version,)).rowcount
+        return conn.execute(
+            "DELETE FROM dropped_posting WHERE extractor_version != ?", (version,)
+        ).rowcount
 
 
 def _reject_fields(item) -> tuple[str | None, str | None]:
@@ -404,8 +497,9 @@ def _reject_fields(item) -> tuple[str | None, str | None]:
     return (str(sid) if sid is not None else None), (str(raw) if raw is not None else None)
 
 
-def log_extraction(conn: sqlite3.Connection, job_id: int, ex: Extraction, model: str,
-                   input_text: str) -> None:
+def log_extraction(
+    conn: sqlite3.Connection, job_id: int, ex: Extraction, model: str, input_text: str
+) -> None:
     """Append the permanent record of one reading. Must run inside the caller's transaction.
 
     Append-only on purpose: `skill_mention` keeps only the latest answer, so without this a
@@ -417,10 +511,16 @@ def log_extraction(conn: sqlite3.Connection, job_id: int, ex: Extraction, model:
         "INSERT INTO extraction_log"
         " (job_id, extractor_version, taxonomy_version, model, raw_output, usage, input_sha256)"
         " VALUES (?,?,?,?,?,?,?)",
-        (job_id, ex.extractor_version, ex.taxonomy_version, model or ex.model,
-         json.dumps(ex.raw_output, ensure_ascii=False, sort_keys=True, default=str),
-         json.dumps(ex.usage, ensure_ascii=False, sort_keys=True, default=str),
-         hashlib.sha256(input_text.encode()).hexdigest()))
+        (
+            job_id,
+            ex.extractor_version,
+            ex.taxonomy_version,
+            model or ex.model,
+            json.dumps(ex.raw_output, ensure_ascii=False, sort_keys=True, default=str),
+            json.dumps(ex.usage, ensure_ascii=False, sort_keys=True, default=str),
+            hashlib.sha256(input_text.encode()).hexdigest(),
+        ),
+    )
 
 
 def unlogged_extractions(conn: sqlite3.Connection) -> int:
@@ -433,43 +533,82 @@ def unlogged_extractions(conn: sqlite3.Connection) -> int:
         "SELECT count(*) FROM job j WHERE j.read_version IS NOT NULL"
         " AND j.read_version != 'legacy'"
         " AND NOT EXISTS (SELECT 1 FROM extraction_log l WHERE l.job_id = j.id"
-        "                 AND l.extractor_version = j.read_version)").fetchone()[0]
+        "                 AND l.extractor_version = j.read_version)"
+    ).fetchone()[0]
 
 
-def store_extraction(conn: sqlite3.Connection, job_id: int, ex: Extraction, model: str = "",
-                     input_text: str | None = None) -> None:
+def store_extraction(
+    conn: sqlite3.Connection,
+    job_id: int,
+    ex: Extraction,
+    model: str = "",
+    input_text: str | None = None,
+) -> None:
     """Write the job's current answer, and append the log row when the caller passed what it needs.
 
     `model` and `input_text` default to unset so the seed and legacy-import scripts, which
     build an Extraction by hand rather than from a model call, store an answer without
     claiming a reading that never happened."""
     with conn:
-        conn.execute("DELETE FROM skill_mention WHERE job_id=?", (job_id,))  # one current extraction per job
+        conn.execute(
+            "DELETE FROM skill_mention WHERE job_id=?", (job_id,)
+        )  # one current extraction per job
         conn.executemany(
             "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text, alternative_group,"
             " taxonomy_version, extractor_version) VALUES (?,?,?,?,?,?,?)",
-            [(job_id, m.skill_id, m.requirement, m.raw_text, m.alternative_group, ex.taxonomy_version,
-              ex.extractor_version) for m in ex.mentions])
+            [
+                (
+                    job_id,
+                    m.skill_id,
+                    m.requirement,
+                    m.raw_text,
+                    m.alternative_group,
+                    ex.taxonomy_version,
+                    ex.extractor_version,
+                )
+                for m in ex.mentions
+            ],
+        )
         conn.execute("DELETE FROM extraction_reject WHERE job_id=?", (job_id,))
         conn.executemany(
             "INSERT INTO extraction_reject (job_id, reason, skill_id, raw_text, item, extractor_version)"
             " VALUES (?,?,?,?,?,?)",
-            [(job_id, r["reason"], *_reject_fields(r["item"]), json.dumps(r["item"], ensure_ascii=False, default=str),
-              ex.extractor_version) for r in ex.rejected])
+            [
+                (
+                    job_id,
+                    r["reason"],
+                    *_reject_fields(r["item"]),
+                    json.dumps(r["item"], ensure_ascii=False, default=str),
+                    ex.extractor_version,
+                )
+                for r in ex.rejected
+            ],
+        )
         conn.execute("DELETE FROM proposed_skill WHERE job_id=? AND status='pending'", (job_id,))
         # A label rejected once stays rejected: re-extraction must not re-queue it.
-        rejected = {r[0] for r in conn.execute(
-            "SELECT DISTINCT lower(label) FROM proposed_skill WHERE status='rejected'")}
+        rejected = {
+            r[0]
+            for r in conn.execute(
+                "SELECT DISTINCT lower(label) FROM proposed_skill WHERE status='rejected'"
+            )
+        }
         conn.executemany(
             "INSERT INTO proposed_skill (job_id, label, raw_text) VALUES (?,?,?)",
-            [(job_id, p.label, p.raw_text) for p in ex.proposed if p.label.lower() not in rejected])
+            [(job_id, p.label, p.raw_text) for p in ex.proposed if p.label.lower() not in rejected],
+        )
         sen, ger, deg, prod = ex.seniority, ex.german, ex.degree, ex.production
         # One seniority rule after the reader (HIR-537, app/seniority.py): the title's level,
         # a years range at its midpoint, "internal" is not "intern".
-        job = conn.execute("SELECT title, description_text FROM job WHERE id=?", (job_id,)).fetchone()
+        job = conn.execute(
+            "SELECT title, description_text FROM job WHERE id=?", (job_id,)
+        ).fetchone()
         sen_level, sen_basis, sen_signal = seniority.settle(
-            job["title"] if job else None, sen.level, sen.basis, sen.signal,
-            job["description_text"] if job else None)
+            job["title"] if job else None,
+            sen.level,
+            sen.basis,
+            sen.signal,
+            job["description_text"] if job else None,
+        )
         conn.execute(
             # blank_extractions=0: the two blank reads that drop a posting must be two in a
             # row. A reading that worked proves the posting is readable, so the earlier blank
@@ -482,9 +621,25 @@ def store_extraction(conn: sqlite3.Connection, job_id: int, ex: Extraction, mode
             " german=?, german_basis=?, german_signal=?,"
             " degree=?, degree_requirement=?, degree_or_equivalent=?, degree_signal=?,"
             " production=?, production_basis=?, production_signal=? WHERE id=?",
-            (ex.extractor_version, ex.extractor_version, sen_level, sen_basis, sen_signal, ger.requirement, ger.basis, ger.signal,
-             deg.level, deg.requirement, int(deg.or_equivalent), deg.signal,
-             prod.requirement, prod.basis, prod.signal, job_id))
+            (
+                ex.extractor_version,
+                ex.extractor_version,
+                sen_level,
+                sen_basis,
+                sen_signal,
+                ger.requirement,
+                ger.basis,
+                ger.signal,
+                deg.level,
+                deg.requirement,
+                int(deg.or_equivalent),
+                deg.signal,
+                prod.requirement,
+                prod.basis,
+                prod.signal,
+                job_id,
+            ),
+        )
         # Same transaction as the answer itself: an extraction that is stored but not logged,
         # or logged but not stored, is the one outcome this table exists to rule out.
         if input_text is not None:
@@ -545,7 +700,9 @@ def default_batch_fn(client=None, poll_interval: float = BATCH_POLL_INTERVAL_S):
                 return None
             time.sleep(poll_interval)
             batch = _client().messages.batches.retrieve(batch.id)
-        return {item.custom_id: item.result for item in _client().messages.batches.results(batch.id)}
+        return {
+            item.custom_id: item.result for item in _client().messages.batches.results(batch.id)
+        }
 
     def call(requests: list[dict], on_submit=None) -> dict:
         batch = _client().messages.batches.create(requests=requests)
@@ -555,6 +712,7 @@ def default_batch_fn(client=None, poll_interval: float = BATCH_POLL_INTERVAL_S):
 
     def resume(batch_id: str, wait: bool = True) -> dict | None:
         import anthropic  # imported here so tests never need credentials
+
         try:
             return _until_ended(_client().messages.batches.retrieve(batch_id), wait)
         except anthropic.NotFoundError as e:
@@ -566,24 +724,32 @@ def default_batch_fn(client=None, poll_interval: float = BATCH_POLL_INTERVAL_S):
 
 # --- batches written down, so a killed run's batch is collected, not paid twice (HIR-577) ---
 
+
 def record_batch(conn: sqlite3.Connection, batch_id: str, version: str, job_ids: list[int]) -> None:
     """Write a just-submitted batch down, in its own transaction, before anything waits on it."""
     with conn:
-        conn.execute("INSERT INTO extraction_batch (batch_id, submitted_at, version, job_ids_json)"
-                     " VALUES (?, ?, ?, ?)", (batch_id, now_iso(), version, json.dumps(list(job_ids))))
+        conn.execute(
+            "INSERT INTO extraction_batch (batch_id, submitted_at, version, job_ids_json)"
+            " VALUES (?, ?, ?, ?)",
+            (batch_id, now_iso(), version, json.dumps(list(job_ids))),
+        )
 
 
 def close_batch(conn: sqlite3.Connection, batch_id: str, outcome: str) -> None:
     """Mark a batch collected: "applied", "gone" or "stale_version" (migration 037)."""
     with conn:
-        conn.execute("UPDATE extraction_batch SET applied_at = ?, outcome = ? WHERE batch_id = ?",
-                     (now_iso(), outcome, batch_id))
+        conn.execute(
+            "UPDATE extraction_batch SET applied_at = ?, outcome = ? WHERE batch_id = ?",
+            (now_iso(), outcome, batch_id),
+        )
 
 
 def open_batches(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """Batches submitted but not yet collected, oldest first."""
-    return conn.execute("SELECT batch_id, submitted_at, version, job_ids_json FROM extraction_batch"
-                        " WHERE applied_at IS NULL ORDER BY submitted_at, batch_id").fetchall()
+    return conn.execute(
+        "SELECT batch_id, submitted_at, version, job_ids_json FROM extraction_batch"
+        " WHERE applied_at IS NULL ORDER BY submitted_at, batch_id"
+    ).fetchall()
 
 
 def open_batch_lines(conn: sqlite3.Connection) -> list[str]:
@@ -591,11 +757,16 @@ def open_batch_lines(conn: sqlite3.Connection) -> list[str]:
     rows = open_batches(conn)
     if not rows:
         return ["no batches waiting to be collected"]
-    return [f"{r['batch_id']}  submitted {r['submitted_at']}  {len(json.loads(r['job_ids_json']))} jobs"
-            f"  version {r['version']}" for r in rows]
+    return [
+        f"{r['batch_id']}  submitted {r['submitted_at']}  {len(json.loads(r['job_ids_json']))} jobs"
+        f"  version {r['version']}"
+        for r in rows
+    ]
 
 
-def resume_open_batches(conn, tax, batch_fn, model, log, trace, report, wait: bool = True) -> set[int]:
+def resume_open_batches(
+    conn, tax, batch_fn, model, log, trace, report, wait: bool = True
+) -> set[int]:
     """Collect every batch an earlier run submitted and never applied, before a new queue is
     built (HIR-577). An ended batch's results go through `_apply_job_result` exactly as a
     fresh batch's would, for the jobs that still need them: a run killed half-way through
@@ -609,7 +780,7 @@ def resume_open_batches(conn, tax, batch_fn, model, log, trace, report, wait: bo
     in_flight: set[int] = set()
     for b in open_batches(conn):
         batch_id, job_ids = b["batch_id"], json.loads(b["job_ids_json"])
-        if resume is None:   # a stand-in with no way to look a batch up: leave its jobs alone
+        if resume is None:  # a stand-in with no way to look a batch up: leave its jobs alone
             in_flight.update(job_ids)
             continue
         if b["version"] != version:
@@ -619,18 +790,27 @@ def resume_open_batches(conn, tax, batch_fn, model, log, trace, report, wait: bo
         try:
             results = resume(batch_id, wait)
         except BatchGone:
-            log(f"  batch {batch_id}: Anthropic no longer has it; its {len(job_ids)} jobs go back in the queue")
+            log(
+                f"  batch {batch_id}: Anthropic no longer has it; its {len(job_ids)} jobs go back in the queue"
+            )
             close_batch(conn, batch_id, "gone")
             continue
         if results is None:
             log(f"  batch {batch_id}: still processing; its {len(job_ids)} jobs wait for it")
             in_flight.update(job_ids)
             continue
-        rows = conn.execute(
-            "SELECT id, title, description_text, extracted_version FROM job"
-            f" WHERE id IN ({','.join('?' * len(job_ids))}) AND extracted_version IS NOT ?",
-            [*job_ids, version]).fetchall() if job_ids else []
-        log(f"  batch {batch_id}: collecting {len(rows)} reading{'' if len(rows) == 1 else 's'} from an earlier run")
+        rows = (
+            conn.execute(
+                "SELECT id, title, description_text, extracted_version FROM job"
+                f" WHERE id IN ({','.join('?' * len(job_ids))}) AND extracted_version IS NOT ?",
+                [*job_ids, version],
+            ).fetchall()
+            if job_ids
+            else []
+        )
+        log(
+            f"  batch {batch_id}: collecting {len(rows)} reading{'' if len(rows) == 1 else 's'} from an earlier run"
+        )
         _apply_batch_results(conn, rows, results, tax, model, trace, report, log, version)
         close_batch(conn, batch_id, "applied")
     return in_flight
@@ -641,7 +821,9 @@ def _apply_batch_results(conn, rows, results, tax, model, trace, report, log, ve
         report.attempted += 1
         sent = extraction_input(row["title"], row["description_text"])
         ex_or_exc = _result_to_extraction(results.get(str(row["id"])), tax, sent, model)
-        _apply_job_result(conn, row, sent, ex_or_exc, model, trace, report, log, batch=True, version=version)
+        _apply_job_result(
+            conn, row, sent, ex_or_exc, model, trace, report, log, batch=True, version=version
+        )
 
 
 def _batch_usage_metadata(usage: dict, model: str) -> dict:
@@ -650,17 +832,28 @@ def _batch_usage_metadata(usage: dict, model: str) -> dict:
     sees a batch call (app/langsmith_live.py), so without this LangSmith prices the job at
     the standard rate, or shows no cost for it at all (HIR-222)."""
     usd_in, usd_out, usd_read, usd_write = MODEL_PRICES_USD_PER_MTOK.get(
-        model, MODEL_PRICES_USD_PER_MTOK[DEFAULT_MODEL])
+        model, MODEL_PRICES_USD_PER_MTOK[DEFAULT_MODEL]
+    )
     inp, out = usage.get("input_tokens") or 0, usage.get("output_tokens") or 0
-    cread, cwrite = usage.get("cache_read_input_tokens") or 0, usage.get("cache_creation_input_tokens") or 0
+    cread, cwrite = (
+        usage.get("cache_read_input_tokens") or 0,
+        usage.get("cache_creation_input_tokens") or 0,
+    )
     input_cost = (inp * usd_in + cread * usd_read + cwrite * usd_write) / 1e6 * BATCH_DISCOUNT
     output_cost = out * usd_out / 1e6 * BATCH_DISCOUNT
-    return {"input_tokens": inp, "output_tokens": out, "total_tokens": inp + out + cread + cwrite,
-            "input_cost": input_cost, "output_cost": output_cost, "total_cost": input_cost + output_cost}
+    return {
+        "input_tokens": inp,
+        "output_tokens": out,
+        "total_tokens": inp + out + cread + cwrite,
+        "input_cost": input_cost,
+        "output_cost": output_cost,
+        "total_cost": input_cost + output_cost,
+    }
 
 
-def _apply_job_result(conn, row, sent, ex_or_exc, model, trace, report, log, batch: bool = False,
-                      version: str = "") -> None:
+def _apply_job_result(
+    conn, row, sent, ex_or_exc, model, trace, report, log, batch: bool = False, version: str = ""
+) -> None:
     """Apply one job's reading to the report and the database — success or failure,
     however the reading was obtained. Shared by the per-job loop and the batch loop so a
     reading taken one at a time or recovered from a batch is validated and stored under
@@ -677,8 +870,10 @@ def _apply_job_result(conn, row, sent, ex_or_exc, model, trace, report, log, bat
                 # then drop it (HIR-172, Chandler's decision of 5 Nov).
                 blanks = _count_blank_read(conn, row["id"])
                 report.failed.append((row["id"], f"{type(e).__name__}: {e}"))
-                log(f"  job {row['id']}: FAILED {type(e).__name__}: {str(e)[:200]}"
-                    f" (blank read {blanks} of {BLANK_READ_LIMIT})")
+                log(
+                    f"  job {row['id']}: FAILED {type(e).__name__}: {str(e)[:200]}"
+                    f" (blank read {blanks} of {BLANK_READ_LIMIT})"
+                )
                 dropped = blanks >= BLANK_READ_LIMIT
                 if dropped:
                     _drop_job(conn, row["id"], version)
@@ -692,7 +887,9 @@ def _apply_job_result(conn, row, sent, ex_or_exc, model, trace, report, log, bat
             return
         ex = ex_or_exc
         if not ex.mentions:
-            log(f"  job {row['id']}: 0 skills")  # legitimate for a partial posting; recorded, not retried
+            log(
+                f"  job {row['id']}: 0 skills"
+            )  # legitimate for a partial posting; recorded, not retried
         # The same check the eval scores, run on every live reading (HIR-160). It is
         # measured, not enforced: the extractor has already dropped the quotes it could
         # not find, and re-deciding that here would make the poll disagree with the eval.
@@ -712,11 +909,21 @@ def _apply_job_result(conn, row, sent, ex_or_exc, model, trace, report, log, bat
             report.tokens = report.tokens + tokens
 
 
-def extract_pending(conn: sqlite3.Connection, tax: Taxonomy, extract_fn=None, model: str = DEFAULT_MODEL,
-                    limit: int | None = None, log=print, job_ids: list[int] | None = None,
-                    client=None, run_kind: str = langsmith_live.REREAD, batch: bool = False,
-                    batch_fn=None, first_reads_only: bool = False,
-                    wait_open_batches: bool = True) -> ExtractReport:
+def extract_pending(
+    conn: sqlite3.Connection,
+    tax: Taxonomy,
+    extract_fn=None,
+    model: str = DEFAULT_MODEL,
+    limit: int | None = None,
+    log=print,
+    job_ids: list[int] | None = None,
+    client=None,
+    run_kind: str = langsmith_live.REREAD,
+    batch: bool = False,
+    batch_fn=None,
+    first_reads_only: bool = False,
+    wait_open_batches: bool = True,
+) -> ExtractReport:
     """extract_fn(text, tax, model) -> Extraction. Injected so tests never hit the API;
     left out, the real model call is used (`default_extract_fn`), with `client` if given.
 
@@ -745,36 +952,61 @@ def extract_pending(conn: sqlite3.Connection, tax: Taxonomy, extract_fn=None, mo
             # No trace: a run that read nothing and paid nothing is not a run.
             log("  extract: another extraction is running on this database; skipping")
             return ExtractReport(skipped_busy=True)
-        with langsmith_live.run(run_kind,
-                                metadata={"model": model, "taxonomy_version": tax.version,
-                                          "extractor_version": extractor_version(tax, model)},
-                                inputs={"limit": limit, "job_ids": job_ids}) as trace:
+        with langsmith_live.run(
+            run_kind,
+            metadata={
+                "model": model,
+                "taxonomy_version": tax.version,
+                "extractor_version": extractor_version(tax, model),
+            },
+            inputs={"limit": limit, "job_ids": job_ids},
+        ) as trace:
             forgotten = forget_stale_drops(conn, extractor_version(tax, model))
             if forgotten:
-                log(f"  {forgotten} posting{'' if forgotten == 1 else 's'} dropped as unreadable by an"
-                    f" earlier extractor version will be stored and tried again on the next poll")
+                log(
+                    f"  {forgotten} posting{'' if forgotten == 1 else 's'} dropped as unreadable by an"
+                    f" earlier extractor version will be stored and tried again on the next poll"
+                )
             carried = 0
-            if job_ids is None:   # a named list, even an empty one, is read as named (HIR-426)
+            if job_ids is None:  # a named list, even an empty one, is read as named (HIR-426)
                 carried = _carry_over(conn, tax, model, log, trace)
             if batch:
                 batch_fn = batch_fn or default_batch_fn(client)
-                report = _extract_pending_batch(conn, tax, batch_fn, model, limit, log, job_ids, trace,
-                                                first_reads_only, wait_open_batches)
+                report = _extract_pending_batch(
+                    conn,
+                    tax,
+                    batch_fn,
+                    model,
+                    limit,
+                    log,
+                    job_ids,
+                    trace,
+                    first_reads_only,
+                    wait_open_batches,
+                )
             else:
                 extract_fn = extract_fn or default_extract_fn(client)
-                report = _extract_pending(conn, tax, extract_fn, model, limit, log, job_ids, trace,
-                                          first_reads_only)
+                report = _extract_pending(
+                    conn, tax, extract_fn, model, limit, log, job_ids, trace, first_reads_only
+                )
             report.carried_over = carried
             report.model = model
-            trace.finish({
-                "carried_over": report.carried_over,
-                "attempted": report.attempted, "succeeded": report.succeeded,
-                "failed": len(report.failed), "dropped": len(report.dropped),
-                "mentions": report.mentions, "proposed": report.proposed,
-                "reread_queued": report.reread_queued, "skipped_closed": report.skipped_closed,
-                "quotes": report.quotes, "grounded": report.grounded,
-                "grounding_failures": report.grounding_failures,
-            })
+            trace.finish(
+                {
+                    "carried_over": report.carried_over,
+                    "attempted": report.attempted,
+                    "succeeded": report.succeeded,
+                    "failed": len(report.failed),
+                    "dropped": len(report.dropped),
+                    "mentions": report.mentions,
+                    "proposed": report.proposed,
+                    "reread_queued": report.reread_queued,
+                    "skipped_closed": report.skipped_closed,
+                    "quotes": report.quotes,
+                    "grounded": report.grounded,
+                    "grounding_failures": report.grounding_failures,
+                }
+            )
             if report.grounding_failures:
                 trace.tag("grounding-failure")
         return report
@@ -786,13 +1018,20 @@ def _carry_over(conn, tax, model, log, trace) -> int:
     p = targeted_reread.carry_over(conn, tax, model)
     if p.carry:
         reread = len(p.reread)
-        log(f"  targeted re-read: {reread} of {p.stale} open jobs name a new skill"
+        log(
+            f"  targeted re-read: {reread} of {p.stale} open jobs name a new skill"
             f" ({', '.join(p.added_ids)}) or had it suggested ({len(p.by_suggestion)});"
-            f" {len(p.carry)} keep their reading")
+            f" {len(p.carry)} keep their reading"
+        )
         # The comparison HIR-224 asks for: this run against the full re-read it replaced.
-        trace.note({"targeted_reread": f"re-read {reread} of {p.stale} jobs",
-                    "added_skills": p.added_ids, "carried_over": len(p.carry),
-                    "reread_by_suggestion": len(p.by_suggestion)})
+        trace.note(
+            {
+                "targeted_reread": f"re-read {reread} of {p.stale} jobs",
+                "added_skills": p.added_ids,
+                "carried_over": len(p.carry),
+                "reread_by_suggestion": len(p.by_suggestion),
+            }
+        )
         trace.tag("targeted-reread", *(f"added:{sid}" for sid in p.added_ids))
     return len(p.carry)
 
@@ -806,8 +1045,9 @@ def progress_line(done, total, every=100):
     return None
 
 
-def _extract_pending(conn, tax, extract_fn, model, limit, log, job_ids, trace=None,
-                     first_reads_only: bool = False) -> ExtractReport:
+def _extract_pending(
+    conn, tax, extract_fn, model, limit, log, job_ids, trace=None, first_reads_only: bool = False
+) -> ExtractReport:
     trace = trace if trace is not None else langsmith_live.Run(None)
     version = extractor_version(tax, model)
     now = now_iso()
@@ -817,13 +1057,21 @@ def _extract_pending(conn, tax, extract_fn, model, limit, log, job_ids, trace=No
     report.skipped_closed = closed_reread_skips(conn, version, job_ids, now)
     # On the trace as well as in the log: HIR-224's targeted re-read is compared against a
     # full one, and the comparison is these two numbers.
-    trace.note({"queued": len(rows), "first_reads": len(rows) - report.reread_queued,
-                "reread_queued": report.reread_queued, "skipped_closed": report.skipped_closed})
+    trace.note(
+        {
+            "queued": len(rows),
+            "first_reads": len(rows) - report.reread_queued,
+            "reread_queued": report.reread_queued,
+            "skipped_closed": report.skipped_closed,
+        }
+    )
     if report.reread_queued:
         trace.tag("reread")
     if report.reread_queued or report.skipped_closed:
-        log(f"  re-reads: {report.reread_queued} jobs queued (open in the last {2 * RISING_DAYS} days);"
-            f" {report.skipped_closed} older closed jobs skipped (keep their old skills)")
+        log(
+            f"  re-reads: {report.reread_queued} jobs queued (open in the last {2 * RISING_DAYS} days);"
+            f" {report.skipped_closed} older closed jobs skipped (keep their old skills)"
+        )
     for row in rows:
         report.attempted += 1
         sent = extraction_input(row["title"], row["description_text"])
@@ -856,8 +1104,18 @@ def _result_to_extraction(result, tax, sent, model):
     return RuntimeError(f"batch item {result.type}")  # canceled
 
 
-def _extract_pending_batch(conn, tax, batch_fn, model, limit, log, job_ids, trace=None,
-                           first_reads_only: bool = False, wait_open_batches: bool = True) -> ExtractReport:
+def _extract_pending_batch(
+    conn,
+    tax,
+    batch_fn,
+    model,
+    limit,
+    log,
+    job_ids,
+    trace=None,
+    first_reads_only: bool = False,
+    wait_open_batches: bool = True,
+) -> ExtractReport:
     """Submit the whole queue as one Anthropic Message Batch, wait for it, then apply
     every result through `_apply_job_result` — the same validation and storage a direct
     call uses, at half the price (HIR-222). An earlier run's uncollected batches are
@@ -865,24 +1123,41 @@ def _extract_pending_batch(conn, tax, batch_fn, model, limit, log, job_ids, trac
     trace = trace if trace is not None else langsmith_live.Run(None)
     version = extractor_version(tax, model)
     report = ExtractReport()
-    in_flight = resume_open_batches(conn, tax, batch_fn, model, log, trace, report, wait_open_batches)
+    in_flight = resume_open_batches(
+        conn, tax, batch_fn, model, log, trace, report, wait_open_batches
+    )
     now = now_iso()
-    rows = [r for r in jobs_needing_extraction(conn, version, limit, job_ids, now, first_reads_only)
-            if r["id"] not in in_flight]
+    rows = [
+        r
+        for r in jobs_needing_extraction(conn, version, limit, job_ids, now, first_reads_only)
+        if r["id"] not in in_flight
+    ]
     report.reread_queued = sum(1 for r in rows if r["extracted_version"] is not None)
     report.skipped_closed = closed_reread_skips(conn, version, job_ids, now)
-    trace.note({"queued": len(rows), "first_reads": len(rows) - report.reread_queued,
-                "reread_queued": report.reread_queued, "skipped_closed": report.skipped_closed})
+    trace.note(
+        {
+            "queued": len(rows),
+            "first_reads": len(rows) - report.reread_queued,
+            "reread_queued": report.reread_queued,
+            "skipped_closed": report.skipped_closed,
+        }
+    )
     if report.reread_queued:
         trace.tag("reread")
     if report.reread_queued or report.skipped_closed:
-        log(f"  re-reads: {report.reread_queued} jobs queued (open in the last {2 * RISING_DAYS} days);"
-            f" {report.skipped_closed} older closed jobs skipped (keep their old skills)")
+        log(
+            f"  re-reads: {report.reread_queued} jobs queued (open in the last {2 * RISING_DAYS} days);"
+            f" {report.skipped_closed} older closed jobs skipped (keep their old skills)"
+        )
     if not rows:
         return report
-    sent_by_id = {row["id"]: extraction_input(row["title"], row["description_text"]) for row in rows}
-    requests = [{"custom_id": str(job_id), "params": build_request(tax, sent, model)}
-                for job_id, sent in sent_by_id.items()]
+    sent_by_id = {
+        row["id"]: extraction_input(row["title"], row["description_text"]) for row in rows
+    }
+    requests = [
+        {"custom_id": str(job_id), "params": build_request(tax, sent, model)}
+        for job_id, sent in sent_by_id.items()
+    ]
     log(f"  batch: submitting {len(requests)} reading{'' if len(requests) == 1 else 's'}")
     submitted: list[str] = []
 
@@ -891,7 +1166,11 @@ def _extract_pending_batch(conn, tax, batch_fn, model, limit, log, job_ids, trac
         submitted.append(batch_id)
 
     # A test's stand-in may take only the requests; the real one writes the batch down.
-    results = batch_fn(requests, on_submit=on_submit) if hasattr(batch_fn, "resume") else batch_fn(requests)
+    results = (
+        batch_fn(requests, on_submit=on_submit)
+        if hasattr(batch_fn, "resume")
+        else batch_fn(requests)
+    )
     _apply_batch_results(conn, rows, results, tax, model, trace, report, log, version)
     for batch_id in submitted:
         close_batch(conn, batch_id, "applied")

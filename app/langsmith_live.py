@@ -81,8 +81,11 @@ def _safe(what: str, fn, *a, **kw):
     try:
         return fn(*a, **kw)
     except Exception as e:  # noqa: BLE001 - any client, network or auth failure is non-fatal
-        print(f"  [langsmith] {what} failed, continuing without it: {type(e).__name__}: {e}",
-              file=sys.stderr, flush=True)
+        print(
+            f"  [langsmith] {what} failed, continuing without it: {type(e).__name__}: {e}",
+            file=sys.stderr,
+            flush=True,
+        )
         return None
 
 
@@ -105,8 +108,11 @@ def _module(name: str):
     except Exception as e:  # noqa: BLE001 - any import failure is non-fatal
         if not _import_warned:
             _import_warned = True
-            print(f"  [langsmith] import failed, continuing without it: "
-                  f"{type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            print(
+                f"  [langsmith] import failed, continuing without it: {type(e).__name__}: {e}",
+                file=sys.stderr,
+                flush=True,
+            )
         return None
 
 
@@ -164,8 +170,14 @@ class JobSpan:
     def __init__(self, run_tree):
         self.run_tree = run_tree
 
-    def result(self, extraction, grounded: int, quotes: int, usage: dict | None = None,
-              usage_metadata: dict | None = None) -> None:
+    def result(
+        self,
+        extraction,
+        grounded: int,
+        quotes: int,
+        usage: dict | None = None,
+        usage_metadata: dict | None = None,
+    ) -> None:
         """Put the answer, its token usage and its grounding on this job's span.
 
         `grounded`/`quotes` are app/grounding.py's count for this one posting: how many of
@@ -210,8 +222,11 @@ class JobSpan:
         if self.run_tree is None:
             return
         _safe("job outputs", self.run_tree.add_outputs, {"error": error, "dropped": dropped})
-        _safe("job tags", self.run_tree.add_tags,
-              ["extraction-failure"] + (["dropped"] if dropped else []))
+        _safe(
+            "job tags",
+            self.run_tree.add_tags,
+            ["extraction-failure"] + (["dropped"] if dropped else []),
+        )
 
 
 class Run:
@@ -248,8 +263,12 @@ class Run:
         if self.run_tree is None:
             yield JobSpan(None)
             return
-        with _trace("job span", name=f"job {job_id}", run_type="chain",
-                    inputs={"job_id": job_id, "title": title, "sent": sent}) as child:
+        with _trace(
+            "job span",
+            name=f"job {job_id}",
+            run_type="chain",
+            inputs={"job_id": job_id, "title": title, "sent": sent},
+        ) as child:
             yield JobSpan(child)
 
 
@@ -277,8 +296,12 @@ def _force_enabled():
         cm = langsmith.tracing_context(enabled=True)
         cm.__enter__()
     except Exception as e:  # noqa: BLE001 - opening the override is non-fatal
-        print(f"  [langsmith] force tracing on failed, continuing without it: "
-              f"{type(e).__name__}: {e}", file=sys.stderr, flush=True)
+        print(
+            f"  [langsmith] force tracing on failed, continuing without it: "
+            f"{type(e).__name__}: {e}",
+            file=sys.stderr,
+            flush=True,
+        )
         yield
         return
     try:
@@ -302,11 +325,15 @@ def run(kind: str, metadata: dict | None = None, inputs: dict | None = None):
         yield Run(None)
         return
     with _force_enabled():
-        with _trace("open run", name=kind, run_type="chain",
-                    inputs=dict(inputs or {}),
-                    project_name=project_name(),
-                    tags=[kind],
-                    metadata=dict(metadata or {})) as run_tree:
+        with _trace(
+            "open run",
+            name=kind,
+            run_type="chain",
+            inputs=dict(inputs or {}),
+            project_name=project_name(),
+            tags=[kind],
+            metadata=dict(metadata or {}),
+        ) as run_tree:
             yield Run(run_tree)
     if run_tree is not None:
         _safe("flush", _flush, run_tree)
@@ -325,7 +352,12 @@ MCP_SWITCH = "LANGSMITH_MCP_TRACES"
 
 def mcp_enabled() -> bool:
     """MCP calls are traced when tracing is on and the MCP switch is not set to off."""
-    return enabled() and os.environ.get(MCP_SWITCH, "on").strip().lower() not in ("off", "0", "false", "no")
+    return enabled() and os.environ.get(MCP_SWITCH, "on").strip().lower() not in (
+        "off",
+        "0",
+        "false",
+        "no",
+    )
 
 
 @contextmanager
@@ -340,7 +372,13 @@ def mcp_call(tool: str, client: str):
         yield Run(None)
         return
     with _force_enabled():
-        with _trace("open MCP call", name=f"{MCP} {tool}", run_type="tool", inputs={"tool": tool},
-                    project_name=project_name(), tags=[MCP, tool],
-                    metadata={"client": client}) as run_tree:
+        with _trace(
+            "open MCP call",
+            name=f"{MCP} {tool}",
+            run_type="tool",
+            inputs={"tool": tool},
+            project_name=project_name(),
+            tags=[MCP, tool],
+            metadata={"client": client},
+        ) as run_tree:
             yield Run(run_tree)

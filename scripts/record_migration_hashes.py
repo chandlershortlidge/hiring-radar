@@ -42,8 +42,11 @@ def main() -> int:
         print("nothing new to record")
 
     for name in changed:
-        print(f"ERROR: {name} has been edited since it was committed; restore it and put the "
-              f"change in a new numbered file", file=sys.stderr)
+        print(
+            f"ERROR: {name} has been edited since it was committed; restore it and put the "
+            f"change in a new numbered file",
+            file=sys.stderr,
+        )
     for name in gone:
         print(f"ERROR: {name} was recorded but is no longer in app/migrations/", file=sys.stderr)
     return 1 if (changed or gone) else 0

@@ -27,6 +27,15 @@ jobs:
           python-version: "3.13"
       - run: uv sync --frozen
       - run: uv run pytest -q
+      # Formatting and real-error lint (HIR-308). Steps of this job, not a job of their own,
+      # so they count as "Python tests", which is already a required check: an unformatted
+      # PR cannot merge. They run even when a test failed, so one run reports both.
+      - name: Formatted (ruff format --check)
+        if: ${{ !cancelled() }}
+        run: uv run ruff format --check .
+      - name: Lint, real errors only (ruff check)
+        if: ${{ !cancelled() }}
+        run: uv run ruff check .
 
   build-web:
     name: Frontend build

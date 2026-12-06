@@ -59,16 +59,22 @@ IMPORT_BY_NAME = {"import_module", "_module", "__import__"}
 # leaves a variable alone when it is already set, even to nothing): no test run of this
 # check may trace to the real LangSmith account or log in to the server.
 QUIET_ENV = {
-    "LANGSMITH_API_KEY": "", "LANGCHAIN_API_KEY": "", "LANGSMITH_TRACING": "false",
-    "LANGCHAIN_TRACING_V2": "false", "HIRING_RADAR_SEND_CHECKS": "0",
+    "LANGSMITH_API_KEY": "",
+    "LANGCHAIN_API_KEY": "",
+    "LANGSMITH_TRACING": "false",
+    "LANGCHAIN_TRACING_V2": "false",
+    "HIRING_RADAR_SEND_CHECKS": "0",
     "ANTHROPIC_API_KEY": "not-a-real-key",
 }
 
 
 def _is_ours(top: str, root: Path) -> bool:
     """A module of this repository rather than an installed package."""
-    return ((root / top).is_dir() or (root / f"{top}.py").exists()
-            or any((root / d / f"{top}.py").exists() for d in SCANNED_DIRS))
+    return (
+        (root / top).is_dir()
+        or (root / f"{top}.py").exists()
+        or any((root / d / f"{top}.py").exists() for d in SCANNED_DIRS)
+    )
 
 
 def _imported_names(tree: ast.AST):
@@ -81,7 +87,11 @@ def _imported_names(tree: ast.AST):
             fn = node.func
             name = fn.id if isinstance(fn, ast.Name) else getattr(fn, "attr", None)
             arg = node.args[0]
-            if name in IMPORT_BY_NAME and isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            if (
+                name in IMPORT_BY_NAME
+                and isinstance(arg, ast.Constant)
+                and isinstance(arg.value, str)
+            ):
                 yield arg.value
 
 
@@ -123,7 +133,9 @@ def declared_dependencies(root: Path = ROOT) -> set[str]:
     return {_normal(re.match(r"[A-Za-z0-9._-]+", d).group(0)) for d in deps}
 
 
-def undeclared(names, declared: set[str], providers: dict[str, list[str]] | None = None) -> dict[str, list[str]]:
+def undeclared(
+    names, declared: set[str], providers: dict[str, list[str]] | None = None
+) -> dict[str, list[str]]:
     """The modules among `names` that are installed but come from no declared dependency,
     each with the packages that do provide it. `providers` maps a top-level module to the
     installed packages that ship it; the default asks this Python.
@@ -152,6 +164,7 @@ def _attempt(what: str, fn, *args) -> list[str]:
 
 def import_the_app() -> dict[str, str]:
     import app
+
     return unimportable(m.name for m in pkgutil.walk_packages(app.__path__, "app."))
 
 
@@ -174,12 +187,29 @@ class FakeAnthropic:
         return SimpleNamespace(id=batch_id, processing_status="ended")
 
     def results(self, batch_id):
-        block = SimpleNamespace(type="tool_use", name="record_skills", input={"skills": [
-            {"skill_id": "python", "requirement": "required", "raw_text": "Python"}]})
-        message = SimpleNamespace(stop_reason="tool_use", content=[block], usage=SimpleNamespace(
-            input_tokens=10, output_tokens=5, cache_read_input_tokens=0, cache_creation_input_tokens=0))
-        return [SimpleNamespace(custom_id=r["custom_id"], result=SimpleNamespace(type="succeeded", message=message))
-                for r in self._requests]
+        block = SimpleNamespace(
+            type="tool_use",
+            name="record_skills",
+            input={
+                "skills": [{"skill_id": "python", "requirement": "required", "raw_text": "Python"}]
+            },
+        )
+        message = SimpleNamespace(
+            stop_reason="tool_use",
+            content=[block],
+            usage=SimpleNamespace(
+                input_tokens=10,
+                output_tokens=5,
+                cache_read_input_tokens=0,
+                cache_creation_input_tokens=0,
+            ),
+        )
+        return [
+            SimpleNamespace(
+                custom_id=r["custom_id"], result=SimpleNamespace(type="succeeded", message=message)
+            )
+            for r in self._requests
+        ]
 
 
 def tiny_poll(db_path: Path) -> list[str]:
@@ -190,8 +220,15 @@ def tiny_poll(db_path: Path) -> list[str]:
     from app import db
     from app.sources import Posting, registry
 
-    posting = Posting("arbeitnow", "check-1", "https://example.com/check-1", "Check GmbH",
-                      "AI Engineer", "Berlin", "We need an AI Engineer who writes Python every day.")
+    posting = Posting(
+        "arbeitnow",
+        "check-1",
+        "https://example.com/check-1",
+        "Check GmbH",
+        "AI Engineer",
+        "Berlin",
+        "We need an AI Engineer who writes Python every day.",
+    )
     real = (cli.load_feeds, cli.DB_PATH, registry.fetch, anthropic.Anthropic)
     cli.load_feeds = lambda: [{"type": "arbeitnow"}]
     cli.DB_PATH = db_path
@@ -204,7 +241,9 @@ def tiny_poll(db_path: Path) -> list[str]:
 
     problems = []
     conn = db.connect(db_path)
-    jobs = conn.execute("SELECT count(*) FROM job WHERE extracted_version IS NOT NULL").fetchone()[0]
+    jobs = conn.execute("SELECT count(*) FROM job WHERE extracted_version IS NOT NULL").fetchone()[
+        0
+    ]
     mentions = conn.execute("SELECT count(*) FROM skill_mention").fetchone()[0]
     conn.close()
     if jobs != 1:
@@ -212,7 +251,9 @@ def tiny_poll(db_path: Path) -> list[str]:
     if mentions != 1:
         problems.append(f"the poll stored {mentions} skills, expected 1")
     if FakeAnthropic.submissions != 1:
-        problems.append(f"the poll submitted {FakeAnthropic.submissions} batches to the stand-in client, expected 1")
+        problems.append(
+            f"the poll submitted {FakeAnthropic.submissions} batches to the stand-in client, expected 1"
+        )
     return problems
 
 
@@ -222,9 +263,20 @@ def _get(app, path: str) -> tuple[int, bytes]:
     import asyncio
 
     sent = []
-    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET",
-             "path": path, "raw_path": path.encode(), "query_string": b"", "headers": [],
-             "scheme": "http", "server": ("check", 80), "client": ("127.0.0.1", 1), "root_path": ""}
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "headers": [],
+        "scheme": "http",
+        "server": ("check", 80),
+        "client": ("127.0.0.1", 1),
+        "root_path": "",
+    }
 
     async def receive():
         return {"type": "http.request", "body": b"", "more_body": False}
@@ -255,11 +307,16 @@ def main() -> int:
     os.environ.update(QUIET_ENV)
     sys.path.insert(0, str(ROOT))
     wanted = third_party_imports()
-    problems = [f"{where} imports {name}, which this install cannot import ({why})"
-                for name, why in unimportable(wanted).items() for where in [wanted[name]]]
-    problems += [f"{wanted[name]} imports {name} from the package {' / '.join(dists)}, which is not in "
-                 f"pyproject.toml's dependencies; it is installed only because another package needs it"
-                 for name, dists in undeclared(wanted, declared_dependencies()).items()]
+    problems = [
+        f"{where} imports {name}, which this install cannot import ({why})"
+        for name, why in unimportable(wanted).items()
+        for where in [wanted[name]]
+    ]
+    problems += [
+        f"{wanted[name]} imports {name} from the package {' / '.join(dists)}, which is not in "
+        f"pyproject.toml's dependencies; it is installed only because another package needs it"
+        for name, dists in undeclared(wanted, declared_dependencies()).items()
+    ]
     problems += [f"{name} cannot be imported ({why})" for name, why in import_the_app().items()]
     if not problems:  # a poll on a broken install would only repeat the lines above
         with tempfile.TemporaryDirectory() as tmp:
@@ -270,11 +327,15 @@ def main() -> int:
         print("This install set cannot be relied on to run the app:")
         for p in problems:
             print(f"  - {p}")
-        print("If this is the server's set (`uv sync --frozen --no-dev`), a package the app "
-              "needs is probably in the developer-only group in pyproject.toml.")
+        print(
+            "If this is the server's set (`uv sync --frozen --no-dev`), a package the app "
+            "needs is probably in the developer-only group in pyproject.toml."
+        )
         return 1
-    print(f"ok: {len(wanted)} third-party modules import, the app imports, a poll stored and "
-          f"read one job, and the API listed it")
+    print(
+        f"ok: {len(wanted)} third-party modules import, the app imports, a poll stored and "
+        f"read one job, and the API listed it"
+    )
     return 0
 
 

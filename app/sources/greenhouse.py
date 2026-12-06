@@ -25,16 +25,18 @@ def parse(payload: dict, company: str | None = None) -> list[Posting]:
         content = html_to_text(html.unescape(j.get("content") or ""))
         if not content or not j.get("title"):
             continue
-        out.append(Posting(
-            source=SOURCE,
-            source_job_id=str(j["id"]),
-            url=j.get("absolute_url", ""),
-            company=company or j.get("company_name"),
-            title=j["title"].strip(),
-            location_raw=(j.get("location") or {}).get("name"),
-            description_text=content,
-            posted_at=j.get("first_published") or j.get("updated_at"),
-        ))
+        out.append(
+            Posting(
+                source=SOURCE,
+                source_job_id=str(j["id"]),
+                url=j.get("absolute_url", ""),
+                company=company or j.get("company_name"),
+                title=j["title"].strip(),
+                location_raw=(j.get("location") or {}).get("name"),
+                description_text=content,
+                posted_at=j.get("first_published") or j.get("updated_at"),
+            )
+        )
     return out
 
 

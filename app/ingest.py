@@ -74,12 +74,13 @@ from app.sources import Posting, registry
 # "Artificial Intelligence" because titles spell AI out too.
 DOMAIN_PATTERN = re.compile(
     r"\b(ai|ki|künstliche intelligenz|artificial intelligence|ml|mlops|llmops|llm|genai|generative ai|nlp|deep learning|"
-    r"agentic|agent|prompt|machine learning|data scien\w*|applied scientist|research engineer)\b", re.I)
+    r"agentic|agent|prompt|machine learning|data scien\w*|applied scientist|research engineer)\b",
+    re.I,
+)
 
 # `applied scientist` and `research engineer` sit in DOMAIN_PATTERN as well: they carry the
 # domain in the role name, so they satisfy both halves on their own, as they did before.
-ROLE_PATTERN = re.compile(
-    r"\b(engineer\w*|developer|scientist|researcher|architect|mlops)\b", re.I)
+ROLE_PATTERN = re.compile(r"\b(engineer\w*|developer|scientist|researcher|architect|mlops)\b", re.I)
 
 
 # Board feeds return a company's whole board on every fetch, so an id missing from the
@@ -115,7 +116,8 @@ def check_timestamp(when: str) -> str:
         raise ValueError(
             f"timestamp {when!r} is not of the form 2026-11-07T15:42:00Z (UTC, to the second,"
             f" ending in Z). Stored timestamps are compared as text, so another format sorts"
-            f" wrong without any error.")
+            f" wrong without any error."
+        )
     try:
         datetime.strptime(when, TIMESTAMP_FORMAT)
     except ValueError as e:
@@ -176,12 +178,41 @@ def in_scope_title(title: str) -> bool:
 # cannot run the other way — app/discover.py already imports in_scope_title from this
 # module.
 AGENCY_WORDS = (
-    "recruit", "staffing", "headhunt", "jobboard", "jobportal", "jobsite", "aggregator",
-    "personalberatung", "personalvermittlung", "zeitarbeit", "workforce", "placement",
-    "resourcing", "talentpartner", "talentsolutions", "talentacquisition", "talentgroup",
-    "manpower", "randstad", "adecco", "hays", "michaelpage", "roberthalf", "kellyservices",
-    "experis", "robertwalters", "pagegroup", "huntscanlon", "jobrapido", "jobleads",
-    "learn4good", "ziprecruiter", "indeed", "glassdoor", "monsterjobs",
+    "recruit",
+    "staffing",
+    "headhunt",
+    "jobboard",
+    "jobportal",
+    "jobsite",
+    "aggregator",
+    "personalberatung",
+    "personalvermittlung",
+    "zeitarbeit",
+    "workforce",
+    "placement",
+    "resourcing",
+    "talentpartner",
+    "talentsolutions",
+    "talentacquisition",
+    "talentgroup",
+    "manpower",
+    "randstad",
+    "adecco",
+    "hays",
+    "michaelpage",
+    "roberthalf",
+    "kellyservices",
+    "experis",
+    "robertwalters",
+    "pagegroup",
+    "huntscanlon",
+    "jobrapido",
+    "jobleads",
+    "learn4good",
+    "ziprecruiter",
+    "indeed",
+    "glassdoor",
+    "monsterjobs",
 )
 
 
@@ -229,19 +260,119 @@ def blocked_site(url: str | None, text: str | None = None) -> str | None:
 # on both sides counts as a match too, so "machine-learning-engineer" fits "AI Engineer".
 # An address with fewer than MIN_LINK_WORDS words is not judged: a board's numeric or
 # hashed link ("/acme/jobs/4567", "view?id=...") names no job at all.
-URL_WORDS = frozenset((
-    "www", "http", "https", "html", "htm", "php", "aspx", "jsp", "job", "jobs", "view", "viewjob",
-    "detail", "details", "jobdetail", "jobdetails", "jobsuche", "jobboerse", "posting", "postings",
-    "position", "positions", "career", "careers", "karriere", "stellenangebot", "stellenangebote",
-    "stelle", "stellen", "apply", "vacancy", "vacancies", "opening", "openings", "offer", "offers",
-    "listing", "listings", "external", "companies", "company", "search", "id", "en", "de", "us",
-    "uk", "gb", "inline", "rc", "ref", "gh", "jid"))
-GENERIC_TITLE_WORDS = frozenset((
-    "engineer", "engineers", "engineering", "developer", "developers", "entwickler", "entwicklerin",
-    "senior", "junior", "lead", "staff", "principal", "head", "mid", "level", "intern", "internship",
-    "working", "student", "werkstudent", "remote", "hybrid", "onsite", "full", "part", "time",
-    "fulltime", "parttime", "the", "and", "for", "with", "und", "of", "in", "at", "to", "or", "oder",
-    "mit", "im", "ii", "iii", "iv", "mwd", "mfd", "fmd", "mfx", "all", "gn", "new", "team"))
+URL_WORDS = frozenset(
+    (
+        "www",
+        "http",
+        "https",
+        "html",
+        "htm",
+        "php",
+        "aspx",
+        "jsp",
+        "job",
+        "jobs",
+        "view",
+        "viewjob",
+        "detail",
+        "details",
+        "jobdetail",
+        "jobdetails",
+        "jobsuche",
+        "jobboerse",
+        "posting",
+        "postings",
+        "position",
+        "positions",
+        "career",
+        "careers",
+        "karriere",
+        "stellenangebot",
+        "stellenangebote",
+        "stelle",
+        "stellen",
+        "apply",
+        "vacancy",
+        "vacancies",
+        "opening",
+        "openings",
+        "offer",
+        "offers",
+        "listing",
+        "listings",
+        "external",
+        "companies",
+        "company",
+        "search",
+        "id",
+        "en",
+        "de",
+        "us",
+        "uk",
+        "gb",
+        "inline",
+        "rc",
+        "ref",
+        "gh",
+        "jid",
+    )
+)
+GENERIC_TITLE_WORDS = frozenset(
+    (
+        "engineer",
+        "engineers",
+        "engineering",
+        "developer",
+        "developers",
+        "entwickler",
+        "entwicklerin",
+        "senior",
+        "junior",
+        "lead",
+        "staff",
+        "principal",
+        "head",
+        "mid",
+        "level",
+        "intern",
+        "internship",
+        "working",
+        "student",
+        "werkstudent",
+        "remote",
+        "hybrid",
+        "onsite",
+        "full",
+        "part",
+        "time",
+        "fulltime",
+        "parttime",
+        "the",
+        "and",
+        "for",
+        "with",
+        "und",
+        "of",
+        "in",
+        "at",
+        "to",
+        "or",
+        "oder",
+        "mit",
+        "im",
+        "ii",
+        "iii",
+        "iv",
+        "mwd",
+        "mfd",
+        "fmd",
+        "mfx",
+        "all",
+        "gn",
+        "new",
+        "team",
+    )
+)
 MIN_LINK_WORDS = 3
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -316,9 +447,19 @@ _FAMILY_PUNCT = "-/(),."
 _FAMILY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("data-scientist", ("data scien", "datenwissenschaft")),
     ("ml-platform", ("mlops", "ml platform", "ml-platform", "ml infra", "platform engineer")),
-    ("ml-engineer", ("machine learning engineer", "machine-learning engineer", "ml engineer", "ml-engineer",
-                     "machine learning scientist", "machine-learning scientist", "ml scientist",
-                     "ml-scientist")),
+    (
+        "ml-engineer",
+        (
+            "machine learning engineer",
+            "machine-learning engineer",
+            "ml engineer",
+            "ml-engineer",
+            "machine learning scientist",
+            "machine-learning scientist",
+            "ml scientist",
+            "ml-scientist",
+        ),
+    ),
     ("research", ("research", "scientist")),
 )
 
@@ -339,7 +480,9 @@ _FDE_ROLE = re.compile(
     r"|\bfield\s+(?:ai\s+|applications?\s+)?engineer"
     r"|\bdeployed\s+ai\s+engineer"
     r"|\bcustomer\s+ai\s+engineer"
-    r"|(?=.*\b(?:client|customer)[\s-]facing\b).*\bengineer", re.I)
+    r"|(?=.*\b(?:client|customer)[\s-]facing\b).*\bengineer",
+    re.I,
+)
 # 2. A title whose job is not AI/ML work, with an AI word beside it, leaves the AI families
 #    for the software engineer track (not shown, read later; still collected everywhere,
 #    since the track's Berlin-and-New-York limit is only for its own titles, see
@@ -357,10 +500,13 @@ _NOT_AI_ROLE = re.compile(
     r"|\bnetwork\s+operations\b"
     r"|\bcyber[\s-]?security\b|\bsecurity\s+research\s+engineer"
     r"|\bai[\s-]+trainer\b|\bai\s+training\b|\bai\s+code\s+ranking\b|\bget\s+paid\s+to\b",
-    re.I)
+    re.I,
+)
 _AI_ROLE_NAMED = re.compile(
     r"\b(?:machine[\s-]learning|ml|ai|ai/ml|ml/ai|llm|genai)[\s-]+(?:engineer|scientist|researcher)"
-    r"|\bmle\b|\bdata\s+scien|(?<!security )\bresearch\s+(?:engineer|scientist)", re.I)
+    r"|\bmle\b|\bdata\s+scien|(?<!security )\bresearch\s+(?:engineer|scientist)",
+    re.I,
+)
 NOT_AI_FAMILY = "software-engineer"
 
 
@@ -386,17 +532,21 @@ def family_of(title: str) -> str:
 
 
 # What storing one posting did. `ingest_one` returns one of these as `Stored.kind`.
-STILL_LISTED = "still_listed"       # this source already had this id: only last_seen moved
-MERGED = "merged"                   # same job, another source row added
-REPOST = "repost"                   # a merge where the earlier listing had gone away
-NEW = "new"                         # a new job row
+STILL_LISTED = "still_listed"  # this source already had this id: only last_seen moved
+MERGED = "merged"  # same job, another source row added
+REPOST = "repost"  # a merge where the earlier listing had gone away
+NEW = "new"  # a new job row
 SKIPPED_TITLE = "skipped_title"
 SKIPPED_CITY = "skipped_city"
 SKIPPED_COMPANY = "skipped_company"
-SKIPPED_AGENCY = "skipped_agency"    # a country-wide source published an agency's posting
-SKIPPED_UNREADABLE = "skipped_unreadable"   # a feed re-listed a posting dropped for reading blank twice
+SKIPPED_AGENCY = "skipped_agency"  # a country-wide source published an agency's posting
+SKIPPED_UNREADABLE = (
+    "skipped_unreadable"  # a feed re-listed a posting dropped for reading blank twice
+)
 SKIPPED_BLOCKED = "skipped_blocked"  # the posting links to a site known for fake postings (HIR-441)
-SKIPPED_TRACK_PLACE = "skipped_track_place"  # its track is limited to places it does not name (HIR-397)
+SKIPPED_TRACK_PLACE = (
+    "skipped_track_place"  # its track is limited to places it does not name (HIR-397)
+)
 
 
 @dataclass(frozen=True)
@@ -445,11 +595,13 @@ class Report:
     new_job_ids: list[int] = field(default_factory=list)
 
     def line(self) -> str:
-        return (f"seen={self.seen} new={self.new} still_listed={self.still_listed} merged={self.merged} "
-                f"reposts={self.reposts} skipped_title={self.skipped_title} skipped_city={self.skipped_city} "
-                f"skipped_company={self.skipped_company} skipped_agency={self.skipped_agency} "
-                f"skipped_unreadable={self.skipped_unreadable} skipped_blocked={self.skipped_blocked} "
-                f"skipped_track_place={self.skipped_track_place}")
+        return (
+            f"seen={self.seen} new={self.new} still_listed={self.still_listed} merged={self.merged} "
+            f"reposts={self.reposts} skipped_title={self.skipped_title} skipped_city={self.skipped_city} "
+            f"skipped_company={self.skipped_company} skipped_agency={self.skipped_agency} "
+            f"skipped_unreadable={self.skipped_unreadable} skipped_blocked={self.skipped_blocked} "
+            f"skipped_track_place={self.skipped_track_place}"
+        )
 
 
 def stops(p: Posting, *, require_city: bool = True, trust_title: bool = False):
@@ -503,7 +655,9 @@ def outside_track_places(p: Posting) -> bool:
     if _ai_ml_title(p.title or ""):
         return False
     allowed = scope.track_places(family_of(p.title))
-    return allowed is not None and not set(places_of(p.location_raw, p.title, p.description_text)) & set(allowed)
+    return allowed is not None and not set(
+        places_of(p.location_raw, p.title, p.description_text)
+    ) & set(allowed)
 
 
 def screen(p: Posting, *, require_city: bool = True, trust_title: bool = False) -> str | None:
@@ -517,9 +671,14 @@ def was_dropped(conn: sqlite3.Connection, source: str, source_job_id: str | None
     writes nothing. Only a feed's fetch is passed over for it (`skip_dropped`), and only
     when the posting is not stored again since: `ingest_one` asks after its still-listed
     check, and a caller outside it should look the posting up first as well."""
-    return bool(source_job_id) and conn.execute(
-        "SELECT 1 FROM dropped_posting WHERE source=? AND source_job_id=?",
-        (source, source_job_id)).fetchone() is not None
+    return (
+        bool(source_job_id)
+        and conn.execute(
+            "SELECT 1 FROM dropped_posting WHERE source=? AND source_job_id=?",
+            (source, source_job_id),
+        ).fetchone()
+        is not None
+    )
 
 
 def _candidates(conn: sqlite3.Connection, company: str | None, title: str) -> list[dedup.Candidate]:
@@ -528,19 +687,31 @@ def _candidates(conn: sqlite3.Connection, company: str | None, title: str) -> li
     # text cleaning and comparison run on a handful of rows, not the whole table.
     rows = conn.execute(
         "SELECT id, company, title, description_text FROM job WHERE company IS NOT NULL"
-        " AND duplicate_of IS NULL").fetchall()   # never a copy retired into another job (HIR-591)
+        " AND duplicate_of IS NULL"
+    ).fetchall()  # never a copy retired into another job (HIR-591)
     ck = dedup.company_key(company)
     # Cleaned like the incoming posting, so a job stored as markup before HIR-420 still
     # matches its own posting arriving as text from another source.
-    return [dedup.Candidate(r["id"], r["company"], r["title"], clean_posting_text(r["description_text"]))
-            for r in rows
-            if dedup.company_key(r["company"]) == ck or dedup.titles_agree(title, r["title"] or "")]
+    return [
+        dedup.Candidate(
+            r["id"], r["company"], r["title"], clean_posting_text(r["description_text"])
+        )
+        for r in rows
+        if dedup.company_key(r["company"]) == ck or dedup.titles_agree(title, r["title"] or "")
+    ]
 
 
-def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
-               require_city: bool = True, found_via: str | None = None,
-               trust_title: bool = False, fetched_ids: frozenset[str] | None = None,
-               screenshot: Screenshot | None = None, skip_dropped: bool = False) -> Stored:
+def ingest_one(
+    conn: sqlite3.Connection,
+    p: Posting,
+    when: str | None = None,
+    require_city: bool = True,
+    found_via: str | None = None,
+    trust_title: bool = False,
+    fetched_ids: frozenset[str] | None = None,
+    screenshot: Screenshot | None = None,
+    skip_dropped: bool = False,
+) -> Stored:
     """Store one posting; see `Stored` for what comes back.
 
     trust_title skips the title filter — for postings a person chose by hand. It does not
@@ -579,11 +750,15 @@ def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
 
     with conn:
         if p.source_job_id:
-            row = conn.execute("SELECT id, job_id FROM job_source WHERE source=? AND source_job_id=?",
-                               (p.source, p.source_job_id)).fetchone()
+            row = conn.execute(
+                "SELECT id, job_id FROM job_source WHERE source=? AND source_job_id=?",
+                (p.source, p.source_job_id),
+            ).fetchone()
             if row:
                 conn.execute("UPDATE job_source SET last_seen=? WHERE id=?", (when, row["id"]))
-                conn.execute("UPDATE job SET last_seen=max(last_seen, ?) WHERE id=?", (when, row["job_id"]))
+                conn.execute(
+                    "UPDATE job SET last_seen=max(last_seen, ?) WHERE id=?", (when, row["job_id"])
+                )
                 _add_places(conn, row["job_id"], p)
                 return Stored(STILL_LISTED, row["job_id"])
             # After the still-listed check, so a posting a person stored again by hand is
@@ -591,24 +766,48 @@ def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
             if skip_dropped and was_dropped(conn, p.source, p.source_job_id):
                 return Stored(SKIPPED_UNREADABLE)
 
-        match = dedup.find_match(p.company, title, p.description_text, _candidates(conn, p.company, title))
+        match = dedup.find_match(
+            p.company, title, p.description_text, _candidates(conn, p.company, title)
+        )
         if match:
             job_id = match.job_id
-            other_ids = {r[0] for r in conn.execute(
-                "SELECT source_job_id FROM job_source WHERE job_id=? AND source=? AND source_job_id IS NOT ?",
-                (job_id, p.source, p.source_job_id))}
-            is_repost = (p.source in REPOST_SOURCES and fetched_ids is not None
-                         and bool(other_ids) and not other_ids & fetched_ids)
+            other_ids = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT source_job_id FROM job_source WHERE job_id=? AND source=? AND source_job_id IS NOT ?",
+                    (job_id, p.source, p.source_job_id),
+                )
+            }
+            is_repost = (
+                p.source in REPOST_SOURCES
+                and fetched_ids is not None
+                and bool(other_ids)
+                and not other_ids & fetched_ids
+            )
             # Judged against the stored job's title, not the sighting's own: a sighting
             # merged into the wrong job carries a link to its own posting (HIR-527).
-            stored_title = conn.execute("SELECT title FROM job WHERE id=?", (job_id,)).fetchone()["title"]
+            stored_title = conn.execute("SELECT title FROM job WHERE id=?", (job_id,)).fetchone()[
+                "title"
+            ]
             conn.execute(
                 "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen,"
                 " posted_at, link_mismatch) VALUES (?,?,?,?,?,?,?,?,?)",
-                (job_id, p.source, p.source_job_id or None, p.url or None, found_via, when, when, p.posted_at,
-                 int(link_mismatch(p.url, stored_title))))
-            conn.execute("UPDATE job SET last_seen=max(last_seen, ?), first_seen=min(first_seen, ?) WHERE id=?",
-                         (when, when, job_id))
+                (
+                    job_id,
+                    p.source,
+                    p.source_job_id or None,
+                    p.url or None,
+                    found_via,
+                    when,
+                    when,
+                    p.posted_at,
+                    int(link_mismatch(p.url, stored_title)),
+                ),
+            )
+            conn.execute(
+                "UPDATE job SET last_seen=max(last_seen, ?), first_seen=min(first_seen, ?) WHERE id=?",
+                (when, when, job_id),
+            )
             _add_places(conn, job_id, p)
             if is_repost:
                 conn.execute("UPDATE job SET repost_count = repost_count + 1 WHERE id=?", (job_id,))
@@ -618,14 +817,34 @@ def ingest_one(conn: sqlite3.Connection, p: Posting, when: str | None = None,
         cur = conn.execute(
             "INSERT INTO job (company, title, title_key, city, location_raw, description_text, family, first_seen, last_seen)"
             " VALUES (?,?,?,?,?,?,?,?,?)",
-            (p.company, title, dedup.title_key(title), city, p.location_raw, p.description_text,
-             family_of(title), when, when))
+            (
+                p.company,
+                title,
+                dedup.title_key(title),
+                city,
+                p.location_raw,
+                p.description_text,
+                family_of(title),
+                when,
+                when,
+            ),
+        )
         job_id = cur.lastrowid
         conn.execute(
             "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen,"
             " posted_at, link_mismatch) VALUES (?,?,?,?,?,?,?,?,?)",
-            (job_id, p.source, p.source_job_id or None, p.url or None, found_via, when, when, p.posted_at,
-             int(link_mismatch(p.url, title))))
+            (
+                job_id,
+                p.source,
+                p.source_job_id or None,
+                p.url or None,
+                found_via,
+                when,
+                when,
+                p.posted_at,
+                int(link_mismatch(p.url, title)),
+            ),
+        )
         _add_places(conn, job_id, p)
         if screenshot is not None:
             _insert_screenshot(conn, job_id, screenshot)
@@ -637,14 +856,25 @@ def _add_places(conn: sqlite3.Connection, job_id: int, p: Posting) -> None:
     place an earlier sighting named stays. `job.city` reaches the table by trigger
     (migration 022), so a new job's first place is already there. A place a repair took off
     this job (`job_place_removed`, HIR-589) is not added back, whichever sighting names it."""
-    removed = {r[0] for r in conn.execute("SELECT place FROM job_place_removed WHERE job_id=?", (job_id,))}
-    conn.executemany("INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)",
-                     [(job_id, place) for place in places_of(p.location_raw, p.title, p.description_text)
-                      if place not in removed])
+    removed = {
+        r[0] for r in conn.execute("SELECT place FROM job_place_removed WHERE job_id=?", (job_id,))
+    }
+    conn.executemany(
+        "INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)",
+        [
+            (job_id, place)
+            for place in places_of(p.location_raw, p.title, p.description_text)
+            if place not in removed
+        ],
+    )
 
 
-def ingest(conn: sqlite3.Connection, postings: list[Posting], when: str | None = None,
-           require_city: bool = True) -> Report:
+def ingest(
+    conn: sqlite3.Connection,
+    postings: list[Posting],
+    when: str | None = None,
+    require_city: bool = True,
+) -> Report:
     """Ingest one feed's fetch. `postings` must be the whole fetch: repost detection reads
     which ids it contains, in any order."""
     r = Report()
@@ -665,11 +895,15 @@ def ingest(conn: sqlite3.Connection, postings: list[Posting], when: str | None =
 
 def _insert_screenshot(conn: sqlite3.Connection, job_id: int, s: Screenshot) -> None:
     """The write itself, with no transaction of its own, so it can join one."""
-    conn.execute("INSERT OR REPLACE INTO screenshot (job_id, sha256, media_type, bytes) VALUES (?,?,?,?)",
-                 (job_id, s.sha256, s.media_type, s.data))
+    conn.execute(
+        "INSERT OR REPLACE INTO screenshot (job_id, sha256, media_type, bytes) VALUES (?,?,?,?)",
+        (job_id, s.sha256, s.media_type, s.data),
+    )
 
 
-def store_screenshot(conn: sqlite3.Connection, job_id: int, data: bytes, sha256: str, media_type: str) -> None:
+def store_screenshot(
+    conn: sqlite3.Connection, job_id: int, data: bytes, sha256: str, media_type: str
+) -> None:
     """Keep the image so stage 1 can be re-run; one per job, replaced if re-added.
 
     For a job that already exists. A job being created stores its image in the same

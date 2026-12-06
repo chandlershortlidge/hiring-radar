@@ -47,6 +47,7 @@ OURS, BASE, SEP, THEIRS = ("<" * MARKER, "|" * MARKER, "=" * MARKER, ">" * MARKE
 
 # --- pure --------------------------------------------------------------------------------
 
+
 def is_prose(path: str) -> bool:
     return path.lower().endswith(PROSE)
 
@@ -99,6 +100,7 @@ def verdict(path: str, stages: dict, merged: str | None) -> tuple[str, str]:
 
 # --- git ---------------------------------------------------------------------------------
 
+
 def _git(*args, cwd=None, check=True):
     return subprocess.run(["git", *args], cwd=cwd, check=check, capture_output=True)
 
@@ -121,8 +123,17 @@ def three_way(stages: dict, cwd=None) -> str | None:
         for stage in (1, 2, 3):
             names[stage] = Path(tmp) / str(stage)
             names[stage].write_bytes(_git("cat-file", "blob", stages[stage], cwd=cwd).stdout)
-        done = _git("merge-file", "-p", "--diff3", f"--marker-size={MARKER}",
-                    str(names[2]), str(names[1]), str(names[3]), cwd=cwd, check=False)
+        done = _git(
+            "merge-file",
+            "-p",
+            "--diff3",
+            f"--marker-size={MARKER}",
+            str(names[2]),
+            str(names[1]),
+            str(names[3]),
+            cwd=cwd,
+            check=False,
+        )
     if done.returncode < 0 or done.returncode > 127:  # an error, not a count of collisions
         return None
     try:
@@ -148,8 +159,14 @@ def repair(apply: bool, cwd=None) -> dict:
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Keep both sides of add-only collisions in prose; list the rest.")
-    parser.add_argument("--apply", action="store_true", help="rewrite and stage the files that are safe to keep both in")
+    parser = argparse.ArgumentParser(
+        description="Keep both sides of add-only collisions in prose; list the rest."
+    )
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="rewrite and stage the files that are safe to keep both in",
+    )
     args = parser.parse_args(argv)
     answer = repair(args.apply)
     print(json.dumps(answer, indent=2, ensure_ascii=False))

@@ -14,9 +14,29 @@ from hypothesis import example, given, strategies as st
 
 from app import ingest, scope
 
-ROLE_WORDS = ("AI", "ML", "Machine Learning", "Data Scientist", "Research", "Scientist",
-              "Platform", "MLOps", "LLM", "Engineer", "Developer", "Applied", "Forward Deployed",
-              "Software", "Backend", "GenAI", "Agent", "MLE", "Infra", "NLP", "Architect")
+ROLE_WORDS = (
+    "AI",
+    "ML",
+    "Machine Learning",
+    "Data Scientist",
+    "Research",
+    "Scientist",
+    "Platform",
+    "MLOps",
+    "LLM",
+    "Engineer",
+    "Developer",
+    "Applied",
+    "Forward Deployed",
+    "Software",
+    "Backend",
+    "GenAI",
+    "Agent",
+    "MLE",
+    "Infra",
+    "NLP",
+    "Architect",
+)
 title_words = st.lists(st.sampled_from(ROLE_WORDS), min_size=1, max_size=5).map(" ".join)
 titles = st.one_of(title_words, st.text(max_size=40))
 
@@ -25,7 +45,7 @@ GENDER = (" (m/f/d)", " (m/w/d)", " (f/m/x)", " (all genders)", " (M/F/D)")
 
 
 @given(titles)
-@example("Senior Machine Learning Scientist")   # HIR-452: a scientist title, not ai-engineer
+@example("Senior Machine Learning Scientist")  # HIR-452: a scientist title, not ai-engineer
 def test_every_title_gets_exactly_one_family_the_database_accepts(title):
     assert ingest.family_of(title) in scope.TRACKS
 
@@ -36,15 +56,22 @@ def test_a_seniority_word_or_gender_tag_never_changes_the_family(title, prefix, 
     assert ingest.family_of(prefix + title + suffix) == ingest.family_of(title)
 
 
-@given(st.sampled_from(ingest.SALES_TITLE_PHRASES), st.sampled_from((str.lower, str.upper, str.title)),
-       titles, titles)
+@given(
+    st.sampled_from(ingest.SALES_TITLE_PHRASES),
+    st.sampled_from((str.lower, str.upper, str.title)),
+    titles,
+    titles,
+)
 @example("sales engineer", str.title, "AI", "(m/f/d)")
 def test_a_title_naming_a_sales_role_is_never_in_scope(phrase, recase, before, after):
     assert not ingest.in_scope_title(f"{before} {recase(phrase)} {after}")
 
 
-moments = st.datetimes(min_value=datetime(2000, 1, 1), max_value=datetime(2099, 12, 31),
-                       timezones=st.just(timezone.utc)).map(lambda d: d.replace(microsecond=0))
+moments = st.datetimes(
+    min_value=datetime(2000, 1, 1),
+    max_value=datetime(2099, 12, 31),
+    timezones=st.just(timezone.utc),
+).map(lambda d: d.replace(microsecond=0))
 
 
 @given(moments, moments)
@@ -55,10 +82,17 @@ def test_accepted_timestamps_sort_as_text_in_time_order(a, b):
 
 
 def other_shapes(d: datetime) -> list[str]:
-    return [d.isoformat(), d.isoformat().replace("+00:00", "Z") + "x",
-            d.strftime("%Y-%m-%dT%H:%M:%S.000Z"), d.strftime("%Y-%m-%d"), d.strftime("%Y-%m-%d %H:%M:%SZ"),
-            d.strftime("%Y-%m-%dT%H:%M:%S"), (d + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S+01:00"),
-            d.strftime(ingest.TIMESTAMP_FORMAT) + "\n", " " + d.strftime(ingest.TIMESTAMP_FORMAT)]
+    return [
+        d.isoformat(),
+        d.isoformat().replace("+00:00", "Z") + "x",
+        d.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+        d.strftime("%Y-%m-%d"),
+        d.strftime("%Y-%m-%d %H:%M:%SZ"),
+        d.strftime("%Y-%m-%dT%H:%M:%S"),
+        (d + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S+01:00"),
+        d.strftime(ingest.TIMESTAMP_FORMAT) + "\n",
+        " " + d.strftime(ingest.TIMESTAMP_FORMAT),
+    ]
 
 
 @given(moments, st.data())
@@ -88,8 +122,11 @@ def timestamp_shaped(draw) -> str:
     return "".join(out)
 
 
-@pytest.mark.xfail(strict=True, reason="HIR-512: a timestamp written with Arabic-Indic or "
-                   "full-width digits is accepted, and sorts after every real one")
+@pytest.mark.xfail(
+    strict=True,
+    reason="HIR-512: a timestamp written with Arabic-Indic or "
+    "full-width digits is accepted, and sorts after every real one",
+)
 @given(timestamp_shaped())
 @example("20٢6-11-07T15:42:00Z")
 def test_whatever_is_accepted_is_in_the_one_shape(s):

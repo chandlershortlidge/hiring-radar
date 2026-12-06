@@ -1,5 +1,9 @@
 MIN_SKILLS_LOST = 2
-def find_skills_dropped_from_top_10_skills(expected:list[str], baseline: list[list[str]], new_run: list[list[str]]) -> list[str]: # result
+
+
+def find_skills_dropped_from_top_10_skills(
+    expected: list[str], baseline: list[list[str]], new_run: list[list[str]]
+) -> list[str]:  # result
     """Find which of the answer keys' top skills dropped out of the extractor model's top 10.
 
     The eval runs the model over the answer keys several times (repeats), and

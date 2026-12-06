@@ -68,10 +68,12 @@ def refusal(tag_facts, files, allow_migrations):
     if not touched:
         return None
     backup = tag_facts.get("backup", "unknown")
-    return (f"Refused: this pull request changed the database layout (migration: {detail}). "
-            "Reverting the code does not undo what the migration did to the data. Restore the "
-            f"backup taken just before it went live first — {backup} — then start this job "
-            "again with allow_migrations=true if the revert is still wanted.")
+    return (
+        f"Refused: this pull request changed the database layout (migration: {detail}). "
+        "Reverting the code does not undo what the migration did to the data. Restore the "
+        f"backup taken just before it went live first — {backup} — then start this job "
+        "again with allow_migrations=true if the revert is still wanted."
+    )
 
 
 def undo_title(pr, original_title):
@@ -80,20 +82,36 @@ def undo_title(pr, original_title):
 
 def pr_body(pr, tag_facts, actor, reason, allow_migrations):
     """The undo PR's description: the tag's facts, who started the job and why."""
-    lines = [f"Reverts the merge of #{pr} with a clean `git revert -m 1`; nothing else is changed.", ""]
+    lines = [
+        f"Reverts the merge of #{pr} with a clean `git revert -m 1`; nothing else is changed.",
+        "",
+    ]
     if tag_facts:
         lines.append("Facts from the merge log tag:")
         lines += [f"- {k}: {v}" for k, v in tag_facts.items()]
     else:
-        lines.append(f"No `{TAG_PREFIX}{pr}` tag was found for this merge (it predates the merge log).")
+        lines.append(
+            f"No `{TAG_PREFIX}{pr}` tag was found for this merge (it predates the merge log)."
+        )
     lines += ["", f"Started by: {actor}", f"Why: {reason or '(no reason given)'}"]
     if allow_migrations:
-        lines += ["", ("Started with allow_migrations=true: the person who started it has read the "
-                       "refusal and restores the backup themselves if needed.")]
-    lines += ["", f"Undoes: #{pr}",
-              "", ("The merger merges this on its own, with no reviewer, once the tests are green and "
-                   "its tree is exactly what a clean revert produces. If it is not, it waits for a "
-                   "review like any other pull request.")]
+        lines += [
+            "",
+            (
+                "Started with allow_migrations=true: the person who started it has read the "
+                "refusal and restores the backup themselves if needed."
+            ),
+        ]
+    lines += [
+        "",
+        f"Undoes: #{pr}",
+        "",
+        (
+            "The merger merges this on its own, with no reviewer, once the tests are green and "
+            "its tree is exactly what a clean revert produces. If it is not, it waits for a "
+            "review like any other pull request."
+        ),
+    ]
     return "\n".join(lines) + "\n"
 
 
@@ -140,15 +158,17 @@ def revert_onto_main(n, sha, branch):
     if rev.returncode != 0:
         conflicted = _run("git", "diff", "--name-only", "--diff-filter=U").stdout.split()
         _run("git", "revert", "--abort", check=False)
-        print(f"::error::the revert of #{n} does not apply cleanly to main; files in conflict: "
-              f"{', '.join(conflicted) or '(none listed)'}. A person or a worker resolves it on a branch "
-              "of their own; this job changes nothing.")
+        print(
+            f"::error::the revert of #{n} does not apply cleanly to main; files in conflict: "
+            f"{', '.join(conflicted) or '(none listed)'}. A person or a worker resolves it on a branch "
+            "of their own; this job changes nothing."
+        )
         return False
     _run("git", "push", "-q", "-f", "origin", f"HEAD:refs/heads/{branch}")
     return True
 
 
-ATTEMPTS = 3          # revert, check, merge: redone when main moved meanwhile
+ATTEMPTS = 3  # revert, check, merge: redone when main moved meanwhile
 MERGE_WAIT_S = 5 * 60
 MERGE_POLL_S = 20
 
@@ -194,7 +214,9 @@ def main(argv=None):
 
     _run("git", "fetch", "-q", "--tags", "--force", "origin", "main", sha)
     facts = tag_facts_for(n)
-    files = _gh("api", f"repos/{args.repo}/pulls/{n}/files", "--paginate", "--jq", ".[].filename").splitlines()
+    files = _gh(
+        "api", f"repos/{args.repo}/pulls/{n}/files", "--paginate", "--jq", ".[].filename"
+    ).splitlines()
     why_not = refusal(facts, files, args.allow_migrations)
     if why_not:
         print(f"::error::{why_not}")
@@ -208,12 +230,45 @@ def main(argv=None):
 
     body = pr_body(n, facts, args.actor, args.reason, args.allow_migrations)
     # The label is created once if the repository does not have it yet; a 422 means it exists.
-    _run("gh", "api", "-X", "POST", f"repos/{args.repo}/labels", "-f", f"name={UNDO_LABEL}",
-         "-f", "color=d93f0b", "-f", "description=A revert opened by the Undo a merge job", check=False)
-    created = json.loads(_gh("api", "-X", "POST", f"repos/{args.repo}/pulls", "-f", "base=main",
-                             "-f", f"head={branch}", "-f", f"title={undo_title(n, title)}", "-f", f"body={body}"))
+    _run(
+        "gh",
+        "api",
+        "-X",
+        "POST",
+        f"repos/{args.repo}/labels",
+        "-f",
+        f"name={UNDO_LABEL}",
+        "-f",
+        "color=d93f0b",
+        "-f",
+        "description=A revert opened by the Undo a merge job",
+        check=False,
+    )
+    created = json.loads(
+        _gh(
+            "api",
+            "-X",
+            "POST",
+            f"repos/{args.repo}/pulls",
+            "-f",
+            "base=main",
+            "-f",
+            f"head={branch}",
+            "-f",
+            f"title={undo_title(n, title)}",
+            "-f",
+            f"body={body}",
+        )
+    )
     num = created["number"]
-    _gh("api", "-X", "POST", f"repos/{args.repo}/issues/{num}/labels", "-f", f"labels[]={UNDO_LABEL}")
+    _gh(
+        "api",
+        "-X",
+        "POST",
+        f"repos/{args.repo}/issues/{num}/labels",
+        "-f",
+        f"labels[]={UNDO_LABEL}",
+    )
     # The push and the PR were made with Chandler's token (undo-merge.yml), so GitHub treats
     # this as an ordinary PR: the tests and the rules gate start on their own and the merger
     # listens for them. (With the workflow's own token nothing fires and GitHub counts no
@@ -228,23 +283,39 @@ def main(argv=None):
         checks_path = f"repos/{args.repo}/commits/{_run('git', 'rev-parse', 'HEAD').stdout.strip()}/check-runs"
         done = wait_for_checks(lambda p=checks_path: json.loads(_gh("api", p)))
         if not done:
-            print(f"::warning::the required checks on {branch} did not all finish in {CHECKS_WAIT_S // 60} "
-                  f"minutes; start the merger by hand once they do: {by_hand}")
+            print(
+                f"::warning::the required checks on {branch} did not all finish in {CHECKS_WAIT_S // 60} "
+                f"minutes; start the merger by hand once they do: {by_hand}"
+            )
             return 0
-        _gh("workflow", "run", "merge-reviewed.yml", "--repo", args.repo, "--ref", "main", "-f", f"pr={num}")
+        _gh(
+            "workflow",
+            "run",
+            "merge-reviewed.yml",
+            "--repo",
+            args.repo,
+            "--ref",
+            "main",
+            "-f",
+            f"pr={num}",
+        )
         print(f"required checks finished; merger started for #{num} (attempt {attempt})")
         outcome = watch_pr(lambda: json.loads(_gh("api", f"repos/{args.repo}/pulls/{num}")))
         if outcome == "merged":
             print(f"#{num} merged: the undo of #{n} is on main and deploys now")
             return 0
         if outcome != "behind" or attempt == ATTEMPTS:
-            print(f"::warning::#{num} is '{outcome}' and not merged; the merger's run says why. "
-                  f"Once it is fixed: {by_hand}")
+            print(
+                f"::warning::#{num} is '{outcome}' and not merged; the merger's run says why. "
+                f"Once it is fixed: {by_hand}"
+            )
             return 0
         # Another merge landed on main while the checks ran, and main requires branches to be
         # up to date. Redo the revert on the new main (one fresh commit, so the merger's
         # clean-revert check still holds) and run the checks again.
-        print(f"#{num} fell behind main; redoing the revert on the new main (attempt {attempt + 1})")
+        print(
+            f"#{num} fell behind main; redoing the revert on the new main (attempt {attempt + 1})"
+        )
         _run("git", "fetch", "-q", "origin", "main")
         if not revert_onto_main(n, sha, branch):
             return 4

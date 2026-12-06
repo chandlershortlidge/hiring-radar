@@ -17,12 +17,23 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import eval_table  # noqa: E402
 
 
-def summary(run_id="20261103T120000Z_dev_x2-abc", split="dev", extractor="x2-abc",
-            taxonomy_version=8, **metrics):
+def summary(
+    run_id="20261103T120000Z_dev_x2-abc",
+    split="dev",
+    extractor="x2-abc",
+    taxonomy_version=8,
+    **metrics,
+):
     return {
-        "meta": {"run_id": run_id, "split": split, "n_goldens": 20, "repeats": 3,
-                 "model": "claude-sonnet-5-5", "extractor_version": extractor,
-                 "taxonomy_version": taxonomy_version},
+        "meta": {
+            "run_id": run_id,
+            "split": split,
+            "n_goldens": 20,
+            "repeats": 3,
+            "model": "claude-sonnet-5-5",
+            "extractor_version": extractor,
+            "taxonomy_version": taxonomy_version,
+        },
         "aggregate": {k: {"mean": v, "min": v, "max": v, "n": 3} for k, v in metrics.items()},
     }
 
@@ -142,10 +153,13 @@ def test_table_is_silent_about_the_skill_list_when_it_is_the_same():
     assert "skill list differs" not in out
 
 
-
 def test_table_names_the_regressed_metric_and_says_do_not_merge():
-    cur, base = summary(f1=0.85), summary(f1=0.95, run_id="20261101T100707Z_dev_x2-old",
-                                          extractor="x2-old", taxonomy_version=5)
+    cur, base = (
+        summary(f1=0.85),
+        summary(
+            f1=0.95, run_id="20261101T100707Z_dev_x2-old", extractor="x2-old", taxonomy_version=5
+        ),
+    )
     out = eval_table.render(eval_table.compare(cur, base), cur, base)
     assert "do not merge" in out
     assert "f1 (-0.100)" in out
@@ -154,8 +168,9 @@ def test_table_names_the_regressed_metric_and_says_do_not_merge():
 
 def test_clean_table_says_so_and_shows_both_run_ids():
     cur = summary(f1=0.9251, run_id="20261103T120000Z_dev_x2-new", extractor="x2-new")
-    base = summary(f1=0.9237, run_id="20261101T100707Z_dev_x2-old", extractor="x2-old",
-                   taxonomy_version=5)
+    base = summary(
+        f1=0.9237, run_id="20261101T100707Z_dev_x2-old", extractor="x2-old", taxonomy_version=5
+    )
     out = eval_table.render(eval_table.compare(cur, base), cur, base)
     assert "Nothing over the stop line" in out
     assert "do not merge" not in out
@@ -196,8 +211,9 @@ def repo(tmp_path):
     write("20261101T100707Z_dev_x2-latest", extractor="x2-latest", f1=0.92)
     write("20261102T100707Z_heldout_x2-latest", split="heldout", f1=0.99)
     # An experiment: a dev run of something production does not run, e.g. another model.
-    write("20261119T150000Z_dev_x2-haiku", folder="evals/experiments",
-          extractor="x2-haiku", f1=0.95)
+    write(
+        "20261119T150000Z_dev_x2-haiku", folder="evals/experiments", extractor="x2-haiku", f1=0.95
+    )
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
     subprocess.run(["git", "commit", "-qm", "runs"], cwd=tmp_path, check=True)
 
@@ -257,8 +273,9 @@ def test_exit_code_is_nonzero_on_a_regression(repo, monkeypatch, capsys):
     monkeypatch.setattr(eval_table, "ROOT", repo)
     bad = repo / "evals/results/20261103T120000Z_dev_x2-regressed"
     bad.mkdir(parents=True)
-    (bad / "summary.json").write_text(json.dumps(
-        summary(run_id=bad.name, extractor="x2-bad", f1=0.80)))
+    (bad / "summary.json").write_text(
+        json.dumps(summary(run_id=bad.name, extractor="x2-bad", f1=0.80))
+    )
 
     assert eval_table.main([str(bad)]) == 1
     assert "do not merge" in capsys.readouterr().out
@@ -287,16 +304,16 @@ def test_an_unknown_run_says_so(repo):
 def test_version_check_matches_when_the_baseline_measured_this_extractor(repo, monkeypatch):
     """The exemption: same extractor_version means the committed baseline already scored
     this exact prompt, schema, model and skill list, so a run cannot say anything new."""
-    monkeypatch.setattr(eval_table, "load_baseline",
-                        lambda root=None: summary(extractor="x2-latest"))
+    monkeypatch.setattr(
+        eval_table, "load_baseline", lambda root=None: summary(extractor="x2-latest")
+    )
     monkeypatch.setitem(sys.modules, "app.extract", _fake_extract("x2-latest"))
     current, baseline, measured = eval_table.version_check(ROOT)
     assert current == "x2-latest" and measured is True
 
 
 def test_version_check_differs_when_the_extractor_moved(repo, monkeypatch):
-    monkeypatch.setattr(eval_table, "load_baseline",
-                        lambda root=None: summary(extractor="x2-old"))
+    monkeypatch.setattr(eval_table, "load_baseline", lambda root=None: summary(extractor="x2-old"))
     monkeypatch.setitem(sys.modules, "app.extract", _fake_extract("x2-new"))
     current, baseline, measured = eval_table.version_check(ROOT)
     assert current == "x2-new" and measured is False
@@ -311,6 +328,7 @@ def test_version_check_with_no_baseline_never_exempts(monkeypatch):
 
 def _fake_extract(version):
     import types
+
     m = types.ModuleType("app.extract")
     m.DEFAULT_MODEL = "claude-sonnet-5-5"
     m.extractor_version = lambda tax, model: version
@@ -341,12 +359,11 @@ def test_a_tied_golden_is_evidence_for_neither_side():
 
 
 def test_flip_is_counted_only_when_a_golden_goes_from_right_to_wrong(monkeypatch):
-    cur = hits(degree_accuracy={"golden_001": [False], "golden_002": [True],
-                                "golden_003": [True]})
-    base = hits(degree_accuracy={"golden_001": [True], "golden_002": [False],
-                                 "golden_003": [True]})
-    monkeypatch.setattr(eval_table, "per_golden_hits",
-                        lambda d, g: cur if str(d) == "cur" else base)
+    cur = hits(degree_accuracy={"golden_001": [False], "golden_002": [True], "golden_003": [True]})
+    base = hits(degree_accuracy={"golden_001": [True], "golden_002": [False], "golden_003": [True]})
+    monkeypatch.setattr(
+        eval_table, "per_golden_hits", lambda d, g: cur if str(d) == "cur" else base
+    )
     monkeypatch.setattr(eval_table, "reproduces_stored", lambda s, h: True)
     out = eval_table.flip_counts(Path("cur"), Path("base"), {}, {}, {})
     assert out["degree_accuracy"] == {"worse": 1, "better": 1, "n": 3}
@@ -356,8 +373,9 @@ def test_a_golden_only_one_run_scored_is_never_a_flip(monkeypatch):
     """Growing the dev set must not read as a regression."""
     cur = hits(degree_accuracy={"golden_001": [True], "golden_099": [False]})
     base = hits(degree_accuracy={"golden_001": [True]})
-    monkeypatch.setattr(eval_table, "per_golden_hits",
-                        lambda d, g: cur if str(d) == "cur" else base)
+    monkeypatch.setattr(
+        eval_table, "per_golden_hits", lambda d, g: cur if str(d) == "cur" else base
+    )
     monkeypatch.setattr(eval_table, "reproduces_stored", lambda s, h: True)
     out = eval_table.flip_counts(Path("cur"), Path("base"), {}, {}, {})
     assert out["degree_accuracy"] == {"worse": 0, "better": 0, "n": 1}
@@ -366,7 +384,8 @@ def test_a_golden_only_one_run_scored_is_never_a_flip(monkeypatch):
 def test_more_flips_than_the_limit_stops_the_merge():
     rows = eval_table.annotate_flips(
         eval_table.compare(summary(degree_accuracy=0.80), summary(degree_accuracy=0.95)),
-        {"degree_accuracy": {"worse": 3, "better": 0, "n": 20}})
+        {"degree_accuracy": {"worse": 3, "better": 0, "n": 20}},
+    )
     assert [r["metric"] for r in eval_table.regressions(rows)] == ["degree_accuracy"]
 
 
@@ -374,35 +393,39 @@ def test_flips_at_the_limit_pass_even_though_the_drop_is_large():
     """Two Goldens on a 20-Golden set is -0.10 — far past 0.02, and deliberately allowed."""
     rows = eval_table.annotate_flips(
         eval_table.compare(summary(degree_accuracy=0.85), summary(degree_accuracy=0.95)),
-        {"degree_accuracy": {"worse": 2, "better": 0, "n": 20}})
+        {"degree_accuracy": {"worse": 2, "better": 0, "n": 20}},
+    )
     assert eval_table.regressions(rows) == []
 
 
 def test_improvements_never_stop_the_merge():
     rows = eval_table.annotate_flips(
         eval_table.compare(summary(degree_accuracy=0.95), summary(degree_accuracy=0.80)),
-        {"degree_accuracy": {"worse": 0, "better": 3, "n": 20}})
+        {"degree_accuracy": {"worse": 0, "better": 3, "n": 20}},
+    )
     assert eval_table.regressions(rows) == []
 
 
 def test_a_skill_score_keeps_the_delta_rule_and_is_not_gated_on_flips():
     rows = eval_table.annotate_flips(
         eval_table.compare(summary(f1=0.90), summary(f1=0.95)),
-        {"degree_accuracy": {"worse": 0, "better": 0, "n": 20}})
+        {"degree_accuracy": {"worse": 0, "better": 0, "n": 20}},
+    )
     assert [r["metric"] for r in eval_table.regressions(rows)] == ["f1"]
 
 
 def test_an_uncountable_flip_falls_back_to_the_delta_rule():
     """No flips attached: the attribute score is judged on 0.02 like everything else."""
     rows = eval_table.annotate_flips(
-        eval_table.compare(summary(degree_accuracy=0.80), summary(degree_accuracy=0.95)),
-        None)
+        eval_table.compare(summary(degree_accuracy=0.80), summary(degree_accuracy=0.95)), None
+    )
     assert [r["metric"] for r in eval_table.regressions(rows)] == ["degree_accuracy"]
 
 
 def test_relabelled_goldens_give_no_flip_count_rather_than_a_wrong_one(monkeypatch):
-    monkeypatch.setattr(eval_table, "per_golden_hits",
-                        lambda d, g: hits(degree_accuracy={"golden_001": [True]}))
+    monkeypatch.setattr(
+        eval_table, "per_golden_hits", lambda d, g: hits(degree_accuracy={"golden_001": [True]})
+    )
     monkeypatch.setattr(eval_table, "reproduces_stored", lambda s, h: False)
     assert eval_table.flip_counts(Path("cur"), Path("base"), {}, {}, {}) is None
 
@@ -414,18 +437,22 @@ def test_missing_predictions_give_no_flip_count(monkeypatch):
 
 def test_reproduces_stored_rejects_a_run_whose_numbers_do_not_come_back():
     stored = {"runs": [{"degree_accuracy": 1.0}]}
-    assert eval_table.reproduces_stored(
-        stored, hits(degree_accuracy={"golden_001": [True]})) is True
-    assert eval_table.reproduces_stored(
-        stored, hits(degree_accuracy={"golden_001": [False]})) is False
+    assert (
+        eval_table.reproduces_stored(stored, hits(degree_accuracy={"golden_001": [True]})) is True
+    )
+    assert (
+        eval_table.reproduces_stored(stored, hits(degree_accuracy={"golden_001": [False]})) is False
+    )
 
 
 def test_table_shows_flips_as_counts_and_names_them_in_the_stop_line():
-    cur, base = summary(degree_accuracy=0.80), summary(degree_accuracy=0.95,
-                                                       run_id="20261101T100707Z_dev_x2-old",
-                                                       extractor="x2-old")
-    rows = eval_table.annotate_flips(eval_table.compare(cur, base),
-                                     {"degree_accuracy": {"worse": 3, "better": 1, "n": 20}})
+    cur, base = (
+        summary(degree_accuracy=0.80),
+        summary(degree_accuracy=0.95, run_id="20261101T100707Z_dev_x2-old", extractor="x2-old"),
+    )
+    rows = eval_table.annotate_flips(
+        eval_table.compare(cur, base), {"degree_accuracy": {"worse": 3, "better": 1, "n": 20}}
+    )
     out = eval_table.render(rows, cur, base)
     assert "| Goldens worse / better |" in out
     assert "**3 / 1** ⚠" in out
@@ -436,8 +463,9 @@ def test_table_shows_flips_as_counts_and_names_them_in_the_stop_line():
 def test_a_gated_row_does_not_also_flag_its_delta():
     """A 0.05 move is one Golden. Marking it as a drop would contradict this gate."""
     cur, base = summary(degree_accuracy=0.90), summary(degree_accuracy=0.95)
-    rows = eval_table.annotate_flips(eval_table.compare(cur, base),
-                                     {"degree_accuracy": {"worse": 1, "better": 0, "n": 20}})
+    rows = eval_table.annotate_flips(
+        eval_table.compare(cur, base), {"degree_accuracy": {"worse": 1, "better": 0, "n": 20}}
+    )
     out = eval_table.render(rows, cur, base)
     assert "| degree_accuracy | 0.950 | 0.900 | -0.050 | 1 / 0 |" in out
     assert "do not merge" not in out
@@ -474,10 +502,12 @@ def test_a_repeat_that_did_not_score_a_golden_keeps_its_place(tmp_path):
     hits = eval_table.per_golden_hits(tmp_path, goldens)
     assert hits["production_signal_agreement"] == {"g1": [None, True], "g2": [True, False]}
     # repeat 1 scored g2 only (1 of 1 right), repeat 2 scored both (1 of 2)
-    stored = {"runs": [
-        {"production_accuracy": 0.5, "production_signal_agreement": 1.0},
-        {"production_accuracy": 1.0, "production_signal_agreement": 0.5},
-    ]}
+    stored = {
+        "runs": [
+            {"production_accuracy": 0.5, "production_signal_agreement": 1.0},
+            {"production_accuracy": 1.0, "production_signal_agreement": 0.5},
+        ]
+    }
     assert eval_table.reproduces_stored(stored, hits) is True
 
 
@@ -490,9 +520,17 @@ def test_unscored_repeats_are_skipped_by_the_majority():
 def test_the_production_quote_is_judged_on_flips_not_on_the_drop():
     """One quote lost is a 0.11 drop on ~9 postings: under the limit, so it passes."""
     from app.evaluation import ATTRIBUTE_METRICS
+
     assert "production_signal_agreement" in ATTRIBUTE_METRICS
     rows = eval_table.annotate_flips(
-        [{"metric": "production_signal_agreement", "current": 0.889, "baseline": 1.0,
-          "delta": -0.111}],
-        {"production_signal_agreement": {"worse": 1, "better": 0, "n": 9}})
+        [
+            {
+                "metric": "production_signal_agreement",
+                "current": 0.889,
+                "baseline": 1.0,
+                "delta": -0.111,
+            }
+        ],
+        {"production_signal_agreement": {"worse": 1, "better": 0, "n": 9}},
+    )
     assert eval_table.regressions(rows) == []

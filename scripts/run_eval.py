@@ -51,8 +51,16 @@ load_env()  # the real environment wins, then this checkout's .env, then the mai
 
 from app import evaluation, extras_judge, langsmith_eval, run_cost  # noqa: E402
 from app.extract import (  # noqa: E402
-    DEFAULT_MODEL, INPUT_FORMAT, MAX_TOKENS, PRINCIPLES, TOOL, build_request, extraction_from_message,
-    extractor_version, make_client, system_prompt,
+    DEFAULT_MODEL,
+    INPUT_FORMAT,
+    MAX_TOKENS,
+    PRINCIPLES,
+    TOOL,
+    build_request,
+    extraction_from_message,
+    extractor_version,
+    make_client,
+    system_prompt,
 )
 from app.taxonomy import Taxonomy  # noqa: E402
 
@@ -62,7 +70,9 @@ def load_goldens(split: str) -> list[dict]:
     # golden_*.json, not *.json: the directory also holds excluded.json (agent_label apply)
     for p in sorted((ROOT / "evals/goldens").glob("golden_*.json")):
         g = json.loads(p.read_text())
-        if g["split"] == split and not g.get("draft"):  # drafts are unlabeled (scripts/new_goldens.py)
+        if g["split"] == split and not g.get(
+            "draft"
+        ):  # drafts are unlabeled (scripts/new_goldens.py)
             out.append(g)
     return out
 
@@ -71,7 +81,7 @@ def trial_prompt(tax: Taxonomy, addition: str) -> str:
     """The live system prompt with `addition` placed after the rules, before the skill list."""
     live = system_prompt(tax)
     assert live.startswith(PRINCIPLES), "the system prompt no longer starts with the rules"
-    return PRINCIPLES.rstrip("\n") + "\n\n" + addition.strip() + "\n" + live[len(PRINCIPLES):]
+    return PRINCIPLES.rstrip("\n") + "\n\n" + addition.strip() + "\n" + live[len(PRINCIPLES) :]
 
 
 def trial_version(prompt: str, model: str) -> str:
@@ -92,23 +102,31 @@ def by_city_md(rows: list[dict], goldens: list[dict]) -> str:
     because scripts/ is not a package; reads files only, no model call.
     """
     spec = importlib.util.spec_from_file_location(
-        "eval_by_city", Path(__file__).resolve().parent / "eval_by_city.py")
+        "eval_by_city", Path(__file__).resolve().parent / "eval_by_city.py"
+    )
     ebc = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ebc)
     keys = {g["id"]: g for g in goldens}
     agg, seen = ebc.tally(rows, ebc.cities(keys), keys)
     table = "\n".join(ebc.render(agg, seen))
-    return f"\n## By city\n\nKeys = answer keys behind each line; a city on a handful " \
-           f"of keys is an indication, not a score.\n\n```\n{table}\n```\n"
+    return (
+        f"\n## By city\n\nKeys = answer keys behind each line; a city on a handful "
+        f"of keys is an indication, not a score.\n\n```\n{table}\n```\n"
+    )
 
 
 def render_md(meta, agg, runs) -> str:
-    lines = [f"# Eval {meta['run_id']}", "",
-             f"- split: `{meta['split']}`, goldens: {meta['n_goldens']}, repeats: {meta['repeats']}",
-             f"- model: `{meta['model']}`, extractor: `{meta['extractor_version']}`, taxonomy v{meta['taxonomy_version']}"
-             + (f", output cap {meta['max_tokens']}" if meta.get("max_tokens") else "")
-             + (f", prompt trial `{meta['prompt_trial']['file']}`" if meta.get("prompt_trial") else ""),
-             "", "| metric | mean | min | max |", "|---|---|---|---|"]
+    lines = [
+        f"# Eval {meta['run_id']}",
+        "",
+        f"- split: `{meta['split']}`, goldens: {meta['n_goldens']}, repeats: {meta['repeats']}",
+        f"- model: `{meta['model']}`, extractor: `{meta['extractor_version']}`, taxonomy v{meta['taxonomy_version']}"
+        + (f", output cap {meta['max_tokens']}" if meta.get("max_tokens") else "")
+        + (f", prompt trial `{meta['prompt_trial']['file']}`" if meta.get("prompt_trial") else ""),
+        "",
+        "| metric | mean | min | max |",
+        "|---|---|---|---|",
+    ]
     for m, v in agg.items():
         lines.append(f"| {m} | {fmt(v['mean'])} | {fmt(v['min'])} | {fmt(v['max'])} |")
     first = runs[0]
@@ -116,31 +134,60 @@ def render_md(meta, agg, runs) -> str:
     # Production experience (HIR-69): per-class P/R and the confusion matrix, run 1.
     pc = first.summary.get("production_per_class") or {}
     if pc:
-        lines += ["", "## Production experience, run 1", "",
-                  "| class | support | precision | recall |", "|---|---|---|---|"]
+        lines += [
+            "",
+            "## Production experience, run 1",
+            "",
+            "| class | support | precision | recall |",
+            "|---|---|---|---|",
+        ]
         for cls in ("required", "nice_to_have", "none"):
             r = pc.get(cls, {})
-            lines.append(f"| {cls} | {r.get('support', 0)} | {fmt(r.get('precision'))} | {fmt(r.get('recall'))} |")
+            lines.append(
+                f"| {cls} | {r.get('support', 0)} | {fmt(r.get('precision'))} | {fmt(r.get('recall'))} |"
+            )
         conf = first.summary.get("production_confusion") or {}
         cols = ["required", "nice_to_have", "none"]
-        lines += ["", "Confusion (rows = gold, cols = predicted):", "",
-                  "| gold \\ pred | " + " | ".join(cols) + " |", "|---|" + "---|" * len(cols)]
+        lines += [
+            "",
+            "Confusion (rows = gold, cols = predicted):",
+            "",
+            "| gold \\ pred | " + " | ".join(cols) + " |",
+            "|---|" + "---|" * len(cols),
+        ]
         for g in cols:
-            lines.append(f"| {g} | " + " | ".join(str(conf.get(g, {}).get(c, 0)) for c in cols) + " |")
-        lines += ["", f"Signal agreement where the class was right: "
-                      f"{fmt(first.summary.get('production_signal_agreement'))} "
-                      f"over {first.summary.get('production_signal_n', 0)} Goldens."]
+            lines.append(
+                f"| {g} | " + " | ".join(str(conf.get(g, {}).get(c, 0)) for c in cols) + " |"
+            )
+        lines += [
+            "",
+            f"Signal agreement where the class was right: "
+            f"{fmt(first.summary.get('production_signal_agreement'))} "
+            f"over {first.summary.get('production_signal_n', 0)} Goldens.",
+        ]
 
-    lines += ["", f"Errors in run 1: {first.summary['n_errors']}", "",
-              "## Top 10 skills, run 1", "", "| # | gold | predicted |", "|---|---|---|"]
+    lines += [
+        "",
+        f"Errors in run 1: {first.summary['n_errors']}",
+        "",
+        "## Top 10 skills, run 1",
+        "",
+        "| # | gold | predicted |",
+        "|---|---|---|",
+    ]
     for i, (g, p) in enumerate(zip(first.summary["gold_top"], first.summary["pred_top"]), 1):
         lines.append(f"| {i} | {g} | {p} |")
 
     misses = Counter(s for r in runs for gs in r.scores for s in gs.fn)
     extras = Counter(s for r in runs for gs in r.scores for s in gs.fp)
-    proposed = Counter(p["label"] for r in runs for pr in r.predictions.values() for p in pr.get("proposed", []))
-    for title, c in (("Most-missed skills (all runs)", misses), ("Most-frequent extras (all runs)", extras),
-                     ("Proposed new skills (all runs)", proposed)):
+    proposed = Counter(
+        p["label"] for r in runs for pr in r.predictions.values() for p in pr.get("proposed", [])
+    )
+    for title, c in (
+        ("Most-missed skills (all runs)", misses),
+        ("Most-frequent extras (all runs)", extras),
+        ("Proposed new skills (all runs)", proposed),
+    ):
         lines += ["", f"## {title}", ""] + [f"- {k}: {v}" for k, v in c.most_common(15)]
     return "\n".join(lines) + "\n"
 
@@ -172,11 +219,18 @@ def judge_extras(runs, goldens, args, experiment=None) -> dict:
 
         def call(g=g, extras=extras, model=model):
             return extras_judge.judge_golden(
-                g["job_description"], sorted(x["skill_id"] for x in g["expected"]), extras,
-                client, model)
+                g["job_description"],
+                sorted(x["skill_id"] for x in g["expected"]),
+                extras,
+                client,
+                model,
+            )
 
-        out[gs.golden_id] = (experiment.judged(gs.golden_id, {"extras": extras, "model": model}, call)
-                             if experiment else call())
+        out[gs.golden_id] = (
+            experiment.judged(gs.golden_id, {"extras": extras, "model": model}, call)
+            if experiment
+            else call()
+        )
         print(f"  judged {len(extras)} extras on {gs.golden_id}", flush=True)
     return out
 
@@ -186,30 +240,49 @@ def main(argv=None):
     ap.add_argument("--split", default="dev", choices=["dev", "heldout"])
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--model", default=DEFAULT_MODEL)
-    ap.add_argument("--max-tokens", type=int, default=None,
-                    help="output cap for this run only; the default is the extractor's own "
-                         f"({MAX_TOKENS}). Raise it to measure a model that runs out of room "
-                         "before it finishes answering: a reading cut off at the cap returns "
-                         "nothing and scores as a total miss, which measures the cap rather "
-                         "than the model (HIR-223). Changes nothing outside this run.")
-    ap.add_argument("--prompt-trial", type=Path, default=None,
-                    help="a file whose text is added to the extractor's rules for this run only "
-                         "(HIR-368); the live prompt is untouched")
+    ap.add_argument(
+        "--max-tokens",
+        type=int,
+        default=None,
+        help="output cap for this run only; the default is the extractor's own "
+        f"({MAX_TOKENS}). Raise it to measure a model that runs out of room "
+        "before it finishes answering: a reading cut off at the cap returns "
+        "nothing and scores as a total miss, which measures the cap rather "
+        "than the model (HIR-223). Changes nothing outside this run.",
+    )
+    ap.add_argument(
+        "--prompt-trial",
+        type=Path,
+        default=None,
+        help="a file whose text is added to the extractor's rules for this run only "
+        "(HIR-368); the live prompt is untouched",
+    )
     ap.add_argument("--i-am-releasing", action="store_true")
-    ap.add_argument("--no-langsmith", action="store_true",
-                    help="do not report this run to LangSmith even if LANGSMITH_API_KEY is set")
-    ap.add_argument("--extras-judge", action="store_true",
-                    help="after the runs, ask a model whether each extra skill means the gold "
-                         "label missed it or the model is wrong (one extra call per Golden "
-                         "that has extras; off by default). With LangSmith on, its calls are "
-                         "recorded inside run 1's trace for each Golden and cost no extra "
-                         "traces")
-    ap.add_argument("--judge-model", default=None,
-                    help=f"model for --extras-judge (default: {extras_judge.DEFAULT_JUDGE_MODEL})")
+    ap.add_argument(
+        "--no-langsmith",
+        action="store_true",
+        help="do not report this run to LangSmith even if LANGSMITH_API_KEY is set",
+    )
+    ap.add_argument(
+        "--extras-judge",
+        action="store_true",
+        help="after the runs, ask a model whether each extra skill means the gold "
+        "label missed it or the model is wrong (one extra call per Golden "
+        "that has extras; off by default). With LangSmith on, its calls are "
+        "recorded inside run 1's trace for each Golden and cost no extra "
+        "traces",
+    )
+    ap.add_argument(
+        "--judge-model",
+        default=None,
+        help=f"model for --extras-judge (default: {extras_judge.DEFAULT_JUDGE_MODEL})",
+    )
     args = ap.parse_args(argv)
 
     if args.split == "heldout" and not args.i_am_releasing:
-        sys.exit("Held-out Goldens are for release points only. Pass --i-am-releasing if this is one.")
+        sys.exit(
+            "Held-out Goldens are for release points only. Pass --i-am-releasing if this is one."
+        )
     if not os.environ.get("ANTHROPIC_API_KEY"):
         sys.exit("ANTHROPIC_API_KEY is not set. Copy .env.example to .env and add your key.")
 
@@ -224,9 +297,16 @@ def main(argv=None):
     # The cap is recorded because the run id and extractor_version do not encode it:
     # extractor_version hashes the prompt, the tool schema, the model and the input format,
     # so two runs of one model under different caps are indistinguishable without this.
-    meta = {"run_id": run_id, "split": args.split, "n_goldens": len(goldens), "repeats": args.repeats,
-            "model": args.model, "extractor_version": version, "taxonomy_version": tax.version,
-            "max_tokens": args.max_tokens or MAX_TOKENS}
+    meta = {
+        "run_id": run_id,
+        "split": args.split,
+        "n_goldens": len(goldens),
+        "repeats": args.repeats,
+        "model": args.model,
+        "extractor_version": version,
+        "taxonomy_version": tax.version,
+        "max_tokens": args.max_tokens or MAX_TOKENS,
+    }
     if trial:
         meta["prompt_trial"] = {"file": args.prompt_trial.name, "text": trial}
 
@@ -254,13 +334,16 @@ def main(argv=None):
     runs = []
     for i in range(args.repeats):
         print(f"run {i + 1}/{args.repeats} over {len(goldens)} goldens…", flush=True)
-        runs.append(evaluation.run_once(goldens, extract_fn,
-                                        trace=experiment.trace if experiment else None))
+        runs.append(
+            evaluation.run_once(goldens, extract_fn, trace=experiment.trace if experiment else None)
+        )
         s = runs[-1].summary
-        print(f"  P={fmt(s['precision'])} R={fmt(s['recall'])} F1={fmt(s['f1'])} "
-              f"req={fmt(s['requirement_accuracy'])} sen={fmt(s['seniority_accuracy'])}/{s['seniority_n']} "
-              f"de={fmt(s['german_accuracy'])}/{s['german_n']} deg={fmt(s['degree_accuracy'])}/{s['degree_n']} "
-              f"rho={fmt(s['rank_spearman'])} errors={s['n_errors']}")
+        print(
+            f"  P={fmt(s['precision'])} R={fmt(s['recall'])} F1={fmt(s['f1'])} "
+            f"req={fmt(s['requirement_accuracy'])} sen={fmt(s['seniority_accuracy'])}/{s['seniority_n']} "
+            f"de={fmt(s['german_accuracy'])}/{s['german_n']} deg={fmt(s['degree_accuracy'])}/{s['degree_n']} "
+            f"rho={fmt(s['rank_spearman'])} errors={s['n_errors']}"
+        )
         errors = [(gid, p["error"]) for gid, p in runs[-1].predictions.items() if "error" in p]
         if errors:
             gid, msg = errors[0]
@@ -285,14 +368,23 @@ def main(argv=None):
     with (out / "predictions.jsonl").open("w") as f:
         for i, r in enumerate(runs):
             for gs in r.scores:
-                row = {"run": i + 1, "golden_id": gs.golden_id, "tp": gs.tp, "fp": gs.fp, "fn": gs.fn,
-                       "error": gs.error, **r.predictions[gs.golden_id]}
+                row = {
+                    "run": i + 1,
+                    "golden_id": gs.golden_id,
+                    "tp": gs.tp,
+                    "fp": gs.fp,
+                    "fn": gs.fn,
+                    "error": gs.error,
+                    **r.predictions[gs.golden_id],
+                }
                 if i == 0 and gs.golden_id in verdicts:
                     row["extras_verdicts"] = [vars(v) for v in verdicts[gs.golden_id]]
                 rows.append(row)
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    (out / "summary.json").write_text(json.dumps(
-        {"meta": meta, "aggregate": agg, "runs": [r.summary for r in runs]}, indent=2) + "\n")
+    (out / "summary.json").write_text(
+        json.dumps({"meta": meta, "aggregate": agg, "runs": [r.summary for r in runs]}, indent=2)
+        + "\n"
+    )
     (out / "summary.md").write_text(render_md(meta, agg, runs) + by_city_md(rows, goldens))
     print(f"\nwrote {out.relative_to(ROOT)}/summary.md")
     # What this run cost, from its own token counts (HIR-449); the admin page and the

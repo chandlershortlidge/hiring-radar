@@ -1,0 +1,9 @@
+# Commits that only reformat code. GitHub's blame view skips them automatically; locally:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# The hashes stay valid because PRs merge with a merge commit, not a squash.
+
+# HIR-308: ruff format over all Python files
+14aad53e2116b0929b51e694c7a24ce3fd6cca08
+
+# HIR-308: the merge of main that formatted the files main changed meanwhile
+b6e0dd44215d1fbdfab6323f8714802344f5718f

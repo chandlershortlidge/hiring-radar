@@ -45,7 +45,9 @@ def load_code(code_dir: str):
     sys.path.insert(0, str(Path(code_dir).resolve()))
     for name in [m for m in sys.modules if m == "app" or m.startswith("app.")]:
         del sys.modules[name]
-    return tuple(importlib.import_module(f"app.{m}") for m in ("ingest", "fit", "extract", "taxonomy"))
+    return tuple(
+        importlib.import_module(f"app.{m}") for m in ("ingest", "fit", "extract", "taxonomy")
+    )
 
 
 def rule_side(jobs: list[dict], profiles: dict[str, dict], now: str, family_of, fit) -> dict:
@@ -53,14 +55,18 @@ def rule_side(jobs: list[dict], profiles: dict[str, dict], now: str, family_of, 
 
     Best fit is ranked as the assistant tools rank it: jobs first seen in the last month
     and seen listed in the last week, read by the model, best first."""
-    per_job = {str(j["id"]): {"family": family_of(j.get("title") or ""),
-                              "seniority": fit.job_seniority(j)} for j in jobs}
+    per_job = {
+        str(j["id"]): {"family": family_of(j.get("title") or ""), "seniority": fit.job_seniority(j)}
+        for j in jobs
+    }
     candidates = [j for j in fit.seen_lately(fit.recent_jobs(jobs, now), now) if j.get("read")]
     ranking = {}
     for name, profile in profiles.items():
         ranked = fit.rank_jobs(profile, candidates)
-        ranking[name] = {"top": [j["id"] for j in ranked[:TOP_N]],
-                         "matches": sum(1 for j in candidates if fit.is_match(profile, j))}
+        ranking[name] = {
+            "top": [j["id"] for j in ranked[:TOP_N]],
+            "matches": sum(1 for j in candidates if fit.is_match(profile, j)),
+        }
     return {"jobs": per_job, "ranking": ranking}
 
 
@@ -76,15 +82,19 @@ def reading(extraction) -> dict:
     }
 
 
-def extract_side(postings: list[dict], extract, tax, client, model: str, workers: int = WORKERS) -> dict:
+def extract_side(
+    postings: list[dict], extract, tax, client, model: str, workers: int = WORKERS
+) -> dict:
     """Read every sample posting once with this side's extractor. Each posting is a dict
     with id, title and text. A failure is kept as {"failed": reason}."""
+
     def one(p):
         try:
             text = extract.extraction_input(p.get("title"), p["text"])
             return str(p["id"]), reading(extract.extract(text, tax, client, model))
         except Exception as e:  # one bad reading must not lose the other 149
             return str(p["id"]), {"failed": f"{type(e).__name__}: {e}"[:300]}
+
     with ThreadPoolExecutor(max_workers=workers) as pool:
         readings = dict(pool.map(one, postings))
     return {"version": extract.extractor_version(tax, model), "model": model, "readings": readings}
@@ -107,9 +117,19 @@ def main(argv=None) -> int:
     tax = taxonomy.Taxonomy.load()
     model = extract.DEFAULT_MODEL
     data = json.loads(Path(args.jobs).read_text())
-    out = {"skill_names": skill_names(tax), "extractor_version": extract.extractor_version(tax, model)}
-    out.update(rule_side(data["jobs"], json.loads(Path(args.profiles).read_text()), data["now"],
-                         ingest.family_of, fit))
+    out = {
+        "skill_names": skill_names(tax),
+        "extractor_version": extract.extractor_version(tax, model),
+    }
+    out.update(
+        rule_side(
+            data["jobs"],
+            json.loads(Path(args.profiles).read_text()),
+            data["now"],
+            ingest.family_of,
+            fit,
+        )
+    )
     if args.extract:
         postings = json.loads(Path(args.extract).read_text())
         out["extraction"] = extract_side(postings, extract, tax, extract.make_client(), model)

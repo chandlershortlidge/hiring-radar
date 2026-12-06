@@ -56,6 +56,19 @@ else
   echo "   ! no password line in the live Caddyfile; left as it is" >&2
 fi
 
+# The privacy notice promises the server's logs (which hold visitors' addresses) are gone
+# after 14 days (HIR-476). Installed only when it differs; then old files are removed now.
+echo "→ log retention"
+JOURNALD_CONF=/etc/systemd/journald.conf.d/hiring-radar-retention.conf
+if cmp -s "$APP/deploy/journald-retention.conf" "$JOURNALD_CONF"; then
+  echo "   unchanged"
+else
+  install -D -m 644 -o root -g root "$APP/deploy/journald-retention.conf" "$JOURNALD_CONF"
+  systemctl restart systemd-journald
+  journalctl --vacuum-time=14d >/dev/null 2>&1 || true
+  echo "   installed"
+fi
+
 echo "→ restart"
 systemctl restart hiring-radar
 

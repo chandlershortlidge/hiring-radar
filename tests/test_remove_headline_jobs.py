@@ -7,7 +7,8 @@ import pytest
 from app import db
 
 _spec = importlib.util.spec_from_file_location(
-    "remove_headline_jobs", Path(__file__).parent.parent / "scripts" / "remove_headline_jobs.py")
+    "remove_headline_jobs", Path(__file__).parent.parent / "scripts" / "remove_headline_jobs.py"
+)
 remove_headline_jobs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(remove_headline_jobs)
 
@@ -23,14 +24,20 @@ def _add_job(conn, company, title, source="jsearch", source_job_id="sid", mentio
     job = conn.execute(
         "INSERT INTO job (company, title, title_key, city, description_text, first_seen, last_seen) "
         "VALUES (?, ?, ?, 'Berlin', 'jd', 't1', 't2')",
-        (company, title, (title or "").lower())).lastrowid
+        (company, title, (title or "").lower()),
+    ).lastrowid
     if source:
-        conn.execute("INSERT INTO job_source (job_id, source, source_job_id, first_seen, last_seen) "
-                     "VALUES (?, ?, ?, 't1', 't2')", (job, source, f"{source_job_id}-{job}"))
+        conn.execute(
+            "INSERT INTO job_source (job_id, source, source_job_id, first_seen, last_seen) "
+            "VALUES (?, ?, ?, 't1', 't2')",
+            (job, source, f"{source_job_id}-{job}"),
+        )
     for i in range(mentions):
-        conn.execute("INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text, "
-                     "taxonomy_version, extractor_version) VALUES (?, ?, 'required', 'quote', 1, 'v1')",
-                     (job, f"skill-{i}"))
+        conn.execute(
+            "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text, "
+            "taxonomy_version, extractor_version) VALUES (?, ?, 'required', 'quote', 1, 'v1')",
+            (job, f"skill-{i}"),
+        )
     conn.commit()
     return job
 
@@ -80,8 +87,9 @@ def test_leaves_a_wedged_title_alone_under_a_real_employer(conn):
     """The word "arbeitnow" wedged in a title is not itself the signature — only paired
     with the known-aggregator company name — so a real posting that happens to mention the
     board is never removed."""
-    _add_job(conn, "RealCo GmbH", "Backend Engineer who has worked with the arbeitnow board",
-             mentions=4)
+    _add_job(
+        conn, "RealCo GmbH", "Backend Engineer who has worked with the arbeitnow board", mentions=4
+    )
 
     assert remove_headline_jobs.remove(conn) == {"removed": [], "kept": []}
     assert conn.execute("SELECT COUNT(*) FROM job").fetchone()[0] == 1
@@ -149,8 +157,9 @@ def test_keep_holds_back_a_row_a_person_decided_to_spare(conn):
     """A headline row that is the only stored copy of a posting is not a duplicate; the
     person decides, and --keep is how that decision is expressed (HIR-104, job 363)."""
     doomed = _add_job(conn, "Primetime", HEADLINE, mentions=3)
-    spared = _add_job(conn, "Primetime", "AI / ML Engineer II arbeitnow SumUp Berlin · 10/28/2026",
-                      mentions=4)
+    spared = _add_job(
+        conn, "Primetime", "AI / ML Engineer II arbeitnow SumUp Berlin · 10/28/2026", mentions=4
+    )
 
     result = remove_headline_jobs.remove(conn, keep={spared})
 

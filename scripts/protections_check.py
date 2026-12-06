@@ -18,6 +18,7 @@ Usage:
     python3 scripts/protections_check.py --no-linear     # live, prints only
     python3 scripts/protections_check.py --ruleset r.json --repo repo.json   # offline
 """
+
 from __future__ import annotations
 
 import argparse
@@ -64,25 +65,36 @@ def drift(expected: dict, ruleset: dict | None, repo: dict) -> list[str]:
         if got is None:
             # GitHub leaves a flag out of the answer when the token may not see it. Not
             # drift: say so in the log and let the next field speak.
-            print(f"note: repository setting {key} is not visible to this token; not checked", file=sys.stderr)
+            print(
+                f"note: repository setting {key} is not visible to this token; not checked",
+                file=sys.stderr,
+            )
             continue
         if got != want:
             out.append(f"repository setting {key}: expected {want!r}, found {got!r}")
 
     exp = expected["ruleset"]
     if ruleset is None:
-        out.append(f"the ruleset \"{exp['name']}\" is missing: main is no longer protected")
+        out.append(f'the ruleset "{exp["name"]}" is missing: main is no longer protected')
         return out
     for key in ("target", "enforcement"):
         if ruleset.get(key) != exp[key]:
             out.append(f"ruleset {key}: expected {exp[key]!r}, found {ruleset.get(key)!r}")
     actors = ruleset.get("bypass_actors") or []
     if len(actors) != len(exp["bypass_actors"]):
-        who = ", ".join(f"{a.get('actor_type')} {a.get('actor_id')} ({a.get('bypass_mode')})" for a in actors) or "none"
+        who = (
+            ", ".join(
+                f"{a.get('actor_type')} {a.get('actor_id')} ({a.get('bypass_mode')})"
+                for a in actors
+            )
+            or "none"
+        )
         out.append(f"bypass actors: expected none, found {who}")
     includes = ((ruleset.get("conditions") or {}).get("ref_name") or {}).get("include") or []
     if exp.get("include_default_branch") and "~DEFAULT_BRANCH" not in includes:
-        out.append(f"the ruleset no longer applies to the default branch (applies to {includes or 'nothing'})")
+        out.append(
+            f"the ruleset no longer applies to the default branch (applies to {includes or 'nothing'})"
+        )
 
     rules = {r["type"]: r.get("parameters") or {} for r in ruleset.get("rules") or []}
     want = exp["rules"]
@@ -95,14 +107,18 @@ def drift(expected: dict, ruleset: dict | None, repo: dict) -> list[str]:
         else:
             for k, v in want["pull_request"].items():
                 if rules["pull_request"].get(k) != v:
-                    out.append(f"pull request rule {k}: expected {v!r}, found {rules['pull_request'].get(k)!r}")
+                    out.append(
+                        f"pull request rule {k}: expected {v!r}, found {rules['pull_request'].get(k)!r}"
+                    )
     if "required_status_checks" in want:
         w = want["required_status_checks"]
         if "required_status_checks" not in rules:
             out.append("rule missing: required checks before merge")
         else:
             got = rules["required_status_checks"]
-            if got.get("strict_required_status_checks_policy") != w.get("strict_required_status_checks_policy"):
+            if got.get("strict_required_status_checks_policy") != w.get(
+                "strict_required_status_checks_policy"
+            ):
                 out.append("required checks: the 'branch must be up to date' policy changed")
             contexts = sorted(c.get("context") for c in got.get("required_status_checks") or [])
             if contexts != sorted(w["contexts"]):
@@ -111,22 +127,41 @@ def drift(expected: dict, ruleset: dict | None, repo: dict) -> list[str]:
 
 
 def ticket_body(diffs: list[str], run_url: str | None) -> str:
-    lines = [("The protections on `main` no longer match what the repository expects "
-              "(`config/github-protections.json`). Found by the daily check; nothing was changed."), "",
-             "What differs:", ""]
+    lines = [
+        (
+            "The protections on `main` no longer match what the repository expects "
+            "(`config/github-protections.json`). Found by the daily check; nothing was changed."
+        ),
+        "",
+        "What differs:",
+        "",
+    ]
     lines += [f"- {d}" for d in diffs]
-    lines += ["", ("What to do: open the repository's Rules settings on GitHub and put it back, "
-                   "or change the expected file in a PR if the change was meant."),
-              "The check runs again tomorrow and comments here until they match."]
+    lines += [
+        "",
+        (
+            "What to do: open the repository's Rules settings on GitHub and put it back, "
+            "or change the expected file in a PR if the change was meant."
+        ),
+        "The check runs again tomorrow and comments here until they match.",
+    ]
     if run_url:
         lines += ["", f"Run: {run_url}"]
     return "\n".join(lines)
 
 
 def alert(linear: Linear, diffs: list[str], run_url: str | None) -> str:
-    return linear.file({"title": TITLE, "body": ticket_body(diffs, run_url), "priority": 1,
-                        "autopilot": False, "label": "attended", "assignee": CHANDLER_ID,
-                        "comment_again": True})
+    return linear.file(
+        {
+            "title": TITLE,
+            "body": ticket_body(diffs, run_url),
+            "priority": 1,
+            "autopilot": False,
+            "label": "attended",
+            "assignee": CHANDLER_ID,
+            "comment_again": True,
+        }
+    )
 
 
 def _load(path: str | None):
