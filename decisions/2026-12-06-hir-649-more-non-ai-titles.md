@@ -31,5 +31,13 @@ titled "Senior AI Engineer" (its text is game AI in Unreal Engine; the job is cl
 agents for chip engineers, which is AI engineering. Moving either would need a per-job
 override, which the check that every stored family matches today's title rule would flag.
 
+**Narrowed after the first repair dry run (same day).** The dry run would have moved two
+AI jobs, checked on the posting text: 998 "Founding engineer, AI on CAD geometry"
+(geometric deep learning) and 2672 "Senior AI Legal Engineer" (builds the legal AI
+product). CAD now counts only as the job itself ("CAD Automation Engineer", "CAD
+Designer"). "Legal engineer" no longer counts, only "legal engineering" and "Jura". So
+1911 "AI Legal Engineer", a lawyer role, also stays in AI engineer: its title is the same
+as 2672's, and the title rule cannot tell them apart.
+
 Undo: revert the pull request and run `scripts/refamily_jobs.py` again through the repair
 workflow; it moves every job back.
