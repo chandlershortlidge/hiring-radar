@@ -716,10 +716,40 @@ _WORK_PHRASE = re.compile(
     re.I,
 )
 _LIST_SPLIT = re.compile(r"\s*(?:[,;/|•]|\s(?:und|oder|or|and)\s)\s*", re.I)
+# "vertreten", "präsent", "present in": where the company is, not where this job is (Deutsche
+# InfraSoft, job 329: "Wir sind aktuell an den Standorten Berlin, …, Frankfurt … vertreten",
+# while the job itself is "am Standort Leipzig, Berlin, Magdeburg oder Neubrandenburg").
 _NOT_WORKPLACE = re.compile(
-    r"\b(?:offices?|büros?|niederlassung(?:en)?|hauptsitz|headquarter(?:s|ed)?|hq|gibt\s+es)\b",
+    r"\b(?:offices?|büros?|niederlassung(?:en)?|hauptsitz|headquarter(?:s|ed)?|hq|gibt\s+es"
+    r"|vertreten|präsent|present\s+in)\b",
     re.I,
 )
+# A section about the company, not the role ("ABOUT MISTRAL", "Über uns", "Who we are"):
+# a list of places in it is the company's offices (mistral.ai, job 1972: "Locations: Paris,
+# London, Munich, …" under "ABOUT MISTRAL"). "About you" and "About the role" are not.
+_ABOUT_HEADING = re.compile(
+    r"^(?:(?:about|über)\b(?!\s+(?:you|dich|sie|the\s+role|this\s+role|the\s+job|the\s+position"
+    r"|die\s+(?:stelle|rolle|position))\b)|who\s+we\s+are\b|wer\s+wir\s+sind\b|das\s+sind\s+wir\b"
+    r"|(?:unser\s+)?unternehmen\b|our\s+company\b|company\s+(?:description|overview)\b)",
+    re.I,
+)
+_HEADING_MAX = 60
+
+
+def _heading(line: str) -> bool:
+    """Is this line a section heading: short, not a bullet, no colon, no list separator, no
+    closing punctuation? ("BERLIN, HAMBURG, MUNICH" is a list of places, not a heading.)"""
+    s = line.strip().strip("*_#").strip()
+    return bool(
+        s
+        and len(s) <= _HEADING_MAX
+        and len(s.split()) <= 6
+        and s[0].isalpha()
+        and not any(ch in s for ch in ":,;/|•")
+        and s[-1] not in ".!?"
+    )
+
+
 _CLAUSE_END = re.compile(r"\.(?:\s|$)|[;!?]|\n")
 _LIST_LINE_MAX = 100  # a line of places; a sentence is longer, or has long pieces
 _LIST_PIECE_WORDS = 3  # "Frankfurt am Main"
@@ -749,12 +779,23 @@ def work_cities(text: str | None) -> list[str]:
     CITIES order: a "Standorte:" / "Location:" line (with the place lines right under it),
     "am Standort X oder Y", "für unser Team in X, Y oder remote", or a line that is only a
     list of two or more of our cities. [] when none does. Never a city the text names only
-    as one of the company's offices."""
+    as one of the company's offices, and nothing inside a section about the company
+    ("About us", "Über uns", "Who we are"), which runs to the next heading."""
     if not text:
         return []
     found: list[str] = []
     lines = text.splitlines()
+    about = False
     for i, line in enumerate(lines):
+        if _heading(line):
+            about = bool(_ABOUT_HEADING.match(line.strip().strip("*_#").strip()))
+            continue
+        if about:
+            continue
+        for p in _WORK_PHRASE.finditer(line):
+            clause = _clause(next(g for g in p.groups() if g is not None))
+            if not _NOT_WORKPLACE.search(clause):
+                found += _cities_in(clause)
         m = _WORK_LABEL.match(line)
         if m:
             parts = [m.group(1)] if m.group(1).strip() else []
@@ -768,10 +809,6 @@ def work_cities(text: str | None) -> list[str]:
                 found += _cities_in(_clause(part))
             continue
         found += _list_line_cities(line)
-    for m in _WORK_PHRASE.finditer(text):
-        clause = _clause(next(g for g in m.groups() if g is not None))
-        if not _NOT_WORKPLACE.search(clause):
-            found += _cities_in(clause)
     return [c for c in CITIES if c in found]
 
 
