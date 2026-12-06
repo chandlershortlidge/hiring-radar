@@ -1,5 +1,6 @@
 <!-- If this PR changes the agents' own rules — anything under .claude/, AGENTS.md, this
-template, .github/workflows/, scripts/rules_gate.py, scripts/merge_reviewed.py — nothing
+template, .github/workflows/, scripts/rules_gate.py, scripts/merge_reviewed.py,
+scripts/eval_gate.py, scripts/eval_table.py — nothing
 special is needed from you (HIR-610): the "Rules gate" check labels it `rule-change`, it
 merges after review like any other PR, Chandler is told the same day on the Risky merges
 ticket, and one command undoes it. Do not write a "Did you authorize these?" block.
