@@ -432,3 +432,51 @@ def test_the_rest_of_the_2026_12_03_audit_is_never_shown_as_the_employer(company
 )
 def test_2087_and_2117_lose_the_number_in_front_of_the_name(company, want):
     assert employer.employer_of(company, "We are hiring.") == want
+
+
+# The first cleanup dry run of HIR-600 (repair run 47637327685) named two employers wrongly.
+_933 = (
+    "StellDirVor is an independent consulting, trade and technology company specializing in "
+    "immersive technologies for healthcare. Supported by a Germany (ZIM) and Taiwanese (GIPIP) "
+    "partnership grant, we are currently developing ARAIAS. Due to the nature of the project, "
+    "we can only consider candidates who are already residing in Germany.\n\n"
+    "• Fluent in English — German is a bonus"
+)
+
+
+def test_933_a_language_named_as_a_bonus_is_never_the_employer():
+    # The dry run gave "German": "German is a bonus" outvoted "StellDirVor is an …".
+    assert employer.employer_of("Free resume", _933) == "StellDirVor"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "German is a plus. We are hiring.",
+        "English is a must for this role.",
+        "Deutsch is a big plus.",
+        "Python is a strong advantage.",
+    ],
+)
+def test_a_requirement_phrased_x_is_a_plus_names_no_employer(text):
+    assert employer.employer_of("Jobgether", text) == "via Jobgether"
+
+
+def test_1063_tableau_named_in_a_reposted_posting_is_never_the_employer():
+    # The dry run gave "Tableau" for an analytics-engineer job reposted by Jobgether: Tableau is
+    # a tool there, and Tableau's own jobs are posted as Salesforce.
+    for text in (
+        "Tableau is a core part of our stack. You will build dashboards in Tableau.",
+        "About Tableau: you know Tableau and Power BI well.",
+    ):
+        assert employer.employer_of("Jobgether", text) == "via Jobgether"
+
+
+def test_291_machine_learning_reply_is_read_off_its_repost():
+    # Checked on the stored text: the dry run's "Machine Learning Reply" is right.
+    text = (
+        "AI Application Engineer – AI Products (LLM & RAG) (m/f/d) Job Description At Machine "
+        "Learning Reply, we help organizations turn cutting-edge AI technologies into real-world "
+        "applications. Convincing communication and presentation skills in German and English."
+    )
+    assert employer.employer_of("Free resume", text) == "Machine Learning Reply"
