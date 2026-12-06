@@ -218,6 +218,11 @@ STALE = [
     r"rules[^.]*\bstill opens with its three lines",
     r"rule[^.]*\bnever merges on its own",
     r"No PR that touches the agents' own rules merges on its own",
+    # HIR-656: Chandler approves on the ticket before the work and never merges by hand.
+    r"merges it himself",
+    r"still his merge",
+    r"(are|is) his merge whatever",
+    r"`needs-chandler`; he merges it",
 ]
 
 
