@@ -1,0 +1,155 @@
+{
+ "jobs": 2072,
+ "track": [
+  [
+   "3292",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "3227",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "3039",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "2917",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "2776",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "2763",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "2672",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "1948",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "1911",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "1819",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "1715",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "1673",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "1643",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "1504",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "1395",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "1270",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "1269",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "1268",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "1266",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "1176",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "852",
+   "ai-engineer",
+   "research"
+  ],
+  [
+   "642",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "387",
+   "ai-engineer",
+   "software-engineer"
+  ],
+  [
+   "140",
+   "data-scientist",
+   "forward-deployed-engineer"
+  ]
+ ],
+ "level": [],
+ "ranking": {
+  "LLM engineer (mid-level)": {
+   "entered": [],
+   "left": [],
+   "reordered": false,
+   "matches": [
+    13,
+    13
+   ]
+  },
+  "ML engineer (senior)": {
+   "entered": [],
+   "left": [],
+   "reordered": false,
+   "matches": [
+    29,
+    29
+   ]
+  },
+  "data scientist (junior, speaks German)": {
+   "entered": [],
+   "left": [],
+   "reordered": false,
+   "matches": [
+    24,
+    24
+   ]
+  }
+ }
+}
