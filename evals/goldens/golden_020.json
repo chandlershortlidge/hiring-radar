@@ -67,7 +67,7 @@
     },
     {
       "skill_id": "scikit-learn",
-      "requirement": "required",
+      "requirement": "nice_to_have",
       "raw_text": "basic knowledge of ML libraries (e.g., scikit-learn)"
     },
     {

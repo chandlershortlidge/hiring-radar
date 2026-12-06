@@ -20,7 +20,8 @@ have" lists, or a dedicated tech-stack section (a stack-only tool is `nice_to_ha
 below). A technology that appears only in the
 responsibilities or the company description is not labeled unless the candidate is also
 asked for it. Concrete technologies given as examples ("e.g.", "such as", in parentheses)
-are skills in their own right.
+are skills in their own right; how required each one is, is set under alternative_group
+below ("An example is never required by itself").
 
 ### Broad and specific skills
 
@@ -192,6 +193,22 @@ first such set in the posting, 2 for the next. Every other criterion has no
 - **Not alternatives:** skills asked for together ("X and Y", "X, Y and Z"), and a broad
   skill named alongside its examples. "cloud platforms (GCP, AWS or Azure)" groups `gcp`,
   `aws` and `azure`; `cloud` stays out of the group.
+- **An example is never required by itself** (HIR-507, 2026-12-06). Example markers:
+  "e.g.", "such as", "like", "for example", "including but not limited to", German "wie",
+  "z. B.", "beispielsweise", "etwa", and a list ending "or similar", "or comparable",
+  "o. Ä." or "oder vergleichbar". Parentheses alone are not a marker: "causal inference
+  (A/B testing, power analysis)" lists what is asked.
+  - Every option the posting names counts toward the set, on the skill list or not.
+    "AI coding agents (e.g., Claude Code, OpenCode, or similar)" offers two tools; only
+    Claude Code has an id, but OpenCode is still a real option.
+  - When only one option has an id — one example named ("platforms such as MLflow",
+    "LangChain oder einer vergleichbaren Bibliothek"), or the others are not on the skill
+    list ("n8n or Workato") — that skill is `nice_to_have`, whatever the heading says. The
+    broad skill the ask names, if any, keeps the ask's label: "business intelligence tools
+    (Looker, Tableau, Hex, or similar)" is `business-intelligence` required and `tableau`
+    nice-to-have (golden_149).
+  - Two or more options with ids form a group as above and keep the ask's label.
+  - A skill also asked for on its own elsewhere keeps that ask's label.
 - **A group needs at least two skills.** A skill also asked for on its own elsewhere in the
   posting (including as an unmarked tech-stack entry) is a requirement on its own: it leaves
   the group.
