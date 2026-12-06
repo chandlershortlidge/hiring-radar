@@ -298,6 +298,50 @@ def test_a_job_posted_for_two_cities_counts_under_both(conn):
     assert q.skill_frequency(conn, q.Filters(cities=("Munich",)), NOW)["total"] == 1
 
 
+def test_city_split_says_how_many_listed_jobs_are_in_several_cities(conn):
+    """HIR-663: Compare Berlin + Munich showed "Berlin 20 jobs" and "Munich 7 jobs" over a
+    list of 25, with nothing saying why. The split counts a two-city job in each city and
+    names how many such jobs there are, so total = sum(by_city) - in_several (two cities)."""
+    add(
+        conn,
+        "jupus",
+        "Senior Applied AI Engineer",
+        "Berlin; Munich; Hamburg",
+        "ashby",
+        ts(0),
+        [("python", "required")],
+    )
+    add(conn, "Zeta", "AI Engineer", "Munich", "ashby", ts(0), [("python", "required")])
+    f = q.Filters(cities=("Berlin", "Munich"))
+    total = q.list_jobs(conn, f, NOW)["total"]
+    split = q.city_split(conn, f, NOW)
+    # Open in Berlin: Acme, Gamma, jupus; in Munich: jupus, Zeta. Hamburg is not asked for.
+    assert split == {"by_city": {"Berlin": 3, "Munich": 2}, "in_several": 1}
+    assert total == sum(split["by_city"].values()) - split["in_several"] == 4
+    assert q.city_split(conn, q.Filters(), NOW) == {"by_city": {}, "in_several": 0}
+
+
+def test_stats_counts_open_jobs_per_city_within_each_family(conn):
+    """HIR-663: the city picker showed every family's count beside a page of one family."""
+    add(
+        conn,
+        "Theta",
+        "MLOps Engineer",
+        "Berlin; Munich",
+        "arbeitnow",
+        ts(1),
+        [("python", "required")],
+    )
+    s = q.stats(conn, NOW, skills_tracked=143)
+    assert s["open_by_family_city"] == {
+        "ai-engineer": {"Berlin": 2, "San Francisco": 1},
+        "ml-platform": {"Berlin": 1, "Munich": 1},
+    }
+    for fam, by_city in s["open_by_family_city"].items():
+        for city, n in by_city.items():
+            assert q.list_jobs(conn, q.Filters(cities=(city,), families=(fam,)), NOW)["total"] == n
+
+
 def test_list_jobs_filters_search_sort_and_status(conn):
     r = q.list_jobs(conn, q.Filters(window="all"), NOW)
     assert r["total"] == 5 and [j["company"] for j in r["jobs"]][:2] == [

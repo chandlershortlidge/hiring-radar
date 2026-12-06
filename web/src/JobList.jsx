@@ -41,6 +41,21 @@ const PAGE = 20;
 // honest limit of the trick: past it the ordering only covers the newest FIT_MAX jobs, so
 // the foot says so rather than quietly ordering a slice.
 const FIT_MAX = 200;
+const EMPTY_PAGE = { jobs: [], total: 0 };
+
+// The list's count. With several cities (compare) a job posted for two of them is one row
+// but counts in each city's column, so the count says how many such jobs there are, and
+// the cities carry their own numbers: "25 open jobs (2 listed in both cities)" over
+// "Berlin 20 + Munich 7" adds up (HIR-663). `split` is /api/jobs's city_split.
+export function countLine(total, window, cities, split) {
+  const count = `${total} ${window === "open" ? "open " : ""}jobs`;
+  const several = split?.in_several || 0;
+  const both = cities.length === 2 ? "listed in both cities" : "listed in more than one of these cities";
+  const scope = !cities.length ? "all cities"
+    : split && cities.length > 1 ? cities.map((c) => `${c} ${split.by_city?.[c] || 0}`).join(" + ")
+      : cities.join(" + ");
+  return { count: several ? `${count} (${several} ${both})` : count, scope };
+}
 
 export default function JobList({ filters, setFilters, profile, taxonomy, demand = null, refreshKey, onOpenPage,
   taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onOpenProfile, market = null, cityHead = null,
@@ -55,7 +70,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     if (sort === MATCH && !profile) setSortState("newest");
     else if (profile && !chosen.current) setSortState(MATCH);
   }, [sort, profile]);
-  const [page, setPage] = useState({ jobs: [], total: 0 });
+  const [page, setPage] = useState(EMPTY_PAGE);
   const [shown, setShown] = useState(PAGE);   // only Best match pages locally; see FIT_MAX
   const [loading, setLoading] = useState(false);
   const [q, setQ] = useState(filters.query);
@@ -78,10 +93,14 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
 
   const byMatch = sort === MATCH && Boolean(profile);
 
+  // The last answer's rows go as soon as a new one is asked for (HIR-663): they were
+  // fetched under the old filters, and left in place they sat under the new chips, a
+  // "German required" job under "German: not required", until the new answer arrived.
   useEffect(() => {
     let live = true;
     setLoading(true);
     setShown(PAGE);
+    setPage(EMPTY_PAGE);
     api.jobs(filters, { sort: byMatch ? "newest" : sort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 })
       .then((r) => { if (live) { setPage(r); setLoading(false); } });
     return () => { live = false; };
@@ -164,7 +183,8 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
 
   // The cities in the filter name the list's scope in every mode — compare mode passes the
   // compared cities in (HIR-196), so there is no compare special case here.
-  const scope = filters.cities.length ? filters.cities.join(" + ") : "all cities";
+  const line = countLine(page.total, filters.window, filters.cities, page.city_split);
+  const scope = line.scope;
   // What a "doesn't belong here" flag records about this screen (HIR-226): read at the
   // click, so it is the state the row was showing under, not the state at first render.
   const getView = () => flagView({ filters, sort: byMatch ? MATCH : sort, saved: savedOn, market });
@@ -180,7 +200,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     </span>
   );
   const allChips = reqChip ? [...chips, reqChip] : chips;
-  const countText = `${page.total} ${filters.window === "open" ? "open " : ""}jobs`;
+  const countText = loading ? "Loading jobs…" : line.count;
   const savedButton = (
     <button type="button" className={`pill saved-toggle${savedOn ? " on" : ""}`} aria-pressed={savedOn}
       onClick={() => setSavedOn((v) => !v)} title="Only the jobs you starred. Saved jobs live in this browser; the server never sees them.">

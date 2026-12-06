@@ -202,6 +202,10 @@ def create_app(
         if sort not in q.SORTS:
             raise HTTPException(422, f"bad sort {sort!r}")
         r = q.list_jobs(conn, f, now_iso(), sort, limit, offset)
+        # Several cities (compare): how the list splits over them, so its count can say how
+        # many jobs are listed in more than one and the numbers add up (HIR-663).
+        if len(f.cities) > 1:
+            r["city_split"] = q.city_split(conn, f, now_iso())
         flagged = flags.flagged_job_ids(conn, [j["id"] for j in r["jobs"]])
         for j in r["jobs"]:
             j["flagged"] = j["id"] in flagged
