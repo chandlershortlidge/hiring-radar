@@ -18,7 +18,7 @@ vi.mock("./api.js", async (orig) => {
       // The server's rule in miniature: a job matches when the posting has every word.
       jobs: (f) => {
         asked.push(f.text);
-        const jobs = f.text.trim() ? [] : JOBS;
+        const jobs = f.text.trim() || f.query.trim() ? [] : JOBS;
         return Promise.resolve({ jobs, total: jobs.length });
       },
       job: () => new Promise(() => {}),
@@ -34,10 +34,11 @@ const FILTERS = { cities: ["Berlin"], compare: false, seniorities: [], families:
   german: "any", degree: "any", production: "any", skillIds: [], query: "", text: "" };
 
 let host, root, page;
-function Page() {
-  const [filters, setFilters] = useState(FILTERS);
+function Page({ start = FILTERS, cityHead = null, family = "all" }) {
+  const [filters, setFilters] = useState(start);
   page = { filters, setFilters };
-  return <JobList filters={filters} setFilters={setFilters} profile={null} taxonomy={{}} />;
+  // `key` stands in for the page swapping the list when the job family changes.
+  return <JobList key={family} filters={filters} setFilters={setFilters} profile={null} taxonomy={{}} cityHead={cityHead} />;
 }
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const wait = (ms) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
@@ -125,11 +126,73 @@ describe("the posting-text search in Advanced filters", () => {
   });
 });
 
-describe("the empty list's message", () => {
-  it("without posting words, points at the time window and the skill filter as before", () => {
-    expect(emptyMessage("")).toBe("No jobs match. Widen the time window or clear the skill filter.");
-    expect(emptyMessage("   ")).toBe("No jobs match. Widen the time window or clear the skill filter.");
+describe("the posting-text words as a chip (HIR-664)", () => {
+  const chip = () => [...host.querySelectorAll(".chip-filter")].find((c) => c.textContent.startsWith("Posting text"));
+
+  it("shows the words still filtering once the panel is closed, and its × takes them off", async () => {
+    await act(async () => toggle().click());
+    await type("rust");
+    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+    expect(box()).toBeNull();
+    expect(chip().textContent).toBe("Posting text: “rust”");
+    await act(async () => chip().querySelector("button").click());
+    await flush();
+    expect(page.filters.text).toBe("");
+    expect(chip()).toBeUndefined();
+    expect(toggle().textContent).toBe("Advanced filters");
   });
+
+  it("is still there after a job-family change closes the panel", async () => {
+    await act(async () => toggle().click());
+    await type("rust");
+    await act(async () => root.render(<Page family="all-jobs" />));
+    await flush();
+    expect(box()).toBeNull();
+    expect(chip().textContent).toBe("Posting text: “rust”");
+  });
+
+  it("shows on a city's Jobs tab too", async () => {
+    await act(async () => root.render(<Page key="city" family="city" cityHead={{ tools: null, fit: null }} start={{ ...FILTERS, text: "rust" }} />));
+    await flush();
+    expect(chip().textContent).toBe("Posting text: “rust”");
+  });
+});
+
+describe("the empty list names only controls on screen (HIR-664)", () => {
+  const CITY = { tools: null, fit: null };
+  // a fresh page for each start (the key), as landing on it from an address would give
+  const show = async (props) => { await act(async () => root.render(<Page key={props.family} {...props} />)); await flush(); };
+
+  it("on a city's Jobs tab, which has no time-window control, it does not mention one", async () => {
+    await show({ family: "city", cityHead: CITY, start: { ...FILTERS, query: "Praktikum" } });
+    expect(host.querySelector("#win")).toBeNull();
+    expect(empty()).not.toMatch(/time window/i);
+    expect(empty()).toBe("No jobs match. Change the company-or-title search.");
+    // the control it names is on screen
+    expect(host.querySelector("#q")).not.toBeNull();
+  });
+
+  it("names the skill filter only while a skill is selected", async () => {
+    await show({ family: "city", cityHead: CITY, start: { ...FILTERS, query: "x" } });
+    expect(empty()).not.toMatch(/skill/);
+    await show({ family: "city2", cityHead: CITY, start: { ...FILTERS, query: "x", skillIds: ["rag"] } });
+    expect(empty()).toBe("No jobs match. Change the company-or-title search or clear the skill filter.");
+  });
+
+  it("away from a city's Jobs tab, where the time window sits above the chart, it names it", async () => {
+    await show({ family: "cmp", start: { ...FILTERS, query: "x" } });
+    expect(empty()).toBe("No jobs match. Change the company-or-title search or widen the time window.");
+  });
+
+  it("with nothing it could suggest, says only that nothing matches", () => {
+    expect(emptyMessage("")).toBe("No jobs match.");
+    expect(emptyMessage("   ")).toBe("No jobs match.");
+    expect(emptyMessage("", { window: true, skills: true, others: true }))
+      .toBe("No jobs match. Clear the skill filter, remove a filter chip or widen the time window.");
+  });
+});
+
+describe("the empty list's message", () => {
   it("one word: says no posting contains that word", () => {
     expect(emptyMessage(" rust ")).toBe("No posting contains that word. Every word you type has to appear somewhere in the posting.");
   });
