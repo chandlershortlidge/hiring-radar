@@ -1365,7 +1365,7 @@ def miss_fields(conn: sqlite3.Connection, result: CheckResult, run_for: str | No
     elif result.posting is not None:
         p = result.posting
         company = p.company
-        city = place_of(p.location_raw, p.title, p.description_text)
+        city = place_of(p.location_raw, p.title, p.description_text, p.url)
     city = city or assumed_city(result, run_for)
     return {
         "company": company,

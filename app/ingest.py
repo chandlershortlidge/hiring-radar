@@ -480,7 +480,9 @@ _FDE_ROLE = re.compile(
     r"|\bfield\s+(?:ai\s+|applications?\s+)?engineer"
     r"|\bdeployed\s+ai\s+engineer"
     r"|\bcustomer\s+ai\s+engineer"
-    r"|(?=.*\b(?:client|customer)[\s-]facing\b).*\bengineer",
+    r"|(?=.*\b(?:client|customer)[\s-]facing\b).*\bengineer"
+    # HIR-649: "forward deployed" with no engineer word ("Forward Deployed Data Scientist").
+    r"|\bforward[\s-]deploy(?:ed|ment)\b",
     re.I,
 )
 # 2. A title whose job is not AI/ML work, with an AI word beside it, leaves the AI families
@@ -499,9 +501,32 @@ _NOT_AI_ROLE = re.compile(
     r"|\bsupport\s+engineer|\bcustomer\s+success\b"
     r"|\bnetwork\s+operations\b"
     r"|\bcyber[\s-]?security\b|\bsecurity\s+research\s+engineer"
-    r"|\bai[\s-]+trainer\b|\bai\s+training\b|\bai\s+code\s+ranking\b|\bget\s+paid\s+to\b",
+    r"|\bai[\s-]+trainer\b|\bai\s+training\b|\bai\s+code\s+ranking\b|\bget\s+paid\s+to\b"
+    # HIR-649 (audit of 2026-12-05): hardware, power and thermal design; chip verification
+    # and CAD; mechanical; IT systems; SEO; legal; DevSecOps; cloud QA; AI-trainer gigs
+    # named by the expert they want ("Mac Expert"). "IT" only in capitals, so the word "it"
+    # never counts.
+    r"|\bhardware\s+(?:development|design)\s+engineer"
+    r"|\bpower\s+(?:systems?|electronics|supply|supplies|delivery|conversion)\b|\bpsu\b"
+    r"|\bthermal\s+management\b"
+    r"|\bhigh[\s-]speed\s+(?:communication|interconnect|serdes|signal)|\bsignal\s+integrity\b"
+    r"|\bdesign\s+verification\b|\b(?:accelerator|silicon|hardware)\s+validation\b|\bcad\b"
+    r"|\bmechanical\s+engineer"
+    r"|(?-i:\bIT\b)[\s-]+(?:\w+[\s-]+)?(?:systems?|admin\w*|infrastructure|support)\b"
+    r"|\bseo\b"
+    r"|\bjura\b|\blegal\s+engineer"
+    r"|\bdevsecops\b"
+    r"|\b(?:cloud|software|platform)\s+quality\s+engineer"
+    r"|\bmac(?:os)?\s+expert\b",
     re.I,
 )
+# HIR-649: a role that is not engineering at all, even when its title names an AI role as
+# the audience ("Developer Growth Lead — AI Engineer Acquisition" is marketing). Tried
+# before the AI-role exception below.
+_NOT_AI_EVEN_IF_NAMED = re.compile(r"\bgrowth\s+lead\b|\bdeveloper\s+growth\b", re.I)
+# HIR-649: a misspelt "research" ("AI Reasearch Engineer"). Python only, like the rules
+# above: the SQL copy of the rows below is the rule as it stood before HIR-536.
+_RESEARCH_MISSPELT = re.compile(r"\breasearch\b", re.I)
 _AI_ROLE_NAMED = re.compile(
     r"\b(?:machine[\s-]learning|ml|ai|ai/ml|ml/ai|llm|genai)[\s-]+(?:engineer|scientist|researcher)"
     r"|\bmle\b|\bdata\s+scien|(?<!security )\bresearch\s+(?:engineer|scientist)",
@@ -516,8 +541,12 @@ def family_of(title: str) -> str:
         return added
     if _FDE_ROLE.search(title or ""):
         return "forward-deployed-engineer"
+    if _NOT_AI_EVEN_IF_NAMED.search(title or ""):
+        return NOT_AI_FAMILY
     if _NOT_AI_ROLE.search(title or "") and not _AI_ROLE_NAMED.search(title or ""):
         return NOT_AI_FAMILY
+    if _RESEARCH_MISSPELT.search(title or ""):
+        return "research"
     low = (title or "").lower()
     padded = low
     for ch in _FAMILY_PUNCT:
@@ -622,7 +651,7 @@ def stops(p: Posting, *, require_city: bool = True, trust_title: bool = False):
     """
     if not trust_title and not in_scope_title(p.title):
         yield SKIPPED_TITLE
-    if require_city and active_place(p.location_raw, p.title, p.description_text) is None:
+    if require_city and active_place(p.location_raw, p.title, p.description_text, p.url) is None:
         yield SKIPPED_CITY
     # No trust_title-style escape: this is the invariant of DECISIONS 2026-11-06 "A job is
     # never stored without a company". Blank means blank *to dedup* — the same company_key
@@ -656,7 +685,7 @@ def outside_track_places(p: Posting) -> bool:
         return False
     allowed = scope.track_places(family_of(p.title))
     return allowed is not None and not set(
-        places_of(p.location_raw, p.title, p.description_text)
+        places_of(p.location_raw, p.title, p.description_text, p.url)
     ) & set(allowed)
 
 
@@ -742,7 +771,7 @@ def ingest_one(
     stopped_by = screen(p, require_city=require_city, trust_title=trust_title)
     if stopped_by:
         return Stored(stopped_by)
-    city = place_of(p.location_raw, p.title, p.description_text)
+    city = place_of(p.location_raw, p.title, p.description_text, p.url)
     # The title as stored, without the board's junk around it (HIR-540). After the screen
     # and the place, which read the title as the feed sent it; `stored_title` never changes
     # where a job is placed, so a later re-read of the stored row agrees with this one.
@@ -863,7 +892,7 @@ def _add_places(conn: sqlite3.Connection, job_id: int, p: Posting) -> None:
         "INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)",
         [
             (job_id, place)
-            for place in places_of(p.location_raw, p.title, p.description_text)
+            for place in places_of(p.location_raw, p.title, p.description_text, p.url)
             if place not in removed
         ],
     )

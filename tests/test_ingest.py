@@ -433,7 +433,7 @@ FDE_CASES = [
     ("Lead AI Engineer | FDE | Insurance", FDE),
     ("Forward Deployed AI Architect - FDE IRC308975", FDE),
     ("Deployed Engineer", FDE),
-    ("Forward Deployed Data Scientist", "data-scientist"),  # no engineer word: not FDE
+    ("Forward Deployed Data Scientist", FDE),  # HIR-649 (was data-scientist: no engineer word)
     ("Deployed AI Engineer", FDE),  # HIR-536 (was ai-engineer under HIR-408)
     ("AI Edge Deployment Engineer", "ai-engineer"),
     ("FDEX AI Engineer", "ai-engineer"),  # `fde` inside a word does not count
@@ -505,18 +505,68 @@ HIR_536_CASES = [
     ("AI Engineer (DevOps)", "ai-engineer"),
     ("Research Engineer, Data Engineering for LLMs", "research"),
 ]
-# The titles whose family HIR-536 changed, which the SQL in the migrations still files the
-# old way.
-_HIR_536_MOVED = {"Deployed AI Engineer", "AI Solutions Engineer"} | {t for t, _ in HIR_536_CASES}
+# HIR-649: the non-AI roles the 2026-12-05 audit found still in the AI families, and the
+# two jobs it names for another AI family. Stored titles, one per job id the ticket lists;
+# the test id is the job id. Python only, like HIR-536's.
+HIR_649_CASES = [
+    pytest.param("Principal Power Systems Architect- AI Accelerator Systems", SWE, id="1266"),
+    pytest.param(
+        "Sr. Staff Engineer, AI Datacenter Thermal Management & Control Plane", SWE, id="1268"
+    ),
+    pytest.param("Staff Design Verification Engineer, AI HW", SWE, id="1270"),
+    pytest.param("Sr. Staff High-Speed Communication Architect – AI Systems", SWE, id="1269"),
+    pytest.param("Sr Hardware Development Engineer, Edge & AI/ML Accelerator Team", SWE, id="1504"),
+    pytest.param("Senior ML Accelerator Validation Engineer", SWE, id="2763"),
+    pytest.param("Senior CAD Automation Engineer | AI-Driven Layout & Signoff", SWE, id="2917"),
+    pytest.param(
+        "Principal System Applications & Product Definition Engineer – AI Data Centre PSU",
+        SWE,
+        id="1673",
+    ),
+    pytest.param("New Grad Mechanical Engineer: Build AI-Driven Manufacturing", SWE, id="2776"),
+    pytest.param("Senior IT Systems Engineer | AI-First, Hybrid", SWE, id="1948"),
+    pytest.param("IT Senior Systems Engineer – Security and AI Automation", SWE, id="3292"),
+    pytest.param("Senior SEO Engineer - Automation & AI (m/f/d)", SWE, id="1176"),
+    pytest.param("Jura-Werkstudent Legal AI Support & Legal Engineering (m/w/d)", SWE, id="3039"),
+    pytest.param("Developer Growth Lead — AI Engineer Acquisition", SWE, id="1643"),
+    pytest.param("AI Software Developer - Mac Expert", SWE, id="3227"),
+    pytest.param("DevSecOps Engineer für Analytics & KI (m/w/d)", SWE, id="1819"),
+    pytest.param(
+        "Cloud Quality Engineer (f/m/d) Cloud Automation & AI-Augmented Testing", SWE, id="387"
+    ),
+    pytest.param("Forward Deployed Data Scientist", FDE, id="140"),
+    pytest.param("AI Reasearch Engineer (m/w/d)", "research", id="852"),
+    # Next to them, stored titles these rules must leave where they are.
+    pytest.param("Hardware ML Engineer for Custom AI Accelerators", "ml-engineer", id="2994"),
+    pytest.param("AI Quality Engineer", "ai-engineer", id="1501"),  # AI evaluation work
+    pytest.param("Staff Validation Systems Engineer, AI Validation", "ai-engineer", id="1473"),
+    pytest.param(
+        "Senior Machine Learning Engineer - Hybrid & Growth Impact", "ml-engineer", id="1509"
+    ),
+    pytest.param("AI Engineer, it systems team", "ai-engineer", id="lower-case-it"),
+    # Known limits: the title alone does not show the role (see the decisions file).
+    pytest.param("Senior AI Engineer", "ai-engineer", id="3052-title-hides-game-ai"),
+    pytest.param("Acceleration Engineer (ASIC) for AI Workflows", "ai-engineer", id="3184"),
+]
+_HIR_649_TITLES = {p.values[0] for p in HIR_649_CASES}
+
+# The titles whose family HIR-536 and HIR-649 changed, which the SQL in the migrations still
+# files the old way.
+_HIR_536_MOVED = (
+    {"Deployed AI Engineer", "AI Solutions Engineer", "Forward Deployed Data Scientist"}
+    | {t for t, _ in HIR_536_CASES}
+    | _HIR_649_TITLES
+)
 
 
-@pytest.mark.parametrize("title,family", FAMILY_CASES + FDE_CASES + HIR_536_CASES)
+@pytest.mark.parametrize("title,family", FAMILY_CASES + FDE_CASES + HIR_536_CASES + HIR_649_CASES)
 def test_family_of_buckets_the_title(title, family):
     assert family_of(title) == family
 
 
 def test_family_of_only_returns_known_families():
     assert all(f in FAMILIES for _, f in FAMILY_CASES + FDE_CASES + HIR_536_CASES)
+    assert all(p.values[1] in FAMILIES for p in HIR_649_CASES)
     assert family_of("") == "ai-engineer"
 
 
@@ -622,10 +672,12 @@ def test_028_moves_only_the_fde_titles_and_accepts_the_new_family(tmp_path):
     assert db.migrate(c)[0] == 28
     after = {r["title"]: r["family"] for r in c.execute("SELECT title, family FROM job")}
     moved = {t for t in before if before[t] != after[t]}
-    # 028 moved the titles with the FDE words; the two HIR-536 moved later stay where 027 had them.
+    # 028 moved the titles with the FDE words; the ones HIR-536 and HIR-649 moved later stay
+    # where 027 had them.
     assert moved == {t for t, f in FDE_CASES if f == FDE} - {
         "Deployed AI Engineer",
         "AI Solutions Engineer",
+        "Forward Deployed Data Scientist",  # HIR-649
     }
     assert all(after[t] == FDE for t in moved)
     # The index the dashboard's family filter uses is back.

@@ -33,6 +33,12 @@ has read and found not open across the EU (an onsite Lisbon role, a German freel
 project); each is recorded the same way. A job named there that has no Remote (EU) place
 gets the correction alone, so a later sighting cannot add it.
 
+HIR-647: US ties count too (a 401(k), "W2 candidates", "Remote United States", a link on
+JobLeads' US site, why "link"), and a job whose own "Location:" line, title, office
+sentence or JobLeads link names a tracked city moves to that city (why "named"; a job taken
+out for another reason gets that city as well). Each sighting's link is read: the one on
+JobLeads' US site or naming a town, else the first.
+
 Does NOT delete a job, touch its skills, or call a model. A job left with no place is out
 of every city and out of the remote view, but still counts when no place is chosen, as a
 hand-added job with no place does; taking it out altogether means deleting it, which is
@@ -70,6 +76,7 @@ from app import db, geo  # noqa: E402
 from app.sources import arbeitnow  # noqa: E402
 
 TITLE, LOCATION, TEXT, BOARD, OFFICE, HAND = "title", "location", "text", "board", "office", "hand"
+LINK, NAMED = "link", "named"  # HIR-647
 
 
 def _city_order(place: str) -> int:
@@ -91,7 +98,13 @@ def candidates(conn: sqlite3.Connection) -> list[dict]:
         urls = [
             x[0] for x in conn.execute("SELECT url FROM job_source WHERE job_id = ?", (r["id"],))
         ]
-        today = geo.places_of(r["location_raw"], r["title"], r["description_text"])
+        # The sighting whose link says most about the place (JobLeads' US site or town,
+        # HIR-647), else the first.
+        link = next(
+            (u for u in urls if geo.link_us(u) or geo.named_cities(None, None, u)),
+            urls[0] if urls else None,
+        )
+        today = geo.places_of(r["location_raw"], r["title"], r["description_text"], link)
         # The location arbeitnow's adapter wrote for an empty remote posting before it read
         # the site's country (HIR-534); a location the employer wrote is judged as before.
         on_non_eu_board = (
@@ -109,14 +122,21 @@ def candidates(conn: sqlite3.Connection) -> list[dict]:
             why = TEXT
         elif on_non_eu_board:
             why = BOARD  # every sighting is on arbeitnow's UK or Swiss site (HIR-534)
+        elif geo.link_us(link):
+            why = LINK  # listed on JobLeads' US site (HIR-647)
         elif r["location_raw"] and geo._TITLE_NON_EU_COUNTRY.search(r["location_raw"]):
             why = LOCATION
         elif (
             today and today[0] in geo.CITIES and geo.office_city(r["description_text"]) == today[0]
         ):
-            why, add = OFFICE, today[0]  # "our office in Berlin": that city, not remote (HIR-534)
+            why = OFFICE  # "our office in Berlin": that city, not remote (HIR-534)
+        elif today and today[0] in geo.named_cities(r["title"], r["description_text"], link):
+            why = NAMED  # its own Location line, title or link names the city (HIR-647)
         else:
             continue  # placed differently today for some other reason: not this cleanup
+        # The tracked city today's rule gives it instead (an office, a named city), if any.
+        if today and today[0] in geo.CITIES and not geo.city_of(r["location_raw"]):
+            add = today[0]
         others = [
             x[0]
             for x in conn.execute(

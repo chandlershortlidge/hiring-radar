@@ -87,7 +87,10 @@ describe("work mode, language and salary", () => {
     expect(salaryText({ salary_min: 65, salary_max: 80, salary_currency: "USD", salary_period: "hour" })).toBe("$65–80");
     expect(salaryText({ salary_min: 90000, salary_max: 90000, salary_currency: "EUR", salary_period: "year" })).toBe("€90k");
     expect(salaryBox(job({ region: "us" }))).toEqual({ label: "Salary", value: "$251k–286k", sub: "per year" });
-    expect(salaryBox(job({ region: "us", facts: { ...facts, salary_min: null } })).value).toBe(NOT_SPECIFIED);
+    expect(salaryBox(job({ region: "us", facts: { ...facts, salary_min: null, salary_max: null } })).value).toBe(NOT_SPECIFIED);
+    // HIR-570: a posting that gives only a top figure ("Up to £90,000").
+    expect(salaryText({ salary_min: null, salary_max: 90000, salary_currency: "GBP", salary_period: "year" })).toBe("Up to £90k");
+    expect(salaryText({ salary_min: null, salary_max: 68, salary_currency: "USD", salary_period: "hour" })).toBe("Up to $68");
   });
 });
 
