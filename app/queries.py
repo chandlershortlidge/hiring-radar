@@ -417,6 +417,15 @@ def stats(conn: sqlite3.Connection, now: str, skills_tracked: int) -> dict:
             open_params,
         )
     }
+    # Open jobs per city within each family (HIR-663): the city picker's counts follow the
+    # family on screen, so the number beside a city is the number of jobs its list opens on.
+    by_family_city: dict[str, dict[str, int]] = {}
+    for row in conn.execute(
+        f"SELECT j.family, jpl.place, count(*) n FROM job j JOIN job_place jpl ON jpl.job_id = j.id"
+        f" WHERE {open_rule} AND {place_clause} AND j.family IS NOT NULL GROUP BY j.family, jpl.place",
+        open_params + place_params,
+    ):
+        by_family_city.setdefault(row["family"], {})[row["place"]] = row["n"]
     companies = conn.execute(
         f"SELECT count(DISTINCT lower(j.company)) FROM job j WHERE j.company IS NOT NULL AND {public_rule}",
         public_params,
@@ -449,6 +458,7 @@ def stats(conn: sqlite3.Connection, now: str, skills_tracked: int) -> dict:
         "open": open_total,
         "open_by_city": by_city,
         "open_by_family": by_family,
+        "open_by_family_city": by_family_city,
         "companies": companies,
         "skills_tracked": skills_tracked,
         "last_updated": last,
@@ -1078,6 +1088,34 @@ def list_jobs(
         ]
         jobs.append(job)
     return {"total": total, "jobs": jobs, "limit": limit, "offset": offset}
+
+
+def city_split(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
+    """How the job list's jobs split over the cities in its filter (HIR-663).
+
+    A job posted for two of the chosen cities is one row in the list but counts in each
+    city, so the per-city numbers add up to more than the list's total. This says by how
+    much, so the list can tell the reader "25 open jobs (2 listed in both cities)". The
+    same jobs as list_jobs for these filters; never an incubating place.
+
+    Returns {"by_city": {place: n}, "in_several": n}: jobs per chosen city, and how many
+    jobs are in more than one of them. Empty and 0 without a city filter.
+    """
+    if not filters.cities:
+        return {"by_city": {}, "in_several": 0}
+    where_sql, params = _job_list_clause(filters, now)
+    place_clause, place_params = _public_place("jpl.place")
+    rows = conn.execute(
+        f"SELECT DISTINCT j.id, jpl.place FROM job j JOIN job_place jpl ON jpl.job_id = j.id"
+        f" WHERE {where_sql} AND {place_clause} AND jpl.place IN ({_marks(filters.cities)})",
+        params + place_params + list(filters.cities),
+    ).fetchall()
+    by_city: dict[str, int] = {}
+    per_job: dict[int, int] = {}
+    for row in rows:
+        by_city[row["place"]] = by_city.get(row["place"], 0) + 1
+        per_job[row["id"]] = per_job.get(row["id"], 0) + 1
+    return {"by_city": by_city, "in_several": sum(1 for n in per_job.values() if n > 1)}
 
 
 def job_detail(
