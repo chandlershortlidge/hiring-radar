@@ -86,6 +86,29 @@ def test_a_quoted_block_is_recognized_too():
     assert rg.block_problem(quoted) is None
 
 
+def test_a_block_quoting_the_tickets_authorized_line_is_recognized():
+    """HIR-656: the reviewer may copy the ticket's Authorized line into the block."""
+    body = (
+        "Changes were made to .claude/agents/skills:\n\n"
+        '* a test that old jobs are kept; the ticket removes that: "delete jobs closed a year"\n\n'
+        'Authorized (HIR-9): Chandler, 6 Dec 2026, in chat: "yes, delete them".\n\n'
+        "Did you authorize these?\n"
+    )
+    assert rg.block_problem(body) is None
+    ok, message = rg.report(
+        ["tests/test_a.py"], body, [f("tests/test_a.py", "-def test_old_jobs_kept():\n-    pass")]
+    )
+    assert ok is True
+
+
+def test_the_failure_message_no_longer_asks_chandler_to_merge():
+    ok, message = rg.report(
+        ["tests/test_a.py"], "", [f("tests/test_a.py", "-def test_gone():\n-    pass")]
+    )
+    assert ok is False
+    assert "answers by merging" not in message and "Authorized line" in message
+
+
 def test_a_missing_headline_is_named():
     problem = rg.block_problem("## Testing\n\n695 tests pass.\n")
     assert "Changes were made to" in problem

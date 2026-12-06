@@ -13,7 +13,8 @@ AGENTS.md "The rules gate". Two triggers, read from the PR's own file list and d
    fine), or a skip / xfail marker added. Making a failing test pass by removing it is the
    failure this catches. Such a PR fails this check until its description carries the
    authorization block the reviewer writes (one plain-words bullet per removed test, under
-   "Changes were made to .claude/agents/skills:", then "Did you authorize these?"). It
+   "Changes were made to .claude/agents/skills:", then "Did you authorize these?"; a line
+   quoting the ticket's Authorized section may sit between them, HIR-656). It
    needs the diff, so it reads GitHub's file list with each file's patch (`--files-jsonl`);
    with `--paths-file` only the rule-file trigger runs.
 
@@ -251,8 +252,10 @@ def report(paths, body, files=None):
         "The reviewer agent adds this block to the PR description (AGENTS.md "
         '"The rules gate") — the agent that made the change does not write it:\n\n'
         f"{BLOCK_SHAPE}\n\n"
-        "One bullet per removed test, in plain words: what it checked and whether the "
-        "behaviour it guarded is gone too. Chandler answers by merging, or by sending it back."
+        "One bullet per removed test, in plain words: what it checked and the line of the "
+        "ticket that removes the behaviour it guarded. When the ticket carries Chandler's "
+        "approval, the reviewer may quote its Authorized line under the bullets (HIR-656). "
+        "Nothing waits for Chandler: he approves on the ticket before the work, never at merge."
     )
     return False, (rules_note + "\n\n" + message) if rules_note else message
 
