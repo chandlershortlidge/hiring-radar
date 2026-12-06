@@ -3,6 +3,12 @@ import { axisMax, pctInt } from "./format.js";
 
 const PAGE = 15;
 
+// Why a city's column count ("Berlin · 20 jobs") can be lower than its number in the job
+// list under the chart (HIR-676): the counts leave out the same three kinds of job the
+// Skill demand chart does (HIR-614, MarketTab.jsx CHART_LEAVES_OUT), and a selected skill
+// narrows the list but not the columns.
+export const COMPARE_LEAVES_OUT = "The job list below can hold more than a city's column count: the counts leave out very short postings, sales roles and jobs carried over from the first version of the tracker, and a selected skill narrows the list but not the counts.";
+
 // One column per place, each bar a share of that place's own job set, for two or three
 // places at once (HIR-188; it was a fixed two sides with a diverging gap bar, HIR-138).
 // Which places are in the comparison is the reader's choice and lives in the query bar
@@ -99,7 +105,7 @@ export default function CompareChart({ data, selected, onSelect, onSelectCity, c
           <span>{Math.min(shown, rows.length)} of {rows.length} skills</span>
         </div>
         {/* What the percentages are (HIR-477), in place of the old click hint. */}
-        {note && <div><span className="chart-note">{note}</span></div>}
+        <div><span className="chart-note">{note ? `${note} ` : ""}{COMPARE_LEAVES_OUT}</span></div>
       </div>
     </div>
   );

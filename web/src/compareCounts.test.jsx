@@ -115,3 +115,19 @@ describe("Compare's second city", () => {
     expect(compareOther("London", counts)).toBe("San Francisco");
   });
 });
+
+// HIR-676: a city's column count on Compare can be lower than its number in the job list
+// (the counts leave out short postings, sales roles and carried-over jobs, and a selected
+// skill narrows only the list), so the line under the chart says so.
+describe("the Compare chart says why its column counts can be lower than the list's", () => {
+  it("names what the counts leave out, under the chart", async () => {
+    const { default: CompareChart, COMPARE_LEAVES_OUT } = await import("./CompareChart.jsx");
+    const data = { city_totals: { Berlin: 20, Munich: 7 }, skills: [{ skill_id: "s1", display: "Python", by_city: { Berlin: 10, Munich: 3 } }] };
+    await act(async () => root.render(<CompareChart data={data} selected={[]} onSelect={() => {}} cities={["Berlin", "Munich"]}
+      note="Share of each city's open jobs listing the skill as required." />));
+    expect(host.textContent).toContain("Berlin · 20 jobs");
+    const note = host.querySelector(".chart-note").textContent;
+    expect(note).toBe(`Share of each city's open jobs listing the skill as required. ${COMPARE_LEAVES_OUT}`);
+    for (const why of ["very short postings", "sales roles", "first version of the tracker", "selected skill"]) expect(note).toContain(why);
+  });
+});
