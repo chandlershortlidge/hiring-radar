@@ -11,6 +11,12 @@ add a `job_place` row for every tracked city that today's `geo.places_of` gives 
 `geo.work_cities` read from its text, and that it does not have yet. A place a repair took
 off a job (`job_place_removed`) is never added back. One transaction.
 
+The first dry run (6 Dec, 26 jobs) was checked job by job on the posting text. The reader
+now leaves out a company's own list of places (329, 1972: see `geo.work_cities`); those
+two are also named in SKIP below, with 2824, whose posting cannot be read to check it.
+Job 875 is named in NAMED: its stored location names no city, so the rule above never
+reaches it, but its text says "für unser Team in Hamburg, Berlin oder remote".
+
 Does NOT: remove a place, change `job.city` (the job's first city stays its first), add
 Remote (EU), delete a job, touch its skills, or call a model.
 
@@ -30,6 +36,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import db, geo  # noqa: E402
 
+# Never touched, whatever the reader says (checked on the posting text, 6 Dec 2026).
+SKIP = {
+    329: "Frankfurt is only in the company's list of sites; the job is Leipzig, Berlin, "
+    "Magdeburg or Neubrandenburg",
+    1972: "Munich is only in the 'About Mistral' list of company locations",
+    2824: "the posting text cannot be read through the public tools, so it is unverified",
+}
+# Added by hand: (city, the posting's own words).
+NAMED = {875: ("Berlin", "für unser Team in Hamburg, Berlin oder remote")}
+
 
 def gains(conn) -> list[tuple[int, str | None, str | None, list[str]]]:
     """(job id, company, title, cities to add) for every stored job missing a listed city."""
@@ -43,13 +59,18 @@ def gains(conn) -> list[tuple[int, str | None, str | None, list[str]]]:
         "SELECT id, company, title, location_raw, description_text FROM job"
         " WHERE duplicate_of IS NULL ORDER BY id"
     ):
-        listed = geo.work_cities(r["description_text"])
-        if not listed or not geo.city_of(r["location_raw"]):
+        if r["id"] in SKIP:
             continue
-        today = geo.places_of(r["location_raw"], r["title"], r["description_text"])
-        missing = [
-            c for c in today if c in listed and c in geo.CITIES and c not in have.get(r["id"], ())
-        ]
+        missing: list[str] = []
+        listed = geo.work_cities(r["description_text"])
+        if listed and geo.city_of(r["location_raw"]):
+            today = geo.places_of(r["location_raw"], r["title"], r["description_text"])
+            missing = [c for c in today if c in listed and c in geo.CITIES]
+        if r["id"] in NAMED:
+            city, words = NAMED[r["id"]]
+            if words in (r["description_text"] or "") and city not in missing:
+                missing.append(city)
+        missing = [c for c in geo.CITIES if c in missing and c not in have.get(r["id"], ())]
         if missing:
             out.append((r["id"], r["company"], r["title"], missing))
     return out
