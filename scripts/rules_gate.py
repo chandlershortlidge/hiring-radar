@@ -31,8 +31,9 @@ also writes `rule_change=true|false` to it, which is what the workflow labels fr
 
 The watched paths (Chandler, 2026-11-04): anything under `.claude/`, `AGENTS.md`,
 `.github/pull_request_template.md`, anything under `.github/workflows/` — the agents'
-instructions, their skills, the PR form, and the automated checks themselves — and the two
-scripts that decide what merges (`scripts/rules_gate.py`, `scripts/merge_reviewed.py`).
+instructions, their skills, the PR form, and the automated checks themselves — the two
+scripts that decide what merges (`scripts/rules_gate.py`, `scripts/merge_reviewed.py`), and
+the two scripts behind the eval gate (`scripts/eval_gate.py`, `scripts/eval_table.py`).
 `matched_paths` is also what `scripts/merge_log.py` reads for its `rules` fact.
 
 Does NOT: write anywhere but `GITHUB_OUTPUT`, call a model, judge whether the change is a
@@ -53,11 +54,16 @@ RULE_DIRS = (".claude/", ".github/workflows/")
 # `scripts/merge_reviewed.py` decides when GitHub merges a reviewed PR with no session
 # involved (HIR-262), so loosening it is a change to who merges. Both are flagged, not
 # stopped (HIR-610).
+# `scripts/eval_gate.py` is the eval gate's own check, and `scripts/eval_table.py` holds its
+# only exemption (`version_check`) and the two stop lines (`STOP_DROP`, `STOP_FLIPS`): the
+# "Eval gate" job runs the PR's own copy of both, so an edit to either is flagged (HIR-283).
 RULE_FILES = (
     "AGENTS.md",
     ".github/pull_request_template.md",
     "scripts/rules_gate.py",
     "scripts/merge_reviewed.py",
+    "scripts/eval_gate.py",
+    "scripts/eval_table.py",
 )
 
 # The block's fixed wording (kept from when rule files needed it too, so the reviewer's
