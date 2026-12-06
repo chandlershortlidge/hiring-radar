@@ -303,7 +303,7 @@ def _check_cities(value, job, text, filters) -> Check:
     view, kept = " or ".join(value), f"city: {', '.join(places) or 'none'}"
     if not set(places) & set(value):
         return Check(view, kept, "None of the stored places is one the view asked for", FILTER)
-    today = geo.places_of(raw, job.get("title"), text)
+    today = geo.places_of(raw, job.get("title"), text, job.get("url"))
     if not set(today) & set(value):
         return Check(
             view,
