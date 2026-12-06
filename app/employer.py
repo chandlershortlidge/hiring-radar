@@ -92,6 +92,19 @@ REPOSTERS = frozenset(
         "ContentBuffer",
         "Sptix AI LLP",
         "Venturefizz Product Management Community",
+        # The data-quality audit of 2026-12-03 (HIR-600): the rest of its list, each checked
+        # against its stored job (Jobgether 2093/1999/2139, Xcede 2136, Free resume 933,
+        # LinkedIn Job Wrapping 1932/1844, JoinStartup 2185, Jobtome 1556, Call For Referral
+        # 1678, MaziCTools 2104). Braintrust is left out: its job (2807) is no longer stored,
+        # and Braintrust is also a real AI company that posts its own roles.
+        "Jobgether",
+        "Xcede",
+        "Free resume",
+        "LinkedIn Job Wrapping",
+        "JoinStartup",
+        "Jobtome",
+        "Call For Referral",
+        "MaziCTools",
     )
 )
 
