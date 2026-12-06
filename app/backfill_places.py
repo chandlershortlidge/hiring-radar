@@ -14,7 +14,8 @@ Also: a job from the federal job board gains the tracked cities its stored text 
 "Standorte:" line, read the way the adapter reads a new posting (HIR-518). Before that
 change the board kept only a posting's first place, so a Deloitte job open in nine cities
 was stored as "Berlin". Its other cities from the board's place list arrive on the next
-poll that still finds it; this needs no fetch and no model.
+poll that still finds it; this needs no fetch and no model. Since HIR-652 `places_of`
+reads such a list ("Standorte: …", "am Standort X oder Y") for a job from any source.
 
 Rule: decisions/2026-11-19-hir-331-city-history-includes-stored-jobs.md.
 """
