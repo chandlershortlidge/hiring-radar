@@ -2,7 +2,8 @@
 
 Does: expose read endpoints over app/queries.py, the MCP server at /mcp (app/mcp_server.py),
 the pages that tell an agent where that server is (app/discovery.py: /llms.txt, the Server
-Card and the AI Catalog), and the "doesn't belong here" flag on a job (app/flags.py: flag, note, un-flag), which is
+Card and the AI Catalog), the privacy notice and the Impressum (/datenschutz, /impressum),
+and the "doesn't belong here" flag on a job (app/flags.py: flag, note, un-flag), which is
 the only thing a visitor can write. Serves web/dist/ at / when it exists.
 
 Does NOT: add a job or settle a proposed skill (HIR-346 removed both from the site: jobs
@@ -42,6 +43,14 @@ from app.targeted_reread import record_snapshot
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.environ.get("HIRING_RADAR_DB", ROOT / "data" / "hiring-radar.db"))
 WEB_DIST = ROOT / "web" / "dist"
+LEGAL_DIR = ROOT / "app" / "legal"
+LEGAL_PAGES = ("datenschutz", "impressum")   # the privacy notice and the Impressum (HIR-476)
+
+
+def _legal_page(name: str):
+    def page():
+        return FileResponse(LEGAL_DIR / f"{name}.html", media_type="text/html; charset=utf-8")
+    return page
 
 FoundVia = Literal["linkedin", "indeed", "company_site", "referral", "other"]
 
@@ -253,6 +262,14 @@ def create_app(db_path: Path = DB_PATH, taxonomy: Taxonomy | None = None,
     @app.get(discovery.LLMS_PATH, include_in_schema=False)
     async def get_llms_txt():
         return PlainTextResponse(await discovery.llms_txt(mcp), headers={"Cache-Control": "public, max-age=3600"})
+
+    # --- legal pages (HIR-476) -------------------------------------------------------
+    # Plain HTML served by the server, not the app, so the page Google's sign-in review and
+    # a crawler fetch is the text itself. German first, the English version below it.
+
+    for name in LEGAL_PAGES:
+        app.add_api_route(f"/{name}", _legal_page(name), methods=["GET"], include_in_schema=False,
+                          response_class=HTMLResponse)
 
     # --- frontend -------------------------------------------------------------------
 
