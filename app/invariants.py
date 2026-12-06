@@ -647,7 +647,9 @@ RULES: tuple[Rule, ...] = (
 
 def refuse_live(path: Path) -> None:
     resolved = Path(path).resolve()
-    if resolved == LIVE_DIR or LIVE_DIR in resolved.parents:
+    # Resolve the live folder too: on a Mac /var is a link to /private/var (HIR-615).
+    live = LIVE_DIR.resolve()
+    if resolved == live or live in resolved.parents:
         raise SystemExit(
             f"refusing to read {resolved}: that is the server's live database."
             f" Copy last night's backup and point this at the copy."
