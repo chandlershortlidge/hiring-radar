@@ -50,30 +50,69 @@ from app import dedup, geo
 # dedup.company_key gives them (case, spaces, punctuation and legal forms gone). From
 # HIR-539 and the data-quality audit of 2026-12-02. company_key drops a leading "the", so
 # "The Briefed" is "briefed".
-REPOSTERS = frozenset((
-    "loomansmatz", "primetime", "latentroles", "sportstechjobs", "talantir", "briefed",
-    "developerrolefinder", "abundantcode", "energyjobline", "energyjoblinezr", "wehrtyou",
-    "tradermath", "gohiring", "savvy", "linkedin",
-)) | frozenset(dedup.company_key(n) for n in (
-    # The data-quality audit of 2026-12-03 (HIR-590), as the names were stored.
-    "Jobot", "Turing", "Tenth Revolution Group", "Hawksworth", "Digital Waffle",
-    "Care IT Services",
-    # The data-quality audit of 2026-12-04 (HIR-623): job boards the employer cleanup's dry
-    # run read as the employer ("Wehrtyou" → "Arbeitnow"), or that a "Careers" tail hid.
-    "Arbeitnow", "All European Careers", "All European",
-    # The data-quality audit of 2026-12-04 (HIR-600, folded into HIR-601): job boards and
-    # reposting sites stored as the employer, each seen on stored jobs.
-    "eFinancialCareers", "FDE Times", "Talent.com", "Jobster", "ContentBuffer",
-    "Sptix AI LLP", "Venturefizz Product Management Community",
-))
+REPOSTERS = frozenset(
+    (
+        "loomansmatz",
+        "primetime",
+        "latentroles",
+        "sportstechjobs",
+        "talantir",
+        "briefed",
+        "developerrolefinder",
+        "abundantcode",
+        "energyjobline",
+        "energyjoblinezr",
+        "wehrtyou",
+        "tradermath",
+        "gohiring",
+        "savvy",
+        "linkedin",
+    )
+) | frozenset(
+    dedup.company_key(n)
+    for n in (
+        # The data-quality audit of 2026-12-03 (HIR-590), as the names were stored.
+        "Jobot",
+        "Turing",
+        "Tenth Revolution Group",
+        "Hawksworth",
+        "Digital Waffle",
+        "Care IT Services",
+        # The data-quality audit of 2026-12-04 (HIR-623): job boards the employer cleanup's dry
+        # run read as the employer ("Wehrtyou" → "Arbeitnow"), or that a "Careers" tail hid.
+        "Arbeitnow",
+        "All European Careers",
+        "All European",
+        # The data-quality audit of 2026-12-04 (HIR-600, folded into HIR-601): job boards and
+        # reposting sites stored as the employer, each seen on stored jobs.
+        "eFinancialCareers",
+        "FDE Times",
+        "Talent.com",
+        "Jobster",
+        "ContentBuffer",
+        "Sptix AI LLP",
+        "Venturefizz Product Management Community",
+    )
+)
 
 # Names a recruiter puts where the employer goes when the client is not named (HIR-601):
 # "Confidential" (3076, 2143, 1613), "confidential" (1549). As dedup.company_key gives them.
-CONFIDENTIAL = frozenset(dedup.company_key(n) for n in (
-    "Confidential", "Confidential Company", "Confidential Client", "Confidential Employer",
-    "Vertraulich", "Undisclosed", "Undisclosed Client", "Undisclosed Company",
-    "Anonymous", "Anonymous Company", "Unnamed client",
-))
+CONFIDENTIAL = frozenset(
+    dedup.company_key(n)
+    for n in (
+        "Confidential",
+        "Confidential Company",
+        "Confidential Client",
+        "Confidential Employer",
+        "Vertraulich",
+        "Undisclosed",
+        "Undisclosed Client",
+        "Undisclosed Company",
+        "Anonymous",
+        "Anonymous Company",
+        "Unnamed client",
+    )
+)
 
 # What such a job is stored as when its posting names no employer either (HIR-601): it is
 # shown as a client nobody named, not as a company called "Confidential".
@@ -112,30 +151,88 @@ _CAREERS_SUFFIX = re.compile(r"(?<=\S)(?:\s+(?:careers|jobs|karriere))+$", re.IG
 # them. Group "name" in every cue pattern below.
 _WORD = r"[A-Z][\w&.'’-]*"
 _NAME = rf"(?P<name>{_WORD}(?:[ \t]+(?:&|and|of|{_WORD})){{0,4}})"
-_CUES = tuple(re.compile(p) for p in (
-    rf"(?i:\bon behalf of|\bour client,?|\bclient:|\bemployer:|\bhiring company:|\bcompany:)\s+{_NAME}",
-    # A label glued to the field before it by the scrape ("Full-timeCompany: Market Muse",
-    # HIR-623): the same cue, after a lower-case letter instead of a word boundary.
-    rf"(?<=[a-z])(?:Company|Employer):\s+{_NAME}",
-    rf"{_NAME}\s+(?i:is|are)\s+(?i:seeking|hiring|looking for|searching for|recruiting)\b",
-    rf"{_NAME}\s+(?i:is)\s+(?i:a|an|the)\s",
-    rf"(?i:\bjoin|\babout)\s+{_NAME}",
-    rf"(?i:\bat)\s+{_NAME},\s+(?i:we|you)\b",
-    rf"(?i:\bfuture of)\s+{_NAME}['’]s\b",
-    rf"{_NAME},\s+(?i:established|founded)\s+in\b",
-))
+_CUES = tuple(
+    re.compile(p)
+    for p in (
+        rf"(?i:\bon behalf of|\bour client,?|\bclient:|\bemployer:|\bhiring company:|\bcompany:)\s+{_NAME}",
+        # A label glued to the field before it by the scrape ("Full-timeCompany: Market Muse",
+        # HIR-623): the same cue, after a lower-case letter instead of a word boundary.
+        rf"(?<=[a-z])(?:Company|Employer):\s+{_NAME}",
+        rf"{_NAME}\s+(?i:is|are)\s+(?i:seeking|hiring|looking for|searching for|recruiting)\b",
+        rf"{_NAME}\s+(?i:is)\s+(?i:a|an|the)\s",
+        rf"(?i:\bjoin|\babout)\s+{_NAME}",
+        rf"(?i:\bat)\s+{_NAME},\s+(?i:we|you)\b",
+        rf"(?i:\bfuture of)\s+{_NAME}['’]s\b",
+        rf"{_NAME},\s+(?i:established|founded)\s+in\b",
+    )
+)
 # Words that start a cue match without being a company.
-_NOT_NAMES = frozenset((
-    "we", "our", "the", "this", "you", "your", "us", "it", "they", "he", "she", "a", "an",
-    "join", "about", "company", "the company", "team", "the team", "role", "the role", "position",
-    "job", "client", "our client", "candidate", "who", "what", "why", "how", "here", "there",
-    "contact", "home", "jobs", "careers", "impressum", "imprint",  # page navigation (HIR-623)
-))
+_NOT_NAMES = frozenset(
+    (
+        "we",
+        "our",
+        "the",
+        "this",
+        "you",
+        "your",
+        "us",
+        "it",
+        "they",
+        "he",
+        "she",
+        "a",
+        "an",
+        "join",
+        "about",
+        "company",
+        "the company",
+        "team",
+        "the team",
+        "role",
+        "the role",
+        "position",
+        "job",
+        "client",
+        "our client",
+        "candidate",
+        "who",
+        "what",
+        "why",
+        "how",
+        "here",
+        "there",
+        "contact",
+        "home",
+        "jobs",
+        "careers",
+        "impressum",
+        "imprint",  # page navigation (HIR-623)
+    )
+)
 _CONNECTORS = ("&", "and", "of")
 # Sentence openers a capitalised-word match can pick up in front of the name
 # ("Today Capgemini is seeking"); dropped from the front.
-_OPENERS = frozenset(("today", "currently", "now", "here", "why", "at", "join", "about", "so",
-                      "this", "our", "your", "we", "and", "also", "role", "position"))
+_OPENERS = frozenset(
+    (
+        "today",
+        "currently",
+        "now",
+        "here",
+        "why",
+        "at",
+        "join",
+        "about",
+        "so",
+        "this",
+        "our",
+        "your",
+        "we",
+        "and",
+        "also",
+        "role",
+        "position",
+    )
+)
 _TOKEN = re.compile(r"[\w&]+")
 # A page's navigation glued onto the name by the scrape ("AboutContact", "CompanyMarket
 # Muse"): only a run of navigation words is dropped ("AboutContact" is no name at all);
@@ -150,21 +247,52 @@ _NAV_WORDS = frozenset(("about", "contact", "company", "employer", "unternehmen"
 # Names a cue can catch that are never the employer (HIR-623): a place ("New York is
 # hiring" on a board's NYC roundup) and a skill ("LLMs is a plus", "Join Kubernetes…").
 # Skills that are also companies stay possible employers; these are the ones seen as both.
-_PLACE_WORDS = frozenset((
-    "germany deutschland europe emea dach uk unitedkingdom england usa us unitedstates america "
-    "northamerica netherlands france spain italy switzerland austria ireland poland remote"
-).split())
+_PLACE_WORDS = frozenset(
+    (
+        "germany deutschland europe emea dach uk unitedkingdom england usa us unitedstates america "
+        "northamerica netherlands france spain italy switzerland austria ireland poland remote"
+    ).split()
+)
 # Written as their names and keyed through company_key, so "Weights & Biases" matches
 # however a posting spells it. "Gemini" and "Remote" stay blocked on purpose: in postings
 # they are far more often a model and a work mode ("Gemini is a plus", "Remote is
 # possible") than the employer of a repost.
-_VENDOR_SKILLS = frozenset(dedup.company_key(n) for n in (
-    "Anthropic", "OpenAI", "Databricks", "Snowflake", "MongoDB", "Temporal", "Grafana",
-    "Weaviate", "LangChain", "n8n", "Zapier", "Docker", "Tableau", "Dagster", "Prefect",
-    "Cursor", "LiveKit", "Langfuse", "Weights & Biases", "Hugging Face", "CrewAI",
-    "LlamaIndex", "Redis", "Elastic", "GitLab", "GitHub", "Pinecone", "Qdrant", "Chroma",
-    "Agno", "Make",
-))
+_VENDOR_SKILLS = frozenset(
+    dedup.company_key(n)
+    for n in (
+        "Anthropic",
+        "OpenAI",
+        "Databricks",
+        "Snowflake",
+        "MongoDB",
+        "Temporal",
+        "Grafana",
+        "Weaviate",
+        "LangChain",
+        "n8n",
+        "Zapier",
+        "Docker",
+        "Tableau",
+        "Dagster",
+        "Prefect",
+        "Cursor",
+        "LiveKit",
+        "Langfuse",
+        "Weights & Biases",
+        "Hugging Face",
+        "CrewAI",
+        "LlamaIndex",
+        "Redis",
+        "Elastic",
+        "GitLab",
+        "GitHub",
+        "Pinecone",
+        "Qdrant",
+        "Chroma",
+        "Agno",
+        "Make",
+    )
+)
 _TAXONOMY = Path(__file__).resolve().parent.parent / "taxonomy" / "skills.json"
 
 
@@ -177,7 +305,7 @@ def _not_employers() -> frozenset[str]:
     for skill in json.loads(_TAXONOMY.read_text(encoding="utf-8"))["skills"]:
         for n in (skill["id"], skill["display"], *skill.get("aliases", [])):
             keys.add(dedup.company_key(n))
-            keys.add(dedup.company_key(n) + "s")       # "LLMs"
+            keys.add(dedup.company_key(n) + "s")  # "LLMs"
     return frozenset(keys - _VENDOR_SKILLS - {""})
 
 
@@ -202,7 +330,7 @@ def is_reposter(name: str | None) -> bool:
 
 def is_via(name: str | None) -> bool:
     """Whether this is a stored "via <reposter>" mark rather than an employer's name."""
-    return bool(name) and name.startswith(VIA) and is_reposter(name[len(VIA):])
+    return bool(name) and name.startswith(VIA) and is_reposter(name[len(VIA) :])
 
 
 def is_confidential(name: str | None) -> bool:
@@ -212,8 +340,9 @@ def is_confidential(name: str | None) -> bool:
 
 
 def _looks_like_slug(name: str) -> bool:
-    return bool(name) and " " not in name and name.isalnum() and (
-        name.islower() or name[1:].islower())
+    return (
+        bool(name) and " " not in name and name.isalnum() and (name.islower() or name[1:].islower())
+    )
 
 
 def _spellings(squashed: str, text: str) -> list[str]:
@@ -225,10 +354,10 @@ def _spellings(squashed: str, text: str) -> list[str]:
     tokens = list(_TOKEN.finditer(text or ""))
     for i, first in enumerate(tokens):
         acc = ""
-        for tok in tokens[i:i + 6]:
+        for tok in tokens[i : i + 6]:
             acc += _squash(tok.group())
             if acc == squashed:
-                found.append(text[first.start():tok.end()])
+                found.append(text[first.start() : tok.end()])
                 break
             if not squashed.startswith(acc):
                 break
@@ -239,9 +368,11 @@ def _best_spelling(squashed: str, text: str) -> str | None:
     """The spelling the text uses most for this name, when it is a proper one: it has a
     capital letter, and is in capitals only when every word is short (ABN AMRO, SAP), so a
     shouted heading does not become the name. Pure."""
-    good = [s for s in _spellings(squashed, text)
-            if any(c.isupper() for c in s)
-            and (not s.isupper() or all(len(w) <= 4 for w in s.split()))]
+    good = [
+        s
+        for s in _spellings(squashed, text)
+        if any(c.isupper() for c in s) and (not s.isupper() or all(len(w) <= 4 for w in s.split()))
+    ]
     return Counter(good).most_common(1)[0][0] if good else None
 
 
@@ -253,7 +384,7 @@ def fix_case(name: str, text: str | None) -> str:
         return name
     squashed = _squash(name)
     for cut in (0, 1, 2):
-        stem = squashed[:len(squashed) - cut]
+        stem = squashed[: len(squashed) - cut]
         if len(stem) < 4 and cut:
             break
         found = _best_spelling(stem, text or "")
@@ -279,7 +410,7 @@ def _trim(name: str) -> str:
         if rest == name or rest.lower() not in _NAV_WORDS:
             break
         name = rest
-    if " " in name:     # a one-word name ending so ("FastCompany") is the name itself
+    if " " in name:  # a one-word name ending so ("FastCompany") is the name itself
         name = _GLUED_TAIL.sub("", name)
     words = name.rstrip(".,'’").split()
     while len(words) > 1 and words[0].lower() in _OPENERS:
@@ -289,7 +420,9 @@ def _trim(name: str) -> str:
     return " ".join(words)
 
 
-def employer_in_text(text: str | None, url: str | None = None, *, not_this: str | None = None) -> str | None:
+def employer_in_text(
+    text: str | None, url: str | None = None, *, not_this: str | None = None
+) -> str | None:
     """The employer a reposted posting names, or None. The link's site name wins when the
     text spells it out; then the name the employer cues agree on most, ties broken by how
     often the name appears. `not_this` (the reposter) and other reposters are never the
@@ -320,7 +453,7 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
     if not name:
         return name
     if is_via(name):
-        name = name[len(VIA):]
+        name = name[len(VIA) :]
     if is_reposter(name):
         found = employer_in_text(text, url, not_this=name)
         if found:

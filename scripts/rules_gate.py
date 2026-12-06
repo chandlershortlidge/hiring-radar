@@ -86,7 +86,9 @@ def is_rule_path(path):
 
 
 # Test files: Python tests under tests/, web unit tests, and the Playwright specs.
-_TEST_PATH = re.compile(r"(^|/)tests/.*\.py$|(^|/)test_[^/]*\.py$|_test\.py$|\.(test|spec)\.[jt]sx?$")
+_TEST_PATH = re.compile(
+    r"(^|/)tests/.*\.py$|(^|/)test_[^/]*\.py$|_test\.py$|\.(test|spec)\.[jt]sx?$"
+)
 _PY_TEST = re.compile(r"^\s*(?:async\s+)?def\s+(test_\w+)\s*\(")
 _JS_TEST = re.compile(r"""^\s*(?:it|test)(?:\.only)?\s*\(\s*(['"`])(.+?)\1""")
 _SKIP = re.compile(
@@ -127,7 +129,9 @@ def removed_tests(files):
         patch = f.get("patch")
         if patch is None:
             if f.get("status") != "renamed":
-                findings.append(f"changes to {name} are too large to read here; check its tests by hand")
+                findings.append(
+                    f"changes to {name} are too large to read here; check its tests by hand"
+                )
             continue
         for line in patch.splitlines():
             if line.startswith(("+++", "---")):
@@ -141,7 +145,9 @@ def removed_tests(files):
                 if t:
                     added.add(t)
                 if _SKIP.search(line[1:]):
-                    findings.append(f"a test is switched off (skip/xfail) in {name}: {line[1:].strip()[:100]}")
+                    findings.append(
+                        f"a test is switched off (skip/xfail) in {name}: {line[1:].strip()[:100]}"
+                    )
     for t, where in sorted(removed.items()):
         if t not in added:
             findings.append(f"test removed: {t} ({where})")
@@ -213,18 +219,23 @@ def report(paths, body, files=None):
         rules_note = (
             "This PR changes the agents' own rules, so it gets the label "
             f"'{RULE_LABEL}'; it merges after review, and Chandler is told the same day "
-            "(AGENTS.md \"The rules gate\"):\n" + "\n".join(f"  {p}" for p in matched)
+            '(AGENTS.md "The rules gate"):\n' + "\n".join(f"  {p}" for p in matched)
         )
     if not tests:
         if not matched:
-            return True, "No file in this PR changes the agents' own rules or removes a test. Nothing to ask."
+            return (
+                True,
+                "No file in this PR changes the agents' own rules or removes a test. Nothing to ask.",
+            )
         return True, rules_note
 
     listed = "\n".join(f"  {t}" for t in tests)
     ok = block_problem(body)
     if ok is None:
-        message = ("This PR removes or switches off tests, and asks whether that was "
-                   f"authorized:\n{listed}")
+        message = (
+            "This PR removes or switches off tests, and asks whether that was "
+            f"authorized:\n{listed}"
+        )
         return True, (rules_note + "\n\n" + message) if rules_note else message
 
     message = (
@@ -243,8 +254,12 @@ def report(paths, body, files=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--paths-file", help="file holding one changed path per line (rule files only)")
-    src.add_argument("--files-jsonl", help="GitHub's PR file list, one JSON object per line, with patches")
+    src.add_argument(
+        "--paths-file", help="file holding one changed path per line (rule files only)"
+    )
+    src.add_argument(
+        "--files-jsonl", help="GitHub's PR file list, one JSON object per line, with patches"
+    )
     ap.add_argument("--body-file", required=True, help="file holding the PR description")
     args = ap.parse_args(argv)
 

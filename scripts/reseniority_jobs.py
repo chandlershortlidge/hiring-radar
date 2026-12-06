@@ -38,8 +38,10 @@ from app import db, seniority
 def changes(conn: sqlite3.Connection) -> list[dict]:
     """Every read job whose stored seniority, basis or signal the rule would change. Pure read."""
     out = []
-    for r in conn.execute("SELECT id, title, description_text, seniority, seniority_basis, seniority_signal"
-                          " FROM job WHERE read_version IS NOT NULL ORDER BY id"):
+    for r in conn.execute(
+        "SELECT id, title, description_text, seniority, seniority_basis, seniority_signal"
+        " FROM job WHERE read_version IS NOT NULL ORDER BY id"
+    ):
         old = (r["seniority"], r["seniority_basis"], r["seniority_signal"])
         new = seniority.settle(r["title"], *old, r["description_text"])
         if new != old:
@@ -56,18 +58,24 @@ def main(argv: list[str] | None = None) -> int:
     found = changes(conn)
     for c in found:
         level, basis, signal = c["new"]
-        print(f"{c['id']} · {c['title']!r}: {c['old'][0] or 'none'} → {level or 'none'}"
-              + (f" ({basis}: {signal!r})" if basis else ""))
-        conn.execute("UPDATE job SET seniority = ?, seniority_basis = ?, seniority_signal = ? WHERE id = ?",
-                     (level, basis, signal, c["id"]))
+        print(
+            f"{c['id']} · {c['title']!r}: {c['old'][0] or 'none'} → {level or 'none'}"
+            + (f" ({basis}: {signal!r})" if basis else "")
+        )
+        conn.execute(
+            "UPDATE job SET seniority = ?, seniority_basis = ?, seniority_signal = ? WHERE id = ?",
+            (level, basis, signal, c["id"]),
+        )
     moved = sum(1 for c in found if c["old"][0] != c["new"][0])
     if args.apply:
         conn.commit()
         print(f"\napplied: {len(found)} job(s) settled, {moved} with a different seniority")
     else:
         conn.rollback()
-        print(f"\ndry run: {len(found)} job(s) would be settled, {moved} with a different seniority;"
-              " nothing written, re-run with --apply")
+        print(
+            f"\ndry run: {len(found)} job(s) would be settled, {moved} with a different seniority;"
+            " nothing written, re-run with --apply"
+        )
     return 0
 
 

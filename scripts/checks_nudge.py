@@ -79,24 +79,33 @@ def decide(prs: list[dict], now: str) -> dict:
             continue
         done = nudges_on_top(pr.get("subjects", []))
         if done >= MAX_NUDGES:
-            answer["label"].append({
-                "pr": n, "ticket": pr.get("ticket"),
-                "line": f"#{n}: GitHub isn't starting its checks; two empty commits did not start them.",
-            })
+            answer["label"].append(
+                {
+                    "pr": n,
+                    "ticket": pr.get("ticket"),
+                    "line": f"#{n}: GitHub isn't starting its checks; two empty commits did not start them.",
+                }
+            )
         else:
             answer["nudge"].append({"pr": n, "ticket": pr.get("ticket"), "try": done + 1})
     return answer
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Which open pull requests to nudge because their checks never started.")
-    parser.add_argument("state", nargs="?", default="-", help="JSON file with now and prs (- = stdin)")
+    parser = argparse.ArgumentParser(
+        description="Which open pull requests to nudge because their checks never started."
+    )
+    parser.add_argument(
+        "state", nargs="?", default="-", help="JSON file with now and prs (- = stdin)"
+    )
     args = parser.parse_args(argv)
     text = sys.stdin.read() if args.state == "-" else Path(args.state).read_text()
     state = json.loads(text)
     if "now" not in state:
-        parser.error("the state has no now; a run that did not say when it looked must not be "
-                     "read as everything being old")
+        parser.error(
+            "the state has no now; a run that did not say when it looked must not be "
+            "read as everything being old"
+        )
     print(json.dumps(decide(state.get("prs", []), state["now"]), indent=2, ensure_ascii=False))
     return 0
 

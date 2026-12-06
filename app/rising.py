@@ -1,4 +1,11 @@
-def skill_change_calculation(skill_current_28, open_current_28, skill_previous_28, open_previous_28, min_jobs=20, min_skill_jobs=5):
+def skill_change_calculation(
+    skill_current_28,
+    open_current_28,
+    skill_previous_28,
+    open_previous_28,
+    min_jobs=20,
+    min_skill_jobs=5,
+):
     """Compare how often one skill is asked for in the last 28 days with the 28 days before.
 
     Example: 41 of 100 open jobs asked for the skill in the last 28 days,
@@ -33,14 +40,14 @@ def skill_change_calculation(skill_current_28, open_current_28, skill_previous_2
         return None
 
     else:
-        current_share = (skill_current_28 / open_current_28 * 100)
-        previous_share = (skill_previous_28 / open_previous_28 * 100)
+        current_share = skill_current_28 / open_current_28 * 100
+        previous_share = skill_previous_28 / open_previous_28 * 100
 
         change = current_share - previous_share
         skill_change_totals = {
             "total_change": change,
             "current_share": current_share,
-            "previous_share": previous_share
+            "previous_share": previous_share,
         }
 
     return skill_change_totals

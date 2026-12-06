@@ -18,7 +18,9 @@ import hashlib
 import os
 from dataclasses import dataclass
 
-DEFAULT_MODEL = os.environ.get("HIRING_RADAR_VISION_MODEL", os.environ.get("HIRING_RADAR_MODEL", "claude-sonnet-5-5"))
+DEFAULT_MODEL = os.environ.get(
+    "HIRING_RADAR_VISION_MODEL", os.environ.get("HIRING_RADAR_MODEL", "claude-sonnet-5-5")
+)
 MAX_TOKENS = 4096
 
 PROMPT = """\
@@ -33,7 +35,12 @@ This image is a screenshot of a job posting. Transcribe the posting's text verba
 
 Output only the transcript."""
 
-_MAGIC = {b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg", b"RIFF": "image/webp", b"GIF8": "image/gif"}
+_MAGIC = {
+    b"\x89PNG": "image/png",
+    b"\xff\xd8\xff": "image/jpeg",
+    b"RIFF": "image/webp",
+    b"GIF8": "image/gif",
+}
 
 
 class TranscriptionError(RuntimeError):
@@ -61,11 +68,22 @@ def build_request(data: bytes, model: str) -> dict:
     return {
         "model": model,
         "max_tokens": MAX_TOKENS,
-        "messages": [{"role": "user", "content": [
-            {"type": "image", "source": {"type": "base64", "media_type": media_type_of(data),
-                                         "data": base64.b64encode(data).decode("ascii")}},
-            {"type": "text", "text": PROMPT},
-        ]}],
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image",
+                        "source": {
+                            "type": "base64",
+                            "media_type": media_type_of(data),
+                            "data": base64.b64encode(data).decode("ascii"),
+                        },
+                    },
+                    {"type": "text", "text": PROMPT},
+                ],
+            }
+        ],
     }
 
 
@@ -82,6 +100,7 @@ def parse_response(response) -> str:
 
 def make_client():
     import anthropic
+
     return anthropic.Anthropic()
 
 
@@ -92,5 +111,7 @@ def transcribe(data: bytes, client, model: str = DEFAULT_MODEL) -> Transcript:
         text=parse_response(response),
         sha256=hashlib.sha256(data).hexdigest(),
         media_type=media_type_of(data),
-        usage={k: getattr(usage, k, None) for k in ("input_tokens", "output_tokens")} if usage else {},
+        usage={k: getattr(usage, k, None) for k in ("input_tokens", "output_tokens")}
+        if usage
+        else {},
     )

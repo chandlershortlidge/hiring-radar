@@ -57,14 +57,18 @@ LOG_TITLE = "Merge log"
 ALERT_TITLE = "Risky merges"
 TEAM_ID = "536d7e60-8726-44aa-9e3a-b273910d72d5"  # Hiring-radar
 PROJECT_ID = "8d3f9ae9-c441-43ef-9714-3fbc2bbbebcf"  # Roadmap: launch → Advisor
-LOG_DESCRIPTION = ("One comment per merge into main, written by GitHub after each deploy (HIR-597). "
-                   "The git tag `merge/pr-N` on each merge commit carries the same facts and is the "
-                   "source of truth. To undo a merge: `gh workflow run undo-merge.yml -f pr=N`.")
-ALERT_DESCRIPTION = ("One comment per merge that touched the agents' own rules, the database layout "
-                     "(a migration) or what the model is spent on, or that removed or switched off a "
-                     "test, written by GitHub after each deploy (HIR-608, HIR-630). A notice, not a "
-                     "stop: the merge is live. Each comment ends with the one command that undoes it. "
-                     "Ordinary merges are only on the \"Merge log\" ticket.")
+LOG_DESCRIPTION = (
+    "One comment per merge into main, written by GitHub after each deploy (HIR-597). "
+    "The git tag `merge/pr-N` on each merge commit carries the same facts and is the "
+    "source of truth. To undo a merge: `gh workflow run undo-merge.yml -f pr=N`."
+)
+ALERT_DESCRIPTION = (
+    "One comment per merge that touched the agents' own rules, the database layout "
+    "(a migration) or what the model is spent on, or that removed or switched off a "
+    "test, written by GitHub after each deploy (HIR-608, HIR-630). A notice, not a "
+    "stop: the merge is live. Each comment ends with the one command that undoes it. "
+    'Ordinary merges are only on the "Merge log" ticket.'
+)
 # What the model is spent on (HIR-608): the extractor and its prompt, the pipeline, the
 # skill list, the feed list, and any prompt or threshold file under evals/.
 SPEND_PATHS = ("app/extract.py", "app/pipeline.py", "taxonomy/skills.json", "config/feeds.json")
@@ -74,8 +78,10 @@ RISK_SENTENCES = {
     "rules": "It changed the agents' own rules: what they may do without you has changed.",
     "migration": "It changed the database layout: reverting the code does not put the data back.",
     "spend": "It changed what the model is spent on: the next reads can cost more or read differently.",
-    "tests": ("It removed or switched off tests: the reviewer found the ticket explains why, "
-              "but nothing checks that behaviour any more."),
+    "tests": (
+        "It removed or switched off tests: the reviewer found the ticket explains why, "
+        "but nothing checks that behaviour any more."
+    ),
 }
 # How far back one run looks when it finds no tagged merge: only the newest merge, so the
 # first run after this lands does not tag months of history.
@@ -86,7 +92,18 @@ MIGRATION = re.compile(r"^app/migrations/[^/]+\.sql$")
 # The nine facts, in the order they are written. `undoes` and `run` are extra lines.
 # `spend` comes last, so the lines before it read as they did before HIR-608. `tests`
 # (HIR-630) is written after them, always, like `run`: yes with the test names, or no.
-FACT_KEYS = ("merged", "change", "ticket", "pr", "rules", "migration", "site", "backup", "undo", "spend")
+FACT_KEYS = (
+    "merged",
+    "change",
+    "ticket",
+    "pr",
+    "rules",
+    "migration",
+    "site",
+    "backup",
+    "undo",
+    "spend",
+)
 
 
 def parse_merge_subject(subject):
@@ -111,7 +128,9 @@ def migration_files(files):
 
 def spend_files(files):
     """The files in a changed-file list that decide what the model is spent on."""
-    return sorted({f.strip() for f in files if f.strip() in SPEND_PATHS or SPEND_EVALS.match(f.strip())})
+    return sorted(
+        {f.strip() for f in files if f.strip() in SPEND_PATHS or SPEND_EVALS.match(f.strip())}
+    )
 
 
 def _name(f):
@@ -205,8 +224,15 @@ class Git:
 
     def merges_first_parent(self, sha, limit=200):
         """[(sha, subject, committer date ISO)] newest first, first-parent from `sha`."""
-        out = _run("git", "log", "--first-parent", "--merges", f"-n{limit}",
-                   "--format=%H%x00%s%x00%cI", sha)
+        out = _run(
+            "git",
+            "log",
+            "--first-parent",
+            "--merges",
+            f"-n{limit}",
+            "--format=%H%x00%s%x00%cI",
+            sha,
+        )
         return [tuple(line.split("\0")) for line in out.splitlines() if line]
 
     def tags(self):
@@ -227,8 +253,14 @@ class GitHub:
     def files(self, n):
         """GitHub's file list with patches (filename, status, patch, previous_filename), so
         the `tests` fact can see a removed test as the "Rules gate" check does."""
-        out = _run("gh", "api", f"repos/{self.repo}/pulls/{n}/files", "--paginate", "--jq",
-                   ".[] | {filename, status, previous_filename, patch} | tojson")
+        out = _run(
+            "gh",
+            "api",
+            f"repos/{self.repo}/pulls/{n}/files",
+            "--paginate",
+            "--jq",
+            ".[] | {filename, status, previous_filename, patch} | tojson",
+        )
         return [json.loads(line) for line in out.splitlines() if line.strip()]
 
 
@@ -239,24 +271,36 @@ class Linear(_Linear):
     def issue_for(self, title, description, assignee=None, priority=None):
         """The id of the open issue with this exact title, created once if missing (the
         `file()` pattern of site_watch_ticket.py, always commenting again)."""
-        d = self.q("""query($team: ID!, $title: String!) {
+        d = self.q(
+            """query($team: ID!, $title: String!) {
             issues(first: 1, filter: {team: {id: {eq: $team}}, title: {eq: $title},
                    state: {type: {nin: ["completed", "canceled"]}}}) { nodes { id identifier } } }""",
-                   team=TEAM_ID, title=title)
+            team=TEAM_ID,
+            title=title,
+        )
         nodes = d["issues"]["nodes"]
         if nodes:
             return nodes[0]["id"]
-        fields = {"teamId": TEAM_ID, "projectId": PROJECT_ID, "title": title, "description": description}
+        fields = {
+            "teamId": TEAM_ID,
+            "projectId": PROJECT_ID,
+            "title": title,
+            "description": description,
+        }
         if assignee:
             fields["assigneeId"] = assignee
         if priority is not None:
             fields["priority"] = priority
-        lbl = self.q("""query($name: String!) { issueLabels(first: 1, filter: {name: {eq: $name}}) { nodes { id } } }""",
-                     name="attended")["issueLabels"]["nodes"]
+        lbl = self.q(
+            """query($name: String!) { issueLabels(first: 1, filter: {name: {eq: $name}}) { nodes { id } } }""",
+            name="attended",
+        )["issueLabels"]["nodes"]
         if lbl:
             fields["labelIds"] = [lbl[0]["id"]]
-        d = self.q("""mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier } } }""",
-                   input=fields)
+        d = self.q(
+            """mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier } } }""",
+            input=fields,
+        )
         return d["issueCreate"]["issue"]["id"]
 
     def log_issue(self):
@@ -266,8 +310,11 @@ class Linear(_Linear):
         return self.issue_for(ALERT_TITLE, ALERT_DESCRIPTION, assignee=CHANDLER_ID, priority=1)
 
     def _comment(self, issue, body):
-        self.q("mutation($issue: String!, $body: String!) { commentCreate(input: {issueId: $issue, body: $body}) { success } }",
-               issue=issue, body=body)
+        self.q(
+            "mutation($issue: String!, $body: String!) { commentCreate(input: {issueId: $issue, body: $body}) { success } }",
+            issue=issue,
+            body=body,
+        )
 
     def log(self, body):
         self._comment(self.log_issue(), body)
@@ -309,7 +356,17 @@ def run(repo, sha, outcome, backup, run_url, git, github, linear, log=print):
             log(f"{name} exists; skipped")
             continue
         info = github.pull(pr)
-        f = facts(repo, pr, branch, info.get("title", subject), date, github.files(pr), outcome, backup, run_url)
+        f = facts(
+            repo,
+            pr,
+            branch,
+            info.get("title", subject),
+            date,
+            github.files(pr),
+            outcome,
+            backup,
+            run_url,
+        )
         git.tag_and_push(name, msha, tag_message(f))
         log(f"tagged {name} on {msha[:7]}")
         done.append(name)
@@ -340,7 +397,16 @@ def main(argv=None):
     if not key:
         print("LINEAR_API_KEY is not set: nothing tagged, nothing logged", file=sys.stderr)
         return 2
-    run(args.repo, args.sha, args.outcome, args.backup, args.run_url, Git(), GitHub(args.repo), Linear(key))
+    run(
+        args.repo,
+        args.sha,
+        args.outcome,
+        args.backup,
+        args.run_url,
+        Git(),
+        GitHub(args.repo),
+        Linear(key),
+    )
     return 0
 
 

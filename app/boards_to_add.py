@@ -41,10 +41,14 @@ from app.sources import registry
 QUEUED, COLLECTED, NONE = "queued", "collected", "none"
 
 
-def load_config(feeds_path: Path = FEEDS_PATH, rejected_path: Path = REJECTED_PATH) -> tuple[list[dict], set[Board]]:
+def load_config(
+    feeds_path: Path = FEEDS_PATH, rejected_path: Path = REJECTED_PATH
+) -> tuple[list[dict], set[Board]]:
     """(every entry of feeds.json, switched off or not; the boards rejected before)."""
     feeds = json.loads(feeds_path.read_text())["feeds"]
-    rejected = rejected_boards(json.loads(rejected_path.read_text())) if rejected_path.exists() else set()
+    rejected = (
+        rejected_boards(json.loads(rejected_path.read_text())) if rejected_path.exists() else set()
+    )
     return feeds, rejected
 
 
@@ -54,28 +58,36 @@ def _key(board: Board) -> Board:
 
 def _listed(feeds: list[dict]) -> dict[Board, bool]:
     """Every board in feeds.json → whether it is switched on."""
-    return {(f["type"], f["token"].lower()): f.get("enabled", True) for f in feeds if f.get("token")}
+    return {
+        (f["type"], f["token"].lower()): f.get("enabled", True) for f in feeds if f.get("token")
+    }
 
 
 def screened(board: Board, company: str | None, rejected: set[Board]) -> str | None:
     """Why this board may not be added, or None. Pure."""
     if board[0] not in registry.BOARD_SOURCES:
         return f"{board[0]} is not a board system we read"
-    if (w := agency_word(board, company)):
+    if w := agency_word(board, company):
         return f"name contains {w!r} (recruiter or job board)"
     if _key(board) in rejected:
         return "rejected before"
     return None
 
 
-def standing(result: CheckResult, feeds: list[dict], rejected: set[Board]) -> tuple[str, Board | None]:
+def standing(
+    result: CheckResult, feeds: list[dict], rejected: set[Board]
+) -> tuple[str, Board | None]:
     """Pure: where the checked posting's company board stands, and the board to record
     when the answer is QUEUED."""
     listed = _listed(feeds)
     board = result.missing_board
     if board is None:
         ref = parse_ats_url(result.url)
-        on = ref is not None and ref.token is not None and listed.get((ref.source, ref.token.lower()))
+        on = (
+            ref is not None
+            and ref.token is not None
+            and listed.get((ref.source, ref.token.lower()))
+        )
         return (COLLECTED if on else NONE), None
     if _key(board) in listed:
         # In the list after all: switched on means the check ran against an older copy;
@@ -87,14 +99,18 @@ def standing(result: CheckResult, feeds: list[dict], rejected: set[Board]) -> tu
     return QUEUED, board
 
 
-def note(conn: sqlite3.Connection, result: CheckResult, feeds: list[dict], rejected: set[Board],
-         now: str) -> str:
+def note(
+    conn: sqlite3.Connection, result: CheckResult, feeds: list[dict], rejected: set[Board], now: str
+) -> str:
     """Record the board when the check found one to add; return its standing."""
     where, board = standing(result, feeds, rejected)
     if board is not None:
         company = result.posting.company if result.posting else None
-        conn.execute("INSERT OR IGNORE INTO board_to_add (source, token, company, url, recorded_at)"
-                     " VALUES (?, ?, ?, ?, ?)", (board[0], board[1], company, result.url, now))
+        conn.execute(
+            "INSERT OR IGNORE INTO board_to_add (source, token, company, url, recorded_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (board[0], board[1], company, result.url, now),
+        )
         conn.commit()
     return where
 
@@ -111,10 +127,14 @@ def ticket_text(rows: list[dict]) -> tuple[str, str]:
     no access to the server: everything needed is in the text."""
     names = [r["company"] or r["token"] for r in rows]
     one = len(rows) == 1
-    title = (f"We miss later jobs from {', '.join(names)}: "
-             f"add {'its job board' if one else f'these {len(rows)} job boards'} to what we collect")
-    entries = "\n".join(json.dumps(feeds_entry((r["source"], r["token"]), r["company"]), ensure_ascii=False)
-                        for r in rows)
+    title = (
+        f"We miss later jobs from {', '.join(names)}: "
+        f"add {'its job board' if one else f'these {len(rows)} job boards'} to what we collect"
+    )
+    entries = "\n".join(
+        json.dumps(feeds_entry((r["source"], r["token"]), r["company"]), ensure_ascii=False)
+        for r in rows
+    )
     labels = " ".join(f"--only {r['source']}:{r['token']}" for r in rows)
     links = "\n".join(f"* {r['company'] or r['token']}: {r['url']}" for r in rows)
     body = f"""Someone added a job on the dashboard from each company below. We stored that one job, but we do not collect the company's job board, so every later posting from the company is missed until the board is added.
@@ -150,7 +170,9 @@ Changing the title or city filters. How the dashboard records these boards.
     return title, body
 
 
-def file_ticket(conn: sqlite3.Connection, feeds: list[dict], post, now: str, log=print) -> str | None:
+def file_ticket(
+    conn: sqlite3.Connection, feeds: list[dict], post, now: str, log=print
+) -> str | None:
     """File one ticket for every waiting board and mark them as asked for. `post(title,
     body)` returns the Linear identifier; None when there is no Linear key, and then the
     boards keep waiting. Returns the identifier, or None when nothing was filed."""
@@ -162,8 +184,10 @@ def file_ticket(conn: sqlite3.Connection, feeds: list[dict], post, now: str, log
         log(f"{title}\n(not posted: no Linear key)")
         return None
     posted = post(title, body)
-    conn.executemany("UPDATE board_to_add SET ticket=?, filed_at=? WHERE id=?",
-                     [(posted, now, r["id"]) for r in rows])
+    conn.executemany(
+        "UPDATE board_to_add SET ticket=?, filed_at=? WHERE id=?",
+        [(posted, now, r["id"]) for r in rows],
+    )
     conn.commit()
     log(f"{title}\nposted as {posted}")
     return posted

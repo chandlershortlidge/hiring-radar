@@ -24,6 +24,7 @@ _spec = importlib.util.spec_from_file_location("agent_label", ROOT / "scripts" /
 agent_label = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(agent_label)
 
+
 # (table, column, the one list of answers allowed in it). Read at call time through
 # `_columns()` so a test can show the check failing on a changed list.
 def _columns():
@@ -50,7 +51,9 @@ def conn(tmp_path):
 
 def _check_values(conn, table: str, column: str) -> set[str]:
     """The values the database actually allows in a column, read from its own schema."""
-    sql = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()[0]
+    sql = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)
+    ).fetchone()[0]
     m = re.search(rf"CHECK\s*\(\s*{column}\s+IN\s*\((.*?)\)\s*\)", sql, re.S)
     assert m, f"no CHECK ({column} IN ...) found in the {table} schema:\n{sql}"
     return set(re.findall(r"'([^']*)'", m.group(1)))
@@ -62,8 +65,10 @@ def _mismatches(conn) -> list[str]:
     for table, column, allowed in _columns():
         stored = _check_values(conn, table, column)
         if stored != set(allowed):
-            out.append(f"{table}.{column}: the database allows {sorted(stored)}, the code allows {sorted(allowed)}"
-                       " (a new value needs a migration that rebuilds the column's CHECK)")
+            out.append(
+                f"{table}.{column}: the database allows {sorted(stored)}, the code allows {sorted(allowed)}"
+                " (a new value needs a migration that rebuilds the column's CHECK)"
+            )
     return out
 
 
@@ -72,13 +77,19 @@ def test_every_list_matches_its_database_check(conn):
     assert _mismatches(conn) == []
 
 
-@pytest.mark.parametrize("module, name, columns", [
-    (extract, "SENIORITY_LEVELS", ["job.seniority"]),
-    (extract, "DEGREE_LEVELS", ["job.degree"]),
-    (extract, "REQUIREMENT_LEVELS",
-     ["job.degree_requirement", "job.german", "job.production", "skill_mention.requirement"]),
-    (ingest, "FAMILIES", ["job.family"]),
-])
+@pytest.mark.parametrize(
+    "module, name, columns",
+    [
+        (extract, "SENIORITY_LEVELS", ["job.seniority"]),
+        (extract, "DEGREE_LEVELS", ["job.degree"]),
+        (
+            extract,
+            "REQUIREMENT_LEVELS",
+            ["job.degree_requirement", "job.german", "job.production", "skill_mention.requirement"],
+        ),
+        (ingest, "FAMILIES", ["job.family"]),
+    ],
+)
 def test_one_extra_value_fails_and_names_the_column(conn, monkeypatch, module, name, columns):
     """The check above does fail when a list gains a value the database does not have."""
     monkeypatch.setattr(module, name, getattr(module, name) + ("intern",))
@@ -89,13 +100,19 @@ def test_one_extra_value_fails_and_names_the_column(conn, monkeypatch, module, n
 
 def _insert(conn, table: str, column: str, value: str) -> None:
     if table == "job":
-        conn.execute(f"INSERT INTO job (description_text, first_seen, last_seen, {column}) VALUES ('x','t','t',?)",
-                     (value,))
+        conn.execute(
+            f"INSERT INTO job (description_text, first_seen, last_seen, {column}) VALUES ('x','t','t',?)",
+            (value,),
+        )
     else:
-        job_id = conn.execute("INSERT INTO job (description_text, first_seen, last_seen) "
-                              "VALUES ('x','t','t')").lastrowid
-        conn.execute("INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text, taxonomy_version,"
-                     " extractor_version) VALUES (?, 's', ?, 'r', 1, 'v')", (job_id, value))
+        job_id = conn.execute(
+            "INSERT INTO job (description_text, first_seen, last_seen) VALUES ('x','t','t')"
+        ).lastrowid
+        conn.execute(
+            "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text, taxonomy_version,"
+            " extractor_version) VALUES (?, 's', ?, 'r', 1, 'v')",
+            (job_id, value),
+        )
 
 
 @pytest.mark.parametrize("table, column, allowed", _columns(), ids=IDS)
@@ -103,7 +120,10 @@ def test_every_allowed_value_can_be_stored(conn, table, column, allowed):
     """The CHECK read above is the real constraint: each value inserts without error."""
     for value in allowed:
         _insert(conn, table, column, value)
-    stored = {r[0] for r in conn.execute(f"SELECT DISTINCT {column} FROM {table} WHERE {column} IS NOT NULL")}
+    stored = {
+        r[0]
+        for r in conn.execute(f"SELECT DISTINCT {column} FROM {table} WHERE {column} IS NOT NULL")
+    }
     assert stored == set(allowed)
 
 
@@ -124,7 +144,9 @@ def test_the_form_the_model_fills_in_offers_exactly_these_lists():
             found |= set(option.get("enum") or [])
         return {v for v in found if v is not None}
 
-    assert choices(props["skills"]["items"]["properties"]["requirement"]) == set(extract.REQUIREMENT_LEVELS)
+    assert choices(props["skills"]["items"]["properties"]["requirement"]) == set(
+        extract.REQUIREMENT_LEVELS
+    )
     assert choices(props["seniority"]) == set(extract.SENIORITY_LEVELS)
     assert choices(props["degree"]) == set(extract.DEGREE_LEVELS)
     for attr in ("german", "degree_requirement", "production"):

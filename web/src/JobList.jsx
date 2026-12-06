@@ -208,7 +208,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   );
   const filterLine = (<>
     {chips.map(chipFor)}
-    {skillChips && filters.skillIds.length > 0 && <span className="muted" style={{ fontSize: 12.5 }}>Requires</span>}
+    {/* with "Required only" off the list also holds jobs that only name the skill as
+        nice-to-have, so the word must not claim they require it (HIR-440) */}
+    {skillChips && filters.skillIds.length > 0 && <span className="muted" style={{ fontSize: 12.5 }}>{filters.requirement === "all" ? "Lists" : "Requires"}</span>}
     {/* on a city page the line beside the count holds these chips (HIR-605, HIR-627) */}
     {skillChips && filters.skillIds.map((id) => (
       <span key={id} className="chip-filter">{taxonomy[id] || id}

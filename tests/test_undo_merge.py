@@ -15,9 +15,15 @@ spec.loader.exec_module(um)
 
 BACKUP = "gs://b/db/hiring-radar-2026-12-03T100000Z.db.gz"
 TAG = {
-    "merged": "2026-12-03T10:00:00+00:00", "change": "Faster charts", "ticket": "HIR-7",
-    "pr": "#12 https://github.com/o/r/pull/12", "rules": "no", "migration": "no", "site": "up",
-    "backup": BACKUP, "undo": "gh workflow run undo-merge.yml -f pr=12",
+    "merged": "2026-12-03T10:00:00+00:00",
+    "change": "Faster charts",
+    "ticket": "HIR-7",
+    "pr": "#12 https://github.com/o/r/pull/12",
+    "rules": "no",
+    "migration": "no",
+    "site": "up",
+    "backup": BACKUP,
+    "undo": "gh workflow run undo-merge.yml -f pr=12",
 }
 CODE = ["app/ingest.py"]
 
@@ -79,6 +85,7 @@ def test_the_workflow_takes_the_inputs_the_ticket_names():
 
 # --- the undo job starts the checks and the merger itself (drill of 3 Dec 2026) -------------
 
+
 def _runs(*names, pending=()):
     runs = [{"name": n, "status": "completed"} for n in names]
     runs += [{"name": n, "status": "in_progress"} for n in pending]
@@ -92,8 +99,13 @@ def test_checks_finished_needs_every_required_check():
 
 
 def test_wait_for_checks_polls_until_done():
-    answers = iter([_runs("Python tests"), _runs("Python tests", "Frontend build"),
-                    _runs("Python tests", "Frontend build", "Rules gate")])
+    answers = iter(
+        [
+            _runs("Python tests"),
+            _runs("Python tests", "Frontend build"),
+            _runs("Python tests", "Frontend build", "Rules gate"),
+        ]
+    )
     slept = []
     assert um.wait_for_checks(lambda: next(answers), sleep=slept.append, limit=600, poll=30)
     assert slept == [30, 30]
@@ -101,7 +113,9 @@ def test_wait_for_checks_polls_until_done():
 
 def test_wait_for_checks_gives_up_at_the_limit():
     slept = []
-    assert not um.wait_for_checks(lambda: _runs("Python tests"), sleep=slept.append, limit=90, poll=30)
+    assert not um.wait_for_checks(
+        lambda: _runs("Python tests"), sleep=slept.append, limit=90, poll=30
+    )
     assert slept == [30, 30, 30]
 
 
@@ -121,10 +135,20 @@ def test_bot_email_is_the_real_github_actions_account():
 
 def test_watch_pr_reports_merged_behind_or_the_settled_state():
     assert um.watch_pr(lambda: {"merged": True}, sleep=lambda s: None) == "merged"
-    assert um.watch_pr(lambda: {"merged": False, "mergeable_state": "behind"}, sleep=lambda s: None) == "behind"
+    assert (
+        um.watch_pr(lambda: {"merged": False, "mergeable_state": "behind"}, sleep=lambda s: None)
+        == "behind"
+    )
     slept = []
-    assert um.watch_pr(lambda: {"merged": False, "mergeable_state": "blocked"},
-                       sleep=slept.append, limit=40, poll=20) == "blocked"
+    assert (
+        um.watch_pr(
+            lambda: {"merged": False, "mergeable_state": "blocked"},
+            sleep=slept.append,
+            limit=40,
+            poll=20,
+        )
+        == "blocked"
+    )
     assert slept == [20, 20]
 
 

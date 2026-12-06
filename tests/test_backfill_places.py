@@ -10,8 +10,10 @@ from app import db, discover, geo, queries
 from app.sources import brave
 
 NOW = "2026-11-19T00:00:00Z"
-SQL = ("INSERT INTO job (company, title, city, location_raw, description_text, first_seen, last_seen)"
-       " VALUES (?, 'AI Engineer', ?, ?, ?, ?, ?)")
+SQL = (
+    "INSERT INTO job (company, title, city, location_raw, description_text, first_seen, last_seen)"
+    " VALUES (?, 'AI Engineer', ?, ?, ?, ?, ?)"
+)
 
 
 @pytest.fixture
@@ -36,13 +38,19 @@ def track(monkeypatch, city, *aliases):
     cities = {**geo.CITIES, city: aliases or (city.lower(),)}
     monkeypatch.setattr(geo, "CITIES", cities)
     monkeypatch.setattr(bp, "CITIES", cities)
-    monkeypatch.setattr(geo, "_PATTERNS", {c: re.compile(r"\b(" + "|".join(map(re.escape, a)) + r")\b", re.I)
-                                           for c, a in cities.items()})
+    monkeypatch.setattr(
+        geo,
+        "_PATTERNS",
+        {
+            c: re.compile(r"\b(" + "|".join(map(re.escape, a)) + r")\b", re.I)
+            for c, a in cities.items()
+        },
+    )
 
 
 def test_a_berlin_job_naming_paris_gains_paris_once_paris_is_tracked(conn, monkeypatch):
     job = add(conn, "Acme", "Berlin", "Berlin, Paris")
-    assert bp.backfill(conn).gains == []                 # Paris not a city yet
+    assert bp.backfill(conn).gains == []  # Paris not a city yet
     track(monkeypatch, "Paris")
     assert bp.backfill(conn).counts() == {"Paris": 1}
     assert places(conn, job) == {"Berlin", "Paris"}
@@ -66,19 +74,30 @@ def test_dry_run_writes_nothing(conn, monkeypatch):
 
 
 def test_a_closed_job_is_backfilled_and_counts_only_when_it_was_open(conn, monkeypatch):
-    closed = add(conn, "OldCo", "Berlin", "Berlin; Paris",
-                 first="2026-06-01T00:00:00Z", last="2026-07-01T00:00:00Z",
-                 text="a full posting " * queries.MIN_TEXT_CHARS)   # the chart skips fragments
+    closed = add(
+        conn,
+        "OldCo",
+        "Berlin",
+        "Berlin; Paris",
+        first="2026-06-01T00:00:00Z",
+        last="2026-07-01T00:00:00Z",
+        text="a full posting " * queries.MIN_TEXT_CHARS,
+    )  # the chart skips fragments
     track(monkeypatch, "Paris")
     assert bp.backfill(conn).counts() == {"Paris": 1}
     assert places(conn, closed) == {"Berlin", "Paris"}
-    paris = lambda window: queries.city_totals(       # noqa: E731
-        conn, queries.make_filters(set(), cities=["Paris"], window=window), NOW).get("Paris", 0)
+    paris = lambda window: queries.city_totals(  # noqa: E731
+        conn, queries.make_filters(set(), cities=["Paris"], window=window), NOW
+    ).get("Paris", 0)
     # Closed in July: not open now, not in the last 90 days, but in all-time.
     assert (paris("open"), paris("90d"), paris("all")) == (0, 0, 1)
-    total, _ = queries._open_during(conn, queries.make_filters(set(), cities=["Paris"], window="all"),
-                                    "2026-06-10T00:00:00Z", "2026-06-20T00:00:00Z")
-    assert total == 1                                    # counted in the weeks it was open
+    total, _ = queries._open_during(
+        conn,
+        queries.make_filters(set(), cities=["Paris"], window="all"),
+        "2026-06-10T00:00:00Z",
+        "2026-06-20T00:00:00Z",
+    )
+    assert total == 1  # counted in the weeks it was open
 
 
 def test_city_limits_the_run_to_that_city(conn, monkeypatch):
@@ -92,12 +111,16 @@ def test_city_limits_the_run_to_that_city(conn, monkeypatch):
 
 def test_remote_eu_is_never_added(conn):
     job = add(conn, "Acme", None, "Remote", text="We are a fully remote team across Europe.")
-    assert geo.places_of("Remote", "AI Engineer", "We are a fully remote team across Europe.") == [geo.REMOTE_EU]
+    assert geo.places_of("Remote", "AI Engineer", "We are a fully remote team across Europe.") == [
+        geo.REMOTE_EU
+    ]
     assert bp.backfill(conn).gains == [] and places(conn, job) == set()
 
 
 def test_posting_text_alone_never_adds_a_city(conn, monkeypatch):
-    job = add(conn, "Acme", "Berlin", "Berlin", text="Work with our Paris office and clients in Paris.")
+    job = add(
+        conn, "Acme", "Berlin", "Berlin", text="Work with our Paris office and clients in Paris."
+    )
     track(monkeypatch, "Paris")
     assert bp.backfill(conn).gains == [] and places(conn, job) == {"Berlin"}
 
@@ -115,7 +138,7 @@ def test_the_launch_runs_the_backfill_for_the_launched_city(conn, monkeypatch, c
     job = add(conn, "Acme", "Berlin", "Berlin, Paris")
     track(monkeypatch, "Paris")
     monkeypatch.setattr(geo, "ACTIVE_CITIES", (*geo.ACTIVE_CITIES, "Paris"))
-    monkeypatch.setattr(geo, "REGION_OF", {**geo.REGION_OF, "Paris": geo.EUROPE})   # HIR-369
+    monkeypatch.setattr(geo, "REGION_OF", {**geo.REGION_OF, "Paris": geo.EUROPE})  # HIR-369
     monkeypatch.setattr(cli, "open_db", lambda: conn)
     monkeypatch.setattr(brave, "api_key", lambda: "k")
     monkeypatch.setattr(discover, "run", lambda *a, **k: discover.Report())
@@ -129,7 +152,7 @@ def test_a_dry_run_launch_reports_the_gain_and_writes_nothing(conn, monkeypatch,
     job = add(conn, "Acme", "Berlin", "Berlin, Paris")
     track(monkeypatch, "Paris")
     monkeypatch.setattr(geo, "ACTIVE_CITIES", (*geo.ACTIVE_CITIES, "Paris"))
-    monkeypatch.setattr(geo, "REGION_OF", {**geo.REGION_OF, "Paris": geo.EUROPE})   # HIR-369
+    monkeypatch.setattr(geo, "REGION_OF", {**geo.REGION_OF, "Paris": geo.EUROPE})  # HIR-369
     monkeypatch.setattr(cli, "open_db", lambda: conn)
     monkeypatch.setattr(brave, "api_key", lambda: "k")
     monkeypatch.setattr(discover, "run", lambda *a, **k: discover.Report())
@@ -141,15 +164,22 @@ def test_a_dry_run_launch_reports_the_gain_and_writes_nothing(conn, monkeypatch,
 def test_a_federal_board_job_gains_the_cities_its_standorte_line_lists(conn):
     """HIR-518: stored as "Berlin" only, its text names six places; the tracked ones are
     added, and only for a job from the federal job board."""
-    text = "Consultant\n\nStandorte: Berlin, Düsseldorf, Frankfurt, Hamburg, Köln, München\n\nPython"
+    text = (
+        "Consultant\n\nStandorte: Berlin, Düsseldorf, Frankfurt, Hamburg, Köln, München\n\nPython"
+    )
     federal = add(conn, "Deloitte", "Berlin", "Berlin", text=text)
     other = add(conn, "Other", "Berlin", "Berlin", text=text)
     for job_id, source in ((federal, "arbeitsagentur"), (other, "greenhouse")):
-        conn.execute("INSERT INTO job_source (job_id, source, source_job_id, first_seen, last_seen)"
-                     " VALUES (?, ?, ?, ?, ?)", (job_id, source, f"s{job_id}", NOW, NOW))
+        conn.execute(
+            "INSERT INTO job_source (job_id, source, source_job_id, first_seen, last_seen)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (job_id, source, f"s{job_id}", NOW, NOW),
+        )
     conn.commit()
     result = bp.backfill(conn)
-    assert [(g.job_id, g.cities) for g in result.gains] == [(federal, ["Hamburg", "Frankfurt", "Munich"])]
+    assert [(g.job_id, g.cities) for g in result.gains] == [
+        (federal, ["Hamburg", "Frankfurt", "Munich"])
+    ]
     assert places(conn, federal) == {"Berlin", "Hamburg", "Frankfurt", "Munich"}
     assert places(conn, other) == {"Berlin"}
     assert bp.backfill(conn).gains == []

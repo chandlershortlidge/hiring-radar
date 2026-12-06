@@ -6,12 +6,16 @@ import pytest
 from app import db
 from app.repair import merge_jobs, merge_open_duplicates, repair_companies, tables_referencing_job
 
-JD = ("Senior AI Engineer. Requirements: 5+ years Python, LLM applications, RAG pipelines "
-      "and vector databases. Nice to have: Kubernetes, AWS. We build agents in Berlin and "
-      "ship to production every week with a small, senior team.")
+JD = (
+    "Senior AI Engineer. Requirements: 5+ years Python, LLM applications, RAG pipelines "
+    "and vector databases. Nice to have: Kubernetes, AWS. We build agents in Berlin and "
+    "ship to production every week with a small, senior team."
+)
 
-PAGE = ("<html><head><title>Senior AI Engineer | Jamino</title></head>"
-        f"<body><main><p>{JD}</p></main></body></html>")
+PAGE = (
+    "<html><head><title>Senior AI Engineer | Jamino</title></head>"
+    f"<body><main><p>{JD}</p></main></body></html>"
+)
 
 
 @pytest.fixture
@@ -24,18 +28,24 @@ def conn(tmp_path):
 def add_blank_job(conn, url, when, title="Senior AI Engineer | J…", text=JD, company=None):
     cur = conn.execute(
         "INSERT INTO job (company, title, title_key, city, description_text, first_seen, last_seen)"
-        " VALUES (?,?,?,?,?,?,?)", (company, title, "senior ai engineer j", "Berlin", text, when, when))
+        " VALUES (?,?,?,?,?,?,?)",
+        (company, title, "senior ai engineer j", "Berlin", text, when, when),
+    )
     job_id = cur.lastrowid
-    conn.execute("INSERT INTO job_source (job_id, source, url, first_seen, last_seen)"
-                 " VALUES (?,?,?,?,?)", (job_id, "url", url, when, when))
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, url, first_seen, last_seen) VALUES (?,?,?,?,?)",
+        (job_id, "url", url, when, when),
+    )
     conn.commit()
     return job_id
 
 
 def add_mention(conn, job_id, skill):
-    conn.execute("INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text,"
-                 " taxonomy_version, extractor_version) VALUES (?,?,?,?,3,'v1')",
-                 (job_id, skill, "required", skill))
+    conn.execute(
+        "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text,"
+        " taxonomy_version, extractor_version) VALUES (?,?,?,?,3,'v1')",
+        (job_id, skill, "required", skill),
+    )
     conn.commit()
 
 
@@ -45,27 +55,39 @@ def test_two_blank_copies_become_one_row_with_a_company(conn):
     add_mention(conn, a, "python")
     add_mention(conn, b, "python")
     add_mention(conn, b, "rag")
-    conn.execute("INSERT INTO extraction_log (job_id, extractor_version, taxonomy_version,"
-                 " model, raw_output, usage, input_sha256) VALUES (?,?,?,?,?,?,?)",
-                 (b, "v1", 3, "m", "{}", "{}", "x"))
+    conn.execute(
+        "INSERT INTO extraction_log (job_id, extractor_version, taxonomy_version,"
+        " model, raw_output, usage, input_sha256) VALUES (?,?,?,?,?,?,?)",
+        (b, "v1", 3, "m", "{}", "{}", "x"),
+    )
     conn.commit()
 
     lines = repair_companies(conn, fetch_page=lambda u: PAGE)
     conn.commit()
 
     jobs = conn.execute("SELECT * FROM job").fetchall()
-    assert len(jobs) == 1 and jobs[0]["id"] == a                     # the older row survives
+    assert len(jobs) == 1 and jobs[0]["id"] == a  # the older row survives
     assert jobs[0]["company"] == "Jamino"
-    assert jobs[0]["title"] == "Senior AI Engineer"                  # tail stripped, truncation gone
+    assert jobs[0]["title"] == "Senior AI Engineer"  # tail stripped, truncation gone
     assert jobs[0]["title_key"] == "senior ai engineer"
-    sources = conn.execute("SELECT url FROM job_source WHERE job_id=? ORDER BY first_seen", (a,)).fetchall()
-    assert [s["url"] for s in sources] == ["https://jamino.de/jobs/1?utm=x", "https://jamino.de/jobs/1?utm=y"]
-    mentions = {r["skill_id"] for r in conn.execute("SELECT skill_id FROM skill_mention WHERE job_id=?", (a,))}
-    assert mentions == {"python"}                 # the kept row's reading only, not the union
+    sources = conn.execute(
+        "SELECT url FROM job_source WHERE job_id=? ORDER BY first_seen", (a,)
+    ).fetchall()
+    assert [s["url"] for s in sources] == [
+        "https://jamino.de/jobs/1?utm=x",
+        "https://jamino.de/jobs/1?utm=y",
+    ]
+    mentions = {
+        r["skill_id"]
+        for r in conn.execute("SELECT skill_id FROM skill_mention WHERE job_id=?", (a,))
+    }
+    assert mentions == {"python"}  # the kept row's reading only, not the union
     assert conn.execute("SELECT count(*) FROM skill_mention").fetchone()[0] == 1
     assert conn.execute("SELECT job_id FROM extraction_log").fetchone()["job_id"] == a
 
-    assert lines[0].company == "Jamino" and lines[0].merged_into is None and lines[0].absorbed is None
+    assert (
+        lines[0].company == "Jamino" and lines[0].merged_into is None and lines[0].absorbed is None
+    )
     assert lines[1].company == "Jamino" and lines[1].merged_into == a
     assert "merged into #%d" % a in lines[1].line()
 
@@ -75,7 +97,7 @@ def test_dry_run_rolls_back_cleanly(conn):
     add_blank_job(conn, "https://jamino.de/jobs/1?utm=y", "2026-11-04T11:00:00Z")
     lines = repair_companies(conn, fetch_page=lambda u: PAGE)
     conn.rollback()
-    assert len(lines) == 2 and lines[1].merged_into is not None       # the dry run saw the merge
+    assert len(lines) == 2 and lines[1].merged_into is not None  # the dry run saw the merge
     jobs = conn.execute("SELECT company FROM job").fetchall()
     assert len(jobs) == 2 and all(j["company"] is None for j in jobs)  # and wrote nothing
 
@@ -83,9 +105,11 @@ def test_dry_run_rolls_back_cleanly(conn):
 def test_dead_link_falls_back_to_the_stored_title_then_hostname(conn):
     def dead(url):
         raise OSError("gone")
+
     # A usable stored title tail:
-    a = add_blank_job(conn, "https://jamino.de/jobs/1", "2026-11-04T10:00:00Z",
-                      title="ML Engineer | Jamino")
+    a = add_blank_job(
+        conn, "https://jamino.de/jobs/1", "2026-11-04T10:00:00Z", title="ML Engineer | Jamino"
+    )
     lines = repair_companies(conn, fetch_page=dead)
     conn.commit()
     row = conn.execute("SELECT company, title FROM job WHERE id=?", (a,)).fetchone()
@@ -98,15 +122,20 @@ def test_dead_link_falls_back_to_the_stored_title_then_hostname(conn):
     conn.commit()
     row = conn.execute("SELECT company, title FROM job WHERE id=?", (b,)).fetchone()
     assert row["company"] == "Newco"
-    assert row["title"] == "Senior AI Engineer | J…"                 # only a used tail trims the title
+    assert row["title"] == "Senior AI Engineer | J…"  # only a used tail trims the title
     assert lines[0].rule == "stored domain"
 
 
 def test_unresolved_rows_are_listed_and_left_alone(conn):
     def dead(url):
         raise OSError("gone")
-    a = add_blank_job(conn, "https://acto.jobs.personio.com/job/1", "2026-11-04T10:00:00Z",
-                      title="Senior AI Engineer")   # no tail, and the host is an ATS
+
+    a = add_blank_job(
+        conn,
+        "https://acto.jobs.personio.com/job/1",
+        "2026-11-04T10:00:00Z",
+        title="Senior AI Engineer",
+    )  # no tail, and the host is an ATS
     lines = repair_companies(conn, fetch_page=dead)
     conn.commit()
     assert lines[0].company is None and "unresolved" in lines[0].line()
@@ -116,10 +145,16 @@ def test_unresolved_rows_are_listed_and_left_alone(conn):
 def test_a_gone_job_board_posting_stays_blank_not_named_after_the_board(conn):
     """Job 95 (HIR-211): an employment-agency posting stored with no company whose page
     now answers 410. The board's name is not the employer, so the row is left blank."""
+
     def gone(url):
         raise OSError("HTTP Error 410: Gone")
-    a = add_blank_job(conn, "https://www.arbeitsagentur.de/jobsuche/jobdetail/10001-1003490922-S",
-                      "2026-11-04T10:00:00Z", title="Senior AI Engineer (w/m/d)")
+
+    a = add_blank_job(
+        conn,
+        "https://www.arbeitsagentur.de/jobsuche/jobdetail/10001-1003490922-S",
+        "2026-11-04T10:00:00Z",
+        title="Senior AI Engineer (w/m/d)",
+    )
     conn.execute("UPDATE job_source SET source='arbeitsagentur' WHERE job_id=?", (a,))
     lines = repair_companies(conn, fetch_page=gone)
     conn.commit()
@@ -134,25 +169,31 @@ def test_jobs_with_a_company_are_not_touched(conn):
 
 
 def test_a_repaired_title_moves_the_job_family_and_queues_a_re_read(conn):
-    a = add_blank_job(conn, "https://jamino.de/jobs/1", "2026-11-04T10:00:00Z",
-                      title="Data Scientist | Jamino")
+    a = add_blank_job(
+        conn, "https://jamino.de/jobs/1", "2026-11-04T10:00:00Z", title="Data Scientist | Jamino"
+    )
     conn.execute("UPDATE job SET family='data-scientist', extracted_version='v1' WHERE id=?", (a,))
     add_mention(conn, a, "python")
     # The page's title is an AI engineering role; the stored title said data science.
     repair_companies(conn, fetch_page=lambda u: PAGE)
     conn.commit()
-    row = conn.execute("SELECT title, family, extracted_version FROM job WHERE id=?", (a,)).fetchone()
+    row = conn.execute(
+        "SELECT title, family, extracted_version FROM job WHERE id=?", (a,)
+    ).fetchone()
     assert row["title"] == "Senior AI Engineer"
-    assert row["family"] == "ai-engineer"               # recomputed from the corrected title
-    assert row["extracted_version"] is None             # so the job is read again
+    assert row["family"] == "ai-engineer"  # recomputed from the corrected title
+    assert row["extracted_version"] is None  # so the job is read again
     # The old skills stay on the chart until that reading happens.
-    assert conn.execute("SELECT count(*) FROM skill_mention WHERE job_id=?", (a,)).fetchone()[0] == 1
+    assert (
+        conn.execute("SELECT count(*) FROM skill_mention WHERE job_id=?", (a,)).fetchone()[0] == 1
+    )
 
 
 def test_a_company_only_repair_leaves_the_family_and_the_stamp_alone(conn):
     # The hostname supplies the company, so the title is not touched.
-    a = add_blank_job(conn, "https://careers.newco.de/jobs/2", "2026-11-04T10:00:00Z",
-                      title="Senior AI Engineer")
+    a = add_blank_job(
+        conn, "https://careers.newco.de/jobs/2", "2026-11-04T10:00:00Z", title="Senior AI Engineer"
+    )
     conn.execute("UPDATE job SET family='research', extracted_version='v1' WHERE id=?", (a,))
     conn.commit()
 
@@ -161,17 +202,21 @@ def test_a_company_only_repair_leaves_the_family_and_the_stamp_alone(conn):
 
     repair_companies(conn, fetch_page=dead)
     conn.commit()
-    row = conn.execute("SELECT company, title, family, extracted_version FROM job WHERE id=?", (a,)).fetchone()
+    row = conn.execute(
+        "SELECT company, title, family, extracted_version FROM job WHERE id=?", (a,)
+    ).fetchone()
     assert row["company"] == "Newco" and row["title"] == "Senior AI Engineer"
     assert row["family"] == "research" and row["extracted_version"] == "v1"
 
 
 def test_merge_moves_a_table_nobody_listed_by_hand(conn):
     """A table added after merge_jobs was written must still be moved, not cascade away."""
-    conn.execute("CREATE TABLE job_note ("
-                 " id INTEGER PRIMARY KEY,"
-                 " job_id INTEGER NOT NULL REFERENCES job (id) ON DELETE CASCADE,"
-                 " note TEXT NOT NULL)")
+    conn.execute(
+        "CREATE TABLE job_note ("
+        " id INTEGER PRIMARY KEY,"
+        " job_id INTEGER NOT NULL REFERENCES job (id) ON DELETE CASCADE,"
+        " note TEXT NOT NULL)"
+    )
     a = add_blank_job(conn, "https://x/1", "2026-11-04T10:00:00Z", company="Acme")
     b = add_blank_job(conn, "https://x/2", "2026-11-05T10:00:00Z", company="Acme")
     conn.execute("INSERT INTO job_note (job_id, note) VALUES (?, 'keep me')", (b,))
@@ -213,25 +258,35 @@ def test_merge_keeps_one_reading_and_the_record_of_both(conn):
     add_mention(conn, a, "python")
     add_mention(conn, b, "rag")
     for job_id, version in ((a, "v1"), (b, "v2")):
-        conn.execute("INSERT INTO extraction_reject (job_id, reason, item, extractor_version)"
-                     " VALUES (?,?,?,?)", (job_id, "unknown skill", "{}", version))
-        conn.execute("INSERT INTO extraction_log (job_id, extractor_version, taxonomy_version,"
-                     " model, raw_output, usage, input_sha256) VALUES (?,?,?,?,?,?,?)",
-                     (job_id, version, 3, "m", "{}", "{}", f"sha-{version}"))
+        conn.execute(
+            "INSERT INTO extraction_reject (job_id, reason, item, extractor_version)"
+            " VALUES (?,?,?,?)",
+            (job_id, "unknown skill", "{}", version),
+        )
+        conn.execute(
+            "INSERT INTO extraction_log (job_id, extractor_version, taxonomy_version,"
+            " model, raw_output, usage, input_sha256) VALUES (?,?,?,?,?,?,?)",
+            (job_id, version, 3, "m", "{}", "{}", f"sha-{version}"),
+        )
     conn.commit()
 
     merge_jobs(conn, a, b)
     conn.commit()
 
     row = conn.execute("SELECT extracted_version FROM job WHERE id=?", (a,)).fetchone()
-    assert row["extracted_version"] == "v1"                           # the kept row's reading
+    assert row["extracted_version"] == "v1"  # the kept row's reading
     mentions = {r["skill_id"] for r in conn.execute("SELECT skill_id FROM skill_mention")}
-    assert mentions == {"python"}                                     # the duplicate's dropped
-    rejects = [r["extractor_version"] for r in conn.execute("SELECT extractor_version FROM extraction_reject")]
+    assert mentions == {"python"}  # the duplicate's dropped
+    rejects = [
+        r["extractor_version"]
+        for r in conn.execute("SELECT extractor_version FROM extraction_reject")
+    ]
     assert rejects == ["v1"]
-    logs = sorted(r["extractor_version"] for r in conn.execute(
-        "SELECT extractor_version FROM extraction_log WHERE job_id=?", (a,)))
-    assert logs == ["v1", "v2"]                   # both readings stay on the permanent record
+    logs = sorted(
+        r["extractor_version"]
+        for r in conn.execute("SELECT extractor_version FROM extraction_log WHERE job_id=?", (a,))
+    )
+    assert logs == ["v1", "v2"]  # both readings stay on the permanent record
 
 
 def test_merge_jobs_widens_the_seen_window(conn):
@@ -241,21 +296,26 @@ def test_merge_jobs_widens_the_seen_window(conn):
     merge_jobs(conn, a, b)
     conn.commit()
     row = conn.execute("SELECT first_seen, last_seen FROM job WHERE id=?", (a,)).fetchone()
-    assert row["first_seen"] == "2026-11-01T10:00:00Z" and row["last_seen"] == "2026-11-06T00:00:00Z"
+    assert (
+        row["first_seen"] == "2026-11-01T10:00:00Z" and row["last_seen"] == "2026-11-06T00:00:00Z"
+    )
     assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 1
 
 
 # --- merge-duplicates: fold open copies into the job they copy (HIR-538) -----------------
 
 NOW = "2026-12-01T12:00:00Z"
-LONG = " ".join(f"{JD} Team {i} owns the {w} service end to end." for i, w in
-                enumerate("search ranking billing onboarding payments alerts".split()))
+LONG = " ".join(
+    f"{JD} Team {i} owns the {w} service end to end."
+    for i, w in enumerate("search ranking billing onboarding payments alerts".split())
+)
 
 
 def add_job(conn, company, title, when, text=LONG, last_seen=None):
     """A job with a company, seen last at `last_seen` (default: when it was first seen)."""
-    job_id = add_blank_job(conn, f"https://x/{company}/{when}", when, title=title, text=text,
-                           company=company)
+    job_id = add_blank_job(
+        conn, f"https://x/{company}/{when}", when, title=title, text=text, company=company
+    )
     if last_seen is not None:
         conn.execute("UPDATE job SET last_seen=? WHERE id=?", (last_seen, job_id))
         conn.execute("UPDATE job_source SET last_seen=? WHERE job_id=?", (last_seen, job_id))
@@ -264,10 +324,24 @@ def add_job(conn, company, title, when, text=LONG, last_seen=None):
 
 
 def test_open_copies_under_other_names_fold_into_the_oldest(conn):
-    aws = add_job(conn, "Amazon Web Services", "Software Dev Engineer - Machine Learning", "2026-11-20T10:00:00Z")
-    sarl = add_job(conn, "AWS EMEA SARL", "Software Dev Engineer - Machine Learning", "2026-11-28T10:00:00Z")
-    board = add_job(conn, "The Briefed", "Software Dev Engineer - Machine Learning (Berlin)", "2026-11-29T10:00:00Z")
-    other = add_job(conn, "Acme", "Data Engineer", "2026-11-29T11:00:00Z", text="Airflow dbt Snowflake")
+    aws = add_job(
+        conn,
+        "Amazon Web Services",
+        "Software Dev Engineer - Machine Learning",
+        "2026-11-20T10:00:00Z",
+    )
+    sarl = add_job(
+        conn, "AWS EMEA SARL", "Software Dev Engineer - Machine Learning", "2026-11-28T10:00:00Z"
+    )
+    board = add_job(
+        conn,
+        "The Briefed",
+        "Software Dev Engineer - Machine Learning (Berlin)",
+        "2026-11-29T10:00:00Z",
+    )
+    other = add_job(
+        conn, "Acme", "Data Engineer", "2026-11-29T11:00:00Z", text="Airflow dbt Snowflake"
+    )
     add_mention(conn, sarl, "rag")
 
     lines = merge_open_duplicates(conn, NOW)
@@ -279,14 +353,22 @@ def test_open_copies_under_other_names_fold_into_the_oldest(conn):
     marks = {r["id"]: r["duplicate_of"] for r in conn.execute("SELECT id, duplicate_of FROM job")}
     assert marks == {aws: None, sarl: aws, board: aws, other: None}
     assert conn.execute("SELECT count(*) FROM job_source WHERE job_id=?", (aws,)).fetchone()[0] == 3
-    assert conn.execute("SELECT count(*) FROM job_source WHERE job_id IN (?,?)",
-                        (sarl, board)).fetchone()[0] == 0
-    assert conn.execute("SELECT count(*) FROM skill_mention").fetchone()[0] == 0   # kept row's reading only
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM job_source WHERE job_id IN (?,?)", (sarl, board)
+        ).fetchone()[0]
+        == 0
+    )
+    assert (
+        conn.execute("SELECT count(*) FROM skill_mention").fetchone()[0] == 0
+    )  # kept row's reading only
     assert f"merged into #{aws}" in lines[0].line()
 
 
 def test_a_closed_copy_is_left_alone(conn):
-    old = add_job(conn, "Acme", "AI Engineer", "2026-08-01T10:00:00Z", last_seen="2026-08-02T10:00:00Z")
+    old = add_job(
+        conn, "Acme", "AI Engineer", "2026-08-01T10:00:00Z", last_seen="2026-08-02T10:00:00Z"
+    )
     new = add_job(conn, "ACME GmbH", "AI Engineer", "2026-11-30T10:00:00Z")
     assert merge_open_duplicates(conn, NOW) == []
     assert {r["id"] for r in conn.execute("SELECT id FROM job")} == {old, new}
@@ -298,7 +380,9 @@ def test_merge_duplicates_dry_run_changes_nothing(conn):
     assert len(merge_open_duplicates(conn, NOW)) == 1
     conn.rollback()
     assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 2
-    assert conn.execute("SELECT count(*) FROM job WHERE duplicate_of IS NOT NULL").fetchone()[0] == 0
+    assert (
+        conn.execute("SELECT count(*) FROM job WHERE duplicate_of IS NOT NULL").fetchone()[0] == 0
+    )
     assert [r[0] for r in conn.execute("SELECT count(*) FROM job_source GROUP BY job_id")] == [1, 1]
 
 
@@ -312,23 +396,29 @@ def test_running_the_merge_twice_finds_nothing_the_second_time(conn):
 
 # --- a retired copy shows nowhere and is matched by nothing (HIR-591) --------------------
 
+
 def retire_a_copy(conn, copy_text=LONG):
     """Two open copies of one role under two names, folded: (kept, retired)."""
     kept = add_job(conn, "Alexander Thamm", "AI Engineer", "2026-11-20T10:00:00Z")
     copy = add_job(conn, "alexanderthamm", "AI Engineer", "2026-11-21T10:00:00Z", text=copy_text)
-    conn.execute("UPDATE job SET extracted_version='v1', family='ai-engineer' WHERE id IN (?,?)",
-                 (kept, copy))
+    conn.execute(
+        "UPDATE job SET extracted_version='v1', family='ai-engineer' WHERE id IN (?,?)",
+        (kept, copy),
+    )
     conn.commit()
     return kept, copy
 
 
 def test_a_retired_copy_is_in_no_count_no_list_and_not_public(conn):
     from app import queries as q
+
     kept, copy = retire_a_copy(conn)
     before = q.stats(conn, NOW, 0)
     windows = ("all", "30d", "open")
-    listed = {w: {j["id"] for j in q.list_jobs(conn, q.Filters(window=w), NOW, limit=50)["jobs"]}
-              for w in windows}
+    listed = {
+        w: {j["id"] for j in q.list_jobs(conn, q.Filters(window=w), NOW, limit=50)["jobs"]}
+        for w in windows
+    }
     assert all(copy in ids for ids in listed.values()) and q.is_public(conn, copy)
 
     merge_open_duplicates(conn, NOW)
@@ -344,6 +434,7 @@ def test_a_retired_copy_is_in_no_count_no_list_and_not_public(conn):
 
 def test_a_retired_copy_is_not_re_read_after_a_version_bump(conn):
     from app.pipeline import pending_jobs
+
     kept, copy = retire_a_copy(conn)
     assert {r["id"] for r in pending_jobs(conn, "v2", now=NOW)} == {kept, copy}
     merge_open_duplicates(conn, NOW)
@@ -354,6 +445,7 @@ def test_a_retired_copy_is_not_re_read_after_a_version_bump(conn):
 def test_a_new_posting_of_a_retired_copy_lands_on_the_kept_job(conn):
     from app.ingest import ingest_one
     from app.sources import Posting
+
     # The copy's text differs from the kept job's by one closing line, and the new posting is
     # word for word the copy: compared with both rows, the retired copy would be the closer
     # match, so only skipping retired rows sends it to the kept job.
@@ -361,7 +453,13 @@ def test_a_new_posting_of_a_retired_copy_lands_on_the_kept_job(conn):
     kept, copy = retire_a_copy(conn, copy_text)
     assert [(l.keep, l.drop) for l in merge_open_duplicates(conn, NOW)] == [(kept, copy)]
     conn.commit()
-    out = ingest_one(conn, Posting("paste", "", "", "alexanderthamm", "AI Engineer", None, copy_text),
-                     when=NOW, require_city=False)
+    out = ingest_one(
+        conn,
+        Posting("paste", "", "", "alexanderthamm", "AI Engineer", None, copy_text),
+        when=NOW,
+        require_city=False,
+    )
     assert out.job_id == kept
-    assert conn.execute("SELECT count(*) FROM job_source WHERE job_id=?", (copy,)).fetchone()[0] == 0
+    assert (
+        conn.execute("SELECT count(*) FROM job_source WHERE job_id=?", (copy,)).fetchone()[0] == 0
+    )

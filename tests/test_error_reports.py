@@ -39,17 +39,36 @@ def test_no_key_starts_nothing():
 def test_options_switch_off_every_visitor_detail():
     o = error_reports.options(DSN)
     dc = o["data_collection"]
-    assert dc["user_info"] is False and dc["http_bodies"] == [] and dc["stack_frame_variables"] is False
-    assert dc["cookies"]["mode"] == dc["url_query_params"]["mode"] == dc["http_headers"]["request"]["mode"] == "off"
+    assert (
+        dc["user_info"] is False
+        and dc["http_bodies"] == []
+        and dc["stack_frame_variables"] is False
+    )
+    assert (
+        dc["cookies"]["mode"]
+        == dc["url_query_params"]["mode"]
+        == dc["http_headers"]["request"]["mode"]
+        == "off"
+    )
     assert dc["mcp"] == {"inputs": False, "outputs": False}
     assert o["traces_sample_rate"] is None and o["auto_session_tracking"] is False
 
 
 def test_scrub_drops_what_an_integration_added():
-    e = error_reports.scrub({"user": {"ip_address": "1.2.3.4"}, "server_name": "vm",
-                             "request": {"url": "https://x/api/jobs?q=me", "query_string": "q=me",
-                                         "headers": {"X-Forwarded-For": "1.2.3.4"}, "cookies": {"a": "b"},
-                                         "data": "note", "env": {"REMOTE_ADDR": "1.2.3.4"}}})
+    e = error_reports.scrub(
+        {
+            "user": {"ip_address": "1.2.3.4"},
+            "server_name": "vm",
+            "request": {
+                "url": "https://x/api/jobs?q=me",
+                "query_string": "q=me",
+                "headers": {"X-Forwarded-For": "1.2.3.4"},
+                "cookies": {"a": "b"},
+                "data": "note",
+                "env": {"REMOTE_ADDR": "1.2.3.4"},
+            },
+        }
+    )
     assert e == {"request": {"url": "https://x/api/jobs"}}
 
 
@@ -65,8 +84,11 @@ def test_a_failing_request_is_reported_without_visitor_details(tmp_path, sentry)
         raise RuntimeError("deliberate test error")
 
     client = TestClient(app, raise_server_exceptions=False, cookies={"c": "v"})
-    r = client.post("/boom?q=my+search", content=b"my private note",
-                    headers={"X-Forwarded-For": "203.0.113.7", "User-Agent": "test"})
+    r = client.post(
+        "/boom?q=my+search",
+        content=b"my private note",
+        headers={"X-Forwarded-For": "203.0.113.7", "User-Agent": "test"},
+    )
     assert r.status_code == 500
     sentry_sdk.flush()
 

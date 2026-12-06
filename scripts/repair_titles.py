@@ -49,7 +49,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\napplied: {len(lines)} title(s) tidied")
     else:
         conn.rollback()
-        print(f"\ndry run: {len(lines)} title(s) would change, nothing written; re-run with --apply")
+        print(
+            f"\ndry run: {len(lines)} title(s) would change, nothing written; re-run with --apply"
+        )
     return 0
 
 

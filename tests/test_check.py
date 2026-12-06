@@ -6,23 +6,47 @@ from pathlib import Path
 import pytest
 
 from app import check, db, geo
-from app.check import (AtsRef, CheckResult, check_url, checked_coverage, containment, diagnose,
-                       job_coverage, reach_breakdown, reach_of,
-                       feed_had_it, log_check, parse_ats_url, posting_from_html, token_from_embed)
+from app.check import (
+    AtsRef,
+    CheckResult,
+    check_url,
+    checked_coverage,
+    containment,
+    diagnose,
+    job_coverage,
+    reach_breakdown,
+    reach_of,
+    feed_had_it,
+    log_check,
+    parse_ats_url,
+    posting_from_html,
+    token_from_embed,
+)
 from app.geo import city_of
 from app.ingest import ingest_one
 from app.sources import Posting
 
-JD = ("AI Engineer. Requirements: 3+ years Python, experience with LLM applications, RAG "
-      "pipelines and vector databases. Nice to have: Kubernetes, AWS. We build agents in Berlin "
-      "and ship to production every week with a small, senior team.")
+JD = (
+    "AI Engineer. Requirements: 3+ years Python, experience with LLM applications, RAG "
+    "pipelines and vector databases. Nice to have: Kubernetes, AWS. We build agents in Berlin "
+    "and ship to production every week with a small, senior team."
+)
 GH_URL = "https://boards.greenhouse.io/acme/jobs/4012345"
-FEEDS = [{"type": "arbeitnow", "enabled": True},
-         {"type": "greenhouse", "enabled": True, "token": "acme", "company": "Acme GmbH"}]
+FEEDS = [
+    {"type": "arbeitnow", "enabled": True},
+    {"type": "greenhouse", "enabled": True, "token": "acme", "company": "Acme GmbH"},
+]
 
 
-def posting(source="arbeitnow", sid="a1", company="Acme GmbH", title="AI Engineer (m/w/d)",
-            location="Berlin", text=JD, url="https://x/a1"):
+def posting(
+    source="arbeitnow",
+    sid="a1",
+    company="Acme GmbH",
+    title="AI Engineer (m/w/d)",
+    location="Berlin",
+    text=JD,
+    url="https://x/a1",
+):
     return Posting(source, sid, url, company, title, location, text)
 
 
@@ -35,9 +59,11 @@ def conn(tmp_path):
 
 def page(text=JD, title="AI Engineer - Acme", ld=None):
     ld_tag = f'<script type="application/ld+json">{json.dumps(ld)}</script>' if ld else ""
-    return (f"<html><head><title>{title}</title>{ld_tag}</head><body><nav>Home Jobs About</nav>"
-            f"<main><h1>{title}</h1><p>{text}</p></main><footer>© Acme 2026 · Imprint · Privacy</footer>"
-            f"</body></html>")
+    return (
+        f"<html><head><title>{title}</title>{ld_tag}</head><body><nav>Home Jobs About</nav>"
+        f"<main><h1>{title}</h1><p>{text}</p></main><footer>© Acme 2026 · Imprint · Privacy</footer>"
+        f"</body></html>"
+    )
 
 
 PAGES = Path(__file__).parent / "fixtures" / "pages"
@@ -59,41 +85,63 @@ def embed_script(token, host="boards.greenhouse.io"):
 
 # --- URL parsing ------------------------------------------------------------------------
 
-@pytest.mark.parametrize("url,expected", [
-    (GH_URL, AtsRef("greenhouse", "acme", "4012345")),
-    ("https://job-boards.eu.greenhouse.io/acme/jobs/4012345?gh_src=x", AtsRef("greenhouse", "acme", "4012345")),
-    ("https://acme.com/careers?gh_jid=4012345", AtsRef("greenhouse", None, "4012345")),
-    ("https://jobs.lever.co/acme/0a1b2c3d-1111-2222-3333-444455556666/apply",
-     AtsRef("lever", "acme", "0a1b2c3d-1111-2222-3333-444455556666")),
-    ("https://jobs.ashbyhq.com/acme/0a1b2c3d-1111-2222-3333-444455556666",
-     AtsRef("ashby", "acme", "0a1b2c3d-1111-2222-3333-444455556666")),
-    ("https://acme.com/careers/ai-engineer", None),
-    ("https://www.linkedin.com/jobs/view/4012345", None),
-    ("https://join.com/companies/xheroncom/16814436-ai-harness-engineer-m-f-x?widgetv2=true",
-     AtsRef("join", "xheroncom", "16814436")),
-    ("https://join.com/companies/dexter-health", None),
-    ("https://boards.greenhouse.io/acme", None),
-])
+
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        (GH_URL, AtsRef("greenhouse", "acme", "4012345")),
+        (
+            "https://job-boards.eu.greenhouse.io/acme/jobs/4012345?gh_src=x",
+            AtsRef("greenhouse", "acme", "4012345"),
+        ),
+        ("https://acme.com/careers?gh_jid=4012345", AtsRef("greenhouse", None, "4012345")),
+        (
+            "https://jobs.lever.co/acme/0a1b2c3d-1111-2222-3333-444455556666/apply",
+            AtsRef("lever", "acme", "0a1b2c3d-1111-2222-3333-444455556666"),
+        ),
+        (
+            "https://jobs.ashbyhq.com/acme/0a1b2c3d-1111-2222-3333-444455556666",
+            AtsRef("ashby", "acme", "0a1b2c3d-1111-2222-3333-444455556666"),
+        ),
+        ("https://acme.com/careers/ai-engineer", None),
+        ("https://www.linkedin.com/jobs/view/4012345", None),
+        (
+            "https://join.com/companies/xheroncom/16814436-ai-harness-engineer-m-f-x?widgetv2=true",
+            AtsRef("join", "xheroncom", "16814436"),
+        ),
+        ("https://join.com/companies/dexter-health", None),
+        ("https://boards.greenhouse.io/acme", None),
+    ],
+)
 def test_parse_ats_url(url, expected):
     assert parse_ats_url(url) == expected
 
 
 # --- embed-script board token resolution (HIR-31) -----------------------------------------
 
+
 def test_token_from_embed_reads_the_for_parameter():
     markup = page().replace("</body>", embed_script("acme") + "</body>")
     assert token_from_embed(markup) == "acme"
 
 
-@pytest.mark.parametrize("host", ["boards.greenhouse.io", "boards.eu.greenhouse.io", "job-boards.greenhouse.io"])
+@pytest.mark.parametrize(
+    "host", ["boards.greenhouse.io", "boards.eu.greenhouse.io", "job-boards.greenhouse.io"]
+)
 def test_token_from_embed_any_greenhouse_embed_host(host):
     markup = page().replace("</body>", embed_script("acme", host) + "</body>")
     assert token_from_embed(markup) == "acme"
 
 
 def test_token_from_embed_tolerates_other_query_params_either_side_of_for():
-    before = page().replace("</body>", '<script src="https://boards.greenhouse.io/embed/job_board/js?gh_src=x&for=acme"></script></body>')
-    after = page().replace("</body>", '<script src="https://boards.greenhouse.io/embed/job_board/js?for=acme&gh_src=x"></script></body>')
+    before = page().replace(
+        "</body>",
+        '<script src="https://boards.greenhouse.io/embed/job_board/js?gh_src=x&for=acme"></script></body>',
+    )
+    after = page().replace(
+        "</body>",
+        '<script src="https://boards.greenhouse.io/embed/job_board/js?for=acme&gh_src=x"></script></body>',
+    )
     assert token_from_embed(before) == token_from_embed(after) == "acme"
 
 
@@ -103,42 +151,86 @@ def test_token_from_embed_none_without_the_script():
 
 # --- page → posting ----------------------------------------------------------------------
 
+
 def test_json_ld_job_posting_wins_over_page_text():
-    ld = {"@context": "https://schema.org", "@type": "JobPosting", "title": "AI Engineer",
-          "hiringOrganization": {"@type": "Organization", "name": "Acme GmbH"},
-          "jobLocation": {"@type": "Place", "address": {"addressLocality": "Berlin", "addressCountry": "DE"}},
-          "description": "<p>" + JD + "</p>", "datePosted": "2026-10-01"}
+    ld = {
+        "@context": "https://schema.org",
+        "@type": "JobPosting",
+        "title": "AI Engineer",
+        "hiringOrganization": {"@type": "Organization", "name": "Acme GmbH"},
+        "jobLocation": {
+            "@type": "Place",
+            "address": {"addressLocality": "Berlin", "addressCountry": "DE"},
+        },
+        "description": "<p>" + JD + "</p>",
+        "datePosted": "2026-10-01",
+    }
     p, how = posting_from_html("https://acme.com/j/1", page(ld=ld))
     assert how == "json-ld"
-    assert (p.source, p.company, p.title, p.location_raw, p.posted_at) == ("url", "Acme GmbH", "AI Engineer", "Berlin, DE", "2026-10-01")
-    assert p.description_text == JD          # not the nav/footer
+    assert (p.source, p.company, p.title, p.location_raw, p.posted_at) == (
+        "url",
+        "Acme GmbH",
+        "AI Engineer",
+        "Berlin, DE",
+        "2026-10-01",
+    )
+    assert p.description_text == JD  # not the nav/footer
     assert "Imprint" not in p.description_text
+
 
 def test_json_ld_description_with_escaped_tags_becomes_text():
     """Career pages often escape the markup inside JSON-LD (`&lt;p&gt;`). That has no `<`
     in it, and it was stored with its tags showing (HIR-420)."""
-    ld = {"@context": "https://schema.org", "@type": "JobPosting", "title": "AI Engineer",
-          "hiringOrganization": {"@type": "Organization", "name": "Acme GmbH"},
-          "description": "&lt;div&gt;&lt;p&gt;&lt;span style=&quot;font-size: 12pt&quot;&gt;" + JD
-                         + "&lt;/span&gt;&lt;/p&gt;&lt;ul&gt;&lt;li&gt;R&amp;amp;D&amp;nbsp;team&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;"}
+    ld = {
+        "@context": "https://schema.org",
+        "@type": "JobPosting",
+        "title": "AI Engineer",
+        "hiringOrganization": {"@type": "Organization", "name": "Acme GmbH"},
+        "description": "&lt;div&gt;&lt;p&gt;&lt;span style=&quot;font-size: 12pt&quot;&gt;"
+        + JD
+        + "&lt;/span&gt;&lt;/p&gt;&lt;ul&gt;&lt;li&gt;R&amp;amp;D&amp;nbsp;team&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;",
+    }
     p, how = posting_from_html("https://acme.com/j/1", page(ld=ld))
     assert how == "json-ld" and p.description_text == JD + "\n\n- R&D\xa0team"
 
 
 def test_company_name_missing_from_page():
-    ld = {"@context": "https://schema.org", "@type": "JobPosting", "title": "AI Engineer",
-          "hiringOrganization": {"@type": "Organization", "name": " "},
-          "description": "<p>" + JD + "</p>"}
+    ld = {
+        "@context": "https://schema.org",
+        "@type": "JobPosting",
+        "title": "AI Engineer",
+        "hiringOrganization": {"@type": "Organization", "name": " "},
+        "description": "<p>" + JD + "</p>",
+    }
     p, how = posting_from_html("https://acme.com/j/1", page(ld=ld))
     assert p.company is None
 
 
 def test_json_ld_multi_office_keeps_every_location():
     # Phenom (careers.bcg.com) lists offices in jobLocation order; Berlin is not first.
-    ld = {"@type": "JobPosting", "title": "AI Associate", "description": JD, "jobLocation": [
-        {"@type": "Place", "address": {"addressLocality": "Cologne", "addressRegion": "", "addressCountry": "Germany"}},
-        {"@type": "Place", "address": {"addressLocality": " Berlin", "addressRegion": "", "addressCountry": "Germany"}},
-    ]}
+    ld = {
+        "@type": "JobPosting",
+        "title": "AI Associate",
+        "description": JD,
+        "jobLocation": [
+            {
+                "@type": "Place",
+                "address": {
+                    "addressLocality": "Cologne",
+                    "addressRegion": "",
+                    "addressCountry": "Germany",
+                },
+            },
+            {
+                "@type": "Place",
+                "address": {
+                    "addressLocality": " Berlin",
+                    "addressRegion": "",
+                    "addressCountry": "Germany",
+                },
+            },
+        ],
+    }
     p, _ = posting_from_html("u", page(ld=ld))
     assert p.location_raw == "Cologne, Germany; Berlin, Germany"
     assert city_of(p.location_raw) == "Berlin"
@@ -146,9 +238,15 @@ def test_json_ld_multi_office_keeps_every_location():
 
 def test_json_ld_address_given_as_a_list_is_read():
     # get-in-it.de writes a Place's address as a list, even when there is only one.
-    place = {"@type": "Place", "address": [
-        {"@type": "PostalAddress", "addressLocality": "Berlin", "addressCountry": "DE"},
-        {"@type": "PostalAddress", "addressLocality": "Hamburg", "addressCountry": "DE"}, "", None]}
+    place = {
+        "@type": "Place",
+        "address": [
+            {"@type": "PostalAddress", "addressLocality": "Berlin", "addressCountry": "DE"},
+            {"@type": "PostalAddress", "addressLocality": "Hamburg", "addressCountry": "DE"},
+            "",
+            None,
+        ],
+    }
     ld = {"@type": "JobPosting", "title": "Data Scientist", "description": JD, "jobLocation": place}
     p, _ = posting_from_html("u", page(ld=ld))
     assert p.location_raw == "Berlin, DE; Hamburg, DE"
@@ -167,7 +265,12 @@ def test_get_in_it_page_gives_a_berlin_location():
 
 
 def test_json_ld_in_graph_and_flag_overrides():
-    ld = {"@graph": [{"@type": "WebSite"}, {"@type": ["JobPosting"], "title": "Engineer", "description": JD}]}
+    ld = {
+        "@graph": [
+            {"@type": "WebSite"},
+            {"@type": ["JobPosting"], "title": "Engineer", "description": JD},
+        ]
+    }
     p, how = posting_from_html("u", page(ld=ld), company="Override Co", title="ML Engineer")
     assert how == "json-ld" and p.company == "Override Co" and p.title == "ML Engineer"
 
@@ -176,29 +279,36 @@ def test_plain_page_falls_back_to_title_tag_and_page_text():
     p, how = posting_from_html("u", page(), company="Acme GmbH")
     assert how == "page-text"
     assert p.title == "AI Engineer - Acme" and p.company == "Acme GmbH" and p.location_raw is None
-    assert "Imprint" in p.description_text    # whole page; that is why matching uses containment
+    assert "Imprint" in p.description_text  # whole page; that is why matching uses containment
 
 
 def test_script_rendered_page_falls_back_to_meta_description():
     # jobs.gem.com: empty body until JavaScript runs; the JD sits in the meta description.
-    markup = ('<html><head><title>Machine Learning Engineer</title>'
-              f'<meta name="description" content="{JD}"><meta property="og:description" content="short">'
-              '</head><body><div id="root"></div><script>app()</script></body></html>')
+    markup = (
+        "<html><head><title>Machine Learning Engineer</title>"
+        f'<meta name="description" content="{JD}"><meta property="og:description" content="short">'
+        '</head><body><div id="root"></div><script>app()</script></body></html>'
+    )
     p, how = posting_from_html("u", markup)
     assert how == "meta-description" and p.description_text == JD
 
 
 def test_page_text_wins_over_a_shorter_meta_description():
-    p, how = posting_from_html("u", page().replace("<head>", '<head><meta name="description" content="Jobs at Acme">'))
+    p, how = posting_from_html(
+        "u", page().replace("<head>", '<head><meta name="description" content="Jobs at Acme">')
+    )
     assert how == "page-text"
 
 
 # --- location and title read off a page with no structured data (HIR-268) -------------------
 
+
 def test_bayer_page_gives_a_berlin_location_and_a_clean_title():
     """The saved page of the posting that was read with no location and a title ending in
     "Stellendetails". The page has no JSON-LD; its posting text has a "Location:" line."""
-    url = "https://jobs.bayer.com/job/Berlin-Agentic-AI-Internship-%28All-Genders%29-Berl/1447659333/"
+    url = (
+        "https://jobs.bayer.com/job/Berlin-Agentic-AI-Internship-%28All-Genders%29-Berl/1447659333/"
+    )
     notes = []
     p, how = posting_from_html(url, saved_page("bayer.html"), notes=notes)
     assert how == "page-text"
@@ -208,24 +318,33 @@ def test_bayer_page_gives_a_berlin_location_and_a_clean_title():
     assert "location read from the page's location line: 'Deutschland : Berlin : Berlin'" in notes
 
 
-@pytest.mark.parametrize("line,expected", [
-    ("Location: Berlin", "Berlin"),
-    ("Standort:   Berlin,  Deutschland", "Berlin, Deutschland"),
-    ("  einsatzort : München", "München"),
-    # zero-width and non-breaking spaces around the value, as on jobs.bayer.com
-    (f"Location:{chr(0x200B)} {chr(0xA0)} Deutschland : Berlin : Berlin{chr(0x200B)}",
-     "Deutschland : Berlin : Berlin"),
-])
+@pytest.mark.parametrize(
+    "line,expected",
+    [
+        ("Location: Berlin", "Berlin"),
+        ("Standort:   Berlin,  Deutschland", "Berlin, Deutschland"),
+        ("  einsatzort : München", "München"),
+        # zero-width and non-breaking spaces around the value, as on jobs.bayer.com
+        (
+            f"Location:{chr(0x200B)} {chr(0xA0)} Deutschland : Berlin : Berlin{chr(0x200B)}",
+            "Deutschland : Berlin : Berlin",
+        ),
+    ],
+)
 def test_location_line_is_read_from_page_text(line, expected):
     assert check.location_from_text(f"AI Engineer\n{line}\nRequirements\n- Python") == expected
 
 
-@pytest.mark.parametrize("text", [
-    "We build agents in Berlin.",                         # a place, but not on a labelled line
-    "Our location: Berlin",                               # the label must start the line
-    "Location:\nBerlin",                                  # nothing on the line itself
-    "Location: " + "we are a remote-first company with offices in many places " * 2,   # a sentence
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We build agents in Berlin.",  # a place, but not on a labelled line
+        "Our location: Berlin",  # the label must start the line
+        "Location:\nBerlin",  # nothing on the line itself
+        "Location: "
+        + "we are a remote-first company with offices in many places " * 2,  # a sentence
+    ],
+)
 def test_text_without_a_short_location_line_gives_no_location(text):
     assert check.location_from_text(text) is None
 
@@ -239,40 +358,60 @@ def test_location_flag_and_json_ld_are_not_overridden_by_a_location_line():
     markup = page().replace("<main>", "<main><p>Location: Munich</p>")
     assert posting_from_html("u", markup)[0].location_raw == "Munich"
     assert posting_from_html("u", markup, location="Berlin")[0].location_raw == "Berlin"
-    ld = {"@type": "JobPosting", "title": "AI Engineer", "description": JD,
-          "jobLocation": {"@type": "Place", "address": {"addressLocality": "Berlin"}}}
-    assert posting_from_html("u", page(ld=ld).replace("<main>", "<main><p>Location: Munich</p>")
-                             )[0].location_raw == "Berlin"
+    ld = {
+        "@type": "JobPosting",
+        "title": "AI Engineer",
+        "description": JD,
+        "jobLocation": {"@type": "Place", "address": {"addressLocality": "Berlin"}},
+    }
+    assert (
+        posting_from_html("u", page(ld=ld).replace("<main>", "<main><p>Location: Munich</p>"))[
+            0
+        ].location_raw
+        == "Berlin"
+    )
 
 
-@pytest.mark.parametrize("title,expected", [
-    ("AI Engineer Stellendetails | NewCo", "AI Engineer"),
-    ("AI Engineer Job Details | NewCo", "AI Engineer"),
-    ("AI Engineer Stellendetails", "AI Engineer"),
-    ("Job Details Analyst | NewCo", "Job Details Analyst"),       # only a suffix is page furniture
-])
+@pytest.mark.parametrize(
+    "title,expected",
+    [
+        ("AI Engineer Stellendetails | NewCo", "AI Engineer"),
+        ("AI Engineer Job Details | NewCo", "AI Engineer"),
+        ("AI Engineer Stellendetails", "AI Engineer"),
+        ("Job Details Analyst | NewCo", "Job Details Analyst"),  # only a suffix is page furniture
+    ],
+)
 def test_job_details_suffix_is_not_part_of_the_title(title, expected):
-    assert posting_from_html("u", page(title=title), company="NewCo" if "|" not in title else None
-                             )[0].title == expected
+    assert (
+        posting_from_html("u", page(title=title), company="NewCo" if "|" not in title else None)[
+            0
+        ].title
+        == expected
+    )
 
 
 def test_job_details_suffix_goes_even_when_the_tail_stays_in_the_title():
     # --company given, so the title's tail is not used and stays; the suffix still goes.
-    p, _ = posting_from_html("u", page(title="AI Engineer Stellendetails | NewCo"), company="Told Co")
+    p, _ = posting_from_html(
+        "u", page(title="AI Engineer Stellendetails | NewCo"), company="Told Co"
+    )
     assert p.title == "AI Engineer | NewCo"
 
 
 # --- company read off the page (HIR-198) ---------------------------------------------------
+
 
 def tagged(tag, title="AI Engineer"):
     return page(title=title).replace("<head>", f"<head>{tag}")
 
 
 def test_company_from_og_site_name_wins_over_the_title_tail():
-    markup = tagged('<meta property="og:site_name" content="NewCo GmbH">', title="AI Engineer | Other Co")
+    markup = tagged(
+        '<meta property="og:site_name" content="NewCo GmbH">', title="AI Engineer | Other Co"
+    )
     p, _ = posting_from_html("https://careers.newco.de/j/1", markup)
     assert p.company == "NewCo GmbH"
-    assert p.title == "AI Engineer | Other Co"   # the title is only trimmed when its tail is used
+    assert p.title == "AI Engineer | Other Co"  # the title is only trimmed when its tail is used
 
 
 def test_application_name_meta_counts_as_the_site_name():
@@ -281,7 +420,9 @@ def test_application_name_meta_counts_as_the_site_name():
 
 
 def test_generic_site_name_is_skipped_for_the_next_rule():
-    markup = tagged('<meta property="og:site_name" content="Personio">', title="AI Engineer | NewCo")
+    markup = tagged(
+        '<meta property="og:site_name" content="Personio">', title="AI Engineer | NewCo"
+    )
     p, _ = posting_from_html("u", markup)
     assert p.company == "NewCo"
 
@@ -304,29 +445,38 @@ def test_every_polled_source_has_an_address_in_the_hostname_test():
     """A source added to the registry without an address here fails, so the list of names
     that are not employers cannot fall behind the sources again."""
     from app.sources import registry
+
     assert set(POLLED_SOURCE_ADDRESSES) == set(registry.of_kind("board", "feed", "search"))
 
 
 @pytest.mark.parametrize("source", sorted(POLLED_SOURCE_ADDRESSES))
 def test_a_polled_sources_own_address_never_names_the_company(source):
-    assert check.company_from_page(POLLED_SOURCE_ADDRESSES[source], check._PageParser()) == (None, None)
+    assert check.company_from_page(POLLED_SOURCE_ADDRESSES[source], check._PageParser()) == (
+        None,
+        None,
+    )
 
 
-@pytest.mark.parametrize("url", [
-    "https://www.arbeitnow.ch/jobs/companies/acme/ai-engineer-zurich-1",   # Arbeitnow's Swiss host
-    "https://api.openwebninja.com/jsearch/job-details?job_id=abc",         # JSearch's other provider
-    "https://de.trabajo.org/job-1234-ai-engineer",                         # job sites JSearch links to
-    "https://www.learn4good.com/jobs/berlin/germany/software_development/1/e/",
-    "https://www.jobleads.com/de/job/ai-engineer--berlin--abc",
-    "https://de.jooble.org/desc/123",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.arbeitnow.ch/jobs/companies/acme/ai-engineer-zurich-1",  # Arbeitnow's Swiss host
+        "https://api.openwebninja.com/jsearch/job-details?job_id=abc",  # JSearch's other provider
+        "https://de.trabajo.org/job-1234-ai-engineer",  # job sites JSearch links to
+        "https://www.learn4good.com/jobs/berlin/germany/software_development/1/e/",
+        "https://www.jobleads.com/de/job/ai-engineer--berlin--abc",
+        "https://de.jooble.org/desc/123",
+    ],
+)
 def test_job_sites_jsearch_links_to_never_name_the_company(url):
     assert check.company_from_page(url, check._PageParser()) == (None, None)
 
 
 def test_a_board_page_declaring_its_own_name_is_not_the_company():
-    markup = tagged('<meta property="og:site_name" content="Bundesagentur für Arbeit">',
-                    title="Senior AI Engineer (w/m/d)")
+    markup = tagged(
+        '<meta property="og:site_name" content="Bundesagentur für Arbeit">',
+        title="Senior AI Engineer (w/m/d)",
+    )
     parser = check._PageParser()
     parser.feed(markup)
     parser.close()
@@ -334,8 +484,10 @@ def test_a_board_page_declaring_its_own_name_is_not_the_company():
     assert check.company_from_page(url, parser) == (None, None)
 
 
-@pytest.mark.parametrize("title", ["AI Engineer | NewCo", "AI Engineer – NewCo",
-                                   "AI Engineer - NewCo", "AI Engineer at NewCo"])
+@pytest.mark.parametrize(
+    "title",
+    ["AI Engineer | NewCo", "AI Engineer – NewCo", "AI Engineer - NewCo", "AI Engineer at NewCo"],
+)
 def test_company_from_title_tail_each_separator_and_the_title_is_trimmed(title):
     p, _ = posting_from_html("u", page(title=title))
     assert p.company == "NewCo" and p.title == "AI Engineer"
@@ -350,9 +502,11 @@ def test_title_tail_takes_the_last_separator():
 def test_generic_or_truncated_title_tails_are_not_companies(tail):
     # No site name and the personio host is skipped by the domain rule, so a rejected tail
     # leaves the company unset.
-    p, _ = posting_from_html("https://acto.jobs.personio.com/job/1", page(title=f"AI Engineer | {tail}"))
+    p, _ = posting_from_html(
+        "https://acto.jobs.personio.com/job/1", page(title=f"AI Engineer | {tail}")
+    )
     assert p.company is None
-    assert p.title == f"AI Engineer | {tail}"    # a tail not used as the company stays in the title
+    assert p.title == f"AI Engineer | {tail}"  # a tail not used as the company stays in the title
 
 
 def test_company_from_the_hostname_as_a_last_resort():
@@ -371,8 +525,11 @@ def test_ats_hostname_is_never_the_company():
 
 
 def test_caller_company_still_wins_over_every_fallback():
-    p, _ = posting_from_html("https://careers.newco.de/j/1",
-                             tagged('<meta property="og:site_name" content="NewCo">'), company="Told Co")
+    p, _ = posting_from_html(
+        "https://careers.newco.de/j/1",
+        tagged('<meta property="og:site_name" content="NewCo">'),
+        company="Told Co",
+    )
     assert p.company == "Told Co"
 
 
@@ -385,35 +542,49 @@ def test_the_note_names_the_rule_that_supplied_the_company():
 def personio_page(office="Berlin (Remote)", company="Acto", offices=True, ld=None):
     """A Personio tenant page as served: the posting JSON sits inside a JavaScript string,
     so every quote of the payload arrives backslash-escaped."""
-    office_addresses = (r'\"office_addresses\":[{\"name\":\"%s\",\"city\":\"Remote\",'
-                        r'\"state\":\"Berlin\",\"country\":\"DE\"}],' % office) if offices else ""
-    payload = (r'\"id\":2735717,%s\"main_office\":\"%s\",\"schedule\":\"Full-time\",'
-               r'\"careerSiteSettings\":{\"company_name\":\"%s\",\"logo_url\":null}'
-               % (office_addresses, office, company))
+    office_addresses = (
+        (
+            r"\"office_addresses\":[{\"name\":\"%s\",\"city\":\"Remote\","
+            r"\"state\":\"Berlin\",\"country\":\"DE\"}]," % office
+        )
+        if offices
+        else ""
+    )
+    payload = (
+        r"\"id\":2735717,%s\"main_office\":\"%s\",\"schedule\":\"Full-time\","
+        r"\"careerSiteSettings\":{\"company_name\":\"%s\",\"logo_url\":null}"
+        % (office_addresses, office, company)
+    )
     body = f'<script>self.__next_f.push([1,"{payload}"])</script>'
     return page(ld=ld).replace("</body>", f"{body}</body>")
 
 
 def test_personio_without_json_ld_reads_company_and_city_from_the_payload():
     # acto.jobs.personio.com/job/2735717?language=de serves no JSON-LD; the page still shows Berlin.
-    p, how = posting_from_html("https://acto.jobs.personio.com/job/2735717?language=de", personio_page())
-    assert how == "page-text"                      # the description is still the page text
+    p, how = posting_from_html(
+        "https://acto.jobs.personio.com/job/2735717?language=de", personio_page()
+    )
+    assert how == "page-text"  # the description is still the page text
     assert p.company == "Acto" and p.location_raw == "Berlin (Remote)"
-    assert city_of(p.location_raw) == "Berlin"     # so the posting is no longer dropped
+    assert city_of(p.location_raw) == "Berlin"  # so the posting is no longer dropped
 
 
 def test_personio_de_host_is_read_the_same_way():
-    p, _ = posting_from_html("https://adsquare.jobs.personio.de/job/2865259", personio_page(office="Berlin"))
+    p, _ = posting_from_html(
+        "https://adsquare.jobs.personio.de/job/2865259", personio_page(office="Berlin")
+    )
     assert p.location_raw == "Berlin"
 
 
 def test_personio_blank_company_name_falls_back_to_the_title_tail():
     # vanilla-steel-gmbh ships an empty company_name; HIR-198's fallbacks now read the
     # page title's tail instead of leaving the company unset (the host itself is skipped).
-    p, _ = posting_from_html("https://vanilla-steel-gmbh.jobs.personio.com/job/2845809",
-                             personio_page(office="Berlin", company=""))
-    assert p.company == "Acme" and p.location_raw == "Berlin"   # page() titles "AI Engineer - Acme"
-    assert p.title == "AI Engineer"                             # the tail used as company leaves the title
+    p, _ = posting_from_html(
+        "https://vanilla-steel-gmbh.jobs.personio.com/job/2845809",
+        personio_page(office="Berlin", company=""),
+    )
+    assert p.company == "Acme" and p.location_raw == "Berlin"  # page() titles "AI Engineer - Acme"
+    assert p.title == "AI Engineer"  # the tail used as company leaves the title
 
 
 def test_personio_blank_company_and_tailless_title_still_needs_company():
@@ -425,16 +596,18 @@ def test_personio_blank_company_and_tailless_title_still_needs_company():
 
 
 def test_personio_falls_back_to_the_first_office_address():
-    markup = personio_page().replace(r'\"main_office\":\"Berlin (Remote)\",', "")
+    markup = personio_page().replace(r"\"main_office\":\"Berlin (Remote)\",", "")
     p, _ = posting_from_html("https://acto.jobs.personio.com/job/1", markup)
-    assert p.location_raw == "Berlin (Remote)"     # the office's name, not its city ("Remote")
+    assert p.location_raw == "Berlin (Remote)"  # the office's name, not its city ("Remote")
 
 
 def test_personio_additional_offices_follow_the_main_office():
     """HIR-289: cloover.jobs.personio.com/job/2841191 has main office Wien and additional
     office Berlin. Reading the main office alone dropped it as no tracked city."""
     markup = personio_page(office="Wien", company="Cloover").replace(
-        r'\"main_office\":\"Wien\",', r'\"main_office\":\"Wien\",\"additional_offices\":[\"Berlin\"],')
+        r"\"main_office\":\"Wien\",",
+        r"\"main_office\":\"Wien\",\"additional_offices\":[\"Berlin\"],",
+    )
     p, _ = posting_from_html("https://cloover.jobs.personio.com/job/2841191", markup)
     assert p.location_raw == "Wien; Berlin"
     assert city_of(p.location_raw) == "Berlin"
@@ -443,23 +616,35 @@ def test_personio_additional_offices_follow_the_main_office():
 def test_personio_additional_offices_skip_blanks_and_repeats():
     # super-ai.jobs.personio.de/job/1592103: main Berlin, additional "Remote (Europe)".
     markup = personio_page(office="Berlin").replace(
-        r'\"main_office\":\"Berlin\",',
-        r'\"main_office\":\"Berlin\",\"additional_offices\":[\"Berlin\",\"\",\"Remote (Europe)\"],')
+        r"\"main_office\":\"Berlin\",",
+        r"\"main_office\":\"Berlin\",\"additional_offices\":[\"Berlin\",\"\",\"Remote (Europe)\"],",
+    )
     p, _ = posting_from_html("https://super-ai.jobs.personio.de/job/1592103", markup)
     assert p.location_raw == "Berlin; Remote (Europe)"
 
 
 def test_personio_flags_still_override_the_payload():
-    p, _ = posting_from_html("https://acto.jobs.personio.com/job/1", personio_page(),
-                             company="Override Co", location="Munich")
+    p, _ = posting_from_html(
+        "https://acto.jobs.personio.com/job/1",
+        personio_page(),
+        company="Override Co",
+        location="Munich",
+    )
     assert p.company == "Override Co" and p.location_raw == "Munich"
 
 
 def test_personio_json_ld_tenant_is_unchanged():
     # juni.jobs.personio.com does serve JSON-LD; that path still wins and the payload is not read.
-    ld = {"@type": "JobPosting", "title": "AI Engineer", "description": JD,
-          "hiringOrganization": {"name": "Juni"},
-          "jobLocation": {"@type": "Place", "address": {"addressLocality": "Berlin", "addressCountry": "DE"}}}
+    ld = {
+        "@type": "JobPosting",
+        "title": "AI Engineer",
+        "description": JD,
+        "hiringOrganization": {"name": "Juni"},
+        "jobLocation": {
+            "@type": "Place",
+            "address": {"addressLocality": "Berlin", "addressCountry": "DE"},
+        },
+    }
     p, how = posting_from_html("https://juni.jobs.personio.com/job/2872093", personio_page(ld=ld))
     assert how == "json-ld" and p.company == "Juni" and p.location_raw == "Berlin, DE"
 
@@ -468,25 +653,42 @@ def super_ai_page():
     """super-ai.jobs.personio.de/job/1592103 as served on 2026-11-13: JSON-LD with one place
     per office, the office without a street address ("Remote (Europe)") left empty, and
     the payload naming both offices."""
-    ld = {"@type": "JobPosting", "title": "AI Engineer", "description": JD,
-          "hiringOrganization": {"name": "super.AI"},
-          "jobLocation": [
-              {"@type": "Place", "address": {"@type": "PostalAddress", "streetAddress": "Friedrichstr. 114A",
-                                             "addressLocality": "Berlin", "addressRegion": "Berlin",
-                                             "postalCode": "10117", "addressCountry": "DE"}},
-              {"@type": "Place", "address": {"@type": "PostalAddress", "addressLocality": "",
-                                             "addressCountry": ""}}],
-          "jobLocationType": None, "applicantLocationRequirements": None}
+    ld = {
+        "@type": "JobPosting",
+        "title": "AI Engineer",
+        "description": JD,
+        "hiringOrganization": {"name": "super.AI"},
+        "jobLocation": [
+            {
+                "@type": "Place",
+                "address": {
+                    "@type": "PostalAddress",
+                    "streetAddress": "Friedrichstr. 114A",
+                    "addressLocality": "Berlin",
+                    "addressRegion": "Berlin",
+                    "postalCode": "10117",
+                    "addressCountry": "DE",
+                },
+            },
+            {
+                "@type": "Place",
+                "address": {"@type": "PostalAddress", "addressLocality": "", "addressCountry": ""},
+            },
+        ],
+        "jobLocationType": None,
+        "applicantLocationRequirements": None,
+    }
     return personio_page(office="Berlin", company="super.AI", ld=ld).replace(
-        r'\"main_office\":\"Berlin\",',
-        r'\"main_office\":\"Berlin\",\"additional_offices\":[\"Remote (Europe)\"],')
+        r"\"main_office\":\"Berlin\",",
+        r"\"main_office\":\"Berlin\",\"additional_offices\":[\"Remote (Europe)\"],",
+    )
 
 
 def test_personio_json_ld_gains_the_office_with_no_street_address():
     """HIR-292: the JSON-LD place for "Remote (Europe)" is empty, so only Berlin was read."""
     p, how = posting_from_html("https://super-ai.jobs.personio.de/job/1592103", super_ai_page())
     assert how == "json-ld" and p.company == "super.AI"
-    assert p.location_raw == "Berlin, Berlin, DE; Remote (Europe)"    # Berlin is not listed twice
+    assert p.location_raw == "Berlin, Berlin, DE; Remote (Europe)"  # Berlin is not listed twice
 
 
 def test_personio_json_ld_untracked_city_with_a_remote_office_is_eu_remote():
@@ -498,8 +700,9 @@ def test_personio_json_ld_untracked_city_with_a_remote_office_is_eu_remote():
 
 
 def test_personio_json_ld_location_flag_still_wins():
-    p, _ = posting_from_html("https://super-ai.jobs.personio.de/job/1592103", super_ai_page(),
-                             location="Munich")
+    p, _ = posting_from_html(
+        "https://super-ai.jobs.personio.de/job/1592103", super_ai_page(), location="Munich"
+    )
     assert p.location_raw == "Munich"
 
 
@@ -524,50 +727,96 @@ def test_containment_is_one_directional():
 
 # --- the check ----------------------------------------------------------------------------
 
+
 def test_found_by_ats_id_without_any_fetch(conn):
     ingest_one(conn, posting(source="greenhouse", sid="4012345", url=GH_URL))
     r = check_url(conn, GH_URL, FEEDS, fetch_page=no_fetch, fetch_board=no_fetch)
-    assert r.verdict == "found" and r.job_id == 1 and r.how == "ats id" and r.sources == ["greenhouse"]
+    assert (
+        r.verdict == "found" and r.job_id == 1 and r.how == "ats id" and r.sources == ["greenhouse"]
+    )
     assert r.line().startswith("found: job 1 'AI Engineer (m/w/d)' (ats id; via greenhouse)")
 
 
 def test_found_by_text_when_stored_via_another_source(conn):
-    ingest_one(conn, posting())   # came in through arbeitnow
+    ingest_one(conn, posting())  # came in through arbeitnow
     board = [posting(source="greenhouse", sid="4012345", company="Acme", text=JD, url=GH_URL)]
     r = check_url(conn, GH_URL, FEEDS, fetch_page=no_fetch, fetch_board=lambda s, t: board)
-    assert r.verdict == "found" and r.job_id == 1 and r.how == "text 1.00" and r.sources == ["arbeitnow"]
-    assert r.posting is not None and r.posting.source == "greenhouse"   # --add would record the sighting
+    assert (
+        r.verdict == "found"
+        and r.job_id == 1
+        and r.how == "text 1.00"
+        and r.sources == ["arbeitnow"]
+    )
+    assert (
+        r.posting is not None and r.posting.source == "greenhouse"
+    )  # --add would record the sighting
 
 
 def test_plain_careers_page_matches_stored_jd_through_nav_noise(conn):
     ingest_one(conn, posting())
-    r = check_url(conn, "https://acme.com/careers/ai", FEEDS, company="ACME GmbH",
-                  fetch_page=lambda u: page(), fetch_board=no_fetch)
+    r = check_url(
+        conn,
+        "https://acme.com/careers/ai",
+        FEEDS,
+        company="ACME GmbH",
+        fetch_page=lambda u: page(),
+        fetch_board=no_fetch,
+    )
     assert r.verdict == "found" and r.how == "text 1.00"
     assert "read posting from page-text" in r.notes
 
 
 def test_not_found_board_not_polled_says_what_to_add(conn):
     url = "https://jobs.lever.co/newco/0a1b2c3d-1111-2222-3333-444455556666"
-    board = [Posting("lever", "0a1b2c3d-1111-2222-3333-444455556666", url, "NewCo", "AI Engineer", "Berlin", JD)]
+    board = [
+        Posting(
+            "lever",
+            "0a1b2c3d-1111-2222-3333-444455556666",
+            url,
+            "NewCo",
+            "AI Engineer",
+            "Berlin",
+            JD,
+        )
+    ]
     r = check_url(conn, url, FEEDS, fetch_page=no_fetch, fetch_board=lambda s, t: board)
     assert r.verdict == "not_found"
     assert r.diagnosis.startswith("board lever:newco is not in config/feeds.json — add ")
-    assert json.loads(r.diagnosis.split("add ", 1)[1]) == {"type": "lever", "enabled": True, "token": "newco", "company": "NewCo"}
+    assert json.loads(r.diagnosis.split("add ", 1)[1]) == {
+        "type": "lever",
+        "enabled": True,
+        "token": "newco",
+        "company": "NewCo",
+    }
 
 
 def test_not_found_board_polled_but_filter_drops_it(conn):
-    board = [posting(source="greenhouse", sid="4012345", title="Account Executive, AI", location="Remote (US)", url=GH_URL)]
+    board = [
+        posting(
+            source="greenhouse",
+            sid="4012345",
+            title="Account Executive, AI",
+            location="Remote (US)",
+            url=GH_URL,
+        )
+    ]
     r = check_url(conn, GH_URL, FEEDS, fetch_page=no_fetch, fetch_board=lambda s, t: board)
     assert r.verdict == "not_found"
     assert "is polled; ingest would drop it" in r.diagnosis
-    assert "fails the title filter" in r.diagnosis and "is neither a tracked city nor EU-remote" in r.diagnosis
+    assert (
+        "fails the title filter" in r.diagnosis
+        and "is neither a tracked city nor EU-remote" in r.diagnosis
+    )
 
 
 def test_not_found_board_polled_and_posting_passes_is_a_feed_question(conn):
     board = [posting(source="greenhouse", sid="4012345", url=GH_URL)]
     r = check_url(conn, GH_URL, FEEDS, fetch_page=no_fetch, fetch_board=lambda s, t: board)
-    assert r.verdict == "not_found" and "passes both filters" in r.diagnosis and "4012345" in r.diagnosis
+    assert (
+        r.verdict == "not_found"
+        and "passes both filters" in r.diagnosis
+        and "4012345" in r.diagnosis
+    )
 
 
 def test_not_found_board_no_longer_lists_it_falls_back_to_page(conn):
@@ -578,7 +827,10 @@ def test_not_found_board_no_longer_lists_it_falls_back_to_page(conn):
 def test_board_fetch_failure_falls_back_to_page_and_is_noted(conn):
     def boom(s, t):
         raise OSError("timed out")
-    r = check_url(conn, GH_URL, FEEDS, company="Acme", fetch_page=lambda u: page(), fetch_board=boom)
+
+    r = check_url(
+        conn, GH_URL, FEEDS, company="Acme", fetch_page=lambda u: page(), fetch_board=boom
+    )
     assert r.verdict == "not_found"
     assert any(n.startswith("board fetch failed: OSError") for n in r.notes)
 
@@ -587,15 +839,26 @@ def test_plain_page_without_company_flag_matches_via_the_page_company(conn):
     # HIR-198: the title tail gives "Acme", company_key-equal to the stored "Acme GmbH",
     # so the text match works without --company and the check says where the name came from.
     ingest_one(conn, posting())
-    r = check_url(conn, "https://acme.com/careers/ai", FEEDS, fetch_page=lambda u: page(), fetch_board=no_fetch)
+    r = check_url(
+        conn,
+        "https://acme.com/careers/ai",
+        FEEDS,
+        fetch_page=lambda u: page(),
+        fetch_board=no_fetch,
+    )
     assert r.verdict == "found" and r.how == "text 1.00"
     assert any("company read from the page's title tail: 'Acme'" in n for n in r.notes)
 
 
 def test_page_yielding_no_company_cannot_text_match_and_says_so(conn):
     ingest_one(conn, posting())
-    r = check_url(conn, "https://acto.jobs.personio.com/job/1", FEEDS,
-                  fetch_page=lambda u: page(title="AI Engineer"), fetch_board=no_fetch)
+    r = check_url(
+        conn,
+        "https://acto.jobs.personio.com/job/1",
+        FEEDS,
+        fetch_page=lambda u: page(title="AI Engineer"),
+        fetch_board=no_fetch,
+    )
     assert r.verdict == "not_found"
     assert r.diagnosis.startswith("not a hosted ATS page")
     assert any("pass --company" in n for n in r.notes)
@@ -610,6 +873,7 @@ WORKABLE_API = "https://apply.workable.com/api/v2/accounts/control-risks-6/jobs/
 def workable_fetch(api=None):
     """A fetcher serving the saved Workable page and API answer; `api` replaces the answer
     (a string to serve, or an exception to raise)."""
+
     def fetch(url):
         if url == WORKABLE_URL:
             return saved_page("workable_page.html")
@@ -617,17 +881,24 @@ def workable_fetch(api=None):
         if isinstance(api, Exception):
             raise api
         return saved_page("workable_api.json") if api is None else api
+
     return fetch
 
 
-@pytest.mark.parametrize("url,expected", [
-    (WORKABLE_URL, WORKABLE_API),
-    ("https://apply.workable.com/control-risks-6/j/7E5B35DAF9", WORKABLE_API),
-    ("https://APPLY.workable.com/control-risks-6/j/7E5B35DAF9/apply/?utm_source=linkedin", WORKABLE_API),
-    ("https://apply.workable.com/control-risks-6/", None),          # the company's job list
-    ("https://www.workable.com/j/7E5B35DAF9", None),
-    ("https://acme.com/control-risks-6/j/7E5B35DAF9", None),
-])
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        (WORKABLE_URL, WORKABLE_API),
+        ("https://apply.workable.com/control-risks-6/j/7E5B35DAF9", WORKABLE_API),
+        (
+            "https://APPLY.workable.com/control-risks-6/j/7E5B35DAF9/apply/?utm_source=linkedin",
+            WORKABLE_API,
+        ),
+        ("https://apply.workable.com/control-risks-6/", None),  # the company's job list
+        ("https://www.workable.com/j/7E5B35DAF9", None),
+        ("https://acme.com/control-risks-6/j/7E5B35DAF9", None),
+    ],
+)
 def test_workable_api_url(url, expected):
     assert check.workable_api_url(url) == expected
 
@@ -646,22 +917,44 @@ def test_workable_link_is_read_through_the_api(conn):
     assert p.posted_at == "2026-11-10T00:00:00.000Z"
     assert len(p.description_text) > 5000
     assert p.description_text.startswith("As AI Engineer you will own the AI and data layer")
-    for heading in ("\nRequirements\n", "\nBenefits\n", "Knowledge graph architecture and implementation"):
+    for heading in (
+        "\nRequirements\n",
+        "\nBenefits\n",
+        "Knowledge graph architecture and implementation",
+    ):
         assert heading in p.description_text
     assert "<" not in p.description_text
     assert "read posting from the Workable API" in r.notes
     assert r.verdict == "not_found" and r.diagnosis.startswith("not a hosted ATS page")
-    assert "dropped" not in r.diagnosis          # the location no longer fails the city filter
+    assert "dropped" not in r.diagnosis  # the location no longer fails the city filter
 
 
 def test_workable_flags_override_the_api(conn):
-    r = check_url(conn, WORKABLE_URL, FEEDS, company="Told Co", title="ML Engineer", location="Munich",
-                  fetch_page=workable_fetch(), fetch_board=no_fetch)
-    assert (r.posting.company, r.posting.title, r.posting.location_raw) == ("Told Co", "ML Engineer", "Munich")
+    r = check_url(
+        conn,
+        WORKABLE_URL,
+        FEEDS,
+        company="Told Co",
+        title="ML Engineer",
+        location="Munich",
+        fetch_page=workable_fetch(),
+        fetch_board=no_fetch,
+    )
+    assert (r.posting.company, r.posting.title, r.posting.location_raw) == (
+        "Told Co",
+        "ML Engineer",
+        "Munich",
+    )
 
 
-@pytest.mark.parametrize("api", [OSError("HTTP Error 404: Not Found"), "<html>not json</html>",
-                                 json.dumps({"title": "AI Engineer", "description": ""})])
+@pytest.mark.parametrize(
+    "api",
+    [
+        OSError("HTTP Error 404: Not Found"),
+        "<html>not json</html>",
+        json.dumps({"title": "AI Engineer", "description": ""}),
+    ],
+)
 def test_workable_api_failure_falls_back_to_the_page_and_is_noted(conn, api):
     r = check_url(conn, WORKABLE_URL, FEEDS, fetch_page=workable_fetch(api), fetch_board=no_fetch)
     assert r.posting.company == "Control Risks" and r.posting.location_raw is None
@@ -670,13 +963,20 @@ def test_workable_api_failure_falls_back_to_the_page_and_is_noted(conn, api):
 
 
 def test_workable_locations_and_remote():
-    payload = {"title": "AI Engineer", "description": "<p>Build agents.</p>", "remote": True,
-               "location": {"city": "Paris", "country": "France"},
-               "locations": [{"city": "Paris", "region": "Île-de-France", "country": "France"},
-                             {"city": "Berlin", "region": "Berlin", "country": "Germany"}, None]}
+    payload = {
+        "title": "AI Engineer",
+        "description": "<p>Build agents.</p>",
+        "remote": True,
+        "location": {"city": "Paris", "country": "France"},
+        "locations": [
+            {"city": "Paris", "region": "Île-de-France", "country": "France"},
+            {"city": "Berlin", "region": "Berlin", "country": "Germany"},
+            None,
+        ],
+    }
     p = check.posting_from_workable("u", payload, company="Acme")
     assert p.location_raw == "Paris, Île-de-France, France; Berlin, Germany; Remote"
-    assert p.description_text == "Build agents."          # no empty section headings
+    assert p.description_text == "Build agents."  # no empty section headings
     del payload["locations"]
     payload["remote"] = False
     assert check.posting_from_workable("u", payload).location_raw == "Paris, France"
@@ -686,10 +986,14 @@ def test_workable_locations_and_remote():
 
 # --- Workday links are read through Workday's API; a 429 is retried (HIR-329) ---------------
 
-WORKDAY_URL = ("https://digitalturbine.wd501.myworkdayjobs.com/Digital_Turbine_External_Careers"
-               "/job/United-States---New-York/Lead-Data-Scientist_JR101093")
-WORKDAY_API = ("https://digitalturbine.wd501.myworkdayjobs.com/wday/cxs/digitalturbine"
-               "/Digital_Turbine_External_Careers/job/United-States---New-York/Lead-Data-Scientist_JR101093")
+WORKDAY_URL = (
+    "https://digitalturbine.wd501.myworkdayjobs.com/Digital_Turbine_External_Careers"
+    "/job/United-States---New-York/Lead-Data-Scientist_JR101093"
+)
+WORKDAY_API = (
+    "https://digitalturbine.wd501.myworkdayjobs.com/wday/cxs/digitalturbine"
+    "/Digital_Turbine_External_Careers/job/United-States---New-York/Lead-Data-Scientist_JR101093"
+)
 
 
 def too_many_requests(url, retry_after=None):
@@ -705,6 +1009,7 @@ def workday_fetch(api=None, calls=None):
     with the title and the two locations the ticket recorded: the real answer could not be
     fetched from the session that built this. `api` replaces the answer (a string to
     serve, or an exception to raise)."""
+
     def fetch(url):
         if calls is not None:
             calls.append(url)
@@ -714,22 +1019,36 @@ def workday_fetch(api=None, calls=None):
         if isinstance(api, Exception):
             raise api
         return saved_page("workday_api.json") if api is None else api
+
     return fetch
 
 
-@pytest.mark.parametrize("url,expected", [
-    (WORKDAY_URL, WORKDAY_API),
-    (WORKDAY_URL + "/", WORKDAY_API),
-    (WORKDAY_URL + "/apply?source=LinkedIn", WORKDAY_API),
-    (WORKDAY_URL.replace("/Digital_Turbine_External_Careers/", "/en-US/Digital_Turbine_External_Careers/")
-     + "?utm_source=x", WORKDAY_API),
-    ("https://ACME.myworkdayjobs.com/Careers/job/Berlin/AI-Engineer_R1",
-     "https://acme.myworkdayjobs.com/wday/cxs/acme/Careers/job/Berlin/AI-Engineer_R1"),
-    ("https://digitalturbine.wd501.myworkdayjobs.com/Digital_Turbine_External_Careers", None),  # the job list
-    ("https://digitalturbine.wd501.myworkdayjobs.com/", None),
-    ("https://acme.com/Careers/job/Berlin/AI-Engineer_R1", None),
-    ("https://myworkdayjobs.com.evil.example/Careers/job/Berlin/AI-Engineer_R1", None),
-])
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        (WORKDAY_URL, WORKDAY_API),
+        (WORKDAY_URL + "/", WORKDAY_API),
+        (WORKDAY_URL + "/apply?source=LinkedIn", WORKDAY_API),
+        (
+            WORKDAY_URL.replace(
+                "/Digital_Turbine_External_Careers/", "/en-US/Digital_Turbine_External_Careers/"
+            )
+            + "?utm_source=x",
+            WORKDAY_API,
+        ),
+        (
+            "https://ACME.myworkdayjobs.com/Careers/job/Berlin/AI-Engineer_R1",
+            "https://acme.myworkdayjobs.com/wday/cxs/acme/Careers/job/Berlin/AI-Engineer_R1",
+        ),
+        (
+            "https://digitalturbine.wd501.myworkdayjobs.com/Digital_Turbine_External_Careers",
+            None,
+        ),  # the job list
+        ("https://digitalturbine.wd501.myworkdayjobs.com/", None),
+        ("https://acme.com/Careers/job/Berlin/AI-Engineer_R1", None),
+        ("https://myworkdayjobs.com.evil.example/Careers/job/Berlin/AI-Engineer_R1", None),
+    ],
+)
 def test_workday_api_url(url, expected):
     assert check.workday_api_url(url) == expected
 
@@ -738,8 +1057,10 @@ def test_workday_link_is_read_through_the_api_without_touching_the_page(conn):
     """HIR-329: the page answered 429 on every try, so the job could not be checked or
     added. The API is asked instead, and the job comes back with both of its cities."""
     calls = []
-    r = check_url(conn, WORKDAY_URL, FEEDS, fetch_page=workday_fetch(calls=calls), fetch_board=no_fetch)
-    assert calls == [WORKDAY_API]                 # the page that answers 429 is never asked
+    r = check_url(
+        conn, WORKDAY_URL, FEEDS, fetch_page=workday_fetch(calls=calls), fetch_board=no_fetch
+    )
+    assert calls == [WORKDAY_API]  # the page that answers 429 is never asked
     p = r.posting
     assert (p.source, p.company, p.title) == ("url", "Digital Turbine", "Lead Data Scientist")
     assert p.location_raw == "United States - New York; Germany - Berlin"
@@ -749,7 +1070,7 @@ def test_workday_link_is_read_through_the_api_without_touching_the_page(conn):
     assert "gradient boosted trees" in p.description_text and "<" not in p.description_text
     assert r.notes == ["read posting from the Workday API"]
     assert r.verdict == "not_found" and r.diagnosis.startswith("not a hosted ATS page")
-    assert "location" not in r.diagnosis          # Berlin passes the city filter
+    assert "location" not in r.diagnosis  # Berlin passes the city filter
 
 
 def test_workday_link_finds_the_job_already_stored(conn):
@@ -761,15 +1082,32 @@ def test_workday_link_finds_the_job_already_stored(conn):
 
 
 def test_workday_flags_override_the_api(conn):
-    r = check_url(conn, WORKDAY_URL, FEEDS, company="Told Co", title="ML Engineer", location="Munich",
-                  fetch_page=workday_fetch(), fetch_board=no_fetch)
-    assert (r.posting.company, r.posting.title, r.posting.location_raw) == ("Told Co", "ML Engineer", "Munich")
+    r = check_url(
+        conn,
+        WORKDAY_URL,
+        FEEDS,
+        company="Told Co",
+        title="ML Engineer",
+        location="Munich",
+        fetch_page=workday_fetch(),
+        fetch_board=no_fetch,
+    )
+    assert (r.posting.company, r.posting.title, r.posting.location_raw) == (
+        "Told Co",
+        "ML Engineer",
+        "Munich",
+    )
 
 
 def test_workday_company_falls_back_to_the_tenant_and_locations_are_deduplicated():
-    payload = {"jobPostingInfo": {"title": " AI Engineer ", "jobDescription": "<p>Build agents.</p>",
-                                  "location": "Germany - Berlin",
-                                  "additionalLocations": ["Germany - Berlin", " Germany - Munich ", None, ""]}}
+    payload = {
+        "jobPostingInfo": {
+            "title": " AI Engineer ",
+            "jobDescription": "<p>Build agents.</p>",
+            "location": "Germany - Berlin",
+            "additionalLocations": ["Germany - Berlin", " Germany - Munich ", None, ""],
+        }
+    }
     p = check.posting_from_workday(WORKDAY_URL, payload)
     assert (p.company, p.title) == ("digitalturbine", "AI Engineer")
     assert p.location_raw == "Germany - Berlin; Germany - Munich"
@@ -778,15 +1116,23 @@ def test_workday_company_falls_back_to_the_tenant_and_locations_are_deduplicated
     assert check.posting_from_workday(WORKDAY_URL, payload).location_raw is None
 
 
-@pytest.mark.parametrize("api", [OSError("HTTP Error 404: Not Found"), "<html>not json</html>", "[]",
-                                 json.dumps({"jobPostingInfo": None}),
-                                 json.dumps({"jobPostingInfo": {"title": "AI Engineer", "jobDescription": ""}}),
-                                 json.dumps({"jobPostingInfo": {"title": "", "jobDescription": "<p>x</p>"}})])
+@pytest.mark.parametrize(
+    "api",
+    [
+        OSError("HTTP Error 404: Not Found"),
+        "<html>not json</html>",
+        "[]",
+        json.dumps({"jobPostingInfo": None}),
+        json.dumps({"jobPostingInfo": {"title": "AI Engineer", "jobDescription": ""}}),
+        json.dumps({"jobPostingInfo": {"title": "", "jobDescription": "<p>x</p>"}}),
+    ],
+)
 def test_workday_api_failure_falls_back_to_the_page_and_is_noted(conn, api):
     def fetch(url):
         if url == WORKDAY_URL:
             return page(title="Lead Data Scientist")
         return workday_fetch(api)(url)
+
     r = check_url(conn, WORKDAY_URL, FEEDS, fetch_page=fetch, fetch_board=no_fetch)
     assert r.posting.title == "Lead Data Scientist"
     assert r.notes[0].startswith("Workday API read failed:")
@@ -802,8 +1148,9 @@ def test_a_429_is_retried_after_a_wait_then_read():
         if isinstance(a, Exception):
             raise a
         return a
+
     assert check.fetch_patiently("u", fetch=fetch, sleep=waits.append) == "the page"
-    assert waits == [check.RETRY_WAITS[0], 3]     # the site's own Retry-After wins when given
+    assert waits == [check.RETRY_WAITS[0], 3]  # the site's own Retry-After wins when given
 
 
 def test_a_429_on_every_try_is_raised_after_the_last_wait_and_a_long_retry_after_is_capped():
@@ -812,11 +1159,15 @@ def test_a_429_on_every_try_is_raised_after_the_last_wait_and_a_long_retry_after
     def fetch(url):
         calls.append(url)
         raise too_many_requests(url, retry_after="3600" if len(calls) == 1 else "soon")
+
     with pytest.raises(urllib.error.HTTPError) as e:
         check.fetch_patiently("u", fetch=fetch, sleep=waits.append)
     assert e.value.code == 429
     assert len(calls) == len(check.RETRY_WAITS) + 1
-    assert waits == [check.MAX_RETRY_WAIT, check.RETRY_WAITS[1]]   # "soon" is not a number of seconds
+    assert waits == [
+        check.MAX_RETRY_WAIT,
+        check.RETRY_WAITS[1],
+    ]  # "soon" is not a number of seconds
 
 
 def test_other_errors_are_not_retried():
@@ -825,6 +1176,7 @@ def test_other_errors_are_not_retried():
     def fetch(url):
         calls.append(url)
         raise urllib.error.HTTPError(url, 404, "Not Found", Message(), None)
+
     with pytest.raises(urllib.error.HTTPError):
         check.fetch_patiently("u", fetch=fetch, sleep=no_fetch)
     assert len(calls) == 1
@@ -832,13 +1184,19 @@ def test_other_errors_are_not_retried():
 
 def test_check_url_retries_a_429_by_default():
     import inspect
+
     assert inspect.signature(check_url).parameters["fetch_page"].default is check.fetch_patiently
 
 
 def test_non_workable_page_makes_one_fetch(conn):
     calls = []
-    check_url(conn, "https://acme.com/careers/ai", FEEDS,
-              fetch_page=lambda u: calls.append(u) or page(), fetch_board=no_fetch)
+    check_url(
+        conn,
+        "https://acme.com/careers/ai",
+        FEEDS,
+        fetch_page=lambda u: calls.append(u) or page(),
+        fetch_board=no_fetch,
+    )
     assert calls == ["https://acme.com/careers/ai"]
 
 
@@ -869,8 +1227,12 @@ def test_greenhouse_embed_url_resolved_token_not_polled_gives_add_hint(conn):
     r = check_url(conn, url, FEEDS, fetch_page=lambda u: markup, fetch_board=lambda s, t: board)
     assert r.verdict == "not_found"
     assert r.diagnosis.startswith("board greenhouse:newco is not in config/feeds.json — add ")
-    assert json.loads(r.diagnosis.split("add ", 1)[1]) == {"type": "greenhouse", "enabled": True,
-                                                             "token": "newco", "company": "NewCo"}
+    assert json.loads(r.diagnosis.split("add ", 1)[1]) == {
+        "type": "greenhouse",
+        "enabled": True,
+        "token": "newco",
+        "company": "NewCo",
+    }
 
 
 def test_diagnose_is_pure_and_names_the_filter():
@@ -879,8 +1241,9 @@ def test_diagnose_is_pure_and_names_the_filter():
     assert "no feed can reach it" in diagnose(p, None, FEEDS, None)
     sf = Posting("url", "", "u", "Acme", "AI Engineer", "San Francisco, CA", JD)
     # SF is active since 2026-11-03 (HIR-12): no city reason is added any more.
-    assert diagnose(sf, None, FEEDS, None) == ("not a hosted ATS page — no feed can reach it; "
-                                               "--add stores it as source=url")
+    assert diagnose(sf, None, FEEDS, None) == (
+        "not a hosted ATS page — no feed can reach it; --add stores it as source=url"
+    )
 
 
 def test_diagnose_names_a_tracked_but_inactive_city(monkeypatch):
@@ -888,14 +1251,20 @@ def test_diagnose_names_a_tracked_but_inactive_city(monkeypatch):
     monkeypatch.setattr(geo, "ACTIVE_CITIES", ("Berlin", geo.REMOTE_EU))
     monkeypatch.setattr(check, "ACTIVE_CITIES", ("Berlin", geo.REMOTE_EU))
     sf = Posting("url", "", "u", "Acme", "AI Engineer", "San Francisco, CA", JD)
-    assert ("maps to San Francisco, which is tracked but not active (active: Berlin, Remote (EU))"
-            in diagnose(sf, None, FEEDS, None))
+    assert (
+        "maps to San Francisco, which is tracked but not active (active: Berlin, Remote (EU))"
+        in diagnose(sf, None, FEEDS, None)
+    )
 
 
 def test_board_without_company_uses_board_token_for_the_match(conn):
-    ingest_one(conn, posting(company="Almedia GmbH"))   # stored via arbeitnow
+    ingest_one(conn, posting(company="Almedia GmbH"))  # stored via arbeitnow
     url = "https://jobs.ashbyhq.com/almedia/0a1b2c3d-1111-2222-3333-444455556666"
-    board = [Posting("ashby", "0a1b2c3d-1111-2222-3333-444455556666", url, None, "AI Engineer", "Berlin", JD)]
+    board = [
+        Posting(
+            "ashby", "0a1b2c3d-1111-2222-3333-444455556666", url, None, "AI Engineer", "Berlin", JD
+        )
+    ]
     r = check_url(conn, url, FEEDS, fetch_page=no_fetch, fetch_board=lambda s, t: board)
     assert r.verdict == "found" and r.job_id == 1 and r.sources == ["arbeitnow"]
     assert "company taken from board token: 'almedia'" in r.notes
@@ -904,7 +1273,11 @@ def test_board_without_company_uses_board_token_for_the_match(conn):
 
 def test_board_without_company_not_found_hint_names_the_token(conn):
     url = "https://jobs.ashbyhq.com/almedia/0a1b2c3d-1111-2222-3333-444455556666"
-    board = [Posting("ashby", "0a1b2c3d-1111-2222-3333-444455556666", url, None, "AI Engineer", "Berlin", JD)]
+    board = [
+        Posting(
+            "ashby", "0a1b2c3d-1111-2222-3333-444455556666", url, None, "AI Engineer", "Berlin", JD
+        )
+    ]
     r = check_url(conn, url, FEEDS, fetch_page=no_fetch, fetch_board=lambda s, t: board)
     assert r.verdict == "not_found"
     assert json.loads(r.diagnosis.split("add ", 1)[1])["company"] == "almedia"
@@ -913,9 +1286,11 @@ def test_board_without_company_not_found_hint_names_the_token(conn):
 
 # --- rules mutation testing found untested (HIR-583) ---------------------------------------
 
-OTHER_JD = ("Data Platform Engineer. You will own our Spark and Airflow pipelines, model the "
-            "warehouse in dbt, and keep the Kafka cluster healthy. On call one week in six. "
-            "Our office is in Hamburg and we pay for your monthly transit pass.")
+OTHER_JD = (
+    "Data Platform Engineer. You will own our Spark and Airflow pipelines, model the "
+    "warehouse in dbt, and keep the Kafka cluster healthy. On call one week in six. "
+    "Our office is in Hamburg and we pay for your monthly transit pass."
+)
 
 
 def test_a_stored_job_is_found_by_the_boards_own_id_even_when_its_text_differs(conn):
@@ -932,7 +1307,9 @@ def test_the_text_match_looks_past_jobs_from_other_companies(conn):
     """A stored job from another company, met first, must not end the search."""
     ingest_one(conn, posting(sid="z1", company="Zeta AG", text=OTHER_JD, url="https://x/z1"))
     ingest_one(conn, posting(sid="a1", text=JD))
-    r = check.check_posting(conn, "https://acme.com/careers/ai", posting(source="url", sid="", text=JD), FEEDS)
+    r = check.check_posting(
+        conn, "https://acme.com/careers/ai", posting(source="url", sid="", text=JD), FEEDS
+    )
     assert r.verdict == "found" and r.job_id == 2 and r.how == "text 1.00"
     m = check.best_text_match(conn, "Acme GmbH", JD)
     assert (m.job_id, m.title, m.score) == (2, "AI Engineer (m/w/d)", 1.0)
@@ -941,36 +1318,83 @@ def test_the_text_match_looks_past_jobs_from_other_companies(conn):
 def test_a_new_posting_from_a_known_company_is_not_called_stored(conn):
     """Knowing the company is not a match: the text must clear the threshold too."""
     ingest_one(conn, posting(text=JD))
-    r = check.check_posting(conn, "https://acme.com/careers/data",
-                            posting(source="url", sid="", title="Data Platform Engineer", text=OTHER_JD), FEEDS)
+    r = check.check_posting(
+        conn,
+        "https://acme.com/careers/data",
+        posting(source="url", sid="", title="Data Platform Engineer", text=OTHER_JD),
+        FEEDS,
+    )
     assert r.verdict == "not_found" and r.job_id is None
     assert check.best_text_match(conn, "Acme GmbH", OTHER_JD) is None
 
 
 def _ld_page(job: dict, before: str = "") -> str:
-    return (f'<html><head><title>AI Engineer</title>{before}<script type="application/ld+json">'
-            f'{json.dumps(job)}</script></head><body><p>{JD}</p></body></html>')
+    return (
+        f'<html><head><title>AI Engineer</title>{before}<script type="application/ld+json">'
+        f"{json.dumps(job)}</script></head><body><p>{JD}</p></body></html>"
+    )
 
 
-_LD = {"@type": "JobPosting", "title": "AI Engineer", "description": f"<p>{JD}</p>",
-       "hiringOrganization": {"name": "Acme"}}
+_LD = {
+    "@type": "JobPosting",
+    "title": "AI Engineer",
+    "description": f"<p>{JD}</p>",
+    "hiringOrganization": {"name": "Acme"},
+}
 
 
-@pytest.mark.parametrize("extra, expected", [
-    ({"jobLocationType": "TELECOMMUTE",
-      "applicantLocationRequirements": [{"@type": "Country", "name": " Germany "}, {"@type": "Country", "name": "France"}]},
-     "Remote (Germany, France)"),
-    ({"jobLocationType": "telecommute", "applicantLocationRequirements": ["Germany", "", {"name": "  "}, 7]},
-     "Remote (Germany)"),
-    ({"jobLocationType": "TELECOMMUTE", "applicantLocationRequirements": {"@type": "Country", "name": "Spain"}},
-     "Remote (Spain)"),
-    ({"jobLocationType": "TELECOMMUTE"}, "Remote"),
-    ({"jobLocationType": "TELECOMMUTE", "applicantLocationRequirements": []}, "Remote"),
-    ({"jobLocationType": "TELECOMMUTE", "jobLocation": {"address": {"addressLocality": "Berlin"}}}, "Berlin; Remote"),
-    ({"jobLocation": {"address": {"addressLocality": "Berlin"}},
-      "applicantLocationRequirements": [{"name": "Germany"}]}, "Berlin"),
-    ({"jobLocationType": "FULL_TIME", "applicantLocationRequirements": [{"name": "Germany"}]}, None),
-])
+@pytest.mark.parametrize(
+    "extra, expected",
+    [
+        (
+            {
+                "jobLocationType": "TELECOMMUTE",
+                "applicantLocationRequirements": [
+                    {"@type": "Country", "name": " Germany "},
+                    {"@type": "Country", "name": "France"},
+                ],
+            },
+            "Remote (Germany, France)",
+        ),
+        (
+            {
+                "jobLocationType": "telecommute",
+                "applicantLocationRequirements": ["Germany", "", {"name": "  "}, 7],
+            },
+            "Remote (Germany)",
+        ),
+        (
+            {
+                "jobLocationType": "TELECOMMUTE",
+                "applicantLocationRequirements": {"@type": "Country", "name": "Spain"},
+            },
+            "Remote (Spain)",
+        ),
+        ({"jobLocationType": "TELECOMMUTE"}, "Remote"),
+        ({"jobLocationType": "TELECOMMUTE", "applicantLocationRequirements": []}, "Remote"),
+        (
+            {
+                "jobLocationType": "TELECOMMUTE",
+                "jobLocation": {"address": {"addressLocality": "Berlin"}},
+            },
+            "Berlin; Remote",
+        ),
+        (
+            {
+                "jobLocation": {"address": {"addressLocality": "Berlin"}},
+                "applicantLocationRequirements": [{"name": "Germany"}],
+            },
+            "Berlin",
+        ),
+        (
+            {
+                "jobLocationType": "FULL_TIME",
+                "applicantLocationRequirements": [{"name": "Germany"}],
+            },
+            None,
+        ),
+    ],
+)
 def test_a_careers_page_remote_posting_stores_where_applicants_may_live(extra, expected):
     p, how = posting_from_html("https://acme.com/careers/ai", _ld_page({**_LD, **extra}))
     assert how == "json-ld" and p.location_raw == expected
@@ -987,8 +1411,10 @@ def test_a_posting_read_from_a_careers_page_keeps_the_pages_link():
 
 
 def test_a_broken_structured_data_block_does_not_hide_the_real_one():
-    p, how = posting_from_html("https://acme.com/careers/ai",
-                               _ld_page(_LD, before='<script type="application/ld+json">{not json</script>'))
+    p, how = posting_from_html(
+        "https://acme.com/careers/ai",
+        _ld_page(_LD, before='<script type="application/ld+json">{not json</script>'),
+    )
     assert how == "json-ld" and p.company == "Acme" and p.title == "AI Engineer"
 
 
@@ -996,10 +1422,26 @@ def test_a_board_without_a_company_keeps_the_link_and_the_location_given(conn):
     """Lever and Ashby name no company, so the check fills it in; the job's link must
     survive that, and a location the person passed must win over the board's."""
     url = "https://jobs.ashbyhq.com/almedia/0a1b2c3d-1111-2222-3333-444455556666"
-    board = [Posting("ashby", "0a1b2c3d-1111-2222-3333-444455556666", url, None, "AI Engineer", "Remote (US)", JD)]
+    board = [
+        Posting(
+            "ashby",
+            "0a1b2c3d-1111-2222-3333-444455556666",
+            url,
+            None,
+            "AI Engineer",
+            "Remote (US)",
+            JD,
+        )
+    ]
     r = check_url(conn, url, FEEDS, fetch_page=no_fetch, fetch_board=lambda s, t: board)
-    assert (r.posting.url, r.posting.company, r.posting.location_raw) == (url, "almedia", "Remote (US)")
-    r = check_url(conn, url, FEEDS, location="Berlin", fetch_page=no_fetch, fetch_board=lambda s, t: board)
+    assert (r.posting.url, r.posting.company, r.posting.location_raw) == (
+        url,
+        "almedia",
+        "Remote (US)",
+    )
+    r = check_url(
+        conn, url, FEEDS, location="Berlin", fetch_page=no_fetch, fetch_board=lambda s, t: board
+    )
     assert (r.posting.url, r.posting.location_raw) == (url, "Berlin")
 
 
@@ -1020,7 +1462,17 @@ def test_logged_check_counts_a_feed_hit_and_a_miss(conn):
     hit = check_url(conn, GH_URL, FEEDS, fetch_page=no_fetch, fetch_board=no_fetch)
     log_check(conn, hit, "linkedin", T1)
     url = "https://jobs.lever.co/newco/0a1b2c3d-1111-2222-3333-444455556666"
-    board = [Posting("lever", "0a1b2c3d-1111-2222-3333-444455556666", url, "NewCo", "AI Engineer", "Berlin", JD)]
+    board = [
+        Posting(
+            "lever",
+            "0a1b2c3d-1111-2222-3333-444455556666",
+            url,
+            "NewCo",
+            "AI Engineer",
+            "Berlin",
+            JD,
+        )
+    ]
     miss = check_url(conn, url, FEEDS, fetch_page=no_fetch, fetch_board=lambda s, t: board)
     log_check(conn, miss, "linkedin", T1)
     assert checked_coverage(conn) == (1, 2)
@@ -1032,9 +1484,24 @@ def test_logged_check_counts_a_feed_hit_and_a_miss(conn):
 def test_recheck_after_poll_does_not_count_as_the_feed_having_had_it(conn):
     # The /check-url flow: miss → add board → poll → re-check finds it. Only the first check counts.
     url = "https://jobs.lever.co/newco/0a1b2c3d-1111-2222-3333-444455556666"
-    board = [Posting("lever", "0a1b2c3d-1111-2222-3333-444455556666", url, "NewCo", "AI Engineer", "Berlin", JD)]
-    log_check(conn, check_url(conn, url, FEEDS, fetch_page=no_fetch, fetch_board=lambda s, t: board), "linkedin", T1)
-    ingest_one(conn, board[0])   # what the poll does once the board is in feeds.json
+    board = [
+        Posting(
+            "lever",
+            "0a1b2c3d-1111-2222-3333-444455556666",
+            url,
+            "NewCo",
+            "AI Engineer",
+            "Berlin",
+            JD,
+        )
+    ]
+    log_check(
+        conn,
+        check_url(conn, url, FEEDS, fetch_page=no_fetch, fetch_board=lambda s, t: board),
+        "linkedin",
+        T1,
+    )
+    ingest_one(conn, board[0])  # what the poll does once the board is in feeds.json
     again = check_url(conn, url, FEEDS, fetch_page=no_fetch, fetch_board=no_fetch)
     assert again.verdict == "found"
     log_check(conn, again, "linkedin", T2)
@@ -1042,10 +1509,21 @@ def test_recheck_after_poll_does_not_count_as_the_feed_having_had_it(conn):
 
 
 def test_found_only_via_a_manual_add_is_not_feed_coverage(conn):
-    ingest_one(conn, posting(source="url", sid="https://acme.com/careers/ai", url="https://acme.com/careers/ai"),
-               require_city=False, found_via="company_site", trust_title=True)
-    r = check_url(conn, "https://acme.com/careers/ai", FEEDS, company="Acme GmbH",
-                  fetch_page=lambda u: page(), fetch_board=no_fetch)
+    ingest_one(
+        conn,
+        posting(source="url", sid="https://acme.com/careers/ai", url="https://acme.com/careers/ai"),
+        require_city=False,
+        found_via="company_site",
+        trust_title=True,
+    )
+    r = check_url(
+        conn,
+        "https://acme.com/careers/ai",
+        FEEDS,
+        company="Acme GmbH",
+        fetch_page=lambda u: page(),
+        fetch_board=no_fetch,
+    )
     assert r.verdict == "found"
     log_check(conn, r, "linkedin", T1)
     assert checked_coverage(conn) == (0, 1)
@@ -1057,29 +1535,48 @@ def test_no_checks_logged_is_zero_of_zero(conn):
 
 # --- reach and job coverage (stats) ----------------------------------------------------
 
+
 def test_reach_of_judges_a_checked_url_by_todays_feeds():
     lever = "https://jobs.lever.co/newco/0a1b2c3d-1111-2222-3333-444455556666"
     assert reach_of(GH_URL, True, FEEDS) == "feed had it"
-    assert reach_of(GH_URL, False, FEEDS) == "board added since"            # acme is polled now
+    assert reach_of(GH_URL, False, FEEDS) == "board added since"  # acme is polled now
     assert reach_of(lever, False, FEEDS) == "board not added"
     assert reach_of("https://careers.tieto.com/job/x", False, FEEDS) == "no feed can reach it"
-    assert reach_of("https://acme.com/careers?gh_jid=4012345", False, FEEDS) == "no feed can reach it"
+    assert (
+        reach_of("https://acme.com/careers?gh_jid=4012345", False, FEEDS) == "no feed can reach it"
+    )
 
 
 def test_reach_breakdown_counts_first_checks_only(conn):
     for url, had, at in ((GH_URL, 0, T1), (GH_URL, 1, T2), ("https://acme.com/j/1", 0, T1)):
-        conn.execute("INSERT INTO url_check (url, checked_at, verdict, feed_had_it) VALUES (?, ?, 'found', ?)",
-                     (url, at, had))
-    assert reach_breakdown(conn, FEEDS) == {"feed had it": 0, "board added since": 1,
-                                            "board not added": 0, "no feed can reach it": 1}
+        conn.execute(
+            "INSERT INTO url_check (url, checked_at, verdict, feed_had_it) VALUES (?, ?, 'found', ?)",
+            (url, at, had),
+        )
+    assert reach_breakdown(conn, FEEDS) == {
+        "feed had it": 0,
+        "board added since": 1,
+        "board not added": 0,
+        "no feed can reach it": 1,
+    }
 
 
 def test_job_coverage_leaves_out_legacy_screenshot_imports(conn):
-    ingest_one(conn, posting(sid="a1"))                                           # feed
-    ingest_one(conn, posting(source="url", sid="", company="B Co", text="b " + JD), require_city=False)
-    legacy = ingest_one(conn, posting(source="screenshot", sid="", company="C Co", text="c " + JD),
-                        "2026-06-11T09:00:00Z", require_city=False)
-    new_shot = ingest_one(conn, posting(source="screenshot", sid="", company="D Co", text="d " + JD),
-                          "2026-10-18T09:00:00Z", require_city=False)
+    ingest_one(conn, posting(sid="a1"))  # feed
+    ingest_one(
+        conn, posting(source="url", sid="", company="B Co", text="b " + JD), require_city=False
+    )
+    legacy = ingest_one(
+        conn,
+        posting(source="screenshot", sid="", company="C Co", text="c " + JD),
+        "2026-06-11T09:00:00Z",
+        require_city=False,
+    )
+    new_shot = ingest_one(
+        conn,
+        posting(source="screenshot", sid="", company="D Co", text="d " + JD),
+        "2026-10-18T09:00:00Z",
+        require_city=False,
+    )
     assert legacy.is_new and new_shot.is_new
-    assert job_coverage(conn) == (1, 3, 1)   # feed 1 of (feed, url, new screenshot); 1 legacy out
+    assert job_coverage(conn) == (1, 3, 1)  # feed 1 of (feed, url, new screenshot); 1 legacy out

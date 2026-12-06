@@ -36,11 +36,22 @@ def run(tmp_path, plan, stdin_text="tarball-bytes"):
     (tmp_path / "plan").write_text("\n".join(plan) + "\n")
     payload = tmp_path / "payload"
     payload.write_text(stdin_text)
-    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "VM_SSH_WAIT": "0",
-           "FAKE_PLAN": str(tmp_path / "plan"), "FAKE_COUNT": str(tmp_path / "count"),
-           "FAKE_STDIN": str(tmp_path / "stdin"), "FAKE_ARGS": str(tmp_path / "args")}
-    p = subprocess.run(["bash", str(SCRIPT), "echo hello", str(payload)], env=env,
-                       capture_output=True, text=True, timeout=30)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "VM_SSH_WAIT": "0",
+        "FAKE_PLAN": str(tmp_path / "plan"),
+        "FAKE_COUNT": str(tmp_path / "count"),
+        "FAKE_STDIN": str(tmp_path / "stdin"),
+        "FAKE_ARGS": str(tmp_path / "args"),
+    }
+    p = subprocess.run(
+        ["bash", str(SCRIPT), "echo hello", str(payload)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
     calls = int((tmp_path / "count").read_text())
     sent = (tmp_path / "stdin").read_text()
     return p, calls, sent
@@ -52,7 +63,11 @@ def test_a_login_that_works_first_time_is_one_call(tmp_path):
     assert "server login: try 1 of 3" in p.stdout and "ran on the server" in p.stdout
     assert sent == "tarball-bytes"
     args = (tmp_path / "args").read_text()
-    assert "compute ssh hiring-radar" in args and "--tunnel-through-iap" in args and "--command echo hello" in args
+    assert (
+        "compute ssh hiring-radar" in args
+        and "--tunnel-through-iap" in args
+        and "--command echo hello" in args
+    )
 
 
 def test_a_refused_login_is_tried_again_and_the_log_shows_it(tmp_path):
@@ -90,6 +105,10 @@ def test_the_refusal_words_from_a_command_that_ran_do_not_count(tmp_path):
 
 def test_no_workflow_logs_in_to_the_server_any_other_way():
     for wf in sorted(WORKFLOWS.glob("*.yml")):
-        code = "\n".join(line for line in wf.read_text().splitlines() if not line.lstrip().startswith("#"))
-        assert not re.search(r"gcloud\s+compute\s+(ssh|scp)", code), f"{wf.name} logs in without deploy/vm-ssh.sh"
+        code = "\n".join(
+            line for line in wf.read_text().splitlines() if not line.lstrip().startswith("#")
+        )
+        assert not re.search(r"gcloud\s+compute\s+(ssh|scp)", code), (
+            f"{wf.name} logs in without deploy/vm-ssh.sh"
+        )
     assert "vm-ssh.sh" in (WORKFLOWS / "deploy.yml").read_text()

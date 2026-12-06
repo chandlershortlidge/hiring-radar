@@ -63,13 +63,18 @@ ESTIMATE_OUTPUT_TOKENS = 700
 MIN_READINGS_TO_AVERAGE = 20
 READINGS_SAMPLED = 200
 
-USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens",
-              "cache_creation_input_tokens")
+USAGE_KEYS = (
+    "input_tokens",
+    "output_tokens",
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+)
 
 
 @dataclass(frozen=True)
 class Tokens:
     """Mean tokens of one reading, by how each kind is billed."""
+
     input: float = 0.0
     output: float = 0.0
     cache_read: float = 0.0
@@ -79,17 +84,21 @@ class Tokens:
         return self.input + self.output + self.cache_read + self.cache_write
 
     def __add__(self, other: "Tokens") -> "Tokens":
-        return Tokens(self.input + other.input, self.output + other.output,
-                      self.cache_read + other.cache_read, self.cache_write + other.cache_write)
+        return Tokens(
+            self.input + other.input,
+            self.output + other.output,
+            self.cache_read + other.cache_read,
+            self.cache_write + other.cache_write,
+        )
 
 
 @dataclass(frozen=True)
 class RereadCost:
-    jobs: int                 # jobs the next extractor change would read
-    tokens: Tokens            # per reading
-    readings: int             # logged readings the average came from; 0 when estimated
-    found: int                # logged readings with usable token counts, however few
-    model: str                # the model the next reading would use
+    jobs: int  # jobs the next extractor change would read
+    tokens: Tokens  # per reading
+    readings: int  # logged readings the average came from; 0 when estimated
+    found: int  # logged readings with usable token counts, however few
+    model: str  # the model the next reading would use
     eur_per_reading: float
     eur_total: float
     # HIR-224. Set only when the cost was asked about a branch's own skill list (`tax`):
@@ -98,8 +107,8 @@ class RereadCost:
     full_jobs: int | None = None
     carried: int = 0
     added_ids: tuple[str, ...] = ()
-    unchanged: bool = False   # the branch's extractor is the one the jobs were read with
-    by_suggestion: int = 0    # re-read because the model had suggested an added skill there
+    unchanged: bool = False  # the branch's extractor is the one the jobs were read with
+    by_suggestion: int = 0  # re-read because the model had suggested an added skill there
     offers: tuple[tuple[str, tuple[str, ...]], ...] = ()  # (skill id, spellings to offer)
     # HIR-303: every stored posting the model could read again, open or closed, for the
     # all-time rising and falling Chandler wants measured one day. A figure, never a queue.
@@ -122,13 +131,21 @@ def price_eur(tokens: Tokens, model: str, batch: bool = False) -> float:
     discount already baked into `usd_read`/`usd_write`.
     """
     usd_in, usd_out, usd_read, usd_write = MODEL_PRICES_USD_PER_MTOK.get(
-        model, MODEL_PRICES_USD_PER_MTOK[DEFAULT_MODEL])
+        model, MODEL_PRICES_USD_PER_MTOK[DEFAULT_MODEL]
+    )
     if batch:
         usd_in, usd_out, usd_read, usd_write = (
-            usd_in * BATCH_DISCOUNT, usd_out * BATCH_DISCOUNT,
-            usd_read * BATCH_DISCOUNT, usd_write * BATCH_DISCOUNT)
-    usd = (tokens.input * usd_in + tokens.output * usd_out
-           + tokens.cache_read * usd_read + tokens.cache_write * usd_write) / 1e6
+            usd_in * BATCH_DISCOUNT,
+            usd_out * BATCH_DISCOUNT,
+            usd_read * BATCH_DISCOUNT,
+            usd_write * BATCH_DISCOUNT,
+        )
+    usd = (
+        tokens.input * usd_in
+        + tokens.output * usd_out
+        + tokens.cache_read * usd_read
+        + tokens.cache_write * usd_write
+    ) / 1e6
     return usd * EUR_PER_USD
 
 
@@ -151,8 +168,9 @@ def logged_usages(conn: sqlite3.Connection, limit: int = READINGS_SAMPLED) -> li
     Rows whose usage is '{}' are skipped — the provider sent no counts, so they say nothing
     about what a reading costs and would drag the average towards zero if averaged in.
     """
-    rows = conn.execute("SELECT usage FROM extraction_log ORDER BY id DESC LIMIT ?",
-                        (int(limit),)).fetchall()
+    rows = conn.execute(
+        "SELECT usage FROM extraction_log ORDER BY id DESC LIMIT ?", (int(limit),)
+    ).fetchall()
     out = []
     for row in rows:
         try:
@@ -164,8 +182,13 @@ def logged_usages(conn: sqlite3.Connection, limit: int = READINGS_SAMPLED) -> li
     return out
 
 
-def reread_cost(conn: sqlite3.Connection, now: str | None = None,
-                model: str = DEFAULT_MODEL, tax=None, git_ref: str | None = "origin/main") -> RereadCost:
+def reread_cost(
+    conn: sqlite3.Connection,
+    now: str | None = None,
+    model: str = DEFAULT_MODEL,
+    tax=None,
+    git_ref: str | None = "origin/main",
+) -> RereadCost:
     """Measure the cost of the re-read an extractor change merged now would trigger.
 
     Without `tax`: every job open in the last 8 weeks, as any extractor change re-reads
@@ -177,20 +200,26 @@ def reread_cost(conn: sqlite3.Connection, now: str | None = None,
     # Imported here, not at the top: the price table below is read by app/discover.py, and
     # a module-level import would drag the whole extraction pipeline into the board search.
     from app.pipeline import reread_queue_size
+
     full = jobs = reread_queue_size(conn, now)
     targeted: dict = {"stored_jobs": stored_postings(conn)}
     if tax is not None:
         from app import targeted_reread as tr
+
         snaps = tr.load_snapshots(conn)
         from_ref = tr.snapshot_from_git(model, git_ref) if git_ref else None
         if from_ref is not None:
             snaps.setdefault(from_ref.version, from_ref)
         p = tr.plan(conn, tax, model, snaps, now)
         if p.stale:
-            jobs = full - p.stale + len(p.reread)   # never-read jobs are read either way
-            targeted |= dict(full_jobs=full, carried=len(p.carry), added_ids=tuple(p.added_ids),
-                            by_suggestion=len(p.by_suggestion),
-                            offers=tuple((sid, tuple(ws)) for sid, ws in p.offers.items()))
+            jobs = full - p.stale + len(p.reread)  # never-read jobs are read either way
+            targeted |= dict(
+                full_jobs=full,
+                carried=len(p.carry),
+                added_ids=tuple(p.added_ids),
+                by_suggestion=len(p.by_suggestion),
+                offers=tuple((sid, tuple(ws)) for sid, ws in p.offers.items()),
+            )
         else:
             targeted |= dict(full_jobs=full, unchanged=True)
     return cost_of_reading(conn, jobs, model, **targeted)
@@ -202,11 +231,14 @@ def stored_postings(conn: sqlite3.Connection) -> int:
     Legacy imports are left out: they hold an old summary, not the posting, so there is
     nothing to read again. A job held back by a read-later setting is counted: reading
     everything means it too."""
-    return conn.execute("SELECT count(*) FROM job WHERE extracted_version IS NOT 'legacy'").fetchone()[0]
+    return conn.execute(
+        "SELECT count(*) FROM job WHERE extracted_version IS NOT 'legacy'"
+    ).fetchone()[0]
 
 
-def cost_of_reading(conn: sqlite3.Connection, jobs: int, model: str = DEFAULT_MODEL,
-                    **targeted) -> RereadCost:
+def cost_of_reading(
+    conn: sqlite3.Connection, jobs: int, model: str = DEFAULT_MODEL, **targeted
+) -> RereadCost:
     """What reading exactly `jobs` jobs as one batch costs, priced the same way as the full
     re-read above. A city launch's first collection asks this about the jobs it collected,
     so the figure it checks against its cap is the one it then spends (HIR-380)."""
@@ -218,54 +250,80 @@ def cost_of_reading(conn: sqlite3.Connection, jobs: int, model: str = DEFAULT_MO
     # Logged usages are real token counts regardless of how they were read; the re-read
     # this merge would trigger always runs as a batch now (HIR-222), so price it as one.
     per = price_eur(tokens, model, batch=True)
-    return RereadCost(jobs=jobs, tokens=tokens, readings=readings, found=len(usages),
-                      model=model, eur_per_reading=per, eur_total=per * jobs, **targeted)
+    return RereadCost(
+        jobs=jobs,
+        tokens=tokens,
+        readings=readings,
+        found=len(usages),
+        model=model,
+        eur_per_reading=per,
+        eur_total=per * jobs,
+        **targeted,
+    )
 
 
 def report_lines(cost: RereadCost) -> list[str]:
     """The command's output: the figure for the pull request first, then where it came from."""
-    lines = [f"A change to the extractor or the skill list, merged now, would re-read "
-             f"{cost.jobs} job{'' if cost.jobs == 1 else 's'}: about €{cost.eur_total:.2f}.",
-             ""]
+    lines = [
+        f"A change to the extractor or the skill list, merged now, would re-read "
+        f"{cost.jobs} job{'' if cost.jobs == 1 else 's'}: about €{cost.eur_total:.2f}.",
+        "",
+    ]
     if cost.measured:
-        lines.append(f"Measured from the last {cost.readings} readings we paid for: "
-                     f"{cost.tokens.total():,.0f} tokens per reading on average "
-                     f"(€{cost.eur_per_reading:.4f} each at {cost.model} Batch API prices, "
-                     f"half the standard rate — a re-read always runs as a batch, HIR-222).")
+        lines.append(
+            f"Measured from the last {cost.readings} readings we paid for: "
+            f"{cost.tokens.total():,.0f} tokens per reading on average "
+            f"(€{cost.eur_per_reading:.4f} each at {cost.model} Batch API prices, "
+            f"half the standard rate — a re-read always runs as a batch, HIR-222)."
+        )
     else:
-        lines.append(f"ESTIMATE, not measured: only {cost.found} stored reading"
-                     f"{'' if cost.found == 1 else 's'} carry token counts, fewer than the "
-                     f"{MIN_READINGS_TO_AVERAGE} needed to average. This uses a hand-made guess "
-                     f"of {ESTIMATE_INPUT_TOKENS:,} tokens in and {ESTIMATE_OUTPUT_TOKENS:,} out "
-                     f"per reading (€{cost.eur_per_reading:.4f} each at {cost.model} Batch API "
-                     f"prices). Treat it as the right order of magnitude, not a quote.")
+        lines.append(
+            f"ESTIMATE, not measured: only {cost.found} stored reading"
+            f"{'' if cost.found == 1 else 's'} carry token counts, fewer than the "
+            f"{MIN_READINGS_TO_AVERAGE} needed to average. This uses a hand-made guess "
+            f"of {ESTIMATE_INPUT_TOKENS:,} tokens in and {ESTIMATE_OUTPUT_TOKENS:,} out "
+            f"per reading (€{cost.eur_per_reading:.4f} each at {cost.model} Batch API "
+            f"prices). Treat it as the right order of magnitude, not a quote."
+        )
     if cost.unchanged:
         lines.append("")
-        lines.append("This branch does not change the extractor or the skill list, so merging it "
-                     "re-reads nothing. The figure above is what a change other than added skills "
-                     "would cost.")
+        lines.append(
+            "This branch does not change the extractor or the skill list, so merging it "
+            "re-reads nothing. The figure above is what a change other than added skills "
+            "would cost."
+        )
     elif cost.carried:
         lines.append("")
-        lines.append(f"Only added skills ({', '.join(cost.added_ids)}): the open jobs whose text "
-                     f"names none of them keep their reading, {cost.carried} of them (HIR-224). "
-                     f"A full re-read would be {cost.full_jobs} jobs, about "
-                     f"€{cost.eur_per_reading * cost.full_jobs:.2f}.")
+        lines.append(
+            f"Only added skills ({', '.join(cost.added_ids)}): the open jobs whose text "
+            f"names none of them keep their reading, {cost.carried} of them (HIR-224). "
+            f"A full re-read would be {cost.full_jobs} jobs, about "
+            f"€{cost.eur_per_reading * cost.full_jobs:.2f}."
+        )
         if cost.by_suggestion:
-            lines.append(f"{cost.by_suggestion} of the re-reads are jobs whose text never names "
-                         f"the skill but where the model had already suggested it.")
+            lines.append(
+                f"{cost.by_suggestion} of the re-reads are jobs whose text never names "
+                f"the skill but where the model had already suggested it."
+            )
     if cost.offers:
         lines.append("")
-        lines.append("Spellings the model used when it suggested these skills, not yet in the "
-                     "skill list — offer them as aliases in the pull request:")
+        lines.append(
+            "Spellings the model used when it suggested these skills, not yet in the "
+            "skill list — offer them as aliases in the pull request:"
+        )
         for sid, words in cost.offers:
             lines.append(f"  {sid}: {', '.join(words)}")
     lines.append("")
-    lines.append("Jobs that closed more than 8 weeks ago, before the two periods the \"What's "
-                 "rising\" panel compares, are not re-read, so they are not counted "
-                 "(HIR-195, HIR-303). Paste the figure above into the pull request body.")
+    lines.append(
+        "Jobs that closed more than 8 weeks ago, before the two periods the \"What's "
+        'rising" panel compares, are not re-read, so they are not counted '
+        "(HIR-195, HIR-303). Paste the figure above into the pull request body."
+    )
     if cost.stored_jobs is not None:
         lines.append("")
-        lines.append(f"For comparison, not what a merge spends: re-reading every stored posting, "
-                     f"open and closed ({cost.stored_jobs} job{'' if cost.stored_jobs == 1 else 's'}), "
-                     f"would cost about €{cost.eur_per_reading * cost.stored_jobs:.2f} (HIR-303).")
+        lines.append(
+            f"For comparison, not what a merge spends: re-reading every stored posting, "
+            f"open and closed ({cost.stored_jobs} job{'' if cost.stored_jobs == 1 else 's'}), "
+            f"would cost about €{cost.eur_per_reading * cost.stored_jobs:.2f} (HIR-303)."
+        )
     return lines

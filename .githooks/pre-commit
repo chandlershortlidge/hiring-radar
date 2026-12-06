@@ -73,3 +73,64 @@ EOF
 	exit 1
 	;;
 esac
+
+# --- format staged Python files (HIR-308) -----------------------------------------------
+# Runs ruff's formatter on the Python files in this commit and stages the result, so every
+# commit is formatted; CI's "Python format and lint" check fails a PR that is not.
+#
+# A file with changes that are not staged is not rewritten, because staging the formatted
+# file would also stage those changes. The commit stops instead and says what to run.
+#
+# No ruff on this machine (no .venv, no uv): a warning, and the commit goes ahead; CI
+# still catches it.
+
+cd "$root" || exit 1
+staged=$(git diff --cached --name-only --diff-filter=ACMR -- '*.py')
+[ -z "$staged" ] && exit 0
+
+if [ -x "$root/.venv/bin/ruff" ]; then
+	ruff="$root/.venv/bin/ruff"
+elif command -v uv >/dev/null 2>&1; then
+	ruff="uv run --quiet ruff"
+else
+	echo "pre-commit: ruff not found (no .venv, no uv); commit not formatted. Run 'uv sync'." >&2
+	exit 0
+fi
+
+unstaged=$(git diff --name-only -- '*.py')
+partial=""
+for f in $staged; do
+	for u in $unstaged; do
+		[ "$f" = "$u" ] && partial="$partial $f"
+	done
+done
+
+if [ -n "$partial" ]; then
+	# shellcheck disable=SC2086
+	if ! $ruff format --check --quiet $partial; then
+		cat >&2 <<EOF2
+pre-commit: these files are only partly staged and are not formatted:
+   $partial
+
+Format them, then stage what you want and commit again:
+
+    uv run ruff format$partial
+EOF2
+		exit 1
+	fi
+fi
+
+full=""
+for f in $staged; do
+	case " $partial " in
+	*" $f "*) ;;
+	*) full="$full $f" ;;
+	esac
+done
+
+if [ -n "$full" ]; then
+	# shellcheck disable=SC2086
+	$ruff format --quiet $full || exit 1
+	# shellcheck disable=SC2086
+	git add -- $full
+fi

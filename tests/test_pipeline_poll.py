@@ -8,7 +8,12 @@ from app.ingest import ingest_one
 from app.sources import Posting
 from app.taxonomy import Taxonomy
 
-TAX = Taxonomy({"version": 2, "skills": [{"id": "python", "display": "Python"}, {"id": "rag", "display": "RAG"}]})
+TAX = Taxonomy(
+    {
+        "version": 2,
+        "skills": [{"id": "python", "display": "Python"}, {"id": "rag", "display": "RAG"}],
+    }
+)
 
 
 @pytest.fixture
@@ -16,80 +21,141 @@ def conn(tmp_path):
     c = db.connect(tmp_path / "t.db")
     db.migrate(c)
     for i in range(3):
-        ingest_one(conn=c, p=Posting("arbeitnow", f"a{i}", "", f"Co{i}", "AI Engineer", "Berlin", f"Python and RAG job {i}"))
+        ingest_one(
+            conn=c,
+            p=Posting(
+                "arbeitnow",
+                f"a{i}",
+                "",
+                f"Co{i}",
+                "AI Engineer",
+                "Berlin",
+                f"Python and RAG job {i}",
+            ),
+        )
     return c
 
 
 def fake_extract(mentions, proposed=()):
     def fn(text, tax, model):
         v = extractor_version(tax, model)
-        return Extraction(mentions=list(mentions), proposed=list(proposed), extractor_version=v, taxonomy_version=tax.version)
+        return Extraction(
+            mentions=list(mentions),
+            proposed=list(proposed),
+            extractor_version=v,
+            taxonomy_version=tax.version,
+        )
+
     return fn
 
 
 def test_extract_pending_stores_mentions_and_stamps_jobs(conn):
-    fn = fake_extract([Mention("python", "required", "Python")], [Proposed("Rust", "required", "Rust")])
+    fn = fake_extract(
+        [Mention("python", "required", "Python")], [Proposed("Rust", "required", "Rust")]
+    )
     r = pipeline.extract_pending(conn, TAX, fn, "m", log=lambda *_: None)
     assert (r.attempted, r.succeeded, r.mentions, r.proposed) == (3, 3, 3, 3)
     assert conn.execute("SELECT count(*) FROM skill_mention").fetchone()[0] == 3
-    assert conn.execute("SELECT count(*) FROM proposed_skill WHERE status='pending'").fetchone()[0] == 3
-    assert conn.execute("SELECT count(*) FROM job WHERE extracted_version IS NULL").fetchone()[0] == 0
+    assert (
+        conn.execute("SELECT count(*) FROM proposed_skill WHERE status='pending'").fetchone()[0]
+        == 3
+    )
+    assert (
+        conn.execute("SELECT count(*) FROM job WHERE extracted_version IS NULL").fetchone()[0] == 0
+    )
     # Second run: nothing to do.
     assert pipeline.extract_pending(conn, TAX, fn, "m", log=lambda *_: None).attempted == 0
 
 
 def test_extraction_stores_german_and_degree_on_the_job(conn):
     from app.extract import Degree, German
+
     def fn(text, tax, model):
-        return Extraction(mentions=[], german=German("required", "inferred", None),
-                          degree=Degree("master", "required", True, "M.Sc."),
-                          extractor_version=extractor_version(tax, model), taxonomy_version=tax.version)
+        return Extraction(
+            mentions=[],
+            german=German("required", "inferred", None),
+            degree=Degree("master", "required", True, "M.Sc."),
+            extractor_version=extractor_version(tax, model),
+            taxonomy_version=tax.version,
+        )
+
     pipeline.extract_pending(conn, TAX, fn, "m", log=lambda *_: None)
-    row = conn.execute("SELECT german, german_basis, german_signal, degree, degree_requirement, degree_or_equivalent, degree_signal"
-                       " FROM job WHERE id=1").fetchone()
+    row = conn.execute(
+        "SELECT german, german_basis, german_signal, degree, degree_requirement, degree_or_equivalent, degree_signal"
+        " FROM job WHERE id=1"
+    ).fetchone()
     assert tuple(row) == ("required", "inferred", None, "master", "required", 1, "M.Sc.")
 
 
 def test_extraction_stores_production_on_the_job(conn):
     from app.extract import Production
+
     def fn(text, tax, model):
-        return Extraction(mentions=[], production=Production("required", "stated", "shipped to production"),
-                          extractor_version=extractor_version(tax, model), taxonomy_version=tax.version)
+        return Extraction(
+            mentions=[],
+            production=Production("required", "stated", "shipped to production"),
+            extractor_version=extractor_version(tax, model),
+            taxonomy_version=tax.version,
+        )
+
     pipeline.extract_pending(conn, TAX, fn, "m", log=lambda *_: None)
-    row = conn.execute("SELECT production, production_basis, production_signal FROM job WHERE id=1").fetchone()
+    row = conn.execute(
+        "SELECT production, production_basis, production_signal FROM job WHERE id=1"
+    ).fetchone()
     assert tuple(row) == ("required", "stated", "shipped to production")
 
 
 def test_extraction_clears_production_when_not_asked_for(conn):
     """Re-extraction overwrites, so a job that loses the demand must go back to NULL."""
-    conn.execute("UPDATE job SET production='required', production_basis='stated', production_signal='x' WHERE id=1")
+    conn.execute(
+        "UPDATE job SET production='required', production_basis='stated', production_signal='x' WHERE id=1"
+    )
+
     def fn(text, tax, model):
-        return Extraction(mentions=[], extractor_version=extractor_version(tax, model), taxonomy_version=tax.version)
+        return Extraction(
+            mentions=[],
+            extractor_version=extractor_version(tax, model),
+            taxonomy_version=tax.version,
+        )
+
     pipeline.extract_pending(conn, TAX, fn, "m", log=lambda *_: None)
-    row = conn.execute("SELECT production, production_basis, production_signal FROM job WHERE id=1").fetchone()
+    row = conn.execute(
+        "SELECT production, production_basis, production_signal FROM job WHERE id=1"
+    ).fetchone()
     assert tuple(row) == (None, None, None)
 
 
 def test_legacy_stamped_jobs_are_never_re_extracted(conn):
     conn.execute("UPDATE job SET extracted_version='legacy' WHERE id=1")
-    r = pipeline.extract_pending(conn, TAX, fake_extract([Mention("python", "required", "Python")]), "m", log=lambda *_: None)
+    r = pipeline.extract_pending(
+        conn, TAX, fake_extract([Mention("python", "required", "Python")]), "m", log=lambda *_: None
+    )
     assert r.attempted == 2
     assert conn.execute("SELECT extracted_version FROM job WHERE id=1").fetchone()[0] == "legacy"
 
 
 def test_a_rejected_label_is_not_re_queued(conn):
-    fn = fake_extract([], [Proposed("Search", "required", "search"), Proposed("Rust", "required", "Rust")])
+    fn = fake_extract(
+        [], [Proposed("Search", "required", "search"), Proposed("Rust", "required", "Rust")]
+    )
     pipeline.extract_pending(conn, TAX, fn, "m", log=lambda *_: None)
     conn.execute("UPDATE proposed_skill SET status='rejected' WHERE label='Search'")
-    pipeline.extract_pending(conn, TAX, fn, "m2", log=lambda *_: None)  # new version: everything re-extracts
-    pending = [r[0] for r in conn.execute("SELECT label FROM proposed_skill WHERE status='pending'")]
+    pipeline.extract_pending(
+        conn, TAX, fn, "m2", log=lambda *_: None
+    )  # new version: everything re-extracts
+    pending = [
+        r[0] for r in conn.execute("SELECT label FROM proposed_skill WHERE status='pending'")
+    ]
     assert sorted(set(pending)) == ["Rust"] and len(pending) == 3
 
 
 def test_zero_skill_job_is_stamped_and_not_retried(conn):
     r = pipeline.extract_pending(conn, TAX, fake_extract([]), "m", log=lambda *_: None)
     assert r.succeeded == 3 and r.mentions == 0
-    assert pipeline.extract_pending(conn, TAX, fake_extract([]), "m", log=lambda *_: None).attempted == 0
+    assert (
+        pipeline.extract_pending(conn, TAX, fake_extract([]), "m", log=lambda *_: None).attempted
+        == 0
+    )
 
 
 def test_failed_job_stays_pending_and_others_proceed(conn):
@@ -103,7 +169,9 @@ def test_failed_job_stays_pending_and_others_proceed(conn):
 
     r = pipeline.extract_pending(conn, TAX, flaky, "m", log=lambda *_: None)
     assert r.succeeded == 2 and [j for j, _ in r.failed] == [2]
-    assert conn.execute("SELECT count(*) FROM job WHERE extracted_version IS NULL").fetchone()[0] == 1
+    assert (
+        conn.execute("SELECT count(*) FROM job WHERE extracted_version IS NULL").fetchone()[0] == 1
+    )
 
 
 def _blank(text, tax, model):
@@ -117,10 +185,14 @@ def _blanks(conn, job_id):
 def test_a_blank_read_is_counted_and_the_job_stays_for_one_more_try(conn):
     # HIR-172: try twice, then drop (Chandler's decision of 5 Nov). First read: counted only.
     r = pipeline.extract_pending(conn, TAX, _blank, "m", log=lambda *_: None)
-    assert sorted(j for j, _ in r.failed) == [1, 2, 3] and r.dropped == []  # queue order is newest first (HIR-193)
+    assert (
+        sorted(j for j, _ in r.failed) == [1, 2, 3] and r.dropped == []
+    )  # queue order is newest first (HIR-193)
     assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 3
     assert [_blanks(conn, i) for i in (1, 2, 3)] == [1, 1, 1]
-    assert conn.execute("SELECT count(*) FROM job WHERE extracted_version IS NULL").fetchone()[0] == 3
+    assert (
+        conn.execute("SELECT count(*) FROM job WHERE extracted_version IS NULL").fetchone()[0] == 3
+    )
 
 
 def test_a_second_blank_read_drops_the_posting(conn):
@@ -227,11 +299,16 @@ def test_version_bump_requeues_only_open_jobs(conn):
     old = extractor_version(TAX, "m")
     _close(conn, 1)
     tax2 = Taxonomy({"version": 3, "skills": [{"id": "python", "display": "Python"}]})
-    assert [r["id"] for r in pipeline.jobs_needing_extraction(conn, extractor_version(tax2, "m"))] == [3, 2]
+    assert [
+        r["id"] for r in pipeline.jobs_needing_extraction(conn, extractor_version(tax2, "m"))
+    ] == [3, 2]
     r = pipeline.extract_pending(conn, tax2, fn, "m", log=lambda *_: None)
     assert (r.attempted, r.reread_queued, r.skipped_closed) == (2, 2, 1)
     assert conn.execute("SELECT extracted_version FROM job WHERE id=1").fetchone()[0] == old
-    assert conn.execute("SELECT extractor_version FROM skill_mention WHERE job_id=1").fetchone()[0] == old
+    assert (
+        conn.execute("SELECT extractor_version FROM skill_mention WHERE job_id=1").fetchone()[0]
+        == old
+    )
 
 
 def test_a_closed_job_never_read_still_gets_its_first_read(conn):
@@ -247,10 +324,15 @@ NOW = "2026-11-27T12:00:00Z"
 def _last_seen_days_ago(conn, job_id, days):
     """Make a job last sighted `days` before NOW (first sighted long before)."""
     from app.queries import _days_ago
+
     seen = _days_ago(NOW, days)
-    conn.execute("UPDATE job SET first_seen='2020-01-01T00:00:00Z', last_seen=? WHERE id=?", (seen, job_id))
-    conn.execute("UPDATE job_source SET first_seen='2020-01-01T00:00:00Z', last_seen=? WHERE job_id=?",
-                 (seen, job_id))
+    conn.execute(
+        "UPDATE job SET first_seen='2020-01-01T00:00:00Z', last_seen=? WHERE id=?", (seen, job_id)
+    )
+    conn.execute(
+        "UPDATE job_source SET first_seen='2020-01-01T00:00:00Z', last_seen=? WHERE job_id=?",
+        (seen, job_id),
+    )
 
 
 def test_a_version_bump_also_re_reads_jobs_closed_inside_the_rising_panels_periods(conn):
@@ -269,15 +351,20 @@ def test_the_re_read_takes_exactly_the_jobs_the_rising_panel_compares(conn, days
     # The queue's window and the panel's two periods are one rule, so a job is re-read
     # after a version bump if and only if the panel counts it in either period (HIR-303).
     from app import queries
+
     conn.execute("DELETE FROM job WHERE id IN (2, 3)")
     # Long enough to be a posting the panel counts, not a fragment it leaves out.
-    conn.execute("UPDATE job SET extracted_version='x-old', description_text=?",
-                 ("Python and RAG job. " * (queries.MIN_TEXT_CHARS // 10 + 1),))
+    conn.execute(
+        "UPDATE job SET extracted_version='x-old', description_text=?",
+        ("Python and RAG job. " * (queries.MIN_TEXT_CHARS // 10 + 1),),
+    )
     _last_seen_days_ago(conn, 1, days)
     current_start = queries._days_ago(NOW, queries.RISING_DAYS)
     previous_start = queries._days_ago(NOW, 2 * queries.RISING_DAYS)
-    counted = (queries._open_during(conn, queries.Filters(), previous_start, current_start)[0]
-               + queries._open_during(conn, queries.Filters(), current_start, NOW)[0])
+    counted = (
+        queries._open_during(conn, queries.Filters(), previous_start, current_start)[0]
+        + queries._open_during(conn, queries.Filters(), current_start, NOW)[0]
+    )
     requeued = [r["id"] for r in pipeline.jobs_needing_extraction(conn, "x-new", now=NOW)]
     assert (requeued == [1]) == (counted > 0)
 
@@ -288,7 +375,10 @@ def test_a_reopened_repost_with_a_stale_stamp_is_requeued(conn):
     _close(conn, 1)
     assert 1 not in [r["id"] for r in pipeline.jobs_needing_extraction(conn, "v-new")]
     # The poll sees the same posting again: ingest bumps last_seen, the job counts as open.
-    ingest_one(conn=conn, p=Posting("arbeitnow", "a0", "", "Co0", "AI Engineer", "Berlin", "Python and RAG job 0"))
+    ingest_one(
+        conn=conn,
+        p=Posting("arbeitnow", "a0", "", "Co0", "AI Engineer", "Berlin", "Python and RAG job 0"),
+    )
     assert 1 in [r["id"] for r in pipeline.jobs_needing_extraction(conn, "v-new")]
 
 
@@ -299,16 +389,20 @@ def test_the_log_states_reread_and_closed_skip_counts(conn):
     lines = []
     tax2 = Taxonomy({"version": 3, "skills": [{"id": "python", "display": "Python"}]})
     pipeline.extract_pending(conn, tax2, fn, "m", log=lines.append)
-    assert any("2 jobs queued (open in the last 56 days)" in l and "1 older closed jobs skipped" in l
-               for l in lines)
+    assert any(
+        "2 jobs queued (open in the last 56 days)" in l and "1 older closed jobs skipped" in l
+        for l in lines
+    )
 
 
 def test_extract_pending_processes_the_queue_in_that_order(conn):
     conn.execute("UPDATE job SET extracted_version='x2-old' WHERE id IN (1, 3)")
     seen = []
+
     def fn(text, tax, model):
         seen.append(text)
         return fake_extract([Mention("python", "required", "Python")])(text, tax, model)
+
     pipeline.extract_pending(conn, TAX, fn, "m", log=lambda *_: None)
     assert [t[-1] for t in seen] == ["1", "2", "0"]  # job text ends in its index: ids 2, 3, 1
 
@@ -352,8 +446,17 @@ def test_poll_feeds_warns_when_a_known_board_comes_back_empty(tmp_path):
     conn = db.connect(tmp_path / "t.db")
     db.migrate(conn)
     feed = {"type": "join", "token": "motor-ai", "company": "MOTOR Ai"}
-    posting = [Posting("join", "16835641", "https://join.com/companies/motor-ai/16835641-ai-ml-engineer",
-                       "MOTOR Ai", "AI Engineer", "Berlin", "Python please")]
+    posting = [
+        Posting(
+            "join",
+            "16835641",
+            "https://join.com/companies/motor-ai/16835641-ai-ml-engineer",
+            "MOTOR Ai",
+            "AI Engineer",
+            "Berlin",
+            "Python please",
+        )
+    ]
 
     lines = []
     poll.poll_feeds(conn, [feed], fetch=lambda f: posting, log=lines.append)
@@ -377,10 +480,19 @@ def test_poll_totals_include_the_blank_company_count(tmp_path):
     blank = [Posting("arbeitsagentur", "x1", "", "", "AI Engineer", "Berlin", "Python please")]
     good = [Posting("arbeitnow", "y1", "", "Acme", "AI Engineer", "Berlin", "Python please")]
 
-    r = poll.poll_feeds(conn, feeds, fetch=lambda f: blank if f["type"] == "arbeitsagentur" else good,
-                        log=lambda *_: None)
+    r = poll.poll_feeds(
+        conn,
+        feeds,
+        fetch=lambda f: blank if f["type"] == "arbeitsagentur" else good,
+        log=lambda *_: None,
+    )
     assert (r.seen, r.new, r.skipped_company) == (2, 1, 1)
-    assert conn.execute("SELECT count(*) FROM job WHERE company IS NULL OR trim(company)=''").fetchone()[0] == 0
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM job WHERE company IS NULL OR trim(company)=''"
+        ).fetchone()[0]
+        == 0
+    )
 
 
 def test_poll_totals_include_the_agency_count(tmp_path):
@@ -389,25 +501,56 @@ def test_poll_totals_include_the_agency_count(tmp_path):
     conn = db.connect(tmp_path / "t.db")
     db.migrate(conn)
     feeds = [{"type": "arbeitsagentur", "search": "KI"}, {"type": "arbeitnow"}]
-    agency = [Posting("arbeitsagentur", "x1", "", "Randstad Digital Germany", "AI Engineer",
-                      "Hamburg", "Python please")]
+    agency = [
+        Posting(
+            "arbeitsagentur",
+            "x1",
+            "",
+            "Randstad Digital Germany",
+            "AI Engineer",
+            "Hamburg",
+            "Python please",
+        )
+    ]
     good = [Posting("arbeitnow", "y1", "", "Celonis SE", "AI Engineer", "Berlin", "Python please")]
 
-    r = poll.poll_feeds(conn, feeds, fetch=lambda f: agency if f["type"] == "arbeitsagentur" else good,
-                        log=lambda *_: None)
+    r = poll.poll_feeds(
+        conn,
+        feeds,
+        fetch=lambda f: agency if f["type"] == "arbeitsagentur" else good,
+        log=lambda *_: None,
+    )
     assert (r.seen, r.new, r.skipped_agency) == (2, 1, 1)
     assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 1
 
 
 def test_load_feeds_skips_disabled(tmp_path):
     p = tmp_path / "feeds.json"
-    p.write_text(json.dumps({"feeds": [{"type": "arbeitnow", "enabled": True}, {"type": "lever", "enabled": False, "token": "x"}]}))
+    p.write_text(
+        json.dumps(
+            {
+                "feeds": [
+                    {"type": "arbeitnow", "enabled": True},
+                    {"type": "lever", "enabled": False, "token": "x"},
+                ]
+            }
+        )
+    )
     assert [f["type"] for f in poll.load_feeds(p)] == ["arbeitnow"]
 
 
 def test_committed_feeds_config_is_valid():
     for f in poll.load_feeds():
-        assert f["type"] in ("arbeitnow", "arbeitsagentur", "jsearch", "startup_jobs", "greenhouse", "lever", "ashby", "join")
+        assert f["type"] in (
+            "arbeitnow",
+            "arbeitsagentur",
+            "jsearch",
+            "startup_jobs",
+            "greenhouse",
+            "lever",
+            "ashby",
+            "join",
+        )
 
 
 def test_extraction_stores_seniority_on_the_job(conn):
@@ -419,17 +562,26 @@ def test_extraction_stores_seniority_on_the_job(conn):
         return x
 
     pipeline.extract_pending(conn, TAX, fn, "m", log=lambda *_: None)
-    row = conn.execute("SELECT seniority, seniority_basis, seniority_signal FROM job WHERE id=1").fetchone()
+    row = conn.execute(
+        "SELECT seniority, seniority_basis, seniority_signal FROM job WHERE id=1"
+    ).fetchone()
     assert tuple(row) == ("junior", "stated", "Junior")
 
 
 def test_select_feeds_by_label():
     import pytest
-    feeds = [{"type": "arbeitnow"}, {"type": "ashby", "token": "jupus"},
-             {"type": "startup_jobs", "search": "AI engineer"}]
+
+    feeds = [
+        {"type": "arbeitnow"},
+        {"type": "ashby", "token": "jupus"},
+        {"type": "startup_jobs", "search": "AI engineer"},
+    ]
     assert poll.select_feeds(feeds, []) == feeds
     assert poll.select_feeds(feeds, ["ashby:jupus"]) == [feeds[1]]
-    assert poll.select_feeds(feeds, ["startup_jobs:AI engineer", "arbeitnow"]) == [feeds[0], feeds[2]]
+    assert poll.select_feeds(feeds, ["startup_jobs:AI engineer", "arbeitnow"]) == [
+        feeds[0],
+        feeds[2],
+    ]
     with pytest.raises(ValueError, match="ashby:nope"):
         poll.select_feeds(feeds, ["ashby:nope"])
 
@@ -448,22 +600,42 @@ def test_extract_pending_sends_the_title_with_the_text(conn):
 def test_store_extraction_keeps_rejects_and_replaces_them_on_re_extract(conn):
     job_id = conn.execute("SELECT id FROM job ORDER BY id LIMIT 1").fetchone()[0]
     v = extractor_version(TAX, "m")
-    first = Extraction(extractor_version=v, taxonomy_version=TAX.version, rejected=[
-        {"item": {"skill_id": "python", "requirement": "required", "raw_text": "Pythn"}, "reason": "raw_text not found in job text"},
-        {"item": "junk", "reason": "not an object"},
-    ])
+    first = Extraction(
+        extractor_version=v,
+        taxonomy_version=TAX.version,
+        rejected=[
+            {
+                "item": {"skill_id": "python", "requirement": "required", "raw_text": "Pythn"},
+                "reason": "raw_text not found in job text",
+            },
+            {"item": "junk", "reason": "not an object"},
+        ],
+    )
     pipeline.store_extraction(conn, job_id, first)
-    rows = conn.execute("SELECT reason, skill_id, raw_text, extractor_version FROM extraction_reject"
-                        " WHERE job_id=? ORDER BY id", (job_id,)).fetchall()
-    assert [tuple(r) for r in rows] == [("raw_text not found in job text", "python", "Pythn", v),
-                                        ("not an object", None, None, v)]
+    rows = conn.execute(
+        "SELECT reason, skill_id, raw_text, extractor_version FROM extraction_reject"
+        " WHERE job_id=? ORDER BY id",
+        (job_id,),
+    ).fetchall()
+    assert [tuple(r) for r in rows] == [
+        ("raw_text not found in job text", "python", "Pythn", v),
+        ("not an object", None, None, v),
+    ]
 
-    pipeline.store_extraction(conn, job_id, Extraction(extractor_version=v, taxonomy_version=TAX.version))
-    assert conn.execute("SELECT count(*) FROM extraction_reject WHERE job_id=?", (job_id,)).fetchone()[0] == 0
+    pipeline.store_extraction(
+        conn, job_id, Extraction(extractor_version=v, taxonomy_version=TAX.version)
+    )
+    assert (
+        conn.execute("SELECT count(*) FROM extraction_reject WHERE job_id=?", (job_id,)).fetchone()[
+            0
+        ]
+        == 0
+    )
 
 
 def test_a_second_extraction_on_the_same_database_skips(conn, tmp_path):
     import fcntl
+
     path = next(r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main")
     called = []
 
@@ -491,21 +663,28 @@ def test_extract_pending_makes_the_real_call_itself_when_none_is_passed(conn, mo
 
     def fake_extract_call(text, tax, client, model):
         seen["client"], seen["model"] = client, model
-        return Extraction(mentions=[Mention("python", "required", "Python")],
-                          extractor_version=extractor_version(tax, model), taxonomy_version=tax.version)
+        return Extraction(
+            mentions=[Mention("python", "required", "Python")],
+            extractor_version=extractor_version(tax, model),
+            taxonomy_version=tax.version,
+        )
 
     monkeypatch.setattr(pipeline, "extract", fake_extract_call)
-    monkeypatch.setattr(pipeline, "make_client", lambda: (_ for _ in ()).throw(AssertionError("made a client")))
+    monkeypatch.setattr(
+        pipeline, "make_client", lambda: (_ for _ in ()).throw(AssertionError("made a client"))
+    )
     r = pipeline.extract_pending(conn, TAX, client="the-api's-client", log=lambda *_: None)
     assert (r.attempted, r.succeeded) == (3, 3)
     assert seen["client"] == "the-api's-client"
-    assert seen["model"] == pipeline.DEFAULT_MODEL   # ...and the current model, unasked
+    assert seen["model"] == pipeline.DEFAULT_MODEL  # ...and the current model, unasked
 
 
 def test_the_default_call_creates_no_client_until_there_is_a_job_to_read(conn, monkeypatch):
     """So a process with no credentials can still reach extraction with nothing pending —
     which is what lets the API boot without them."""
-    monkeypatch.setattr(pipeline, "make_client", lambda: (_ for _ in ()).throw(AssertionError("made a client")))
+    monkeypatch.setattr(
+        pipeline, "make_client", lambda: (_ for _ in ()).throw(AssertionError("made a client"))
+    )
     conn.execute("DELETE FROM job")
     conn.commit()
     assert pipeline.extract_pending(conn, TAX, log=lambda *_: None).attempted == 0
@@ -513,9 +692,14 @@ def test_the_default_call_creates_no_client_until_there_is_a_job_to_read(conn, m
 
 # --- HIR-176: a posting dropped for reading blank twice is not stored again by its feed ---
 
+
 def _feed_postings():
-    return [Posting("arbeitnow", f"a{i}", "", f"Co{i}", "AI Engineer", "Berlin", f"Python and RAG job {i}")
-            for i in range(3)]
+    return [
+        Posting(
+            "arbeitnow", f"a{i}", "", f"Co{i}", "AI Engineer", "Berlin", f"Python and RAG job {i}"
+        )
+        for i in range(3)
+    ]
 
 
 def _drop_all(conn, model="m"):
@@ -554,7 +738,9 @@ def test_the_same_id_on_another_source_is_not_passed_over(conn):
     """The memory is the feed's own id, so it is keyed by source as well: a0 on another
     feed is another posting."""
     _drop_all(conn)
-    other = Posting("startup_jobs", "a0", "", "Co0", "AI Engineer", "Berlin", "Python and RAG job 0")
+    other = Posting(
+        "startup_jobs", "a0", "", "Co0", "AI Engineer", "Berlin", "Python and RAG job 0"
+    )
     assert ingest_one(conn, other, skip_dropped=True).is_new
 
 
@@ -581,7 +767,7 @@ def test_a_run_at_the_same_version_keeps_the_memory(conn):
 def test_a_posting_added_by_hand_is_stored_even_if_its_feed_copy_was_dropped(conn):
     """A person who adds a posting has chosen it; only a feed's fetch is passed over."""
     _drop_all(conn)
-    assert ingest_one(conn, _feed_postings()[0]).is_new   # the hand-add path: no skip_dropped
+    assert ingest_one(conn, _feed_postings()[0]).is_new  # the hand-add path: no skip_dropped
     # ...and from then on the feed follows it like any stored posting.
     r = _poll(conn, _feed_postings()[:1])
     assert (r.still_listed, r.skipped_unreadable) == (1, 0)
@@ -591,8 +777,17 @@ def test_a_dropped_hand_added_posting_is_not_remembered(tmp_path):
     """Pasted text has no feed id, and a hand-added link is the person's choice each time."""
     c = db.connect(tmp_path / "t.db")
     db.migrate(c)
-    ingest_one(c, Posting("paste", "", "", "Acme", "AI Engineer", None, "Python"), require_city=False, trust_title=True)
-    ingest_one(c, Posting("url", "u1", "https://x/u1", "Beta", "AI Engineer", "Berlin", "RAG"), trust_title=True)
+    ingest_one(
+        c,
+        Posting("paste", "", "", "Acme", "AI Engineer", None, "Python"),
+        require_city=False,
+        trust_title=True,
+    )
+    ingest_one(
+        c,
+        Posting("url", "u1", "https://x/u1", "Beta", "AI Engineer", "Berlin", "RAG"),
+        trust_title=True,
+    )
     _drop_all(c)
     assert c.execute("SELECT count(*) FROM dropped_posting").fetchone()[0] == 0
 
@@ -609,24 +804,43 @@ def test_a_job_merged_from_two_feeds_is_remembered_under_both(conn):
 
 # --- JSearch monthly cap (HIR-352): past the plan's limit every request is billed ---------
 
+
 def _jsearch_feed(city):
     return {"type": "jsearch", "search": f"AI engineer in {city}", "country": "us"}
 
 
 def test_jsearch_feeds_stop_at_the_monthly_cap_and_other_feeds_carry_on(conn):
     fetched, logged = [], []
-    feeds = [_jsearch_feed("Boston"), _jsearch_feed("Austin"), _jsearch_feed("London"),
-             {"type": "arbeitnow"}]
-    poll.poll_feeds(conn, feeds, fetch=lambda f: fetched.append(poll.feed_label(f)) or [],
-                    log=logged.append, jsearch_cap=2)
-    assert fetched == ["jsearch:AI engineer in Boston", "jsearch:AI engineer in Austin", "arbeitnow"]
+    feeds = [
+        _jsearch_feed("Boston"),
+        _jsearch_feed("Austin"),
+        _jsearch_feed("London"),
+        {"type": "arbeitnow"},
+    ]
+    poll.poll_feeds(
+        conn,
+        feeds,
+        fetch=lambda f: fetched.append(poll.feed_label(f)) or [],
+        log=logged.append,
+        jsearch_cap=2,
+    )
+    assert fetched == [
+        "jsearch:AI engineer in Boston",
+        "jsearch:AI engineer in Austin",
+        "arbeitnow",
+    ]
     assert any("jsearch:AI engineer in London: SKIPPED" in line for line in logged)
     month = poll.datetime.now(poll.timezone.utc).strftime("%Y-%m")
     assert poll.jsearch_requests(conn, month) == 2
     # The next poll the same month fetches no JSearch feed at all.
     fetched.clear()
-    poll.poll_feeds(conn, feeds, fetch=lambda f: fetched.append(poll.feed_label(f)) or [],
-                    log=logged.append, jsearch_cap=2)
+    poll.poll_feeds(
+        conn,
+        feeds,
+        fetch=lambda f: fetched.append(poll.feed_label(f)) or [],
+        log=logged.append,
+        jsearch_cap=2,
+    )
     assert fetched == ["arbeitnow"]
 
 
@@ -642,8 +856,9 @@ def test_jsearch_requests_count_failed_runs_and_only_this_month(conn):
 
 def test_the_cap_is_well_under_the_plan():
     from app.sources import jsearch
-    assert jsearch.MONTHLY_CAP == 5000          # the plan allows 10,000, then bills each request
-    assert jsearch.MIN_INTERVAL_S >= 0.2        # the plan allows 5 requests a second
+
+    assert jsearch.MONTHLY_CAP == 5000  # the plan allows 10,000, then bills each request
+    assert jsearch.MIN_INTERVAL_S >= 0.2  # the plan allows 5 requests a second
 
 
 def _counting_extract():
@@ -653,6 +868,7 @@ def _counting_extract():
     def fn(text, tax, model):
         calls.append(text)
         return inner(text, tax, model)
+
     return fn, calls
 
 
@@ -661,13 +877,22 @@ def test_an_empty_list_of_jobs_reads_nothing(conn):
     fn, calls = _counting_extract()
     r = pipeline.extract_pending(conn, TAX, fn, "m", log=lambda *_: None, job_ids=[])
     assert (r.attempted, calls) == (0, [])
-    assert conn.execute("SELECT count(*) FROM job WHERE extracted_version IS NULL").fetchone()[0] == 3
+    assert (
+        conn.execute("SELECT count(*) FROM job WHERE extracted_version IS NULL").fetchone()[0] == 3
+    )
 
 
 def test_an_empty_list_of_jobs_reads_nothing_as_a_batch(conn):
     batches = []
-    r = pipeline.extract_pending(conn, TAX, model="m", log=lambda *_: None, job_ids=[],
-                                 batch=True, batch_fn=lambda reqs: batches.append(reqs) or {})
+    r = pipeline.extract_pending(
+        conn,
+        TAX,
+        model="m",
+        log=lambda *_: None,
+        job_ids=[],
+        batch=True,
+        batch_fn=lambda reqs: batches.append(reqs) or {},
+    )
     assert (r.attempted, batches) == (0, [])
 
 
@@ -690,9 +915,13 @@ def test_pending_jobs_and_count_treat_an_empty_list_as_none(conn):
 def test_the_queue_definition_is_asked_only_through_its_public_functions():
     """HIR-426: the planners ask `pending_jobs` / `pending_count`; the raw clause stays private."""
     from pathlib import Path
+
     app_dir = Path(pipeline.__file__).parent
-    users = sorted(p.name for p in app_dir.rglob("*.py")
-                   if "_pending_clause" in p.read_text() and p.name != "pipeline.py")
+    users = sorted(
+        p.name
+        for p in app_dir.rglob("*.py")
+        if "_pending_clause" in p.read_text() and p.name != "pipeline.py"
+    )
     assert users == []
 
 
@@ -701,11 +930,18 @@ def test_the_queue_definition_is_asked_only_through_its_public_functions():
 # copy, queued ~950 re-reads each time and submitted them three times over.
 def test_first_reads_only_leaves_the_version_bump_rereads_for_the_full_poll(conn):
     fn = fake_extract([Mention("python", "required", "Python")])
-    pipeline.extract_pending(conn, TAX, fn, "m", log=lambda *_: None)          # all 3 read at "m"
-    ingest_one(conn=conn, p=Posting("arbeitnow", "new", "", "NewCo", "AI Engineer", "Berlin", "Python job, never read"))
+    pipeline.extract_pending(conn, TAX, fn, "m", log=lambda *_: None)  # all 3 read at "m"
+    ingest_one(
+        conn=conn,
+        p=Posting(
+            "arbeitnow", "new", "", "NewCo", "AI Engineer", "Berlin", "Python job, never read"
+        ),
+    )
     r = pipeline.extract_pending(conn, TAX, fn, "m2", log=lambda *_: None, first_reads_only=True)
     assert (r.attempted, r.reread_queued) == (1, 0)
-    stale = conn.execute("SELECT count(*) FROM job WHERE extracted_version = ?", (extractor_version(TAX, "m"),)).fetchone()[0]
-    assert stale == 3                                                          # still waiting for the full poll
+    stale = conn.execute(
+        "SELECT count(*) FROM job WHERE extracted_version = ?", (extractor_version(TAX, "m"),)
+    ).fetchone()[0]
+    assert stale == 3  # still waiting for the full poll
     r = pipeline.extract_pending(conn, TAX, fn, "m2", log=lambda *_: None)
     assert (r.attempted, r.reread_queued) == (3, 3)

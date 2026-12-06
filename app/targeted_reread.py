@@ -36,7 +36,10 @@ from app.taxonomy import Taxonomy
 # fingerprint of everything *but* the skill list — prompt rules, tool schema, model, input
 # format, and how the list is laid out in the prompt (one skill with an alias exercises
 # the per-line format too).
-_CORE_PROBE = {"version": 0, "skills": [{"id": "probe", "display": "Probe", "aliases": ["probe alias"]}]}
+_CORE_PROBE = {
+    "version": 0,
+    "skills": [{"id": "probe", "display": "Probe", "aliases": ["probe alias"]}],
+}
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -54,7 +57,8 @@ def snapshot(tax: Taxonomy, model: str) -> Snapshot:
         version=extractor_version(tax, model),
         core=extractor_version(Taxonomy(_CORE_PROBE), model),
         skills={s.id: (s.display, tuple(s.aliases)) for s in tax.skills.values()},
-        taxonomy_version=tax.version)
+        taxonomy_version=tax.version,
+    )
 
 
 def record_snapshot(conn: sqlite3.Connection, tax: Taxonomy, model: str) -> Snapshot:
@@ -64,16 +68,25 @@ def record_snapshot(conn: sqlite3.Connection, tax: Taxonomy, model: str) -> Snap
         conn.execute(
             "INSERT OR IGNORE INTO extractor_snapshot (version, core_hash, skills, taxonomy_version)"
             " VALUES (?,?,?,?)",
-            (snap.version, snap.core,
-             json.dumps({k: [d, list(a)] for k, (d, a) in snap.skills.items()}, ensure_ascii=False,
-                        sort_keys=True),
-             snap.taxonomy_version))
+            (
+                snap.version,
+                snap.core,
+                json.dumps(
+                    {k: [d, list(a)] for k, (d, a) in snap.skills.items()},
+                    ensure_ascii=False,
+                    sort_keys=True,
+                ),
+                snap.taxonomy_version,
+            ),
+        )
     return snap
 
 
 def load_snapshots(conn: sqlite3.Connection) -> dict[str, Snapshot]:
     out = {}
-    for r in conn.execute("SELECT version, core_hash, skills, taxonomy_version FROM extractor_snapshot"):
+    for r in conn.execute(
+        "SELECT version, core_hash, skills, taxonomy_version FROM extractor_snapshot"
+    ):
         skills = {k: (d, tuple(a)) for k, (d, a) in json.loads(r[2]).items()}
         out[r[0]] = Snapshot(r[0], r[1], skills, r[3])
     return out
@@ -85,8 +98,14 @@ def snapshot_from_git(model: str, ref: str = "origin/main") -> Snapshot | None:
     matches a stored stamp when the branch changed nothing but the skill list, which is
     exactly the case it is for. None when git or the file is unavailable."""
     try:
-        text = subprocess.run(["git", "show", f"{ref}:taxonomy/skills.json"], cwd=REPO_ROOT,
-                              capture_output=True, text=True, timeout=10, check=True).stdout
+        text = subprocess.run(
+            ["git", "show", f"{ref}:taxonomy/skills.json"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        ).stdout
         return snapshot(Taxonomy(json.loads(text)), model)
     except Exception:
         return None
@@ -109,10 +128,10 @@ def added_skills(old: Snapshot, new: Snapshot) -> dict[str, list[str]] | None:
     out: dict[str, list[str]] = {}
     for sid, (display, aliases) in old.skills.items():
         if sid not in new.skills:
-            return None                       # removed
+            return None  # removed
         new_display, new_aliases = new.skills[sid]
         if new_display != display or not set(aliases) <= set(new_aliases):
-            return None                       # renamed, or a spelling taken away
+            return None  # renamed, or a spelling taken away
         extra = [a for a in new_aliases if a not in aliases]
         if extra:
             out[sid] = extra
@@ -128,8 +147,11 @@ def _norm(s: str) -> str:
 
 def names_pattern(names: list[str]) -> re.Pattern | None:
     """Case-insensitive, word-bounded alternation of `names`. None for an empty list."""
-    alts = sorted({re.escape(_norm(n)).replace(r"\ ", r"\s+") for n in names if _norm(n)},
-                  key=len, reverse=True)
+    alts = sorted(
+        {re.escape(_norm(n)).replace(r"\ ", r"\s+") for n in names if _norm(n)},
+        key=len,
+        reverse=True,
+    )
     if not alts:
         return None
     return re.compile(r"(?<!\w)(?:" + "|".join(alts) + r")(?!\w)", re.IGNORECASE)
@@ -138,9 +160,10 @@ def names_pattern(names: list[str]) -> re.Pattern | None:
 @dataclass
 class Plan:
     """What the next run would do with the open jobs carrying a stale stamp."""
+
     version: str
-    carry: list[int] = field(default_factory=list)    # carried over, no model call
-    reread: list[int] = field(default_factory=list)   # read again in full
+    carry: list[int] = field(default_factory=list)  # carried over, no model call
+    reread: list[int] = field(default_factory=list)  # read again in full
     added_ids: list[str] = field(default_factory=list)  # skills behind a targeted re-read
     # Re-read only because the model had already suggested an added skill for the job,
     # in words the text match missed (HIR-224, Chandler 11 Nov).
@@ -154,14 +177,20 @@ class Plan:
         return len(self.carry) + len(self.reread)
 
 
-def plan(conn: sqlite3.Connection, tax: Taxonomy, model: str,
-         snapshots: dict[str, Snapshot], now: str | None = None) -> Plan:
+def plan(
+    conn: sqlite3.Connection,
+    tax: Taxonomy,
+    model: str,
+    snapshots: dict[str, Snapshot],
+    now: str | None = None,
+) -> Plan:
     """Sort the queue's stale-stamped open jobs into carry-over and re-read. Reads only.
 
     A job under a stamp the current list only adds to is re-read when its text names an
     added skill, or when the model had already suggested one of them for it (a pending
     row in the suggestion queue), whatever words the posting used."""
     from app.pipeline import pending_jobs  # the queue's one definition (HIR-221, HIR-426)
+
     current = snapshot(tax, model)
     out = Plan(current.version)
     rows = pending_jobs(conn, current.version, stale_only=True, now=now)
@@ -174,8 +203,11 @@ def plan(conn: sqlite3.Connection, tax: Taxonomy, model: str,
         if stamp not in per_stamp:
             old = snapshots.get(stamp)
             by_id = added_skills(old, current) if old else None
-            per_stamp[stamp] = None if by_id is None else {
-                sid: pat for sid, names in by_id.items() if (pat := names_pattern(names))}
+            per_stamp[stamp] = (
+                None
+                if by_id is None
+                else {sid: pat for sid, names in by_id.items() if (pat := names_pattern(names))}
+            )
             added.update(per_stamp[stamp] or {})
         pats = per_stamp[stamp]
         if pats is None:
@@ -201,7 +233,9 @@ OFFER_MAX_CHARS = 40
 def _suggestions_by_job(conn: sqlite3.Connection) -> dict[int, list[tuple[str, str]]]:
     """Every pending suggestion in the queue: {job id: [(label, quoted posting words)]}."""
     out: dict[int, list[tuple[str, str]]] = {}
-    for r in conn.execute("SELECT job_id, label, raw_text FROM proposed_skill WHERE status = 'pending'"):
+    for r in conn.execute(
+        "SELECT job_id, label, raw_text FROM proposed_skill WHERE status = 'pending'"
+    ):
         out.setdefault(r[0], []).append((r[1] or "", r[2] or ""))
     return out
 
@@ -231,8 +265,12 @@ def _offers(suggestions: dict, tax: Taxonomy, added: dict[str, re.Pattern]) -> d
                 continue
             for word in (label, raw):
                 w = _norm(word).lower()
-                if w and len(w) <= OFFER_MAX_CHARS and tax.resolve(w) is None \
-                        and not added[sid].search(w):
+                if (
+                    w
+                    and len(w) <= OFFER_MAX_CHARS
+                    and tax.resolve(w) is None
+                    and not added[sid].search(w)
+                ):
                     offers.setdefault(sid, set()).add(w)
     return {sid: sorted(ws) for sid, ws in sorted(offers.items())}
 
@@ -244,6 +282,8 @@ def carry_over(conn: sqlite3.Connection, tax: Taxonomy, model: str, now: str | N
     p = plan(conn, tax, model, load_snapshots(conn), now)
     if p.carry:
         with conn:
-            conn.executemany("UPDATE job SET extracted_version = ? WHERE id = ?",
-                             [(p.version, job_id) for job_id in p.carry])
+            conn.executemany(
+                "UPDATE job SET extracted_version = ? WHERE id = ?",
+                [(p.version, job_id) for job_id in p.carry],
+            )
     return p

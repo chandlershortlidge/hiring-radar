@@ -44,23 +44,39 @@ def call(server, tool, **args):
 
 # --- which assistant ----------------------------------------------------------------------
 
-@pytest.mark.parametrize("agent, client", [
-    ("Claude-User", "claude"), ("claude-ai/1.0 (+https://claude.ai)", "claude"), ("Anthropic/MCP", "claude"),
-    ("openai-mcp/1.0", "chatgpt"), ("ChatGPT-User/1.0", "chatgpt"),
-    ("Google-Gemini", "gemini"), ("Gemini-CLI/0.1", "gemini"),
-    ("python-httpx/0.28", "other"), ("", "unknown"), (None, "unknown"),
-])
+
+@pytest.mark.parametrize(
+    "agent, client",
+    [
+        ("Claude-User", "claude"),
+        ("claude-ai/1.0 (+https://claude.ai)", "claude"),
+        ("Anthropic/MCP", "claude"),
+        ("openai-mcp/1.0", "chatgpt"),
+        ("ChatGPT-User/1.0", "chatgpt"),
+        ("Google-Gemini", "gemini"),
+        ("Gemini-CLI/0.1", "gemini"),
+        ("python-httpx/0.28", "other"),
+        ("", "unknown"),
+        (None, "unknown"),
+    ],
+)
 def test_the_assistant_is_read_from_the_user_agent(agent, client):
     assert mcp_usage.client_of(agent) == client
 
 
 # --- one row per call ---------------------------------------------------------------------
 
+
 def test_a_call_that_works_is_one_row_with_its_tool_and_timing(server, db_path):  # noqa: F811
     call(server, "search_jobs", skills=["rag"], city=["Berlin"])
     (row,) = calls(db_path)
-    assert (row["called_at"], row["tool"], row["ok"], row["error"], row["client"]) == \
-        (NOW, "search_jobs", 1, None, "unknown")
+    assert (row["called_at"], row["tool"], row["ok"], row["error"], row["client"]) == (
+        NOW,
+        "search_jobs",
+        1,
+        None,
+        "unknown",
+    )
     assert row["duration_ms"] > 0 and 0 < row["db_ms"] <= row["duration_ms"]
 
 
@@ -77,13 +93,16 @@ def test_a_tool_broken_on_purpose_is_a_crash_row(server, db_path, monkeypatch): 
     # The ticket's "done when": a tool that breaks shows up as an error, and as a crash.
     def broken(*a, **kw):
         raise RuntimeError("broken on purpose")
+
     monkeypatch.setattr(mcp_server.q, "skill_frequency", broken)
     with pytest.raises(ToolError):
         call(server, "skill_demand")
     call(server, "get_job", job_id=1)
     rows = calls(db_path)
     assert [(r["tool"], r["ok"], r["error"]) for r in rows] == [
-        ("skill_demand", 0, "UnexpectedToolError"), ("get_job", 1, None)]
+        ("skill_demand", 0, "UnexpectedToolError"),
+        ("get_job", 1, None),
+    ]
     days = {d.tool: d for d in mcp_usage.daily(db.connect(db_path), TODAY, TODAY)}
     assert (days["skill_demand"].errors, days["skill_demand"].crashes) == (1, 1)
     assert (days["get_job"].errors, days["get_job"].crashes) == (0, 0)
@@ -105,8 +124,17 @@ def test_nothing_the_person_typed_is_stored(server, db_path):  # noqa: F811
     stored = json.dumps(calls(db_path))
     for typed in ("python", "rag", "Berlin", "mid", "zzsecretskillzz", "zzprivatephrasezz"):
         assert typed not in stored
-    assert set(calls(db_path)[0]) == {"id", "called_at", "tool", "ok", "error", "duration_ms", "db_ms", "client",
-                                      "output_checks"}
+    assert set(calls(db_path)[0]) == {
+        "id",
+        "called_at",
+        "tool",
+        "ok",
+        "error",
+        "duration_ms",
+        "db_ms",
+        "client",
+        "output_checks",
+    }
     # Clean postings: the output checks (HIR-450) changed nothing, so recorded nothing.
     assert {c["output_checks"] for c in calls(db_path)} == {None}
 
@@ -138,9 +166,17 @@ def test_a_real_client_over_http_is_logged_with_its_assistant(db_path):  # noqa:
 
     async def go():
         async with app.router.lifespan_context(app):
-            http = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://hiring-radar.test",
-                                      headers={"user-agent": "Claude-User"})
-            async with http, Client(streamable_http_client("http://hiring-radar.test/mcp", http_client=http)) as client:
+            http = httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app),
+                base_url="http://hiring-radar.test",
+                headers={"user-agent": "Claude-User"},
+            )
+            async with (
+                http,
+                Client(
+                    streamable_http_client("http://hiring-radar.test/mcp", http_client=http)
+                ) as client,
+            ):
                 await client.list_tools()
                 ok = await client.call_tool("skill_demand", {"city": ["Berlin"]})
                 bad = await client.call_tool("get_job", {"job_id": 99999})
@@ -150,10 +186,13 @@ def test_a_real_client_over_http_is_logged_with_its_assistant(db_path):  # noqa:
     assert not ok.is_error and bad.is_error
     rows = calls(db_path)
     assert [(r["tool"], r["ok"], r["error"], r["client"]) for r in rows] == [
-        ("skill_demand", 1, None, "claude"), ("get_job", 0, "ToolError", "claude")]
+        ("skill_demand", 1, None, "claude"),
+        ("get_job", 0, "ToolError", "claude"),
+    ]
 
 
 # --- the trace ----------------------------------------------------------------------------
+
 
 @pytest.fixture
 def traced(monkeypatch):
@@ -182,10 +221,18 @@ def test_each_call_is_one_trace_with_no_arguments_in_it(server, traced):
         call(server, "search_jobs", skills=["zzsecretskillzz"])
     assert len(traced) == 2
     first, second = traced
-    assert first.kw["name"] == "mcp match_profile" and first.kw["inputs"] == {"tool": "match_profile"}
+    assert first.kw["name"] == "mcp match_profile" and first.kw["inputs"] == {
+        "tool": "match_profile"
+    }
     assert first.kw["project_name"] == langsmith_live.project_name()
-    assert first.kw["tags"] == ["mcp", "match_profile"] and first.kw["metadata"] == {"client": "unknown"}
-    assert first.outputs["ok"] is True and first.outputs["db_ms"] > 0 and first.outputs["output_checks"] == []
+    assert first.kw["tags"] == ["mcp", "match_profile"] and first.kw["metadata"] == {
+        "client": "unknown"
+    }
+    assert (
+        first.outputs["ok"] is True
+        and first.outputs["db_ms"] > 0
+        and first.outputs["output_checks"] == []
+    )
     assert (second.outputs["ok"], second.outputs["error"]) == (False, "ToolError")
     sent = json.dumps([t.kw for t in traced] + [t.outputs for t in traced])
     assert "python" not in sent and "zzsecretskillzz" not in sent
@@ -194,7 +241,7 @@ def test_each_call_is_one_trace_with_no_arguments_in_it(server, traced):
 def test_mcp_traces_have_their_own_off_switch(server, traced, monkeypatch, db_path):  # noqa: F811
     monkeypatch.setenv(langsmith_live.MCP_SWITCH, "off")
     call(server, "get_job", job_id=1)
-    assert traced == [] and len(calls(db_path)) == 1     # still logged, just not traced
+    assert traced == [] and len(calls(db_path)) == 1  # still logged, just not traced
 
 
 def test_mcp_calls_are_not_traced_without_a_key(monkeypatch):
@@ -205,51 +252,85 @@ def test_mcp_calls_are_not_traced_without_a_key(monkeypatch):
 
 # --- the admin page and the Monday summary ------------------------------------------------
 
+
 def seed(path, rows):
     for r in rows:
         assert mcp_usage.record(path, mcp_usage.Call(*r))
 
 
 def test_the_admin_page_shows_each_days_calls_error_rate_and_slowest_call(db_path, monkeypatch):  # noqa: F811
-    seed(db_path, [
-        (f"{TODAY}T08:00:00Z", "search_jobs", None, 120.0, 30.0, "claude"),
-        (f"{TODAY}T09:00:00Z", "search_jobs", "ToolError", 15.0, 0.0, "chatgpt"),
-        (f"{TODAY}T10:00:00Z", "search_jobs", None, 2400.0, 2000.0, "claude"),
-        (f"{TODAY}T11:00:00Z", "skill_demand", "UnexpectedToolError", 40.0, 10.0, "other"),
-        ("2026-10-16T23:59:59Z", "get_job", None, 10.0, 5.0, "unknown"),
-        ("2026-09-01T00:00:00Z", "get_job", None, 10.0, 5.0, "unknown"),   # older than the table goes
-    ])
+    seed(
+        db_path,
+        [
+            (f"{TODAY}T08:00:00Z", "search_jobs", None, 120.0, 30.0, "claude"),
+            (f"{TODAY}T09:00:00Z", "search_jobs", "ToolError", 15.0, 0.0, "chatgpt"),
+            (f"{TODAY}T10:00:00Z", "search_jobs", None, 2400.0, 2000.0, "claude"),
+            (f"{TODAY}T11:00:00Z", "skill_demand", "UnexpectedToolError", 40.0, 10.0, "other"),
+            ("2026-10-16T23:59:59Z", "get_job", None, 10.0, 5.0, "unknown"),
+            (
+                "2026-09-01T00:00:00Z",
+                "get_job",
+                None,
+                10.0,
+                5.0,
+                "unknown",
+            ),  # older than the table goes
+        ],
+    )
     html = TestClient(create_app(db_path, TAX, skill_added={})).get("/admin").text
-    section = html[html.index("MCP use, last 14 days"):]
-    rows = [[re.sub(r"<[^>]+>", "", c) for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
-            for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", section, re.S)]
+    section = html[html.index("MCP use, last 14 days") :]
+    rows = [
+        [re.sub(r"<[^>]+>", "", c) for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
+        for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", section, re.S)
+    ]
     assert [r for r in rows if r] == [
         [TODAY, "search_jobs", "3", "1", "33%", "0", "2.40 s"],
         [TODAY, "skill_demand", "1", "1", "100%", "1", "0.04 s"],
         ["2026-10-16", "get_job", "1", "0", "0%", "0", "0.01 s"],
     ]
-    assert "<tr class=incubating><td>" + TODAY + "</td><td>skill_demand" in section   # a crash stands out
+    assert (
+        "<tr class=incubating><td>" + TODAY + "</td><td>skill_demand" in section
+    )  # a crash stands out
 
 
 def test_the_admin_page_says_so_when_nothing_was_called(db_path):  # noqa: F811
-    assert "No tool calls in these days." in TestClient(create_app(db_path, TAX, skill_added={})).get("/admin").text
-    assert admin.mcp_use(sqlite3.connect(":memory:"), NOW) == []   # a database from before the log
+    assert (
+        "No tool calls in these days."
+        in TestClient(create_app(db_path, TAX, skill_added={})).get("/admin").text
+    )
+    assert admin.mcp_use(sqlite3.connect(":memory:"), NOW) == []  # a database from before the log
 
 
 def test_the_monday_summary_has_the_weeks_calls_per_tool(db_path):  # noqa: F811
-    seed(db_path, [
-        ("2026-11-10T08:00:00Z", "search_jobs", None, 120.0, 30.0, "claude"),
-        ("2026-11-12T08:00:00Z", "search_jobs", "ToolError", 15.0, 0.0, "claude"),
-        ("2026-11-15T23:00:00Z", "match_profile", "UnexpectedToolError", 1500.0, 900.0, "chatgpt"),
-        ("2026-11-16T00:00:01Z", "get_job", None, 10.0, 5.0, "claude"),    # the next week
-    ])
+    seed(
+        db_path,
+        [
+            ("2026-11-10T08:00:00Z", "search_jobs", None, 120.0, 30.0, "claude"),
+            ("2026-11-12T08:00:00Z", "search_jobs", "ToolError", 15.0, 0.0, "claude"),
+            (
+                "2026-11-15T23:00:00Z",
+                "match_profile",
+                "UnexpectedToolError",
+                1500.0,
+                900.0,
+                "chatgpt",
+            ),
+            ("2026-11-16T00:00:01Z", "get_job", None, 10.0, 5.0, "claude"),  # the next week
+        ],
+    )
     text = mcp_usage.week_text(db.connect(db_path), "2026-11-09", "2026-11-15")
-    assert text == ("# MCP use (2026-11-09 to 2026-11-15)\n\n"
-                    "3 tool calls; by assistant: claude 2, chatgpt 1.\n\n"
-                    "- search_jobs: 2 calls, 50% failed, slowest 0.1 s\n"
-                    "- match_profile: 1 call, 100% failed (1 crashed), slowest 1.5 s\n")
-    assert mcp_usage.week_text(db.connect(db_path), "2026-01-05", "2026-01-11").endswith("No tool calls this week.\n")
-    assert mcp_usage.week_text(sqlite3.connect(":memory:"), "2026-01-05", "2026-01-11").endswith("No usage log yet.\n")
+    assert text == (
+        "# MCP use (2026-11-09 to 2026-11-15)\n\n"
+        "3 tool calls; by assistant: claude 2, chatgpt 1.\n\n"
+        "- search_jobs: 2 calls, 50% failed, slowest 0.1 s\n"
+        "- match_profile: 1 call, 100% failed (1 crashed), slowest 1.5 s\n"
+    )
+    assert mcp_usage.week_text(db.connect(db_path), "2026-01-05", "2026-01-11").endswith(
+        "No tool calls this week.\n"
+    )
+    assert mcp_usage.week_text(sqlite3.connect(":memory:"), "2026-01-05", "2026-01-11").endswith(
+        "No usage log yet.\n"
+    )
 
 
 def test_the_monday_summary_post_carries_the_mcp_part(db_path, monkeypatch):  # noqa: F811
@@ -258,6 +339,11 @@ def test_the_monday_summary_post_carries_the_mcp_part(db_path, monkeypatch):  # 
     monkeypatch.setattr(run, "pending_count", lambda c: 0)
     posted = []
     c = db.connect(db_path)
-    run.report(c, "2026-11-16", lambda t, b: posted.append((t, b)) or None, log=lambda *_: None, feeds=[])
+    run.report(
+        c, "2026-11-16", lambda t, b: posted.append((t, b)) or None, log=lambda *_: None, feeds=[]
+    )
     (body,) = [b for t, b in posted if t.startswith("Monday summary")]
-    assert "# MCP use (2026-11-09 to 2026-11-15)" in body and "- search_jobs: 1 call, 0% failed" in body
+    assert (
+        "# MCP use (2026-11-09 to 2026-11-15)" in body
+        and "- search_jobs: 1 call, 0% failed" in body
+    )

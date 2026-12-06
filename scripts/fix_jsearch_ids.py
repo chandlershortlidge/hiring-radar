@@ -26,8 +26,10 @@ from app.sources.jsearch import stable_id  # noqa: E402
 
 def fix(conn: sqlite3.Connection, commit: bool = True) -> dict:
     """Apply the fix in one transaction; with commit=False, roll it back and only report."""
-    rows = conn.execute("SELECT id, job_id, source_job_id, first_seen, last_seen FROM job_source "
-                        "WHERE source='jsearch' ORDER BY id").fetchall()
+    rows = conn.execute(
+        "SELECT id, job_id, source_job_id, first_seen, last_seen FROM job_source "
+        "WHERE source='jsearch' ORDER BY id"
+    ).fetchall()
     groups: dict[tuple[int, str], list] = {}
     for r in rows:
         groups.setdefault((r["job_id"], stable_id(r["source_job_id"] or "")), []).append(r)
@@ -41,11 +43,15 @@ def fix(conn: sqlite3.Connection, commit: bool = True) -> dict:
             last = max(r["last_seen"] for r in rs)
             if keep["source_job_id"] != sid:
                 renamed += 1
-            conn.execute("UPDATE job_source SET source_job_id=?, first_seen=?, last_seen=? WHERE id=?",
-                         (sid, first, last, keep["id"]))
+            conn.execute(
+                "UPDATE job_source SET source_job_id=?, first_seen=?, last_seen=? WHERE id=?",
+                (sid, first, last, keep["id"]),
+            )
             if extra:
-                conn.execute("UPDATE job SET repost_count = max(0, repost_count - ?) WHERE id=?",
-                             (len(extra), job_id))
+                conn.execute(
+                    "UPDATE job SET repost_count = max(0, repost_count - ?) WHERE id=?",
+                    (len(extra), job_id),
+                )
                 removed += len(extra)
     except Exception:
         conn.rollback()
@@ -60,7 +66,10 @@ def main() -> None:
     args = ap.parse_args()
     conn = db.connect(os.environ.get("HIRING_RADAR_DB", "data/hiring-radar.db"))
     db.migrate(conn)
-    print(("dry run, nothing written: " if args.dry_run else "") + str(fix(conn, commit=not args.dry_run)))
+    print(
+        ("dry run, nothing written: " if args.dry_run else "")
+        + str(fix(conn, commit=not args.dry_run))
+    )
 
 
 if __name__ == "__main__":

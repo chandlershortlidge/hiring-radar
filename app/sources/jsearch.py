@@ -91,8 +91,11 @@ from app.sources import Posting, fetch_json
 SOURCE = "jsearch"
 HOSTS = {
     "openwebninja": ("https://api.openwebninja.com/jsearch/search", "x-api-key", {}),
-    "rapidapi": ("https://jsearch.p.rapidapi.com/search-v2", "X-RapidAPI-Key",
-                 {"X-RapidAPI-Host": "jsearch.p.rapidapi.com"}),
+    "rapidapi": (
+        "https://jsearch.p.rapidapi.com/search-v2",
+        "X-RapidAPI-Key",
+        {"X-RapidAPI-Host": "jsearch.p.rapidapi.com"},
+    ),
 }
 
 
@@ -107,8 +110,7 @@ def stable_id(job_id: str) -> str:
     return head if sep and head else job_id
 
 
-_TRAILING_DATE = re.compile(
-    r"[\s·•|,-]*(\d{1,2}[/.]\d{1,2}[/.]\d{2,4}|\d{4}-\d{2}-\d{2})\s*$")
+_TRAILING_DATE = re.compile(r"[\s·•|,-]*(\d{1,2}[/.]\d{1,2}[/.]\d{2,4}|\d{4}-\d{2}-\d{2})\s*$")
 
 # A title with the board's own name wedged in the middle, i.e. text on both sides of the
 # word. Not reliable alone — a real title could mention the board — so it is only trusted
@@ -134,7 +136,8 @@ def is_headline(title: str, employer_name: str | None = None) -> bool:
     return bool(
         employer_name
         and employer_name.strip().lower() in _AGGREGATOR_EMPLOYER_NAMES
-        and _WEDGED_PUBLISHER.search(title))
+        and _WEDGED_PUBLISHER.search(title)
+    )
 
 
 def _location(j: dict, country: str | None = None) -> str | None:
@@ -159,31 +162,44 @@ def _location(j: dict, country: str | None = None) -> str | None:
 
 def parse(payload, country: str | None = None) -> list[Posting]:
     items = payload.get("data") if isinstance(payload, dict) else None
-    if isinstance(items, dict):     # RapidAPI's /search-v2: {"data": {"jobs": [...]}}
+    if isinstance(items, dict):  # RapidAPI's /search-v2: {"data": {"jobs": [...]}}
         items = items.get("jobs")
     out = []
     for j in items or []:
-        title, text, job_id = j.get("job_title"), (j.get("job_description") or "").strip(), j.get("job_id")
+        title, text, job_id = (
+            j.get("job_title"),
+            (j.get("job_description") or "").strip(),
+            j.get("job_id"),
+        )
         if not title or not text or not job_id:
             continue
         title = str(title).strip()
         if is_headline(title, j.get("employer_name")):
             continue
-        out.append(Posting(
-            source=SOURCE,
-            source_job_id=stable_id(str(job_id)),
-            url=j.get("job_apply_link") or j.get("job_google_link") or "",
-            company=j.get("employer_name"),
-            title=title,
-            location_raw=_location(j, country),
-            description_text=text,
-            posted_at=j.get("job_posted_at_datetime_utc"),
-        ))
+        out.append(
+            Posting(
+                source=SOURCE,
+                source_job_id=stable_id(str(job_id)),
+                url=j.get("job_apply_link") or j.get("job_google_link") or "",
+                company=j.get("employer_name"),
+                title=title,
+                location_raw=_location(j, country),
+                description_text=text,
+                posted_at=j.get("job_posted_at_datetime_utc"),
+            )
+        )
     return out
 
 
-def request(query: str, country: str | None, date_posted: str | None, page: int, num_pages: int,
-            host: str, key: str) -> tuple[str, dict]:
+def request(
+    query: str,
+    country: str | None,
+    date_posted: str | None,
+    page: int,
+    num_pages: int,
+    host: str,
+    key: str,
+) -> tuple[str, dict]:
     """The URL and headers for one search call. Pure."""
     if host not in HOSTS:
         raise ValueError(f"JSEARCH_HOST must be one of {sorted(HOSTS)}, not {host!r}")
@@ -196,8 +212,8 @@ def request(query: str, country: str | None, date_posted: str | None, page: int,
     return f"{base}?{urllib.parse.urlencode(params)}", {key_header: key, **extra}
 
 
-MONTHLY_CAP = 5000          # our ceiling, well under the plan's 10,000 (HIR-352)
-MIN_INTERVAL_S = 0.25       # the plan allows 5 requests a second; stay under it
+MONTHLY_CAP = 5000  # our ceiling, well under the plan's 10,000 (HIR-352)
+MIN_INTERVAL_S = 0.25  # the plan allows 5 requests a second; stay under it
 _last_call = 0.0
 
 
@@ -210,12 +226,25 @@ def _pace(clock=time.monotonic, sleep=time.sleep) -> None:
     _last_call = clock()
 
 
-def fetch(query: str, country: str | None = "de", date_posted: str | None = "week",
-          num_pages: int = 1, api_key: str | None = None, host: str | None = None) -> list[Posting]:
+def fetch(
+    query: str,
+    country: str | None = "de",
+    date_posted: str | None = "week",
+    num_pages: int = 1,
+    api_key: str | None = None,
+    host: str | None = None,
+) -> list[Posting]:
     key = api_key or os.environ.get("JSEARCH_API_KEY")
     if not key:
         raise RuntimeError("JSEARCH_API_KEY is not set")
-    url, headers = request(query, country, date_posted, 1, num_pages,
-                           host or os.environ.get("JSEARCH_HOST", "openwebninja"), key)
+    url, headers = request(
+        query,
+        country,
+        date_posted,
+        1,
+        num_pages,
+        host or os.environ.get("JSEARCH_HOST", "openwebninja"),
+        key,
+    )
     _pace()
     return parse(fetch_json(url, headers=headers, timeout=60), country)

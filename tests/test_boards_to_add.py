@@ -13,20 +13,33 @@ import pytest
 
 from app import boards_to_add as bta
 from app import db, misses
-from app.check import (LINKEDIN_ONLY, AtsRef, CheckResult, board_not_added,
-                       check_posting, check_url, diagnose, log_check, parse_ats_url)
+from app.check import (
+    LINKEDIN_ONLY,
+    AtsRef,
+    CheckResult,
+    board_not_added,
+    check_posting,
+    check_url,
+    diagnose,
+    log_check,
+    parse_ats_url,
+)
 from app.ingest import ingest_one
 from app.sources import Posting
 
 NOW = "2026-11-20T10:00:00Z"
-FEEDS = [{"type": "greenhouse", "enabled": True, "token": "acme", "company": "Acme"},
-         {"type": "lever", "enabled": False, "token": "paused", "company": "Paused"},
-         {"type": "arbeitnow", "enabled": True}]
-ON = [f for f in FEEDS if f["enabled"]]            # what a check is handed: the feeds switched on
+FEEDS = [
+    {"type": "greenhouse", "enabled": True, "token": "acme", "company": "Acme"},
+    {"type": "lever", "enabled": False, "token": "paused", "company": "Paused"},
+    {"type": "arbeitnow", "enabled": True},
+]
+ON = [f for f in FEEDS if f["enabled"]]  # what a check is handed: the feeds switched on
 NEW = "https://jobs.ashbyhq.com/Nordlicht/0a1b2c3d-0000-4000-8000-000000000001"
 NEW_2 = "https://jobs.ashbyhq.com/nordlicht/0a1b2c3d-0000-4000-8000-000000000002"
-JD = ("Nordlicht is hiring an AI Engineer in Berlin. You build LLM agents in Python, run RAG "
-      "pipelines over vector databases and ship them to production every week. ") * 2
+JD = (
+    "Nordlicht is hiring an AI Engineer in Berlin. You build LLM agents in Python, run RAG "
+    "pipelines over vector databases and ship them to production every week. "
+) * 2
 
 
 def posting(company="Nordlicht", url=NEW, text=JD, source="paste"):
@@ -37,8 +50,14 @@ def missing(url=NEW, company="Nordlicht"):
     """A check that ended in "this company's board is not in our list"."""
     p = posting(company, url)
     ref = parse_ats_url(url)
-    return CheckResult(url=url, verdict="not_found", how="", posting=p,
-                       diagnosis=diagnose(p, ref, ON, None), missing_board=board_not_added(ref, ON))
+    return CheckResult(
+        url=url,
+        verdict="not_found",
+        how="",
+        posting=p,
+        diagnosis=diagnose(p, ref, ON, None),
+        missing_board=board_not_added(ref, ON),
+    )
 
 
 @pytest.fixture
@@ -50,12 +69,16 @@ def conn(tmp_path):
 
 # --- the structured board ----------------------------------------------------------------
 
-@pytest.mark.parametrize("ref", [
-    AtsRef("ashby", "nordlicht", "1"),      # a board we do not collect
-    AtsRef("greenhouse", "acme", "1"),      # one we do
-    AtsRef("greenhouse", None, "1"),        # an embed link that does not name the board
-    None,                                   # not a board link at all
-])
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        AtsRef("ashby", "nordlicht", "1"),  # a board we do not collect
+        AtsRef("greenhouse", "acme", "1"),  # one we do
+        AtsRef("greenhouse", None, "1"),  # an embed link that does not name the board
+        None,  # not a board link at all
+    ],
+)
 def test_the_structured_board_says_exactly_what_the_sentence_says(ref):
     """The board is stored from `board_not_added`, never read back out of the diagnosis;
     the two must not be able to disagree."""
@@ -67,17 +90,30 @@ def test_the_structured_board_says_exactly_what_the_sentence_says(ref):
 
 def test_a_link_check_carries_the_board_it_found_missing(conn):
     """The whole check, as "Add a job" by link runs it, with the board's answer handed in."""
-    on_board = Posting("ashby", "0a1b2c3d-0000-4000-8000-000000000001", NEW, "", "AI Engineer", "Berlin", JD)
-    r = check_url(conn, NEW, ON, fetch_page=lambda u: pytest.fail("fetched the page"),
-                  fetch_board=lambda source, token: [on_board])
+    on_board = Posting(
+        "ashby", "0a1b2c3d-0000-4000-8000-000000000001", NEW, "", "AI Engineer", "Berlin", JD
+    )
+    r = check_url(
+        conn,
+        NEW,
+        ON,
+        fetch_page=lambda u: pytest.fail("fetched the page"),
+        fetch_board=lambda source, token: [on_board],
+    )
     assert r.verdict == "not_found" and r.missing_board == ("ashby", "Nordlicht")
     assert bta.standing(r, FEEDS, set()) == (bta.QUEUED, ("ashby", "Nordlicht"))
-    polled = check_url(conn, "https://boards.greenhouse.io/acme/jobs/7", ON, fetch_page=lambda u: "<title>x</title>",
-                       fetch_board=lambda source, token: [])
+    polled = check_url(
+        conn,
+        "https://boards.greenhouse.io/acme/jobs/7",
+        ON,
+        fetch_page=lambda u: "<title>x</title>",
+        fetch_board=lambda source, token: [],
+    )
     assert polled.missing_board is None
 
 
 # --- the check that fetches nothing (pasted text, screenshots) -----------------------------
+
 
 def test_a_pasted_posting_on_a_board_we_do_not_collect_names_the_board(conn):
     r = check_posting(conn, NEW, posting(), ON)
@@ -86,7 +122,11 @@ def test_a_pasted_posting_on_a_board_we_do_not_collect_names_the_board(conn):
 
 
 def test_a_pasted_posting_we_already_store_is_found_by_its_text(conn):
-    stored = ingest_one(conn, Posting("arbeitnow", "a1", "https://x/1", "Nordlicht", "AI Engineer", "Berlin", JD), NOW)
+    stored = ingest_one(
+        conn,
+        Posting("arbeitnow", "a1", "https://x/1", "Nordlicht", "AI Engineer", "Berlin", JD),
+        NOW,
+    )
     url = "https://www.linkedin.com/jobs/view/123"
     r = check_posting(conn, url, posting(url=url), ON)
     assert r.verdict == "found" and r.job_id == stored.job_id and r.sources == ["arbeitnow"]
@@ -103,20 +143,28 @@ def test_a_pasted_linkedin_posting_we_do_not_store_is_a_linkedin_miss(conn):
 
 # --- where a board stands, and the screen --------------------------------------------------
 
+
 def test_a_missing_employer_board_is_queued():
     assert bta.standing(missing(), FEEDS, set()) == (bta.QUEUED, ("ashby", "Nordlicht"))
 
 
-@pytest.mark.parametrize("url, company", [
-    ("https://jobs.lever.co/toprecruiting/0a1b2c3d-0000-4000-8000-000000000001", "Top"),   # the board's name
-    (NEW, "Nordlicht Staffing GmbH"),                                                        # the company's name
-])
+@pytest.mark.parametrize(
+    "url, company",
+    [
+        (
+            "https://jobs.lever.co/toprecruiting/0a1b2c3d-0000-4000-8000-000000000001",
+            "Top",
+        ),  # the board's name
+        (NEW, "Nordlicht Staffing GmbH"),  # the company's name
+    ],
+)
 def test_a_recruiter_or_job_board_is_never_queued(url, company):
     """The same word list that keeps agencies out of board discovery (app/discover.py)."""
     from app.discover import agency_word
+
     r = missing(url, company)
-    assert agency_word(r.missing_board, company)          # the shared screen matches…
-    assert bta.standing(r, FEEDS, set()) == (bta.NONE, None)   # …so nothing is queued
+    assert agency_word(r.missing_board, company)  # the shared screen matches…
+    assert bta.standing(r, FEEDS, set()) == (bta.NONE, None)  # …so nothing is queued
 
 
 def test_a_board_rejected_before_is_never_queued():
@@ -126,13 +174,17 @@ def test_a_board_rejected_before_is_never_queued():
 def test_a_board_switched_off_in_the_list_is_left_off():
     url = "https://jobs.lever.co/paused/0a1b2c3d-0000-4000-8000-000000000001"
     r = missing(url, "Paused")
-    assert r.missing_board == ("lever", "paused")         # the check only sees feeds switched on
+    assert r.missing_board == ("lever", "paused")  # the check only sees feeds switched on
     assert bta.standing(r, FEEDS, set()) == (bta.NONE, None)
 
 
 def test_a_posting_on_a_board_we_collect_is_collected_and_any_other_link_is_none():
-    on_board = CheckResult(url="https://boards.greenhouse.io/acme/jobs/7", verdict="not_found", how="")
-    own_site = CheckResult(url="https://nordlicht.example/careers/ai-engineer", verdict="not_found", how="")
+    on_board = CheckResult(
+        url="https://boards.greenhouse.io/acme/jobs/7", verdict="not_found", how=""
+    )
+    own_site = CheckResult(
+        url="https://nordlicht.example/careers/ai-engineer", verdict="not_found", how=""
+    )
     assert bta.standing(on_board, FEEDS, set()) == (bta.COLLECTED, None)
     assert bta.standing(own_site, FEEDS, set()) == (bta.NONE, None)
 
@@ -151,6 +203,7 @@ def test_a_screened_board_leaves_no_row(conn):
 
 # --- the ticket ----------------------------------------------------------------------------
 
+
 def other_board():
     return missing("https://boards.greenhouse.io/suedwind/jobs/42", "Südwind")
 
@@ -165,22 +218,31 @@ def test_one_ticket_asks_for_every_waiting_board_and_they_are_not_asked_for_twic
         return "HIR-900"
 
     assert bta.file_ticket(conn, FEEDS, post, NOW, log=lambda *_: None) == "HIR-900"
-    (title, body), = posts
+    ((title, body),) = posts
     assert "Nordlicht, Südwind" in title
     # The exact lines for feeds.json, as the link checker would add them.
-    assert json.dumps({"type": "ashby", "enabled": True, "token": "Nordlicht", "company": "Nordlicht"}) in body
-    assert '{"type": "greenhouse", "enabled": true, "token": "suedwind", "company": "Südwind"}' in body
+    assert (
+        json.dumps({"type": "ashby", "enabled": True, "token": "Nordlicht", "company": "Nordlicht"})
+        in body
+    )
+    assert (
+        '{"type": "greenhouse", "enabled": true, "token": "suedwind", "company": "Südwind"}' in body
+    )
     assert "--only ashby:Nordlicht --only greenhouse:suedwind" in body
     assert NEW in body
     for heading in ("## Build", "## Done when", "## Out of scope"):
         assert heading in body
-    assert [tuple(r) for r in conn.execute("SELECT ticket, filed_at FROM board_to_add")] == [("HIR-900", NOW)] * 2
+    assert [tuple(r) for r in conn.execute("SELECT ticket, filed_at FROM board_to_add")] == [
+        ("HIR-900", NOW)
+    ] * 2
     assert bta.file_ticket(conn, FEEDS, post, NOW, log=lambda *_: None) is None and len(posts) == 1
 
 
 def test_a_board_that_reached_the_list_some_other_way_is_not_asked_for(conn):
     bta.note(conn, missing(), FEEDS, set(), NOW)
-    added = FEEDS + [{"type": "ashby", "enabled": True, "token": "nordlicht", "company": "Nordlicht"}]
+    added = FEEDS + [
+        {"type": "ashby", "enabled": True, "token": "nordlicht", "company": "Nordlicht"}
+    ]
     assert bta.waiting(conn, added) == []
     assert bta.file_ticket(conn, added, lambda *a: pytest.fail("posted"), NOW) is None
 
@@ -194,21 +256,25 @@ def test_without_a_linear_key_or_when_linear_fails_the_board_keeps_waiting(conn)
 
     with pytest.raises(RuntimeError):
         bta.file_ticket(conn, FEEDS, down, NOW, log=lambda *_: None)
-    assert len(bta.waiting(conn, FEEDS)) == 1            # still there for the morning retry
+    assert len(bta.waiting(conn, FEEDS)) == 1  # still there for the morning retry
     assert bta.file_ticket(conn, FEEDS, lambda *a: "HIR-901", NOW, log=lambda *_: None) == "HIR-901"
 
 
 # --- the morning retry -----------------------------------------------------------------------
 
+
 def test_the_morning_run_files_a_board_the_dashboard_could_not(conn, monkeypatch):
     """Recorded on a database copy, with Linear unreachable at the time of the add: the
     caretaker's next run files the ticket, once."""
     from app import caretaker_run
+
     monkeypatch.setattr("app.caretaker_run.boards_to_add.load_config", lambda: (FEEDS, set()))
     bta.note(conn, missing(), FEEDS, set(), NOW)
     posted = []
-    post = lambda title, body: posted.append(title) or "HIR-902"   # noqa: E731
-    caretaker_run.report(conn, "2026-11-19", post, log=lambda *_: None)   # a Thursday: no weekly post
+    post = lambda title, body: posted.append(title) or "HIR-902"  # noqa: E731
+    caretaker_run.report(
+        conn, "2026-11-19", post, log=lambda *_: None
+    )  # a Thursday: no weekly post
     caretaker_run.report(conn, "2026-11-19", post, log=lambda *_: None)
     assert posted == ["We miss later jobs from Nordlicht: add its job board to what we collect"]
     assert bta.waiting(conn, FEEDS) == []

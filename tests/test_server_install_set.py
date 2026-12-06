@@ -38,8 +38,11 @@ DEV_ONLY = "httpx"
 def _clean_env(**extra):
     """The environment without this test run's own virtualenv in it, so neither uv nor the
     server's Python can pick up a developer-only package by accident."""
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME", "UV_PROJECT_ENVIRONMENT")}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME", "UV_PROJECT_ENVIRONMENT")
+    }
     return {**env, **extra}
 
 
@@ -48,16 +51,27 @@ def server_python(tmp_path_factory):
     """A Python with exactly what the deploy installs. Never a skip: a check that quietly
     does not run is the gap this ticket closes."""
     uv = os.environ.get("UV") or shutil.which("uv")
-    assert uv, "uv is not on PATH, so the server's install set cannot be built; run the tests with `uv run pytest`"
+    assert uv, (
+        "uv is not on PATH, so the server's install set cannot be built; run the tests with `uv run pytest`"
+    )
     venv = tmp_path_factory.mktemp("server-install") / "venv"
-    done = subprocess.run([uv, "sync", "--frozen", "--no-dev"], cwd=ROOT, capture_output=True, text=True,
-                          env=_clean_env(UV_PROJECT_ENVIRONMENT=str(venv)))
-    assert done.returncode == 0, f"`uv sync --frozen --no-dev` failed:\n{done.stdout}\n{done.stderr}"
+    done = subprocess.run(
+        [uv, "sync", "--frozen", "--no-dev"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env=_clean_env(UV_PROJECT_ENVIRONMENT=str(venv)),
+    )
+    assert done.returncode == 0, (
+        f"`uv sync --frozen --no-dev` failed:\n{done.stdout}\n{done.stderr}"
+    )
     return venv / "bin" / "python"
 
 
 def _run(python, *args, cwd=ROOT):
-    return subprocess.run([str(python), *args], cwd=cwd, capture_output=True, text=True, env=_clean_env())
+    return subprocess.run(
+        [str(python), *args], cwd=cwd, capture_output=True, text=True, env=_clean_env()
+    )
 
 
 def test_the_app_runs_on_the_servers_install_set(server_python):
@@ -72,7 +86,8 @@ def test_the_servers_install_set_really_is_the_smaller_one(server_python):
     prove nothing. This is the developer-only group as pyproject.toml declares it."""
     groups = tomllib.loads((ROOT / "pyproject.toml").read_text())["dependency-groups"]
     assert any(d.startswith(DEV_ONLY) for d in groups["dev"]), (
-        f"{DEV_ONLY} is no longer developer-only; pick another package of that group for DEV_ONLY")
+        f"{DEV_ONLY} is no longer developer-only; pick another package of that group for DEV_ONLY"
+    )
     assert _run(server_python, "-c", "import pytest").returncode != 0
     assert _run(server_python, "-c", f"import {DEV_ONLY}").returncode != 0
 
@@ -83,10 +98,13 @@ def test_a_runtime_import_of_a_developer_only_package_fails_the_check(server_pyt
     (tmp_path / "app").mkdir()
     (tmp_path / "scripts").mkdir()
     (tmp_path / "app" / "traced.py").write_text(
-        f"import json\n\ndef on_first_traced_poll():\n    import {DEV_ONLY}\n    return {DEV_ONLY}\n")
-    code = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]);"
-            "import server_install_check as c;"
-            "print(c.unimportable(c.third_party_imports(Path(sys.argv[2]))))")
+        f"import json\n\ndef on_first_traced_poll():\n    import {DEV_ONLY}\n    return {DEV_ONLY}\n"
+    )
+    code = (
+        "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]);"
+        "import server_install_check as c;"
+        "print(c.unimportable(c.third_party_imports(Path(sys.argv[2]))))"
+    )
     done = _run(server_python, "-c", code, str(CHECK.parent), str(tmp_path))
     assert done.returncode == 0, done.stderr
     assert f"'{DEV_ONLY}': \"ModuleNotFoundError" in done.stdout, done.stdout
@@ -96,8 +114,8 @@ def test_the_scan_sees_imports_made_late_and_by_name():
     """The three packages the app only imports when first used. An ordinary "does the app
     import?" check passes with any of them missing; that is why the files are read."""
     found = check.third_party_imports()
-    assert found["anthropic"] == "app/extract.py"             # inside make_client()
-    assert found["uvicorn"] == "app/__main__.py"              # inside the serve command
+    assert found["anthropic"] == "app/extract.py"  # inside make_client()
+    assert found["uvicorn"] == "app/__main__.py"  # inside the serve command
     assert {"langsmith", "langsmith.wrappers"} <= set(found)  # by name, in app/langsmith_live.py
     assert not {"app", "json", "rules_gate"} & {n.split(".")[0] for n in found}
 
@@ -109,8 +127,12 @@ def test_the_scan_reads_names_passed_to_an_import_function(tmp_path):
         "import importlib\nfrom . import sibling\n"
         "def a(): return importlib.import_module('somepkg.sub')\n"
         "def b(): return _module('otherpkg')\n"
-        "def c(name): return importlib.import_module(name)\n")
-    assert check.third_party_imports(tmp_path) == {"somepkg.sub": "app/late.py", "otherpkg": "app/late.py"}
+        "def c(name): return importlib.import_module(name)\n"
+    )
+    assert check.third_party_imports(tmp_path) == {
+        "somepkg.sub": "app/late.py",
+        "otherpkg": "app/late.py",
+    }
 
 
 def test_a_package_the_server_has_only_by_coincidence_is_reported():
@@ -119,8 +141,9 @@ def test_a_package_the_server_has_only_by_coincidence_is_reported():
     dependency; the check says so instead of staying green."""
     providers = {"dotenv": ["python-dotenv"], "fastapi": ["fastapi"], "yaml": ["PyYAML"]}
     declared = {"fastapi", "pyyaml"}
-    assert check.undeclared(["dotenv", "fastapi.responses", "yaml", "not_installed"], declared, providers) == {
-        "dotenv": ["python-dotenv"]}
+    assert check.undeclared(
+        ["dotenv", "fastapi.responses", "yaml", "not_installed"], declared, providers
+    ) == {"dotenv": ["python-dotenv"]}
 
 
 def test_every_third_party_import_comes_from_a_declared_dependency():

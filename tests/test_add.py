@@ -14,11 +14,13 @@ from app import add, db, ingest
 from app.check import CheckResult
 from app.sources import Posting
 
-LONG = "Python and RAG. " * 40   # over any minimum
+LONG = "Python and RAG. " * 40  # over any minimum
 
 
 def result(posting=None, verdict="not_found", job_id=None):
-    return CheckResult(url="https://acme.com/j/1", verdict=verdict, how="", job_id=job_id, posting=posting)
+    return CheckResult(
+        url="https://acme.com/j/1", verdict=verdict, how="", job_id=job_id, posting=posting
+    )
 
 
 def posting(company="Acme", source="url", text=LONG):
@@ -111,15 +113,21 @@ def test_a_hand_added_posting_is_stored_under_the_hand_added_settings(conn):
 def test_a_page_posting_can_still_be_made_to_need_a_known_city(conn):
     """`decide` asks for a known city on a company's own careers page; that is the one
     setting a caller passes, and it still reaches ingest."""
-    page = Posting("url", "", "https://acme.com/j/1", "Acme GmbH", "AI Engineer", "Tokyo, Japan", LONG)
+    page = Posting(
+        "url", "", "https://acme.com/j/1", "Acme GmbH", "AI Engineer", "Tokyo, Japan", LONG
+    )
     assert add.add_by_hand(conn, page, "company_site", require_city=True).kind == "skipped_city"
     assert rows(conn, "job") == 0
     assert add.add_by_hand(conn, page, "company_site").is_new
 
 
 def test_a_screenshot_is_stored_with_the_job_it_belongs_to(conn):
-    res = add.add_by_hand(conn, hand_posting(source="screenshot"), "linkedin",
-                          screenshot=ingest.Screenshot(PNG, SHA, "image/png"))
+    res = add.add_by_hand(
+        conn,
+        hand_posting(source="screenshot"),
+        "linkedin",
+        screenshot=ingest.Screenshot(PNG, SHA, "image/png"),
+    )
     assert res.is_new
     assert ingest.job_id_for_screenshot(conn, SHA) == res.job_id
 
@@ -128,14 +136,20 @@ def test_a_screenshot_that_cannot_be_stored_leaves_no_job_behind(conn):
     """The hole HIR-210 closes. The image's write fails here the way a real one can — the
     stored type is not one the database accepts — and the job must not survive it, because
     a job with no image is a job the same file would be added as a second time."""
-    bad = ingest.Screenshot(PNG, SHA, "image/gif")   # not one of png / jpeg / webp
+    bad = ingest.Screenshot(PNG, SHA, "image/gif")  # not one of png / jpeg / webp
     with pytest.raises(sqlite3.IntegrityError):
         add.add_by_hand(conn, hand_posting(source="screenshot"), "linkedin", screenshot=bad)
-    assert rows(conn, "job") == 0 and rows(conn, "job_source") == 0 and rows(conn, "screenshot") == 0
+    assert (
+        rows(conn, "job") == 0 and rows(conn, "job_source") == 0 and rows(conn, "screenshot") == 0
+    )
     # ...so the next upload of the same file is a first add, not a duplicate.
     assert ingest.job_id_for_screenshot(conn, SHA) is None
-    good = add.add_by_hand(conn, hand_posting(source="screenshot"), "linkedin",
-                           screenshot=ingest.Screenshot(PNG, SHA, "image/png"))
+    good = add.add_by_hand(
+        conn,
+        hand_posting(source="screenshot"),
+        "linkedin",
+        screenshot=ingest.Screenshot(PNG, SHA, "image/png"),
+    )
     assert good.is_new and rows(conn, "job") == 1
 
 
@@ -143,7 +157,11 @@ def test_a_screenshot_posting_that_merges_leaves_the_stored_job_alone(conn):
     """Unchanged behaviour: only a *new* job takes the image. A posting that dedups into a
     job already stored adds a sighting, and that job keeps whatever image it had."""
     first = add.add_by_hand(conn, hand_posting(), "linkedin")
-    again = add.add_by_hand(conn, hand_posting(source="screenshot"), "referral",
-                            screenshot=ingest.Screenshot(PNG, SHA, "image/png"))
+    again = add.add_by_hand(
+        conn,
+        hand_posting(source="screenshot"),
+        "referral",
+        screenshot=ingest.Screenshot(PNG, SHA, "image/png"),
+    )
     assert again.kind == "merged" and again.job_id == first.job_id
     assert rows(conn, "screenshot") == 0

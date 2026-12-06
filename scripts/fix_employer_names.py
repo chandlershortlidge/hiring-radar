@@ -38,14 +38,20 @@ from app import db, dedup, employer
 def renames(conn: sqlite3.Connection) -> list[dict]:
     """Pure read: {"id", "old", "new", "title"} for every job whose name would change."""
     out = []
-    for r in conn.execute("SELECT id, company, title, description_text FROM job"
-                          " WHERE company IS NOT NULL ORDER BY id").fetchall():
-        urls = [u[0] for u in conn.execute(
-            "SELECT url FROM job_source WHERE job_id = ? AND url IS NOT NULL ORDER BY id", (r["id"],))]
+    for r in conn.execute(
+        "SELECT id, company, title, description_text FROM job WHERE company IS NOT NULL ORDER BY id"
+    ).fetchall():
+        urls = [
+            u[0]
+            for u in conn.execute(
+                "SELECT url FROM job_source WHERE job_id = ? AND url IS NOT NULL ORDER BY id",
+                (r["id"],),
+            )
+        ]
         new = None
         for url in urls or [None]:
             new = employer.employer_of(r["company"], r["description_text"], url)
-            if not employer.is_via(new) and new != employer.UNNAMED:   # read off this link's posting
+            if not employer.is_via(new) and new != employer.UNNAMED:  # read off this link's posting
                 break
         if new and new != r["company"] and dedup.company_key(new):
             out.append({"id": r["id"], "old": r["company"], "new": new, "title": r["title"]})
@@ -65,10 +71,14 @@ def apply(conn: sqlite3.Connection, found: list[dict], commit: bool = False) -> 
 
 def now_alike(conn: sqlite3.Connection, ids: set[int]) -> list[tuple[int, int]]:
     """(renamed job, other job) pairs that share a company and a title key after the rename."""
-    rows = conn.execute("SELECT id, company, title_key FROM job WHERE company IS NOT NULL").fetchall()
+    rows = conn.execute(
+        "SELECT id, company, title_key FROM job WHERE company IS NOT NULL"
+    ).fetchall()
     by_key: dict[tuple[str, str], list[int]] = {}
     for r in rows:
-        by_key.setdefault((dedup.company_key(r["company"]), r["title_key"] or ""), []).append(r["id"])
+        by_key.setdefault((dedup.company_key(r["company"]), r["title_key"] or ""), []).append(
+            r["id"]
+        )
     return [(i, o) for group in by_key.values() for i in group if i in ids for o in group if o != i]
 
 
@@ -82,7 +92,7 @@ def main() -> None:
     if args.apply:
         apply(conn, found, commit=True)
         after = conn
-    else:                       # measured on an in-memory copy, so the dry run still writes nothing
+    else:  # measured on an in-memory copy, so the dry run still writes nothing
         after = db.connect(":memory:")
         conn.backup(after)
         apply(after, found, commit=True)

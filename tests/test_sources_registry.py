@@ -22,10 +22,17 @@ from app.sources import registry
 # sightings can be reposts), so it is not tidying. Stated per source rather than as whole
 # lists so that adding a source stays one registry entry plus one migration line.
 KIND_WAS = {
-    "greenhouse": "board", "lever": "board", "ashby": "board", "join": "board",
-    "startup_jobs": "feed", "arbeitnow": "feed",
-    "jsearch": "search", "arbeitsagentur": "search",
-    "url": "manual", "paste": "manual", "screenshot": "manual",
+    "greenhouse": "board",
+    "lever": "board",
+    "ashby": "board",
+    "join": "board",
+    "startup_jobs": "feed",
+    "arbeitnow": "feed",
+    "jsearch": "search",
+    "arbeitsagentur": "search",
+    "url": "manual",
+    "paste": "manual",
+    "screenshot": "manual",
 }
 
 
@@ -51,19 +58,28 @@ def test_registry_matches_database_check(conn):
 
 def test_every_registry_source_can_be_stored(conn):
     """The CHECK read above is the real constraint: each name inserts without error."""
-    conn.execute("INSERT INTO job (id, description_text, first_seen, last_seen) VALUES (1,'x','t','t')")
+    conn.execute(
+        "INSERT INTO job (id, description_text, first_seen, last_seen) VALUES (1,'x','t','t')"
+    )
     for i, name in enumerate(registry.NAMES):
-        conn.execute("INSERT INTO job_source (job_id, source, source_job_id, first_seen, last_seen) "
-                     "VALUES (1, ?, ?, 't', 't')", (name, f"id{i}"))
+        conn.execute(
+            "INSERT INTO job_source (job_id, source, source_job_id, first_seen, last_seen) "
+            "VALUES (1, ?, ?, 't', 't')",
+            (name, f"id{i}"),
+        )
     stored = {r[0] for r in conn.execute("SELECT DISTINCT source FROM job_source")}
     assert stored == set(registry.NAMES)
 
 
 def test_unknown_source_is_still_refused(conn):
-    conn.execute("INSERT INTO job (id, description_text, first_seen, last_seen) VALUES (1,'x','t','t')")
+    conn.execute(
+        "INSERT INTO job (id, description_text, first_seen, last_seen) VALUES (1,'x','t','t')"
+    )
     with pytest.raises(Exception):
-        conn.execute("INSERT INTO job_source (job_id, source, first_seen, last_seen) "
-                     "VALUES (1, 'not_a_source', 't', 't')")
+        conn.execute(
+            "INSERT INTO job_source (job_id, source, first_seen, last_seen) "
+            "VALUES (1, 'not_a_source', 't', 't')"
+        )
 
 
 def test_names_are_unique_and_kinds_are_known():
@@ -87,8 +103,12 @@ def test_each_source_keeps_the_kind_it_had(name, kind):
 
 
 def test_the_four_kinds_cover_every_source_once():
-    kinds = (registry.BOARD_SOURCES, registry.of_kind("feed"),
-             registry.SEARCH_SOURCES, registry.MANUAL_SOURCES)
+    kinds = (
+        registry.BOARD_SOURCES,
+        registry.of_kind("feed"),
+        registry.SEARCH_SOURCES,
+        registry.MANUAL_SOURCES,
+    )
     assert sum(len(k) for k in kinds) == len(registry.NAMES)
     assert set(registry.COMPLETE_SOURCES) == set(registry.BOARD_SOURCES + registry.of_kind("feed"))
 
@@ -117,6 +137,7 @@ def test_url_patterns_only_name_board_sources():
 # derived is the shape of a job link, so these tests are what catches a board added to the
 # registry and forgotten there.
 
+
 def _missing_link_pattern(boards) -> list[str]:
     """The board systems with no job-link pattern in the link checker."""
     patterned = {source for source, _host, _path in check._ATS_PATTERNS}
@@ -127,7 +148,9 @@ def test_every_board_source_has_a_link_pattern():
     """The other direction of the test above: a board added to the registry without a
     pattern would be polled, but a pasted link from it would read as a plain page."""
     missing = _missing_link_pattern(registry.BOARD_SOURCES)
-    assert not missing, f"board source(s) with no job-link pattern in app/check.py _ATS_PATTERNS: {missing}"
+    assert not missing, (
+        f"board source(s) with no job-link pattern in app/check.py _ATS_PATTERNS: {missing}"
+    )
 
 
 def test_a_board_without_a_link_pattern_is_named():
@@ -138,7 +161,9 @@ def test_a_board_without_a_link_pattern_is_named():
 def test_every_board_has_a_domain_and_a_search_address_and_nothing_else_does():
     for s in registry.SOURCES:
         if s.kind == "board":
-            assert s.domain and s.search_sites, f"board source {s.name} needs a domain and a search address"
+            assert s.domain and s.search_sites, (
+                f"board source {s.name} needs a domain and a search address"
+            )
         else:
             assert s.domain is None and s.search_sites == (), s.name
 
@@ -157,12 +182,25 @@ def test_each_board_search_address_is_one_its_link_pattern_reads():
 def test_board_addresses_are_the_ones_written_by_hand_before():
     """Pinned to the values the three hand-written copies had, so moving them into the
     registry provably changed nothing."""
-    assert registry.BOARD_DOMAINS == {"greenhouse": "greenhouse.io", "lever": "lever.co",
-                                      "ashby": "ashbyhq.com", "join": "join.com"}
-    assert registry.BOARD_MAIN_SITE == {"greenhouse": "job-boards.greenhouse.io", "lever": "jobs.lever.co",
-                                        "ashby": "jobs.ashbyhq.com", "join": "join.com/companies"}
-    assert registry.BOARD_SEARCH_SITES == ("job-boards.greenhouse.io", "boards.greenhouse.io", "jobs.lever.co",
-                                           "jobs.ashbyhq.com", "join.com/companies")
+    assert registry.BOARD_DOMAINS == {
+        "greenhouse": "greenhouse.io",
+        "lever": "lever.co",
+        "ashby": "ashbyhq.com",
+        "join": "join.com",
+    }
+    assert registry.BOARD_MAIN_SITE == {
+        "greenhouse": "job-boards.greenhouse.io",
+        "lever": "jobs.lever.co",
+        "ashby": "jobs.ashbyhq.com",
+        "join": "join.com/companies",
+    }
+    assert registry.BOARD_SEARCH_SITES == (
+        "job-boards.greenhouse.io",
+        "boards.greenhouse.io",
+        "jobs.lever.co",
+        "jobs.ashbyhq.com",
+        "join.com/companies",
+    )
 
 
 def test_caretaker_and_board_search_look_where_the_registry_says():
@@ -172,7 +210,9 @@ def test_caretaker_and_board_search_look_where_the_registry_says():
     assert set(caretaker.BOARD_DOMAINS) == set(registry.BOARD_SOURCES)
     queries_ = discover.search_queries({"queries": ["q"]})
     assert queries_ == [f"site:{site} q" for site in registry.BOARD_SEARCH_SITES]
-    searched = {s.name for s in registry.SOURCES for site in s.search_sites if f"site:{site} q" in queries_}
+    searched = {
+        s.name for s in registry.SOURCES for site in s.search_sites if f"site:{site} q" in queries_
+    }
     assert searched == set(registry.BOARD_SOURCES)
 
 
@@ -191,27 +231,40 @@ def test_no_system_is_both_read_and_not_read_yet():
     for board, domain in registry.BOARD_DOMAINS.items():
         for name, pat in check._UNREAD_SYSTEMS:
             for host in (domain, "jobs." + domain):
-                assert not pat.search(host), f"{board} ({host}) is also matched as unread system {name}"
+                assert not pat.search(host), (
+                    f"{board} ({host}) is also matched as unread system {name}"
+                )
 
 
 # --- dispatch: what used to be the if-chain in poll.fetch_feed ---
 
+
 def _spy(monkeypatch, module_name):
     calls = []
-    monkeypatch.setattr(getattr(registry, module_name), "fetch",
-                        lambda *a, **kw: calls.append((a, kw)) or ["posting"])
+    monkeypatch.setattr(
+        getattr(registry, module_name),
+        "fetch",
+        lambda *a, **kw: calls.append((a, kw)) or ["posting"],
+    )
     return calls
 
 
-@pytest.mark.parametrize("feed, module, expected", [
-    ({"type": "greenhouse", "token": "acme", "company": "Acme"}, "greenhouse", (("acme", "Acme"), {})),
-    ({"type": "lever", "token": "acme"}, "lever", (("acme", None), {})),
-    ({"type": "ashby", "token": "acme"}, "ashby", (("acme", None), {})),
-    ({"type": "join", "token": "acme"}, "join", (("acme", None, 10), {})),
-    ({"type": "arbeitnow"}, "arbeitnow", ((), {"max_pages": 5})),
-    ({"type": "startup_jobs", "search": "AI"}, "startup_jobs", (("AI", None, 3), {})),
-    ({"type": "jsearch", "search": "AI"}, "jsearch", (("AI", "de", "week", 1), {})),
-])
+@pytest.mark.parametrize(
+    "feed, module, expected",
+    [
+        (
+            {"type": "greenhouse", "token": "acme", "company": "Acme"},
+            "greenhouse",
+            (("acme", "Acme"), {}),
+        ),
+        ({"type": "lever", "token": "acme"}, "lever", (("acme", None), {})),
+        ({"type": "ashby", "token": "acme"}, "ashby", (("acme", None), {})),
+        ({"type": "join", "token": "acme"}, "join", (("acme", None, 10), {})),
+        ({"type": "arbeitnow"}, "arbeitnow", ((), {"max_pages": 5})),
+        ({"type": "startup_jobs", "search": "AI"}, "startup_jobs", (("AI", None, 3), {})),
+        ({"type": "jsearch", "search": "AI"}, "jsearch", (("AI", "de", "week", 1), {})),
+    ],
+)
 def test_fetch_calls_the_right_adapter(monkeypatch, feed, module, expected):
     calls = _spy(monkeypatch, module)
     assert registry.fetch(feed) == ["posting"]
@@ -227,7 +280,7 @@ def test_arbeitsagentur_fetch_passes_the_title_filter(monkeypatch):
     (HIR-56). Losing that would quietly multiply the requests per poll."""
     calls = _spy(monkeypatch, "arbeitsagentur")
     registry.fetch({"type": "arbeitsagentur", "search": "AI Engineer"})
-    (args, kwargs), = calls
+    ((args, kwargs),) = calls
     assert args == ("AI Engineer", "Berlin", 25, 30, 2, 50)
     assert kwargs["title_filter"] is ingest.in_scope_title
 

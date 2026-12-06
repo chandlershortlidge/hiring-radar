@@ -40,8 +40,10 @@ export const skillsQuery = (view, filters) => (view === "home" ? { ...DEFAULT, f
 // issue tracker, which is where every other request already lands.
 const REQUEST_CITY_URL = "https://github.com/chandlershortlidge/hiring-radar/issues/new?title=City%20request";
 
-// The market a returning visitor lands on: what the browser remembered, as long as that
-// place is still one we collect.
+// The market a job's page or the connect page closes back to when the visit started on
+// that page (a shared link): what the browser remembered, as long as that place is still
+// one we collect. The main address never uses it: "/" always opens the home page
+// (Chandler, 3 Dec, HIR-595: landing on the last city was confusing).
 function rememberedMarket() {
   const last = readLast();
   return last && placeBySlug(last.place) ? { ...HOME, view: "city", place: last.place, family: last.family } : HOME;
@@ -67,15 +69,9 @@ export default function App() {
   // Two pieces of address-bar state (HIR-188). `route` is what the URL says right now;
   // `market` is the last city, comparison or home view it showed — so closing a job's own
   // page returns to the market you came from rather than to the home grid.
-  const [route, setRoute] = useState(() => {
-    const r = parsePath();
-    if (r.view !== "home") return r;
-    // A returning visitor goes straight to their last market. replaceState, not push: the
-    // back button should leave the site, not bounce between "/" and the city.
-    const m = rememberedMarket();
-    if (m.view !== "home") window.history.replaceState(null, "", pathFor(m));
-    return m;
-  });
+  // The address is the page: "/" is the home page even for a returning visitor (HIR-595);
+  // the city picker's "Recent" group is how they get back to a city in one click.
+  const [route, setRoute] = useState(parsePath);
   const [market, setMarket] = useState(() => (overMarket(route) ? rememberedMarket() : route));
   const pageJob = route.view === "job" ? route.jobId : null;
   const pageConnect = route.view === "connect";

@@ -1,5 +1,6 @@
 from app.pipeline import progress_line
 
+
 def test_progress_line():
     assert progress_line(300, 2100) == "  extracted 300 of 2100"
     assert progress_line(0, 2100) is None

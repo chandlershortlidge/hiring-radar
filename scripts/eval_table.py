@@ -149,8 +149,10 @@ def per_golden_hits(run_dir: Path, goldens: dict[str, dict]) -> dict[str, dict[s
             continue
         for metric, hit in attribute_hits(g, row).items():
             out[metric].setdefault(row["golden_id"], []).append(hit)
-    return {m: {gid: v for gid, v in by_golden.items() if any(h is not None for h in v)}
-            for m, by_golden in out.items()}
+    return {
+        m: {gid: v for gid, v in by_golden.items() if any(h is not None for h in v)}
+        for m, by_golden in out.items()
+    }
 
 
 def reproduces_stored(summary: dict, hits: dict[str, dict[str, list[bool]]]) -> bool:
@@ -180,8 +182,13 @@ def reproduces_stored(summary: dict, hits: dict[str, dict[str, list[bool]]]) -> 
     return True
 
 
-def flip_counts(current_dir: Path, baseline_dir: Path, goldens: dict[str, dict],
-                current_summary: dict, baseline_summary: dict) -> dict[str, dict] | None:
+def flip_counts(
+    current_dir: Path,
+    baseline_dir: Path,
+    goldens: dict[str, dict],
+    current_summary: dict,
+    baseline_summary: dict,
+) -> dict[str, dict] | None:
     """Per attribute: how many Goldens went right -> wrong, and how many wrong -> right.
 
     Only Goldens *both* runs scored are counted, so growing the dev set never reads as a
@@ -221,8 +228,9 @@ def annotate_flips(rows: list[dict], flips: dict[str, dict] | None) -> list[dict
     return rows
 
 
-def regressions(rows: list[dict], threshold: float = STOP_DROP,
-                flip_limit: int = STOP_FLIPS) -> list[dict]:
+def regressions(
+    rows: list[dict], threshold: float = STOP_DROP, flip_limit: int = STOP_FLIPS
+) -> list[dict]:
     """The rows that stop the merge.
 
     A row carrying flip counts (the per-Golden attributes) is judged on them: more than
@@ -276,15 +284,22 @@ def _fmt_flips(flips: dict | None, flip_limit: int = STOP_FLIPS) -> str:
     return f"**{cell}** ⚠" if worse > flip_limit else cell
 
 
-def render(rows: list[dict], current: dict, baseline: dict | None,
-           threshold: float = STOP_DROP, flip_limit: int = STOP_FLIPS) -> str:
+def render(
+    rows: list[dict],
+    current: dict,
+    baseline: dict | None,
+    threshold: float = STOP_DROP,
+    flip_limit: int = STOP_FLIPS,
+) -> str:
     """The markdown block that goes in the PR body, verbatim."""
     cm = current.get("meta") or {}
     out = ["## Eval (dev)", ""]
 
     if baseline is None:
-        out += ["No committed dev run to compare against — this run becomes the first "
-                "baseline.", ""]
+        out += [
+            "No committed dev run to compare against — this run becomes the first baseline.",
+            "",
+        ]
         head = "| metric | this run |\n|---|---|"
         body = [f"| {r['metric']} | {_fmt(r['current'])} |" for r in rows]
     else:
@@ -298,11 +313,15 @@ def render(rows: list[dict], current: dict, baseline: dict | None,
             f"(baseline: {bm.get('n_goldens', '?')} × {bm.get('repeats', '?')})",
             "",
         ]
-        head = ("| metric | baseline | this run | Δ | Goldens worse / better |"
-                "\n|---|---|---|---|---|")
-        body = [f"| {r['metric']} | {_fmt(r['baseline'])} | {_fmt(r['current'])} | "
-                f"{_fmt_delta(r['delta'], threshold) if _on_delta_rule(r) else _fmt_delta_plain(r['delta'])} | "
-                f"{_fmt_flips(r.get('flips'), flip_limit)} |" for r in rows]
+        head = (
+            "| metric | baseline | this run | Δ | Goldens worse / better |\n|---|---|---|---|---|"
+        )
+        body = [
+            f"| {r['metric']} | {_fmt(r['baseline'])} | {_fmt(r['current'])} | "
+            f"{_fmt_delta(r['delta'], threshold) if _on_delta_rule(r) else _fmt_delta_plain(r['delta'])} | "
+            f"{_fmt_flips(r.get('flips'), flip_limit)} |"
+            for r in rows
+        ]
 
     out += [head, *body, ""]
 
@@ -310,36 +329,53 @@ def render(rows: list[dict], current: dict, baseline: dict | None,
     if baseline is not None:
         ranked = [r["metric"] for r in rows if r["metric"] in RANK_METRICS]
         if ranked:
-            out += [f"{' and '.join(ranked)} are reported, not gated: one number per run, "
-                    "and they swing more than the stop line between identical runs. "
-                    "(DECISIONS 2026-12-01, HIR-184.)", ""]
+            out += [
+                f"{' and '.join(ranked)} are reported, not gated: one number per run, "
+                "and they swing more than the stop line between identical runs. "
+                "(DECISIONS 2026-12-01, HIR-184.)",
+                "",
+            ]
         cur_tax, base_tax = cm.get("taxonomy_version"), bm.get("taxonomy_version")
         if cur_tax is not None and base_tax is not None and cur_tax != base_tax:
-            out += [f"**The skill list differs between the two runs** (v{base_tax} → "
-                    f"v{cur_tax}). If this branch did not change the skill list, part of "
-                    "every skill delta arrived with a skill-list change merged from main, "
-                    "not with this branch.", ""]
+            out += [
+                f"**The skill list differs between the two runs** (v{base_tax} → "
+                f"v{cur_tax}). If this branch did not change the skill list, part of "
+                "every skill delta arrived with a skill-list change merged from main, "
+                "not with this branch.",
+                "",
+            ]
         if gated:
-            out += [f"Attribute scores are gated on flipped Goldens — more than {flip_limit} "
-                    f"going right → wrong stops the merge. The skill scores keep the "
-                    f"{threshold} rule. (DECISIONS 2026-11-04, HIR-164.)", ""]
+            out += [
+                f"Attribute scores are gated on flipped Goldens — more than {flip_limit} "
+                f"going right → wrong stops the merge. The skill scores keep the "
+                f"{threshold} rule. (DECISIONS 2026-11-04, HIR-164.)",
+                "",
+            ]
         else:
-            out += ["Flipped Goldens could not be counted for the attribute scores, so every "
-                    f"metric here is on the {threshold} rule. Either a run is missing its "
-                    "`predictions.jsonl`, or rescoring the stored predictions no longer "
-                    "reproduces what a run recorded — which means the Goldens were "
-                    "relabelled since, and the two runs are not comparable Golden by Golden.",
-                    ""]
+            out += [
+                "Flipped Goldens could not be counted for the attribute scores, so every "
+                f"metric here is on the {threshold} rule. Either a run is missing its "
+                "`predictions.jsonl`, or rescoring the stored predictions no longer "
+                "reproduces what a run recorded — which means the Goldens were "
+                "relabelled since, and the two runs are not comparable Golden by Golden.",
+                "",
+            ]
 
     bad = regressions(rows, threshold, flip_limit)
     if bad:
         names = ", ".join(
-            f"{r['metric']} ({r['flips']['worse']} Goldens worse)" if r.get("flips") is not None
-            else f"{r['metric']} ({r['delta']:+.3f})" for r in bad)
+            f"{r['metric']} ({r['flips']['worse']} Goldens worse)"
+            if r.get("flips") is not None
+            else f"{r['metric']} ({r['delta']:+.3f})"
+            for r in bad
+        )
         out += [f"**On the stop list, do not merge:** {names}. Needs Chandler.", ""]
     elif baseline is not None:
-        out += [f"Nothing over the stop line: no attribute score lost more than {flip_limit} "
-                f"Goldens, and no gated skill score is down more than {threshold}.", ""]
+        out += [
+            f"Nothing over the stop line: no attribute score lost more than {flip_limit} "
+            f"Goldens, and no gated skill score is down more than {threshold}.",
+            "",
+        ]
     return "\n".join(out)
 
 
@@ -351,7 +387,10 @@ def committed_dev_summaries(root: Path = ROOT) -> list[Path]:
     a result directory sitting untracked in the working tree is not a baseline."""
     out = subprocess.run(
         ["git", "ls-files", "-z", "evals/results/*_dev_*/summary.json"],
-        cwd=root, capture_output=True, text=True, check=True,
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
     return sorted((root / p for p in out.split("\0") if p), key=lambda p: p.parent.name)
 
@@ -388,12 +427,12 @@ def load_baseline(root: Path = ROOT, exclude_run_id: str | None = None) -> dict 
 def resolve_run(arg: str, root: Path = ROOT) -> Path:
     """A run id, a run directory, or a path straight to a summary.json."""
     cand = Path(arg)
-    for p in (cand, cand / "summary.json",
-              root / "evals/results" / arg / "summary.json"):
+    for p in (cand, cand / "summary.json", root / "evals/results" / arg / "summary.json"):
         if p.is_file():
             return p
-    raise SystemExit(f"no summary.json for {arg!r} — give a run id under evals/results/ "
-                     "or a path to one")
+    raise SystemExit(
+        f"no summary.json for {arg!r} — give a run id under evals/results/ or a path to one"
+    )
 
 
 def version_check(root: Path = ROOT) -> tuple[str, dict | None, bool]:
@@ -405,40 +444,58 @@ def version_check(root: Path = ROOT) -> tuple[str, dict | None, bool]:
 
     current = extractor_version(Taxonomy.load(), DEFAULT_MODEL)
     baseline = load_baseline(root)
-    measured = baseline is not None and (baseline.get("meta") or {}).get(
-        "extractor_version") == current
+    measured = (
+        baseline is not None and (baseline.get("meta") or {}).get("extractor_version") == current
+    )
     return current, baseline, measured
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("run", nargs="?", help="run id or path of the dev run to report")
-    ap.add_argument("--version-check", action="store_true",
-                    help="print whether the committed baseline already measured this "
-                         "extractor (the gate's one exemption)")
-    ap.add_argument("--threshold", type=float, default=STOP_DROP,
-                    help=f"the stop line for a skill-score drop (default {STOP_DROP})")
-    ap.add_argument("--flip-limit", type=int, default=STOP_FLIPS,
-                    help=f"Goldens an attribute score may lose before the gate stops the "
-                         f"merge (default {STOP_FLIPS})")
+    ap.add_argument(
+        "--version-check",
+        action="store_true",
+        help="print whether the committed baseline already measured this "
+        "extractor (the gate's one exemption)",
+    )
+    ap.add_argument(
+        "--threshold",
+        type=float,
+        default=STOP_DROP,
+        help=f"the stop line for a skill-score drop (default {STOP_DROP})",
+    )
+    ap.add_argument(
+        "--flip-limit",
+        type=int,
+        default=STOP_FLIPS,
+        help=f"Goldens an attribute score may lose before the gate stops the "
+        f"merge (default {STOP_FLIPS})",
+    )
     args = ap.parse_args(argv)
 
     if args.version_check:
         current, baseline, measured = version_check()
         bm = (baseline or {}).get("meta") or {}
         print(f"branch extractor_version:   {current}")
-        print(f"baseline extractor_version: {bm.get('extractor_version', '— (no committed dev run)')}"
-              f"   (run {bm.get('run_id', '—')})")
+        print(
+            f"baseline extractor_version: {bm.get('extractor_version', '— (no committed dev run)')}"
+            f"   (run {bm.get('run_id', '—')})"
+        )
         print()
         if measured:
-            print("MATCH — the committed baseline scored this exact extractor (prompt, tool "
-                  "schema,\nmodel and skill list all unchanged). A fresh dev run cannot "
-                  "produce new\ninformation: quote these two lines in the PR body and skip "
-                  "the eval.")
+            print(
+                "MATCH — the committed baseline scored this exact extractor (prompt, tool "
+                "schema,\nmodel and skill list all unchanged). A fresh dev run cannot "
+                "produce new\ninformation: quote these two lines in the PR body and skip "
+                "the eval."
+            )
         else:
-            print("DIFFERENT — this branch reads postings differently from the last measured\n"
-                  "extractor. The eval gate applies: run scripts/run_eval.py, paste the table,\n"
-                  "commit the result directory.")
+            print(
+                "DIFFERENT — this branch reads postings differently from the last measured\n"
+                "extractor. The eval gate applies: run scripts/run_eval.py, paste the table,\n"
+                "commit the result directory."
+            )
         return 0
 
     if not args.run:
@@ -448,15 +505,19 @@ def main(argv: list[str] | None = None) -> int:
     current = json.loads(summary.read_text())
     run_id = (current.get("meta") or {}).get("run_id") or summary.parent.name
     if (current.get("meta") or {}).get("split") != "dev":
-        raise SystemExit(f"{run_id} is not a dev run — the gate is the dev split "
-                         "(held-out is release-only, AGENTS.md)")
+        raise SystemExit(
+            f"{run_id} is not a dev run — the gate is the dev split "
+            "(held-out is release-only, AGENTS.md)"
+        )
 
     baseline_path = load_baseline_path(exclude_run_id=summary.parent.name)
     baseline = json.loads(baseline_path.read_text()) if baseline_path else None
     rows = compare(current, baseline)
     if baseline is not None:
-        rows = annotate_flips(rows, flip_counts(
-            summary.parent, baseline_path.parent, load_goldens(), current, baseline))
+        rows = annotate_flips(
+            rows,
+            flip_counts(summary.parent, baseline_path.parent, load_goldens(), current, baseline),
+        )
     print(render(rows, current, baseline, args.threshold, args.flip_limit))
     return 1 if regressions(rows, args.threshold, args.flip_limit) else 0
 

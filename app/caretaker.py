@@ -42,19 +42,19 @@ from app.sources import Posting, registry
 ROOT = Path(__file__).resolve().parent.parent
 FEEDS_PATH = ROOT / "config" / "feeds.json"
 
-EMPTY_DAYS = 3                 # a board silent this long, after giving us postings, is dead
+EMPTY_DAYS = 3  # a board silent this long, after giving us postings, is dead
 GONE_MARKERS = ("404", "410")  # an error naming one of these means the board no longer exists
-FEED_LOW_SHARE = 0.5           # a feed under half its median is "far fewer than usual"
-FEED_MIN_HISTORY = 5           # ...judged only once it has this many good runs to compare to
+FEED_LOW_SHARE = 0.5  # a feed under half its median is "far fewer than usual"
+FEED_MIN_HISTORY = 5  # ...judged only once it has this many good runs to compare to
 FEED_HISTORY_DAYS = 14
-CITY_DROP_SHARE = 0.3          # a city losing more than 30% of its open jobs overnight
-CITY_MIN_JOBS = 20             # ...from at least this many; small cities wobble
+CITY_DROP_SHARE = 0.3  # a city losing more than 30% of its open jobs overnight
+CITY_MIN_JOBS = 20  # ...from at least this many; small cities wobble
 # The backup runs at 03:30 Berlin and this check at 10:00: a healthy morning sees a backup
 # about 6.5 hours old, one missed night about 30.5 (HIR-114).
 BACKUP_STALE_HOURS = 26
-DAILY_CAP_EUR = 0.50          # model calls plus searches, per day (HIR-257)
-SEARCH_EUR = 0.005             # one Brave search: $5 per 1,000 (app/sources/brave.py), rounded up
-MAX_CANDIDATES = 5             # boards fetched per moved-board search
+DAILY_CAP_EUR = 0.50  # model calls plus searches, per day (HIR-257)
+SEARCH_EUR = 0.005  # one Brave search: $5 per 1,000 (app/sources/brave.py), rounded up
+MAX_CANDIDATES = 5  # boards fetched per moved-board search
 # Where a moved board is looked for: one search per hosted board service, at the main
 # address the one list of sources gives it. Also the list of what `apply` may pause or move.
 BOARD_DOMAINS = registry.BOARD_MAIN_SITE
@@ -70,21 +70,22 @@ class Refused(RuntimeError):
 @dataclass(frozen=True)
 class FeedRun:
     """What one poll got from one feed."""
-    label: str                    # poll's label: greenhouse:doctolib, arbeitnow, ...
-    kind: str                     # registry kind: board / feed / search
-    ok: bool                      # False when the fetch raised
+
+    label: str  # poll's label: greenhouse:doctolib, arbeitnow, ...
+    kind: str  # registry kind: board / feed / search
+    ok: bool  # False when the fetch raised
     seen: int = 0
     error: str | None = None
-    fields: frozenset[str] = frozenset()   # Posting fields non-empty on at least one posting
-    day: str = ""                 # YYYY-MM-DD
+    fields: frozenset[str] = frozenset()  # Posting fields non-empty on at least one posting
+    day: str = ""  # YYYY-MM-DD
 
 
 @dataclass
 class Finding:
-    subject: str                  # feed label, "collection", or "city:<name>"
-    finding: str                  # what is wrong, one word
-    action: str                   # one of ACTIONS
-    detail: str                   # one plain sentence for the weekly summary
+    subject: str  # feed label, "collection", or "city:<name>"
+    finding: str  # what is wrong, one word
+    action: str  # one of ACTIONS
+    detail: str  # one plain sentence for the weekly summary
     data: dict = field(default_factory=dict)
 
     def __post_init__(self):
@@ -93,6 +94,7 @@ class Finding:
 
 
 # --- reading what the poll got ----------------------------------------------------------
+
 
 def posting_fields(postings: list[Posting]) -> frozenset[str]:
     """The optional Posting fields that at least one posting filled (the poll records the
@@ -111,10 +113,12 @@ def is_gone(error: str | None) -> bool:
 
 # --- spend -------------------------------------------------------------------------------
 
+
 @dataclass
 class Budget:
     """Daily spend, checked before anything that costs money. `spent` starts at what earlier
     runs the same day already spent, so two runs cannot each spend the whole cap."""
+
     spent: float = 0.0
     cap: float = DAILY_CAP_EUR
     hit: bool = False
@@ -128,6 +132,7 @@ class Budget:
 
 
 # --- the moved-board search --------------------------------------------------------------
+
 
 def _squash(s: str | None) -> str:
     return re.sub(r"[^a-z0-9]", "", (s or "").lower())
@@ -149,11 +154,12 @@ def same_company(company: str, token: str, postings: list[Posting]) -> bool:
 class Move:
     board: tuple[str, str]
     relevant: int
-    company: str        # the tracked company's name the new board was matched against
+    company: str  # the tracked company's name the new board was matched against
 
 
-def find_moved_board(feed: dict, search, budget: Budget, known: set, rejected: set,
-                     fetch_board=default_fetch_board) -> Move | None:
+def find_moved_board(
+    feed: dict, search, budget: Budget, known: set, rejected: set, fetch_board=default_fetch_board
+) -> Move | None:
     """search(query) -> list[url]. One search per board service for the company's name;
     each new board found is fetched and accepted only when it is the same company and has
     a posting the poll would keep. Stops searching when the budget says no."""
@@ -166,7 +172,9 @@ def find_moved_board(feed: dict, search, budget: Budget, known: set, rejected: s
         urls += search(f'site:{domain} "{company}"')
     boards, _ = harvest(urls)
     best = None
-    for board in [b for b in boards if b != old and b not in known and b not in rejected][:MAX_CANDIDATES]:
+    for board in [b for b in boards if b != old and b not in known and b not in rejected][
+        :MAX_CANDIDATES
+    ]:
         try:
             postings = fetch_board(*board)
         except Exception:  # a dead candidate is just not the answer
@@ -179,37 +187,78 @@ def find_moved_board(feed: dict, search, budget: Budget, known: set, rejected: s
 
 # --- judging -----------------------------------------------------------------------------
 
-def judge_board(feed: dict, run: FeedRun, history: list[FeedRun], known_postings: int,
-                last_seen: str | None, find_move) -> list[Finding]:
+
+def judge_board(
+    feed: dict,
+    run: FeedRun,
+    history: list[FeedRun],
+    known_postings: int,
+    last_seen: str | None,
+    find_move,
+) -> list[Finding]:
     """One company board. `known_postings` and `last_seen` come from job_source (what this
     board gave us before, and when we last saw any of it); `find_move()` runs the search."""
     out = []
     label, day = run.label, run.day
     silent = (not run.ok) or run.seen == 0
-    dead = silent and known_postings > 0 and last_seen is not None and last_seen[:10] <= _days_before(day, EMPTY_DAYS)
+    dead = (
+        silent
+        and known_postings > 0
+        and last_seen is not None
+        and last_seen[:10] <= _days_before(day, EMPTY_DAYS)
+    )
     gone = not run.ok and is_gone(run.error)
     if gone or dead:
-        why = (f"answers {run.error}" if gone else
-               f"has returned nothing we keep since {last_seen[:10]}")
+        why = (
+            f"answers {run.error}"
+            if gone
+            else f"has returned nothing we keep since {last_seen[:10]}"
+        )
         move = find_move()
         if move:
             new = f"{move.board[0]}:{move.board[1]}"
-            out.append(Finding(label, "board_moved", "switch",
-                               f"{label} {why}; the company's board is now {new} "
-                               f"({move.relevant} postings we would keep), so switch to it.",
-                               {"to": list(move.board), "relevant": move.relevant, "company": move.company}))
+            out.append(
+                Finding(
+                    label,
+                    "board_moved",
+                    "switch",
+                    f"{label} {why}; the company's board is now {new} "
+                    f"({move.relevant} postings we would keep), so switch to it.",
+                    {"to": list(move.board), "relevant": move.relevant, "company": move.company},
+                )
+            )
         elif dead:
-            out.append(Finding(label, "board_dead", "pause",
-                               f"{label} {why}, and no new board was found, so pause it.",
-                               {"last_seen": last_seen}))
+            out.append(
+                Finding(
+                    label,
+                    "board_dead",
+                    "pause",
+                    f"{label} {why}, and no new board was found, so pause it.",
+                    {"last_seen": last_seen},
+                )
+            )
         else:
-            out.append(Finding(label, "board_gone", "report",
-                               f"{label} {why} and no new board was found yet; it is paused "
-                               f"if this lasts {EMPTY_DAYS} days.", {"error": run.error}))
+            out.append(
+                Finding(
+                    label,
+                    "board_gone",
+                    "report",
+                    f"{label} {why} and no new board was found yet; it is paused "
+                    f"if this lasts {EMPTY_DAYS} days.",
+                    {"error": run.error},
+                )
+            )
         return out
     if not run.ok:
-        out.append(Finding(label, "board_error", "report", f"{label} failed: {run.error}.",
-                           {"error": run.error}))
+        out.append(
+            Finding(
+                label,
+                "board_error",
+                "report",
+                f"{label} failed: {run.error}.",
+                {"error": run.error},
+            )
+        )
         return out
     out += judge_shape(run, history)
     return out
@@ -220,29 +269,51 @@ def judge_shape(run: FeedRun, history: list[FeedRun]) -> list[Finding]:
     if not run.ok or run.seen == 0:
         return []
     week = _days_before(run.day, 7)
-    before = frozenset().union(*[h.fields for h in history if h.ok and h.seen and week <= h.day < run.day])
+    before = frozenset().union(
+        *[h.fields for h in history if h.ok and h.seen and week <= h.day < run.day]
+    )
     missing = sorted(before - run.fields)
     if not missing:
         return []
-    return [Finding(run.label, "shape_changed", "report",
-                    f"{run.label} stopped sending {', '.join(missing)}; its adapter may need a look.",
-                    {"missing": missing})]
+    return [
+        Finding(
+            run.label,
+            "shape_changed",
+            "report",
+            f"{run.label} stopped sending {', '.join(missing)}; its adapter may need a look.",
+            {"missing": missing},
+        )
+    ]
 
 
 def judge_feed(run: FeedRun, history: list[FeedRun]) -> list[Finding]:
     """A country-wide feed or search: an error, or far fewer postings than its usual."""
     if not run.ok:
-        return [Finding(run.label, "feed_error", "report", f"{run.label} failed: {run.error}.",
-                        {"error": run.error})]
+        return [
+            Finding(
+                run.label,
+                "feed_error",
+                "report",
+                f"{run.label} failed: {run.error}.",
+                {"error": run.error},
+            )
+        ]
     since = _days_before(run.day, FEED_HISTORY_DAYS)
     past = [h.seen for h in history if h.ok and since <= h.day < run.day]
     out = judge_shape(run, history)
     if len(past) >= FEED_MIN_HISTORY:
         usual = median(past)
         if run.seen < FEED_LOW_SHARE * usual:
-            out.append(Finding(run.label, "feed_low", "report",
-                               f"{run.label} returned {run.seen} postings; it usually returns about "
-                               f"{usual:g}.", {"seen": run.seen, "usual": usual}))
+            out.append(
+                Finding(
+                    run.label,
+                    "feed_low",
+                    "report",
+                    f"{run.label} returned {run.seen} postings; it usually returns about "
+                    f"{usual:g}.",
+                    {"seen": run.seen, "usual": usual},
+                )
+            )
     return out
 
 
@@ -250,12 +321,24 @@ def judge_collection(day: str, runs: list[FeedRun]) -> list[Finding]:
     """Did today's poll run, and did anything succeed. Either failure: re-run it once."""
     today = [r for r in runs if r.day == day]
     if not today:
-        return [Finding("collection", "collection_missing", "rerun_collection",
-                        f"The {day} collection did not run; re-run it once.")]
+        return [
+            Finding(
+                "collection",
+                "collection_missing",
+                "rerun_collection",
+                f"The {day} collection did not run; re-run it once.",
+            )
+        ]
     if not any(r.ok for r in today):
-        return [Finding("collection", "collection_failed", "rerun_collection",
-                        f"Every source failed in the {day} collection; re-run it once.",
-                        {"feeds": len(today)})]
+        return [
+            Finding(
+                "collection",
+                "collection_failed",
+                "rerun_collection",
+                f"Every source failed in the {day} collection; re-run it once.",
+                {"feeds": len(today)},
+            )
+        ]
     return []
 
 
@@ -263,9 +346,15 @@ def judge_pending(pending: int) -> list[Finding]:
     """Jobs still waiting for the model after the poll: a re-read that stopped half way."""
     if pending <= 0:
         return []
-    return [Finding("collection", "extraction_unfinished", "report",
-                    f"{pending} jobs are still waiting to be read by the model after the collection.",
-                    {"pending": pending})]
+    return [
+        Finding(
+            "collection",
+            "extraction_unfinished",
+            "report",
+            f"{pending} jobs are still waiting to be read by the model after the collection.",
+            {"pending": pending},
+        )
+    ]
 
 
 def judge_cities(today: dict[str, int], yesterday: dict[str, int] | None) -> list[Finding]:
@@ -273,9 +362,15 @@ def judge_cities(today: dict[str, int], yesterday: dict[str, int] | None) -> lis
     for city, before in sorted((yesterday or {}).items()):
         now = today.get(city, 0)
         if before >= CITY_MIN_JOBS and now < (1 - CITY_DROP_SHARE) * before:
-            out.append(Finding(f"city:{city}", "city_drop", "report",
-                               f"{city} fell from {before} to {now} open jobs overnight.",
-                               {"before": before, "now": now}))
+            out.append(
+                Finding(
+                    f"city:{city}",
+                    "city_drop",
+                    "report",
+                    f"{city} fell from {before} to {now} open jobs overnight.",
+                    {"before": before, "now": now},
+                )
+            )
     return out
 
 
@@ -284,27 +379,48 @@ def judge_backup(stamp: str | None, now: datetime) -> list[Finding]:
     run and a run that never happened both leave the time where it was, so one check
     catches both. `stamp` is the file's text, None when there is no file."""
     try:
-        at = datetime.strptime((stamp or "").strip(), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        at = datetime.strptime((stamp or "").strip(), "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc
+        )
     except ValueError:
-        return [Finding("backup", "backup_stale", "report",
-                        "No successful database backup is recorded on the server, so there may be "
-                        "no copy to restore from.", {"last_ok": None})]
+        return [
+            Finding(
+                "backup",
+                "backup_stale",
+                "report",
+                "No successful database backup is recorded on the server, so there may be "
+                "no copy to restore from.",
+                {"last_ok": None},
+            )
+        ]
     hours = (now - at).total_seconds() / 3600
     if hours <= BACKUP_STALE_HOURS:
         return []
-    return [Finding("backup", "backup_stale", "report",
-                    f"The last successful database backup was {hours:.0f} hours ago ({at:%Y-%m-%d %H:%M} UTC); "
-                    "the nightly backup has failed or not run since.",
-                    {"last_ok": stamp.strip(), "hours": round(hours, 1)})]
+    return [
+        Finding(
+            "backup",
+            "backup_stale",
+            "report",
+            f"The last successful database backup was {hours:.0f} hours ago ({at:%Y-%m-%d %H:%M} UTC); "
+            "the nightly backup has failed or not run since.",
+            {"last_ok": stamp.strip(), "hours": round(hours, 1)},
+        )
+    ]
 
 
 def recheck_paused(feed: dict, postings: list[Posting] | None, error: str | None) -> list[Finding]:
     """A board the caretaker paused, re-fetched on its weekly check."""
     label = f"{feed['type']}:{feed['token']}"
     if postings is not None and (n := len(relevant_roles(postings))):
-        return [Finding(label, "board_back", "unpause",
-                        f"{label} has {n} postings we would keep again, so switch it back on.",
-                        {"relevant": n})]
+        return [
+            Finding(
+                label,
+                "board_back",
+                "unpause",
+                f"{label} has {n} postings we would keep again, so switch it back on.",
+                {"relevant": n},
+            )
+        ]
     why = error or "still nothing we would keep"
     return [Finding(label, "still_paused", "none", f"{label} stays paused: {why}.")]
 
@@ -316,6 +432,7 @@ def is_recheck_day(day: str, paused_since: str) -> bool:
 
 
 # --- acting: the only writes, all to config/feeds.json ----------------------------------
+
 
 def _label(f: dict) -> str:
     return f"{f['type']}:{f['token']}" if f.get("token") else f["type"]
@@ -340,7 +457,9 @@ def apply(doc: dict, finding: Finding, day: str) -> dict:
         f["paused"] = {"since": day, "reason": finding.detail}
     elif finding.action == "unpause":
         if "paused" not in f:
-            raise Refused(f"{finding.subject} was disabled by a person, not paused by the caretaker")
+            raise Refused(
+                f"{finding.subject} was disabled by a person, not paused by the caretaker"
+            )
         f["enabled"] = True
         del f["paused"]
     elif finding.action == "switch":
@@ -348,7 +467,9 @@ def apply(doc: dict, finding: Finding, day: str) -> dict:
         if (source, token.lower()) in {(g["type"], g.get("token", "").lower()) for g in feeds}:
             raise Refused(f"{source}:{token} is already in feeds.json")
         ours = f.get("company") or f["token"]
-        if not (same_company(ours, token, []) or _squash(finding.data.get("company")) == _squash(ours)):
+        if not (
+            same_company(ours, token, []) or _squash(finding.data.get("company")) == _squash(ours)
+        ):
             raise Refused(f"{source}:{token} does not name {f.get('company')}")
         f["moved_from"] = finding.subject
         f["type"], f["token"] = source, token
@@ -367,6 +488,7 @@ def write_feeds(doc: dict, path: Path = FEEDS_PATH, allowed: Path = FEEDS_PATH) 
     if path.is_relative_to(ROOT) and path != allowed.resolve():
         raise Refused(f"the caretaker writes only {allowed}, not {path}")
     from app.discover import _write_one_per_line
+
     _write_one_per_line(path, doc, "feeds")
 
 
@@ -391,24 +513,41 @@ def fix_ticket_text(rows: list[dict], day: str) -> tuple[str, str]:
     logged findings (dicts with day + Finding fields). The body is one plain line per fix,
     then a collapsed block for the agent that picks the ticket up: the exact fixes as JSON
     and the one command that makes them. `fixes_from_text` reads that block back."""
-    fixes = [{k: r[k] for k in ("subject", "finding", "action", "detail", "data", "day")} for r in rows]
+    fixes = [
+        {k: r[k] for k in ("subject", "finding", "action", "detail", "data", "day")} for r in rows
+    ]
     if bad := [f["action"] for f in fixes if f["action"] not in FEED_FIXES]:
         raise Refused(f"a fix ticket carries only {', '.join(FEED_FIXES)}, not {bad[0]!r}")
     n = len(fixes)
-    body = [f"The morning check of the job sources on {day} found "
-            f"{n} fix{'es' if n != 1 else ''} to make to the list of job sources:", ""]
+    body = [
+        f"The morning check of the job sources on {day} found "
+        f"{n} fix{'es' if n != 1 else ''} to make to the list of job sources:",
+        "",
+    ]
     body += [f"- {f['detail']}" for f in fixes]
-    body += ["", NO_SPEND_LINE, "",
-             "**Done when:** a pull request that changes only the list of job sources makes "
-             "exactly these fixes.", "",
-             "+++ Agent notes", "",
-             "Save this ticket's text to a file and run, from the repository root:", "",
-             f"    {APPLY_COMMAND} <that file>", "",
-             "It edits config/feeds.json and nothing else, or refuses and writes nothing "
-             "when a fix no longer fits the file (already made, or the entry changed). "
-             "Commit that one file and open the pull request.", "",
-             "```json", json.dumps({FIXES_KEY: fixes}, indent=2, ensure_ascii=False), "```", "",
-             "+++"]
+    body += [
+        "",
+        NO_SPEND_LINE,
+        "",
+        "**Done when:** a pull request that changes only the list of job sources makes "
+        "exactly these fixes.",
+        "",
+        "+++ Agent notes",
+        "",
+        "Save this ticket's text to a file and run, from the repository root:",
+        "",
+        f"    {APPLY_COMMAND} <that file>",
+        "",
+        "It edits config/feeds.json and nothing else, or refuses and writes nothing "
+        "when a fix no longer fits the file (already made, or the entry changed). "
+        "Commit that one file and open the pull request.",
+        "",
+        "```json",
+        json.dumps({FIXES_KEY: fixes}, indent=2, ensure_ascii=False),
+        "```",
+        "",
+        "+++",
+    ]
     return fix_ticket_title(day), "\n".join(body) + "\n"
 
 
@@ -430,8 +569,10 @@ def _fix_rows(text: str) -> list[dict]:
         raise Refused("the block of caretaker fixes is empty")
     for r in rows:
         if not isinstance(r, dict) or r.get("action") not in FEED_FIXES:
-            raise Refused(f"a fix ticket carries only {', '.join(FEED_FIXES)}, not "
-                          f"{r.get('action') if isinstance(r, dict) else r!r}")
+            raise Refused(
+                f"a fix ticket carries only {', '.join(FEED_FIXES)}, not "
+                f"{r.get('action') if isinstance(r, dict) else r!r}"
+            )
         try:
             date.fromisoformat(r["day"])
             Finding(r["subject"], r["finding"], r["action"], r["detail"], r.get("data") or {})
@@ -455,8 +596,10 @@ def apply_fixes(doc: dict, text: str) -> dict:
     for r in _fix_rows(text):
         try:
             doc = apply(doc, _as_finding(r), r["day"])
-        except (KeyError, TypeError, ValueError) as e:   # a switch with no readable target
-            raise Refused(f"the fix for {r['subject']} is not readable: {type(e).__name__}: {e}") from e
+        except (KeyError, TypeError, ValueError) as e:  # a switch with no readable target
+            raise Refused(
+                f"the fix for {r['subject']} is not readable: {type(e).__name__}: {e}"
+            ) from e
     return doc
 
 
@@ -471,9 +614,16 @@ URGENT = ("spend_cap", "run_over_cost", "backup_stale")
 def spend_findings(budget: Budget) -> list[Finding]:
     if not budget.hit:
         return []
-    return [Finding("caretaker", "spend_cap", "report",
-                    f"The caretaker reached its €{budget.cap:.2f} daily spending cap and stopped "
-                    "searching for moved boards until tomorrow.", {"spent": round(budget.spent, 4)})]
+    return [
+        Finding(
+            "caretaker",
+            "spend_cap",
+            "report",
+            f"The caretaker reached its €{budget.cap:.2f} daily spending cap and stopped "
+            "searching for moved boards until tomorrow.",
+            {"spent": round(budget.spent, 4)},
+        )
+    ]
 
 
 def urgent(today: list[Finding], yesterday: list[Finding]) -> list[str]:
@@ -493,16 +643,26 @@ def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
             latest[r["subject"]] = r
     # Acting (HIR-261): a failed collection is re-run on the spot; an edit of the list of
     # job sources is filed as a ticket and made by the pull request that follows.
-    fixed_title, paused_title = (("What it fixed or filed to fix", "What it filed to pause") if acting else
-                                 ("What it would have fixed", "What it would have paused"))
+    fixed_title, paused_title = (
+        ("What it fixed or filed to fix", "What it filed to pause")
+        if acting
+        else ("What it would have fixed", "What it would have paused")
+    )
     broke = [r for r in latest.values() if r["action"] == "report"]
     fixed = [r for r in latest.values() if r["action"] in ("switch", "unpause", "rerun_collection")]
     paused = [r for r in latest.values() if r["action"] == "pause"]
-    lines = [f"# Caretaker: {start} to {end}" + ("" if acting else " (report-only: nothing was changed)"), ""]
+    lines = [
+        f"# Caretaker: {start} to {end}"
+        + ("" if acting else " (report-only: nothing was changed)"),
+        "",
+    ]
     if not (broke or fixed or paused):
         return "\n".join(lines + ["Every source worked all week."])
-    for title, group in ((fixed_title, fixed), (paused_title, paused),
-                         ("What broke and needs you", broke)):
+    for title, group in (
+        (fixed_title, fixed),
+        (paused_title, paused),
+        ("What broke and needs you", broke),
+    ):
         if group:
             lines += [f"## {title}", ""] + [f"- {r['day']}: {r['detail']}" for r in group] + [""]
     return "\n".join(lines).rstrip() + "\n"
@@ -518,20 +678,35 @@ def append_to_linear_document(doc_id: str, row: str, marker: str, key: str, post
     is sent back unchanged, so nothing above the new row is rewritten. post_json is
     injected so tests never reach Linear, as in post_to_linear."""
     headers = {"Authorization": key, "Content-Type": "application/json"}
-    r = post_json("https://api.linear.app/graphql",
-                  {"query": "query($id: String!) { document(id: $id) { content } }",
-                   "variables": {"id": doc_id}}, headers)
+    r = post_json(
+        "https://api.linear.app/graphql",
+        {
+            "query": "query($id: String!) { document(id: $id) { content } }",
+            "variables": {"id": doc_id},
+        },
+        headers,
+    )
     doc = (r.get("data") or {}).get("document")
     if doc is None:
         raise RuntimeError(f"Linear has no document {doc_id}: {json.dumps(r)[:300]}")
     content = doc.get("content") or ""
     if any(line.startswith(marker) for line in content.splitlines()):
         return False
-    q = ("mutation($id: String!, $input: DocumentUpdateInput!) "
-         "{ documentUpdate(id: $id, input: $input) { success } }")
-    r = post_json("https://api.linear.app/graphql",
-                  {"query": q, "variables": {"id": doc_id, "input": {"content": content.rstrip("\n") + "\n" + row + "\n"}}},
-                  headers)
+    q = (
+        "mutation($id: String!, $input: DocumentUpdateInput!) "
+        "{ documentUpdate(id: $id, input: $input) { success } }"
+    )
+    r = post_json(
+        "https://api.linear.app/graphql",
+        {
+            "query": q,
+            "variables": {
+                "id": doc_id,
+                "input": {"content": content.rstrip("\n") + "\n" + row + "\n"},
+            },
+        },
+        headers,
+    )
     if not ((r.get("data") or {}).get("documentUpdate") or {}).get("success"):
         raise RuntimeError(f"Linear refused the document update: {json.dumps(r)[:300]}")
     return True
@@ -540,11 +715,19 @@ def append_to_linear_document(doc_id: str, row: str, marker: str, key: str, post
 def post_to_linear(title: str, body: str, key: str, team_id: str, post_json) -> str:
     """Create one Linear issue; returns its identifier. post_json(url, payload, headers) is
     injected so tests never reach Linear."""
-    q = ("mutation($input: IssueCreateInput!) { issueCreate(input: $input) "
-         "{ success issue { identifier } } }")
-    payload = {"query": q, "variables": {"input": {"teamId": team_id, "title": title, "description": body}}}
-    r = post_json("https://api.linear.app/graphql", payload,
-                  {"Authorization": key, "Content-Type": "application/json"})
+    q = (
+        "mutation($input: IssueCreateInput!) { issueCreate(input: $input) "
+        "{ success issue { identifier } } }"
+    )
+    payload = {
+        "query": q,
+        "variables": {"input": {"teamId": team_id, "title": title, "description": body}},
+    }
+    r = post_json(
+        "https://api.linear.app/graphql",
+        payload,
+        {"Authorization": key, "Content-Type": "application/json"},
+    )
     created = (r.get("data") or {}).get("issueCreate") or {}
     if not created.get("success"):
         raise RuntimeError(f"Linear refused the issue: {json.dumps(r)[:300]}")

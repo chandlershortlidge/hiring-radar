@@ -14,6 +14,7 @@ Does NOT: read or write any Golden's labels, read `app/extract.py` (no PRINCIPLE
 extractor output, no import), read predictions, or decide anything. Agreement here is a
 proposal for a person; nothing reaches `evals/goldens/`.
 """
+
 import argparse
 import json
 import os
@@ -104,7 +105,7 @@ def rule_bullets(decisions_md: str) -> str:
     and why the attribute matters - none of them decide a label, so they are left out.
     """
     i = decisions_md.index(ENTRY_HEADING)
-    entry = decisions_md[i:decisions_md.index("\n## ", i + 10)]
+    entry = decisions_md[i : decisions_md.index("\n## ", i + 10)]
     lines = entry.splitlines()
     # the definition: the paragraph under the heading, up to the first blank line
     head, n = [], 1
@@ -127,22 +128,27 @@ def rule_bullets(decisions_md: str) -> str:
     while bullets and not bullets[-1].strip():
         bullets.pop()
     if not head or not bullets:
-        raise SystemExit("could not find the 2026-10-28 definition and rule bullets in DECISIONS.md")
+        raise SystemExit(
+            "could not find the 2026-10-28 definition and rule bullets in DECISIONS.md"
+        )
     return "\n".join(head) + "\n\n" + "\n".join(bullets)
 
 
 def build_prompt(bullets: str) -> str:
-    return (f"{INDEPENDENCE}\n"
-            f"<rules>\n"
-            f"The question this label answers, and the rules that decide it, verbatim from the\n"
-            f"project's decisions log (entry 2026-10-28). `not mentioned` in these rules is the\n"
-            f"JSON `null` of the output format.\n\n"
-            f"{bullets}\n"
-            f"</rules>\n\n"
-            f"{OUTPUT_FORMAT}")
+    return (
+        f"{INDEPENDENCE}\n"
+        f"<rules>\n"
+        f"The question this label answers, and the rules that decide it, verbatim from the\n"
+        f"project's decisions log (entry 2026-10-28). `not mentioned` in these rules is the\n"
+        f"JSON `null` of the output format.\n\n"
+        f"{bullets}\n"
+        f"</rules>\n\n"
+        f"{OUTPUT_FORMAT}"
+    )
 
 
 # --- deterministic checks ----------------------------------------------------------
+
 
 def norm_ws(text: str) -> str:
     """Whitespace-normalised, for the verbatim check. Local on purpose: app.extract is out
@@ -150,8 +156,7 @@ def norm_ws(text: str) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFC", text)).strip()
 
 
-FOLD = {"‘": "'", "’": "'", "“": '"', "”": '"',
-        "–": "-", "—": "-", "−": "-", " ": " "}
+FOLD = {"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-", "−": "-", " ": " "}
 
 
 def fold(text: str) -> str:
@@ -161,7 +166,7 @@ def fold(text: str) -> str:
 
 
 def quoted(signal, posting: str) -> str:
-    """"verbatim" | "folded" | "absent"."""
+    """ "verbatim" | "folded" | "absent"."""
     if not isinstance(signal, str) or not signal.strip():
         return "absent"
     if norm_ws(signal) in norm_ws(posting):
@@ -194,7 +199,7 @@ def parse_response(text: str) -> dict:
         elif c == "}":
             depth -= 1
             if depth == 0:
-                obj = json.loads(s[start:i + 1])
+                obj = json.loads(s[start : i + 1])
                 if not isinstance(obj, dict):
                     raise ValueError("top-level JSON is not an object")
                 return obj
@@ -206,13 +211,15 @@ def auto_check(parsed: dict, posting: str) -> list[str]:
     problems = []
     cls = parsed.get("production")
     if cls not in CLASSES:
-        extra = (' - the string "null"/"none", not JSON null'
-                 if isinstance(cls, str) and cls.strip().lower() in ("null", "none", "")
-                 else f", not one of {('null', 'required', 'nice_to_have')}")
+        extra = (
+            ' - the string "null"/"none", not JSON null'
+            if isinstance(cls, str) and cls.strip().lower() in ("null", "none", "")
+            else f", not one of {('null', 'required', 'nice_to_have')}"
+        )
         problems.append(f"production is {cls!r}{extra}")
     signal = parsed.get("production_signal")
     if isinstance(signal, str) and signal.strip().lower() in ("null", "none"):
-        problems.append(f'production_signal is the string {signal!r}, not JSON null')
+        problems.append(f"production_signal is the string {signal!r}, not JSON null")
         signal = None
     state = quoted(signal, posting)
     if cls is None:
@@ -220,13 +227,16 @@ def auto_check(parsed: dict, posting: str) -> list[str]:
             problems.append(f"production is null but production_signal is {signal!r}")
     elif cls in ("required", "nice_to_have"):
         if signal is None:
-            problems.append("production is set but production_signal is null; "
-                            "a stated label quotes the posting")
+            problems.append(
+                "production is set but production_signal is null; a stated label quotes the posting"
+            )
         elif state == "absent":
             problems.append(f"production_signal is not in the posting verbatim: {signal!r}")
         elif state == "folded":
-            problems.append(f"production_signal matches only after folding quotes/dashes "
-                            f"(transcribed, not copied): {signal!r}")
+            problems.append(
+                f"production_signal matches only after folding quotes/dashes "
+                f"(transcribed, not copied): {signal!r}"
+            )
     if not isinstance(parsed.get("uncertain", False), bool):
         problems.append(f"uncertain is {parsed.get('uncertain')!r}, not a boolean")
     if not str(parsed.get("why", "")).strip():
@@ -236,11 +246,16 @@ def auto_check(parsed: dict, posting: str) -> list[str]:
 
 # --- providers ---------------------------------------------------------------------
 
+
 def call_anthropic(model: str, system: str, user: str) -> str:
     import anthropic
+
     r = anthropic.Anthropic().messages.create(
-        model=model, max_tokens=MAX_TOKENS, system=system,
-        messages=[{"role": "user", "content": user}])
+        model=model,
+        max_tokens=MAX_TOKENS,
+        system=system,
+        messages=[{"role": "user", "content": user}],
+    )
     if r.stop_reason == "max_tokens":
         raise RuntimeError(f"{model} hit the {MAX_TOKENS}-token cap; the label is truncated")
     return "".join(b.text for b in r.content if getattr(b, "type", "") == "text")
@@ -248,10 +263,13 @@ def call_anthropic(model: str, system: str, user: str) -> str:
 
 def call_openai(model: str, system: str, user: str) -> str:
     import openai
+
     r = openai.OpenAI().chat.completions.create(
-        model=model, response_format={"type": "json_object"},
+        model=model,
+        response_format={"type": "json_object"},
         max_completion_tokens=MAX_TOKENS,
-        messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
+        messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+    )
     choice = r.choices[0]
     if choice.finish_reason == "length":
         raise RuntimeError(f"{model} hit the {MAX_TOKENS}-token cap; the label is truncated")
@@ -266,38 +284,54 @@ def check_models(a: str, b: str):
     two labelers. HIR-70's rule, and the reason this process exists."""
     for name, model in (("A", a), ("B", b)):
         if model == EXTRACTOR_MODEL:
-            raise SystemExit(f"labeler {name} is {model!r}, the extractor's model. A labeler "
-                             f"must not be the thing being measured (HIR-70).")
+            raise SystemExit(
+                f"labeler {name} is {model!r}, the extractor's model. A labeler "
+                f"must not be the thing being measured (HIR-70)."
+            )
     if a == b:
         raise SystemExit(f"both labelers are {a!r}; two copies of one model are not two labelers.")
 
 
 # --- reporting ---------------------------------------------------------------------
 
+
 def fmt(cls, signal, width: int = 64) -> str:
     label = "null (not mentioned)" if cls is None else str(cls)
     if signal is None:
         return label
     s = norm_ws(str(signal))
-    return f'{label} — "{s if len(s) <= width else s[:width - 1] + "…"}"'
+    return f'{label} — "{s if len(s) <= width else s[: width - 1] + "…"}"'
 
 
 def render(rows: list[dict], meta: dict) -> str:
-    out = [f"# Held-out production labels, two blind labelers — {meta['run_id']}", "",
-           f"- labeler A: `{meta['model_a']}` ({meta['provider_a']})",
-           f"- labeler B: `{meta['model_b']}` ({meta['provider_b']})",
-           f"- extractor (excluded from labeling): `{meta['extractor_model']}`",
-           f"- rules: DECISIONS.md 2026-10-28 rule bullets, sha256 `{meta['rules_sha'][:12]}`",
-           f"- prompt sha256: `{meta['prompt_sha'][:12]}`",
-           "", "Nothing here is applied. Agreement is a proposal; a person decides.", "",
-           "## Side by side", "",
-           "| posting | labeler A | labeler B | state |", "|---|---|---|---|"]
+    out = [
+        f"# Held-out production labels, two blind labelers — {meta['run_id']}",
+        "",
+        f"- labeler A: `{meta['model_a']}` ({meta['provider_a']})",
+        f"- labeler B: `{meta['model_b']}` ({meta['provider_b']})",
+        f"- extractor (excluded from labeling): `{meta['extractor_model']}`",
+        f"- rules: DECISIONS.md 2026-10-28 rule bullets, sha256 `{meta['rules_sha'][:12]}`",
+        f"- prompt sha256: `{meta['prompt_sha'][:12]}`",
+        "",
+        "Nothing here is applied. Agreement is a proposal; a person decides.",
+        "",
+        "## Side by side",
+        "",
+        "| posting | labeler A | labeler B | state |",
+        "|---|---|---|---|",
+    ]
     for r in rows:
-        out.append(f"| {r['golden_id']} | {fmt(r['a_class'], r['a_signal'], 40)} | "
-                   f"{fmt(r['b_class'], r['b_signal'], 40)} | {r['state']} |")
+        out.append(
+            f"| {r['golden_id']} | {fmt(r['a_class'], r['a_signal'], 40)} | "
+            f"{fmt(r['b_class'], r['b_signal'], 40)} | {r['state']} |"
+        )
 
-    for title, key in (("Agreed", "agree"), ("Disagreement — needs a decision", "disagree"),
-                       ("Auto-check failures", "failed"), ("Flagged uncertain", "uncertain")):
+    for title, key in (
+        ("Agreed", "agree"),
+        ("Disagreement — needs a decision", "disagree"),
+        ("Auto-check failures", "failed"),
+        ("Flagged uncertain", "uncertain"),
+    ):
         sel = [r for r in rows if key in r["buckets"]]
         out += ["", f"## {title} ({len(sel)})"]
         if not sel:
@@ -306,7 +340,9 @@ def render(rows: list[dict], meta: dict) -> str:
         for r in sel:
             out += ["", f"### {r['golden_id']}"]
             for name in ("a", "b"):
-                out.append(f"- **labeler {name.upper()}** — {fmt(r[f'{name}_class'], r[f'{name}_signal'], 200)}")
+                out.append(
+                    f"- **labeler {name.upper()}** — {fmt(r[f'{name}_class'], r[f'{name}_signal'], 200)}"
+                )
                 out.append(f"  - why: {r[f'{name}_why'] or '(none given)'}")
                 if r[f"{name}_uncertain"]:
                     out.append("  - **flagged uncertain by the labeler**")
@@ -322,22 +358,26 @@ def load_keys():
     script finds its keys in a fresh worktree too (HIR-299)."""
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
-    from app.env import load_env   # a small loader; the script still never imports the extractor
+    from app.env import load_env  # a small loader; the script still never imports the extractor
+
     load_env()
 
 
 # --- main --------------------------------------------------------------------------
 
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--model-a", default=DEFAULT_MODEL_A)
     ap.add_argument("--provider-a", default="anthropic", choices=sorted(PROVIDERS))
     ap.add_argument("--model-b", default=DEFAULT_MODEL_B)
     ap.add_argument("--provider-b", default="openai", choices=sorted(PROVIDERS))
     ap.add_argument("--run", help="reuse an existing run directory's cached raw replies")
-    ap.add_argument("--dry-run", action="store_true",
-                    help="build and print the prompt, call nothing")
+    ap.add_argument(
+        "--dry-run", action="store_true", help="build and print the prompt, call nothing"
+    )
     args = ap.parse_args(argv)
 
     check_models(args.model_a, args.model_b)
@@ -353,8 +393,9 @@ def main(argv=None):
 
     load_keys()
 
-    run_dir = RUNS / (args.run or
-                      datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_heldout_production")
+    run_dir = RUNS / (
+        args.run or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_heldout_production"
+    )
     (run_dir / "raw").mkdir(parents=True, exist_ok=True)
     (run_dir / "prompt.md").write_text(system)
 
@@ -374,11 +415,21 @@ def main(argv=None):
                     print(f"  {gid} {name}  cached")
             if rec is None:
                 print(f"  {gid} {name}  {model} …", flush=True)
-                rec = {"golden_id": gid, "labeler": name, "provider": provider, "model": model,
-                       "prompt_sha": prompt_sha, "rules_sha": rules_sha,
-                       "raw": None, "parsed": None, "error": None}
+                rec = {
+                    "golden_id": gid,
+                    "labeler": name,
+                    "provider": provider,
+                    "model": model,
+                    "prompt_sha": prompt_sha,
+                    "rules_sha": rules_sha,
+                    "raw": None,
+                    "parsed": None,
+                    "error": None,
+                }
                 try:
-                    rec["raw"] = PROVIDERS[provider](model, system, f"<posting>\n{posting}\n</posting>")
+                    rec["raw"] = PROVIDERS[provider](
+                        model, system, f"<posting>\n{posting}\n</posting>"
+                    )
                 except Exception as e:
                     rec["error"] = f"{type(e).__name__}: {e}"
                 if rec["raw"] is not None:
@@ -406,21 +457,31 @@ def main(argv=None):
         same = (row["a_class"] == row["b_class"]) and not row["a_error"] and not row["b_error"]
         buckets.append("agree" if same else "disagree")
         row["buckets"] = sorted(set(buckets))
-        row["state"] = ("agree" if same else "DISAGREE") + (
-            " · auto-check" if "failed" in buckets else "") + (
-            " · uncertain" if "uncertain" in buckets else "")
+        row["state"] = (
+            ("agree" if same else "DISAGREE")
+            + (" · auto-check" if "failed" in buckets else "")
+            + (" · uncertain" if "uncertain" in buckets else "")
+        )
         rows.append(row)
 
-    meta = {"run_id": run_dir.name, "provider_a": args.provider_a, "model_a": args.model_a,
-            "provider_b": args.provider_b, "model_b": args.model_b,
-            "extractor_model": EXTRACTOR_MODEL, "rules_sha": rules_sha, "prompt_sha": prompt_sha,
-            "golden_ids": list(GOLDEN_IDS),
-            "agreed": sum(1 for r in rows if "agree" in r["buckets"]),
-            "disagreed": sum(1 for r in rows if "disagree" in r["buckets"]),
-            "auto_check_failures": sum(1 for r in rows if "failed" in r["buckets"]),
-            "uncertain": sum(1 for r in rows if "uncertain" in r["buckets"])}
+    meta = {
+        "run_id": run_dir.name,
+        "provider_a": args.provider_a,
+        "model_a": args.model_a,
+        "provider_b": args.provider_b,
+        "model_b": args.model_b,
+        "extractor_model": EXTRACTOR_MODEL,
+        "rules_sha": rules_sha,
+        "prompt_sha": prompt_sha,
+        "golden_ids": list(GOLDEN_IDS),
+        "agreed": sum(1 for r in rows if "agree" in r["buckets"]),
+        "disagreed": sum(1 for r in rows if "disagree" in r["buckets"]),
+        "auto_check_failures": sum(1 for r in rows if "failed" in r["buckets"]),
+        "uncertain": sum(1 for r in rows if "uncertain" in r["buckets"]),
+    }
     (run_dir / "summary.json").write_text(
-        json.dumps({"meta": meta, "rows": rows}, indent=2, ensure_ascii=False) + "\n")
+        json.dumps({"meta": meta, "rows": rows}, indent=2, ensure_ascii=False) + "\n"
+    )
     report = render(rows, meta)
     (run_dir / "summary.md").write_text(report)
     print("\n" + report)

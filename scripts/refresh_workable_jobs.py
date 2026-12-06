@@ -60,8 +60,12 @@ def refresh(conn: sqlite3.Connection, fetch=fetch_text, commit: bool = True) -> 
             if api_url is None or r["id"] in seen:
                 continue
             seen.add(r["id"])
-            row = {"id": r["id"], "company": r["company"], "title": r["title"],
-                   "chars": len(r["description_text"] or "")}
+            row = {
+                "id": r["id"],
+                "company": r["company"],
+                "title": r["title"],
+                "chars": len(r["description_text"] or ""),
+            }
             try:
                 text = posting_from_workable(r["url"], json.loads(fetch(api_url))).description_text
             except Exception as e:  # posting taken down, API unreachable: report it, change nothing
@@ -71,8 +75,11 @@ def refresh(conn: sqlite3.Connection, fetch=fetch_text, commit: bool = True) -> 
             if len(text) <= row["chars"]:
                 out["unchanged"].append(row)
                 continue
-            conn.execute("UPDATE job SET description_text = ?, extracted_version = NULL,"
-                         " blank_extractions = 0 WHERE id = ?", (text, r["id"]))
+            conn.execute(
+                "UPDATE job SET description_text = ?, extracted_version = NULL,"
+                " blank_extractions = 0 WHERE id = ?",
+                (text, r["id"]),
+            )
             out["refreshed"].append(row)
     except Exception:
         conn.rollback()
@@ -90,15 +97,21 @@ def main() -> None:
     result = refresh(conn, commit=not args.dry_run)
     verb = "would refresh" if args.dry_run else "refreshed"
     for r in result["refreshed"]:
-        print(f"{verb} job {r['id']}: {r['company']!r} — {r['title']!r} "
-              f"({r['chars']} → {r['new_chars']} chars)")
+        print(
+            f"{verb} job {r['id']}: {r['company']!r} — {r['title']!r} "
+            f"({r['chars']} → {r['new_chars']} chars)"
+        )
     for r in result["unchanged"]:
-        print(f"left job {r['id']} alone (stored {r['chars']} chars, API {r['new_chars']}): "
-              f"{r['company']!r} — {r['title']!r}")
+        print(
+            f"left job {r['id']} alone (stored {r['chars']} chars, API {r['new_chars']}): "
+            f"{r['company']!r} — {r['title']!r}"
+        )
     for r in result["failed"]:
         print(f"FAILED job {r['id']}: {r['company']!r} — {r['title']!r}: {r['error']}")
-    print(f"{verb}: {len(result['refreshed'])} job(s); left alone: {len(result['unchanged'])}; "
-          f"failed: {len(result['failed'])}. Refreshed jobs are read on the next poll or extract.")
+    print(
+        f"{verb}: {len(result['refreshed'])} job(s); left alone: {len(result['unchanged'])}; "
+        f"failed: {len(result['failed'])}. Refreshed jobs are read on the next poll or extract."
+    )
 
 
 if __name__ == "__main__":
