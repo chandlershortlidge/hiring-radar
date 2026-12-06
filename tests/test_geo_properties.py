@@ -172,11 +172,12 @@ location_text = st.one_of(
 )
 def test_place_of_is_the_first_place_and_a_named_city_beats_remote(location, title, text):
     """`job.city` is the first place a posting names (HIR-289), and a tracked city in the
-    location always wins over remote: "Berlin or remote" is Berlin."""
+    location always wins over remote: "Berlin or remote" is Berlin. Unless the posting never
+    names that city and says itself where it is (HIR-650: the aggregator's search town)."""
     places = geo.places_of(location, title, text)
     assert geo.place_of(location, title, text) == (places[0] if places else None)
     assert len(places) == len(set(places))
-    if geo.city_of(location):
+    if geo.city_of(location) and geo.own_location(geo._cities_in(location), title, text) is None:
         assert geo.REMOTE_EU not in places
 
 

@@ -166,13 +166,12 @@ def test_a_company_name_before_the_role_names_no_city():
 
 
 def test_a_city_in_the_location_still_wins():
-    # The location's city is kept and the job is not read as remote. Since HIR-652 the
-    # posting's own "Location:" line, a list of places to work, adds the tracked city it
-    # names (Chicago) beside it.
-    assert geo.places_of("Berlin", "AI Engineer - Chicago", TECHNIPROS_3172) == [
-        "Berlin",
-        "Chicago",
-    ]
+    # The job is not read as remote. Since HIR-650 a location city the posting never names
+    # (Berlin here) gives way to the posting's own "Location:" line and title (Chicago).
+    assert geo.places_of("Berlin", "AI Engineer - Chicago", TECHNIPROS_3172) == ["Chicago"]
+    # A posting that also names the location's city keeps it beside its own (HIR-652).
+    text = TECHNIPROS_3172 + "Team based in Berlin.\n"
+    assert geo.places_of("Berlin", "AI Engineer - Chicago", text) == ["Berlin", "Chicago"]
 
 
 # The stored-job cleanup.

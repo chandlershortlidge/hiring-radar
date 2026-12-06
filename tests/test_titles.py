@@ -249,8 +249,11 @@ def test_a_title_that_is_the_only_sign_of_remote_keeps_it():
         stored_title(None, "ML Engineer - Remote | View role", "Build models.")
         == "ML Engineer - Remote"
     )
+    # A location city the text names wins over the title's "Remote", so the tail goes. (A
+    # city the text never names gives way to the remote title since HIR-650.)
     assert (
-        stored_title("Berlin", "ML Engineer - Remote | View role", "Build models.") == "ML Engineer"
+        stored_title("Berlin", "ML Engineer - Remote | View role", "Build models in Berlin.")
+        == "ML Engineer"
     )
 
 
