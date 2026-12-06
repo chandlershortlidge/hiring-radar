@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, fetchSkills } from "./api.js";
-import { ALL_FAMILIES_LABEL, COMPARE_DEFAULT, DEGREE_FILTERS, EXTRA_FILTER_NAMES, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareRemove, familyLabel, listFilters as deriveListFilters, placeByName, placeBySlug, placeCities, pctInt, timeAgo } from "./format.js";
+import { ALL_FAMILIES_LABEL, COMPARE_DEFAULT, DEGREE_FILTERS, EXTRA_FILTER_NAMES, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, placeByName, placeBySlug, placeCities, pctInt, timeAgo } from "./format.js";
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
 import { useProfile, withParents } from "./profile.js";
@@ -126,7 +126,10 @@ export default function App() {
   const listFilters = useMemo(() => deriveListFilters(filters, compareCities), [filters, compareCities]);
   // Open jobs per city, for the picker's counts and the market cards. From /api/stats, so
   // it stays the whole picture even while the page is filtered down to one city.
-  const cityCounts = stats?.open_by_city || {};
+  // With a family chosen they are that family's (HIR-663): "Munich 156" beside a page of
+  // one family's 16 Munich jobs read as a mismatch.
+  const cityCounts = (market.family ? stats?.open_by_family_city?.[market.family] : stats?.open_by_city) || {};
+  const countsLabel = market.family ? `${familyLabel(market.family)} jobs` : "all jobs";
   // The home page leads with one market: its chart and the city its pickers start on
   // (HomeHero.jsx). Fixed while the page is open, so visiting a city and coming back does
   // not change the chart under the reader.
@@ -202,14 +205,15 @@ export default function App() {
   // dropdown, so it takes one pick to see two markets (HIR-191). The dropdown hides the
   // city you are already on, but "All of Germany" resolves to the busiest German city,
   // which today is the only one — so if the pick lands back on the city we are already
-  // comparing, fall back to the busiest other market rather than comparing it with itself.
+  // comparing, fall back to the busiest other city in its country (compareOther, HIR-663)
+  // rather than comparing it with itself.
   const startCompare = (slug) => {
     // On the home page no city is opened yet; the one picked in the search box stands in.
     const here = placeCities(market.place || heroSlug)[0];
     const picked = placeCities(slug)[0];
     const other = picked && picked !== here
       ? picked
-      : PLACE_NAMES.filter((n) => n !== here).sort((a, b) => (cityCounts[b] || 0) - (cityCounts[a] || 0))[0];
+      : compareOther(here, cityCounts);
     goMarket({ ...HOME, view: "compare", cities: [here, other].filter(Boolean), family: market.family });
   };
   const addCompare = (slug) => goMarket({ ...market, cities: compareAdd(market.cities, placeCities(slug)[0]) });
@@ -223,7 +227,7 @@ export default function App() {
   };
   const exitCompare = () => goMarket({ ...HOME, view: "city", place: placeByName(market.cities[0])?.slug || null, family: market.family });
   // The three tabs (HIR-605). Compare opens on the last comparison if it holds this city,
-  // else on this city and the busiest other. The way back is the place it was opened from:
+  // else on this city and the busiest other in its country (HIR-663). The way back is the place it was opened from:
   // "All of Germany" has no column of its own, so the comparison alone cannot say it.
   const [lastCity, setLastCity] = useState(null);
   const [lastCompare, setLastCompare] = useState(null);
@@ -239,7 +243,7 @@ export default function App() {
   const compareRoute = market.view === "compare" ? market
     : { ...HOME, view: "compare", family: market.family,
       cities: lastCompare?.includes(here) ? lastCompare
-        : [here, PLACE_NAMES.filter((n) => n !== here).sort((a, b) => (cityCounts[b] || 0) - (cityCounts[a] || 0))[0]] };
+        : [here, compareOther(here, cityCounts)] };
   const tabs = [["jobs", "Jobs", cityTab(null)], ["market", SKILL_DEMAND, cityTab("market")], ["compare", "Compare cities", compareRoute]]
     .map(([key, label, to]) => ({ key, label, href: pathFor(to), go: () => goMarket(to) }));
   const requestCity = () => window.open(REQUEST_CITY_URL, "_blank", "noopener");
@@ -307,6 +311,7 @@ export default function App() {
       place={market.view === "city" ? market.place : market.view === "home" ? heroSlug : null}
       family={market.family}
       counts={cityCounts}
+      countsLabel={countsLabel}
       recent={recent}
       compare={market.view === "compare"}
       compareCities={market.view === "compare" ? market.cities : []}

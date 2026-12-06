@@ -22,7 +22,7 @@ import CityPicker from "./CityPicker.jsx";
 // and the browser's own control is the most accessible thing available. The city side is
 // a custom listbox because it needs search, country groups and job counts.
 export default function QueryBar({
-  place, family, counts, recent, compare, compareCities, landing,
+  place, family, counts, countsLabel, recent, compare, compareCities, landing,
   onPlace, onFamily, onViewJobs, onStartCompare, onAddCity, onRemoveCity, onExitCompare, onRequestCity, right,
 }) {
   const left = PLACES.filter((p) => !compareCities.includes(p.name));
@@ -57,7 +57,7 @@ export default function QueryBar({
               </div>
               <div className="qb-field">
                 <span className="qb-lbl">in</span>
-                <CityPicker value={place} counts={counts} recent={recent} onPick={onPlace} onRequestCity={onRequestCity} steady />
+                <CityPicker value={place} counts={counts} countsLabel={countsLabel} recent={recent} onPick={onPlace} onRequestCity={onRequestCity} steady />
               </div>
             </div>
             <button type="button" className="qb-go" onClick={onViewJobs}>View jobs →</button>
@@ -82,7 +82,7 @@ export default function QueryBar({
                 </span>
               ))}
               {compareCities.length < COMPARE_MAX
-                ? <CityPicker value={null} counts={counts} recent={recent} exclude={compareCities}
+                ? <CityPicker value={null} counts={counts} countsLabel={countsLabel} recent={recent} exclude={compareCities}
                     placeholder="+ add" variant="add" disabled={!left.length}
                     onPick={onAddCity} onRequestCity={onRequestCity} />
                 : <button type="button" className="qb-add" disabled>+ add (max {COMPARE_MAX})</button>}
@@ -90,8 +90,8 @@ export default function QueryBar({
             </>
           ) : (
             <>
-              <CityPicker value={place} counts={counts} recent={recent} onPick={onPlace} onRequestCity={onRequestCity} />
-              <CityPicker value={null} counts={counts} recent={recent} exclude={[place]}
+              <CityPicker value={place} counts={counts} countsLabel={countsLabel} recent={recent} onPick={onPlace} onRequestCity={onRequestCity} />
+              <CityPicker value={null} counts={counts} countsLabel={countsLabel} recent={recent} exclude={[place]}
                 placeholder="+ Compare with…" variant="add" disabled={!place}
                 onPick={onStartCompare} onRequestCity={onRequestCity} />
             </>
