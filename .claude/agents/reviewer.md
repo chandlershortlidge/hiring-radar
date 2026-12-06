@@ -152,7 +152,8 @@ For the PR you are given:
 
      **Rule files** — the PR touches anything under `.claude/`, `AGENTS.md`,
      `.github/pull_request_template.md`, anything under `.github/workflows/`, or
-     `scripts/rules_gate.py` or `scripts/merge_reviewed.py` (the "Rules gate" check has
+     `scripts/rules_gate.py`, `scripts/merge_reviewed.py`, `scripts/eval_gate.py` or
+     `scripts/eval_table.py` (the "Rules gate" check has
      labelled it `rule-change`). That is **not a stop**: the PR merges after review like
      any other, the merge log flags it and the same-day alert tells Chandler, and one
      command undoes it. What you do is say what changed, **in your review comment**: one

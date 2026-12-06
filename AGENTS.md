@@ -610,6 +610,8 @@ The trigger is still a file list, not a judgment. The diff touches any of:
 - anything under `.github/workflows/` — the automated checks themselves
 - `scripts/rules_gate.py` and `scripts/merge_reviewed.py` — the gate's own code and the
   merger that decides what merges
+- `scripts/eval_gate.py` and `scripts/eval_table.py` — the eval gate's own check, its
+  exemption and its stop lines (HIR-283)
 
 Then the "Rules gate" check (`scripts/rules_gate.py`, `.github/workflows/rules-gate.yml`)
 adds the label **`rule-change`** to the PR, and the reviewer says what changed in its
