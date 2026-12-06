@@ -20,7 +20,8 @@ Invariants: every check is a pure read and returns ids sorted ascending; a check
 the ids of the rows that break the rule, so an empty list means the rule holds; a rule's
 `unit` says what those ids are (jobs, sightings, proposals...); a copy retired into another
 job (`duplicate_of` set, HIR-591) is no job the rules speak of, and is left out of every
-rule over jobs.
+rule over jobs. Account rows (HIR-560) are checked too; a rule over them names its unit
+(accounts, sessions, sign-in links, saved jobs), never "jobs".
 """
 
 import argparse
@@ -43,6 +44,10 @@ from app.taxonomy import Taxonomy
 # Where the server keeps the live database (deploy/README.md). Refused, whatever the path.
 LIVE_DIR = Path("/var/lib/hiring-radar")
 EXAMPLES = 5
+
+# Account limits (HIR-559): a session lasts 30 days, an emailed sign-in link 15 minutes.
+SESSION_DAYS = 30
+LOGIN_LINK_MINUTES = 15
 
 # Guard groups (HIR-495 step 3): how each rule should be kept from now on.
 CONSTRAINT = "database constraint"
@@ -359,6 +364,50 @@ def dangling_link(conn):
     return sorted(out)
 
 
+def account_time_shape(conn):
+    """Accounts (HIR-560) whose own times, or the times on their sign-ins, sessions,
+    profile or saved jobs, are not in the one stored format."""
+    def bad(*cols):
+        return " OR ".join(f"{c} IS NULL OR {c} NOT GLOB '{_TS_GLOB}'" for c in cols)
+
+    return _ids(
+        conn,
+        f"SELECT id FROM user WHERE {bad('created_at', 'last_seen_at')}"
+        f" UNION SELECT user_id FROM user_identity WHERE {bad('created_at')}"
+        f" UNION SELECT user_id FROM session WHERE {bad('created_at', 'expires_at')}"
+        f" UNION SELECT user_id FROM user_profile WHERE {bad('updated_at')}"
+        f" UNION SELECT user_id FROM user_saved_job WHERE {bad('saved_at')}",
+    )
+
+
+def session_too_long(conn):
+    return _ids(
+        conn,
+        "SELECT rowid FROM session WHERE strftime('%s', expires_at) - strftime('%s', created_at) > ?",
+        (SESSION_DAYS * 86400,),
+    )
+
+
+def login_link_too_long(conn):
+    return _ids(
+        conn,
+        "SELECT rowid FROM login_token"
+        " WHERE strftime('%s', expires_at) - strftime('%s', created_at) > ?"
+        " OR (used_at IS NOT NULL AND (used_at < created_at OR used_at > expires_at))",
+        (LOGIN_LINK_MINUTES * 60,),
+    )
+
+
+def saved_retired_copy(conn):
+    """Saved jobs pointing at a copy folded into another job (HIR-591): the fold moves them,
+    so one left behind is a saved job the person can no longer open."""
+    return _ids(
+        conn,
+        "SELECT s.rowid FROM user_saved_job s JOIN job j ON j.id = s.job_id"
+        " WHERE j.duplicate_of IS NOT NULL",
+    )
+
+
 RULES: tuple[Rule, ...] = (
     Rule(
         "company",
@@ -632,12 +681,48 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "no-dangling-links",
-        "No row points at a job that no longer exists.",
-        "Counts that join on the missing job silently skip the row.",
-        "schema foreign keys (enforced only when a connection turns them on)",
+        "No row points at a job or an account that no longer exists.",
+        "Counts that join on the missing job silently skip the row; a deleted account's data outlives it.",
+        "schema foreign keys (enforced only when a connection turns them on); HIR-560",
         CONSTRAINT,
         "rows",
         dangling_link,
+    ),
+    Rule(
+        "account-time-shape",
+        "Every time stored for an account (created, last seen, session, profile, saved job) has the one format.",
+        "A time in another format sorts wrong as text: a session can look unexpired, or a saved list misorders.",
+        "HIR-560; migration 039",
+        CONSTRAINT,
+        "accounts",
+        account_time_shape,
+    ),
+    Rule(
+        "session-30-days",
+        "No session is valid for more than 30 days from sign-in.",
+        "A longer session keeps a lost or shared device signed in past what the privacy policy says.",
+        "HIR-559 (sessions last 30 days); migration 039",
+        MONITOR,
+        "sessions",
+        session_too_long,
+    ),
+    Rule(
+        "login-link-15-min",
+        "An emailed sign-in link expires at most 15 minutes after it was sent, and is used, if at all, inside that window.",
+        "A long-lived or late-used link lets anyone who later reads the email sign in as its owner.",
+        "HIR-559 (links valid 15 minutes, used once); migration 039",
+        MONITOR,
+        "sign-in links",
+        login_link_too_long,
+    ),
+    Rule(
+        "saved-job-live",
+        "No saved job points at a copy that was folded into another job.",
+        "The saved job opens on a page the site no longer shows; the person loses it from their list.",
+        "HIR-591 (folding moves every row tied to a job); HIR-560",
+        MONITOR,
+        "saved jobs",
+        saved_retired_copy,
     ),
 )
 
