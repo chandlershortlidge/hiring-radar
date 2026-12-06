@@ -651,7 +651,7 @@ def stops(p: Posting, *, require_city: bool = True, trust_title: bool = False):
     """
     if not trust_title and not in_scope_title(p.title):
         yield SKIPPED_TITLE
-    if require_city and active_place(p.location_raw, p.title, p.description_text) is None:
+    if require_city and active_place(p.location_raw, p.title, p.description_text, p.url) is None:
         yield SKIPPED_CITY
     # No trust_title-style escape: this is the invariant of DECISIONS 2026-11-06 "A job is
     # never stored without a company". Blank means blank *to dedup* — the same company_key
@@ -685,7 +685,7 @@ def outside_track_places(p: Posting) -> bool:
         return False
     allowed = scope.track_places(family_of(p.title))
     return allowed is not None and not set(
-        places_of(p.location_raw, p.title, p.description_text)
+        places_of(p.location_raw, p.title, p.description_text, p.url)
     ) & set(allowed)
 
 
@@ -771,7 +771,7 @@ def ingest_one(
     stopped_by = screen(p, require_city=require_city, trust_title=trust_title)
     if stopped_by:
         return Stored(stopped_by)
-    city = place_of(p.location_raw, p.title, p.description_text)
+    city = place_of(p.location_raw, p.title, p.description_text, p.url)
     # The title as stored, without the board's junk around it (HIR-540). After the screen
     # and the place, which read the title as the feed sent it; `stored_title` never changes
     # where a job is placed, so a later re-read of the stored row agrees with this one.
@@ -892,7 +892,7 @@ def _add_places(conn: sqlite3.Connection, job_id: int, p: Posting) -> None:
         "INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)",
         [
             (job_id, place)
-            for place in places_of(p.location_raw, p.title, p.description_text)
+            for place in places_of(p.location_raw, p.title, p.description_text, p.url)
             if place not in removed
         ],
     )
