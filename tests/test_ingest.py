@@ -544,6 +544,15 @@ HIR_649_CASES = [
         "Senior Machine Learning Engineer - Hybrid & Growth Impact", "ml-engineer", id="1509"
     ),
     pytest.param("AI Engineer, it systems team", "ai-engineer", id="lower-case-it"),
+    # Follow-up to the first repair dry run: wrongly moved, checked on the posting text.
+    pytest.param(
+        "Founding engineer, AI on CAD geometry (co-founder equity)", "ai-engineer", id="998"
+    ),  # geometric deep learning on CAD data
+    pytest.param(
+        "Senior AI Legal Engineer — Shape Trusted Legal AI", "ai-engineer", id="2672"
+    ),  # builds the legal AI product: prompts, evaluation datasets
+    # Known limit: same title shape as 2672, but a lawyer role; the title cannot tell them apart.
+    pytest.param("AI Legal Engineer", "ai-engineer", id="1911-title-same-as-2672"),
     # Known limits: the title alone does not show the role (see the decisions file).
     pytest.param("Senior AI Engineer", "ai-engineer", id="3052-title-hides-game-ai"),
     pytest.param("Acceleration Engineer (ASIC) for AI Workflows", "ai-engineer", id="3184"),
