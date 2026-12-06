@@ -268,6 +268,20 @@ def test_the_live_database_is_refused(path):
         invariants.main([path])
 
 
+def test_the_live_database_is_refused_behind_a_folder_link(tmp_path, monkeypatch):
+    """The live folder named through a link, as /var is on a Mac (HIR-615): the guard
+    refuses it by either spelling."""
+    real = tmp_path / "private" / "live"
+    real.mkdir(parents=True)
+    link = tmp_path / "live"
+    link.symlink_to(real)
+    monkeypatch.setattr(invariants, "LIVE_DIR", link)
+    for path in (link / "hiring-radar.db", real / "hiring-radar.db"):
+        with pytest.raises(SystemExit, match="live database"):
+            invariants.refuse_live(path)
+    invariants.refuse_live(tmp_path / "copy.db")
+
+
 def test_a_copy_retired_into_another_job_breaks_no_rule(conn):
     """A retired copy (HIR-591) keeps its row, city and reading stamp but has no sightings,
     places or skills: no rule over jobs may list it, nor the job it went into. The kept job
