@@ -205,6 +205,36 @@ test.describe("desktop width only", () => {
   });
 });
 
+// HIR-659: on a phone the home page's city list showed only counts (the names were white
+// on white) and keyboard hints. Every row shows its name in a colour unlike its ground,
+// no keyboard hint shows, and a tap on Hamburg (a real touch event) picks Hamburg.
+test.describe("touch screen only", () => {
+  test.skip(({ hasTouch }) => !hasTouch, "a touch screen");
+  test("the city list on a touch screen: names show, no keyboard hints, a tap picks", async ({ page, problems }) => {
+    await page.goto("/");
+    await page.locator(".hero .picker .qb-btn").first().tap();
+    const list = page.getByRole("listbox", { name: "Cities" });
+    await expect(list.getByRole("option").first()).toBeVisible();
+    const rows = await list.getByRole("option").evaluateAll((os) => os.map((o) => {
+      const nm = o.querySelector(".nm");
+      let el = o, bg = "rgba(0, 0, 0, 0)";
+      while (el && bg === "rgba(0, 0, 0, 0)") { bg = getComputedStyle(el).backgroundColor; el = el.parentElement; }
+      return { name: nm.textContent.trim(), color: getComputedStyle(nm).color, bg, count: o.querySelector(".n").textContent };
+    }));
+    for (const r of rows) {
+      expect(r.name, "a city row has a name").not.toBe("");
+      expect(r.color, `${r.name}: name colour unlike its row`).not.toBe(r.bg);
+      expect(r.count, `${r.name}: a count`).toMatch(/^\d+$/);
+    }
+    await expect(page.getByText("↑↓ to move")).toBeHidden();
+    await expect(page.locator(".pop-search .esc")).toHaveText("Close", { useInnerText: true });
+    await list.getByRole("option", { name: /^Hamburg\b/ }).first().tap();
+    await expect(page.locator(".hero .picker .qb-btn").first()).toContainText("Hamburg");
+    await page.getByRole("button", { name: "View jobs →" }).tap();
+    await expect(page).toHaveURL(/\/hamburg(\/|$)/);
+  });
+});
+
 test("compare mode with a second city", async ({ page, problems }) => {
   await openBusiestCity(page);
   await page.getByRole("button", { name: /Compare with/ }).click();

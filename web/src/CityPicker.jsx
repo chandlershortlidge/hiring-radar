@@ -12,6 +12,8 @@ import { Search } from "./icons.jsx";
 //
 // Keyboard: the button opens the list and focus goes to the search box; up and down move
 // the highlight, Enter picks it, Escape closes. Clicking outside closes it too.
+// On a touch screen (no hover) the keyboard hints are hidden and the esc key reads Close
+// (HIR-659); a tap anywhere on a row picks that place.
 //
 // The same control is also how compare starts (HIR-191), via three props: `placeholder` is
 // what the button reads with nothing chosen, `exclude` drops places already in the
@@ -99,7 +101,7 @@ export default function CityPicker({
             <input ref={input} className="inp" type="text" value={q} placeholder="Search city or country…"
               onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} aria-label="Search city or country"
               aria-controls="city-listbox" aria-activedescendant={flat[at] ? `city-opt-${flat[at].group}-${flat[at].place.slug}` : undefined} />
-            <button type="button" className="btn ghost esc" onClick={close}>esc</button>
+            <button type="button" className="btn ghost esc" onClick={close} aria-label="Close"><span className="kbd-only">esc</span><span className="touch-only">Close</span></button>
           </div>
           <div className="pop-list" id="city-listbox" role="listbox" aria-label="Cities" tabIndex={-1}>
             <div className="pop-cols"><span>jobs</span></div>
@@ -123,7 +125,7 @@ export default function CityPicker({
             ))}
           </div>
           <div className="pop-foot">
-            <span className="dim">↑↓ to move · ↵ to select</span>
+            <span className="dim kbd-only">↑↓ to move · ↵ to select</span>
             <button type="button" className="btn ghost" onClick={() => { close(); onRequestCity(); }}>Don’t see your city? Request it</button>
           </div>
         </div>
