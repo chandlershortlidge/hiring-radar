@@ -284,8 +284,14 @@ uv run python scripts/import_legacy.py --screenshots ~/Downloads/screenshots --c
   seniority (junior/mid/senior), German (required/nice_to_have), degree (level,
   requirement, or-equivalent-experience), production experience
   (required/nice_to_have — prior shipping, never a responsibility). One tool call. Model client is injected.
-- `app/evaluation.py` — scoring (micro P/R/F1, requirement accuracy, rank agreement)
-  and the suite runner. `scripts/run_eval.py` — live CLI around it.
+- `app/evaluation.py` — scoring (micro P/R/F1, requirement accuracy, rank agreement,
+  and the grounding score, whose check comes from `app/grounding.py`) and the suite
+  runner. `scripts/run_eval.py` — live CLI around it.
+- `app/grounding.py` — the one check of whether every snippet the model quoted as
+  evidence really appears in the posting. Pure; used by the eval and by the live poll,
+  which is why it sits below both.
+- `app/langsmith_live.py` — LangSmith tracing of live runs: one trace per extraction run,
+  a child span per job. Off unless `LANGSMITH_API_KEY` is set; never fails a run.
 - `app/sources/` — one adapter per feed (`greenhouse`, `lever`, `ashby`, `join`, `arbeitnow`,
   `arbeitsagentur`, `jsearch`, `startup_jobs`): `parse(payload)` is pure and tested on `tests/fixtures/feeds/`;
   `fetch()` is the thin HTTP wrapper. `app/html_text.py` strips HTML.
@@ -604,6 +610,8 @@ The trigger is still a file list, not a judgment. The diff touches any of:
 - anything under `.github/workflows/` — the automated checks themselves
 - `scripts/rules_gate.py` and `scripts/merge_reviewed.py` — the gate's own code and the
   merger that decides what merges
+- `scripts/eval_gate.py` and `scripts/eval_table.py` — the eval gate's own check, its
+  exemption and its stop lines (HIR-283)
 
 Then the "Rules gate" check (`scripts/rules_gate.py`, `.github/workflows/rules-gate.yml`)
 adds the label **`rule-change`** to the PR, and the reviewer says what changed in its
