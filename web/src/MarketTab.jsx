@@ -6,6 +6,7 @@
 //
 // Does NOT: fetch anything, keep any state, or judge single jobs.
 import { pctInt } from "./format.js";
+import { haveSkills } from "./profile.js";
 import { X } from "./icons.jsx";
 
 export const FIT_TOP = 15;     // the "top 15 skills"
@@ -22,7 +23,7 @@ export const CHART_LEAVES_OUT = "The Jobs tab can list more: this chart leaves o
 // `gaps` is every charted skill not in the profile; `topGaps` only those in the top 15.
 export function cityFit(profile, skills, total) {
   const top = (skills || []).slice(0, FIT_TOP);
-  const have = new Set(profile?.skills || []);
+  const have = haveSkills(profile); // AWS counts as Cloud (HIR-660)
   const gap = (s) => ({ id: s.skill_id, name: s.display, count: s.count, pct: pctInt(s.count, total) });
   const missing = (rows) => rows.filter((s) => !have.has(s.skill_id)).map(gap);
   const topGaps = missing(top);

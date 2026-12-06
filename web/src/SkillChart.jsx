@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { axisMax, pct, pctInt } from "./format.js";
 import { Search } from "./icons.jsx";
 import { filterSkills } from "./skillMatch.js";
+import { haveSkills } from "./profile.js";
 
 const PAGE = 15;
 
@@ -94,7 +95,7 @@ export default function SkillChart({ data, selected, onSelect, profile, note, jo
   const skills = data?.skills || [];
   const max = useMemo(() => axisMax(skills.length ? pct(skills[0].count, total) : 0), [skills, total]);
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(max * t));
-  const have = new Set(profile?.skills || []);
+  const have = haveSkills(profile); // AWS counts as Cloud (HIR-660)
   const rank = useMemo(() => Object.fromEntries(skills.map((s, i) => [s.skill_id, i + 1])), [skills]);
   const rows = useMemo(() => filterSkills(skills, aliases, find), [skills, aliases, find]);
 

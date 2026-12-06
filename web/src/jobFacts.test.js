@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Detail } from "./JobList.jsx";
-import { EMPTY, fit } from "./profile.js";
+import { EMPTY, fit, withParents } from "./profile.js";
 import {
   NOT_SPECIFIED, educationBox, factBoxes, languageBox, salaryBox, salaryText, seniorityBox, workModeBox, yearsLine,
 } from "./jobFacts.js";
@@ -208,6 +208,24 @@ describe("the opened job", () => {
       expect(also).toContain("OpenAI API");
       expect(also).toMatch(/✓<\/span>OpenAI API/);
     });
+  });
+
+  // HIR-660 (Simon-Kucher, "AI Engineer - AI Lab"): Daniel has AWS, and the posting's one line
+  // "cloud platforms, e.g. Azure and AWS" showed the group ticked and "Cloud +" as missing.
+  it("Simon-Kucher: ticks Cloud for a profile with AWS and counts it once", () => {
+    const sk = [
+      { skill_id: "python", requirement: "required", raw_text: "Python", display: "Python" },
+      { skill_id: "cloud", requirement: "required", raw_text: "cloud platforms", display: "Cloud" },
+      { skill_id: "aws", requirement: "required", alternative_group: 1, raw_text: "AWS", display: "AWS" },
+      { skill_id: "azure", requirement: "required", alternative_group: 1, raw_text: "Azure", display: "Azure" },
+    ];
+    const kd = job({ skills: sk });
+    const daniel = withParents({ ...EMPTY, skills: ["python", "aws"] }, [{ id: "aws", parents: ["cloud"] }, { id: "azure", parents: ["cloud"] }]);
+    const html = renderToStaticMarkup(createElement(Detail, {
+      job: kd, d: kd, profile: daniel, taxonomy: {}, cov: fit(daniel, kd), onOpenPage: () => {}, onAddToProfile: () => {} }));
+    expect(html).toMatch(/✓<\/span>Cloud/);
+    expect(html).not.toMatch(/Cloud<span class="plus">/);
+    expect(html).toContain("2 of 2 required");
   });
 
   // Spec §5: six nice-to-haves show; the rest sit behind an underlined "+N more" text link,

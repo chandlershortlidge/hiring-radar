@@ -23,7 +23,7 @@ import { api } from "./api.js";
 import { Ext, Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, WORK_MODES, factBoxes, isUS, rowSalary } from "./jobFacts.js";
-import { SEEN_DAYS, fit, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides } from "./profile.js";
+import { SEEN_DAYS, fit, haveSkills, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
@@ -533,7 +533,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
     );
   }
   const f = d.facts;
-  const have = new Set(profile?.skills || []);
+  const have = haveSkills(profile); // its own skills and those they fall under (HIR-660)
   const { groups } = skillSides(d);
   // Required leads, exactly as the posting asks it: a group of alternatives is one item
   // ("Go, Python or TypeScript"), as the match counts it (HIR-603). The rest is nice to
