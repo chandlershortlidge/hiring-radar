@@ -33,5 +33,6 @@
   "035_mcp_call_output_checks.sql": "fd61b03290a330e6c5302855661d9cb23fe7d00530aaaed99381fa23cbd9bea4",
   "036_job_place_removed.sql": "40b13bb6d6dd422f4565299420682ac7d1a651660ba6d2133914f2cf9352f5fb",
   "037_extraction_batch.sql": "360a59911121ee19c0e625f523bf955ad4e4a373f74cbbdffcd45dd72208468c",
-  "038_job_duplicate_of.sql": "331cd90052f99fcd59869258e700b1abca23a6216adb99c2d6072f850f8c6914"
+  "038_job_duplicate_of.sql": "331cd90052f99fcd59869258e700b1abca23a6216adb99c2d6072f850f8c6914",
+  "039_accounts.sql": "c6103cb7eb46bb20b337de4ce255b2a177562d4fb2947f3d89903fa8bd976f13"
 }
