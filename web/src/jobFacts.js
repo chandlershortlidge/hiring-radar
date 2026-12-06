@@ -69,12 +69,14 @@ export function languageBox(d) {
   return { label: LABELS.language, value: "English", sub: null };
 }
 
-// "$251k–286k" for yearly figures, the plain amounts otherwise ("$65–80" per hour).
+// "$251k–286k" for yearly figures, the plain amounts otherwise ("$65–80" per hour);
+// "Up to £90k" when the posting gives only a top figure (HIR-570).
 export function salaryText(f) {
-  if (!f || f.salary_min == null) return null;
+  if (!f || f.salary_max == null) return null;
   const sign = CURRENCY_SIGNS[f.salary_currency] ?? `${f.salary_currency} `;
-  const k = f.salary_period === "year" && f.salary_min >= 1000;
+  const k = f.salary_period === "year" && (f.salary_min ?? f.salary_max) >= 1000;
   const n = (x) => (k ? `${Math.round(x / 1000)}k` : x.toLocaleString("en-US"));
+  if (f.salary_min == null) return `Up to ${sign}${n(f.salary_max)}`;
   return f.salary_max != null && f.salary_max !== f.salary_min
     ? `${sign}${n(f.salary_min)}–${n(f.salary_max)}` : `${sign}${n(f.salary_min)}`;
 }
@@ -83,7 +85,7 @@ export function salaryText(f) {
 // (`salary: {min, max, currency, period}`), with the period only when it is not yearly.
 export function rowSalary(j) {
   const s = j?.salary;
-  if (!s || s.min == null) return null;
+  if (!s || s.max == null) return null;
   const text = salaryText({ salary_min: s.min, salary_max: s.max, salary_currency: s.currency, salary_period: s.period });
   return s.period && s.period !== "year" ? `${text} ${PERIODS[s.period] || s.period}` : text;
 }
