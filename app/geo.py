@@ -414,6 +414,9 @@ _NON_EU_EVIDENCE = re.compile(
     + r"|\bTS/SCI\b"
     + r"|(?<![\w.])(?-i:US|U\.S\.)\s+citizenship\b"
     + r"|\bremote\s*[-–—,]\s*(?:(?-i:USA|US|U\.S\.)|United States)(?![\w-])"
+    # A UK degree grade ("a minimum 2.1 Bachelor's degree", "2:1 degree", HIR Dec 6: Reply's
+    # graduate role, filed as Remote (EU)) is how UK employers write a degree requirement.
+    + r"|\b2[.:]1\s+(?:\w+'?s?\s+){0,2}degree\b|\bminimum\s+(?:of\s+)?(?:an?\s+)?2[.:]1\b"
     + r"|\bremote\b[^.\n]{0,15}?\(\s*"
     + _NON_EU_NAME
     + r"\s+(?:preferred|only)\b",
@@ -592,6 +595,28 @@ def text_ties_to_non_eu(title: str | None, text: str | None) -> bool:
     )
 
 
+# A posting's own "Location: Dubai, UAE (On-site)" line (Dec 6: Puffy's on-site Dubai role was
+# filed under Berlin, the city of the alert or search it came from). When that line names a
+# country or city outside the EU and no tracked city or EU-wide region, the job is done there,
+# whatever the stored location says.
+_LOCATION_LINE = re.compile(
+    r"^[\s*•·-]*(?:job\s+|work\s+|office\s+)?location\s*:\s*([^\n]{1,100})$", re.I | re.M
+)
+
+
+def text_location_non_eu(text: str | None) -> bool:
+    """Does the posting's own "Location: …" line put the job outside the EU? True when a
+    location line names a non-EU country or city and names no tracked city and no EU-wide
+    region or Germany."""
+    for m in _LOCATION_LINE.finditer(text or ""):
+        line = m.group(1)
+        if _cities_in(line) or _EU_WIDE.search(line):
+            continue
+        if _TITLE_NON_EU_COUNTRY.search(line):
+            return True
+    return False
+
+
 def office_city(text: str | None) -> str | None:
     """The tracked city a posting names as its own office ("our office in Berlin
     Schöneberg"), or None (HIR-534)."""
@@ -630,6 +655,8 @@ def places_of(
     `place_of`; a city match still wins over remote, so "Berlin or remote" is ["Berlin"]
     (HIR-289: a Berlin + Munich posting counts under both). An EU-remote posting that
     names its own office in a tracked city counts under that city instead (HIR-534)."""
+    if text_location_non_eu(text):
+        return []
     cities = _cities_in(location_raw)
     if cities:
         return cities
