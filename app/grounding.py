@@ -43,5 +43,7 @@ def grounding(jd_text: str, mentions, proposed, rejected) -> tuple[int, int]:
     jd = _WS.sub(" ", jd_text).strip().lower()
     kept = [_quote(x) for x in list(mentions) + list(proposed)]
     grounded = sum(1 for q in kept if q and _WS.sub(" ", q).strip().lower() in jd)
-    ungrounded = sum(1 for r in rejected if isinstance(r, dict) and r.get("reason") == UNGROUNDED_REASON)
+    ungrounded = sum(
+        1 for r in rejected if isinstance(r, dict) and r.get("reason") == UNGROUNDED_REASON
+    )
     return grounded, len(kept) + ungrounded

@@ -17,9 +17,42 @@ from hypothesis import given, strategies as st
 
 from app import html_text
 
-TAGS = ("p", "div", "span", "br", "li", "ul", "ol", "h2", "strong", "em", "b", "a", "table", "tr", "td")
-WORDS = ("Python", "RAG", "we", "build", "agents", "Berlin", "5+ years", "C++", "a < b",
-         "List<String>", "&", "Müller", "&amp;", "#", "—", "\n", "  ")
+TAGS = (
+    "p",
+    "div",
+    "span",
+    "br",
+    "li",
+    "ul",
+    "ol",
+    "h2",
+    "strong",
+    "em",
+    "b",
+    "a",
+    "table",
+    "tr",
+    "td",
+)
+WORDS = (
+    "Python",
+    "RAG",
+    "we",
+    "build",
+    "agents",
+    "Berlin",
+    "5+ years",
+    "C++",
+    "a < b",
+    "List<String>",
+    "&",
+    "Müller",
+    "&amp;",
+    "#",
+    "—",
+    "\n",
+    "  ",
+)
 
 word = st.sampled_from(WORDS)
 attr = st.sampled_from(("", ' class="x"', " style='color:red'", ' href="https://a.b/c?d=1&e=2"'))
@@ -34,8 +67,11 @@ def markup(draw, depth: int = 0) -> str:
         if tag == "br":
             parts.append(draw(st.sampled_from(("<br>", "<br/>", "<br />", "<BR>"))))
             continue
-        inner = (draw(markup(depth + 1)) if depth < 2 and draw(st.booleans())
-                 else " ".join(draw(st.lists(word, max_size=4))))
+        inner = (
+            draw(markup(depth + 1))
+            if depth < 2 and draw(st.booleans())
+            else " ".join(draw(st.lists(word, max_size=4)))
+        )
         parts.append(f"<{tag}{draw(attr)}>{inner}</{tag}>")
     out = "".join(parts)
     return out if len(html_text._TAG.findall(out)) >= html_text.MIN_TAGS else f"<p>{out}</p><p></p>"

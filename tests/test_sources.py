@@ -16,6 +16,7 @@ def load(name):
 
 # --- html_to_text ---------------------------------------------------------------
 
+
 def test_html_to_text_keeps_structure_and_drops_scripts():
     s = "<h3>Req</h3><ul><li>Python</li><li>RAG &amp; LLMs</li></ul><script>x()</script><p>Done</p>"
     assert html_to_text(s) == "Req\n\n- Python\n\n- RAG & LLMs\n\nDone"
@@ -26,9 +27,11 @@ def test_html_to_text_passes_plain_text_through():
 
 
 # The shape job 1679 was stored in (HIR-420): a posting's markup, inline styles and all.
-MARKUP = ('<div><p><span style="font-size: 12pt; font-family: helvetica, arial, sans-serif;">'
-          'Build RAG &amp; agent systems&nbsp;in Berlin.</span></p><ul><li>Python</li>'
-          '<li>LLM evaluation</li></ul><script>alert(1)</script><style>p{color:red}</style></div>')
+MARKUP = (
+    '<div><p><span style="font-size: 12pt; font-family: helvetica, arial, sans-serif;">'
+    "Build RAG &amp; agent systems&nbsp;in Berlin.</span></p><ul><li>Python</li>"
+    "<li>LLM evaluation</li></ul><script>alert(1)</script><style>p{color:red}</style></div>"
+)
 AS_TEXT = "Build RAG & agent systems\xa0in Berlin.\n\n- Python\n\n- LLM evaluation"
 
 
@@ -42,22 +45,29 @@ def test_markup_whose_tags_arrive_escaped_is_parsed_not_just_unescaped():
 def test_clean_posting_text_turns_markup_into_text_and_drops_script_and_style():
     out = clean_posting_text(MARKUP)
     assert out == AS_TEXT
-    assert "<" not in out and "alert" not in out and "color:red" not in out and "font-size" not in out
+    assert (
+        "<" not in out and "alert" not in out and "color:red" not in out and "font-size" not in out
+    )
     assert clean_posting_text(html.escape(MARKUP)) == AS_TEXT
-    assert clean_posting_text("<div>" + html.escape(MARKUP) + "</div>") == AS_TEXT   # escaped inside markup
-    assert clean_posting_text(out) == out                                      # and is done
+    assert (
+        clean_posting_text("<div>" + html.escape(MARKUP) + "</div>") == AS_TEXT
+    )  # escaped inside markup
+    assert clean_posting_text(out) == out  # and is done
 
 
 def test_clean_posting_text_leaves_plain_text_alone():
-    for plain in ("Experience < 3 years is fine, > 5 is senior.\n\n\n\nSpaces   stay.",
-                  "You know List<String> and Map<K, V>. Apply to <your recruiter>.",
-                  "We render one <br> per line in our editor.",
-                  "R&D &amp; more"):
+    for plain in (
+        "Experience < 3 years is fine, > 5 is senior.\n\n\n\nSpaces   stay.",
+        "You know List<String> and Map<K, V>. Apply to <your recruiter>.",
+        "We render one <br> per line in our editor.",
+        "R&D &amp; more",
+    ):
         assert not looks_like_markup(plain)
         assert clean_posting_text(plain) == plain
 
 
 # --- adapters -------------------------------------------------------------------
+
 
 def test_greenhouse_parse_unescapes_content_and_skips_empty():
     ps = greenhouse.parse(load("greenhouse.json"))
@@ -72,12 +82,20 @@ def test_greenhouse_parse_unescapes_content_and_skips_empty():
 def test_lever_parse_joins_description_and_lists():
     [p] = lever.parse(load("lever.json"), company="Acme")
     assert p.source == "lever" and p.title == "AI Engineer (m/w/d)" and p.location_raw == "Berlin"
-    for s in ("We build agents.", "Requirements", "- Python", "- LangGraph or similar", "Nice to have", "- Kubernetes"):
+    for s in (
+        "We build agents.",
+        "Requirements",
+        "- Python",
+        "- LangGraph or similar",
+        "Nice to have",
+        "- Kubernetes",
+    ):
         assert s in p.description_text
     assert p.posted_at == "2025-10-09T08:53:20Z"
 
 
 # --- a board's own remote marker (HIR-325) ---------------------------------------
+
 
 def _elevenlabs():
     return ashby.parse(load("ashby_elevenlabs.json"), company="ElevenLabs")
@@ -88,9 +106,12 @@ def test_ashby_remote_posting_listing_countries_reads_as_eu_remote():
     remote only in `workplaceType`. The list alone named no tracked city and never said
     "remote", so the posting was dropped."""
     from app.geo import active_place, place_of
+
     p = _elevenlabs()[0]
-    assert p.location_raw == ("Remote (United Kingdom, Bulgaria, Dublin, France, Germany, Hungary, "
-                              "Italy, Netherlands, Poland, Spain)")
+    assert p.location_raw == (
+        "Remote (United Kingdom, Bulgaria, Dublin, France, Germany, Hungary, "
+        "Italy, Netherlands, Poland, Spain)"
+    )
     assert place_of(p.location_raw, p.title, p.description_text) == "Remote (EU)"
     assert active_place(p.location_raw, p.title, p.description_text) == "Remote (EU)"
     assert in_scope_title(p.title)
@@ -98,13 +119,16 @@ def test_ashby_remote_posting_listing_countries_reads_as_eu_remote():
 
 def test_ashby_remote_posting_in_one_non_eu_country_stays_out():
     from app.geo import active_place
+
     p = _elevenlabs()[1]
     assert p.location_raw == "Remote (United States)"
     assert active_place(p.location_raw, p.title, p.description_text) is None
 
 
 def _ashby_one(**fields):
-    [p] = ashby.parse({"jobs": [{"id": "1", "title": "AI Engineer", "descriptionPlain": "text", **fields}]})
+    [p] = ashby.parse(
+        {"jobs": [{"id": "1", "title": "AI Engineer", "descriptionPlain": "text", **fields}]}
+    )
     return p.location_raw
 
 
@@ -126,12 +150,16 @@ def test_ashby_remote_posting_naming_a_tracked_city_is_left_as_it_was():
     [job] = load("ashby_second_office.json")["jobs"]
     assert job["workplaceType"] == "Remote"
     [p] = ashby.parse({"jobs": [job]})
-    assert p.location_raw.startswith("Paris, France; Berlin, Germany") and "Remote" not in p.location_raw
+    assert (
+        p.location_raw.startswith("Paris, France; Berlin, Germany")
+        and "Remote" not in p.location_raw
+    )
 
 
 def test_lever_remote_marker_is_read():
     """Lever has the same shape as Ashby: `workplaceType` beside the location."""
     from app.geo import place_of
+
     [job] = load("lever.json")
     job = {**job, "categories": {"location": "Germany"}}
     assert lever.parse([job])[0].location_raw == "Germany"
@@ -144,6 +172,7 @@ def test_lever_remote_marker_is_read():
 
 def test_remote_location_rules():
     from app.geo import place_of, remote_location
+
     # Already says remote, or names a tracked city: unchanged.
     assert remote_location("Remote - US") == "Remote - US"
     assert remote_location("Berlin; Paris") == "Berlin; Paris"
@@ -167,16 +196,24 @@ def test_ashby_keeps_every_office_so_a_second_office_in_berlin_counts():
     """HIR-268: Qonto's posting lists Paris first and Berlin second. Keeping only the first
     office dropped it as Paris."""
     from app.geo import active_place
+
     [p] = ashby.parse(load("ashby_second_office.json"), company="Qonto")
     assert p.title == "Senior Android Engineer - AI Agents"
-    assert p.location_raw == ("Paris, France; Berlin, Germany; Milan, Italy; Lisbon, Portugal; "
-                              "Barcelona, Spain; Belgrade, Serbia")
+    assert p.location_raw == (
+        "Paris, France; Berlin, Germany; Milan, Italy; Lisbon, Portugal; "
+        "Barcelona, Spain; Belgrade, Serbia"
+    )
     assert active_place(p.location_raw, p.title, p.description_text) == "Berlin"
 
 
 def test_ashby_office_list_skips_blanks_and_repeats():
-    job = {"id": "1", "title": "AI Engineer", "descriptionPlain": "text", "location": " Berlin ",
-           "secondaryLocations": [{"location": "Berlin"}, {"location": ""}, {"address": {}}, "Munich"]}
+    job = {
+        "id": "1",
+        "title": "AI Engineer",
+        "descriptionPlain": "text",
+        "location": " Berlin ",
+        "secondaryLocations": [{"location": "Berlin"}, {"location": ""}, {"address": {}}, "Munich"],
+    }
     [p] = ashby.parse({"jobs": [job]})
     assert p.location_raw == "Berlin"
     [p] = ashby.parse({"jobs": [{**job, "location": None, "secondaryLocations": None}]})
@@ -194,6 +231,7 @@ def test_ashby_reads_the_city_from_the_address_when_the_office_name_lacks_it():
     """Mercor names its office "Mercor HQ, 181 Fremont Street"; only the address says San
     Francisco. Reading the name alone dropped the posting as no tracked city."""
     from app.geo import place_of
+
     p = _hir289("Ops Recruiter")
     assert p.location_raw == "Mercor HQ, 181 Fremont Street; San Francisco"
     assert place_of(p.location_raw) == "San Francisco"
@@ -204,6 +242,7 @@ def test_ashby_address_city_remote_is_not_a_remote_signal():
     posting a Berlin resident can take. It was left out until London launched (HIR-252), and
     now files under London, never under Remote (EU)."""
     from app.geo import place_of
+
     p = _hir289("Technical Support Engineer")
     assert p.location_raw == "London Office"
     assert place_of(p.location_raw, p.title, p.description_text) == "London"
@@ -220,8 +259,14 @@ def test_ashby_country_only_office_gets_its_city_from_the_address():
     city. The same shape is what /check-url met on 2026-10-17, when a jupus posting
     listed only "Germany" and read as no tracked city."""
     p = _hir289("Senior Applied AI Engineer")
-    assert p.location_raw.split("; ")[:6] == ["Cologne", "Czech Republic", "Prague", "United Kingdom",
-                                              "Manchester", "Berlin"]
+    assert p.location_raw.split("; ")[:6] == [
+        "Cologne",
+        "Czech Republic",
+        "Prague",
+        "United Kingdom",
+        "Manchester",
+        "Berlin",
+    ]
 
 
 def test_arbeitnow_parse_and_pagination():
@@ -271,23 +316,29 @@ def test_startup_jobs_next_url_stops_when_has_more_is_false():
 def test_startup_jobs_fetch_requires_key(monkeypatch):
     monkeypatch.delenv("STARTUP_JOBS_API_KEY", raising=False)
     import pytest
+
     with pytest.raises(RuntimeError, match="STARTUP_JOBS_API_KEY"):
         startup_jobs.fetch("ai")
 
 
 # --- arbeitsagentur (fixtures trimmed from a live call, plus one hand-made empty) --
 
+
 def test_arbeitsagentur_listings_keep_only_rows_with_a_reference_number():
     from app.sources import arbeitsagentur
+
     ls = arbeitsagentur.listings(load("arbeitsagentur_search.json"))
     assert [l["refnr"] for l in ls] == ["12336-a26f1192j0456062-S", "12265-PARTNER99-S"]
-    assert arbeitsagentur.listings({}) == [] and arbeitsagentur.listings({"ergebnisliste": None}) == []
+    assert (
+        arbeitsagentur.listings({}) == [] and arbeitsagentur.listings({"ergebnisliste": None}) == []
+    )
     # The older v4 shape still reads.
     assert arbeitsagentur.listings({"stellenangebote": [{"refnr": "R-1"}]})[0]["refnr"] == "R-1"
 
 
 def test_arbeitsagentur_parse_takes_location_from_the_search_result():
     from app.sources import arbeitsagentur
+
     listing = arbeitsagentur.listings(load("arbeitsagentur_search.json"))[0]
     p = arbeitsagentur.parse(listing, load("arbeitsagentur_details.json")[listing["refnr"]])
     assert p.source == "arbeitsagentur" and p.source_job_id == "12336-a26f1192j0456062-S"
@@ -299,8 +350,17 @@ def test_arbeitsagentur_parse_takes_location_from_the_search_result():
     assert p.description_text.startswith("**AI Engineer**")
 
 
-NINE = ["Berlin", "Düsseldorf", "Frankfurt am Main", "Hamburg", "Hannover", "Köln", "Mannheim",
-        "München", "Stuttgart"]
+NINE = [
+    "Berlin",
+    "Düsseldorf",
+    "Frankfurt am Main",
+    "Hamburg",
+    "Hannover",
+    "Köln",
+    "Mannheim",
+    "München",
+    "Stuttgart",
+]
 
 
 def _lok(*cities):
@@ -311,10 +371,17 @@ def test_arbeitsagentur_keeps_every_place_in_the_boards_place_list():
     """Deloitte's job 132 names nine places; all reach the location, Berlin first (HIR-518)."""
     from app import geo
     from app.sources import arbeitsagentur
-    listing = {"refnr": "15794-471558_50428-1-S", "stellenangebotsTitel": "Consultant AI Engineering",
-               "firma": "Deloitte", "stellenlokationen": _lok("Berlin")}
-    p = arbeitsagentur.parse(listing, {"stellenangebotsBeschreibung": "Python",
-                                       "stellenlokationen": _lok(*reversed(NINE))})
+
+    listing = {
+        "refnr": "15794-471558_50428-1-S",
+        "stellenangebotsTitel": "Consultant AI Engineering",
+        "firma": "Deloitte",
+        "stellenlokationen": _lok("Berlin"),
+    }
+    p = arbeitsagentur.parse(
+        listing,
+        {"stellenangebotsBeschreibung": "Python", "stellenlokationen": _lok(*reversed(NINE))},
+    )
     assert p.location_raw.split("; ")[0] == "Berlin"
     assert sorted(p.location_raw.split("; ")) == sorted(NINE)
     assert geo.places_of(p.location_raw) == ["Berlin", "Hamburg", "Frankfurt", "Munich"]
@@ -324,13 +391,21 @@ def test_arbeitsagentur_keeps_every_place_in_the_boards_place_list():
 def test_arbeitsagentur_reads_the_standorte_line_when_the_place_list_names_one_city():
     from app import geo
     from app.sources import arbeitsagentur
-    text = ("Consultant Data Science & ML Engineering\n\n**Standorte:** Berlin, Düsseldorf, Frankfurt, "
-            "Hamburg, Hannover, Köln, Mannheim, München und Stuttgart\n\nDein Profil: Python")
-    p = arbeitsagentur.parse({"refnr": "R", "stellenangebotsTitel": "Consultant", "stellenlokationen": _lok("Berlin")},
-                             {"stellenangebotsBeschreibung": text, "stellenlokationen": _lok("Berlin")})
+
+    text = (
+        "Consultant Data Science & ML Engineering\n\n**Standorte:** Berlin, Düsseldorf, Frankfurt, "
+        "Hamburg, Hannover, Köln, Mannheim, München und Stuttgart\n\nDein Profil: Python"
+    )
+    p = arbeitsagentur.parse(
+        {"refnr": "R", "stellenangebotsTitel": "Consultant", "stellenlokationen": _lok("Berlin")},
+        {"stellenangebotsBeschreibung": text, "stellenlokationen": _lok("Berlin")},
+    )
     assert geo.places_of(p.location_raw) == ["Berlin", "Hamburg", "Frankfurt", "Munich"]
     # The places on the line after the label count too.
-    assert arbeitsagentur.standorte("Standorte:\n\nHamburg / München\nMehr") == ["Hamburg", "München"]
+    assert arbeitsagentur.standorte("Standorte:\n\nHamburg / München\nMehr") == [
+        "Hamburg",
+        "München",
+    ]
     assert arbeitsagentur.standorte("Standort: Hamburg") == ["Hamburg"]
     assert arbeitsagentur.standorte("Wir haben viele Standorte in Europa.") == []
     assert arbeitsagentur.standorte("Standort: " + "x" * 400) == []
@@ -341,9 +416,15 @@ def test_arbeitsagentur_three_city_posting_still_gets_its_three_cities():
     """Deloitte's job 341 (Berlin, Frankfurt, Munich) is unchanged."""
     from app import geo
     from app.sources import arbeitsagentur
-    p = arbeitsagentur.parse({"refnr": "R", "stellenangebotsTitel": "AI Engineer",
-                              "stellenlokationen": _lok("München", "Berlin", "Frankfurt am Main")},
-                             {"stellenangebotsBeschreibung": "Python"})
+
+    p = arbeitsagentur.parse(
+        {
+            "refnr": "R",
+            "stellenangebotsTitel": "AI Engineer",
+            "stellenlokationen": _lok("München", "Berlin", "Frankfurt am Main"),
+        },
+        {"stellenangebotsBeschreibung": "Python"},
+    )
     assert p.location_raw == "München; Berlin; Frankfurt am Main"
     assert geo.places_of(p.location_raw) == ["Berlin", "Frankfurt", "Munich"]
 
@@ -351,45 +432,76 @@ def test_arbeitsagentur_three_city_posting_still_gets_its_three_cities():
 def test_arbeitsagentur_one_city_posting_gets_exactly_that_city():
     from app import geo
     from app.sources import arbeitsagentur
-    p = arbeitsagentur.parse({"refnr": "R", "stellenangebotsTitel": "AI Engineer", "stellenlokationen": _lok("Hamburg")},
-                             {"stellenangebotsBeschreibung": "Python. Standort: Hamburg",
-                              "stellenlokationen": _lok("Hamburg")})
+
+    p = arbeitsagentur.parse(
+        {"refnr": "R", "stellenangebotsTitel": "AI Engineer", "stellenlokationen": _lok("Hamburg")},
+        {
+            "stellenangebotsBeschreibung": "Python. Standort: Hamburg",
+            "stellenlokationen": _lok("Hamburg"),
+        },
+    )
     assert p.location_raw == "Hamburg"
     assert geo.places_of(p.location_raw) == ["Hamburg"]
 
 
 def test_arbeitsagentur_parse_falls_back_to_details_and_v4_fields():
     from app.sources import arbeitsagentur
-    d = {"stellenangebotsBeschreibung": "Python", "stellenangebotsTitel": "AI Engineer",
-         "firma": "D GmbH", "stellenlokationen": [{"adresse": {"ort": "Munich"}}],
-         "datumErsteVeroeffentlichung": "2026-10-01"}
+
+    d = {
+        "stellenangebotsBeschreibung": "Python",
+        "stellenangebotsTitel": "AI Engineer",
+        "firma": "D GmbH",
+        "stellenlokationen": [{"adresse": {"ort": "Munich"}}],
+        "datumErsteVeroeffentlichung": "2026-10-01",
+    }
     p = arbeitsagentur.parse({"refnr": "R"}, d)
-    assert (p.title, p.company, p.location_raw, p.posted_at) == ("AI Engineer", "D GmbH", "Munich", "2026-10-01")
-    v4 = {"refnr": "R", "titel": "ML Engineer", "arbeitgeber": "V4 AG", "arbeitsort": {"ort": "Berlin"},
-          "aktuelleVeroeffentlichungsdatum": "2026-09-30"}
+    assert (p.title, p.company, p.location_raw, p.posted_at) == (
+        "AI Engineer",
+        "D GmbH",
+        "Munich",
+        "2026-10-01",
+    )
+    v4 = {
+        "refnr": "R",
+        "titel": "ML Engineer",
+        "arbeitgeber": "V4 AG",
+        "arbeitsort": {"ort": "Berlin"},
+        "aktuelleVeroeffentlichungsdatum": "2026-09-30",
+    }
     p = arbeitsagentur.parse(v4, {"stellenangebotsBeschreibung": "x"})
-    assert (p.title, p.company, p.location_raw, p.posted_at) == ("ML Engineer", "V4 AG", "Berlin", "2026-09-30")
+    assert (p.title, p.company, p.location_raw, p.posted_at) == (
+        "ML Engineer",
+        "V4 AG",
+        "Berlin",
+        "2026-09-30",
+    )
 
 
 def test_arbeitsagentur_parse_skips_postings_without_description():
     from app.sources import arbeitsagentur
+
     listing = arbeitsagentur.listings(load("arbeitsagentur_search.json"))[1]
-    assert arbeitsagentur.parse(listing, load("arbeitsagentur_details.json")[listing["refnr"]]) is None
+    assert (
+        arbeitsagentur.parse(listing, load("arbeitsagentur_details.json")[listing["refnr"]]) is None
+    )
 
 
 def test_arbeitsagentur_has_next_stops_at_total_or_empty_page():
     from app.sources import arbeitsagentur
+
     payload = load("arbeitsagentur_search.json")
-    assert arbeitsagentur.has_next(payload)                                  # 1*2 < 3
-    assert not arbeitsagentur.has_next({**payload, "page": 2})               # 2*2 >= 3
-    assert not arbeitsagentur.has_next({**payload, "ergebnisliste": []})     # empty page
+    assert arbeitsagentur.has_next(payload)  # 1*2 < 3
+    assert not arbeitsagentur.has_next({**payload, "page": 2})  # 2*2 >= 3
+    assert not arbeitsagentur.has_next({**payload, "ergebnisliste": []})  # empty page
     assert not arbeitsagentur.has_next({"ergebnisliste": payload["ergebnisliste"]})  # no counts
 
 
 def test_arbeitsagentur_urls():
     from app.sources import arbeitsagentur
+
     assert arbeitsagentur.details_url("10001-1001234567-S").endswith(
-        "/pc/v4/jobdetails/MTAwMDEtMTAwMTIzNDU2Ny1T")
+        "/pc/v4/jobdetails/MTAwMDEtMTAwMTIzNDU2Ny1T"
+    )
     u = arbeitsagentur.search_url("AI Engineer", "Berlin", 25, 30, page=2, size=50)
     assert "/pc/v6/jobs?" in u
     assert "was=AI+Engineer" in u and "wo=Berlin" in u and "umkreis=25" in u
@@ -398,6 +510,7 @@ def test_arbeitsagentur_urls():
 
 def test_arbeitsagentur_fetch_pages_and_calls_details(monkeypatch):
     from app.sources import arbeitsagentur
+
     search, details = load("arbeitsagentur_search.json"), load("arbeitsagentur_details.json")
     calls = []
 
@@ -414,35 +527,48 @@ def test_arbeitsagentur_fetch_pages_and_calls_details(monkeypatch):
     monkeypatch.setattr(arbeitsagentur, "fetch_json", fake_fetch_json)
     ps = arbeitsagentur.fetch("AI Engineer", max_pages=5)
     assert [p.source_job_id for p in ps] == ["12336-a26f1192j0456062-S"]
-    assert sum("/pc/v6/jobs?" in c for c in calls) == 2 and sum("/jobdetails/" in c for c in calls) == 2
+    assert (
+        sum("/pc/v6/jobs?" in c for c in calls) == 2
+        and sum("/jobdetails/" in c for c in calls) == 2
+    )
 
 
 def test_arbeitsagentur_listing_title_reads_both_shapes():
     from app.sources import arbeitsagentur
+
     assert arbeitsagentur.listing_title({"stellenangebotsTitel": " AI Engineer "}) == "AI Engineer"
-    assert arbeitsagentur.listing_title({"titel": "ML Engineer"}) == "ML Engineer"   # v4
+    assert arbeitsagentur.listing_title({"titel": "ML Engineer"}) == "ML Engineer"  # v4
     assert arbeitsagentur.listing_title({}) is None
     assert arbeitsagentur.listing_title({"stellenangebotsTitel": "   "}) is None
 
 
 def test_arbeitsagentur_wanted_keeps_untitled_and_unfiltered_results():
     from app.sources import arbeitsagentur
+
     sales = {"stellenangebotsTitel": "Vertriebsmitarbeiter KI-Lösungen"}
-    assert arbeitsagentur.wanted(sales, None) is True             # no filter: everything
+    assert arbeitsagentur.wanted(sales, None) is True  # no filter: everything
     assert arbeitsagentur.wanted(sales, in_scope_title) is False
     assert arbeitsagentur.wanted({"stellenangebotsTitel": "AI Engineer"}, in_scope_title) is True
-    assert arbeitsagentur.wanted({"refnr": "R"}, in_scope_title) is True   # no title to judge
+    assert arbeitsagentur.wanted({"refnr": "R"}, in_scope_title) is True  # no title to judge
 
 
 def test_arbeitsagentur_fetch_skips_details_for_out_of_scope_titles(monkeypatch):
     from app.sources import arbeitsagentur
-    search = {"ergebnisliste": [
-        {"referenznummer": "A", "stellenangebotsTitel": "AI Engineer (m/w/d)"},
-        {"referenznummer": "B", "stellenangebotsTitel": "Vertriebsmitarbeiter KI-Lösungen"},
-        {"referenznummer": "C"},                      # no title in the search result
-    ], "maxErgebnisse": 3, "page": 1, "size": 50}
-    details = {"A": {"stellenangebotsBeschreibung": "Python, RAG"},
-               "C": {"stellenangebotsBeschreibung": "Python", "stellenangebotsTitel": "ML Engineer"}}
+
+    search = {
+        "ergebnisliste": [
+            {"referenznummer": "A", "stellenangebotsTitel": "AI Engineer (m/w/d)"},
+            {"referenznummer": "B", "stellenangebotsTitel": "Vertriebsmitarbeiter KI-Lösungen"},
+            {"referenznummer": "C"},  # no title in the search result
+        ],
+        "maxErgebnisse": 3,
+        "page": 1,
+        "size": 50,
+    }
+    details = {
+        "A": {"stellenangebotsBeschreibung": "Python, RAG"},
+        "C": {"stellenangebotsBeschreibung": "Python", "stellenangebotsTitel": "ML Engineer"},
+    }
     calls = []
 
     def fake_fetch_json(url, headers=None, timeout=30):
@@ -457,12 +583,13 @@ def test_arbeitsagentur_fetch_skips_details_for_out_of_scope_titles(monkeypatch)
     monkeypatch.setattr(arbeitsagentur, "fetch_json", fake_fetch_json)
     ps = arbeitsagentur.fetch("AI Engineer", max_pages=1, title_filter=in_scope_title)
     assert [p.source_job_id for p in ps] == ["A", "C"]
-    assert sum("/jobdetails/" in c for c in calls) == 2        # B never fetched
+    assert sum("/jobdetails/" in c for c in calls) == 2  # B never fetched
 
 
 def test_poll_passes_the_title_filter_to_arbeitsagentur(monkeypatch):
     from app import poll
     from app.sources import arbeitsagentur
+
     got = {}
 
     def fake_fetch(*args, **kwargs):
@@ -477,8 +604,10 @@ def test_poll_passes_the_title_filter_to_arbeitsagentur(monkeypatch):
 # --- jsearch (jsearch_recorded.json is a real response; the degenerate records a real
 #     response does not contain are made from it in the test, HIR-41) ---------------
 
+
 def test_jsearch_parse_reads_a_recorded_response():
     from app.sources import jsearch
+
     ps = jsearch.parse(load("jsearch_recorded.json"))
     sumup = [p for p in ps if p.company == "SumUp"]
     assert len(sumup) == 1
@@ -494,6 +623,7 @@ def test_jsearch_parse_drops_aggregator_headline_rows():
     firm as employer_name; the recorded response has the same posting from another
     publisher with the right title and company, so dropping it loses nothing."""
     from app.sources import jsearch
+
     payload = load("jsearch_recorded.json")
     assert any(j["employer_name"] == "Primetime" for j in payload["data"])
     ps = jsearch.parse(payload)
@@ -506,8 +636,10 @@ def test_jsearch_is_headline_fires_on_a_trailing_date_regardless_of_employer():
     """HIR-96: the JobLeads shape. A title ending in the date it was listed is a reliable
     signature on its own, so this needs no employer_name check at all."""
     from app.sources import jsearch
+
     assert jsearch.is_headline(
-        "AI / Machine Learning Engineer II arbeitnow SumUp Berlin, Berlin, Germany · 10/28/2026")
+        "AI / Machine Learning Engineer II arbeitnow SumUp Berlin, Berlin, Germany · 10/28/2026"
+    )
     assert jsearch.is_headline("Voice AI Engineer arbeitnow NAIRON Berlin · 10/18/2026")
     assert jsearch.is_headline("AI Engineer Berlin 2026-10-18", "a real employer")
     assert not jsearch.is_headline("AI / Machine Learning Engineer II | Mitte, DE")
@@ -522,17 +654,21 @@ def test_jsearch_is_headline_fires_on_a_wedged_publisher_only_with_a_known_aggre
     (a real title could mention the board), so it only counts together with employer_name
     matching a known aggregator identity."""
     from app.sources import jsearch
+
     assert jsearch.is_headline("AI/ML Engineer arbeitnow Melotech", "Primetime")
     assert jsearch.is_headline(
         "AI Application Engineer – AI Products (LLM & RAG) arbeitnow Machine Learning Reply",
-        "Primetime")
+        "Primetime",
+    )
     # The real postings these two duplicate (jobs 12, 59/238) are not themselves headlines.
     assert not jsearch.is_headline("AI/ML Engineer", "Melotech")
-    assert not jsearch.is_headline("AI Application Engineer – AI Products (LLM & RAG)",
-                                    "Machine Learning Reply")
+    assert not jsearch.is_headline(
+        "AI Application Engineer – AI Products (LLM & RAG)", "Machine Learning Reply"
+    )
     # The marker alone — "arbeitnow" wedged in the title — never drops a real posting.
-    assert not jsearch.is_headline("Backend Engineer who has worked with the arbeitnow board before",
-                                    "RealCo GmbH")
+    assert not jsearch.is_headline(
+        "Backend Engineer who has worked with the arbeitnow board before", "RealCo GmbH"
+    )
     assert not jsearch.is_headline("AI/ML Engineer arbeitnow Melotech", "Melotech")
     assert not jsearch.is_headline("AI/ML Engineer arbeitnow Melotech")  # no employer_name at all
     # A known aggregator alone, with no wedge, never drops a real posting either.
@@ -544,6 +680,7 @@ def test_jsearch_parse_drops_learn4good_wedge_rows():
     known-aggregator-employer check; the fixture's third record proves that check does not
     drop a real posting merely for mentioning the arbeitnow board."""
     from app.sources import jsearch
+
     payload = load("jsearch_learn4good.json")
     ps = jsearch.parse(payload)
     assert [p.company for p in ps] == ["RealCo GmbH"]
@@ -552,8 +689,9 @@ def test_jsearch_parse_drops_learn4good_wedge_rows():
 
 def _recorded_job(employer="VRG GmbH"):
     """One real posting from the recorded response, as a dict a test may change."""
-    return next(dict(j) for j in load("jsearch_recorded.json")["data"]
-                if j["employer_name"] == employer)
+    return next(
+        dict(j) for j in load("jsearch_recorded.json")["data"] if j["employer_name"] == employer
+    )
 
 
 def test_jsearch_parse_maps_fields_and_skips_empty():
@@ -561,6 +699,7 @@ def test_jsearch_parse_maps_fields_and_skips_empty():
     date, no description) are each a real recorded posting with that one field taken
     away, so every other field keeps the live shape rather than the documented one."""
     from app.sources import jsearch
+
     real = _recorded_job()
     (full,) = jsearch.parse({"data": [{**real, "job_title": real["job_title"] + " "}]})
     assert full.source == "jsearch" and full.source_job_id == "sIN54BNcqB79FH2dAAAAAA=="
@@ -572,7 +711,9 @@ def test_jsearch_parse_maps_fields_and_skips_empty():
     bare = {**real, "job_city": None, "job_posted_at_datetime_utc": None}
     del bare["job_apply_link"]
     (second,) = jsearch.parse({"data": [bare]})
-    assert second.url == real["job_google_link"] and second.url.startswith("https://www.google.com/")
+    assert second.url == real["job_google_link"] and second.url.startswith(
+        "https://www.google.com/"
+    )
     assert second.location_raw == real["job_location"] and second.location_raw.startswith("Berlin")
     assert second.posted_at is None
     for gone in ("job_description", "job_title", "job_id"):
@@ -586,6 +727,7 @@ def test_jsearch_stable_id_matches_the_recorded_job_uid():
     same stable part `stable_id` cuts out of `job_id`, on every recorded posting — so the
     id we store is the provider's own, not a guess at their encoding."""
     from app.sources import jsearch
+
     data = load("jsearch_recorded.json")["data"]
     assert len(data) == 10
     for j in data:
@@ -594,9 +736,18 @@ def test_jsearch_stable_id_matches_the_recorded_job_uid():
 
 def test_jsearch_request_per_host():
     from app.sources import jsearch
+
     url, headers = jsearch.request("AI engineer in Berlin", "de", "week", 1, 1, "openwebninja", "k")
-    assert url.startswith("https://api.openwebninja.com/jsearch/search?") and headers == {"x-api-key": "k"}
-    for part in ("query=AI+engineer+in+Berlin", "country=de", "date_posted=week", "page=1", "num_pages=1"):
+    assert url.startswith("https://api.openwebninja.com/jsearch/search?") and headers == {
+        "x-api-key": "k"
+    }
+    for part in (
+        "query=AI+engineer+in+Berlin",
+        "country=de",
+        "date_posted=week",
+        "page=1",
+        "num_pages=1",
+    ):
         assert part in url
     url, headers = jsearch.request("x", None, None, 1, 1, "rapidapi", "k")
     # RapidAPI answers /search with 404 "Endpoint '/search' does not exist" (HIR-352).
@@ -607,6 +758,7 @@ def test_jsearch_request_per_host():
 def test_jsearch_request_rejects_unknown_host():
     import pytest
     from app.sources import jsearch
+
     with pytest.raises(ValueError):
         jsearch.request("x", None, None, 1, 1, "openai", "k")
 
@@ -614,11 +766,16 @@ def test_jsearch_request_rejects_unknown_host():
 def test_jsearch_fetch_needs_a_key_and_makes_one_call(monkeypatch):
     import pytest
     from app.sources import jsearch
+
     monkeypatch.delenv("JSEARCH_API_KEY", raising=False)
     with pytest.raises(RuntimeError):
         jsearch.fetch("AI engineer in Berlin")
     calls = []
-    monkeypatch.setattr(jsearch, "fetch_json", lambda url, headers=None, timeout=30: calls.append(url) or load("jsearch_recorded.json"))
+    monkeypatch.setattr(
+        jsearch,
+        "fetch_json",
+        lambda url, headers=None, timeout=30: calls.append(url) or load("jsearch_recorded.json"),
+    )
     monkeypatch.setenv("JSEARCH_API_KEY", "k")
     # 10 recorded postings, one of them an aggregator headline that parse drops.
     assert len(jsearch.fetch("AI engineer in Berlin")) == 9 and len(calls) == 1
@@ -633,16 +790,22 @@ JSEARCH_IDS_SAME_POSTING = (
 
 def test_jsearch_stable_id_drops_the_per_request_token():
     from app.sources import jsearch
+
     a, b = (jsearch.stable_id(i) for i in JSEARCH_IDS_SAME_POSTING)
     assert a == b == "9quzt2CcAsrk_XVKAAAAAA=="
-    for odd in ("abc123==", "not base64!", "", "bm9jb2xvbg=="):   # last decodes to "nocolon"
+    for odd in ("abc123==", "not base64!", "", "bm9jb2xvbg=="):  # last decodes to "nocolon"
         assert jsearch.stable_id(odd) == odd
 
 
 def test_jsearch_parse_uses_the_stable_id():
     from app.sources import jsearch
-    payload = {"data": [{"job_id": i, "job_title": "AI Engineer", "job_description": "x"}
-                        for i in JSEARCH_IDS_SAME_POSTING]}
+
+    payload = {
+        "data": [
+            {"job_id": i, "job_title": "AI Engineer", "job_description": "x"}
+            for i in JSEARCH_IDS_SAME_POSTING
+        ]
+    }
     assert {p.source_job_id for p in jsearch.parse(payload)} == {"9quzt2CcAsrk_XVKAAAAAA=="}
 
 
@@ -651,8 +814,10 @@ from app.sources import join  # noqa: E402
 
 
 def test_join_page_state_reads_next_data_and_tolerates_pages_without_it():
-    markup = ('<html><script id="__NEXT_DATA__" type="application/json">'
-              '{"props": {"pageProps": {"initialState": {"job": {"title": "x"}}}}}</script></html>')
+    markup = (
+        '<html><script id="__NEXT_DATA__" type="application/json">'
+        '{"props": {"pageProps": {"initialState": {"job": {"title": "x"}}}}}</script></html>'
+    )
     assert join.page_state(markup) == {"job": {"title": "x"}}
     assert join.page_state("<html>no data</html>") == {}
     assert join.page_state('<script id="__NEXT_DATA__">{broken</script>') == {}
@@ -661,11 +826,18 @@ def test_join_page_state_reads_next_data_and_tolerates_pages_without_it():
 def test_join_page_state_reads_page_data_on_company_pages():
     # Company pages switched from `initialState` to `pageData` in October 2026; the old key is
     # still present on job pages. An empty old key must not shadow a populated new one.
-    markup = ('<script id="__NEXT_DATA__" type="application/json">{"props": {"pageProps": '
-              '{"initialState": {}, "pageData": {"jobs": {"items": [{"idParam": "1-x"}], '
-              '"pagination": {"pageCount": 1}}}}}}</script>')
+    markup = (
+        '<script id="__NEXT_DATA__" type="application/json">{"props": {"pageProps": '
+        '{"initialState": {}, "pageData": {"jobs": {"items": [{"idParam": "1-x"}], '
+        '"pagination": {"pageCount": 1}}}}}}</script>'
+    )
     assert join.listing(join.page_state(markup)) == (["1-x"], 1)
-    assert join.page_state('<script id="__NEXT_DATA__">{"props": {"pageProps": {"locale": "en"}}}</script>') == {}
+    assert (
+        join.page_state(
+            '<script id="__NEXT_DATA__">{"props": {"pageProps": {"locale": "en"}}}</script>'
+        )
+        == {}
+    )
 
 
 def test_join_listing_gives_id_params_and_page_count():
@@ -678,8 +850,11 @@ def test_join_listing_gives_id_params_and_page_count():
 def test_join_parse_uses_the_url_number_as_id():
     p = join.parse(load("join_job.json"), "xheroncom")
     assert p.source == "join"
-    assert p.source_job_id == "16814436"          # from idParam, not the internal `id`
-    assert p.url == "https://join.com/companies/xheroncom/16814436-ai-harness-engineer-agentic-and-autonomous-operations-m-f-x"
+    assert p.source_job_id == "16814436"  # from idParam, not the internal `id`
+    assert (
+        p.url
+        == "https://join.com/companies/xheroncom/16814436-ai-harness-engineer-agentic-and-autonomous-operations-m-f-x"
+    )
     assert (p.company, p.location_raw) == ("xHeron Solutions", "Berlin, Germany")
     assert p.title.startswith("AI Harness Engineer") and "<p>" not in p.description_text
     assert p.posted_at.startswith("2026-09-14")
@@ -688,7 +863,9 @@ def test_join_parse_uses_the_url_number_as_id():
 def test_join_parse_marks_remote_and_skips_empty():
     state = load("join_job.json")
     state["job"]["workplaceType"] = "REMOTE"
-    assert join.parse(state, "xheroncom", company="xHeron").location_raw == "Berlin, Germany (remote)"
+    assert (
+        join.parse(state, "xheroncom", company="xHeron").location_raw == "Berlin, Germany (remote)"
+    )
     state["job"]["description"] = ""
     assert join.parse(state, "xheroncom") is None
 
@@ -702,30 +879,61 @@ def test_join_fetch_dedups_overlapping_pages(monkeypatch):
     def fake(url):
         fetched.append(url)
         state = company if url.endswith("?page=1") else page2 if url.endswith("?page=2") else job
-        return '<script id="__NEXT_DATA__">' + json.dumps({"props": {"pageProps": {"initialState": state}}}) + "</script>"
+        return (
+            '<script id="__NEXT_DATA__">'
+            + json.dumps({"props": {"pageProps": {"initialState": state}}})
+            + "</script>"
+        )
 
     monkeypatch.setattr(join, "fetch_text", fake)
     out = join.fetch("dexter-health")
     job_pages = [u for u in fetched if "?page=" not in u]
-    assert len(job_pages) == 3 == len(out)        # page 2's job was already on page 1
+    assert len(job_pages) == 3 == len(out)  # page 2's job was already on page 1
 
 
 def test_remote_flags_become_part_of_the_location():
     """arbeitnow `remote`, startup.jobs `workplace_type`, JSearch `job_is_remote` → geo sees them."""
     from app.geo import place_of
     from app.sources import jsearch
+
     # arbeitnow names no country, so it adds none: a bare city passes through untouched
     # and geo judges it (HIR-98). See test_arbeitnow_remote_* below.
-    item = {"slug": "s", "company_name": "Acme", "title": "AI Engineer", "description": "<p>x</p>",
-            "url": "u", "location": "Munich", "remote": True, "created_at": 1760000000}
+    item = {
+        "slug": "s",
+        "company_name": "Acme",
+        "title": "AI Engineer",
+        "description": "<p>x</p>",
+        "url": "u",
+        "location": "Munich",
+        "remote": True,
+        "created_at": 1760000000,
+    }
     assert arbeitnow.parse({"data": [item]})[0].location_raw == "Munich"
-    assert arbeitnow.parse({"data": [{**item, "location": "Germany"}]})[0].location_raw == "Germany (remote)"
+    assert (
+        arbeitnow.parse({"data": [{**item, "location": "Germany"}]})[0].location_raw
+        == "Germany (remote)"
+    )
     assert place_of("Germany (remote)") == "Remote (EU)"
-    sj = {"id": 1, "title": "AI Engineer", "description": "x", "company_name": "Acme", "url": "u",
-          "workplace_type": "remote", "location": {"city": "Hamburg", "country": "Germany"}}
+    sj = {
+        "id": 1,
+        "title": "AI Engineer",
+        "description": "x",
+        "company_name": "Acme",
+        "url": "u",
+        "workplace_type": "remote",
+        "location": {"city": "Hamburg", "country": "Germany"},
+    }
     assert startup_jobs.parse({"data": [sj]})[0].location_raw == "Hamburg (remote, Germany)"
-    js = {"job_id": "abc", "job_title": "AI Engineer", "job_description": "x", "employer_name": "Acme",
-          "job_city": None, "job_location": None, "job_country": "DE", "job_is_remote": True}
+    js = {
+        "job_id": "abc",
+        "job_title": "AI Engineer",
+        "job_description": "x",
+        "employer_name": "Acme",
+        "job_city": None,
+        "job_location": None,
+        "job_country": "DE",
+        "job_is_remote": True,
+    }
     assert jsearch.parse({"data": [js]})[0].location_raw == "Remote (Germany)"
     assert jsearch.parse({"data": [{**js, "job_country": "US"}]})[0].location_raw == "Remote (US)"
     assert place_of("Remote (US)") is None
@@ -733,9 +941,15 @@ def test_remote_flags_become_part_of_the_location():
 
 # --- JSearch: a US search's remote jobs are not Remote (EU) (HIR-255) -------------
 
+
 def _js(**kw):
-    return {"job_id": "abc", "job_title": "AI Engineer", "job_description": "x",
-            "employer_name": "Acme", **kw}
+    return {
+        "job_id": "abc",
+        "job_title": "AI Engineer",
+        "job_description": "x",
+        "employer_name": "Acme",
+        **kw,
+    }
 
 
 def test_jsearch_us_remote_anywhere_is_not_eu_remote():
@@ -743,6 +957,7 @@ def test_jsearch_us_remote_anywhere_is_not_eu_remote():
     job_country. Before the fix this read as "Anywhere; Remote" → Remote (EU)."""
     from app.geo import active_place
     from app.sources import jsearch
+
     item = _js(job_city=None, job_location="Anywhere", job_country=None, job_is_remote=True)
     loc = jsearch.parse({"data": [item]}, country="us")[0].location_raw
     assert loc == "Remote (US)"
@@ -755,7 +970,10 @@ def test_jsearch_us_remote_anywhere_is_not_eu_remote():
 def test_jsearch_us_remote_keeps_a_real_city():
     from app.geo import active_place
     from app.sources import jsearch
-    item = _js(job_city="New York", job_location="New York, NY", job_country="US", job_is_remote=True)
+
+    item = _js(
+        job_city="New York", job_location="New York, NY", job_country="US", job_is_remote=True
+    )
     loc = jsearch.parse({"data": [item]}, country="us")[0].location_raw
     assert loc == "New York; Remote (US)"
     assert active_place(loc) == "New York"
@@ -765,8 +983,11 @@ def test_jsearch_german_search_remote_unchanged():
     """The German searches keep reading a country-less remote posting as Remote (EU)."""
     from app.geo import active_place
     from app.sources import jsearch
+
     item = _js(job_city=None, job_location="Anywhere", job_country=None, job_is_remote=True)
-    assert active_place(jsearch.parse({"data": [item]}, country="de")[0].location_raw) == "Remote (EU)"
+    assert (
+        active_place(jsearch.parse({"data": [item]}, country="de")[0].location_raw) == "Remote (EU)"
+    )
     assert active_place(jsearch.parse({"data": [item]})[0].location_raw) == "Remote (EU)"
 
 
@@ -775,6 +996,7 @@ def test_jsearch_uk_and_dutch_remote_anywhere_is_not_eu_remote():
     resident can take, the same as a US one; a real city is kept."""
     from app.geo import active_place
     from app.sources import jsearch
+
     item = _js(job_city=None, job_location="Anywhere", job_country=None, job_is_remote=True)
     for country in ("gb", "nl"):
         loc = jsearch.parse({"data": [item]}, country=country)[0].location_raw
@@ -787,6 +1009,7 @@ def test_jsearch_uk_and_dutch_remote_anywhere_is_not_eu_remote():
 def test_jsearch_parse_reads_the_search_v2_wrapper():
     """RapidAPI's /search-v2 nests the job list: {"data": {"jobs": [...]}} (HIR-352)."""
     from app.sources import jsearch
+
     jobs = load("jsearch_recorded.json")["data"]
     assert jsearch.parse({"status": "OK", "data": {"jobs": jobs}}) == jsearch.parse({"data": jobs})
     assert jsearch.parse({"data": {}}) == [] and jsearch.parse({"data": {"jobs": None}}) == []
@@ -797,22 +1020,27 @@ def test_jsearch_parse_reads_a_recorded_search_v2_response():
     recorded 2026-11-19, request_id blanked): same job fields as /search, one level deeper."""
     from app.geo import active_place
     from app.sources import jsearch
+
     payload = load("jsearch_v2_recorded.json")
     assert isinstance(payload["data"], dict) and len(payload["data"]["jobs"]) == 10
     ps = jsearch.parse(payload, country="us")
     assert len(ps) == 10 and all(p.url and p.company and p.description_text for p in ps)
     places = [active_place(p.location_raw) for p in ps]
     assert places.count("Boston") == 8
-    remote = next(p for p in ps if p.location_raw == "Remote (US)")   # job_location "Anywhere"
+    remote = next(p for p in ps if p.location_raw == "Remote (US)")  # job_location "Anywhere"
     assert active_place(remote.location_raw) is None
 
 
 def test_jsearch_pace_keeps_calls_apart():
     from app.sources import jsearch
+
     now, slept = [100.0], []
     clock = lambda: now[0]
+
     def sleep(s):
-        slept.append(s); now[0] += s
+        slept.append(s)
+        now[0] += s
+
     jsearch._last_call = 0.0
     jsearch._pace(clock, sleep)
     assert slept == []
@@ -824,24 +1052,31 @@ def test_jsearch_pace_keeps_calls_apart():
 def test_jsearch_us_onsite_new_york():
     from app.geo import active_place
     from app.sources import jsearch
-    item = _js(job_city="New York", job_location="New York, NY", job_country="US", job_is_remote=False)
+
+    item = _js(
+        job_city="New York", job_location="New York, NY", job_country="US", job_is_remote=False
+    )
     assert active_place(jsearch.parse({"data": [item]}, country="us")[0].location_raw) == "New York"
 
 
 # --- arbeitnow: remote never invents a country (HIR-98) --------------------------
 
+
 def _arbeitnow_remote_places():
     """Every posting in the remote fixture → (slug, location after parse, place ingest sees)."""
     from app.geo import active_place
-    return {p.source_job_id: (p.location_raw, active_place(p.location_raw))
-            for p in arbeitnow.parse(load("arbeitnow_remote.json"))}
+
+    return {
+        p.source_job_id: (p.location_raw, active_place(p.location_raw))
+        for p in arbeitnow.parse(load("arbeitnow_remote.json"))
+    }
 
 
 def test_arbeitnow_remote_non_german_city_is_not_eu_remote():
     """A UK posting arriving as location="Bromley", remote=true must not become EU-remote."""
     loc, place = _arbeitnow_remote_places()["remote-sql-developer-ai-prompting-bromley-268635"]
-    assert loc == "Bromley"            # no fabricated country
-    assert place is None               # so ingest's city filter drops it
+    assert loc == "Bromley"  # no fabricated country
+    assert place is None  # so ingest's city filter drops it
     assert in_scope_title("Remote SQL Developer (AI Prompting / Context Engineering)")
 
 
@@ -860,7 +1095,10 @@ def test_arbeitnow_non_remote_location_unchanged():
 
 def test_arbeitnow_remote_without_a_location_is_eu_remote():
     """Nothing but `remote: true`: arbeitnow's own jurisdiction is the only region on offer."""
-    assert _arbeitnow_remote_places()["ai-engineer-nowhere-2"] == ("Remote (Germany)", "Remote (EU)")
+    assert _arbeitnow_remote_places()["ai-engineer-nowhere-2"] == (
+        "Remote (Germany)",
+        "Remote (EU)",
+    )
 
 
 def test_arbeitnow_remote_german_words_survive_without_the_stamp():
@@ -873,6 +1111,7 @@ def test_arbeitnow_remote_german_words_survive_without_the_stamp():
 
 def test_names_eu_region_is_what_the_adapter_asks():
     from app.geo import names_eu_region
+
     assert names_eu_region("Germany") and names_eu_region("EMEA") and names_eu_region("Deutschland")
     assert not names_eu_region("Bromley") and not names_eu_region("Zürich")
     assert not names_eu_region("") and not names_eu_region(None)
@@ -880,11 +1119,13 @@ def test_names_eu_region_is_what_the_adapter_asks():
 
 # --- arbeitnow: the feed's "Remote job" placeholder names no place (HIR-111) -----
 
+
 def test_arbeitnow_placeholder_location_takes_the_country_from_the_host():
-    """"Remote job" is the feed's placeholder, not a place: a Swiss posting must not become
+    """ "Remote job" is the feed's placeholder, not a place: a Swiss posting must not become
     EU-remote just because every word of the placeholder is filler to geo."""
     loc, place = _arbeitnow_remote_places()[
-        "machine-learning-computer-graphics-engineer-remote-junior-mid-senior-zurich-312397"]
+        "machine-learning-computer-graphics-engineer-remote-junior-mid-senior-zurich-312397"
+    ]
     assert loc == "Remote (Switzerland)"
     assert place is None
 
@@ -892,7 +1133,8 @@ def test_arbeitnow_placeholder_location_takes_the_country_from_the_host():
 def test_arbeitnow_placeholder_uk_posting_is_dropped():
     """The posting HIR-111 was filed for: a UK-local role on arbeitnow.co.uk."""
     loc, place = _arbeitnow_remote_places()[
-        "remote-sql-developer-ai-prompting-context-engineering-bromley-268635"]
+        "remote-sql-developer-ai-prompting-context-engineering-bromley-268635"
+    ]
     assert loc == "Remote (United Kingdom)"
     assert place is None
     assert in_scope_title("Remote SQL Developer (AI Prompting / Context Engineering)")
@@ -902,50 +1144,70 @@ def test_arbeitnow_placeholder_tracked_city_in_the_slug_wins():
     """The slug ends in the place. A tracked city there beats the host's country, the way
     geo's own rule makes "Berlin or remote" Berlin."""
     assert _arbeitnow_remote_places()["remote-senior-data-engineer-berlin-467823"] == (
-        "Berlin (remote)", "Berlin")
+        "Berlin (remote)",
+        "Berlin",
+    )
 
 
 def test_arbeitnow_placeholder_slug_without_a_place_keeps_the_host_country():
     """A slug can end in title words instead of a place ("...-software-engineer-302654").
     Those words are never read as one: the host still names the country."""
     assert _arbeitnow_remote_places()["remote-staff-ai-software-engineer-302654"] == (
-        "Remote (Germany)", "Remote (EU)")
+        "Remote (Germany)",
+        "Remote (EU)",
+    )
 
 
 def test_arbeitnow_placeholder_unknown_host_names_no_country():
     """Off the five localized hosts nothing is known, which is the state the empty location
     is already in: arbeitnow's own jurisdiction."""
     assert _arbeitnow_remote_places()["remote-ai-engineer-elsewhere-7"] == (
-        "Remote (Germany)", "Remote (EU)")
+        "Remote (Germany)",
+        "Remote (EU)",
+    )
 
 
 def test_arbeitnow_placeholder_only_applies_to_the_placeholder():
     """Employer text keeps passing through untouched: "Remote" and "Homeoffice" are what the
     posting wrote, so the host's country never overrides them."""
     # Leeds, a UK city we do not track (London was the stand-in until it launched, HIR-252).
-    item = {"slug": "remote-ai-engineer-leeds-9", "company_name": "Acme", "title": "AI Engineer",
-            "description": "<p>x</p>", "url": "https://www.arbeitnow.co.uk/jobs/x",
-            "remote": True, "created_at": 1760000000}
+    item = {
+        "slug": "remote-ai-engineer-leeds-9",
+        "company_name": "Acme",
+        "title": "AI Engineer",
+        "description": "<p>x</p>",
+        "url": "https://www.arbeitnow.co.uk/jobs/x",
+        "remote": True,
+        "created_at": 1760000000,
+    }
     for loc in ("Remote", "Homeoffice", "Bromley"):
         assert arbeitnow.parse({"data": [{**item, "location": loc}]})[0].location_raw == loc
     # The placeholder itself is read the same way whatever the `remote` flag says: it is the
     # feed saying no place is named, and passing it through is what HIR-111 is about.
-    assert arbeitnow.parse({"data": [{**item, "location": "Remote job", "remote": False}]}
-                           )[0].location_raw == "Remote (United Kingdom)"
+    assert (
+        arbeitnow.parse({"data": [{**item, "location": "Remote job", "remote": False}]})[
+            0
+        ].location_raw
+        == "Remote (United Kingdom)"
+    )
 
 
 # --- ashby + geo: the paired Clera postings (HIR-109) ---------------------------
+
 
 def _clera_places():
     """Both Clera postings → (location after parse, place ingest sees). Their locations are
     identical bare "remote" strings; only the LOCATION sentence in the description differs."""
     from app.geo import active_place
-    return {p.title: (p.location_raw, active_place(p.location_raw, p.title, p.description_text))
-            for p in ashby.parse(load("ashby_clera.json"), company="Clera")}
+
+    return {
+        p.title: (p.location_raw, active_place(p.location_raw, p.title, p.description_text))
+        for p in ashby.parse(load("ashby_clera.json"), company="Clera")
+    }
 
 
 def test_clera_us_only_remote_posting_is_dropped():
-    """"Remote within the United States." is a residence sentence, so ingest's city filter
+    """ "Remote within the United States." is a residence sentence, so ingest's city filter
     drops the posting instead of storing it as Remote (EU)."""
     assert _clera_places()["AI Infrastructure / Product Engineer"] == ("remote", None)
     assert in_scope_title("AI Infrastructure / Product Engineer")
@@ -959,14 +1221,27 @@ def test_clera_eu_remote_posting_still_gets_in():
 
 # --- arbeitnow: an empty remote posting takes the country of the site it is on (HIR-534) ---
 
+
 def _arbeitnow_one(url, location=""):
-    payload = {"data": [{"slug": "ai-engineer-9", "url": url, "title": "AI Engineer", "company_name": "Acme",
-                         "location": location, "remote": True, "description": "<p>Build agents.</p>"}]}
+    payload = {
+        "data": [
+            {
+                "slug": "ai-engineer-9",
+                "url": url,
+                "title": "AI Engineer",
+                "company_name": "Acme",
+                "location": location,
+                "remote": True,
+                "description": "<p>Build agents.</p>",
+            }
+        ]
+    }
     return arbeitnow.parse(payload)[0].location_raw
 
 
 def test_arbeitnow_empty_remote_posting_on_the_uk_or_swiss_site_is_not_eu_remote():
     from app.geo import active_place
+
     uk = _arbeitnow_one("https://www.arbeitnow.co.uk/jobs/companies/honeycomb/ai-engineer-9")
     ch = _arbeitnow_one("https://www.arbeitnow.ch/jobs/companies/acme/ai-engineer-9")
     assert (uk, active_place(uk)) == ("Remote (United Kingdom)", None)

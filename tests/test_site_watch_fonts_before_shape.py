@@ -30,8 +30,12 @@ def test_shape_check_waits_for_fonts_before_first_measurement():
     body = _body()
     first = body.index("const first = await shape()")
     before = body[:first]
-    assert "document.fonts.load(" in before, "the fonts the box uses must be asked for before the first measurement"
-    assert "document.fonts.ready" in before, "the first measurement must wait for every font download to finish"
+    assert "document.fonts.load(" in before, (
+        "the fonts the box uses must be asked for before the first measurement"
+    )
+    assert "document.fonts.ready" in before, (
+        "the first measurement must wait for every font download to finish"
+    )
 
 
 def test_fonts_asked_for_are_the_ones_the_box_uses():

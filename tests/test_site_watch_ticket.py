@@ -6,29 +6,61 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-_spec = importlib.util.spec_from_file_location("site_watch_ticket", ROOT / "scripts" / "site_watch_ticket.py")
+_spec = importlib.util.spec_from_file_location(
+    "site_watch_ticket", ROOT / "scripts" / "site_watch_ticket.py"
+)
 swt = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(swt)
 
 
-def result(status="failed", msg="\x1b[2mexpect\x1b[22m(locator).toBeVisible() failed", shot="/r/x-desktop/test-failed-1.png"):
-    return {"status": status, "error": {"message": msg}, "errors": [{"message": msg}],
-            "attachments": [{"name": "screenshot", "contentType": "image/png", "path": shot},
-                            {"name": "error-context", "contentType": "text/markdown", "path": "/r/x/error-context.md"}]}
+def result(
+    status="failed",
+    msg="\x1b[2mexpect\x1b[22m(locator).toBeVisible() failed",
+    shot="/r/x-desktop/test-failed-1.png",
+):
+    return {
+        "status": status,
+        "error": {"message": msg},
+        "errors": [{"message": msg}],
+        "attachments": [
+            {"name": "screenshot", "contentType": "image/png", "path": shot},
+            {
+                "name": "error-context",
+                "contentType": "text/markdown",
+                "path": "/r/x/error-context.md",
+            },
+        ],
+    }
 
 
 def spec(title, *tests):
-    return {"title": title, "tests": [{"projectName": p, "status": s, "results": [result(shot=f"/r/{p}/shot.png")]} for p, s in tests]}
+    return {
+        "title": title,
+        "tests": [
+            {"projectName": p, "status": s, "results": [result(shot=f"/r/{p}/shot.png")]}
+            for p, s in tests
+        ],
+    }
 
 
 def report(*specs):
     # Playwright nests describe blocks as suites inside the file's suite.
-    return {"suites": [{"title": "site-watch.spec.js", "specs": list(specs[:1]), "suites": [{"title": "inner", "specs": list(specs[1:])}]}]}
+    return {
+        "suites": [
+            {
+                "title": "site-watch.spec.js",
+                "specs": list(specs[:1]),
+                "suites": [{"title": "inner", "specs": list(specs[1:])}],
+            }
+        ]
+    }
 
 
 def test_one_failure_per_path_with_both_widths_merged():
-    r = report(spec("the add-a-job drawer opens", ("desktop", "unexpected"), ("phone", "unexpected")),
-               spec("compare mode", ("desktop", "expected"), ("phone", "skipped")))
+    r = report(
+        spec("the add-a-job drawer opens", ("desktop", "unexpected"), ("phone", "unexpected")),
+        spec("compare mode", ("desktop", "expected"), ("phone", "skipped")),
+    )
     f = swt.failures(r)
     assert [x["test"] for x in f] == ["the add-a-job drawer opens"]
     assert f[0]["projects"] == ["desktop", "phone"]
@@ -47,10 +79,17 @@ def test_a_path_that_passed_on_retry_is_not_a_failure():
 def test_a_skipped_retry_does_not_hide_the_first_attempts_error():
     # HIR-482: the robot runs its paths in order, so when an earlier path fails its retry,
     # this path's retry is skipped. The error and screenshot are on the attempt that ran.
-    t = {"projectName": "phone", "status": "unexpected",
-         "results": [result(msg="element(s) not found", shot="/r/phone/shot.png"),
-                     {"status": "skipped", "errors": [], "attachments": []}]}
-    f = swt.failures(report({"title": "the home page's compare link opens a comparison", "tests": [t]}))
+    t = {
+        "projectName": "phone",
+        "status": "unexpected",
+        "results": [
+            result(msg="element(s) not found", shot="/r/phone/shot.png"),
+            {"status": "skipped", "errors": [], "attachments": []},
+        ],
+    }
+    f = swt.failures(
+        report({"title": "the home page's compare link opens a comparison", "tests": [t]})
+    )
     assert f[0]["error"] == "element(s) not found"
     assert f[0]["screenshots"] == ["/r/phone/shot.png"]
 
@@ -62,10 +101,14 @@ def test_failures_found_in_nested_suites():
 
 def test_screenshot_url_is_relative_to_the_results_folder(tmp_path):
     shot = tmp_path / "results" / "a-desktop" / "test-failed-1.png"
-    assert swt.shot_url(str(shot), str(tmp_path / "results"), "https://raw.example/site-watch/9/") \
+    assert (
+        swt.shot_url(str(shot), str(tmp_path / "results"), "https://raw.example/site-watch/9/")
         == "https://raw.example/site-watch/9/a-desktop/test-failed-1.png"
+    )
     # A file outside the published folder has no public URL: no broken image in the ticket.
-    assert swt.shot_url("/elsewhere/x.png", str(tmp_path / "results"), "https://raw.example") is None
+    assert (
+        swt.shot_url("/elsewhere/x.png", str(tmp_path / "results"), "https://raw.example") is None
+    )
 
 
 class FakeLinear:
@@ -79,10 +122,20 @@ class FakeLinear:
         self.sent.append(payload)
         q, v = payload["query"], payload["variables"]
         if "issues(" in q and "completedAt" in q:
-            return {"data": {"issues": {"nodes": [{"identifier": i, "completedAt": f"2026-11-{n:02d}T10:00:00Z"}
-                                                  for n, i in enumerate(self.fixed, 1)]}}}
+            return {
+                "data": {
+                    "issues": {
+                        "nodes": [
+                            {"identifier": i, "completedAt": f"2026-11-{n:02d}T10:00:00Z"}
+                            for n, i in enumerate(self.fixed, 1)
+                        ]
+                    }
+                }
+            }
         if "issues(" in q:
-            nodes = [{"id": "uuid-1", "identifier": "HIR-900"}] if v["title"] == self.open_title else []
+            nodes = (
+                [{"id": "uuid-1", "identifier": "HIR-900"}] if v["title"] == self.open_title else []
+            )
             return {"data": {"issues": {"nodes": nodes}}}
         if "issueLabels" in q:
             return {"data": {"issueLabels": {"nodes": [{"id": f"label-{v['name']}"}]}}}
@@ -108,14 +161,38 @@ def run(argv, fake):
 
 def test_deploy_failure_files_an_autopilot_ticket_saying_it_was_rolled_back(tmp_path):
     fake = FakeLinear()
-    rep = write_report(tmp_path, report(spec("the add-a-job drawer opens", ("phone", "unexpected"))))
-    assert run(["--kind", "deploy", "--report", rep, "--change", "abc1234 Merge pull request #150",
-                "--rolled-back-to", "def5678", "--run-url", "https://gh/run/1"], fake) == 0
+    rep = write_report(
+        tmp_path, report(spec("the add-a-job drawer opens", ("phone", "unexpected")))
+    )
+    assert (
+        run(
+            [
+                "--kind",
+                "deploy",
+                "--report",
+                rep,
+                "--change",
+                "abc1234 Merge pull request #150",
+                "--rolled-back-to",
+                "def5678",
+                "--run-url",
+                "https://gh/run/1",
+            ],
+            fake,
+        )
+        == 0
+    )
     [issue] = fake.created()
     assert issue["title"] == 'Site watch: "the add-a-job drawer opens" fails'
     assert issue["labelIds"] == ["label-autopilot"]
     assert "assigneeId" not in issue
-    for needle in ("rolled back", "abc1234 Merge pull request #150", "def5678", "phone", "https://gh/run/1"):
+    for needle in (
+        "rolled back",
+        "abc1234 Merge pull request #150",
+        "def5678",
+        "phone",
+        "https://gh/run/1",
+    ):
         assert needle in issue["description"]
 
 
@@ -124,8 +201,22 @@ def test_a_broken_mcp_tool_is_named_as_a_tool_not_a_screen_width(tmp_path):
     fake = FakeLinear()
     title = "MCP tool get_job: get the full details of one job from that search"
     rep = write_report(tmp_path, report(spec(title, ("mcp", "unexpected"))))
-    assert run(["--kind", "deploy", "--report", rep, "--change", "abc1234 Merge pull request #150",
-                "--rolled-back-to", "def5678"], fake) == 0
+    assert (
+        run(
+            [
+                "--kind",
+                "deploy",
+                "--report",
+                rep,
+                "--change",
+                "abc1234 Merge pull request #150",
+                "--rolled-back-to",
+                "def5678",
+            ],
+            fake,
+        )
+        == 0
+    )
     [issue] = fake.created()
     assert issue["title"] == f'Site watch: "{title}" fails'
     assert issue["labelIds"] == ["label-autopilot"]
@@ -146,15 +237,32 @@ def test_a_break_already_ticketed_gets_a_comment_not_a_second_ticket(tmp_path):
 
 def test_two_broken_paths_are_two_tickets(tmp_path):
     fake = FakeLinear()
-    rep = write_report(tmp_path, report(spec("a", ("desktop", "unexpected")), spec("b", ("phone", "unexpected"))))
+    rep = write_report(
+        tmp_path, report(spec("a", ("desktop", "unexpected")), spec("b", ("phone", "unexpected")))
+    )
     run(["--kind", "morning", "--report", rep], fake)
-    assert [i["title"] for i in fake.created()] == ['Site watch: "a" fails', 'Site watch: "b" fails']
+    assert [i["title"] for i in fake.created()] == [
+        'Site watch: "a" fails',
+        'Site watch: "b" fails',
+    ]
 
 
 def test_rollback_failed_goes_to_chandler_and_not_to_an_agent(tmp_path):
     fake = FakeLinear()
     rep = write_report(tmp_path, report(spec("home loads", ("desktop", "unexpected"))))
-    run(["--kind", "rollback-failed", "--report", rep, "--change", "abc", "--rolled-back-to", "def"], fake)
+    run(
+        [
+            "--kind",
+            "rollback-failed",
+            "--report",
+            rep,
+            "--change",
+            "abc",
+            "--rolled-back-to",
+            "def",
+        ],
+        fake,
+    )
     [issue] = fake.created()
     assert issue["title"] == "Site down and rollback failed"
     assert issue["assigneeId"] == swt.CHANDLER_ID
@@ -197,12 +305,14 @@ def test_without_a_key_it_prints_the_ticket_and_exits_2(tmp_path, monkeypatch, c
 
 def test_a_linear_error_is_raised_not_swallowed():
     import pytest
+
     lin = swt.Linear("k", post=lambda p: {"errors": [{"message": "bad"}]})
     with pytest.raises(RuntimeError, match="bad"):
         lin.open_issue("x")
 
 
 # --- the same break after two fixes (HIR-260) ---------------------------------------------
+
 
 def test_one_earlier_fix_still_goes_to_an_agent(tmp_path):
     fake = FakeLinear(fixed=["HIR-300"])
@@ -218,12 +328,15 @@ def test_the_third_break_after_two_fixes_is_not_handed_to_an_agent(tmp_path, cap
     rep = write_report(tmp_path, report(spec("compare mode", ("desktop", "unexpected"))))
     assert run(["--kind", "deploy", "--report", rep], fake) == 0
     [issue] = fake.created()
-    assert issue["title"] == 'Site watch: "compare mode" fails'      # same title: a 4th failure comments
+    assert (
+        issue["title"] == 'Site watch: "compare mode" fails'
+    )  # same title: a 4th failure comments
     assert issue["labelIds"] == ["label-attended"]
-    assert "assigneeId" not in issue                                 # Monday, not a ping
+    assert "assigneeId" not in issue  # Monday, not a ping
     assert issue["description"].startswith(
-        "**This has broken again after 2 fixes in the last 30 days** (HIR-300, HIR-310)")
-    assert "rolled back" in issue["description"]                     # the ordinary ticket text follows
+        "**This has broken again after 2 fixes in the last 30 days** (HIR-300, HIR-310)"
+    )
+    assert "rolled back" in issue["description"]  # the ordinary ticket text follows
     assert "Monday summary" in capsys.readouterr().out
 
 
@@ -256,7 +369,9 @@ def test_rollback_failed_is_unchanged_by_earlier_fixes(tmp_path):
     assert issue["assigneeId"] == swt.CHANDLER_ID and "labelIds" not in issue
 
 
-def test_when_earlier_fixes_cannot_be_counted_the_ticket_is_still_filed_for_an_agent(tmp_path, capsys):
+def test_when_earlier_fixes_cannot_be_counted_the_ticket_is_still_filed_for_an_agent(
+    tmp_path, capsys
+):
     class NoCount(FakeLinear):
         def __call__(self, payload):
             if "completedAt" in payload["query"]:
@@ -272,11 +387,25 @@ def test_when_earlier_fixes_cannot_be_counted_the_ticket_is_still_filed_for_an_a
 
 # --- a rollback that never ran is not "site down and rollback failed" (HIR-317) -----------
 
+
 def test_a_rollback_that_could_not_log_in_says_so_and_goes_to_chandler(tmp_path):
     fake = FakeLinear()
     rep = write_report(tmp_path, report(spec("a job card", ("phone", "unexpected"))))
-    run(["--kind", "rollback-not-done", "--rollback-problem", "login", "--report", rep,
-         "--change", "8a8bffe Merge #185", "--rolled-back-to", "733607b"], fake)
+    run(
+        [
+            "--kind",
+            "rollback-not-done",
+            "--rollback-problem",
+            "login",
+            "--report",
+            rep,
+            "--change",
+            "8a8bffe Merge #185",
+            "--rolled-back-to",
+            "733607b",
+        ],
+        fake,
+    )
     [issue] = fake.created()
     assert issue["title"] == "Deploy failed the robot visitor and the rollback did not run"
     body = issue["description"]
@@ -304,17 +433,28 @@ def test_the_workflow_files_the_right_ticket_for_each_way_a_rollback_ends():
     import subprocess
 
     import yaml
+
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())
     [step] = [s for s in wf["jobs"]["report"]["steps"] if s.get("name") == "File the ticket"]
     assert step["env"]["ROLLBACK_LOGIN"] == "${{ needs.rollback.outputs.login }}"
     script = step["run"]
-    picker = script[script.index('if [ "$MODE" = morning ]'):script.index('echo "Filing')]
+    picker = script[script.index('if [ "$MODE" = morning ]') : script.index('echo "Filing')]
     assert '--rollback-problem "$problem"' in script
 
     def pick(mode, rollback, recheck, login=""):
-        out = subprocess.run(["bash", "-ec", picker + '\necho "$kind $problem"'], capture_output=True, text=True,
-                             env={"PATH": "/usr/bin:/bin", "MODE": mode, "ROLLBACK": rollback,
-                                  "RECHECK": recheck, "ROLLBACK_LOGIN": login}, check=True)
+        out = subprocess.run(
+            ["bash", "-ec", picker + '\necho "$kind $problem"'],
+            capture_output=True,
+            text=True,
+            env={
+                "PATH": "/usr/bin:/bin",
+                "MODE": mode,
+                "ROLLBACK": rollback,
+                "RECHECK": recheck,
+                "ROLLBACK_LOGIN": login,
+            },
+            check=True,
+        )
         return out.stdout.strip()
 
     assert pick("morning", "skipped", "") == "morning other"
@@ -324,60 +464,106 @@ def test_the_workflow_files_the_right_ticket_for_each_way_a_rollback_ends():
     assert pick("deploy", "failure", "") == "rollback-not-done other"
     # deploy.yml hands the reason up: the step, the job and the workflow each pass it on.
     dep = yaml.safe_load((ROOT / ".github" / "workflows" / "deploy.yml").read_text())
-    assert dep[True]["workflow_call"]["outputs"]["login"]["value"] == "${{ jobs.deploy.outputs.login }}"
+    assert (
+        dep[True]["workflow_call"]["outputs"]["login"]["value"]
+        == "${{ jobs.deploy.outputs.login }}"
+    )
     assert dep["jobs"]["deploy"]["outputs"]["login"] == "${{ steps.vm.outputs.login }}"
-    assert 'if [ "$rc" = 75 ]; then echo "login=refused" >> "$GITHUB_OUTPUT"; fi' in dep["jobs"]["deploy"]["steps"][-1]["run"]
+    assert (
+        'if [ "$rc" = 75 ]; then echo "login=refused" >> "$GITHUB_OUTPUT"; fi'
+        in dep["jobs"]["deploy"]["steps"][-1]["run"]
+    )
 
 
 # --- "site down" only when nothing passed on the rolled-back site (HIR-359) ----------------
+
 
 def two_reports(tmp_path, first, recheck):
     a, b = tmp_path / "first.json", tmp_path / "recheck.json"
     a.write_text(json.dumps(first))
     b.write_text(json.dumps(recheck))
-    return ["--kind", "rollback-failed", "--report", str(a), "--recheck-report", str(b),
-            "--change", "8d329b6 Merge pull request #217", "--rolled-back-to", "46b4276", "--run-url", "https://gh/run/7"]
+    return [
+        "--kind",
+        "rollback-failed",
+        "--report",
+        str(a),
+        "--recheck-report",
+        str(b),
+        "--change",
+        "8d329b6 Merge pull request #217",
+        "--rolled-back-to",
+        "46b4276",
+        "--run-url",
+        "https://gh/run/7",
+    ]
 
 
 def test_a_path_that_still_fails_on_a_site_that_is_up_goes_to_an_agent_not_to_chandler(tmp_path):
     """19 Nov: the rolled-back site passed eight of nine paths and Chandler got "site down"."""
     fake = FakeLinear()
-    first = report(spec("each filter reaches the server", ("desktop", "unexpected"), ("phone", "unexpected")))
-    recheck = report(spec("home loads", ("desktop", "expected"), ("phone", "flaky")),
-                     spec("a job card", ("desktop", "expected"), ("phone", "unexpected")))
+    first = report(
+        spec("each filter reaches the server", ("desktop", "unexpected"), ("phone", "unexpected"))
+    )
+    recheck = report(
+        spec("home loads", ("desktop", "expected"), ("phone", "flaky")),
+        spec("a job card", ("desktop", "expected"), ("phone", "unexpected")),
+    )
     assert run(two_reports(tmp_path, first, recheck), fake) == 0
     [issue] = fake.created()
-    assert issue["title"] == 'Site watch: "a job card" fails'   # the second run's failure, not the first's
+    assert (
+        issue["title"] == 'Site watch: "a job card" fails'
+    )  # the second run's failure, not the first's
     assert issue["labelIds"] == ["label-autopilot"]
     assert "assigneeId" not in issue and issue["priority"] == 2
     body = issue["description"]
-    for needle in ("**the site is up**", "probably not caused by the deploy", "a job card — at phone width",
-                   "8d329b6 Merge pull request #217", "put back by the rollback:** 46b4276",
-                   "- each filter reaches the server (desktop and phone)", "https://gh/run/7"):
+    for needle in (
+        "**the site is up**",
+        "probably not caused by the deploy",
+        "a job card — at phone width",
+        "8d329b6 Merge pull request #217",
+        "put back by the rollback:** 46b4276",
+        "- each filter reaches the server (desktop and phone)",
+        "https://gh/run/7",
+    ):
         assert needle in body
     # The Monday summary reads this sentence to say the change was rolled back (app/site_watch_week.py).
     assert "The deploy was rolled back" in body
-    assert "![screenshot]" not in body   # the second run's screenshots are not published
+    assert "![screenshot]" not in body  # the second run's screenshots are not published
 
 
 def test_every_path_that_still_fails_gets_its_own_ticket(tmp_path):
     fake = FakeLinear()
-    recheck = report(spec("home loads", ("desktop", "flaky"), ("phone", "unexpected")),
-                     spec("each filter", ("desktop", "unexpected"), ("phone", "skipped")))
-    run(two_reports(tmp_path, report(spec("each filter", ("desktop", "unexpected"))), recheck), fake)
-    assert [i["title"] for i in fake.created()] == ['Site watch: "home loads" fails', 'Site watch: "each filter" fails']
+    recheck = report(
+        spec("home loads", ("desktop", "flaky"), ("phone", "unexpected")),
+        spec("each filter", ("desktop", "unexpected"), ("phone", "skipped")),
+    )
+    run(
+        two_reports(tmp_path, report(spec("each filter", ("desktop", "unexpected"))), recheck), fake
+    )
+    assert [i["title"] for i in fake.created()] == [
+        'Site watch: "home loads" fails',
+        'Site watch: "each filter" fails',
+    ]
 
 
 def test_site_down_when_no_path_passed_after_the_rollback_and_the_ticket_shows_both_runs(tmp_path):
     fake = FakeLinear()
     first = report(spec("compare mode", ("desktop", "unexpected")))
-    recheck = report(spec("home loads", ("desktop", "unexpected"), ("phone", "unexpected")),
-                     spec("each filter", ("desktop", "skipped"), ("phone", "skipped")))
+    recheck = report(
+        spec("home loads", ("desktop", "unexpected"), ("phone", "unexpected")),
+        spec("each filter", ("desktop", "skipped"), ("phone", "skipped")),
+    )
     run(two_reports(tmp_path, first, recheck), fake)
     [issue] = fake.created()
     assert issue["title"] == "Site down and rollback failed"
-    assert issue["assigneeId"] == swt.CHANDLER_ID and issue["priority"] == 1 and "labelIds" not in issue
-    after, before = issue["description"].split("What it found on the new version, before the rollback:")
+    assert (
+        issue["assigneeId"] == swt.CHANDLER_ID
+        and issue["priority"] == 1
+        and "labelIds" not in issue
+    )
+    after, before = issue["description"].split(
+        "What it found on the new version, before the rollback:"
+    )
     assert "No visitor path passed on the rolled-back site" in after
     assert "- home loads (desktop and phone)" in after and "compare mode" not in after
     assert "- compare mode (desktop)" in before and "home loads" not in before
@@ -405,12 +591,13 @@ def test_site_down_when_the_second_report_is_missing_unreadable_or_names_no_fail
 
 def test_the_workflow_hands_the_second_report_to_the_ticket_script():
     import yaml
+
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())
     steps = wf["jobs"]["report"]["steps"]
     [get] = [s for s in steps if s.get("with", {}).get("name") == "watch-recheck"]
     # The robot's composite action uploads web/watch-out/ under this name from the recheck job.
     assert wf["jobs"]["recheck"]["steps"][-1]["with"]["artifact"] == "watch-recheck"
-    assert get["continue-on-error"] is True   # a missing artifact must not stop the ticket
+    assert get["continue-on-error"] is True  # a missing artifact must not stop the ticket
     [file] = [s for s in steps if s.get("name") == "File the ticket"]
     assert steps.index(get) < steps.index(file)
     assert f"--recheck-report {get['with']['path']}/report.json" in file["run"]
@@ -418,21 +605,27 @@ def test_the_workflow_hands_the_second_report_to_the_ticket_script():
 
 # --- each version is checked with its own paths (HIR-523) ----------------------------------
 
+
 def test_each_robot_run_checks_out_the_version_it_is_checking():
     """30 Nov: after a rollback the robot looked for the new Connect Claude button, from
     main's checks, on the older version a rollback had put back, which never had one."""
     import yaml
+
     jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())["jobs"]
 
     def checkout(job):
         # The other checkout is the waiting script from the workflow's own commit (HIR-524).
-        [step] = [s for s in jobs[job]["steps"] if s.get("uses", "").startswith("actions/checkout")
-                  and s.get("with", {}).get("path") != ".quiet"]
+        [step] = [
+            s
+            for s in jobs[job]["steps"]
+            if s.get("uses", "").startswith("actions/checkout")
+            and s.get("with", {}).get("path") != ".quiet"
+        ]
         return step.get("with", {}).get("ref")
 
-    assert checkout("robot") == "${{ needs.plan.outputs.sha }}"        # the deployed or live commit
-    assert checkout("recheck") == "${{ needs.robot.outputs.good }}"    # the rollback target
-    assert "robot" in jobs["recheck"]["needs"]                         # without it that output is empty
+    assert checkout("robot") == "${{ needs.plan.outputs.sha }}"  # the deployed or live commit
+    assert checkout("recheck") == "${{ needs.robot.outputs.good }}"  # the rollback target
+    assert "robot" in jobs["recheck"]["needs"]  # without it that output is empty
     assert jobs["rollback"]["with"]["sha"] == "${{ needs.robot.outputs.good }}"  # the same commit
 
 
@@ -440,25 +633,45 @@ def test_the_morning_run_checks_the_live_version_not_the_newest_commit(tmp_path)
     import subprocess
 
     import yaml
-    [step] = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())["jobs"]["plan"]["steps"]
+
+    [step] = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())[
+        "jobs"
+    ]["plan"]["steps"]
     good, main, drill = "a" * 40, "b" * 40, "c" * 40
     bin_ = tmp_path / "bin"
     bin_.mkdir()
 
     def plan(event, call_mode="", call_sha="", drill_sha="", tag=True):
-        gh = bin_ / "gh"   # stands in for GitHub: answers with the site-good commit, or "no such tag"
-        gh.write_text(f"#!/bin/sh\necho {good}\n" if tag else "#!/bin/sh\necho 'Not Found' >&2\nexit 1\n")
+        gh = (
+            bin_ / "gh"
+        )  # stands in for GitHub: answers with the site-good commit, or "no such tag"
+        gh.write_text(
+            f"#!/bin/sh\necho {good}\n" if tag else "#!/bin/sh\necho 'Not Found' >&2\nexit 1\n"
+        )
         gh.chmod(0o755)
         out = tmp_path / "out"
         out.write_text("")
-        subprocess.run(["bash", "-ec", step["run"]], check=True, capture_output=True, text=True,
-                       env={"PATH": f"{bin_}:/usr/bin:/bin", "EVENT": event, "CALL_MODE": call_mode,
-                            "CALL_SHA": call_sha, "DRILL_SHA": drill_sha, "GITHUB_SHA": main,
-                            "GITHUB_OUTPUT": str(out), "REPO": "o/r", "GH_TOKEN": "t"})
+        subprocess.run(
+            ["bash", "-ec", step["run"]],
+            check=True,
+            capture_output=True,
+            text=True,
+            env={
+                "PATH": f"{bin_}:/usr/bin:/bin",
+                "EVENT": event,
+                "CALL_MODE": call_mode,
+                "CALL_SHA": call_sha,
+                "DRILL_SHA": drill_sha,
+                "GITHUB_SHA": main,
+                "GITHUB_OUTPUT": str(out),
+                "REPO": "o/r",
+                "GH_TOKEN": "t",
+            },
+        )
         return dict(line.split("=", 1) for line in out.read_text().split())
 
     assert plan("schedule") == {"mode": "morning", "sha": good}
     assert plan("workflow_dispatch") == {"mode": "morning", "sha": good}
-    assert plan("schedule", tag=False) == {"mode": "morning", "sha": main}   # before the tag exists
+    assert plan("schedule", tag=False) == {"mode": "morning", "sha": main}  # before the tag exists
     assert plan("push", call_mode="deploy", call_sha=main) == {"mode": "deploy", "sha": main}
     assert plan("workflow_dispatch", drill_sha=drill) == {"mode": "deploy", "sha": drill}

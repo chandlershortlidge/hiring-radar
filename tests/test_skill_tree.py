@@ -3,8 +3,19 @@ import math
 import pytest
 
 from app import db, queries as q
-from app.skill_tree import (BRANCH_HUES, LINE_H, MIN_BAND, MIN_JOBS, PAD, RING,
-                            _mono_width, _text_width, build_tree, fetch_jobs, skill_tree)
+from app.skill_tree import (
+    BRANCH_HUES,
+    LINE_H,
+    MIN_BAND,
+    MIN_JOBS,
+    PAD,
+    RING,
+    _mono_width,
+    _text_width,
+    build_tree,
+    fetch_jobs,
+    skill_tree,
+)
 from tests.test_queries import NOW, RELATED_JOBS, add, ts
 
 
@@ -29,7 +40,8 @@ CHAIN = corpus(
     + [["python", "llms", "rag", ("snowflake", "nice_to_have")]] * 5
     + [["python", "llms", "rag"]] * 4
     + [["python", "llms"]] * 4
-    + [["python"]] * 6)
+    + [["python"]] * 6
+)
 
 
 def tree(jobs, total=None, **kw):
@@ -45,8 +57,9 @@ def test_the_parent_is_the_nearest_gateway_not_the_trunk():
     prevalent qualifying parent would hang llms, rag and snowflake all off python. The
     specialization path is the feature, so each node takes the *least* prevalent parent."""
     by = nodes_by_id(tree(CHAIN))
-    assert [(n, by[n]["parent"], by[n]["depth"]) for n in ("python", "llms", "rag", "snowflake")] == [
-        ("python", None, 1), ("llms", "python", 2), ("rag", "llms", 3), ("snowflake", "rag", 4)]
+    assert [
+        (n, by[n]["parent"], by[n]["depth"]) for n in ("python", "llms", "rag", "snowflake")
+    ] == [("python", None, 1), ("llms", "python", 2), ("rag", "llms", 3), ("snowflake", "rag", 4)]
     assert by["python"]["children"] == ["llms"]
 
 
@@ -91,7 +104,9 @@ def test_equally_prevalent_skills_are_never_parent_and_child():
 
 
 def test_every_edge_climbs_in_prevalence_so_the_result_is_a_forest():
-    jobs = CHAIN + corpus([["python", "sql"]] * 2 + [["sql"]] * 3 + [["python", "llms", "mlops"]] * 7)
+    jobs = CHAIN + corpus(
+        [["python", "sql"]] * 2 + [["sql"]] * 3 + [["python", "llms", "mlops"]] * 7
+    )
     t = tree(jobs)
     by = nodes_by_id(t)
     for e in t["edges"]:
@@ -123,7 +138,7 @@ def test_the_layout_is_one_ring_per_depth_and_edges_carry_their_endpoints():
         child = by[e["child"]]
         assert (e["x2"], e["y2"]) == (child["x"], child["y"])
         if e["parent"] is None:
-            assert (e["x1"], e["y1"]) == (cx, cy)      # a branch starts at the centre
+            assert (e["x1"], e["y1"]) == (cx, cy)  # a branch starts at the centre
         else:
             p = by[e["parent"]]
             assert (e["x1"], e["y1"]) == (p["x"], p["y"])
@@ -177,6 +192,7 @@ def test_an_empty_job_set_has_no_tree():
 
 # --- branches ---------------------------------------------------------------------------
 
+
 def wide_corpus():
     """One trunk with three lobes of 6 / 3 / 2 nodes and two lone leaves hanging off it."""
     rows = []
@@ -194,9 +210,9 @@ def test_a_branch_is_a_lobe_not_a_root():
     picture one colour. The biggest branch is split until none holds half the nodes, and
     the heads that were split become trunk — neutral, with no branch of their own."""
     by = nodes_by_id(tree(wide_corpus()))
-    assert by["t"]["branch"] is None and by["t"]["branch_index"] is None   # the trunk
+    assert by["t"]["branch"] is None and by["t"]["branch_index"] is None  # the trunk
     assert by["cloud"]["branch"] == "cloud"
-    assert by["c1"]["branch"] == "cloud"          # a descendant inherits its branch
+    assert by["c1"]["branch"] == "cloud"  # a descendant inherits its branch
     assert by["agents"]["branch"] == "agents" and by["a1"]["branch"] == "agents"
     assert by["solo"]["branch"] == "solo"
 
@@ -219,7 +235,7 @@ def test_a_straight_chain_has_at_most_one_branch():
     by = nodes_by_id(tree(CHAIN))
     hues = {n["branch_index"] for n in by.values()} - {None}
     assert len(hues) <= 1
-    assert by["python"]["branch"] is None and by["llms"]["branch"] is None   # trunk
+    assert by["python"]["branch"] is None and by["llms"]["branch"] is None  # trunk
 
 
 def test_the_ring_always_shows_a_band_where_a_gap_exists():
@@ -245,6 +261,7 @@ def test_a_node_is_sized_by_how_many_jobs_mention_it():
 
 # --- labels -----------------------------------------------------------------------------
 
+
 def thirty_node_corpus():
     """A deterministic 30-node tree with real skill names, so the label test is run against
     the kind of width the dashboard actually draws — the longest names are the ones that
@@ -263,7 +280,7 @@ def thirty_node_corpus():
     for lobe in lobes:
         for i in range(len(lobe)):
             # the first i+1 of the lobe together, often enough to nest them in order
-            rows += [["Python"] + lobe[:i + 1]] * (9 - i)
+            rows += [["Python"] + lobe[: i + 1]] * (9 - i)
     rows += [["Python"]] * 60
     return corpus(rows)
 
@@ -283,12 +300,13 @@ def boxes(t):
 def test_no_two_labels_overlap_at_thirty_nodes():
     t = tree(thirty_node_corpus())
     assert len(t["nodes"]) == 30
-    assert all(n["label_placed"] for n in t["nodes"]), \
-        [n["skill_id"] for n in t["nodes"] if not n["label_placed"]]
+    assert all(n["label_placed"] for n in t["nodes"]), [
+        n["skill_id"] for n in t["nodes"] if not n["label_placed"]
+    ]
     b = boxes(t)
     ids = sorted(b)
     for i, a in enumerate(ids):
-        for c in ids[i + 1:]:
+        for c in ids[i + 1 :]:
             ax0, ay0, ax1, ay1 = b[a]
             cx0, cy0, cx1, cy1 = b[c]
             assert not (ax0 < cx1 and cx0 < ax1 and ay0 < cy1 and cy0 < ay1), f"{a} overlaps {c}"
@@ -300,11 +318,12 @@ def test_a_label_never_sits_on_a_node_or_leaves_the_box():
     for n in t["nodes"]:
         x0, y0, x1, y1 = b[n["skill_id"]]
         assert 0 <= x0 and x1 <= t["size"] and 0 <= y0 and y1 <= t["size"]
-        for other in t["nodes"]:      # including its own node: a name never covers a circle
+        for other in t["nodes"]:  # including its own node: a name never covers a circle
             ox0, oy0 = other["x"] - other["r"], other["y"] - other["r"]
             ox1, oy1 = other["x"] + other["r"], other["y"] + other["r"]
-            assert not (x0 < ox1 and ox0 < x1 and y0 < oy1 and oy0 < y1), \
+            assert not (x0 < ox1 and ox0 < x1 and y0 < oy1 and oy0 < y1), (
                 f"{n['skill_id']}'s label sits on {other['skill_id']}"
+            )
 
 
 def test_a_label_that_moved_gets_a_leader_line_and_one_that_did_not_does_not():
@@ -320,8 +339,9 @@ def test_a_label_that_moved_gets_a_leader_line_and_one_that_did_not_does_not():
 
 def test_label_placement_is_deterministic():
     a, b = tree(thirty_node_corpus()), tree(list(reversed(thirty_node_corpus())))
-    assert [(n["skill_id"], n["label_x"], n["label_y"]) for n in a["nodes"]] == \
-           [(n["skill_id"], n["label_x"], n["label_y"]) for n in b["nodes"]]
+    assert [(n["skill_id"], n["label_x"], n["label_y"]) for n in a["nodes"]] == [
+        (n["skill_id"], n["label_x"], n["label_y"]) for n in b["nodes"]
+    ]
 
 
 def test_the_width_estimate_is_conservative():
@@ -333,7 +353,7 @@ def test_the_width_estimate_is_conservative():
         assert _text_width(name, 13) >= 0.45 * 13 * len(name), name
     assert _text_width("MMMM", 13) > _text_width("iiii", 13) * 2
     assert _text_width("", 13) == 0
-    assert _text_width("abc", 26) == 2 * _text_width("abc", 13)      # linear in the size
+    assert _text_width("abc", 26) == 2 * _text_width("abc", 13)  # linear in the size
 
 
 def test_the_tooltip_box_holds_its_own_text():
@@ -346,17 +366,18 @@ def test_the_tooltip_box_holds_its_own_text():
         assert n["tip"]["w"] >= widest, n["skill_id"]
         assert 0 <= n["tip"]["x"] and n["tip"]["x"] + n["tip"]["w"] <= t["size"]
         assert 0 <= n["tip"]["y"] and n["tip"]["y"] + n["tip"]["h"] <= t["size"]
-    assert _mono_width("iiii", 13) == _mono_width("MMMM", 13)      # one advance each
+    assert _mono_width("iiii", 13) == _mono_width("MMMM", 13)  # one advance each
 
 
 def test_display_names_are_used_for_the_label_and_its_width():
     t = build_tree(20, CHAIN, {"python": "Python", "llms": "LLMs"})
     by = nodes_by_id(t)
     assert by["python"]["display"] == "Python"
-    assert by["rag"]["display"] == "rag"          # missing ids fall back to the id
+    assert by["rag"]["display"] == "rag"  # missing ids fall back to the id
 
 
 # --- the I/O half -----------------------------------------------------------------------
+
 
 @pytest.fixture
 def wide(tmp_path):
@@ -368,8 +389,15 @@ def wide(tmp_path):
 
 
 def test_fetch_jobs_counts_the_filtered_set_and_splits_required_from_mentioned(wide):
-    add(wide, "Nice", "AI Engineer", "Berlin", "arbeitnow", ts(1),
-        [("python", "required"), ("aws", "nice_to_have")])
+    add(
+        wide,
+        "Nice",
+        "AI Engineer",
+        "Berlin",
+        "arbeitnow",
+        ts(1),
+        [("python", "required"), ("aws", "nice_to_have")],
+    )
     total, jobs = fetch_jobs(wide, q.Filters(window="all"), NOW)
     assert total == len(RELATED_JOBS) + 1
     assert ({"python", "aws"}, {"python"}) in jobs
@@ -382,6 +410,8 @@ def test_skill_tree_ignores_the_requirement_and_skill_filters(wide):
     f = q.Filters(window="all")
     base = skill_tree(wide, f, NOW)
     assert base["total"] == len(RELATED_JOBS) and base["nodes"]
-    for other in (q.Filters(window="all", requirement="all"),
-                  q.Filters(window="all", skill_ids=("rag",))):
+    for other in (
+        q.Filters(window="all", requirement="all"),
+        q.Filters(window="all", skill_ids=("rag",)),
+    ):
         assert skill_tree(wide, other, NOW) == base

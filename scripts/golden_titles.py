@@ -27,12 +27,16 @@ DB = Path(os.environ.get("HIRING_RADAR_DB", ROOT / "data" / "hiring-radar.db"))
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--write", action="store_true")
     args = ap.parse_args(argv)
     conn = connect(DB)
-    by_sha = {hashlib.sha256(d.encode()).hexdigest(): (jid, t, d)
-              for jid, t, d in conn.execute("SELECT id, title, description_text FROM job")}
+    by_sha = {
+        hashlib.sha256(d.encode()).hexdigest(): (jid, t, d)
+        for jid, t, d in conn.execute("SELECT id, title, description_text FROM job")
+    }
     for f in sorted(GOLDENS.glob("golden_*.json")):
         g = json.loads(f.read_text())
         hit = by_sha.get(g.get("source_sha256"))
@@ -42,7 +46,9 @@ def main(argv=None):
         new = extraction_input(title, desc)
         if new == g["job_description"]:
             continue
-        print(f"{g['id']}  job {jid}  title: {title!r}  seniority now: {g.get('seniority')}/{g.get('seniority_basis')}")
+        print(
+            f"{g['id']}  job {jid}  title: {title!r}  seniority now: {g.get('seniority')}/{g.get('seniority_basis')}"
+        )
         if args.write:
             g["job_description"] = new
             f.write_text(json.dumps(g, indent=2, ensure_ascii=False) + "\n")

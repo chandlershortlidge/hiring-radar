@@ -65,8 +65,7 @@ def cities(keys: dict[str, dict]) -> dict[str, str]:
 
 
 def goldens() -> dict[str, dict]:
-    return {g["id"]: g for g in
-            (json.loads(f.read_text()) for f in GOLDENS.glob("golden_*.json"))}
+    return {g["id"]: g for g in (json.loads(f.read_text()) for f in GOLDENS.glob("golden_*.json"))}
 
 
 def languages(keys: dict[str, dict]) -> dict[str, str]:
@@ -76,7 +75,9 @@ def languages(keys: dict[str, dict]) -> dict[str, str]:
     the test the labelling pipeline used to pick German postings in the first place. A key
     whose posting text is missing is reported as not recorded instead of guessed at.
     """
-    spec = importlib.util.spec_from_file_location("new_goldens", Path(__file__).parent / "new_goldens.py")
+    spec = importlib.util.spec_from_file_location(
+        "new_goldens", Path(__file__).parent / "new_goldens.py"
+    )
     ng = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ng)
     out = {}
@@ -120,29 +121,40 @@ def rate(a: collections.Counter, metric: str) -> str:
 
 
 def render(agg, seen, label: str = "city") -> list[str]:
-    lines = [f"{label:<16}{'keys':>5}{'prec':>8}{'recall':>8}{'f1':>8}"
-             f"{'seniority':>11}{'german':>8}{'degree':>8}"]
+    lines = [
+        f"{label:<16}{'keys':>5}{'prec':>8}{'recall':>8}{'f1':>8}"
+        f"{'seniority':>11}{'german':>8}{'degree':>8}"
+    ]
     total = collections.Counter()
     for c, a in sorted(agg.items(), key=lambda kv: (-len(seen[kv[0]]), kv[0])):
         p, r, f1 = prf(a)
-        lines.append(f"{c:<16}{len(seen[c]):>5}{p:>8.3f}{r:>8.3f}{f1:>8.3f}"
-                     f"{rate(a, 'seniority_accuracy'):>11}{rate(a, 'german_accuracy'):>8}"
-                     f"{rate(a, 'degree_accuracy'):>8}")
+        lines.append(
+            f"{c:<16}{len(seen[c]):>5}{p:>8.3f}{r:>8.3f}{f1:>8.3f}"
+            f"{rate(a, 'seniority_accuracy'):>11}{rate(a, 'german_accuracy'):>8}"
+            f"{rate(a, 'degree_accuracy'):>8}"
+        )
         total.update(a)
     p, r, f1 = prf(total)
-    lines.append(f"{'all of them':<16}{sum(len(v) for v in seen.values()):>5}"
-                 f"{p:>8.3f}{r:>8.3f}{f1:>8.3f}"
-                 f"{rate(total, 'seniority_accuracy'):>11}"
-                 f"{rate(total, 'german_accuracy'):>8}{rate(total, 'degree_accuracy'):>8}")
+    lines.append(
+        f"{'all of them':<16}{sum(len(v) for v in seen.values()):>5}"
+        f"{p:>8.3f}{r:>8.3f}{f1:>8.3f}"
+        f"{rate(total, 'seniority_accuracy'):>11}"
+        f"{rate(total, 'german_accuracy'):>8}{rate(total, 'degree_accuracy'):>8}"
+    )
     return lines
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("run", help="run id or path of the eval run to split")
-    ap.add_argument("--by", default="city", choices=["city", "language"],
-                    help="split by the posting's city (default) or the language it is written in")
+    ap.add_argument(
+        "--by",
+        default="city",
+        choices=["city", "language"],
+        help="split by the posting's city (default) or the language it is written in",
+    )
     args = ap.parse_args(argv)
 
     path = Path(args.run)

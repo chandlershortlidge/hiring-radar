@@ -25,8 +25,8 @@ from dataclasses import dataclass, field
 from app.geo import CITIES, places_of
 from app.sources import arbeitsagentur
 
-EXAMPLES = 3          # jobs shown per city
-MANY_CITIES = 3       # a job gaining more than this many cities at once is listed for a look
+EXAMPLES = 3  # jobs shown per city
+MANY_CITIES = 3  # a job gaining more than this many cities at once is listed for a look
 
 
 @dataclass
@@ -65,23 +65,34 @@ def backfill(conn: sqlite3.Connection, city: str | None = None, apply: bool = Tr
     have: dict[int, set[str]] = {}
     for r in conn.execute("SELECT job_id, place FROM job_place"):
         have.setdefault(r[0], set()).add(r[1])
-    federal = {r[0] for r in conn.execute("SELECT job_id FROM job_source WHERE source=?",
-                                          (arbeitsagentur.SOURCE,))}
+    federal = {
+        r[0]
+        for r in conn.execute(
+            "SELECT job_id FROM job_source WHERE source=?", (arbeitsagentur.SOURCE,)
+        )
+    }
     result = Backfill(applied=apply)
-    for r in conn.execute("SELECT id, company, title, location_raw, description_text FROM job ORDER BY id"):
+    for r in conn.execute(
+        "SELECT id, company, title, location_raw, description_text FROM job ORDER BY id"
+    ):
         location = r["location_raw"]
         listed = arbeitsagentur.standorte(r["description_text"]) if r["id"] in federal else []
         if listed:
             location = "; ".join([location or "", *listed])
-        named = [p for p in places_of(location, r["title"], r["description_text"])
-                 if p in CITIES and (city is None or p == city)]
+        named = [
+            p
+            for p in places_of(location, r["title"], r["description_text"])
+            if p in CITIES and (city is None or p == city)
+        ]
         missing = [p for p in named if p not in have.get(r["id"], set())]
         if missing:
             result.gains.append(Gain(r["id"], r["company"], r["title"], r["location_raw"], missing))
     if apply and result.gains:
         with conn:
-            conn.executemany("INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)",
-                             [(g.job_id, c) for g in result.gains for c in g.cities])
+            conn.executemany(
+                "INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)",
+                [(g.job_id, c) for g in result.gains for c in g.cities],
+            )
     return result
 
 
@@ -94,8 +105,11 @@ def report_lines(b: Backfill, city: str | None = None) -> list[str]:
     if not b.gains:
         return [f"stored jobs: none gained {scope}; nothing to add"]
     verb = "gained" if b.applied else "would gain"
-    lines = [f"stored jobs (open and closed) that {verb} a city their location names"
-             + ("" if b.applied else " — dry run, nothing written") + ":"]
+    lines = [
+        f"stored jobs (open and closed) that {verb} a city their location names"
+        + ("" if b.applied else " — dry run, nothing written")
+        + ":"
+    ]
     for c, gs in b.per_city().items():
         lines.append(f"  {c}: {len(gs)}")
         lines += [f"    {_show(g)}" for g in gs[:EXAMPLES]]

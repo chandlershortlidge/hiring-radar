@@ -25,7 +25,8 @@ CODE = ["app/ingest.py", "tests/test_ingest.py"]
 
 def test_pr_number_and_ticket_parsed_from_a_merge_subject():
     pr, branch = ml.parse_merge_subject(
-        "Merge pull request #367 from chandlershortlidge/chandlershortlidge/hir-483-agents-act")
+        "Merge pull request #367 from chandlershortlidge/chandlershortlidge/hir-483-agents-act"
+    )
     assert pr == 367
     assert ml.ticket_from_branch(branch) == "HIR-483"
 
@@ -36,7 +37,9 @@ def test_a_plain_commit_is_not_a_merge_and_a_branch_without_a_ticket_has_none():
 
 
 def test_tag_message_has_all_nine_facts_in_order():
-    f = ml.facts(REPO, 12, "o/hir-7-x", "Faster charts", "2026-12-03T10:00:00+00:00", CODE, "up", BACKUP, RUN)
+    f = ml.facts(
+        REPO, 12, "o/hir-7-x", "Faster charts", "2026-12-03T10:00:00+00:00", CODE, "up", BACKUP, RUN
+    )
     msg = ml.tag_message(f)
     keys = [line.split(":")[0] for line in msg.splitlines()]
     assert keys[: len(ml.FACT_KEYS)] == list(ml.FACT_KEYS)
@@ -134,7 +137,17 @@ class FakeLinear:
 
 def _run(git, github=None, linear=None, outcome="up"):
     linear = linear or FakeLinear()
-    done = ml.run(REPO, "c" * 40, outcome, BACKUP, RUN, git, github or FakeGitHub(), linear, log=lambda s: None)
+    done = ml.run(
+        REPO,
+        "c" * 40,
+        outcome,
+        BACKUP,
+        RUN,
+        git,
+        github or FakeGitHub(),
+        linear,
+        log=lambda s: None,
+    )
     return done, linear
 
 
@@ -144,7 +157,10 @@ def test_every_merge_since_the_last_tag_is_tagged_oldest_first_and_logged():
     assert done == ["merge/pr-11", "merge/pr-12"]
     assert [p[1] for p in git.pushed] == ["b" * 40, "c" * 40]
     assert "change: Title of 11" in git.pushed[0][2]
-    assert [b.split("\n")[0] for b in linear.bodies] == ["**#11 — Title of 11**", "**#12 — Title of 12**"]
+    assert [b.split("\n")[0] for b in linear.bodies] == [
+        "**#11 — Title of 11**",
+        "**#12 — Title of 12**",
+    ]
 
 
 def test_a_release_with_no_new_merge_tags_nothing():
@@ -199,10 +215,17 @@ def test_main_refuses_without_a_linear_key(monkeypatch, capsys):
 # --- HIR-608: the spend fact and the same-day alert -----------------------------------------
 
 
-@pytest.mark.parametrize("path", [
-    "app/extract.py", "app/pipeline.py", "taxonomy/skills.json", "config/feeds.json",
-    "evals/LABELER_PROMPT.md", "evals/thresholds.json",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "app/extract.py",
+        "app/pipeline.py",
+        "taxonomy/skills.json",
+        "config/feeds.json",
+        "evals/LABELER_PROMPT.md",
+        "evals/thresholds.json",
+    ],
+)
 def test_each_spend_path_sets_the_spend_flag(path):
     f = ml.facts(REPO, 12, "b", "t", "d", CODE + [path], "up", BACKUP, RUN)
     assert f["spend"] == f"yes ({path})"
@@ -211,7 +234,12 @@ def test_each_spend_path_sets_the_spend_flag(path):
 
 
 def test_a_plain_change_is_not_spend():
-    assert ml.spend_files(CODE + ["app/extract_helpers.py", "evals/results/x/table.md", "evals/goldens/a.json"]) == []
+    assert (
+        ml.spend_files(
+            CODE + ["app/extract_helpers.py", "evals/results/x/table.md", "evals/goldens/a.json"]
+        )
+        == []
+    )
     assert ml.facts(REPO, 12, "b", "t", "d", CODE, "up", BACKUP, RUN)["spend"] == "no"
 
 
@@ -222,11 +250,14 @@ def test_spend_is_the_last_fact_and_reads_back_from_the_tag():
     assert ml.parse_tag_message(ml.tag_message(f))["spend"] == "yes (app/extract.py)"
 
 
-@pytest.mark.parametrize("path, flag", [
-    (".github/workflows/ci.yml", "rules"),
-    ("app/migrations/014_add_column.sql", "migration"),
-    ("taxonomy/skills.json", "spend"),
-])
+@pytest.mark.parametrize(
+    "path, flag",
+    [
+        (".github/workflows/ci.yml", "rules"),
+        ("app/migrations/014_add_column.sql", "migration"),
+        ("taxonomy/skills.json", "spend"),
+    ],
+)
 def test_the_alert_fires_for_each_of_the_three_flags(path, flag):
     git = FakeGit([M3, M2], tagged={"merge/pr-11"})
     done, linear = _run(git, github=FakeGitHub(CODE + [path]))
@@ -293,26 +324,46 @@ def test_the_alert_ticket_is_created_once_for_chandler_urgent_and_attended():
 
 # --- removed tests (HIR-630) ---------------------------------------------------------------
 
-PLAIN = [{"filename": "app/ingest.py", "status": "modified", "patch": "@@ -1 +1 @@\n-a = 1\n+a = 2"},
-         {"filename": "tests/test_ingest.py", "status": "modified",
-          "patch": "@@ -1,2 +1,4 @@\n def test_old():\n     pass\n+def test_new():\n+    pass"}]
-DROPPED = {"filename": "tests/test_pill.py", "status": "modified",
-           "patch": "@@ -1,4 +1,1 @@\n-def test_shows_one_third_match():\n-    assert x\n keep = 1"}
+PLAIN = [
+    {"filename": "app/ingest.py", "status": "modified", "patch": "@@ -1 +1 @@\n-a = 1\n+a = 2"},
+    {
+        "filename": "tests/test_ingest.py",
+        "status": "modified",
+        "patch": "@@ -1,2 +1,4 @@\n def test_old():\n     pass\n+def test_new():\n+    pass",
+    },
+]
+DROPPED = {
+    "filename": "tests/test_pill.py",
+    "status": "modified",
+    "patch": "@@ -1,4 +1,1 @@\n-def test_shows_one_third_match():\n-    assert x\n keep = 1",
+}
 # The markers are split so this file's own diff does not read as switching a test off
 # (the same trick as tests/test_rules_gate.py).
 MARK = "@pytest.mark."
-SKIPPED = {"filename": "tests/test_geo.py", "status": "modified",
-           "patch": "@@ -1 +1,2 @@\n+" + MARK + "skip(reason='flaky')\n def test_geo():"}
-XFAILED = {"filename": "tests/test_geo.py", "status": "modified",
-           "patch": "@@ -1 +1,2 @@\n+" + MARK + "xfail(strict=True, reason='HIR-1')\n def test_geo():"}
+SKIPPED = {
+    "filename": "tests/test_geo.py",
+    "status": "modified",
+    "patch": "@@ -1 +1,2 @@\n+" + MARK + "skip(reason='flaky')\n def test_geo():",
+}
+XFAILED = {
+    "filename": "tests/test_geo.py",
+    "status": "modified",
+    "patch": "@@ -1 +1,2 @@\n+" + MARK + "xfail(strict=True, reason='HIR-1')\n def test_geo():",
+}
 
 
-@pytest.mark.parametrize("change, expected", [
-    (DROPPED, "test removed: test_shows_one_third_match (tests/test_pill.py)"),
-    (SKIPPED, "a test is switched off (skip/xfail) in tests/test_geo.py"),
-    (XFAILED, "a test is switched off (skip/xfail) in tests/test_geo.py"),
-    ({"filename": "tests/test_gone.py", "status": "removed"}, "test file deleted: tests/test_gone.py"),
-])
+@pytest.mark.parametrize(
+    "change, expected",
+    [
+        (DROPPED, "test removed: test_shows_one_third_match (tests/test_pill.py)"),
+        (SKIPPED, "a test is switched off (skip/xfail) in tests/test_geo.py"),
+        (XFAILED, "a test is switched off (skip/xfail) in tests/test_geo.py"),
+        (
+            {"filename": "tests/test_gone.py", "status": "removed"},
+            "test file deleted: tests/test_gone.py",
+        ),
+    ],
+)
 def test_a_removed_or_switched_off_test_sets_the_tests_fact(change, expected):
     f = ml.facts(REPO, 12, "b", "t", "d", PLAIN + [change], "up", BACKUP, RUN)
     assert f["tests"].startswith("yes (") and expected in f["tests"]
@@ -325,12 +376,23 @@ def test_a_plain_diff_has_no_tests_fact_and_the_other_facts_still_read_file_name
     assert f["tests"] == "no"
     assert ml.alert_body(f) == ""
     # Dicts and bare names give the same rule, migration and spend facts.
-    g = ml.facts(REPO, 12, "b", "t", "d", PLAIN + [{"filename": "AGENTS.md", "status": "modified", "patch": ""}],
-                 "up", BACKUP, RUN)
+    g = ml.facts(
+        REPO,
+        12,
+        "b",
+        "t",
+        "d",
+        PLAIN + [{"filename": "AGENTS.md", "status": "modified", "patch": ""}],
+        "up",
+        BACKUP,
+        RUN,
+    )
     assert g["rules"] == "yes (AGENTS.md)"
     # A moved test is not a removal.
-    moved = [{"filename": "tests/test_a.py", "status": "modified", "patch": "-def test_x():"},
-             {"filename": "tests/test_b.py", "status": "modified", "patch": "+def test_x():"}]
+    moved = [
+        {"filename": "tests/test_a.py", "status": "modified", "patch": "-def test_x():"},
+        {"filename": "tests/test_b.py", "status": "modified", "patch": "+def test_x():"},
+    ]
     assert ml.facts(REPO, 12, "b", "t", "d", moved, "up", BACKUP, RUN)["tests"] == "no"
     # The nine facts and spend keep their place; tests comes after them.
     keys = [line.split(":")[0] for line in ml.tag_message(f).splitlines()]
@@ -358,6 +420,13 @@ def test_github_files_are_read_with_their_patches(monkeypatch):
 
     monkeypatch.setattr(ml, "_run", fake_run)
     files = ml.GitHub("o/r").files(5)
-    assert files == [{"filename": "tests/test_a.py", "status": "removed", "previous_filename": None, "patch": None}]
+    assert files == [
+        {
+            "filename": "tests/test_a.py",
+            "status": "removed",
+            "previous_filename": None,
+            "patch": None,
+        }
+    ]
     assert "patch" in seen[0][-1]
     assert ml.tests_fact(files) == "yes (test file deleted: tests/test_a.py)"

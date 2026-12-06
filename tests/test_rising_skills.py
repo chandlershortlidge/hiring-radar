@@ -20,12 +20,21 @@ from tests.test_queries import add
 
 NOW = "2027-03-01T12:00:00Z"
 ROOT = Path(__file__).resolve().parent.parent
-OLD = {"Berlin": "2026-10-18", "San Francisco": "2026-11-03"}     # both long before either period
+OLD = {"Berlin": "2026-10-18", "San Francisco": "2026-11-03"}  # both long before either period
 ADDED = {s: "2026-10-16" for s in ("python", "rag", "docker", "agents", "kubernetes")}
 BERLIN_AI = q.Filters(cities=("Berlin",), families=("ai-engineer",))
-TAX = Taxonomy({"version": 3, "skills": [
-    {"id": "python", "display": "Python"}, {"id": "rag", "display": "RAG"}, {"id": "docker", "display": "Docker"},
-    {"id": "agents", "display": "Agents"}, {"id": "kubernetes", "display": "Kubernetes"}]})
+TAX = Taxonomy(
+    {
+        "version": 3,
+        "skills": [
+            {"id": "python", "display": "Python"},
+            {"id": "rag", "display": "RAG"},
+            {"id": "docker", "display": "Docker"},
+            {"id": "agents", "display": "Agents"},
+            {"id": "kubernetes", "display": "Kubernetes"},
+        ],
+    }
+)
 
 
 def ago(days: int) -> str:
@@ -37,7 +46,15 @@ _n = iter(range(10_000))
 
 def job(conn, first: int, last: int, skills=(), city="Berlin", title="AI Engineer"):
     """One feed job first seen `first` days ago and last listed `last` days ago."""
-    job_id = add(conn, f"Co{next(_n)}", title, city, "greenhouse", ago(first), [(s, "required") for s in skills])
+    job_id = add(
+        conn,
+        f"Co{next(_n)}",
+        title,
+        city,
+        "greenhouse",
+        ago(first),
+        [(s, "required") for s in skills],
+    )
     conn.execute("UPDATE job SET last_seen = ? WHERE id = ?", (ago(last), job_id))
     conn.execute("UPDATE job_source SET last_seen = ? WHERE job_id = ?", (ago(last), job_id))
     return job_id
@@ -70,11 +87,12 @@ def rising(conn, f=BERLIN_AI, now=NOW, added=ADDED, since=OLD):
 
 # --- the open-in-window rule ------------------------------------------------------------
 
+
 def test_a_job_counts_in_every_period_it_was_open_in(conn):
-    job(conn, 70, 60, ["python"])    # closed before the earlier period began: in neither
-    job(conn, 50, 40, ["python"])    # opened and closed inside the earlier period
-    job(conn, 50, 1, ["python"])     # open throughout: in both
-    job(conn, 10, 0, ["python"])     # opened in the later period: only there
+    job(conn, 70, 60, ["python"])  # closed before the earlier period began: in neither
+    job(conn, 50, 40, ["python"])  # opened and closed inside the earlier period
+    job(conn, 50, 1, ["python"])  # open throughout: in both
+    job(conn, 10, 0, ["python"])  # opened in the later period: only there
     earlier = q._open_during(conn, BERLIN_AI, ago(56), ago(28))
     later = q._open_during(conn, BERLIN_AI, ago(28), NOW)
     assert earlier == (2, {"python": 2})
@@ -108,45 +126,63 @@ def test_nice_to_have_counts_only_when_asked_for(conn):
 
 # --- risers and fallers -----------------------------------------------------------------
 
+
 def test_risers_and_fallers_carry_the_counts_behind_them(conn):
     market(conn)
     r = rising(conn)
     assert r["status"] == "ok" and r["reason"] is None and r["window_days"] == 28
     assert r["current"] == {"start": ago(28), "end": NOW, "open_jobs": 30}
     assert r["previous"] == {"start": ago(56), "end": ago(28), "open_jobs": 30}
-    assert r["risers"] == [{"skill_id": "agents", "current_count": 8, "previous_count": 0,
-                            "current_share": 26.7, "previous_share": 0.0, "change": 26.7}]
-    assert r["fallers"] == [{"skill_id": "docker", "current_count": 0, "previous_count": 6,
-                             "current_share": 0.0, "previous_share": 20.0, "change": -20.0}]
+    assert r["risers"] == [
+        {
+            "skill_id": "agents",
+            "current_count": 8,
+            "previous_count": 0,
+            "current_share": 26.7,
+            "previous_share": 0.0,
+            "change": 26.7,
+        }
+    ]
+    assert r["fallers"] == [
+        {
+            "skill_id": "docker",
+            "current_count": 0,
+            "previous_count": 6,
+            "current_share": 0.0,
+            "previous_share": 20.0,
+            "change": -20.0,
+        }
+    ]
 
 
 def test_a_share_that_did_not_move_is_neither_rising_nor_falling(conn):
     market(conn)
     shown = {s["skill_id"] for s in rising(conn)["risers"] + rising(conn)["fallers"]}
-    assert "python" not in shown and "rag" not in shown      # 20 of 30 and 6 of 30, both periods
+    assert "python" not in shown and "rag" not in shown  # 20 of 30 and 6 of 30, both periods
 
 
 def test_a_skill_in_too_few_jobs_is_left_out(conn):
     market(conn)
-    assert "kubernetes" not in {s["skill_id"] for s in rising(conn)["risers"]}   # 2 jobs, then 0
+    assert "kubernetes" not in {s["skill_id"] for s in rising(conn)["risers"]}  # 2 jobs, then 0
 
 
 def test_the_biggest_moves_come_first_and_the_list_is_short(conn):
     for _ in range(30):
         job(conn, 50, 0)
     names = [f"s{i}" for i in range(q.RISING_LIMIT + 2)]
-    for i, name in enumerate(names):                      # s0 in 5 new jobs, s1 in 6, ...
+    for i, name in enumerate(names):  # s0 in 5 new jobs, s1 in 6, ...
         for _ in range(5 + i):
             job(conn, 10, 0, [name])
     r = rising(conn, added={n: "2026-10-16" for n in names})
-    assert [s["skill_id"] for s in r["risers"]] == names[::-1][:q.RISING_LIMIT]
+    assert [s["skill_id"] for s in r["risers"]] == names[::-1][: q.RISING_LIMIT]
     assert r["fallers"] == []
 
 
 # --- the minimum-data threshold ---------------------------------------------------------
 
+
 def test_too_few_open_jobs_in_one_period_shows_nothing(conn):
-    market(conn, both=12, earlier_only=7, later_only=10)      # 19 jobs in the earlier period
+    market(conn, both=12, earlier_only=7, later_only=10)  # 19 jobs in the earlier period
     r = rising(conn)
     assert (r["status"], r["reason"]) == ("not_enough_data", "few_jobs")
     assert r["risers"] == [] and r["fallers"] == []
@@ -154,7 +190,7 @@ def test_too_few_open_jobs_in_one_period_shows_nothing(conn):
 
 
 def test_one_more_job_is_enough(conn):
-    market(conn, both=12, earlier_only=8, later_only=10)      # 20 in the earlier period
+    market(conn, both=12, earlier_only=8, later_only=10)  # 20 in the earlier period
     assert rising(conn)["status"] == "ok"
 
 
@@ -164,13 +200,14 @@ def test_an_empty_market_is_not_enough_data(conn):
 
 # --- a newly launched city --------------------------------------------------------------
 
+
 def test_a_newly_launched_city_is_hidden_until_both_periods_are_covered(conn):
     market(conn)
-    r = rising(conn, since={"Berlin": ago(30)[:10]})          # launched 30 days ago
+    r = rising(conn, since={"Berlin": ago(30)[:10]})  # launched 30 days ago
     assert (r["status"], r["reason"]) == ("not_enough_data", "new_city")
     assert r["risers"] == [] and r["fallers"] == []
     assert r["ready_from"] == q._days_ago(NOW, 30 - 56)[:10]  # 56 days after the launch
-    assert r["current"]["open_jobs"] is None                  # nothing was counted
+    assert r["current"]["open_jobs"] is None  # nothing was counted
 
 
 def test_a_city_is_shown_from_the_day_the_earlier_period_starts_at_its_launch(conn):
@@ -204,17 +241,18 @@ def test_no_city_compares_the_places_that_are_ready_and_names_the_rest(conn):
     the answer back for every other place; the answer says which places were counted."""
     market(conn)
     for _ in range(5):
-        job(conn, 10, 0, ["agents"], city="San Francisco")         # would move the shares if counted
+        job(conn, 10, 0, ["agents"], city="San Francisco")  # would move the shares if counted
     f = q.Filters(families=("ai-engineer",))
     r = rising(conn, f, since={"Berlin": ago(100)[:10], "San Francisco": ago(20)[:10]})
     assert (r["status"], r["reason"], r["ready_from"]) == ("ok", None, None)
     assert r["places"]["included"] == ["Berlin"]
     excluded = {w["place"]: w["ready_from"] for w in r["places"]["excluded"]}
     assert excluded["San Francisco"] == q._days_ago(NOW, 20 - 56)[:10]
-    assert excluded["Munich"] is None                              # no start date: not collected
+    assert excluded["Munich"] is None  # no start date: not collected
     berlin_only = rising(conn, BERLIN_AI, since={"Berlin": ago(100)[:10]})
-    assert {k: r[k] for k in ("current", "previous", "risers", "fallers")} == \
-        {k: berlin_only[k] for k in ("current", "previous", "risers", "fallers")}
+    assert {k: r[k] for k in ("current", "previous", "risers", "fallers")} == {
+        k: berlin_only[k] for k in ("current", "previous", "risers", "fallers")
+    }
 
 
 def test_no_city_with_every_place_ready_counts_every_job(conn):
@@ -230,37 +268,46 @@ def test_no_city_with_no_place_ready_waits_for_the_first_one(conn):
     market(conn)
     r = rising(conn, q.Filters(), since={"Berlin": ago(20)[:10], "San Francisco": ago(10)[:10]})
     assert (r["status"], r["reason"]) == ("not_enough_data", "new_city")
-    assert r["ready_from"] == q._days_ago(NOW, 20 - 56)[:10]        # Berlin's day, the earliest
+    assert r["ready_from"] == q._days_ago(NOW, 20 - 56)[:10]  # Berlin's day, the earliest
     assert r["places"]["included"] == [] and r["current"]["open_jobs"] is None
 
 
 def test_a_named_city_still_holds_the_answer_back(conn):
     market(conn)
-    r = rising(conn, q.Filters(cities=("Berlin", "San Francisco")),
-               since={"Berlin": ago(100)[:10], "San Francisco": ago(20)[:10]})
+    r = rising(
+        conn,
+        q.Filters(cities=("Berlin", "San Francisco")),
+        since={"Berlin": ago(100)[:10], "San Francisco": ago(20)[:10]},
+    )
     assert r["reason"] == "new_city" and r["places"]["included"] == []
-    assert r["places"]["excluded"] == [{"place": "San Francisco", "ready_from": q._days_ago(NOW, 20 - 56)[:10]}]
+    assert r["places"]["excluded"] == [
+        {"place": "San Francisco", "ready_from": q._days_ago(NOW, 20 - 56)[:10]}
+    ]
 
 
 def test_every_active_place_has_the_day_its_collection_began():
     assert set(geo.ACTIVE_CITIES) <= set(geo.COLLECTING_SINCE), (
         "a newly launched city needs its launch day in geo.COLLECTING_SINCE, "
-        "or \"what's rising\" stays hidden for it")
+        'or "what\'s rising" stays hidden for it'
+    )
 
 
 # --- a skill added part-way through -----------------------------------------------------
 
+
 def test_a_skill_added_mid_window_is_not_shown_as_rising_from_zero(conn):
     market(conn)
-    r = rising(conn, added={**ADDED, "agents": ago(40)[:10]})    # added inside the earlier period
+    r = rising(conn, added={**ADDED, "agents": ago(40)[:10]})  # added inside the earlier period
     assert r["status"] == "ok" and r["risers"] == []
-    assert [s["skill_id"] for s in r["fallers"]] == ["docker"]   # the rest is unaffected
+    assert [s["skill_id"] for s in r["fallers"]] == ["docker"]  # the rest is unaffected
 
 
 def test_a_skill_is_compared_once_it_existed_through_both_periods(conn):
     market(conn)
     assert rising(conn, added={**ADDED, "agents": ago(55)[:10]})["risers"] == []
-    assert [s["skill_id"] for s in rising(conn, added={**ADDED, "agents": ago(56)[:10]})["risers"]] == ["agents"]
+    assert [
+        s["skill_id"] for s in rising(conn, added={**ADDED, "agents": ago(56)[:10]})["risers"]
+    ] == ["agents"]
 
 
 def test_a_skill_with_no_date_is_left_out(conn):
@@ -273,16 +320,20 @@ def test_every_skill_on_the_list_has_the_day_it_was_added():
     added = load_added()
     assert ids == set(added), (
         "taxonomy/added.json and taxonomy/skills.json disagree; "
-        "run `uv run python scripts/record_skill_ids.py` after adding a skill")
+        "run `uv run python scripts/record_skill_ids.py` after adding a skill"
+    )
     assert all(len(d) == 10 and d[4] == d[7] == "-" for d in added.values())
 
 
 def test_recording_dates_a_new_skill_today_and_keeps_the_old_dates():
     assert with_dates({"python", "agents"}, {"python": "2026-10-16"}, "2027-03-01") == {
-        "agents": "2027-03-01", "python": "2026-10-16"}
+        "agents": "2027-03-01",
+        "python": "2026-10-16",
+    }
 
 
 # --- the endpoint -----------------------------------------------------------------------
+
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
@@ -299,15 +350,38 @@ def test_the_endpoint_returns_risers_and_fallers_for_berlin_ai_engineers(client)
     r = client.get("/api/skills/rising", params={"city": "Berlin", "family": "ai-engineer"}).json()
     assert r["status"] == "ok"
     assert r["current"]["open_jobs"] == 30 and r["previous"]["open_jobs"] == 30
-    assert r["risers"] == [{"skill_id": "agents", "display": "Agents", "current_count": 8, "previous_count": 0,
-                            "current_share": 26.7, "previous_share": 0.0, "change": 26.7}]
-    assert r["fallers"] == [{"skill_id": "docker", "display": "Docker", "current_count": 0, "previous_count": 6,
-                             "current_share": 0.0, "previous_share": 20.0, "change": -20.0}]
+    assert r["risers"] == [
+        {
+            "skill_id": "agents",
+            "display": "Agents",
+            "current_count": 8,
+            "previous_count": 0,
+            "current_share": 26.7,
+            "previous_share": 0.0,
+            "change": 26.7,
+        }
+    ]
+    assert r["fallers"] == [
+        {
+            "skill_id": "docker",
+            "display": "Docker",
+            "current_count": 0,
+            "previous_count": 6,
+            "current_share": 0.0,
+            "previous_share": 20.0,
+            "change": -20.0,
+        }
+    ]
 
 
 def test_the_endpoint_ignores_the_other_filters_and_rejects_a_bad_family(client):
-    narrowed = client.get("/api/skills/rising", params={"city": "Berlin", "seniority": "junior", "window": "30d"}).json()
+    narrowed = client.get(
+        "/api/skills/rising", params={"city": "Berlin", "seniority": "junior", "window": "30d"}
+    ).json()
     assert narrowed["status"] == "ok" and narrowed["current"]["open_jobs"] == 30
-    assert client.get("/api/skills/rising", params={"city": "Berlin", "family": "plumber"}).status_code == 422
+    assert (
+        client.get("/api/skills/rising", params={"city": "Berlin", "family": "plumber"}).status_code
+        == 422
+    )
     # A place we do not collect has no start date, so it is "not enough data", never an error.
     assert client.get("/api/skills/rising", params={"city": "Paris"}).json()["reason"] == "new_city"

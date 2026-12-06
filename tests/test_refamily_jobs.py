@@ -19,14 +19,29 @@ import repair_guard  # noqa: E402
 
 # Tracked jobs of the 2026-12-04 audit, as stored: id → (title, stored family, family after).
 TRACKED = {
-    715: ("DevOps Engineer (m/f/d) | Legal AI Tech Scale-up | Full Remote", "ai-engineer", "software-engineer"),
+    715: (
+        "DevOps Engineer (m/f/d) | Legal AI Tech Scale-up | Full Remote",
+        "ai-engineer",
+        "software-engineer",
+    ),
     1324: ("Android Software Engineer - AI Finance Agent", "ai-engineer", "software-engineer"),
     1326: ("Android Developer - AI Finance Agent", "ai-engineer", "software-engineer"),
     1328: ("Mobile Developer - AI Finance Agent", "ai-engineer", "software-engineer"),
-    1118: ("Solutions Engineer Machine Learning (all genders) - Hybrid, Berlin/Frankfurt", "ai-engineer",
-           "forward-deployed-engineer"),
-    222: ("AI Solutions Engineer (m/w/d) mit Fokus auf AWS/Bedrock", "ai-engineer", "forward-deployed-engineer"),
-    2849: ("Staff DevOps Engineer - Platform Engineering (AI Security)", "ml-platform", "software-engineer"),
+    1118: (
+        "Solutions Engineer Machine Learning (all genders) - Hybrid, Berlin/Frankfurt",
+        "ai-engineer",
+        "forward-deployed-engineer",
+    ),
+    222: (
+        "AI Solutions Engineer (m/w/d) mit Fokus auf AWS/Bedrock",
+        "ai-engineer",
+        "forward-deployed-engineer",
+    ),
+    2849: (
+        "Staff DevOps Engineer - Platform Engineering (AI Security)",
+        "ml-platform",
+        "software-engineer",
+    ),
 }
 STAYS = (9001, "Senior Machine Learning Engineer", "ml-engineer")
 
@@ -37,18 +52,26 @@ def path(tmp_path):
     c = db.connect(p)
     db.migrate(c)
     for job_id, (title, family, _) in [*TRACKED.items(), (STAYS[0], STAYS[1:] + (None,))]:
-        c.execute("INSERT INTO job (id, company, title, title_key, city, description_text, family,"
-                  " first_seen, last_seen) VALUES (?, 'Acme', ?, 'x', 'Berlin', 'jd', ?,"
-                  " '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')", (job_id, title, family))
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, description_text, family,"
+            " first_seen, last_seen) VALUES (?, 'Acme', ?, 'x', 'Berlin', 'jd', ?,"
+            " '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (job_id, title, family),
+        )
     c.commit()
     c.close()
     return p
 
 
 def run(path, *args):
-    return subprocess.run([sys.executable, str(ROOT / "scripts" / "refamily_jobs.py"), *args],
-                          env={**os.environ, "HIRING_RADAR_DB": str(path)}, cwd=ROOT,
-                          capture_output=True, text=True, check=True).stdout
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "refamily_jobs.py"), *args],
+        env={**os.environ, "HIRING_RADAR_DB": str(path)},
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
 
 
 def families(path):

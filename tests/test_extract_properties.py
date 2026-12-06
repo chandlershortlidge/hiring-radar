@@ -15,12 +15,25 @@ from app.extract import Mention
 
 SKILLS = ("python", "rag", "aws", "docker", "sql", "llm", "go")
 JD = "We need Python and RAG. Senior role, 5+ years. Fließend Deutsch. MSc in CS. Shipped to production."
-QUOTES = ("Senior role", "5+ years", "Fließend Deutsch", "MSc in CS", "Shipped to production",
-          "not in the posting", "", "  ")
+QUOTES = (
+    "Senior role",
+    "5+ years",
+    "Fließend Deutsch",
+    "MSc in CS",
+    "Shipped to production",
+    "not in the posting",
+    "",
+    "  ",
+)
 
 group = st.one_of(st.none(), st.integers(1, 4), st.integers(-2, 100))
-mention = st.builds(Mention, st.sampled_from(SKILLS), st.sampled_from(("required", "nice_to_have")),
-                    st.just("x"), group)
+mention = st.builds(
+    Mention,
+    st.sampled_from(SKILLS),
+    st.sampled_from(("required", "nice_to_have")),
+    st.just("x"),
+    group,
+)
 
 
 @given(st.lists(mention, max_size=10, unique_by=lambda m: m.skill_id))
@@ -45,7 +58,9 @@ quote = st.one_of(st.sampled_from(QUOTES), st.none(), st.integers())
 
 @given(answer_field(extract.SENIORITY_LEVELS), answer_field(("stated", "inferred")), quote)
 def test_seniority_is_never_half_an_answer(level, basis, signal):
-    s = extract.parse_seniority({"seniority": level, "seniority_basis": basis, "seniority_signal": signal}, JD)
+    s = extract.parse_seniority(
+        {"seniority": level, "seniority_basis": basis, "seniority_signal": signal}, JD
+    )
     if s.level is None:
         assert s == extract.NO_SENIORITY
         return
@@ -68,10 +83,22 @@ def test_german_is_never_half_an_answer(req, basis, signal):
         assert g.signal is None
 
 
-@given(answer_field(extract.DEGREE_LEVELS), answer_field(extract.REQUIREMENT_LEVELS), quote, st.booleans())
+@given(
+    answer_field(extract.DEGREE_LEVELS),
+    answer_field(extract.REQUIREMENT_LEVELS),
+    quote,
+    st.booleans(),
+)
 def test_degree_is_never_half_an_answer(level, req, signal, equivalent):
-    d = extract.parse_degree({"degree": level, "degree_requirement": req, "degree_signal": signal,
-                              "degree_or_equivalent": equivalent}, JD)
+    d = extract.parse_degree(
+        {
+            "degree": level,
+            "degree_requirement": req,
+            "degree_signal": signal,
+            "degree_or_equivalent": equivalent,
+        },
+        JD,
+    )
     if d.level is None:
         assert d == extract.NO_DEGREE
         return
@@ -81,7 +108,9 @@ def test_degree_is_never_half_an_answer(level, req, signal, equivalent):
 
 @given(answer_field(extract.REQUIREMENT_LEVELS), answer_field(("stated", "inferred")), quote)
 def test_production_is_never_half_an_answer(req, basis, signal):
-    p = extract.parse_production({"production": req, "production_basis": basis, "production_signal": signal}, JD)
+    p = extract.parse_production(
+        {"production": req, "production_basis": basis, "production_signal": signal}, JD
+    )
     if p.requirement is None:
         assert p == extract.NO_PRODUCTION
         return
@@ -89,9 +118,14 @@ def test_production_is_never_half_an_answer(req, basis, signal):
     assert p.signal and extract._norm(p.signal) in extract._norm(JD)
 
 
-title = st.lists(st.sampled_from(("Senior", "Werkstudent", "AI", "Engineer", "(m/w/d)", "Lead", "KI")),
-                 min_size=1, max_size=5).map(" ".join)
-body = st.lists(st.sampled_from(("We", "build", "agents", "Python", "\n", "RAG", "Senior")), max_size=80).map(" ".join)
+title = st.lists(
+    st.sampled_from(("Senior", "Werkstudent", "AI", "Engineer", "(m/w/d)", "Lead", "KI")),
+    min_size=1,
+    max_size=5,
+).map(" ".join)
+body = st.lists(
+    st.sampled_from(("We", "build", "agents", "Python", "\n", "RAG", "Senior")), max_size=80
+).map(" ".join)
 
 
 @given(title, body)
@@ -100,5 +134,5 @@ def test_the_model_always_sees_the_title(t, text):
     "Senior" in a title was lost (HIR-57). Whatever the posting, the text the model is
     given holds the title near the top, and the whole posting after it."""
     seen = extract.extraction_input(t, text)
-    assert extract._norm(t) in extract._norm(seen[:300 + len(t) + 2])
+    assert extract._norm(t) in extract._norm(seen[: 300 + len(t) + 2])
     assert seen.endswith(text)

@@ -49,17 +49,35 @@ API = f"https://api.github.com/repos/{REPO}"
 ROOT = Path(__file__).resolve().parent.parent
 NEEDS = "needs-chandler"
 SENT_BACK = "sent-back"
-MAX_PAGES = 10          # 1,000 closed pull requests back; a week is far fewer
+MAX_PAGES = 10  # 1,000 closed pull requests back; a week is far fewer
 
 # Where a visitor would notice a change, first match wins, in this order. Each entry is
 # (heading, path prefixes). A change touching none of them is "nothing a visitor would see".
 GROUPS = (
-    ("On the chart", (
-        "web/src/SkillChart", "web/src/CompareChart", "web/src/SkillTree", "web/src/RelatedSkills",
-        "app/skill_tree.py", "taxonomy/skills.json")),
-    ("In the job list", (
-        "web/src/JobList", "web/src/JobPage", "web/src/AddJobDrawer", "web/src/QueryBar",
-        "app/ingest.py", "app/dedup.py", "app/add.py", "app/sources/")),
+    (
+        "On the chart",
+        (
+            "web/src/SkillChart",
+            "web/src/CompareChart",
+            "web/src/SkillTree",
+            "web/src/RelatedSkills",
+            "app/skill_tree.py",
+            "taxonomy/skills.json",
+        ),
+    ),
+    (
+        "In the job list",
+        (
+            "web/src/JobList",
+            "web/src/JobPage",
+            "web/src/AddJobDrawer",
+            "web/src/QueryBar",
+            "app/ingest.py",
+            "app/dedup.py",
+            "app/add.py",
+            "app/sources/",
+        ),
+    ),
     ("Cities", ("web/src/CityPicker", "app/geo.py", "config/feeds.json", "config/discover.json")),
     ("Elsewhere on the site", ("web/src/",)),
 )
@@ -68,6 +86,7 @@ UNSORTED = "Not sorted (the server could not read which files these changed)"
 
 
 # --- pure --------------------------------------------------------------------------------
+
 
 def group_of(files: list[str] | None) -> str:
     """The one group a merged change is listed under. Test files never decide it."""
@@ -99,7 +118,9 @@ def merged_in(prs: list[dict], start: str, end: str) -> list[dict]:
 def question(body: str | None) -> str:
     """The first line under the pull request's "Needs Chandler" heading, when it is a real
     question; '' when the section is absent, empty or says "None"."""
-    m = re.search(r"^##\s*Needs Chandler\s*$(.*?)(?=^##\s|\Z)", body or "", flags=re.M | re.S | re.I)
+    m = re.search(
+        r"^##\s*Needs Chandler\s*$(.*?)(?=^##\s|\Z)", body or "", flags=re.M | re.S | re.I
+    )
     if not m:
         return ""
     text = re.sub(r"<!--.*?-->", "", m.group(1), flags=re.S)
@@ -113,7 +134,9 @@ def question(body: str | None) -> str:
 def decided(body: str | None) -> list[str]:
     """The lines under the pull request's "Decided for you" heading, one per call, as
     written; [] when the section is absent, empty or says "None"."""
-    m = re.search(r"^##\s*Decided for you\s*$(.*?)(?=^##\s|\Z)", body or "", flags=re.M | re.S | re.I)
+    m = re.search(
+        r"^##\s*Decided for you\s*$(.*?)(?=^##\s|\Z)", body or "", flags=re.M | re.S | re.I
+    )
     if not m:
         return []
     text = re.sub(r"<!--.*?-->", "", m.group(1), flags=re.S)
@@ -143,8 +166,10 @@ def escalation_line(merged: list[dict]) -> str:
     """One sentence: how many merged changes needed a worker to ask a stronger agent."""
     marks = [escalated(p.get("body")) for p in merged]
     n, asked, unknown = len(marks), marks.count(True), marks.count(None)
-    line = (f"In {asked} of these {n} change{'s' if n != 1 else ''}, the worker asked a stronger "
-            f"agent for help before going on.")
+    line = (
+        f"In {asked} of these {n} change{'s' if n != 1 else ''}, the worker asked a stronger "
+        f"agent for help before going on."
+    )
     if unknown:
         line += f" {unknown} {'do' if unknown != 1 else 'does'} not say."
     return line
@@ -162,7 +187,7 @@ def needs_lines(waiting: list[dict]) -> list[str]:
     out = []
     for pr in sorted(waiting, key=lambda p: p["created_at"]):
         line = f"- {_link(pr)}, waiting since {pr['created_at'][:10]}."
-        if (q := question(pr.get("body"))):
+        if q := question(pr.get("body")):
             line += f" {q}"
         out.append(line)
     return out
@@ -180,10 +205,13 @@ def sections(merged: list[dict], waiting: list[dict], start: str, end: str, lead
     else:
         lines.append("Nothing is waiting for you.")
     lines += ["", "# Decided for you", ""]
-    if (calls := decided_lines(merged)):
+    if calls := decided_lines(merged):
         n = len(calls)
-        lines += [f"{n} small call{'s' if n != 1 else ''} the senior agent made instead of asking you. "
-                  "Each says how to undo it; reverse one and that kind of call comes back to you.", ""]
+        lines += [
+            f"{n} small call{'s' if n != 1 else ''} the senior agent made instead of asking you. "
+            "Each says how to undo it; reverse one and that kind of call comes back to you.",
+            "",
+        ]
         lines += calls
     else:
         lines.append("Nothing was decided for you.")
@@ -192,8 +220,11 @@ def sections(merged: list[dict], waiting: list[dict], start: str, end: str, lead
         lines.append("Nothing merged.")
     else:
         n = len(merged)
-        lines += [f"{n} change{'s' if n != 1 else ''} merged, grouped by where a visitor would notice. "
-                  + escalation_line(merged), ""]
+        lines += [
+            f"{n} change{'s' if n != 1 else ''} merged, grouped by where a visitor would notice. "
+            + escalation_line(merged),
+            "",
+        ]
         by_group: dict[str, list[dict]] = {}
         for pr in merged:
             by_group.setdefault(group_of(pr.get("files")), []).append(pr)
@@ -203,7 +234,10 @@ def sections(merged: list[dict], waiting: list[dict], start: str, end: str, lead
     fixed = [p for p in merged if SENT_BACK in labels(p)]
     lines += ["", "# Sent back and fixed", ""]
     if fixed:
-        lines += ["The reviewer sent these back to their author; they were fixed and then merged:", ""]
+        lines += [
+            "The reviewer sent these back to their author; they were fixed and then merged:",
+            "",
+        ]
         lines += [f"- {_link(p)}" for p in fixed]
     else:
         lines.append("Nothing was sent back.")
@@ -214,9 +248,11 @@ def sections(merged: list[dict], waiting: list[dict], start: str, end: str, lead
 
 # --- reading GitHub and the checkout ------------------------------------------------------
 
+
 def get_json(url: str):
-    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
-                                               "User-Agent": "weekly-summary"})
+    req = urllib.request.Request(
+        url, headers={"Accept": "application/vnd.github+json", "User-Agent": "weekly-summary"}
+    )
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read())
 
@@ -225,8 +261,12 @@ def git_files(sha: str, repo_dir: Path = ROOT) -> list[str] | None:
     """Files a merge changed, read from the local checkout: the merge commit against the
     main branch just before it. None when this checkout does not have the commit."""
     try:
-        out = subprocess.run(["git", "-C", str(repo_dir), "diff", "--name-only", f"{sha}^1", sha],
-                             capture_output=True, text=True, timeout=30)
+        out = subprocess.run(
+            ["git", "-C", str(repo_dir), "diff", "--name-only", f"{sha}^1", sha],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
     except (OSError, subprocess.SubprocessError):
         return None
     return out.stdout.split("\n")[:-1] if out.returncode == 0 else None
@@ -237,20 +277,26 @@ def git_refresh(repo_dir: Path = ROOT) -> None:
     last deploy can be read. Touches no file in the working tree; a failure is ignored,
     and the changes it would have covered are then listed as unsorted."""
     try:
-        subprocess.run(["git", "-C", str(repo_dir), "fetch", "--quiet", "origin", "main"],
-                       capture_output=True, timeout=60)
+        subprocess.run(
+            ["git", "-C", str(repo_dir), "fetch", "--quiet", "origin", "main"],
+            capture_output=True,
+            timeout=60,
+        )
     except (OSError, subprocess.SubprocessError):
         pass
 
 
-def fetch(start: str, end: str, get=get_json, files_of=git_files,
-          refresh=git_refresh) -> tuple[list[dict], list[dict]]:
+def fetch(
+    start: str, end: str, get=get_json, files_of=git_files, refresh=git_refresh
+) -> tuple[list[dict], list[dict]]:
     """(merged last week with their files, open and waiting for Chandler). Closed pull
     requests are read newest-updated first and reading stops at the first one last touched
     before `start`: a pull request is always touched when it merges."""
     closed: list[dict] = []
     for page in range(1, MAX_PAGES + 1):
-        batch = get(f"{API}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page={page}")
+        batch = get(
+            f"{API}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page={page}"
+        )
         closed += batch
         if len(batch) < 100 or batch[-1]["updated_at"][:10] < start:
             break
@@ -263,16 +309,19 @@ def fetch(start: str, end: str, get=get_json, files_of=git_files,
     return merged, [p for p in opened if NEEDS in labels(p)]
 
 
-def week_text(start: str, end: str, get=get_json, files_of=git_files, refresh=git_refresh,
-              lead=None) -> str:
+def week_text(
+    start: str, end: str, get=get_json, files_of=git_files, refresh=git_refresh, lead=None
+) -> str:
     """The four sections, or one plain paragraph saying GitHub could not be read; then the
     lead agent's section when `lead` is given (it is never lost to a GitHub failure)."""
     try:
         merged, waiting = fetch(start, end, get, files_of, refresh)
     except Exception as e:  # noqa: BLE001 - any failure here must not stop the Monday post
-        return ("# Needs you\n\nGitHub could not be read this morning "
-                f"({type(e).__name__}: {str(e)[:120]}), so this week's summary has no list of what "
-                f"merged and no list of what is waiting for you. The pull requests labelled "
-                f"`{NEEDS}` are the list: https://github.com/{REPO}/pulls?q=is%3Aopen+label%3A{NEEDS}\n"
-                + ("\n" + lead(start, end, []) if lead else ""))
+        return (
+            "# Needs you\n\nGitHub could not be read this morning "
+            f"({type(e).__name__}: {str(e)[:120]}), so this week's summary has no list of what "
+            f"merged and no list of what is waiting for you. The pull requests labelled "
+            f"`{NEEDS}` are the list: https://github.com/{REPO}/pulls?q=is%3Aopen+label%3A{NEEDS}\n"
+            + ("\n" + lead(start, end, []) if lead else "")
+        )
     return sections(merged, waiting, start, end, lead)

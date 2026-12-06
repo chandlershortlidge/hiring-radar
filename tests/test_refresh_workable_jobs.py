@@ -6,7 +6,8 @@ import pytest
 from app import db
 
 _spec = importlib.util.spec_from_file_location(
-    "refresh_workable_jobs", Path(__file__).parent.parent / "scripts" / "refresh_workable_jobs.py")
+    "refresh_workable_jobs", Path(__file__).parent.parent / "scripts" / "refresh_workable_jobs.py"
+)
 refresh_workable_jobs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(refresh_workable_jobs)
 
@@ -28,10 +29,14 @@ def _add_job(conn, *, url=WORKABLE_URL, source="url", text=STUB, version=None, b
         "INSERT INTO job (company, title, title_key, city, location_raw, description_text,"
         " first_seen, last_seen, extracted_version, blank_extractions)"
         " VALUES ('Control Risks', 'AI Engineer', 'ai engineer', 'Berlin', 'Berlin, Germany', ?,"
-        " 't1', 't2', ?, ?)", (text, version, blank)).lastrowid
-    conn.execute("INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
-                 " VALUES (?, ?, ?, ?, 't1', 't2')",
-                 (job, source, None if source == "url" else f"id-{job}", url))
+        " 't1', 't2', ?, ?)",
+        (text, version, blank),
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+        " VALUES (?, ?, ?, ?, 't1', 't2')",
+        (job, source, None if source == "url" else f"id-{job}", url),
+    )
     conn.commit()
     return job
 
@@ -55,7 +60,7 @@ def test_the_stub_is_replaced_by_the_full_posting_and_the_job_is_read_again(conn
     assert len(row["description_text"]) > 5000
     assert row["description_text"].startswith("As AI Engineer you will own the AI and data layer")
     assert "\nRequirements\n" in row["description_text"]
-    assert row["extracted_version"] is None          # pending: the next poll or extract reads it
+    assert row["extracted_version"] is None  # pending: the next poll or extract reads it
 
 
 def test_the_blank_read_of_the_stub_does_not_count_against_the_full_text(conn):
@@ -70,7 +75,11 @@ def test_what_a_person_set_when_adding_the_job_is_left_alone(conn):
     refresh_workable_jobs.refresh(conn, fetch=api)
     row = _job(conn, job)
     assert (row["company"], row["title"], row["city"], row["location_raw"]) == (
-        "Control Risks", "AI Engineer", "Berlin", "Berlin, Germany")
+        "Control Risks",
+        "AI Engineer",
+        "Berlin",
+        "Berlin, Germany",
+    )
     assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 1
 
 
@@ -85,7 +94,7 @@ def test_dry_run_changes_nothing_but_reports_the_same(conn):
 def test_second_run_finds_nothing_to_do(conn):
     job = _add_job(conn)
     refresh_workable_jobs.refresh(conn, fetch=api)
-    conn.execute("UPDATE job SET extracted_version='x2-abc' WHERE id=?", (job,))   # read since
+    conn.execute("UPDATE job SET extracted_version='x2-abc' WHERE id=?", (job,))  # read since
     conn.commit()
     result = refresh_workable_jobs.refresh(conn, fetch=api)
     assert result["refreshed"] == [] and [r["id"] for r in result["unchanged"]] == [job]
@@ -117,8 +126,11 @@ def test_only_jobs_added_from_a_workable_link_are_touched(conn):
 def test_a_posting_workable_no_longer_serves_is_reported_and_left_alone(conn):
     def gone(url):
         raise OSError("HTTP Error 404: Not Found")
+
     job = _add_job(conn)
     result = refresh_workable_jobs.refresh(conn, fetch=gone)
     assert result["refreshed"] == []
-    assert [(r["id"], r["error"]) for r in result["failed"]] == [(job, "OSError: HTTP Error 404: Not Found")]
+    assert [(r["id"], r["error"]) for r in result["failed"]] == [
+        (job, "OSError: HTTP Error 404: Not Found")
+    ]
     assert _job(conn, job)["description_text"] == STUB and _job(conn, job)["blank_extractions"] == 1

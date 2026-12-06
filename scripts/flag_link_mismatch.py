@@ -49,17 +49,31 @@ def judge(conn: sqlite3.Connection, now: str, job_ids: list[int] | None = None) 
         f" {open_sql} AS open"
         f" FROM job_source s JOIN job j ON j.id = s.job_id"
         f" WHERE s.link_mismatch IS NULL{only} ORDER BY s.job_id, s.id",
-        open_params + list(job_ids or [])).fetchall()
-    return [{"source_row": r["id"], "job_id": r["job_id"], "company": r["company"], "title": r["title"],
-             "source": r["source"], "url": r["url"], "arrived": FIRST if r["first"] else MERGED,
-             "open": bool(r["open"]), "mismatch": link_mismatch(r["url"], r["title"])} for r in rows]
+        open_params + list(job_ids or []),
+    ).fetchall()
+    return [
+        {
+            "source_row": r["id"],
+            "job_id": r["job_id"],
+            "company": r["company"],
+            "title": r["title"],
+            "source": r["source"],
+            "url": r["url"],
+            "arrived": FIRST if r["first"] else MERGED,
+            "open": bool(r["open"]),
+            "mismatch": link_mismatch(r["url"], r["title"]),
+        }
+        for r in rows
+    ]
 
 
 def mark(conn: sqlite3.Connection, judged: list[dict], commit: bool = False) -> None:
     """Write each verdict, in one transaction; with commit=False, roll back."""
     try:
-        conn.executemany("UPDATE job_source SET link_mismatch = ? WHERE id = ? AND link_mismatch IS NULL",
-                         [(int(j["mismatch"]), j["source_row"]) for j in judged])
+        conn.executemany(
+            "UPDATE job_source SET link_mismatch = ? WHERE id = ? AND link_mismatch IS NULL",
+            [(int(j["mismatch"]), j["source_row"]) for j in judged],
+        )
     except Exception:
         conn.rollback()
         raise
@@ -76,14 +90,20 @@ def main() -> None:
     judged = judge(conn, now_iso(), args.job)
     bad = [j for j in judged if j["mismatch"] and j["open"]]
     for j in bad:
-        print(f"job {j['job_id']} · {j['company']} — {j['title']} · {j['source']} ({j['arrived']}) · {j['url']}")
+        print(
+            f"job {j['job_id']} · {j['company']} — {j['title']} · {j['source']} ({j['arrived']}) · {j['url']}"
+        )
     jobs = len({j["job_id"] for j in bad})
     closed = len({j["job_id"] for j in judged if j["mismatch"] and not j["open"]})
-    print(f"{jobs} open job(s) with a link that names a different job ({len(bad)} link(s));"
-          f" {closed} closed job(s) too; {len(judged)} link(s) judged.")
+    print(
+        f"{jobs} open job(s) with a link that names a different job ({len(bad)} link(s));"
+        f" {closed} closed job(s) too; {len(judged)} link(s) judged."
+    )
     mark(conn, judged, commit=args.apply)
     if args.apply:
-        print(f"marked: {sum(j['mismatch'] for j in judged)} link(s) as mismatched, the rest as checked.")
+        print(
+            f"marked: {sum(j['mismatch'] for j in judged)} link(s) as mismatched, the rest as checked."
+        )
 
 
 if __name__ == "__main__":

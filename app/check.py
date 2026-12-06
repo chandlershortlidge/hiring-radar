@@ -64,30 +64,44 @@ from app.geo import ACTIVE_CITIES, city_of, place_of
 from app.html_text import html_to_text
 from app.sources import Posting, fetch_text, registry
 
-CONTAINMENT_THRESHOLD = 0.7   # share of a stored JD's 3-word shingles that must appear on the page
-MANUAL_SOURCES = registry.MANUAL_SOURCES   # job_source values a person added; the rest are feeds
+CONTAINMENT_THRESHOLD = 0.7  # share of a stored JD's 3-word shingles that must appear on the page
+MANUAL_SOURCES = registry.MANUAL_SOURCES  # job_source values a person added; the rest are feeds
 # The legacy importer keeps the old project's dates as first_seen, all before the rebuild
 # began; a screenshot first seen before this is from the old (hackathon) collection method.
 REBUILD_START = "2026-10-16"
 
 _ATS_PATTERNS = (
     # https://boards.greenhouse.io/acme/jobs/4012345  (also job-boards.greenhouse.io, job-boards.eu.greenhouse.io)
-    ("greenhouse", re.compile(r"^(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io$", re.I),
-     re.compile(r"^/(?P<token>[^/]+)/jobs/(?P<id>\d+)")),
+    (
+        "greenhouse",
+        re.compile(r"^(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io$", re.I),
+        re.compile(r"^/(?P<token>[^/]+)/jobs/(?P<id>\d+)"),
+    ),
     # https://jobs.lever.co/acme/0a1b2c3d-...  (optional /apply)
-    ("lever", re.compile(r"^jobs\.lever\.co$", re.I),
-     re.compile(r"^/(?P<token>[^/]+)/(?P<id>[0-9a-f-]{36})")),
+    (
+        "lever",
+        re.compile(r"^jobs\.lever\.co$", re.I),
+        re.compile(r"^/(?P<token>[^/]+)/(?P<id>[0-9a-f-]{36})"),
+    ),
     # https://jobs.ashbyhq.com/acme/0a1b2c3d-...
-    ("ashby", re.compile(r"^jobs\.ashbyhq\.com$", re.I),
-     re.compile(r"^/(?P<token>[^/]+)/(?P<id>[0-9a-f-]{36})")),
+    (
+        "ashby",
+        re.compile(r"^jobs\.ashbyhq\.com$", re.I),
+        re.compile(r"^/(?P<token>[^/]+)/(?P<id>[0-9a-f-]{36})"),
+    ),
     # https://join.com/companies/acme/16814436-ai-engineer-m-f-x  (the id is the leading number)
-    ("join", re.compile(r"^(?:www\.)?join\.com$", re.I),
-     re.compile(r"^/companies/(?P<token>[^/]+)/(?P<id>\d+)")),
+    (
+        "join",
+        re.compile(r"^(?:www\.)?join\.com$", re.I),
+        re.compile(r"^/companies/(?P<token>[^/]+)/(?P<id>\d+)"),
+    ),
 )
 # A company embedding its Greenhouse board loads this script; its `for=` value is the board
 # token (Greenhouse's own embed-code snippet names it exactly this way), independent of which
 # greenhouse.io host happens to be serving it (boards. or job-boards., plain or .eu).
-_EMBED_TOKEN_RE = re.compile(r"greenhouse\.io/embed/job_board(?:/js)?\?(?:[^\"'\s>]*&)?for=(?P<token>[\w-]+)", re.I)
+_EMBED_TOKEN_RE = re.compile(
+    r"greenhouse\.io/embed/job_board(?:/js)?\?(?:[^\"'\s>]*&)?for=(?P<token>[\w-]+)", re.I
+)
 
 # One Personio tenant per subdomain, on either of the two hosts Personio serves them from
 # (`acto.jobs.personio.com`, `adsquare.jobs.personio.de`). Not an ATS pattern: a Personio
@@ -104,7 +118,9 @@ _WORKABLE_PATH_RE = re.compile(r"^/(?P<account>[^/]+)/j/(?P<code>[0-9A-Za-z]+)")
 # (optional /apply). Like Workable, read through the vendor's public job API rather than
 # the page, and stored as a page (source=url) — see `posting_from_workday` (HIR-329).
 _WORKDAY_HOST_RE = re.compile(r"^(?P<tenant>[a-z0-9_-]+)\.(?:wd\d+\.)?myworkdayjobs\.com$")
-_WORKDAY_PATH_RE = re.compile(r"^/(?:[a-z]{2}-[A-Z]{2}/)?(?P<site>[^/]+)/job/(?P<job>.+?)(?:/apply(?:/.*)?)?/?$")
+_WORKDAY_PATH_RE = re.compile(
+    r"^/(?:[a-z]{2}-[A-Z]{2}/)?(?P<site>[^/]+)/job/(?P<job>.+?)(?:/apply(?:/.*)?)?/?$"
+)
 
 # "429 Too Many Requests": how long to wait before each further try, in seconds. A site's
 # own Retry-After is used instead when it gives one, up to the cap — the checker is run by
@@ -115,24 +131,53 @@ MAX_RETRY_WAIT = 20
 # Platform names that can sit in a page's site name, title tail or hostname without naming
 # the employer: the job boards and ATS vendors this project meets. A page declaring one of
 # these declares where it is hosted, not who is hiring (HIR-198).
-_GENERIC_SITE_NAMES = frozenset({
-    "linkedin", "indeed", "stepstone", "glassdoor", "xing", "personio", "workday",
-    "myworkdayjobs", "greenhouse", "lever", "ashby", "ashbyhq", "join",
-    # Every source this project polls (app/sources/registry.py), by its site name and by
-    # the hostname label its posting links carry. A feed job stored blank whose page has
-    # gone must stay blank, not become a job at "Arbeitsagentur" (HIR-211).
-    # tests/test_check.py fails when a polled source has no address covered here.
-    "arbeitsagentur", "bundesagentur für arbeit", "arbeitnow",
-    "startup", "startup jobs", "startup.jobs",
-    "jsearch", "rapidapi", "openwebninja",
-    # JSearch is a search over other job sites and links to whichever one carried the
-    # posting. These are the ones its stored links have named so far that are job sites,
-    # not employers.
-    "learn4good", "trabajo", "jobleads", "jooble", "speedyapply", "freelance", "devjobs",
-    "absolventa", "efinancialcareers", "nortjobs",
-})
+_GENERIC_SITE_NAMES = frozenset(
+    {
+        "linkedin",
+        "indeed",
+        "stepstone",
+        "glassdoor",
+        "xing",
+        "personio",
+        "workday",
+        "myworkdayjobs",
+        "greenhouse",
+        "lever",
+        "ashby",
+        "ashbyhq",
+        "join",
+        # Every source this project polls (app/sources/registry.py), by its site name and by
+        # the hostname label its posting links carry. A feed job stored blank whose page has
+        # gone must stay blank, not become a job at "Arbeitsagentur" (HIR-211).
+        # tests/test_check.py fails when a polled source has no address covered here.
+        "arbeitsagentur",
+        "bundesagentur für arbeit",
+        "arbeitnow",
+        "startup",
+        "startup jobs",
+        "startup.jobs",
+        "jsearch",
+        "rapidapi",
+        "openwebninja",
+        # JSearch is a search over other job sites and links to whichever one carried the
+        # posting. These are the ones its stored links have named so far that are job sites,
+        # not employers.
+        "learn4good",
+        "trabajo",
+        "jobleads",
+        "jooble",
+        "speedyapply",
+        "freelance",
+        "devjobs",
+        "absolventa",
+        "efinancialcareers",
+        "nortjobs",
+    }
+)
 # Title tails that name a careers section rather than a company ("AI Engineer | Careers").
-_GENERIC_TITLE_TAILS = frozenset({"jobs", "job", "careers", "career", "karriere", "join us", "jobs & careers"})
+_GENERIC_TITLE_TAILS = frozenset(
+    {"jobs", "job", "careers", "career", "karriere", "join us", "jobs & careers"}
+)
 # A page title's last "|", "–"/"—", spaced "-", or " at " splits it into role and company.
 # The hyphen needs space on both sides so "Machine-Learning Engineer" never splits.
 _TITLE_TAIL_RE = re.compile(r"\s*\|\s*|\s+[–—-]\s+|\s+at\s+")
@@ -145,10 +190,13 @@ _JOB_DETAILS_SUFFIX_RE = re.compile(r"\s+(?:Stellendetails|Job Details)(?=\s*(?:
 # A posting with no structured data that still states its place on a line of its own:
 # "Location: Deutschland : Berlin : Berlin" (jobs.bayer.com), "Standort: Berlin".
 _LOCATION_LINE_RE = re.compile(
-    r"^[ \t]*(?:Location|Standort|Arbeitsort|Einsatzort)[ \t]*:[ \t]*(?P<v>\S[^\n]*)$", re.I | re.M)
+    r"^[ \t]*(?:Location|Standort|Arbeitsort|Einsatzort)[ \t]*:[ \t]*(?P<v>\S[^\n]*)$", re.I | re.M
+)
 # Zero-width and non-breaking characters a rich-text editor leaves around such a line.
-_INVISIBLE_RE = re.compile("[" + "".join(map(chr, (0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0xA0))) + "]")
-_MAX_LOCATION_LINE = 80   # characters; a longer "Location: …" line is a sentence, not a place
+_INVISIBLE_RE = re.compile(
+    "[" + "".join(map(chr, (0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0xA0))) + "]"
+)
+_MAX_LOCATION_LINE = 80  # characters; a longer "Location: …" line is a sentence, not a place
 
 
 def location_from_text(text: str) -> str | None:
@@ -165,14 +213,14 @@ def location_from_text(text: str) -> str | None:
 
 
 def split_title_tail(title: str) -> tuple[str, str | None]:
-    """"Senior AI Engineer | Acme" → ("Senior AI Engineer", "Acme"), on the LAST separator
+    """ "Senior AI Engineer | Acme" → ("Senior AI Engineer", "Acme"), on the LAST separator
     so "AI Engineer - NLP | Acme" keeps its subtitle. (title, None) when there is none."""
     last = None
     for m in _TITLE_TAIL_RE.finditer(title):
         last = m
     if last is None:
         return title.strip(), None
-    return title[:last.start()].strip(), title[last.end():].strip()
+    return title[: last.start()].strip(), title[last.end() :].strip()
 
 
 def _usable_company(name: str | None) -> bool:
@@ -182,8 +230,13 @@ def _usable_company(name: str | None) -> bool:
     if not name:
         return False
     low = name.strip().lower()
-    return (len(low) > 1 and "…" not in name and "..." not in name
-            and low not in _GENERIC_SITE_NAMES and low not in _GENERIC_TITLE_TAILS)
+    return (
+        len(low) > 1
+        and "…" not in name
+        and "..." not in name
+        and low not in _GENERIC_SITE_NAMES
+        and low not in _GENERIC_TITLE_TAILS
+    )
 
 
 def company_from_page(url: str, parser: "_PageParser") -> tuple[str | None, str | None]:
@@ -210,7 +263,7 @@ def company_from_page(url: str, parser: "_PageParser") -> tuple[str | None, str 
 @dataclass(frozen=True)
 class AtsRef:
     source: str
-    token: str | None      # board token; None when the URL names the job but not the board
+    token: str | None  # board token; None when the URL names the job but not the board
     job_id: str
 
 
@@ -258,7 +311,10 @@ class _PageParser(HTMLParser):
         a = dict(attrs)
         if tag == "title":
             self._in = "title"
-        elif tag == "meta" and (a.get("name") or a.get("property") or "").lower() in ("description", "og:description"):
+        elif tag == "meta" and (a.get("name") or a.get("property") or "").lower() in (
+            "description",
+            "og:description",
+        ):
             content = (a.get("content") or "").strip()
             if len(content) > len(self.meta_description):
                 self.meta_description = content
@@ -320,8 +376,10 @@ def _remote_of(jp: dict) -> str | None:
     if str(jp.get("jobLocationType") or "").upper() != "TELECOMMUTE":
         return None
     reqs = jp.get("applicantLocationRequirements")
-    names = [r.get("name") if isinstance(r, dict) else r
-             for r in (reqs if isinstance(reqs, list) else [reqs])]
+    names = [
+        r.get("name") if isinstance(r, dict) else r
+        for r in (reqs if isinstance(reqs, list) else [reqs])
+    ]
     names = [n.strip() for n in names if isinstance(n, str) and n.strip()]
     return f"Remote ({', '.join(names)})" if names else "Remote"
 
@@ -373,8 +431,9 @@ def _personio_fields(markup: str) -> tuple[str | None, str | None]:
 
 def _personio_offices(flat: str) -> list[str]:
     """The office names of Personio's payload, main office first, blanks and repeats dropped."""
-    main = (_personio_field(flat, r'"main_office"\s*:\s*"(?P<v>[^"]*)"')
-            or _personio_field(flat, r'"office_addresses"\s*:\s*\[\s*\{\s*"name"\s*:\s*"(?P<v>[^"]*)"'))
+    main = _personio_field(flat, r'"main_office"\s*:\s*"(?P<v>[^"]*)"') or _personio_field(
+        flat, r'"office_addresses"\s*:\s*\[\s*\{\s*"name"\s*:\s*"(?P<v>[^"]*)"'
+    )
     places = [main] + _personio_list(flat, "additional_offices")
     return list(dict.fromkeys(p for p in places if p))
 
@@ -408,12 +467,21 @@ def _personio_list(flat: str, key: str) -> list[str]:
         values = json.loads(m["v"])
     except ValueError:
         return []
-    return [v.strip() for v in values if isinstance(v, str) and v.strip()] if isinstance(values, list) else []
+    return (
+        [v.strip() for v in values if isinstance(v, str) and v.strip()]
+        if isinstance(values, list)
+        else []
+    )
 
 
-def posting_from_html(url: str, markup: str, company: str | None = None,
-                      title: str | None = None, location: str | None = None,
-                      notes: list[str] | None = None) -> tuple[Posting, str]:
+def posting_from_html(
+    url: str,
+    markup: str,
+    company: str | None = None,
+    title: str | None = None,
+    location: str | None = None,
+    notes: list[str] | None = None,
+) -> tuple[Posting, str]:
     """Build a Posting from a careers page. Returns (posting, how), how ∈ {'json-ld', 'page-text', 'meta-description'}.
 
     JSON-LD JobPosting wins when present: its description is the posting alone. Otherwise
@@ -444,13 +512,19 @@ def posting_from_html(url: str, markup: str, company: str | None = None,
         if nodes:
             jp = nodes[0]
             org = jp.get("hiringOrganization")
-            org_name = org.get("name") if isinstance(org, dict) else (org if isinstance(org, str) else None)
+            org_name = (
+                org.get("name")
+                if isinstance(org, dict)
+                else (org if isinstance(org, str) else None)
+            )
             text = html_to_text(jp.get("description") or "")
             ld_location = _location_of(jp)
             if personio and not location:
                 ld_location = _with_personio_offices(ld_location, markup)
             return Posting(
-                source="url", source_job_id="", url=url,
+                source="url",
+                source_job_id="",
+                url=url,
                 company=company or (org_name or "").strip() or None,
                 title=title or (jp.get("title") or "").strip() or p.title.strip(),
                 location_raw=location or ld_location,
@@ -477,8 +551,12 @@ def posting_from_html(url: str, markup: str, company: str | None = None,
             if notes is not None:
                 notes.append(f"company read from the page's {rule}: {page_company!r}")
     return Posting(
-        source="url", source_job_id="", url=url, company=company or page_company,
-        title=title or page_title, location_raw=location or page_location,
+        source="url",
+        source_job_id="",
+        url=url,
+        company=company or page_company,
+        title=title or page_title,
+        location_raw=location or page_location,
         description_text=text,
     ), how
 
@@ -490,20 +568,30 @@ def workable_api_url(url: str) -> str | None:
     if (u.hostname or "").lower() != _WORKABLE_HOST:
         return None
     m = _WORKABLE_PATH_RE.match(u.path)
-    return f"https://{_WORKABLE_HOST}/api/v2/accounts/{m['account']}/jobs/{m['code']}" if m else None
+    return (
+        f"https://{_WORKABLE_HOST}/api/v2/accounts/{m['account']}/jobs/{m['code']}" if m else None
+    )
 
 
 def _workable_place(loc) -> str | None:
     """{"city": "Berlin", "region": "Berlin", "country": "Germany"} → "Berlin, Germany"."""
     if not isinstance(loc, dict):
         return None
-    parts = [p.strip() for p in (loc.get("city"), loc.get("region"), loc.get("country"))
-             if isinstance(p, str) and p.strip()]
+    parts = [
+        p.strip()
+        for p in (loc.get("city"), loc.get("region"), loc.get("country"))
+        if isinstance(p, str) and p.strip()
+    ]
     return ", ".join(dict.fromkeys(parts)) or None
 
 
-def posting_from_workable(url: str, payload: dict, company: str | None = None,
-                          title: str | None = None, location: str | None = None) -> Posting:
+def posting_from_workable(
+    url: str,
+    payload: dict,
+    company: str | None = None,
+    title: str | None = None,
+    location: str | None = None,
+) -> Posting:
     """Build a Posting from Workable's public job API (HIR-268). Pure.
 
     Workable builds its job page in the browser, so the fetched page holds only a
@@ -516,9 +604,11 @@ def posting_from_workable(url: str, payload: dict, company: str | None = None,
     back to the page.
     """
     sections = [payload.get("description") or ""]
-    sections += [f"<h3>{heading}</h3>{payload[key]}"
-                 for heading, key in (("Requirements", "requirements"), ("Benefits", "benefits"))
-                 if payload.get(key)]
+    sections += [
+        f"<h3>{heading}</h3>{payload[key]}"
+        for heading, key in (("Requirements", "requirements"), ("Benefits", "benefits"))
+        if payload.get(key)
+    ]
     text = html_to_text("".join(sections))
     api_title = (payload.get("title") or "").strip()
     if not text or not (title or api_title):
@@ -526,7 +616,10 @@ def posting_from_workable(url: str, payload: dict, company: str | None = None,
     places = [_workable_place(loc) for loc in payload.get("locations") or [payload.get("location")]]
     places.append("Remote" if payload.get("remote") is True else None)
     return Posting(
-        source="url", source_job_id="", url=url, company=company,
+        source="url",
+        source_job_id="",
+        url=url,
+        company=company,
         title=title or api_title,
         location_raw=location or "; ".join(dict.fromkeys(p for p in places if p)) or None,
         description_text=text,
@@ -543,8 +636,13 @@ def workday_api_url(url: str) -> str | None:
     return f"https://{host}/wday/cxs/{h['tenant']}/{m['site']}/job/{m['job']}" if h and m else None
 
 
-def posting_from_workday(url: str, payload: dict, company: str | None = None,
-                         title: str | None = None, location: str | None = None) -> Posting:
+def posting_from_workday(
+    url: str,
+    payload: dict,
+    company: str | None = None,
+    title: str | None = None,
+    location: str | None = None,
+) -> Posting:
     """Build a Posting from Workday's public job API (HIR-329). Pure.
 
     The API holds the title, the posting text and every location the job is posted for:
@@ -568,7 +666,9 @@ def posting_from_workday(url: str, payload: dict, company: str | None = None,
     org_name = (org.get("name") or "").strip() if isinstance(org, dict) else ""
     tenant = _WORKDAY_HOST_RE.match((urllib.parse.urlsplit(url.strip()).hostname or "").lower())
     return Posting(
-        source="url", source_job_id="", url=url,
+        source="url",
+        source_job_id="",
+        url=url,
         company=company or org_name or (tenant["tenant"] if tenant else None),
         title=title or api_title,
         location_raw=location or "; ".join(dict.fromkeys(places)) or None,
@@ -606,15 +706,21 @@ class TextMatch:
     score: float
 
 
-def best_text_match(conn: sqlite3.Connection, company: str | None, page_text: str,
-                    threshold: float = CONTAINMENT_THRESHOLD) -> TextMatch | None:
+def best_text_match(
+    conn: sqlite3.Connection,
+    company: str | None,
+    page_text: str,
+    threshold: float = CONTAINMENT_THRESHOLD,
+) -> TextMatch | None:
     ck = dedup.company_key(company)
     if not ck:
         return None
     best = None
     # A copy retired into another job (HIR-591) has no page any more; never answer with it.
-    for r in conn.execute("SELECT id, company, title, description_text FROM job"
-                          " WHERE company IS NOT NULL AND duplicate_of IS NULL"):
+    for r in conn.execute(
+        "SELECT id, company, title, description_text FROM job"
+        " WHERE company IS NOT NULL AND duplicate_of IS NULL"
+    ):
         if dedup.company_key(r["company"]) != ck:
             continue
         s = containment(r["description_text"], page_text)
@@ -624,44 +730,63 @@ def best_text_match(conn: sqlite3.Connection, company: str | None, page_text: st
 
 
 def sources_of(conn: sqlite3.Connection, job_id: int) -> list[str]:
-    return [r["source"] for r in conn.execute(
-        "SELECT source FROM job_source WHERE job_id=? ORDER BY first_seen", (job_id,))]
+    return [
+        r["source"]
+        for r in conn.execute(
+            "SELECT source FROM job_source WHERE job_id=? ORDER BY first_seen", (job_id,)
+        )
+    ]
 
 
 def polled_boards(feeds: list[dict]) -> set[tuple[str, str]]:
     return {(f["type"], f["token"]) for f in feeds if f.get("token")}
 
 
-DROPPED_UNREADABLE = ("the posting was already dropped as unreadable (its text read blank twice), "
-                      "so the collector passes over the feed's copy")
+DROPPED_UNREADABLE = (
+    "the posting was already dropped as unreadable (its text read blank twice), "
+    "so the collector passes over the feed's copy"
+)
 
 
 def _why_stopped(stop: str, posting: Posting) -> str:
     """One clause for one of the collector's checks (a name from `ingest.stops`). Pure.
     Wording only: a miss is filed by the check's name (`Stop.name`), never by this text."""
     if stop == ingest.SKIPPED_TITLE:
-        return f"title {posting.title!r} fails the title filter (needs an AI/ML term and a role term)"
+        return (
+            f"title {posting.title!r} fails the title filter (needs an AI/ML term and a role term)"
+        )
     if stop == ingest.SKIPPED_CITY:
         city = city_of(posting.location_raw)
-        return (f"location {posting.location_raw!r} maps to {city}, which is tracked but not active "
-                f"(active: {', '.join(ACTIVE_CITIES)})" if city else
-                f"location {posting.location_raw!r} is neither a tracked city nor EU-remote "
-                f"(remote tied to a non-EU country, or no remote signal)")
+        return (
+            f"location {posting.location_raw!r} maps to {city}, which is tracked but not active "
+            f"(active: {', '.join(ACTIVE_CITIES)})"
+            if city
+            else f"location {posting.location_raw!r} is neither a tracked city nor EU-remote "
+            f"(remote tied to a non-EU country, or no remote signal)"
+        )
     if stop == ingest.SKIPPED_COMPANY:
-        return (f"company {posting.company!r} is blank or not a usable name "
-                f"(a posting is never stored without a company)")
+        return (
+            f"company {posting.company!r} is blank or not a usable name "
+            f"(a posting is never stored without a company)"
+        )
     if stop == ingest.SKIPPED_AGENCY:
-        return (f"company {posting.company!r} reads as a recruitment agency or job portal "
-                f"({ingest.agency_name_word(posting.company)!r}), which the country-wide sources screen out")
+        return (
+            f"company {posting.company!r} reads as a recruitment agency or job portal "
+            f"({ingest.agency_name_word(posting.company)!r}), which the country-wide sources screen out"
+        )
     if stop == ingest.SKIPPED_UNREADABLE:
         return DROPPED_UNREADABLE
     if stop == ingest.SKIPPED_BLOCKED:
-        return (f"it links to {ingest.blocked_site(posting.url, posting.description_text)}, "
-                f"a site known to publish fake postings")
+        return (
+            f"it links to {ingest.blocked_site(posting.url, posting.description_text)}, "
+            f"a site known to publish fake postings"
+        )
     if stop == ingest.SKIPPED_TRACK_PLACE:
         track = ingest.family_of(posting.title)
-        return (f"title {posting.title!r} is the {track} track, which is collected only in "
-                f"{', '.join(scope.track_places(track) or ())}")
+        return (
+            f"title {posting.title!r} is the {track} track, which is collected only in "
+            f"{', '.join(scope.track_places(track) or ())}"
+        )
     # A check added to the collector since: reported under its own name until it gets a
     # sentence here, never passed over in silence (HIR-427).
     return f"the collector's check {stop!r} stops it"
@@ -672,27 +797,35 @@ def _why_stopped(stop: str, posting: Posting) -> str:
 # sentence a person reads (`_sentence`) are both written from it, so neither is read back
 # out of the other.
 OFF_BOARD, EMBED, BOARD_NOT_COLLECTED, BOARD_DROPPED_IT, WOULD_BE_DROPPED, NOTHING_STOPS_IT = (
-    "off_board",             # not a page on a careers system we read: no feed can reach it
-    "embed",                 # a Greenhouse job embedded on a company page that names no board
-    "board_not_collected",   # the board is not one we collect
-    "board_dropped_it",      # the board is collected and no longer lists the job
-    "would_be_dropped",      # the board is collected and the collector would drop the job
-    "nothing_stops_it")      # the board is collected and nothing stops the job
-OUTCOMES = (OFF_BOARD, EMBED, BOARD_NOT_COLLECTED, BOARD_DROPPED_IT, WOULD_BE_DROPPED, NOTHING_STOPS_IT)
+    "off_board",  # not a page on a careers system we read: no feed can reach it
+    "embed",  # a Greenhouse job embedded on a company page that names no board
+    "board_not_collected",  # the board is not one we collect
+    "board_dropped_it",  # the board is collected and no longer lists the job
+    "would_be_dropped",  # the board is collected and the collector would drop the job
+    "nothing_stops_it",
+)  # the board is collected and nothing stops the job
+OUTCOMES = (
+    OFF_BOARD,
+    EMBED,
+    BOARD_NOT_COLLECTED,
+    BOARD_DROPPED_IT,
+    WOULD_BE_DROPPED,
+    NOTHING_STOPS_IT,
+)
 
 
 @dataclass(frozen=True)
 class Stop:
-    name: str      # the collector's name for the check (ingest.SKIPPED_*); "" when unknown
-    clause: str    # the same check in words, for a person
+    name: str  # the collector's name for the check (ingest.SKIPPED_*); "" when unknown
+    clause: str  # the same check in words, for a person
 
 
 @dataclass(frozen=True)
 class Diagnosis:
-    outcome: str                     # one of OUTCOMES
-    board: str = ""                  # "source:token", when the link names its board
-    stops: tuple[Stop, ...] = ()     # the collector's checks that would drop the posting
-    sentence: str = ""               # for a person; nothing reads it back
+    outcome: str  # one of OUTCOMES
+    board: str = ""  # "source:token", when the link names its board
+    stops: tuple[Stop, ...] = ()  # the collector's checks that would drop the posting
+    sentence: str = ""  # for a person; nothing reads it back
 
     @property
     def clauses(self) -> list[str]:
@@ -707,28 +840,46 @@ def _sentence(outcome: str, ref: AtsRef | None, posting: Posting, clauses: list[
         base = "not a hosted ATS page — no feed can reach it; --add stores it as source=url"
         return base + ("; it would also be dropped: " + why if clauses else "")
     if outcome == EMBED:
-        return (f"{ref.source} job {ref.job_id} via an embed URL — board token unknown "
-                f"(the page carries no Greenhouse embed script); re-run with the "
-                f"boards.greenhouse.io link to check the board")
+        return (
+            f"{ref.source} job {ref.job_id} via an embed URL — board token unknown "
+            f"(the page carries no Greenhouse embed script); re-run with the "
+            f"boards.greenhouse.io link to check the board"
+        )
     board = f"board {ref.source}:{ref.token}"
     if outcome == BOARD_NOT_COLLECTED:
-        hint = json.dumps({"type": ref.source, "enabled": True, "token": ref.token,
-                           "company": posting.company or ""})
+        hint = json.dumps(
+            {
+                "type": ref.source,
+                "enabled": True,
+                "token": ref.token,
+                "company": posting.company or "",
+            }
+        )
         # Say the drop here too (HIR-325): adding the board alone would not bring this
         # posting in, and a first check that only says "add the board" hides that.
-        dropped = (", and the posting would be dropped even with the board collected: " + why
-                   if clauses else "")
+        dropped = (
+            ", and the posting would be dropped even with the board collected: " + why
+            if clauses
+            else ""
+        )
         return f"{board} is not in config/feeds.json{dropped} — add {hint}"
     if outcome == BOARD_DROPPED_IT:
         return f"{board} is polled but no longer lists job {ref.job_id} (closed or re-posted under a new id)"
     if outcome == WOULD_BE_DROPPED:
         return f"{board} is polled; ingest would drop it: " + why
-    return (f"{board} is polled and the posting passes both filters — "
-            f"either posted since the last poll (run `poll`) or a feed bug; job id {ref.job_id}")
+    return (
+        f"{board} is polled and the posting passes both filters — "
+        f"either posted since the last poll (run `poll`) or a feed bug; job id {ref.job_id}"
+    )
 
 
-def diagnose_miss(posting: Posting, ref: AtsRef | None, feeds: list[dict], board_had_it: bool | None,
-                  dropped: bool = False) -> Diagnosis:
+def diagnose_miss(
+    posting: Posting,
+    ref: AtsRef | None,
+    feeds: list[dict],
+    board_had_it: bool | None,
+    dropped: bool = False,
+) -> Diagnosis:
     """Why no feed stored this posting, as data plus the sentence written from it. Pure.
 
     Which checks would stop it is the collector's own answer (`ingest.stops`), never a copy
@@ -754,12 +905,18 @@ def diagnose_miss(posting: Posting, ref: AtsRef | None, feeds: list[dict], board
         outcome, stops = BOARD_DROPPED_IT, ()
     else:
         outcome = WOULD_BE_DROPPED if stops else NOTHING_STOPS_IT
-    return Diagnosis(outcome, board, stops,
-                     _sentence(outcome, ref, posting, [s.clause for s in stops]))
+    return Diagnosis(
+        outcome, board, stops, _sentence(outcome, ref, posting, [s.clause for s in stops])
+    )
 
 
-def diagnose(posting: Posting, ref: AtsRef | None, feeds: list[dict], board_had_it: bool | None,
-             dropped: bool = False) -> str:
+def diagnose(
+    posting: Posting,
+    ref: AtsRef | None,
+    feeds: list[dict],
+    board_had_it: bool | None,
+    dropped: bool = False,
+) -> str:
     """`diagnose_miss`'s sentence alone: why no feed stored this posting. Pure."""
     return diagnose_miss(posting, ref, feeds, board_had_it, dropped).sentence
 
@@ -776,16 +933,18 @@ def board_not_added(ref: AtsRef | None, feeds: list[dict]) -> tuple[str, str] | 
 @dataclass
 class CheckResult:
     url: str
-    verdict: str                      # 'found' | 'not_found'
-    how: str                          # 'ats id' | 'text 0.93' | ''
+    verdict: str  # 'found' | 'not_found'
+    how: str  # 'ats id' | 'text 0.93' | ''
     job_id: int | None = None
     job_title: str | None = None
     sources: list[str] = field(default_factory=list)
     diagnosis: str = ""
-    posting: Posting | None = None    # resolved posting, for --add
+    posting: Posting | None = None  # resolved posting, for --add
     notes: list[str] = field(default_factory=list)
-    missing_board: tuple[str, str] | None = None   # (source, token) when the miss is "board not in feeds.json"
-    miss: Diagnosis | None = None     # what a not-found check worked out; `diagnosis` is its sentence
+    missing_board: tuple[str, str] | None = (
+        None  # (source, token) when the miss is "board not in feeds.json"
+    )
+    miss: Diagnosis | None = None  # what a not-found check worked out; `diagnosis` is its sentence
 
     def line(self) -> str:
         if self.verdict == "found":
@@ -809,17 +968,26 @@ def default_fetch_board(source: str, token: str) -> list[Posting]:
     return registry.fetch({"type": source, "token": token})
 
 
-def check_url(conn: sqlite3.Connection, url: str, feeds: list[dict], company: str | None = None,
-              title: str | None = None, location: str | None = None,
-              fetch_page=fetch_patiently, fetch_board=default_fetch_board) -> CheckResult:
+def check_url(
+    conn: sqlite3.Connection,
+    url: str,
+    feeds: list[dict],
+    company: str | None = None,
+    title: str | None = None,
+    location: str | None = None,
+    fetch_page=fetch_patiently,
+    fetch_board=default_fetch_board,
+) -> CheckResult:
     """The whole check. Reads the DB, never writes it."""
     ref = parse_ats_url(url)
     result = CheckResult(url=url, verdict="not_found", how="")
 
     # 1. Exact: the feed's own id for this job.
     if ref is not None:
-        row = conn.execute("SELECT job_id FROM job_source WHERE source=? AND source_job_id=?",
-                           (ref.source, ref.job_id)).fetchone()
+        row = conn.execute(
+            "SELECT job_id FROM job_source WHERE source=? AND source_job_id=?",
+            (ref.source, ref.job_id),
+        ).fetchone()
         if row:
             return _found(conn, result, row["job_id"], "ats id")
 
@@ -833,7 +1001,9 @@ def check_url(conn: sqlite3.Connection, url: str, feeds: list[dict], company: st
             ref = AtsRef(ref.source, resolved, ref.job_id)
             result.notes.append(f"board token {resolved!r} read from the embed script")
         else:
-            result.notes.append("page carries no Greenhouse embed script — board token still unknown")
+            result.notes.append(
+                "page carries no Greenhouse embed script — board token still unknown"
+            )
 
     # 2. Resolve the posting text: from the board API when we know the board, else the page.
     posting: Posting | None = None
@@ -849,23 +1019,31 @@ def check_url(conn: sqlite3.Connection, url: str, feeds: list[dict], company: st
     workday_api = workday_api_url(url) if posting is None else None
     if workday_api:
         try:
-            posting = posting_from_workday(url, json.loads(fetch_page(workday_api)),
-                                           company, title, location)
+            posting = posting_from_workday(
+                url, json.loads(fetch_page(workday_api)), company, title, location
+            )
             result.notes.append("read posting from the Workday API")
         except Exception as e:  # API unreachable or empty → read the page instead
             result.notes.append(f"Workday API read failed: {type(e).__name__}: {str(e)[:120]}")
     if posting is not None and ref is None:
-        pass                                    # read from the Workday API, nothing to add
+        pass  # read from the Workday API, nothing to add
     elif posting is None:
-        posting, how = posting_from_html(url, markup if markup is not None else fetch_page(url),
-                                         company, title, location, notes=result.notes)
+        posting, how = posting_from_html(
+            url,
+            markup if markup is not None else fetch_page(url),
+            company,
+            title,
+            location,
+            notes=result.notes,
+        )
         # A Workable page is built in the browser, so the page gave the company (its title
         # tail) and little else; the title, location and text come from Workable's API.
         api_url = workable_api_url(url)
         if api_url:
             try:
-                posting = posting_from_workable(url, json.loads(fetch_page(api_url)),
-                                                posting.company, title, location)
+                posting = posting_from_workable(
+                    url, json.loads(fetch_page(api_url)), posting.company, title, location
+                )
                 how = "the Workable API"
             except Exception as e:  # API unreachable or empty → keep what the page gave
                 result.notes.append(f"Workable API read failed: {type(e).__name__}: {str(e)[:120]}")
@@ -875,9 +1053,16 @@ def check_url(conn: sqlite3.Connection, url: str, feeds: list[dict], company: st
         # ("almedia" ↔ "Almedia GmbH" under company_key), so use it unless told otherwise.
         fallback = company or posting.company or ref.token
         if fallback != posting.company or title or location:
-            posting = Posting(posting.source, posting.source_job_id, posting.url, fallback,
-                              title or posting.title, location or posting.location_raw,
-                              posting.description_text, posting.posted_at)
+            posting = Posting(
+                posting.source,
+                posting.source_job_id,
+                posting.url,
+                fallback,
+                title or posting.title,
+                location or posting.location_raw,
+                posting.description_text,
+                posting.posted_at,
+            )
             if not company and fallback == ref.token:
                 result.notes.append(f"company taken from board token: {ref.token!r}")
     result.posting = posting
@@ -895,7 +1080,9 @@ def check_url(conn: sqlite3.Connection, url: str, feeds: list[dict], company: st
     return result
 
 
-def check_posting(conn: sqlite3.Connection, url: str, posting: Posting, feeds: list[dict]) -> CheckResult:
+def check_posting(
+    conn: sqlite3.Connection, url: str, posting: Posting, feeds: list[dict]
+) -> CheckResult:
     """The check for a posting a person supplied the text of (pasted, or read off a
     screenshot) together with its link (HIR-324): the same lookup and the same diagnosis as
     `check_url`, with nothing fetched. The text is already here, and the link is often one
@@ -903,8 +1090,10 @@ def check_posting(conn: sqlite3.Connection, url: str, posting: Posting, feeds: l
     ref = parse_ats_url(url)
     result = CheckResult(url=url, verdict="not_found", how="", posting=posting)
     if ref is not None:
-        row = conn.execute("SELECT job_id FROM job_source WHERE source=? AND source_job_id=?",
-                           (ref.source, ref.job_id)).fetchone()
+        row = conn.execute(
+            "SELECT job_id FROM job_source WHERE source=? AND source_job_id=?",
+            (ref.source, ref.job_id),
+        ).fetchone()
         if row:
             return _found(conn, result, row["job_id"], "ats id")
     m = best_text_match(conn, posting.company, posting.description_text)
@@ -924,7 +1113,9 @@ def _dropped(conn: sqlite3.Connection, ref: AtsRef | None) -> bool:
 
 def _found(conn, result: CheckResult, job_id: int, how: str) -> CheckResult:
     result.verdict, result.how, result.job_id = "found", how, job_id
-    result.job_title = conn.execute("SELECT title FROM job WHERE id=?", (job_id,)).fetchone()["title"]
+    result.job_title = conn.execute("SELECT title FROM job WHERE id=?", (job_id,)).fetchone()[
+        "title"
+    ]
     result.sources = sources_of(conn, job_id)
     return result
 
@@ -938,11 +1129,32 @@ def feed_had_it(result: CheckResult) -> bool:
 #
 # Every check is filed under one reason from this fixed list, by rule, from what the check
 # already worked out — never written freely. Order is the order reports print them in.
-NOT_IN_SOURCES, TITLE_FILTER, LOCATION_FILTER, UNREADABLE_SYSTEM, LINKEDIN_ONLY, ALREADY_HAD, OTHER = (
-    "not_in_sources", "title_filter", "location_filter", "unreadable_system", "linkedin_only",
-    "already_had", "other")
-MISS_REASONS = (NOT_IN_SOURCES, TITLE_FILTER, LOCATION_FILTER, UNREADABLE_SYSTEM, LINKEDIN_ONLY,
-                ALREADY_HAD, OTHER)
+(
+    NOT_IN_SOURCES,
+    TITLE_FILTER,
+    LOCATION_FILTER,
+    UNREADABLE_SYSTEM,
+    LINKEDIN_ONLY,
+    ALREADY_HAD,
+    OTHER,
+) = (
+    "not_in_sources",
+    "title_filter",
+    "location_filter",
+    "unreadable_system",
+    "linkedin_only",
+    "already_had",
+    "other",
+)
+MISS_REASONS = (
+    NOT_IN_SOURCES,
+    TITLE_FILTER,
+    LOCATION_FILTER,
+    UNREADABLE_SYSTEM,
+    LINKEDIN_ONLY,
+    ALREADY_HAD,
+    OTHER,
+)
 REASON_TEXT = {
     NOT_IN_SOURCES: "company was not in our sources",
     TITLE_FILTER: "company was in our sources, but the title filter dropped the job",
@@ -972,7 +1184,8 @@ _UNREAD_SYSTEMS = (
 _JOB_BOARD_HOST_RE = re.compile(
     r"(?:^|\.)(?:get-in-it\.de|arbeitnow\.[a-z.]+|all-european-careers\.com|michaelpage\.[a-z.]+"
     r"|thryvetalent\.com|stepstone\.[a-z.]+|indeed\.[a-z.]+|glassdoor\.[a-z.]+|xing\.com"
-    r"|jobgether\.com|joinrs\.com)$")
+    r"|jobgether\.com|joinrs\.com)$"
+)
 # The systems an adapter reads, with the domain each lives on: the registry's boards, so a
 # new board system counts as "one we read" the moment it is added there (HIR-313).
 _SUPPORTED_HOSTS = tuple(registry.BOARD_DOMAINS.items())
@@ -1007,22 +1220,32 @@ def filed(url: str, d: Diagnosis) -> tuple[str, str]:
     and the field it read for a dropped job, the system or host for one we cannot read."""
     also = "; ".join(d.clauses)
     if d.outcome == BOARD_NOT_COLLECTED:
-        return NOT_IN_SOURCES, f"board {d.board}" + (f"; would also be dropped: {also}" if also else "")
+        return NOT_IN_SOURCES, f"board {d.board}" + (
+            f"; would also be dropped: {also}" if also else ""
+        )
     if d.outcome == BOARD_DROPPED_IT:
         return OTHER, f"closed or re-posted under a new id on board {d.board}"
     if d.outcome == WOULD_BE_DROPPED:
         title = [s.clause for s in d.stops if s.name == ingest.SKIPPED_TITLE]
         if title:
-            return TITLE_FILTER, "; ".join(title + [s.clause for s in d.stops if s.name != ingest.SKIPPED_TITLE])
+            return TITLE_FILTER, "; ".join(
+                title + [s.clause for s in d.stops if s.name != ingest.SKIPPED_TITLE]
+            )
         if any(s.name == ingest.SKIPPED_CITY for s in d.stops):
             return LOCATION_FILTER, also
         # Stopped by a check that is neither the title nor the location (no usable company,
         # an agency, dropped as unreadable). Before HIR-427 the link checker did not know
         # these checks and such a miss read "passes both filters", which is filed as OTHER;
         # it stays there, with what really stopped it.
-        return OTHER, f"board {d.board} is polled and the collector drops the job on purpose: {also}"
+        return (
+            OTHER,
+            f"board {d.board} is polled and the collector drops the job on purpose: {also}",
+        )
     if d.outcome == NOTHING_STOPS_IT:
-        return OTHER, f"board {d.board} is polled and the job passes both filters: posted since the last poll, or a feed bug"
+        return (
+            OTHER,
+            f"board {d.board} is polled and the job passes both filters: posted since the last poll, or a feed bug",
+        )
     if d.outcome == EMBED:
         return OTHER, "a Greenhouse link embedded on a company page that does not name the board"
     system = careers_system(url)
@@ -1065,13 +1288,17 @@ def _read_sentence(d: str) -> Diagnosis | None:
     if board and "no longer lists job" in d:
         return Diagnosis(BOARD_DROPPED_IT, board)
     if board and "ingest would drop it: " in d:
-        return Diagnosis(WOULD_BE_DROPPED, board, _old_stops(d.split("ingest would drop it: ", 1)[1]))
+        return Diagnosis(
+            WOULD_BE_DROPPED, board, _old_stops(d.split("ingest would drop it: ", 1)[1])
+        )
     if board and "passes both filters" in d:
         return Diagnosis(NOTHING_STOPS_IT, board)
     if "via an embed URL" in d:
         return Diagnosis(EMBED)
     if d.startswith("not a hosted ATS page"):
-        dropped = d.split("it would also be dropped: ", 1)[1] if "would also be dropped" in d else ""
+        dropped = (
+            d.split("it would also be dropped: ", 1)[1] if "would also be dropped" in d else ""
+        )
         return Diagnosis(OFF_BOARD, "", _old_stops(dropped) if dropped else ())
     return None
 
@@ -1087,7 +1314,10 @@ def miss_reason(url: str, verdict: str, had_it: bool, diagnosis: str | None) -> 
         # where the link points, as a first check of it would have been.
         ref = parse_ats_url(url)
         if ref is not None and ref.token:
-            return NOT_IN_SOURCES, f"board {ref.source}:{ref.token} (job was added by hand before this check)"
+            return (
+                NOT_IN_SOURCES,
+                f"board {ref.source}:{ref.token} (job was added by hand before this check)",
+            )
         return filed(url, Diagnosis(OFF_BOARD))
     read = _read_sentence(diagnosis or "")
     if read is None:
@@ -1124,7 +1354,9 @@ def miss_fields(conn: sqlite3.Connection, result: CheckResult, run_for: str | No
     if result.verdict != "found" and result.miss is not None:
         reason, detail = filed(result.url, result.miss)
     else:
-        reason, detail = miss_reason(result.url, result.verdict, feed_had_it(result), result.diagnosis)
+        reason, detail = miss_reason(
+            result.url, result.verdict, feed_had_it(result), result.diagnosis
+        )
     company = city = None
     if result.job_id is not None:
         row = conn.execute("SELECT company, city FROM job WHERE id=?", (result.job_id,)).fetchone()
@@ -1135,12 +1367,23 @@ def miss_fields(conn: sqlite3.Connection, result: CheckResult, run_for: str | No
         company = p.company
         city = place_of(p.location_raw, p.title, p.description_text)
     city = city or assumed_city(result, run_for)
-    return {"company": company, "city": city, "careers_system": careers_system(result.url),
-            "reason": reason, "reason_detail": detail or None}
+    return {
+        "company": company,
+        "city": city,
+        "careers_system": careers_system(result.url),
+        "reason": reason,
+        "reason_detail": detail or None,
+    }
 
 
-def log_check(conn: sqlite3.Connection, result: CheckResult, found_via: str | None, now: str,
-              run_for: str | None = None, source: str = "manual") -> None:
+def log_check(
+    conn: sqlite3.Connection,
+    result: CheckResult,
+    found_via: str | None,
+    now: str,
+    run_for: str | None = None,
+    source: str = "manual",
+) -> None:
     """`source` is who checked the link: 'manual' (Chandler) or 'inbox' (the agent that
     reads his job-alert emails), so the weekly hit rate can be split by it (HIR-505)."""
     m = miss_fields(conn, result, run_for)
@@ -1148,9 +1391,22 @@ def log_check(conn: sqlite3.Connection, result: CheckResult, found_via: str | No
         "INSERT INTO url_check (url, checked_at, found_via, verdict, job_id, feed_had_it, diagnosis,"
         " company, city, careers_system, reason, reason_detail, check_source)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (result.url, now, found_via, result.verdict, result.job_id, int(feed_had_it(result)),
-         result.diagnosis or None, m["company"], m["city"], m["careers_system"], m["reason"],
-         m["reason_detail"], source))
+        (
+            result.url,
+            now,
+            found_via,
+            result.verdict,
+            result.job_id,
+            int(feed_had_it(result)),
+            result.diagnosis or None,
+            m["company"],
+            m["city"],
+            m["careers_system"],
+            m["reason"],
+            m["reason_detail"],
+            source,
+        ),
+    )
     conn.commit()
 
 
@@ -1165,7 +1421,11 @@ def checked_coverage(conn: sqlite3.Connection) -> tuple[int, int]:
 
 
 FEED_HAD_IT, BOARD_ADDED, BOARD_NOT_ADDED, NO_FEED = (
-    "feed had it", "board added since", "board not added", "no feed can reach it")
+    "feed had it",
+    "board added since",
+    "board not added",
+    "no feed can reach it",
+)
 
 
 def reach_of(url: str, had_it: bool, feeds: list[dict]) -> str:
@@ -1196,13 +1456,18 @@ def job_coverage(conn: sqlite3.Connection) -> tuple[int, int, int]:
     """(jobs a feed has seen, jobs counted, legacy imports left out). A legacy import is a job
     with a screenshot first seen before REBUILD_START: collected by the old method, so it
     says nothing about what today's feeds miss."""
-    legacy = ("EXISTS (SELECT 1 FROM job_source s WHERE s.job_id = j.id"
-              " AND s.source = 'screenshot' AND s.first_seen < :start)")
+    legacy = (
+        "EXISTS (SELECT 1 FROM job_source s WHERE s.job_id = j.id"
+        " AND s.source = 'screenshot' AND s.first_seen < :start)"
+    )
     feed = f"EXISTS (SELECT 1 FROM job_source s WHERE s.job_id = j.id AND s.source NOT IN {MANUAL_SOURCES})"
-    row = conn.execute(f"""
+    row = conn.execute(
+        f"""
         SELECT coalesce(sum(CASE WHEN {legacy} THEN 0 ELSE 1 END), 0) counted,
                coalesce(sum(CASE WHEN {legacy} THEN 0 WHEN {feed} THEN 1 ELSE 0 END), 0) seen,
                coalesce(sum(CASE WHEN {legacy} THEN 1 ELSE 0 END), 0) legacy
         FROM job j
-    """, {"start": REBUILD_START}).fetchone()
+    """,
+        {"start": REBUILD_START},
+    ).fetchone()
     return row["seen"], row["counted"], row["legacy"]

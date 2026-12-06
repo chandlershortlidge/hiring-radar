@@ -5,9 +5,14 @@ from hypothesis import strategies as st
 
 from app import dedup, employer
 
-names = st.one_of(st.text(max_size=40),
-                  st.lists(st.sampled_from(("Acme", "Robotics", "GmbH", "AI", "020", "Labs", "&", "gitlab")),
-                           min_size=1, max_size=4).map(" ".join))
+names = st.one_of(
+    st.text(max_size=40),
+    st.lists(
+        st.sampled_from(("Acme", "Robotics", "GmbH", "AI", "020", "Labs", "&", "gitlab")),
+        min_size=1,
+        max_size=4,
+    ).map(" ".join),
+)
 texts = st.text(max_size=200)
 
 

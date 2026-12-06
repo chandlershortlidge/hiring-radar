@@ -21,6 +21,7 @@ both are built from `server.list_tools()` at request time, never typed out by ha
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
+
 # The protocol versions the server answers, from the modules that route requests on them
 # (as app/mcp_server.py does): the ones with a handshake, and the newest, without one.
 from mcp.server.lowlevel.server import MODERN_PROTOCOL_VERSIONS
@@ -64,12 +65,16 @@ def _summary(description: str | None) -> str:
 
 
 async def tools(server: MCPServer) -> list[dict[str, str]]:
-    return [{"name": t.name, "description": _summary(t.description)} for t in await server.list_tools()]
+    return [
+        {"name": t.name, "description": _summary(t.description)} for t in await server.list_tools()
+    ]
 
 
 async def resources(server: MCPServer) -> list[dict[str, str]]:
-    return [{"uri": str(r.uri), "name": r.name, "description": _summary(r.description)}
-            for r in await server.list_resources()]
+    return [
+        {"uri": str(r.uri), "name": r.name, "description": _summary(r.description)}
+        for r in await server.list_resources()
+    ]
 
 
 async def server_card(server: MCPServer) -> dict[str, Any]:
@@ -80,20 +85,41 @@ async def server_card(server: MCPServer) -> dict[str, Any]:
         "version": mcp_server.VERSION,
         "description": DESCRIPTION,
         "websiteUrl": SITE,
-        "remotes": [{"type": "streamable-http", "url": MCP_URL,
-                     "supportedProtocolVersions": [*HANDSHAKE_PROTOCOL_VERSIONS, *MODERN_PROTOCOL_VERSIONS]}],
+        "remotes": [
+            {
+                "type": "streamable-http",
+                "url": MCP_URL,
+                "supportedProtocolVersions": [
+                    *HANDSHAKE_PROTOCOL_VERSIONS,
+                    *MODERN_PROTOCOL_VERSIONS,
+                ],
+            }
+        ],
         # The draft leaves tools out of the card (a client lists them once connected); they
         # are here under our own namespace because the card is also what a person or an
         # agent reads before deciding to connect.
-        "_meta": {META_KEY: {"access": ACCESS, "tools": await tools(server),
-                             "resources": await resources(server), "llmsTxt": SITE + LLMS_PATH}},
+        "_meta": {
+            META_KEY: {
+                "access": ACCESS,
+                "tools": await tools(server),
+                "resources": await resources(server),
+                "llmsTxt": SITE + LLMS_PATH,
+            }
+        },
     }
 
 
 def catalog() -> dict[str, Any]:
-    return {"specVersion": "1.0",
-            "entries": [{"identifier": "urn:air:hiringradar.app:mcp:hiring-radar",
-                         "type": CARD_TYPE, "url": SITE + CARD_PATH}]}
+    return {
+        "specVersion": "1.0",
+        "entries": [
+            {
+                "identifier": "urn:air:hiringradar.app:mcp:hiring-radar",
+                "type": CARD_TYPE,
+                "url": SITE + CARD_PATH,
+            }
+        ],
+    }
 
 
 async def llms_txt(server: MCPServer) -> str:

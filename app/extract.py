@@ -219,11 +219,16 @@ TOOL = {
                 "items": {
                     "type": "object",
                     "properties": {
-                        "skill_id": {"type": "string", "description": "A taxonomy id, or new:<Label>."},
+                        "skill_id": {
+                            "type": "string",
+                            "description": "A taxonomy id, or new:<Label>.",
+                        },
                         "requirement": {"type": "string", "enum": ["required", "nice_to_have"]},
                         "raw_text": {"type": "string"},
-                        "alternative_group": {"anyOf": [{"type": "integer"}, {"type": "null"}],
-                                              "description": "Same number = any one of these meets the ask; null otherwise."},
+                        "alternative_group": {
+                            "anyOf": [{"type": "integer"}, {"type": "null"}],
+                            "description": "Same number = any one of these meets the ask; null otherwise.",
+                        },
                     },
                     "required": ["skill_id", "requirement", "raw_text", "alternative_group"],
                     "additionalProperties": False,
@@ -231,24 +236,52 @@ TOOL = {
             },
             # A nullable enum must be anyOf: the API rejects an enum whose values do not all
             # match a union `type` (400 "Enum value 'junior' does not match declared type").
-            "seniority": {"anyOf": [{"type": "string", "enum": list(SENIORITY_LEVELS)}, {"type": "null"}]},
-            "seniority_basis": {"anyOf": [{"type": "string", "enum": ["stated", "inferred"]}, {"type": "null"}]},
+            "seniority": {
+                "anyOf": [{"type": "string", "enum": list(SENIORITY_LEVELS)}, {"type": "null"}]
+            },
+            "seniority_basis": {
+                "anyOf": [{"type": "string", "enum": ["stated", "inferred"]}, {"type": "null"}]
+            },
             "seniority_signal": {"type": ["string", "null"]},
-            "german": {"anyOf": [{"type": "string", "enum": list(REQUIREMENT_LEVELS)}, {"type": "null"}]},
-            "german_basis": {"anyOf": [{"type": "string", "enum": ["stated", "inferred"]}, {"type": "null"}]},
+            "german": {
+                "anyOf": [{"type": "string", "enum": list(REQUIREMENT_LEVELS)}, {"type": "null"}]
+            },
+            "german_basis": {
+                "anyOf": [{"type": "string", "enum": ["stated", "inferred"]}, {"type": "null"}]
+            },
             "german_signal": {"type": ["string", "null"]},
-            "degree": {"anyOf": [{"type": "string", "enum": list(DEGREE_LEVELS)}, {"type": "null"}]},
-            "degree_requirement": {"anyOf": [{"type": "string", "enum": list(REQUIREMENT_LEVELS)}, {"type": "null"}]},
+            "degree": {
+                "anyOf": [{"type": "string", "enum": list(DEGREE_LEVELS)}, {"type": "null"}]
+            },
+            "degree_requirement": {
+                "anyOf": [{"type": "string", "enum": list(REQUIREMENT_LEVELS)}, {"type": "null"}]
+            },
             "degree_or_equivalent": {"type": "boolean"},
             "degree_signal": {"type": ["string", "null"]},
-            "production": {"anyOf": [{"type": "string", "enum": list(REQUIREMENT_LEVELS)}, {"type": "null"}]},
-            "production_basis": {"anyOf": [{"type": "string", "enum": ["stated"]}, {"type": "null"}]},
+            "production": {
+                "anyOf": [{"type": "string", "enum": list(REQUIREMENT_LEVELS)}, {"type": "null"}]
+            },
+            "production_basis": {
+                "anyOf": [{"type": "string", "enum": ["stated"]}, {"type": "null"}]
+            },
             "production_signal": {"type": ["string", "null"]},
         },
-        "required": ["skills", "seniority", "seniority_basis", "seniority_signal",
-                     "german", "german_basis", "german_signal",
-                     "degree", "degree_requirement", "degree_or_equivalent", "degree_signal",
-                     "production", "production_basis", "production_signal"],
+        "required": [
+            "skills",
+            "seniority",
+            "seniority_basis",
+            "seniority_signal",
+            "german",
+            "german_basis",
+            "german_signal",
+            "degree",
+            "degree_requirement",
+            "degree_or_equivalent",
+            "degree_signal",
+            "production",
+            "production_basis",
+            "production_signal",
+        ],
         "additionalProperties": False,
     },
 }
@@ -286,9 +319,9 @@ class Proposed:
 
 @dataclass(frozen=True)
 class Seniority:
-    level: str | None      # junior | mid | senior | None
-    basis: str | None      # stated | inferred | None
-    signal: str | None     # verbatim phrase, or None
+    level: str | None  # junior | mid | senior | None
+    basis: str | None  # stated | inferred | None
+    signal: str | None  # verbatim phrase, or None
 
 
 NO_SENIORITY = Seniority(None, None, None)
@@ -296,9 +329,9 @@ NO_SENIORITY = Seniority(None, None, None)
 
 @dataclass(frozen=True)
 class German:
-    requirement: str | None   # required | nice_to_have | None (not mentioned)
-    basis: str | None         # stated | inferred (posting written in German) | None
-    signal: str | None        # verbatim phrase when stated, else None
+    requirement: str | None  # required | nice_to_have | None (not mentioned)
+    basis: str | None  # stated | inferred (posting written in German) | None
+    signal: str | None  # verbatim phrase when stated, else None
 
 
 NO_GERMAN = German(None, None, None)
@@ -306,10 +339,10 @@ NO_GERMAN = German(None, None, None)
 
 @dataclass(frozen=True)
 class Degree:
-    level: str | None         # bachelor | master | phd | None (not mentioned)
-    requirement: str | None   # required | nice_to_have | None
-    or_equivalent: bool       # posting accepts equivalent experience instead
-    signal: str | None        # verbatim phrase; always present when level is set
+    level: str | None  # bachelor | master | phd | None (not mentioned)
+    requirement: str | None  # required | nice_to_have | None
+    or_equivalent: bool  # posting accepts equivalent experience instead
+    signal: str | None  # verbatim phrase; always present when level is set
 
 
 NO_DEGREE = Degree(None, None, False, None)
@@ -318,9 +351,10 @@ NO_DEGREE = Degree(None, None, False, None)
 @dataclass(frozen=True)
 class Production:
     """A demand to ship or operate software real users depend on (HIR-69)."""
-    requirement: str | None   # required | nice_to_have | None (not asked for)
-    basis: str | None         # 'stated' or None: there is no inferred case, unlike German
-    signal: str | None        # verbatim phrase; always present when requirement is set
+
+    requirement: str | None  # required | nice_to_have | None (not asked for)
+    basis: str | None  # 'stated' or None: there is no inferred case, unlike German
+    signal: str | None  # verbatim phrase; always present when requirement is set
 
 
 NO_PRODUCTION = Production(None, None, None)
@@ -349,6 +383,7 @@ class Extraction:
 
 # --- pure parts -------------------------------------------------------------------
 
+
 def taxonomy_block(tax: Taxonomy) -> str:
     lines = [f"TAXONOMY (version {tax.version}) — id: Display [aliases]"]
     for s in sorted(tax.skills.values(), key=lambda s: s.id):
@@ -363,7 +398,9 @@ def system_prompt(tax: Taxonomy) -> str:
 
 def extractor_version(tax: Taxonomy, model: str) -> str:
     """Changes whenever the prompt, tool schema, taxonomy, or model changes."""
-    h = hashlib.sha256((system_prompt(tax) + repr(TOOL) + model + INPUT_FORMAT).encode()).hexdigest()
+    h = hashlib.sha256(
+        (system_prompt(tax) + repr(TOOL) + model + INPUT_FORMAT).encode()
+    ).hexdigest()
     return f"x2-{h[:10]}"
 
 
@@ -383,7 +420,9 @@ def extraction_input(title: str | None, text: str) -> str:
     return f"{t}\n\n{text}"
 
 
-def parse_skills(items: list, tax: Taxonomy, jd_text: str) -> tuple[list[Mention], list[Proposed], list[dict]]:
+def parse_skills(
+    items: list, tax: Taxonomy, jd_text: str
+) -> tuple[list[Mention], list[Proposed], list[dict]]:
     jd = _norm(jd_text)
     by_id: dict[str, Mention] = {}
     proposed: dict[str, Proposed] = {}
@@ -404,7 +443,7 @@ def parse_skills(items: list, tax: Taxonomy, jd_text: str) -> tuple[list[Mention
             continue
 
         if sid.lower().startswith(NEW_PREFIX):
-            label = sid[len(NEW_PREFIX):].strip()
+            label = sid[len(NEW_PREFIX) :].strip()
             known = tax.resolve(label)
             if known is None:
                 key = label.lower()
@@ -420,7 +459,9 @@ def parse_skills(items: list, tax: Taxonomy, jd_text: str) -> tuple[list[Mention
             sid = known
 
         group = item.get("alternative_group")
-        group = group if isinstance(group, int) and not isinstance(group, bool) and group >= 1 else None
+        group = (
+            group if isinstance(group, int) and not isinstance(group, bool) and group >= 1 else None
+        )
         prev = by_id.get(sid)
         if prev is None or _stronger(req, group, prev):
             by_id[sid] = Mention(sid, req, raw, group)
@@ -448,7 +489,10 @@ def _settle_groups(mentions) -> list[Mention]:
         if m.alternative_group is not None:
             sizes[m.alternative_group] = sizes.get(m.alternative_group, 0) + 1
     renumber = {g: i for i, g in enumerate(sorted(g for g, n in sizes.items() if n > 1), start=1)}
-    return [Mention(m.skill_id, m.requirement, m.raw_text, renumber.get(m.alternative_group)) for m in mentions]
+    return [
+        Mention(m.skill_id, m.requirement, m.raw_text, renumber.get(m.alternative_group))
+        for m in mentions
+    ]
 
 
 def parse_seniority(data: dict, jd_text: str) -> Seniority:
@@ -521,17 +565,23 @@ def build_request(tax: Taxonomy, jd_text: str, model: str) -> dict:
     return {
         "model": model,
         "max_tokens": MAX_TOKENS,
-        "system": [{"type": "text", "text": system_prompt(tax), "cache_control": {"type": "ephemeral"}}],
+        "system": [
+            {"type": "text", "text": system_prompt(tax), "cache_control": {"type": "ephemeral"}}
+        ],
         "tools": [TOOL],
         "tool_choice": {"type": "auto"},
-        "messages": [{"role": "user", "content": f"<job_description>\n{jd_text}\n</job_description>"}],
+        "messages": [
+            {"role": "user", "content": f"<job_description>\n{jd_text}\n</job_description>"}
+        ],
     }
 
 
 # --- I/O wrapper ------------------------------------------------------------------
 
+
 def make_client():
     import anthropic  # imported here so tests never need credentials
+
     return anthropic.Anthropic()
 
 
@@ -542,7 +592,11 @@ def extraction_from_message(response, tax: Taxonomy, jd_text: str, model: str) -
     shape, so a batched reading is validated exactly like a direct one."""
     if response.stop_reason in ("max_tokens", "refusal"):
         raise ExtractionError(f"call did not complete: stop_reason={response.stop_reason!r}")
-    blocks = [b for b in response.content if getattr(b, "type", None) == "tool_use" and b.name == TOOL["name"]]
+    blocks = [
+        b
+        for b in response.content
+        if getattr(b, "type", None) == "tool_use" and b.name == TOOL["name"]
+    ]
     if len(blocks) != 1:
         raise ExtractionError(f"expected one {TOOL['name']} call, got {len(blocks)}")
     items = blocks[0].input.get("skills")
@@ -555,10 +609,12 @@ def extraction_from_message(response, tax: Taxonomy, jd_text: str, model: str) -
     degree = parse_degree(blocks[0].input, jd_text)
     production = parse_production(blocks[0].input, jd_text)
     if not (mentions or proposed or rejected) and (
-            (seniority, german, degree, production)
-            == (NO_SENIORITY, NO_GERMAN, NO_DEGREE, NO_PRODUCTION)):
+        (seniority, german, degree, production)
+        == (NO_SENIORITY, NO_GERMAN, NO_DEGREE, NO_PRODUCTION)
+    ):
         raise EmptyExtractionError(
-            "tool call carried nothing: no skills and no seniority/german/degree/production")
+            "tool call carried nothing: no skills and no seniority/german/degree/production"
+        )
 
     usage = getattr(response, "usage", None)
     return Extraction(
@@ -571,8 +627,17 @@ def extraction_from_message(response, tax: Taxonomy, jd_text: str, model: str) -
         rejected=rejected,
         extractor_version=extractor_version(tax, model),
         taxonomy_version=tax.version,
-        usage={k: getattr(usage, k, None) for k in
-               ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")} if usage else {},
+        usage={
+            k: getattr(usage, k, None)
+            for k in (
+                "input_tokens",
+                "output_tokens",
+                "cache_read_input_tokens",
+                "cache_creation_input_tokens",
+            )
+        }
+        if usage
+        else {},
         raw_output=dict(blocks[0].input),
         model=model,
     )

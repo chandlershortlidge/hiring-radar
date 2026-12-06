@@ -33,13 +33,16 @@ import sys
 import tempfile
 
 BRANCH = "pr-evidence"
-BOT = ["-c", "user.name=github-actions[bot]",
-       "-c", "user.email=41898283+github-actions[bot]@users.noreply.github.com"]
+BOT = [
+    "-c",
+    "user.name=github-actions[bot]",
+    "-c",
+    "user.email=41898283+github-actions[bot]@users.noreply.github.com",
+]
 
 
 def git(*args, cwd=None, check=True):
-    return subprocess.run(["git", *args], cwd=cwd, check=check, text=True,
-                          capture_output=True)
+    return subprocess.run(["git", *args], cwd=cwd, check=check, text=True, capture_output=True)
 
 
 def prune(remote, branch=BRANCH, message=None, before_push=None):
@@ -60,8 +63,15 @@ def prune(remote, branch=BRANCH, message=None, before_push=None):
         new = git(*BOT, "commit-tree", "HEAD^{tree}", "-m", msg, cwd=tmp).stdout.strip()
         if before_push:
             before_push()
-        push = git("push", "-q", f"--force-with-lease={branch}:{old}", "origin",
-                   f"{new}:refs/heads/{branch}", cwd=tmp, check=False)
+        push = git(
+            "push",
+            "-q",
+            f"--force-with-lease={branch}:{old}",
+            "origin",
+            f"{new}:refs/heads/{branch}",
+            cwd=tmp,
+            check=False,
+        )
         if push.returncode != 0:
             return "moved"
         return "pruned"
@@ -73,13 +83,15 @@ def main(argv=None):
     ap.add_argument("--branch", default=BRANCH)
     args = ap.parse_args(argv)
     result = prune(args.remote, args.branch)
-    print({
-        "missing": f"No {args.branch} branch yet; nothing to prune.",
-        "already-one-commit": f"{args.branch} is already a single commit; nothing to prune.",
-        "pruned": f"{args.branch} history collapsed into one commit; every current file kept.",
-        "moved": f"::warning::{args.branch} changed while pruning (a screenshot run saved "
-                 "pictures); left as it is. Next month's run will prune it.",
-    }[result])
+    print(
+        {
+            "missing": f"No {args.branch} branch yet; nothing to prune.",
+            "already-one-commit": f"{args.branch} is already a single commit; nothing to prune.",
+            "pruned": f"{args.branch} history collapsed into one commit; every current file kept.",
+            "moved": f"::warning::{args.branch} changed while pruning (a screenshot run saved "
+            "pictures); left as it is. Next month's run will prune it.",
+        }[result]
+    )
     return 0
 
 

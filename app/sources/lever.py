@@ -43,21 +43,24 @@ def parse(payload: list, company: str | None = None) -> list[Posting]:
         if not text or not j.get("text"):
             continue
         created = j.get("createdAt")
-        out.append(Posting(
-            source=SOURCE,
-            source_job_id=str(j["id"]),
-            url=j.get("hostedUrl", ""),
-            company=company,
-            title=j["text"].strip(),
-            location_raw=_location(j),
-            description_text=text,
-            posted_at=_ms_to_iso(created) if created else None,
-        ))
+        out.append(
+            Posting(
+                source=SOURCE,
+                source_job_id=str(j["id"]),
+                url=j.get("hostedUrl", ""),
+                company=company,
+                title=j["text"].strip(),
+                location_raw=_location(j),
+                description_text=text,
+                posted_at=_ms_to_iso(created) if created else None,
+            )
+        )
     return out
 
 
 def _ms_to_iso(ms: int) -> str:
     from datetime import datetime, timezone
+
     return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 

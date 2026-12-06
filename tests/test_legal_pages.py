@@ -39,7 +39,9 @@ def client(tmp_path, monkeypatch):
     return TestClient(create_app(tmp_path / "t.db", TAX))
 
 
-@pytest.mark.parametrize("path, heading", [("/datenschutz", "Datenschutz"), ("/impressum", "Impressum")])
+@pytest.mark.parametrize(
+    "path, heading", [("/datenschutz", "Datenschutz"), ("/impressum", "Impressum")]
+)
 def test_each_page_is_served_as_html_by_the_server_not_the_app(client, path, heading):
     r = client.get(path)
     assert r.status_code == 200
@@ -75,9 +77,13 @@ def test_the_privacy_notice_says_no_analytics_and_drops_the_generator_claim_that
 # name the notice must give it. A new service in the code without a line here fails the
 # next test's search for it; a line here whose service left the code fails too.
 SERVICES = {
-    "Sentry": lambda: "@sentry/react" in (ROOT / "web" / "package.json").read_text()
-    and "sentry_sdk" in (ROOT / "app" / "error_reports.py").read_text(),
-    "Google Cloud EMEA Limited": lambda: "europe-west3" in (ROOT / "deploy" / "README.md").read_text(),
+    "Sentry": lambda: (
+        "@sentry/react" in (ROOT / "web" / "package.json").read_text()
+        and "sentry_sdk" in (ROOT / "app" / "error_reports.py").read_text()
+    ),
+    "Google Cloud EMEA Limited": lambda: (
+        "europe-west3" in (ROOT / "deploy" / "README.md").read_text()
+    ),
     "Cloudflare": lambda: "Cloudflare" in (ROOT / "deploy" / "README.md").read_text(),
 }
 # Specified for accounts (HIR-559) before the code exists; checked again when it ships (HIR-564).
@@ -100,7 +106,9 @@ def test_the_sign_in_services_are_named(name):
 def test_the_browser_loads_nothing_from_google_or_another_outside_host():
     shell = (ROOT / "web" / "index.html").read_text()
     assert not re.search(r'<(script|link)[^>]+(src|href)="https?://(?!hiringradar\.app)', shell)
-    sources = " ".join(p.read_text() for p in (ROOT / "web" / "src").glob("*.js*") if ".test." not in p.name)
+    sources = " ".join(
+        p.read_text() for p in (ROOT / "web" / "src").glob("*.js*") if ".test." not in p.name
+    )
     assert "fonts.googleapis.com" not in sources and "fonts.gstatic.com" not in sources
 
 
@@ -110,7 +118,9 @@ def test_the_promised_log_deletion_is_what_the_server_is_set_to():
     deploy = (ROOT / "deploy" / "remote-deploy.sh").read_text()
     assert "deploy/journald-retention.conf" in deploy and "journald.conf.d" in deploy
     de, en = sections(PRIVACY)
-    assert "nach 14 Tagen automatisch gelöscht" in de and "deleted automatically after 14 days" in en
+    assert (
+        "nach 14 Tagen automatisch gelöscht" in de and "deleted automatically after 14 days" in en
+    )
 
 
 def test_the_promised_backup_deletion_is_the_bucket_lifecycle():
@@ -118,7 +128,10 @@ def test_the_promised_backup_deletion_is_the_bucket_lifecycle():
     assert rule["action"]["type"] == "Delete"
     days = rule["condition"]["age"]
     de, en = sections(PRIVACY)
-    assert f"nach {days} Tagen automatisch gelöscht" in de and f"deleted automatically after {days} days" in en
+    assert (
+        f"nach {days} Tagen automatisch gelöscht" in de
+        and f"deleted automatically after {days} days" in en
+    )
 
 
 def test_the_sentry_promises_match_its_settings():
@@ -126,7 +139,11 @@ def test_the_sentry_promises_match_its_settings():
     settings must still say the same."""
     browser = (ROOT / "web" / "src" / "errorReports.js").read_text()
     server = (ROOT / "app" / "error_reports.py").read_text()
-    assert "sendDefaultPii: false" in browser and "cookies: false" in browser and "urlQueryParams: false" in browser
+    assert (
+        "sendDefaultPii: false" in browser
+        and "cookies: false" in browser
+        and "urlQueryParams: false" in browser
+    )
     assert "Replay" not in browser.replace("No tracing, no session replay", "")
     assert '"user_info": False' in server and '"cookies": {"mode": "off"}' in server
     de, en = sections(PRIVACY)
@@ -135,7 +152,9 @@ def test_the_sentry_promises_match_its_settings():
 
 def test_the_cv_promise_matches_the_code():
     """The notice says a CV never leaves the browser: the reader has no network call."""
-    reader = (ROOT / "web" / "src" / "cvText.js").read_text() + (ROOT / "web" / "src" / "cvSkills.js").read_text()
+    reader = (ROOT / "web" / "src" / "cvText.js").read_text() + (
+        ROOT / "web" / "src" / "cvSkills.js"
+    ).read_text()
     assert "fetch(" not in reader and "XMLHttpRequest" not in reader and "api." not in reader
     de, en = sections(PRIVACY)
     assert "weder hochgeladen noch gespeichert" in de and "not uploaded or stored" in en
