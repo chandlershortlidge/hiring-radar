@@ -4,7 +4,10 @@ The family rule learned two things (HIR-536): customer-facing AI roles (solution
 or architect, applied AI, field and deployed AI engineers, client-facing engineers) are
 Forward Deployed Engineer, and roles that are not AI/ML work (DevOps, mobile, frontend,
 data engineering, chip design, support, security, AI-trainer gigs) leave the AI families
-for the software engineer track, which is collected but not shown. New jobs get the rule
+for the software engineer track, which is collected but not shown. HIR-649 widened both:
+hardware, power, thermal, verification, CAD, mechanical, IT, SEO, legal, DevSecOps, cloud
+QA and growth-marketing titles leave the AI families, "Forward Deployed" alone is FDE, and
+"Reasearch" is research. New jobs get the rule
 when they are stored; this moves the jobs stored before it.
 
 Does: for every stored job whose stored family differs from `app.ingest.family_of` of its
