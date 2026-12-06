@@ -54,8 +54,14 @@ CARIAD_2811 = (
         ("Frankfurt am Main", CAPCO_1149, ["Berlin", "Frankfurt"]),
         ("Berlin", CARIAD_2811, ["Berlin", "Munich"]),
     ],
-    ids=["946-standort-oder", "3373-standorte-line", "3216-list-line", "875-team-in",
-         "1149-in-list", "2811-location-lines"],
+    ids=[
+        "946-standort-oder",
+        "3373-standorte-line",
+        "3216-list-line",
+        "875-team-in",
+        "1149-in-list",
+        "2811-location-lines",
+    ],
 )
 def test_every_listed_city_is_kept(location, text, expected):
     assert geo.places_of(location, "AI Engineer", text) == expected
@@ -87,7 +93,9 @@ def test_a_plain_mention_or_a_single_city_line_adds_no_city():
         "Munich"
     ]
     assert geo.places_of("Munich", "AI Engineer", "Berlin\n\nAbout us") == ["Munich"]
-    long_line = "We build agents for banks in Berlin, Hamburg and across Europe every day of the week"
+    long_line = (
+        "We build agents for banks in Berlin, Hamburg and across Europe every day of the week"
+    )
     assert geo.places_of("Munich", "AI Engineer", long_line) == ["Munich"]
 
 

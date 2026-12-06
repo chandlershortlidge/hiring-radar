@@ -14,8 +14,8 @@ off a job (`job_place_removed`) is never added back. One transaction.
 Does NOT: remove a place, change `job.city` (the job's first city stays its first), add
 Remote (EU), delete a job, touch its skills, or call a model.
 
-Undo, per job and place it lists: `DELETE FROM job_place WHERE job_id = <id> AND place =
-'<place>'`.
+Undo: restore from the backup the repair workflow takes before it applies, or take off the
+added place rows the run log lists, one job and city per line.
 
     uv run python scripts/add_listed_cities_hir652.py            # dry run
     uv run python scripts/add_listed_cities_hir652.py --apply
@@ -73,7 +73,11 @@ def fix(conn, commit: bool = False) -> list[str]:
             per_city[c] = per_city.get(c, 0) + 1
     lines.append(
         f"{len(found)} jobs gain a city"
-        + (": " + ", ".join(f"{c} +{per_city[c]}" for c in geo.CITIES if c in per_city) if found else "")
+        + (
+            ": " + ", ".join(f"{c} +{per_city[c]}" for c in geo.CITIES if c in per_city)
+            if found
+            else ""
+        )
     )
     return lines
 
