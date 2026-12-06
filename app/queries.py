@@ -597,7 +597,8 @@ def skill_salaries(
     when filters.skill_ids names skills, only those that list every one of them, as
     related_skills counts them. Of those, only jobs stating a yearly US-dollar salary
     count (SALARY_CURRENCY, SALARY_PERIOD): pay in another currency or per hour is never
-    put in the same median.
+    put in the same median. A job stating only a top figure ("up to X", no min, HIR-570)
+    has no middle and does not count.
 
     Returns {skill_id: {"median_salary_mid", "salary_n"}} for every id asked for:
     salary_n is how many jobs the median is built on; median_salary_mid is the median of
@@ -843,8 +844,8 @@ MIN_SALARY_JOBS = 5
 
 def _salary(row) -> dict | None:
     """{min, max, currency, period} from a row or dict holding the job_facts salary
-    columns, or None when the posting states no pay."""
-    if row["salary_min"] is None:
+    columns, or None when the posting states no pay. min is None for "up to X" (HIR-570)."""
+    if row["salary_max"] is None:
         return None
     return {
         "min": row["salary_min"],
