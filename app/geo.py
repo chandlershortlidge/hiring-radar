@@ -737,17 +737,29 @@ _HEADING_MAX = 60
 
 
 def _heading(line: str) -> bool:
-    """Is this line a section heading: short, not a bullet, no colon, no list separator, no
-    closing punctuation? ("BERLIN, HAMBURG, MUNICH" is a list of places, not a heading.)"""
+    """Is this line a section heading: short, not a bullet, no list separator, no closing
+    punctuation, and a colon only at its end ("Deine Aufgaben:")? A line naming two or more
+    of our cities is a list of places, never a heading ("BERLIN, HAMBURG, MUNICH", "Berlin
+    oder München", "Standort Berlin oder Frankfurt am Main")."""
     s = line.strip().strip("*_#").strip()
+    body = s[:-1].rstrip() if s.endswith(":") else s
     return bool(
-        s
-        and len(s) <= _HEADING_MAX
-        and len(s.split()) <= 6
-        and s[0].isalpha()
-        and not any(ch in s for ch in ":,;/|•")
-        and s[-1] not in ".!?"
+        body
+        and len(body) <= _HEADING_MAX
+        and len(body.split()) <= 6
+        and body[0].isalpha()
+        and not any(ch in body for ch in ":,;/|•")
+        and body[-1] not in ".!?"
+        and len(_cities_in(body)) < 2
     )
+
+
+# A singular "Standort:" / "Location:" label names this job's place, so it ends a company
+# section even with no heading before it. The plural ("Locations:", "Standorte:") does not:
+# inside a company section it is the company's list of offices (mistral.ai, job 1972).
+_SINGULAR_LABEL = re.compile(
+    r"^[\s*•·-]*(?:job\s+|work\s+)?(?:location|standort|einsatzort|arbeitsort)\s*:", re.I
+)
 
 
 _CLAUSE_END = re.compile(r"\.(?:\s|$)|[;!?]|\n")
@@ -787,7 +799,11 @@ def work_cities(text: str | None) -> list[str]:
     lines = text.splitlines()
     about = False
     for i, line in enumerate(lines):
-        if _heading(line):
+        label = _WORK_LABEL.match(line)
+        if _SINGULAR_LABEL.match(line):
+            about = False
+        elif not label and _heading(line):
+            # A label standing alone ("Standort:", places below it) is read, not a heading.
             about = bool(_ABOUT_HEADING.match(line.strip().strip("*_#").strip()))
             continue
         if about:
@@ -796,7 +812,7 @@ def work_cities(text: str | None) -> list[str]:
             clause = _clause(next(g for g in p.groups() if g is not None))
             if not _NOT_WORKPLACE.search(clause):
                 found += _cities_in(clause)
-        m = _WORK_LABEL.match(line)
+        m = label
         if m:
             parts = [m.group(1)] if m.group(1).strip() else []
             # The places under the label, one per line ("Berlin, DE, 10178"), until a blank

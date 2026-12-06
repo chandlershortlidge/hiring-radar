@@ -208,6 +208,41 @@ def test_a_locations_line_before_the_about_heading_still_counts():
     }
 
 
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        ("Standort Berlin oder Frankfurt am Main", ["Berlin", "Frankfurt"]),
+        ("Berlin oder München", ["Berlin", "Munich"]),
+        ("Berlin or Munich", ["Berlin", "Munich"]),
+    ],
+)
+def test_a_line_of_two_cities_on_its_own_is_a_list_not_a_heading(line, expected):
+    text = f"Senior AI Engineer\n\n{line}\n\nDeine Aufgaben\n\n• Python"
+    assert geo.work_cities(text) == expected
+    assert geo.places_of("Berlin", "AI Engineer", text) == expected
+
+
+def test_a_company_section_ends_at_the_next_heading_with_a_colon():
+    text = (
+        "Über uns\n\nWir sind ein KI-Unternehmen mit Büros in ganz Europa.\n\n"
+        "Deine Aufgaben:\n\n• Du baust Agenten.\n\nStandort: Berlin oder München\n"
+    )
+    assert geo.places_of("Berlin", "AI Engineer", text) == ["Berlin", "Munich"]
+
+
+def test_a_singular_place_label_ends_a_company_section():
+    text = (
+        "Über uns\n\nWir sind ein KI-Unternehmen.\n\nStandort: Berlin oder München\n\n"
+        "Wir freuen uns auf dich."
+    )
+    assert geo.work_cities(text) == ["Berlin", "Munich"]
+
+
+def test_a_label_standing_alone_reads_the_place_lines_below_it():
+    text = "Deine Aufgaben:\n\n• Python\n\nLocation:\nMünchen, DE, 80807\nBerlin, DE, 10178\n"
+    assert geo.work_cities(text) == ["Berlin", "Munich"]
+
+
 def test_about_you_is_not_a_company_section():
     assert geo.work_cities("About You\n\nLocations: Berlin, Munich\n") == ["Berlin", "Munich"]
 
