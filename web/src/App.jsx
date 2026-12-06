@@ -3,7 +3,7 @@ import { api, fetchSkills } from "./api.js";
 import { ALL_FAMILIES_LABEL, COMPARE_DEFAULT, DEGREE_FILTERS, EXTRA_FILTER_NAMES, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareRemove, familyLabel, listFilters as deriveListFilters, placeByName, placeBySlug, placeCities, pctInt, timeAgo } from "./format.js";
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
-import { useProfile } from "./profile.js";
+import { useProfile, withParents } from "./profile.js";
 import { CHART_LEAVES_OUT, FitLine, GapsPanel, SelectionBand, Tabs, marketHeading } from "./MarketTab.jsx";
 import { Person, Radar } from "./icons.jsx";
 import QueryBar from "./QueryBar.jsx";
@@ -63,7 +63,10 @@ export default function App() {
   const [sortPick, setSortPick] = useState(null); // the job list's sort, once the visitor picked one
   const [drawer, setDrawer] = useState(null); // 'profile'
   const [refresh, setRefresh] = useState(0);
-  const [profile, saveProfile] = useProfile();
+  const [savedProfile, saveProfile] = useProfile();
+  // What every match reads: the saved profile plus the skill list's hierarchy, so AWS meets
+  // a job asking for Cloud (HIR-660). Only the saved one is ever written back.
+  const profile = useMemo(() => withParents(savedProfile, tax.skills), [savedProfile, tax.skills]);
   const [recent, setRecent] = useState(readRecent);
 
   // Two pieces of address-bar state (HIR-188). `route` is what the URL says right now;
@@ -99,7 +102,7 @@ export default function App() {
   const closeJob = () => { const r = { ...market, jobId: null }; window.history.pushState(null, "", pathFor(r)); setRoute(r); setMarket(r); };
   // One click on a skill chip in the opened job adds that skill to the profile (spec §5,
   // the chip's "+"); the drawer is where it is taken out again.
-  const addToProfile = (id) => { if (profile && !profile.skills.includes(id)) saveProfile({ ...profile, skills: [...profile.skills, id] }); };
+  const addToProfile = (id) => { if (savedProfile && !savedProfile.skills.includes(id)) saveProfile({ ...savedProfile, skills: [...savedProfile.skills, id] }); };
 
   // The address bar owns city, family and compare mode; the rest of the filters are the
   // controls' own state. Keeping it one-way — route in, filters out — means the back
@@ -428,7 +431,7 @@ export default function App() {
             and /api/skills/tree all still work, and HIR-81 / HIR-89 bring it back per career track. */}
       </main>}</>}
 
-      {drawer === "profile" && <Panel label="The profile drawer"><ProfileDrawer onClose={() => setDrawer(null)} profile={profile} save={saveProfile} taxonomyList={tax.skills} /></Panel>}
+      {drawer === "profile" && <Panel label="The profile drawer"><ProfileDrawer onClose={() => setDrawer(null)} profile={savedProfile} save={saveProfile} taxonomyList={tax.skills} /></Panel>}
     </>
   );
 }

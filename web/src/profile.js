@@ -114,13 +114,57 @@ export function skillSides(job) {
   return { required: job.required_skills || [], nice: job.nice_skills || [], groups: job.required_groups || [] };
 }
 
+// --- skills the profile has under another name (HIR-660) -------------------------------
+
+// The skill list files a specific skill under broader ones, its parents: AWS under Cloud,
+// PostgreSQL under SQL, Machine Learning under AI/ML. `skills` is the list as
+// /api/taxonomy returns it ([{ id, parents }]); the answer maps each id that has parents
+// to them, as the list gives them.
+export function skillParents(skills) {
+  const out = {};
+  for (const s of skills || []) if (s.parents?.length) out[s.id] = [...s.parents];
+  return out;
+}
+
+// The profile as the match reads it: the same profile, carrying the skill list's parents.
+// Only the match reads `parents`; the profile that is saved never has it.
+export function withParents(profile, skills) {
+  return profile ? { ...profile, parents: skillParents(skills) } : profile;
+}
+
+// The skills a profile counts as having: its own, and every skill above them, parents of
+// parents included (Vertex AI → GCP → Cloud). A profile with AWS meets a job asking for Cloud.
+export function haveSkills(profile) {
+  const have = new Set(profile?.skills || []);
+  const parents = profile?.parents;
+  if (!parents) return have;
+  const stack = [...have];
+  while (stack.length) {
+    for (const p of parents[stack.pop()] || []) if (!have.has(p)) { have.add(p); stack.push(p); }
+  }
+  return have;
+}
+
 // What the match counts as one requirement each: a skill asked for on its own (an id), or a
 // group of alternatives (an array of ids), met by any one member. A posting asking for
 // "Python, Rust, Go or Java" and Docker has two requirements, not five (DECISIONS 2026-11-11).
-export function requirementUnits(job) {
+//
+// `parents` (from `skillParents`) folds away a lone skill that is a parent of every member
+// of a group: "cloud platforms, e.g. Azure and AWS" is read as Cloud and the group "AWS or
+// Azure", but it is one ask, and meeting the group meets Cloud, so it counts once (HIR-660).
+// Only a direct parent: a posting asking for LLMs and for "LangChain or LlamaIndex" (two
+// steps below LLMs) asks two things. Without `parents` nothing is folded.
+export function requirementUnits(job, parents = null) {
   const { required, groups } = skillSides(job);
   const grouped = new Set(groups.flat());
-  return [...required.filter((id) => !grouped.has(id)), ...groups];
+  const implied = new Set();
+  if (parents) {
+    for (const g of groups) {
+      const [first, ...rest] = g.map((id) => parents[id] || []);
+      for (const p of first) if (rest.every((ps) => ps.includes(p))) implied.add(p);
+    }
+  }
+  return [...required.filter((id) => !grouped.has(id) && !implied.has(id)), ...groups];
 }
 
 const unitMet = (unit, have) => (Array.isArray(unit) ? unit.some((id) => have.has(id)) : have.has(unit));
@@ -131,7 +175,7 @@ const unitKey = (unit) => (Array.isArray(unit) ? unit[0] : unit);
 // The required skill ids that need no learning: the ones the profile has, plus every member
 // of a group the profile meets through another member. The detail view marks the rest missing.
 export function metSkills(profile, job) {
-  const have = new Set(profile?.skills || []);
+  const have = haveSkills(profile);
   const { required, groups } = skillSides(job);
   const met = new Set(required.filter((id) => have.has(id)));
   for (const g of groups) if (unitMet(g, have)) g.forEach((id) => met.add(id));
@@ -207,8 +251,8 @@ export function wilsonLower(covered, total, z = Z) {
 // it the ids keep the order they arrived in, so the result stays deterministic either way.
 export function fit(profile, job, demand = null) {
   if (!profile) return null;
-  const required = requirementUnits(job);
-  const have = new Set(profile.skills);
+  const required = requirementUnits(job, profile.parents);
+  const have = haveSkills(profile);
   const missing = required.filter((unit) => !unitMet(unit, have));
   if (demand) {
     missing.sort((a, b) => {
@@ -241,7 +285,7 @@ const NICE_WEIGHT = 0.25;
 // So the ratio decides, and this only separates jobs the ratio leaves equal.
 function sortKey(profile, job, f) {
   const { nice } = skillSides(job);
-  const have = new Set(profile.skills);
+  const have = haveSkills(profile);
   const coveredNice = nice.filter((id) => have.has(id)).length;
   const bonus = f.total ? (NICE_WEIGHT * coveredNice) / f.total : 0;
   return [f.gated_by ? 1 : 0, f.total ? 0 : 1, -(f.rank_score || 0), -bonus];
