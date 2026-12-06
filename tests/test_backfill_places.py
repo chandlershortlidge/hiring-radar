@@ -163,7 +163,8 @@ def test_a_dry_run_launch_reports_the_gain_and_writes_nothing(conn, monkeypatch,
 
 def test_a_federal_board_job_gains_the_cities_its_standorte_line_lists(conn):
     """HIR-518: stored as "Berlin" only, its text names six places; the tracked ones are
-    added, and only for a job from the federal job board."""
+    added. HIR-652 made the "Standorte:" line count for every source, not only the federal
+    job board, so the other board's copy gains them too."""
     text = (
         "Consultant\n\nStandorte: Berlin, Düsseldorf, Frankfurt, Hamburg, Köln, München\n\nPython"
     )
@@ -178,8 +179,9 @@ def test_a_federal_board_job_gains_the_cities_its_standorte_line_lists(conn):
     conn.commit()
     result = bp.backfill(conn)
     assert [(g.job_id, g.cities) for g in result.gains] == [
-        (federal, ["Hamburg", "Frankfurt", "Munich"])
+        (federal, ["Hamburg", "Frankfurt", "Munich"]),
+        (other, ["Hamburg", "Frankfurt", "Munich"]),
     ]
     assert places(conn, federal) == {"Berlin", "Hamburg", "Frankfurt", "Munich"}
-    assert places(conn, other) == {"Berlin"}
+    assert places(conn, other) == {"Berlin", "Hamburg", "Frankfurt", "Munich"}
     assert bp.backfill(conn).gains == []

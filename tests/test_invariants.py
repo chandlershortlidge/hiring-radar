@@ -68,7 +68,29 @@ def conn(tmp_path):
     add(c)
     add(c, "Beta", "ML Engineer", "Remote (EMEA)")
     add(c, "Gamma", "Data Scientist", "San Francisco, CA")
+    account(c)
     return c
+
+
+def account(conn, email="ada@example.com"):
+    """An account as sign-in will write it (HIR-560; nothing in the app writes one yet):
+    a 30-day session, a used 15-minute link, a profile and one saved job."""
+    uid = conn.execute(
+        "INSERT INTO user (email, created_at, last_seen_at) VALUES (?, ?, ?)", (email, WHEN, WHEN)
+    ).lastrowid
+    conn.execute("INSERT INTO user_identity VALUES (?, 'email', ?, ?)", (uid, email, WHEN))
+    conn.execute(
+        "INSERT INTO session VALUES (?, ?, ?, '2026-12-20T07:00:00Z')", (f"{uid:064x}", uid, WHEN)
+    )
+    conn.execute(
+        "INSERT INTO login_token VALUES (?, ?, ?, '2026-11-20T07:15:00Z', '2026-11-20T07:15:00Z')",
+        (f"{uid + 1000:064x}", email, WHEN),
+    )
+    conn.execute('INSERT INTO user_profile VALUES (?, \'{"skills": ["python"]}\', ?)', (uid, WHEN))
+    job = conn.execute("SELECT min(id) FROM job").fetchone()[0]
+    conn.execute("INSERT INTO user_saved_job VALUES (?, ?, ?)", (uid, job, WHEN))
+    conn.commit()
+    return uid
 
 
 def raw(conn, sql, params=()):
@@ -157,6 +179,24 @@ def _dangling(conn):
     return conn.execute("SELECT max(id) FROM skill_mention").fetchone()[0]
 
 
+def _saved_copy(conn):
+    """A saved job left on a copy after the fold (HIR-591) instead of moved with it."""
+    j = new_job(conn)
+    raw(conn, "INSERT INTO user_saved_job VALUES (1, ?, ?)", (j, WHEN))
+    raw(conn, "UPDATE job SET duplicate_of = (SELECT min(id) FROM job) WHERE id = ?", (j,))
+    return conn.execute("SELECT rowid FROM user_saved_job WHERE job_id = ?", (j,)).fetchone()[0]
+
+
+def _account_row(sql):
+    """Break the fixture's account (id 1) with one write; returns what the rule should list."""
+
+    def go(conn):
+        raw(conn, sql)
+        return 1
+
+    return go
+
+
 def _upd(sql):
     """Break a fresh job with one UPDATE of its own row(s); `?` is its id."""
 
@@ -208,7 +248,24 @@ BREAK = {
     "proposal-resolved": _proposal,
     "check-consistent": _check,
     "no-dangling-links": _dangling,
+    "account-time-shape": _account_row(
+        "UPDATE user_saved_job SET saved_at = '2026-11-20 07:00' WHERE user_id = 1"
+    ),
+    "session-30-days": _account_row(
+        "UPDATE session SET expires_at = '2026-12-20T07:00:01Z' WHERE user_id = 1"
+    ),
+    "login-link-15-min": _account_row(
+        "UPDATE login_token SET used_at = '2026-11-20T07:15:01Z' WHERE rowid = 1"
+    ),
+    "saved-job-live": _saved_copy,
 }
+
+
+def test_a_deleted_accounts_rows_left_behind_are_dangling_links(conn):
+    """A delete written past the app, with foreign keys off, leaves the account's rows."""
+    raw(conn, "DELETE FROM user WHERE id = 1")
+    profile = conn.execute("SELECT rowid FROM user_profile WHERE user_id = 1").fetchone()[0]
+    assert profile in invariants.dangling_link(conn)
 
 
 def test_every_rule_holds_on_data_the_app_wrote(conn):
@@ -266,6 +323,20 @@ def test_json_output_carries_counts_and_at_most_five_examples(conn, tmp_path, ca
 def test_the_live_database_is_refused(path):
     with pytest.raises(SystemExit, match="live database"):
         invariants.main([path])
+
+
+def test_the_live_database_is_refused_behind_a_folder_link(tmp_path, monkeypatch):
+    """The live folder named through a link, as /var is on a Mac (HIR-615): the guard
+    refuses it by either spelling."""
+    real = tmp_path / "private" / "live"
+    real.mkdir(parents=True)
+    link = tmp_path / "live"
+    link.symlink_to(real)
+    monkeypatch.setattr(invariants, "LIVE_DIR", link)
+    for path in (link / "hiring-radar.db", real / "hiring-radar.db"):
+        with pytest.raises(SystemExit, match="live database"):
+            invariants.refuse_live(path)
+    invariants.refuse_live(tmp_path / "copy.db")
 
 
 def test_a_copy_retired_into_another_job_breaks_no_rule(conn):

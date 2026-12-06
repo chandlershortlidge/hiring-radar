@@ -1,0 +1,201 @@
+"""The account tables of migration 039 (HIR-560): one account per email, and deleting an
+account deletes every row that belongs to it — and nothing else.
+
+Nothing writes these tables yet (sign-in is HIR-561), so the rows here are written by hand
+in the shape that code will use: SHA-256 hex for tokens, the one stored time format.
+"""
+
+import hashlib
+import sqlite3
+
+import pytest
+
+from app import db
+from app.ingest import ingest_one
+from app.sources import Posting
+
+T0 = "2026-12-06T09:00:00Z"
+LATER = "2026-12-06T09:15:00Z"
+MONTH = "2027-01-05T09:00:00Z"
+
+ACCOUNT_TABLES = (
+    "user",
+    "user_identity",
+    "session",
+    "login_token",
+    "user_profile",
+    "user_saved_job",
+)
+UNDO = """
+DROP TRIGGER user_delete_login_tokens; DROP TABLE user_saved_job; DROP TABLE user_profile;
+DROP TABLE login_token; DROP TABLE session; DROP TABLE user_identity; DROP TABLE user;
+DELETE FROM schema_migrations WHERE version = 39;
+"""
+
+
+def h(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = db.connect(tmp_path / "t.db")
+    db.migrate(c)
+    return c
+
+
+def job(conn, n=1):
+    p = Posting(
+        "greenhouse",
+        f"j{n}",
+        f"https://boards.example/acme{n}",
+        f"Acme{n}",
+        "AI Engineer",
+        "Berlin, Germany",
+        f"AI Engineer at Acme{n}. " + "We build agents in Python. " * 20,
+    )
+    return ingest_one(conn, p, T0, require_city=False, trust_title=True).job_id
+
+
+def account(conn, email, n=1):
+    """One account with a row in every table that belongs to it."""
+    uid = conn.execute(
+        "INSERT INTO user (email, created_at, last_seen_at) VALUES (?, ?, ?)", (email, T0, T0)
+    ).lastrowid
+    conn.execute("INSERT INTO user_identity VALUES (?, 'email', ?, ?)", (uid, email, T0))
+    conn.execute("INSERT INTO user_identity VALUES (?, 'google', ?, ?)", (uid, f"sub-{n}", T0))
+    conn.execute("INSERT INTO session VALUES (?, ?, ?, ?)", (h(f"s{n}"), uid, T0, MONTH))
+    conn.execute(
+        "INSERT INTO login_token VALUES (?, ?, ?, ?, NULL)", (h(f"l{n}"), email, T0, LATER)
+    )
+    conn.execute(
+        "INSERT INTO user_profile VALUES (?, ?, ?)",
+        (uid, '{"role": "AI engineer", "skills": ["python"]}', T0),
+    )
+    conn.execute("INSERT INTO user_saved_job VALUES (?, ?, ?)", (uid, job(conn, n), T0))
+    conn.commit()
+    return uid
+
+
+def counts(conn):
+    return {t: conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in ACCOUNT_TABLES}
+
+
+def test_deleting_an_account_deletes_every_row_it_owns_and_only_those(conn):
+    gone = account(conn, "ada@example.com", 1)
+    kept = account(conn, "bob@example.com", 2)
+    assert counts(conn) == {
+        "user": 2,
+        "user_identity": 4,
+        "session": 2,
+        "login_token": 2,
+        "user_profile": 2,
+        "user_saved_job": 2,
+    }
+    conn.execute("DELETE FROM user WHERE id = ?", (gone,))
+    conn.commit()
+    assert counts(conn) == {t: (2 if t == "user_identity" else 1) for t in ACCOUNT_TABLES}
+    for t in ("user_identity", "session", "user_profile", "user_saved_job"):
+        assert {r[0] for r in conn.execute(f"SELECT user_id FROM {t}")} == {kept}
+    assert [r[0] for r in conn.execute("SELECT email FROM login_token")] == ["bob@example.com"]
+    # The saved job itself is a public job, not the account's: it stays.
+    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 2
+
+
+def test_a_job_that_is_removed_leaves_no_saved_row_behind(conn):
+    uid = account(conn, "ada@example.com")
+    j = conn.execute("SELECT job_id FROM user_saved_job WHERE user_id = ?", (uid,)).fetchone()[0]
+    conn.execute("DELETE FROM job WHERE id = ?", (j,))
+    assert conn.execute("SELECT count(*) FROM user_saved_job").fetchone()[0] == 0
+    assert conn.execute("SELECT count(*) FROM user").fetchone()[0] == 1
+
+
+def test_a_saved_job_follows_its_copy_into_the_kept_job(conn):
+    from app.repair import merge_jobs
+
+    uid = account(conn, "ada@example.com")
+    copy = conn.execute("SELECT job_id FROM user_saved_job").fetchone()[0]
+    kept = job(conn, 9)
+    merge_jobs(conn, kept, copy, retire=True)
+    assert [tuple(r) for r in conn.execute("SELECT user_id, job_id FROM user_saved_job")] == [
+        (uid, kept)
+    ]
+
+
+@pytest.mark.parametrize("second", ["ada@example.com", "ADA@example.com", " ada@example.com"])
+def test_one_account_per_email(conn, second):
+    account(conn, "ada@example.com")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO user (email, created_at, last_seen_at) VALUES (?, ?, ?)", (second, T0, T0)
+        )
+
+
+@pytest.mark.parametrize("email", ["Ada@example.com", "ada@example.com ", "", "no-at-sign"])
+def test_an_email_is_stored_lower_cased_and_trimmed(conn, email):
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO user (email, created_at, last_seen_at) VALUES (?, ?, ?)", (email, T0, T0)
+        )
+
+
+def test_one_google_account_cannot_belong_to_two_users(conn):
+    account(conn, "ada@example.com", 1)
+    other = account(conn, "bob@example.com", 2)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO user_identity VALUES (?, 'google', 'sub-1', ?)", (other, T0))
+
+
+@pytest.mark.parametrize(
+    "sql, params",
+    [
+        ("INSERT INTO session VALUES (?, 1, ?, ?)", ("raw-cookie-token", T0, MONTH)),
+        ("INSERT INTO session VALUES (?, 1, ?, ?)", (h("x"), MONTH, T0)),
+        (
+            "INSERT INTO login_token VALUES (?, 'ada@example.com', ?, ?, NULL)",
+            ("raw-link", T0, LATER),
+        ),
+        ("INSERT INTO user_identity VALUES (1, 'github', 'x', ?)", (T0,)),
+        ("INSERT INTO user_profile VALUES (1, 'not json', ?)", (T0,)),
+    ],
+)
+def test_the_schema_refuses_a_raw_token_a_backwards_expiry_an_unknown_provider_bad_json(
+    conn, sql, params
+):
+    account(conn, "ada@example.com")
+    conn.execute("DELETE FROM user_profile")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(sql, params)
+
+
+def _schema(conn):
+    return sorted(
+        tuple(r)
+        for r in conn.execute(
+            "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
+        )
+    )
+
+
+def test_the_undo_in_the_migration_header_puts_the_schema_back(tmp_path):
+    """The undo statements quoted at the top of 039 leave the schema exactly as 038 left it,
+    so the migration can be applied again afterwards."""
+    before = db.connect(tmp_path / "before.db")
+    db.migrate(before, _dir_up_to(tmp_path, 38))
+    c = db.connect(tmp_path / "t.db")
+    db.migrate(c)
+    account(c, "ada@example.com")
+    header = (db.MIGRATIONS_DIR / "039_accounts.sql").read_text()
+    assert " ".join(UNDO.split()) in " ".join(l.lstrip("- ") for l in header.splitlines())
+    c.executescript(UNDO)
+    assert _schema(c) == _schema(before)
+    assert db.migrate(c) == [39]
+
+
+def _dir_up_to(tmp_path, last):
+    d = tmp_path / "migrations"
+    d.mkdir()
+    for p in sorted(db.MIGRATIONS_DIR.glob("*.sql")):
+        if int(p.name[:3]) <= last:
+            (d / p.name).write_text(p.read_text())
+    return d

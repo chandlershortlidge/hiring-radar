@@ -44,6 +44,8 @@ Did you authorize these?
         ".github/workflows/rules-gate.yml",
         "scripts/rules_gate.py",
         "scripts/merge_reviewed.py",
+        "scripts/eval_gate.py",
+        "scripts/eval_table.py",
     ],
 )
 def test_the_watched_paths_trip_the_gate(path):

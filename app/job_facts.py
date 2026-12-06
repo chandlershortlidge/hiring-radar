@@ -17,7 +17,8 @@ Invariants:
     or it is None. None means "the posting does not say" and is shown as "Not specified".
     A fact whose quote is missing or not in the text is dropped, never kept as a guess.
   - Numbers are sane or dropped: years 0–40 with min <= max; salary positive with
-    min <= max and a known currency and period.
+    min <= max and a known currency and period. A salary may have a max and no min
+    ("Up to £90,000", HIR-570); never a min with no max (a single figure is both).
   - A job holds one row, the latest reading; `facts_version` says which reading made it,
     and a job whose row has another version is read again.
   - Only open, long-enough, non-legacy jobs are queued; a closed job keeps
@@ -67,7 +68,8 @@ hybrid") is hybrid. "Remote within <country>" is remote.
 - years_min / years_max: years of professional experience asked for. "6+ years" is min 6, \
 max null. "3-5 years" is 3 and 5. When several are given, use the overall one for the role.
 - salary_min / salary_max: base salary as whole numbers in salary_currency per \
-salary_period. A single figure is both min and max. When the posting lists a range per \
+salary_period. A single figure is both min and max, but "up to X" with no lower figure \
+is min null, max X. When the posting lists a range per \
 location, use the range for the job's location given below. Ignore bonus, equity and OTE \
 on top.
 - education_field: the subject of the degree asked for, in 2-5 words \
@@ -177,11 +179,18 @@ def build_request(
 # --- validation -------------------------------------------------------------------
 
 
+# Long dashes and the minus sign, read as a plain hyphen when a quote is looked up: the
+# model often copies "$28—$68" as "$28-$68", and the pay line was then dropped as a quote
+# the posting never says (HIR-570).
+_DASHES = str.maketrans({c: "-" for c in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"})
+
+
 def _quote(signal, text: str) -> str | None:
     if not isinstance(signal, str):
         return None
     signal = signal.strip()
-    return signal if signal and _norm(signal) in _norm(text) else None
+    found = _norm(signal.translate(_DASHES)) in _norm(text.translate(_DASHES))
+    return signal if signal and found else None
 
 
 def _short(value, limit: int) -> str | None:
@@ -234,9 +243,9 @@ def parse_facts(data: dict, text: str) -> Facts:
         not ssig
         or cur not in CURRENCIES
         or period not in PERIODS
-        or smin is None
-        or smin <= 0
-        or smax < smin
+        or smax is None
+        or smax <= 0
+        or (smin is not None and not 0 < smin <= smax)
     ):
         smin = smax = cur = period = ssig = None
 

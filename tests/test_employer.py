@@ -353,3 +353,130 @@ def test_the_boards_of_the_2026_12_04_audit_are_never_shown_as_the_employer(comp
 def test_real_names_that_start_like_page_navigation_or_a_skill_are_kept(name):
     # Second review of PR #399: only navigation glued in front of a longer name is dropped.
     assert employer.employer_of("Jobot", f"{name} is hiring a Machine Learning Engineer.") == name
+
+
+@pytest.mark.parametrize(
+    "company,text,url,want",
+    [
+        # 2139, 2093, 1999: Jobgether posts for a partner company it does not name.
+        (
+            "Jobgether",
+            "This position is listed on behalf of a partner company, who manages all "
+            "applications. How Jobgether works: we use an AI-powered matching process.",
+            "https://jobs.lever.co/jobgether/e97a6fd3",
+            "via Jobgether",
+        ),
+        # 2136: a recruiter's posting with no client named.
+        (
+            "Xcede",
+            "We are looking for a Forward Deployed Engineer (FDE) to act as the ultimate "
+            "elite builder-consultant.",
+            "https://de.linkedin.com/jobs/view/forward-deployed-engineer-at-xcede-4492626136",
+            "via Xcede",
+        ),
+        # 933: a resume site on a StellDirVor posting.
+        (
+            "Free resume",
+            "StellDirVor is an independent consulting, trade and technology company.",
+            "https://www.jobleads.com/de/job/ml-engineer-computer-vision-ml-ops--berlin",
+            "StellDirVor",
+        ),
+        # 1932, 1844: ZipRecruiter's LinkedIn import on Artefact postings.
+        (
+            "LinkedIn Job Wrapping",
+            "Join the most advanced community of AI makers.\n\nAbout Artefact\n\n"
+            "Artefact is the trusted AI deployment team.",
+            "https://www.ziprecruiter.com/c/linkedin-job-wrapping/Job/AI-Engineering-Intern",
+            "Artefact",
+        ),
+        # 2185: a startup-jobs board; its text names Plaid in no phrase the reader knows.
+        (
+            "JoinStartup",
+            "Plaid# Staff Machine Learning Engineer. Plaid powers the tools millions rely on.",
+            "https://www.learn4good.com/jobs/seattle/washington/software_development/1/e/",
+            "via JoinStartup",
+        ),
+        # 1556: a job board on a Capital One posting.
+        (
+            "Jobtome",
+            "At Capital One, you'll be part of a big group of makers. We are seeking "
+            "Machine Learning Engineers.",
+            "https://www.learn4good.com/jobs/los-angeles/california/software_development/2/e/",
+            "Capital One",
+        ),
+        # 1678: a referral site's posting with no employer named.
+        (
+            "Call For Referral",
+            "About The Role\n\nThis role focuses on advancing next-generation AI systems.",
+            "https://jobs.digitalhire.com/job-listing/opening/HWXGUnDClq6Kuqo6kPU25",
+            "via Call For Referral",
+        ),
+        # 2104: a reposting site on a YouTube posting.
+        (
+            "MaziCTools",
+            "Google's YouTube team seeks a Software Engineer focused on Machine Learning.",
+            "https://www.jobleads.com/us/job/part-time-job-software-engineer-youtube",
+            "via MaziCTools",
+        ),
+    ],
+)
+def test_the_rest_of_the_2026_12_03_audit_is_never_shown_as_the_employer(company, text, url, want):
+    # HIR-600: each name as stored, with an excerpt of its stored job's text.
+    assert employer.is_reposter(company)
+    assert employer.employer_of(company, text, url) == want
+
+
+@pytest.mark.parametrize(
+    "company,want",
+    [("810 Visa Inc.", "Visa Inc."), ("020 Cisco Systems, Inc.", "Cisco Systems, Inc.")],
+)
+def test_2087_and_2117_lose_the_number_in_front_of_the_name(company, want):
+    assert employer.employer_of(company, "We are hiring.") == want
+
+
+# The first cleanup dry run of HIR-600 (repair run 47637327685) named two employers wrongly.
+_933 = (
+    "StellDirVor is an independent consulting, trade and technology company specializing in "
+    "immersive technologies for healthcare. Supported by a Germany (ZIM) and Taiwanese (GIPIP) "
+    "partnership grant, we are currently developing ARAIAS. Due to the nature of the project, "
+    "we can only consider candidates who are already residing in Germany.\n\n"
+    "• Fluent in English — German is a bonus"
+)
+
+
+def test_933_a_language_named_as_a_bonus_is_never_the_employer():
+    # The dry run gave "German": "German is a bonus" outvoted "StellDirVor is an …".
+    assert employer.employer_of("Free resume", _933) == "StellDirVor"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "German is a plus. We are hiring.",
+        "English is a must for this role.",
+        "Deutsch is a big plus.",
+        "Python is a strong advantage.",
+    ],
+)
+def test_a_requirement_phrased_x_is_a_plus_names_no_employer(text):
+    assert employer.employer_of("Jobgether", text) == "via Jobgether"
+
+
+def test_1063_tableau_named_in_a_reposted_posting_is_never_the_employer():
+    # The dry run gave "Tableau" for an analytics-engineer job reposted by Jobgether: Tableau is
+    # a tool there, and Tableau's own jobs are posted as Salesforce.
+    for text in (
+        "Tableau is a core part of our stack. You will build dashboards in Tableau.",
+        "About Tableau: you know Tableau and Power BI well.",
+    ):
+        assert employer.employer_of("Jobgether", text) == "via Jobgether"
+
+
+def test_291_machine_learning_reply_is_read_off_its_repost():
+    # Checked on the stored text: the dry run's "Machine Learning Reply" is right.
+    text = (
+        "AI Application Engineer – AI Products (LLM & RAG) (m/f/d) Job Description At Machine "
+        "Learning Reply, we help organizations turn cutting-edge AI technologies into real-world "
+        "applications. Convincing communication and presentation skills in German and English."
+    )
+    assert employer.employer_of("Free resume", text) == "Machine Learning Reply"
