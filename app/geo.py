@@ -629,6 +629,34 @@ def text_location_non_eu(text: str | None) -> bool:
     return False
 
 
+def own_location(cities: list[str], title: str | None, text: str | None) -> str | None:
+    """Where the posting itself says the job is, when that contradicts the board's cities
+    (HIR-650); else None. Aggregators file a job under the town of the search that found it
+    (jobleads.com/de "--berlin--", jooble "-Berlin", arbeitnow "-berlin-", Mercor gigs
+    reposted on de.talent.com), so the stored location can name a city the posting never
+    does. It is contradicted when the title and text never name any of `cities`, and the
+    posting gives its own place: a "Location: …" line that is remote or names a tracked
+    city ("Location: Remote", "Location: Remote (Europe)"), or, with no such line, a title
+    that says remote ("Lead AI Engineer – Remote", "Prompt Engineer - 100% remote"). A
+    remote phrase in the text alone is not enough: hybrid postings write "fully remote team".
+
+    Returns the location to read instead: the posting's own "Location:" lines, or "" when
+    the remote evidence is in the title. A "Location:" line that names neither a
+    tracked city nor remote ("Location: Germany", "Location: EU") leaves the board's city
+    alone: it does not say the job is elsewhere."""
+    if not text or not cities:
+        return None
+    if any(_PATTERNS[c].search(title or "") or _PATTERNS[c].search(text) for c in cities):
+        return None
+    lines = [m.group(1).strip() for m in _LOCATION_LINE.finditer(text) if m.group(1).strip()]
+    if lines:
+        if all(_REMOTE.search(line) or _cities_in(line) for line in lines):
+            return "; ".join(lines)
+        return None
+    pieces = re.split(r"[()\[\]|–—]|\s-\s", title or "")
+    return "" if any(_segment_remote(p) for p in pieces) else None
+
+
 def office_city(text: str | None) -> str | None:
     """The tracked city a posting names as its own office ("our office in Berlin
     Schöneberg"), or None (HIR-534)."""
@@ -868,10 +896,17 @@ def places_of(
 
     A posting whose location names a city also counts under every other tracked city its
     text lists as a place to work (`work_cities`, HIR-652): a source's location field holds
-    one city ("Berlin") where the text says "am Standort Berlin oder Frankfurt am Main"."""
+    one city ("Berlin") where the text says "am Standort Berlin oder Frankfurt am Main".
+
+    A city in the location that the posting never names, where the posting says it is
+    remote or elsewhere, is the aggregator's search town, not the job's place (HIR-650,
+    `own_location`): the posting's own location is read instead."""
     if text_location_non_eu(text):
         return []
     cities = _cities_in(location_raw)
+    own = own_location(cities, title, text)
+    if own is not None:
+        return places_of(own or None, title, text, url)
     if cities:
         extra = work_cities(text)
         return [c for c in CITIES if c in cities or c in extra] if extra else cities
