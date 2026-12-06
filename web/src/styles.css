@@ -552,7 +552,9 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
 
 /* city picker */
 .picker { position: relative; }
-.pop { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; width: 560px; max-width: calc(100vw - 32px); background: var(--paper); border: 1px solid var(--line-3); border-radius: 10px; box-shadow: 0 12px 32px rgba(31,26,28,.14); display: flex; flex-direction: column; }
+/* HIR-659: the list sets its own text colour. On the home page it sits on the photo, whose
+   text is white, and inherited that: every city name was white on white, only the counts showed. */
+.pop { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; width: 560px; max-width: calc(100vw - 32px); background: var(--paper); color: var(--ink); text-align: left; border: 1px solid var(--line-3); border-radius: 10px; box-shadow: 0 12px 32px rgba(31,26,28,.14); display: flex; flex-direction: column; }
 .pop-search { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line-2); color: var(--ink-3); }
 .pop-search input { flex: 1; height: 32px; border: 0; padding: 0; font-size: 15px; background: transparent; }
 .pop-search input:focus-visible { outline: 0; }
@@ -567,6 +569,12 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
 .pop-list .empty { margin: 0; padding: 16px; color: var(--ink-2); font-size: 13px; }
 .pop-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line-2); font-size: 12px; }
 .pop-foot .btn { text-decoration: underline; }
+/* HIR-659: a touch screen has no keyboard, so the keyboard hints go; the esc key reads Close */
+.pop .touch-only { display: none; }
+@media (hover: none) {
+  .pop .kbd-only { display: none; }
+  .pop .touch-only { display: inline; }
+}
 
 /* home: recent chips and every market as one ranked table */
 .markets { display: flex; flex-direction: column; gap: 14px; }

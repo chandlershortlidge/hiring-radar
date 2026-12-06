@@ -321,6 +321,17 @@ def test_a_pr_that_removes_a_test_needs_the_block():
     assert ok
 
 
+def test_the_red_message_says_review_decides_not_chandler():
+    # HIR-633: since HIR-630 a removed test the ticket explains merges after review; one it
+    # does not explain goes back to its author. The red check's words must say so.
+    files = [f("tests/test_dedup.py", "-def test_gone():\n-    pass")]
+    ok, msg = rg.report(["tests/test_dedup.py"], "Just a fix.", files)
+    assert not ok
+    assert "Chandler answers" not in msg
+    assert "cannot merge on its own" not in msg
+    assert "merges after review" in msg and "sends it back to its author" in msg
+
+
 def test_an_ordinary_pr_with_patches_still_passes():
     files = [
         f("app/dedup.py", "-x = 1\n+x = 2"),
