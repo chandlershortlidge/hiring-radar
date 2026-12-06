@@ -696,6 +696,85 @@ def named_cities(title: str | None, text: str | None, url: str | None = None) ->
     return [c for c in CITIES if c in found]
 
 
+# Where a posting lists the cities the hire may work from (HIR-652): a labelled line
+# ("Standorte: Leipzig, Berlin, …", "Location: München, DE" with the other places on the
+# lines below it), "am Standort Berlin oder Frankfurt am Main", "für unser Team in Hamburg,
+# Berlin oder remote", or a short line that is nothing but a list of places ("BERLIN,
+# HAMBURG, COLOGNE, MUNICH, HYBRID", "In Frankfurt am Main, Düsseldorf oder Berlin").
+# A company's own list of offices is not one: "Grabarz & Partner gibt es in Hamburg und
+# Berlin", "offices in Berlin, London and NYC" carry no such wording, and a clause that
+# names an office, a headquarters or "gibt es" is left out even when it does.
+_WORK_LABEL = re.compile(
+    r"^[\s*•·-]*(?:job\s+|work\s+|office\s+)?(?:locations?|standort(?:e|en|\(e\))?"
+    r"|einsatzorte?|arbeitsorte?)\s*:[ \t*_]*([^\n]*)$",
+    re.I | re.M,
+)
+_WORK_PHRASE = re.compile(
+    r"\b(?:am|an\s+(?:den|unseren?|einem\s+unserer))\s+standort(?:en|e)?\b\s*([^\n]{1,150})"
+    r"|\b(?:für|fuer)\s+(?:unser(?:e[mn]?)?|das|die|den)\s+team\s+(in\s+[^\n]{1,150})"
+    r"|\bfor\s+our\s+team\s+(in\s+[^\n]{1,150})",
+    re.I,
+)
+_LIST_SPLIT = re.compile(r"\s*(?:[,;/|•]|\s(?:und|oder|or|and)\s)\s*", re.I)
+_NOT_WORKPLACE = re.compile(
+    r"\b(?:offices?|büros?|niederlassung(?:en)?|hauptsitz|headquarter(?:s|ed)?|hq|gibt\s+es)\b",
+    re.I,
+)
+_CLAUSE_END = re.compile(r"\.(?:\s|$)|[;!?]|\n")
+_LIST_LINE_MAX = 100  # a line of places; a sentence is longer, or has long pieces
+_LIST_PIECE_WORDS = 3  # "Frankfurt am Main"
+
+
+def _clause(s: str) -> str:
+    """The text up to the end of its sentence."""
+    m = _CLAUSE_END.search(s)
+    return s[: m.start()] if m else s
+
+
+def _list_line_cities(line: str) -> list[str]:
+    """The tracked cities a line that is only a list of places names, or []. The list must
+    name two tracked cities, so a heading or a one-word line is never read as one."""
+    line = re.sub(r"^[\s*•·-]*(?:in\s+)?", "", line.strip(), flags=re.I).strip(" .*_")
+    if not line or len(line) > _LIST_LINE_MAX or _NOT_WORKPLACE.search(line):
+        return []
+    pieces = [p for p in _LIST_SPLIT.split(line) if p.strip()]
+    if len(pieces) < 2 or any(len(p.split()) > _LIST_PIECE_WORDS for p in pieces):
+        return []
+    cities = _cities_in(line)
+    return cities if len(cities) >= 2 else []
+
+
+def work_cities(text: str | None) -> list[str]:
+    """The tracked cities a posting's text lists as where the hire may work (HIR-652), in
+    CITIES order: a "Standorte:" / "Location:" line (with the place lines right under it),
+    "am Standort X oder Y", "für unser Team in X, Y oder remote", or a line that is only a
+    list of two or more of our cities. [] when none does. Never a city the text names only
+    as one of the company's offices."""
+    if not text:
+        return []
+    found: list[str] = []
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        m = _WORK_LABEL.match(line)
+        if m:
+            parts = [m.group(1)] if m.group(1).strip() else []
+            # The places under the label, one per line ("Berlin, DE, 10178"), until a blank
+            # line or the next "Label:" line; the first line too when the label stood alone.
+            for nxt in lines[i + 1 : i + 8]:
+                if not nxt.strip() or ":" in nxt or len(nxt.strip()) > 40:
+                    break
+                parts.append(nxt)
+            for part in parts:
+                found += _cities_in(_clause(part))
+            continue
+        found += _list_line_cities(line)
+    for m in _WORK_PHRASE.finditer(text):
+        clause = _clause(next(g for g in m.groups() if g is not None))
+        if not _NOT_WORKPLACE.search(clause):
+            found += _cities_in(clause)
+    return [c for c in CITIES if c in found]
+
+
 def is_remote_eu(
     location_raw: str | None, title: str | None = None, text: str | None = None
 ) -> bool:
@@ -732,12 +811,17 @@ def places_of(
     A remote posting whose location names no city never falls back to Remote (EU) when it
     names its own tracked city elsewhere (`named_cities`: its "Location:" line, its title,
     an office sentence, JobLeads' town in its link), and counts under that city instead,
-    whether or not it is open to the EU; nor when its link is on a US-only site (HIR-647)."""
+    whether or not it is open to the EU; nor when its link is on a US-only site (HIR-647).
+
+    A posting whose location names a city also counts under every other tracked city its
+    text lists as a place to work (`work_cities`, HIR-652): a source's location field holds
+    one city ("Berlin") where the text says "am Standort Berlin oder Frankfurt am Main"."""
     if text_location_non_eu(text):
         return []
     cities = _cities_in(location_raw)
     if cities:
-        return cities
+        extra = work_cities(text)
+        return [c for c in CITIES if c in cities or c in extra] if extra else cities
     remote = bool(_REMOTE.search(location_raw or "")) or (
         _remote_kind(location_raw, title, text) is not None
     )
