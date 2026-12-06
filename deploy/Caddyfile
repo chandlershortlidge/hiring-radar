@@ -13,6 +13,18 @@ hiringradar.app {
 			lb_try_interval 250ms
 		}
 	}
+	# Signing in, signing out and "who am I" are open (HIR-561): a visitor's own account is
+	# not behind Chandler's password. The app checks these itself (app/accounts.py: the
+	# request must come from the site, and the session cookie says who is signed in).
+	@accounts path /api/auth/* /api/me /api/me/*
+	handle @accounts {
+		reverse_proxy 127.0.0.1:8000 {
+			# While the app restarts on a deploy (a few seconds) the port refuses
+			# connections. Wait for it instead of answering a visitor with a 502.
+			lb_try_duration 30s
+			lb_try_interval 250ms
+		}
+	}
 	# Reading the dashboard is open to anyone (HIR-519): every GET or HEAD except the
 	# admin page. Lines in one matcher must all hold.
 	@public {
