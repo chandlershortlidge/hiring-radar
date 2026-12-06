@@ -156,29 +156,35 @@ def test_hir_592_real_titles_stay(title, company):
 
 # HIR-580: shapes the 2026-12-04 audit found in stored titles. Only the junk part of each
 # was recorded, so the job words in front are stand-ins.
-@pytest.mark.parametrize("raw, company, clean", [
-    ("Senior ML Engineer; opens tab", None, "Senior ML Engineer"),                      # 2099
-    ("AI Engineer (opens in a new window)", None, "AI Engineer"),                     # 2099
-    ('"Senior AI Engineer"', None, "Senior AI Engineer"),                             # 3179
-    ("“Applied AI Engineer”", None, "Applied AI Engineer"),                           # 3179
-    ("Machine Learning Engineer in Austin, TX", None, "Machine Learning Engineer"),   # 3136
-    ("AI Engineer in San Francisco", None, "AI Engineer"),                            # 3149
-    ("AI Engineer at Acme, Berlin", "Acme GmbH", "AI Engineer"),                      # 3180
-    ("ML Engineer #15056", None, "ML Engineer"),                                      # 2949, 919, 843
-    ("AI Engineer Job ID- 4111", None, "AI Engineer"),                                # 2104
-    ("Senior  AI   Engineer", None, "Senior AI Engineer"),                            # 1715
-])
+@pytest.mark.parametrize(
+    "raw, company, clean",
+    [
+        ("Senior ML Engineer; opens tab", None, "Senior ML Engineer"),  # 2099
+        ("AI Engineer (opens in a new window)", None, "AI Engineer"),  # 2099
+        ('"Senior AI Engineer"', None, "Senior AI Engineer"),  # 3179
+        ("“Applied AI Engineer”", None, "Applied AI Engineer"),  # 3179
+        ("Machine Learning Engineer in Austin, TX", None, "Machine Learning Engineer"),  # 3136
+        ("AI Engineer in San Francisco", None, "AI Engineer"),  # 3149
+        ("AI Engineer at Acme, Berlin", "Acme GmbH", "AI Engineer"),  # 3180
+        ("ML Engineer #15056", None, "ML Engineer"),  # 2949, 919, 843
+        ("AI Engineer Job ID- 4111", None, "AI Engineer"),  # 2104
+        ("Senior  AI   Engineer", None, "Senior AI Engineer"),  # 1715
+    ],
+)
 def test_hir_580_shapes_are_removed(raw, company, clean):
     assert clean_title(raw, company=company) == clean
 
 
-@pytest.mark.parametrize("title, company", [
-    ("Data Scientist in Machine Learning", None),        # "in" a field, not a place
-    ("Software Engineer in Test", None),
-    ("Research Scientist in Berlin AI Lab", None),       # a place followed by more words
-    ("AI Engineer at Acme", None),                       # no stored employer to compare with
-    ('Engineer, "Agents" team', None),                   # quotes inside, not around
-])
+@pytest.mark.parametrize(
+    "title, company",
+    [
+        ("Data Scientist in Machine Learning", None),  # "in" a field, not a place
+        ("Software Engineer in Test", None),
+        ("Research Scientist in Berlin AI Lab", None),  # a place followed by more words
+        ("AI Engineer at Acme", None),  # no stored employer to compare with
+        ('Engineer, "Agents" team', None),  # quotes inside, not around
+    ],
+)
 def test_hir_580_real_titles_stay(title, company):
     assert clean_title(title, company=company) == title
 

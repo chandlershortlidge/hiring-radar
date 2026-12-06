@@ -44,13 +44,15 @@ ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.environ.get("HIRING_RADAR_DB", ROOT / "data" / "hiring-radar.db"))
 WEB_DIST = ROOT / "web" / "dist"
 LEGAL_DIR = ROOT / "app" / "legal"
-LEGAL_PAGES = ("datenschutz", "impressum")   # the privacy notice and the Impressum (HIR-476)
+LEGAL_PAGES = ("datenschutz", "impressum")  # the privacy notice and the Impressum (HIR-476)
 
 
 def _legal_page(name: str):
     def page():
         return FileResponse(LEGAL_DIR / f"{name}.html", media_type="text/html; charset=utf-8")
+
     return page
+
 
 FoundVia = Literal["linkedin", "indeed", "company_site", "referral", "other"]
 
@@ -330,8 +332,13 @@ def create_app(
     # a crawler fetch is the text itself. German first, the English version below it.
 
     for name in LEGAL_PAGES:
-        app.add_api_route(f"/{name}", _legal_page(name), methods=["GET"], include_in_schema=False,
-                          response_class=HTMLResponse)
+        app.add_api_route(
+            f"/{name}",
+            _legal_page(name),
+            methods=["GET"],
+            include_in_schema=False,
+            response_class=HTMLResponse,
+        )
 
     # --- frontend -------------------------------------------------------------------
 
