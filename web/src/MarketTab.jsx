@@ -12,6 +12,12 @@ export const FIT_TOP = 15;     // the "top 15 skills"
 export const FIT_TAGS = 3;     // missing skills the line above the job list names
 export const PANEL_GAPS = 5;   // gaps the Market tab's panel lists
 
+// Why this tab's job count can be lower than the Jobs tab's for the same place and filters
+// (HIR-614): the chart leaves out three kinds of job the list shows — postings too short to
+// read skills from, sales roles, and jobs carried over from the first tracker, whose skills
+// were never read by today's model (app/queries.py job_set_clause, include_legacy).
+export const CHART_LEAVES_OUT = "The Jobs tab can list more: this chart leaves out very short postings, sales roles and jobs carried over from the first version of the tracker.";
+
 // `skills` are the chart's rows, most asked for first; `total` is the job count behind them.
 // `gaps` is every charted skill not in the profile; `topGaps` only those in the top 15.
 export function cityFit(profile, skills, total) {

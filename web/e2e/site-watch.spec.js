@@ -185,6 +185,18 @@ test.describe("desktop width only", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
     const shape = async () => JSON.stringify([await page.locator(".qbar.landing .qb").boundingBox(), await page.locator(".qb-go").boundingBox()]);
+    // HIR-645: since the fonts ship with the site (HIR-641) they can still be arriving when
+    // the page has loaded, and the box drawn in the stand-in font is wider. Measure only once
+    // every font the box uses has arrived: asking for each one starts its download if the
+    // browser had not yet, so an unstarted download can't make this resolve early.
+    await page.evaluate(async () => {
+      const els = document.querySelectorAll(".qbar.landing .qb, .qbar.landing .qb *");
+      await Promise.all([...els].map((e) => {
+        const s = getComputedStyle(e);
+        return document.fonts.load(`${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`);
+      }));
+      await document.fonts.ready;
+    });
     const first = await shape();
     for (const f of await page.locator("#qb-family option").evaluateAll((os) => os.map((o) => o.value))) {
       await page.locator("#qb-family").selectOption(f);

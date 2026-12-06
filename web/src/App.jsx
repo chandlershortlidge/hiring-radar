@@ -4,7 +4,7 @@ import { ALL_FAMILIES_LABEL, COMPARE_DEFAULT, DEGREE_FILTERS, EXTRA_FILTER_NAMES
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
 import { useProfile } from "./profile.js";
-import { FitLine, GapsPanel, SelectionBand, Tabs, marketHeading } from "./MarketTab.jsx";
+import { CHART_LEAVES_OUT, FitLine, GapsPanel, SelectionBand, Tabs, marketHeading } from "./MarketTab.jsx";
 import { Person, Radar } from "./icons.jsx";
 import QueryBar from "./QueryBar.jsx";
 import { Tagline, heroPlace } from "./HomeHero.jsx";
@@ -40,8 +40,10 @@ export const skillsQuery = (view, filters) => (view === "home" ? { ...DEFAULT, f
 // issue tracker, which is where every other request already lands.
 const REQUEST_CITY_URL = "https://github.com/chandlershortlidge/hiring-radar/issues/new?title=City%20request";
 
-// The market a returning visitor lands on: what the browser remembered, as long as that
-// place is still one we collect.
+// The market a job's page or the connect page closes back to when the visit started on
+// that page (a shared link): what the browser remembered, as long as that place is still
+// one we collect. The main address never uses it: "/" always opens the home page
+// (Chandler, 3 Dec, HIR-595: landing on the last city was confusing).
 function rememberedMarket() {
   const last = readLast();
   return last && placeBySlug(last.place) ? { ...HOME, view: "city", place: last.place, family: last.family } : HOME;
@@ -67,15 +69,9 @@ export default function App() {
   // Two pieces of address-bar state (HIR-188). `route` is what the URL says right now;
   // `market` is the last city, comparison or home view it showed — so closing a job's own
   // page returns to the market you came from rather than to the home grid.
-  const [route, setRoute] = useState(() => {
-    const r = parsePath();
-    if (r.view !== "home") return r;
-    // A returning visitor goes straight to their last market. replaceState, not push: the
-    // back button should leave the site, not bounce between "/" and the city.
-    const m = rememberedMarket();
-    if (m.view !== "home") window.history.replaceState(null, "", pathFor(m));
-    return m;
-  });
+  // The address is the page: "/" is the home page even for a returning visitor (HIR-595);
+  // the city picker's "Recent" group is how they get back to a city in one click.
+  const [route, setRoute] = useState(parsePath);
   const [market, setMarket] = useState(() => (overMarket(route) ? rememberedMarket() : route));
   const pageJob = route.view === "job" ? route.jobId : null;
   const pageConnect = route.view === "connect";
@@ -369,7 +365,8 @@ export default function App() {
 
       {/* The chart is on Skill demand and Compare; on Jobs a line beside the list's count
           stands in its place (HIR-605, HIR-627). */}
-      {market.view === "home" ? null : <main className={`main${onMarket ? " market" : ""}`}>
+      {/* On Jobs the list hangs straight off the tabs row, one block with it (HIR-644). */}
+      {market.view === "home" ? null : <main className={`main${onMarket ? " market" : ""}${cityJobs ? " joined" : ""}`}>
         {cityJobs && <h1 className="sr">{chartHeading}</h1>}
 
         {onMarket && <>
@@ -386,7 +383,7 @@ export default function App() {
                   jobs, so neither is drawn until the answer is in (HIR-318). */}
               {!skills ? <ChartStatus failed={skillsFailed} onRetry={reload} />
                 : <SkillChart data={skills} selected={filters.skillIds} onSelect={(id) => selectSkill(id, true)}
-                    profile={profile?.skills.length ? profile : null} note={chartNote}
+                    profile={profile?.skills.length ? profile : null} note={`${chartNote} ${CHART_LEAVES_OUT}`}
                     jobsLabel={filters.window === "open" ? `open ${roleLabel}` : winLabel ? `${roleLabel} ${winLabel}` : roleLabel}
                     aliases={taxAliases} />}
             </section></Panel>
