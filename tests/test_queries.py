@@ -1126,9 +1126,9 @@ def test_the_job_list_reports_each_job_family(conn):
 # --- how much work the chart's request does (HIR-372) -----------------------------------
 
 
-def _chart_work(tmp_path, name, skills_per_other_job):
-    """SQLite's own step count for the Berlin chart, with 60 Munich jobs in the database
-    that each list `skills_per_other_job` skills."""
+def _berlin_vs_munich(tmp_path, name, skills_per_other_job):
+    """A database with one Berlin job listing python and 60 Munich jobs that each list
+    `skills_per_other_job` skills."""
     c = db.connect(tmp_path / name)
     db.migrate(c)
     names = [f"skill{i}" for i in range(skills_per_other_job)]
@@ -1143,12 +1143,25 @@ def _chart_work(tmp_path, name, skills_per_other_job):
             ts(1),
             [(s, "required") for s in names],
         )
+    return c
+
+
+def _steps(c, call):
+    """(what `call(c)` returned, SQLite's own step count while it ran)."""
     steps = [0]
     c.set_progress_handler(lambda: steps.__setitem__(0, steps[0] + 1) or 0, 10)
-    r = q.skill_frequency(c, q.Filters(cities=("Berlin",)), NOW)
+    result = call(c)
     c.set_progress_handler(None, 0)
+    return result, steps[0]
+
+
+def _chart_work(tmp_path, name, skills_per_other_job):
+    """SQLite's own step count for the Berlin chart, with 60 Munich jobs in the database
+    that each list `skills_per_other_job` skills."""
+    c = _berlin_vs_munich(tmp_path, name, skills_per_other_job)
+    r, steps = _steps(c, lambda c: q.skill_frequency(c, q.Filters(cities=("Berlin",)), NOW))
     assert (r["total"], [(s["skill_id"], s["count"]) for s in r["skills"]]) == (1, [("python", 1)])
-    return steps[0]
+    return steps
 
 
 def test_the_chart_reads_only_the_skills_of_the_jobs_it_counts(tmp_path):
@@ -1157,6 +1170,42 @@ def test_the_chart_reads_only_the_skills_of_the_jobs_it_counts(tmp_path):
     # and on 19 Nov the server took over 15 seconds to answer it just after a release
     # (HIR-372). Jobs outside the filter may cost a look each; their skills must cost nothing.
     few, many = _chart_work(tmp_path, "few.db", 1), _chart_work(tmp_path, "many.db", 15)
+    assert many <= few * 1.5, (few, many)
+
+
+def _related_work(tmp_path, name, skills_per_other_job):
+    """SQLite's step count for the related-skills panel on python in Berlin."""
+    c = _berlin_vs_munich(tmp_path, name, skills_per_other_job)
+    r, steps = _steps(
+        c, lambda c: q.related_skills(c, q.Filters(cities=("Berlin",), skill_ids=("python",)), NOW)
+    )
+    assert (r["total"], r["selected_count"]) == (1, 1)
+    return steps
+
+
+def test_the_related_skills_panel_reads_only_the_skills_of_the_jobs_it_counts(tmp_path):
+    # The same wasted work the chart did (HIR-372), in the request behind the panel shown
+    # when a visitor picks a skill (HIR-378): skills of jobs outside the filter cost nothing.
+    few, many = _related_work(tmp_path, "few.db", 1), _related_work(tmp_path, "many.db", 15)
+    assert many <= few * 1.5, (few, many)
+
+
+def _rising_work(tmp_path, name, skills_per_other_job):
+    """SQLite's step count for "what's rising" in Berlin."""
+    c = _berlin_vs_munich(tmp_path, name, skills_per_other_job)
+    r, steps = _steps(
+        c,
+        lambda c: q.rising_skills(
+            c, q.Filters(cities=("Berlin",)), NOW, {}, collecting_since={"Berlin": "2000-01-01"}
+        ),
+    )
+    assert r["current"]["open_jobs"] == 1
+    return steps
+
+
+def test_whats_rising_reads_only_the_skills_of_the_jobs_it_counts(tmp_path):
+    # As above, for the two periods "what's rising" compares (HIR-378).
+    few, many = _rising_work(tmp_path, "few.db", 1), _rising_work(tmp_path, "many.db", 15)
     assert many <= few * 1.5, (few, many)
 
 

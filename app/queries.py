@@ -563,10 +563,13 @@ def related_skills(conn: sqlite3.Connection, filters: Filters, now: str) -> dict
     if not selected_count:
         return empty
     exclude_clause = f"m.skill_id NOT IN ({','.join('?' * len(filters.skill_ids))})"
+    # Jobs first, then only their mentions, as skill_frequency does (HIR-372, HIR-378).
     rows = conn.execute(
-        f"SELECT m.skill_id, count(DISTINCT j.id) n FROM skill_mention m JOIN job j ON j.id = m.job_id"
-        f" WHERE {job_clause} AND {mention_clause} AND {selected_clause} AND {exclude_clause} GROUP BY m.skill_id",
-        job_params + mention_params + selected_params + list(filters.skill_ids),
+        f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {job_clause} AND {selected_clause})"
+        f" SELECT m.skill_id, count(DISTINCT m.job_id) n FROM js"
+        f" CROSS JOIN skill_mention m ON m.job_id = js.id"
+        f" WHERE {mention_clause} AND {exclude_clause} GROUP BY m.skill_id",
+        job_params + selected_params + mention_params + list(filters.skill_ids),
     ).fetchall()
     skills = []
     for skill in _skill_rows(rows, selected_count, with_cities=False):
@@ -668,9 +671,12 @@ def _open_during(
     )
     mention_clause, mention_params = _mention_clause(filters)
     total = conn.execute(f"SELECT count(*) FROM job j WHERE {where}", params).fetchone()[0]
+    # Jobs first, then only their mentions, as skill_frequency does (HIR-372, HIR-378).
     rows = conn.execute(
-        f"SELECT m.skill_id, count(DISTINCT j.id) n FROM skill_mention m JOIN job j ON j.id = m.job_id"
-        f" WHERE {where} AND {mention_clause} GROUP BY m.skill_id",
+        f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {where})"
+        f" SELECT m.skill_id, count(DISTINCT m.job_id) n FROM js"
+        f" CROSS JOIN skill_mention m ON m.job_id = js.id"
+        f" WHERE {mention_clause} GROUP BY m.skill_id",
         params + mention_params,
     )
     return total, {row["skill_id"]: row["n"] for row in rows}
