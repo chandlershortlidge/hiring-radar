@@ -19,8 +19,9 @@ posting's text, 6 Dec 2026:
 - 3360 Samsara: "This remote US role" -> not Los Angeles.
 - 3371 DAiNA: no city in the text, Berlin only in the JobLeads link -> not Berlin.
 - 789 Sidekick: "Location: Remote (Europe)" -> Remote (EU), not Berlin.
-- 367, 368, 369 MAIA: remote from anywhere in Germany, office in Leipzig -> Remote (EU), not
-  Berlin.
+- 367, 368, 369 MAIA: remote from anywhere in Germany, office in Leipzig -> not Berlin. No
+  place added: Remote (EU) on a Germany-only role is an audit error (HIR-498, still open),
+  and these three jobs are closed.
 
 Does, in one transaction: adds the right place (skipped when that place was taken off the
 job on purpose before), then takes the wrong one off through the reviewed routine of
@@ -73,9 +74,9 @@ CHANGES = [
     (3360, ("Los Angeles",), (), "text: remote US role"),
     (3371, ("Berlin",), (), "text: no city; Berlin only in the JobLeads link"),
     (789, ("Berlin",), (R,), "text: Location: Remote (Europe)"),
-    (367, ("Berlin",), (R,), "text: remote anywhere in Germany; office in Leipzig"),
-    (368, ("Berlin",), (R,), "text: remote anywhere in Germany; office in Leipzig"),
-    (369, ("Berlin",), (R,), "text: remote anywhere in Germany; office in Leipzig"),
+    (367, ("Berlin",), (), "text: remote anywhere in Germany; office in Leipzig"),
+    (368, ("Berlin",), (), "text: remote anywhere in Germany; office in Leipzig"),
+    (369, ("Berlin",), (), "text: remote anywhere in Germany; office in Leipzig"),
 ]
 
 

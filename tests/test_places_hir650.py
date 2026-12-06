@@ -188,9 +188,10 @@ def test_repair_covers_every_named_job_and_no_other(repaired):
         (3360, set()),
         (3371, set()),
         (789, {geo.REMOTE_EU}),
-        (367, {geo.REMOTE_EU}),
-        (368, {geo.REMOTE_EU}),
-        (369, {geo.REMOTE_EU}),
+        # Germany-only remote: Berlin off, nothing added (HIR-498 is still open).
+        (367, set()),
+        (368, set()),
+        (369, set()),
     ],
 )
 def test_repair_leaves_each_job_with_its_posting_places(repaired, job_id, after):
