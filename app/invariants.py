@@ -367,6 +367,7 @@ def dangling_link(conn):
 def account_time_shape(conn):
     """Accounts (HIR-560) whose own times, or the times on their sign-ins, sessions,
     profile or saved jobs, are not in the one stored format."""
+
     def bad(*cols):
         return " OR ".join(f"{c} IS NULL OR {c} NOT GLOB '{_TS_GLOB}'" for c in cols)
 

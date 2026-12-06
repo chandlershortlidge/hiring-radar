@@ -86,7 +86,7 @@ def account(conn, email="ada@example.com"):
         "INSERT INTO login_token VALUES (?, ?, ?, '2026-11-20T07:15:00Z', '2026-11-20T07:15:00Z')",
         (f"{uid + 1000:064x}", email, WHEN),
     )
-    conn.execute("INSERT INTO user_profile VALUES (?, '{\"skills\": [\"python\"]}', ?)", (uid, WHEN))
+    conn.execute('INSERT INTO user_profile VALUES (?, \'{"skills": ["python"]}\', ?)', (uid, WHEN))
     job = conn.execute("SELECT min(id) FROM job").fetchone()[0]
     conn.execute("INSERT INTO user_saved_job VALUES (?, ?, ?)", (uid, job, WHEN))
     conn.commit()

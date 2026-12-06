@@ -18,7 +18,14 @@ T0 = "2026-12-06T09:00:00Z"
 LATER = "2026-12-06T09:15:00Z"
 MONTH = "2027-01-05T09:00:00Z"
 
-ACCOUNT_TABLES = ("user", "user_identity", "session", "login_token", "user_profile", "user_saved_job")
+ACCOUNT_TABLES = (
+    "user",
+    "user_identity",
+    "session",
+    "login_token",
+    "user_profile",
+    "user_saved_job",
+)
 UNDO = """
 DROP TRIGGER user_delete_login_tokens; DROP TABLE user_saved_job; DROP TABLE user_profile;
 DROP TABLE login_token; DROP TABLE session; DROP TABLE user_identity; DROP TABLE user;
@@ -39,8 +46,13 @@ def conn(tmp_path):
 
 def job(conn, n=1):
     p = Posting(
-        "greenhouse", f"j{n}", f"https://boards.example/acme{n}", f"Acme{n}", "AI Engineer",
-        "Berlin, Germany", f"AI Engineer at Acme{n}. " + "We build agents in Python. " * 20,
+        "greenhouse",
+        f"j{n}",
+        f"https://boards.example/acme{n}",
+        f"Acme{n}",
+        "AI Engineer",
+        "Berlin, Germany",
+        f"AI Engineer at Acme{n}. " + "We build agents in Python. " * 20,
     )
     return ingest_one(conn, p, T0, require_city=False, trust_title=True).job_id
 
@@ -53,7 +65,9 @@ def account(conn, email, n=1):
     conn.execute("INSERT INTO user_identity VALUES (?, 'email', ?, ?)", (uid, email, T0))
     conn.execute("INSERT INTO user_identity VALUES (?, 'google', ?, ?)", (uid, f"sub-{n}", T0))
     conn.execute("INSERT INTO session VALUES (?, ?, ?, ?)", (h(f"s{n}"), uid, T0, MONTH))
-    conn.execute("INSERT INTO login_token VALUES (?, ?, ?, ?, NULL)", (h(f"l{n}"), email, T0, LATER))
+    conn.execute(
+        "INSERT INTO login_token VALUES (?, ?, ?, ?, NULL)", (h(f"l{n}"), email, T0, LATER)
+    )
     conn.execute(
         "INSERT INTO user_profile VALUES (?, ?, ?)",
         (uid, '{"role": "AI engineer", "skills": ["python"]}', T0),
@@ -71,8 +85,12 @@ def test_deleting_an_account_deletes_every_row_it_owns_and_only_those(conn):
     gone = account(conn, "ada@example.com", 1)
     kept = account(conn, "bob@example.com", 2)
     assert counts(conn) == {
-        "user": 2, "user_identity": 4, "session": 2, "login_token": 2,
-        "user_profile": 2, "user_saved_job": 2,
+        "user": 2,
+        "user_identity": 4,
+        "session": 2,
+        "login_token": 2,
+        "user_profile": 2,
+        "user_saved_job": 2,
     }
     conn.execute("DELETE FROM user WHERE id = ?", (gone,))
     conn.commit()
@@ -99,7 +117,9 @@ def test_a_saved_job_follows_its_copy_into_the_kept_job(conn):
     copy = conn.execute("SELECT job_id FROM user_saved_job").fetchone()[0]
     kept = job(conn, 9)
     merge_jobs(conn, kept, copy, retire=True)
-    assert [tuple(r) for r in conn.execute("SELECT user_id, job_id FROM user_saved_job")] == [(uid, kept)]
+    assert [tuple(r) for r in conn.execute("SELECT user_id, job_id FROM user_saved_job")] == [
+        (uid, kept)
+    ]
 
 
 @pytest.mark.parametrize("second", ["ada@example.com", "ADA@example.com", " ada@example.com"])
@@ -114,7 +134,9 @@ def test_one_account_per_email(conn, second):
 @pytest.mark.parametrize("email", ["Ada@example.com", "ada@example.com ", "", "no-at-sign"])
 def test_an_email_is_stored_lower_cased_and_trimmed(conn, email):
     with pytest.raises(sqlite3.IntegrityError):
-        conn.execute("INSERT INTO user (email, created_at, last_seen_at) VALUES (?, ?, ?)", (email, T0, T0))
+        conn.execute(
+            "INSERT INTO user (email, created_at, last_seen_at) VALUES (?, ?, ?)", (email, T0, T0)
+        )
 
 
 def test_one_google_account_cannot_belong_to_two_users(conn):
@@ -129,12 +151,17 @@ def test_one_google_account_cannot_belong_to_two_users(conn):
     [
         ("INSERT INTO session VALUES (?, 1, ?, ?)", ("raw-cookie-token", T0, MONTH)),
         ("INSERT INTO session VALUES (?, 1, ?, ?)", (h("x"), MONTH, T0)),
-        ("INSERT INTO login_token VALUES (?, 'ada@example.com', ?, ?, NULL)", ("raw-link", T0, LATER)),
+        (
+            "INSERT INTO login_token VALUES (?, 'ada@example.com', ?, ?, NULL)",
+            ("raw-link", T0, LATER),
+        ),
         ("INSERT INTO user_identity VALUES (1, 'github', 'x', ?)", (T0,)),
         ("INSERT INTO user_profile VALUES (1, 'not json', ?)", (T0,)),
     ],
 )
-def test_the_schema_refuses_a_raw_token_a_backwards_expiry_an_unknown_provider_bad_json(conn, sql, params):
+def test_the_schema_refuses_a_raw_token_a_backwards_expiry_an_unknown_provider_bad_json(
+    conn, sql, params
+):
     account(conn, "ada@example.com")
     conn.execute("DELETE FROM user_profile")
     with pytest.raises(sqlite3.IntegrityError):
@@ -143,7 +170,10 @@ def test_the_schema_refuses_a_raw_token_a_backwards_expiry_an_unknown_provider_b
 
 def _schema(conn):
     return sorted(
-        tuple(r) for r in conn.execute("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")
+        tuple(r)
+        for r in conn.execute(
+            "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
+        )
     )
 
 
