@@ -19,6 +19,9 @@ Invariants:
   - Numbers are sane or dropped: years 0–40 with min <= max; salary positive with
     min <= max and a known currency and period. A salary may have a max and no min
     ("Up to £90,000", HIR-570); never a min with no max (a single figure is both).
+  - When the model's answer carries no usable salary, the rule-based pay reader
+    (app/pay_text.py, HIR-689) fills it if the posting's money says one thing; the model's
+    salary, when it passes the checks, is never replaced.
   - A job holds one row, the latest reading; `facts_version` says which reading made it,
     and a job whose row has another version is read again.
   - Only open, long-enough, non-legacy jobs are queued; a closed job keeps
@@ -35,6 +38,7 @@ from dataclasses import dataclass, field
 
 from app.extract import DEFAULT_MODEL, _norm, extraction_input, make_client
 from app.ingest import now_iso
+from app.pay_text import read_pay
 from app.queries import MIN_TEXT_CHARS, open_clause
 from app.reread_cost import Tokens, price_eur
 
@@ -248,6 +252,11 @@ def parse_facts(data: dict, text: str) -> Facts:
         or (smin is not None and not 0 < smin <= smax)
     ):
         smin = smax = cur = period = ssig = None
+    if smax is None and (pay := read_pay(text)) is not None:
+        # The model left pay empty, or gave one this check dropped (a period it did not
+        # name, HIR-689): the rule-based reader fills it when the posting's money says one
+        # thing, quoted from the posting like every other fact.
+        smin, smax, cur, period, ssig = pay.min, pay.max, pay.currency, pay.period, pay.quote
 
     efield, esig = (
         _short(data.get("education_field"), FIELD_MAX),
@@ -360,6 +369,68 @@ def store(conn: sqlite3.Connection, job_id: int, facts: Facts, version: str, mod
                 json.dumps(facts.usage),
             ),
         )
+
+
+# The version a row carries when only its salary was written, by the rule-based pay reader
+# and not by a reading (HIR-689). It is never the current version, so the job stays queued
+# for its full reading, which replaces the row (and keeps the pay: parse_facts falls back to
+# the same reader).
+SALARY_ONLY_VERSION = "salary-only"
+SALARY_ONLY_MODEL = "rules"
+
+
+@dataclass(frozen=True)
+class SalaryFill:
+    job_id: int
+    min: int | None
+    max: int
+    currency: str
+    period: str
+    quote: str
+    new_row: bool  # the job had no facts row; one holding only the salary was added
+
+    def line(self) -> str:
+        lo = "" if self.min is None else f"{self.min:,}–"
+        how = "new salary-only row" if self.new_row else "salary added to its reading"
+        return (
+            f"{self.job_id} · {lo}{self.max:,} {self.currency} a {self.period}"
+            f' · "{self.quote[:120]}" ({how})'
+        )
+
+
+def fill_stated_salaries(conn: sqlite3.Connection) -> list[SalaryFill]:
+    """Give every stored job with no salary the one its posting states, as the rule-based
+    pay reader reads it (app/pay_text.py). Open and closed jobs alike; retired duplicates
+    are left alone. Writes only the five salary columns of `job_facts`, or, for a job with
+    no row, a row holding only those (SALARY_ONLY_VERSION). Never touches a salary that is
+    there, any other column, or any other table. Does not commit: the caller decides."""
+    rows = conn.execute(
+        "SELECT j.id, j.title, j.description_text, f.job_id AS has_row FROM job j"
+        " LEFT JOIN job_facts f ON f.job_id = j.id"
+        " WHERE j.duplicate_of IS NULL AND f.salary_max IS NULL"
+        " AND j.description_text IS NOT NULL ORDER BY j.id"
+    ).fetchall()
+    out = []
+    for r in rows:
+        pay = read_pay(extraction_input(r["title"], r["description_text"]))
+        if pay is None:
+            continue
+        values = (pay.min, pay.max, pay.currency, pay.period, pay.quote)
+        if r["has_row"] is None:
+            conn.execute(
+                "INSERT INTO job_facts (job_id, facts_version, model, read_at, salary_min,"
+                " salary_max, salary_currency, salary_period, salary_signal)"
+                " VALUES (?,?,?,?,?,?,?,?,?)",
+                (r["id"], SALARY_ONLY_VERSION, SALARY_ONLY_MODEL, now_iso(), *values),
+            )
+        else:
+            conn.execute(
+                "UPDATE job_facts SET salary_min = ?, salary_max = ?, salary_currency = ?,"
+                " salary_period = ?, salary_signal = ? WHERE job_id = ? AND salary_max IS NULL",
+                (*values, r["id"]),
+            )
+        out.append(SalaryFill(r["id"], *values, new_row=r["has_row"] is None))
+    return out
 
 
 def facts_for(conn: sqlite3.Connection, job_id: int) -> dict | None:
