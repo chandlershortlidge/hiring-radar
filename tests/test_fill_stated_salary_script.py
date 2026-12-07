@@ -1,0 +1,123 @@
+"""scripts/fill_stated_salary.py (HIR-689): the stored jobs whose posting states pay the
+reading missed get that pay, through the repair workflow. Dry run by default, --apply
+writes only the salary, no job is ever removed."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from app import db, job_facts
+from tests.test_pay_text import BAFIN, CONSTRUCTOR, DUCKDUCKGO, EXPEDIA, GRAFANA, ZYPP
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import repair_guard  # noqa: E402
+
+# The ticket's jobs, by live id. 3036 already has a facts reading with its salary empty;
+# the others were never read for facts (HIR-642). 9001 already has a salary.
+POSTINGS = {
+    3448: BAFIN,
+    2634: BAFIN,
+    3472: ZYPP,
+    3459: EXPEDIA,
+    3435: CONSTRUCTOR,
+    3036: GRAFANA,
+    3318: DUCKDUCKGO,
+    9001: "Salary: €70,000 - €80,000 a year.",
+}
+FILLED = {
+    3448: (64000, 104000, "EUR", "year"),
+    2634: (64000, 104000, "EUR", "year"),
+    3472: (4500, 5500, "EUR", "month"),
+    3036: (113000, 141251, "EUR", "year"),
+}
+
+
+@pytest.fixture
+def path(tmp_path):
+    p = tmp_path / "copy.db"
+    c = db.connect(p)
+    db.migrate(c)
+    for job_id, text in POSTINGS.items():
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+            " family, first_seen, last_seen) VALUES (?, 'Acme', 'AI Engineer', 'x', 'Berlin',"
+            " 'Berlin', ?, 'ai-engineer', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (job_id, text),
+        )
+    read = job_facts.Facts(summary="Builds AI.", duties=("Build",), work_mode="remote",
+                           work_mode_signal="remote")  # fmt: skip
+    job_facts.store(c, 3036, read, "f1-old", "m")
+    kept = job_facts.Facts(summary="x", salary_min=1, salary_max=2, salary_currency="EUR",
+                           salary_period="year", salary_signal="kept")  # fmt: skip
+    job_facts.store(c, 9001, kept, "f1-old", "m")
+    c.commit()
+    c.close()
+    return p
+
+
+def run(path, *args):
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "fill_stated_salary.py"), *args],
+        env={**os.environ, "HIRING_RADAR_DB": str(path)},
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+
+def snapshot(path):
+    c = db.connect(path)
+    jobs = [tuple(r) for r in c.execute("SELECT * FROM job ORDER BY id")]
+    facts = {r["job_id"]: dict(r) for r in c.execute("SELECT * FROM job_facts")}
+    c.close()
+    return jobs, facts
+
+
+def test_the_repair_workflow_accepts_it():
+    assert repair_guard.check("fill_stated_salary.py") is None
+
+
+def test_the_dry_run_lists_the_jobs_and_writes_nothing(path):
+    before = snapshot(path)
+    out = run(path)
+    assert snapshot(path) == before
+    listed = {int(line.split(" · ")[0]) for line in out.splitlines() if " · " in line}
+    assert listed == set(FILLED)
+    assert "dry run: 4 job(s) would get a salary" in out
+
+
+def test_apply_writes_the_salary_and_nothing_else(path):
+    jobs_before, facts_before = snapshot(path)
+    run(path, "--apply")
+    jobs_after, facts_after = snapshot(path)
+    assert jobs_after == jobs_before  # no job removed or changed
+    salary = ("salary_min", "salary_max", "salary_currency", "salary_period")
+    for job_id, want in FILLED.items():
+        assert tuple(facts_after[job_id][k] for k in salary) == want
+        assert facts_after[job_id]["salary_signal"] in POSTINGS[job_id]
+    # 3036's reading keeps every other column.
+    rest = lambda d: {k: v for k, v in d.items() if not k.startswith("salary_")}  # noqa: E731
+    assert rest(facts_after[3036]) == rest(facts_before[3036])
+    # A job never read gets a salary-only row that keeps it queued for its reading.
+    assert facts_after[3448]["facts_version"] == job_facts.SALARY_ONLY_VERSION
+    assert facts_after[3448]["summary"] is None
+    # A salary already there is never touched; postings with two figures get none.
+    assert facts_after[9001] == facts_before[9001]
+    for job_id in (3459, 3435, 3318):
+        assert job_id not in facts_after
+    # A second run finds nothing.
+    assert "applied: 0 job(s)" in run(path, "--apply")
+
+
+def test_a_salary_only_job_stays_queued_for_its_reading(path):
+    run(path, "--apply")
+    c = db.connect(path)
+    queued = {r["id"] for r in job_facts.pending_jobs(c, job_facts.facts_version(), job_ids=[3448])}
+    c.close()
+    assert queued == {3448}
