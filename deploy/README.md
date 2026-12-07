@@ -106,7 +106,7 @@ reaches Chandler as Sentry's own email alert. To switch either side off, remove 
 
 ## Accounts (sign-in)
 
-Signing in with Google or an emailed link (HIR-561, `app/accounts.py`) is off until
+Signing in with Google, GitHub or an emailed link (HIR-561, HIR-657, `app/accounts.py`) is off until
 `HIRING_RADAR_ACCOUNTS=on` is in `/etc/hiring-radar.env`; off, its addresses answer 404.
 The keys it reads from the same file:
 
@@ -114,6 +114,7 @@ The keys it reads from the same file:
 |---|---|
 | `HIRING_RADAR_ACCOUNTS` | `on` switches sign-in on; anything else, or absent, is off |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | sign-in with Google (redirect address `https://hiringradar.app/api/auth/google/callback`) |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | sign-in with GitHub, a classic OAuth App asking only for `read:user user:email` (redirect address `https://hiringradar.app/api/auth/github/callback`); without them the GitHub button stays hidden (`/api/auth/providers` says `"github": false`) |
 | `RESEND_API_KEY` | the sign-in emails, sent from `login@hiringradar.app` |
 | `HIRING_RADAR_SITE` | only to test elsewhere: the site's address, default `https://hiringradar.app` |
 

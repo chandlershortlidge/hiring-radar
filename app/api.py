@@ -82,6 +82,7 @@ def create_app(
     account_settings: accounts.Settings | None = None,
     mailer: accounts.Mailer | None = None,
     google: accounts.Google | None = None,
+    github: accounts.GitHub | None = None,
 ) -> FastAPI:
     tax = taxonomy or Taxonomy.load()
     # The day each skill joined the list; only "what's rising" (here and in the MCP) reads it.
@@ -286,7 +287,7 @@ def create_app(
 
     acc = account_settings if account_settings is not None else accounts.Settings.from_env()
     if acc.enabled:
-        accounts.add_routes(app, acc, conn_dep, lambda: now_iso(), mailer, google)
+        accounts.add_routes(app, acc, conn_dep, lambda: now_iso(), mailer, google, github=github)
 
     # Nothing else lives under /api: an unknown path there is 404 for every method, so it
     # never falls through to the pages below (which would answer a POST with 405 and a GET

@@ -1,5 +1,5 @@
-"""Sign-in on the server (HIR-561, app/accounts.py): emailed links, Google, sessions,
-sign-out, the switch that keeps it all off, and the web server letting it through."""
+"""Sign-in on the server (HIR-561, app/accounts.py): emailed links, Google, GitHub (HIR-657),
+sessions, sign-out, the switch that keeps it all off, and the web server letting it through."""
 
 import base64
 import json
@@ -60,6 +60,29 @@ class FakeGoogle:
         return self.info
 
 
+class FakeGitHub:
+    def __init__(self, uid, emails):
+        self.uid, self.email_list, self.calls = uid, emails, []
+
+    def exchange(self, code, verifier, redirect_uri):
+        self.calls.append((code, verifier, redirect_uri))
+        return "gh-access"
+
+    def user_id(self, access_token):
+        assert access_token == "gh-access"
+        return self.uid
+
+    def emails(self, access_token):
+        assert access_token == "gh-access"
+        return self.email_list
+
+
+ADA_ON_GITHUB = [
+    {"email": "ada@work.example", "primary": False, "verified": True},
+    {"email": "Ada@Example.com", "primary": True, "verified": True},
+]
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     path = tmp_path / "t.db"
@@ -68,10 +91,13 @@ def env(tmp_path, monkeypatch):
     c.close()
     clock, mail = Clock(), Mail()
     google = FakeGoogle({"sub": "g-123", "email": "Ada@Example.com", "email_verified": True})
+    github = FakeGitHub("4242", ADA_ON_GITHUB)
     monkeypatch.setattr("app.api.now_iso", clock)
 
     def client(settings=ON, **kw):
-        app = create_app(path, TAX, {}, account_settings=settings, mailer=mail, google=google)
+        app = create_app(
+            path, TAX, {}, account_settings=settings, mailer=mail, google=google, github=github
+        )
         return TestClient(app, base_url=SITE, follow_redirects=False, **kw)
 
     class Env:
@@ -79,6 +105,7 @@ def env(tmp_path, monkeypatch):
 
     e = Env()
     e.path, e.clock, e.mail, e.google, e.client = path, clock, mail, google, client
+    e.github = github
     e.conn = lambda: db.connect(path)
     return e
 
@@ -102,6 +129,8 @@ def test_switched_off_every_account_address_is_unknown(env):
     assert c.get("/api/me").status_code == 404
     assert ask(c, "ada@example.com").status_code == 404
     assert c.get("/api/auth/google").status_code == 404
+    assert c.get("/api/auth/github").status_code == 404
+    assert c.get("/api/auth/providers").status_code == 404
     assert c.post("/api/auth/logout", headers={"Origin": SITE}).status_code == 404
     assert env.mail.sent == []
 
@@ -113,9 +142,11 @@ def test_the_switch_and_keys_come_from_the_servers_settings():
             "GOOGLE_CLIENT_ID": "a",
             "GOOGLE_CLIENT_SECRET": "b",
             "RESEND_API_KEY": "c",
+            "GITHUB_CLIENT_ID": " d ",
+            "GITHUB_CLIENT_SECRET": "e",
         }
     )
-    assert s == Settings(True, "https://hiringradar.app", "a", "b", "c")
+    assert s == Settings(True, "https://hiringradar.app", "a", "b", "c", "d", "e")
     assert Settings.from_env({}).enabled is False
     assert Settings.from_env({"HIRING_RADAR_ACCOUNTS": "yes"}).enabled is False
 
@@ -387,6 +418,150 @@ def test_google_and_an_emailed_link_to_one_address_are_one_account(env):
     assert g.get("/api/me").json() == {"email": "ada@example.com"}
 
 
+# --- GitHub (HIR-657) ---------------------------------------------------------------------
+
+
+def start_github(c, next_page="/jobs/3"):
+    r = c.get(f"/api/auth/github?next={next_page}")
+    assert r.status_code == 303
+    q = parse_qs(urlparse(r.headers["location"]).query)
+    return r, {k: v[0] for k, v in q.items()}
+
+
+def github_back(c, q, code="abc"):
+    return c.get(f"/api/auth/github/callback?code={code}&state={q['state']}")
+
+
+def test_github_asks_only_for_the_email_with_state_and_pkce(env):
+    c = env.client()
+    r, q = start_github(c)
+    assert r.headers["location"].startswith(accounts.GITHUB_AUTH + "?")
+    assert q["scope"] == "read:user user:email"  # no repo access of any kind
+    assert q["redirect_uri"] == f"{SITE}/api/auth/github/callback"
+    assert q["code_challenge_method"] == "S256" and len(q["state"]) >= 40
+    held = json.loads(base64.urlsafe_b64decode(c.cookies[accounts.GITHUB_COOKIE]))
+    assert accounts.pkce_challenge(held["verifier"]) == q["code_challenge"]
+    cookie = r.headers["set-cookie"].lower()
+    assert "path=/api/auth/github" in cookie
+    assert "httponly" in cookie and "secure" in cookie and "samesite=lax" in cookie
+
+
+def test_github_signs_in_with_the_primary_verified_email(env):
+    c = env.client()
+    _, q = start_github(c)
+    r = github_back(c, q)
+    assert r.status_code == 303 and r.headers["location"] == "/jobs/3"
+    assert c.get("/api/me").json() == {"email": "ada@example.com"}
+    [(code, verifier, redirect)] = env.github.calls
+    assert code == "abc" and accounts.pkce_challenge(verifier) == q["code_challenge"]
+    assert redirect == f"{SITE}/api/auth/github/callback"
+    row = env.conn().execute("SELECT provider, provider_subject FROM user_identity").fetchone()
+    assert tuple(row) == ("github", "4242")
+
+
+def test_no_github_token_is_stored(env):
+    c = env.client()
+    _, q = start_github(c)
+    github_back(c, q)
+    conn = env.conn()
+    for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'"):
+        for row in conn.execute(f"SELECT * FROM [{table}]"):
+            assert "gh-access" not in " ".join(map(str, row)), table
+
+
+@pytest.mark.parametrize(
+    "emails",
+    [
+        [],
+        [{"email": "ada@example.com", "primary": True, "verified": False}],
+        # A verified address that is not the primary one is not used.
+        [
+            {"email": "ada@example.com", "primary": True, "verified": False},
+            {"email": "ada@work.example", "primary": False, "verified": True},
+        ],
+    ],
+    ids=["none", "primary-unverified", "only-a-secondary-verified"],
+)
+def test_github_without_a_verified_primary_email_gets_the_plain_message(env, emails):
+    env.github.email_list = emails
+    c = env.client()
+    _, q = start_github(c)
+    r = github_back(c, q)
+    assert r.status_code == 400 and r.headers["content-type"].startswith("text/html")
+    assert "no verified primary email" in r.text
+    assert "Google or an emailed link" in r.text and "href='/'" in r.text
+    assert env.conn().execute("SELECT count(*) FROM user").fetchone()[0] == 0
+    assert c.get("/api/me").status_code == 401
+
+
+def test_github_state_mismatch_is_refused(env):
+    c = env.client()
+    start_github(c)
+    r = c.get("/api/auth/github/callback?code=abc&state=forged")
+    assert r.status_code == 400
+    assert env.github.calls == [] and c.get("/api/me").status_code == 401
+
+
+def test_a_google_start_does_not_open_the_github_callback(env):
+    """Each provider's state cookie reaches only its own addresses."""
+    c = env.client()
+    _, q = start_google(c)
+    assert github_back(c, q).status_code == 400
+    assert env.github.calls == []
+
+
+def test_github_refusing_the_code_is_a_plain_failure(env):
+    def refuse(code, verifier, redirect_uri):
+        raise KeyError("access_token")
+
+    env.github.exchange = refuse
+    c = env.client()
+    _, q = start_github(c)
+    r = github_back(c, q)
+    assert r.status_code == 400 and "GitHub did not confirm" in r.text
+
+
+def test_github_google_and_an_emailed_link_to_one_address_are_one_account(env):
+    gh = env.client()
+    _, q = start_github(gh)
+    github_back(gh, q)
+    g = env.client()
+    _, q = start_google(g)
+    g.get(f"/api/auth/google/callback?code=abc&state={q['state']}")
+    sign_in_by_email(env, env.client(), "ada@example.com")
+    conn = env.conn()
+    assert conn.execute("SELECT count(*) FROM user").fetchone()[0] == 1
+    assert sorted(r[0] for r in conn.execute("SELECT provider FROM user_identity")) == [
+        "email",
+        "github",
+        "google",
+    ]
+    # GitHub's account id finds the account again even when its primary email changes.
+    env.github.email_list = [{"email": "new@example.com", "primary": True, "verified": True}]
+    _, q = start_github(gh)
+    github_back(gh, q)
+    assert gh.get("/api/me").json() == {"email": "ada@example.com"}
+
+
+def test_without_github_keys_the_button_is_reported_off_and_nothing_breaks(env):
+    app = create_app(env.path, TAX, {}, account_settings=ON, mailer=env.mail, google=env.google)
+    c = TestClient(app, base_url=SITE, follow_redirects=False)
+    assert c.get("/api/auth/providers").json() == {"email": True, "google": True, "github": False}
+    assert c.get("/api/auth/github").status_code == 503
+    assert c.get("/api/auth/github/callback?code=a&state=b").status_code == 503
+    # The other ways in still work.
+    _, q = start_google(c)
+    assert c.get(f"/api/auth/google/callback?code=abc&state={q['state']}").status_code == 303
+
+
+def test_with_github_keys_the_button_is_reported_on(env):
+    keys = Settings(enabled=True, site=SITE, github_client_id="gid", github_client_secret="gsecret")
+    c = TestClient(create_app(env.path, TAX, {}, account_settings=keys), base_url=SITE)
+    assert c.get("/api/auth/providers").json() == {"email": False, "google": False, "github": True}
+    r = c.get("/api/auth/github", follow_redirects=False)
+    assert parse_qs(urlparse(r.headers["location"]).query)["client_id"] == ["gid"]
+
+
 def test_the_stored_rows_pass_the_account_checks(env):
     from app import invariants
 
@@ -406,6 +581,9 @@ def test_the_stored_rows_pass_the_account_checks(env):
         ("GET", "/api/auth/email/callback"),
         ("GET", "/api/auth/google"),
         ("GET", "/api/auth/google/callback"),
+        ("GET", "/api/auth/github"),
+        ("GET", "/api/auth/github/callback"),
+        ("GET", "/api/auth/providers"),
         ("POST", "/api/auth/logout"),
         ("GET", "/api/me"),
     ],
@@ -467,3 +645,53 @@ def test_google_code_exchange_sends_the_pkce_verifier(monkeypatch):
     assert form["code_verifier"] == ["verifier"] and form["grant_type"] == ["authorization_code"]
     assert sent[1].full_url == accounts.GOOGLE_USERINFO
     assert sent[1].get_header("Authorization") == "Bearer at"
+
+
+def test_github_calls_send_the_verifier_and_read_the_id_and_emails(monkeypatch):
+    sent = []
+    answers = iter(
+        [
+            Answer({"access_token": "at", "refresh_token": "rt", "token_type": "bearer"}),
+            Answer({"id": 4242, "login": "ada"}),
+            Answer([{"email": "a@b.co", "primary": True, "verified": True}]),
+        ]
+    )
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda req, timeout: sent.append(req) or next(answers)
+    )
+    g = accounts.GitHubHttp("gid", "gsecret")
+    assert g.exchange("code", "verifier", "https://x/cb") == "at"
+    assert g.user_id("at") == "4242"
+    assert g.emails("at") == [{"email": "a@b.co", "primary": True, "verified": True}]
+    assert sent[0].full_url == accounts.GITHUB_TOKEN and sent[0].get_method() == "POST"
+    assert sent[0].get_header("Accept") == "application/json"
+    form = parse_qs(sent[0].data.decode())
+    assert form["code_verifier"] == ["verifier"] and form["client_secret"] == ["gsecret"]
+    assert [s.full_url for s in sent[1:]] == [accounts.GITHUB_USER, accounts.GITHUB_EMAILS]
+    assert all(s.get_header("Authorization") == "Bearer at" for s in sent[1:])
+    assert all(s.get_header("User-agent") for s in sent[1:])
+
+
+def test_github_refusing_a_code_raises(monkeypatch):
+    """GitHub says no with 200 and an error field; that must not read as a token."""
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda req, timeout: Answer({"error": "bad_verification_code"}),
+    )
+    with pytest.raises(KeyError):
+        accounts.GitHubHttp("gid", "gsecret").exchange("code", "v", "https://x/cb")
+
+
+@pytest.mark.parametrize(
+    "emails, expected",
+    [
+        ([{"email": " Ada@Example.com ", "primary": True, "verified": True}], "ada@example.com"),
+        ([{"email": "a@b.co", "primary": True, "verified": "true"}], None),
+        ([{"email": "a@b.co", "primary": False, "verified": True}], None),
+        ([{"email": "not-an-email", "primary": True, "verified": True}], None),
+        (None, None),
+        (["a@b.co"], None),
+    ],
+)
+def test_github_email_takes_only_the_verified_primary(emails, expected):
+    assert accounts.github_email(emails) == expected

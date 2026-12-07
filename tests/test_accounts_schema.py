@@ -155,7 +155,7 @@ def test_one_google_account_cannot_belong_to_two_users(conn):
             "INSERT INTO login_token VALUES (?, 'ada@example.com', ?, ?, NULL)",
             ("raw-link", T0, LATER),
         ),
-        ("INSERT INTO user_identity VALUES (1, 'github', 'x', ?)", (T0,)),
+        ("INSERT INTO user_identity VALUES (1, 'facebook', 'x', ?)", (T0,)),
         ("INSERT INTO user_profile VALUES (1, 'not json', ?)", (T0,)),
     ],
 )
@@ -190,6 +190,24 @@ def test_the_undo_in_the_migration_header_puts_the_schema_back(tmp_path):
     c.executescript(UNDO)
     assert _schema(c) == _schema(before)
     assert db.migrate(c) == [39]
+
+
+def test_040_lets_github_in_and_keeps_every_identity_and_the_cascade(tmp_path):
+    """Migration 040 (HIR-657) rebuilds user_identity to allow 'github': the rows written
+    before it survive, and deleting the account still deletes its identities."""
+    c = db.connect(tmp_path / "t.db")
+    db.migrate(c, _dir_up_to(tmp_path, 39))
+    uid = account(c, "ada@example.com")  # an emailed-link and a Google identity
+    before = sorted(tuple(r) for r in c.execute("SELECT * FROM user_identity"))
+    assert len(before) == 2
+    assert db.migrate(c) == [40]
+    assert sorted(tuple(r) for r in c.execute("SELECT * FROM user_identity")) == before
+    c.execute("INSERT INTO user_identity VALUES (?, 'github', '4242', ?)", (uid, T0))
+    with pytest.raises(sqlite3.IntegrityError):  # one GitHub account, one user
+        c.execute("INSERT INTO user_identity VALUES (?, 'github', '4242', ?)", (uid, T0))
+    assert c.execute("PRAGMA foreign_key_check").fetchall() == []
+    c.execute("DELETE FROM user WHERE id = ?", (uid,))
+    assert c.execute("SELECT count(*) FROM user_identity").fetchone()[0] == 0
 
 
 def _dir_up_to(tmp_path, last):
