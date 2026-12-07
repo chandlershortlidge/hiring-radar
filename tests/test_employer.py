@@ -480,3 +480,109 @@ def test_291_machine_learning_reply_is_read_off_its_repost():
         "applications. Convincing communication and presentation skills in German and English."
     )
     assert employer.employer_of("Free resume", text) == "Machine Learning Reply"
+
+
+# --- The data-quality audit of 2026-12-07 (HIR-687): Dutch and UK job boards ---------------
+
+# Excerpts of the stored jobs' text, as the live job page gave them on 2026-12-07.
+_3475 = (
+    "Media Distillery is an Amsterdam-based B2B software company using AI to help "
+    "broadcasters, TV operators and streaming platforms make video content easier to discover. "
+    "As a Medior AI Engineer, you will build applied products with LLMs and VLMs."
+)
+_1766 = (
+    "Omoda Brands zoekt een AI Engineer die AI-functionaliteit in toepassingen bouwt en "
+    "production ready maakt. Je werkt met Python of een vergelijkbare backendtaal."
+)
+_3472 = (
+    "Bij Zypp werken we aan de toekomst door state-of-the-art AI-technologieën te ontwikkelen. "
+    "Als jij graag wilt groeien, dan past Zypp bij jou. Jouw rol\n"
+    "Je kent de werking van LLMs zoals OpenAI en Anthropic. Daarnaast beheers je backend "
+    "development, met een voorkeur voor Azure en Supabase. Frontend ervaring is een plus.\n"
+    "• Ervaring met cloudplatformen zoals Azure, containerisatie en CI/CD processen is een pré\n"
+    "Over Zypp\n"
+    "Zypp is een innovatief softwarebedrijf dat AI-gedreven oplossingen ontwikkelt.\n"
+    "&Work helpt je verder\n"
+    "Zypp werkt samen met &Work. &Work kan je helpen bij de introductie bij Zypp."
+)
+_3468 = (
+    "Datacareers is recruiting a Machine Learning Engineer focused on full-stack development "
+    "for an innovative technology business building intelligent SaaS products.\n\n#J-18808-Ljbffr"
+)
+
+
+@pytest.mark.parametrize(
+    "company,text,url,want",
+    [
+        # 3475: Vacaturebank on a Media Distillery posting.
+        (
+            "Vacaturebank",
+            _3475,
+            "https://www.jobleads.com/nl/job/applied-genai-engineer-build-ai-for-global-video",
+            "Media Distillery",
+        ),
+        # 1766: Vacaturebank on a Dutch Omoda Brands posting ("Omoda Brands zoekt").
+        (
+            "Vacaturebank",
+            _1766,
+            "https://www.jobleads.com/nl/job/ai-engineer-build-production-ready-ai-apps",
+            "Omoda Brands",
+        ),
+        # 3472: Jooble on a Dutch Zypp posting that names a skill, a vendor and a recruiter too.
+        ("Jooble", _3472, "https://nl.jooble.org/jdp/3549469333674331362", "Zypp"),
+        # 3468: Datacareers recruits for a client it does not name.
+        (
+            "Datacareers",
+            _3468,
+            "https://uk.jobrapido.com/jobpreview/5535889331501137920",
+            "via Datacareers",
+        ),
+    ],
+)
+def test_the_boards_of_the_2026_12_07_audit_are_never_shown_as_the_employer(
+    company, text, url, want
+):
+    assert employer.is_reposter(company)
+    assert employer.employer_of(company, text, url) == want
+
+
+@pytest.mark.parametrize("company", ["Vacaturebank", "Jooble", "Datacareers"])
+def test_a_2026_12_07_board_whose_posting_names_no_employer_is_marked_via(company):
+    assert employer.employer_of(company, "We zijn een snelgroeiend team.") == "via " + company
+    # a stored "via" mark is read again, not marked twice
+    assert employer.employer_of("via " + company, "We zijn een team.") == "via " + company
+    assert employer.employer_of("via " + company, "Over Zypp\nWe bouwen AI.") == "Zypp"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Engels is een pré.",
+        "Nederlands is een pluspunt.",
+        "Python is een must.",
+        "Kennis van Azure is een plus.",
+        "Ervaring met Docker is een grote plus.",
+        "Over Python\nWe bouwen met Python.",
+        "Bij Azure werken we niet.",
+    ],
+)
+def test_a_dutch_requirement_language_or_tool_is_never_the_employer(text):
+    assert employer.employer_of("Jooble", text) == "via Jooble"
+
+
+@pytest.mark.parametrize(
+    "text,want",
+    [
+        ("Over Zypp\nZypp bouwt AI.", "Zypp"),
+        ("Bij Media Distillery werken we aan video.", "Media Distillery"),
+        ("Omoda Brands is op zoek naar een AI Engineer.", "Omoda Brands"),
+        ("Zypp is een innovatief softwarebedrijf.", "Zypp"),
+    ],
+)
+def test_the_dutch_phrases_that_name_an_employer_are_read(text, want):
+    assert employer.employer_of("Vacaturebank", text) == want
+
+
+def test_over_inside_a_sentence_is_not_a_heading():
+    # "Over" also means "about" mid-sentence; only a heading on its own line names the employer.
+    assert employer.employer_of("Jooble", "We praten over Kubernetes Clusters.") == "via Jooble"
