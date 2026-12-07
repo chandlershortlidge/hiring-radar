@@ -137,3 +137,17 @@ def test_a_range_cut_after_its_first_figure_gives_nothing(stated):
             cut = line[: line.index(sep) + len(sep)]
             assert read_pay(cut, ["Berlin"]) is None, cut
             return
+
+
+# HIR-689 round 2: a word with a capital inside ("DevOps") never cuts the qualifier off.
+CAMEL = st.sampled_from(("DevOps", "PyTorch", "JavaScript", "TypeScript", "GitHub", "TensorFlow"))
+
+
+@given(stated_range(), JOB_PLACES, ELSEWHERE, CAMEL)
+def test_a_camel_case_word_never_separates_a_place_from_the_pay(stated, places, where, word):
+    assert read_pay(f"{where} our {word} team {stated[0]}", places) is None
+
+
+@given(stated_range(), CAMEL)
+def test_a_camel_case_word_never_separates_a_qualifier_from_the_pay(stated, word):
+    assert read_pay(f"Total compensation for our {word} team: {stated[0]}", ["Berlin"]) is None

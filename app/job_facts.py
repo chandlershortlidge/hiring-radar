@@ -39,7 +39,7 @@ from dataclasses import dataclass, field
 from app.extract import DEFAULT_MODEL, _norm, extraction_input, make_client
 from app.ingest import now_iso
 from app.pay_text import read_pay
-from app.queries import MIN_TEXT_CHARS, open_clause
+from app.queries import MIN_TEXT_CHARS, open_clause, public_clause
 from app.reread_cost import Tokens, price_eur
 
 MAX_TOKENS = 1024
@@ -401,15 +401,19 @@ class SalaryFill:
 
 def fill_stated_salaries(conn: sqlite3.Connection) -> list[SalaryFill]:
     """Give every stored job with no salary the one its posting states, as the rule-based
-    pay reader reads it (app/pay_text.py). Open and closed jobs alike; retired duplicates
-    are left alone. Writes only the five salary columns of `job_facts`, or, for a job with
+    pay reader reads it (app/pay_text.py). Only jobs the public site serves (open or closed;
+    `queries.public_clause`): a hidden job cannot be checked against its posting through
+    the public tools, so it is left as it is (HIR-689 round 2). Retired duplicates are
+    never public. Writes only the five salary columns of `job_facts`, or, for a job with
     no row, a row holding only those (SALARY_ONLY_VERSION). Never touches a salary that is
     there, any other column, or any other table. Does not commit: the caller decides."""
+    public_rule, public_params = public_clause()
     rows = conn.execute(
         "SELECT j.id, j.title, j.description_text, j.city, f.job_id AS has_row FROM job j"
         " LEFT JOIN job_facts f ON f.job_id = j.id"
-        " WHERE j.duplicate_of IS NULL AND f.salary_max IS NULL"
-        " AND j.description_text IS NOT NULL ORDER BY j.id"
+        f" WHERE {public_rule} AND f.salary_max IS NULL"
+        " AND j.description_text IS NOT NULL ORDER BY j.id",
+        public_params,
     ).fetchall()
     out = []
     for r in rows:

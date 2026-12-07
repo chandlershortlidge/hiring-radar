@@ -77,7 +77,9 @@ NOT_PAY = re.compile(
     r"|sign-on|relocation|revenue|funding|raised|valuation|million|billion|\bmio\b|zuschuss"
     r"|prämie|praemie|reimburs|discount|zuschlag|voucher|per employee"
     r"|variable|incentive|total\s+cash|total\s+(?:target\s+)?compensation|total\s+rewards?"
-    r"|\bTTC\b|\bOTE\b|profit[- ]shar",
+    r"|\bTTC\b|\bOTE\b|profit[- ]shar"
+    # round 2: target pay (on-target earnings), commission, all-in packages
+    r"|zielgehalt|zieleinkommen|provision|total\s+package|all[- ]in\b",
     re.I,
 )
 PERIOD_WORDS = (
@@ -149,7 +151,9 @@ _ALIASES = {
     "New York State": r"New York",
     "San Francisco": r"San Francisco|Bay Area",
     "San Jose": r"San Jose|Santa Clara|Sunnyvale|Mountain View|Palo Alto|Cupertino",
-    "Washington, D.C.": r"Washington,?\s+D\.?C\.?",
+    "Washington, D.C.": r"Washington,?\s+D\.?\s?C\.?",
+    # the state, not the capital ("Washington, D.C." is not Seattle's state)
+    "Washington": r"Washington(?!,?\s+D\.?\s?C\b)",
 }  # fmt: skip
 _OTHER_COUNTRIES = ("Canada", "India", "Israel", "Australia", "Singapore", "Japan", "Mexico",
                     "Brazil", "Norway", "Switzerland", "United Kingdom", "United States")  # fmt: skip
@@ -265,12 +269,16 @@ def _amounts(sentence: str) -> list[_Amount]:
     return out
 
 
-# A sentence ends at ". " before a capital, a line break, a bullet, or where two sentences
-# were glued together by the feed ("100% of the timeRequired Education", "Annually
-# Primary"): a lower-case letter or full stop straight before a capitalised word.
-_SENTENCE_END = re.compile(
-    r"(?<=[.!?;])\s+(?=[A-ZÀ-Þ*\"'])|\n+|\s+•\s+|(?<=[a-z.!?])(?=[A-Z][a-z]{2})"
-)
+# A sentence ends at ". " before a capital, a line break or a bullet. Sentences the feed
+# glued together ("100% of the timeRequired Education") stay one sentence for every check:
+# splitting at a capital inside a word also splits "DevOps", "PyTorch" or "JavaScript",
+# and could cut a place or a "total compensation" off the figures it qualifies (HIR-689
+# round 2). The glue is used only to shorten the quote (_GLUE, _quote).
+_SENTENCE_END = re.compile(r"(?<=[.!?;])\s+(?=[A-ZÀ-Þ*\"'])|\n+|\s+•\s+")
+# Where two sentences were glued: a whole lower-case word (two letters or more, nothing
+# before it but a space or a sign) or a full stop, straight before a capitalised word.
+# "timeRequired" is glue; "DevOps", "PyTorch", "GitHub", "iPhone" are words.
+_GLUE = re.compile(r"(?:(?<![A-Za-z])[a-z]{2,}|[.!?])(?=[A-Z][a-z]{2})")
 
 
 def _sentences(text: str):
@@ -361,9 +369,12 @@ QUOTE_MAX = 240
 
 def _quote(sentence: str, start: int, end: int) -> str:
     """The sentence, or for a long one the words around its amounts: always a piece of the
-    posting, character for character, holding the figures it was read from."""
+    posting, character for character, holding the figures it was read from. A sentence the
+    feed glued to the one before is quoted from the glue on."""
+    cut = max((m.end() for m in _GLUE.finditer(sentence, 0, start)), default=0)
+    sentence, start, end = sentence[cut:], start - cut, end - cut
     if len(sentence) <= QUOTE_MAX:
-        return sentence
+        return sentence.strip()
     room = max(0, QUOTE_MAX - (end - start))
     lo = max(0, start - room * 2 // 3)
     hi = min(len(sentence), end + room // 3)

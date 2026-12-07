@@ -225,3 +225,71 @@ def test_the_quote_is_the_words_the_figures_were_read_from_3124():
     assert "$107,359 - $182,510" in pay.quote and pay.quote in glued
     assert "BAE Systems facility" not in pay.quote
     assert len(pay.quote) <= 240
+
+
+# --- HIR-689 round 2: the reviewer's sentences -----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text, places",
+    [
+        ("For California only: DevOps Engineer salary $150,000 - $200,000 per year.", ["Chicago"]),
+        (
+            "Across Switzerland our PyTorch team salary band is CHF 183,800 - CHF 309,700 per year.",
+            ["London"],
+        ),
+        (
+            "Total compensation (OTE) for our JavaScript team: salary $150,000 - $200,000 per year.",
+            ["New York"],
+        ),
+        ("Our GitHub team in Canada: salary $150,000 - $200,000 per year.", ["Seattle"]),
+    ],
+)
+def test_a_word_with_a_capital_inside_never_cuts_a_qualifier_off_the_figures(text, places):
+    assert read_pay(text, places) is None
+
+
+def test_a_word_with_a_capital_inside_is_not_glue_in_the_quote():
+    pay = read_pay("Our DevOps Engineer salary is $150,000 - $200,000 per year.", ["Chicago"])
+    assert pay.quote == "Our DevOps Engineer salary is $150,000 - $200,000 per year."
+
+
+def test_a_glued_posting_is_checked_whole_and_quoted_from_the_glue():
+    glued = (
+        "Work is on location at our facility 100% of the timeRequired Skills: Python and "
+        "PyTorch, salary $107,359 - $182,510 annually."
+    )
+    pay = read_pay(glued, ["Boston"])
+    assert pay.quote == "Required Skills: Python and PyTorch, salary $107,359 - $182,510 annually."
+    # The same glued run with a place in its first half is pay for that place.
+    assert (
+        read_pay(
+            "Based in Toronto all the timeRequired: salary $107,359 - $182,510 annually.",
+            ["Boston"],
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Zielgehalt: 90.000 € - 110.000 € pro Jahr",
+        "Jahreszielgehalt: 90.000 € - 110.000 € pro Jahr",
+        "Gehalt inkl. Provision: 90.000 € - 110.000 € pro Jahr",
+        "Salary: €90,000 - €110,000 a year, total package.",
+        "Salary: €90,000 - €110,000 a year all-in.",
+        "Salary (OTE): €90,000 - €110,000 a year.",
+    ],
+)
+def test_target_pay_commission_and_packages_are_not_base(text):
+    assert read_pay(text, ["Berlin"]) is None
+
+
+def test_washington_dc_is_not_seattle():
+    line = "For Washington, D.C.: salary $150,000 - $200,000 per year."
+    assert read_pay(line, ["Seattle"]) is None
+    assert (
+        read_pay("For Washington state: salary $150,000 - $200,000 per year.", ["Seattle"]).max
+        == 200000
+    )
