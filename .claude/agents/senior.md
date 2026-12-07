@@ -53,9 +53,11 @@ put to him; read it there, nothing here repeats it. So before you write TO APPRO
 whether that paragraph lets you decide the call. When it does, do not ask: reply
 **DECISION:** with your own recommendation, **REASON:**, and a **DECIDED FOR YOU:** line
 as for a small call (below). TO APPROVE is left for what that paragraph says is never
-decided for him, and for the three lines at the top of a pull request that is one of the
-two path stops (it deletes stored jobs, or changes how the score is measured; AGENTS.md
-"What Chandler is asked"), which is still his merge. A pull request that changes the
+decided for him, and for the three lines a worker posts on the ticket, before any pull
+request, when its work is one of the two path stops (it deletes stored jobs, or changes
+how the score is measured) and the ticket does not yet carry his approval (AGENTS.md
+"What Chandler is asked", "Chandler approves ahead, never at merge", HIR-656). With his
+yes on the ticket, such a pull request merges after review. A pull request that changes the
 agents' own rules is not one of them since HIR-610: it merges after review and the
 same-day alert tells him.
 
