@@ -23,7 +23,7 @@ import { api, withRetry } from "./api.js";
 import { Ext, Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
-import { SEEN_DAYS, fit, haveSkills, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides } from "./profile.js";
+import { SEEN_DAYS, fit, haveSkills, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides, speaksGerman } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
@@ -659,8 +659,8 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
             <div className="chips">
               {niceShown.map(chip)}
               {germanPlus && (
-                <span className={`chip${profile?.german ? " have" : ""}`} title="The posting says German is a plus">
-                  {profile?.german && <span className="tick">✓</span>}German
+                <span className={`chip${speaksGerman(profile) ? " have" : ""}`} title="The posting says German is a plus">
+                  {speaksGerman(profile) && <span className="tick">✓</span>}German
                 </span>
               )}
               {nice.length > NICE_SHOWN && (

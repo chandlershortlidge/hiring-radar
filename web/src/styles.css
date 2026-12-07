@@ -472,7 +472,7 @@ select.sel { padding-right: 28px; }
 .drawer-body { padding: 20px 24px; display: flex; flex-direction: column; gap: 20px; overflow-y: auto; }
 .drawer-foot { padding: 12px 24px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-2); }
 .field { display: flex; flex-direction: column; gap: 6px; }
-.field label { font-size: 13px; font-weight: 500; }
+.field label, .field .label { font-size: 13px; font-weight: 500; }
 .field .help { font-size: 12.5px; color: var(--ink-2); line-height: 1.45; }
 .field input, .field select, .field textarea { height: 40px; padding: 0 12px; border: 1px solid var(--line-3); border-radius: 6px; background: var(--paper); }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
@@ -480,7 +480,7 @@ select.sel { padding-right: 28px; }
 .note { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--plum); border-radius: 6px; font-size: 13.5px; line-height: 1.45; }
 .note.warn { border-style: dashed; border-color: var(--coral); }
 .note svg { flex: none; margin-top: 2px; }
-.pchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pchips, .levels { display: flex; flex-wrap: wrap; gap: 6px; }
 .pchip { height: 28px; padding: 0 11px; border: 1px solid var(--line-3); border-radius: 14px; background: var(--paper); font-size: 12.5px; color: var(--ink); }
 .pchip[aria-pressed="true"] { background: var(--plum); border-color: var(--plum); color: #fff; }
 .pchip small { font: 10.5px var(--mono); opacity: .7; margin-left: 4px; }
