@@ -167,7 +167,7 @@ describe("the opened job", () => {
     // the coloured box says what it means (spec §4, HIR-698), never "German" alone
     expect(page(me)).toMatch(/class="fact warn".*German required/s);
     const plus = job({ skills, german: "nice_to_have", german_basis: "stated" });
-    const html = renderToStaticMarkup(createElement(Detail, { job: plus, d: plus, profile: { ...me, german: true }, taxonomy: {}, cov: fit(me, plus) }));
+    const html = renderToStaticMarkup(createElement(Detail, { job: plus, d: plus, profile: { ...me, languages: ["English", "German"] }, taxonomy: {}, cov: fit(me, plus) }));
     expect(html).not.toContain('class="fact warn"');
     expect(html).toMatch(/Nice to have.*✓<\/span>German/s);
     // not a taxonomy skill, so a US job never gets the chip

@@ -1,9 +1,14 @@
 // The browser's fit logic gives the answers in tests/fixtures/fit_cases.json (HIR-435).
 // tests/test_fit_cases.py checks app/fit.py against the same file, so a change to fit,
 // gates or ranking here fails until the Python side (the match_profile MCP tool) agrees.
+//
+// The file's profiles are in the shape saved before HIR-668 (one seniority, German yes/no),
+// which is still the shape app/fit.py takes. Here each goes through toCurrent, the
+// conversion an old saved profile gets in this browser, so these cases also show that a
+// converted profile gets exactly the answers the old one did.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { fit, gates, haveSkills, isMatch, jobSeniority, metSkills, rankJobs, recentJobs, seenLately, skillParents, withParents, FIT_DAYS, SEEN_DAYS } from "./profile.js";
+import { fit, gates, haveSkills, isMatch, jobSeniority, metSkills, rankJobs, recentJobs, seenLately, skillParents, withParents, FIT_DAYS, SEEN_DAYS, toCurrent } from "./profile.js";
 
 const CASES = JSON.parse(readFileSync(new URL("../../tests/fixtures/fit_cases.json", import.meta.url), "utf8"));
 const byId = Object.fromEntries(CASES.jobs.map((j) => [String(j.id), j]));
@@ -36,7 +41,7 @@ describe("the shared fit cases", () => {
   });
 
   for (const [name, want] of Object.entries(CASES.expected)) {
-    const profile = CASES.profiles[name];
+    const profile = toCurrent(CASES.profiles[name]);
     describe(name, () => {
       it("scores every job the same", () => {
         for (const [id, f] of Object.entries(want.fit)) same(fit(profile, byId[id], CASES.demand), f);

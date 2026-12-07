@@ -2,7 +2,7 @@
 
 Status: approved 3 Dec 2026. Source of truth for the city-page rebuild. Wireframes: [Hiring Radar — city page wireframes](https://claude.ai/artifact/NtU2LZbMYRW9W1B1GXaaw6) (artboards: *City page — US (San Francisco)*, *City page — EU (Berlin)*, *Market page — Berlin*, *City page — no profile (US)*, *Fact box states*).
 
-Scope: the city page (Jobs tab: list + pane; Market tab) and the strip between them. The filter bar beyond profile defaults, the Compare tab, the top bar and the homepage are out of scope and must not be changed by work citing it.
+Scope: the city page (Jobs tab: list + pane; Market tab) and the strip between them. The profile drawer (§7a) is in scope. The Compare tab, the top bar and the homepage are out of scope and must not be changed by work citing it, except removing the profile button from the home page header (§7a).
 
 ## 0. Page structure
 
@@ -108,9 +108,48 @@ Below 30 % the pill reads "Low match" and the match box "Low", in the < 45 % tin
 
 Peach `#F5C4B3` + coral `#D85A30`: New pill, the German-required fact box's edge, secondary buttons (peach fill, coral outline). Solid coral buttons are not used. Solid plum: primary action (Apply).
 
-## 7. Filter defaults from the profile (new; decided in principle, treatment on the colour artboard)
+## 7. The profile sets the filters (decided 6 Dec; board "Profile sets the filters" on the wireframe canvas)
 
-When a profile exists, the filter bar opens with the profile's own level, language and degree already applied and says so: *From your profile:* `Mid · Senior ✕` `No German ✕` `Bachelor's or none ✕`, divider, then the other filters, then "98 of 163 · show all". Each applied chip is plum-filled and removable with its ✕; *show all* clears the three at once. Without a profile the bar carries the one-line nudge "Add your profile and we'll filter by your level and language". This is the visible answer to LinkedIn's weakness on seniority and language; it needs no user action to show.
+Everything the city page filters by comes from the profile. The city page shows those choices and lets you loosen them for one visit; it never edits the profile.
+
+**The query row.** "Compare with…" is removed from the query row; picking the cities to compare moves inside the Compare cities tab. Its place holds the filters, so the row reads as one sentence: `AI Engineer ▾ in Berlin ▾ · Junior + Mid ▾ · English, German ▾ · More ▾`, then on the right "98 of 143 jobs · show all" and the "updated" time. The role defaults to the profile's role. The same row, same values, on Jobs, Skill demand and Compare; the old filter pills on Skill demand and Compare go. The tabs row loses "Advanced filters" (its posting-text search moves into More); it keeps search and Saved.
+
+**Chips.**
+- *Seniority* (multi-select: Junior, Mid, Senior, and "Not stated"): defaults to the profile's levels. Label shows the value ("Junior + Mid"), never just "Seniority".
+- *Language*: defaults to the profile's languages ("English, German"). The rule: **if German is on the profile, jobs that require German are shown; if not, they are hidden.** No levels anywhere. The reader only recognises German as a required language today; other listed languages are kept and shown but hide nothing until the reader learns them.
+- *More*: degree, production experience, time window, words in the posting. **Degree and production experience never hide jobs by default**, whatever the profile says; they are there for anyone who wants to narrow a visit.
+- Filled plum = set from the profile. Each menu shows how many jobs each option keeps, applies at once (no Apply button), and has "This visit only" and "Reset to my profile".
+
+**How long a change lasts.** Changes on the city page last for the visit: they follow you to another city or tab, and are gone the next time the site is opened (back to the profile). Changing a filter never writes to the profile.
+
+**Links.** A page address carries city, role and tab only, never filters or profile. Someone opening a shared link sees it filtered by their own profile (or unfiltered without one).
+
+**No profile.** Chips read "Any level", "Any language", "More", and the right side says "143 jobs · Add your profile to see only jobs that fit".
+
+**Count.** The count row under the tabs says "98 jobs" when filtered (the "of 143" sits in the query row); a plain "143 open jobs" next to a filtered list is not allowed.
+
+**In the job.** Education box: the job's ask, then a line "You: Bachelor's, Journalism" in plum when the profile has a degree and the job names one (no colour for a mismatch: we can't judge fields). Language box unchanged.
+
+## 7a. Profile drawer (decided 6 Dec)
+
+One fixed width (440 px desktop; full screen on a phone) in every state; long content wraps and the drawer scrolls, it never widens.
+
+**Order, top to bottom.**
+1. Header "Your profile", line: "Saved in this browser. Sign in to keep it on every device." (until accounts are switched on: "Saved in this browser.")
+2. **Upload your CV**: the one primary action, a pale-plum dashed box with a solid plum button on top and under it, in ink, "Automatically add your skills, languages, degree and experience. Saved in this browser only." The CV is read in the browser with plain matching: not uploaded, not sent to a model, not kept. After a CV is read, the box becomes one line: "CV read · 14 skills, 3 languages, a Bachelor's. Check them below. · Replace CV".
+3. Divider "or add manually".
+4. **1 · Role you're looking for** (dropdown). Never guessed from the CV.
+5. **2 · Seniority**: Junior / Mid / Senior, pick all that fit. Never guessed from the CV. After a CV is read, these two are the only prompts in colour ("Your CV can't tell us this. Pick one.").
+6. **3 · Skills**: one box. Your skills as filled plum chips with ✓ (every one shown, never "and N more"), then 4–6 suggested skills as outlined chips with +, then a dashed "+ Choose more" chip that opens search. A help line: "Filled: in your profile. Outlined: often asked in your role; tap to add." Skills from the CV carry a small mark until touched.
+   - Suggestions: the most-asked skills for the role that the profile lacks, ranked by how often they appear in jobs alongside the skills already in the profile. On add, the skill joins your chips at the end with a brief highlight, and the suggestions refill (skills often asked together with the one just added come in, briefly with a dashed outline).
+7. **4 · Languages**: a plain list of names, as on a CV (English, German, Spanish), each removable, "+ Add a language". No levels. From the CV: language names only; any level written next to them is ignored. "Professional German yes/no" is gone.
+8. **5 · Degree**: level (None / bootcamp, Bachelor's, Master's, PhD) and field (free text, e.g. Journalism). From the CV when found.
+9. **6 · Shipped to production?** Yes / No.
+10. Footer: **Show my jobs** (solid plum; pale and inactive until role and seniority are set). Saves, closes, and lands on the city page you were on, sorted by Best match.
+
+The profile button is removed from the home page header; the profile is opened from a city page.
+
+**Old profiles.** A saved profile from before this change is converted once: single seniority becomes a one-item list; "professional German: yes" becomes languages [English, German], "no" becomes [English]; degree keeps its level with an empty field; production keeps yes/no.
 
 ## 8. States
 
@@ -142,6 +181,8 @@ Full-width explorer, on its own tab.
 - The rest of the filter bar (work mode, salary, education, production experience as dropdowns with counts). Shown on the artboards as a sketch only.
 - A "Have all required" filter. Sketched, then parked.
 - Event instrumentation (bar click, outbound click, profile add, job viewed). Wanted before launch; not specified here.
+- How production experience is shown inside a job. Not designed yet.
+- An opt-in "Read my CV with AI". After launch; needs a privacy notice.
 
 ## Changelog
 
@@ -157,3 +198,4 @@ Full-width explorer, on its own tab.
 - 2026-12-07: §2 rewritten — a row is title, company · age (match pill at its end), one line of summary; no tags, no row salary, no "Not specified" in the list; no profile gets one CV card at the top instead of a pill per row. Replaces the four fixed slots with a missing value named. §0, §4, §6, §8a follow (HIR-694, Chandler).
 - 2026-12-07: §2 — US rows show the posting's stated salary again, between company and age ("OpenAI · $180k–220k · 2 days ago"); nothing when none is stated; EU rows unchanged; on a narrow line only the company name shortens. §0 follows (HIR-695, Chandler).
 - 2026-12-07: §2, §3 — no card above the job list, with or without a profile; without one, the opened job's match box is the one CV invitation: "YOUR MATCH" over a plum "Upload your CV" button that opens the drawer at the CV upload, in the site font. §4 as written: a German-required job's Language box reads "German required" (HIR-698, Chandler).
+- 2026-12-06: §7 rewritten (the profile sets the filters; query row carries Seniority, Language, More; "Compare with…" removed; visit-only changes; German rule; degree and production never filter by default; links carry no filters). New §7a profile drawer (CV first, order, one skills box with suggestions, languages by name, degree with field, production Yes/No, fixed width). Profile button off the home page.

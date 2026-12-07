@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import { matchPill } from "./JobList.jsx";
-import { EMPTY, fit, rankJobs, skillSides, wilsonLower } from "./profile.js";
+import { EMPTY, fit, rankJobs, skillSides, wilsonLower, toCurrent } from "./profile.js";
 
 const SWEEP = process.env.HYPOTHESIS_PROFILE === "sweep";
 const RUNS = SWEEP ? { numRuns: 2000 } : { numRuns: 200, seed: 333 };
@@ -71,7 +71,7 @@ const profile = fc.record({
   german: fc.boolean(),
   production: fc.boolean(),
   degree: fc.constantFrom("", "bachelor", "master", "phd"),
-}).map((p) => ({ ...EMPTY, ...p }));
+}).map((p) => toCurrent({ ...EMPTY, ...p, languages: undefined }));   // old shape, converted as a saved one is
 
 // How often the jobs ask for each skill; it only orders the missing list, so it must not
 // move a score.

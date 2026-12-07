@@ -6,10 +6,26 @@ import { CvReadError, readCvFile } from "./cvText.js";
 import { DEGREE_NAMES, SENIORITIES, cap } from "./format.js";
 import { EMPTY } from "./profile.js";
 
+// "English, German" → ["English", "German"]: split on commas, trimmed, blanks and repeats
+// (in any case) dropped, first spelling kept.
+export function parseLanguages(text) {
+  const out = [];
+  for (const raw of text.split(",")) {
+    const name = raw.trim();
+    if (name && !out.some((l) => l.toLowerCase() === name.toLowerCase())) out.push(name);
+  }
+  return out;
+}
+
 const ROLES = ["AI engineer", "ML engineer", "Data scientist", "LLM / applied scientist", "Other"];
 
 // Role → seniority → skill chips ordered by how often the market asks for them. No score:
 // the profile is a set of taxonomy ids, and matching is set overlap.
+//
+// Seniority is any of Junior / Mid / Senior, languages a typed list, the degree a level
+// and a field (HIR-668). These controls are a stop-gap: Profile 2/6 rebuilds the drawer.
+// The level buttons sit in `.levels`, not `.pchips`: the site watch clicks the first
+// `.pchips .pchip` and expects a skill.
 //
 // A CV can pre-tick those chips (HIR-14). It is read in this browser and thrown away when
 // the drawer closes — no endpoint, no model call, nothing stored (DECISIONS 2026-11-01), so
@@ -18,6 +34,18 @@ const ROLES = ["AI engineer", "ML engineer", "Data scientist", "LLM / applied sc
 // scrolls to its CV button and focuses it, so the next tap or Enter picks the file.
 export default function ProfileDrawer({ onClose, profile, save, taxonomyList, startAtCv = false }) {
   const [p, setP] = useState(profile || EMPTY);
+  // The languages box keeps what is typed ("English, " mid-word) and stores the list.
+  const [langs, setLangs] = useState((profile || EMPTY).languages.join(", "));
+  const onLangs = (text) => { setLangs(text); setP((x) => ({ ...x, languages: parseLanguages(text) })); };
+  const toggleLevel = (s) => setP((x) => ({ ...x, seniority: x.seniority.includes(s) ? x.seniority.filter((v) => v !== s) : SENIORITIES.filter((v) => v === s || x.seniority.includes(v)) }));
+  const levelChips = (
+    <>
+      <button type="button" className="pchip" aria-pressed={!p.seniority.length} onClick={() => setP((x) => ({ ...x, seniority: [] }))}>Any</button>
+      {SENIORITIES.map((s) => (
+        <button key={s} type="button" className="pchip" aria-pressed={p.seniority.includes(s)} onClick={() => toggleLevel(s)}>{cap(s)}</button>
+      ))}
+    </>
+  );
   const [freq, setFreq] = useState([]);
   const [q, setQ] = useState("");
   const [cv, setCv] = useState(null);   // { reading } | { found, added } | { error }
@@ -71,18 +99,19 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
       <div className="grid2">
         <div className="field"><label htmlFor="role">Role family</label>
           <select id="role" value={p.role} onChange={(e) => setP({ ...p, role: e.target.value })}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></div>
-        <div className="field"><label htmlFor="sen">Seniority you're targeting</label>
-          <select id="sen" value={p.seniority} onChange={(e) => setP({ ...p, seniority: e.target.value })}>
-            <option value="">Any</option>{SENIORITIES.map((s) => <option key={s} value={s}>{cap(s)}</option>)}</select></div>
+        <div className="field" role="group" aria-label="Levels you're targeting"><span className="label">Levels you're targeting</span>
+          <div className="levels">{levelChips}</div></div>
         <div className="field"><label htmlFor="deg">Highest degree</label>
           <select id="deg" value={p.degree || ""} onChange={(e) => setP({ ...p, degree: e.target.value })}>
             <option value="">None / bootcamp</option>{Object.entries(DEGREE_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
-        <div className="field"><label htmlFor="ger">Professional German</label>
-          <select id="ger" value={p.german ? "yes" : "no"} onChange={(e) => setP({ ...p, german: e.target.value === "yes" })}>
-            <option value="no">No / not yet</option><option value="yes">Yes (B2 or better)</option></select></div>
-        <div className="field"><label htmlFor="prod">Shipped software to production</label>
+        <div className="field"><label htmlFor="dfield">Field of study</label>
+          <input id="dfield" type="text" placeholder="e.g. Journalism" value={p.degree_field}
+            onChange={(e) => setP({ ...p, degree_field: e.target.value })} /></div>
+        <div className="field"><label htmlFor="langs">Languages</label>
+          <input id="langs" type="text" placeholder="e.g. English, German" value={langs} onChange={(e) => onLangs(e.target.value)} /></div>
+        <div className="field"><label htmlFor="prod">Shipped to production?</label>
           <select id="prod" value={p.production ? "yes" : "no"} onChange={(e) => setP({ ...p, production: e.target.value === "yes" })}>
-            <option value="no">No / not yet</option><option value="yes">Yes, real users depended on it</option></select></div>
+            <option value="no">No</option><option value="yes">Yes</option></select></div>
       </div>
       <div className="field">
         <label htmlFor="sq">Skills you have</label>
@@ -113,13 +142,9 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
         {cv?.found !== undefined && (
           <div className="pchips" style={{ marginTop: 8 }}>
             <span className="help" style={{ flexBasis: "100%" }}>
-              Which level are you targeting? The CV doesn't say — pick one, or Any.
+              Which levels are you targeting? The CV doesn't say — pick all that fit, or Any.
             </span>
-            <button type="button" className="pchip" aria-pressed={!p.seniority} onClick={() => setP((x) => ({ ...x, seniority: "" }))}>Any</button>
-            {SENIORITIES.map((s) => (
-              <button key={s} type="button" className="pchip" aria-pressed={p.seniority === s}
-                onClick={() => setP((x) => ({ ...x, seniority: s }))}>{cap(s)}</button>
-            ))}
+            {levelChips}
           </div>
         )}
       </div>
