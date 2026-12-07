@@ -1,0 +1,193 @@
+name: Eval run
+
+# The dev eval, run on GitHub for a pull request that needs one (HIR-696).
+#
+# Why: AGENTS.md "The eval gate" — a PR that changes app/extract.py or taxonomy/skills.json
+# is measured on the dev Goldens and commits the result before it merges. The eval calls
+# the model, and an agent's cloud session has no model key, so those PRs waited for a
+# session on Chandler's Mac. This job has the key (the repository secret
+# ANTHROPIC_API_KEY) and does the whole step: run, table, commit, PR body, comment.
+#
+# When: on a PR from this repository whenever the eval gate would fail (scripts/eval_pr.py
+# decide: the PR touches either file, adds no dev result, and the committed baseline
+# measured a different extractor); on the label `run-eval`; or by hand:
+#     gh workflow run eval-run.yml -f pr=N
+# Once the result is committed the gate is satisfied, so the push this job makes does not
+# start it again, and later pushes do not re-run it (the eval runs once per change).
+#
+# How: check out the PR's branch; if main changed either file since the branch was cut,
+# merge main once first (the one time the eval gate merges main in); run
+# scripts/run_eval.py (dev split, 3 repeats, about 210 readings: well under €1 on the
+# current model); build the table with scripts/eval_table.py; commit
+# evals/results/<run_id>/ to the branch; put the table in the PR body under
+# "## Eval (dev)" and in a comment with the run's cost. A drop past a stop line is still
+# committed and posted, and then fails this job: that is a refusal, not a question.
+#
+# The push uses UNDO_PR_TOKEN (Chandler's token) so the new commit gets its checks; a push
+# with the workflow's own token starts no workflows (AGENTS.md "Undoing a merge").
+#
+# Does NOT: run for a pull request from a fork (the key never meets code from outside), run
+# held-out Goldens, re-run because main moved, change a stop line, or merge anything.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - "app/extract.py"
+      - "taxonomy/skills.json"
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The pull request to measure.
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-run-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: false   # never throw away a run that has already been paid for
+
+jobs:
+  eval:
+    name: Dev eval
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       (github.event.action != 'labeled' || github.event.label.name == 'run-eval'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number || inputs.pr }}
+    steps:
+      - name: Find the pull request and refuse a fork
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          json=$(gh api "repos/$REPO/pulls/$PR")
+          [ "$(echo "$json" | jq -r .state)" = open ] || { echo "::error::PR #$PR is not open."; exit 1; }
+          head_repo=$(echo "$json" | jq -r .head.repo.full_name)
+          [ "$head_repo" = "$REPO" ] || { echo "::error::PR #$PR comes from $head_repo, not this repository; the eval never runs code from a fork."; exit 1; }
+          echo "ref=$(echo "$json" | jq -r .head.ref)" >> "$GITHUB_OUTPUT"
+          labels=$(echo "$json" | jq -r '[.labels[].name] | join(",")')
+          forced=false
+          if [ "${{ github.event_name }}" = workflow_dispatch ] || [[ ",$labels," == *",run-eval,"* ]]; then forced=true; fi
+          echo "forced=$forced" >> "$GITHUB_OUTPUT"
+
+      - name: Check the model key is set
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          [ -n "$ANTHROPIC_API_KEY" ] || { echo "::error::The repository secret ANTHROPIC_API_KEY is not set, so the eval cannot call the model."; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pr.outputs.ref }}
+          fetch-depth: 0
+          token: ${{ secrets.UNDO_PR_TOKEN || github.token }}
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --frozen
+
+      - name: Does this PR need a run?
+        id: need
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$REPO/pulls/$PR/files" --paginate --jq \
+            '.[] | "\(.status)\t\(.filename)", (select(.previous_filename) | "renamed-from\t\(.previous_filename)")' \
+            > "$RUNNER_TEMP/changes.txt"
+          flag=""; [ "${{ steps.pr.outputs.forced }}" = true ] && flag="--forced"
+          uv run python scripts/eval_pr.py decide --changes-file "$RUNNER_TEMP/changes.txt" $flag >> "$GITHUB_OUTPUT"
+
+      - name: Bring main in once if it changed the extractor or the skill list
+        if: steps.need.outputs.run == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git fetch -q origin main
+          if [ -n "$(git diff --name-only HEAD...origin/main -- app/extract.py taxonomy/skills.json)" ]; then
+            echo "main changed the extractor or the skill list since this branch was cut; merging it in once."
+            git merge --no-edit origin/main -m "HIR-696: bring main in before the dev eval (PR #$PR)" || {
+              git merge --abort
+              echo "::error::Main does not merge cleanly into this branch. Resolve the conflict on the branch, then start this again (label run-eval)."
+              exit 1
+            }
+            uv sync --frozen
+          fi
+
+      - name: Run the dev eval
+        id: run
+        if: steps.need.outputs.run == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          uv run python scripts/run_eval.py --no-langsmith
+          run_id=$(git ls-files --others --exclude-standard -- 'evals/results/*/summary.json' | grep '_dev_' | sort | tail -n1 | cut -d/ -f3)
+          [ -n "$run_id" ] || { echo "::error::The eval wrote no result."; exit 1; }
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+
+      - name: Build the score table
+        id: table
+        if: steps.need.outputs.run == 'true'
+        run: |
+          set +e
+          uv run python scripts/eval_table.py "${{ steps.run.outputs.run_id }}" > "$RUNNER_TEMP/table.md"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/table.md"
+          [ "$code" -le 1 ] || exit "$code"
+          echo "stopped=$([ "$code" = 1 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Commit the result to the branch
+        if: steps.need.outputs.run == 'true'
+        env:
+          RUN_ID: ${{ steps.run.outputs.run_id }}
+          REF: ${{ steps.pr.outputs.ref }}
+        run: |
+          git add "evals/results/$RUN_ID"
+          git commit -qm "PR #$PR: dev eval $RUN_ID (Eval run workflow)"
+          for i in 1 2 3 4 5; do
+            git push -q origin "HEAD:$REF" && exit 0
+            git pull -q --rebase origin "$REF" || true
+            sleep $((i * 2))
+          done
+          exit 1
+
+      - name: Put the table in the PR body and a comment
+        if: steps.need.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/body.md"
+          stopped=""; [ "${{ steps.table.outputs.stopped }}" = true ] && stopped="--stopped"
+          uv run python scripts/eval_pr.py report --run-id "${{ steps.run.outputs.run_id }}" \
+            --table-file "$RUNNER_TEMP/table.md" --body-file "$RUNNER_TEMP/body.md" \
+            --out-body "$RUNNER_TEMP/new-body.md" --out-comment "$RUNNER_TEMP/comment.md" \
+            --sha "$(git rev-parse HEAD)" $stopped
+          gh api -X PATCH "repos/$REPO/pulls/$PR" -F body=@"$RUNNER_TEMP/new-body.md" > /dev/null
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+                 --jq '[.[] | select(.body | startswith("<!-- eval-run -->"))][0].id // empty' | head -n1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          fi
+
+      - name: Take the run-eval label off, so it can start a run again
+        if: always() && steps.pr.outputs.forced == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X DELETE "repos/$REPO/issues/$PR/labels/run-eval" > /dev/null 2>&1 || true
+
+      - name: Fail on a drop past a stop line
+        if: steps.table.outputs.stopped == 'true'
+        run: |
+          echo "::error::A score fell past its stop line (table above). The result is committed and posted; the PR does not merge as it is."
+          exit 1

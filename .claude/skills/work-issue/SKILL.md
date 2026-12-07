@@ -217,6 +217,10 @@ picking the best of several runs is tuning.
 
 The eval needs an API key from `.env` at the repo root, and **a worktree has no `.env`** —
 symlink it in before the run or the first call fails (see the session's memory on this).
+**A session with no key at all** (a cloud run) runs nothing here (HIR-696): open the PR, and
+the "Eval run" workflow runs the eval on GitHub, commits the result directory to the branch
+and writes the `## Eval (dev)` section into the PR body. Wait for it before step 5c; a
+drop past a stop line fails that job and is yours to fix, as above.
 
 ## 4. Verify
 
