@@ -49,3 +49,41 @@ describe("the profile drawer opened from the CV card", () => {
     expect(document.activeElement).not.toBe(cvButton());
   });
 });
+
+// HIR-668: until Profile 2/6 rebuilds the drawer, its controls write the new shape: any
+// number of levels, a typed list of languages, and a field next to the degree.
+describe("the profile drawer's stop-gap controls", () => {
+  const button = (text) => [...box.querySelectorAll(".levels button")].find((b) => b.textContent === text);
+  const type = (id, value) => {
+    const el = box.querySelector(`#${id}`);
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    act(() => { setter.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+
+  it("save several levels, the languages typed and the degree's field", () => {
+    const save = vi.fn();
+    const profile = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "bachelor", degree_field: "",
+      production: false, skills: [] };
+    act(() => root.render(<ProfileDrawer onClose={() => {}} profile={profile} save={save} taxonomyList={taxonomyList} />));
+    expect(button("Mid").getAttribute("aria-pressed")).toBe("true");
+    act(() => button("Junior").click());
+    type("langs", "English, german, English, ");
+    type("dfield", "Journalism");
+    act(() => [...box.querySelectorAll("button")].find((b) => b.textContent === "Save").click());
+    expect(save).toHaveBeenCalledWith({ ...profile, seniority: ["junior", "mid"], languages: ["English", "german"], degree_field: "Journalism" });
+    expect(box.querySelector("#prod").textContent).not.toMatch(/not yet/i);
+  });
+
+  it("keep the first chip in the skill rows a skill, as the site watch expects", () => {
+    act(() => root.render(<ProfileDrawer onClose={() => {}} profile={null} save={() => {}} taxonomyList={taxonomyList} />));
+    expect(firstChip().textContent).toBe("Airflow");
+  });
+});
+
+describe("the languages box", () => {
+  it("splits on commas, trims, and drops blanks and repeats", async () => {
+    const { parseLanguages } = await import("./ProfileDrawer.jsx");
+    expect(parseLanguages(" English,German ,, english, Spanish,")).toEqual(["English", "German", "Spanish"]);
+    expect(parseLanguages("")).toEqual([]);
+  });
+});
