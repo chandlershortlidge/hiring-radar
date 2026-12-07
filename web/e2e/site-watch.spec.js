@@ -253,7 +253,8 @@ test("job list rows carry no tags; one CV card sits above them without a profile
   await openBusiestCity(page);
   const list = page.locator(".jobs .list .rows");
   await expect(list.locator(".row").first()).toBeVisible();
-  await expect(list.locator(".tag")).toHaveCount(0);
+  // A row holds its title, company · age line and summary line, and nothing else.
+  await expect(list.locator(".row > :not(.ti):not(.by):not(.sum)")).toHaveCount(0);
   await expect(list).not.toContainText("Not specified");
   const card = list.locator(".cv-nudge");
   await expect(card).toHaveCount(1);
