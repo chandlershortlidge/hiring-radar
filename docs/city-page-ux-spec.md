@@ -44,9 +44,9 @@ Rules:
 - The age is always relative ("2 h ago", "3 days ago", "6 weeks ago", "4 months ago", "1 year ago"), never a calendar date; the full date is in the opened job's description meta line.
 - **New pill**: 18 px, fully rounded, peach fill `#F5C4B3`, dark text. Window is 24 h; nothing older carries it.
 - **Match pill**: 20 px, fully rounded, 12 px semibold, `NN% match`. Fill steps with the score (plum scale, §6). Always a percentage, never a count like "1/3 match": the pill prints the plain share of required skills covered, so 2 of 2 reads "100% match". A posting that lists three or fewer required skills still sorts below fuller ones in Best match, and its tooltip says so. **Below 30 %** the pill says **Low match** instead of a number, in the palest band. There is never a 0 % pill: a job with no skill overlap shows no pill. A job the reader could not extract skills from shows no pill either.
-- **No profile**: no pill on any row. One card at the top of the list, pale plum, scrolling away with the list, in Chandler's exact words: heading **Find your best match**, line **Upload your CV to see your best matches.**, button **Upload your CV**, which opens the profile drawer at its CV upload. With a profile the card is absent.
+- **No profile**: no pill on any row, and nothing above the rows: the list is rows only, with or without a profile. The one invitation to add a CV is the opened job's match box (§3).
 - Selected row: pale plum fill `#EDE3EF`, 3 px plum left edge `#5E3A66`.
-- *Superseded 7 Dec 2026:* four fixed slots with a missing value named; the seniority, work-mode and "German required" row tags; "Salary not stated" on a US row; the "Add profile to see match" pill on every row.
+- *Superseded 7 Dec 2026:* four fixed slots with a missing value named; the seniority, work-mode and "German required" row tags; "Salary not stated" on a US row; the "Add profile to see match" pill on every row; the "Find your best match" card above the rows.
 
 ## 3. Job pane header
 
@@ -56,7 +56,7 @@ Left to right, one row:
 2. Title block: New pill + company · city · age in muted text, then the title (24 px semibold).
 3. Actions: **Apply on company site ↗** (solid plum button, 40 px) and **☆ Save** (peach-fill / coral-outline button, 40 px). Both in the header, not inside any box below.
 
-No-profile: the match box slot shows the same-size pale plum box with "Your match" and "Add profile to see match" underlined; it opens the profile drawer. A posting that lists no required skills shows "Low" over "No required skills listed"; one not read yet shows "…" over "Not read yet". "?%" is not used anywhere.
+No-profile: the match box is the page's one call to action for a CV. Same size and place (150 px, first in the header), pale plum `#EDE3EF`: **YOUR MATCH** at the top in the scored box's "MATCH" caps (11 px, letter-spaced, plum), then a solid plum **Upload your CV** button (white text, the style of "Apply on company site", sized to the box) that opens the profile drawer at its CV upload. No underlined link, no "Add profile to see match"; the site font throughout. A posting that lists no required skills shows "Low" over "No required skills listed"; one not read yet shows "…" over "Not read yet". "?%" is not used anywhere.
 
 ## 4. Fact boxes
 
@@ -156,3 +156,4 @@ Full-width explorer, on its own tab.
 - 2026-12-04: §0, §1 — the block above the job list is two rows (tabs + search + Saved; count + sort + skills line); the strip, the count row and the Connect banner are gone; the Market tab is renamed Skill demand (HIR-627).
 - 2026-12-07: §2 rewritten — a row is title, company · age (match pill at its end), one line of summary; no tags, no row salary, no "Not specified" in the list; no profile gets one CV card at the top instead of a pill per row. Replaces the four fixed slots with a missing value named. §0, §4, §6, §8a follow (HIR-694, Chandler).
 - 2026-12-07: §2 — US rows show the posting's stated salary again, between company and age ("OpenAI · $180k–220k · 2 days ago"); nothing when none is stated; EU rows unchanged; on a narrow line only the company name shortens. §0 follows (HIR-695, Chandler).
+- 2026-12-07: §2, §3 — no card above the job list, with or without a profile; without one, the opened job's match box is the one CV invitation: "YOUR MATCH" over a plum "Upload your CV" button that opens the drawer at the CV upload, in the site font. §4 as written: a German-required job's Language box reads "German required" (HIR-698, Chandler).
