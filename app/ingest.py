@@ -522,13 +522,39 @@ _NOT_AI_ROLE = re.compile(
     r"|\bjura\b|\blegal\s+engineering\b"
     r"|\bdevsecops\b"
     r"|\b(?:cloud|software|platform)\s+quality\s+engineer"
-    r"|\bmac(?:os)?\s+expert\b",
+    r"|\bmac(?:os)?\s+expert\b"
+    # HIR-688 (audit of 2026-12-07): IT operations (a title that opens with "Operations
+    # Engineer"; "AI Operations Engineer", "Machine Learning Operations Engineer" and "AI
+    # Delivery & Operations Engineer" are AI work and stay); test and QA roles ("Test Engineer", "(ML QA)",
+    # but not "AI Test Engineer", which builds AI test generation); Azure DevOps and Azure
+    # platform roles ("Plattform" is German); browser engineering; "Dev Ops" written apart;
+    # system-on-chip design ("SoC" in that spelling only, so a security "SOC" never counts);
+    # quality-management systems; identity security.
+    r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*operations\s+engineer"
+    r"|(?<!\bai\s)\btest\s+engineer|\bqa\b"
+    r"|\bazure\s+(?:devops|plat?tform\s+engineer)"
+    r"|\bchromium\b|\bweb\s+rendering\b|\bbrowser\s+engineer"
+    r"|\bdev\s+ops\b"
+    r"|(?-i:\bSoC\b)"
+    r"|\bquality\s+(?:systems?|management)\s+engineer"
+    r"|\bsecurity\s+engineer\W+identity\b",
     re.I,
 )
 # HIR-649: a role that is not engineering at all, even when its title names an AI role as
 # the audience ("Developer Growth Lead — AI Engineer Acquisition" is marketing). Tried
 # before the AI-role exception below.
-_NOT_AI_EVEN_IF_NAMED = re.compile(r"\bgrowth\s+lead\b|\bdeveloper\s+growth\b", re.I)
+# HIR-688: an AI-engineer title whose team is a mobile app, named after a comma ("Helix AI
+# Engineer, Android" builds the consumer Android app), is the app role. An AI engineer
+# who builds on-device AI on Android ("Android Full-stack AI Engineer") keeps the AI title.
+_NOT_AI_EVEN_IF_NAMED = re.compile(
+    r"\bgrowth\s+lead\b|\bdeveloper\s+growth\b|\bengineer\s*,\s*(?:android|ios)\s*(?:\([^)]*\)\s*)*$",
+    re.I,
+)
+# HIR-688: MLOps written apart ("ML Ops Engineer") and AI infrastructure reliability roles
+# are ML platform work. Tried last, only on a title no other rule placed, so a DevOps or
+# SRE title stays where HIR-536 put it and "ML Engineer (Computer Vision & ML Ops)" or
+# "Data Scientist/ML Ops Engineer" keep their family. Python only, like the rules above.
+_ML_PLATFORM_EXTRA = re.compile(r"\bml[\s-]ops\b|\binfrastructure\s+reliability\b", re.I)
 # HIR-649: a misspelt "research" ("AI Reasearch Engineer"). Python only, like the rules
 # above: the SQL copy of the rows below is the rule as it stood before HIR-536.
 _RESEARCH_MISSPELT = re.compile(r"\breasearch\b", re.I)
@@ -562,6 +588,8 @@ def family_of(title: str) -> str:
             return family
         if family == "ml-engineer" and " mle " in padded:
             return family
+    if _ML_PLATFORM_EXTRA.search(title or ""):
+        return "ml-platform"
     return "ai-engineer"
 
 
