@@ -109,3 +109,31 @@ def test_what_is_returned_is_quoted_and_sane(lines):
     assert pay.min is None or 0 < pay.min <= pay.max
     assert pay.currency in ("EUR", "USD", "GBP", "CHF")
     assert pay.period in ("year", "month", "hour")
+
+
+# HIR-689 round 1: pay tied to another place, pay that is more than base, and a range cut
+# after its first figure are never stored, however the figures are written.
+JOB_PLACES = st.sampled_from((["Berlin"], ["London"], ["Chicago"], ["Remote (EU)"], ["San Jose"]))
+ELSEWHERE = st.sampled_from(("In Switzerland,", "Canada:", "Las Vegas, NV:", "India:", "Toronto:"))
+
+
+@given(stated_range(), JOB_PLACES, ELSEWHERE)
+def test_pay_named_for_another_place_gives_nothing(stated, places, where):
+    assert read_pay(f"{where} {stated[0]}", places) is None
+
+
+@given(
+    stated_range(), st.sampled_from(("including variable pay", "plus incentive", "(total cash)"))
+)
+def test_pay_that_says_it_is_more_than_base_gives_nothing(stated, more):
+    assert read_pay(f"{stated[0]} {more}", ["Berlin"]) is None
+
+
+@given(stated_range())
+def test_a_range_cut_after_its_first_figure_gives_nothing(stated):
+    line = stated[0]
+    for sep in (" - ", "-", " – ", " to ", " bis "):
+        if sep in line:
+            cut = line[: line.index(sep) + len(sep)]
+            assert read_pay(cut, ["Berlin"]) is None, cut
+            return

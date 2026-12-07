@@ -58,7 +58,8 @@ def test_dutch_monthly_range_with_no_period_word_3472():
 
 
 def test_cents_and_to():
-    pay = read_pay("The total cash range for this position in Madrid is €43,000.00 to €60,500.00.")
+    # 3459's figures; its own line says "total cash" (base plus incentive) and is not stored.
+    pay = read_pay("The base salary range is €43,000.00 to €60,500.00.")
     assert (pay.min, pay.max, pay.currency, pay.period) == (43000, 60500, "EUR", "year")
 
 
@@ -82,7 +83,7 @@ def test_k_range():
 
 
 def test_currency_code_on_both_ends_3036():
-    pay = read_pay(GRAFANA)
+    pay = read_pay(GRAFANA, ["Remote (EU)"])
     assert (pay.min, pay.max, pay.currency, pay.period) == (113000, 141251, "EUR", "year")
     assert pay.quote == (
         "In Germany, the Base compensation range for this role is EUR 113,000 - EUR 141,251."
@@ -140,3 +141,87 @@ def test_the_same_salary_twice_is_one_salary():
     assert read_pay("Salary: €80,000 a year.\nGehalt: 80.000 € pro Jahr") == Pay(
         80000, 80000, "EUR", "year", "Salary: €80,000 a year."
     )
+
+
+# --- HIR-689 round 1: rows the first repair dry run got wrong --------------------------
+
+
+def test_pay_including_variable_compensation_is_not_base_1260_1270():
+    text = (
+        "Compensation for all engineers at Tenstorrent ranges from $100k - $500k including "
+        "base and variable compensation targets. Experience, skills, education, background "
+        "and location all impact the actual offer made."
+    )
+    assert read_pay(text, ["Austin"]) is None
+
+
+def test_total_cash_with_an_incentive_share_is_not_base_2238():
+    text = (
+        "**Our Benefits & Rewards**The total cash compensation range for this position is "
+        "€85,100 to €215,700 with 30% of this being comprised of an annual incentive target."
+    )
+    assert read_pay(text, ["Munich"]) is None
+    assert read_pay("Total compensation: €90,000 - €110,000 a year.", ["Berlin"]) is None
+
+
+def test_pay_for_another_country_is_not_this_jobs_1811():
+    text = (
+        "The typical base pay range for this role across Switzerland is CHF 183,800.00 - "
+        "CHF 309,700.00 per year."
+    )
+    assert read_pay(text, ["London"]) is None
+
+
+def test_pay_for_another_state_is_not_this_jobs_1558():
+    text = (
+        "https://kpmg.com/us/en/how-we-work/pay-transparency.html/?id=7462BPG_9_27 "
+        "California Salary Range: $127200 - $201300"
+    )
+    assert read_pay(text, ["Chicago"]) is None
+    pay = read_pay(text, ["San Francisco"])  # the same line fits a California job
+    assert (pay.min, pay.max) == (127200, 201300)
+
+
+def test_pay_for_another_city_is_not_this_jobs_1745():
+    text = (
+        "GlobalLogic estimates the starting pay range for this role to be performed in Las "
+        "Vegas NV is $150,000 to $200,000 and reflects base salary only."
+    )
+    assert read_pay(text, ["San Jose"]) is None
+
+
+def test_a_place_that_holds_the_job_fits():
+    us = "The national base pay range for this job in the United States is $280,500-$346,500 per year."
+    assert read_pay(us, ["Chicago"]).max == 346500
+    assert (
+        read_pay("Boston, MA: the salary range is $130,500 - $200,100.", ["Boston"]).min == 130500
+    )
+    assert read_pay(GRAFANA, ["London"]) is None  # Germany is not the UK
+    assert read_pay(us, ["Remote (EU)"]) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The base salary for this role if filled within New York, NY is $193,461.00 to $",
+        "The base salary for this role is $193,461.00 to $1",
+        "The base salary for this role is $193,461.00 - see the pay site for the rest.",
+        "Salary between €60,000",
+    ],
+)
+def test_a_range_cut_after_its_first_figure_is_not_stored_as_one_figure_2571(text):
+    assert read_pay(text, ["New York"]) is None
+
+
+def test_the_quote_is_the_words_the_figures_were_read_from_3124():
+    glued = (
+        "This means work will be conducted on location at a BAE Systems facility 100% of the "
+        "timeRequired Education, Experience, & Skills: a degree and 5 years of experience in "
+        "a related field, with clearance. " + "Lots of words about the job. " * 12 + "Pay "
+        "Information Full-Time Salary Range: $107,359 - $182,510 annually."
+    )
+    pay = read_pay(glued, ["Boston"])
+    assert (pay.min, pay.max) == (107359, 182510)
+    assert "$107,359 - $182,510" in pay.quote and pay.quote in glued
+    assert "BAE Systems facility" not in pay.quote
+    assert len(pay.quote) <= 240
