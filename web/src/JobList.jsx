@@ -293,7 +293,6 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       <div className={`jobs-body${openId ? " has-open" : ""}`}>
         <div className="list">
           <div className="rows">
-            {!profile && <CvNudge onOpenProfile={onOpenProfile} />}
             {rows.map((j) => (
               <Row key={j.id} job={j} open={shownId === j.id} atCursor={cursor === j.id} onOpen={() => open(j.id)}
                 profile={profile} taxonomy={taxonomy} demand={demand} />
@@ -440,20 +439,6 @@ export function placeLabel(j) {
   const places = j.places && j.places.length ? j.places : (j.city ? [j.city] : []);
   if (!places.length) return { text: "—", title: undefined };
   return { text: places.length > 1 ? `${places[0]} +${places.length - 1}` : places[0], title: places.join(", ") };
-}
-
-// The one invitation a visitor with no profile sees in the list (HIR-694, Chandler's exact
-// wording): a card above the first row that scrolls away with the list. Not a `.row`, so
-// j / k, "the first row" and the robot visitor never land on it. The button opens the
-// profile drawer at its CV upload ("cv").
-export function CvNudge({ onOpenProfile }) {
-  return (
-    <div className="cv-nudge">
-      <h3>Find your best match</h3>
-      <p>Upload your CV to see your best matches.</p>
-      <button type="button" className="btn cv-go" onClick={() => onOpenProfile?.("cv")}>Upload your CV</button>
-    </div>
-  );
 }
 
 // One list row (spec §2): the title (New pill first, two lines at most), company · age

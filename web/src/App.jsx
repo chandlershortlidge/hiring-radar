@@ -436,7 +436,7 @@ export default function App() {
             and /api/skills/tree all still work, and HIR-81 / HIR-89 bring it back per career track. */}
       </main>}</>}
 
-      {/* "cv": the list's "Upload your CV" card opens the drawer at its CV upload (HIR-694) */}
+      {/* "cv": the opened job's "Upload your CV" button opens the drawer at its CV upload (HIR-698) */}
       {drawer && <Panel label="The profile drawer"><ProfileDrawer onClose={() => setDrawer(null)} profile={savedProfile} save={saveProfile} taxonomyList={tax.skills} startAtCv={drawer === "cv"} /></Panel>}
     </>
   );

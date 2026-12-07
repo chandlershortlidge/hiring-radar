@@ -371,12 +371,6 @@ select.sel { padding-right: 28px; }
 .row .by .fit { margin-left: auto; flex-shrink: 0; }
 .row .sum { font-size: 13px; color: var(--cp-ink); opacity: .82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .new-tag { display: inline-flex; align-items: center; height: 18px; margin-right: 6px; padding: 0 8px; border-radius: 9px; background: var(--cp-peach); color: var(--cp-ink); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; vertical-align: 2px; }
-/* No profile: one card above the rows, scrolling with them (HIR-694) */
-.cv-nudge { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 12px 16px; padding: 14px; border-radius: 10px; background: var(--cp-plum-pale); }
-.cv-nudge h3 { margin: 0; font-size: 14.5px; font-weight: 600; color: var(--cp-ink); }
-.cv-nudge p { margin: 0 0 4px; font-size: 13px; line-height: 1.45; color: var(--cp-muted); }
-.btn.cv-go { min-height: 38px; padding: 0 16px; border-color: var(--cp-plum); background: var(--cp-plum); color: #fff; font-weight: 600; }
-.btn.cv-go:hover:not(:disabled) { background: var(--cp-ink); border-color: var(--cp-ink); }
 /* The match pill: four plum bands, one tint each (spec §6). Never a 0% pill. */
 .fit { display: inline-flex; align-items: center; height: 20px; padding: 0 10px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .fit.m80 { background: var(--cp-plum); color: #fff; }
