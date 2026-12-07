@@ -38,6 +38,9 @@ ANSWER = {
     "education_field": "Computer Science or related",
     "education_signal": "Bachelor's degree in Computer Science or a related field",
 }
+# The same posting with a second, different pay figure: the rule-based pay reader (HIR-689)
+# reads nothing from it, so these tests see only what the model's answer carries.
+MODEL_ONLY = POSTING + "Pay rises to €95.000 a year after the first year. "
 USAGE = dict(
     input_tokens=1500, output_tokens=200, cache_read_input_tokens=0, cache_creation_input_tokens=0
 )
@@ -100,13 +103,13 @@ def test_a_full_answer_is_kept_and_duties_are_capped_at_three():
     ],
 )
 def test_a_fact_whose_quote_is_not_in_the_posting_is_dropped(key, prefix):
-    f = job_facts.parse_facts({**ANSWER, key: "words the posting never says"}, POSTING)
+    f = job_facts.parse_facts({**ANSWER, key: "words the posting never says"}, MODEL_ONLY)
     assert getattr(f, prefix) is None
     assert f.summary  # the rest of the answer survives
 
 
 def test_a_fact_without_any_quote_is_dropped():
-    f = job_facts.parse_facts({**ANSWER, "work_mode_signal": None, "salary_signal": ""}, POSTING)
+    f = job_facts.parse_facts({**ANSWER, "work_mode_signal": None, "salary_signal": ""}, MODEL_ONLY)
     assert f.work_mode is None and f.salary_min is None
 
 
@@ -130,8 +133,31 @@ def test_impossible_years_are_dropped(change):
     ],
 )
 def test_impossible_salaries_are_dropped(change):
-    f = job_facts.parse_facts({**ANSWER, **change}, POSTING)
+    f = job_facts.parse_facts({**ANSWER, **change}, MODEL_ONLY)
     assert (f.salary_min, f.salary_max, f.salary_currency) == (None, None, None)
+
+
+# HIR-689: when the model's salary is missing or dropped, the rule-based pay reader fills
+# it from the posting, quoted; it never replaces a salary the model gave that passed.
+def test_a_dropped_salary_is_filled_by_the_rule_based_reader():
+    f = job_facts.parse_facts({**ANSWER, "salary_period": None}, POSTING)
+    assert (f.salary_min, f.salary_max, f.salary_currency, f.salary_period) == (
+        78000,
+        88000,
+        "EUR",
+        "year",
+    )
+    assert f.salary_signal == "Salary: €78.000 – €88.000 / year."
+
+
+def test_a_salary_the_model_gave_is_never_replaced_by_the_rule_based_reader():
+    answer = {**ANSWER, "salary_min": 80000, "salary_signal": "€78.000 – €88.000 / year"}
+    assert job_facts.parse_facts(answer, POSTING).salary_min == 80000
+
+
+def test_the_rule_based_reader_fills_nothing_when_the_posting_says_two_things():
+    f = job_facts.parse_facts({**ANSWER, "salary_min": None, "salary_max": None}, MODEL_ONLY)
+    assert f.salary_max is None and f.salary_signal is None
 
 
 def test_a_single_salary_figure_is_both_ends():
