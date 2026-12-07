@@ -13,7 +13,7 @@ import FilterPills from "./FilterPills.jsx";
 import SkillChart, { ChartStatus } from "./SkillChart.jsx";
 import CompareChart from "./CompareChart.jsx";
 import CityFit from "./CityFit.jsx";
-import JobList from "./JobList.jsx";
+import JobList, { MATCH } from "./JobList.jsx";
 import RelatedSkills from "./RelatedSkills.jsx";
 import RisingSkills from "./RisingSkills.jsx";
 import ProfileDrawer from "./ProfileDrawer.jsx";
@@ -102,6 +102,14 @@ export default function App() {
   const closeJob = () => { const r = { ...market, jobId: null }; window.history.pushState(null, "", pathFor(r)); setRoute(r); setMarket(r); };
   // One click on a skill chip in the opened job adds that skill to the profile (spec §5,
   // the chip's "+"); the drawer is where it is taken out again.
+  // The page's half of the drawer's "Show my jobs" (spec §7a, HIR-669): the job list of the
+  // city you were on, sorted by Best match. From the Skill demand tab that is the Jobs tab;
+  // from a job's own page or the connect page, the market behind it.
+  const showMyJobs = () => {
+    setSortPick(MATCH);
+    if (route.view === "job" || route.view === "connect") closePage();
+    else if (market.view === "city" && market.tab === "market") goMarket({ ...market, tab: null, jobId: null });
+  };
   const addToProfile = (id) => { if (savedProfile && !savedProfile.skills.includes(id)) saveProfile({ ...savedProfile, skills: [...savedProfile.skills, id] }); };
 
   // The address bar owns city, family and compare mode; the rest of the filters are the
@@ -349,9 +357,10 @@ export default function App() {
       <header className="hdr"><div className="hdr-in">
         <div className="brand"><a href="/" onClick={(e) => { e.preventDefault(); goMarket(HOME); }} className="home" aria-label="Hiring Radar home"><Radar /><b>Hiring Radar</b></a></div>
         <div className="hdr-actions">
-          <button type="button" className={`pill${profile ? " on" : ""}`} onClick={() => setDrawer("profile")} aria-label="Your profile">
+          {/* The profile is opened from a city page, never the home page (spec §7a, HIR-669). */}
+          {route.view !== "home" && <button type="button" className={`pill${profile ? " on" : ""}`} onClick={() => setDrawer("profile")} aria-label="Your profile">
             <Person /><span className="lbl">{profile ? `${profile.skills.length} skills in your profile` : "Add your profile"}</span>
-          </button>
+          </button>}
           <ConnectPill onOpen={openConnect} />
         </div>
       </div><div className="brand-rule" aria-hidden="true" /></header>
@@ -437,7 +446,7 @@ export default function App() {
       </main>}</>}
 
       {/* "cv": the list's "Upload your CV" card opens the drawer at its CV upload (HIR-694) */}
-      {drawer && <Panel label="The profile drawer"><ProfileDrawer onClose={() => setDrawer(null)} profile={savedProfile} save={saveProfile} taxonomyList={tax.skills} startAtCv={drawer === "cv"} /></Panel>}
+      {drawer && <Panel label="The profile drawer"><ProfileDrawer onClose={() => setDrawer(null)} profile={savedProfile} save={saveProfile} taxonomyList={tax.skills} startAtCv={drawer === "cv"} onShowJobs={showMyJobs} /></Panel>}
     </>
   );
 }
