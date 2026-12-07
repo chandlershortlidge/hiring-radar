@@ -245,6 +245,24 @@ test("compare mode with a second city", async ({ page, problems }) => {
   await expect(page.locator(".jobs .row").first()).toBeVisible();
 });
 
+// HIR-694: a list row is the title, company · age and one line of summary; no tags, and no
+// "Not specified" anywhere in the list. The robot has no profile, so one card above the
+// rows asks for a CV, in Chandler's exact words. Classes, not role names, so these never
+// collide with another control's name (tests/test_site_watch_names.py).
+test("job list rows carry no tags; one CV card sits above them without a profile", async ({ page, problems }) => {
+  await openBusiestCity(page);
+  const list = page.locator(".jobs .list .rows");
+  await expect(list.locator(".row").first()).toBeVisible();
+  // A row holds its title, company · age line and summary line, and nothing else.
+  await expect(list.locator(".row > :not(.ti):not(.by):not(.sum)")).toHaveCount(0);
+  await expect(list).not.toContainText("Not specified");
+  const card = list.locator(".cv-nudge");
+  await expect(card).toHaveCount(1);
+  await expect(card.locator("h3")).toHaveText("Find your best match");
+  await expect(card.locator("p")).toHaveText("Upload your CV to see your best matches.");
+  await expect(card.locator("button")).toHaveText("Upload your CV");
+});
+
 test("a job card, its permanent page, and the original posting link", async ({ page, problems }) => {
   await openBusiestCity(page);
   const row = page.locator(".jobs .row").first();
@@ -289,6 +307,9 @@ test("the profile drawer opens, a skill can be added, fit numbers show", async (
   await expect(drawer).toBeHidden();
   await expect(page.getByRole("button", { name: "Your profile", exact: true })).toContainText("1 skills in your profile");
   await expect(page.locator(".jobs .row .fit").first()).toBeVisible();
+  // With a profile the CV card is gone and the pill sits on the company line (HIR-694).
+  await expect(page.locator(".jobs .cv-nudge")).toHaveCount(0);
+  await expect(page.locator(".jobs .row .by .fit").first()).toBeVisible();
 });
 
 // HIR-339: the header pill opens the connect page, from the home page and from a city page

@@ -81,13 +81,17 @@ export function salaryText(f) {
     ? `${sign}${n(f.salary_min)}–${n(f.salary_max)}` : `${sign}${n(f.salary_min)}`;
 }
 
-// The list row's salary (HIR-604): the same figure, from the shape list_jobs sends
-// (`salary: {min, max, currency, period}`), with the period only when it is not yearly.
+// The pay on a list row (HIR-695): US jobs only, in the Salary box's own words, and
+// nothing at all when the posting states none. A list job carries its pay as `salary`
+// ({min, max, currency, period}, app/queries.py) rather than in `facts`. Pay that is not
+// yearly keeps its period ("$65–80 per hour"), which the box shows on its second line, so
+// an hourly figure never reads as a year's pay.
 export function rowSalary(j) {
   const s = j?.salary;
-  if (!s || s.max == null) return null;
+  if (!s || !isUS(j)) return null;
   const text = salaryText({ salary_min: s.min, salary_max: s.max, salary_currency: s.currency, salary_period: s.period });
-  return s.period && s.period !== "year" ? `${text} ${PERIODS[s.period] || s.period}` : text;
+  if (!text) return null;
+  return s.period && s.period !== "year" && PERIODS[s.period] ? `${text} ${PERIODS[s.period]}` : text;
 }
 
 export function salaryBox(d) {

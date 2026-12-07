@@ -34,3 +34,18 @@ describe("the profile drawer's skill chips", () => {
     expect(firstChip().querySelector("small").textContent).toBe("120");
   });
 });
+
+// HIR-694: the job list's "Upload your CV" card opens the drawer at its CV upload: the
+// "Fill from your CV" button has the focus, so the next tap or Enter picks the file.
+describe("the profile drawer opened from the CV card", () => {
+  const cvButton = () => [...box.querySelectorAll("button")].find((b) => b.textContent === "Fill from your CV");
+  it("focuses Fill from your CV", () => {
+    act(() => root.render(<ProfileDrawer onClose={() => {}} profile={null} save={() => {}} taxonomyList={taxonomyList} startAtCv />));
+    expect(document.activeElement).toBe(cvButton());
+  });
+
+  it("leaves the focus alone when opened any other way", () => {
+    act(() => root.render(<ProfileDrawer onClose={() => {}} profile={null} save={() => {}} taxonomyList={taxonomyList} />));
+    expect(document.activeElement).not.toBe(cvButton());
+  });
+});
