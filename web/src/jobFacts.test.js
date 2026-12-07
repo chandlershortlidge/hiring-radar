@@ -78,7 +78,7 @@ describe("work mode, language and salary", () => {
     expect(workModeBox(job({ facts: { ...facts, work_mode: null } })).value).toBe(NOT_SPECIFIED);
   });
   it.each([[null, null, "English", null], ["nice_to_have", "stated", "English", "German a plus"],
-    ["required", "stated", "English + German", null], ["required", "inferred", "German", null]])(
+    ["required", "stated", "German required", null], ["required", "inferred", "German required", null]])(
     "German %s (%s)", (german, basis, value, sub) => {
       expect(languageBox(job({ german, german_basis: basis }))).toMatchObject({ value, sub });
     });
@@ -164,6 +164,8 @@ describe("the opened job", () => {
 
   it("marks the German-required box with its edge, and puts German a plus under Nice to have", () => {
     expect(page(me)).toContain('class="fact warn"');
+    // the coloured box says what it means (spec §4, HIR-698), never "German" alone
+    expect(page(me)).toMatch(/class="fact warn".*German required/s);
     const plus = job({ skills, german: "nice_to_have", german_basis: "stated" });
     const html = renderToStaticMarkup(createElement(Detail, { job: plus, d: plus, profile: { ...me, german: true }, taxonomy: {}, cov: fit(me, plus) }));
     expect(html).not.toContain('class="fact warn"');
