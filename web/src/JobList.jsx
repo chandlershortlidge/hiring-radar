@@ -19,7 +19,7 @@
 // server; Best match asks for the newest FIT_MAX jobs and orders them here (HIR-51).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api } from "./api.js";
+import { api, withRetry } from "./api.js";
 import { Ext, Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, WORK_MODES, factBoxes, isUS, rowSalary } from "./jobFacts.js";
@@ -73,6 +73,8 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const [page, setPage] = useState(EMPTY_PAGE);
   const [shown, setShown] = useState(PAGE);   // only Best match pages locally; see FIT_MAX
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);   // the list could not be fetched (7 Dec)
+  const [attempt, setAttempt] = useState(0);     // "Try again" bumps it
   const [q, setQ] = useState(filters.query);
   // The posting-text search (HIR-67) is not a second box beside this one: two unexplained
   // search boxes side by side confused people and pushed the toolbar onto two rows
@@ -96,15 +98,21 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // The last answer's rows go as soon as a new one is asked for (HIR-663): they were
   // fetched under the old filters, and left in place they sat under the new chips, a
   // "German required" job under "German: not required", until the new answer arrived.
+  //
+  // A failed request is retried twice (a deploy restarts the server for a few seconds),
+  // then the list says so with a "Try again" button. It never stays on "Loading jobs…"
+  // with nothing under it (7 Dec: the request failed and nothing caught it).
   useEffect(() => {
     let live = true;
     setLoading(true);
+    setFailed(false);
     setShown(PAGE);
     setPage(EMPTY_PAGE);
-    api.jobs(filters, { sort: byMatch ? "newest" : sort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 })
-      .then((r) => { if (live) { setPage(r); setLoading(false); } });
+    withRetry(() => api.jobs(filters, { sort: byMatch ? "newest" : sort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 }))
+      .then((r) => { if (live) { setPage(r); setLoading(false); } })
+      .catch(() => { if (live) { setLoading(false); setFailed(true); } });
     return () => { live = false; };
-  }, [filters, sort, byMatch, refreshKey]);
+  }, [filters, sort, byMatch, refreshKey, attempt]);
 
   // A saved id whose job the server no longer has (deleted by hand) is dropped from the
   // view rather than crashing it; un-starring filters below without waiting for a refetch.
@@ -291,7 +299,13 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             ))}
             {savedOn && !savedJobs && savedIds.length > 0 && <div className="empty">Loading your saved jobs…</div>}
             {savedOn && !rows.length && (savedJobs || !savedIds.length) && <div className="empty">Nothing saved yet. Star a job to keep it here.</div>}
-            {!savedOn && !loading && !rows.length && <div className="empty">{emptyMessage(filters.text)}</div>}
+            {!savedOn && failed && (
+              <div className="empty" role="alert">
+                Couldn&apos;t load the jobs.{" "}
+                <button type="button" className="link" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+              </div>
+            )}
+            {!savedOn && !loading && !failed && !rows.length && <div className="empty">{emptyMessage(filters.text)}</div>}
           </div>
           <div className="jobs-foot">
             {!savedOn && left > 0 && <button type="button" className="btn" onClick={more}>Load {Math.min(PAGE, left)} more</button>}
