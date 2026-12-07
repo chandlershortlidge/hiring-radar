@@ -156,6 +156,14 @@ def test_workflow_only_runs_for_the_gated_files():
     assert sorted(paths) == sorted(eval_pr.eval_gate.GATED_FILES)
 
 
+def test_workflow_commit_names_its_agent():
+    # Every agent commit carries an Agent trailer (HIR-483); an unnamed one reads as a person's.
+    steps = {s.get("name"): s for s in _workflow()["jobs"]["eval"]["steps"]}
+    run = steps["Commit the result to the branch"]["run"]
+    commit = next(line for line in run.splitlines() if "git commit" in line)
+    assert '-m "Agent: eval-run-workflow"' in commit
+
+
 def test_workflow_commits_before_it_fails_on_a_stop():
     names = [s.get("name") or "" for s in _workflow()["jobs"]["eval"]["steps"]]
     commit = names.index("Commit the result to the branch")

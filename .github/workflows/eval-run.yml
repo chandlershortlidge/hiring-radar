@@ -152,7 +152,8 @@ jobs:
           REF: ${{ steps.pr.outputs.ref }}
         run: |
           git add "evals/results/$RUN_ID"
-          git commit -qm "PR #$PR: dev eval $RUN_ID (Eval run workflow)"
+          # The Agent trailer names who made the commit (HIR-483), like every agent commit.
+          git commit -q -m "PR #$PR: dev eval $RUN_ID (Eval run workflow)" -m "Agent: eval-run-workflow"
           for i in 1 2 3 4 5; do
             git push -q origin "HEAD:$REF" && exit 0
             git pull -q --rebase origin "$REF" || true
