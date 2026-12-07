@@ -3,6 +3,7 @@ API field and both ways of calling the model. No live call anywhere: `call_fn` a
 `batch_fn` stand in for the API."""
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -10,6 +11,8 @@ import pytest
 from app import db, job_facts, queries
 from app.ingest import ingest_one, now_iso
 from app.sources import Posting
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 POSTING = (
     "We build search for lawyers. You will build retrieval pipelines and ship LLM features. "
@@ -368,3 +371,83 @@ def test_the_switch_turns_every_reading_off(conn, monkeypatch):
     monkeypatch.setenv("HIRING_RADAR_FACTS", "off")
     r = job_facts.read_pending(conn, call_fn=lambda _: pytest.fail("called"), log=lambda *_: None)
     assert r.attempted == 0
+
+
+# --- room to finish on long postings (HIR-642) ----------------------------------------
+
+# Job 99's posting (DKB, Senior Applied AI Engineer, German), one of the 822 jobs whose
+# reading stopped at the old 1024-token cap and stored nothing, every night.
+JOB_99 = (FIXTURES / "job_facts" / "job_99.txt").read_text()
+JOB_99_ANSWER = {
+    "summary": "Build GenAI and machine-learning software at a German bank. "
+    "The bank finances energy, housing and public services.",
+    "duties": [
+        "Design and build software on foundation models and classic ML",
+        "Ship GenAI and NLP applications end to end",
+        "Write well-tested Python and set up CI/CD and monitoring",
+    ],
+    "work_mode": "hybrid",
+    "work_mode_signal": "flexibles und mobiles Arbeiten",
+    "years_min": None,
+    "years_max": None,
+    "years_signal": None,
+    "salary_min": None,
+    "salary_max": None,
+    "salary_currency": None,
+    "salary_period": None,
+    "salary_signal": None,
+    "education_field": "a quantitative field",
+    "education_signal": "Mathematik, Physik, (Wirtschafts-)Informatik oder eines anderen "
+    "quantitativen Studiengangs",
+}
+
+
+def a_model_that_needs(tokens):
+    """A stand-in for the live model on these postings: its answer takes `tokens` output
+    tokens, and it stops at the request's cap, as the API does, when that is fewer."""
+
+    def call(request):
+        if request["max_tokens"] < tokens:
+            cut = SimpleNamespace(type="text", text="I'll read the posting")
+            return SimpleNamespace(
+                stop_reason="max_tokens",
+                content=[cut],
+                usage=SimpleNamespace(**{**USAGE, "output_tokens": request["max_tokens"]}),
+            )
+        return message(JOB_99_ANSWER, usage={**USAGE, "output_tokens": tokens})
+
+    return call
+
+
+def test_a_long_german_posting_that_ran_past_the_old_cap_is_read_and_stored(conn):
+    job = add(conn, "dkb", text=JOB_99)
+    r = job_facts.read_pending(conn, call_fn=a_model_that_needs(1500), log=lambda *_: None)
+    assert (r.attempted, r.succeeded, r.failed) == (1, 1, [])
+    facts = job_facts.facts_for(conn, job)
+    assert facts["work_mode"] == "hybrid"
+    assert facts["education_field"] == "a quantitative field"
+
+
+def test_the_old_cap_is_what_failed_these_postings(conn, monkeypatch):
+    # The same posting and stand-in at the old cap: the failure the 822 jobs showed.
+    job = add(conn, "dkb", text=JOB_99)
+    monkeypatch.setattr(job_facts, "MAX_TOKENS", 1024)
+    r = job_facts.read_pending(conn, call_fn=a_model_that_needs(1500), log=lambda *_: None)
+    assert [j for j, _ in r.failed] == [job]
+    assert "max_tokens" in r.failed[0][1]
+    assert job_facts.facts_for(conn, job) is None
+
+
+def test_the_facts_reading_has_the_room_the_skill_reading_has():
+    # Same model, same habit of long answers: the skill reading's cap was measured for it.
+    from app import extract
+
+    req = job_facts.build_request("Senior Applied AI Engineer", JOB_99, "Berlin")
+    assert req["max_tokens"] == job_facts.MAX_TOKENS >= extract.MAX_TOKENS
+
+
+def test_raising_the_cap_re_reads_no_stored_job(monkeypatch):
+    # Jobs that already have a reading keep it: the cap is not part of the reading's version.
+    before = job_facts.facts_version()
+    monkeypatch.setattr(job_facts, "MAX_TOKENS", 1024)
+    assert job_facts.facts_version() == before
