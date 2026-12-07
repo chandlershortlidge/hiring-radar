@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // HIR-694 (docs/city-page-ux-spec.md §2): a job-list row makes you curious; the opened job
 // gives the facts. A row is the title, company · age with the match pill at the end of that
-// line, and one line of the job's summary. No tags, no "Not specified", no salary, and a
-// visitor with no profile gets one CV card above the rows instead of a pill on each.
+// line, and one line of the job's summary. No tags, no "Not specified", and a visitor with
+// no profile gets one CV card above the rows instead of a pill on each. A US job's stated
+// pay sits between company and age (HIR-695).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -76,9 +77,37 @@ describe("a list row", () => {
     expect(box.querySelector(".by .fit").textContent).toBe("Low match");
   });
 
-  it("shows no salary on a US row, stated or not", () => {
-    draw(<Row job={job({ city: "San Francisco", salary: { min: 200000, max: 250000, currency: "USD", period: "year" } })} profile={null} taxonomy={{}} />);
-    expect(box.textContent).not.toMatch(/\$|Salary/);
+  // HIR-695: a US row shows the pay its posting states, between company and age, in the
+  // Salary box's words; no pay or an EU job shows nothing there.
+  const PAY = { min: 180000, max: 220000, currency: "USD", period: "year" };
+
+  it("shows a US job's stated pay between company and age", () => {
+    draw(<Row job={job({ company: "OpenAI", city: "San Francisco", salary: PAY })} profile={null} taxonomy={{}} />);
+    expect(box.querySelector(".by").textContent).toMatch(/^OpenAI · \$180k–220k · .+ ago$/);
+  });
+
+  it("shows company · age only on a US job that states no pay", () => {
+    draw(<Row job={job({ company: "OpenAI", city: "San Francisco", salary: null })} profile={null} taxonomy={{}} />);
+    expect(box.querySelector(".by").textContent).toMatch(/^OpenAI · [^·]+ ago$/);
+    expect(box.textContent).not.toMatch(/\$|Salary|Not specified|not stated/i);
+  });
+
+  it("shows no pay on an EU job, even when its posting states one", () => {
+    draw(<Row job={job({ city: "Berlin", salary: { min: 70000, max: 90000, currency: "EUR", period: "year" } })} profile={null} taxonomy={{}} />);
+    expect(box.querySelector(".by").textContent).toMatch(/^Funk Gruppe · [^·]+ ago$/);
+    expect(box.textContent).not.toContain("€");
+  });
+
+  it("keeps the pay and the age outside the part that shortens, and the pill last", () => {
+    draw(<Row job={job({ company: "A Very Long Company Name Incorporated", city: "San Francisco", salary: PAY })} profile={me} taxonomy={{}} />);
+    expect(box.querySelector(".by-co").textContent).toBe("A Very Long Company Name Incorporated");
+    expect(box.querySelector(".by-rest").textContent).toMatch(/^ · \$180k–220k · .+ ago$/);
+    expect(box.querySelector(".by").lastElementChild).toBe(box.querySelector(".by .fit"));
+  });
+
+  it("says a closed US job is closed after the pay and age", () => {
+    draw(<Row job={job({ city: "San Francisco", salary: PAY, status: "closed" })} profile={null} taxonomy={{}} />);
+    expect(box.querySelector(".by").textContent).toMatch(/^Funk Gruppe · \$180k–220k · .+ ago · Closed$/);
   });
 
   it("says a closed job is closed after its age", () => {
