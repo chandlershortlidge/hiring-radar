@@ -629,7 +629,38 @@ def text_location_non_eu(text: str | None) -> bool:
     return False
 
 
-def own_location(cities: list[str], title: str | None, text: str | None) -> str | None:
+# Boards that may file a job under the town of the search that found it (HIR-686):
+# JobLeads' European sites (Capgemini's "Public Sector in Deutschland" role, job 3449, filed
+# as …--frankfurt--) and Jooble (Zypp's Rotterdam role, job 3472, filed under Amsterdam from
+# nl.jooble.org). JobLeads' US site is not one: its town is the listing's own (`link_us`).
+# Not every town there is a search's: AVIV Group's Berlin role on jobleads.com/de never
+# names Berlin and is in Berlin, so the town is dropped only when the posting places itself
+# elsewhere (`_PLACED_ELSEWHERE`).
+_JOOBLE = re.compile(r"^https?://(?:[a-z]{2}\.)?jooble\.org/", re.I)
+
+# Where a posting on such a board says the job is, other than a tracked city: the whole
+# country ("Public Sector in Deutschland", "deutschlandweit") or another named place ("een
+# werkplek in het hart van Rotterdam", "based in Utrecht"). The place after the phrase must
+# be capitalised, so "based in our office" is not one.
+_PLACED_ELSEWHERE = re.compile(
+    r"\b(?:in|innerhalb|within|across|anywhere\s+in)\s+(?:ganz\s+)?"
+    r"(?:deutschlands?|germany|nederland|the\s+netherlands)\b"
+    r"|\b(?:deutschlandweit|bundesweit|landelijk)\b"
+    r"|\b(?:in\s+het\s+hart\s+van|gevestigd\s+in|werkplek\s+in|kantoor\s+in|based\s+in"
+    r"|located\s+in)\s+(?:the\s+(?:heart|centre|center)\s+of\s+)?(?-i:[A-ZÄÖÜ][a-zäöüß-]+)",
+    re.I,
+)
+
+
+def search_town_link(url: str | None) -> bool:
+    """Is the posting's link on a board that may file it under a search's town (HIR-686)?"""
+    m = _JOBLEADS.match(url or "")
+    return bool((m and m.group(1).lower() != "us") or _JOOBLE.match(url or ""))
+
+
+def own_location(
+    cities: list[str], title: str | None, text: str | None, url: str | None = None
+) -> str | None:
     """Where the posting itself says the job is, when that contradicts the board's cities
     (HIR-650); else None. Aggregators file a job under the town of the search that found it
     (jobleads.com/de "--berlin--", jooble "-Berlin", arbeitnow "-berlin-", Mercor gigs
@@ -643,12 +674,20 @@ def own_location(cities: list[str], title: str | None, text: str | None) -> str 
     Returns the location to read instead: the posting's own "Location:" lines, or "" when
     the remote evidence is in the title. A "Location:" line that names neither a
     tracked city nor remote ("Location: Germany", "Location: EU") leaves the board's city
-    alone: it does not say the job is elsewhere."""
+    alone: it does not say the job is elsewhere.
+
+    On a board that may file a job under a search's town (`search_town_link`, HIR-686), a
+    city the title and text never name is also contradicted when the text places the job
+    in the whole country or in another named place (`_PLACED_ELSEWHERE`): the posting's own
+    remote or tracked-city "Location:" lines are read instead, else "" (the title and text
+    alone decide, usually no place)."""
     if not text or not cities:
         return None
     if any(_PATTERNS[c].search(title or "") or _PATTERNS[c].search(text) for c in cities):
         return None
     lines = [m.group(1).strip() for m in _LOCATION_LINE.finditer(text) if m.group(1).strip()]
+    if search_town_link(url) and _PLACED_ELSEWHERE.search(text):
+        return "; ".join(l for l in lines if _REMOTE.search(l) or _cities_in(l))
     if lines:
         if all(_REMOTE.search(line) or _cities_in(line) for line in lines):
             return "; ".join(lines)
@@ -900,11 +939,13 @@ def places_of(
 
     A city in the location that the posting never names, where the posting says it is
     remote or elsewhere, is the aggregator's search town, not the job's place (HIR-650,
-    `own_location`): the posting's own location is read instead."""
+    `own_location`): the posting's own location is read instead. On JobLeads' European
+    sites and Jooble the town may be the search's, so a city the posting never names is
+    dropped there when the posting places itself in the whole country or elsewhere (HIR-686)."""
     if text_location_non_eu(text):
         return []
     cities = _cities_in(location_raw)
-    own = own_location(cities, title, text)
+    own = own_location(cities, title, text, url)
     if own is not None:
         return places_of(own or None, title, text, url)
     if cities:
