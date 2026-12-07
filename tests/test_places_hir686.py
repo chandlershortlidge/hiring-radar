@@ -7,6 +7,7 @@ test says why. The repair tests run the stored-job fix on a scratch database.
 """
 
 import importlib.util
+import re
 
 import pytest
 
@@ -134,6 +135,35 @@ def test_jobleads_us_town_is_still_the_listings_own():
     url = "https://www.jobleads.com/us/job/ml-engineer--seattle--e582aa"
     assert not geo.search_town_link(url)
     assert geo.places_of("Seattle", "ML Engineer", "We build agents.", url) == ["Seattle"]
+
+
+MICROSOFT = (
+    "Microsoft Research AI for Science is hiring.\nThe typical base pay range for this role "
+    "across Germany is € 90,100.00 - € 152,500.00 per year."
+)
+MS_URL = (
+    "https://de.jooble.org/jdp/4913762585852474805/"
+    "Senior-Research-Engineer-Machine-Learning%2C-AI-for-Science-Berlin"
+)
+STELLDIRVOR = (
+    "For legal reasons, we can only consider candidates who are already residing in Germany.\n"
+    "We offer flexible hours and the option to work from our Munich office."
+)
+STELL_URL = "https://www.jobleads.com/de/job/ml-engineer-computer-vision-ml-ops--berlin--ed00882f5b"
+
+
+def test_711_a_city_in_the_listings_own_title_in_the_link_is_kept():
+    assert geo.link_title(MS_URL).endswith("AI for Science Berlin")
+    assert geo.places_of("Berlin", "Senior Research Engineer", MICROSOFT, MS_URL) == ["Berlin"]
+
+
+def test_933_the_office_the_posting_names_replaces_the_search_town():
+    title = "ML Engineer Computer Vision / ML Ops"
+    assert geo.places_of("Berlin     •  über JobLeads", title, STELLDIRVOR, STELL_URL) == ["Munich"]
+
+
+def test_jobleads_town_in_the_link_is_not_read_as_the_listings_title():
+    assert "berlin" not in geo.link_title(STELL_URL).lower()
 
 
 # --- the jobs the posting does not support changing --------------------------------------
@@ -347,13 +377,43 @@ JOBS = [
         [("jsearch", "https://www.jobleads.com/de/job/staff-ml-engineer--berlin--ebc61e9a")],
         ["Berlin"],
     ),
+    # Fix round 1. 711 Microsoft: Jooble's link carries the listing's own title, which names
+    # Berlin: kept.
+    (
+        711,
+        "Berlin",
+        "Senior Research Engineer Machine Learning",
+        MICROSOFT,
+        [("jsearch", MS_URL)],
+        ["Berlin"],
+    ),
+    # 933 StellDirVor: JobLeads' Berlin, but the text names its Munich office: Munich instead.
+    (
+        933,
+        "Berlin     •  über JobLeads",
+        "ML Engineer Computer Vision / ML Ops",
+        STELLDIRVOR,
+        [("jsearch", STELL_URL)],
+        ["Berlin"],
+    ),
+    # A job of the same shape the public cannot see (as 1736, 3227, 3451): left alone.
+    (
+        9003,
+        "Frankfurt am Main     •  über JobLeads",
+        "Software Engineer AI",
+        CAPGEMINI,
+        [("jsearch", CAPGEMINI_URL + "z")],
+        ["Frankfurt"],
+        "software-engineer",
+    ),
 ]
-AFTER = {3449: set(), 3472: set(), 3460: set()}
+AFTER = {3449: set(), 3472: set(), 3460: set(), 933: {"Munich"}}
 
 
-def _add_job(conn, job_id, loc, title, text, sources, places):
+def _add_job(conn, job_id, loc, title, text, sources, places, family=None):
     row = {
         "id": job_id,
+        "family": family,
         "company": "C",
         "title": title,
         "location_raw": loc,
@@ -396,7 +456,7 @@ def _places(conn, job_id):
 def test_repair_dry_run_writes_nothing(repaired):
     fix, conn = repaired
     lines = fix.fix(conn, commit=False)
-    assert lines[-1] == "3 jobs, 3 places taken off"
+    assert lines[-1] == "4 jobs, 4 places taken off, 1 added"
     assert all(_places(conn, j[0]) == set(j[5]) for j in JOBS)
     assert conn.execute("SELECT COUNT(*) FROM job_place_removed").fetchone()[0] == 0
 
@@ -417,6 +477,21 @@ def test_repair_leaves_each_job_with_its_posting_places(repaired, job):
     assert removed == before - after
 
 
+def test_repair_prints_a_short_quote_for_every_change(repaired):
+    fix, conn = repaired
+    lines = fix.fix(conn, commit=False)[:-1]
+    assert len(lines) == 5  # 4 places off, Munich on
+    for line in lines:
+        quote = re.search(r'"([^"]*)"$', line)
+        assert quote, line
+        assert 0 < len(quote.group(1).split()) <= 15, line
+    text = "\n".join(lines)
+    assert "Public Sector in Deutschland" in text  # 3449
+    assert "hart van Rotterdam" in text  # 3472
+    assert "our Munich office" in text  # 933
+    assert "not marked remote" in text  # 3460
+
+
 def test_repair_never_removes_a_job(repaired):
     fix, conn = repaired
     fix.fix(conn, commit=True)
@@ -426,7 +501,7 @@ def test_repair_never_removes_a_job(repaired):
 def test_repair_twice_changes_nothing_more(repaired):
     fix, conn = repaired
     fix.fix(conn, commit=True)
-    assert fix.fix(conn, commit=True) == ["0 jobs, 0 places taken off"]
+    assert fix.fix(conn, commit=True) == ["0 jobs, 0 places taken off, 0 added"]
 
 
 def test_repair_script_passes_the_repair_workflow_guard():
