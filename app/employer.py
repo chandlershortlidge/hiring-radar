@@ -105,6 +105,12 @@ REPOSTERS = frozenset(
         "Jobtome",
         "Call For Referral",
         "MaziCTools",
+        # The data-quality audit of 2026-12-07 (HIR-687): Dutch and UK job boards stored as
+        # the employer, each checked against its stored job (Vacaturebank 3475/1766, Jooble
+        # 3472, Datacareers 3468).
+        "Vacaturebank",
+        "Jooble",
+        "Datacareers",
     )
 )
 
@@ -179,6 +185,14 @@ _CUES = tuple(
         rf"(?i:\bat)\s+{_NAME},\s+(?i:we|you)\b",
         rf"(?i:\bfuture of)\s+{_NAME}['’]s\b",
         rf"{_NAME},\s+(?i:established|founded)\s+in\b",
+        # Dutch postings on Dutch boards (HIR-687): "Omoda Brands zoekt een AI Engineer",
+        # "Zypp is een innovatief softwarebedrijf", "Bij Zypp werken we", and the heading
+        # "Over Zypp" (About Zypp) on a line of its own.
+        rf"{_NAME}\s+(?i:zoekt|is op zoek naar)\b",
+        # Not "Engels is een pré / pluspunt / must": a requirement, as in English above.
+        rf"{_NAME}\s+(?i:is)\s+(?i:een)\s+(?!(?i:(?:grote|sterke)\s+)?(?:pr[eé]|plus|pluspunt|must|vereiste|voordeel|vereist)(?:\W|$))",
+        rf"(?i:\bbij)\s+{_NAME}\s+(?i:werken we|werk je)\b",
+        rf"(?:^|\n)(?i:over)[ \t]+{_NAME}[ \t]*(?=\n|$)",
     )
 )
 # Words that start a cue match without being a company.
@@ -268,6 +282,8 @@ _PLACE_WORDS = frozenset(
         "northamerica netherlands france spain italy switzerland austria ireland poland remote"
         # Languages (HIR-600): "German is a bonus" made job 933 "German".
         " german deutsch english englisch french französisch spanish italian dutch polish"
+        # The same in Dutch (HIR-687): "Engels is een pré".
+        " engels nederlands duits frans"
     ).split()
 )
 # Written as their names and keyed through company_key, so "Weights & Biases" matches
