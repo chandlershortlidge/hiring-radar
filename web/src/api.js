@@ -12,6 +12,19 @@ async function call(path, init) {
   return body;
 }
 
+// Run `fn` and retry it after `waits` milliseconds each time it throws, for the few seconds
+// a deploy restarts the server. A 4xx is the request's own fault and is not retried.
+export async function withRetry(fn, waits = [1000, 3000], sleep = (ms) => new Promise((r) => setTimeout(r, ms))) {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i >= waits.length || (e.status >= 400 && e.status < 500)) throw e;
+      await sleep(waits[i]);
+    }
+  }
+}
+
 function qs(params) {
   const u = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
