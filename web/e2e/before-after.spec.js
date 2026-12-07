@@ -71,17 +71,31 @@ async function serve(page, dist) {
 // A visitor's profile for the views that only show something once there is one (HIR-411:
 // the gaps line in a city's chart card). The app keeps the profile in the browser under
 // this key (src/profile.js); the skills are common ones, so some of a city's top 15 are in
-// the profile and some are gaps.
-const PROFILE_KEY = "hiring-radar.profile.v1";
-const PROFILE = { role: "AI engineer", seniority: "", german: false, degree: "", production: false,
+// the profile and some are gaps. The current key and shape (HIR-668): the app converts a
+// profile under the old key into this one and keeps both, so a view taken "without a
+// profile" after one taken with the old key still found the converted copy (HIR-669).
+const PROFILE_KEY = "hiring-radar.profile.v2";
+const PROFILE = { role: "AI engineer", seniority: ["junior", "mid"], languages: ["English", "German"], degree: "bachelor",
+  degree_field: "Journalism", production: true,
   skills: ["python", "sql", "llms", "rag", "machine-learning", "docker", "aws", "git", "pytorch", "ci-cd"] };
+
+// A CV as a text file, for the drawer "after a CV is read" (HIR-669). The drawer reads it in
+// the browser; nothing is sent anywhere.
+const CV = "Machine learning engineer with five years of experience. Built data pipelines in Python and SQL, "
+  + "served models with Docker on AWS, and shipped retrieval-augmented generation (RAG) features on large "
+  + "language models. Comfortable with Git, CI/CD and PyTorch. Languages: English, German.";
+async function uploadCv(page) {
+  await page.getByRole("dialog").locator('input[type="file"]')
+    .setInputFiles({ name: "cv.txt", mimeType: "text/plain", buffer: Buffer.from(CV) });
+}
 
 // Returns the screenshot and, for a drawer view, why the drawer did not open (else null).
 // `profile` is the profile the view is taken with; without one the view is taken with none,
 // whatever an earlier view left in the browser.
 // `setup`, when given, is run on the loaded page before the picture is taken: the clicks
-// that put the page in the state the view is about.
-async function shot(page, path, button, profile, setup) {
+// that put the page in the state the view is about. `inDrawer`, for a drawer view, is run
+// once the drawer is open: the clicks inside it (HIR-669: a CV read).
+async function shot(page, path, button, profile, setup, inDrawer) {
   await page.goto(path);
   const stored = profile ? JSON.stringify(profile) : null;
   const changed = await page.evaluate(([key, value]) => {
@@ -109,6 +123,7 @@ async function shot(page, path, button, profile, setup) {
     // the gaps line names its chips "... not in your profile" (HIR-430).
     await page.getByRole("button", { name: button, exact: true }).click({ timeout: 10_000 });
     await page.getByRole("dialog").waitFor({ state: "visible", timeout: 10_000 });
+    if (inDrawer) await inDrawer(page);
     // What the drawer fetches for itself (skill counts) has arrived.
     await page.waitForTimeout(300);
     for (let i = 0; waiting > 0 && i < 100; i++) await page.waitForTimeout(200);
@@ -169,6 +184,9 @@ test("before and after", async ({ page, request }, info) => {
     // The drawer, opened from a city by its button's name: the name is on the button at
     // both widths, also where a phone hides its words (HIR-263).
     ["profile", "/berlin", "Your profile"],
+    // The same drawer after a CV is read, and with a saved profile (HIR-669).
+    ["profile-after-cv", "/berlin", "Your profile", undefined, undefined, uploadCv],
+    ["profile-saved", "/berlin", "Your profile", PROFILE],
     // A city as a visitor with a profile sees it: the strip names their gaps.
     ["city-with-profile", "/berlin", undefined, PROFILE],
     // A city with two of the chart's filters on, Junior and "German: not required": the
@@ -192,7 +210,7 @@ test("before and after", async ({ page, request }, info) => {
   mkdirSync(dir, { recursive: true });
   const changed = [];
   const broken = [];
-  for (const [name, path, button, profile, setup] of views) {
+  for (const [name, path, button, profile, setup, inDrawer] of views) {
     const png = {};
     let problem = null;
     // A pair that differs is taken once more before it counts. On the first run of this
@@ -202,7 +220,7 @@ test("before and after", async ({ page, request }, info) => {
     for (let attempt = 0; attempt < 2; attempt++) {
       for (const side of ["before", "after"]) {
         await serve(page, SIDES[side]);
-        const got = await shot(page, path, button, profile, setup);
+        const got = await shot(page, path, button, profile, setup, inDrawer);
         png[side] = got.png;
         // Only the branch's build is judged: a PR that repairs a drawer broken on main must pass.
         if (side === "after") problem = got.problem;
