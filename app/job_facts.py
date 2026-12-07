@@ -42,7 +42,13 @@ from app.pay_text import read_pay
 from app.queries import MIN_TEXT_CHARS, open_clause
 from app.reread_cost import Tokens, price_eur
 
-MAX_TOKENS = 1024
+# The cap on the model's answer. At 1024, 822 of 857 queued jobs (mostly longer, German
+# postings) stopped at the cap and stored nothing, every night (HIR-642). This is the same
+# model as the skill reading, whose cap was measured at 8192 because Haiku writes longer
+# answers than its output needs (app/extract.py, HIR-223/HIR-368). A cap costs only the
+# tokens the model writes, so jobs that finished under 1024 cost and read the same. Not
+# part of facts_version: changing it re-reads no stored job.
+MAX_TOKENS = 8192
 WORK_MODES = ("on_site", "hybrid", "remote")
 CURRENCIES = ("USD", "EUR", "GBP", "CHF")
 PERIODS = ("year", "month", "hour")
