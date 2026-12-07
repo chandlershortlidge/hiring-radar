@@ -356,7 +356,7 @@ export default function App() {
         </div>
       </div><div className="brand-rule" aria-hidden="true" /></header>
 
-      {pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} onOpenProfile={() => setDrawer("profile")} /></Panel> : <>
+      {pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel> : <>
 
       {/* Home (Chandler, 1 Dec): one thing only, the tagline and the search box, centred on
           a photo. The top-skills chart, the MCP strip, the recent-cities row and the market

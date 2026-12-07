@@ -442,9 +442,6 @@ export function placeLabel(j) {
   return { text: places.length > 1 ? `${places[0]} +${places.length - 1}` : places[0], title: places.join(", ") };
 }
 
-// What the pane's match box says for a visitor with no profile (Chandler's wording).
-const ADD_PROFILE = "Add profile to see match";
-
 // The one invitation a visitor with no profile sees in the list (HIR-694, Chandler's exact
 // wording): a card above the first row that scrolls away with the list. Not a `.row`, so
 // j / k, "the first row" and the robot visitor never land on it. The button opens the
@@ -722,13 +719,17 @@ export function MatchBox({ cov, job }) {
   );
 }
 
-// The match box for a visitor with no profile (spec §3): the same size as the scored one,
-// and all of it opens the profile drawer.
-function NoProfileBox({ onOpenProfile }) {
+// The match box for a visitor with no profile (spec §3, HIR-698): the one invitation to
+// add a CV on the page. The same size and place as the scored box, pale plum, "Your match"
+// in the scored box's "Match" caps, then a solid plum "Upload your CV" button (Chandler's
+// words) that opens the profile drawer at its CV upload. No `.n` here: that class carries
+// the page's number font, which is what made "Your match" look typed.
+export function NoProfileBox({ onOpenProfile }) {
   return (
-    <button type="button" className="match-box none add" onClick={() => onOpenProfile?.()}>
-      <span className="n sm">Your match</span><span className="b">{ADD_PROFILE}</span>
-    </button>
+    <div className="match-box none add">
+      <span className="l">Your match</span>
+      <button type="button" className="btn match-cv" onClick={() => onOpenProfile?.("cv")}>Upload your CV</button>
+    </div>
   );
 }
 

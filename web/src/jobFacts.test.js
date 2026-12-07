@@ -151,12 +151,12 @@ describe("the opened job", () => {
     expect(html).toContain(">Required<");
     expect(html).not.toContain("Your skills");
     // HIR-606: the match box is the invitation to add a profile, never a score
-    expect(html).toContain('<span class="n sm">Your match</span><span class="b">Add profile to see match</span></button>');
+    expect(html).toContain('<div class="match-box none add"><span class="l">Your match</span><button type="button" class="btn match-cv">Upload your CV</button></div>');
     expect(html).not.toContain("2 required");
     expect(html).toContain("Have these skills? Add your profile and every job gets a match score.");
     expect(html).toMatch(/Nice to have.*<button[^>]*>Add your profile<\/button>/s);
     expect(page(me)).not.toContain("Have these skills?");
-    expect(page(me)).not.toContain("Add profile to see match");
+    expect(page(me)).not.toContain("Upload your CV");
     // every chip plain: no tick, no "+"
     expect(html).not.toContain('class="chip have"');
     expect(html).not.toContain('class="plus"');

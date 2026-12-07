@@ -60,16 +60,43 @@ describe("an open job without a profile", () => {
   const show = (profile, onOpenProfile, detail = d) =>
     draw(<Detail job={detail} d={detail} profile={profile} taxonomy={{}} cov={fit(profile, detail)} onOpenProfile={onOpenProfile} />);
 
-  it.each(["Add profile to see match", "Add your profile"])("opens the profile from '%s'", (words) => {
+  // HIR-698: the match box is the page's one call to action for a CV, in Chandler's words:
+  // "Your match" in the scored box's caps, then a plum "Upload your CV" button. No
+  // underlined link, no "Add profile to see match", and not the page's number font.
+  it("reads 'Your match' over an 'Upload your CV' button, in the site font", () => {
+    show(null, () => {});
+    const m = box.querySelector(".match-box");
+    expect(m.className).toBe("match-box none add");
+    expect(m.tagName).toBe("DIV");
+    expect([...m.children].map((c) => [c.tagName, c.className, c.textContent])).toEqual([
+      ["SPAN", "l", "Your match"], ["BUTTON", "btn match-cv", "Upload your CV"]]);
+    expect(m.querySelector(".n")).toBeNull();
+    expect(box.textContent).not.toContain("Add profile to see match");
+  });
+
+  it("opens the profile drawer at the CV upload from the match box", () => {
     const onOpenProfile = vi.fn();
     show(null, onOpenProfile);
-    act(() => button(words).click());
+    act(() => box.querySelector(".match-box button").click());
+    expect(onOpenProfile).toHaveBeenCalledWith("cv");
+  });
+
+  it("opens the profile from 'Add your profile'", () => {
+    const onOpenProfile = vi.fn();
+    show(null, onOpenProfile);
+    act(() => button("Add your profile").click());
     expect(onOpenProfile).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the match box on a job not read yet", () => {
     show(null, () => {}, job({ read: false, skills: [] }));
-    expect(button("Add profile to see match")).toBeTruthy();
+    expect(box.querySelector(".match-box button").textContent).toBe("Upload your CV");
+  });
+
+  it("shows the scored box, not the CV button, with a profile", () => {
+    show({ ...EMPTY, skills: ["python"] }, () => {});
+    expect(box.querySelector(".match-box").className).not.toContain("add");
+    expect(box.querySelector(".match-box button")).toBeNull();
   });
 
   it("draws every chip plain, in both lists", () => {
