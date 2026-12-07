@@ -473,6 +473,8 @@ select.sel { padding-right: 28px; }
 .drawer-foot { padding: 12px 24px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-2); }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field label, .field .label { font-size: 13px; font-weight: 500; }
+/* "from CV" next to a field the CV filled, until the visitor changes it (HIR-670). */
+.cvmark { font: 10.5px var(--mono); color: var(--plum); margin-left: 6px; }
 .field .help { font-size: 12.5px; color: var(--ink-2); line-height: 1.45; }
 .field input, .field select, .field textarea { height: 40px; padding: 0 12px; border: 1px solid var(--line-3); border-radius: 6px; background: var(--paper); }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
