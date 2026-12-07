@@ -1,19 +1,18 @@
 // The city page's job list and job pane (HIR-604, docs/city-page-ux-spec.md §1–6, §8a).
 //
 // Two panes under the toolbar: the list on the left, 400 px wide, and the opened job on
-// the right, which stays in view while the list scrolls. A row is four fixed slots (New
-// pill + title; company; seniority, work mode, German-required and age tags; match pill
-// and salary), the same height on every row, with a missing value named rather than
-// skipped. The opened job leads with the match box, then Apply and Save, four fact boxes,
+// the right, which stays in view while the list scrolls. A row makes you curious and the
+// opened job gives the facts (HIR-694): the title (New pill first), company · age with the
+// match pill at its end, and one line of the job's summary. No tags and no "Not
+// specified" on a row; a visitor with no profile gets one card at the top of the list
+// asking for a CV instead of a pill on every row. The opened job leads with the match box, then Apply and Save, four fact boxes,
 // the summary, what you'll do, the skills box (Required / Nice to have) and the posting
 // text. An open job has its own address (/berlin/jobs/42), `j` / `k` move a cursor down
 // and up the list and Enter opens the cursor's row. On a phone the list and the pane are
 // two screens: the pane replaces the list while a job is open.
 //
-// Two region views, same layout: US rows show the stated salary ("Salary not stated"
-// otherwise) and the pane's fourth fact box is Salary; EU rows show no salary at all and
-// carry a "German required" tag when the posting insists on it; their fourth box is
-// Language. Which one a job gets is read from its city (jobFacts.isUS).
+// Two region views, same layout: the pane's fourth fact box is Salary on a US job and
+// Language on an EU one. Which one a job gets is read from its city (jobFacts.isUS).
 //
 // Does NOT: fetch the profile from anywhere but this browser (profile.js), or rank on the
 // server; Best match asks for the newest FIT_MAX jobs and orders them here (HIR-51).
@@ -22,7 +21,7 @@ import { createPortal } from "react-dom";
 import { api, withRetry } from "./api.js";
 import { Ext, Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
-import { NOT_SPECIFIED, WORK_MODES, factBoxes, isUS, rowSalary } from "./jobFacts.js";
+import { NOT_SPECIFIED, factBoxes, isUS } from "./jobFacts.js";
 import { SEEN_DAYS, fit, haveSkills, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
@@ -293,9 +292,10 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       <div className={`jobs-body${openId ? " has-open" : ""}`}>
         <div className="list">
           <div className="rows">
+            {!profile && <CvNudge onOpenProfile={onOpenProfile} />}
             {rows.map((j) => (
               <Row key={j.id} job={j} open={shownId === j.id} atCursor={cursor === j.id} onOpen={() => open(j.id)}
-                profile={profile} taxonomy={taxonomy} demand={demand} onOpenProfile={onOpenProfile} />
+                profile={profile} taxonomy={taxonomy} demand={demand} />
             ))}
             {savedOn && !savedJobs && savedIds.length > 0 && <div className="empty">Loading your saved jobs…</div>}
             {savedOn && !rows.length && (savedJobs || !savedIds.length) && <div className="empty">Nothing saved yet. Star a job to keep it here.</div>}
@@ -441,40 +441,45 @@ export function placeLabel(j) {
   return { text: places.length > 1 ? `${places[0]} +${places.length - 1}` : places[0], title: places.join(", ") };
 }
 
-// What stands where a match would be for a visitor with no profile (Chandler's wording).
+// What the pane's match box says for a visitor with no profile (Chandler's wording).
 const ADD_PROFILE = "Add profile to see match";
 
-// With no profile every row's match slot is the "Add profile to see match" pill. It sits
-// inside the row, which is itself clickable, so its click and its Enter / Space stay its
-// own and do not also open the job.
-// One list row: the four slots of spec §2. The city is not on the row (the city filter
-// says it); a hard ask other than German has no mark here, its fact box carries it.
-export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy, demand, onOpenProfile }) {
+// The one invitation a visitor with no profile sees in the list (HIR-694, Chandler's exact
+// wording): a card above the first row that scrolls away with the list. Not a `.row`, so
+// j / k, "the first row" and the robot visitor never land on it. The button opens the
+// profile drawer at its CV upload ("cv").
+export function CvNudge({ onOpenProfile }) {
+  return (
+    <div className="cv-nudge">
+      <h3>Find your best match</h3>
+      <p>Upload your CV to see your best matches.</p>
+      <button type="button" className="btn cv-go" onClick={() => onOpenProfile?.("cv")}>Upload your CV</button>
+    </div>
+  );
+}
+
+// One list row (spec §2): the title (New pill first, two lines at most), company · age
+// with the match pill at the end of that line, and one line of the job's summary, the
+// same text the opened job leads with. A job not summarised yet has no third line and no
+// placeholder. No tags: seniority, work mode, German and salary are in the opened job's
+// fact boxes, where "Not specified" sits under a heading. "Closed" and "Not read yet"
+// follow the age, as before.
+export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy, demand }) {
   const cov = profile ? fit(profile, j, demand) : null;
   const pill = matchPill(cov, j);
-  const us = isUS(j);
   const extra = [j.status && j.status !== "open" ? cap(j.status) : null, notRead(j) ? NOT_READ : null].filter(Boolean);
+  const summary = (j.summary || "").trim();
   return (
     <div className={`row${open ? " open" : ""}${atCursor ? " cursor" : ""}`} data-job={j.id} onClick={onOpen} role="button" tabIndex={0} aria-pressed={open}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
       <span className="ti">
         {isNew(j.first_seen) && <span className="new-tag" title="Arrived on the board in the last 24 hours">New</span>}{j.title}
       </span>
-      <span className="by">{j.company}</span>
-      <span className="tags">
-        <span className="tag">{j.seniority ? cap(j.seniority) : NOT_SPECIFIED}</span>
-        <span className="tag">{WORK_MODES[j.work_mode] || NOT_SPECIFIED}</span>
-        {!us && j.german === "required" && <span className="tag german">German required</span>}
-        <span className="age">{timeAgo(j.first_seen)}{extra.map((x) => ` · ${x}`).join("")}</span>
-      </span>
-      <span className="rowmatch">
-        {!profile && (
-          <button type="button" className="fit m0 add" onClick={(e) => { e.stopPropagation(); onOpenProfile?.(); }}
-            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}>{ADD_PROFILE}</button>
-        )}
+      <span className="by">
+        <span className="by-text">{j.company} · {timeAgo(j.first_seen)}{extra.map((x) => ` · ${x}`).join("")}</span>
         {pill && <span className={`fit ${pill.band}`} title={fitTitle(cov, taxonomy)}>{pill.text}</span>}
-        {us && <span className={`sal${rowSalary(j) ? "" : " none"}`}>{rowSalary(j) || "Salary not stated"}</span>}
       </span>
+      {summary && <span className="sum">{summary}</span>}
     </div>
   );
 }

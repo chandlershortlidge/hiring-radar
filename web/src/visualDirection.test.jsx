@@ -375,8 +375,9 @@ describe("the match pill's four bands", () => {
     expect(css).toContain(".fit.m0 { background: var(--cp-plum-pale); color: var(--cp-ink); }");
   });
 
-  it("never fills with coral: the New pill and the German tag are peach with a coral line", () => {
-    expect(css).toContain(".tag.german { background: var(--cp-peach); border-color: var(--cp-coral); }");
+  // The row's "German required" tag went with HIR-694 (rows carry no tags); the coral line
+  // lives on in the opened job's German-required fact box.
+  it("never fills with coral: the New pill is peach", () => {
     expect(css).toMatch(/\.new-tag \{[^}]*background: var\(--cp-peach\)/);
     expect(css).not.toMatch(/background(-color)?:\s*var\(--cp-coral\)/);
   });
