@@ -3,7 +3,8 @@
 // Two panes under the toolbar: the list on the left, 400 px wide, and the opened job on
 // the right, which stays in view while the list scrolls. A row makes you curious and the
 // opened job gives the facts (HIR-694): the title (New pill first), company · age with the
-// match pill at its end, and one line of the job's summary. No tags and no "Not
+// match pill at its end (a US job's stated pay between the two, HIR-695), and one line of
+// the job's summary. No tags and no "Not
 // specified" on a row; a visitor with no profile gets one card at the top of the list
 // asking for a CV instead of a pill on every row. The opened job leads with the match box, then Apply and Save, four fact boxes,
 // the summary, what you'll do, the skills box (Required / Nice to have) and the posting
@@ -21,7 +22,7 @@ import { createPortal } from "react-dom";
 import { api, withRetry } from "./api.js";
 import { Ext, Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
-import { NOT_SPECIFIED, factBoxes, isUS } from "./jobFacts.js";
+import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
 import { SEEN_DAYS, fit, haveSkills, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
@@ -461,13 +462,16 @@ export function CvNudge({ onOpenProfile }) {
 // One list row (spec §2): the title (New pill first, two lines at most), company · age
 // with the match pill at the end of that line, and one line of the job's summary, the
 // same text the opened job leads with. A job not summarised yet has no third line and no
-// placeholder. No tags: seniority, work mode, German and salary are in the opened job's
-// fact boxes, where "Not specified" sits under a heading. "Closed" and "Not read yet"
-// follow the age, as before.
+// placeholder. No tags: seniority, work mode and German are in the opened job's fact
+// boxes, where "Not specified" sits under a heading. A US job whose posting states pay
+// shows it between company and age, as the Salary box words it (HIR-695); no pay, or an
+// EU job, shows nothing there. "Closed" and "Not read yet" follow the age, as before.
+// On a narrow line only the company name shortens ("…"); pay, age and the pill stay whole.
 export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy, demand }) {
   const cov = profile ? fit(profile, j, demand) : null;
   const pill = matchPill(cov, j);
   const extra = [j.status && j.status !== "open" ? cap(j.status) : null, notRead(j) ? NOT_READ : null].filter(Boolean);
+  const after = [rowSalary(j), timeAgo(j.first_seen), ...extra].filter(Boolean);
   const summary = (j.summary || "").trim();
   return (
     <div className={`row${open ? " open" : ""}${atCursor ? " cursor" : ""}`} data-job={j.id} onClick={onOpen} role="button" tabIndex={0} aria-pressed={open}
@@ -476,7 +480,7 @@ export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy,
         {isNew(j.first_seen) && <span className="new-tag" title="Arrived on the board in the last 24 hours">New</span>}{j.title}
       </span>
       <span className="by">
-        <span className="by-text">{j.company} · {timeAgo(j.first_seen)}{extra.map((x) => ` · ${x}`).join("")}</span>
+        <span className="by-text"><span className="by-co">{j.company}</span><span className="by-rest">{after.map((x) => ` · ${x}`).join("")}</span></span>
         {pill && <span className={`fit ${pill.band}`} title={fitTitle(cov, taxonomy)}>{pill.text}</span>}
       </span>
       {summary && <span className="sum">{summary}</span>}

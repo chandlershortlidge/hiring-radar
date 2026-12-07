@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Detail } from "./JobList.jsx";
 import { EMPTY, fit, withParents } from "./profile.js";
 import {
-  NOT_SPECIFIED, educationBox, factBoxes, languageBox, salaryBox, salaryText, seniorityBox, workModeBox, yearsLine,
+  NOT_SPECIFIED, educationBox, factBoxes, languageBox, rowSalary, salaryBox, salaryText, seniorityBox, workModeBox, yearsLine,
 } from "./jobFacts.js";
 
 const facts = {
@@ -91,6 +91,21 @@ describe("work mode, language and salary", () => {
     // HIR-570: a posting that gives only a top figure ("Up to £90,000").
     expect(salaryText({ salary_min: null, salary_max: 90000, salary_currency: "GBP", salary_period: "year" })).toBe("Up to £90k");
     expect(salaryText({ salary_min: null, salary_max: 68, salary_currency: "USD", salary_period: "hour" })).toBe("Up to $68");
+  });
+
+  // HIR-695: a list row's pay is the Salary box's value, US jobs only; pay that is not
+  // yearly carries its period so an hourly figure never reads as a year's pay.
+  it("words a list row's pay as the Salary box does, US jobs only", () => {
+    const pay = (salary, city = "San Francisco", extra = {}) => rowSalary({ city, salary, ...extra });
+    const yearly = { min: 251000, max: 286000, currency: "USD", period: "year" };
+    expect(pay(yearly)).toBe(salaryBox(job({ region: "us" })).value);
+    expect(pay({ min: 65, max: 80, currency: "USD", period: "hour" })).toBe("$65–80 per hour");
+    expect(pay({ min: null, max: 200000, currency: "USD", period: "year" })).toBe("Up to $200k");
+    expect(pay(null)).toBeNull();
+    expect(pay(undefined)).toBeNull();
+    expect(pay(yearly, "Berlin")).toBeNull();
+    expect(pay(yearly, "London")).toBeNull();
+    expect(pay(yearly, "Berlin", { region: "us" })).toBe("$251k–286k");
   });
 });
 
