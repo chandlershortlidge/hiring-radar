@@ -397,6 +397,10 @@ uv run python scripts/import_legacy.py --screenshots ~/Downloads/screenshots --c
   search-result headline before HIR-96 stopped the feed writing them. Selects with
   `jsearch.is_headline`, deletes only jobs with a jsearch source row, cascades their skill
   mentions. `--dry-run` first. See DECISIONS 2026-11-02 (HIR-104).
+- `scripts/reextract_blank_jobs.py` — one-off: clears the extractor stamp on jobs stored
+  entirely blank (no skills, rejects, proposals or attributes; 1000+ characters of text;
+  not `legacy`) so the next poll reads them again (HIR-172). Deletes nothing and calls no
+  model. `--dry-run` first.
 - `scripts/eval_table.py` — the eval gate's table: finds the newest *committed* dev run,
   compares every aggregate metric with it, and exits non-zero on either stop line — a
   per-Golden attribute score that lost more than 2 Goldens, or a skill score down more than

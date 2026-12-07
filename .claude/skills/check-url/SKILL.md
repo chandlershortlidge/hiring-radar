@@ -19,6 +19,12 @@ Write the URLs to a scratchpad file (one per line), then:
 uv run python -m app check --file <urls.txt>                # add --found-via linkedin if the person said so
 ```
 
+**Name the city when it isn't Berlin** (HIR-454): if the links were collected for another
+city (the person says so, or the alert or search they came from was for it), add
+`--city "<City>"`, e.g. `--city "New York"`. A link whose page gives no location is logged
+under that city, and the default is Berlin — so without it, another city's unreadable links
+count as Berlin misses. A batch mixing cities is split and checked once per city.
+
 A JOIN company page (`join.com/companies/<slug>`, no job number) is not a posting: add
 `{"type": "join", "enabled": true, "token": "<slug>", "company": "<Name>"}` and poll it.
 
