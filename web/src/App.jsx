@@ -424,7 +424,7 @@ export default function App() {
           profile={profile} taxonomy={taxName} demand={demand} refreshKey={refresh} onOpenPage={openPage}
           taxonomyRows={taxRows} aliases={taxAliases} suggestions={skillSuggestions} onAddSkill={addSkill} market={market}
           skillChips={market.view !== "city"} sortPick={sortPick} onSortPick={setSortPick}
-          openId={market.jobId || null} onOpen={openJob} onClose={closeJob} onAddToProfile={addToProfile} onOpenProfile={() => setDrawer("profile")} /></Panel>}
+          openId={market.jobId || null} onOpen={openJob} onClose={closeJob} onAddToProfile={addToProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel>}
 
         {/* One place at a time: a comparison of cities has no single market to follow. */}
         {market.view === "city" && !onMarket && (
@@ -436,7 +436,8 @@ export default function App() {
             and /api/skills/tree all still work, and HIR-81 / HIR-89 bring it back per career track. */}
       </main>}</>}
 
-      {drawer === "profile" && <Panel label="The profile drawer"><ProfileDrawer onClose={() => setDrawer(null)} profile={savedProfile} save={saveProfile} taxonomyList={tax.skills} /></Panel>}
+      {/* "cv": the list's "Upload your CV" card opens the drawer at its CV upload (HIR-694) */}
+      {drawer && <Panel label="The profile drawer"><ProfileDrawer onClose={() => setDrawer(null)} profile={savedProfile} save={saveProfile} taxonomyList={tax.skills} startAtCv={drawer === "cv"} /></Panel>}
     </>
   );
 }

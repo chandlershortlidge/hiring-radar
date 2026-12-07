@@ -81,15 +81,6 @@ export function salaryText(f) {
     ? `${sign}${n(f.salary_min)}–${n(f.salary_max)}` : `${sign}${n(f.salary_min)}`;
 }
 
-// The list row's salary (HIR-604): the same figure, from the shape list_jobs sends
-// (`salary: {min, max, currency, period}`), with the period only when it is not yearly.
-export function rowSalary(j) {
-  const s = j?.salary;
-  if (!s || s.max == null) return null;
-  const text = salaryText({ salary_min: s.min, salary_max: s.max, salary_currency: s.currency, salary_period: s.period });
-  return s.period && s.period !== "year" ? `${text} ${PERIODS[s.period] || s.period}` : text;
-}
-
 export function salaryBox(d) {
   const text = salaryText(d.facts);
   return { label: LABELS.salary, value: text || NOT_SPECIFIED, sub: text ? PERIODS[d.facts.salary_period] || null : null };

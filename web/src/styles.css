@@ -353,35 +353,31 @@ select.sel { padding-right: 28px; }
 .pane { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; min-width: 0; padding: 20px 24px; display: flex; flex-direction: column; background: var(--cp-surface); border-radius: 0 0 8px 0; }
 /* the way back to the list is only for a phone, where the pane replaces the list */
 .pane-back { display: none; align-self: flex-start; margin-bottom: 8px; padding: 0; }
-/* A row is four fixed slots (spec §2), the same height on every row: the title and the
-   company stay on one line each, a missing value is named, and the city is not shown. */
-.row { display: grid; grid-template-rows: auto auto auto auto; row-gap: 5px; padding: 12px 16px; border-bottom: 1px solid var(--cp-line); cursor: pointer; }
+/* A row (spec §2, HIR-694): the title, at most two lines; company · age with the match
+   pill at the end of that line; one line of the job's summary. No tags. */
+.row { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-bottom: 1px solid var(--cp-line); cursor: pointer; }
 .row:hover { background: var(--ground); }
 .row.open { background: var(--cp-plum-pale); box-shadow: inset 3px 0 0 var(--cp-plum); }
 .row.cursor { outline: 2px solid var(--cp-plum); outline-offset: -2px; }
 .row > span { min-width: 0; }
-.row .ti, .row .by { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .ti { font-size: 14px; font-weight: 600; color: var(--cp-ink); }
-.row .by { font-size: 13px; color: var(--cp-ink); }
+.row .ti { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--cp-ink); overflow-wrap: anywhere; }
+.row .by { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--cp-muted); }
+.row .by-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .by .fit { margin-left: auto; flex-shrink: 0; }
+.row .sum { font-size: 13px; color: var(--cp-ink); opacity: .82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .new-tag { display: inline-flex; align-items: center; height: 18px; margin-right: 6px; padding: 0 8px; border-radius: 9px; background: var(--cp-peach); color: var(--cp-ink); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; vertical-align: 2px; }
-.row .tags { display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
-.tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid var(--cp-line); border-radius: 4px; background: var(--paper); font-size: 12px; color: var(--cp-ink); }
-/* German required: the one warm element on an EU row, so the eye finds it */
-.tag.german { background: var(--cp-peach); border-color: var(--cp-coral); }
-.row .age { margin-left: 2px; font-size: 12px; color: var(--cp-muted); overflow: hidden; text-overflow: ellipsis; }
-.row .rowmatch { display: flex; align-items: center; gap: 10px; min-height: 20px; }
+/* No profile: one card above the rows, scrolling with them (HIR-694) */
+.cv-nudge { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 12px 16px; padding: 14px; border-radius: 10px; background: var(--cp-plum-pale); }
+.cv-nudge h3 { margin: 0; font-size: 14.5px; font-weight: 600; color: var(--cp-ink); }
+.cv-nudge p { margin: 0 0 4px; font-size: 13px; line-height: 1.45; color: var(--cp-muted); }
+.btn.cv-go { min-height: 38px; padding: 0 16px; border-color: var(--cp-plum); background: var(--cp-plum); color: #fff; font-weight: 600; }
+.btn.cv-go:hover:not(:disabled) { background: var(--cp-ink); border-color: var(--cp-ink); }
 /* The match pill: four plum bands, one tint each (spec §6). Never a 0% pill. */
 .fit { display: inline-flex; align-items: center; height: 20px; padding: 0 10px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .fit.m80 { background: var(--cp-plum); color: #fff; }
 .fit.m60 { background: var(--cp-plum-60); color: #fff; }
 .fit.m45 { background: var(--cp-plum-45); color: var(--cp-ink); }
 .fit.m0 { background: var(--cp-plum-pale); color: var(--cp-ink); }
-/* no profile: the pale pill is a button that opens the profile drawer */
-.fit.add { border: 0; cursor: pointer; }
-/* the opened row is the pill's own pale plum, so there it gets the next plum's line */
-.row.open .fit.add { box-shadow: inset 0 0 0 1px var(--cp-plum-45); }
-.row .sal { font-size: 12.5px; color: var(--cp-ink); white-space: nowrap; }
-.row .sal.none { color: var(--cp-muted); }
 
 /* The opened job (spec §3–5): match box · title · actions, then the four fact boxes, the
    summary, what you'll do, the skills box and the posting. */

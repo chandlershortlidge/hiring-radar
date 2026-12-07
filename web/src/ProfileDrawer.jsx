@@ -14,12 +14,20 @@ const ROLES = ["AI engineer", "ML engineer", "Data scientist", "LLM / applied sc
 // A CV can pre-tick those chips (HIR-14). It is read in this browser and thrown away when
 // the drawer closes — no endpoint, no model call, nothing stored (DECISIONS 2026-11-01), so
 // the drawer's "nothing is uploaded" promise stays true.
-export default function ProfileDrawer({ onClose, profile, save, taxonomyList }) {
+// `startAtCv` (HIR-694): opened from the job list's "Upload your CV" card, the drawer
+// scrolls to its CV button and focuses it, so the next tap or Enter picks the file.
+export default function ProfileDrawer({ onClose, profile, save, taxonomyList, startAtCv = false }) {
   const [p, setP] = useState(profile || EMPTY);
   const [freq, setFreq] = useState([]);
   const [q, setQ] = useState("");
   const [cv, setCv] = useState(null);   // { reading } | { found, added } | { error }
   const fileRef = useRef(null);
+  const cvButton = useRef(null);
+  useEffect(() => {
+    if (!startAtCv || !cvButton.current) return;
+    cvButton.current.scrollIntoView?.({ block: "center" });
+    cvButton.current.focus();
+  }, [startAtCv]);
   useEffect(() => { api.skills({ cities: [], seniorities: [], requirement: "all", window: "all" }).then((r) => setFreq(r.skills)); }, []);
 
   const have = new Set(p.skills);
@@ -83,7 +91,7 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList }) 
       </div>
       <div className="field">
         <div className="actions">
-          <button type="button" className="btn" disabled={cv?.reading}
+          <button type="button" className="btn" disabled={cv?.reading} ref={cvButton}
             onClick={() => fileRef.current && fileRef.current.click()}>
             {cv?.reading ? "Reading…" : "Fill from your CV"}
           </button>
