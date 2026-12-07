@@ -413,6 +413,9 @@ uv run python scripts/import_legacy.py --screenshots ~/Downloads/screenshots --c
 - `scripts/eval_gate.py` — the eval gate's CI check (HIR-134): given a PR's changed files,
   passes unless the extractor or the skill list changed with no new dev result added and
   no MATCH from `eval_table.py`'s version check. Pure `decide`; calls no model.
+- `scripts/eval_pr.py` — the "Eval run" workflow's decisions and wording (HIR-696): whether
+  a PR needs a dev run (the eval gate's answer, or forced), and the PR body's
+  `## Eval (dev)` section and comment built from the table. Calls no model.
 - `scripts/lead_pick.py` — the lead agent's hard limits (HIR-266, HIR-280): given the
   tickets, the lead agent's log, the count of decisions waiting for Chandler and which
   checks are red, answers which tickets may start in this run and why the rest may not
@@ -599,6 +602,16 @@ PR adds a new `evals/results/*_dev_*/summary.json` or `--version-check` answers 
 needs no key and calls no model, and it does not read the scores — the stop lines stay with
 `eval_table.py` and the reviewer. As with the rules gate, a red check only blocks a merge
 once "Eval gate" is on the repository's required-checks list, which is Chandler's to change.
+
+**No model key in your session? GitHub runs it** (HIR-696). An agent's cloud session has
+no `ANTHROPIC_API_KEY`, so the "Eval run" workflow (`.github/workflows/eval-run.yml`) does
+steps 1–3 on GitHub with the repository secret: on any PR from this repository that the
+gate would fail, it runs the dev eval (3 repeats), commits `evals/results/<run_id>/` to the
+branch, puts the table in the PR body under `## Eval (dev)` and posts it with the run's
+cost. Open the PR and wait for it; to start it again, add the label `run-eval`, or
+`gh workflow run eval-run.yml -f pr=N`. It merges main in first only when main changed
+either file since the branch was cut, and never runs for a fork. A drop past a stop line
+is committed and posted and fails that job: a refusal, as above.
 
 The held-out split stays release-only (the rule just above). This gate is the dev split.
 
