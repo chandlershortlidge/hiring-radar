@@ -351,6 +351,28 @@ uv run python scripts/import_legacy.py --screenshots ~/Downloads/screenshots --c
   GitHub's public API unsigned and the server's own git checkout; posts nothing, labels
   nothing, calls no model. `app/caretaker_run.py` takes its text and posts the whole
   Monday summary from the VM.
+- `app/caretaker.py` — the caretaker's rules (HIR-257, HIR-261): judges each board, each
+  country-wide feed, the collection as a whole, the cities and the nightly backup from
+  numbers it is handed; looks for a dead board's new home; writes the day's fixes as one
+  ticket's text and the edit of `config/feeds.json` that ticket's PR applies. Pure: reads
+  no database or network itself. Never calls a model, deletes or rewrites stored jobs,
+  adds a board for a company we don't track, turns on a city, or touches a rule file.
+- `app/caretaker_run.py` — the caretaker's morning run on the VM: reads what the poll
+  recorded, hands it to `app/caretaker.py`, appends every finding to `caretaker_log`,
+  posts the Monday summary and the "cannot wait a week" alert to Linear, files the day's
+  job-source fixes as one ticket, and re-runs a collection that did not run. Never changes
+  `config/feeds.json` on the server, opens a PR, holds a GitHub credential, or calls a
+  model; `MODE = "report"` makes it only write down what it would do.
+- `app/site_watch_week.py` — the robot visitor's part of the Monday summary (HIR-260):
+  reads the robot's own tickets from Linear (read-only) and writes the "needs you" block
+  and the week's report of what broke, was rolled back, was fixed. Never files, labels,
+  closes or comments on a ticket, touches the site, or calls a model; if Linear can't be
+  read it says so in one line instead of failing the post.
+- `app/misses.py` — why checked job links were missed (HIR-290, HIR-321): from the check
+  log, counts per reason, city and careers system, says which reason passed the weekly
+  threshold and writes that ticket's text, and the 8-week hit-rate trend for the Monday
+  summary. Never runs a check, fetches, calls a model or writes to the database; filing
+  the ticket is `app/caretaker_run.py`'s. "Already had it" is never a miss.
 - `web/src/` — `App.jsx` (filters, header, stats, controls, and the one route: `/jobs/{id}`
   read from the address bar), `JobPage.jsx` (a job's own page: detail + the stored posting
   text), `SkillChart.jsx`,
