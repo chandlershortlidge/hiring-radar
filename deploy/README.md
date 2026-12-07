@@ -20,7 +20,7 @@ the setup in the 2026-11-01 entry.
 | `hiring-radar-backup.service` / `.timer` | The 03:30 Europe/Berlin backup. |
 | `hiring-radar-caretaker.service` / `.timer` | The 10:00 Europe/Berlin caretaker. |
 | `install-units.sh` | Makes the unit files in `/etc/systemd/system` match the ones here. Run by every deploy and by `provision.sh`. |
-| `Caddyfile` | HTTPS in front of the API. Reading (any GET or HEAD) is open, and so are `/mcp` and the pages that tell an agent where it is; the admin page and every write (flagging, unflagging, flag notes) ask for the password (HIR-519). The bcrypt hash is a placeholder. |
+| `Caddyfile` | HTTPS in front of the API. Reading (any GET or HEAD) is open, and so are `/mcp`, the pages that tell an agent where it is, and sign-in (`/api/auth/*`, `/api/me`, HIR-561); the admin page and every write (flagging, unflagging, flag notes) ask for the password (HIR-519). The bcrypt hash is a placeholder. |
 | `mcp-registry/server.json` | The MCP server's entry in the public MCP Registry, published by hand ("List the MCP server in the MCP Registry", below). |
 | `backup.sh` | What the backup unit runs: snapshot → integrity check → gzip → bucket. |
 | `remote-deploy.sh` | What the GitHub deploy job runs on the VM. |
@@ -103,6 +103,31 @@ Each side has its own key, and each is off until its key is set:
 
 Only the dashboard server reports; the polls and the caretaker do not. A new error group
 reaches Chandler as Sentry's own email alert. To switch either side off, remove its key.
+
+## Accounts (sign-in)
+
+Signing in with Google or an emailed link (HIR-561, `app/accounts.py`) is off until
+`HIRING_RADAR_ACCOUNTS=on` is in `/etc/hiring-radar.env`; off, its addresses answer 404.
+The keys it reads from the same file:
+
+| Key | What for |
+|---|---|
+| `HIRING_RADAR_ACCOUNTS` | `on` switches sign-in on; anything else, or absent, is off |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | sign-in with Google (redirect address `https://hiringradar.app/api/auth/google/callback`) |
+| `RESEND_API_KEY` | the sign-in emails, sent from `login@hiringradar.app` |
+| `HIRING_RADAR_SITE` | only to test elsewhere: the site's address, default `https://hiringradar.app` |
+
+Then `sudo systemctl restart hiring-radar`. The web server must let `/api/auth/*` and
+`/api/me` through without the password: apply `deploy/Caddyfile` ("Caddy: apply
+`deploy/Caddyfile` by hand", below) before switching sign-in on. Check from the Mac:
+
+```
+curl -s -o /dev/null -w '%{http_code}\n' https://hiringradar.app/api/me                 # 401 when on, 404 when off
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://hiringradar.app/api/auth/logout  # 403 when on (not sent from the site), 404 when off
+```
+
+A `401` on the second line means the web server is still asking for the password: apply the
+Caddyfile.
 
 ## The opened job's summary and facts
 

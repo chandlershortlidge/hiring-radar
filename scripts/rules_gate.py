@@ -1,4 +1,4 @@
-"""The rules gate: labels a PR that changes the agents' own rules; stops one that removes a test.
+"""The rules gate: labels a PR that changes the agents' own rules; holds one that removes a test.
 
 AGENTS.md "The rules gate". Two triggers, read from the PR's own file list and diff:
 
@@ -12,9 +12,12 @@ AGENTS.md "The rules gate". Two triggers, read from the PR's own file list and d
    `it(...)` / `test(...)` removed and not re-added anywhere in the PR (a move or rename is
    fine), or a skip / xfail marker added. Making a failing test pass by removing it is the
    failure this catches. Such a PR fails this check until its description carries the
-   authorization block the reviewer writes (one plain-words bullet per removed test, under
-   "Changes were made to .claude/agents/skills:", then "Did you authorize these?"; a line
-   quoting the ticket's Authorized section may sit between them, HIR-656). It
+   authorization block the reviewer writes (one plain-words bullet per removed test, naming
+   the line of the ticket that removes its behaviour, under "Changes were made to
+   .claude/agents/skills:", then "Did you authorize these?"; a line quoting the ticket's
+   Authorized section may sit between them, HIR-656). Since HIR-630 that does not wait for
+   Chandler: when the ticket explains every removed test the PR merges after review and he
+   is told the same day; when it does not, the reviewer sends it back. It
    needs the diff, so it reads GitHub's file list with each file's patch (`--files-jsonl`);
    with `--paths-file` only the rule-file trigger runs.
 
@@ -246,7 +249,8 @@ def report(paths, body, files=None):
         return True, (rules_note + "\n\n" + message) if rules_note else message
 
     message = (
-        "This PR removes or switches off a test, so it cannot merge on its own.\n\n"
+        "This PR removes or switches off a test, so this check stays red until the "
+        "reviewer explains each one.\n\n"
         f"What triggers the gate:\n{listed}\n\n"
         f"What is missing: {ok}.\n\n"
         "The reviewer agent adds this block to the PR description (AGENTS.md "
@@ -255,7 +259,8 @@ def report(paths, body, files=None):
         "One bullet per removed test, in plain words: what it checked and the line of the "
         "ticket that removes the behaviour it guarded. When the ticket carries Chandler's "
         "approval, the reviewer may quote its Authorized line under the bullets (HIR-656). "
-        "Nothing waits for Chandler: he approves on the ticket before the work, never at merge."
+        "If the ticket explains every removed test, the PR merges after review and Chandler "
+        "is told the same day; if not, the reviewer sends it back to its author."
     )
     return False, (rules_note + "\n\n" + message) if rules_note else message
 

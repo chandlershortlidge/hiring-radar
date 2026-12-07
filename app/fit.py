@@ -190,12 +190,51 @@ def skill_sides(job):
     }
 
 
-def requirement_units(job):
+def skill_parents(skills):
+    """{skill id: its parents} for every id that has any (HIR-660): AWS falls under Cloud,
+    PostgreSQL under SQL. `skills` is [{"id", "parents"}], as /api/taxonomy returns it.
+    profile.js's skillParents is the twin."""
+    return {s["id"]: list(s["parents"]) for s in skills or [] if s.get("parents")}
+
+
+def with_parents(profile, skills):
+    """The profile as the match reads it: a new dict carrying the skill list's parents under
+    "parents". None stays None."""
+    return {**profile, "parents": skill_parents(skills)} if profile else profile
+
+
+def have_skills(profile):
+    """The skills a profile counts as having: its own, and every skill above them, parents
+    of parents included (Vertex AI -> GCP -> Cloud). AWS meets a job asking for Cloud."""
+    have = set((profile or {}).get("skills") or [])
+    parents = (profile or {}).get("parents")
+    if not parents:
+        return have
+    stack = list(have)
+    while stack:
+        for p in parents.get(stack.pop()) or []:
+            if p not in have:
+                have.add(p)
+                stack.append(p)
+    return have
+
+
+def requirement_units(job, parents=None):
     """What the match counts as one requirement each: a lone skill id, or a group (a list
-    of ids) met by any one member. "Python, Go or Java" and Docker are two requirements."""
+    of ids) met by any one member. "Python, Go or Java" and Docker are two requirements.
+
+    With `parents` (skill_parents), a lone skill that is a direct parent of every member of
+    a group is folded into the group: Cloud next to "AWS or Azure" is one ask, and meeting
+    the group meets Cloud (HIR-660). Only a direct parent: LLMs next to "LangChain or
+    LlamaIndex" (two steps below LLMs) stays an ask of its own."""
     sides = skill_sides(job)
     grouped = {sid for g in sides["groups"] for sid in g}
-    return [sid for sid in sides["required"] if sid not in grouped] + [
+    implied = set()
+    if parents:
+        for g in sides["groups"]:
+            first, *rest = [parents.get(sid) or [] for sid in g]
+            implied |= {p for p in first if all(p in ps for ps in rest)}
+    return [sid for sid in sides["required"] if sid not in grouped and sid not in implied] + [
         list(g) for g in sides["groups"]
     ]
 
@@ -217,7 +256,7 @@ def _unit_key(unit):
 def met_skills(profile, job):
     """The required ids that need no learning: those the profile has, plus every member of
     a group the profile meets through another member."""
-    have = set((profile or {}).get("skills") or [])
+    have = have_skills(profile)
     sides = skill_sides(job)
     met = {sid for sid in sides["required"] if sid in have}
     for g in sides["groups"]:
@@ -238,8 +277,8 @@ def fit(profile, job, demand=None):
     """
     if not profile:
         return None
-    required = requirement_units(job)
-    have = set(profile.get("skills") or [])
+    required = requirement_units(job, profile.get("parents"))
+    have = have_skills(profile)
     missing = [u for u in required if not _unit_met(u, have)]
     if demand:
         missing.sort(key=lambda u: (-_unit_demand(u, demand), _unit_key(u)))
@@ -263,7 +302,7 @@ def fit(profile, job, demand=None):
 def _sort_key(profile, job, f):
     # Lower sorts earlier: gated jobs last, then jobs with no required skill to judge, then
     # rank_score, and nice-to-have coverage only to break what rank_score leaves equal.
-    have = set(profile.get("skills") or [])
+    have = have_skills(profile)
     covered_nice = sum(1 for sid in skill_sides(job)["nice"] if sid in have)
     bonus = NICE_WEIGHT * covered_nice / f["total"] if f["total"] else 0
     return (1 if f["gated_by"] else 0, 0 if f["total"] else 1, -(f["rank_score"] or 0), -bonus)

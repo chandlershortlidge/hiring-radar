@@ -122,3 +122,75 @@ def test_seen_lately_ticket_cases():
     ]
     assert [j["id"] for j in F.seen_lately(jobs, now)] == [6]
     assert F.seen_lately(jobs, "not a time") == []
+
+
+# HIR-660: a skill meets every skill above it in the skill list, and a lone skill every
+# member of a group falls under is folded into that group. The jobs are the ones the persona
+# walk-throughs of 6 Dec found; web/src/fitCases.test.js checks the browser on the same cases.
+
+ANOTHER = CASES["under_another_name"]
+ANOTHER_JOBS = {str(j["id"]): j for j in ANOTHER["jobs"]}
+
+
+@pytest.mark.parametrize("name", list(ANOTHER["expected"]))
+def test_skills_under_another_name_match_the_browser(name):
+    profile, expected = ANOTHER["profiles"][name], ANOTHER["expected"][name]
+    for jid, job in ANOTHER_JOBS.items():
+        got = F.fit(profile, job)
+        assert got.keys() == expected["fit"][jid].keys(), jid
+        for k, want in expected["fit"][jid].items():
+            assert same(got[k], want), (name, jid, k, got[k], want)
+        assert sorted(F.met_skills(profile, job)) == expected["met_skills"][jid], jid
+
+
+def test_the_fixture_hierarchy_is_the_skill_lists():
+    from app.taxonomy import Taxonomy
+
+    tax = Taxonomy.load()
+    for profile in ANOTHER["profiles"].values():
+        for sid, above in (profile.get("parents") or {}).items():
+            assert list(tax.skills[sid].parents) == above, sid
+    # The match climbs the list as the taxonomy does: parents of parents included.
+    served = [{"id": s.id, "parents": list(s.parents)} for s in tax.skills.values()]
+    for sid in tax.skills:
+        seen = F.have_skills(F.with_parents({"skills": [sid]}, served))
+        assert seen == {sid} | tax.ancestors(sid), sid
+
+
+def test_simon_kucher_aws_meets_cloud_and_cloud_is_not_counted_twice():
+    f = F.fit(ANOTHER["profiles"]["daniel"], ANOTHER_JOBS["101"])
+    assert "cloud" not in f["missing"] and f["total"] == 3  # python, llms, "AWS or Azure"
+    before = F.fit(ANOTHER["profiles"]["daniel_without_hierarchy"], ANOTHER_JOBS["101"])
+    assert "cloud" in before["missing"] and before["total"] == 4
+    # Lena has neither: the cloud ask is missing once, as the group, not twice.
+    lena = F.fit(ANOTHER["profiles"]["lena"], ANOTHER_JOBS["101"])
+    assert lena["missing"] == ["llms", ["aws", "azure"]]
+
+
+def test_pta_postgresql_meets_sql_and_aws_meets_cloud():
+    f = F.fit(ANOTHER["profiles"]["daniel"], ANOTHER_JOBS["102"])
+    assert f["missing"] == [] and f["covered"] == f["total"] == 3
+
+
+def test_reply_machine_learning_meets_ai_ml():
+    f = F.fit(ANOTHER["profiles"]["lena"], ANOTHER_JOBS["103"])
+    assert f["missing"] == [] and f["covered"] == 2
+
+
+def test_a_group_with_one_member_outside_cloud_keeps_cloud_as_its_own_ask():
+    # "AWS or Python": meeting it with Python does not meet Cloud, so Cloud is not folded.
+    lena = F.fit(ANOTHER["profiles"]["lena"], ANOTHER_JOBS["104"])
+    assert lena["missing"] == ["cloud"] and lena["total"] == 2
+
+
+def test_llms_next_to_langchain_or_llamaindex_stays_its_own_ask():
+    # LLMs is two steps above both: a posting naming it asks it separately.
+    f = F.fit(ANOTHER["profiles"]["daniel"], ANOTHER_JOBS["105"])
+    assert f["total"] == 2 and f["missing"] == ["llms", ["langchain", "llamaindex"]]
+
+
+def test_the_saved_profile_is_left_as_it_was():
+    saved = {"skills": ["aws"]}
+    seen = F.with_parents(saved, [{"id": "aws", "parents": ["cloud"]}, {"id": "cloud"}])
+    assert seen["parents"] == {"aws": ["cloud"]} and "parents" not in saved
+    assert F.have_skills(seen) == {"aws", "cloud"} and F.have_skills(saved) == {"aws"}

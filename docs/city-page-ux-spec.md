@@ -19,7 +19,7 @@ One query ("AI Engineer in Berlin") with three tabs under it: **Jobs · Skill de
 - *Superseded 4 Dec 2026:* the plum strip under the tabs ("You have 10 of the top 15 skills in Berlin. Most-asked you lack: … · Explore the market →"), the separate count row, and the dark-plum "Connect your AI assistant" banner over the list. The header's **Connect MCP** button is the one way to the connection.
 - **Skill demand** (§9) gets the full width.
 
-Two region views, same layout, different data: **US** (salary on rows and in a fact box, no language) and **EU** (language fact box, German tag on rows, no salary anywhere).
+Two region views, same layout, different data: **US** (salary fact box, no language; a stated salary also on the row) and **EU** (language fact box, no salary anywhere). German is never on a row (§2).
 
 ## 1. Layout
 
@@ -30,22 +30,23 @@ Two region views, same layout, different data: **US** (salary on rows and in a f
 
 ## 2. Job list row
 
-Four fixed slots, same height on every row. A missing value is named, not skipped.
+The row makes you curious; the opened job gives the facts (Chandler, 7 Dec 2026; wireframe board *Job list rows*). Same on desktop and phone, US and EU.
 
-1. **New pill** (only when posted in the last 24 h) + title, bold.
-2. Company.
-3. Tags: seniority, work mode, **German required** (EU view only, only when true), then age in muted text. The age is always relative ("2 h ago", "3 days ago", "6 weeks ago", "4 months ago", "1 year ago"), never a calendar date; the full date is in the opened job's description meta line.
-4. **Match pill** + salary. US rows: salary, or "Salary not stated". EU rows: no salary at all (stated on under 10 % of postings).
+1. **Title**, bold, with the **New pill** first when posted in the last 24 h. At most two lines, then "…".
+2. **Company · age** in muted text ("Levio · 52 min ago"). **US only:** when the posting states a salary, it sits between company and age, in the Salary fact box's wording: **Company · salary · age** ("OpenAI · $180k–220k · 2 days ago"); pay that is not yearly keeps its period ("$65–80 per hour"). No salary stated: nothing, never "Salary not stated". EU rows never show salary. With a profile, the **match pill** sits at the right end of this line. A closed job adds "· Closed", a posting not read yet "· Not read yet", after the age. When the line is too long (a phone), only the company name shortens with "…"; salary, age and the pill stay whole.
+3. **One line of the job's summary** (the summary the opened job leads with, §5), cut with "…" if longer.
 
 Rules:
 
+- No tags on a row: seniority, work mode and "German required" are in the opened job's fact boxes (§4), where "Not specified" is fine because each box has a heading. Salary is on a US row only as plain text in line 2, and only when stated. "Not specified" never appears in the list.
+- **A job without a summary yet**: the row shows title and company · age only; no placeholder text.
 - City is not shown on the row; the city filter already says it.
-- Seniority and work mode are tags (22 px, 4 px radius, 1 px line, white fill). "Not specified" is a tag like any other.
+- The age is always relative ("2 h ago", "3 days ago", "6 weeks ago", "4 months ago", "1 year ago"), never a calendar date; the full date is in the opened job's description meta line.
 - **New pill**: 18 px, fully rounded, peach fill `#F5C4B3`, dark text. Window is 24 h; nothing older carries it.
-- **German required tag**: same shape as the other tags, peach fill `#F5C4B3`, coral line `#D85A30`. It is the only warm element on an EU list row, so the eye finds it.
 - **Match pill**: 20 px, fully rounded, 12 px semibold, `NN% match`. Fill steps with the score (plum scale, §6). Always a percentage, never a count like "1/3 match": the pill prints the plain share of required skills covered, so 2 of 2 reads "100% match". A posting that lists three or fewer required skills still sorts below fuller ones in Best match, and its tooltip says so. **Below 30 %** the pill says **Low match** instead of a number, in the palest band. There is never a 0 % pill: a job with no skill overlap shows no pill. A job the reader could not extract skills from shows no pill either.
-- **No profile**: every row carries the pale plum pill "Add profile to see match" (user's wording) in the match slot; it opens the profile drawer.
+- **No profile**: no pill on any row. One card at the top of the list, pale plum, scrolling away with the list, in Chandler's exact words: heading **Find your best match**, line **Upload your CV to see your best matches.**, button **Upload your CV**, which opens the profile drawer at its CV upload. With a profile the card is absent.
 - Selected row: pale plum fill `#EDE3EF`, 3 px plum left edge `#5E3A66`.
+- *Superseded 7 Dec 2026:* four fixed slots with a missing value named; the seniority, work-mode and "German required" row tags; "Salary not stated" on a US row; the "Add profile to see match" pill on every row.
 
 ## 3. Job pane header
 
@@ -70,8 +71,8 @@ Seniority's second line shows years only when the posting states them ("6+ years
 
 Language (EU) has three states, and only one gets colour:
 - **English**: stated or not mentioned (an unmentioned language in EU tech reads as English; never "Not specified").
-- **English · German a plus**: no row tag; German also appears as a chip under Nice to have, ticked if in the profile.
-- **German required**: peach row tag, coral edge on the fact box. The one disqualifying fact, so the one with colour.
+- **English · German a plus**: German also appears as a chip under Nice to have, ticked if in the profile.
+- **German required**: coral edge on the fact box. The one disqualifying fact, so the one with colour.
 
 Full state matrix for all five boxes is on the *Fact box states* artboard. Where that artboard labels a box "Work mode", read **On-site · Hybrid · Remote**: this section wins.
 
@@ -105,7 +106,7 @@ Plum scale (match pills, your-skill chips, chart bars, applied filters). Stepped
 
 Below 30 % the pill reads "Low match" and the match box "Low", in the < 45 % tint; the 30 % line is one constant in the code, so it can move.
 
-Peach `#F5C4B3` + coral `#D85A30`: New pill, German required tag, secondary buttons (peach fill, coral outline). Solid coral buttons are not used. Solid plum: primary action (Apply).
+Peach `#F5C4B3` + coral `#D85A30`: New pill, the German-required fact box's edge, secondary buttons (peach fill, coral outline). Solid coral buttons are not used. Solid plum: primary action (Apply).
 
 ## 7. Filter defaults from the profile (new; decided in principle, treatment on the colour artboard)
 
@@ -121,7 +122,7 @@ When a profile exists, the filter bar opens with the profile's own level, langua
 
 ## 8a. Sort
 
-- **Best match** (default with a profile): match % descending; ties broken by newest first. No exceptions for flagged rows (German required, production experience, seniority mismatch): a flagged 93 % sits above an unflagged 73 %; the tag does the marking. Jobs with no match pill (no overlap, or unreadable) go last, newest first.
+- **Best match** (default with a profile): match % descending; ties broken by newest first. No exceptions for flagged rows (German required, production experience, seniority mismatch): a flagged 93 % sits above an unflagged 73 %; the opened job's fact boxes do the marking. Jobs with no match pill (no overlap, or unreadable) go last, newest first.
 - **Newest** (default without a profile): posted date descending.
 - Sort label is the plain name, "Best match" or "Newest". No window in the label ("last 30 days" is dropped: with a daily poll the feed is the window, and "updated 5 h ago" in the header already says how fresh it is).
 
@@ -153,3 +154,5 @@ Full-width explorer, on its own tab.
 - 2026-12-04: no "?%" in the match box: no required skills → "Low"; not read yet → "…"; no profile → "Your match" (Chandler).
 - 2026-12-04: §4 — the work-mode fact box is labelled "On-site · Hybrid · Remote" instead of "Work mode"; the value under it is unchanged (HIR-631, Chandler).
 - 2026-12-04: §0, §1 — the block above the job list is two rows (tabs + search + Saved; count + sort + skills line); the strip, the count row and the Connect banner are gone; the Market tab is renamed Skill demand (HIR-627).
+- 2026-12-07: §2 rewritten — a row is title, company · age (match pill at its end), one line of summary; no tags, no row salary, no "Not specified" in the list; no profile gets one CV card at the top instead of a pill per row. Replaces the four fixed slots with a missing value named. §0, §4, §6, §8a follow (HIR-694, Chandler).
+- 2026-12-07: §2 — US rows show the posting's stated salary again, between company and age ("OpenAI · $180k–220k · 2 days ago"); nothing when none is stated; EU rows unchanged; on a narrow line only the company name shortens. §0 follows (HIR-695, Chandler).

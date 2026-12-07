@@ -337,6 +337,13 @@ uv run python scripts/import_legacy.py --screenshots ~/Downloads/screenshots --c
   only thing a visitor can write. It adds no job and calls no model (HIR-346: jobs are
   added from the CLI). Validates every filter value (422), one SQLite connection per
   request; an unknown path under `/api` is 404.
+- `GET /api/skills/rising` (`app/api.py`) + `rising_skills` (`app/queries.py`) — "What's
+  rising" (HIR-232): the skills required by a larger or smaller share of open jobs in the
+  last 4 weeks than in the 4 before, per place and family. Reads only `city`, `family` and
+  `requirement`; ignores every other filter so each period has the most jobs behind it.
+  Holds back a place collected too recently and a skill added too recently to compare
+  (status `not_enough_data`, with why and from when). The share arithmetic and its
+  thresholds are `app/rising.py`'s; the query repeats none of them.
 - `app/merged_work.py` — the pull-request half of the Monday summary (HIR-264): "Needs
   you" (every open PR labelled `needs-chandler`), what merged last week grouped by where a
   visitor would notice it (a guess from file paths, not a judgment), what was sent back
@@ -354,6 +361,11 @@ uv run python scripts/import_legacy.py --screenshots ~/Downloads/screenshots --c
   `JobList.jsx` (rows + expanded detail with quotes), the one drawer
   (`ProfileDrawer`), `profile.js` (localStorage profile +
   set-overlap coverage; the server never sees it), `api.js`, `format.js`.
+- `web/src/RisingSkills.jsx` — the "What's rising" panel on the market page: draws
+  `/api/skills/rising` for the chosen place and family. Makes its own request and takes
+  only those two, so the page's other controls never narrow it. Does no arithmetic and
+  holds nothing back itself: it shows rows in the order they arrive and words the server's
+  "not enough data yet" answers.
 - `web/src/cvSkills.js` + `cvText.js` — "Fill from your CV" in `ProfileDrawer` (HIR-14).
   `cvSkills.js` is the pure matcher (CV text → taxonomy ids: literal, word-boundary,
   case-insensitive except ReAct/React, phrases under 3 characters never match) and is what
@@ -368,6 +380,13 @@ uv run python scripts/import_legacy.py --screenshots ~/Downloads/screenshots --c
 - `config/feeds.json` — which feeds to poll. Add a company's Greenhouse/Lever/Ashby/JOIN board here.
 - `taxonomy/skills.json` — the skill taxonomy. The source of truth for what a skill is.
   See `taxonomy/README.md` for how to edit it.
+- `taxonomy/added.json` + `COLLECTING_SINCE` (`app/geo.py`) — the start dates "What's
+  rising" checks before comparing two periods: the day each skill joined the list, and the
+  day each place started being collected. `added.json` is written only by
+  `scripts/record_skill_ids.py`, which dates new ids and never changes a date; a newly
+  launched place gets its day in `COLLECTING_SINCE` by hand (`tests/test_geo.py` fails
+  while one has none). Nothing but "What's rising" (on the dashboard and in the MCP
+  server) reads either; they define no skill and no city.
 - `evals/goldens/` — labeled JDs: text + expected `{skill_id, requirement, raw_text}`.
   Each has a `split` (`dev` or `heldout`).
 - `legacy/` + `scripts/import_legacy.py` — the old Supabase export (48 jobs, their skills)

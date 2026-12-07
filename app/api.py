@@ -4,7 +4,8 @@ Does: expose read endpoints over app/queries.py, the MCP server at /mcp (app/mcp
 the pages that tell an agent where that server is (app/discovery.py: /llms.txt, the Server
 Card and the AI Catalog), the privacy notice and the Impressum (/datenschutz, /impressum),
 and the "doesn't belong here" flag on a job (app/flags.py: flag, note, un-flag), which is
-the only thing a visitor can write. Serves web/dist/ at / when it exists.
+the only thing a visitor can write without an account. Sign-in, when accounts are switched
+on, is app/accounts.py. Serves web/dist/ at / when it exists.
 
 Does NOT: add a job or settle a proposed skill (HIR-346 removed both from the site: jobs
 are added from the command line through app/add.py, proposed skills are settled in
@@ -33,7 +34,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app import admin, db, discovery, flags, mcp_server, queries as q
+from app import accounts, admin, db, discovery, flags, mcp_server, queries as q
 from app.extract import DEFAULT_MODEL as EXTRACT_MODEL, extractor_version
 from app.ingest import now_iso
 from app.skill_tree import skill_tree
@@ -78,6 +79,9 @@ def create_app(
     db_path: Path = DB_PATH,
     taxonomy: Taxonomy | None = None,
     skill_added: dict[str, str] | None = None,
+    account_settings: accounts.Settings | None = None,
+    mailer: accounts.Mailer | None = None,
+    google: accounts.Google | None = None,
 ) -> FastAPI:
     tax = taxonomy or Taxonomy.load()
     # The day each skill joined the list; only "what's rising" (here and in the MCP) reads it.
@@ -198,6 +202,10 @@ def create_app(
         if sort not in q.SORTS:
             raise HTTPException(422, f"bad sort {sort!r}")
         r = q.list_jobs(conn, f, now_iso(), sort, limit, offset)
+        # Several cities (compare): how the list splits over them, so its count can say how
+        # many jobs are listed in more than one and the numbers add up (HIR-663).
+        if len(f.cities) > 1:
+            r["city_split"] = q.city_split(conn, f, now_iso())
         flagged = flags.flagged_job_ids(conn, [j["id"] for j in r["jobs"]])
         for j in r["jobs"]:
             j["flagged"] = j["id"] in flagged
@@ -270,6 +278,15 @@ def create_app(
         if status not in ("pending", "accepted", "rejected"):
             raise HTTPException(422, "bad status")
         return {"groups": q.proposed_skills(conn, status)}
+
+    # --- sign-in (HIR-561, app/accounts.py) --------------------------------------------
+    # Only when accounts are switched on; off, these addresses are unknown like any other.
+    # The web server lets them through without the password (deploy/Caddyfile): the app
+    # checks the request itself (Origin on every write, the session cookie on /api/me).
+
+    acc = account_settings if account_settings is not None else accounts.Settings.from_env()
+    if acc.enabled:
+        accounts.add_routes(app, acc, conn_dep, lambda: now_iso(), mailer, google)
 
     # Nothing else lives under /api: an unknown path there is 404 for every method, so it
     # never falls through to the pages below (which would answer a POST with 405 and a GET

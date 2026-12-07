@@ -3,7 +3,7 @@
 // gates or ranking here fails until the Python side (the match_profile MCP tool) agrees.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { fit, gates, isMatch, jobSeniority, metSkills, rankJobs, recentJobs, seenLately, FIT_DAYS, SEEN_DAYS } from "./profile.js";
+import { fit, gates, haveSkills, isMatch, jobSeniority, metSkills, rankJobs, recentJobs, seenLately, skillParents, withParents, FIT_DAYS, SEEN_DAYS } from "./profile.js";
 
 const CASES = JSON.parse(readFileSync(new URL("../../tests/fixtures/fit_cases.json", import.meta.url), "utf8"));
 const byId = Object.fromEntries(CASES.jobs.map((j) => [String(j.id), j]));
@@ -57,4 +57,55 @@ describe("the shared fit cases", () => {
       });
     });
   }
+});
+
+// HIR-660: AWS meets Cloud, PostgreSQL meets SQL, Machine Learning meets AI/ML, and Cloud is
+// not counted again next to "AWS or Azure". tests/test_fit_cases.py checks Python on the same.
+describe("skills the profile has under another name", () => {
+  const another = CASES.under_another_name;
+  const jobs = Object.fromEntries(another.jobs.map((j) => [String(j.id), j]));
+
+  for (const [name, want] of Object.entries(another.expected)) {
+    it(`give ${name} the same answers as the Python port`, () => {
+      for (const [id, f] of Object.entries(want.fit)) {
+        same(fit(another.profiles[name], jobs[id]), f);
+        expect([...metSkills(another.profiles[name], jobs[id])].sort()).toEqual(want.met_skills[id]);
+      }
+    });
+  }
+
+  it("Simon-Kucher: AWS meets Cloud, and Cloud is not a second requirement", () => {
+    const f = fit(another.profiles.daniel, jobs["101"]);
+    expect(f.missing).toEqual(["llms"]);
+    expect(f.total).toBe(3);
+    expect(fit(another.profiles.lena, jobs["101"]).missing).toEqual(["llms", ["aws", "azure"]]);
+  });
+
+  it("PTA: PostgreSQL meets SQL", () => {
+    expect(fit(another.profiles.daniel, jobs["102"]).missing).toEqual([]);
+  });
+
+  it("Reply: Machine Learning meets AI/ML", () => {
+    expect(fit(another.profiles.lena, jobs["103"]).missing).toEqual([]);
+  });
+
+  it("read the hierarchy from the skill list the browser loads", () => {
+    const list = JSON.parse(readFileSync(new URL("../../taxonomy/skills.json", import.meta.url), "utf8"));
+    const parents = skillParents(list.skills);
+    for (const [id, above] of Object.entries(another.profiles.daniel.parents)) expect(parents[id]).toEqual(above);
+    const saved = { skills: ["aws", "vertex-ai"] };
+    const seen = withParents(saved, list.skills);
+    expect(saved.parents).toBeUndefined();
+    // Parents of parents count too: Vertex AI → GCP → Cloud.
+    expect([...haveSkills(seen)].sort()).toEqual(["aws", "cloud", "gcp", "vertex-ai"]);
+    expect([...haveSkills(saved)].sort()).toEqual(["aws", "vertex-ai"]);
+  });
+
+  it("fold only a direct parent of every member: LLMs next to LangChain or LlamaIndex stays an ask", () => {
+    const parents = { langchain: ["llm-orchestration"], llamaindex: ["llm-orchestration"], "llm-orchestration": ["llms"] };
+    const j = { required_skills: ["llms", "langchain", "llamaindex"], required_groups: [["langchain", "llamaindex"]] };
+    const f = fit({ skills: ["llms"], parents }, j);
+    expect(f.total).toBe(2);
+    expect(f.missing).toEqual([["langchain", "llamaindex"]]);
+  });
 });

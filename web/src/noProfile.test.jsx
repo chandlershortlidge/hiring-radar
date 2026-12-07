@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 // HIR-606 (docs/city-page-ux-spec.md §2, §3, §5): what a visitor with no profile sees.
 // Rendered for real, because what matters is what a click does: each invitation opens the
-// profile drawer, and the one inside a row does not also open the job.
+// profile drawer. Since HIR-694 the rows carry none; one card above the list does.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { Detail, Row } from "./JobList.jsx";
+import { CvNudge, Detail, Row } from "./JobList.jsx";
 import { EMPTY, fit } from "./profile.js";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -23,31 +23,35 @@ afterEach(() => { act(() => root.unmount()); box.remove(); });
 const draw = (el) => act(() => root.render(el));
 const button = (words) => [...box.querySelectorAll("button")].find((b) => b.textContent.includes(words));
 
+// HIR-694: the "Add profile to see match" pill left the rows; one card at the top of the
+// list asks for a CV instead, in Chandler's exact words.
 describe("a list row without a profile", () => {
   it.each([["a read job", {}], ["a job with no skills", { required_skills: [] }], ["an unread job", { read: false }], ["a US job", { region: "us" }]])(
-    "invites on %s", (_, extra) => {
+    "carries no invitation on %s", (_, extra) => {
       draw(<Row job={job(extra)} profile={null} taxonomy={{}} />);
-      expect(button("Add profile to see match").className).toBe("fit m0 add");
+      expect(box.querySelector("button")).toBeNull();
+      expect(box.textContent).not.toContain("Add profile to see match");
     });
+});
 
-  it("opens the profile, not the job, by click or by key", () => {
-    const onOpen = vi.fn(), onOpenProfile = vi.fn();
-    draw(<Row job={job()} profile={null} taxonomy={{}} onOpen={onOpen} onOpenProfile={onOpenProfile} />);
-    const b = button("Add profile to see match");
-    act(() => b.click());
-    for (const key of ["Enter", " "]) {
-      // Left alone, the browser turns the key into a click on the pill.
-      const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
-      act(() => { b.dispatchEvent(e); });
-      expect(e.defaultPrevented).toBe(false);
-    }
-    expect(onOpenProfile).toHaveBeenCalledTimes(1);
-    expect(onOpen).not.toHaveBeenCalled();
+describe("the CV card at the top of the list", () => {
+  it("reads exactly as Chandler wrote it", () => {
+    draw(<CvNudge onOpenProfile={() => {}} />);
+    expect(box.querySelector(".cv-nudge h3").textContent).toBe("Find your best match");
+    expect(box.querySelector(".cv-nudge p").textContent).toBe("Upload your CV to see your best matches.");
+    expect(box.querySelector(".cv-nudge button").textContent).toBe("Upload your CV");
   });
 
-  it("shows no invitation once there is a profile", () => {
-    draw(<Row job={job()} profile={{ ...EMPTY, skills: ["python"] }} taxonomy={{}} />);
-    expect(button("Add profile to see match")).toBeUndefined();
+  it("opens the profile drawer at the CV upload", () => {
+    const onOpenProfile = vi.fn();
+    draw(<CvNudge onOpenProfile={onOpenProfile} />);
+    act(() => button("Upload your CV").click());
+    expect(onOpenProfile).toHaveBeenCalledWith("cv");
+  });
+
+  it("is not a row, so the keys and 'the first row' never land on it", () => {
+    draw(<CvNudge onOpenProfile={() => {}} />);
+    expect(box.querySelector(".row")).toBeNull();
   });
 });
 

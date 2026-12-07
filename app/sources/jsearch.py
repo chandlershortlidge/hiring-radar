@@ -140,6 +140,11 @@ def is_headline(title: str, employer_name: str | None = None) -> bool:
     )
 
 
+def is_anywhere(location: str | None) -> bool:
+    """Is this location JSearch's bare "Anywhere", which names no place at all?"""
+    return bool(location) and location.strip().lower() == "anywhere"
+
+
 def _location(j: dict, country: str | None = None) -> str | None:
     """`job_is_remote: true` becomes "Remote (<country>)" so geo can judge the region;
     otherwise the city, then the location text.
@@ -149,8 +154,15 @@ def _location(j: dict, country: str | None = None) -> str | None:
     `job_location` with "Anywhere" for region-less remote postings, and geo reads a bare
     "Anywhere" as remote-from-the-EU — so a US search's remote jobs landed in Remote (EU)
     (seen live on the first New York search, HIR-255). A UK or Netherlands remote job is no
-    more open to a Berlin resident than a US one, so the same holds there (HIR-352)."""
+    more open to a Berlin resident than a US one, so the same holds there (HIR-352).
+
+    A posting JSearch does not mark remote keeps no "Anywhere" (HIR-686): Payward's
+    uk.linkedin role, job 3460, came with `job_location` "Anywhere" and no remote flag or
+    remote wording, and landed in Remote (EU). With no location, geo reads the title and
+    text instead, so a posting that itself says "fully remote" still counts as remote."""
     loc = j.get("job_city") or j.get("job_location")
+    if j.get("job_is_remote") is not True and isinstance(loc, str) and is_anywhere(loc):
+        loc = None
     if j.get("job_is_remote") is True:
         where = j.get("job_country") or (country.upper() if country else None)
         if where and where != "DE":

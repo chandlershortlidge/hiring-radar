@@ -205,6 +205,36 @@ test.describe("desktop width only", () => {
   });
 });
 
+// HIR-659: on a phone the home page's city list showed only counts (the names were white
+// on white) and keyboard hints. Every row shows its name in a colour unlike its ground,
+// no keyboard hint shows, and a tap on Hamburg (a real touch event) picks Hamburg.
+test.describe("touch screen only", () => {
+  test.skip(({ hasTouch }) => !hasTouch, "a touch screen");
+  test("the city list on a touch screen: names show, no keyboard hints, a tap picks", async ({ page, problems }) => {
+    await page.goto("/");
+    await page.locator(".hero .picker .qb-btn").first().tap();
+    const list = page.getByRole("listbox", { name: "Cities" });
+    await expect(list.getByRole("option").first()).toBeVisible();
+    const rows = await list.getByRole("option").evaluateAll((os) => os.map((o) => {
+      const nm = o.querySelector(".nm");
+      let el = o, bg = "rgba(0, 0, 0, 0)";
+      while (el && bg === "rgba(0, 0, 0, 0)") { bg = getComputedStyle(el).backgroundColor; el = el.parentElement; }
+      return { name: nm.textContent.trim(), color: getComputedStyle(nm).color, bg, count: o.querySelector(".n").textContent };
+    }));
+    for (const r of rows) {
+      expect(r.name, "a city row has a name").not.toBe("");
+      expect(r.color, `${r.name}: name colour unlike its row`).not.toBe(r.bg);
+      expect(r.count, `${r.name}: a count`).toMatch(/^\d+$/);
+    }
+    await expect(page.getByText("↑↓ to move")).toBeHidden();
+    await expect(page.locator(".pop-search .esc")).toHaveText("Close", { useInnerText: true });
+    await list.getByRole("option", { name: /^Hamburg\b/ }).first().tap();
+    await expect(page.locator(".hero .picker .qb-btn").first()).toContainText("Hamburg");
+    await page.getByRole("button", { name: "View jobs →" }).tap();
+    await expect(page).toHaveURL(/\/hamburg(\/|$)/);
+  });
+});
+
 test("compare mode with a second city", async ({ page, problems }) => {
   await openBusiestCity(page);
   await page.getByRole("button", { name: /Compare with/ }).click();
@@ -213,6 +243,24 @@ test("compare mode with a second city", async ({ page, problems }) => {
   await expect(page.locator(".qbar .token")).toHaveCount(2);
   await expect(page.locator(".chart .bars").first()).toBeVisible();
   await expect(page.locator(".jobs .row").first()).toBeVisible();
+});
+
+// HIR-694: a list row is the title, company · age and one line of summary; no tags, and no
+// "Not specified" anywhere in the list. The robot has no profile, so one card above the
+// rows asks for a CV, in Chandler's exact words. Classes, not role names, so these never
+// collide with another control's name (tests/test_site_watch_names.py).
+test("job list rows carry no tags; one CV card sits above them without a profile", async ({ page, problems }) => {
+  await openBusiestCity(page);
+  const list = page.locator(".jobs .list .rows");
+  await expect(list.locator(".row").first()).toBeVisible();
+  // A row holds its title, company · age line and summary line, and nothing else.
+  await expect(list.locator(".row > :not(.ti):not(.by):not(.sum)")).toHaveCount(0);
+  await expect(list).not.toContainText("Not specified");
+  const card = list.locator(".cv-nudge");
+  await expect(card).toHaveCount(1);
+  await expect(card.locator("h3")).toHaveText("Find your best match");
+  await expect(card.locator("p")).toHaveText("Upload your CV to see your best matches.");
+  await expect(card.locator("button")).toHaveText("Upload your CV");
 });
 
 test("a job card, its permanent page, and the original posting link", async ({ page, problems }) => {
@@ -259,6 +307,9 @@ test("the profile drawer opens, a skill can be added, fit numbers show", async (
   await expect(drawer).toBeHidden();
   await expect(page.getByRole("button", { name: "Your profile", exact: true })).toContainText("1 skills in your profile");
   await expect(page.locator(".jobs .row .fit").first()).toBeVisible();
+  // With a profile the CV card is gone and the pill sits on the company line (HIR-694).
+  await expect(page.locator(".jobs .cv-nudge")).toHaveCount(0);
+  await expect(page.locator(".jobs .row .by .fit").first()).toBeVisible();
 });
 
 // HIR-339: the header pill opens the connect page, from the home page and from a city page
