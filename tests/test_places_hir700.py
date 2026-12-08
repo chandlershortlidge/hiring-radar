@@ -341,6 +341,15 @@ def test_round_1_2832_a_uk_job_does_not_keep_a_us_city_it_never_names():
     assert geo.search_town_cities(["Los Angeles"], "ML Engineer", "We build models.") == []
 
 
+@pytest.mark.parametrize("title", ["ML Engineer - New England", "ML Engineer - New South Wales"])
+def test_round_1_new_england_and_new_south_wales_are_not_the_uk(title):
+    # Review of #498: "England" / "Wales" inside these names must not take a US city off.
+    assert not geo.uk_tied(title, "We build models.")
+    assert geo.search_town_cities(["Boston"], title, "We build models.") == []
+    assert geo.uk_tied("ML Engineer - England", "We build models.")
+    assert geo.uk_tied("ML Engineer - Wales", "We build models.")
+
+
 def test_round_1_the_adapter_keeps_a_city_named_another_way():
     p = _parse("AI Engineer", "Ob im Berliner Office oder remote.", "", "Berlin")
     assert p.location_raw == "Berlin"

@@ -833,7 +833,10 @@ def unnamed_cities(
 # Angeles from another sighting): "UK" in its title, pay in pounds, or the right to work in
 # the UK.
 _UK_TITLE = re.compile(
-    r"(?<![\w.])(?:(?-i:UK|U\.K\.)|United Kingdom|England|Scotland|Wales)(?!\w)", re.I
+    # "New England" (the US region) and "New South Wales" (Australia) are not the UK.
+    r"(?<![\w.])(?:(?-i:UK|U\.K\.)|United Kingdom|(?<!new )England|Scotland|(?<!south )Wales)"
+    r"(?!\w)",
+    re.I,
 )
 _UK_TEXT = re.compile(
     r"£\s?\d|(?<![\w.])(?-i:GBP)(?!\w)"
