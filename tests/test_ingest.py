@@ -612,6 +612,69 @@ HIR_688_CASES = [
 ]
 _HIR_688_TITLES = {p.values[0] for p in HIR_688_CASES}
 
+# HIR-701: security, embedded, data-lakehouse, web full-stack, SAP and paid-panel titles the
+# 2026-12-08 audit found in the AI families. Stored titles, each checked on its posting
+# text; the test id is the job id.
+HIR_701_CASES = [
+    # the seven jobs the ticket names
+    pytest.param("AI Security Engineer – Azure & GCP (Relocation Provided)", SWE, id="3560"),
+    pytest.param("Staff / Principal Security Engineer, AI Safety and Security", SWE, id="3566"),
+    pytest.param("Lead IoT, Edge AI & Linux Device Engineer", SWE, id="3550"),
+    pytest.param("DATA AI ENGINEER (M/F/D) || AZURE DATABRICKS / LAKEHOUSE", SWE, id="3216"),
+    pytest.param(
+        "Senior Full Stack Software Engineer – React, Node.js, TypeScript + AI", SWE, id="3450"
+    ),
+    pytest.param("SAP SD Developer (ABAP) – AI Integration (f/m/d)", SWE, id="997"),
+    pytest.param("AI-Native Software Engineer, Paid Expert Panel", SWE, id="3495"),
+    # other stored titles that open with "Security Engineer": security roles that secure AI
+    pytest.param("Security Engineer, AI Platform", SWE, id="936"),
+    pytest.param("Senior Security Engineer, AI & Application Security", SWE, id="2207"),
+    pytest.param("Security Engineer (AI Red Team)", SWE, id="3053"),
+    pytest.param("Security Engineer, Agent Security", SWE, id="448"),
+    pytest.param("Security Engineer, GRC Frameworks & AI Governance", SWE, id="1436"),
+    # stored titles near the new words, which must not move
+    pytest.param("AI Security Engineer", "ai-engineer", id="989"),
+    pytest.param(
+        "(Junior) AI Security Engineer (m/w/d) - Sichere GenAI- & Agentic-AI-Systeme",
+        "ai-engineer",
+        id="290",
+    ),
+    pytest.param(
+        "AI Security Engineer: Secure Agents, Platforms & Infrastructure", "ai-engineer", id="3387"
+    ),
+    pytest.param("Founding AI Engineer — RL Security, Equity, Hybrid", "ai-engineer", id="1915"),
+    pytest.param("Security Engineer, Applied AI", "ai-engineer", id="1917"),
+    pytest.param(
+        "Privacy Security Engineer, Privacy and Data Protection - Applied AI",
+        "ai-engineer",
+        id="1693",
+    ),
+    pytest.param("Security Engineer / Research Engineer, RL Security", "research", id="551"),
+    pytest.param("Machine Learning Engineer | Fraud, Risk & AI Security", "ml-engineer", id="3501"),
+    pytest.param("Production AI Engineer, Customer-Embedded Systems", "ai-engineer", id="3496"),
+    pytest.param("Senior Machine Learning Engineer - Embedded Insights", "ml-engineer", id="732"),
+    pytest.param("SAP Senior Consultant / Data & AI Engineer (w/m/d)", "ai-engineer", id="1090"),
+    pytest.param(
+        "Freelance - SAP Cloud AI Developer - 100% Remote (India preferred)",
+        "ai-engineer",
+        id="1181",
+    ),
+    pytest.param("AI Full Stack Engineer (m/w/d)", "ai-engineer", id="3434"),
+    pytest.param(
+        "Senior Full Stack AI Engineer (TypeScript and Agentic AI)", "ai-engineer", id="2833"
+    ),
+    pytest.param(
+        "Senior Full Stack Developer – Python, Angular & AI/LLM", "ai-engineer", id="2860"
+    ),
+    pytest.param(
+        "Senior Full Stack Engineer - AI- (TypeScript/Next.js) in Los Angeles",
+        "ai-engineer",
+        id="2697",
+    ),
+    pytest.param("Founding Full Stack Engineer, AI", "ai-engineer", id="1075"),
+]
+_HIR_701_TITLES = {p.values[0] for p in HIR_701_CASES}
+
 # The titles whose family HIR-536 and HIR-649 changed, which the SQL in the migrations still
 # files the old way.
 _HIR_536_MOVED = (
@@ -619,11 +682,13 @@ _HIR_536_MOVED = (
     | {t for t, _ in HIR_536_CASES}
     | _HIR_649_TITLES
     | _HIR_688_TITLES
+    | _HIR_701_TITLES
 )
 
 
 @pytest.mark.parametrize(
-    "title,family", FAMILY_CASES + FDE_CASES + HIR_536_CASES + HIR_649_CASES + HIR_688_CASES
+    "title,family",
+    FAMILY_CASES + FDE_CASES + HIR_536_CASES + HIR_649_CASES + HIR_688_CASES + HIR_701_CASES,
 )
 def test_family_of_buckets_the_title(title, family):
     assert family_of(title) == family
@@ -631,7 +696,7 @@ def test_family_of_buckets_the_title(title, family):
 
 def test_family_of_only_returns_known_families():
     assert all(f in FAMILIES for _, f in FAMILY_CASES + FDE_CASES + HIR_536_CASES)
-    assert all(p.values[1] in FAMILIES for p in HIR_649_CASES + HIR_688_CASES)
+    assert all(p.values[1] in FAMILIES for p in HIR_649_CASES + HIR_688_CASES + HIR_701_CASES)
     assert family_of("") == "ai-engineer"
 
 
