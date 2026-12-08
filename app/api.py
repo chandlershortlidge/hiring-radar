@@ -52,7 +52,15 @@ LEGAL_PAGES = ("datenschutz", "impressum")  # the privacy notice and the Impress
 # worked out at startup (app/response_cache.py, HIR-705): worked out afresh it took 7 to 20
 # seconds on the live server.
 DRAWER_SKILLS = q.Filters(requirement="all", window="all")
-KEPT_SKILLS = frozenset({DRAWER_SKILLS})
+# The every-city skill counts at the default filters (HIR-707): what the home page and the
+# Compare cities chart ask for (compare mode keeps the cities empty so one request covers
+# them all, HIR-196), for all roles and for each job family. Worked out afresh about 14 s
+# live, and the robot visitor's compare check, which waits 15, flaked on it. A level,
+# language or other filter picked on the page is still worked out fresh.
+EVERY_CITY_SKILLS = (q.Filters(), *(q.Filters(families=(f,)) for f in q.FAMILIES))
+# Worked out at startup in this order: all roles first (the home page and the robot's
+# compare check), then the drawer, then each family.
+KEPT_SKILLS = (EVERY_CITY_SKILLS[0], DRAWER_SKILLS, *EVERY_CITY_SKILLS[1:])
 
 
 def _legal_page(name: str):
@@ -114,9 +122,8 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app):
-        # Before the first visitor: the drawer's counts are ready when the site is.
-        for f in KEPT_SKILLS:
-            kept.warm(f)
+        # Before the first visitor: the kept counts are ready when the site is.
+        kept.warm(*KEPT_SKILLS)
         async with mcp.session_manager.run():
             yield
 

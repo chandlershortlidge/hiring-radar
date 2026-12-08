@@ -312,6 +312,20 @@ test("the profile drawer's skill counts answer at once", async ({ page, problems
   expect(took, `the drawer's skill counts took ${took} ms on a second ask`).toBeLessThan(3_000);
 });
 
+// HIR-707: the Compare cities chart (and the home page) ask for every city's skill counts in
+// one request. Worked out afresh that took about 14 s and the compare check above flaked on
+// a phone. At the default filters the server now keeps it ready, like the drawer's counts.
+test("the compare chart's every-city skill counts answer at once", async ({ page, problems }) => {
+  await openBusiestCity(page);
+  const counts = "/api/skills?requirement=required&window=open&german=any&production=any&degree=any"; // web/src/api.js
+  expect((await page.request.get(counts, { timeout: 45_000 })).status(), "the compare chart's skill counts").toBe(200);
+  const started = Date.now();
+  const again = await page.request.get(counts);
+  const took = Date.now() - started;
+  expect(again.status(), "the compare chart's skill counts").toBe(200);
+  expect(took, `the compare chart's skill counts took ${took} ms on a second ask`).toBeLessThan(3_000);
+});
+
 // `exact: true` on every name below, because a name without it matches any control whose
 // own name merely contains it (HIR-430): once a profile exists, each chip on the gaps line
 // is named "... not in your profile. Filter job list", so a loose "Your profile" resolved

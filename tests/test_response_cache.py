@@ -44,6 +44,24 @@ def test_warm_works_the_answer_out_before_the_first_request():
     assert box.calls == 1
 
 
+def test_warming_several_keys_works_them_out_one_after_another_on_one_thread():
+    # HIR-707: side by side they would share the small server's processor and all come late.
+    box, order, later = Box(), [], []
+
+    def compute(key):
+        order.append(key)
+        return box.compute(key)
+
+    cache = ResponseCache(compute, lambda: box.version, spawn=later.append)
+    cache.warm("a", "b", "a", "c")
+    assert len(later) == 1 and order == []
+    run(later)
+    assert order == ["a", "b", "c"]
+    assert [cache.get(k) for k in "abc"] == ["a@1", "b@1", "c@1"] and box.calls == 3
+    cache.warm("a", "b")  # already kept: nothing to do
+    assert later == []
+
+
 def test_a_cold_key_is_worked_out_in_the_request_once():
     box = Box()
     cache, later = make(box)
