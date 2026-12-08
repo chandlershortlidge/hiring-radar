@@ -8,7 +8,7 @@ at its lowest number and came out junior; "Engineer 5" and "Engineer 1" were nul
 
 Does: `settle(title, level, basis, signal, text)` gives the (level, basis, signal) to store.
   1. The title decides when it names one level: "(Senior)", Senior, Sr., Staff, Principal,
-     Lead, Head → senior; "(Junior)", Junior, Jr., Intern, Internship, Werkstudent, Working
+     Lead, Head → senior ("Member of Technical Staff" is not "Staff"); "(Junior)", Junior, Jr., Intern, Internship, Werkstudent, Working
      Student, Graduate, Entry level → junior; a level number after the role ("Engineer 1"
      or "I" → junior, 2–3 or II–III → mid, 4+ or IV+ → senior); "Associate" → junior.
      An "Associate" is never senior: "Senior Associate" is mid. "Associate Manager" and
@@ -18,6 +18,8 @@ Does: `settle(title, level, basis, signal, text)` gives the (level, basis, signa
      "stated", the title's words as the signal.
   2. Otherwise a years range ("2–5 years", "Etwa 2–5 Jahre", "5-7+ years") is read at its
      midpoint, not its lowest number: under 3 junior, 3 to under 5 mid, 5 or more senior.
+     A range 7 or more years wide ("0 to 10+ years"), or one said to depend on the
+     seniority level, welcomes every level and decides nothing.
      From the model's own quoted signal when it inferred the level from years; or, when the
      model gave no level, from the posting text when it holds exactly one such range.
   3. "Internal" is not "intern": a junior reading whose only signal is the word "internal"
@@ -39,11 +41,16 @@ _JUNIOR = re.compile(
     re.I,
 )
 _SENIOR = re.compile(
-    r"\(senior\)|\bsenior\b|\bsr\.?(?=\s|$)|\bstaff\b|\bprincipal\b|\blead\b|\bhead\s+of\b", re.I
-)
-# "Mid-Market", "Mid Market", "Mid-Size" are a customer segment, not a level (HIR-643).
+    r"\(senior\)|\bsenior\b|\bsr\.?(?=\s|$)|(?<!technical\s)\bstaff\b|\bprincipal\b|\blead\b"
+    r"|\bhead\s+of\b",
+    re.I,
+)  # "Member of Technical Staff" is a job title at every level, not "Staff" (HIR-643)
+# "Mid-Market", "Mid Market", "Mid-Size" are a customer segment and "Mid-Training" a
+# training stage, not a level (HIR-643).
 _MID = re.compile(
-    r"\(mid\)|\bmid[\s-]?level\b|\bmedior\b|\bmid\b(?![\s-]+(?:market|size[ds]?|cap)\b)", re.I
+    r"\(mid\)|\bmid[\s-]?level\b|\bmedior\b"
+    r"|\bmid\b(?![\s-]+(?:market|size[ds]?|cap|training)\b)",
+    re.I,
 )
 _ALL_LEVELS = re.compile(r"\ball\s+levels\b|\bany\s+level\b", re.I)
 _ASSOCIATE = re.compile(
@@ -57,6 +64,11 @@ _ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5}
 _YEARS_RANGE = re.compile(
     r"(\d{1,2})\s*\+?\s*(?:-|–|—|to|bis)\s*(\d{1,2})\s*\+?\s*(?:years?|yrs?|jahren?)\b", re.I
 )
+# A range this wide ("0 to 10+ years", "1 to 10+ years") welcomes every level; its
+# midpoint is not a level (HIR-643).
+_ALL_LEVELS_SPAN = 7
+# "2-6 years (depending on seniority level)": the range spans the levels being hired.
+_DEPENDS_ON_LEVEL = re.compile(r"depending\s+on\s+(?:the\s+)?(?:seniority|level)", re.I)
 _INTERNAL = re.compile(r"\binternal\b", re.I)
 
 
@@ -101,7 +113,7 @@ def _range_level(signal: str | None) -> tuple[str, str] | None:
     if not m:
         return None
     low, high = int(m.group(1)), int(m.group(2))
-    if high < low:
+    if high < low or high - low >= _ALL_LEVELS_SPAN:
         return None
     return _level_of_years((low + high) / 2), m.group(0)
 
@@ -119,11 +131,11 @@ def settle(
         if named[0] == level and basis:  # the reading already agrees: keep its own signal
             return level, basis, signal
         return named[0], "stated", named[1]
-    if level and basis == "inferred":
+    if level and basis == "inferred" and not _DEPENDS_ON_LEVEL.search(signal or ""):
         ranged = _range_level(signal)
         if ranged:
             return ranged[0], "inferred", signal
-    if level is None:
+    if level is None and not _DEPENDS_ON_LEVEL.search(text or ""):
         ranges = {m.group(0) for m in _YEARS_RANGE.finditer(text or "")}
         if len(ranges) == 1:
             ranged = _range_level(next(iter(ranges)))
