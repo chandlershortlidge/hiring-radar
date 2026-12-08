@@ -10,7 +10,11 @@ mode, "HybridJob ID: 5566") or the stored employer's own name ("- CADFEM Germany
 trailing ", <place>" goes when it names a place ("AI/ML Engineer, Berlin"), and so does a
 closing "at <Company> <City>, <State>" (HIR-592). A salary anywhere in
 the title ends it: "AI Engineer Adobe $120.7k - $228.6k/year - San Jose" keeps
-"AI Engineer Adobe". An unclosed "(" at the end is closed.
+"AI Engineer Adobe". An unclosed "(" at the end is closed. HIR-702 adds: a slogan after a
+separator (three or more words opening like a sentence: "| Build AI That Ships", "— Power
+the Future of Travel", "| jij bouwt …"); a board's count of openings ("| 5 vacatures"); a
+contract length ("6+ Months", "ASAP"); a leading "<the stored employer>:"; a stray "*";
+and a last "; Clinical AI" that learn4good wrote for "(Clinical AI)".
 
 `stored_title` is what ingest stores. It never changes where a job is placed: the place
 rules read the title as well as the location (a title tying a remote job to the US keeps it
@@ -62,8 +66,9 @@ _OPENS_TAB = re.compile(
 # The whole title in one pair of quotes, with no quote inside (HIR-580).
 _QUOTED = re.compile(r'^["“„]([^"“”„]+)["”“]$')
 
+# A "c" or "ca." before the figure means "about" and goes with it ("c£95K", HIR-702).
 _MONEY = re.compile(
-    r"(?:\bup\s+to\s+)?(?:[$€£]\s?\d|\b\d[\d.,]*\s?k?\s?(?:€|eur|usd|gbp|chf)\b|\b(?:eur|usd|gbp|chf)\s?\d)",
+    r"(?:\bup\s+to\s+|\b(?:c|ca|circa)\.?\s?|~\s?)?(?:[$€£]\s?\d|\b\d[\d.,]*\s?k?\s?(?:€|eur|usd|gbp|chf)\b|\b(?:eur|usd|gbp|chf)\s?\d)",
     re.I,
 )
 
@@ -73,6 +78,8 @@ _SEPARATOR = re.compile(r"\s+(?:·|\||-{1,2}|–|—)\s*|\s*(?:·|\|)\s*|\s+(?:�
 _BOARD = re.compile(
     r"^(?:view role|view job|apply now|apply|jobs? at\b.*|careers?(?: at\b.*)?|hiring now|new|"
     r"linkedin|indeed|stepstone|glassdoor|learn4good|xing|join|welcome to the jungle)$"
+    # a board's count of openings: "5 vacatures", "3 positions" (HIR-702)
+    r"|^\d+\s+(?:vacatures?|vacancies|vacancy|positions?|openings?|stellen)$"
     r"|\b\d+\+?\s+(?:minutes?|hours?|days?|weeks?|months?)\s+ago\b",
     re.I,
 )
@@ -83,7 +90,7 @@ _REQ_ID = re.compile(r"^(?:#|id\s*:?\s*)?[A-Z]{0,4}-?\d{4,}$", re.I)
 _MODE_WORDS = re.compile(
     r"\b(?:remote|remotely|hybrid|on-?site|in-?office|office|home ?office|wfh|fully|first|friendly|"
     r"flexible|based|only|with|equity|w2|c2c|or|and|in|within|from|anywhere|worldwide|global|"
-    r"possible|days?|week|\d+%?)\b",
+    r"possible|days?|week|months?|asap|\d+%?)\b",
     re.I,
 )
 _EU_PLACES = (
@@ -249,6 +256,24 @@ _IN_PLACE = re.compile(r"\s+in\s+([^,]+(?:,\s*[^,]+)?)$")
 _AT_TAIL = re.compile(r"\s+at\s+((?:(?!\sat\s).)+)$")
 
 
+# A slogan after the title (HIR-702): "| Build AI That Ships", "— Power the Future of Travel",
+# "| jij bouwt de AI in onze toepassingen". A piece of three or more words that opens like a
+# sentence: a call to action, or a "you"/"we". A role's subtitle ("| NLP", "— Recommendations",
+# "- Design Systems") is shorter or opens with a noun, and stays.
+_SLOGAN = re.compile(
+    r"^(?:build(?!\s+(?:systems?|tools?|tooling|infra\w*|release|&|and)\b)|power\s+(?:the|our|your)|"
+    r"shape|join|help|make|create|transform|redefine|reinvent|solve|empower|accelerate|"
+    r"revolutioni[sz]e|you|you'll|your|we|we're|our|jij|je|wij|du|wir|ihr|vous|nous)"
+    r"\b\S*\s+\S+\s+\S+",
+    re.I,
+)
+# learn4good writes "(" as ";" (HIR-702): "Machine Learning Engineer; Clinical AI" is
+# "Machine Learning Engineer (Clinical AI)". Only one short last piece with no bracket in it.
+_SEMI_PAREN = re.compile(r"^([^;]+?)\s*;\s*([^;()]{1,40})$")
+# "<Employer>: <title>" at the start (HIR-702); only when it is the stored employer.
+_COMPANY_PREFIX = re.compile(r"^([^:]{2,60}):\s+(.+)$")
+
+
 def _tidy_spaces(title: str) -> str:
     return " ".join(_ODD_SPACE.sub(" ", _INVISIBLE.sub("", title)).split())
 
@@ -266,6 +291,8 @@ def _is_junk(piece: str, keep_places: bool) -> bool:
     if not piece:
         return True
     if _BOARD.search(piece) or _REQ_ID.match(piece) or _MONEY.search(piece):
+        return True
+    if _SLOGAN.match(piece):
         return True
     return not keep_places and _is_place_or_mode(piece)
 
@@ -360,16 +387,23 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
     if m:
         t = t[: m.start()] + f" ({re.sub(r'\s+', '', m[1]) if '/' in m[1] else m[1]})"
         t = _LOST_OPEN.sub(r"(\1)", t)
+    else:
+        semi = _SEMI_PAREN.match(t)
+        if semi and len(semi[2].split()) <= 4:
+            t = f"{semi[1]} ({semi[2].strip()})"
     t = _ARBEITNOW.sub("", t)
     t = _LEADING_NUMBER.sub("", t)
+    prefix = _COMPANY_PREFIX.match(t)
+    if prefix and _is_company(prefix[1], company):
+        t = prefix[2]
     t = _JOB_ID.sub("", t)
     money = _MONEY.search(t)
     if money and money.start() > 0:
         t = t[: money.start()]
-    t = t.strip(" -–—|·,;:/")
+    t = t.strip(" -–—|·,;:/*")
     t = _strip_tail(t, keep_places, company)
     t = _TRAILING_ID.sub("", t)
-    t = t.strip(" -–—|·,;:/")
+    t = t.strip(" -–—|·,;:/*")
     if t.count("(") > t.count(")"):
         t += ")"
     t = " ".join(t.split())
