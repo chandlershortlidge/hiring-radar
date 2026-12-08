@@ -169,6 +169,16 @@ def create_app(
         r["skills"] = with_display(r["skills"])
         return r
 
+    @app.get("/api/skills/together")
+    def get_skills_together(f: q.Filters = Depends(filters), conn=Depends(conn_dep)):
+        """The profile drawer's suggestions (HIR-672): the most-asked skills under these
+        filters and how often each is asked beside every other skill. Unranked: the
+        browser ranks them against the profile, which is never sent. `skill` is ignored:
+        the job set behind the chart never narrows by it either."""
+        r = q.skills_together(conn, f, now_iso())
+        r["skills"] = with_display(r["skills"])
+        return r
+
     @app.get("/api/skills/rising")
     def get_rising_skills(f: q.Filters = Depends(filters), conn=Depends(conn_dep)):
         """What's rising (HIR-232): skills whose share of open jobs moved between the last

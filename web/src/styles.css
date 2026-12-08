@@ -511,6 +511,15 @@ select.sel { padding-right: 28px; }
 .skillbox { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line-3); border-radius: 8px; }
 .skillbox .placeholder { font-size: 13px; }
 .skillbox .chip-add { height: auto; min-height: 30px; font-size: 13px; }
+/* Suggested skills (HIR-672): outlined plum with a "+", between yours and "+ Choose more".
+   A skill just added glows for a moment at the end of yours; one that came in after it
+   shows a dashed outline for the same moment (FLASH_MS in ProfileDrawer.jsx). */
+.skillbox .chip.suggest { border-color: var(--cp-plum-45); color: var(--cp-ink); }
+.skillbox .chip.suggest:hover { border-color: var(--cp-plum); background: var(--cp-plum-pale); }
+.skillbox .chip.suggest.fresh { border-style: dashed; border-color: var(--cp-plum); }
+.skillbox .chip.have.added { animation: chip-added 1.6s ease-out; }
+@keyframes chip-added { 0% { box-shadow: 0 0 0 0 var(--cp-plum-45); } 25% { box-shadow: 0 0 0 4px var(--cp-plum-45); } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .skillbox .chip.have.added { animation: none; box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--cp-plum-45); } }
 .skill-search { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--cp-line); }
 .skill-search input { width: 100%; }
 .chip.lang { cursor: default; padding-right: 4px; }

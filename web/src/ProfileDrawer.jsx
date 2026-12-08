@@ -6,6 +6,7 @@ import { matchCvSkills } from "./cvSkills.js";
 import { CvReadError, readCvFile } from "./cvText.js";
 import { DEGREE_NAMES, SENIORITIES, cap } from "./format.js";
 import { EMPTY } from "./profile.js";
+import { pickSuggestions, suggestFilters } from "./suggest.js";
 
 // "English, German" → ["English", "German"]: split on commas, trimmed, blanks and repeats
 // (in any case) dropped, first spelling kept. What "+ Add a language" adds when a visitor
@@ -28,6 +29,8 @@ export const LANGUAGES = Object.keys(CV_LANGUAGES);
 
 // How many skills the search shows before you type: the most-asked-for ones.
 const SEARCH_SHOWN = 12;
+// How long a just-added skill and the suggestions that came in after it stay marked.
+export const FLASH_MS = 1600;
 
 // The CV line once a CV is read (Chandler's wording, 7 Dec): what was found, counted by
 // HIR-670's summary ("14 skills, 3 languages, a Bachelor's."), then "Check them below.",
@@ -51,7 +54,9 @@ export function cvLine({ skills, languages, degree }) {
 // scrolls. `startAtCv` (HIR-694): opened from an "Upload your CV" button elsewhere, the
 // drawer focuses its own, so the next tap or Enter picks the file. `onShowJobs` is the
 // page's half of "Show my jobs": back to the city's job list, sorted by Best match.
-export default function ProfileDrawer({ onClose, profile, save, taxonomyList, startAtCv = false, onShowJobs }) {
+// `cities` is the city page's place, which the suggested skills are counted in (HIR-672);
+// empty away from a city page, and they are then Berlin's.
+export default function ProfileDrawer({ onClose, profile, save, taxonomyList, startAtCv = false, onShowJobs, cities = [] }) {
   // A new profile starts with no role picked: the role is never guessed (spec §7a).
   const [p, setP] = useState(profile || { ...EMPTY, role: "" });
   // A new profile shows "Level" and "Choose" until picked; a saved one shows its answers.
@@ -75,6 +80,36 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
     cvButton.current.focus();
   }, [startAtCv]);
   useEffect(() => { withRetry(() => api.skills({ cities: [], seniorities: [], requirement: "all", window: "all" })).then((r) => setFreq(r.skills), () => {}); }, []);
+
+  // The suggested skills (HIR-672): the role's most-asked skills in this city and how often
+  // each is asked beside every other skill, fetched once per role and city; the ranking
+  // against the profile is suggest.js's, in this browser, so adding a skill refills the row
+  // with no request. If the request fails, the market's most-asked skills stand in.
+  const asked = JSON.stringify(suggestFilters(p.role, cities));
+  const [together, setTogether] = useState({ asked: null, pool: null, failed: false });
+  useEffect(() => {
+    let live = true;
+    Promise.resolve().then(() => withRetry(() => api.skillsTogether(JSON.parse(asked)))).then(
+      (pool) => { if (live) setTogether({ asked, pool, failed: false }); },
+      () => { if (live) setTogether({ asked, pool: null, failed: true }); },
+    );
+    return () => { live = false; };
+  }, [asked]);
+  // A new role keeps the last role's suggestions on the row until its own arrive.
+  const pool = together.failed ? { skills: freq, together: {} } : together.pool;
+  const shownRef = useRef([]);
+  const suggested = useMemo(() => {
+    shownRef.current = pickSuggestions(pool, p.skills, shownRef.current);
+    return shownRef.current;
+  }, [pool, p.skills]);
+  const poolNames = useMemo(() => Object.fromEntries((pool?.skills || []).map((s) => [s.skill_id, s.display])), [pool]);
+  // After an add: the skill just added, and the row as it stood, so what came in is marked.
+  const [flash, setFlash] = useState(null);   // { id, before: [ids] }
+  useEffect(() => {
+    if (!flash) return undefined;
+    const t = setTimeout(() => setFlash(null), FLASH_MS);
+    return () => clearTimeout(t);
+  }, [flash]);
 
   const names = useMemo(() => Object.fromEntries(taxonomyList.map((s) => [s.id, s.display])), [taxonomyList]);
   const have = new Set(p.skills);
@@ -112,7 +147,11 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
   const pickCv = () => fileRef.current && fileRef.current.click();
   const cvRead = Boolean(cv?.line);
 
-  const addSkill = (id) => setP((x) => (x.skills.includes(id) ? x : { ...x, skills: [...x.skills, id] }));
+  const addSkill = (id) => {
+    if (p.skills.includes(id)) return;
+    setFlash({ id, before: suggested });
+    setP((x) => (x.skills.includes(id) ? x : { ...x, skills: [...x.skills, id] }));
+  };
   const dropSkill = (id) => setP((x) => ({ ...x, skills: x.skills.filter((s) => s !== id) }));
   const toggleLevel = (s) => setP((x) => ({ ...x, seniority: x.seniority.includes(s) ? x.seniority.filter((v) => v !== s) : SENIORITIES.filter((v) => v === s || x.seniority.includes(v)) }));
   const addLanguages = (text) => {
@@ -194,12 +233,17 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
           <div className="chips mine">
             {!p.skills.length && !searching && <span className="dim placeholder">Python, SQL, etc.</span>}
             {p.skills.map((id) => (
-              <button key={id} type="button" className="chip have" aria-pressed="true" title="Tap to remove" onClick={() => dropSkill(id)}>
+              <button key={id} type="button" className={`chip have${flash?.id === id ? " added" : ""}`} aria-pressed="true" title="Tap to remove" onClick={() => dropSkill(id)}>
                 <span className="tick" aria-hidden="true">✓</span>{names[id] || id}
                 {fromCv.has(id) && <small className="cv-mark">from CV</small>}
               </button>
             ))}
-            {/* Profile 5/6 puts 4–6 suggested skills here, between yours and "+ Choose more". */}
+            {suggested.map((id) => (
+              <button key={id} type="button" className={`chip suggest${flash && !flash.before.includes(id) ? " fresh" : ""}`}
+                aria-pressed="false" title="Often asked in your role; tap to add" onClick={() => addSkill(id)}>
+                <span className="plus" aria-hidden="true">+</span>{names[id] || poolNames[id] || id}
+              </button>
+            ))}
             <button type="button" className="chip-add" aria-expanded={searching} onClick={() => setSearching((o) => !o)}>+ Choose more</button>
           </div>
           {searching && (
