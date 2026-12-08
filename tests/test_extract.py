@@ -1013,12 +1013,111 @@ def test_groups_are_renumbered_from_one_in_the_models_order(tax):
 
 
 def test_a_group_left_with_one_member_loses_its_number(tax):
-    """Rust is not in this taxonomy: it goes to the queue, and Python is an alternative to nothing."""
+    """Rust is not in this taxonomy: it goes to the queue, and the group loses its number.
+    Rust is still a real option, so Python is not required by itself (HIR-507)."""
     m, p, _ = ex.parse_skills(
         [grouped("python", "Python", 1), grouped("new:Rust", "Rust", 1)], tax, GROUP_JD
     )
-    assert m == [ex.Mention("python", "required", "Python", None)]
+    assert m == [ex.Mention("python", "nice_to_have", "Python", None)]
     assert [x.label for x in p] == ["Rust"]
+
+
+HIR507_JD = """What you'll bring
+- Hands-on experience building agentic workflows with AI coding agents (e.g., Claude Code,
+  OpenCode, or similar), including platforms such as MLflow
+- business intelligence tools (Looker, Tableau, Hex, or similar)
+- n8n or Workato automations
+- Python, LangChain or Haystack"""
+
+
+@pytest.fixture
+def tax507():
+    return Taxonomy(
+        {
+            "version": 1,
+            "skills": [
+                {"id": "claude-code", "display": "Claude Code"},
+                {"id": "tableau", "display": "Tableau"},
+                {"id": "n8n", "display": "n8n"},
+                {"id": "python", "display": "Python"},
+                {"id": "langchain", "display": "LangChain"},
+                {"id": "llamaindex", "display": "LlamaIndex"},
+            ],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "known, partner, raw",
+    [
+        # job 2721: the only coding agent on the skill list, beside OpenCode
+        ("claude-code", "new:OpenCode", "Claude Code"),
+        # job 2721: Tableau among Looker and Hex, neither on the list
+        ("tableau", "new:Hex", "Tableau"),
+        # job 2716: "n8n or Workato automations"
+        ("n8n", "new:Workato", "n8n or Workato"),
+    ],
+)
+def test_hir507_an_option_beside_off_list_options_is_not_required_alone(
+    tax507, known, partner, raw
+):
+    m, p, _ = ex.parse_skills([grouped(known, raw, 1), grouped(partner, raw, 1)], tax507, HIR507_JD)
+    assert m == [ex.Mention(known, "nice_to_have", raw, None)]
+    assert len(p) == 1
+
+
+def test_hir507_an_unknown_skill_id_partner_counts_as_an_off_list_option(tax507):
+    """job 2633: Ollama sent as a bare id the list does not have, not as new:Ollama."""
+    m, _, r = ex.parse_skills(
+        [grouped("claude-code", "Claude Code", 1), grouped("opencode", "OpenCode", 1)],
+        tax507,
+        HIR507_JD,
+    )
+    assert m == [ex.Mention("claude-code", "nice_to_have", "Claude Code", None)]
+    assert r[0]["reason"] == "unknown skill_id"
+
+
+def test_hir507_two_listed_options_stay_a_required_group_beside_an_off_list_one(tax507):
+    """job 2633's framework list: LangChain, LlamaIndex, Haystack … one group, still required."""
+    jd = HIR507_JD + "\n- LangChain, LlamaIndex or Haystack"
+    m, _, _ = ex.parse_skills(
+        [
+            grouped("langchain", "LangChain, LlamaIndex or Haystack", 1),
+            grouped("llamaindex", "LangChain, LlamaIndex or Haystack", 1),
+            grouped("new:Haystack", "LangChain, LlamaIndex or Haystack", 1),
+        ],
+        tax507,
+        jd,
+    )
+    assert {x.skill_id: (x.requirement, x.alternative_group) for x in m} == {
+        "langchain": ("required", 1),
+        "llamaindex": ("required", 1),
+    }
+
+
+def test_hir507_an_off_list_option_in_another_group_changes_nothing(tax507):
+    m, _, _ = ex.parse_skills(
+        [
+            grouped("python", "Python", None),
+            grouped("tableau", "Tableau", 1),
+            grouped("new:Hex", "Hex", 2),
+        ],
+        tax507,
+        HIR507_JD,
+    )
+    assert {x.skill_id: x.requirement for x in m} == {"python": "required", "tableau": "required"}
+
+
+def test_hir507_prompt_and_guide_say_an_example_is_never_required_by_itself():
+    """The model and the answer keys must follow the same rule, or every example is a miss."""
+    flat = lambda s: " ".join(s.replace("*", "").split())  # noqa: E731
+    guide = flat((ROOT / "evals" / "LABELING.md").read_text())
+    prompt = flat(ex.PRINCIPLES)
+    assert "An example is never required by itself" in guide
+    assert "An example is never required by itself" in prompt
+    for marker in ('"such as"', '"z. B."', '"or similar"', '"oder vergleichbar"'):
+        assert marker in guide and marker in prompt
+    assert "new:OpenCode" in prompt
 
 
 def test_a_rejected_partner_also_leaves_a_lone_member(tax):

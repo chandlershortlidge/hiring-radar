@@ -18,7 +18,9 @@ Invariants:
   - Every returned mention has a skill_id that exists in the taxonomy it was run with.
   - Each skill_id appears at most once per job; if any mention is required, it is required.
   - Alternative groups (HIR-251) are numbered 1..n per job and have at least two members;
-    a skill asked for on its own as well as in a group is kept on its own.
+    a skill asked for on its own as well as in a group is kept on its own. A group whose
+    other options are all off the skill list leaves its one listed member nice-to-have,
+    never required by itself (HIR-507).
   - Every mention's raw_text is found in the job text (whitespace/case-insensitive);
     unsupported items are reported in `rejected`, not silently kept.
   - A call that does not produce exactly one record_skills tool call raises
@@ -66,7 +68,7 @@ You extract the technical skills a job description asks candidates to have.
    If the text names both a broad skill and specific ones, include each. Do not add a broad
    skill the text does not ask for.
 4. Concrete technologies given as examples ("e.g.", "such as", in parentheses) count as
-   skills in their own right.
+   skills in their own right. Rule 9 says how required each one is.
 5. If no taxonomy entry fits, use "new:<Label>" with a short, conventional name for the skill.
 6. requirement is "nice_to_have" only when the wording marks it optional (preferred, plus,
    bonus, nice to have, ideally, is an advantage). Otherwise "required". A section heading
@@ -108,6 +110,19 @@ You extract the technical skills a job description asks candidates to have.
    "or similar" and "or comparable" add no skill of their own, but every skill the text
    does name is still reported. Skills asked for together ("X and Y", "X, Y and Z") are
    not alternatives: null. A set needs at least two skills; any skill not in one is null.
+   Example markers include "e.g.", "such as", "like", "for example", "including but not
+   limited to", German "wie", "z. B.", "beispielsweise", "etwa", and a list ending "or
+   similar", "or comparable", "o. Ä." or "oder vergleichbar". An example is never
+   required by itself: the posting can be met without it.
+   - Every option the posting names keeps the set's number, including one that needs
+     "new:<Label>" because it is not in the taxonomy. "AI coding agents (e.g., Claude
+     Code, OpenCode, or similar)" is claude-code and new:OpenCode, both in one set.
+   - When only one option has a taxonomy id — the ask names a single example ("a
+     gateway such as LiteLLM", "cloud data warehouses (like Snowflake)", "X or a
+     comparable library"), or the other options all need "new:" — that skill is
+     "nice_to_have", whatever the heading says. The broad skill the ask names, if any,
+     keeps the ask's label.
+   - A skill the posting also asks for on its own elsewhere keeps that ask's label.
 
 Also report the seniority the posting targets:
 - "junior", "mid", or "senior". Intern, working student, graduate, entry-level, and "(Junior)"
@@ -427,6 +442,9 @@ def parse_skills(
     by_id: dict[str, Mention] = {}
     proposed: dict[str, Proposed] = {}
     rejected: list[dict] = []
+    # Groups that had a real option the skill list does not know (HIR-507): "Claude Code,
+    # OpenCode, or similar" stays a choice even though only Claude Code has an id.
+    off_list: set[int] = set()
 
     for item in items:
         if not isinstance(item, dict):
@@ -442,6 +460,10 @@ def parse_skills(
             rejected.append({"item": item, "reason": UNGROUNDED_REASON})
             continue
 
+        group = item.get("alternative_group")
+        group = (
+            group if isinstance(group, int) and not isinstance(group, bool) and group >= 1 else None
+        )
         if sid.lower().startswith(NEW_PREFIX):
             label = sid[len(NEW_PREFIX) :].strip()
             known = tax.resolve(label)
@@ -449,24 +471,24 @@ def parse_skills(
                 key = label.lower()
                 if key and (key not in proposed or req == "required"):
                     proposed[key] = Proposed(label, req, raw)
+                if key and group is not None:
+                    off_list.add(group)
                 continue
             sid = known
         elif sid not in tax.skills:
             known = tax.resolve(sid)  # model sometimes emits the display name
             if known is None:
                 rejected.append({"item": item, "reason": "unknown skill_id"})
+                if group is not None:
+                    off_list.add(group)
                 continue
             sid = known
 
-        group = item.get("alternative_group")
-        group = (
-            group if isinstance(group, int) and not isinstance(group, bool) and group >= 1 else None
-        )
         prev = by_id.get(sid)
         if prev is None or _stronger(req, group, prev):
             by_id[sid] = Mention(sid, req, raw, group)
 
-    mentions = sorted(_settle_groups(by_id.values()), key=lambda m: m.skill_id)
+    mentions = sorted(_settle_groups(by_id.values(), off_list), key=lambda m: m.skill_id)
     return mentions, sorted(proposed.values(), key=lambda p: p.label.lower()), rejected
 
 
@@ -479,20 +501,28 @@ def _stronger(req: str, group: int | None, prev: Mention) -> bool:
     return group is None and prev.alternative_group is not None
 
 
-def _settle_groups(mentions) -> list[Mention]:
+def _settle_groups(mentions, off_list: set[int] = frozenset()) -> list[Mention]:
     """Renumber groups 1..n in order of the model's numbers, and drop the number from a
     group left with one member (its partners were rejected, unknown, or kept standalone):
-    an alternative to nothing is a plain mention."""
+    an alternative to nothing is a plain mention.
+
+    Except when the partners it lost were real options the skill list does not know
+    (`off_list`, HIR-507): the posting still accepts any one of them, so the one on the
+    list is not required by itself. It is kept as nice-to-have, the same label the prompt
+    gives a lone example ("a gateway such as LiteLLM")."""
     mentions = list(mentions)
     sizes: dict[int, int] = {}
     for m in mentions:
         if m.alternative_group is not None:
             sizes[m.alternative_group] = sizes.get(m.alternative_group, 0) + 1
     renumber = {g: i for i, g in enumerate(sorted(g for g, n in sizes.items() if n > 1), start=1)}
-    return [
-        Mention(m.skill_id, m.requirement, m.raw_text, renumber.get(m.alternative_group))
-        for m in mentions
-    ]
+    out = []
+    for m in mentions:
+        g = m.alternative_group
+        lone_option = g is not None and sizes.get(g) == 1 and g in off_list
+        req = "nice_to_have" if lone_option else m.requirement
+        out.append(Mention(m.skill_id, req, m.raw_text, renumber.get(g)))
+    return out
 
 
 def parse_seniority(data: dict, jd_text: str) -> Seniority:
