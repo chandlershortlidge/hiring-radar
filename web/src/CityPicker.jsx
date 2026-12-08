@@ -7,11 +7,16 @@ import { Search } from "./icons.jsx";
 // Remote and the United States — with each place's job count on the right, "All of
 // Germany" at the end of the Germany group and a way to ask for a city we don't have.
 //
+// The counts are the family on screen's, and `countsLabel` says so above them ("ML
+// Engineer jobs", or "all jobs" with no family chosen), HIR-663.
+//
 // Places inside a group are ordered by job count, biggest first, so the busiest market in
 // a country is the first one offered however long the list grows.
 //
 // Keyboard: the button opens the list and focus goes to the search box; up and down move
 // the highlight, Enter picks it, Escape closes. Clicking outside closes it too.
+// On a touch screen (no hover) the keyboard hints are hidden and the esc key reads Close
+// (HIR-659); a tap anywhere on a row picks that place.
 //
 // The same control is also how compare starts (HIR-191), via three props: `placeholder` is
 // what the button reads with nothing chosen, `exclude` drops places already in the
@@ -23,7 +28,7 @@ import { Search } from "./icons.jsx";
 // every place name sits in the same grid cell as the shown one, invisible, so the button is
 // as wide as the longest name, and a city added to PLACES widens it on its own.
 export default function CityPicker({
-  value, counts, recent, onPick, onRequestCity,
+  value, counts, countsLabel = "jobs", recent, onPick, onRequestCity,
   placeholder = "Pick a city", exclude = [], variant, disabled = false, steady = false,
 }) {
   const [open, setOpen] = useState(false);
@@ -99,10 +104,10 @@ export default function CityPicker({
             <input ref={input} className="inp" type="text" value={q} placeholder="Search city or country…"
               onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} aria-label="Search city or country"
               aria-controls="city-listbox" aria-activedescendant={flat[at] ? `city-opt-${flat[at].group}-${flat[at].place.slug}` : undefined} />
-            <button type="button" className="btn ghost esc" onClick={close}>esc</button>
+            <button type="button" className="btn ghost esc" onClick={close} aria-label="Close"><span className="kbd-only">esc</span><span className="touch-only">Close</span></button>
           </div>
           <div className="pop-list" id="city-listbox" role="listbox" aria-label="Cities" tabIndex={-1}>
-            <div className="pop-cols"><span>jobs</span></div>
+            <div className="pop-cols"><span>{countsLabel}</span></div>
             {flat.length === 0 && <p className="empty">No city matches “{q}”.</p>}
             {groups.map((g) => (
               <div key={g.name} className="pop-group">
@@ -123,7 +128,7 @@ export default function CityPicker({
             ))}
           </div>
           <div className="pop-foot">
-            <span className="dim">↑↓ to move · ↵ to select</span>
+            <span className="dim kbd-only">↑↓ to move · ↵ to select</span>
             <button type="button" className="btn ghost" onClick={() => { close(); onRequestCity(); }}>Don’t see your city? Request it</button>
           </div>
         </div>

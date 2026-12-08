@@ -86,6 +86,7 @@ import re
 import time
 import urllib.parse
 
+from app import geo
 from app.sources import Posting, fetch_json
 
 SOURCE = "jsearch"
@@ -140,6 +141,42 @@ def is_headline(title: str, employer_name: str | None = None) -> bool:
     )
 
 
+def is_anywhere(location: str | None) -> bool:
+    """Is this location JSearch's bare "Anywhere", which names no place at all?"""
+    return bool(location) and location.strip().lower() == "anywhere"
+
+
+def _named(loc, j: dict) -> str | None:
+    """`loc` without the tracked cities the posting never names (HIR-700).
+
+    JSearch's location is the one Google shows for a search run in a city ("AI engineer in
+    Berlin"), and for a copy on another board it is often that search's town: GP Triage's
+    Birmingham role came as Frankfurt (learn4good), Papaya Global's Israel role as London
+    (simplyhired), PwC's, ista's and Reply's roles that name no city as Berlin and Hamburg.
+    A city is kept when the title, the text (not a company's list of offices) or the
+    listing's own link names it (`geo.posting_names_city`). When some cities stay, the
+    location becomes those cities; when none does, None, and geo reads the title and text.
+    A location naming no tracked city is returned as it came.
+
+    European cities only. On the recorded US search ("AI engineer in Boston") Google gives
+    the city with its state and the jobs are there, though two of eight never name Boston
+    in their text (Generate Biomedicines, PwC on Built In Boston); dropping those would
+    lose real jobs. Every wrong city the audits found came from a European search."""
+    if not isinstance(loc, str):
+        return loc
+    cities = geo._cities_in(loc)
+    title, text = j.get("job_title"), j.get("job_description")
+    urls = [u for u in (j.get("job_apply_link"), j.get("job_google_link")) if u]
+    gone = [
+        c
+        for c in geo.unnamed_cities(cities, title, text, urls)
+        if geo.REGION_OF.get(c) == geo.EUROPE
+    ]
+    if not gone:
+        return loc
+    return "; ".join(c for c in cities if c not in gone) or None
+
+
 def _location(j: dict, country: str | None = None) -> str | None:
     """`job_is_remote: true` becomes "Remote (<country>)" so geo can judge the region;
     otherwise the city, then the location text.
@@ -149,12 +186,19 @@ def _location(j: dict, country: str | None = None) -> str | None:
     `job_location` with "Anywhere" for region-less remote postings, and geo reads a bare
     "Anywhere" as remote-from-the-EU — so a US search's remote jobs landed in Remote (EU)
     (seen live on the first New York search, HIR-255). A UK or Netherlands remote job is no
-    more open to a Berlin resident than a US one, so the same holds there (HIR-352)."""
-    loc = j.get("job_city") or j.get("job_location")
+    more open to a Berlin resident than a US one, so the same holds there (HIR-352).
+
+    A posting JSearch does not mark remote keeps no "Anywhere" (HIR-686): Payward's
+    uk.linkedin role, job 3460, came with `job_location` "Anywhere" and no remote flag or
+    remote wording, and landed in Remote (EU). With no location, geo reads the title and
+    text instead, so a posting that itself says "fully remote" still counts as remote."""
+    loc = _named(j.get("job_city") or j.get("job_location"), j)
+    if j.get("job_is_remote") is not True and isinstance(loc, str) and is_anywhere(loc):
+        loc = None
     if j.get("job_is_remote") is True:
         where = j.get("job_country") or (country.upper() if country else None)
         if where and where != "DE":
-            return "; ".join(x for x in (j.get("job_city"), f"Remote ({where})") if x)
+            return "; ".join(x for x in (_named(j.get("job_city"), j), f"Remote ({where})") if x)
         where = {"DE": "Germany"}.get(where, where)
         return "; ".join(x for x in (loc, f"Remote ({where})" if where else "Remote") if x)
     return loc

@@ -7,7 +7,11 @@ data engineering, chip design, support, security, AI-trainer gigs) leave the AI 
 for the software engineer track, which is collected but not shown. HIR-649 widened both:
 hardware, power, thermal, verification, CAD, mechanical, IT, SEO, legal, DevSecOps, cloud
 QA and growth-marketing titles leave the AI families, "Forward Deployed" alone is FDE, and
-"Reasearch" is research. New jobs get the rule
+"Reasearch" is research. HIR-688 added IT operations, test/QA, Azure DevOps, browser,
+SoC, quality-systems and identity-security titles, and sends "ML Ops" and AI
+infrastructure reliability titles to ml-platform. HIR-701 added titles that open with
+"Security Engineer" or tie security to a cloud platform, embedded Linux, SAP/ABAP, web-stack
+full-stack and UI titles, data-lakehouse titles and paid expert panels. New jobs get the rule
 when they are stored; this moves the jobs stored before it.
 
 Does: for every stored job whose stored family differs from `app.ingest.family_of` of its

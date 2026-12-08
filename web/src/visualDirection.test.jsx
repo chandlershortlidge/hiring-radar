@@ -8,7 +8,6 @@ import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import App from "./App.jsx";
-import FilterPills, { germanLabel, seniorityLabel } from "./FilterPills.jsx";
 import { HeroChart, Tagline, heroFacts, heroPlace, heroRoles } from "./HomeHero.jsx";
 import { CLAUDE_INSTALL_URL, ConnectPill, PROVIDER_DOCS } from "./ConnectClaude.jsx";
 import { matchBand } from "./profile.js";
@@ -155,11 +154,25 @@ describe("the home page's headline and chart", () => {
     expect(html).not.toContain('class="mcp-wrap"');
   });
 
-  it("keeps the dashed compare picker, and no View jobs, on a city page", () => {
+  // HIR-671: a city page's row holds the filters where "+ Compare with…" was; the cities to
+  // compare are picked inside the Compare cities tab.
+  it("puts the filters, and no compare picker or View jobs, in a city page's row", () => {
     const html = firstPaint("/berlin");
-    expect(html).toContain("+ Compare with…");
+    expect(html).not.toContain("Compare with");
     expect(html).not.toContain("View jobs");
-    expect(html).not.toContain("or compare with another city");
+    expect(html).toMatch(/<div class="qfilters" role="group" aria-label="Filters">/);
+    expect(html).toContain('aria-label="Seniority: Any level"');
+    expect(html).toContain('aria-label="Language: Any language"');
+    expect(html).toContain('aria-label="More filters: More"');
+    expect(html).not.toContain("Advanced filters");
+  });
+
+  it("picks the compared cities at the top of the Compare cities tab, with the same filters above", () => {
+    const html = firstPaint("/compare/berlin+munich");
+    expect(html).toContain('<span class="qb-cities">Berlin + Munich</span>');
+    expect(html).toMatch(/<div class="cmp-cities" role="group" aria-label="Comparison">.*Remove Munich from the comparison/s);
+    expect(html).toContain('aria-label="Seniority: Any level"');
+    expect(html).not.toContain('class="fpills"');
   });
 
   it("styles View jobs plum with white text, and the hero as a shaded photo with a white headline", () => {
@@ -172,37 +185,11 @@ describe("the home page's headline and chart", () => {
   });
 });
 
-describe("the chart's filters as pills", () => {
-  const base = { requirement: "required", seniorities: [], german: "any" };
-  const render = (filters, extraOn = 0) => renderToStaticMarkup(
-    <FilterPills filters={{ ...base, ...filters }} set={() => {}} toggleSeniority={() => {}} requiredLabel="Required only" extraOn={extraOn}>
-      <span id="extra" />
-    </FilterPills>);
-
-  it("shows Required only as on by default and off when nice-to-have is included", () => {
-    expect(render({})).toContain('aria-pressed="true">Required only<');
-    expect(render({ requirement: "all" })).toContain('aria-pressed="false">Required only<');
-  });
-
-  it("says which seniority levels are on, in the pill itself", () => {
-    expect(seniorityLabel([])).toBe("Any seniority");
-    expect(seniorityLabel(["mid", "senior"])).toBe("Mid + Senior");
-    expect(render({ seniorities: ["senior"] })).toMatch(/class="fpill on"[^>]*>Senior</);
-  });
-
-  it("words each German choice so it reads without a label beside it", () => {
-    expect(germanLabel("any")).toBe("Any German");
-    expect(germanLabel("not_required")).toBe("German: not required");
-    const html = render({ german: "required" });
-    expect(html).toContain('<label class="fpill pick on">');
-    expect(html.match(/<option/g)).toHaveLength(4);
-  });
-
-  it("keeps the less-used filters closed until asked for, and open while one is set", () => {
-    expect(render({})).not.toContain('id="extra"');
-    const on = render({}, 2);
-    expect(on).toContain('id="extra"');
-    expect(on).toContain("More filters · 2");
+describe("the Required only switch beside the chart", () => {
+  // HIR-671: the pill row left the chart for the query row; this one switch stays, because
+  // it decides how the chart counts a skill, not which jobs show.
+  it("is on by default on Skill demand", () => {
+    expect(firstPaint("/berlin/market")).toMatch(/<div class="market-filters"><button type="button" class="fpill" aria-pressed="true">Required only<\/button><\/div>/);
   });
 });
 
@@ -375,8 +362,9 @@ describe("the match pill's four bands", () => {
     expect(css).toContain(".fit.m0 { background: var(--cp-plum-pale); color: var(--cp-ink); }");
   });
 
-  it("never fills with coral: the New pill and the German tag are peach with a coral line", () => {
-    expect(css).toContain(".tag.german { background: var(--cp-peach); border-color: var(--cp-coral); }");
+  // The row's "German required" tag went with HIR-694 (rows carry no tags); the coral line
+  // lives on in the opened job's German-required fact box.
+  it("never fills with coral: the New pill is peach", () => {
     expect(css).toMatch(/\.new-tag \{[^}]*background: var\(--cp-peach\)/);
     expect(css).not.toMatch(/background(-color)?:\s*var\(--cp-coral\)/);
   });

@@ -2851,5 +2851,485 @@
    3,
    7
   ]
+ },
+ "under_another_name": {
+  "_about": [
+   "HIR-660: a profile skill meets every skill above it in the skill list (AWS meets Cloud),",
+   "and a lone skill that is a direct parent of every member of a group is folded into the group.",
+   "parents is a cut of taxonomy/skills.json; tests/test_fit_cases.py checks it against the real list.",
+   "daniel_without_hierarchy carries no parents: the match as it was before."
+  ],
+  "jobs": [
+   {
+    "id": 101,
+    "title": "AI Engineer - AI Lab",
+    "company": "Simon-Kucher",
+    "required_skills": [
+     "python",
+     "llms",
+     "cloud",
+     "aws",
+     "azure"
+    ],
+    "nice_skills": [],
+    "required_groups": [
+     [
+      "aws",
+      "azure"
+     ]
+    ],
+    "german": null,
+    "production": null,
+    "degree": null,
+    "degree_requirement": null,
+    "degree_or_equivalent": false,
+    "seniority": null
+   },
+   {
+    "id": 102,
+    "title": "AI Engineer / KI-Entwickler",
+    "company": "PTA",
+    "required_skills": [
+     "python",
+     "sql",
+     "cloud",
+     "aws",
+     "azure"
+    ],
+    "nice_skills": [],
+    "required_groups": [
+     [
+      "aws",
+      "azure"
+     ]
+    ],
+    "german": null,
+    "production": null,
+    "degree": null,
+    "degree_requirement": null,
+    "degree_or_equivalent": false,
+    "seniority": null
+   },
+   {
+    "id": 103,
+    "title": "AI Engineer",
+    "company": "Reply",
+    "required_skills": [
+     "ai-ml",
+     "python"
+    ],
+    "nice_skills": [],
+    "required_groups": [],
+    "german": null,
+    "production": null,
+    "degree": null,
+    "degree_requirement": null,
+    "degree_or_equivalent": false,
+    "seniority": null
+   },
+   {
+    "id": 104,
+    "title": "ML Engineer",
+    "company": "Mixed group",
+    "required_skills": [
+     "cloud",
+     "aws",
+     "python"
+    ],
+    "nice_skills": [],
+    "required_groups": [
+     [
+      "aws",
+      "python"
+     ]
+    ],
+    "german": null,
+    "production": null,
+    "degree": null,
+    "degree_requirement": null,
+    "degree_or_equivalent": false,
+    "seniority": null
+   },
+   {
+    "id": 105,
+    "title": "AI Engineer",
+    "company": "Two steps up",
+    "required_skills": [
+     "llms",
+     "langchain",
+     "llamaindex"
+    ],
+    "nice_skills": [],
+    "required_groups": [
+     [
+      "langchain",
+      "llamaindex"
+     ]
+    ],
+    "german": null,
+    "production": null,
+    "degree": null,
+    "degree_requirement": null,
+    "degree_or_equivalent": false,
+    "seniority": null
+   }
+  ],
+  "profiles": {
+   "daniel": {
+    "seniority": "",
+    "german": false,
+    "production": false,
+    "degree": "",
+    "skills": [
+     "python",
+     "aws",
+     "postgresql",
+     "docker"
+    ],
+    "parents": {
+     "aws": [
+      "cloud"
+     ],
+     "azure": [
+      "cloud"
+     ],
+     "gcp": [
+      "cloud"
+     ],
+     "vertex-ai": [
+      "gcp"
+     ],
+     "langchain": [
+      "llm-orchestration"
+     ],
+     "llamaindex": [
+      "llm-orchestration"
+     ],
+     "llm-orchestration": [
+      "llms"
+     ],
+     "postgresql": [
+      "sql"
+     ],
+     "mysql": [
+      "sql"
+     ],
+     "machine-learning": [
+      "ai-ml"
+     ]
+    }
+   },
+   "lena": {
+    "seniority": "",
+    "german": false,
+    "production": false,
+    "degree": "",
+    "skills": [
+     "machine-learning",
+     "data-science",
+     "python"
+    ],
+    "parents": {
+     "aws": [
+      "cloud"
+     ],
+     "azure": [
+      "cloud"
+     ],
+     "gcp": [
+      "cloud"
+     ],
+     "vertex-ai": [
+      "gcp"
+     ],
+     "langchain": [
+      "llm-orchestration"
+     ],
+     "llamaindex": [
+      "llm-orchestration"
+     ],
+     "llm-orchestration": [
+      "llms"
+     ],
+     "postgresql": [
+      "sql"
+     ],
+     "mysql": [
+      "sql"
+     ],
+     "machine-learning": [
+      "ai-ml"
+     ]
+    }
+   },
+   "daniel_without_hierarchy": {
+    "seniority": "",
+    "german": false,
+    "production": false,
+    "degree": "",
+    "skills": [
+     "python",
+     "aws",
+     "postgresql",
+     "docker"
+    ]
+   }
+  },
+  "expected": {
+   "daniel": {
+    "fit": {
+     "101": {
+      "score": 0.6666666666666666,
+      "rank_score": 0.15003570882017145,
+      "covered": 2,
+      "total": 3,
+      "thin": true,
+      "missing": [
+       "llms"
+      ],
+      "gated_by": null
+     },
+     "102": {
+      "score": 1.0,
+      "rank_score": 0.30063605244263664,
+      "covered": 3,
+      "total": 3,
+      "thin": true,
+      "missing": [],
+      "gated_by": null
+     },
+     "103": {
+      "score": 0.5,
+      "rank_score": 0.045586062644636216,
+      "covered": 1,
+      "total": 2,
+      "thin": true,
+      "missing": [
+       "ai-ml"
+      ],
+      "gated_by": null
+     },
+     "104": {
+      "score": 1.0,
+      "rank_score": 0.15003570882017145,
+      "covered": 2,
+      "total": 2,
+      "thin": true,
+      "missing": [],
+      "gated_by": null
+     },
+     "105": {
+      "score": 0.0,
+      "rank_score": 0.0,
+      "covered": 0,
+      "total": 2,
+      "thin": true,
+      "missing": [
+       "llms",
+       [
+        "langchain",
+        "llamaindex"
+       ]
+      ],
+      "gated_by": null
+     }
+    },
+    "met_skills": {
+     "101": [
+      "aws",
+      "azure",
+      "cloud",
+      "python"
+     ],
+     "102": [
+      "aws",
+      "azure",
+      "cloud",
+      "python",
+      "sql"
+     ],
+     "103": [
+      "python"
+     ],
+     "104": [
+      "aws",
+      "cloud",
+      "python"
+     ],
+     "105": []
+    }
+   },
+   "lena": {
+    "fit": {
+     "101": {
+      "score": 0.3333333333333333,
+      "rank_score": 0.045586062644636216,
+      "covered": 1,
+      "total": 3,
+      "thin": true,
+      "missing": [
+       "llms",
+       [
+        "aws",
+        "azure"
+       ]
+      ],
+      "gated_by": null
+     },
+     "102": {
+      "score": 0.3333333333333333,
+      "rank_score": 0.045586062644636216,
+      "covered": 1,
+      "total": 3,
+      "thin": true,
+      "missing": [
+       "sql",
+       [
+        "aws",
+        "azure"
+       ]
+      ],
+      "gated_by": null
+     },
+     "103": {
+      "score": 1.0,
+      "rank_score": 0.15003570882017145,
+      "covered": 2,
+      "total": 2,
+      "thin": true,
+      "missing": [],
+      "gated_by": null
+     },
+     "104": {
+      "score": 0.5,
+      "rank_score": 0.045586062644636216,
+      "covered": 1,
+      "total": 2,
+      "thin": true,
+      "missing": [
+       "cloud"
+      ],
+      "gated_by": null
+     },
+     "105": {
+      "score": 0.0,
+      "rank_score": 0.0,
+      "covered": 0,
+      "total": 2,
+      "thin": true,
+      "missing": [
+       "llms",
+       [
+        "langchain",
+        "llamaindex"
+       ]
+      ],
+      "gated_by": null
+     }
+    },
+    "met_skills": {
+     "101": [
+      "python"
+     ],
+     "102": [
+      "python"
+     ],
+     "103": [
+      "ai-ml",
+      "python"
+     ],
+     "104": [
+      "aws",
+      "python"
+     ],
+     "105": []
+    }
+   },
+   "daniel_without_hierarchy": {
+    "fit": {
+     "101": {
+      "score": 0.5,
+      "rank_score": 0.15003570882017145,
+      "covered": 2,
+      "total": 4,
+      "thin": false,
+      "missing": [
+       "llms",
+       "cloud"
+      ],
+      "gated_by": null
+     },
+     "102": {
+      "score": 0.5,
+      "rank_score": 0.15003570882017145,
+      "covered": 2,
+      "total": 4,
+      "thin": false,
+      "missing": [
+       "sql",
+       "cloud"
+      ],
+      "gated_by": null
+     },
+     "103": {
+      "score": 0.5,
+      "rank_score": 0.045586062644636216,
+      "covered": 1,
+      "total": 2,
+      "thin": true,
+      "missing": [
+       "ai-ml"
+      ],
+      "gated_by": null
+     },
+     "104": {
+      "score": 0.5,
+      "rank_score": 0.045586062644636216,
+      "covered": 1,
+      "total": 2,
+      "thin": true,
+      "missing": [
+       "cloud"
+      ],
+      "gated_by": null
+     },
+     "105": {
+      "score": 0.0,
+      "rank_score": 0.0,
+      "covered": 0,
+      "total": 2,
+      "thin": true,
+      "missing": [
+       "llms",
+       [
+        "langchain",
+        "llamaindex"
+       ]
+      ],
+      "gated_by": null
+     }
+    },
+    "met_skills": {
+     "101": [
+      "aws",
+      "azure",
+      "python"
+     ],
+     "102": [
+      "aws",
+      "azure",
+      "python"
+     ],
+     "103": [
+      "python"
+     ],
+     "104": [
+      "aws",
+      "python"
+     ],
+     "105": []
+    }
+   }
+  }
  }
 }

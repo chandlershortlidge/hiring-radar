@@ -2,7 +2,7 @@
 
 Status: approved 3 Dec 2026. Source of truth for the city-page rebuild. Wireframes: [Hiring Radar — city page wireframes](https://claude.ai/artifact/NtU2LZbMYRW9W1B1GXaaw6) (artboards: *City page — US (San Francisco)*, *City page — EU (Berlin)*, *Market page — Berlin*, *City page — no profile (US)*, *Fact box states*).
 
-Scope: the city page (Jobs tab: list + pane; Market tab) and the strip between them. The filter bar beyond profile defaults, the Compare tab, the top bar and the homepage are out of scope and must not be changed by work citing it.
+Scope: the city page (Jobs tab: list + pane; Market tab) and the strip between them. The profile drawer (§7a) is in scope. The Compare tab, the top bar and the homepage are out of scope and must not be changed by work citing it, except removing the profile button from the home page header (§7a).
 
 ## 0. Page structure
 
@@ -19,7 +19,7 @@ One query ("AI Engineer in Berlin") with three tabs under it: **Jobs · Skill de
 - *Superseded 4 Dec 2026:* the plum strip under the tabs ("You have 10 of the top 15 skills in Berlin. Most-asked you lack: … · Explore the market →"), the separate count row, and the dark-plum "Connect your AI assistant" banner over the list. The header's **Connect MCP** button is the one way to the connection.
 - **Skill demand** (§9) gets the full width.
 
-Two region views, same layout, different data: **US** (salary on rows and in a fact box, no language) and **EU** (language fact box, German tag on rows, no salary anywhere).
+Two region views, same layout, different data: **US** (salary fact box, no language; a stated salary also on the row) and **EU** (language fact box, no salary anywhere). German is never on a row (§2).
 
 ## 1. Layout
 
@@ -30,22 +30,23 @@ Two region views, same layout, different data: **US** (salary on rows and in a f
 
 ## 2. Job list row
 
-Four fixed slots, same height on every row. A missing value is named, not skipped.
+The row makes you curious; the opened job gives the facts (Chandler, 7 Dec 2026; wireframe board *Job list rows*). Same on desktop and phone, US and EU.
 
-1. **New pill** (only when posted in the last 24 h) + title, bold.
-2. Company.
-3. Tags: seniority, work mode, **German required** (EU view only, only when true), then age in muted text. The age is always relative ("2 h ago", "3 days ago", "6 weeks ago", "4 months ago", "1 year ago"), never a calendar date; the full date is in the opened job's description meta line.
-4. **Match pill** + salary. US rows: salary, or "Salary not stated". EU rows: no salary at all (stated on under 10 % of postings).
+1. **Title**, bold, with the **New pill** first when posted in the last 24 h. At most two lines, then "…".
+2. **Company · age** in muted text ("Levio · 52 min ago"). **US only:** when the posting states a salary, it sits between company and age, in the Salary fact box's wording: **Company · salary · age** ("OpenAI · $180k–220k · 2 days ago"); pay that is not yearly keeps its period ("$65–80 per hour"). No salary stated: nothing, never "Salary not stated". EU rows never show salary. With a profile, the **match pill** sits at the right end of this line. A closed job adds "· Closed", a posting not read yet "· Not read yet", after the age. When the line is too long (a phone), only the company name shortens with "…"; salary, age and the pill stay whole.
+3. **One line of the job's summary** (the summary the opened job leads with, §5), cut with "…" if longer.
 
 Rules:
 
+- No tags on a row: seniority, work mode and "German required" are in the opened job's fact boxes (§4), where "Not specified" is fine because each box has a heading. Salary is on a US row only as plain text in line 2, and only when stated. "Not specified" never appears in the list.
+- **A job without a summary yet**: the row shows title and company · age only; no placeholder text.
 - City is not shown on the row; the city filter already says it.
-- Seniority and work mode are tags (22 px, 4 px radius, 1 px line, white fill). "Not specified" is a tag like any other.
+- The age is always relative ("2 h ago", "3 days ago", "6 weeks ago", "4 months ago", "1 year ago"), never a calendar date; the full date is in the opened job's description meta line.
 - **New pill**: 18 px, fully rounded, peach fill `#F5C4B3`, dark text. Window is 24 h; nothing older carries it.
-- **German required tag**: same shape as the other tags, peach fill `#F5C4B3`, coral line `#D85A30`. It is the only warm element on an EU list row, so the eye finds it.
 - **Match pill**: 20 px, fully rounded, 12 px semibold, `NN% match`. Fill steps with the score (plum scale, §6). Always a percentage, never a count like "1/3 match": the pill prints the plain share of required skills covered, so 2 of 2 reads "100% match". A posting that lists three or fewer required skills still sorts below fuller ones in Best match, and its tooltip says so. **Below 30 %** the pill says **Low match** instead of a number, in the palest band. There is never a 0 % pill: a job with no skill overlap shows no pill. A job the reader could not extract skills from shows no pill either.
-- **No profile**: every row carries the pale plum pill "Add profile to see match" (user's wording) in the match slot; it opens the profile drawer.
+- **No profile**: no pill on any row, and nothing above the rows: the list is rows only, with or without a profile. The one invitation to add a CV is the opened job's match box (§3).
 - Selected row: pale plum fill `#EDE3EF`, 3 px plum left edge `#5E3A66`.
+- *Superseded 7 Dec 2026:* four fixed slots with a missing value named; the seniority, work-mode and "German required" row tags; "Salary not stated" on a US row; the "Add profile to see match" pill on every row; the "Find your best match" card above the rows.
 
 ## 3. Job pane header
 
@@ -55,7 +56,7 @@ Left to right, one row:
 2. Title block: New pill + company · city · age in muted text, then the title (24 px semibold).
 3. Actions: **Apply on company site ↗** (solid plum button, 40 px) and **☆ Save** (peach-fill / coral-outline button, 40 px). Both in the header, not inside any box below.
 
-No-profile: the match box slot shows the same-size pale plum box with "Your match" and "Add profile to see match" underlined; it opens the profile drawer. A posting that lists no required skills shows "Low" over "No required skills listed"; one not read yet shows "…" over "Not read yet". "?%" is not used anywhere.
+No-profile: the match box is the page's one call to action for a CV. Same size and place (150 px, first in the header), pale plum `#EDE3EF`: **YOUR MATCH** at the top in the scored box's "MATCH" caps (11 px, letter-spaced, plum), then a solid plum **Upload your CV** button (white text, the style of "Apply on company site", sized to the box) that opens the profile drawer at its CV upload. No underlined link, no "Add profile to see match"; the site font throughout. A posting that lists no required skills shows "Low" over "No required skills listed"; one not read yet shows "…" over "Not read yet". "?%" is not used anywhere.
 
 ## 4. Fact boxes
 
@@ -70,8 +71,8 @@ Seniority's second line shows years only when the posting states them ("6+ years
 
 Language (EU) has three states, and only one gets colour:
 - **English**: stated or not mentioned (an unmentioned language in EU tech reads as English; never "Not specified").
-- **English · German a plus**: no row tag; German also appears as a chip under Nice to have, ticked if in the profile.
-- **German required**: peach row tag, coral edge on the fact box. The one disqualifying fact, so the one with colour.
+- **English · German a plus**: German also appears as a chip under Nice to have, ticked if in the profile.
+- **German required**: coral edge on the fact box. The one disqualifying fact, so the one with colour.
 
 Full state matrix for all five boxes is on the *Fact box states* artboard. Where that artboard labels a box "Work mode", read **On-site · Hybrid · Remote**: this section wins.
 
@@ -105,11 +106,50 @@ Plum scale (match pills, your-skill chips, chart bars, applied filters). Stepped
 
 Below 30 % the pill reads "Low match" and the match box "Low", in the < 45 % tint; the 30 % line is one constant in the code, so it can move.
 
-Peach `#F5C4B3` + coral `#D85A30`: New pill, German required tag, secondary buttons (peach fill, coral outline). Solid coral buttons are not used. Solid plum: primary action (Apply).
+Peach `#F5C4B3` + coral `#D85A30`: New pill, the German-required fact box's edge, secondary buttons (peach fill, coral outline). Solid coral buttons are not used. Solid plum: primary action (Apply).
 
-## 7. Filter defaults from the profile (new; decided in principle, treatment on the colour artboard)
+## 7. The profile sets the filters (decided 6 Dec; board "Profile sets the filters" on the wireframe canvas)
 
-When a profile exists, the filter bar opens with the profile's own level, language and degree already applied and says so: *From your profile:* `Mid · Senior ✕` `No German ✕` `Bachelor's or none ✕`, divider, then the other filters, then "98 of 163 · show all". Each applied chip is plum-filled and removable with its ✕; *show all* clears the three at once. Without a profile the bar carries the one-line nudge "Add your profile and we'll filter by your level and language". This is the visible answer to LinkedIn's weakness on seniority and language; it needs no user action to show.
+Everything the city page filters by comes from the profile. The city page shows those choices and lets you loosen them for one visit; it never edits the profile.
+
+**The query row.** "Compare with…" is removed from the query row; picking the cities to compare moves inside the Compare cities tab. Its place holds the filters, so the row reads as one sentence: `AI Engineer ▾ in Berlin ▾ · Junior + Mid ▾ · English, German ▾ · More ▾`, then on the right "98 of 143 jobs · show all" and the "updated" time. The role defaults to the profile's role. The same row, same values, on Jobs, Skill demand and Compare; the old filter pills on Skill demand and Compare go. The tabs row loses "Advanced filters" (its posting-text search moves into More); it keeps search and Saved.
+
+**Chips.**
+- *Seniority* (multi-select: Junior, Mid, Senior, and "Not stated"): defaults to the profile's levels. Label shows the value ("Junior + Mid"), never just "Seniority".
+- *Language*: defaults to the profile's languages ("English, German"). The rule: **if German is on the profile, jobs that require German are shown; if not, they are hidden.** No levels anywhere. The reader only recognises German as a required language today; other listed languages are kept and shown but hide nothing until the reader learns them.
+- *More*: degree, production experience, time window, words in the posting. **Degree and production experience never hide jobs by default**, whatever the profile says; they are there for anyone who wants to narrow a visit.
+- Filled plum = set from the profile. Each menu shows how many jobs each option keeps, applies at once (no Apply button), and has "This visit only" and "Reset to my profile".
+
+**How long a change lasts.** Changes on the city page last for the visit: they follow you to another city or tab, and are gone the next time the site is opened (back to the profile). Changing a filter never writes to the profile.
+
+**Links.** A page address carries city, role and tab only, never filters or profile. Someone opening a shared link sees it filtered by their own profile (or unfiltered without one).
+
+**No profile.** Chips read "Any level", "Any language", "More", and the right side says "143 jobs · Add your profile to see only jobs that fit".
+
+**Count.** The count row under the tabs says "98 jobs" when filtered (the "of 143" sits in the query row); a plain "143 open jobs" next to a filtered list is not allowed.
+
+**In the job.** Education box: the job's ask, then a line "You: Bachelor's, Journalism" in plum when the profile has a degree and the job names one (no colour for a mismatch: we can't judge fields). Language box unchanged.
+
+## 7a. Profile drawer (decided 6 Dec)
+
+One fixed width (440 px desktop; full screen on a phone) in every state; long content wraps and the drawer scrolls, it never widens.
+
+**Order, top to bottom.**
+1. Header "Your profile", line: "Saved in this browser. Sign in to keep it on every device." (until accounts are switched on: "Saved in this browser.")
+2. **Upload your CV**: the one primary action, a pale-plum dashed box with a solid plum button on top and under it, in ink, "Automatically add your skills, languages, degree and experience. Saved in this browser only." The CV is read in the browser with plain matching: not uploaded, not sent to a model, not kept. After a CV is read, the box becomes one line: "CV read · 14 skills, 3 languages, a Bachelor's. Check them below. · Replace CV".
+3. Divider "or add manually".
+4. **1 · Role you're looking for** (dropdown). Never guessed from the CV.
+5. **2 · Seniority**: Junior / Mid / Senior, pick all that fit. Never guessed from the CV. After a CV is read, these two are the only prompts in colour ("Your CV can't tell us this. Pick one.").
+6. **3 · Skills**: one box. Your skills as filled plum chips with ✓ (every one shown, never "and N more"), then 4–6 suggested skills as outlined chips with +, then a dashed "+ Choose more" chip that opens search. A help line: "Filled: in your profile. Outlined: often asked in your role; tap to add." Skills from the CV carry a small mark until touched.
+   - Suggestions: the most-asked skills for the role that the profile lacks, ranked by how often they appear in jobs alongside the skills already in the profile. On add, the skill joins your chips at the end with a brief highlight, and the suggestions refill (skills often asked together with the one just added come in, briefly with a dashed outline).
+7. **4 · Languages**: a plain list of names, as on a CV (English, German, Spanish), each removable, "+ Add a language". No levels. From the CV: language names only; any level written next to them is ignored. "Professional German yes/no" is gone.
+8. **5 · Degree**: level (None / bootcamp, Bachelor's, Master's, PhD) and field (free text, e.g. Journalism). From the CV when found.
+9. **6 · Shipped to production?** Yes / No.
+10. Footer: **Show my jobs** (solid plum; pale and inactive until role and seniority are set). Saves, closes, and lands on the city page you were on, sorted by Best match.
+
+The profile button is removed from the home page header; the profile is opened from a city page.
+
+**Old profiles.** A saved profile from before this change is converted once: single seniority becomes a one-item list; "professional German: yes" becomes languages [English, German], "no" becomes [English]; degree keeps its level with an empty field; production keeps yes/no.
 
 ## 8. States
 
@@ -121,7 +161,7 @@ When a profile exists, the filter bar opens with the profile's own level, langua
 
 ## 8a. Sort
 
-- **Best match** (default with a profile): match % descending; ties broken by newest first. No exceptions for flagged rows (German required, production experience, seniority mismatch): a flagged 93 % sits above an unflagged 73 %; the tag does the marking. Jobs with no match pill (no overlap, or unreadable) go last, newest first.
+- **Best match** (default with a profile): match % descending; ties broken by newest first. No exceptions for flagged rows (German required, production experience, seniority mismatch): a flagged 93 % sits above an unflagged 73 %; the opened job's fact boxes do the marking. Jobs with no match pill (no overlap, or unreadable) go last, newest first.
 - **Newest** (default without a profile): posted date descending.
 - Sort label is the plain name, "Best match" or "Newest". No window in the label ("last 30 days" is dropped: with a daily poll the feed is the window, and "updated 5 h ago" in the header already says how fresh it is).
 
@@ -141,6 +181,8 @@ Full-width explorer, on its own tab.
 - The rest of the filter bar (work mode, salary, education, production experience as dropdowns with counts). Shown on the artboards as a sketch only.
 - A "Have all required" filter. Sketched, then parked.
 - Event instrumentation (bar click, outbound click, profile add, job viewed). Wanted before launch; not specified here.
+- How production experience is shown inside a job. Not designed yet.
+- An opt-in "Read my CV with AI". After launch; needs a privacy notice.
 
 ## Changelog
 
@@ -153,3 +195,7 @@ Full-width explorer, on its own tab.
 - 2026-12-04: no "?%" in the match box: no required skills → "Low"; not read yet → "…"; no profile → "Your match" (Chandler).
 - 2026-12-04: §4 — the work-mode fact box is labelled "On-site · Hybrid · Remote" instead of "Work mode"; the value under it is unchanged (HIR-631, Chandler).
 - 2026-12-04: §0, §1 — the block above the job list is two rows (tabs + search + Saved; count + sort + skills line); the strip, the count row and the Connect banner are gone; the Market tab is renamed Skill demand (HIR-627).
+- 2026-12-07: §2 rewritten — a row is title, company · age (match pill at its end), one line of summary; no tags, no row salary, no "Not specified" in the list; no profile gets one CV card at the top instead of a pill per row. Replaces the four fixed slots with a missing value named. §0, §4, §6, §8a follow (HIR-694, Chandler).
+- 2026-12-07: §2 — US rows show the posting's stated salary again, between company and age ("OpenAI · $180k–220k · 2 days ago"); nothing when none is stated; EU rows unchanged; on a narrow line only the company name shortens. §0 follows (HIR-695, Chandler).
+- 2026-12-07: §2, §3 — no card above the job list, with or without a profile; without one, the opened job's match box is the one CV invitation: "YOUR MATCH" over a plum "Upload your CV" button that opens the drawer at the CV upload, in the site font. §4 as written: a German-required job's Language box reads "German required" (HIR-698, Chandler).
+- 2026-12-06: §7 rewritten (the profile sets the filters; query row carries Seniority, Language, More; "Compare with…" removed; visit-only changes; German rule; degree and production never filter by default; links carry no filters). New §7a profile drawer (CV first, order, one skills box with suggestions, languages by name, degree with field, production Yes/No, fixed width). Profile button off the home page.

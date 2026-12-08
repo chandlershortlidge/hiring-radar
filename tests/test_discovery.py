@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app import discovery, mcp_server
+from app import accounts, discovery, mcp_server
 from app.api import create_app
 from tests.test_admin import asks_for_password
 from tests.test_api import TAX
@@ -132,11 +132,16 @@ def test_anyone_can_read_the_site_without_the_password(path, method):
 
 
 def _writes(tmp_path) -> list[tuple[str, str]]:
-    """Every route of the app that changes something, as (method, an example path)."""
+    """Every route of the app that changes something, as (method, an example path), with
+    accounts switched on. Sign-in is left out: it is open on purpose and checks requests
+    itself (HIR-561, tests/test_accounts.py)."""
     out = []
-    for route in create_app(tmp_path / "t.db", TAX).routes:
+    on = accounts.Settings(enabled=True)
+    for route in create_app(tmp_path / "t.db", TAX, account_settings=on).routes:
+        if route.path.startswith(("/mcp", "/api/auth/")):
+            continue
         for method in sorted(getattr(route, "methods", None) or ()):
-            if method not in ("GET", "HEAD") and not route.path.startswith("/mcp"):
+            if method not in ("GET", "HEAD"):
                 out.append((method, re.sub(r"\{[^}]+\}", "1", route.path)))
     return out
 

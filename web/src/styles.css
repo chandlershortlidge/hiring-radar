@@ -112,6 +112,7 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--butt
 .market-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .market-head .chart-h { padding-top: 8px; }
 .market-filters { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.market-filters > .fpill { align-self: flex-start; }
 .sel-band { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 16px; background: var(--cp-plum); border-radius: 8px; color: #fff; }
 .sel-band .chip-filter { background: var(--cp-plum-pale); color: var(--cp-ink); }
 .sel-band .chip-filter button { color: var(--cp-ink); }
@@ -167,20 +168,14 @@ select.sel, input.inp { height: 44px; padding: 0 12px; border: 1px solid var(--l
 select.sel { padding-right: 28px; }
 
 /* filter pills: the row above the chart. Off is white with a warm-grey outline, on is plum. */
-.fpills { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fpill { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px; border: 1px solid var(--warm-grey); border-radius: 22px; background: var(--paper); color: var(--ink); font-size: 13px; white-space: nowrap; }
 .fpill[aria-pressed="true"], .fpill.on { border-color: var(--plum); background: var(--plum); color: #fff; }
-.fpill.more { border-style: dashed; color: var(--ink-2); }
-.fpill.more.on { border-style: solid; color: #fff; }
 .fpill .caret { font-size: 11px; }
 /* a pill that is a dropdown: the browser's own select, drawn as the pill's whole face */
 .fpill.pick { padding: 0; }
 .fpill.pick select { height: 100%; padding: 0 30px 0 14px; border: 0; border-radius: 22px; background: transparent; color: inherit; font: inherit; appearance: none; cursor: pointer; }
 .fpill.pick select option { background: var(--paper); color: var(--ink); }
 .fpill.pick .caret { position: absolute; right: 14px; pointer-events: none; }
-.fmenu { position: relative; display: inline-flex; }
-.fmenu-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; display: flex; gap: 6px; padding: 8px; background: var(--paper); border: 1px solid var(--warm-grey); border-radius: 8px; box-shadow: 0 8px 24px rgba(31, 26, 28, .12); }
-.fmenu-pop .fpill { height: 36px; border-radius: 18px; }
 
 /* bars */
 .bars { display: flex; flex-direction: column; gap: 2px; }
@@ -332,13 +327,6 @@ select.sel { padding-right: 28px; }
 /* "Advanced filters" beside the job list's search box and its panel (HIR-189). The button is
    the Saved toggle's size so the tools row keeps one height; it turns plum while a filter in
    the panel is set. The panel opens under it, right-aligned, since the row ends at the right. */
-.adv { position: relative; display: inline-flex; }
-.adv-toggle { height: 32px; padding: 0 12px; cursor: pointer; }
-.adv-toggle.on { border-color: var(--plum); background: var(--plum); color: #fff; }
-.adv-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; width: min(320px, calc(100vw - 32px)); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; background: var(--paper); border: 1px solid var(--warm-grey); border-radius: 8px; box-shadow: 0 8px 24px rgba(31, 26, 28, .12); }
-.adv-pop label { font-size: 13px; font-weight: 600; }
-.adv-pop .search, .adv-pop .search input { width: 100%; }
-.adv-note { margin: 0; font-size: 12.5px; color: var(--ink-2); }
 .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
 .status i { width: 8px; height: 8px; border-radius: 50%; background: var(--plum); }
 .status.closed { color: var(--ink-3); } .status.closed i { background: transparent; border: 1.5px solid var(--ink-3); }
@@ -353,35 +341,30 @@ select.sel { padding-right: 28px; }
 .pane { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; min-width: 0; padding: 20px 24px; display: flex; flex-direction: column; background: var(--cp-surface); border-radius: 0 0 8px 0; }
 /* the way back to the list is only for a phone, where the pane replaces the list */
 .pane-back { display: none; align-self: flex-start; margin-bottom: 8px; padding: 0; }
-/* A row is four fixed slots (spec §2), the same height on every row: the title and the
-   company stay on one line each, a missing value is named, and the city is not shown. */
-.row { display: grid; grid-template-rows: auto auto auto auto; row-gap: 5px; padding: 12px 16px; border-bottom: 1px solid var(--cp-line); cursor: pointer; }
+/* A row (spec §2, HIR-694): the title, at most two lines; company · age (a US job's
+   stated pay between them, HIR-695) with the match pill at the end of that line; one
+   line of the job's summary. No tags. */
+.row { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-bottom: 1px solid var(--cp-line); cursor: pointer; }
 .row:hover { background: var(--ground); }
 .row.open { background: var(--cp-plum-pale); box-shadow: inset 3px 0 0 var(--cp-plum); }
 .row.cursor { outline: 2px solid var(--cp-plum); outline-offset: -2px; }
 .row > span { min-width: 0; }
-.row .ti, .row .by { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .ti { font-size: 14px; font-weight: 600; color: var(--cp-ink); }
-.row .by { font-size: 13px; color: var(--cp-ink); }
+.row .ti { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--cp-ink); overflow-wrap: anywhere; }
+.row .by { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--cp-muted); }
+/* Only the company name shortens on a narrow line; " · pay · age" stays whole (HIR-695).
+   `pre` keeps the leading space a flex item would otherwise drop. */
+.row .by-text { display: flex; min-width: 0; white-space: nowrap; overflow: hidden; }
+.row .by-co { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.row .by-rest { flex-shrink: 0; white-space: pre; }
+.row .by .fit { margin-left: auto; flex-shrink: 0; }
+.row .sum { font-size: 13px; color: var(--cp-ink); opacity: .82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .new-tag { display: inline-flex; align-items: center; height: 18px; margin-right: 6px; padding: 0 8px; border-radius: 9px; background: var(--cp-peach); color: var(--cp-ink); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; vertical-align: 2px; }
-.row .tags { display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
-.tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid var(--cp-line); border-radius: 4px; background: var(--paper); font-size: 12px; color: var(--cp-ink); }
-/* German required: the one warm element on an EU row, so the eye finds it */
-.tag.german { background: var(--cp-peach); border-color: var(--cp-coral); }
-.row .age { margin-left: 2px; font-size: 12px; color: var(--cp-muted); overflow: hidden; text-overflow: ellipsis; }
-.row .rowmatch { display: flex; align-items: center; gap: 10px; min-height: 20px; }
 /* The match pill: four plum bands, one tint each (spec §6). Never a 0% pill. */
 .fit { display: inline-flex; align-items: center; height: 20px; padding: 0 10px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .fit.m80 { background: var(--cp-plum); color: #fff; }
 .fit.m60 { background: var(--cp-plum-60); color: #fff; }
 .fit.m45 { background: var(--cp-plum-45); color: var(--cp-ink); }
 .fit.m0 { background: var(--cp-plum-pale); color: var(--cp-ink); }
-/* no profile: the pale pill is a button that opens the profile drawer */
-.fit.add { border: 0; cursor: pointer; }
-/* the opened row is the pill's own pale plum, so there it gets the next plum's line */
-.row.open .fit.add { box-shadow: inset 0 0 0 1px var(--cp-plum-45); }
-.row .sal { font-size: 12.5px; color: var(--cp-ink); white-space: nowrap; }
-.row .sal.none { color: var(--cp-muted); }
 
 /* The opened job (spec §3–5): match box · title · actions, then the four fact boxes, the
    summary, what you'll do, the skills box and the posting. */
@@ -391,20 +374,20 @@ select.sel { padding-right: 28px; }
 .match-box { flex: 0 0 150px; width: 150px; display: flex; flex-direction: column; align-items: center; padding: 14px 10px 12px; border-radius: 8px; background: var(--cp-plum); color: #fff; text-align: center; }
 .match-box.none { background: var(--cp-plum-pale); color: var(--cp-muted); }
 .match-box .n { font-size: 40px; font-weight: 600; line-height: 1; letter-spacing: -0.02em; }
-.match-box .n.sm { font-size: 20px; line-height: 1.15; letter-spacing: 0; padding: 8px 0 2px; }
 .match-box .l { margin-top: 6px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
 .match-box .b { width: 100%; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .4); font-size: 12px; line-height: 1.3; }
 .match-box.none .b { border-top-color: rgba(44, 44, 42, .2); }
-/* no profile: a button the size of the scored box; 11px keeps its words on one line */
-.match-box.add { line-height: 1.4; padding-left: 4px; padding-right: 4px; border: 0; cursor: pointer; }
-.match-box.add .b { color: var(--cp-plum); font-size: 11px; line-height: 15.6px; white-space: nowrap; text-decoration: underline; }
+/* no profile (HIR-698): "Your match" in the scored box's caps over the plum "Upload your CV" button */
+.match-box.add { justify-content: center; }
+.match-box.add .l { margin-top: 0; color: var(--cp-plum); }
+.btn.match-cv { width: 100%; margin-top: 10px; padding: 0 8px; justify-content: center; white-space: nowrap; }
 .pane-title { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .pane-lede { font-size: 13px; color: var(--cp-muted); }
 .pane-title h2 { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; color: var(--cp-ink); overflow-wrap: anywhere; }
 .pane-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 /* Apply is the primary action, solid plum; Save is secondary, peach with a coral line */
-.btn.apply { height: 40px; border-color: var(--cp-plum); background: var(--cp-plum); color: #fff; font-weight: 600; text-decoration: none; }
-.btn.apply:hover:not(:disabled) { background: var(--cp-ink); border-color: var(--cp-ink); }
+.btn.apply, .btn.match-cv { height: 40px; border-color: var(--cp-plum); background: var(--cp-plum); color: #fff; font-weight: 600; text-decoration: none; }
+.btn.apply:hover:not(:disabled), .btn.match-cv:hover:not(:disabled) { background: var(--cp-ink); border-color: var(--cp-ink); }
 .btn.save, .btn.add-profile { height: 40px; border-color: var(--cp-coral); background: var(--cp-peach); color: var(--cp-ink); font-weight: 600; }
 .btn.save:hover:not(:disabled), .btn.add-profile:hover:not(:disabled) { background: var(--cp-peach); }
 .btn.save.on svg { fill: currentColor; }
@@ -419,6 +402,8 @@ select.sel { padding-right: 28px; }
 .detail .fact .v { font-size: 14px; font-weight: 600; color: var(--cp-ink); }
 .detail .fact .v.none { font-weight: 500; color: var(--cp-muted); }
 .detail .fact .s { font-size: 12px; color: var(--cp-muted); overflow-wrap: anywhere; }
+/* The visitor's own degree under the Education ask (HIR-673): a thin divider, then plum. */
+.detail .fact .you { margin-top: 4px; padding-top: 5px; border-top: 1px solid var(--cp-line); font-size: 12px; color: var(--cp-plum); overflow-wrap: anywhere; }
 .detail .sec { display: flex; flex-direction: column; gap: 8px; }
 .detail .duties { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.55; display: flex; flex-direction: column; gap: 4px; }
 /* The skills box: pale plum, Required then Nice to have, no counts and no percentages */
@@ -471,7 +456,9 @@ select.sel { padding-right: 28px; }
 .drawer-body { padding: 20px 24px; display: flex; flex-direction: column; gap: 20px; overflow-y: auto; }
 .drawer-foot { padding: 12px 24px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-2); }
 .field { display: flex; flex-direction: column; gap: 6px; }
-.field label { font-size: 13px; font-weight: 500; }
+.field label, .field .label { font-size: 13px; font-weight: 500; }
+/* "from CV" next to a field the CV filled, until the visitor changes it (HIR-670). */
+.cvmark { font: 10.5px var(--mono); color: var(--plum); margin-left: 6px; }
 .field .help { font-size: 12.5px; color: var(--ink-2); line-height: 1.45; }
 .field input, .field select, .field textarea { height: 40px; padding: 0 12px; border: 1px solid var(--line-3); border-radius: 6px; background: var(--paper); }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
@@ -479,10 +466,57 @@ select.sel { padding-right: 28px; }
 .note { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--plum); border-radius: 6px; font-size: 13.5px; line-height: 1.45; }
 .note.warn { border-style: dashed; border-color: var(--coral); }
 .note svg { flex: none; margin-top: 2px; }
-.pchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pchips, .levels { display: flex; flex-wrap: wrap; gap: 6px; }
 .pchip { height: 28px; padding: 0 11px; border: 1px solid var(--line-3); border-radius: 14px; background: var(--paper); font-size: 12.5px; color: var(--ink); }
 .pchip[aria-pressed="true"] { background: var(--plum); border-color: var(--plum); color: #fff; }
 .pchip small { font: 10.5px var(--mono); opacity: .7; margin-left: 4px; }
+
+/* The profile drawer (HIR-669, spec §7a). One fixed width in every state (`.drawer` above:
+   460px, the full screen on a phone): nothing inside may push it wider, so long words wrap
+   and chips grow taller instead of wider; the body scrolls. */
+.drawer-body { overflow-x: hidden; overflow-wrap: anywhere; }
+.drawer-body > * { min-width: 0; }
+.drawer .chip { height: auto; min-height: 30px; max-width: 100%; padding: 4px 12px; text-align: left; line-height: 1.3; }
+.drawer .chip small { font: 10.5px var(--mono); opacity: .75; }
+.drawer .chip.have small { color: #fff; }
+.drawer .chip .cv-mark { font: 11px var(--sans); }
+/* Upload your CV: the one primary action. Pale plum, dashed, a solid plum button on top. */
+.cv-box { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 22px 18px; border: 1.5px dashed var(--cp-plum-45); border-radius: 10px; background: var(--cp-plum-pale); text-align: center; }
+.cv-box p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--cp-ink); }
+.btn.cv-up { min-height: 44px; padding: 0 22px; border-color: var(--cp-plum); background: var(--cp-plum); color: #fff; font-size: 14px; font-weight: 600; }
+.btn.cv-up:hover:not(:disabled) { background: var(--cp-ink); border-color: var(--cp-ink); }
+/* After a CV is read the box is one line. */
+.cv-box.done { align-items: stretch; padding: 10px 14px; text-align: left; }
+.cv-box.done .cv-line { font-size: 13px; }
+.cv-box .cv-err { color: var(--cp-ink); font-weight: 500; }
+.or-line { display: flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--cp-muted); }
+.or-line::before, .or-line::after { content: ""; flex: 1; border-top: 1px solid var(--cp-line); }
+/* Role and seniority after a CV is read, while still unanswered: the only fields in colour. */
+.field.ask { margin: -8px -10px; padding: 8px 10px; border-left: 3px solid var(--cp-plum); border-radius: 6px; background: var(--cp-plum-pale); }
+.field.ask .help { color: var(--cp-plum); font-weight: 500; }
+.opt { min-height: 36px; padding: 0 16px; border: 1px solid var(--cp-line); border-radius: 18px; background: var(--paper); color: var(--cp-ink); font-size: 13px; }
+.opt[aria-pressed="true"] { background: var(--cp-plum); border-color: var(--cp-plum); color: #fff; }
+.skillbox { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line-3); border-radius: 8px; }
+.skillbox .placeholder { font-size: 13px; }
+.skillbox .chip-add { height: auto; min-height: 30px; font-size: 13px; }
+/* Suggested skills (HIR-672): outlined plum with a "+", between yours and "+ Choose more".
+   A skill just added glows for a moment at the end of yours; one that came in after it
+   shows a dashed outline for the same moment (FLASH_MS in ProfileDrawer.jsx). */
+.skillbox .chip.suggest { border-color: var(--cp-plum-45); color: var(--cp-ink); }
+.skillbox .chip.suggest:hover { border-color: var(--cp-plum); background: var(--cp-plum-pale); }
+.skillbox .chip.suggest.fresh { border-style: dashed; border-color: var(--cp-plum); }
+.skillbox .chip.have.added { animation: chip-added 1.6s ease-out; }
+@keyframes chip-added { 0% { box-shadow: 0 0 0 0 var(--cp-plum-45); } 25% { box-shadow: 0 0 0 4px var(--cp-plum-45); } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .skillbox .chip.have.added { animation: none; box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--cp-plum-45); } }
+.skill-search { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--cp-line); }
+.skill-search input { width: 100%; }
+.chip.lang { cursor: default; padding-right: 4px; }
+.x-chip { width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; color: var(--cp-muted); font-size: 11px; }
+.lang-add { display: flex; flex-direction: column; gap: 8px; }
+.profile-foot { flex-wrap: wrap; }
+.btn.show-jobs { border-color: var(--cp-plum); background: var(--cp-plum); color: #fff; font-weight: 600; }
+.btn.show-jobs:disabled { border-color: var(--cp-plum-45); background: var(--cp-plum-pale); color: var(--cp-muted); cursor: not-allowed; }
+.profile-foot .clear { margin-left: auto; }
 
 /* home (Chandler, 1 Dec): the headline and the search box, centred on a photo of a
    developer's desk (public/hero.webp, Mikhail Fesenko on Unsplash, free licence). A radial
@@ -519,8 +553,39 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
 .qb-add { height: 44px; padding: 0 14px; border: 2px dashed var(--warm-grey); border-radius: 8px; background: transparent; color: var(--ink-2); font-size: 13px; }
 .qb-add:hover:not(:disabled) { border-color: var(--ink-2); color: var(--ink); }
 .qb-add:disabled { opacity: .5; cursor: default; }
-.qb-exit { height: 44px; text-decoration: underline; }
 .qb-right { font-size: 12.5px; }
+/* the query row's filters (HIR-671, spec §7): "· Junior + Mid ▾ · English ▾ · More ▾" after
+   the city. Filled plum: the profile's own value. Outlined plum: changed this visit. */
+.qfilters { display: flex; align-items: center; gap: 8px; }
+.qsep { color: var(--ink-2); }
+.qmenu { position: relative; display: inline-flex; }
+.qchip { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px; border: 1px solid var(--warm-grey); border-radius: 22px; background: var(--paper); color: var(--ink); font-size: 14px; white-space: nowrap; cursor: pointer; }
+.qchip .caret { font-size: 11px; }
+.qchip.mine { border-color: var(--plum); background: var(--plum); color: #fff; }
+.qchip.on { border: 2px solid var(--plum); color: var(--plum); font-weight: 600; }
+.qmenu-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: 300px; display: flex; flex-direction: column; gap: 4px; padding: 10px; background: var(--paper); border: 1px solid var(--warm-grey); border-radius: 8px; box-shadow: 0 8px 24px rgba(31, 26, 28, .12); }
+.qopt { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font-size: 14px; text-align: left; cursor: pointer; }
+.qopt:hover { background: var(--ground); }
+.qopt .box { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border: 1px solid var(--warm-grey); border-radius: 4px; font-size: 12px; }
+.qopt[aria-pressed="true"] .box { border-color: var(--plum); background: var(--plum); color: #fff; }
+.qopt .t { flex: 1; }
+.qopt .n { color: var(--ink-2); font-size: 12.5px; }
+.qnote { margin: 4px 8px 0; font-size: 12.5px; color: var(--ink-2); }
+.qmore { display: flex; flex-direction: column; gap: 10px; max-height: min(60vh, 520px); overflow-y: auto; }
+.qmore fieldset { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 2px; }
+.qmore legend { padding: 0 8px 4px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.qmore-text { display: flex; flex-direction: column; gap: 6px; padding: 0 8px; }
+.qmore-text label { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.qmore-text .search, .qmore-text .search input { width: 100%; }
+.qmore-text .qnote { margin: 0; }
+.qmenu-foot { display: flex; align-items: center; gap: 4px; margin-top: 6px; padding: 8px 8px 0; border-top: 1px solid var(--line); font-size: 12.5px; }
+.qmenu-foot .link, .qcount .link { border: 0; background: none; padding: 0; color: var(--cp-plum); text-decoration: underline; font: inherit; cursor: pointer; }
+.qmenu-foot .link:disabled { color: var(--ink-2); text-decoration: none; cursor: default; }
+.qb-right { display: flex; align-items: center; gap: 12px; }
+.qcount { font-size: 13px; color: var(--ink); }
+.qb-cities { font-size: 15px; font-weight: 600; }
+/* the Compare cities tab's own top row: the compared cities, and "+ add a city" */
+.cmp-cities { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
 /* compare's cities, in their series colours: plum, peach, and warm grey for a third */
 .token { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 10px 0 14px; border-radius: 8px; background: var(--plum); color: #fff; font-size: 15px; font-weight: 600; }
 .token button { display: inline-flex; align-items: center; padding: 4px; border: 0; border-radius: 4px; background: transparent; color: inherit; opacity: .75; }
@@ -552,7 +617,9 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
 
 /* city picker */
 .picker { position: relative; }
-.pop { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; width: 560px; max-width: calc(100vw - 32px); background: var(--paper); border: 1px solid var(--line-3); border-radius: 10px; box-shadow: 0 12px 32px rgba(31,26,28,.14); display: flex; flex-direction: column; }
+/* HIR-659: the list sets its own text colour. On the home page it sits on the photo, whose
+   text is white, and inherited that: every city name was white on white, only the counts showed. */
+.pop { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; width: 560px; max-width: calc(100vw - 32px); background: var(--paper); color: var(--ink); text-align: left; border: 1px solid var(--line-3); border-radius: 10px; box-shadow: 0 12px 32px rgba(31,26,28,.14); display: flex; flex-direction: column; }
 .pop-search { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line-2); color: var(--ink-3); }
 .pop-search input { flex: 1; height: 32px; border: 0; padding: 0; font-size: 15px; background: transparent; }
 .pop-search input:focus-visible { outline: 0; }
@@ -567,6 +634,12 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
 .pop-list .empty { margin: 0; padding: 16px; color: var(--ink-2); font-size: 13px; }
 .pop-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line-2); font-size: 12px; }
 .pop-foot .btn { text-decoration: underline; }
+/* HIR-659: a touch screen has no keyboard, so the keyboard hints go; the esc key reads Close */
+.pop .touch-only { display: none; }
+@media (hover: none) {
+  .pop .kbd-only { display: none; }
+  .pop .touch-only { display: inline; }
+}
 
 /* home: recent chips and every market as one ranked table */
 .markets { display: flex; flex-direction: column; gap: 14px; }
@@ -638,6 +711,16 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .qb { width: 100%; gap: 8px; }
   .qb-in { display: none; }
   .qb > .picker, .qb .qb-btn, .qb .qb-add, .qb .token { width: 100%; }
+  /* HIR-671: the filters are one line that scrolls sideways; a menu opens as a sheet pinned
+     to the top of the screen, so the scrolling line cannot cut it off and the keyboard the
+     posting-text box opens does not cover it */
+  .qfilters { width: 100%; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+  .qfilters > .qsep:first-child { display: none; }
+  .qmenu { flex: none; }
+  .qmenu-pop { position: fixed; top: 0; left: 0; right: 0; width: auto; max-height: 85vh; overflow-y: auto; border-radius: 0 0 12px 12px; }
+  .qmore { max-height: none; overflow-y: visible; }
+  .qb-right { width: 100%; flex-wrap: wrap; gap: 4px 12px; }
+  .cmp-cities > .picker, .cmp-cities .qb-btn { width: 100%; }
   .qb-sel, .qb .picker .qb-btn { width: 100%; justify-content: space-between; }
   /* HIR-478: the box fills the phone's width, so no picker's width depends on the choice */
   .qbar.landing { align-self: stretch; } .qbar.landing .qbar-in { align-items: stretch; }
@@ -651,10 +734,6 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .mk-city { grid-column: 1 / 3; } .mk-open { grid-column: 3; justify-self: end; }
   .market-row .none { grid-column: 1 / 4; } .mk-go { display: none; }
   .pop { width: calc(100vw - 32px); }
-  /* the extra filters scroll sideways rather than stacking into a tall wall of controls;
-     the pills above them wrap, because a pill's menu would be cut off in a scrolling row */
-  .chart .controls { flex-wrap: nowrap; overflow-x: auto; gap: 12px; padding-bottom: 4px; }
-  .chart .controls > .ctl { flex: none; }
   /* the list and the pane are two screens: the pane replaces the list while a job is open */
   .jobs-body { grid-template-columns: minmax(0, 1fr); }
   .jobs-body .list { border-right: 0; }
