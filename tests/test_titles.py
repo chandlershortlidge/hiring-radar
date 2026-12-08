@@ -253,6 +253,46 @@ def test_hir_702_shapes_are_removed(raw, company, clean):
     assert clean_title(raw, company=company) == clean
 
 
+# HIR-702 follow-up: the five wrong lines in the stored-title repair dry run of 2026-12-08.
+@pytest.mark.parametrize(
+    "raw, company, clean",
+    [
+        # a subtitle after the gender marker is the role's own, not the board's category list
+        (
+            "Senior) Consultant; w/m/d; ML Engineering & MLOps",
+            None,
+            "(Senior) Consultant (w/m/d) - ML Engineering & MLOps",
+        ),  # 138
+        # a ";" for "(" in the middle of the title, closed by a ")" later on
+        (
+            "AI Application Engineer – AI Products; LLM & RAG); m/f/d",
+            None,
+            "AI Application Engineer – AI Products (LLM & RAG) (m/f/d)",
+        ),  # 291
+        (
+            "AI Application Engineer – AI Products; LLM & RAG); m/f/d",
+            "Acme GmbH",
+            "AI Application Engineer – AI Products (LLM & RAG) (m/f/d)",
+        ),  # 327
+        # a level in front lost its ")": close it there, not at the end of the title
+        (
+            "(Senior/Junior AI Inference Reliability Engineer, Compute Infra",
+            None,
+            "(Senior/Junior) AI Inference Reliability Engineer, Compute Infra",
+        ),  # 669
+        # "Est." before the salary, and the employer glued on in front of it
+        (
+            "Senior/Lead Machine Learning Engineer Flohealth Est. £125,000 - £188,000 London"
+            " Engineering Machine Learning London a day ago",
+            "Flo Health",
+            "Senior/Lead Machine Learning Engineer",
+        ),  # 2737
+    ],
+)
+def test_hir_702_repair_dry_run_lines_are_right(raw, company, clean):
+    assert clean_title(raw, company=company) == clean
+
+
 @pytest.mark.parametrize(
     "title, company",
     [
