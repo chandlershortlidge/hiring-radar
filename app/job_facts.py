@@ -39,7 +39,7 @@ from dataclasses import dataclass, field
 from app.extract import DEFAULT_MODEL, _norm, extraction_input, make_client
 from app.ingest import now_iso
 from app.pay_text import read_pay
-from app.queries import MIN_TEXT_CHARS, open_clause
+from app.queries import MIN_TEXT_CHARS, open_clause, public_clause
 from app.reread_cost import Tokens, price_eur
 
 # The cap on the model's answer. At 1024, 822 of 857 queued jobs (mostly longer, German
@@ -214,8 +214,9 @@ def _int(value) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def parse_facts(data: dict, text: str) -> Facts:
-    """Validate one answer against the posting it came from; drop anything unsupported."""
+def parse_facts(data: dict, text: str, places=None) -> Facts:
+    """Validate one answer against the posting it came from; drop anything unsupported.
+    `places` are the job's places, for the rule-based pay reader (app/pay_text.py)."""
     summary = _short(data.get("summary"), SUMMARY_MAX)
     duties = tuple(
         d
@@ -258,7 +259,7 @@ def parse_facts(data: dict, text: str) -> Facts:
         or (smin is not None and not 0 < smin <= smax)
     ):
         smin = smax = cur = period = ssig = None
-    if smax is None and (pay := read_pay(text)) is not None:
+    if smax is None and (pay := read_pay(text, places)) is not None:
         # The model left pay empty, or gave one this check dropped (a period it did not
         # name, HIR-689): the rule-based reader fills it when the posting's money says one
         # thing, quoted from the posting like every other fact.
@@ -289,7 +290,7 @@ def parse_facts(data: dict, text: str) -> Facts:
     )
 
 
-def facts_from_message(response, text: str) -> Facts:
+def facts_from_message(response, text: str, places=None) -> Facts:
     if getattr(response, "stop_reason", None) in ("max_tokens", "refusal"):
         raise FactsError(f"call did not complete: stop_reason={response.stop_reason!r}")
     blocks = [
@@ -299,7 +300,7 @@ def facts_from_message(response, text: str) -> Facts:
     ]
     if len(blocks) != 1:
         raise FactsError(f"expected one {TOOL['name']} call, got {len(blocks)}")
-    facts = parse_facts(dict(blocks[0].input), text)
+    facts = parse_facts(dict(blocks[0].input), text, places)
     if not facts.summary and not facts.duties:
         raise FactsError("answer carried no summary and no duties")
     usage = getattr(response, "usage", None)
@@ -400,25 +401,33 @@ class SalaryFill:
         how = "new salary-only row" if self.new_row else "salary added to its reading"
         return (
             f"{self.job_id} · {lo}{self.max:,} {self.currency} a {self.period}"
-            f' · "{self.quote[:120]}" ({how})'
+            f' · "{self.quote}" ({how})'
         )
 
 
 def fill_stated_salaries(conn: sqlite3.Connection) -> list[SalaryFill]:
     """Give every stored job with no salary the one its posting states, as the rule-based
-    pay reader reads it (app/pay_text.py). Open and closed jobs alike; retired duplicates
-    are left alone. Writes only the five salary columns of `job_facts`, or, for a job with
+    pay reader reads it (app/pay_text.py). Only jobs the public site serves (open or closed;
+    `queries.public_clause`): a hidden job cannot be checked against its posting through
+    the public tools, so it is left as it is (HIR-689 round 2). Retired duplicates are
+    never public. Writes only the five salary columns of `job_facts`, or, for a job with
     no row, a row holding only those (SALARY_ONLY_VERSION). Never touches a salary that is
     there, any other column, or any other table. Does not commit: the caller decides."""
+    public_rule, public_params = public_clause()
     rows = conn.execute(
-        "SELECT j.id, j.title, j.description_text, f.job_id AS has_row FROM job j"
+        "SELECT j.id, j.title, j.description_text, j.city, f.job_id AS has_row FROM job j"
         " LEFT JOIN job_facts f ON f.job_id = j.id"
-        " WHERE j.duplicate_of IS NULL AND f.salary_max IS NULL"
-        " AND j.description_text IS NOT NULL ORDER BY j.id"
+        f" WHERE {public_rule} AND f.salary_max IS NULL"
+        " AND j.description_text IS NOT NULL ORDER BY j.id",
+        public_params,
     ).fetchall()
     out = []
     for r in rows:
-        pay = read_pay(extraction_input(r["title"], r["description_text"]))
+        places = [
+            p["place"]
+            for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
+        ] or ([r["city"]] if r["city"] else [])
+        pay = read_pay(extraction_input(r["title"], r["description_text"]), places)
         if pay is None:
             continue
         values = (pay.min, pay.max, pay.currency, pay.period, pay.quote)
@@ -565,7 +574,9 @@ def _apply(conn, row, response_or_exc, version, model, report, batch, log):
         return
     try:
         facts = facts_from_message(
-            response_or_exc, extraction_input(row["title"], row["description_text"])
+            response_or_exc,
+            extraction_input(row["title"], row["description_text"]),
+            [row["city"]] if row["city"] else [],
         )
     except FactsError as e:
         report.failed.append((row["id"], str(e)))

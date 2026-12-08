@@ -21,3 +21,11 @@ stored jobs.
 
 Undo: revert the PR; the stored salaries it filled stay until the job is read again, or
 the repair's own undo line (in the script) clears them by job id.
+
+**Round 1 (same day, after the first repair dry run listed wrong rows).** Three more cases
+give nothing: pay that says it includes variable pay, an incentive or is "total
+cash/compensation" (the stored salary is base pay); a pay sentence that names a place
+(city, state, country) none of the job's places is in or contains (a London job is not
+paid "across Switzerland"; a Remote (EU) job fits "In Germany"); and a single figure whose
+range goes on past what could be read ("$193,461.00 to $1…"), which is never stored as
+both ends. The quote is the words the figures were read from.
