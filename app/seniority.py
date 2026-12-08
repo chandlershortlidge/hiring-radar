@@ -11,7 +11,9 @@ Does: `settle(title, level, basis, signal, text)` gives the (level, basis, signa
      Lead, Head → senior; "(Junior)", Junior, Jr., Intern, Internship, Werkstudent, Working
      Student, Graduate, Entry level → junior; a level number after the role ("Engineer 1"
      or "I" → junior, 2–3 or II–III → mid, 4+ or IV+ → senior); "Associate" → junior.
-     An "Associate" is never senior: "Senior Associate" is mid. A title naming two levels
+     An "Associate" is never senior: "Senior Associate" is mid. "Associate Manager" and
+     "Associate Director" are not junior, and "Mid-Market" is a sales segment, not "mid":
+     both leave the reading alone (HIR-643). A title naming two levels
      ("(Mid)-Senior", "Junior/Senior", "all levels") leaves the reading alone. Basis
      "stated", the title's words as the signal.
   2. Otherwise a years range ("2–5 years", "Etwa 2–5 Jahre", "5-7+ years") is read at its
@@ -39,9 +41,14 @@ _JUNIOR = re.compile(
 _SENIOR = re.compile(
     r"\(senior\)|\bsenior\b|\bsr\.?(?=\s|$)|\bstaff\b|\bprincipal\b|\blead\b|\bhead\s+of\b", re.I
 )
-_MID = re.compile(r"\(mid\)|\bmid[\s-]?level\b|\bmedior\b|\bmid\b", re.I)
+# "Mid-Market", "Mid Market", "Mid-Size" are a customer segment, not a level (HIR-643).
+_MID = re.compile(
+    r"\(mid\)|\bmid[\s-]?level\b|\bmedior\b|\bmid\b(?![\s-]+(?:market|size[ds]?|cap)\b)", re.I
+)
 _ALL_LEVELS = re.compile(r"\ball\s+levels\b|\bany\s+level\b", re.I)
-_ASSOCIATE = re.compile(r"\bassociate\b(?!\s+(?:director|principal|partner|vice|vp|head))", re.I)
+_ASSOCIATE = re.compile(
+    r"\bassociate\b(?!\s+(?:director|manager|principal|partner|vice|vp|head))", re.I
+)
 _NUMBER = re.compile(
     r"\b(?:engineer|scientist|developer|researcher|analyst)\s+(iv|v|i{1,3}|[1-9])(?![\w.])", re.I
 )
