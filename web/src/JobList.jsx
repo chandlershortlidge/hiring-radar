@@ -667,16 +667,17 @@ export function MatchBox({ cov, job }) {
   );
 }
 
-// The match box for a visitor with no profile (spec §3, HIR-698): the one invitation to
-// add a CV on the page. The same size and place as the scored box, pale plum, "Your match"
-// in the scored box's "Match" caps, then a solid plum "Upload your CV" button (Chandler's
-// words) that opens the profile drawer at its CV upload. No `.n` here: that class carries
-// the page's number font, which is what made "Your match" look typed.
+// The match box for a visitor with no profile (spec §3, HIR-710): the scored box exactly —
+// solid plum, "Match", the hairline — with a white link, "Create a profile to see your
+// match" (Chandler's words), where the percentage would be. It opens the profile drawer
+// as any other "add your profile" does, at its top: not at the CV upload, no file picker.
+// The line under the hairline is left blank so the box keeps the scored box's height.
 export function NoProfileBox({ onOpenProfile }) {
   return (
-    <div className="match-box none add">
-      <span className="l">Your match</span>
-      <button type="button" className="btn match-cv" onClick={() => onOpenProfile?.("cv")}>Upload your CV</button>
+    <div className="match-box add">
+      <button type="button" className="match-link" onClick={() => onOpenProfile?.()}>Create a profile to see your match</button>
+      <span className="l">Match</span>
+      <span className="b" aria-hidden="true">{" "}</span>
     </div>
   );
 }
