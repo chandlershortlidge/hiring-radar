@@ -267,3 +267,34 @@ def test_reseniority_script_dry_run_then_apply_for_2229_2811_2087(tmp_path):
 
 def test_the_repair_workflow_accepts_the_script():
     assert repair_guard.check("reseniority_jobs.py") is None
+
+
+# --- HIR-643: a customer segment and a manager title are not levels -----------------------
+
+
+def test_2982_mid_market_is_a_segment_not_a_level():
+    title = "Manager, Applied AI Engineering (SMB & Mid-Market)"
+    assert title_level(title) is None
+    assert settle(title, "senior", "inferred", "Lead and mentor a team") == (
+        "senior",
+        "inferred",
+        "Lead and mentor a team",
+    )
+    assert title_level("Account Executive, Mid Market") is None
+    assert title_level("Solutions Engineer, Mid-Size Customers") is None
+    assert title_level("Mid-Level ML Engineer") == ("mid", "Mid-Level")
+
+
+def test_1931_engineer_iii_decides_not_mid_market():
+    title = "Customer Engineer III, AI/ML, Mid-Market Enterprise, Google Cloud"
+    assert title_level(title) == ("mid", "Engineer III")
+
+
+def test_1665_associate_manager_is_not_junior():
+    title = "Associate Manager, Agentic AI Engineer"
+    assert title_level(title) is None
+    assert settle(title, "mid", "inferred", "4+ years of experience") == (
+        "mid",
+        "inferred",
+        "4+ years of experience",
+    )
