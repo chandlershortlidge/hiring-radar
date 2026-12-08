@@ -35,6 +35,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app import accounts, admin, db, discovery, flags, mcp_server, queries as q
+from app.response_cache import ResponseCache, file_fingerprint
 from app.extract import DEFAULT_MODEL as EXTRACT_MODEL, extractor_version
 from app.ingest import now_iso
 from app.skill_tree import skill_tree
@@ -46,6 +47,12 @@ DB_PATH = Path(os.environ.get("HIRING_RADAR_DB", ROOT / "data" / "hiring-radar.d
 WEB_DIST = ROOT / "web" / "dist"
 LEGAL_DIR = ROOT / "app" / "legal"
 LEGAL_PAGES = ("datenschutz", "impressum")  # the privacy notice and the Impressum (HIR-476)
+# The profile drawer's skill counts (web/src/ProfileDrawer.jsx): the whole market, every
+# city, every job ever collected, asked for the same way on every visit. Kept in memory and
+# worked out at startup (app/response_cache.py, HIR-705): worked out afresh it took 7 to 20
+# seconds on the live server.
+DRAWER_SKILLS = q.Filters(requirement="all", window="all")
+KEPT_SKILLS = frozenset({DRAWER_SKILLS})
 
 
 def _legal_page(name: str):
@@ -90,8 +97,26 @@ def create_app(
     # The MCP server (app/mcp_server.py): the same reads as tools for anyone's Claude, at /mcp.
     mcp = mcp_server.build_server(db_path, tax, lambda: now_iso(), added)
 
+    def skills_answer(f: q.Filters) -> dict:
+        c = db.connect_readonly(db_path, same_thread=False)
+        try:
+            return skills_response(c, f)
+        finally:
+            c.close()
+
+    def skills_response(conn, f: q.Filters) -> dict:
+        r = q.skill_frequency(conn, f, now_iso())
+        r["skills"] = with_display(r["skills"])
+        r["city_totals"] = q.city_totals(conn, f, now_iso())
+        return r
+
+    kept = ResponseCache(skills_answer, lambda: file_fingerprint(db_path))
+
     @asynccontextmanager
     async def lifespan(_app):
+        # Before the first visitor: the drawer's counts are ready when the site is.
+        for f in KEPT_SKILLS:
+            kept.warm(f)
         async with mcp.session_manager.run():
             yield
 
@@ -154,10 +179,9 @@ def create_app(
 
     @app.get("/api/skills")
     def get_skills(f: q.Filters = Depends(filters), conn=Depends(conn_dep)):
-        r = q.skill_frequency(conn, f, now_iso())
-        r["skills"] = with_display(r["skills"])
-        r["city_totals"] = q.city_totals(conn, f, now_iso())
-        return r
+        if f in KEPT_SKILLS:
+            return kept.get(f)
+        return skills_response(conn, f)
 
     @app.get("/api/skills/related")
     def get_related_skills(f: q.Filters = Depends(filters), conn=Depends(conn_dep)):
