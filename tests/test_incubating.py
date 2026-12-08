@@ -176,6 +176,9 @@ def test_an_incubating_citys_jobs_are_stored_but_absent_from_the_public_api(api,
     assert api.get("/api/skills/tree", params={"window": "all"}).json()["total"] == 3
     related = api.get("/api/skills/related", params={"window": "all", "skill": "python"}).json()
     assert related["total"] == 3 and related["selected_count"] == 3
+    together = api.get("/api/skills/together", params={"window": "all"}).json()
+    assert together["total"] == 3 and "aws" not in together["together"]
+    assert all("aws" not in pairs for pairs in together["together"].values())
 
     # The review queue names each job's company: Windy's proposal is not in it.
     groups = api.get("/api/proposed").json()["groups"]

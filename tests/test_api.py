@@ -213,6 +213,20 @@ def test_repeated_skill_params_are_anded(wide_api):
     assert companies(skill=["python", "python"]) == companies(skill="python")
 
 
+def test_skills_together_names_its_pool_and_reads_the_filters(wide_api):
+    """The profile drawer's suggestions (HIR-672): the pool carries display names, the pairs
+    follow the city filter, and a bad filter value is refused like on every other route."""
+    r = wide_api.get("/api/skills/together", params={"window": "all"}).json()
+    assert r["total"] == len(RELATED_JOBS)
+    assert r["skills"][0] == {"skill_id": "rag", "display": "RAG", "count": 13, "pct": 86.7}
+    assert r["together"]["rag"]["aws"] == 7
+    sf = wide_api.get(
+        "/api/skills/together", params={"window": "all", "city": "San Francisco"}
+    ).json()
+    assert [s["skill_id"] for s in sf["skills"]] == ["rag"] and sf["together"] == {"rag": {}}
+    assert wide_api.get("/api/skills/together", params={"window": "yesterday"}).status_code == 422
+
+
 def test_skill_tree_carries_both_shares_and_display_names(wide_api):
     r = wide_api.get("/api/skills/tree", params={"window": "all"}).json()
     assert r["total"] == len(RELATED_JOBS) and r["size"] > 0
