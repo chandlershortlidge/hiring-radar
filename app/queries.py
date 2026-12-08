@@ -326,9 +326,12 @@ def job_set_clause(
         params += list(cities)
     if filters.seniorities:
         levels = [s for s in filters.seniorities if s != SENIORITY_UNSTATED]
-        either = [f"j.seniority IN ({_marks(levels)})"] if levels else []
+        # `+` keeps SQLite off the level's own index: through it, every job at that level
+        # (a third of them) is read whole, posting text included. The job_filter index
+        # (migration 041) holds the level and answers the filter without the rows (HIR-712).
+        either = [f"+j.seniority IN ({_marks(levels)})"] if levels else []
         if SENIORITY_UNSTATED in filters.seniorities:
-            either.append("j.seniority IS NULL")
+            either.append("+j.seniority IS NULL")
         parts.append(f"({' OR '.join(either)})")
         params += levels
     if filters.families:
@@ -404,6 +407,9 @@ def stats(conn: sqlite3.Connection, now: str, skills_tracked: int) -> dict:
     """The header's counts. Every one is over the jobs the public may see (HIR-395): an
     incubating place or track adds to none of them, and is no key of the two breakdowns."""
     # The public rule rides inside the open clause and stands alone for the all-time counts.
+    # Every per-city count below is `job CROSS JOIN job_place`, jobs first, as in
+    # city_totals (HIR-712): joined the other way SQLite fetches each job's row by id, and
+    # a row holds the posting text.
     public_rule, public_params = public_clause()
     open_rule, open_params = open_clause(now)
     open_rule, open_params = f"{public_rule} AND {open_rule}", public_params + open_params
@@ -417,8 +423,8 @@ def stats(conn: sqlite3.Connection, now: str, skills_tracked: int) -> dict:
     by_city = {
         row["place"]: row["n"]
         for row in conn.execute(
-            f"SELECT jpl.place, count(*) n FROM job j JOIN job_place jpl ON jpl.job_id = j.id WHERE {open_rule} AND {place_clause}"
-            f" GROUP BY jpl.place",
+            f"SELECT jpl.place, count(*) n FROM job j CROSS JOIN job_place jpl ON jpl.job_id = j.id"
+            f" WHERE {open_rule} AND {place_clause} GROUP BY jpl.place",
             open_params + place_params,
         )
     }
@@ -703,11 +709,14 @@ def city_totals(conn: sqlite3.Connection, filters: Filters, now: str) -> dict[st
     """Jobs per city in the filtered set — the denominators for compare mode."""
     job_clause, job_params = job_set_clause(filters, now)
     place_clause, place_params = _public_place("jpl.place")
+    # Jobs first (CROSS JOIN fixes the order as written, HIR-712): their filter is answered
+    # from the job_filter index. Places first, SQLite fetched every job's row by id, and a
+    # row holds the whole posting text: ~40 MB read per request on a copy of the live data.
     return {
         row["place"]: row["n"]
         for row in conn.execute(
-            f"SELECT jpl.place, count(*) n FROM job j JOIN job_place jpl ON jpl.job_id = j.id WHERE {job_clause} AND {place_clause}"
-            f" GROUP BY jpl.place",
+            f"SELECT jpl.place, count(*) n FROM job j CROSS JOIN job_place jpl ON jpl.job_id = j.id"
+            f" WHERE {job_clause} AND {place_clause} GROUP BY jpl.place",
             job_params + place_params,
         )
     }

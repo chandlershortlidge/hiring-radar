@@ -181,26 +181,29 @@ def test_the_undo_in_the_migration_header_puts_the_schema_back(tmp_path):
     """The undo statements quoted at the top of 039 leave the schema exactly as 038 left it,
     so the migration can be applied again afterwards."""
     before = db.connect(tmp_path / "before.db")
-    db.migrate(before, _dir_up_to(tmp_path, 38))
+    db.migrate(before, _dir_up_to(tmp_path / "to38", 38))
+    # Up to 039 only: a later migration's own schema (041's index, HIR-712) is not 039's
+    # to undo.
+    up_to_39 = _dir_up_to(tmp_path / "to39", 39)
     c = db.connect(tmp_path / "t.db")
-    db.migrate(c)
+    db.migrate(c, up_to_39)
     account(c, "ada@example.com")
     header = (db.MIGRATIONS_DIR / "039_accounts.sql").read_text()
     assert " ".join(UNDO.split()) in " ".join(l.lstrip("- ") for l in header.splitlines())
     c.executescript(UNDO)
     assert _schema(c) == _schema(before)
-    assert db.migrate(c) == [39]
+    assert db.migrate(c, up_to_39) == [39]
 
 
 def test_040_lets_github_in_and_keeps_every_identity_and_the_cascade(tmp_path):
     """Migration 040 (HIR-657) rebuilds user_identity to allow 'github': the rows written
     before it survive, and deleting the account still deletes its identities."""
     c = db.connect(tmp_path / "t.db")
-    db.migrate(c, _dir_up_to(tmp_path, 39))
+    db.migrate(c, _dir_up_to(tmp_path / "to39", 39))
     uid = account(c, "ada@example.com")  # an emailed-link and a Google identity
     before = sorted(tuple(r) for r in c.execute("SELECT * FROM user_identity"))
     assert len(before) == 2
-    assert db.migrate(c) == [40]
+    assert db.migrate(c, _dir_up_to(tmp_path / "to40", 40)) == [40]
     assert sorted(tuple(r) for r in c.execute("SELECT * FROM user_identity")) == before
     c.execute("INSERT INTO user_identity VALUES (?, 'github', '4242', ?)", (uid, T0))
     with pytest.raises(sqlite3.IntegrityError):  # one GitHub account, one user
@@ -212,7 +215,7 @@ def test_040_lets_github_in_and_keeps_every_identity_and_the_cascade(tmp_path):
 
 def _dir_up_to(tmp_path, last):
     d = tmp_path / "migrations"
-    d.mkdir()
+    d.mkdir(parents=True)
     for p in sorted(db.MIGRATIONS_DIR.glob("*.sql")):
         if int(p.name[:3]) <= last:
             (d / p.name).write_text(p.read_text())
