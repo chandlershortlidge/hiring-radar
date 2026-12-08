@@ -24,6 +24,8 @@ Invariants (tests/test_pay_text_properties.py):
     None; so does one that names a place (city, state, country) none of the job's places
     is in or contains; and so does one figure whose range goes on past what could be read
     ("$193,461.00 to $1…"): it is never stored as both ends.
+  - In the money of one of the job's places (follow-up, job 1593): USD on a job whose
+    only place is London, Berlin or Remote (EU) gives None, as does EUR on a US-only job.
   - The quote is the sentence the figures were read from, or the words around them when
     the sentence is long: it always holds the figures.
   - Period: the sentence's own word ("pro Jahr", "per month", "/hour") when it has one.
@@ -193,6 +195,31 @@ def _fits(named: set[str], places) -> bool:
         for n in named:
             if n in up or place in _lineage(n):
                 return True
+    return False
+
+
+# The money each of the job's places pays in (HIR-689 follow-up, job 1593). Pay in a
+# currency none of the job's places uses ("250,000 to 300,000 USD per year (or local
+# equivalent)" on a London job) is a band for somewhere else, or one to be converted: it is
+# not this job's stated pay.
+_HOME_CURRENCY = {
+    "United States": "USD",
+    "United Kingdom": "GBP",
+    "Switzerland": "CHF",
+    "EU": "EUR",
+}
+
+
+def _currency_fits(currency: str, places) -> bool:
+    """True when the job has no places, one of them pays in `currency`, or one of them is a
+    place whose money this module does not know."""
+    if not places:
+        return True
+    for place in places:
+        up = _lineage("EU" if place == "Remote (EU)" else place)
+        home = {_HOME_CURRENCY[x] for x in up if x in _HOME_CURRENCY}
+        if not home or currency in home:
+            return True
     return False
 
 
@@ -380,6 +407,8 @@ def _read_sentence(sentence: str, places):
         return _UNREADABLE
     if not _fits(named_places(sentence), places):
         return _UNREADABLE  # pay for another place than the job's
+    if not _currency_fits(next(iter(readings))[2], places):
+        return _UNREADABLE  # pay in money none of the job's places uses
     span = (statements[0][0].start, max(x.end for s in statements for x in s if x is not None))
     return readings.pop(), span
 

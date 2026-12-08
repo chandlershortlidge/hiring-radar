@@ -348,3 +348,51 @@ def test_a_line_break_after_an_abbreviation_still_ends_the_line():
 )
 def test_total_pay_target_pay_and_packages_are_not_base_round_3(text):
     assert read_pay(text, ["Berlin"]) is None
+
+
+# --- HIR-689 follow-up: pay in money none of the job's places uses ----------------------
+
+HRT_1593 = (
+    "The estimated base salary range for this position is 250,000 to 300,000 USD per year "
+    "(or local equivalent)."
+)
+
+
+def test_a_dollar_band_on_a_london_job_is_not_londons_pay_1593():
+    assert read_pay(HRT_1593, ["London"]) is None
+    # The same line on a New York job, or on one listed in both, is that job's pay.
+    assert read_pay(HRT_1593, ["New York"]).max == 300000
+    assert read_pay(HRT_1593, ["London", "New York"]).max == 300000
+
+
+@pytest.mark.parametrize(
+    "text, places",
+    [
+        ("Salary: $150,000 - $200,000 per year.", ["Berlin"]),
+        ("Salary: $150,000 - $200,000 per year.", ["Amsterdam"]),
+        ("Salary: $150,000 - $200,000 per year.", ["Remote (EU)"]),
+        ("Salary: €90,000 - €110,000 per year.", ["London"]),
+        ("Salary: €90,000 - €110,000 per year.", ["Chicago"]),
+        ("Salary: £90,000 - £110,000 per year.", ["Berlin", "Remote (EU)"]),
+        ("Salary: CHF 90,000 - CHF 110,000 per year.", ["Munich"]),
+    ],
+)
+def test_pay_in_money_none_of_the_jobs_places_uses_is_not_stored(text, places):
+    assert read_pay(text, places) is None
+
+
+def test_euro_pay_for_germany_on_a_remote_eu_job_still_stores_3036():
+    line = "In Germany, the Base compensation range for this role is EUR 113,000 - EUR 141,251."
+    pay = read_pay(line, ["Remote (EU)"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (113000, 141251, "EUR", "year")
+
+
+def test_us_dollar_pay_on_a_san_francisco_and_new_york_job_still_stores_645():
+    line = "US: the pay range for this role is $211,000 to $290,500 per year."
+    pay = read_pay(line, ["San Francisco", "New York"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (211000, 290500, "USD", "year")
+
+
+def test_a_job_with_no_place_keeps_its_stated_pay_3472():
+    assert read_pay("Salaris: €4500 - €5500", []).max == 5500
+    assert read_pay("Salaris: €4500 - €5500").max == 5500
