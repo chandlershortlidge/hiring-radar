@@ -189,6 +189,86 @@ def test_hir_580_real_titles_stay(title, company):
     assert clean_title(title, company=company) == title
 
 
+# HIR-702: shapes the 2026-12-08 audit found on new jobs; each is the live stored title.
+@pytest.mark.parametrize(
+    "raw, company, clean",
+    [
+        # a slogan after the title
+        ("Senior GenAI Engineer | Build AI That Ships", None, "Senior GenAI Engineer"),  # 3595
+        (
+            "Forward-Deployed AI Engineer | Build AI That Works in the Real World",
+            None,
+            "Forward-Deployed AI Engineer",
+        ),  # 3597
+        (
+            "Applied AI/ML Scientist III — Power the Future of Travel",
+            "Expedia, Inc.",
+            "Applied AI/ML Scientist III",
+        ),  # 3554
+        (
+            "Graduate AI Agent Engineer — Build Self-Evolving Systems",
+            "TikTok Inc.",
+            "Graduate AI Agent Engineer",
+        ),  # 3549
+        # a slogan in Dutch, then the board's count of openings
+        (
+            "AI Engineer | jij bouwt de AI in onze toepassingen | 5 vacatures",
+            "Omoda Brands",
+            "AI Engineer",
+        ),  # 3599
+        ("Data Engineer - 3 positions", None, "Data Engineer"),
+        # ";" where the board lost a "("
+        (
+            "Machine Learning Engineer; Clinical AI",
+            "GP Triage",
+            "Machine Learning Engineer (Clinical AI)",
+        ),  # 3581
+        ("Software Dev Engineer; ML", "Amazon.com Inc.", "Software Dev Engineer (ML)"),  # 3445
+        # the employer's name in front, and a stray "*" after the gender marker
+        (
+            "GISA GmbH: AI Platform Architect (m/w/d)*",
+            "GISA GmbH",
+            "AI Platform Architect (m/w/d)",
+        ),  # 3440
+        # place, work mode and an "about" salary
+        (
+            "Senior AI Engineer - London (Hybrid) - c£95K",
+            "Nigel Frank International",
+            "Senior AI Engineer",
+        ),  # 2001
+        # place and contract length
+        (
+            "Automation Engineer - AI | Onsite in Austin, TX | 6+ Months",
+            None,
+            "Automation Engineer - AI",
+        ),  # 3143
+        (
+            "Agentforce Architects & AI Engineers - 100% remote, ASAP, 12+ months",
+            None,
+            "Agentforce Architects & AI Engineers",
+        ),  # 1120
+    ],
+)
+def test_hir_702_shapes_are_removed(raw, company, clean):
+    assert clean_title(raw, company=company) == clean
+
+
+@pytest.mark.parametrize(
+    "title, company",
+    [
+        ("ML Engineer | NLP", None),  # a short subtitle after "|"
+        ("Senior ML Engineer — Recommendations", None),
+        ("Senior Engineer — Build Systems & Tooling", None),  # "Build Systems" is an area
+        ("ML Engineer — Power Systems Optimization", None),  # "Power" as a noun
+        ("Senior Data Scientist: Ads Ranking", None),  # not the employer before the ":"
+        ("Acme: AI Engineer", None),  # no stored employer to compare with
+        ("Research Scientist, Post-Training", None),
+    ],
+)
+def test_hir_702_real_titles_stay(title, company):
+    assert clean_title(title, company=company) == title
+
+
 def test_ingest_drops_the_employer_suffix_and_the_city(conn):
     a = ingest_one(
         conn,
