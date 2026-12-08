@@ -1,0 +1,155 @@
+import { useEffect, useRef, useState } from "react";
+import { DEGREE_FILTERS, EXTRA_FILTER_NAMES, PRODUCTION_FILTERS, SENIORITIES, SENIORITY_UNSTATED, cap } from "./format.js";
+import { Search } from "./icons.jsx";
+import { languageLabel, moreOn, profileFilters, sameList, sameMenus, seniorityLabel, toggleLevel } from "./visitFilters.js";
+
+// The query row's filters (HIR-671, spec §7): "Junior + Mid ▾ · English, German ▾ · More ▾"
+// after "AI Engineer in Berlin", the same on Jobs, Skill demand and Compare. They replaced
+// the pill row over the chart and the job list's "Advanced filters" button.
+//
+// A chip is filled plum while it holds what the profile set, outlined plum when the
+// visitor changed it this visit, plain when it filters nothing. Each menu applies a pick
+// at once, shows how many jobs each option keeps (`counts`, from /api/jobs/counts, null
+// while it loads), and ends with "This visit only · Reset to my profile".
+
+// One chip and its menu. Closes on a click elsewhere and on Escape, as the city picker does.
+function Menu({ label, name, state, children, footer }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <div className="qmenu" ref={box}>
+      <button type="button" className={`qchip${state ? ` ${state}` : ""}`} aria-haspopup="true" aria-expanded={open}
+        aria-label={`${name}: ${label}`} onClick={() => setOpen((v) => !v)}>
+        {label}<span className="caret" aria-hidden="true">▾</span>
+      </button>
+      {open && (
+        <div className="qmenu-pop" role="group" aria-label={name}>
+          {children}
+          {footer}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// One option: its words, ticked when on, and how many jobs it keeps.
+function Option({ on, onPick, children, n }) {
+  return (
+    <button type="button" className="qopt" aria-pressed={on} onClick={onPick}>
+      <span className="box" aria-hidden="true">{on ? "✓" : ""}</span>
+      <span className="t">{children}</span>
+      <span className="n mono">{n ?? "…"}</span>
+    </button>
+  );
+}
+
+// The posting-text search, moved here from "Advanced filters" (HIR-189 → HIR-671). Writes
+// `text` a quarter-second after the last key; a reset from outside empties the box.
+function PostingText({ text = "", set }) {
+  const [draft, setDraft] = useState(text);
+  useEffect(() => { setDraft(text || ""); }, [text]);
+  useEffect(() => {
+    const t = setTimeout(() => { if (draft !== (text || "")) set({ text: draft }); }, 250);
+    return () => clearTimeout(t);
+  }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="qmore-text">
+      <label htmlFor="jd">Words in the posting</label>
+      <div className="search"><Search /><input id="jd" type="search" className="inp" placeholder="e.g. kubernetes terraform"
+        value={draft} onChange={(e) => setDraft(e.target.value)} /></div>
+      <p className="qnote">Every word you type has to appear somewhere in the posting.</p>
+    </div>
+  );
+}
+
+export default function QueryFilters({ filters, set, defaults, windows, profile, counts }) {
+  const mine = profileFilters(profile, defaults);
+  const opt = counts?.options || {};
+  const reset = () => set(mine);
+  const footer = (
+    <div className="qmenu-foot">
+      <span className="dim">This visit only</span>
+      {profile
+        ? <> · <button type="button" className="link" onClick={reset} disabled={sameMenus(filters, mine)}>Reset to my profile</button></>
+        : null}
+    </div>
+  );
+
+  // Filled when the chip holds the profile's own value, and that value filters something.
+  const state = (fromProfile, changed) => (fromProfile ? "mine" : changed ? "on" : "");
+  const senMine = Boolean(profile) && mine.seniorities.length > 0 && sameList(filters.seniorities, mine.seniorities);
+  const senState = state(senMine, filters.seniorities.length > 0);
+  const deMine = Boolean(profile) && filters.german === mine.german;
+  const deState = state(deMine && (profile.languages || []).length > 0, filters.german !== defaults.german);
+  const more = moreOn(filters, defaults);
+  const levels = [...SENIORITIES, SENIORITY_UNSTATED];
+
+  return (
+    <div className="qfilters" role="group" aria-label="Filters">
+      <span className="qsep" aria-hidden="true">·</span>
+      <Menu name="Seniority" label={seniorityLabel(filters.seniorities)} state={senState} footer={footer}>
+        {levels.map((l) => (
+          <Option key={l} on={filters.seniorities.includes(l)} n={opt.seniorities?.[l]}
+            onPick={() => set({ seniorities: toggleLevel(filters.seniorities, l) })}>
+            {l === SENIORITY_UNSTATED ? "Not stated" : cap(l)}
+          </Option>
+        ))}
+        <p className="qnote">Each number is the jobs at that level alone.</p>
+      </Menu>
+      <span className="qsep" aria-hidden="true">·</span>
+      <Menu name="Language" label={languageLabel(filters.german, profile, deMine)} state={deState} footer={footer}>
+        <Option on={filters.german === "any"} n={opt.german?.any} onPick={() => set({ german: "any" })}>Show jobs that require German</Option>
+        <Option on={filters.german === "not_required"} n={opt.german?.not_required} onPick={() => set({ german: "not_required" })}>Hide jobs that require German</Option>
+        <p className="qnote">German is the only language we read as required today; others hide nothing.</p>
+      </Menu>
+      <span className="qsep" aria-hidden="true">·</span>
+      <Menu name="More filters" label={more ? `More · ${more}` : "More"} state={more ? "on" : ""} footer={footer}>
+        <div className="qmore">
+          <fieldset><legend>{EXTRA_FILTER_NAMES.degree}</legend>
+            {Object.entries(DEGREE_FILTERS).map(([k, v]) => (
+              <Option key={k} on={filters.degree === k} n={opt.degree?.[k]} onPick={() => set({ degree: k })}>{v}</Option>
+            ))}
+          </fieldset>
+          <fieldset><legend>{EXTRA_FILTER_NAMES.production}</legend>
+            {Object.entries(PRODUCTION_FILTERS).map(([k, v]) => (
+              <Option key={k} on={filters.production === k} n={opt.production?.[k]} onPick={() => set({ production: k })}>{v}</Option>
+            ))}
+          </fieldset>
+          <fieldset><legend>{EXTRA_FILTER_NAMES.window}</legend>
+            {Object.entries(windows).map(([k, v]) => (
+              <Option key={k} on={filters.window === k} n={opt.window?.[k]} onPick={() => set({ window: k })}>{v}</Option>
+            ))}
+          </fieldset>
+          <PostingText text={filters.text} set={set} />
+        </div>
+      </Menu>
+    </div>
+  );
+}
+
+// The right end of the query row: "98 of 143 jobs · show all", or "143 jobs" and, without a
+// profile, the way to add one. `filtered`: a menu is set away from every job.
+export function JobCount({ counts, filtered, profile, onShowAll, onAddProfile }) {
+  if (typeof counts?.total !== "number" || typeof counts?.all !== "number") return null;
+  if (filtered) {
+    return (
+      <span className="qcount">
+        <b>{counts.total} of {counts.all} jobs</b> · <button type="button" className="link" onClick={onShowAll}>show all</button>
+      </span>
+    );
+  }
+  return (
+    <span className="qcount">
+      <b>{counts.all} jobs</b>
+      {!profile && <> · <button type="button" className="link" onClick={onAddProfile}>Add your profile to see only jobs that fit</button></>}
+    </span>
+  );
+}

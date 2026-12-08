@@ -45,7 +45,9 @@ required by 24% in Berlin but 7% in San Francisco.
 
 You pick a job family and a city, and get that market's chart and its open jobs. Every
 market has its own address (`/berlin/ai-engineer`), so a link to one opens the same view
-for anyone. "Compare with" puts two or three cities side by side. More screens are in
+for anyone. With a profile, the page opens filtered to your levels and languages; you can
+loosen that for one visit. The Compare cities tab puts two or three cities side by side.
+More screens are in
 [docs/screens/](docs/screens/).
 
 Each job also gets its seniority, whether it requires German, what degree it asks for,

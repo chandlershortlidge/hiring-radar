@@ -88,6 +88,13 @@ export function useProfile() {
   return [profile, save];
 }
 
+// The job family the page opens on for a profile's role (HIR-671, spec §7: "AI Engineer in
+// Berlin" starts on the profile's role). Postings with "scientist" in the title other than
+// data scientists are filed under Research, so an applied scientist starts there. "Other"
+// and an empty role have no family: the page keeps its own default.
+const ROLE_FAMILY = { "ai engineer": "ai-engineer", "ml engineer": "ml-engineer", "data scientist": "data-scientist", "llm / applied scientist": "research" };
+export const roleFamily = (role) => ROLE_FAMILY[(role || "").trim().toLowerCase()] || null;
+
 // --- fit --------------------------------------------------------------------------------
 
 // The hard asks a profile can fail. A gate is only a gate when the posting *insists*:

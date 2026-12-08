@@ -47,8 +47,10 @@ const EMPTY_PAGE = { jobs: [], total: 0 };
 // but counts in each city's column, so the count says how many such jobs there are, and
 // the cities carry their own numbers: "25 open jobs (2 listed in both cities)" over
 // "Berlin 20 + Munich 7" adds up (HIR-663). `split` is /api/jobs's city_split.
-export function countLine(total, window, cities, split) {
-  const count = `${total} ${window === "open" ? "open " : ""}jobs`;
+// `filtered`: the query row's menus narrow the list, so the count is "98 jobs" — the list's
+// own number, with "of 143" in the query row — never a plain "143 open jobs" (HIR-671).
+export function countLine(total, window, cities, split, filtered = false) {
+  const count = `${total} ${window === "open" && !filtered ? "open " : ""}jobs`;
   const several = split?.in_several || 0;
   const both = cities.length === 2 ? "listed in both cities" : "listed in more than one of these cities";
   const scope = !cities.length ? "all cities"
@@ -59,7 +61,7 @@ export function countLine(total, window, cities, split) {
 
 export default function JobList({ filters, setFilters, profile, taxonomy, demand = null, refreshKey, onOpenPage,
   taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onOpenProfile, market = null, cityHead = null,
-  defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, skillChips = true, sortPick = null, onSortPick }) {
+  defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, skillChips = true, sortPick = null, onSortPick, filtered = false }) {
   // Best match is where the list opens with a profile, Newest without one (spec §8). A sort
   // the visitor picked is kept; only the default follows the profile.
   const [sort, setSortState] = useState(() => sortPick || (profile ? MATCH : "newest"));
@@ -80,8 +82,8 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const [attempt, setAttempt] = useState(0);     // "Try again" bumps it
   const [q, setQ] = useState(filters.query);
   // The posting-text search (HIR-67) is not a second box beside this one: two unexplained
-  // search boxes side by side confused people and pushed the toolbar onto two rows
-  // (HIR-187). It lives in the "Advanced filters" panel beside the search box (HIR-189).
+  // search boxes side by side confused people (HIR-187). It is in the query row's More menu
+  // (HIR-671; before that, an "Advanced filters" panel here).
   // Saved jobs (HIR-99): ids live only in this browser. The Saved view fetches each saved
   // job by its id — the one request no filter touches — so a job that has since closed, or
   // left the current window, still shows with its status instead of silently vanishing.
@@ -194,7 +196,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
 
   // The cities in the filter name the list's scope in every mode — compare mode passes the
   // compared cities in (HIR-196), so there is no compare special case here.
-  const line = countLine(page.total, filters.window, filters.cities, page.city_split);
+  const line = countLine(page.total, filters.window, filters.cities, page.city_split, filtered);
   const scope = line.scope;
   // What a "doesn't belong here" flag records about this screen (HIR-226): read at the
   // click, so it is the state the row was showing under, not the state at first render.
@@ -229,7 +231,6 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const searchBox = (<>
     <label htmlFor="q" className="sr">Search company or title</label>
     <div className="search"><Search /><input id="q" type="search" className="inp" placeholder="Search company or title" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-    <AdvancedFilters text={filters.text} setFilters={setFilters} />
   </>);
   const sortSelect = (
     <select id="sort" className="sel" value={sort} onChange={(e) => setSort(e.target.value)}>
@@ -334,48 +335,6 @@ export function emptyMessage(text = "") {
   const words = (text || "").trim();
   if (!words) return "No jobs match. Widen the time window or clear the skill filter.";
   return `No posting contains ${words.split(/\s+/).length > 1 ? "all of those words" : "that word"}. Every word you type has to appear somewhere in the posting.`;
-}
-
-// The "Advanced filters" button beside the company-and-title search, and the small panel it
-// opens: the posting-text search (HIR-189). The button says when a filter is set in it
-// ("Advanced filters · 1"), because a filter you cannot see is one you forget you set. The
-// box writes `filters.text` a quarter-second after the last key, as the search box does;
-// Clear empties it at once. Closes on a click elsewhere or Escape, as the seniority menu does.
-export function AdvancedFilters({ text = "", setFilters }) {
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(text);
-  const box = useRef(null);
-  // A reset from outside (the filters going back to their defaults) empties the box too.
-  useEffect(() => { if (!text) setDraft(""); }, [text]);
-  useEffect(() => {
-    const t = setTimeout(() => setFilters((f) => (f.text === draft ? f : { ...f, text: draft })), 250);
-    return () => clearTimeout(t);
-  }, [draft, setFilters]);
-  useEffect(() => {
-    if (!open) return undefined;
-    const away = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
-    const esc = (e) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
-  }, [open]);
-  const on = (text || "").trim() ? 1 : 0;
-  const clear = () => { setDraft(""); setFilters((f) => ({ ...f, text: "" })); };
-  return (
-    <div className="adv" ref={box}>
-      <button type="button" className={`pill adv-toggle${on ? " on" : ""}`} aria-expanded={open} aria-controls="adv-panel"
-        onClick={() => setOpen((v) => !v)}>Advanced filters{on ? ` · ${on}` : ""}</button>
-      {open && (
-        <div id="adv-panel" className="adv-pop" role="group" aria-label="Advanced filters">
-          <label htmlFor="jd">Search the posting text</label>
-          <div className="search"><Search /><input id="jd" type="search" className="inp" placeholder="e.g. kubernetes terraform"
-            value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus /></div>
-          <p className="adv-note">Matches every word you type anywhere in the whole posting. The other box matches only the company and the title.</p>
-          {draft && <button type="button" className="btn ghost" onClick={clear}>Clear</button>}
-        </div>
-      )}
-    </div>
-  );
 }
 
 export function paneJobId(rows, openId, picked) {
