@@ -8,8 +8,19 @@ Two shapes, the ones the JSearch adapter and `geo` now handle for new postings:
    link names it (`geo.unnamed_cities`). GP Triage's Birmingham role, job 3581, was
    Frankfurt from learn4good's link; Papaya Global's Israel role, 3593, London; PwC, ista,
    Reply and ML6 (3576, 3577, 3578, 3600) name no city at all; MaibornWolff, 3441, has two
-   Indeed listings, Berlin and Hamburg, and names neither. US cities are not touched (see
-   `app/sources/jsearch.py`, `_named`).
+   Indeed listings, Berlin and Hamburg, and names neither. A US city is taken off only when
+   the posting is tied to the UK and never names it (Nominal, 2832: "- UK", pay in pounds,
+   Los Angeles from another sighting); see `geo.search_town_cities`.
+
+   Fix round 1 (the first dry run, 178 jobs, was not applied): a city counts as named in
+   more ways. A list of cities offered to the hire ("3 days in office (Mannheim, Berlin or
+   Munich)", pplwise 84/88; "based in Munich, Berlin, or Dublin", Personio 1028) is not a
+   company's office list: that needs wording about where the company is ("weltweit",
+   "with offices in"). Glued words ("(m/w/d)BerlinVollzeit", 261; "ApplicationsLocation:
+   London", 1185), the adjective ("Berliner Office", 362), a district ("Shoreditch", 1912;
+   "Marylebone", 2733; "Keizersgracht", 3236), the city's transport ("BVG", 188) and the
+   employer's name ("Universitätsmedizin Berlin", 3225; "Development Centre (London)",
+   3592) all count.
 2. Remote (EU) on a US-only job. A job with Remote (EU) whose text ties it to the US by the
    wording HIR-700 added (`geo.US_ZONE_OR_STATUS`: work in a US time zone, "USC status", US
    work authorisation) and names no EU-wide region beside it (`geo.text_ties_to_non_eu`):
@@ -73,7 +84,7 @@ def changes(conn) -> list[tuple[int, list[str], str]]:
     in job id order."""
     out = []
     for r in conn.execute(
-        "SELECT id, title, location_raw, description_text FROM job"
+        "SELECT id, company, title, location_raw, description_text FROM job"
         " WHERE duplicate_of IS NULL ORDER BY id"
     ):
         sources = conn.execute(
@@ -92,11 +103,8 @@ def changes(conn) -> list[tuple[int, list[str], str]]:
         takes: list[str] = []
         why: list[str] = []
         if all(s["source"] == "jsearch" for s in sources):
-            gone = [
-                c
-                for c in geo.unnamed_cities(places, title, text, [s["url"] for s in sources])
-                if geo.REGION_OF.get(c) == geo.EUROPE
-            ]
+            urls = [s["url"] for s in sources]
+            gone = geo.search_town_cities(places, title, text, urls, r["company"])
             if gone:
                 takes += gone
                 why.append(
