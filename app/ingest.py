@@ -785,6 +785,26 @@ def _candidates(conn: sqlite3.Connection, company: str | None, title: str) -> li
     ]
 
 
+def _shown_company(conn: sqlite3.Connection, company: str | None) -> str | None:
+    """The name this employer is shown under when stored jobs already carry it under
+    another spelling dedup counts as the same ("Databricks, Inc." arriving where
+    "Databricks" is stored), picked by employer.shown_name over the stored spellings and
+    this one (HIR-703). Marks ("via <reposter>", "Unnamed client") stay as they are."""
+    if not company or employer.is_via(company) or company == employer.UNNAMED:
+        return company
+    ck = dedup.company_key(company)
+    if not ck:
+        return company
+    spellings = {company: 1}
+    for r in conn.execute(
+        "SELECT company, COUNT(*) FROM job WHERE company IS NOT NULL AND duplicate_of IS NULL"
+        " GROUP BY company"
+    ):
+        if dedup.company_key(r[0]) == ck and not employer.is_via(r[0]):
+            spellings[r[0]] = spellings.get(r[0], 0) + r[1]
+    return employer.shown_name(spellings)
+
+
 def ingest_one(
     conn: sqlite3.Connection,
     p: Posting,
@@ -820,7 +840,7 @@ def ingest_one(
         p = replace(p, description_text=text)
     # The employer, not the board or recruiter that reposted it, tidied (HIR-539). Before
     # the screen, so dedup and the stored row both see the employer's name.
-    company = employer.employer_of(p.company, p.description_text, p.url)
+    company = _shown_company(conn, employer.employer_of(p.company, p.description_text, p.url))
     if company != p.company:
         p = replace(p, company=company)
     stopped_by = screen(p, require_city=require_city, trust_title=trust_title)
