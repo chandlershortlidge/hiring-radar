@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import db
-from app.api import create_app
+from app.api import DRAWER_SKILLS, EVERY_CITY_SKILLS, create_app
 from app.taxonomy import Taxonomy
 from tests.test_queries import NOW, RELATED_JOBS, add, ts
 
@@ -370,13 +370,13 @@ def test_the_drawers_skill_counts_are_worked_out_at_startup_not_per_visit(api, m
     monkeypatch.setattr(queries, "skill_frequency", counted)
     with api as client:  # startup runs, as it does on a deploy
         for _ in range(50):
-            if calls:
+            if DRAWER_SKILLS in calls:
                 break
             threading.Event().wait(0.05)
         first = client.get(DRAWER_SKILLS_URL).json()
         for _ in range(3):
             assert client.get(DRAWER_SKILLS_URL).json() == first
-    assert len(calls) == 1, "the drawer's counts were worked out again on a visit"
+    assert calls.count(DRAWER_SKILLS) == 1, "the drawer's counts were worked out again on a visit"
     assert first["total"] == 2 and {s["skill_id"] for s in first["skills"]} == {
         "python",
         "rag",
@@ -411,3 +411,57 @@ def test_other_skill_requests_are_worked_out_fresh(api, tmp_path):
         )
         c.close()
         assert client.get("/api/skills?requirement=all&window=all&city=Berlin").json()["total"] == 2
+
+
+# HIR-707: the home page and the Compare cities chart ask for every city's skill counts in
+# one request (compare mode keeps the cities empty, HIR-196). Worked out afresh that took
+# about 14 s live and the robot visitor's compare check, which waits 15, flaked on a phone.
+# At the default filters, for all roles and for each job family, it is worked out at startup.
+COMPARE_SKILLS_URLS = [  # web/src/api.js filterParams, as compare mode sends it
+    "/api/skills?requirement=required&window=open&german=any&production=any&degree=any",
+    "/api/skills?family=ai-engineer&requirement=required&window=open&german=any"
+    "&production=any&degree=any",
+]
+
+
+def test_the_compare_charts_skill_counts_are_worked_out_at_startup_not_per_visit(api, monkeypatch):
+    import app.queries as queries
+
+    real, calls = queries.skill_frequency, []
+
+    def counted(conn, f, now):
+        calls.append(f)
+        return real(conn, f, now)
+
+    monkeypatch.setattr(queries, "skill_frequency", counted)
+    with api as client:  # startup runs, as it does on a deploy
+        for _ in range(100):
+            if set(EVERY_CITY_SKILLS) <= set(calls):
+                break
+            threading.Event().wait(0.05)
+        answers = [client.get(url).json() for url in COMPARE_SKILLS_URLS]
+        for _ in range(3):
+            assert [client.get(url).json() for url in COMPARE_SKILLS_URLS] == answers
+    for f in EVERY_CITY_SKILLS:
+        assert calls.count(f) == 1, (
+            f"the every-city counts for {f.families} were worked out on a visit"
+        )
+    every, ai = answers
+    assert every["total"] == 2 and every["city_totals"] == {"Berlin": 1, "San Francisco": 1}
+    assert {s["skill_id"]: s["by_city"] for s in every["skills"]}["python"] == {
+        "Berlin": 1,
+        "San Francisco": 1,
+    }
+    assert ai["total"] == 2
+
+
+def test_the_compare_chart_with_a_picked_level_is_worked_out_fresh(api, tmp_path):
+    url = COMPARE_SKILLS_URLS[0] + "&seniority=mid"
+    with api as client:
+        assert client.get(url).json()["total"] == 1
+        c = db.connect(tmp_path / "t.db")
+        add(
+            c, "Delta", "AI Engineer", "Berlin", "arbeitnow", ts(0), [("docker", "required")], "mid"
+        )
+        c.close()
+        assert client.get(url).json()["total"] == 2

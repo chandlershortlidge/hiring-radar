@@ -75,12 +75,19 @@ class ResponseCache:
             waiting.wait()
         return self._fill(key, waiting)
 
-    def warm(self, key: Hashable) -> None:
-        """Work the answer for `key` out in the background, so the first visitor finds it."""
+    def warm(self, *keys: Hashable) -> None:
+        """Work the answers for `keys` out in the background, so the first visitor finds
+        them: one after another, in the order given, on one thread (HIR-707). Worked out
+        side by side they would share the small server's processor and each come later.
+        A visitor asking for a key still in the queue waits for it rather than starting it."""
         with self._lock:
-            done = None if key in self._entries else self._claim(key)
-        if done is not None:
-            self._spawn(lambda: self._fill_quietly(key, done))
+            queued = [
+                (key, done)
+                for key in dict.fromkeys(keys)
+                if key not in self._entries and (done := self._claim(key)) is not None
+            ]
+        if queued:
+            self._spawn(lambda: [self._fill_quietly(key, done) for key, done in queued])
 
     def _claim(self, key: Hashable) -> threading.Event | None:
         # Called with the lock held: one recompute per key at a time. None when one is
