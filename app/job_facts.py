@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from app.extract import DEFAULT_MODEL, _norm, extraction_input, make_client
 from app.ingest import now_iso
 from app.pay_text import read_pay
+from app.pay_text_v1 import read_pay as read_pay_v1
 from app.queries import MIN_TEXT_CHARS, open_clause, public_clause
 from app.reread_cost import Tokens, price_eur
 
@@ -445,6 +446,63 @@ def fill_stated_salaries(conn: sqlite3.Connection) -> list[SalaryFill]:
                 (*values, r["id"]),
             )
         out.append(SalaryFill(r["id"], *values, new_row=r["has_row"] is None))
+    return out
+
+
+@dataclass(frozen=True)
+class SalaryClear:
+    job_id: int
+    stored: tuple  # (min, max, currency, period) as stored
+    quote: str  # the stored quote, the words the first reader took it from
+
+    def line(self) -> str:
+        lo, hi, cur, per = self.stored
+        shown = f"{'' if lo is None else f'{lo:,}–'}{hi:,} {cur} a {per}"
+        return f'{self.job_id} · {shown} · emptied · "{self.quote[:160]}"'
+
+
+def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
+    """Re-read, with the stricter pay reader (app/pay_text.py), every stored salary the
+    first rule-based reader wrote (HIR-706), and empty the ones it leaves empty: pay that
+    includes bonus or incentives, pay stated for another place, and the like. A salary
+    counts as the first reader's (app/pay_text_v1.py) when that reader reads the posting
+    to the same figures and the stored quote is a piece of its quote, i.e. of the same pay
+    sentence: live, some of these were stored with a shorter cut of that sentence (2238,
+    2573). A salary read from another sentence, or with other figures, is never touched,
+    nor one the stricter reader still reads. Only jobs the public site serves, as
+    fill_stated_salaries. Writes only
+    the five salary columns of `job_facts`, to NULL; no row and no job is ever deleted.
+    Does not commit: the caller decides."""
+    public_rule, public_params = public_clause()
+    rows = conn.execute(
+        "SELECT j.id, j.title, j.description_text, j.city, f.salary_min, f.salary_max,"
+        " f.salary_currency, f.salary_period, f.salary_signal FROM job j"
+        " JOIN job_facts f ON f.job_id = j.id"
+        f" WHERE {public_rule} AND f.salary_max IS NOT NULL"
+        " AND j.description_text IS NOT NULL ORDER BY j.id",
+        public_params,
+    ).fetchall()
+    out = []
+    for r in rows:
+        text = extraction_input(r["title"], r["description_text"])
+        stored = (r["salary_min"], r["salary_max"], r["salary_currency"], r["salary_period"])
+        first = read_pay_v1(text)
+        if first is None or (first.min, first.max, first.currency, first.period) != stored:
+            continue
+        if not r["salary_signal"] or r["salary_signal"] not in first.quote:
+            continue
+        places = [
+            p["place"]
+            for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
+        ] or ([r["city"]] if r["city"] else [])
+        if read_pay(text, places) is not None:
+            continue
+        conn.execute(
+            "UPDATE job_facts SET salary_min = NULL, salary_max = NULL, salary_currency = NULL,"
+            " salary_period = NULL, salary_signal = NULL WHERE job_id = ?",
+            (r["id"],),
+        )
+        out.append(SalaryClear(r["id"], stored, r["salary_signal"]))
     return out
 
 
