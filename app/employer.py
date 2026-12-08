@@ -28,10 +28,11 @@ Does: `employer_of(company, text, url)` gives the name to store.
   A product name a company posts under (PRODUCT_OF: "Kimchi") becomes the company's name
   when the posting names that company ("Made by Cast AI"), HIR-703.
 
-  `shown_name(spellings)` picks one name for an employer stored under several spellings
-  that dedup already counts as one ("REPLY", "Reply", "Reply Group"; "Databricks, Inc.");
-  app/ingest.py gives a new posting that name, and scripts/fix_employer_names.py gives it
-  to the stored jobs (HIR-703).
+  `shown_names(spellings, texts)` picks the name shown for an employer stored under
+  several spellings that dedup already counts as one ("REPLY", "Reply", "Reply Group";
+  "Databricks, Inc."), from how its own postings write it; app/ingest.py gives a new
+  posting that name, and scripts/fix_employer_names.py gives it to the stored jobs
+  (HIR-703).
 
   A reposter whose posting names no employer is stored as "via <reposter>" (HIR-590): it
   is not the one hiring, and the mark says where the posting came from. A name already
@@ -49,6 +50,7 @@ import json
 import re
 import urllib.parse
 from collections import Counter
+from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
 
@@ -119,6 +121,10 @@ REPOSTERS = frozenset(
         "Vacaturebank",
         "Jooble",
         "Datacareers",
+        # The employer clean-up's dry run of 2026-12-08 (HIR-703): a job board for women in
+        # tech, stored as "Tech Ladies, Inc." (2593) and "Tech Ladies®" (3527) on postings
+        # that say "TikTok USDS Joint Venture LLC is seeking".
+        "Tech Ladies",
     )
 )
 
@@ -172,6 +178,10 @@ DISPLAY_ALIASES = {
     # Amazon that other jobs store as "Amazon Inc.". Not "Amazon.com Services LLC" or
     # "Amazon Web Services": those stay their own names.
     "amazoncom": "Amazon",
+    # The employer clean-up's dry run of 2026-12-08 (HIR-703): "Capital One Financial
+    # Corporation" (1668, 3264) and "Capital One Financial Corp" (2112) are the Capital One
+    # that 1800 stores as "Capital One Group".
+    "capitalonefinancial": "Capital One",
 }
 
 # A product a company posts under, and the company (HIR-703): "Kimchi" (3436) is Cast AI's
@@ -185,7 +195,7 @@ PRODUCT_OF = {
 # A legal form at the end of a name ("Databricks, Inc.", "Reply AG"), and the branch or
 # country words a group of companies adds ("Reply Group", "Reply Deutschland SE"). Dropped
 # from the name shown only when the same employer is stored under another spelling too
-# (shown_name, HIR-703).
+# (shown_names, HIR-703).
 _LEGAL_FORMS = (
     "gmbh ag se inc ltd llc co kg ug bv b.v sa s.a sarl sas sl srl spa plc limited corp "
     "corporation nv ab oy pte pty kgaa mbh"
@@ -542,44 +552,66 @@ def without_legal_form(name: str) -> str:
     "Foo GmbH & Co. KG" → "Foo"). A name that is nothing but a legal form stays. Pure."""
     s = name.strip()
     while True:
-        cut = _LEGAL_TAIL.sub("", s).rstrip(" ,&-")
+        # The stop a legal form leaves behind goes with it ("Quantum Technologies. LLC").
+        cut = _LEGAL_TAIL.sub("", s).rstrip(" ,&-.")
         if cut == s or not cut:
             return s
         s = cut
 
 
-def _shouts(name: str) -> bool:
-    """In capitals with a word longer than four letters ("REPLY"), as a heading is; short
-    capitals are a real name (SAP, ABN AMRO, IBM)."""
-    return name.isupper() and any(len(w) > 4 for w in name.split())
+def _times_written(phrase: str, texts: list[str]) -> int:
+    """How often the texts write `phrase` exactly so, letter case included, as whole words."""
+    pattern = re.compile(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)")
+    return sum(len(pattern.findall(t)) for t in texts)
 
 
-def shown_name(spellings: dict[str, int]) -> str:
-    """The one name shown for an employer stored under several spellings (HIR-703).
+def shown_names(spellings: dict[str, int], texts: Iterable[str] = ()) -> dict[str, str]:
+    """The name shown for each spelling of one employer stored under several (HIR-703).
 
     `spellings` maps each spelling to how many jobs carry it; all share one
-    dedup.company_key. Each loses its legal form ("Reply AG" → "Reply"), then a trailing
-    branch or country word, but only where another spelling already is the shorter name
-    ("Reply Group" → "Reply" because "Reply" is stored; a lone "Tenth Revolution Group"
-    keeps its "Group"). Of what is left, the name wins that is not in shouting capitals,
-    not all lower case, carried by the most jobs, then the shortest. A single spelling is
-    returned as it is, legal form and all. Pure."""
+    dedup.company_key. `texts` are those jobs' postings. Each spelling loses its legal form
+    ("Reply AG" → "Reply"), then a trailing branch or country word, but only where another
+    spelling already is the shorter name ("Reply Group" → "Reply" because "Reply" is
+    stored; a lone "Tenth Revolution Group" keeps its "Group").
+
+    Of the names left, the one the postings themselves write most wins: the whole name
+    written exactly so ("Palo Alto Networks", not "PaloAlto Networks"), then its words
+    written exactly so ("NEURA" in "NEURA Gym", so "NEURA Robotics", not "Neura
+    Robotics"), then the most jobs. Letter case is never invented: the winner is always a
+    stored spelling less its tail, so "NVIDIA", "n8n" and "myBridge" keep theirs. When
+    nothing tells two names apart, each spelling keeps its own casing and only loses its
+    tail ("Citi" and "CITI" both stay). A single spelling is returned as it is, legal
+    form and all. Pure."""
     if len(spellings) <= 1:
-        return next(iter(spellings), "")
+        return {s: s for s in spellings}
+    texts = [t for t in texts if t]
     bare: dict[str, str] = {s: without_legal_form(s) for s in spellings}
-    forms = set(bare.values())
-    lower_forms = {f.lower() for f in forms}
+    lower_forms = {f.lower() for f in bare.values()}
 
     def shorten(form: str) -> str:
         words = form.split()
-        while len(words) > 1 and words[-1].lower().strip(",") in _BRANCH_WORDS:
-            shorter = " ".join(words[:-1]).rstrip(" ,&-")
+        while len(words) > 1 and words[-1].lower().strip(",()") in _BRANCH_WORDS:
+            shorter = without_legal_form(" ".join(words[:-1]).rstrip(" ,&-"))
             if shorter.lower() not in lower_forms:
                 break
             words = shorter.split()
         return " ".join(words)
 
-    votes: Counter[str] = Counter()
+    own = {s: shorten(bare[s]) for s in spellings}
+    jobs: Counter[str] = Counter()
     for s, n in spellings.items():
-        votes[shorten(bare[s])] += n
-    return min(votes, key=lambda f: (_shouts(f), f.islower(), -votes[f], len(f), f))
+        jobs[own[s]] += n
+    if len(jobs) == 1:
+        return own
+
+    def evidence(name: str) -> tuple[int, int, int]:
+        return (
+            _times_written(name, texts),
+            sum(_times_written(w, texts) for w in name.split()),
+            jobs[name],
+        )
+
+    ranked = sorted(jobs, key=evidence, reverse=True)
+    if evidence(ranked[0]) == evidence(ranked[1]):
+        return own
+    return {s: ranked[0] for s in spellings}

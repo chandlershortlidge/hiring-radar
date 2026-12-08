@@ -601,29 +601,114 @@ def test_over_inside_a_sentence_is_not_a_heading():
             {"REPLY": 2, "Reply": 6, "Reply Group": 1, "Reply AG": 1, "Reply Deutschland SE": 7},
             "Reply",
         ),
-        # Even when the shouted spelling is the most common one.
-        ({"REPLY": 5, "Reply Group": 1}, "Reply"),
         # 3553 "Databricks, Inc." and 3541 "Databricks Inc." beside 50-odd "Databricks".
         ({"Databricks": 50, "Databricks, Inc.": 1, "Databricks Inc.": 1}, "Databricks"),
         # 3445 "Amazon.com Inc." (after its alias) beside 3526 "Amazon Inc.".
         ({"Amazon": 1, "Amazon Inc.": 4}, "Amazon"),
-        # A "Group" is kept when no job has the bare name.
-        ({"Tenth Revolution Group": 1, "TENTH REVOLUTION GROUP": 1}, "Tenth Revolution Group"),
         # Short capitals are a name, not shouting.
         ({"SAP": 3, "SAP SE": 2}, "SAP"),
         # A chain of legal forms goes whole.
         ({"Foo GmbH & Co. KG": 1, "Foo": 1}, "Foo"),
+        # The stop a legal form leaves goes too (1511, 1721, 1876 "Quantum Technologies. LLC",
+        # 2182 "Quantum Technologies LLC"): never "Quantum Technologies.".
+        ({"Quantum Technologies. LLC": 3, "Quantum Technologies LLC": 1}, "Quantum Technologies"),
+        # A country tag in brackets is dropped, never added (969 "nemensis AG").
+        ({"nemensis AG": 1, "nemensis AG (Germany)": 1}, "nemensis"),
     ],
 )
 def test_one_employer_under_several_spellings_gets_one_name(spellings, want):
-    assert employer.shown_name(spellings) == want
+    assert set(employer.shown_names(spellings).values()) == {want}
+
+
+# HIR-703, the employer clean-up's dry run of 2026-12-08: names the postings write one way
+# are shown that way, whatever casing a board gave the other spelling. Each case is the
+# stored spellings, a line of their postings, and the name every spelling must get.
+@pytest.mark.parametrize(
+    "spellings, text, want",
+    [
+        # 1132, 1658, 1774, 2694, 3117, 3146, 3159, 3336, 3518: never "Nvidia".
+        (
+            {"NVIDIA": 6, "NVIDIA Corporation": 2, "NVIDIA USA": 1, "NVIDIA GmbH": 1, "Nvidia": 3},
+            "NVIDIA is the world leader in accelerated computing. At NVIDIA you will",
+            "NVIDIA",
+        ),
+        # 3406 "n8n GmbH" beside 915 "N8N": never "N8N".
+        ({"n8n GmbH": 1, "N8N": 1}, "n8n is the workflow automation platform. Join n8n.", "n8n"),
+        # 1657 "myBridge Corporation" beside 1796 "Mybridge": never "Mybridge".
+        ({"myBridge Corporation": 1, "Mybridge": 1}, "At myBridge we build apps.", "myBridge"),
+        # 3069 "NEURA Robotics" beside 2153/2154 "Neura Robotics", whose postings write
+        # "NEURA Gym" and "NEURA": never "Neura Robotics".
+        (
+            {"NEURA Robotics": 1, "Neura Robotics": 2},
+            "die Idee hinter NEURA Gym. Verbinde Teams innerhalb von NEURA.",
+            "NEURA Robotics",
+        ),
+        # 829 "DYMATRIX GmbH" beside 1893 "Dymatrix": never "Dymatrix".
+        ({"DYMATRIX GmbH": 1, "Dymatrix": 1}, "DYMATRIX is a consultancy.", "DYMATRIX"),
+        # 800, 909 "voize" beside 181 "Voize": stays lower case.
+        ({"voize": 2, "Voize": 1}, "voize is building voice AI for nursing. At voize", "voize"),
+        # 1045 "adjoe" beside 351 "Adjoe": stays lower case.
+        ({"adjoe": 1, "Adjoe": 1}, "adjoe is a leading mobile ad platform.", "adjoe"),
+        # 1960 "Palo Alto Networks, Inc." beside "PaloAlto Networks": the space stays.
+        (
+            {"Palo Alto Networks, Inc.": 1, "PaloAlto Networks": 1},
+            "At Palo Alto Networks, everything starts with our mission.",
+            "Palo Alto Networks",
+        ),
+        # 2095 "Arm" beside 2769 "ARM", both postings "Arm is seeking": never "ARM".
+        ({"Arm": 1, "ARM": 1}, "Arm is seeking a Senior AI Engineer. Physical AI on Arm.", "Arm"),
+        # The ticket's own case, read off its postings.
+        (
+            {"REPLY": 2, "Reply": 6, "Reply Group": 1},
+            "Reply specialises in the design and implementation of solutions.",
+            "Reply",
+        ),
+    ],
+)
+def test_the_name_is_shown_as_the_postings_write_it(spellings, text, want):
+    assert set(employer.shown_names(spellings, [text]).values()) == {want}
+
+
+def test_when_nothing_tells_two_casings_apart_each_keeps_its_own():
+    """1188 "Citi" beside 2266 "CITI", one job each and no posting that settles it: neither
+    is re-cased, though a legal form still goes."""
+    assert employer.shown_names({"Citi": 1, "CITI": 1}) == {"Citi": "Citi", "CITI": "CITI"}
+    assert employer.shown_names({"Foo GmbH": 1, "FOO": 1}) == {"Foo GmbH": "Foo", "FOO": "FOO"}
+
+
+def test_a_group_is_kept_when_no_job_has_the_bare_name():
+    got = employer.shown_names({"Tenth Revolution Group": 1, "TENTH REVOLUTION GROUP": 1})
+    assert got == {
+        "Tenth Revolution Group": "Tenth Revolution Group",
+        "TENTH REVOLUTION GROUP": "TENTH REVOLUTION GROUP",
+    }
 
 
 @pytest.mark.parametrize(
     "name", ["Cisco Systems, Inc.", "Alexander Thamm GmbH", "Tenth Revolution Group", "REPLY"]
 )
 def test_a_single_spelling_is_shown_as_stored(name):
-    assert employer.shown_name({name: 3}) == name
+    assert employer.shown_names({name: 3}) == {name: name}
+
+
+@pytest.mark.parametrize(
+    "company",
+    ["Capital One Financial Corporation", "Capital One Financial Corp", "Capital One Group"],
+)
+def test_capital_one_is_one_employer(company):
+    """1668, 3264, 2112 and 1800: one employer, shown as Capital One."""
+    assert employer.shown_names({employer.clean_name(company): 1, "Capital One": 1}) == {
+        employer.clean_name(company): "Capital One",
+        "Capital One": "Capital One",
+    }
+
+
+@pytest.mark.parametrize("company", ["Tech Ladies, Inc.", "Tech Ladies®"])
+def test_tech_ladies_is_a_board_and_the_employer_is_read_off_the_posting(company):
+    """2593 and 3527: a job board; the posting names TikTok USDS Joint Venture, the name
+    2906 and 3546 are stored under."""
+    text = "TikTok USDS Joint Venture LLC is seeking a Machine Learning Engineer."
+    assert employer.employer_of(company, text) == "TikTok USDS Joint Venture LLC"
 
 
 def test_distinct_companies_with_similar_names_keep_their_names():

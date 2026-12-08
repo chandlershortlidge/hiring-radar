@@ -225,3 +225,99 @@ def test_one_employer_under_several_spellings_gets_one_name_on_every_job(conn):
     assert _company(conn, cisco) == "Cisco Systems, Inc."
     assert conn.execute("SELECT COUNT(*) FROM job").fetchone()[0] == 11  # nothing deleted
     assert script.renames(conn) == []  # a second run finds nothing
+
+
+def test_the_wrong_renames_of_the_2026_12_08_dry_run_are_gone(conn):
+    """Run 48045053468 would have re-cased brands, lost a space, kept a stray stop, added a
+    country tag, split Capital One and shown a job board as the employer. Each job is
+    stored as the run found it, with a line of its posting."""
+    nv = "NVIDIA is the world leader in accelerated computing."
+    jobs = {
+        1774: _add(conn, "NVIDIA", nv, title="Senior ML Engineer, Prediction"),
+        1658: _add(conn, "NVIDIA Corporation", nv, title="Senior ML Engineer, Perception"),
+        1132: _add(conn, "NVIDIA USA", nv, title="Developer Relations Manager"),
+        3336: _add(conn, "NVIDIA GmbH", nv, title="Deep Learning Compiler Engineer"),
+        9001: _add(conn, "Nvidia", "Nvidia is hiring.", title="Nvidia job"),
+        1188: _add(conn, "Citi", "FX Gen AI Engineer at Citi.", title="FX Gen AI Engineer"),
+        2266: _add(conn, "CITI", "Lead Golang Engineer.", title="Golang Engineer"),
+        2095: _add(conn, "Arm", "Arm is seeking a Senior AI Engineer.", title="Senior AI Eng"),
+        2769: _add(conn, "ARM", "Arm is building the platform.", title="Staff AI Engineer"),
+        3406: _add(conn, "n8n GmbH", "n8n is hiring.", title="Solutions Engineer"),
+        915: _add(conn, "N8N", "Join n8n.", title="Staff Platform Engineer"),
+        1657: _add(conn, "myBridge Corporation", "At myBridge we build.", title="AI/ML Eng"),
+        1796: _add(conn, "Mybridge", "AI engineer wanted.", title="AI / ML Engineer"),
+        3069: _add(conn, "NEURA Robotics", "Join NEURA Robotics.", title="AI Engineer"),
+        2153: _add(conn, "Neura Robotics", "NEURA Gym und NEURA.", title="Teamlead (Mensch)"),
+        2154: _add(conn, "Neura Robotics", "NEURA Gym und NEURA.", title="Teamlead (human)"),
+        829: _add(conn, "DYMATRIX GmbH", "DYMATRIX is a consultancy.", title="AI Data Eng"),
+        1893: _add(conn, "Dymatrix", "Senior data scientist wanted.", title="Data Scientist"),
+        800: _add(conn, "voize", "voize builds voice AI.", title="Senior ML Engineer"),
+        909: _add(conn, "voize", "At voize you will.", title="ML engineer in NLP"),
+        181: _add(conn, "Voize", "Fullstack role.", title="Fullstack Engineer"),
+        1045: _add(conn, "adjoe", "adjoe is a mobile ad platform.", title="ML Scientist"),
+        351: _add(conn, "Adjoe", "Bidding role.", title="Staff ML Scientist"),
+        1960: _add(
+            conn, "Palo Alto Networks, Inc.", "At Palo Alto Networks we.", title="Principal MLE"
+        ),
+        9002: _add(conn, "PaloAlto Networks", "Security ML role.", title="ML Engineer PAN"),
+        1511: _add(conn, "Quantum Technologies. LLC", "AI/ML role.", title="AI/ML Engineer"),
+        2182: _add(conn, "Quantum Technologies LLC", "ML role.", title="ML Engineer QT"),
+        969: _add(conn, "nemensis AG", "70% remote.", title="AI Infrastructure Engineer"),
+        9003: _add(conn, "nemensis AG (Germany)", "Other role.", title="Other nemensis role"),
+        1668: _add(conn, "Capital One Financial Corporation", "Sr. Director.", title="Sr. Dir"),
+        2112: _add(conn, "Capital One Financial Corp", "Senior Staff.", title="Senior Staff"),
+        1800: _add(conn, "Capital One Group", "Director.", title="Director of AI"),
+        9004: _add(conn, "Capital One", "Engineer.", title="Engineer"),
+        2593: _add(
+            conn, "Tech Ladies, Inc.", "TikTok USDS Joint Venture LLC is seeking an ML Engineer."
+        ),
+        3527: _add(
+            conn,
+            "Tech Ladies®",
+            "TikTok USDS Joint Venture LLC is hiring.",
+            title="ML Engineer, E-commerce",
+        ),
+        2906: _add(conn, "TikTok USDS Joint Venture LLC", "Ads role.", title="MLE Ads Pangle"),
+    }
+    want = {
+        1774: "NVIDIA",
+        1658: "NVIDIA",
+        1132: "NVIDIA",
+        3336: "NVIDIA",
+        9001: "NVIDIA",
+        1188: "Citi",
+        2266: "Citi",
+        2095: "Arm",
+        2769: "Arm",
+        3406: "n8n",
+        915: "n8n",
+        1657: "myBridge",
+        1796: "myBridge",
+        3069: "NEURA Robotics",
+        2153: "NEURA Robotics",
+        2154: "NEURA Robotics",
+        829: "DYMATRIX",
+        1893: "DYMATRIX",
+        800: "voize",
+        909: "voize",
+        181: "voize",
+        1045: "adjoe",
+        351: "adjoe",
+        1960: "Palo Alto Networks",
+        9002: "Palo Alto Networks",
+        1511: "Quantum Technologies",
+        2182: "Quantum Technologies",
+        969: "nemensis",
+        9003: "nemensis",
+        1668: "Capital One",
+        2112: "Capital One",
+        1800: "Capital One",
+        9004: "Capital One",
+        # The same name as 2906, whatever that is: here its only spelling, so kept whole.
+        2593: "TikTok USDS Joint Venture LLC",
+        3527: "TikTok USDS Joint Venture LLC",
+        2906: "TikTok USDS Joint Venture LLC",
+    }
+    script.apply(conn, script.renames(conn), commit=True)
+    assert {k: _company(conn, j) for k, j in jobs.items()} == want
+    assert script.renames(conn) == []  # a second run finds nothing
