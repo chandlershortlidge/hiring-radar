@@ -246,21 +246,25 @@ test("compare mode with a second city", async ({ page, problems }) => {
 });
 
 // HIR-694: a list row is the title, company · age and one line of summary; no tags, and no
-// "Not specified" anywhere in the list. The robot has no profile, so one card above the
-// rows asks for a CV, in Chandler's exact words. Classes, not role names, so these never
-// collide with another control's name (tests/test_site_watch_names.py).
-test("job list rows carry no tags; one CV card sits above them without a profile", async ({ page, problems }) => {
+// "Not specified" anywhere in the list. HIR-698: the robot has no profile, and the list
+// holds no card asking for a CV; the opened job's match box asks instead, in Chandler's
+// exact words, and its button opens the profile drawer. Classes, not role names, so these
+// never collide with another control's name (tests/test_site_watch_names.py).
+test("job list rows carry no tags; without a profile the opened job's match box asks for a CV", async ({ page, problems }) => {
   await openBusiestCity(page);
   const list = page.locator(".jobs .list .rows");
   await expect(list.locator(".row").first()).toBeVisible();
   // A row holds its title, company · age line and summary line, and nothing else.
   await expect(list.locator(".row > :not(.ti):not(.by):not(.sum)")).toHaveCount(0);
   await expect(list).not.toContainText("Not specified");
-  const card = list.locator(".cv-nudge");
-  await expect(card).toHaveCount(1);
-  await expect(card.locator("h3")).toHaveText("Find your best match");
-  await expect(card.locator("p")).toHaveText("Upload your CV to see your best matches.");
-  await expect(card.locator("button")).toHaveText("Upload your CV");
+  // No card over the rows: the list holds rows and nothing else.
+  await expect(list.locator(":scope > :not(.row)")).toHaveCount(0);
+  await list.locator(".row").first().click();
+  const box = page.locator(".pane-head .match-box.add");
+  await expect(box.locator(".l")).toHaveText("Your match");
+  await expect(box.locator("button.match-cv")).toHaveText("Upload your CV");
+  await box.locator("button.match-cv").click();
+  await expect(page.getByRole("dialog")).toBeVisible();
 });
 
 test("a job card, its permanent page, and the original posting link", async ({ page, problems }) => {
@@ -307,8 +311,9 @@ test("the profile drawer opens, a skill can be added, fit numbers show", async (
   await expect(drawer).toBeHidden();
   await expect(page.getByRole("button", { name: "Your profile", exact: true })).toContainText("1 skills in your profile");
   await expect(page.locator(".jobs .row .fit").first()).toBeVisible();
-  // With a profile the CV card is gone and the pill sits on the company line (HIR-694).
-  await expect(page.locator(".jobs .cv-nudge")).toHaveCount(0);
+  // With a profile the list is rows only, no CV card (HIR-694, HIR-698), and the pill sits on
+  // the company line.
+  await expect(page.locator(".jobs .list .rows > :not(.row)")).toHaveCount(0);
   await expect(page.locator(".jobs .row .by .fit").first()).toBeVisible();
 });
 

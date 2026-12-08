@@ -116,7 +116,7 @@ describe("a list row", () => {
   });
 });
 
-describe("the list's CV card", () => {
+describe("the job list's top", () => {
   const FILTERS = { cities: ["Berlin"], compare: false, seniorities: [], families: [], requirement: "required", window: "open",
     german: "any", degree: "any", production: "any", skillIds: [], query: "", text: "" };
   const list = async (profile) => {
@@ -124,18 +124,14 @@ describe("the list's CV card", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   };
 
-  it("sits once, above the first row, without a profile", async () => {
-    await list(null);
+  // HIR-698: the card over the list is gone, with or without a profile; the opened job's
+  // match box is the one invitation. The list holds rows and nothing else.
+  it.each([["without", null], ["with", me]])("is absent %s a profile: the list is rows only", async (_, profile) => {
+    await list(profile);
     const rows = box.querySelector(".rows");
-    expect(rows.querySelectorAll(".cv-nudge")).toHaveLength(1);
-    expect(rows.firstElementChild.className).toBe("cv-nudge");
-    expect(rows.querySelectorAll(".row")).toHaveLength(2);
-    expect(rows.textContent).not.toContain("Add profile to see match");
-  });
-
-  it("is absent with a profile", async () => {
-    await list(me);
-    expect(box.querySelector(".cv-nudge")).toBeNull();
-    expect(box.querySelectorAll(".row")).toHaveLength(2);
+    expect(rows.querySelectorAll(".cv-nudge")).toHaveLength(0);
+    expect([...rows.children].map((c) => c.className.split(" ")[0])).toEqual(["row", "row"]);
+    expect(rows.textContent).not.toContain("Find your best match");
+    expect(rows.textContent).not.toContain("Upload your CV");
   });
 });
