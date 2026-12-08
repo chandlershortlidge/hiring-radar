@@ -615,11 +615,12 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       {head}
       {flag && <FlagNote flag={flag} id={`flag-note-${d.id}`} />}
       <div className="facts">
-        {factBoxes(d).map((b) => (
+        {factBoxes(d, profile).map((b) => (
           <div key={b.label} className={`fact${b.warn ? " warn" : ""}`}>
             <span className="k">{b.label}</span>
             <span className={`v${b.value === NOT_SPECIFIED ? " none" : ""}`}>{b.value}</span>
             {b.sub && <span className="s">{b.sub}</span>}
+            {b.you && <span className="you">{b.you}</span>}
           </div>
         ))}
       </div>
