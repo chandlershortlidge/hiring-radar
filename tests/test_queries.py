@@ -1337,3 +1337,68 @@ def test_the_job_page_says_whether_a_screenshot_is_stored(conn):
         (jid,),
     )
     assert q.job_detail(conn, jid, NOW)["has_screenshot"] is True
+
+
+# --- the profile drawer's suggested skills (HIR-672) ------------------------------------
+
+
+@pytest.fixture
+def bare(tmp_path):
+    c = db.connect(tmp_path / "bare.db")
+    db.migrate(c)
+    return c
+
+
+def test_skills_together_counts_every_pair_beside_the_most_asked(bare, monkeypatch):
+    """The pool is the most-asked skills; each pool skill carries the jobs it shares with
+    every other skill. With "required", a nice-to-have mention counts on neither side."""
+    jobs = [
+        ("A1", ["python", "docker", "rag"]),
+        ("A2", ["python", "docker"]),
+        ("A3", ["python", "aws"]),
+        ("A4", ["aws", "rag"]),
+    ]
+    for company, skills in jobs:
+        add(
+            bare,
+            company,
+            "AI Engineer",
+            "Berlin",
+            "arbeitnow",
+            ts(1),
+            [(s, "required") for s in skills],
+        )
+    add(
+        bare,
+        "N1",
+        "AI Engineer",
+        "Berlin",
+        "arbeitnow",
+        ts(1),
+        [("python", "required"), ("docker", "nice_to_have")],
+    )
+    monkeypatch.setattr(q, "SUGGEST_POOL", 3)
+
+    r = q.skills_together(bare, q.Filters(window="all", requirement="required"), NOW)
+    assert r["total"] == 5
+    # The three most-asked, count desc then id: python 4, aws 2, docker 2 (rag 2 is cut by id).
+    assert [(s["skill_id"], s["count"]) for s in r["skills"]] == [
+        ("python", 4),
+        ("aws", 2),
+        ("docker", 2),
+    ]
+    assert r["together"]["python"] == {
+        "docker": 2,
+        "rag": 1,
+        "aws": 1,
+    }  # N1's docker is nice-to-have
+    assert r["together"]["docker"] == {"python": 2, "rag": 1}
+    assert r["together"]["aws"] == {"python": 1, "rag": 1}
+    # Any mention: N1's nice-to-have docker now pairs with python.
+    r = q.skills_together(bare, q.Filters(window="all", requirement="all"), NOW)
+    assert r["together"]["python"]["docker"] == 3
+
+
+def test_skills_together_with_no_jobs_is_empty(bare):
+    r = q.skills_together(bare, q.Filters(window="all"), NOW)
+    assert r == {"total": 0, "skills": [], "together": {}}
