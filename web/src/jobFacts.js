@@ -60,11 +60,10 @@ export function workModeBox(d) {
 
 // Every posting is checked for German, so this box always has an answer. German required
 // is the one disqualifying fact, so it is the one box that gets colour (`warn`, a coral
-// edge; spec §4).
+// edge; spec §4) and it says so in those words, whether the posting asks for German
+// outright or is written in it: "German" alone read as "the job is in German" (HIR-698).
 export function languageBox(d) {
-  if (d.german === "required") {
-    return { label: LABELS.language, value: d.german_basis === "inferred" ? "German" : "English + German", sub: null, warn: true };
-  }
+  if (d.german === "required") return { label: LABELS.language, value: "German required", sub: null, warn: true };
   if (d.german === "nice_to_have") return { label: LABELS.language, value: "English", sub: "German a plus" };
   return { label: LABELS.language, value: "English", sub: null };
 }

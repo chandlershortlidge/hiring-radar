@@ -78,7 +78,7 @@ describe("work mode, language and salary", () => {
     expect(workModeBox(job({ facts: { ...facts, work_mode: null } })).value).toBe(NOT_SPECIFIED);
   });
   it.each([[null, null, "English", null], ["nice_to_have", "stated", "English", "German a plus"],
-    ["required", "stated", "English + German", null], ["required", "inferred", "German", null]])(
+    ["required", "stated", "German required", null], ["required", "inferred", "German required", null]])(
     "German %s (%s)", (german, basis, value, sub) => {
       expect(languageBox(job({ german, german_basis: basis }))).toMatchObject({ value, sub });
     });
@@ -151,12 +151,12 @@ describe("the opened job", () => {
     expect(html).toContain(">Required<");
     expect(html).not.toContain("Your skills");
     // HIR-606: the match box is the invitation to add a profile, never a score
-    expect(html).toContain('<span class="n sm">Your match</span><span class="b">Add profile to see match</span></button>');
+    expect(html).toContain('<div class="match-box none add"><span class="l">Your match</span><button type="button" class="btn match-cv">Upload your CV</button></div>');
     expect(html).not.toContain("2 required");
     expect(html).toContain("Have these skills? Add your profile and every job gets a match score.");
     expect(html).toMatch(/Nice to have.*<button[^>]*>Add your profile<\/button>/s);
     expect(page(me)).not.toContain("Have these skills?");
-    expect(page(me)).not.toContain("Add profile to see match");
+    expect(page(me)).not.toContain("Upload your CV");
     // every chip plain: no tick, no "+"
     expect(html).not.toContain('class="chip have"');
     expect(html).not.toContain('class="plus"');
@@ -164,6 +164,8 @@ describe("the opened job", () => {
 
   it("marks the German-required box with its edge, and puts German a plus under Nice to have", () => {
     expect(page(me)).toContain('class="fact warn"');
+    // the coloured box says what it means (spec §4, HIR-698), never "German" alone
+    expect(page(me)).toMatch(/class="fact warn".*German required/s);
     const plus = job({ skills, german: "nice_to_have", german_basis: "stated" });
     const html = renderToStaticMarkup(createElement(Detail, { job: plus, d: plus, profile: { ...me, languages: ["English", "German"] }, taxonomy: {}, cov: fit(me, plus) }));
     expect(html).not.toContain('class="fact warn"');
