@@ -368,7 +368,7 @@ export default function App() {
         </div>
       </div><div className="brand-rule" aria-hidden="true" /></header>
 
-      {pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} onOpenProfile={() => setDrawer("profile")} /></Panel> : <>
+      {pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel> : <>
 
       {/* Home (Chandler, 1 Dec): one thing only, the tagline and the search box, centred on
           a photo. The top-skills chart, the MCP strip, the recent-cities row and the market
@@ -448,7 +448,7 @@ export default function App() {
             and /api/skills/tree all still work, and HIR-81 / HIR-89 bring it back per career track. */}
       </main>}</>}
 
-      {/* "cv": the list's "Upload your CV" card opens the drawer at its CV upload (HIR-694) */}
+      {/* "cv": the opened job's "Upload your CV" button opens the drawer at its CV upload (HIR-698) */}
       {drawer && <Panel label="The profile drawer"><ProfileDrawer onClose={() => setDrawer(null)} profile={savedProfile} save={saveProfile} taxonomyList={tax.skills} startAtCv={drawer === "cv"} onShowJobs={showMyJobs} /></Panel>}
     </>
   );
