@@ -4,6 +4,8 @@ Each case is a stored job from the ticket or the 2026-12-02 data-quality audit, 
 sentence of its posting that names the employer.
 """
 
+from dataclasses import replace
+
 import pytest
 
 from app import db, employer, ingest
@@ -586,3 +588,98 @@ def test_the_dutch_phrases_that_name_an_employer_are_read(text, want):
 def test_over_inside_a_sentence_is_not_a_heading():
     # "Over" also means "about" mid-sentence; only a heading on its own line names the employer.
     assert employer.employer_of("Jooble", "We praten over Kubernetes Clusters.") == "via Jooble"
+
+
+# HIR-703: one employer stored under several spellings, from the data-quality audit of
+# 2026-12-08. Each case is the spellings of stored jobs and how many jobs carry each.
+@pytest.mark.parametrize(
+    "spellings, want",
+    [
+        # 3442 / 3216 "REPLY", 2641 "Reply", 3578 "Reply Group", 932 "Reply AG",
+        # 928 "Reply Deutschland SE": one name, Reply.
+        (
+            {"REPLY": 2, "Reply": 6, "Reply Group": 1, "Reply AG": 1, "Reply Deutschland SE": 7},
+            "Reply",
+        ),
+        # Even when the shouted spelling is the most common one.
+        ({"REPLY": 5, "Reply Group": 1}, "Reply"),
+        # 3553 "Databricks, Inc." and 3541 "Databricks Inc." beside 50-odd "Databricks".
+        ({"Databricks": 50, "Databricks, Inc.": 1, "Databricks Inc.": 1}, "Databricks"),
+        # 3445 "Amazon.com Inc." (after its alias) beside 3526 "Amazon Inc.".
+        ({"Amazon": 1, "Amazon Inc.": 4}, "Amazon"),
+        # A "Group" is kept when no job has the bare name.
+        ({"Tenth Revolution Group": 1, "TENTH REVOLUTION GROUP": 1}, "Tenth Revolution Group"),
+        # Short capitals are a name, not shouting.
+        ({"SAP": 3, "SAP SE": 2}, "SAP"),
+        # A chain of legal forms goes whole.
+        ({"Foo GmbH & Co. KG": 1, "Foo": 1}, "Foo"),
+    ],
+)
+def test_one_employer_under_several_spellings_gets_one_name(spellings, want):
+    assert employer.shown_name(spellings) == want
+
+
+@pytest.mark.parametrize(
+    "name", ["Cisco Systems, Inc.", "Alexander Thamm GmbH", "Tenth Revolution Group", "REPLY"]
+)
+def test_a_single_spelling_is_shown_as_stored(name):
+    assert employer.shown_name({name: 3}) == name
+
+
+def test_distinct_companies_with_similar_names_keep_their_names():
+    """Machine Learning Reply is not Reply, and Amazon Web Services is not Amazon (HIR-703):
+    each stays its own name, because dedup counts them as different companies."""
+    conn = db.connect(":memory:")
+    db.migrate(conn)
+    # Each posting its own text, so dedup keeps them apart and only the name is under test.
+    for i, company in enumerate(["Reply", "Amazon Inc."]):
+        text = " ".join(f"first{i}w{n}" for n in range(120))
+        ingest.ingest_one(conn, _posting(company, text, f"https://example.com/jobs/{i}"))
+    for i, company in enumerate(
+        ["Machine Learning Reply", "Amazon Web Services", "Amazon.com Services LLC"]
+    ):
+        text = " ".join(f"other{i}w{n}" for n in range(120))
+        stored = ingest.ingest_one(conn, _posting(company, text, f"https://example.com/o/{i}"))
+        assert stored.is_new
+        got = conn.execute("SELECT company FROM job WHERE id=?", (stored.job_id,)).fetchone()[0]
+        assert got == company
+
+
+@pytest.mark.parametrize(
+    "company, want",
+    [("Amazon.com Inc.", "Amazon"), ("Amazon.com Services LLC", "Amazon.com Services LLC")],
+)
+def test_amazon_com_is_amazon(company, want):
+    assert employer.employer_of(company, "") == want
+
+
+def test_a_new_posting_takes_the_name_its_employer_is_stored_under():
+    """3553 "Databricks, Inc." arriving where Databricks is stored is stored as Databricks."""
+    conn = db.connect(":memory:")
+    db.migrate(conn)
+    first = " ".join(f"a{n}" for n in range(120))
+    second = " ".join(f"b{n}" for n in range(120))
+    ingest.ingest_one(conn, _posting("Databricks", first, "https://example.com/a"))
+    other_role = replace(
+        _posting("Databricks, Inc.", second, "https://example.com/b"), title="Sr. Data Scientist"
+    )
+    stored = ingest.ingest_one(conn, other_role)
+    assert stored.is_new  # a second job, not merged into the first
+    got = conn.execute("SELECT company FROM job WHERE id=?", (stored.job_id,)).fetchone()[0]
+    assert got == "Databricks"
+
+
+def test_a_product_name_becomes_its_company_only_when_the_posting_names_it():
+    """3436 "Kimchi": its posting says "Made by Cast AI", so the employer is Cast AI. A Kimchi
+    posting that never names Cast AI keeps its name."""
+    text = "Why Kimchi?\nWe started inside CAST AI.\nMade by Cast AI, a Miami-headquartered team."
+    assert employer.employer_of("Kimchi", text) == "Cast AI"
+    assert employer.employer_of("Kimchi", "Kimchi is a Korean restaurant in Berlin.") == "Kimchi"
+
+
+def test_unnamed_client_stays_a_mark_when_the_posting_names_no_client():
+    """3076: "Für unseren Kunden suchen wir…" names no client, so the stored mark stays the
+    one HIR-601 chose; a posting that names the client gets the client (HIR-703)."""
+    text = "Für unseren Kunden suchen wir einen Senior AI Infrastructure Engineer."
+    assert employer.employer_of("Unnamed client", text) == employer.UNNAMED
+    assert employer.employer_of("Unnamed client", "On behalf of KPMG we are hiring.") == "KPMG"
