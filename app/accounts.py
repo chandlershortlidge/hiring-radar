@@ -8,10 +8,10 @@ days, say who is signed in (/api/me) and which ways in are set up (/api/auth/pro
 and sign them out. One email is one account however the person signs in
 (decisions/2026-12-06-hir-560-optional-accounts.md).
 
-Does NOT: store a profile or saved jobs (HIR-562), draw any button (HIR-563), keep any
-Google or GitHub token (each is used once during the sign-in, then dropped), or touch the
-admin page's password, which is the web server's and stays apart from these sessions
-(deploy/Caddyfile).
+Does NOT: store a profile or saved jobs (app/account_data.py, HIR-562), draw any button
+(HIR-563), keep any Google or GitHub token (each is used once during the sign-in, then
+dropped), or touch the admin page's password, which is the web server's and stays apart
+from these sessions (deploy/Caddyfile).
 
 Off unless `HIRING_RADAR_ACCOUNTS=on` (the server's settings file, /etc/hiring-radar.env):
 switched off, none of these routes exists and every one answers 404, like any unknown /api
@@ -359,6 +359,17 @@ def use_login_link(conn, token: str, now: str) -> str | None:
 # --- the routes -----------------------------------------------------------------------------
 
 
+def site_check(settings: Settings):
+    """CSRF: a request that changes something must come from the site's own pages, so its
+    Origin header is the site's address. A FastAPI dependency; refuses with 403."""
+
+    def same_site(request: Request) -> None:
+        if request.headers.get("origin", "") != settings.site:
+            raise HTTPException(403, "request from another site")
+
+    return same_site
+
+
 def _failed(message: str) -> HTMLResponse:
     """A sign-in that did not work: a plain page that says so, with the way back."""
     return HTMLResponse(
@@ -391,10 +402,7 @@ def add_routes(
     google_redirect = f"{settings.site}/api/auth/google/callback"
     github_redirect = f"{settings.site}/api/auth/github/callback"
 
-    def same_site(request: Request) -> None:
-        """CSRF: a request that changes something must come from the site's own pages."""
-        if request.headers.get("origin", "") != settings.site:
-            raise HTTPException(403, "request from another site")
+    same_site = site_check(settings)
 
     def signed_in(response: Response, conn, user_id: int) -> Response:
         token = start_session(conn, user_id, now())

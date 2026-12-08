@@ -5,7 +5,8 @@ the pages that tell an agent where that server is (app/discovery.py: /llms.txt, 
 Card and the AI Catalog), the privacy notice and the Impressum (/datenschutz, /impressum),
 and the "doesn't belong here" flag on a job (app/flags.py: flag, note, un-flag), which is
 the only thing a visitor can write without an account. Sign-in, when accounts are switched
-on, is app/accounts.py. Serves web/dist/ at / when it exists.
+on, is app/accounts.py; a signed-in person's profile and saved jobs, app/account_data.py.
+Serves web/dist/ at / when it exists.
 
 Does NOT: add a job or settle a proposed skill (HIR-346 removed both from the site: jobs
 are added from the command line through app/add.py, proposed skills are settled in
@@ -34,7 +35,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app import accounts, admin, db, discovery, flags, mcp_server, queries as q
+from app import account_data, accounts, admin, db, discovery, flags, mcp_server, queries as q
 from app.response_cache import ResponseCache, file_fingerprint
 from app.extract import DEFAULT_MODEL as EXTRACT_MODEL, extractor_version
 from app.ingest import now_iso
@@ -335,6 +336,8 @@ def create_app(
     acc = account_settings if account_settings is not None else accounts.Settings.from_env()
     if acc.enabled:
         accounts.add_routes(app, acc, conn_dep, lambda: now_iso(), mailer, google, github=github)
+        # The profile and saved jobs kept per account (HIR-562, app/account_data.py).
+        account_data.add_routes(app, acc, conn_dep, lambda: now_iso(), tax.skills)
 
     # Nothing else lives under /api: an unknown path there is 404 for every method, so it
     # never falls through to the pages below (which would answer a POST with 405 and a GET
