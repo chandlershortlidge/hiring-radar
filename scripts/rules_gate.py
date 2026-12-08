@@ -14,9 +14,10 @@ AGENTS.md "The rules gate". Two triggers, read from the PR's own file list and d
    failure this catches. Such a PR fails this check until its description carries the
    authorization block the reviewer writes (one plain-words bullet per removed test, naming
    the line of the ticket that removes its behaviour, under "Changes were made to
-   .claude/agents/skills:", then "Did you authorize these?"). Since HIR-630 that does not
-   wait for Chandler: when the ticket explains every removed test the PR merges after
-   review and he is told the same day; when it does not, the reviewer sends it back. It
+   .claude/agents/skills:", then "Did you authorize these?"; a line quoting the ticket's
+   Authorized section may sit between them, HIR-656). Since HIR-630 that does not wait for
+   Chandler: when the ticket explains every removed test the PR merges after review and he
+   is told the same day; when it does not, the reviewer sends it back. It
    needs the diff, so it reads GitHub's file list with each file's patch (`--files-jsonl`);
    with `--paths-file` only the rule-file trigger runs.
 
@@ -255,10 +256,11 @@ def report(paths, body, files=None):
         "The reviewer agent adds this block to the PR description (AGENTS.md "
         '"The rules gate") — the agent that made the change does not write it:\n\n'
         f"{BLOCK_SHAPE}\n\n"
-        "One bullet per removed test, in plain words: what it checked, and which line of "
-        "the ticket removes the behaviour it guarded. If the ticket explains every removed "
-        "test, the PR merges after review and Chandler is told the same day; if not, the "
-        "reviewer sends it back to its author."
+        "One bullet per removed test, in plain words: what it checked and the line of the "
+        "ticket that removes the behaviour it guarded. When the ticket carries Chandler's "
+        "approval, the reviewer may quote its Authorized line under the bullets (HIR-656). "
+        "If the ticket explains every removed test, the PR merges after review and Chandler "
+        "is told the same day; if not, the reviewer sends it back to its author."
     )
     return False, (rules_note + "\n\n" + message) if rules_note else message
 

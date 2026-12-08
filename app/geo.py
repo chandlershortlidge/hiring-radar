@@ -58,6 +58,7 @@ Invariant: pure; matching is case-insensitive on whole words.
 """
 
 import re
+import urllib.parse
 
 from app import scope
 
@@ -652,6 +653,41 @@ _PLACED_ELSEWHERE = re.compile(
 )
 
 
+# The board's own copy of the listing's title, in its link (HIR-686 fix round 1): Jooble's
+# "/jdp/<id>/Senior-Research-Engineer-…-AI-for-Science-Berlin" (Microsoft, job 711), and
+# JobLeads' slug before its "--<town>--". A city named there is the listing's own, not the
+# search's (JobLeads' town part is not read: that is the search's).
+_JOOBLE_TITLE = re.compile(r"^https?://[^/]*jooble\.org/jdp/-?\d+/([^?#]+)", re.I)
+
+# A tracked city the posting names as its own office or place of work ("option to work
+# from our Munich office", StellDirVor, job 933).
+_OUR_CITY_OFFICE = re.compile(
+    r"\b(?:our|the|unser(?:em|en)?)\s+((?-i:[A-ZÄÖÜ])[\w .-]{1,30}?)\s+(?:office|büro|hub)\b",
+    re.I,
+)
+
+
+def link_title(url: str | None) -> str:
+    """The listing's title as a search-town board writes it in its link, or "" (HIR-686)."""
+    url = url or ""
+    m = _JOOBLE_TITLE.match(url)
+    if m:
+        return urllib.parse.unquote(m.group(1)).replace("-", " ")
+    m = _JOBLEADS.match(url)
+    if m:
+        slug = re.sub(r"^https?://[^/]+/[a-z]{2}/job/", "", url, flags=re.I).split("--")[0]
+        return urllib.parse.unquote(slug).replace("-", " ")
+    return ""
+
+
+def own_office_cities(text: str | None) -> list[str]:
+    """Tracked cities the text names as the job's own office (HIR-686), in CITIES order."""
+    found = [office_city(text)] if office_city(text) else []
+    for m in _OUR_CITY_OFFICE.finditer(text or ""):
+        found += _cities_in(m.group(1))
+    return [c for c in CITIES if c in found]
+
+
 def search_town_link(url: str | None) -> bool:
     """Is the posting's link on a board that may file it under a search's town (HIR-686)?"""
     m = _JOBLEADS.match(url or "")
@@ -680,13 +716,20 @@ def own_location(
     city the title and text never name is also contradicted when the text places the job
     in the whole country or in another named place (`_PLACED_ELSEWHERE`): the posting's own
     remote or tracked-city "Location:" lines are read instead, else "" (the title and text
-    alone decide, usually no place)."""
+    alone decide, usually no place). Not when the listing's own title in the board's link
+    names the city (`link_title`); and a tracked city the text names as the job's own
+    office is read instead (`own_office_cities`)."""
     if not text or not cities:
         return None
     if any(_PATTERNS[c].search(title or "") or _PATTERNS[c].search(text) for c in cities):
         return None
     lines = [m.group(1).strip() for m in _LOCATION_LINE.finditer(text) if m.group(1).strip()]
     if search_town_link(url) and _PLACED_ELSEWHERE.search(text):
+        if any(_PATTERNS[c].search(link_title(url)) for c in cities):
+            return None  # the listing's own title, in its link, names the city
+        offices = own_office_cities(text)
+        if offices:
+            return "; ".join(offices)  # the office the posting itself names
         return "; ".join(l for l in lines if _REMOTE.search(l) or _cities_in(l))
     if lines:
         if all(_REMOTE.search(line) or _cities_in(line) for line in lines):

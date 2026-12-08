@@ -78,6 +78,23 @@ def test_stats_and_skills(api):
     assert {s["skill_id"] for s in r["skills"]} == {"python", "rag", "aws"} and r["total"] == 1
 
 
+def test_job_counts_for_the_filter_menus(api):
+    """HIR-671: one request answers "N of M jobs" and the number beside each menu option."""
+    r = api.get("/api/jobs/counts", params={"city": "Berlin", "seniority": ["junior", "unstated"]})
+    assert r.status_code == 200
+    body = r.json()
+    assert (
+        body["total"]
+        == api.get(
+            "/api/jobs", params={"city": "Berlin", "seniority": ["junior", "unstated"]}
+        ).json()["total"]
+    )
+    assert body["all"] == api.get("/api/jobs", params={"city": "Berlin"}).json()["total"]
+    assert set(body["options"]) == {"seniorities", "german", "degree", "production", "window"}
+    assert set(body["options"]["seniorities"]) == {"junior", "mid", "senior", "unstated"}
+    assert api.get("/api/jobs/counts", params={"seniority": "intern"}).status_code == 422
+
+
 def test_filter_validation(api):
     client = api
     assert client.get("/api/skills", params={"window": "yesterday"}).status_code == 422
@@ -196,6 +213,20 @@ def test_repeated_skill_params_are_anded(wide_api):
     assert companies(skill=["python", "python"]) == companies(skill="python")
 
 
+def test_skills_together_names_its_pool_and_reads_the_filters(wide_api):
+    """The profile drawer's suggestions (HIR-672): the pool carries display names, the pairs
+    follow the city filter, and a bad filter value is refused like on every other route."""
+    r = wide_api.get("/api/skills/together", params={"window": "all"}).json()
+    assert r["total"] == len(RELATED_JOBS)
+    assert r["skills"][0] == {"skill_id": "rag", "display": "RAG", "count": 13, "pct": 86.7}
+    assert r["together"]["rag"]["aws"] == 7
+    sf = wide_api.get(
+        "/api/skills/together", params={"window": "all", "city": "San Francisco"}
+    ).json()
+    assert [s["skill_id"] for s in sf["skills"]] == ["rag"] and sf["together"] == {"rag": {}}
+    assert wide_api.get("/api/skills/together", params={"window": "yesterday"}).status_code == 422
+
+
 def test_skill_tree_carries_both_shares_and_display_names(wide_api):
     r = wide_api.get("/api/skills/tree", params={"window": "all"}).json()
     assert r["total"] == len(RELATED_JOBS) and r["size"] > 0
@@ -247,7 +278,8 @@ def test_skill_validation_over_a_list(api):
 # fixture job carries a flag), and HIR-484 added `read` (always true: every fixture job was read),
 # and HIR-557 added `salary` (always null: no fixture job has had its facts read), and
 # HIR-487 added `nice_groups` (always [], as `required_groups`), and HIR-604 added
-# `work_mode` (always null: no fixture job has had its facts read).
+# `work_mode` (always null: no fixture job has had its facts read), and HIR-694 added
+# `summary` (always null, for the same reason).
 SNAPSHOT = json.loads(
     (Path(__file__).parent / "fixtures" / "single_skill_api_snapshot.json").read_text()
 )

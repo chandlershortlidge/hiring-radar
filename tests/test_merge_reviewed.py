@@ -774,3 +774,132 @@ def test_after_a_merge_every_other_reviewed_pr_is_brought_up_to_date(monkeypatch
 def test_the_merger_workflow_passes_a_persons_token_for_branch_updates():
     workflow = (ROOT / ".github" / "workflows" / "merge-reviewed.yml").read_text()
     assert "UPDATE_TOKEN: ${{ secrets.UNDO_PR_TOKEN }}" in workflow
+
+
+# --- Chandler approves ahead of time (HIR-656) -------------------------------------------
+
+APPROVED_ISSUE = {
+    "identifier": "HIR-9",
+    "description": 'Do the thing.\n\n## Authorized\n\nChandler, 6 Dec 2026, in chat: "yes".',
+    "labels": {"nodes": [{"name": "approved"}, {"name": "autopilot"}]},
+}
+
+
+def on_branch(p, ref="chandlershortlidge/hir-9-delete-old-jobs"):
+    return {**p, "head": {**p["head"], "ref": ref}}
+
+
+@pytest.mark.parametrize(
+    "ref, ticket",
+    [
+        ("chandlershortlidge/hir-9-delete-old-jobs", "HIR-9"),
+        ("hir-656-chandler-approves", "HIR-656"),
+        ("HIR-12", "HIR-12"),
+        ("undo/pr-12", None),
+        ("feature/chir-9", None),
+        ("", None),
+    ],
+)
+def test_the_ticket_is_read_from_the_branch_name(ref, ticket):
+    assert mr.ticket_of(on_branch(pr(), ref)) == ticket
+
+
+def test_the_ticket_is_never_read_from_the_prs_own_text():
+    p = {**pr(), "title": "HIR-9: delete", "body": "Authorized: HIR-9", "head": {"sha": "a"}}
+    assert mr.ticket_of(p) is None
+
+
+@pytest.mark.parametrize(
+    "issue, ok",
+    [
+        (APPROVED_ISSUE, True),
+        ({**APPROVED_ISSUE, "labels": {"nodes": [{"name": "autopilot"}]}}, False),
+        ({**APPROVED_ISSUE, "description": "Do the thing. Authorized by nobody."}, False),
+        ({**APPROVED_ISSUE, "description": "### Authorised\nChandler said yes"}, True),
+        (None, False),
+        ({}, False),
+    ],
+)
+def test_an_approval_needs_both_the_label_and_the_authorized_section(issue, ok):
+    assert mr.approval(issue) is ok
+
+
+def test_a_path_stop_on_an_approved_ticket_merges_after_review():
+    stops = ["it changes how the score is measured: evals/LABELING.md"]
+    merge, why = mr.decide(pr(), ["evals/LABELING.md"], stops=stops, approved_by="HIR-9")
+    assert merge is True and "HIR-9" in why
+    # Not reviewed, or hand-labelled needs-chandler: the approval does not stand in.
+    assert mr.decide(pr(labels=()), [], stops=stops, approved_by="HIR-9")[0] is False
+    stopped = pr(labels=("review-passed", "needs-chandler"))
+    assert mr.decide(stopped, [], stops=stops, approved_by="HIR-9")[0] is False
+    assert mr.decide(pr(), [], stops=stops)[0] is False
+
+
+DELETE = {"app/migrations/031_purge.sql": "@@ -0,0 +1 @@\n+DELETE FROM job WHERE closed = 1;"}
+
+
+def fake_linear(answer):
+    class FakeLinear:
+        asked = []
+
+        def __init__(self, key):
+            pass
+
+        def issue(self, ident):
+            FakeLinear.asked.append(ident)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+    return FakeLinear
+
+
+def test_run_merges_a_path_stop_on_an_approved_ticket_with_no_human_step(monkeypatch):
+    monkeypatch.setenv("LINEAR_API_KEY", "k")
+    lin = fake_linear(APPROVED_ISSUE)
+    monkeypatch.setattr(mr, "Linear", lin)
+    gh = FakeGh([on_branch(pr())], files=list(DELETE), patches=DELETE)
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    assert lin.asked == ["HIR-9"]
+    assert not any("labels[]=needs-chandler" in a for a in gh.acts)
+    assert any(a[:2] == ("pr", "merge") for a in gh.acts)
+    assert any("Merged on Chandler's approval" in x for a in gh.acts for x in a)
+
+
+def test_run_still_stops_the_same_change_on_an_unapproved_ticket(monkeypatch):
+    monkeypatch.setenv("LINEAR_API_KEY", "k")
+    monkeypatch.setattr(mr, "Linear", fake_linear({**APPROVED_ISSUE, "labels": {"nodes": []}}))
+    gh = FakeGh([on_branch(pr())], files=list(DELETE), patches=DELETE)
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert any("labels[]=needs-chandler" in a for a in gh.acts)
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+
+
+def test_run_neither_merges_nor_labels_when_the_approval_cannot_be_read(monkeypatch):
+    monkeypatch.setenv("LINEAR_API_KEY", "k")
+    monkeypatch.setattr(mr, "Linear", fake_linear(RuntimeError("down")))
+    gh = FakeGh([on_branch(pr())], files=list(DELETE), patches=DELETE)
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert gh.acts == []
+
+
+def test_run_does_not_ask_linear_when_there_is_no_stop(monkeypatch):
+    monkeypatch.delenv("LINEAR_API_KEY", raising=False)
+    gh = FakeGh([on_branch(pr())])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+
+
+def test_linear_issue_query_reads_labels_and_description():
+    sent = []
+
+    def post(payload):
+        sent.append(payload)
+        return {"data": {"issue": APPROVED_ISSUE}}
+
+    assert RealLinear("k", post=post).issue("HIR-9") == APPROVED_ISSUE
+    assert sent[0]["variables"] == {"id": "HIR-9"}
+    assert "labels" in sent[0]["query"] and "description" in sent[0]["query"]

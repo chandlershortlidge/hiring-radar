@@ -5,7 +5,9 @@ name: Merge reviewed
 # refused it. So the reviewer also labels the PR `review-passed`, and this workflow merges
 # it — only when it is clean, carries no `needs-chandler`, and is not one of the two path
 # stops (a change that deletes stored jobs, or one that changes how the score is measured;
-# HIR-610 — those it labels `needs-chandler` itself). The conditions live in
+# HIR-610 — those it labels `needs-chandler` itself) unless Chandler approved the PR's
+# ticket ahead of time (HIR-656: the Linear label `approved` plus an "Authorized" section,
+# read from Linear with LINEAR_API_KEY, never from the PR). The conditions live in
 # scripts/merge_reviewed.py.
 #
 # Since HIR-597 it also merges an undo PR (label `undo`, opened by the "Undo a merge" job)
@@ -68,7 +70,7 @@ jobs:
       - name: Merge if every condition holds
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }} # the pause switch (HIR-608)
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }} # the pause switch (HIR-608), the ticket's approval (HIR-656)
           # Brings a reviewed PR that fell behind main up to date (HIR-624). A person's token:
           # a branch update pushed with the workflow's own token starts no checks.
           UPDATE_TOKEN: ${{ secrets.UNDO_PR_TOKEN }}

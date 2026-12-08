@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY, SKILL_FLOOR, fails, fit, gates, jobSeniority, rankJobs, skillSides, thinlyListed, wilsonLower } from "./profile.js";
 
-const me = (p = {}) => ({ ...EMPTY, seniority: "mid", skills: ["python", "rag"], ...p });
+const me = (p = {}) => ({ ...EMPTY, seniority: ["mid"], skills: ["python", "rag"], ...p });
 
 // A list row as /api/jobs returns it, with only the fields fit() reads.
 const job = (o = {}) => ({
@@ -69,7 +69,7 @@ describe("gates", () => {
   it("gates on German, production and a degree only when the posting insists", () => {
     expect(gates(me(), job({ german: "required" }))).toEqual(["german"]);
     expect(gates(me(), job({ german: "nice_to_have" }))).toEqual([]);
-    expect(gates(me({ german: true }), job({ german: "required" }))).toEqual([]);
+    expect(gates(me({ languages: ["English", "German"] }), job({ german: "required" }))).toEqual([]);
 
     expect(gates(me(), job({ production: "required" }))).toEqual(["production"]);
     expect(gates(me(), job({ production: "nice_to_have" }))).toEqual([]);
@@ -89,7 +89,7 @@ describe("gates", () => {
     expect(gates(me(), job({ seniority: "senior" }))).toEqual(["seniority"]);
     expect(gates(me(), job({ seniority: "mid" }))).toEqual([]);
     expect(gates(me(), job({ seniority: null }))).toEqual([]);          // the job names no level
-    expect(gates(me({ seniority: "" }), job({ seniority: "senior" }))).toEqual([]);  // nor does the profile
+    expect(gates(me({ seniority: [] }), job({ seniority: "senior" }))).toEqual([]);  // nor does the profile
   });
 
   // HIR-113: the extractor leaves plenty of senior postings at null, and HIR-51's "a job
@@ -115,7 +115,7 @@ describe("gates", () => {
       expect(gates(me(), job({ title: t }))).toEqual(["seniority"]);
     }
     // A junior title does gate a junior profile out of nothing.
-    expect(gates(me({ seniority: "junior" }), job({ title: "Junior AI Engineer" }))).toEqual([]);
+    expect(gates(me({ seniority: ["junior"] }), job({ title: "Junior AI Engineer" }))).toEqual([]);
   });
 
   it("matches level words only as whole words, so ordinary titles still name no level", () => {
@@ -129,7 +129,7 @@ describe("gates", () => {
     const j = job({ seniority: "mid", title: "(Senior) AI Web & GTM Engineer" });
     expect(jobSeniority(j)).toBe("mid");
     expect(gates(me(), j)).toEqual([]);
-    expect(gates(me({ seniority: "senior" }), j)).toEqual(["seniority"]);
+    expect(gates(me({ seniority: ["senior"] }), j)).toEqual(["seniority"]);
   });
 
   it("treats a title naming two levels as naming none", () => {
@@ -138,8 +138,8 @@ describe("gates", () => {
   });
 
   it("never gates on a title when the profile targets no level", () => {
-    expect(gates(me({ seniority: "" }), job({ title: "Senior AI Engineer" }))).toEqual([]);
-    expect(gates(me({ seniority: "" }), job({ title: "Werkstudent AI" }))).toEqual([]);
+    expect(gates(me({ seniority: [] }), job({ title: "Senior AI Engineer" }))).toEqual([]);
+    expect(gates(me({ seniority: [] }), job({ title: "Werkstudent AI" }))).toEqual([]);
   });
 
   it("survives a job with no title at all", () => {

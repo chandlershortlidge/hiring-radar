@@ -82,6 +82,7 @@ def create_app(
     account_settings: accounts.Settings | None = None,
     mailer: accounts.Mailer | None = None,
     google: accounts.Google | None = None,
+    github: accounts.GitHub | None = None,
 ) -> FastAPI:
     tax = taxonomy or Taxonomy.load()
     # The day each skill joined the list; only "what's rising" (here and in the MCP) reads it.
@@ -168,6 +169,16 @@ def create_app(
         r["skills"] = with_display(r["skills"])
         return r
 
+    @app.get("/api/skills/together")
+    def get_skills_together(f: q.Filters = Depends(filters), conn=Depends(conn_dep)):
+        """The profile drawer's suggestions (HIR-672): the most-asked skills under these
+        filters and how often each is asked beside every other skill. Unranked: the
+        browser ranks them against the profile, which is never sent. `skill` is ignored:
+        the job set behind the chart never narrows by it either."""
+        r = q.skills_together(conn, f, now_iso())
+        r["skills"] = with_display(r["skills"])
+        return r
+
     @app.get("/api/skills/rising")
     def get_rising_skills(f: q.Filters = Depends(filters), conn=Depends(conn_dep)):
         """What's rising (HIR-232): skills whose share of open jobs moved between the last
@@ -210,6 +221,12 @@ def create_app(
         for j in r["jobs"]:
             j["flagged"] = j["id"] in flagged
         return r
+
+    @app.get("/api/jobs/counts")
+    def get_job_counts(f: q.Filters = Depends(filters), conn=Depends(conn_dep)):
+        """The city page's filter menus (HIR-671): the list's count, its count with the
+        menus cleared, and the count under each option of each menu."""
+        return q.option_counts(conn, f, now_iso())
 
     @app.get("/api/jobs/{job_id}")
     def get_job(job_id: int, conn=Depends(conn_dep)):
@@ -286,7 +303,7 @@ def create_app(
 
     acc = account_settings if account_settings is not None else accounts.Settings.from_env()
     if acc.enabled:
-        accounts.add_routes(app, acc, conn_dep, lambda: now_iso(), mailer, google)
+        accounts.add_routes(app, acc, conn_dep, lambda: now_iso(), mailer, google, github=github)
 
     # Nothing else lives under /api: an unknown path there is 404 for every method, so it
     # never falls through to the pages below (which would answer a POST with 405 and a GET

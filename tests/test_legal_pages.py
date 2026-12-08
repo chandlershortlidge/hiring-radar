@@ -87,7 +87,7 @@ SERVICES = {
     "Cloudflare": lambda: "Cloudflare" in (ROOT / "deploy" / "README.md").read_text(),
 }
 # Specified for accounts (HIR-559) before the code exists; checked again when it ships (HIR-564).
-ACCOUNT_SERVICES = ("Google Ireland Limited", "Resend")
+ACCOUNT_SERVICES = ("Google Ireland Limited", "Resend", "GitHub, Inc.")
 
 
 @pytest.mark.parametrize("name", list(SERVICES))
@@ -101,6 +101,18 @@ def test_every_outside_service_in_the_code_is_named_in_both_languages(name):
 def test_the_sign_in_services_are_named(name):
     de, en = sections(PRIVACY)
     assert name in de and name in en
+
+
+def test_the_github_section_promises_what_the_code_does():
+    """HIR-657: the scopes the notice names are the ones the sign-in asks for, and it says
+    no repository is touched and the GitHub key is not kept."""
+    from app.accounts import GITHUB_SCOPE
+
+    de, en = sections(PRIVACY)
+    for scope in GITHUB_SCOPE.split():
+        assert f"„{scope}“" in de and f"“{scope}”" in en
+    assert "Repositories" in de and "repositories" in en
+    assert "speichern ihn nicht" in de and "is not stored" in en
 
 
 def test_the_browser_loads_nothing_from_google_or_another_outside_host():

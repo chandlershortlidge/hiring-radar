@@ -1,7 +1,11 @@
 // The "what does this mean for me" profile. Lives only in this browser (localStorage);
-// the server never sees it. Shape: { role, seniority, german (bool: professional German),
-// degree ('' | bachelor | master | phd), production (bool: has shipped to production),
-// skills: [skill_id] }.
+// the server never sees it. Shape (HIR-668, spec §7a):
+//   { role, seniority: [junior | mid | senior] (any that fit; empty = any level),
+//     languages: [language name] (as on a CV: "English", "German"; no levels),
+//     degree: '' | bachelor | master | phd, degree_field: free text ("Journalism"),
+//     production: bool (has shipped to production), skills: [skill_id] }.
+// A profile saved before HIR-668 (one seniority, a yes/no on professional German, no
+// degree field) is converted the first time it is read: see `toCurrent`.
 //
 // Also the one place that answers "how well does this job fit me?": `gates`, `fit` and
 // `rankJobs` are pure functions over a profile and a job as the API returns it, so the
@@ -17,31 +21,79 @@
 import { useCallback, useEffect, useState } from "react";
 import { DEGREE_RANK } from "./format.js";
 
-const KEY = "hiring-radar.profile.v1";
-export const EMPTY = { role: "AI engineer", seniority: "", german: false, degree: "", production: false, skills: [] };
+// The profile is stored under KEY. OLD_KEY is where a profile saved before HIR-668 sits:
+// the first read converts it and stores the result under KEY, and leaves OLD_KEY as it
+// was, so rolling the site back finds the old profile intact. Saving or clearing the
+// profile removes OLD_KEY, so a cleared profile cannot come back from it.
+const KEY = "hiring-radar.profile.v2";
+const OLD_KEY = "hiring-radar.profile.v1";
+export const LEVELS = ["junior", "mid", "senior"];
+export const EMPTY = { role: "AI engineer", seniority: [], languages: [], degree: "", degree_field: "", production: false, skills: [] };
 
-function load() {
+const strings = (xs) => (Array.isArray(xs) ? xs.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim()) : []);
+
+// Any stored profile, old or new, in the current shape. Pure; never throws on a stored
+// value it does not expect, it falls back to EMPTY's value for that field. Nothing stored
+// is dropped: a level outside LEVELS is kept, as the old check kept it. The old shape
+// converts as the ticket says: one seniority becomes a one-item list ("" becomes the
+// empty list, still "any level"); professional German yes becomes [English, German] and
+// no (or missing) becomes [English]; the degree keeps its level with an empty field;
+// production is unchanged. A profile already in the current shape comes back as it is.
+export function toCurrent(p) {
+  if (!p || typeof p !== "object") return null;
+  const { german, ...rest } = p;
+  const seniority = Array.isArray(p.seniority) ? strings(p.seniority) : strings([p.seniority]);
+  const languages = Array.isArray(p.languages) ? strings(p.languages) : german === true ? ["English", "German"] : ["English"];
+  return {
+    ...EMPTY, ...rest, seniority, languages,
+    degree: typeof p.degree === "string" ? p.degree : "",
+    degree_field: typeof p.degree_field === "string" ? p.degree_field : "",
+    production: Boolean(p.production),
+    skills: strings(p.skills),
+  };
+}
+
+const read = (key) => { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; };
+
+// The saved profile in the current shape, or null. Converts an old one once (above).
+export function loadProfile() {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return null;
-    const p = JSON.parse(raw);
-    return { ...EMPTY, ...p, skills: Array.isArray(p.skills) ? p.skills : [] };
+    const current = read(KEY);
+    if (current) return toCurrent(current);
+    const old = toCurrent(read(OLD_KEY));
+    if (old) localStorage.setItem(KEY, JSON.stringify(old));   // converted once
+    return old;
   } catch { return null; }
 }
 
+// Save the profile, or clear it with null. Either way the old slot goes.
+export function storeProfile(p) {
+  try {
+    if (p) localStorage.setItem(KEY, JSON.stringify(p)); else localStorage.removeItem(KEY);
+    localStorage.removeItem(OLD_KEY);
+  } catch {}
+}
+
 export function useProfile() {
-  const [profile, setProfile] = useState(() => load());
+  const [profile, setProfile] = useState(() => loadProfile());
   const save = useCallback((p) => {
     setProfile(p);
-    try { if (p) localStorage.setItem(KEY, JSON.stringify(p)); else localStorage.removeItem(KEY); } catch {}
+    storeProfile(p);
   }, []);
   useEffect(() => {
-    const onStorage = (e) => { if (e.key === KEY) setProfile(load()); };
+    const onStorage = (e) => { if (e.key === KEY || e.key === OLD_KEY) setProfile(loadProfile()); };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
   return [profile, save];
 }
+
+// The job family the page opens on for a profile's role (HIR-671, spec §7: "AI Engineer in
+// Berlin" starts on the profile's role). Postings with "scientist" in the title other than
+// data scientists are filed under Research, so an applied scientist starts there. "Other"
+// and an empty role have no family: the page keeps its own default.
+const ROLE_FAMILY = { "ai engineer": "ai-engineer", "ml engineer": "ml-engineer", "data scientist": "data-scientist", "llm / applied scientist": "research" };
+export const roleFamily = (role) => ROLE_FAMILY[(role || "").trim().toLowerCase()] || null;
 
 // --- fit --------------------------------------------------------------------------------
 
@@ -72,10 +124,19 @@ export function jobSeniority(job) {
   return senior ? "senior" : "junior";
 }
 
+// Does the profile list German among its languages? Case and spacing do not matter.
+export const speaksGerman = (profile) => strings(profile?.languages).some((l) => l.toLowerCase() === "german");
+
+// The levels the profile is after; empty means any level.
+const levels = (profile) => (Array.isArray(profile?.seniority) ? profile.seniority : []);
+
 // Does this one hard ask rule the profile out? Pure; false whenever the ask is absent.
+// German: the posting requires it and German is not in the profile's languages. Seniority:
+// the job names a level and it is not one of the profile's levels (HIR-668). For a profile
+// converted from the old shape both answer exactly as the old one-level, yes/no checks did.
 export function fails(profile, job, gate) {
   if (!profile) return false;
-  if (gate === "german") return job.german === "required" && !profile.german;
+  if (gate === "german") return job.german === "required" && !speaksGerman(profile);
   if (gate === "production") return job.production === "required" && !profile.production;
   if (gate === "degree") {
     const hard = job.degree_requirement === "required" && !job.degree_or_equivalent;
@@ -83,7 +144,7 @@ export function fails(profile, job, gate) {
   }
   if (gate === "seniority") {
     const level = jobSeniority(job);
-    return Boolean(profile.seniority && level && level !== profile.seniority);
+    return Boolean(levels(profile).length && level && !levels(profile).includes(level));
   }
   return false;
 }
