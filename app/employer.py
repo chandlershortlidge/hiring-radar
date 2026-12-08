@@ -574,14 +574,27 @@ def shown_names(spellings: dict[str, int], texts: Iterable[str] = ()) -> dict[st
     spelling already is the shorter name ("Reply Group" → "Reply" because "Reply" is
     stored; a lone "Tenth Revolution Group" keeps its "Group").
 
-    Of the names left, the one the postings themselves write most wins: the whole name
-    written exactly so ("Palo Alto Networks", not "PaloAlto Networks"), then its words
-    written exactly so ("NEURA" in "NEURA Gym", so "NEURA Robotics", not "Neura
-    Robotics"), then the most jobs. Letter case is never invented: the winner is always a
-    stored spelling less its tail, so "NVIDIA", "n8n" and "myBridge" keep theirs. When
-    nothing tells two names apart, each spelling keeps its own casing and only loses its
-    tail ("Citi" and "CITI" both stay). A single spelling is returned as it is, legal
-    form and all. Pure."""
+    Then one name wins, and only some spellings take it; the rest keep their own, less
+    the tail. A spelling is never re-cased toward capitals or lower case, and a spelling
+    written another way with its own capitals is never rewritten:
+
+    - The winner is a name in mixed case ("Reply", "NEURA Robotics", "SThree"), ranked by
+      how the postings write it: the whole name exactly so, then the words that differ
+      only in case from another spelling ("NEURA" in "NEURA Gym"), then a capital inside
+      a word ("SThree", "myBridge"), then the most jobs. A tie has no winner. Only when
+      every spelling is in plain capitals or lower case can one of those win, and then
+      only if the postings write it so ("n8n" over "N8N").
+    - A spelling in plain capitals or lower case takes the winner when it has the same
+      letters, unless the postings write it more often than the winner: "REPLY" becomes
+      "Reply", "UFORCE" "Uforce", but "NVIDIA", "voize", "adjoe", "DYMATRIX" and the
+      lower-case "dexter health" its postings use stay as they are.
+    - A spelling in mixed case takes the winner only when it differs from it in letter
+      case alone ("Mybridge" → "myBridge", "Neura Robotics" → "NEURA Robotics"); one that
+      differs in spaces keeps its own ("JPMorganChase", "PaloAlto Networks").
+    - A URL slug, one lower-case word that is another spelling without its spaces
+      ("alexanderthamm"), never wins and takes the winner.
+
+    A single spelling is returned as it is, legal form and all. Pure."""
     if len(spellings) <= 1:
         return {s: s for s in spellings}
     texts = [t for t in texts if t]
@@ -604,14 +617,53 @@ def shown_names(spellings: dict[str, int], texts: Iterable[str] = ()) -> dict[st
     if len(jobs) == 1:
         return own
 
-    def evidence(name: str) -> tuple[int, int, int]:
+    names = list(jobs)
+
+    def plain(name: str) -> bool:
+        return name.isupper() or name.islower()
+
+    def slug(name: str) -> bool:
         return (
-            _times_written(name, texts),
-            sum(_times_written(w, texts) for w in name.split()),
-            jobs[name],
+            " " not in name
+            and name.islower()
+            and any(" " in o and _squash(o) == _squash(name) for o in names)
         )
 
-    ranked = sorted(jobs, key=evidence, reverse=True)
-    if evidence(ranked[0]) == evidence(ranked[1]):
+    def case_words(name: str) -> int:
+        """Times the postings write the words of `name` that another spelling has in
+        other letter case ("NEURA" against "Neura")."""
+        others = {w for o in names if o != name for w in o.split()}
+        return sum(
+            _times_written(w, texts)
+            for w in name.split()
+            if any(o != w and o.casefold() == w.casefold() for o in others)
+        )
+
+    def inner_capital(name: str) -> bool:
+        return any(
+            any(c.islower() for c in w) and any(c.isupper() for c in w[1:]) for w in name.split()
+        )
+
+    written = {n: _times_written(n, texts) for n in names}
+
+    def evidence(name: str) -> tuple[int, int, bool, int]:
+        return (written[name], case_words(name), inner_capital(name), jobs[name])
+
+    candidates = [n for n in names if not slug(n)]
+    mixed = [n for n in candidates if not plain(n)]
+    pool = mixed or [n for n in candidates if written[n] > 0]
+    ranked = sorted(pool, key=evidence, reverse=True)
+    if not ranked or (len(ranked) > 1 and evidence(ranked[0]) == evidence(ranked[1])):
         return own
-    return {s: ranked[0] for s in spellings}
+    winner = ranked[0]
+
+    def takes_winner(name: str) -> bool:
+        if name == winner:
+            return True
+        if slug(name):
+            return _squash(name) == _squash(winner)
+        if plain(name):
+            return _squash(name) == _squash(winner) and written[name] <= written[winner]
+        return name.casefold() == winner.casefold()
+
+    return {s: winner if takes_winner(own[s]) else own[s] for s in spellings}
