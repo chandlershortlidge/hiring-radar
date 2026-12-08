@@ -53,9 +53,12 @@ missing skills; a full-width Connect-Claude band ("very distracting").
 | "View jobs →", the home page's main action (HIR-474) | Plum | none | White | `.qb-go` |
 | Home search box, holding the pickers and "View jobs" | Ground | Warm grey, 2px, 12px corners | | `.qbar.landing .qb` |
 | Secondary button ("Show 15 more", "Load 20 more") | White | Plum | Plum | `.btn` |
-| Filter pill, off | White | Warm grey | Ink | `.fpill` |
-| Filter pill, on | Plum | Plum | White | `.fpill[aria-pressed="true"]`, `.fpill.on` |
-| "Add" control ("+ Compare with…", "More filters", "+ Add skill") | White | Warm grey, dashed | Secondary text | `.qb-btn.add`, `.fpill.more`, `.chip-add` |
+| "Required only" switch beside the chart, off | White | Warm grey | Ink | `.fpill` |
+| "Required only" switch, on | Plum | Plum | White | `.fpill[aria-pressed="true"]` |
+| Query-row filter chip, filtering nothing (HIR-671) | White | Warm grey | Ink | `.qchip` |
+| Query-row filter chip, set from the profile | Plum | Plum | White | `.qchip.mine` |
+| Query-row filter chip, changed this visit | White | Plum, 2px | Plum | `.qchip.on` |
+| "Add" control ("+ add a city", "+ Add skill") | White | Warm grey, dashed | Secondary text | `.qb-btn.add`, `.chip-add` |
 | Header pill (All markets, profile) | White | Warm grey | Ink | `.pill` |
 | Connect-Claude pill | White | Coral, 2px | Ink | `.pill.connect` |
 
@@ -97,7 +100,8 @@ Nothing smaller than 10.5px. No third font family.
 - **City page:** three tabs under the pickers, Jobs, Market and Compare cities
   (HIR-605, `docs/city-page-ux-spec.md` sections 0 and 9). Jobs: one pale plum line about
   the visitor's skills, the job list beside the opened job, then what's rising. Market:
-  the heading with the filter pills on its right, a plum band while any bar is selected,
+  the heading with the "Required only" switch on its right (the filters are in the query
+  row above the tabs, HIR-671), a plum band while any bar is selected,
   and the chart beside a 360px column (related skills, then the visitor's gaps) that stays
   in view. That column goes under the chart below 1100px.
 - **Compare** keeps one column: the chart needs the full width for its two or three
