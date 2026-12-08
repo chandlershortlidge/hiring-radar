@@ -1,0 +1,602 @@
+[
+ {
+  "id": 3475,
+  "city": "Amsterdam"
+ },
+ {
+  "id": 2887,
+  "city": "Austin"
+ },
+ {
+  "id": 220,
+  "city": "Berlin"
+ },
+ {
+  "id": 1857,
+  "city": "Boston"
+ },
+ {
+  "id": 2780,
+  "city": "Chicago"
+ },
+ {
+  "id": 3074,
+  "city": "Frankfurt"
+ },
+ {
+  "id": 3446,
+  "city": "Hamburg"
+ },
+ {
+  "id": 3089,
+  "city": "London"
+ },
+ {
+  "id": 1549,
+  "city": "Los Angeles"
+ },
+ {
+  "id": 2711,
+  "city": "Munich"
+ },
+ {
+  "id": 1032,
+  "city": "New York"
+ },
+ {
+  "id": 1826,
+  "city": "Other"
+ },
+ {
+  "id": 346,
+  "city": "Remote (EU)"
+ },
+ {
+  "id": 530,
+  "city": "San Francisco"
+ },
+ {
+  "id": 2603,
+  "city": "San Jose"
+ },
+ {
+  "id": 2692,
+  "city": "Seattle"
+ },
+ {
+  "id": 2271,
+  "city": "Amsterdam"
+ },
+ {
+  "id": 3147,
+  "city": "Austin"
+ },
+ {
+  "id": 3385,
+  "city": "Berlin"
+ },
+ {
+  "id": 2092,
+  "city": "Boston"
+ },
+ {
+  "id": 2595,
+  "city": "Chicago"
+ },
+ {
+  "id": 3337,
+  "city": "Frankfurt"
+ },
+ {
+  "id": 1114,
+  "city": "Hamburg"
+ },
+ {
+  "id": 1313,
+  "city": "London"
+ },
+ {
+  "id": 2695,
+  "city": "Los Angeles"
+ },
+ {
+  "id": 1096,
+  "city": "Munich"
+ },
+ {
+  "id": 3429,
+  "city": "New York"
+ },
+ {
+  "id": 1181,
+  "city": "Other"
+ },
+ {
+  "id": 323,
+  "city": "Remote (EU)"
+ },
+ {
+  "id": 510,
+  "city": "San Francisco"
+ },
+ {
+  "id": 2200,
+  "city": "San Jose"
+ },
+ {
+  "id": 3518,
+  "city": "Seattle"
+ },
+ {
+  "id": 3598,
+  "city": "Amsterdam"
+ },
+ {
+  "id": 2682,
+  "city": "Austin"
+ },
+ {
+  "id": 3066,
+  "city": "Berlin"
+ },
+ {
+  "id": 2583,
+  "city": "Boston"
+ },
+ {
+  "id": 2703,
+  "city": "Chicago"
+ },
+ {
+  "id": 843,
+  "city": "Frankfurt"
+ },
+ {
+  "id": 837,
+  "city": "Hamburg"
+ },
+ {
+  "id": 1153,
+  "city": "London"
+ },
+ {
+  "id": 1870,
+  "city": "Los Angeles"
+ },
+ {
+  "id": 852,
+  "city": "Munich"
+ },
+ {
+  "id": 985,
+  "city": "New York"
+ },
+ {
+  "id": 3377,
+  "city": "Other"
+ },
+ {
+  "id": 2618,
+  "city": "Remote (EU)"
+ },
+ {
+  "id": 424,
+  "city": "San Francisco"
+ },
+ {
+  "id": 1458,
+  "city": "San Jose"
+ },
+ {
+  "id": 1946,
+  "city": "Seattle"
+ },
+ {
+  "id": 2649,
+  "city": "Amsterdam"
+ },
+ {
+  "id": 1407,
+  "city": "Austin"
+ },
+ {
+  "id": 187,
+  "city": "Berlin"
+ },
+ {
+  "id": 3153,
+  "city": "Boston"
+ },
+ {
+  "id": 3182,
+  "city": "Chicago"
+ },
+ {
+  "id": 2958,
+  "city": "Frankfurt"
+ },
+ {
+  "id": 2630,
+  "city": "Hamburg"
+ },
+ {
+  "id": 3437,
+  "city": "London"
+ },
+ {
+  "id": 3414,
+  "city": "Los Angeles"
+ },
+ {
+  "id": 2951,
+  "city": "Munich"
+ },
+ {
+  "id": 3602,
+  "city": "New York"
+ },
+ {
+  "id": 3472,
+  "city": "Other"
+ },
+ {
+  "id": 3071,
+  "city": "Remote (EU)"
+ },
+ {
+  "id": 822,
+  "city": "San Francisco"
+ },
+ {
+  "id": 1878,
+  "city": "San Jose"
+ },
+ {
+  "id": 1724,
+  "city": "Seattle"
+ },
+ {
+  "id": 2149,
+  "city": "Amsterdam"
+ },
+ {
+  "id": 2169,
+  "city": "Austin"
+ },
+ {
+  "id": 100,
+  "city": "Berlin"
+ },
+ {
+  "id": 2585,
+  "city": "Boston"
+ },
+ {
+  "id": 3022,
+  "city": "Chicago"
+ },
+ {
+  "id": 841,
+  "city": "Frankfurt"
+ },
+ {
+  "id": 2956,
+  "city": "Hamburg"
+ },
+ {
+  "id": 1231,
+  "city": "London"
+ },
+ {
+  "id": 3168,
+  "city": "Los Angeles"
+ },
+ {
+  "id": 894,
+  "city": "Munich"
+ },
+ {
+  "id": 1127,
+  "city": "New York"
+ },
+ {
+  "id": 2818,
+  "city": "Other"
+ },
+ {
+  "id": 1758,
+  "city": "Remote (EU)"
+ },
+ {
+  "id": 613,
+  "city": "San Francisco"
+ },
+ {
+  "id": 1879,
+  "city": "San Jose"
+ },
+ {
+  "id": 1785,
+  "city": "Seattle"
+ },
+ {
+  "id": 1698,
+  "city": "Amsterdam"
+ },
+ {
+  "id": 2048,
+  "city": "Austin"
+ },
+ {
+  "id": 2061,
+  "city": "Berlin"
+ },
+ {
+  "id": 1859,
+  "city": "Boston"
+ },
+ {
+  "id": 3537,
+  "city": "Chicago"
+ },
+ {
+  "id": 847,
+  "city": "Frankfurt"
+ },
+ {
+  "id": 831,
+  "city": "Hamburg"
+ },
+ {
+  "id": 3322,
+  "city": "London"
+ },
+ {
+  "id": 2911,
+  "city": "Los Angeles"
+ },
+ {
+  "id": 880,
+  "city": "Munich"
+ },
+ {
+  "id": 1491,
+  "city": "New York"
+ },
+ {
+  "id": 1613,
+  "city": "Other"
+ },
+ {
+  "id": 2071,
+  "city": "Remote (EU)"
+ },
+ {
+  "id": 1842,
+  "city": "San Francisco"
+ },
+ {
+  "id": 1460,
+  "city": "San Jose"
+ },
+ {
+  "id": 1530,
+  "city": "Seattle"
+ },
+ {
+  "id": 2975,
+  "city": "Amsterdam"
+ },
+ {
+  "id": 2572,
+  "city": "Austin"
+ },
+ {
+  "id": 3327,
+  "city": "Berlin"
+ },
+ {
+  "id": 3509,
+  "city": "Boston"
+ },
+ {
+  "id": 3023,
+  "city": "Chicago"
+ },
+ {
+  "id": 844,
+  "city": "Frankfurt"
+ },
+ {
+  "id": 3578,
+  "city": "Hamburg"
+ },
+ {
+  "id": 1259,
+  "city": "London"
+ },
+ {
+  "id": 1871,
+  "city": "Los Angeles"
+ },
+ {
+  "id": 2237,
+  "city": "Munich"
+ },
+ {
+  "id": 3425,
+  "city": "New York"
+ },
+ {
+  "id": 696,
+  "city": "Other"
+ },
+ {
+  "id": 1626,
+  "city": "Remote (EU)"
+ },
+ {
+  "id": 3136,
+  "city": "San Francisco"
+ },
+ {
+  "id": 2116,
+  "city": "San Jose"
+ },
+ {
+  "id": 1843,
+  "city": "Seattle"
+ },
+ {
+  "id": 1768,
+  "city": "Amsterdam"
+ },
+ {
+  "id": 1282,
+  "city": "Austin"
+ },
+ {
+  "id": 1098,
+  "city": "Berlin"
+ },
+ {
+  "id": 2584,
+  "city": "Boston"
+ },
+ {
+  "id": 2781,
+  "city": "Chicago"
+ },
+ {
+  "id": 2960,
+  "city": "Frankfurt"
+ },
+ {
+  "id": 1903,
+  "city": "Hamburg"
+ },
+ {
+  "id": 3364,
+  "city": "London"
+ },
+ {
+  "id": 2191,
+  "city": "Los Angeles"
+ },
+ {
+  "id": 1094,
+  "city": "Munich"
+ },
+ {
+  "id": 762,
+  "city": "New York"
+ },
+ {
+  "id": 3359,
+  "city": "Other"
+ },
+ {
+  "id": 1001,
+  "city": "Remote (EU)"
+ },
+ {
+  "id": 566,
+  "city": "San Francisco"
+ },
+ {
+  "id": 1466,
+  "city": "San Jose"
+ },
+ {
+  "id": 3015,
+  "city": "Seattle"
+ },
+ {
+  "id": 1834,
+  "city": "Amsterdam"
+ },
+ {
+  "id": 1716,
+  "city": "Austin"
+ },
+ {
+  "id": 3069,
+  "city": "Berlin"
+ },
+ {
+  "id": 1646,
+  "city": "Boston"
+ },
+ {
+  "id": 3544,
+  "city": "Chicago"
+ },
+ {
+  "id": 1820,
+  "city": "Frankfurt"
+ },
+ {
+  "id": 2814,
+  "city": "Hamburg"
+ },
+ {
+  "id": 1346,
+  "city": "London"
+ },
+ {
+  "id": 1791,
+  "city": "Los Angeles"
+ },
+ {
+  "id": 2239,
+  "city": "Munich"
+ },
+ {
+  "id": 2859,
+  "city": "New York"
+ },
+ {
+  "id": 697,
+  "city": "Other"
+ },
+ {
+  "id": 2635,
+  "city": "Remote (EU)"
+ },
+ {
+  "id": 416,
+  "city": "San Francisco"
+ },
+ {
+  "id": 3300,
+  "city": "San Jose"
+ },
+ {
+  "id": 1380,
+  "city": "Seattle"
+ },
+ {
+  "id": 2160,
+  "city": "Amsterdam"
+ },
+ {
+  "id": 1851,
+  "city": "Austin"
+ },
+ {
+  "id": 2805,
+  "city": "Berlin"
+ },
+ {
+  "id": 1853,
+  "city": "Boston"
+ },
+ {
+  "id": 2599,
+  "city": "Chicago"
+ },
+ {
+  "id": 934,
+  "city": "Frankfurt"
+ }
+]
