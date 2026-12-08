@@ -138,22 +138,26 @@ test("each filter reaches the server and the page redraws", async ({ page, probl
   await openBusiestCity(page);
   await openMarket(page);
   const filters = [
-    // The filters are a row of pills (HIR-285). "Required only" is on by default, so a
-    // click turns it off; seniority is a small menu, closed again with Escape so it does
-    // not sit over the next pill; the last three are behind "More filters".
+    // "Required only" stays beside the chart; the other filters are the query row's three
+    // chips (HIR-671), each a menu that applies a pick at once and closes on Escape. The
+    // robot has no profile, so every menu starts at "everything".
     ["Requirement", () => page.getByRole("button", { name: "Required only" }).click(), "requirement=all"],
     ["Seniority", async () => {
-      await page.getByRole("button", { name: "Any seniority" }).click();
-      await page.getByRole("group", { name: "Seniority" }).getByRole("button").nth(1).click();
+      await page.locator(".qfilters .qchip").nth(0).click();
+      await page.getByRole("group", { name: "Seniority", exact: true }).getByRole("button").nth(1).click();
       await page.keyboard.press("Escape");
     }, "seniority="],
-    ["German", () => page.locator("#de").selectOption({ index: 1 }), "german="],
+    ["German", async () => {
+      await page.locator(".qfilters .qchip").nth(1).click();
+      await page.getByRole("group", { name: "Language", exact: true }).getByRole("button").nth(1).click();
+      await page.keyboard.press("Escape");
+    }, "german=not_required"],
     ["Production experience", async () => {
-      await page.getByRole("button", { name: /More filters/ }).click();
-      await page.locator("#prod").selectOption({ index: 1 });
+      await page.locator(".qfilters .qchip").nth(2).click();
+      await page.getByRole("group", { name: "Production experience", exact: true }).getByRole("button").nth(1).click();
     }, "production="],
-    ["Degree", () => page.locator("#deg").selectOption({ index: 1 }), "degree="],
-    ["Time window", () => page.locator("#win").selectOption("all"), "window=all"],
+    ["Degree", () => page.getByRole("group", { name: "Degree", exact: true }).getByRole("button").nth(1).click(), "degree="],
+    ["Time window", () => page.getByRole("group", { name: "Time window", exact: true }).getByRole("button").last().click(), "window=all"],
   ];
   for (const [name, act, param] of filters) {
     await test.step(name, async () => {
@@ -237,10 +241,11 @@ test.describe("touch screen only", () => {
 
 test("compare mode with a second city", async ({ page, problems }) => {
   await openBusiestCity(page);
-  await page.getByRole("button", { name: /Compare with/ }).click();
-  await page.getByRole("listbox", { name: "Cities" }).getByRole("option").first().click();
+  // HIR-671: a comparison starts from the Compare cities tab; its cities are picked at the
+  // top of that tab, no longer in the query row.
+  await page.locator(".tabs").getByRole("link", { name: "Compare cities", exact: true }).click();
   await expect(page).toHaveURL(/\/compare\/[^/]+\+[^/]+/);
-  await expect(page.locator(".qbar .token")).toHaveCount(2);
+  await expect(page.locator(".cmp-cities .token")).toHaveCount(2);
   await expect(page.locator(".chart .bars").first()).toBeVisible();
   await expect(page.locator(".jobs .row").first()).toBeVisible();
 });

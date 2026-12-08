@@ -60,6 +60,8 @@ export const api = {
   relatedSkills: (f) => call(`/api/skills/related${qs({ ...filterParams(f), skill: f.skillIds })}`),
   // What's rising reads place and family only, so nothing else is sent (HIR-232).
   risingSkills: (f) => call(`/api/skills/rising${qs({ city: f.cities, family: f.families })}`),
+  // The city page's filter menus (HIR-671): "N of M jobs" and the count beside each option.
+  jobCounts: (f) => call(`/api/jobs/counts${qs({ ...filterParams(f), skill: f.skillIds, q: f.query, text: f.text })}`),
   jobs: (f, { sort, limit, offset }) =>
     call(`/api/jobs${qs({ ...filterParams(f), skill: f.skillIds, q: f.query, text: f.text, sort, limit, offset })}`),
   job: (id) => call(`/api/jobs/${id}`),

@@ -167,20 +167,14 @@ select.sel, input.inp { height: 44px; padding: 0 12px; border: 1px solid var(--l
 select.sel { padding-right: 28px; }
 
 /* filter pills: the row above the chart. Off is white with a warm-grey outline, on is plum. */
-.fpills { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fpill { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px; border: 1px solid var(--warm-grey); border-radius: 22px; background: var(--paper); color: var(--ink); font-size: 13px; white-space: nowrap; }
 .fpill[aria-pressed="true"], .fpill.on { border-color: var(--plum); background: var(--plum); color: #fff; }
-.fpill.more { border-style: dashed; color: var(--ink-2); }
-.fpill.more.on { border-style: solid; color: #fff; }
 .fpill .caret { font-size: 11px; }
 /* a pill that is a dropdown: the browser's own select, drawn as the pill's whole face */
 .fpill.pick { padding: 0; }
 .fpill.pick select { height: 100%; padding: 0 30px 0 14px; border: 0; border-radius: 22px; background: transparent; color: inherit; font: inherit; appearance: none; cursor: pointer; }
 .fpill.pick select option { background: var(--paper); color: var(--ink); }
 .fpill.pick .caret { position: absolute; right: 14px; pointer-events: none; }
-.fmenu { position: relative; display: inline-flex; }
-.fmenu-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; display: flex; gap: 6px; padding: 8px; background: var(--paper); border: 1px solid var(--warm-grey); border-radius: 8px; box-shadow: 0 8px 24px rgba(31, 26, 28, .12); }
-.fmenu-pop .fpill { height: 36px; border-radius: 18px; }
 
 /* bars */
 .bars { display: flex; flex-direction: column; gap: 2px; }
@@ -332,13 +326,6 @@ select.sel { padding-right: 28px; }
 /* "Advanced filters" beside the job list's search box and its panel (HIR-189). The button is
    the Saved toggle's size so the tools row keeps one height; it turns plum while a filter in
    the panel is set. The panel opens under it, right-aligned, since the row ends at the right. */
-.adv { position: relative; display: inline-flex; }
-.adv-toggle { height: 32px; padding: 0 12px; cursor: pointer; }
-.adv-toggle.on { border-color: var(--plum); background: var(--plum); color: #fff; }
-.adv-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; width: min(320px, calc(100vw - 32px)); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; background: var(--paper); border: 1px solid var(--warm-grey); border-radius: 8px; box-shadow: 0 8px 24px rgba(31, 26, 28, .12); }
-.adv-pop label { font-size: 13px; font-weight: 600; }
-.adv-pop .search, .adv-pop .search input { width: 100%; }
-.adv-note { margin: 0; font-size: 12.5px; color: var(--ink-2); }
 .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
 .status i { width: 8px; height: 8px; border-radius: 50%; background: var(--plum); }
 .status.closed { color: var(--ink-3); } .status.closed i { background: transparent; border: 1.5px solid var(--ink-3); }
@@ -556,8 +543,39 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
 .qb-add { height: 44px; padding: 0 14px; border: 2px dashed var(--warm-grey); border-radius: 8px; background: transparent; color: var(--ink-2); font-size: 13px; }
 .qb-add:hover:not(:disabled) { border-color: var(--ink-2); color: var(--ink); }
 .qb-add:disabled { opacity: .5; cursor: default; }
-.qb-exit { height: 44px; text-decoration: underline; }
 .qb-right { font-size: 12.5px; }
+/* the query row's filters (HIR-671, spec §7): "· Junior + Mid ▾ · English ▾ · More ▾" after
+   the city. Filled plum: the profile's own value. Outlined plum: changed this visit. */
+.qfilters { display: flex; align-items: center; gap: 8px; }
+.qsep { color: var(--ink-2); }
+.qmenu { position: relative; display: inline-flex; }
+.qchip { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px; border: 1px solid var(--warm-grey); border-radius: 22px; background: var(--paper); color: var(--ink); font-size: 14px; white-space: nowrap; cursor: pointer; }
+.qchip .caret { font-size: 11px; }
+.qchip.mine { border-color: var(--plum); background: var(--plum); color: #fff; }
+.qchip.on { border: 2px solid var(--plum); color: var(--plum); font-weight: 600; }
+.qmenu-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: 300px; display: flex; flex-direction: column; gap: 4px; padding: 10px; background: var(--paper); border: 1px solid var(--warm-grey); border-radius: 8px; box-shadow: 0 8px 24px rgba(31, 26, 28, .12); }
+.qopt { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font-size: 14px; text-align: left; cursor: pointer; }
+.qopt:hover { background: var(--ground); }
+.qopt .box { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border: 1px solid var(--warm-grey); border-radius: 4px; font-size: 12px; }
+.qopt[aria-pressed="true"] .box { border-color: var(--plum); background: var(--plum); color: #fff; }
+.qopt .t { flex: 1; }
+.qopt .n { color: var(--ink-2); font-size: 12.5px; }
+.qnote { margin: 4px 8px 0; font-size: 12.5px; color: var(--ink-2); }
+.qmore { display: flex; flex-direction: column; gap: 10px; max-height: min(60vh, 520px); overflow-y: auto; }
+.qmore fieldset { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 2px; }
+.qmore legend { padding: 0 8px 4px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.qmore-text { display: flex; flex-direction: column; gap: 6px; padding: 0 8px; }
+.qmore-text label { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.qmore-text .search, .qmore-text .search input { width: 100%; }
+.qmore-text .qnote { margin: 0; }
+.qmenu-foot { display: flex; align-items: center; gap: 4px; margin-top: 6px; padding: 8px 8px 0; border-top: 1px solid var(--line); font-size: 12.5px; }
+.qmenu-foot .link, .qcount .link { border: 0; background: none; padding: 0; color: var(--cp-plum); text-decoration: underline; font: inherit; cursor: pointer; }
+.qmenu-foot .link:disabled { color: var(--ink-2); text-decoration: none; cursor: default; }
+.qb-right { display: flex; align-items: center; gap: 12px; }
+.qcount { font-size: 13px; color: var(--ink); }
+.qb-cities { font-size: 15px; font-weight: 600; }
+/* the Compare cities tab's own top row: the compared cities, and "+ add a city" */
+.cmp-cities { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
 /* compare's cities, in their series colours: plum, peach, and warm grey for a third */
 .token { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 10px 0 14px; border-radius: 8px; background: var(--plum); color: #fff; font-size: 15px; font-weight: 600; }
 .token button { display: inline-flex; align-items: center; padding: 4px; border: 0; border-radius: 4px; background: transparent; color: inherit; opacity: .75; }
@@ -683,6 +701,15 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .qb { width: 100%; gap: 8px; }
   .qb-in { display: none; }
   .qb > .picker, .qb .qb-btn, .qb .qb-add, .qb .token { width: 100%; }
+  /* HIR-671: the filters are one line that scrolls sideways; a menu opens as a sheet pinned
+     to the top of the screen, so the scrolling line cannot cut it off and the keyboard the
+     posting-text box opens does not cover it */
+  .qfilters { width: 100%; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+  .qfilters > .qsep:first-child { display: none; }
+  .qmenu { flex: none; }
+  .qmenu-pop { position: fixed; top: 0; left: 0; right: 0; width: auto; max-height: 85vh; overflow-y: auto; border-radius: 0 0 12px 12px; }
+  .qb-right { width: 100%; flex-wrap: wrap; gap: 4px 12px; }
+  .cmp-cities > .picker, .cmp-cities .qb-btn { width: 100%; }
   .qb-sel, .qb .picker .qb-btn { width: 100%; justify-content: space-between; }
   /* HIR-478: the box fills the phone's width, so no picker's width depends on the choice */
   .qbar.landing { align-self: stretch; } .qbar.landing .qbar-in { align-items: stretch; }
@@ -696,10 +723,6 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .mk-city { grid-column: 1 / 3; } .mk-open { grid-column: 3; justify-self: end; }
   .market-row .none { grid-column: 1 / 4; } .mk-go { display: none; }
   .pop { width: calc(100vw - 32px); }
-  /* the extra filters scroll sideways rather than stacking into a tall wall of controls;
-     the pills above them wrap, because a pill's menu would be cut off in a scrolling row */
-  .chart .controls { flex-wrap: nowrap; overflow-x: auto; gap: 12px; padding-bottom: 4px; }
-  .chart .controls > .ctl { flex: none; }
   /* the list and the pane are two screens: the pane replaces the list while a job is open */
   .jobs-body { grid-template-columns: minmax(0, 1fr); }
   .jobs-body .list { border-right: 0; }
