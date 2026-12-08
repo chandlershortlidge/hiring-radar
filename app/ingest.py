@@ -537,7 +537,26 @@ _NOT_AI_ROLE = re.compile(
     r"|\bdev\s+ops\b"
     r"|(?-i:\bSoC\b)"
     r"|\bquality\s+(?:systems?|management)\s+engineer"
-    r"|\bsecurity\s+engineer\W+identity\b",
+    # HIR-701 (audit of 2026-12-08) widens HIR-688's identity-security word to a security
+    # title tied to a cloud platform ("AI Security Engineer – Azure & GCP" is cloud security).
+    r"|\bsecurity\s+engineer\W+(?:identity|azure|aws|gcp|cloud)\b"
+    # HIR-701: a title that opens with "Security Engineer" (after seniority words) is a
+    # security role, whatever AI area follows it ("Security Engineer, AI Platform", "Staff /
+    # Principal Security Engineer, AI Safety and Security"). "AI Security Engineer" titles
+    # keep their family: the title alone cannot tell cloud security from LLM security, and
+    # "Applied AI" security titles stay out of scope as in HIR-688.
+    r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s*(?:/\s*)?)*security\s+engineer\b"
+    r"(?!.*\bapplied\s+ai\b)"
+    # HIR-701: embedded Linux and device work; SAP/ABAP development; a full-stack title
+    # whose subject is a web stack ("Full Stack Software Engineer – React, Node.js …"), and
+    # UI engineering. A full-stack title naming AI first ("Full Stack Engineer - AI") or an
+    # AI engineer ("Full Stack AI Engineer") keeps its family.
+    r"|\blinux\s+(?:device|kernel|driver)|\bdevice[\s-]drivers?\b|\byocto\b|\bfirmware\b"
+    r"|\bembedded\s+(?:linux|software|firmware)\b"
+    r"|\babap\b|\bsap\s+(?:sd|mm|fico?|basis)\b"
+    r"|\bfull[\s-]?stack\s+(?:software\s+)?(?:engineer|developer)\W+"
+    r"(?:react|angular|vue|node|next|typescript|javascript|java|php)\b"
+    r"|\bui\s+engineer",
     re.I,
 )
 # HIR-649: a role that is not engineering at all, even when its title names an AI role as
@@ -546,8 +565,11 @@ _NOT_AI_ROLE = re.compile(
 # HIR-688: an AI-engineer title whose team is a mobile app, named after a comma ("Helix AI
 # Engineer, Android" builds the consumer Android app), is the app role. An AI engineer
 # who builds on-device AI on Android ("Android Full-stack AI Engineer") keeps the AI title.
+# HIR-701: a data-lakehouse title is data engineering even when it says "Data AI Engineer";
+# a paid expert or survey panel is a gig, not a job, even when it names an AI engineer.
 _NOT_AI_EVEN_IF_NAMED = re.compile(
-    r"\bgrowth\s+lead\b|\bdeveloper\s+growth\b|\bengineer\s*,\s*(?:android|ios)\s*(?:\([^)]*\)\s*)*$",
+    r"\bgrowth\s+lead\b|\bdeveloper\s+growth\b|\bengineer\s*,\s*(?:android|ios)\s*(?:\([^)]*\)\s*)*$"
+    r"|\blakehouse\b|\b(?:expert|survey|paid)\s+panel\b",
     re.I,
 )
 # HIR-688: MLOps written apart ("ML Ops Engineer") and AI infrastructure reliability roles

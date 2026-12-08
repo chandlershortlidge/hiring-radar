@@ -187,3 +187,78 @@ def test_hir_688_apply_moves_the_ticket_jobs_and_keeps_the_rest(path_688):
     }
     assert {i: after[i] for i in HIR_688_KEPT} == {i: f for i, (_, f) in HIR_688_KEPT.items()}
     assert "dry run: 0 job(s)" in run(path_688)
+
+
+# HIR-701: the jobs the 2026-12-08 audit names, plus the other stored titles that open with
+# "Security Engineer", as stored (id → title, stored family, family after the repair), and
+# stored titles near the new words that stay.
+SWE = "software-engineer"
+HIR_701_MOVES = {
+    3560: ("AI Security Engineer – Azure & GCP (Relocation Provided)", "ai-engineer", SWE),
+    3566: ("Staff / Principal Security Engineer, AI Safety and Security", "ai-engineer", SWE),
+    3550: ("Lead IoT, Edge AI & Linux Device Engineer", "ai-engineer", SWE),
+    3216: ("DATA AI ENGINEER (M/F/D) || AZURE DATABRICKS / LAKEHOUSE", "ai-engineer", SWE),
+    3450: (
+        "Senior Full Stack Software Engineer – React, Node.js, TypeScript + AI",
+        "ai-engineer",
+        SWE,
+    ),
+    997: ("SAP SD Developer (ABAP) – AI Integration (f/m/d)", "ai-engineer", SWE),
+    3495: ("AI-Native Software Engineer, Paid Expert Panel", "ai-engineer", SWE),
+    936: ("Security Engineer, AI Platform", "ai-engineer", SWE),
+    2207: ("Senior Security Engineer, AI & Application Security", "ai-engineer", SWE),
+    3053: ("Security Engineer (AI Red Team)", "ai-engineer", SWE),
+    448: ("Security Engineer, Agent Security", "ai-engineer", SWE),
+    1436: ("Security Engineer, GRC Frameworks & AI Governance", "ai-engineer", SWE),
+}
+HIR_701_KEPT = {
+    989: ("AI Security Engineer", "ai-engineer"),
+    3387: ("AI Security Engineer: Secure Agents, Platforms & Infrastructure", "ai-engineer"),
+    1917: ("Security Engineer, Applied AI", "ai-engineer"),
+    551: ("Security Engineer / Research Engineer, RL Security", "research"),
+    3496: ("Production AI Engineer, Customer-Embedded Systems", "ai-engineer"),
+    1090: ("SAP Senior Consultant / Data & AI Engineer (w/m/d)", "ai-engineer"),
+    3434: ("AI Full Stack Engineer (m/w/d)", "ai-engineer"),
+    2860: ("Senior Full Stack Developer – Python, Angular & AI/LLM", "ai-engineer"),
+}
+
+
+@pytest.fixture
+def path_701(tmp_path):
+    p = tmp_path / "copy701.db"
+    c = db.connect(p)
+    db.migrate(c)
+    rows = [(i, t, f) for i, (t, f, _) in HIR_701_MOVES.items()]
+    rows += [(i, t, f) for i, (t, f) in HIR_701_KEPT.items()]
+    for job_id, title, family in rows:
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, description_text, family,"
+            " first_seen, last_seen) VALUES (?, 'Acme', ?, 'x', 'Berlin', 'jd', ?,"
+            " '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (job_id, title, family),
+        )
+    c.commit()
+    c.close()
+    return p
+
+
+def test_hir_701_dry_run_lists_every_ticket_job_and_none_of_the_kept_ones(path_701):
+    before = families(path_701)
+    out = run(path_701)
+    for job_id, (_, old, new) in HIR_701_MOVES.items():
+        assert f"{job_id} · " in out and f"{old} → {new}" in out
+    listed = {line.split(" · ")[0] for line in out.splitlines() if " · " in line}
+    assert not listed & {str(i) for i in HIR_701_KEPT}
+    assert f"dry run: {len(HIR_701_MOVES)} job(s) would move" in out
+    assert families(path_701) == before
+
+
+def test_hir_701_apply_moves_the_ticket_jobs_and_keeps_the_rest(path_701):
+    assert f"applied: {len(HIR_701_MOVES)} job(s) moved" in run(path_701, "--apply")
+    after = families(path_701)
+    assert len(after) == len(HIR_701_MOVES) + len(HIR_701_KEPT)
+    assert {i: after[i] for i in HIR_701_MOVES} == {
+        i: new for i, (_, _, new) in HIR_701_MOVES.items()
+    }
+    assert {i: after[i] for i in HIR_701_KEPT} == {i: f for i, (_, f) in HIR_701_KEPT.items()}
+    assert "dry run: 0 job(s)" in run(path_701)
