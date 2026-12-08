@@ -25,6 +25,14 @@ Does: `employer_of(company, text, url)` gives the name to store.
   off the posting the same way; when the posting names none either, it is stored as
   "Unnamed client" (HIR-601).
 
+  A product name a company posts under (PRODUCT_OF: "Kimchi") becomes the company's name
+  when the posting names that company ("Made by Cast AI"), HIR-703.
+
+  `shown_name(spellings)` picks one name for an employer stored under several spellings
+  that dedup already counts as one ("REPLY", "Reply", "Reply Group"; "Databricks, Inc.");
+  app/ingest.py gives a new posting that name, and scripts/fix_employer_names.py gives it
+  to the stored jobs (HIR-703).
+
   A reposter whose posting names no employer is stored as "via <reposter>" (HIR-590): it
   is not the one hiring, and the mark says where the posting came from. A name already
   marked that way is read again as the reposter, so a later run can still find the employer.
@@ -160,7 +168,35 @@ DISPLAY_ALIASES = {
     # read Hudson River Trading's own short name off a repost.
     "scaleai": "Scale AI",
     "hrt": "Hudson River Trading",
+    # The data-quality audit of 2026-12-08 (HIR-703): "Amazon.com Inc." (3445, 1947) is the
+    # Amazon that other jobs store as "Amazon Inc.". Not "Amazon.com Services LLC" or
+    # "Amazon Web Services": those stay their own names.
+    "amazoncom": "Amazon",
 }
+
+# A product a company posts under, and the company (HIR-703): "Kimchi" (3436) is Cast AI's
+# inference product. Keyed by dedup.company_key. Used only when the posting itself names the
+# company ("Made by Cast AI"), so another employer that happens to share the product's name
+# keeps its own.
+PRODUCT_OF = {
+    "kimchi": "Cast AI",
+}
+
+# A legal form at the end of a name ("Databricks, Inc.", "Reply AG"), and the branch or
+# country words a group of companies adds ("Reply Group", "Reply Deutschland SE"). Dropped
+# from the name shown only when the same employer is stored under another spelling too
+# (shown_name, HIR-703).
+_LEGAL_FORMS = (
+    "gmbh ag se inc ltd llc co kg ug bv b.v sa s.a sarl sas sl srl spa plc limited corp "
+    "corporation nv ab oy pte pty kgaa mbh"
+).split()
+_LEGAL_TAIL = re.compile(
+    r"(?<=\S)[\s,]+(?:" + "|".join(re.escape(f) for f in _LEGAL_FORMS) + r")\.?$", re.IGNORECASE
+)
+_BRANCH_WORDS = frozenset(
+    "group holding holdings emea europe eu dach germany deutschland uk us usa ireland france "
+    "netherlands international".split()
+)
 
 _SPACES = re.compile(r"\s+")
 _LEADING_NUMBER = re.compile(r"^\d{2,}\s+(?=[^\d\s])")
@@ -495,4 +531,55 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
     if is_confidential(name):
         found = employer_in_text(text, url, not_this=name)
         return clean_name(found) if found else UNNAMED
+    owner = PRODUCT_OF.get(dedup.company_key(name))
+    if owner and _spellings(_squash(owner), text or ""):
+        return owner
     return fix_case(name, text)
+
+
+def without_legal_form(name: str) -> str:
+    """The name without the legal forms at its end ("Databricks, Inc." → "Databricks",
+    "Foo GmbH & Co. KG" → "Foo"). A name that is nothing but a legal form stays. Pure."""
+    s = name.strip()
+    while True:
+        cut = _LEGAL_TAIL.sub("", s).rstrip(" ,&-")
+        if cut == s or not cut:
+            return s
+        s = cut
+
+
+def _shouts(name: str) -> bool:
+    """In capitals with a word longer than four letters ("REPLY"), as a heading is; short
+    capitals are a real name (SAP, ABN AMRO, IBM)."""
+    return name.isupper() and any(len(w) > 4 for w in name.split())
+
+
+def shown_name(spellings: dict[str, int]) -> str:
+    """The one name shown for an employer stored under several spellings (HIR-703).
+
+    `spellings` maps each spelling to how many jobs carry it; all share one
+    dedup.company_key. Each loses its legal form ("Reply AG" → "Reply"), then a trailing
+    branch or country word, but only where another spelling already is the shorter name
+    ("Reply Group" → "Reply" because "Reply" is stored; a lone "Tenth Revolution Group"
+    keeps its "Group"). Of what is left, the name wins that is not in shouting capitals,
+    not all lower case, carried by the most jobs, then the shortest. A single spelling is
+    returned as it is, legal form and all. Pure."""
+    if len(spellings) <= 1:
+        return next(iter(spellings), "")
+    bare: dict[str, str] = {s: without_legal_form(s) for s in spellings}
+    forms = set(bare.values())
+    lower_forms = {f.lower() for f in forms}
+
+    def shorten(form: str) -> str:
+        words = form.split()
+        while len(words) > 1 and words[-1].lower().strip(",") in _BRANCH_WORDS:
+            shorter = " ".join(words[:-1]).rstrip(" ,&-")
+            if shorter.lower() not in lower_forms:
+                break
+            words = shorter.split()
+        return " ".join(words)
+
+    votes: Counter[str] = Counter()
+    for s, n in spellings.items():
+        votes[shorten(bare[s])] += n
+    return min(votes, key=lambda f: (_shouts(f), f.islower(), -votes[f], len(f), f))
