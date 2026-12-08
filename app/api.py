@@ -212,6 +212,12 @@ def create_app(
             j["flagged"] = j["id"] in flagged
         return r
 
+    @app.get("/api/jobs/counts")
+    def get_job_counts(f: q.Filters = Depends(filters), conn=Depends(conn_dep)):
+        """The city page's filter menus (HIR-671): the list's count, its count with the
+        menus cleared, and the count under each option of each menu."""
+        return q.option_counts(conn, f, now_iso())
+
     @app.get("/api/jobs/{job_id}")
     def get_job(job_id: int, conn=Depends(conn_dep)):
         d = q.job_detail(conn, job_id, now_iso())

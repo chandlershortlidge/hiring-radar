@@ -62,6 +62,10 @@ REQUIREMENTS = ("required", "all")
 # The seniority levels are the ones the model's form allows (HIR-311): one list, so a new
 # level cannot reach the model and be refused by the filter.
 SENIORITIES = SENIORITY_LEVELS
+# A filter-only value: the jobs whose posting names no level (HIR-671, the city page's
+# "Not stated" option). Never a level the model may answer, so it is not in SENIORITIES;
+# the MCP tools do not offer it.
+SENIORITY_UNSTATED = "unstated"
 # The job families a visitor may filter by (HIR-186): the live career tracks of
 # app/scope.py, as they stood when the process started. Ingest assigns one to every new job
 # from its title. `make_filters` asks scope again on every request, so a track that is
@@ -171,7 +175,7 @@ def make_filters(
     Cities are not checked: a place we don't collect matches no jobs. Several skill ids
     mean AND; deduplicated, order kept, so a skill sent twice adds no redundant clause."""
     for seniority in seniorities:
-        if seniority not in SENIORITIES:
+        if seniority not in SENIORITIES and seniority != SENIORITY_UNSTATED:
             raise ValueError(f"bad seniority {seniority!r}")
     for family in families:
         if family not in scope.live_tracks():
@@ -317,8 +321,12 @@ def job_set_clause(
         )
         params += list(cities)
     if filters.seniorities:
-        parts.append(f"j.seniority IN ({','.join('?' * len(filters.seniorities))})")
-        params += list(filters.seniorities)
+        levels = [s for s in filters.seniorities if s != SENIORITY_UNSTATED]
+        either = [f"j.seniority IN ({_marks(levels)})"] if levels else []
+        if SENIORITY_UNSTATED in filters.seniorities:
+            either.append("j.seniority IS NULL")
+        parts.append(f"({' OR '.join(either)})")
+        params += levels
     if filters.families:
         parts.append(f"j.family IN ({','.join('?' * len(filters.families))})")
         params += list(filters.families)
@@ -951,6 +959,53 @@ def text_counts(
         "total": total,
         "by_city": {r["place"]: r["n"] for r in by_city},
         "by_family": {r["family"]: r["n"] for r in by_family},
+    }
+
+
+# The city page's filter menus (HIR-671): each option of each menu, and what the visitor
+# sees when they press "show all". Keys are the dashboard's own filter values.
+OPTION_DIMENSIONS = {
+    "seniorities": [(level,) for level in SENIORITIES] + [(SENIORITY_UNSTATED,)],
+    "german": ["any", "not_required"],
+    "degree": list(DEGREE_FILTERS),
+    "production": list(PRODUCTION_FILTERS),
+    "window": list(WINDOWS),
+}
+# "Show all": every filter the menus set back to its default; city, job family, the
+# selected skills, the company/title search and "Required only" are left as they are.
+_SHOW_ALL = dict(
+    seniorities=(), german="any", degree="any", production="any", window="open", text=""
+)
+
+
+def option_counts(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
+    """How many jobs the job list holds now, with its menus cleared, and under each option of
+    each menu (HIR-671: "98 of 143 jobs", and the number beside every choice).
+
+    An option's number is the list's count with that one menu set to that option and every
+    other filter as it is, so it says what picking it alone would leave. For seniority each
+    level is counted on its own ("junior", ..., "unstated" for jobs that name no level).
+    The same jobs as list_jobs for the same filters, so `total` equals its total.
+
+    Returns {"total": n, "all": n, "options": {menu: {option: n}}}.
+    """
+
+    def count(f: Filters) -> int:
+        where_sql, params = _job_list_clause(f, now)
+        return conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
+
+    options = {}
+    for menu, values in OPTION_DIMENSIONS.items():
+        options[menu] = {
+            (value[0] if isinstance(value, tuple) else value): count(
+                replace(filters, **{menu: value})
+            )
+            for value in values
+        }
+    return {
+        "total": count(filters),
+        "all": count(replace(filters, **_SHOW_ALL)),
+        "options": options,
     }
 
 

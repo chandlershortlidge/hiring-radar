@@ -1337,3 +1337,50 @@ def test_the_job_page_says_whether_a_screenshot_is_stored(conn):
         (jid,),
     )
     assert q.job_detail(conn, jid, NOW)["has_screenshot"] is True
+
+
+def test_not_stated_seniority_keeps_jobs_that_name_no_level(conn):
+    """HIR-671: the city page's "Not stated" option is the jobs whose posting names no level,
+    and it combines with levels as "any of these". Berlin, every window: Acme mid, Beta
+    senior, Delta junior, Epsilon no level."""
+    berlin = dict(cities=("Berlin",), window="all")
+    names = lambda seniorities: sorted(  # noqa: E731
+        j["company"]
+        for j in q.list_jobs(conn, q.Filters(seniorities=seniorities, **berlin), NOW)["jobs"]
+    )
+    assert names(("unstated",)) == ["Epsilon"]
+    assert names(("junior", "mid", "unstated")) == ["Acme", "Delta", "Epsilon"]
+    assert names(("junior", "mid")) == ["Acme", "Delta"]
+    # the chart reads the same clause
+    assert (
+        q.skill_frequency(conn, q.Filters(seniorities=("unstated",), **berlin), NOW)["total"] == 1
+    )
+
+
+def test_make_filters_accepts_not_stated_but_no_other_made_up_level():
+    f = q.make_filters({}, seniorities=["junior", "unstated"])
+    assert f.seniorities == ("junior", "unstated")
+    with pytest.raises(ValueError, match="bad seniority"):
+        q.make_filters({}, seniorities=["lead"])
+
+
+def test_option_counts_say_what_each_choice_would_leave(conn):
+    """HIR-671: "98 of 143 jobs" and the number beside each menu option. An option's number
+    is the list's count with only that menu changed; `all` clears every menu but keeps the
+    city."""
+    f = q.Filters(cities=("Berlin",), seniorities=("junior", "mid"), window="all")
+    r = q.option_counts(conn, f, NOW)
+    assert r["total"] == q.list_jobs(conn, f, NOW)["total"] == 2  # Acme, Delta
+    assert r["all"] == 2  # open Berlin jobs: Acme, Delta (Beta closed, Epsilon past 30 days)
+    assert r["options"]["seniorities"] == {"junior": 1, "mid": 1, "senior": 1, "unstated": 1}
+    assert r["options"]["window"] == {"open": 2, "30d": 2, "90d": 2, "all": 2}
+    assert r["options"]["german"] == {"any": 2, "not_required": 2}
+    assert set(r["options"]["degree"]) == set(q.DEGREE_FILTERS)
+    assert set(r["options"]["production"]) == set(q.PRODUCTION_FILTERS)
+    # every Berlin job in every window, whatever the level
+    assert (
+        q.option_counts(
+            conn, q.Filters(cities=("Berlin",), window="all", seniorities=("senior",)), NOW
+        )["options"]["window"]["all"]
+        == 1
+    )
