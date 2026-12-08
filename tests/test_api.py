@@ -1,3 +1,4 @@
+import threading
 import json
 from pathlib import Path
 
@@ -349,3 +350,64 @@ def test_the_removed_write_routes_answer_404_when_the_built_site_is_served(tmp_p
 
 def test_stats_no_longer_carries_the_proposed_count(api):
     assert "proposed_pending" not in api.get("/api/stats").json()
+
+
+# HIR-705: the profile drawer asks for the whole market's skill counts on every visit. Worked
+# out afresh that took 7 to 20 s live, past the robot visitor's 15 s wait, and a deploy was
+# rolled back. The answer is worked out at startup and the drawer's request reads it.
+DRAWER_SKILLS_URL = "/api/skills?requirement=all&window=all"  # web/src/ProfileDrawer.jsx
+
+
+def test_the_drawers_skill_counts_are_worked_out_at_startup_not_per_visit(api, monkeypatch):
+    import app.queries as queries
+
+    real, calls = queries.skill_frequency, []
+
+    def counted(conn, f, now):
+        calls.append(f)
+        return real(conn, f, now)
+
+    monkeypatch.setattr(queries, "skill_frequency", counted)
+    with api as client:  # startup runs, as it does on a deploy
+        for _ in range(50):
+            if calls:
+                break
+            threading.Event().wait(0.05)
+        first = client.get(DRAWER_SKILLS_URL).json()
+        for _ in range(3):
+            assert client.get(DRAWER_SKILLS_URL).json() == first
+    assert len(calls) == 1, "the drawer's counts were worked out again on a visit"
+    assert first["total"] == 2 and {s["skill_id"] for s in first["skills"]} == {
+        "python",
+        "rag",
+        "aws",
+    }
+    assert {s["skill_id"]: s["display"] for s in first["skills"]}["python"] == "Python"
+
+
+def test_the_drawers_counts_follow_a_new_job_without_a_visitor_waiting(api, tmp_path):
+    with api as client:
+        assert client.get(DRAWER_SKILLS_URL).json()["total"] == 2
+        c = db.connect(tmp_path / "t.db")
+        add(
+            c, "Delta", "AI Engineer", "Berlin", "arbeitnow", ts(0), [("docker", "required")], "mid"
+        )
+        c.close()
+        totals = []
+        for _ in range(100):  # the stored answer first, the new one once the background is done
+            totals.append(client.get(DRAWER_SKILLS_URL).json()["total"])
+            if totals[-1] == 3:
+                break
+            threading.Event().wait(0.05)
+        assert totals[0] == 2 and totals[-1] == 3
+
+
+def test_other_skill_requests_are_worked_out_fresh(api, tmp_path):
+    with api as client:
+        assert client.get("/api/skills?requirement=all&window=all&city=Berlin").json()["total"] == 1
+        c = db.connect(tmp_path / "t.db")
+        add(
+            c, "Delta", "AI Engineer", "Berlin", "arbeitnow", ts(0), [("docker", "required")], "mid"
+        )
+        c.close()
+        assert client.get("/api/skills?requirement=all&window=all&city=Berlin").json()["total"] == 2
