@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Drawer from "./Drawer.jsx";
 import { api, withRetry } from "./api.js";
+import { LANGUAGES as CV_LANGUAGES, cvSummary, fillFromCv, readCvProfile } from "./cvProfile.js";
 import { matchCvSkills } from "./cvSkills.js";
 import { CvReadError, readCvFile } from "./cvText.js";
 import { DEGREE_NAMES, SENIORITIES, cap } from "./format.js";
@@ -20,21 +21,21 @@ export function parseLanguages(text) {
 
 const ROLES = ["AI engineer", "ML engineer", "Data scientist", "LLM / applied scientist", "Other"];
 
-// What "+ Add a language" offers as you type. Names only, as on a CV (spec §7a: no levels).
-// Not a closed list: a language missing here is added as typed.
-export const LANGUAGES = ["English", "German", "French", "Spanish", "Italian", "Portuguese", "Dutch", "Polish",
-  "Russian", "Ukrainian", "Turkish", "Arabic", "Hebrew", "Persian", "Hindi", "Urdu", "Bengali", "Chinese", "Japanese",
-  "Korean", "Vietnamese", "Indonesian", "Swedish", "Danish", "Norwegian", "Finnish", "Czech", "Slovak", "Hungarian",
-  "Romanian", "Bulgarian", "Greek", "Croatian", "Serbian"];
+// What "+ Add a language" offers as you type: the language names the CV reader knows
+// (HIR-670), in English. Names only, as on a CV (spec §7a: no levels). Not a closed list:
+// a language missing here is added as typed.
+export const LANGUAGES = Object.keys(CV_LANGUAGES);
 
 // How many skills the search shows before you type: the most-asked-for ones.
 const SEARCH_SHOWN = 12;
 
-// The CV line once a CV is read (Chandler's wording, 7 Dec). The CV fills skills only until
-// Profile 3/6 reads languages and degree, so the line names skills only.
-export function cvSummary(found) {
-  if (!found) return "No skills found. Add them below.";
-  return `${found} skill${found === 1 ? "" : "s"}. Check them below.`;
+// The CV line once a CV is read (Chandler's wording, 7 Dec): what was found, counted by
+// HIR-670's summary ("14 skills, 3 languages, a Bachelor's."), then "Check them below.",
+// or, when nothing matched, a plain way on.
+export function cvLine({ skills, languages, degree }) {
+  const said = cvSummary({ skills, languages, degree }).replace(/^CV read · /, "");
+  const nothing = said === cvSummary({}).replace(/^CV read · /, "");
+  return `${said} ${nothing ? "Fill in your profile below." : "Check them below."}`;
 }
 
 // The profile drawer (spec §7a, HIR-669). Top to bottom: the CV upload, "or add manually",
@@ -42,8 +43,9 @@ export function cvSummary(found) {
 // It stays inactive until a role and at least one level are picked.
 //
 // The CV is read in this browser and thrown away when the drawer closes: no endpoint, no
-// model call, nothing stored (DECISIONS 2026-11-01). It fills skills only, and those carry a
-// "from CV" mark while the drawer is open.
+// model call, nothing stored (DECISIONS 2026-11-01). It fills skills, languages and the
+// degree (HIR-670). Skills it added carry a "from CV" mark on their chip while the drawer
+// is open; the languages and the degree each carry one by their heading until changed.
 //
 // One fixed width in every state (styles.css `.drawer`); long content wraps and the drawer
 // scrolls. `startAtCv` (HIR-694): opened from an "Upload your CV" button elsewhere, the
@@ -61,8 +63,10 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
   const [q, setQ] = useState("");
   const [addingLang, setAddingLang] = useState(false);
   const [langQ, setLangQ] = useState("");
-  const [cv, setCv] = useState(null);   // { reading } | { found, added } | { error }
-  const [fromCv, setFromCv] = useState(() => new Set());
+  const [cv, setCv] = useState(null);   // { reading } | { line } | { error }
+  const [fromCv, setFromCv] = useState(() => new Set());   // skill ids the CV added
+  // Whether the last CV filled the languages / the degree; cleared once that field changes.
+  const [cvMarks, setCvMarks] = useState({ languages: false, degree: false });
   const fileRef = useRef(null);
   const cvButton = useRef(null);
   useEffect(() => {
@@ -93,16 +97,20 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
     try {
       const text = await readCvFile(file);
       const { ids } = matchCvSkills(text, taxonomyList);
-      const added = ids.filter((id) => !p.skills.includes(id));
-      setP((x) => ({ ...x, skills: [...x.skills, ...added] }));
+      const { languages, degree } = readCvProfile(text);
+      const { profile: next, marks } = fillFromCv(p, { skills: ids, languages, degree });
+      const added = next.skills.filter((id) => !p.skills.includes(id));
+      setP(next);
       setFromCv((s) => new Set([...s, ...added]));
-      setCv({ found: ids.length, added: added.length });
+      setCvMarks((m) => ({ languages: m.languages || marks.languages, degree: m.degree || marks.degree }));
+      if (marks.degree) setDegreePicked(true);
+      setCv({ line: cvLine({ skills: ids.length, languages: languages.length, degree: degree.level }) });
     } catch (err) {
       setCv({ error: err instanceof CvReadError ? err.message : "That file could not be read." });
     }
   }
   const pickCv = () => fileRef.current && fileRef.current.click();
-  const cvRead = cv?.found !== undefined;
+  const cvRead = Boolean(cv?.line);
 
   const addSkill = (id) => setP((x) => (x.skills.includes(id) ? x : { ...x, skills: [...x.skills, id] }));
   const dropSkill = (id) => setP((x) => ({ ...x, skills: x.skills.filter((s) => s !== id) }));
@@ -110,10 +118,12 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
   const addLanguages = (text) => {
     const add = parseLanguages(text);
     if (!add.length) return;
+    setCvMarks((m) => ({ ...m, languages: false }));
     setP((x) => ({ ...x, languages: parseLanguages([...x.languages, ...add].join(",")) }));
     setLangQ("");
   };
-  const dropLanguage = (name) => setP((x) => ({ ...x, languages: x.languages.filter((l) => l !== name) }));
+  const dropLanguage = (name) => { setCvMarks((m) => ({ ...m, languages: false })); setP((x) => ({ ...x, languages: x.languages.filter((l) => l !== name) })); };
+  const onDegree = (patch) => { setCvMarks((m) => ({ ...m, degree: false })); setP((x) => ({ ...x, ...patch })); };
   const langNeedle = langQ.trim().toLowerCase();
   const langOffers = langNeedle
     ? LANGUAGES.filter((l) => l.toLowerCase().startsWith(langNeedle) && !p.languages.some((m) => m.toLowerCase() === l.toLowerCase())).slice(0, 6)
@@ -137,7 +147,7 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
       <div className={`cv-box${cvRead ? " done" : ""}`}>
         {cvRead ? (
           <p className="cv-line" role="status">
-            <b>CV read</b><span aria-hidden="true"> · </span>{cvSummary(cv.found)}<span aria-hidden="true"> · </span>
+            <b>CV read</b><span aria-hidden="true"> · </span>{cv.line}<span aria-hidden="true"> · </span>
             <button type="button" className="link more" onClick={pickCv}>Replace CV</button>
           </p>
         ) : (
@@ -210,7 +220,7 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
       </div>
 
       <div className="field" role="group" aria-labelledby="lang-label">
-        <span className="label" id="lang-label">4 · Languages</span>
+        <span className="label" id="lang-label">4 · Languages{cvMarks.languages && <small className="cvmark">from CV</small>}</span>
         <div className="chips langs">
           {p.languages.map((l) => (
             <span key={l} className="chip lang">{l}
@@ -236,16 +246,16 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
       </div>
 
       <div className="field">
-        <span className="label">5 · Degree</span>
+        <span className="label" id="deg-label">5 · Degree{cvMarks.degree && <small className="cvmark">from CV</small>}</span>
         <div className="grid2">
           <select id="deg" aria-label="Degree level" value={p.degree || (degreePicked ? "none" : "")}
-            onChange={(e) => { setDegreePicked(true); setP((x) => ({ ...x, degree: e.target.value === "none" ? "" : e.target.value })); }}>
+            onChange={(e) => { setDegreePicked(true); onDegree({ degree: e.target.value === "none" ? "" : e.target.value }); }}>
             <option value="" disabled hidden>Level</option>
             <option value="none">None / bootcamp</option>
             {Object.entries(DEGREE_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
           <input id="dfield" type="text" placeholder="Field" aria-label="Field of study" value={p.degree_field}
-            onChange={(e) => setP((x) => ({ ...x, degree_field: e.target.value }))} />
+            onChange={(e) => onDegree({ degree_field: e.target.value })} />
         </div>
       </div>
 

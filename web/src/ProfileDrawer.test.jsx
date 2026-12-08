@@ -12,7 +12,7 @@ let answer;
 vi.mock("./api.js", () => ({ api: { skills: () => new Promise((resolve) => { answer = resolve; }) }, withRetry: (fn) => fn() }));
 let cvText = "";
 vi.mock("./cvText.js", () => ({ CvReadError: class extends Error {}, readCvFile: () => Promise.resolve(cvText) }));
-const { default: ProfileDrawer, parseLanguages, cvSummary } = await import("./ProfileDrawer.jsx");
+const { default: ProfileDrawer, parseLanguages, cvLine } = await import("./ProfileDrawer.jsx");
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -163,8 +163,9 @@ describe("the drawer after a CV is read", () => {
   it("says so plainly when the CV names no skill", async () => {
     open();
     await uploadCv("Nothing here the skill list knows.");
-    expect(box.querySelector(".cv-box.done").textContent).toBe("CV read · No skills found. Add them below. · Replace CV");
-    expect(cvSummary(1)).toBe("1 skill. Check them below.");
+    expect(box.querySelector(".cv-box.done").textContent).toBe("CV read · nothing in it we could match. Fill in your profile below. · Replace CV");
+    expect(cvLine({ skills: 1, languages: 0, degree: "" })).toBe("1 skill. Check them below.");
+    expect(cvLine({ skills: 14, languages: 3, degree: "bachelor" })).toBe("14 skills, 3 languages, a Bachelor's. Check them below.");
   });
 });
 
