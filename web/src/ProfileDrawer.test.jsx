@@ -10,7 +10,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 
 let answer;
-vi.mock("./api.js", () => ({ api: { skills: () => new Promise((resolve) => { answer = resolve; }) } }));
+vi.mock("./api.js", () => ({ api: { skills: () => new Promise((resolve) => { answer = resolve; }) }, withRetry: (fn) => fn() }));
 const { default: ProfileDrawer } = await import("./ProfileDrawer.jsx");
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
