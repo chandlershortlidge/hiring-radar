@@ -287,7 +287,10 @@ test("a job card, its permanent page, and the original posting link", async ({ p
 
   await page.goto(href);
   await expect(page.locator("#job-title")).toBeVisible();
-  await expect(page.locator("pre.posting")).not.toBeEmpty();
+  // The description is a <pre class="posting"> when plain and a <div class="posting marked">
+  // when it has headings, bold or bullets (HIR-632), so the check names the class, not the
+  // tag (HIR-715). Empty or missing still fails.
+  await expect(page.locator(".posting")).not.toBeEmpty();
   // A posting the site has a link for must link somewhere real. Whether the employer has
   // since taken it down is their side, not a break of ours, so the link is checked for
   // shape, not fetched.

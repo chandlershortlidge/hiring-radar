@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LANGUAGES, cvSummary, fillFromCv, findDegree, findLanguages, readCvProfile } from "./cvProfile.js";
+import { LANGUAGES, cvSummary, fillFromCv, findDegree, findLanguages, findRole, readCvProfile } from "./cvProfile.js";
 import { EMPTY } from "./profile.js";
 
 // Sample CVs (HIR-670). Invented people; none is a real CV. Each says what it exercises.
@@ -95,7 +95,9 @@ describe("readCvProfile on sample CVs", () => {
     ["nothingToFill", [], "", ""],
   ];
   it.each(cases)("%s", (name, languages, level, field) => {
-    expect(readCvProfile(CVS[name])).toEqual({ languages, degree: { level, field } });
+    const { role, ...rest } = readCvProfile(CVS[name]);
+    expect(rest).toEqual({ languages, degree: { level, field } });
+    expect(typeof role).toBe("string");
   });
 });
 
@@ -207,7 +209,39 @@ describe("fillFromCv", () => {
     for (const degree of [{ level: "", field: "" }, { level: "bootcamp", field: "" }]) {
       const { profile, marks } = fillFromCv(base, { skills: [], languages: [], degree });
       expect(profile).toEqual(base);
-      expect(marks).toEqual({ languages: false, degree: false });
+      expect(marks).toEqual({ languages: false, degree: false, role: false });
     }
+  });
+});
+
+// 8 Dec: Chandler's CV says "AI ENGINEER" on its second line and the drawer still asked.
+describe("findRole: the one role a CV's header names", () => {
+  const chandler = "CHANDLER SHORTLIDGE\nAI ENGINEER | Berlin, Germany · chandler@example.com\n\nAI Engineer building production LLM pipelines.\n\nSKILLS\nPython, SQL\n\nPROFESSIONAL EXPERIENCE\nAI Engineer Intern · Social Health Hub\n\nEARLIER EXPERIENCE\nUX Writer · buycycle\n";
+  it("reads AI engineer from Chandler's header", () => expect(findRole(chandler)).toBe("AI engineer"));
+  it("works on pdf.js text joined into one line", () => expect(findRole(chandler.replace(/\n/g, " "))).toBe("AI engineer"));
+  it("reads the other roles", () => {
+    expect(findRole("Jane Doe\nMachine Learning Engineer\nEXPERIENCE\n")).toBe("ML engineer");
+    expect(findRole("Jane Doe — Data Scientist\nSkills\n")).toBe("Data scientist");
+    expect(findRole("Jane Doe\nResearch Scientist, NLP\nEducation\n")).toBe("LLM / applied scientist");
+  });
+  it("leaves a header naming two roles for the visitor", () => {
+    expect(findRole("Jane Doe\nData Scientist & ML Engineer\nExperience\n")).toBe("");
+  });
+  it("never reads a past job title below the header", () => {
+    expect(findRole("Jane Doe\nBerlin\n\nEXPERIENCE\nData Scientist · Acme\n")).toBe("");
+  });
+  it("finds nothing in a CV with no role", () => expect(findRole("Jane Doe\nUX Writer\nSkills\n")).toBe(""));
+});
+
+describe("fillFromCv and the role", () => {
+  it("fills an empty role", () => {
+    const { profile, marks } = fillFromCv({ ...EMPTY, role: "" }, { role: "AI engineer" });
+    expect(profile.role).toBe("AI engineer");
+    expect(marks.role).toBe(true);
+  });
+  it("never replaces a role the visitor picked", () => {
+    const { profile, marks } = fillFromCv({ ...EMPTY, role: "Data scientist" }, { role: "AI engineer" });
+    expect(profile.role).toBe("Data scientist");
+    expect(marks.role).toBe(false);
   });
 });
