@@ -1,5 +1,7 @@
-// Saved jobs (HIR-99). The ids live only in this browser (localStorage, a key alongside
-// the profile's); the server never learns which jobs are saved and stores nothing — the
+// Saved jobs (HIR-99). The ids live in this browser (localStorage, a key alongside the
+// profile's). Signed out, the server never learns which jobs are saved and stores nothing;
+// signed in, each star click is also sent to the account and the account's list is written
+// back here (HIR-563, accountSync.js, account.js). Either way the
 // Saved view fetches each saved job by its public id, the same request any visitor makes.
 //
 // Also the pure logic the Saved view runs on: `sortJobs` reorders an already-fetched set
@@ -9,9 +11,10 @@
 // sorts and exports like any other — the saved list never silently shrinks.
 //
 // What this file does NOT do: application status (applied / interviewing — Dossier's job,
-// HIR-11/HIR-15), notes, or server-side saving (HIR-19 part C).
-import { useCallback, useEffect, useState } from "react";
+// HIR-11/HIR-15), notes, or talk to the account itself (accountSync.js does).
+import { useCallback, useEffect, useRef, useState } from "react";
 import { orderByMatch } from "./profile.js";
+import { SYNCED, pushSaved } from "./accountSync.js";
 
 const KEY = "hiring-radar.saved.v1";
 
@@ -32,16 +35,26 @@ export function saveSaved(ids) {
 export const toggleId = (ids, id) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
 
 export function useSaved() {
-  const [ids, setIds] = useState(loadSaved);
+  const [ids, setState] = useState(loadSaved);
+  // The list as this hook last knew it, so a click is worked out once, outside React's
+  // updater (which may run twice), and the account is told exactly once.
+  const current = useRef(ids);
+  const setIds = useCallback((next) => { current.current = next; setState(next); }, []);
   const toggle = useCallback((id) => {
-    setIds((cur) => { const next = toggleId(cur, id); saveSaved(next); return next; });
-  }, []);
-  // Another tab starring a job updates this one, same as the profile.
+    const next = toggleId(current.current, id);
+    saveSaved(next);
+    setIds(next);
+    pushSaved(id, next.includes(id));
+  }, [setIds]);
+  // Another tab starring a job updates this one, same as the profile; so does the account's
+  // list being written here after a sign-in.
   useEffect(() => {
     const onStorage = (e) => { if (e.key === KEY) setIds(loadSaved()); };
+    const onSynced = () => setIds(loadSaved());
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
+    window.addEventListener(SYNCED, onSynced);
+    return () => { window.removeEventListener("storage", onStorage); window.removeEventListener(SYNCED, onSynced); };
+  }, [setIds]);
   return [ids, toggle];
 }
 

@@ -539,6 +539,42 @@ select.sel { padding-right: 28px; }
 .connect-url { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
 .connect-url code { font: 13px var(--mono); overflow-wrap: anywhere; }
 
+/* accounts (HIR-563): the header's Sign in pill or round account button and its menu, the
+   sign-in panel, the note after a first sign-in, and the Account page. Nothing here shows
+   while accounts are switched off. */
+.acct { position: relative; }
+.avatar { width: 44px; height: 44px; border: 1px solid var(--plum); border-radius: 22px; background: var(--plum); color: var(--paper); font: 600 16px var(--mono); }
+.avatar:hover, .avatar[aria-expanded="true"] { background: var(--ink); border-color: var(--ink); }
+.acct-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 12; min-width: 220px; max-width: min(320px, calc(100vw - 32px)); padding: 6px; border: 1px solid var(--warm-grey); border-radius: 8px; background: var(--paper); box-shadow: 0 8px 24px rgba(31,26,28,.14); display: flex; flex-direction: column; }
+.acct-menu .acct-email { margin: 0; padding: 8px 10px; font-size: 12.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid var(--stone); }
+.acct-menu [role="menuitem"] { display: flex; align-items: center; min-height: 44px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--ink); font-size: 14px; text-align: left; text-decoration: none; }
+.acct-menu [role="menuitem"]:hover { background: var(--ground); }
+.signin-ways { display: flex; flex-direction: column; gap: 10px; }
+.btn.signin-way { justify-content: center; border-color: var(--warm-grey); color: var(--ink); font-size: 14px; text-decoration: none; }
+.signin-email { display: flex; flex-direction: column; gap: 8px; }
+.signin-email label, .account-page label { font-size: 13px; font-weight: 600; }
+.signin-email input, .acct-delete input { height: 44px; padding: 0 12px; border: 1px solid var(--warm-grey); border-radius: 6px; background: var(--paper); font-size: 14px; }
+.signin-email .btn.primary { justify-content: center; font-size: 14px; }
+.signin-or { display: flex; align-items: center; gap: 12px; margin: 4px 0 8px; color: var(--ink-2); font-size: 12.5px; }
+.signin-or::before, .signin-or::after { content: ""; flex: 1; border-top: 1px solid var(--stone); }
+.signin-sent h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+.signin-sent p { margin: 0 0 8px; }
+.signin-error { margin: 4px 0 0; color: var(--ink); font-size: 13px; padding: 8px 10px; border: 1px solid var(--coral); border-radius: 6px; }
+.acct-note { max-width: 1200px; margin: 12px auto 0; padding: 0 24px; display: flex; }
+.acct-note > span { flex: 1; display: flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid var(--plum); border-radius: 6px 0 0 6px; border-right: 0; background: var(--paper); font-size: 13.5px; }
+.acct-note .x { border: 1px solid var(--plum); border-left: 0; border-radius: 0 6px 6px 0; background: var(--paper); min-width: 44px; }
+.account-page .card { padding: 20px; max-width: 720px; }
+.account-page h1 { margin: 0 0 12px; font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
+.account-page h2 { margin: 24px 0 6px; font-size: 16px; font-weight: 600; }
+.account-page p { margin: 6px 0; max-width: 62ch; }
+.account-page .btn { text-decoration: none; }
+.acct-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+.acct-facts dt { color: var(--ink-2); font-size: 13px; }
+.acct-facts dd { margin: 0; overflow-wrap: anywhere; }
+.acct-delete { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.acct-delete input { width: 160px; font-family: var(--mono); }
+.btn.danger { border-color: var(--coral); color: var(--ink); }
+
 /* query bar: the band that says which market you are looking at (HIR-188) */
 .qbar { background: var(--paper); border-bottom: 1px solid var(--line); }
 .qbar-in { max-width: 1200px; margin: 0 auto; padding: 12px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
@@ -681,7 +717,7 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
 
 /* phone */
 @media (max-width: 720px) {
-  .hdr-in, .main { padding-left: 16px; padding-right: 16px; }
+  .hdr-in, .main, .acct-note { padding-left: 16px; padding-right: 16px; }
   .rising-cols { grid-template-columns: 1fr; }
   .btn .lbl, .pill .lbl { display: none; }
   .chart { padding: 16px; }

@@ -484,3 +484,16 @@ def test_signing_in_again_after_deleting_starts_a_new_empty_account(env, jobs):
     c.delete("/api/me", headers=ORIGIN)
     again = signed_in(env)
     assert again.get("/api/me/profile").json()["profile"] is None
+
+
+def test_the_site_sends_exactly_the_profile_fields_the_account_stores():
+    """The site picks these fields out of the browser's profile before sending it (HIR-563,
+    web/src/accountSync.js FIELDS): a field missing there is refused here (422), and one
+    added here but not there never reaches the account."""
+    import re
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parent.parent / "web/src/accountSync.js").read_text()
+    m = re.search(r"export const FIELDS = \[([^\]]*)\]", src)
+    assert m, "FIELDS is no longer a flat list in web/src/accountSync.js"
+    assert tuple(re.findall(r'"([^"]+)"', m.group(1))) == account_data.FIELDS
