@@ -1,6 +1,7 @@
 // The four fact boxes of an opened job (HIR-545). Pure: each takes the job detail the API
 // sends (`facts` comes from the facts reading, the rest from the skill reading) and returns
-// { label, value, sub }, where `sub` is the smaller second line or null.
+// { label, value, sub }, where `sub` is the smaller second line or null. Education may also
+// carry `you`, the visitor's own degree, shown under a divider.
 //
 // The same four boxes on every job in a region, never dropped or swapped per job: Europe
 // and the UK show Seniority, Education, work mode (labelled "On-site · Hybrid · Remote") and Language; US places show Salary in
@@ -45,12 +46,25 @@ export function seniorityBox(d) {
   return { label: LABELS.seniority, value: cap(d.seniority), sub: yearsLine(d.facts) };
 }
 
-export function educationBox(d) {
+// Under the job's ask, the visitor's own degree, "You: Bachelor's, Journalism" (level alone
+// when the profile has no field), so they can judge whether it counts (HIR-673, spec §7 "In
+// the job"). Only when the profile has a degree and the job names one, and never coloured or
+// compared: whether a field counts is the visitor's call, not ours.
+export function youDegree(profile) {
+  const level = DEGREE_NAMES[profile?.degree];
+  if (!level) return null;
+  const field = (profile.degree_field || "").trim();
+  return `You: ${level}${field ? `, ${field}` : ""}`;
+}
+
+export function educationBox(d, profile = null) {
   if (!d.degree) return { label: LABELS.education, value: "No degree asked", sub: null };
   const field = d.facts?.education_field || null;
   const preferred = d.degree_requirement === "nice_to_have" ? "preferred" : d.degree_or_equivalent ? "or equivalent" : null;
   const sub = field && preferred ? `${field} · ${preferred}` : field || (preferred ? cap(preferred) : null);
-  return { label: LABELS.education, value: DEGREE_NAMES[d.degree] || cap(d.degree), sub };
+  const box = { label: LABELS.education, value: DEGREE_NAMES[d.degree] || cap(d.degree), sub };
+  const you = youDegree(profile);
+  return you ? { ...box, you } : box;
 }
 
 export function workModeBox(d) {
@@ -98,6 +112,6 @@ export function salaryBox(d) {
   return { label: LABELS.salary, value: text || NOT_SPECIFIED, sub: text ? PERIODS[d.facts.salary_period] || null : null };
 }
 
-export function factBoxes(d) {
-  return [seniorityBox(d), educationBox(d), workModeBox(d), isUS(d) ? salaryBox(d) : languageBox(d)];
+export function factBoxes(d, profile = null) {
+  return [seniorityBox(d), educationBox(d, profile), workModeBox(d), isUS(d) ? salaryBox(d) : languageBox(d)];
 }

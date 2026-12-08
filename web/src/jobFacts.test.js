@@ -72,6 +72,43 @@ describe("education", () => {
   });
 });
 
+// HIR-673, spec §7 "In the job": the Education box shows the visitor's own degree under the
+// job's ask, so they judge whether it counts. The four cases on the "Profile sets the
+// filters" board, section 5. Never a colour or a warning: the box stays a plain fact.
+describe("your degree under the job's ask", () => {
+  const me = { ...EMPTY, degree: "bachelor", degree_field: "Journalism" };
+  it("degree and field asked: the ask, then You with level and field", () => {
+    const b = educationBox(job(), me);
+    expect(b).toEqual({ label: "Education", value: "Bachelor's", sub: "Computer Science or related", you: "You: Bachelor's, Journalism" });
+    expect(b.warn).toBeUndefined();
+  });
+  it("or equivalent experience: the ask keeps its words, You under it", () => {
+    const b = educationBox(job({ degree: "master", degree_or_equivalent: true }), me);
+    expect([b.value, b.sub, b.you]).toEqual(["Master's", "Computer Science or related · or equivalent", "You: Bachelor's, Journalism"]);
+  });
+  it("no degree asked: no You line", () => {
+    expect(educationBox(job({ degree: null }), me)).toEqual({ label: "Education", value: "No degree asked", sub: null });
+  });
+  it("a higher degree asked than the profile has: You shown plainly, no warning", () => {
+    const b = educationBox(job({ degree: "phd" }), me);
+    expect([b.value, b.you, b.warn]).toEqual(["PhD", "You: Bachelor's, Journalism", undefined]);
+  });
+  it("level alone when the profile has no field", () => {
+    expect(educationBox(job(), { ...me, degree_field: "  " }).you).toBe("You: Bachelor's");
+  });
+  it("no You line without a profile, or when the profile has no degree", () => {
+    expect(educationBox(job()).you).toBeUndefined();
+    expect(educationBox(job(), { ...me, degree: "" }).you).toBeUndefined();
+  });
+  it("the opened job draws it inside the Education box, after the ask", () => {
+    const d = job();
+    const html = renderToStaticMarkup(createElement(Detail, { job: d, d, profile: me, taxonomy: {}, cov: fit(me, d) }));
+    const box = html.slice(html.indexOf(">Education<"), html.indexOf(">On-site · Hybrid · Remote<"));
+    expect(box).toContain('<span class="s">Computer Science or related</span><span class="you">You: Bachelor&#x27;s, Journalism</span>');
+    expect(html.match(/class="you"/g)).toHaveLength(1);
+  });
+});
+
 describe("work mode, language and salary", () => {
   it("names the work mode or says Not specified", () => {
     expect(workModeBox(job()).value).toBe("Hybrid");
