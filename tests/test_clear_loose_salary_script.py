@@ -1,0 +1,179 @@
+"""scripts/clear_loose_salary.py (HIR-706): pay the first rule-based reader stored that the
+stricter reader leaves empty (bonus-inclusive totals, pay for another place) is emptied,
+through the repair workflow. Dry run by default; --apply writes only the salary; no job
+or row is ever removed; a salary the model read itself is never touched.
+
+The postings are cut from the live jobs named on the ticket (ids as keys)."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from app import db, job_facts
+from app.pay_text_v1 import read_pay as read_pay_v1
+from tests.test_pay_text import BAFIN, ZYPP
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import repair_guard  # noqa: E402
+
+TENSTORRENT = (
+    "Compensation for all engineers at Tenstorrent ranges from $100k - $500k including "
+    "base and variable compensation targets. Experience, skills, education, background "
+    "and location all impact the actual offer made."
+)
+SIEMENS = (
+    "**Our Benefits & Rewards**The total cash compensation range for this position is "
+    "€85,100 to €215,700 with 30% of this being comprised of an annual incentive target."
+)
+GSK = (
+    "• If you are based in Cambridge, MA; Waltham, MA; Rockville, MD; or San Francisco, CA, "
+    "the annual base salary for new hires in this position ranges $158,400 to $264,000. "
+    "The US salary ranges take into account a number of factors."
+)
+VISA = (
+    "For roles located in the US, the estimated salary range for this position is "
+    "$123,400.00 to $ 191,100.00 USD per year, which may include potential sales incentive "
+    "payments (if applicable). Salary may vary depending on job-related factors."
+)
+
+# job id -> (posting, city, how its stored salary got there)
+JOBS = {
+    1260: (TENSTORRENT, "Austin", "rule"),
+    2238: (SIEMENS, "Munich", "rule"),
+    1191: (GSK, "London", "rule"),
+    2573: (VISA, "Austin", "rule"),
+    3448: (BAFIN, "Frankfurt", "rule"),  # base pay read right: kept
+    3472: (ZYPP, "Amsterdam", "rule"),  # base pay read right: kept
+    # Same figures, but quoted from another sentence than the pay sentence: not the first
+    # reader's work, kept.
+    1262: (TENSTORRENT, "Austin", "other sentence"),
+}
+# Live, 2238 and 2573 hold a shorter cut of the pay sentence than the first reader quotes
+# (read from hiringradar.app/api/jobs/<id> on 2026-12-08): they are stored that way here.
+LIVE_QUOTES = {
+    2238: (
+        "The total cash compensation range for this position is €85,100 to €215,700 with "
+        "30% of this being comprised of an annual incentive target"
+    ),
+    2573: (
+        "the estimated salary range for this position is $123,400.00 to $ 191,100.00 USD per year"
+    ),
+}
+EMPTIED = {1260, 2238, 1191, 2573}
+SALARY = ("salary_min", "salary_max", "salary_currency", "salary_period", "salary_signal")
+
+
+@pytest.fixture
+def path(tmp_path):
+    p = tmp_path / "copy.db"
+    c = db.connect(p)
+    db.migrate(c)
+    for job_id, (text, city, how) in JOBS.items():
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+            " family, first_seen, last_seen) VALUES (?, 'Acme', 'AI Engineer', 'x', ?, ?, ?,"
+            " 'ai-engineer', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (job_id, city, city, text),
+        )
+        first = read_pay_v1(job_facts.extraction_input("AI Engineer", text))
+        assert first is not None, job_id  # the first reader did store pay for each of these
+        quote = LIVE_QUOTES.get(job_id, first.quote)
+        if how == "other sentence":
+            quote = "Experience, skills, education, background and location all impact"
+        facts = job_facts.Facts(summary="Builds AI.", salary_min=first.min,
+                                salary_max=first.max, salary_currency=first.currency,
+                                salary_period=first.period, salary_signal=quote)  # fmt: skip
+        job_facts.store(c, job_id, facts, "f1", "m")
+    c.commit()
+    c.close()
+    return p
+
+
+def run(path, *args):
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "clear_loose_salary.py"), *args],
+        env={**os.environ, "HIRING_RADAR_DB": str(path)},
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+
+def snapshot(path):
+    c = db.connect(path)
+    jobs = [tuple(r) for r in c.execute("SELECT * FROM job ORDER BY id")]
+    facts = {r["job_id"]: dict(r) for r in c.execute("SELECT * FROM job_facts")}
+    c.close()
+    return jobs, facts
+
+
+def listed(out):
+    return {int(line.split(" · ")[0]) for line in out.splitlines() if " · " in line}
+
+
+def test_the_repair_workflow_accepts_it():
+    assert repair_guard.check("clear_loose_salary.py") is None
+
+
+def test_the_dry_run_lists_the_jobs_and_writes_nothing(path):
+    before = snapshot(path)
+    out = run(path)
+    assert snapshot(path) == before
+    assert listed(out) == EMPTIED
+    assert "dry run: 4 job(s) would have their salary emptied" in out
+
+
+def test_apply_empties_the_salary_and_nothing_else(path):
+    jobs_before, facts_before = snapshot(path)
+    run(path, "--apply")
+    jobs_after, facts_after = snapshot(path)
+    assert jobs_after == jobs_before  # no job removed or changed
+    assert set(facts_after) == set(facts_before)  # no reading removed
+    for job_id in EMPTIED:
+        assert all(facts_after[job_id][k] is None for k in SALARY)
+        rest = lambda d: {k: v for k, v in d.items() if not k.startswith("salary_")}  # noqa: E731
+        assert rest(facts_after[job_id]) == rest(facts_before[job_id])
+    # Base pay read right, and the model's own reading, are kept as they were.
+    for job_id in set(JOBS) - EMPTIED:
+        assert facts_after[job_id] == facts_before[job_id]
+    # A second run finds nothing.
+    assert "applied: 0 job(s)" in run(path, "--apply")
+
+
+def test_a_salary_with_other_figures_than_the_first_reader_is_not_touched(path):
+    # Other figures than the first reader reads, on a posting it would have emptied: the
+    # salary did not come from that reader, so it stays.
+    c = db.connect(path)
+    c.execute("UPDATE job_facts SET salary_min = 1, salary_max = 2 WHERE job_id = 1260")
+    c.commit()
+    c.close()
+    out = run(path, "--apply")
+    assert 1260 not in listed(out)
+    assert snapshot(path)[1][1260]["salary_max"] == 2
+
+
+def test_only_jobs_the_public_site_serves_are_touched(path):
+    c = db.connect(path)
+    c.execute("UPDATE job SET duplicate_of = 3448 WHERE id = 2238")
+    c.commit()
+    c.close()
+    out = run(path, "--apply")
+    assert listed(out) == EMPTIED - {2238}
+    assert snapshot(path)[1][2238]["salary_max"] == 215700
+
+
+@pytest.mark.parametrize("job_id", sorted(LIVE_QUOTES))
+def test_a_shorter_cut_of_the_same_pay_sentence_is_emptied_2238_2573(path, job_id):
+    c = db.connect(path)
+    stored = c.execute("SELECT salary_signal FROM job_facts WHERE job_id = ?", (job_id,))
+    assert stored.fetchone()[0] == LIVE_QUOTES[job_id]  # the quote as the live site holds it
+    c.close()
+    assert job_id in listed(run(path))
+    run(path, "--apply")
+    assert all(snapshot(path)[1][job_id][k] is None for k in SALARY)
