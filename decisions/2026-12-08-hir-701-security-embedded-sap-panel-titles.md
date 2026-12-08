@@ -32,5 +32,16 @@ moves. Full-stack titles that put AI first ("Full Stack Engineer - AI", "Full St
 Engineer", "Founding Full Stack Engineer, AI") stay. SAP titles that name an AI engineer or
 developer ("SAP Cloud AI Developer", "SAP Senior Consultant / Data & AI Engineer") stay.
 
+**Follow-up, same day (after the repair dry run).** Every posting the dry run listed was
+read. Six security titles are AI-security roles whose main work is securing AI or LLM
+systems (agent guardrails, AI red teaming, AI platform security, AI safety threat
+modelling), so they stay in the AI track: 448, 936, 2207, 3053, 3560, 3566. The rule now
+moves a title that opens with "Security Engineer" only when it names no AI-security focus
+(agents, AI platform, AI safety, AI red team, model or LLM security, GenAI, "AI &
+Application Security"); "Security Engineer, GRC Frameworks & AI Governance" still moves.
+The cloud-platform form ("AI Security Engineer – Azure & GCP") is dropped: that posting
+secures AI platforms. "Senior Full-stack Engineer (React/Python) | AI-native Scale-up"
+(2928) moves under the web-stack full-stack words, checked on its posting.
+
 Undo: remove the words from `_NOT_AI_ROLE` and `_NOT_AI_EVEN_IF_NAMED` in app/ingest.py,
 then run the stored-job repair again.

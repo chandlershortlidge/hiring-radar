@@ -193,9 +193,10 @@ def test_hir_688_apply_moves_the_ticket_jobs_and_keeps_the_rest(path_688):
 # "Security Engineer", as stored (id → title, stored family, family after the repair), and
 # stored titles near the new words that stay.
 SWE = "software-engineer"
+#
+# Follow-up (the 2026-12-08 repair dry run, every posting read): six security titles whose
+# main work is securing AI systems stay in the AI track; 2928 leaves.
 HIR_701_MOVES = {
-    3560: ("AI Security Engineer – Azure & GCP (Relocation Provided)", "ai-engineer", SWE),
-    3566: ("Staff / Principal Security Engineer, AI Safety and Security", "ai-engineer", SWE),
     3550: ("Lead IoT, Edge AI & Linux Device Engineer", "ai-engineer", SWE),
     3216: ("DATA AI ENGINEER (M/F/D) || AZURE DATABRICKS / LAKEHOUSE", "ai-engineer", SWE),
     3450: (
@@ -205,13 +206,16 @@ HIR_701_MOVES = {
     ),
     997: ("SAP SD Developer (ABAP) – AI Integration (f/m/d)", "ai-engineer", SWE),
     3495: ("AI-Native Software Engineer, Paid Expert Panel", "ai-engineer", SWE),
-    936: ("Security Engineer, AI Platform", "ai-engineer", SWE),
-    2207: ("Senior Security Engineer, AI & Application Security", "ai-engineer", SWE),
-    3053: ("Security Engineer (AI Red Team)", "ai-engineer", SWE),
-    448: ("Security Engineer, Agent Security", "ai-engineer", SWE),
     1436: ("Security Engineer, GRC Frameworks & AI Governance", "ai-engineer", SWE),
+    2928: ("Senior Full-stack Engineer (React/Python) | AI-native Scale-up", "ai-engineer", SWE),
 }
 HIR_701_KEPT = {
+    3560: ("AI Security Engineer – Azure & GCP (Relocation Provided)", "ai-engineer"),
+    3566: ("Staff / Principal Security Engineer, AI Safety and Security", "ai-engineer"),
+    936: ("Security Engineer, AI Platform", "ai-engineer"),
+    2207: ("Senior Security Engineer, AI & Application Security", "ai-engineer"),
+    3053: ("Security Engineer (AI Red Team)", "ai-engineer"),
+    448: ("Security Engineer, Agent Security", "ai-engineer"),
     989: ("AI Security Engineer", "ai-engineer"),
     3387: ("AI Security Engineer: Secure Agents, Platforms & Infrastructure", "ai-engineer"),
     1917: ("Security Engineer, Applied AI", "ai-engineer"),

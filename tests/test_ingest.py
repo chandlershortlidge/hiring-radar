@@ -616,9 +616,7 @@ _HIR_688_TITLES = {p.values[0] for p in HIR_688_CASES}
 # 2026-12-08 audit found in the AI families. Stored titles, each checked on its posting
 # text; the test id is the job id.
 HIR_701_CASES = [
-    # the seven jobs the ticket names
-    pytest.param("AI Security Engineer – Azure & GCP (Relocation Provided)", SWE, id="3560"),
-    pytest.param("Staff / Principal Security Engineer, AI Safety and Security", SWE, id="3566"),
+    # the jobs that leave, as corrected after the repair dry run (HIR-701 follow-up)
     pytest.param("Lead IoT, Edge AI & Linux Device Engineer", SWE, id="3550"),
     pytest.param("DATA AI ENGINEER (M/F/D) || AZURE DATABRICKS / LAKEHOUSE", SWE, id="3216"),
     pytest.param(
@@ -626,12 +624,20 @@ HIR_701_CASES = [
     ),
     pytest.param("SAP SD Developer (ABAP) – AI Integration (f/m/d)", SWE, id="997"),
     pytest.param("AI-Native Software Engineer, Paid Expert Panel", SWE, id="3495"),
-    # other stored titles that open with "Security Engineer": security roles that secure AI
-    pytest.param("Security Engineer, AI Platform", SWE, id="936"),
-    pytest.param("Senior Security Engineer, AI & Application Security", SWE, id="2207"),
-    pytest.param("Security Engineer (AI Red Team)", SWE, id="3053"),
-    pytest.param("Security Engineer, Agent Security", SWE, id="448"),
+    pytest.param("Senior Full-stack Engineer (React/Python) | AI-native Scale-up", SWE, id="2928"),
     pytest.param("Security Engineer, GRC Frameworks & AI Governance", SWE, id="1436"),
+    # security titles whose posting's main work is securing AI systems: they stay (HIR-701
+    # follow-up, each read on its posting text)
+    pytest.param(
+        "AI Security Engineer – Azure & GCP (Relocation Provided)", "ai-engineer", id="3560"
+    ),
+    pytest.param(
+        "Staff / Principal Security Engineer, AI Safety and Security", "ai-engineer", id="3566"
+    ),
+    pytest.param("Security Engineer, AI Platform", "ai-engineer", id="936"),
+    pytest.param("Senior Security Engineer, AI & Application Security", "ai-engineer", id="2207"),
+    pytest.param("Security Engineer (AI Red Team)", "ai-engineer", id="3053"),
+    pytest.param("Security Engineer, Agent Security", "ai-engineer", id="448"),
     # stored titles near the new words, which must not move
     pytest.param("AI Security Engineer", "ai-engineer", id="989"),
     pytest.param(
