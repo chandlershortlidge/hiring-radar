@@ -5,10 +5,11 @@ becomes one grouped entry in Sentry (decisions/2026-11-25-hir-259-errors-go-to-s
 
 Does NOT: send anything when the key is absent; trace requests, profile, or keep logs;
 collect who the visitor is (address, cookies, headers, request bodies, query strings,
-local variables, MCP tool inputs and outputs). The browser side is web/src/errorReports.js.
+local variables, MCP tool inputs and outputs), or any email address or sign-in token. The browser side is web/src/errorReports.js.
 """
 
 import os
+import re
 
 # Every automatic collection category that could carry a visitor detail, switched off.
 DATA_COLLECTION = {
@@ -25,9 +26,49 @@ DATA_COLLECTION = {
 }
 
 
+# Signed-in people (HIR-561): an email address, or a sign-in token or its hash, can end up in
+# an error message, a log line kept as a breadcrumb, or an outgoing request's address. Every
+# string in the event is searched for them. A token is `secrets.token_urlsafe(32)` (43
+# characters) and a hash is 64 hex characters, so any run of 40 or more such characters goes;
+# Sentry's own ids (32 hex) are shorter, and the keys below hold only Sentry's own fields or
+# names from the code.
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+_TOKEN = re.compile(r"[A-Za-z0-9_-]{40,}")
+_SENTRY_OWN = {
+    "event_id",
+    "timestamp",
+    "start_timestamp",
+    "release",
+    "dist",
+    "sdk",
+    "contexts",
+    "debug_meta",
+    "modules",
+    "platform",
+    "environment",
+    "level",
+    # where a stack frame is: a long function or file name is not a token
+    "function",
+    "module",
+    "filename",
+    "abs_path",
+}
+
+
+def _redact(value):
+    if isinstance(value, str):
+        return _TOKEN.sub("[token]", _EMAIL.sub("[email]", value))
+    if isinstance(value, dict):
+        return {k: (v if k in _SENTRY_OWN else _redact(v)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact(v) for v in value]
+    return value
+
+
 def scrub(event: dict, _hint: dict | None = None) -> dict:
     """The last filter before an event leaves: no user block, no query string, no
-    headers, cookies, body or client address, whatever an integration added."""
+    headers, cookies, body or client address, whatever an integration added; and no email
+    address or sign-in token anywhere in what is left."""
     event.pop("user", None)
     req = event.get("request")
     if isinstance(req, dict):
@@ -36,7 +77,7 @@ def scrub(event: dict, _hint: dict | None = None) -> dict:
         if isinstance(req.get("url"), str):
             req["url"] = req["url"].split("?", 1)[0]
     event.pop("server_name", None)
-    return event
+    return _redact(event)
 
 
 def options(dsn: str) -> dict:

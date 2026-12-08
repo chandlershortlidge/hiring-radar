@@ -559,23 +559,144 @@ HIR_649_CASES = [
 ]
 _HIR_649_TITLES = {p.values[0] for p in HIR_649_CASES}
 
+# HIR-688: the non-AI roles the 2026-12-07 audit found still in the AI families, and the
+# MLOps / AI infrastructure reliability titles that belong in ml-platform. Stored titles,
+# each checked on its posting text; the test id is the job id. Python only, like HIR-536's.
+HIR_688_CASES = [
+    # one per title shape the ticket names
+    pytest.param("Operations Engineer (m/w/d) Data & KI-Plattform", SWE, id="203"),
+    pytest.param("Senior Test Engineer - AI Process Automation", SWE, id="1177"),
+    pytest.param("Azure Plattform Engineer mit AI", SWE, id="360"),
+    pytest.param(
+        "Senior Software Engineer (Agentic Search) – Web Rendering (Chromium)", SWE, id="304"
+    ),
+    pytest.param("ML Ops Engineer, Machine Learning & AI", "ml-platform", id="3393"),
+    pytest.param("Sovereign AI Infrastructure Reliability Engineer", "ml-platform", id="3471"),
+    # the suspects that, on their posting text, are not AI work
+    pytest.param("Helix AI Engineer, Android", SWE, id="1411"),  # the consumer Android app
+    pytest.param("AI Dev Ops Engineer", SWE, id="1873"),
+    pytest.param("Senior Software Engineer (ML QA)", SWE, id="1318"),
+    pytest.param("Senior ML Acceleration SoC Engineer - HW/SW Co-Design", SWE, id="3150"),
+    pytest.param("Quality Systems Engineer - AI Transformation", SWE, id="3003"),
+    pytest.param("AI Security Engineer – Identity", SWE, id="2003"),
+    pytest.param("Senior ML Ops Engineer (Experiences)", "ml-platform", id="3233"),
+    pytest.param("ML Ops Engineer: Build Production-Ready Pipelines", "ml-platform", id="2705"),
+    # the suspects that build AI, checked on the posting text: they stay
+    pytest.param("Android Full-stack AI Engineer - Remote (Europe)", "ai-engineer", id="2274"),
+    pytest.param("Remote/Hybrid Android Full-Stack AI Engineer (ML/LLM)", "ai-engineer", id="1922"),
+    pytest.param("Staff DevEx Engineer: AI-Powered CI/CD", "ai-engineer", id="3360"),
+    pytest.param("SDET - AI/ML Quality Engineering", "ai-engineer", id="1939"),
+    pytest.param("AI Test Automation Engineer (m/f/d)", "ai-engineer", id="2957"),
+    pytest.param("Early in Career - AI Test Engineer", "ai-engineer", id="1669"),
+    pytest.param("AI SOC Engineer", "ai-engineer", id="2768"),  # a security "SOC", not a chip
+    # "Applied AI" titles are out of this ticket's scope and keep their family
+    pytest.param("Applied AI Engineer, Site Reliability Engineer - EMEA", FDE, id="1338"),
+    pytest.param("Applied AI Engineer, ML Infrastructure Engineer / Devops - EMEA", FDE, id="1339"),
+    pytest.param("Security Engineer, Applied AI", "ai-engineer", id="1917"),
+    # stored titles near the new words, which must not move (run over every stored title)
+    pytest.param("AI Operations Engineer (AWS / Azure)", "ai-engineer", id="3087"),
+    pytest.param("Sr. AI Delivery & Operations Engineer", "ai-engineer", id="1717"),
+    pytest.param("Senior Machine Learning Operations Engineer", "ai-engineer", id="1526"),
+    pytest.param("ML Engineer (Computer Vision & ML Ops)", "ml-engineer", id="933"),
+    pytest.param("Senior Data Scientist/ML Ops Engineer (all genders)", "data-scientist", id="384"),
+    pytest.param("AI Engineer AI-Driven Software QA and Test Automation", "ai-engineer", id="268"),
+    pytest.param("Senior Machine Learning Platform Engineer - Identity", "ml-platform", id="1861"),
+    pytest.param(
+        "ASIC AI/ML Engineer, Annapurna Labs, MLA SOC, Methodology & Infrastructure",
+        "ml-engineer",
+        id="2084",
+    ),
+    # a seniority word or a gender tag does not change the new rules
+    pytest.param("Senior Operations Engineer (m/w/d)", SWE, id="senior-operations"),
+    pytest.param("Helix AI Engineer, Android (m/f/d)", SWE, id="android-suffix-gender"),
+]
+_HIR_688_TITLES = {p.values[0] for p in HIR_688_CASES}
+
+# HIR-701: security, embedded, data-lakehouse, web full-stack, SAP and paid-panel titles the
+# 2026-12-08 audit found in the AI families. Stored titles, each checked on its posting
+# text; the test id is the job id.
+HIR_701_CASES = [
+    # the seven jobs the ticket names
+    pytest.param("AI Security Engineer – Azure & GCP (Relocation Provided)", SWE, id="3560"),
+    pytest.param("Staff / Principal Security Engineer, AI Safety and Security", SWE, id="3566"),
+    pytest.param("Lead IoT, Edge AI & Linux Device Engineer", SWE, id="3550"),
+    pytest.param("DATA AI ENGINEER (M/F/D) || AZURE DATABRICKS / LAKEHOUSE", SWE, id="3216"),
+    pytest.param(
+        "Senior Full Stack Software Engineer – React, Node.js, TypeScript + AI", SWE, id="3450"
+    ),
+    pytest.param("SAP SD Developer (ABAP) – AI Integration (f/m/d)", SWE, id="997"),
+    pytest.param("AI-Native Software Engineer, Paid Expert Panel", SWE, id="3495"),
+    # other stored titles that open with "Security Engineer": security roles that secure AI
+    pytest.param("Security Engineer, AI Platform", SWE, id="936"),
+    pytest.param("Senior Security Engineer, AI & Application Security", SWE, id="2207"),
+    pytest.param("Security Engineer (AI Red Team)", SWE, id="3053"),
+    pytest.param("Security Engineer, Agent Security", SWE, id="448"),
+    pytest.param("Security Engineer, GRC Frameworks & AI Governance", SWE, id="1436"),
+    # stored titles near the new words, which must not move
+    pytest.param("AI Security Engineer", "ai-engineer", id="989"),
+    pytest.param(
+        "(Junior) AI Security Engineer (m/w/d) - Sichere GenAI- & Agentic-AI-Systeme",
+        "ai-engineer",
+        id="290",
+    ),
+    pytest.param(
+        "AI Security Engineer: Secure Agents, Platforms & Infrastructure", "ai-engineer", id="3387"
+    ),
+    pytest.param("Founding AI Engineer — RL Security, Equity, Hybrid", "ai-engineer", id="1915"),
+    pytest.param("Security Engineer, Applied AI", "ai-engineer", id="1917"),
+    pytest.param(
+        "Privacy Security Engineer, Privacy and Data Protection - Applied AI",
+        "ai-engineer",
+        id="1693",
+    ),
+    pytest.param("Security Engineer / Research Engineer, RL Security", "research", id="551"),
+    pytest.param("Machine Learning Engineer | Fraud, Risk & AI Security", "ml-engineer", id="3501"),
+    pytest.param("Production AI Engineer, Customer-Embedded Systems", "ai-engineer", id="3496"),
+    pytest.param("Senior Machine Learning Engineer - Embedded Insights", "ml-engineer", id="732"),
+    pytest.param("SAP Senior Consultant / Data & AI Engineer (w/m/d)", "ai-engineer", id="1090"),
+    pytest.param(
+        "Freelance - SAP Cloud AI Developer - 100% Remote (India preferred)",
+        "ai-engineer",
+        id="1181",
+    ),
+    pytest.param("AI Full Stack Engineer (m/w/d)", "ai-engineer", id="3434"),
+    pytest.param(
+        "Senior Full Stack AI Engineer (TypeScript and Agentic AI)", "ai-engineer", id="2833"
+    ),
+    pytest.param(
+        "Senior Full Stack Developer – Python, Angular & AI/LLM", "ai-engineer", id="2860"
+    ),
+    pytest.param(
+        "Senior Full Stack Engineer - AI- (TypeScript/Next.js) in Los Angeles",
+        "ai-engineer",
+        id="2697",
+    ),
+    pytest.param("Founding Full Stack Engineer, AI", "ai-engineer", id="1075"),
+]
+_HIR_701_TITLES = {p.values[0] for p in HIR_701_CASES}
+
 # The titles whose family HIR-536 and HIR-649 changed, which the SQL in the migrations still
 # files the old way.
 _HIR_536_MOVED = (
     {"Deployed AI Engineer", "AI Solutions Engineer", "Forward Deployed Data Scientist"}
     | {t for t, _ in HIR_536_CASES}
     | _HIR_649_TITLES
+    | _HIR_688_TITLES
+    | _HIR_701_TITLES
 )
 
 
-@pytest.mark.parametrize("title,family", FAMILY_CASES + FDE_CASES + HIR_536_CASES + HIR_649_CASES)
+@pytest.mark.parametrize(
+    "title,family",
+    FAMILY_CASES + FDE_CASES + HIR_536_CASES + HIR_649_CASES + HIR_688_CASES + HIR_701_CASES,
+)
 def test_family_of_buckets_the_title(title, family):
     assert family_of(title) == family
 
 
 def test_family_of_only_returns_known_families():
     assert all(f in FAMILIES for _, f in FAMILY_CASES + FDE_CASES + HIR_536_CASES)
-    assert all(p.values[1] in FAMILIES for p in HIR_649_CASES)
+    assert all(p.values[1] in FAMILIES for p in HIR_649_CASES + HIR_688_CASES + HIR_701_CASES)
     assert family_of("") == "ai-engineer"
 
 

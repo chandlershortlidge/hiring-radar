@@ -139,3 +139,62 @@ def test_1549_lower_case_confidential_and_1613_are_renamed_too(conn):
     upper = _add(conn, "Confidential", "We are a fast-growing scale-up.")
     script.apply(conn, script.renames(conn), commit=True)
     assert (_company(conn, lower), _company(conn, upper)) == ("Unnamed client", "Unnamed client")
+
+
+# --- The boards of the 2026-12-07 audit (HIR-687) ------------------------------------------
+
+
+def test_the_stored_jobs_of_the_2026_12_07_audit_get_their_employer_and_a_dry_run_writes_nothing(
+    conn,
+):
+    jobs = {
+        3475: _add(
+            conn,
+            "Vacaturebank",
+            "Media Distillery is an Amsterdam-based B2B software company using AI. "
+            "As a Medior AI Engineer, you will build applied products with LLMs.",
+            title="Applied GenAI Engineer",
+            url="https://www.jobleads.com/nl/job/applied-genai-engineer--amsterdam--e485f4",
+        ),
+        1766: _add(
+            conn,
+            "Vacaturebank",
+            "Omoda Brands zoekt een AI Engineer. Je werkt met Python.",
+            title="AI Engineer",
+            url="https://www.jobleads.com/nl/job/ai-engineer--amsterdam--ef6915",
+        ),
+        3472: _add(
+            conn,
+            "Jooble",
+            "Bij Zypp werken we aan AI. Python is een must.\nOver Zypp\n"
+            "Zypp is een innovatief softwarebedrijf. Zypp werkt samen met &Work.",
+            title="Software Engineer AI",
+            url="https://nl.jooble.org/jdp/3549469333674331362",
+        ),
+        3468: _add(
+            conn,
+            "Datacareers",
+            "Datacareers is recruiting a Machine Learning Engineer for an innovative business.",
+            title="Remote Full-Stack ML Engineer",
+            url="https://uk.jobrapido.com/jobpreview/5535889331501137920",
+        ),
+    }
+    want = {
+        3475: "Media Distillery",
+        1766: "Omoda Brands",
+        3472: "Zypp",
+        3468: "via Datacareers",
+    }
+    found = script.renames(conn)
+    script.apply(conn, found, commit=False)  # the dry run
+    assert {c["id"]: c["new"] for c in found} == {jobs[k]: v for k, v in want.items()}
+    assert [_company(conn, jobs[k]) for k in (3475, 1766, 3472, 3468)] == [
+        "Vacaturebank",
+        "Vacaturebank",
+        "Jooble",
+        "Datacareers",
+    ]
+    script.apply(conn, script.renames(conn), commit=True)
+    assert {k: _company(conn, j) for k, j in jobs.items()} == want
+    assert conn.execute("SELECT COUNT(*) FROM job").fetchone()[0] == 4  # nothing deleted
+    assert script.renames(conn) == []  # a second run finds nothing

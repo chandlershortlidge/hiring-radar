@@ -242,7 +242,10 @@ When in doubt, it is not an answer.
 You write no rule down yourself and you merge nothing: an entry in the decisions log
 merges after review like any change, and so does an answer that changes the agents' own
 rules (AGENTS.md "The rules gate", HIR-610); one that changes the labelling guide or
-deletes stored jobs is still his merge (the two path stops). If the ticket has
+deletes stored jobs needs his yes recorded on the ticket (the two path stops, HIR-656).
+When his answer is a yes to such work, add the label `approved` to the ticket and a
+section headed **Authorized** with his words and the date (append, never replace the
+description); its pull request then merges after review. If the ticket has
 an open pull request labelled `needs-chandler`, leave the label; its worker moves the
 question out of "Needs Chandler" and a fresh reviewer decides.
 
@@ -383,9 +386,10 @@ in the shape `scripts/lead_pick.py` documents. At the top level:
   filed), `asked` (the date of the first Monday **Decisions waiting for you** comment
   that listed the ticket; leave it out when none has) and `needs_him` (true only for a
   spend above his limit, or a ticket the senior agent has already said is his, step 2a).
-  `"yours"` also covers what only he can do: a merge one of the two path stops needs
-  from him (a pull request that deletes stored jobs or changes how the score is
-  measured), an account or payment setting, work by hand on his Mac or the server. Hand over all of them, answered ones too: the script leaves those out, you do
+  `"yours"` also covers what only he can do: a yes one of the two path stops needs
+  from him on a ticket not yet approved (work that deletes stored jobs or changes how
+  the score is measured; HIR-656: he approves on the ticket, never by merging), an
+  account or payment setting, work by hand on his Mac or the server. Hand over all of them, answered ones too: the script leaves those out, you do
   not. Never pass an empty list you did not gather. The script answers with
   `monday_decisions`, whose `decide` step 2a acts on every run; the comment itself is
   written on Mondays only (step 7).

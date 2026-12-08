@@ -62,6 +62,10 @@ REQUIREMENTS = ("required", "all")
 # The seniority levels are the ones the model's form allows (HIR-311): one list, so a new
 # level cannot reach the model and be refused by the filter.
 SENIORITIES = SENIORITY_LEVELS
+# A filter-only value: the jobs whose posting names no level (HIR-671, the city page's
+# "Not stated" option). Never a level the model may answer, so it is not in SENIORITIES;
+# the MCP tools do not offer it.
+SENIORITY_UNSTATED = "unstated"
 # The job families a visitor may filter by (HIR-186): the live career tracks of
 # app/scope.py, as they stood when the process started. Ingest assigns one to every new job
 # from its title. `make_filters` asks scope again on every request, so a track that is
@@ -117,6 +121,10 @@ RELATED_LIMIT = 10
 # panel (HIR-80). Its row can be at most a third more common among the selected jobs than
 # overall, and reads "100% · vs 80% of all jobs" whatever is selected, so it carries no signal.
 BASELINE_CEILING = 0.75
+# skills_together (HIR-672): how many of the most-asked skills the profile drawer may
+# suggest from. Six are shown at a time and the row refills as skills are added, so the
+# pool is a few rows' worth; past it a skill is too rarely asked to be a likely next one.
+SUGGEST_POOL = 30
 # rising_skills (HIR-232): the length of each of the two periods compared, how many risers
 # and how many fallers the panel gets, and the smallest move, in percentage points, worth
 # calling a rise or a fall (below 1 point the two shares can print as the same whole
@@ -171,7 +179,7 @@ def make_filters(
     Cities are not checked: a place we don't collect matches no jobs. Several skill ids
     mean AND; deduplicated, order kept, so a skill sent twice adds no redundant clause."""
     for seniority in seniorities:
-        if seniority not in SENIORITIES:
+        if seniority not in SENIORITIES and seniority != SENIORITY_UNSTATED:
             raise ValueError(f"bad seniority {seniority!r}")
     for family in families:
         if family not in scope.live_tracks():
@@ -317,8 +325,12 @@ def job_set_clause(
         )
         params += list(cities)
     if filters.seniorities:
-        parts.append(f"j.seniority IN ({','.join('?' * len(filters.seniorities))})")
-        params += list(filters.seniorities)
+        levels = [s for s in filters.seniorities if s != SENIORITY_UNSTATED]
+        either = [f"j.seniority IN ({_marks(levels)})"] if levels else []
+        if SENIORITY_UNSTATED in filters.seniorities:
+            either.append("j.seniority IS NULL")
+        parts.append(f"({' OR '.join(either)})")
+        params += levels
     if filters.families:
         parts.append(f"j.family IN ({','.join('?' * len(filters.families))})")
         params += list(filters.families)
@@ -417,6 +429,15 @@ def stats(conn: sqlite3.Connection, now: str, skills_tracked: int) -> dict:
             open_params,
         )
     }
+    # Open jobs per city within each family (HIR-663): the city picker's counts follow the
+    # family on screen, so the number beside a city is the number of jobs its list opens on.
+    by_family_city: dict[str, dict[str, int]] = {}
+    for row in conn.execute(
+        f"SELECT j.family, jpl.place, count(*) n FROM job j JOIN job_place jpl ON jpl.job_id = j.id"
+        f" WHERE {open_rule} AND {place_clause} AND j.family IS NOT NULL GROUP BY j.family, jpl.place",
+        open_params + place_params,
+    ):
+        by_family_city.setdefault(row["family"], {})[row["place"]] = row["n"]
     companies = conn.execute(
         f"SELECT count(DISTINCT lower(j.company)) FROM job j WHERE j.company IS NOT NULL AND {public_rule}",
         public_params,
@@ -449,6 +470,7 @@ def stats(conn: sqlite3.Connection, now: str, skills_tracked: int) -> dict:
         "open": open_total,
         "open_by_city": by_city,
         "open_by_family": by_family,
+        "open_by_family_city": by_family_city,
         "companies": companies,
         "skills_tracked": skills_tracked,
         "last_updated": last,
@@ -563,10 +585,13 @@ def related_skills(conn: sqlite3.Connection, filters: Filters, now: str) -> dict
     if not selected_count:
         return empty
     exclude_clause = f"m.skill_id NOT IN ({','.join('?' * len(filters.skill_ids))})"
+    # Jobs first, then only their mentions, as skill_frequency does (HIR-372, HIR-378).
     rows = conn.execute(
-        f"SELECT m.skill_id, count(DISTINCT j.id) n FROM skill_mention m JOIN job j ON j.id = m.job_id"
-        f" WHERE {job_clause} AND {mention_clause} AND {selected_clause} AND {exclude_clause} GROUP BY m.skill_id",
-        job_params + mention_params + selected_params + list(filters.skill_ids),
+        f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {job_clause} AND {selected_clause})"
+        f" SELECT m.skill_id, count(DISTINCT m.job_id) n FROM js"
+        f" CROSS JOIN skill_mention m ON m.job_id = js.id"
+        f" WHERE {mention_clause} AND {exclude_clause} GROUP BY m.skill_id",
+        job_params + selected_params + mention_params + list(filters.skill_ids),
     ).fetchall()
     skills = []
     for skill in _skill_rows(rows, selected_count, with_cities=False):
@@ -586,6 +611,45 @@ def related_skills(conn: sqlite3.Connection, filters: Filters, now: str) -> dict
     # here shares the denominator selected_count, so pct ranks exactly as count does.)
     top.sort(key=lambda skill: (-skill["pct"], -skill["count"], skill["skill_id"]))
     return {"selected_count": selected_count, "total": total, "skills": top}
+
+
+def skills_together(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
+    """The profile drawer's suggested skills (HIR-672, spec §7a item 6), unranked.
+
+    Returns {'total', 'skills': [{skill_id, count, pct}...], 'together': {id: {other: n}}}:
+    `skills` is the SUGGEST_POOL most-asked skills of the filter set (count desc, then id),
+    and `together[a][b]` the jobs in the set that list both pool skill `a` and skill `b`,
+    for every `b` seen beside it (never `a` itself). The requirement filter applies to both
+    sides, so with "required" a pair counts only jobs that require both.
+
+    The ranking happens in the browser, against the profile there: the server is never
+    told the profile (DECISIONS 2026-11-01). That is why `b` ranges over every skill rather
+    than the visitor's: whatever they add, the row refills without another request.
+    """
+    base = skill_frequency(conn, filters, now)
+    pool = [
+        {"skill_id": s["skill_id"], "count": s["count"], "pct": s["pct"]}
+        for s in base["skills"][:SUGGEST_POOL]
+    ]
+    together: dict[str, dict[str, int]] = {s["skill_id"]: {} for s in pool}
+    if not pool:
+        return {"total": base["total"], "skills": [], "together": together}
+    job_clause, job_params = job_set_clause(filters, now)
+    a_clause, a_params = _mention_clause(filters, "a")
+    b_clause, b_params = _mention_clause(filters, "b")
+    ids = [s["skill_id"] for s in pool]
+    # Jobs first, then only their mentions, as skill_frequency does (HIR-372).
+    for row in conn.execute(
+        f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {job_clause})"
+        f" SELECT a.skill_id a, b.skill_id b, count(DISTINCT js.id) n FROM js"
+        f" CROSS JOIN skill_mention a ON a.job_id = js.id"
+        f" CROSS JOIN skill_mention b ON b.job_id = js.id"
+        f" WHERE {a_clause} AND {b_clause} AND a.skill_id IN ({_marks(ids)})"
+        f" AND b.skill_id != a.skill_id GROUP BY a.skill_id, b.skill_id",
+        job_params + a_params + b_params + ids,
+    ):
+        together[row["a"]][row["b"]] = row["n"]
+    return {"total": base["total"], "skills": pool, "together": together}
 
 
 def skill_salaries(
@@ -668,9 +732,12 @@ def _open_during(
     )
     mention_clause, mention_params = _mention_clause(filters)
     total = conn.execute(f"SELECT count(*) FROM job j WHERE {where}", params).fetchone()[0]
+    # Jobs first, then only their mentions, as skill_frequency does (HIR-372, HIR-378).
     rows = conn.execute(
-        f"SELECT m.skill_id, count(DISTINCT j.id) n FROM skill_mention m JOIN job j ON j.id = m.job_id"
-        f" WHERE {where} AND {mention_clause} GROUP BY m.skill_id",
+        f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {where})"
+        f" SELECT m.skill_id, count(DISTINCT m.job_id) n FROM js"
+        f" CROSS JOIN skill_mention m ON m.job_id = js.id"
+        f" WHERE {mention_clause} GROUP BY m.skill_id",
         params + mention_params,
     )
     return total, {row["skill_id"]: row["n"] for row in rows}
@@ -938,6 +1005,53 @@ def text_counts(
     }
 
 
+# The city page's filter menus (HIR-671): each option of each menu, and what the visitor
+# sees when they press "show all". Keys are the dashboard's own filter values.
+OPTION_DIMENSIONS = {
+    "seniorities": [(level,) for level in SENIORITIES] + [(SENIORITY_UNSTATED,)],
+    "german": ["any", "not_required"],
+    "degree": list(DEGREE_FILTERS),
+    "production": list(PRODUCTION_FILTERS),
+    "window": list(WINDOWS),
+}
+# "Show all": every filter the menus set back to its default; city, job family, the
+# selected skills, the company/title search and "Required only" are left as they are.
+_SHOW_ALL = dict(
+    seniorities=(), german="any", degree="any", production="any", window="open", text=""
+)
+
+
+def option_counts(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
+    """How many jobs the job list holds now, with its menus cleared, and under each option of
+    each menu (HIR-671: "98 of 143 jobs", and the number beside every choice).
+
+    An option's number is the list's count with that one menu set to that option and every
+    other filter as it is, so it says what picking it alone would leave. For seniority each
+    level is counted on its own ("junior", ..., "unstated" for jobs that name no level).
+    The same jobs as list_jobs for the same filters, so `total` equals its total.
+
+    Returns {"total": n, "all": n, "options": {menu: {option: n}}}.
+    """
+
+    def count(f: Filters) -> int:
+        where_sql, params = _job_list_clause(f, now)
+        return conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
+
+    options = {}
+    for menu, values in OPTION_DIMENSIONS.items():
+        options[menu] = {
+            (value[0] if isinstance(value, tuple) else value): count(
+                replace(filters, **{menu: value})
+            )
+            for value in values
+        }
+    return {
+        "total": count(filters),
+        "all": count(replace(filters, **_SHOW_ALL)),
+        "options": options,
+    }
+
+
 def list_jobs(
     conn: sqlite3.Connection,
     filters: Filters,
@@ -981,8 +1095,9 @@ def list_jobs(
                 the model has not read the posting yet: then those are unknown), and
                 salary ({min, max, currency, period}, or None when the posting
                 states no pay), and work_mode (on_site, hybrid, remote, or None when the
-                posting does not say or the facts reading has not run; HIR-604, for the
-                list row's work-mode tag).
+                posting does not say or the facts reading has not run; HIR-604), and
+                summary (the two-sentence summary the opened job leads with, or None until
+                the facts reading ran; HIR-694, for the list row's one line of summary).
             limit, offset: as passed in.
         When nothing matches, total is 0 and jobs is an empty list.
     """
@@ -992,7 +1107,7 @@ def list_jobs(
     rows = conn.execute(
         f"SELECT j.id, j.company, j.title, j.city, j.family, j.seniority, j.seniority_basis, j.first_seen, j.last_seen,"
         f" j.repost_count, j.extracted_version, length(j.description_text) AS text_len, j.german, j.degree, j.degree_requirement, j.degree_or_equivalent, j.production,"
-        f" f.salary_min, f.salary_max, f.salary_currency, f.salary_period, f.work_mode"
+        f" f.salary_min, f.salary_max, f.salary_currency, f.salary_period, f.work_mode, f.summary"
         f" FROM job j LEFT JOIN job_facts f ON f.job_id = j.id WHERE {where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
         params + [limit, offset],
     ).fetchall()
@@ -1072,6 +1187,34 @@ def list_jobs(
         ]
         jobs.append(job)
     return {"total": total, "jobs": jobs, "limit": limit, "offset": offset}
+
+
+def city_split(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
+    """How the job list's jobs split over the cities in its filter (HIR-663).
+
+    A job posted for two of the chosen cities is one row in the list but counts in each
+    city, so the per-city numbers add up to more than the list's total. This says by how
+    much, so the list can tell the reader "25 open jobs (2 listed in both cities)". The
+    same jobs as list_jobs for these filters; never an incubating place.
+
+    Returns {"by_city": {place: n}, "in_several": n}: jobs per chosen city, and how many
+    jobs are in more than one of them. Empty and 0 without a city filter.
+    """
+    if not filters.cities:
+        return {"by_city": {}, "in_several": 0}
+    where_sql, params = _job_list_clause(filters, now)
+    place_clause, place_params = _public_place("jpl.place")
+    rows = conn.execute(
+        f"SELECT DISTINCT j.id, jpl.place FROM job j JOIN job_place jpl ON jpl.job_id = j.id"
+        f" WHERE {where_sql} AND {place_clause} AND jpl.place IN ({_marks(filters.cities)})",
+        params + place_params + list(filters.cities),
+    ).fetchall()
+    by_city: dict[str, int] = {}
+    per_job: dict[int, int] = {}
+    for row in rows:
+        by_city[row["place"]] = by_city.get(row["place"], 0) + 1
+        per_job[row["id"]] = per_job.get(row["id"], 0) + 1
+    return {"by_city": by_city, "in_several": sum(1 for n in per_job.values() if n > 1)}
 
 
 def job_detail(

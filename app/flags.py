@@ -286,7 +286,11 @@ def _check_seniorities(value, job, text, filters) -> Check:
     kept = f"seniority: {stored or 'none'}" + (
         f" ({basis}{f': “{signal}”' if signal else ''})" if basis else ""
     )
-    view = " or ".join(s.capitalize() for s in value)
+    view = " or ".join(
+        "Not stated" if s == queries.SENIORITY_UNSTATED else s.capitalize() for s in value
+    )
+    if stored is None and queries.SENIORITY_UNSTATED in value:
+        return Check(view, kept, "The posting names no level, and the view asked for those")
     if stored not in value:
         return Check(view, kept, "The stored level is not one the view asked for", FILTER)
     level, words = title_level(title)

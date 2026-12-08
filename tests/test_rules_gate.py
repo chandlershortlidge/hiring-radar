@@ -86,6 +86,29 @@ def test_a_quoted_block_is_recognized_too():
     assert rg.block_problem(quoted) is None
 
 
+def test_a_block_quoting_the_tickets_authorized_line_is_recognized():
+    """HIR-656: the reviewer may copy the ticket's Authorized line into the block."""
+    body = (
+        "Changes were made to .claude/agents/skills:\n\n"
+        '* a test that old jobs are kept; the ticket removes that: "delete jobs closed a year"\n\n'
+        'Authorized (HIR-9): Chandler, 6 Dec 2026, in chat: "yes, delete them".\n\n'
+        "Did you authorize these?\n"
+    )
+    assert rg.block_problem(body) is None
+    ok, message = rg.report(
+        ["tests/test_a.py"], body, [f("tests/test_a.py", "-def test_old_jobs_kept():\n-    pass")]
+    )
+    assert ok is True
+
+
+def test_the_failure_message_no_longer_asks_chandler_to_merge():
+    ok, message = rg.report(
+        ["tests/test_a.py"], "", [f("tests/test_a.py", "-def test_gone():\n-    pass")]
+    )
+    assert ok is False
+    assert "answers by merging" not in message and "Authorized line" in message
+
+
 def test_a_missing_headline_is_named():
     problem = rg.block_problem("## Testing\n\n695 tests pass.\n")
     assert "Changes were made to" in problem
@@ -195,6 +218,11 @@ STALE = [
     r"rules[^.]*\bstill opens with its three lines",
     r"rule[^.]*\bnever merges on its own",
     r"No PR that touches the agents' own rules merges on its own",
+    # HIR-656: Chandler approves on the ticket before the work and never merges by hand.
+    r"merges it himself",
+    r"still his merge",
+    r"(are|is) his merge whatever",
+    r"`needs-chandler`; he merges it",
 ]
 
 
@@ -319,6 +347,17 @@ def test_a_pr_that_removes_a_test_needs_the_block():
     assert not ok and "test removed: test_gone" in msg
     ok, _ = rg.report(["tests/test_dedup.py"], BLOCK, files)
     assert ok
+
+
+def test_the_red_message_says_review_decides_not_chandler():
+    # HIR-633: since HIR-630 a removed test the ticket explains merges after review; one it
+    # does not explain goes back to its author. The red check's words must say so.
+    files = [f("tests/test_dedup.py", "-def test_gone():\n-    pass")]
+    ok, msg = rg.report(["tests/test_dedup.py"], "Just a fix.", files)
+    assert not ok
+    assert "Chandler answers" not in msg
+    assert "cannot merge on its own" not in msg
+    assert "merges after review" in msg and "sends it back to its author" in msg
 
 
 def test_an_ordinary_pr_with_patches_still_passes():

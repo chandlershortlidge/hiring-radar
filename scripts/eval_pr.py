@@ -1,0 +1,143 @@
+"""The decisions and the wording behind the "Eval run" workflow (HIR-696).
+
+AGENTS.md "The eval gate": a pull request that changes how postings are read runs the dev
+eval and commits the result. The eval calls the model, and an agent's cloud session has no
+model key, so the run happens on GitHub instead (`.github/workflows/eval-run.yml`), with the
+repository secret ANTHROPIC_API_KEY. That workflow is plumbing; this file holds the two
+things worth testing:
+
+    uv run python scripts/eval_pr.py decide --changes-file changes.txt [--forced]
+        prints `run=true` or `run=false` (for $GITHUB_OUTPUT) and why, on stderr.
+        Runs when the eval gate would fail (the PR changes the extractor or the skill
+        list, adds no dev result, and the committed baseline measured a different
+        extractor), or when forced by the `run-eval` label or a manual start.
+
+    uv run python scripts/eval_pr.py report --run-id ID --table-file T --body-file B \\
+        --out-body B2 --out-comment C [--stopped] [--sha SHA]
+        writes the PR body with its `## Eval (dev)` section replaced by the run's table
+        (added at the end when there was none), and the PR comment with the table and
+        the run's cost.
+
+Does NOT: call a model, run the eval, judge the scores (eval_table.py's stop lines do),
+or talk to GitHub — the workflow does that with the files this writes.
+"""
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import eval_gate  # noqa: E402
+
+HEADING = "## Eval (dev)"
+COMMENT_MARK = "<!-- eval-run -->"
+
+
+def should_run(changes, version_match, forced=False):
+    """(run, reason). `version_match` is read only when the eval gate would need it."""
+    if forced:
+        return True, "started by hand (the run-eval label or a manual start)"
+    ok, message = eval_gate.decide(changes, version_match)
+    if ok:
+        return False, "the eval gate is already satisfied:\n" + message
+    return True, "the eval gate needs a dev run:\n" + message
+
+
+def splice_section(body, section):
+    """`body` with its `## Eval (dev)` section replaced by `section`.
+
+    The section runs from its heading to the next level-two heading or the end. With no
+    such section, `section` is added at the end. `section` starts with the heading.
+    """
+    body = (body or "").rstrip("\n")
+    section = section.strip("\n")
+    pattern = re.compile(r"^## Eval \(dev\)[ \t]*$.*?(?=^## (?!#)|\Z)", re.M | re.S)
+    if pattern.search(body):
+        return pattern.sub(lambda _: section + "\n\n", body, count=1).rstrip("\n") + "\n"
+    return (body + "\n\n" if body else "") + section + "\n"
+
+
+def section_text(table, run_id, cost_eur, sha=None):
+    """The table as it goes in the PR body, with where it came from and what it cost."""
+    table = table.strip("\n")
+    if not table.startswith(HEADING):
+        table = f"{HEADING}\n\n{table}"
+    at = f" on `{sha[:7]}`" if sha else ""
+    cost = "cost unknown" if cost_eur is None else f"cost €{cost_eur:.2f}"
+    return (
+        f"{table}\n\n_Run by the Eval run workflow{at}: `{run_id}`, {cost}. "
+        f"The result is committed under `evals/results/{run_id}/`._\n"
+    )
+
+
+def comment_text(table, run_id, cost_eur, stopped, sha=None):
+    """The PR comment: one plain verdict line, then the same section as the body."""
+    if stopped:
+        verdict = (
+            "**The score check found a drop past the stop line: this pull request "
+            "does not merge as it is.** The table says which score fell."
+        )
+    else:
+        verdict = "**The score check ran: nothing fell past the stop line.**"
+    return f"{COMMENT_MARK}\n{verdict}\n\n{section_text(table, run_id, cost_eur, sha)}"
+
+
+def run_cost_eur(run_id, results=ROOT / "evals" / "results"):
+    """What the run cost, from its own token counts (app/run_cost.py); None if unknown."""
+    from app import run_cost  # noqa: PLC0415
+
+    for r in run_cost.eval_runs(Path(results)):
+        if r.label == run_id:
+            return r.cost_eur
+    return None
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    d = sub.add_parser("decide")
+    d.add_argument("--changes-file", required=True)
+    d.add_argument("--forced", action="store_true")
+
+    r = sub.add_parser("report")
+    r.add_argument("--run-id", required=True)
+    r.add_argument("--table-file", required=True)
+    r.add_argument("--body-file", required=True)
+    r.add_argument("--out-body", required=True)
+    r.add_argument("--out-comment", required=True)
+    r.add_argument("--stopped", action="store_true")
+    r.add_argument("--sha", default=None)
+
+    args = ap.parse_args(argv)
+
+    if args.cmd == "decide":
+        changes = eval_gate.parse_changes(Path(args.changes_file).read_text(encoding="utf-8"))
+        match = (
+            eval_gate.baseline_measured_this_extractor()
+            if not args.forced and eval_gate.needs_version_check(changes)
+            else False
+        )
+        run, reason = should_run(changes, match, args.forced)
+        print(reason, file=sys.stderr)
+        print(f"run={'true' if run else 'false'}")
+        return 0
+
+    table = Path(args.table_file).read_text(encoding="utf-8")
+    body = Path(args.body_file).read_text(encoding="utf-8")
+    cost = run_cost_eur(args.run_id)
+    Path(args.out_body).write_text(
+        splice_section(body, section_text(table, args.run_id, cost, args.sha)), encoding="utf-8"
+    )
+    Path(args.out_comment).write_text(
+        comment_text(table, args.run_id, cost, args.stopped, args.sha), encoding="utf-8"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

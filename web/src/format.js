@@ -77,6 +77,10 @@ export function placeMatches(place, q) {
 
 export const COMPARE_DEFAULT = ["Berlin", "San Francisco"];
 export const SENIORITIES = ["junior", "mid", "senior"];
+// The seniority menu's "Not stated": jobs whose posting names no level. A filter value only,
+// never a level a profile or the model holds; the server's name for it is the same
+// (app/queries.py SENIORITY_UNSTATED, checked by tests/test_frontend_lists.py).
+export const SENIORITY_UNSTATED = "unstated";
 
 // The option lists below — FAMILIES, FAMILY_LABELS, SENIORITIES and the three attribute
 // filters — are the dashboard's copy of keys the server validates against. They hold the
@@ -110,6 +114,16 @@ export const familyLabel = (f) => FAMILY_LABELS[f] || f;
 export const COMPARE_MAX = 3;
 export const compareAdd = (cities, place) => (cities.includes(place) || cities.length >= COMPARE_MAX ? cities : [...cities, place]);
 export const compareRemove = (cities, place) => cities.filter((c) => c !== place);
+// The city Compare puts beside `here` when the visitor has not picked one (HIR-663): the
+// busiest other city in the same country, so a Berlin visitor opens on Berlin vs the next
+// biggest German market rather than San Francisco; the busiest other city anywhere when
+// `here` is the only one in its country. `counts` is open jobs per city name.
+export function compareOther(here, counts = {}) {
+  const group = placeByName(here)?.group;
+  const busiest = (names) => [...names].sort((a, b) => (counts[b] || 0) - (counts[a] || 0))[0];
+  const others = PLACES.filter((p) => p.name !== here);
+  return busiest(others.filter((p) => p.group === group).map((p) => p.name)) || busiest(others.map((p) => p.name));
+}
 // Compare mode's job-scoped requests (the job list, the related-skills panel) are filtered
 // to the compared cities, while the chart's own filters keep cities empty so one request
 // covers every city (HIR-196). The compared entries are display names; a name that stands

@@ -1,19 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, fetchSkills } from "./api.js";
-import { ALL_FAMILIES_LABEL, COMPARE_DEFAULT, DEGREE_FILTERS, EXTRA_FILTER_NAMES, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareRemove, familyLabel, listFilters as deriveListFilters, placeByName, placeBySlug, placeCities, pctInt, timeAgo } from "./format.js";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, fetchSkills, withRetry } from "./api.js";
+import { ALL_FAMILIES_LABEL, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, placeByName, placeBySlug, placeCities, pctInt, timeAgo } from "./format.js";
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
-import { useProfile } from "./profile.js";
+import { roleFamily, useProfile, withParents } from "./profile.js";
+import { menusOf, profileFilters, readVisit, sameMenus, writeVisit } from "./visitFilters.js";
 import { CHART_LEAVES_OUT, FitLine, GapsPanel, SelectionBand, Tabs, marketHeading } from "./MarketTab.jsx";
 import { Person, Radar } from "./icons.jsx";
-import QueryBar from "./QueryBar.jsx";
+import QueryBar, { CompareCities } from "./QueryBar.jsx";
+import QueryFilters, { JobCount } from "./QueryFilters.jsx";
 import { Tagline, heroPlace } from "./HomeHero.jsx";
 import { ConnectPage, ConnectPill } from "./ConnectClaude.jsx";
-import FilterPills from "./FilterPills.jsx";
 import SkillChart, { ChartStatus } from "./SkillChart.jsx";
 import CompareChart from "./CompareChart.jsx";
 import CityFit from "./CityFit.jsx";
-import JobList from "./JobList.jsx";
+import JobList, { MATCH } from "./JobList.jsx";
 import RelatedSkills from "./RelatedSkills.jsx";
 import RisingSkills from "./RisingSkills.jsx";
 import ProfileDrawer from "./ProfileDrawer.jsx";
@@ -54,7 +55,12 @@ function rememberedMarket() {
 const overMarket = (r) => r.view === "job" || r.view === "connect";
 
 export default function App() {
-  const [filters, setFilters] = useState(DEFAULT);
+  const [savedProfile, saveProfile] = useProfile();
+  // The filters the profile sets (HIR-671, spec §7): the page starts from them, and a change
+  // on the page lasts for the visit (sessionStorage), never written to the profile. A visit
+  // whose changes were made over another profile starts over from this one.
+  const mine = useMemo(() => profileFilters(savedProfile, DEFAULT), [savedProfile]);
+  const [filters, setFilters] = useState(() => ({ ...DEFAULT, ...(readVisit(mine, Object.keys(WINDOWS)) || mine) }));
   const [stats, setStats] = useState(null);
   const [skills, setSkills] = useState(null);
   const [skillsFailed, setSkillsFailed] = useState(false);
@@ -63,7 +69,9 @@ export default function App() {
   const [sortPick, setSortPick] = useState(null); // the job list's sort, once the visitor picked one
   const [drawer, setDrawer] = useState(null); // 'profile'
   const [refresh, setRefresh] = useState(0);
-  const [profile, saveProfile] = useProfile();
+  // What every match reads: the saved profile plus the skill list's hierarchy, so AWS meets
+  // a job asking for Cloud (HIR-660). Only the saved one is ever written back.
+  const profile = useMemo(() => withParents(savedProfile, tax.skills), [savedProfile, tax.skills]);
   const [recent, setRecent] = useState(readRecent);
 
   // Two pieces of address-bar state (HIR-188). `route` is what the URL says right now;
@@ -71,7 +79,10 @@ export default function App() {
   // page returns to the market you came from rather than to the home grid.
   // The address is the page: "/" is the home page even for a returning visitor (HIR-595);
   // the city picker's "Recent" group is how they get back to a city in one click.
-  const [route, setRoute] = useState(parsePath);
+  // The home page's job family starts on the profile's role (spec §7); an address that names
+  // a family keeps it.
+  const home = useMemo(() => ({ ...HOME, family: roleFamily(savedProfile?.role) || HOME.family }), [savedProfile?.role]);
+  const [route, setRoute] = useState(() => { const r = parsePath(); return r.view === "home" ? home : r; });
   const [market, setMarket] = useState(() => (overMarket(route) ? rememberedMarket() : route));
   const pageJob = route.view === "job" ? route.jobId : null;
   const pageConnect = route.view === "connect";
@@ -99,7 +110,15 @@ export default function App() {
   const closeJob = () => { const r = { ...market, jobId: null }; window.history.pushState(null, "", pathFor(r)); setRoute(r); setMarket(r); };
   // One click on a skill chip in the opened job adds that skill to the profile (spec §5,
   // the chip's "+"); the drawer is where it is taken out again.
-  const addToProfile = (id) => { if (profile && !profile.skills.includes(id)) saveProfile({ ...profile, skills: [...profile.skills, id] }); };
+  // The page's half of the drawer's "Show my jobs" (spec §7a, HIR-669): the job list of the
+  // city you were on, sorted by Best match. From the Skill demand tab that is the Jobs tab;
+  // from a job's own page or the connect page, the market behind it.
+  const showMyJobs = () => {
+    setSortPick(MATCH);
+    if (route.view === "job" || route.view === "connect") closePage();
+    else if (market.view === "city" && market.tab === "market") goMarket({ ...market, tab: null, jobId: null });
+  };
+  const addToProfile = (id) => { if (savedProfile && !savedProfile.skills.includes(id)) saveProfile({ ...savedProfile, skills: [...savedProfile.skills, id] }); };
 
   // The address bar owns city, family and compare mode; the rest of the filters are the
   // controls' own state. Keeping it one-way — route in, filters out — means the back
@@ -116,6 +135,17 @@ export default function App() {
       families: market.family ? [market.family] : [],
     }));
   }, [marketKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A profile saved or cleared during the visit (the drawer, another tab) puts the menus
+  // back to what it sets: adding German to the profile shows the German-required jobs.
+  const mineKey = JSON.stringify(mine);
+  const mineAt = useRef(mineKey);
+  useEffect(() => {
+    if (mineAt.current === mineKey) return;
+    mineAt.current = mineKey;
+    setFilters((f) => ({ ...f, ...mine }));
+  }, [mineKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const menusKey = JSON.stringify(menusOf(filters));
+  useEffect(() => { writeVisit(mine, filters); }, [menusKey, mineKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const compareCities = market.view === "compare" ? market.cities : COMPARE_DEFAULT;
   // What the job-scoped consumers (the job list, the related-skills panel) filter by: in
   // compare mode the compared cities, otherwise `filters` untouched. `filters` itself keeps
@@ -123,7 +153,10 @@ export default function App() {
   const listFilters = useMemo(() => deriveListFilters(filters, compareCities), [filters, compareCities]);
   // Open jobs per city, for the picker's counts and the market cards. From /api/stats, so
   // it stays the whole picture even while the page is filtered down to one city.
-  const cityCounts = stats?.open_by_city || {};
+  // With a family chosen they are that family's (HIR-663): "Munich 156" beside a page of
+  // one family's 16 Munich jobs read as a mismatch.
+  const cityCounts = (market.family ? stats?.open_by_family_city?.[market.family] : stats?.open_by_city) || {};
+  const countsLabel = market.family ? `${familyLabel(market.family)} jobs` : "all jobs";
   // The home page leads with one market: its chart and the city its pickers start on
   // (HomeHero.jsx). Fixed while the page is open, so visiting a city and coming back does
   // not change the chart under the reader.
@@ -132,11 +165,12 @@ export default function App() {
   // "View jobs" is pressed. Until then the box shows the market the page leads with.
   const [heroPick, setHeroPick] = useState(null);
   const heroSlug = heroPick || lead.slug;
-  // The filters "More filters" holds, and how many of them are set to something.
-  const extraOn = [filters.production, filters.degree].filter((v) => v !== "any").length + (filters.window !== "open" ? 1 : 0);
 
-  const reload = useCallback(() => { api.stats().then(setStats); setRefresh((n) => n + 1); }, []);
-  useEffect(() => { api.taxonomy().then(setTax); reload(); }, [reload]);
+  // Every request here is retried through a deploy's restart and never left unhandled
+  // (Sentry, 8 Dec: "Failed to fetch" on the skill list request, unhandled). If the skill
+  // list or the counts cannot be had, the page keeps its empty defaults.
+  const reload = useCallback(() => { withRetry(() => api.stats()).then(setStats, () => {}); setRefresh((n) => n + 1); }, []);
+  useEffect(() => { withRetry(() => api.taxonomy()).then(setTax, () => {}); reload(); }, [reload]);
   // The answer is tagged with the family it was asked for, so the market cards never show a
   // new family's order over the previous family's numbers while a request is in flight.
   // A request that fails clears the old numbers and is remembered (HIR-318), so the chart
@@ -165,6 +199,19 @@ export default function App() {
     );
     return () => { live = false; };
   }, [relatedFilters, refresh]);
+  // "98 of 143 jobs" and the number beside each menu option (HIR-671): the job list's own
+  // jobs, so the count in the query row and the list's count agree. Tagged with the filters
+  // it was asked with, so a number is never shown beside another selection.
+  const [jobCounts, setJobCounts] = useState(null);
+  const countsWanted = market.view === "city" || market.view === "compare";
+  useEffect(() => {
+    if (!countsWanted) return undefined;
+    let live = true;
+    withRetry(() => api.jobCounts(listFilters)).then((r) => { if (live) setJobCounts({ ...r, asked: listFilters }); }, () => {});
+    return () => { live = false; };
+  }, [listFilters, countsWanted, refresh]);
+  const countsNow = jobCounts?.asked === listFilters ? jobCounts : null;
+  const filtered = !sameMenus(filters, DEFAULT);
   const relatedAnswer = related?.asked === relatedFilters ? related : null;
   const relatedNow = relatedAnswer && !relatedAnswer.failed ? relatedAnswer : null;
 
@@ -184,7 +231,6 @@ export default function App() {
     : (skills?.skills || []).map((s) => ({ skill_id: s.skill_id, display: s.display, note: `${pctInt(s.count, skills.total)}% of jobs` }))),
   [filters.skillIds, related, skills]);
   const set = (patch) => setFilters((f) => ({ ...f, ...patch }));
-  const toggleSen = (s) => set({ seniorities: filters.seniorities.includes(s) ? filters.seniorities.filter((x) => x !== s) : [...filters.seniorities, s] });
 
   // Everything the query bar can do, as moves between addresses.
   const goPlace = (slug) => goMarket({ ...HOME, view: "city", place: slug, family: market.family, tab: market.tab });
@@ -195,20 +241,6 @@ export default function App() {
     const next = withFamily(market, f);
     if (next.view === "home") { setRoute(next); setMarket(next); } else goMarket(next);
   };
-  // Compare opens on the city you are looking at plus the one picked in the compare
-  // dropdown, so it takes one pick to see two markets (HIR-191). The dropdown hides the
-  // city you are already on, but "All of Germany" resolves to the busiest German city,
-  // which today is the only one — so if the pick lands back on the city we are already
-  // comparing, fall back to the busiest other market rather than comparing it with itself.
-  const startCompare = (slug) => {
-    // On the home page no city is opened yet; the one picked in the search box stands in.
-    const here = placeCities(market.place || heroSlug)[0];
-    const picked = placeCities(slug)[0];
-    const other = picked && picked !== here
-      ? picked
-      : PLACE_NAMES.filter((n) => n !== here).sort((a, b) => (cityCounts[b] || 0) - (cityCounts[a] || 0))[0];
-    goMarket({ ...HOME, view: "compare", cities: [here, other].filter(Boolean), family: market.family });
-  };
   const addCompare = (slug) => goMarket({ ...market, cities: compareAdd(market.cities, placeCities(slug)[0]) });
   // Down to one city there is nothing left to compare, so removing the second-to-last one
   // leaves compare mode with whichever city is still standing.
@@ -218,9 +250,8 @@ export default function App() {
       ? { ...market, cities: left }
       : { ...HOME, view: "city", place: placeByName(left[0])?.slug || null, family: market.family });
   };
-  const exitCompare = () => goMarket({ ...HOME, view: "city", place: placeByName(market.cities[0])?.slug || null, family: market.family });
   // The three tabs (HIR-605). Compare opens on the last comparison if it holds this city,
-  // else on this city and the busiest other. The way back is the place it was opened from:
+  // else on this city and the busiest other in its country (HIR-663). The way back is the place it was opened from:
   // "All of Germany" has no column of its own, so the comparison alone cannot say it.
   const [lastCity, setLastCity] = useState(null);
   const [lastCompare, setLastCompare] = useState(null);
@@ -236,7 +267,7 @@ export default function App() {
   const compareRoute = market.view === "compare" ? market
     : { ...HOME, view: "compare", family: market.family,
       cities: lastCompare?.includes(here) ? lastCompare
-        : [here, PLACE_NAMES.filter((n) => n !== here).sort((a, b) => (cityCounts[b] || 0) - (cityCounts[a] || 0))[0]] };
+        : [here, compareOther(here, cityCounts)] };
   const tabs = [["jobs", "Jobs", cityTab(null)], ["market", SKILL_DEMAND, cityTab("market")], ["compare", "Compare cities", compareRoute]]
     .map(([key, label, to]) => ({ key, label, href: pathFor(to), go: () => goMarket(to) }));
   const requestCity = () => window.open(REQUEST_CITY_URL, "_blank", "noopener");
@@ -304,51 +335,44 @@ export default function App() {
       place={market.view === "city" ? market.place : market.view === "home" ? heroSlug : null}
       family={market.family}
       counts={cityCounts}
+      countsLabel={countsLabel}
       recent={recent}
       compare={market.view === "compare"}
       compareCities={market.view === "compare" ? market.cities : []}
       landing={market.view === "home"}
       onPlace={market.view === "home" ? setHeroPick : goPlace} onFamily={goFamily} onViewJobs={viewJobs}
-      onStartCompare={startCompare} onAddCity={addCompare} onRemoveCity={removeCompare} onExitCompare={exitCompare}
       onRequestCity={requestCity}
-      right={stats && market.view !== "home"
-        ? <span className="mono dim">updated {timeAgo(stats.last_updated)}</span>
-        : null} />
+      filters={market.view === "home" ? null
+        : <QueryFilters filters={filters} set={set} defaults={DEFAULT} windows={WINDOWS} profile={savedProfile} counts={countsNow} />}
+      right={market.view === "home" ? null : <>
+        <JobCount counts={countsNow} filtered={filtered} profile={savedProfile}
+          onShowAll={() => set(menusOf(DEFAULT))} onAddProfile={() => setDrawer("profile")} />
+        {stats && <span className="mono dim">updated {timeAgo(stats.last_updated)}</span>}
+      </>} />
   );
 
-  const pills = (
-    <FilterPills filters={filters} set={set} toggleSeniority={toggleSen} requiredLabel={REQUIREMENTS.required} extraOn={extraOn}>
-      <div className="ctl"><label htmlFor="prod">{EXTRA_FILTER_NAMES.production}</label>
-        <select id="prod" className="sel" value={filters.production} onChange={(e) => set({ production: e.target.value })}>
-          {Object.entries(PRODUCTION_FILTERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
-      </div>
-      <div className="ctl"><label htmlFor="deg">{EXTRA_FILTER_NAMES.degree}</label>
-        <select id="deg" className="sel" value={filters.degree} onChange={(e) => set({ degree: e.target.value })}>
-          {Object.entries(DEGREE_FILTERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
-      </div>
-      <div className="ctl"><label htmlFor="win">{EXTRA_FILTER_NAMES.window}</label>
-        <select id="win" className="sel" value={filters.window} onChange={(e) => set({ window: e.target.value })}>
-          {Object.entries(WINDOWS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
-      </div>
-    </FilterPills>
+  // "Required only" decides how the chart counts a skill (listed as required, or listed at
+  // all), not which jobs show, so it stays beside the chart (HIR-671) when the filter pills
+  // left for the query row.
+  const requiredToggle = (
+    <button type="button" className="fpill" aria-pressed={filters.requirement === "required"}
+      onClick={() => set({ requirement: filters.requirement === "required" ? "all" : "required" })}>{REQUIREMENTS.required}</button>
   );
 
   return (
     <>
       <header className="hdr"><div className="hdr-in">
-        <div className="brand"><a href="/" onClick={(e) => { e.preventDefault(); goMarket(HOME); }} className="home" aria-label="Hiring Radar home"><Radar /><b>Hiring Radar</b></a></div>
+        <div className="brand"><a href="/" onClick={(e) => { e.preventDefault(); goMarket(home); }} className="home" aria-label="Hiring Radar home"><Radar /><b>Hiring Radar</b></a></div>
         <div className="hdr-actions">
-          <button type="button" className={`pill${profile ? " on" : ""}`} onClick={() => setDrawer("profile")} aria-label="Your profile">
+          {/* The profile is opened from a city page, never the home page (spec §7a, HIR-669). */}
+          {route.view !== "home" && <button type="button" className={`pill${profile ? " on" : ""}`} onClick={() => setDrawer("profile")} aria-label="Your profile">
             <Person /><span className="lbl">{profile ? `${profile.skills.length} skills in your profile` : "Add your profile"}</span>
-          </button>
+          </button>}
           <ConnectPill onOpen={openConnect} />
         </div>
       </div><div className="brand-rule" aria-hidden="true" /></header>
 
-      {pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} onOpenProfile={() => setDrawer("profile")} /></Panel> : <>
+      {pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel> : <>
 
       {/* Home (Chandler, 1 Dec): one thing only, the tagline and the search box, centred on
           a photo. The top-skills chart, the MCP strip, the recent-cities row and the market
@@ -372,7 +396,7 @@ export default function App() {
         {onMarket && <>
           <div className="market-head">
             <h1 id="chart-title" className="chart-h">{marketHeading({ place: placeName, role: roleName, profile, data: skills })}</h1>
-            <div className="market-filters">{pills}</div>
+            <div className="market-filters">{requiredToggle}</div>
           </div>
           <SelectionBand selected={filters.skillIds} names={taxName} requirement={filters.requirement}
             count={relatedNow?.selected_count} total={relatedNow?.total} onRemove={removeSkill}
@@ -396,9 +420,11 @@ export default function App() {
         </>}
 
         {market.view === "compare" && <>
+          <CompareCities cities={market.cities} counts={cityCounts} countsLabel={countsLabel} recent={recent}
+            onAddCity={addCompare} onRemoveCity={removeCompare} onRequestCity={requestCity} />
           <Panel label="The chart"><section className="card chart" aria-label={chartName}>
             <h1 id="chart-title" className="chart-h">{chartHeading}</h1>
-            {pills}
+            <div className="market-filters">{requiredToggle}</div>
             {/* Where the visitor's skills are wanted, city by city (HIR-16). Draws nothing
                 without skills in the profile. */}
             {filters.compare && <CityFit profile={profile} filters={filters} cities={compareCities} refreshKey={refresh} />}
@@ -412,11 +438,11 @@ export default function App() {
         {!onMarket && <Panel label="The job list"><JobList filters={listFilters} setFilters={setFilters}
           cityHead={cityJobs ? { tools: toolsEl, fit: <FitLine place={placeName} profile={profile} data={skills} requirement={filters.requirement}
             selected={filters.skillIds} names={taxName} onRemove={removeSkill} onOpenProfile={() => setDrawer("profile")} /> } : null}
-          defaults={DEFAULT} windows={WINDOWS} requirements={REQUIREMENTS}
+          defaults={{ requirement: DEFAULT.requirement }} windows={WINDOWS} requirements={REQUIREMENTS} filtered={filtered}
           profile={profile} taxonomy={taxName} demand={demand} refreshKey={refresh} onOpenPage={openPage}
           taxonomyRows={taxRows} aliases={taxAliases} suggestions={skillSuggestions} onAddSkill={addSkill} market={market}
           skillChips={market.view !== "city"} sortPick={sortPick} onSortPick={setSortPick}
-          openId={market.jobId || null} onOpen={openJob} onClose={closeJob} onAddToProfile={addToProfile} onOpenProfile={() => setDrawer("profile")} /></Panel>}
+          openId={market.jobId || null} onOpen={openJob} onClose={closeJob} onAddToProfile={addToProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel>}
 
         {/* One place at a time: a comparison of cities has no single market to follow. */}
         {market.view === "city" && !onMarket && (
@@ -428,7 +454,9 @@ export default function App() {
             and /api/skills/tree all still work, and HIR-81 / HIR-89 bring it back per career track. */}
       </main>}</>}
 
-      {drawer === "profile" && <Panel label="The profile drawer"><ProfileDrawer onClose={() => setDrawer(null)} profile={profile} save={saveProfile} taxonomyList={tax.skills} /></Panel>}
+      {/* "cv": the opened job's "Upload your CV" button opens the drawer at its CV upload (HIR-698) */}
+      {drawer && <Panel label="The profile drawer"><ProfileDrawer onClose={() => setDrawer(null)} profile={savedProfile} save={saveProfile} taxonomyList={tax.skills} startAtCv={drawer === "cv"} onShowJobs={showMyJobs}
+        cities={market.view === "city" ? placeCities(market.place) : []} /></Panel>}
     </>
   );
 }

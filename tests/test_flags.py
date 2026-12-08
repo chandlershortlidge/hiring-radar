@@ -177,6 +177,16 @@ def test_a_senior_job_seen_under_the_junior_filter_is_a_wrong_seniority_reading(
     assert "job family reading is wrong" not in report(conn)
 
 
+def test_a_job_naming_no_level_seen_under_not_stated_is_not_a_filter_fault(conn):
+    """HIR-671: the city page's seniority menu has "Not stated" (jobs that name no level). A
+    job with no stored level, flagged under Junior + Not stated, is where the view put it."""
+    job_id = job(conn, "AI Engineer", JUNIOR_TEXT, seniority=Seniority(None, None, None))
+    flags.add_flag(conn, job_id, view(seniorities=["junior", "unstated"]), None, NOW)
+    out = report(conn)
+    assert "View: Junior or Not stated. Stored seniority: none." in out
+    assert "seniority reading is wrong" not in out and "The stored level is not one" not in out
+
+
 # --- the diagnosis: the other causes ----------------------------------------------------
 
 

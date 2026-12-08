@@ -138,22 +138,26 @@ test("each filter reaches the server and the page redraws", async ({ page, probl
   await openBusiestCity(page);
   await openMarket(page);
   const filters = [
-    // The filters are a row of pills (HIR-285). "Required only" is on by default, so a
-    // click turns it off; seniority is a small menu, closed again with Escape so it does
-    // not sit over the next pill; the last three are behind "More filters".
+    // "Required only" stays beside the chart; the other filters are the query row's three
+    // chips (HIR-671), each a menu that applies a pick at once and closes on Escape. The
+    // robot has no profile, so every menu starts at "everything".
     ["Requirement", () => page.getByRole("button", { name: "Required only" }).click(), "requirement=all"],
     ["Seniority", async () => {
-      await page.getByRole("button", { name: "Any seniority" }).click();
-      await page.getByRole("group", { name: "Seniority" }).getByRole("button").nth(1).click();
+      await page.locator(".qfilters .qchip").nth(0).click();
+      await page.getByRole("group", { name: "Seniority", exact: true }).getByRole("button").nth(1).click();
       await page.keyboard.press("Escape");
     }, "seniority="],
-    ["German", () => page.locator("#de").selectOption({ index: 1 }), "german="],
+    ["German", async () => {
+      await page.locator(".qfilters .qchip").nth(1).click();
+      await page.getByRole("group", { name: "Language", exact: true }).getByRole("button").nth(1).click();
+      await page.keyboard.press("Escape");
+    }, "german=not_required"],
     ["Production experience", async () => {
-      await page.getByRole("button", { name: /More filters/ }).click();
-      await page.locator("#prod").selectOption({ index: 1 });
+      await page.locator(".qfilters .qchip").nth(2).click();
+      await page.getByRole("group", { name: "Production experience", exact: true }).getByRole("button").nth(1).click();
     }, "production="],
-    ["Degree", () => page.locator("#deg").selectOption({ index: 1 }), "degree="],
-    ["Time window", () => page.locator("#win").selectOption("all"), "window=all"],
+    ["Degree", () => page.getByRole("group", { name: "Degree", exact: true }).getByRole("button").nth(1).click(), "degree="],
+    ["Time window", () => page.getByRole("group", { name: "Time window", exact: true }).getByRole("button").last().click(), "window=all"],
   ];
   for (const [name, act, param] of filters) {
     await test.step(name, async () => {
@@ -205,14 +209,67 @@ test.describe("desktop width only", () => {
   });
 });
 
+// HIR-659: on a phone the home page's city list showed only counts (the names were white
+// on white) and keyboard hints. Every row shows its name in a colour unlike its ground,
+// no keyboard hint shows, and a tap on Hamburg (a real touch event) picks Hamburg.
+test.describe("touch screen only", () => {
+  test.skip(({ hasTouch }) => !hasTouch, "a touch screen");
+  test("the city list on a touch screen: names show, no keyboard hints, a tap picks", async ({ page, problems }) => {
+    await page.goto("/");
+    await page.locator(".hero .picker .qb-btn").first().tap();
+    const list = page.getByRole("listbox", { name: "Cities" });
+    await expect(list.getByRole("option").first()).toBeVisible();
+    const rows = await list.getByRole("option").evaluateAll((os) => os.map((o) => {
+      const nm = o.querySelector(".nm");
+      let el = o, bg = "rgba(0, 0, 0, 0)";
+      while (el && bg === "rgba(0, 0, 0, 0)") { bg = getComputedStyle(el).backgroundColor; el = el.parentElement; }
+      return { name: nm.textContent.trim(), color: getComputedStyle(nm).color, bg, count: o.querySelector(".n").textContent };
+    }));
+    for (const r of rows) {
+      expect(r.name, "a city row has a name").not.toBe("");
+      expect(r.color, `${r.name}: name colour unlike its row`).not.toBe(r.bg);
+      expect(r.count, `${r.name}: a count`).toMatch(/^\d+$/);
+    }
+    await expect(page.getByText("↑↓ to move")).toBeHidden();
+    await expect(page.locator(".pop-search .esc")).toHaveText("Close", { useInnerText: true });
+    await list.getByRole("option", { name: /^Hamburg\b/ }).first().tap();
+    await expect(page.locator(".hero .picker .qb-btn").first()).toContainText("Hamburg");
+    await page.getByRole("button", { name: "View jobs →" }).tap();
+    await expect(page).toHaveURL(/\/hamburg(\/|$)/);
+  });
+});
+
 test("compare mode with a second city", async ({ page, problems }) => {
   await openBusiestCity(page);
-  await page.getByRole("button", { name: /Compare with/ }).click();
-  await page.getByRole("listbox", { name: "Cities" }).getByRole("option").first().click();
+  // HIR-671: a comparison starts from the Compare cities tab; its cities are picked at the
+  // top of that tab, no longer in the query row.
+  await page.locator(".tabs").getByRole("link", { name: "Compare cities", exact: true }).click();
   await expect(page).toHaveURL(/\/compare\/[^/]+\+[^/]+/);
-  await expect(page.locator(".qbar .token")).toHaveCount(2);
+  await expect(page.locator(".cmp-cities .token")).toHaveCount(2);
   await expect(page.locator(".chart .bars").first()).toBeVisible();
   await expect(page.locator(".jobs .row").first()).toBeVisible();
+});
+
+// HIR-694: a list row is the title, company · age and one line of summary; no tags, and no
+// "Not specified" anywhere in the list. HIR-698: the robot has no profile, and the list
+// holds no card asking for a CV; the opened job's match box asks instead, in Chandler's
+// exact words, and its button opens the profile drawer. Classes, not role names, so these
+// never collide with another control's name (tests/test_site_watch_names.py).
+test("job list rows carry no tags; without a profile the opened job's match box asks for a CV", async ({ page, problems }) => {
+  await openBusiestCity(page);
+  const list = page.locator(".jobs .list .rows");
+  await expect(list.locator(".row").first()).toBeVisible();
+  // A row holds its title, company · age line and summary line, and nothing else.
+  await expect(list.locator(".row > :not(.ti):not(.by):not(.sum)")).toHaveCount(0);
+  await expect(list).not.toContainText("Not specified");
+  // No card over the rows: the list holds rows and nothing else.
+  await expect(list.locator(":scope > :not(.row)")).toHaveCount(0);
+  await list.locator(".row").first().click();
+  const box = page.locator(".pane-head .match-box.add");
+  await expect(box.locator(".l")).toHaveText("Your match");
+  await expect(box.locator("button.match-cv")).toHaveText("Upload your CV");
+  await box.locator("button.match-cv").click();
+  await expect(page.getByRole("dialog")).toBeVisible();
 });
 
 test("a job card, its permanent page, and the original posting link", async ({ page, problems }) => {
@@ -241,24 +298,56 @@ test("a job card, its permanent page, and the original posting link", async ({ p
 // is named "... not in your profile. Filter job list", so a loose "Your profile" resolved
 // to four buttons and the visitor failed on a site that was working. tests/test_site_watch_names.py
 // is what keeps that from coming back.
+// HIR-669: the drawer opens on "Upload your CV"; "Show my jobs" is inactive until a role
+// and a level are picked, then saves and lands on the list sorted by Best match. The
+// drawer's width is measured empty, after a CV is read and with a saved profile: one fixed
+// width in every state. The CV is read in this browser and sent nowhere, so the robot's
+// no-writes rule holds.
+const CV = "Machine learning engineer with five years of experience. Built data pipelines in Python and SQL, "
+  + "served models with Docker on AWS, and shipped retrieval-augmented generation (RAG) features on large "
+  + "language models. Comfortable with Git, CI/CD and PyTorch. Languages: English, German.";
 test("the profile drawer opens, a skill can be added, fit numbers show", async ({ page, problems }) => {
   await openBusiestCity(page);
   await page.getByRole("button", { name: "Your profile", exact: true }).click();
   const drawer = page.getByRole("dialog");
   await expect(drawer).toBeVisible();
-  // The most-asked-for skill is first; with it, most jobs in the busiest city get a score.
-  // The chips draw before the market's counts arrive, in the skill list's own order, and a
-  // chip shows its count only once they have (HIR-616). Clicking before that picked a rare
-  // skill no job on the first page asks for, and since HIR-604 a row covering none of its
-  // required skills shows no match pill, so the step failed on a working site.
-  const skill = drawer.locator(".pchips .pchip").first();
+  const width = async () => Math.round((await drawer.boundingBox()).width);
+  const empty = await width();
+  const show = drawer.getByRole("button", { name: "Show my jobs", exact: true });
+  await expect(show).toBeDisabled();
+
+  await drawer.locator('input[type="file"]').setInputFiles({ name: "cv.txt", mimeType: "text/plain", buffer: Buffer.from(CV) });
+  await expect(drawer.locator(".cv-box.done")).toContainText("CV read");
+  expect(await width(), "the drawer's width after a CV is read").toBe(empty);
+  const mine = drawer.locator(".skillbox .chip.have");
+  const fromCv = await mine.count();
+
+  await drawer.locator("#role").selectOption("AI engineer");
+  await drawer.getByRole("button", { name: "Mid", exact: true }).click();
+  await expect(show).toBeEnabled();
+  // The most-asked-for skill not yet in the profile leads the search. The search draws
+  // before the market's counts arrive, in the skill list's own order, and a chip shows its
+  // count only once they have (HIR-616): clicking before that picks a rare skill.
+  await drawer.getByRole("button", { name: "+ Choose more", exact: true }).click();
+  const skill = drawer.locator(".skill-search .chip").first();
   await expect(skill.locator("small")).toBeVisible();
   await skill.click();
-  await expect(skill).toHaveAttribute("aria-pressed", "true");
-  await drawer.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(mine).toHaveCount(fromCv + 1);
+  await show.click();
   await expect(drawer).toBeHidden();
-  await expect(page.getByRole("button", { name: "Your profile", exact: true })).toContainText("1 skills in your profile");
+  await expect(page.locator("#sort")).toHaveValue("match");
+
+  await page.getByRole("button", { name: "Your profile", exact: true }).click();
+  await expect(drawer).toBeVisible();
+  expect(await width(), "the drawer's width with a saved profile").toBe(empty);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await expect(page.getByRole("button", { name: "Your profile", exact: true })).toContainText(`${fromCv + 1} skills in your profile`);
   await expect(page.locator(".jobs .row .fit").first()).toBeVisible();
+  // With a profile the list is rows only, no CV card (HIR-694, HIR-698), and the pill sits on
+  // the company line.
+  await expect(page.locator(".jobs .list .rows > :not(.row)")).toHaveCount(0);
+  await expect(page.locator(".jobs .row .by .fit").first()).toBeVisible();
 });
 
 // HIR-339: the header pill opens the connect page, from the home page and from a city page

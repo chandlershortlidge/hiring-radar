@@ -217,6 +217,10 @@ picking the best of several runs is tuning.
 
 The eval needs an API key from `.env` at the repo root, and **a worktree has no `.env`** —
 symlink it in before the run or the first call fails (see the session's memory on this).
+**A session with no key at all** (a cloud run) runs nothing here (HIR-696): open the PR, and
+the "Eval run" workflow runs the eval on GitHub, commits the result directory to the branch
+and writes the `## Eval (dev)` section into the PR body. Wait for it before step 5c; a
+drop past a stop line fails that job and is yours to fix, as above.
 
 ## 4. Verify
 
@@ -253,14 +257,22 @@ back to you. Resolve it then, by the rules in "Repairing a collided pull request
 **A PR that changes the agents' own rules** (AGENTS.md "The rules gate") needs nothing
 special from you since HIR-610: the "Rules gate" check labels it `rule-change`, it merges
 after review like any other PR, Chandler is told the same day on the Risky merges ticket,
-and one command undoes it. **Two kinds of PR are still his merge, whatever the review
-says** (AGENTS.md "What Chandler is asked", "the two path stops"): one that deletes stored
-jobs, and one that changes how the score is measured (the labelling guide, the extractor's
-instructions, the eval's rules and stop lines, the Goldens). Only such a PR opens with the
-three lines of a recommendation to approve, at the very top of its body: **Recommend:**,
-**What it is:**, **Why:**, one sentence each, in words he can read without the repo
-(AGENTS.md "Big calls come in two kinds"). The reviewer and GitHub's merger both label it
-`needs-chandler`; he merges it. A PR that removes a test or adds a skip/xfail does **not**
+and one command undoes it. **Two kinds of PR need Chandler's yes on the ticket, given
+before the work** (AGENTS.md "What Chandler is asked", "the two path stops" and "Chandler
+approves ahead, never at merge", HIR-656): one that deletes stored jobs, and one that
+changes how the score is measured (the labelling guide, the extractor's instructions, the
+eval's rules and stop lines, the Goldens). He never merges. **Check the ticket before
+you open the PR:** it is approved when it carries the Linear label `approved` *and* a
+section headed **Authorized** quoting him. Approved → open the PR as usual, stay inside
+what the quote approves, and say in the body which stop it is and that the ticket is
+approved; the reviewer quotes the Authorized line and it merges after review. Not
+approved → **do not open the PR.** Push the branch, post on the ticket the three lines
+of a recommendation to approve (**Recommend:**, **What it is:**, **Why:**, one sentence
+each, in words he can read without the repo; AGENTS.md "Big calls come in two kinds")
+with an @mention of Chandler, label nothing, and stop: when he answers yes, the agent
+recording it adds the `approved` label and the Authorized section, and the next run opens
+the PR. If you can tell at the brief that the work will be a path stop, ask then, in the
+brief's "Will ask about" line, rather than after the build. A PR that removes a test or adds a skip/xfail does **not**
 wait for him (HIR-630): the reviewer writes the "Did you authorize these?" list, not you,
 tying each removed test to the line of the ticket that removes its behaviour. Explained by
 the ticket, it merges after review and he is told the same day; not explained, it comes
