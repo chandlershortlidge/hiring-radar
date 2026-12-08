@@ -214,7 +214,9 @@ def test_on_the_fixture_feeds_the_skip_counts_are_what_they_were_and_screen_agre
             counts[kind] += 1
     assert counts == {
         ingest.SKIPPED_TITLE: 9,
-        ingest.SKIPPED_CITY: 9,
+        # HIR-700: 9 -> 12. Three postings from the recorded Berlin search never name
+        # Berlin (VRG's MICOS role, AVIV Group's, Cs2 ITEC's), so JSearch's town is not kept.
+        ingest.SKIPPED_CITY: 12,
         ingest.SKIPPED_COMPANY: 1,
         ingest.SKIPPED_AGENCY: 1,
     }
