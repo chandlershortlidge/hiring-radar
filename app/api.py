@@ -338,6 +338,9 @@ def create_app(
         accounts.add_routes(app, acc, conn_dep, lambda: now_iso(), mailer, google, github=github)
         # The profile and saved jobs kept per account (HIR-562, app/account_data.py).
         account_data.add_routes(app, acc, conn_dep, lambda: now_iso(), tax.skills)
+    else:
+        # Off, the site still asks whether to draw a Sign in button (HIR-563).
+        accounts.add_off_route(app)
 
     # Nothing else lives under /api: an unknown path there is 404 for every method, so it
     # never falls through to the pages below (which would answer a POST with 405 and a GET
