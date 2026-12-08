@@ -7,6 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 let answer;
 vi.mock("./api.js", () => ({ api: { skills: () => new Promise((resolve) => { answer = resolve; }), skillsTogether: () => new Promise(() => {}) }, withRetry: (fn) => fn() }));
@@ -102,6 +104,22 @@ describe("Show my jobs", () => {
     expect(button("Show my jobs").disabled).toBe(false);
     click(button("Mid"));
     expect(button("Show my jobs").disabled).toBe(true);
+  });
+
+  // HIR-717: without a hover rule of its own the button took the general one, a pale fill
+  // under its white text, and the label vanished. vitest cannot hover, so this reads the
+  // stylesheet: the button's own hover rule is the dark one "Upload your CV" uses.
+  it("darkens on hover and keeps its white label, rather than turning pale", () => {
+    // a path, not import.meta.url: under jsdom that URL is not a file:// one
+    const css = readFileSync(fileURLToPath(new URL("./styles.css", `file://${__filename}`)), "utf8");
+    const rule = (selector) => css.match(new RegExp(`^${selector.replace(/[.()]/g, "\\$&")} \\{([^}]*)\\}`, "m"))?.[1];
+    const hover = rule(".btn.show-jobs:hover:not(:disabled)");
+    expect(hover).toBeDefined();
+    expect(hover).toContain("background: var(--cp-ink);");
+    expect(hover).not.toContain("var(--ground)");
+    expect(hover).not.toMatch(/(^|[\s;])color:/);
+    expect(rule(".btn.show-jobs")).toContain("color: #fff;");
+    expect(hover).toBe(rule(".btn.cv-up:hover:not(:disabled)"));
   });
 });
 

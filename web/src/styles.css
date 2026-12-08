@@ -515,6 +515,7 @@ select.sel { padding-right: 28px; }
 .lang-add { display: flex; flex-direction: column; gap: 8px; }
 .profile-foot { flex-wrap: wrap; }
 .btn.show-jobs { border-color: var(--cp-plum); background: var(--cp-plum); color: #fff; font-weight: 600; }
+.btn.show-jobs:hover:not(:disabled) { background: var(--cp-ink); border-color: var(--cp-ink); }
 .btn.show-jobs:disabled { border-color: var(--cp-plum-45); background: var(--cp-plum-pale); color: var(--cp-muted); cursor: not-allowed; }
 .profile-foot .clear { margin-left: auto; }
 
