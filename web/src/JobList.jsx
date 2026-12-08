@@ -143,8 +143,8 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const rows = savedOn ? savedRows : byMatch ? ordered.slice(0, shown) : ordered;
   const more = byMatch
     ? () => setShown((n) => n + PAGE)
-    : () => api.jobs(filters, { sort, limit: PAGE, offset: page.jobs.length })
-      .then((r) => setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })));
+    : () => withRetry(() => api.jobs(filters, { sort, limit: PAGE, offset: page.jobs.length }))
+      .then((r) => setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })), () => {});
   const left = byMatch ? Math.min(ordered.length, page.total) - rows.length : page.total - rows.length;
 
   // A sort or filter change moves the pane to the first job of the new list (HIR-625): the

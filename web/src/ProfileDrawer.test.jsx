@@ -9,7 +9,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 
 let answer;
-vi.mock("./api.js", () => ({ api: { skills: () => new Promise((resolve) => { answer = resolve; }) } }));
+vi.mock("./api.js", () => ({ api: { skills: () => new Promise((resolve) => { answer = resolve; }) }, withRetry: (fn) => fn() }));
 let cvText = "";
 vi.mock("./cvText.js", () => ({ CvReadError: class extends Error {}, readCvFile: () => Promise.resolve(cvText) }));
 const { default: ProfileDrawer, parseLanguages, cvSummary } = await import("./ProfileDrawer.jsx");

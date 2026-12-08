@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Drawer from "./Drawer.jsx";
-import { api } from "./api.js";
+import { api, withRetry } from "./api.js";
 import { matchCvSkills } from "./cvSkills.js";
 import { CvReadError, readCvFile } from "./cvText.js";
 import { DEGREE_NAMES, SENIORITIES, cap } from "./format.js";
@@ -70,7 +70,7 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
     cvButton.current.scrollIntoView?.({ block: "center" });
     cvButton.current.focus();
   }, [startAtCv]);
-  useEffect(() => { api.skills({ cities: [], seniorities: [], requirement: "all", window: "all" }).then((r) => setFreq(r.skills)); }, []);
+  useEffect(() => { withRetry(() => api.skills({ cities: [], seniorities: [], requirement: "all", window: "all" })).then((r) => setFreq(r.skills), () => {}); }, []);
 
   const names = useMemo(() => Object.fromEntries(taxonomyList.map((s) => [s.id, s.display])), [taxonomyList]);
   const have = new Set(p.skills);

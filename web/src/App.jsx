@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, fetchSkills } from "./api.js";
+import { api, fetchSkills, withRetry } from "./api.js";
 import { ALL_FAMILIES_LABEL, COMPARE_DEFAULT, DEGREE_FILTERS, EXTRA_FILTER_NAMES, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, placeByName, placeBySlug, placeCities, pctInt, timeAgo } from "./format.js";
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
@@ -149,8 +149,11 @@ export default function App() {
   // The filters "More filters" holds, and how many of them are set to something.
   const extraOn = [filters.production, filters.degree].filter((v) => v !== "any").length + (filters.window !== "open" ? 1 : 0);
 
-  const reload = useCallback(() => { api.stats().then(setStats); setRefresh((n) => n + 1); }, []);
-  useEffect(() => { api.taxonomy().then(setTax); reload(); }, [reload]);
+  // Every request here is retried through a deploy's restart and never left unhandled
+  // (Sentry, 8 Dec: "Failed to fetch" on the skill list request, unhandled). If the skill
+  // list or the counts cannot be had, the page keeps its empty defaults.
+  const reload = useCallback(() => { withRetry(() => api.stats()).then(setStats, () => {}); setRefresh((n) => n + 1); }, []);
+  useEffect(() => { withRetry(() => api.taxonomy()).then(setTax, () => {}); reload(); }, [reload]);
   // The answer is tagged with the family it was asked for, so the market cards never show a
   // new family's order over the previous family's numbers while a request is in flight.
   // A request that fails clears the old numbers and is remembered (HIR-318), so the chart
