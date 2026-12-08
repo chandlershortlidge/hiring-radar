@@ -2,8 +2,10 @@
 
 The data-quality audit of 2026-12-08 found more non-AI roles in the AI families after
 HIR-688 (decisions/2026-12-07-hir-688-more-non-ai-titles.md). Same rule, same limits: the
-title alone decides, stored jobs move through the repair workflow, and every suspect was
-read on its posting text before a title word was added for it.
+title alone decides, stored jobs move through the repair workflow, and each title word
+was added only after the suspects it moves were checked: the ticket's seven and three
+"Security Engineer" titles on their posting text, two more ("Agent Security", "GRC
+Frameworks & AI Governance") on their stored skills.
 
 **New non-AI words → the software engineer track:**
 
