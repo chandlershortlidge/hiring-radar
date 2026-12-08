@@ -419,6 +419,13 @@ uv run python scripts/import_legacy.py --screenshots ~/Downloads/screenshots --c
   search-result headline before HIR-96 stopped the feed writing them. Selects with
   `jsearch.is_headline`, deletes only jobs with a jsearch source row, cascades their skill
   mentions. `--dry-run` first. See DECISIONS 2026-11-02 (HIR-104).
+- `scripts/remove_pre_hir98_remote_jobs.py` — one-off: delete jobs stored as `Remote (EU)`
+  only because the arbeitnow feed stamped "(remote, Germany)" on every remote posting before
+  HIR-98 (HIR-110). Selects arbeitnow-sourced jobs whose stored location ends in that stamp
+  and that today's intake, given the location without it, would place differently. Deletes
+  only the candidates named with `--confirm <job id>` (refuses any other id), with
+  everything stored against them (skill mentions, rejects, source rows, screenshot).
+  `--dry-run` first; backup first.
 - `scripts/reextract_blank_jobs.py` — one-off: clears the extractor stamp on jobs stored
   entirely blank (no skills, rejects, proposals or attributes; 1000+ characters of text;
   not `legacy`) so the next poll reads them again (HIR-172). Deletes nothing and calls no
