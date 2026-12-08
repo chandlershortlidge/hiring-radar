@@ -12,7 +12,12 @@ before the merge instead:
 
 - every CSS class named in a `page.locator("...")` selector must be a class the dashboard
   sets (a token inside some `className` in web/src) or styles (web/src/styles.css);
-- every exact name of a link or tab the visitor clicks must appear in web/src as text.
+- every exact name of a link or tab the visitor clicks must appear in web/src as text;
+- a selector that pins classes to one tag (`pre.posting`) must match every element the
+  dashboard draws with those classes. HIR-632 drew a job description with headings or bullets
+  as a `<div class="posting marked">` and left the plain one a `<pre class="posting">`; the
+  visitor still looked for `pre.posting`, so it failed whenever the job it opened had a
+  marked-up description, and on 8 Dec every release rolled back on it (HIR-715).
 
 Does NOT parse JavaScript. It scans string literals with regular expressions and a
 balanced-brace reader, and fails loudly if it stops finding either side. A class built only
@@ -73,6 +78,41 @@ def dashboard_classes(files: dict[str, str]) -> set[str]:
                 else ""
             )
             out.update(re.findall(r"[A-Za-z_][\w-]*", value))
+    return out
+
+
+def selector_tag_pins(spec: str) -> set[tuple[str, frozenset[str]]]:
+    """(tag, classes) for every `tag.a.b` step of a `locator("...")` selector."""
+    out = set()
+    for m in re.finditer(r"locator\(\s*([\"'])(.*?)\1", spec):
+        sel = re.sub(r"\[[^\]]*\]", "", m.group(2))
+        for tag, classes in re.findall(
+            r"(?<![\w.-])([a-z][a-z0-9]*)((?:\.-?[A-Za-z_][\w-]*)+)", sel
+        ):
+            out.add((tag, frozenset(re.findall(r"\.(-?[A-Za-z_][\w-]*)", classes))))
+    return out
+
+
+def dashboard_tags(files: dict[str, str], classes: set[str]) -> set[str]:
+    """The elements the dashboard may give all of `classes`, read from each className's tag."""
+    out = set()
+    for name, src in files.items():
+        if name.endswith(".css"):
+            continue
+        for m in re.finditer(r"className=", src):
+            i = m.end()
+            value = (
+                src[i + 1 : src.index(src[i], i + 1)]
+                if src[i] in "\"'"
+                else _balanced(src, i)
+                if src[i] == "{"
+                else ""
+            )
+            if not set(classes) <= set(re.findall(r"[A-Za-z_][\w-]*", value)):
+                continue
+            tag = re.findall(r"<([A-Za-z][\w.]*)", src[: m.start()])
+            assert tag, f"{name}: a className with no element before it"
+            out.add(tag[-1])
     return out
 
 
@@ -153,3 +193,44 @@ def test_attribute_tests_and_template_classes_are_read_right():
     dash = {"A.jsx": '<main className={`main${onMarket ? " market" : ""}`} />'}
     assert {"main", "market"} <= dashboard_classes(dash)
     assert dashboard_classes({"s.css": "/* .gone */ .kept:hover { color: red; }"}) == {"kept"}
+
+
+def test_a_class_the_robot_visitor_pins_to_a_tag_is_only_drawn_on_that_tag():
+    files = _files()
+    wrong = sorted(
+        (tag + "".join(f".{c}" for c in sorted(classes)), sorted(drawn))
+        for tag, classes in selector_tag_pins(_spec())
+        if (drawn := dashboard_tags(files, classes)) - {tag}
+    )
+    assert wrong == [], (
+        f"the robot visitor looks for {wrong}, but the dashboard also draws those classes on "
+        "the other elements listed: when the page shows one of those it fails on the live "
+        "site after the deploy and rolls it back. Name the classes without the tag."
+    )
+
+
+def test_the_job_description_is_found_in_both_of_its_forms():
+    """HIR-715: plain is a <pre class="posting">, marked-up a <div class="posting marked">."""
+    files = _files()
+    drawn = dashboard_tags(files, {"posting"})
+    assert {"pre", "div"} <= drawn, drawn
+    spec = _spec()
+    assert "posting" in selector_classes(spec), "the visitor no longer checks the description"
+    assert not any("posting" in classes for _, classes in selector_tag_pins(spec))
+
+
+def test_a_class_pinned_to_one_tag_of_two_is_caught():
+    spec = 'await expect(page.locator("pre.posting")).not.toBeEmpty();'
+    dash = {
+        "A.jsx": '<pre className="posting">{t}</pre>',
+        "B.jsx": '<div className="posting marked">{t}</div>',
+    }
+    assert selector_tag_pins(spec) == {("pre", frozenset({"posting"}))}
+    assert dashboard_tags(dash, {"posting"}) == {"pre", "div"}
+    assert selector_tag_pins('page.locator(".posting")') == set()
+    # A tag with two classes is judged on the elements that carry both.
+    assert selector_tag_pins('page.locator(".pane-head a.pill.connect")') == {
+        ("a", frozenset({"pill", "connect"}))
+    }
+    dash = {"A.jsx": '<a className="pill connect" />', "B.jsx": '<span className="pill" />'}
+    assert dashboard_tags(dash, {"pill", "connect"}) == {"a"}
