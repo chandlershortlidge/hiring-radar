@@ -284,7 +284,7 @@ def test_the_wrong_renames_of_the_2026_12_08_dry_run_are_gone(conn):
         1658: "NVIDIA",
         1132: "NVIDIA",
         3336: "NVIDIA",
-        9001: "NVIDIA",
+        9001: "Nvidia",  # its own spelling: never forced either way
         1188: "Citi",
         2266: "Citi",
         2095: "Arm",
@@ -297,14 +297,14 @@ def test_the_wrong_renames_of_the_2026_12_08_dry_run_are_gone(conn):
         2153: "NEURA Robotics",
         2154: "NEURA Robotics",
         829: "DYMATRIX",
-        1893: "DYMATRIX",
+        1893: "Dymatrix",
         800: "voize",
         909: "voize",
-        181: "voize",
+        181: "Voize",
         1045: "adjoe",
-        351: "adjoe",
+        351: "Adjoe",
         1960: "Palo Alto Networks",
-        9002: "Palo Alto Networks",
+        9002: "PaloAlto Networks",
         1511: "Quantum Technologies",
         2182: "Quantum Technologies",
         969: "nemensis",
@@ -317,6 +317,54 @@ def test_the_wrong_renames_of_the_2026_12_08_dry_run_are_gone(conn):
         2593: "TikTok USDS Joint Venture LLC",
         3527: "TikTok USDS Joint Venture LLC",
         2906: "TikTok USDS Joint Venture LLC",
+    }
+    script.apply(conn, script.renames(conn), commit=True)
+    assert {k: _company(conn, j) for k, j in jobs.items()} == want
+    assert script.renames(conn) == []  # a second run finds nothing
+
+
+def test_the_wrong_renames_of_the_second_2026_12_08_dry_run_are_gone(conn):
+    """Run 48079510486 would have let a URL slug win, lost SThree's capital, lower-cased a
+    properly cased name and moved three names toward capitals or another spacing."""
+    slug_text = "Apply at www.alexanderthamm.com/careers or jobs@alexanderthamm.com."
+    dexter = "Welcome to dexter health! At dexter health, we build AI-powered software."
+    jobs = {
+        1989: _add(conn, "Alexander Thamm GmbH", slug_text, title="Senior GenAI Engineer"),
+        2789: _add(conn, "Alexander Thamm GmbH", slug_text, title="Principal Data & AI Eng"),
+        897: _add(conn, "alexanderthamm", slug_text, title="Principal Data Scientist"),
+        898: _add(conn, "alexanderthamm", slug_text, title="Senior Generative AI Eng"),
+        1971: _add(conn, "alexanderthamm", slug_text, title="Principal Data & AI Engineer"),
+        2625: _add(conn, "Sthree GMBH", "Unser Mandant zählt zu den führenden.", title="Java"),
+        2957: _add(conn, "SThree Germany", "AI Test Automation.", title="AI Test Automation"),
+        294: _add(conn, "Dexter Health", dexter, title="AI Developer; LLM Products"),
+        31: _add(conn, "dexter health", dexter, title="AI Engineer (LLM)"),
+        296: _add(conn, "dexter health", dexter, title="AI Developer (LLM Products)"),
+        1166: _add(conn, "Uforce", "Data role.", title="Data Engineer"),
+        2141: _add(conn, "UFORCE", "Staff role.", title="Staff Data Engineer"),
+        2180: _add(conn, "STONEGATE TECHNOLOGIES LLC", "Full-stack.", title="Full-Stack AI"),
+        2096: _add(conn, "StoneGate-Technologies LLC", "Agentic.", title="Agentic AI Dev"),
+        2663: _add(conn, "JPMorganChase", "Lead engineer.", title="Lead Engineer"),
+        2599: _add(
+            conn, "JP Morgan Chase", "JP Morgan Chase in the United States seeks.", title="Lead"
+        ),
+    }
+    want = {
+        1989: "Alexander Thamm",
+        2789: "Alexander Thamm",
+        897: "Alexander Thamm",
+        898: "Alexander Thamm",
+        1971: "Alexander Thamm",
+        2625: "SThree",
+        2957: "SThree",
+        294: "Dexter Health",
+        31: "dexter health",  # its postings write it so
+        296: "dexter health",
+        1166: "Uforce",
+        2141: "Uforce",
+        2180: "StoneGate-Technologies",
+        2096: "StoneGate-Technologies",
+        2663: "JPMorganChase",
+        2599: "JP Morgan Chase",
     }
     script.apply(conn, script.renames(conn), commit=True)
     assert {k: _company(conn, j) for k, j in jobs.items()} == want
