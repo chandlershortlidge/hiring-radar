@@ -73,10 +73,12 @@ async function openBusiestCity(page) {
 
 // A city page opens on its jobs; the chart is on the Skill demand tab (HIR-605). Above the
 // list one row holds the count, the sort and the skills line (HIR-627; it replaced the plum
-// strip). The robot has no profile, so the line is at least its "Add a profile" link.
+// strip). The robot has no profile, so the skills line is empty: no "Add a profile to see
+// how you match" link there since HIR-710 (the opened job's match box is the one prompt).
 async function expectJobs(page) {
   await expect(page.locator(".tabs a[aria-current=page]")).toHaveText("Jobs");
-  await expect(page.locator(".jobs-head.city .fit-line")).toBeVisible();
+  await expect(page.locator(".jobs-head.city .l")).toBeVisible();
+  await expect(page.locator(".jobs-head.city")).not.toContainText("Add a profile to see how you match");
   await expect(page.locator(".jobs .row").first()).toBeVisible();
 }
 
@@ -252,10 +254,11 @@ test("compare mode with a second city", async ({ page, problems }) => {
 
 // HIR-694: a list row is the title, company · age and one line of summary; no tags, and no
 // "Not specified" anywhere in the list. HIR-698: the robot has no profile, and the list
-// holds no card asking for a CV; the opened job's match box asks instead, in Chandler's
-// exact words, and its button opens the profile drawer. Classes, not role names, so these
+// holds no card asking for a CV. HIR-710: the opened job's match box is the scored plum box
+// with "Create a profile to see your match" in Chandler's exact words where the percentage
+// would be, and that link opens the profile drawer. Classes, not role names, so these
 // never collide with another control's name (tests/test_site_watch_names.py).
-test("job list rows carry no tags; without a profile the opened job's match box asks for a CV", async ({ page, problems }) => {
+test("job list rows carry no tags; without a profile the opened job's match box links to the profile", async ({ page, problems }) => {
   await openBusiestCity(page);
   const list = page.locator(".jobs .list .rows");
   await expect(list.locator(".row").first()).toBeVisible();
@@ -266,9 +269,10 @@ test("job list rows carry no tags; without a profile the opened job's match box 
   await expect(list.locator(":scope > :not(.row)")).toHaveCount(0);
   await list.locator(".row").first().click();
   const box = page.locator(".pane-head .match-box.add");
-  await expect(box.locator(".l")).toHaveText("Your match");
-  await expect(box.locator("button.match-cv")).toHaveText("Upload your CV");
-  await box.locator("button.match-cv").click();
+  await expect(box.locator(".l")).toHaveText("Match");
+  await expect(box.locator("button.match-link")).toHaveText("Create a profile to see your match");
+  await expect(box.getByText("Upload your CV")).toHaveCount(0);
+  await box.locator("button.match-link").click();
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 

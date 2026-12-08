@@ -2,7 +2,8 @@
 // HIR-606 (docs/city-page-ux-spec.md §2, §3, §5): what a visitor with no profile sees.
 // Rendered for real, because what matters is what a click does: each invitation opens the
 // profile drawer. Since HIR-694 the rows carry none; since HIR-698 the opened job's match
-// box is the one invitation, and the card that sat above the list is gone.
+// box is the one invitation, and the card that sat above the list is gone; since HIR-710
+// it is the scored box with a link to the profile in place of the percentage.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -39,25 +40,27 @@ describe("an open job without a profile", () => {
   const show = (profile, onOpenProfile, detail = d) =>
     draw(<Detail job={detail} d={detail} profile={profile} taxonomy={{}} cov={fit(profile, detail)} onOpenProfile={onOpenProfile} />);
 
-  // HIR-698: the match box is the page's one call to action for a CV, in Chandler's words:
-  // "Your match" in the scored box's caps, then a plum "Upload your CV" button. No
-  // underlined link, no "Add profile to see match", and not the page's number font.
-  it("reads 'Your match' over an 'Upload your CV' button, in the site font", () => {
+  // HIR-710: the match box is the scored box exactly — solid plum, "Match", the hairline —
+  // with a white link where the percentage would be, in Chandler's words. No pale box, no
+  // "Upload your CV" button.
+  it("reads 'Create a profile to see your match' in the scored box's place, over 'Match'", () => {
     show(null, () => {});
     const m = box.querySelector(".match-box");
-    expect(m.className).toBe("match-box none add");
+    expect(m.className).toBe("match-box add");
     expect(m.tagName).toBe("DIV");
     expect([...m.children].map((c) => [c.tagName, c.className, c.textContent])).toEqual([
-      ["SPAN", "l", "Your match"], ["BUTTON", "btn match-cv", "Upload your CV"]]);
-    expect(m.querySelector(".n")).toBeNull();
-    expect(box.textContent).not.toContain("Add profile to see match");
+      ["BUTTON", "match-link", "Create a profile to see your match"], ["SPAN", "l", "Match"], ["SPAN", "b", "\u00a0"]]);
+    expect(m.className).not.toContain("none");
+    expect(box.textContent).not.toContain("Upload your CV");
+    expect(box.textContent).not.toContain("Your match");
   });
 
-  it("opens the profile drawer at the CV upload from the match box", () => {
+  it("opens the profile drawer at its top, not at the CV upload, from the match box", () => {
     const onOpenProfile = vi.fn();
     show(null, onOpenProfile);
     act(() => box.querySelector(".match-box button").click());
-    expect(onOpenProfile).toHaveBeenCalledWith("cv");
+    expect(onOpenProfile).toHaveBeenCalledTimes(1);
+    expect(onOpenProfile).toHaveBeenCalledWith();
   });
 
   it("opens the profile from 'Add your profile'", () => {
@@ -69,10 +72,10 @@ describe("an open job without a profile", () => {
 
   it("keeps the match box on a job not read yet", () => {
     show(null, () => {}, job({ read: false, skills: [] }));
-    expect(box.querySelector(".match-box button").textContent).toBe("Upload your CV");
+    expect(box.querySelector(".match-box button").textContent).toBe("Create a profile to see your match");
   });
 
-  it("shows the scored box, not the CV button, with a profile", () => {
+  it("shows the scored box, not the link, with a profile", () => {
     show({ ...EMPTY, skills: ["python"] }, () => {});
     expect(box.querySelector(".match-box").className).not.toContain("add");
     expect(box.querySelector(".match-box button")).toBeNull();

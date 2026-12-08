@@ -377,17 +377,17 @@ select.sel { padding-right: 28px; }
 .match-box .l { margin-top: 6px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
 .match-box .b { width: 100%; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .4); font-size: 12px; line-height: 1.3; }
 .match-box.none .b { border-top-color: rgba(44, 44, 42, .2); }
-/* no profile (HIR-698): "Your match" in the scored box's caps over the plum "Upload your CV" button */
-.match-box.add { justify-content: center; }
-.match-box.add .l { margin-top: 0; color: var(--cp-plum); }
-.btn.match-cv { width: 100%; margin-top: 10px; padding: 0 8px; justify-content: center; white-space: nowrap; }
+/* no profile (HIR-710): the scored box exactly, with a white link in the number's 40 px slot (two lines of 20 px) */
+.match-box .match-link { min-height: 40px; display: flex; align-items: center; justify-content: center; border: 0; padding: 0; background: none; color: #fff; font: inherit; font-size: 13px; font-weight: 600; line-height: 20px; text-align: center; text-decoration: underline; text-underline-offset: 2px; text-wrap: balance; cursor: pointer; }
+.match-box .match-link:hover { text-decoration-thickness: 2px; }
+.match-box .match-link:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 2px; }
 .pane-title { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .pane-lede { font-size: 13px; color: var(--cp-muted); }
 .pane-title h2 { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; color: var(--cp-ink); overflow-wrap: anywhere; }
 .pane-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 /* Apply is the primary action, solid plum; Save is secondary, peach with a coral line */
-.btn.apply, .btn.match-cv { height: 40px; border-color: var(--cp-plum); background: var(--cp-plum); color: #fff; font-weight: 600; text-decoration: none; }
-.btn.apply:hover:not(:disabled), .btn.match-cv:hover:not(:disabled) { background: var(--cp-ink); border-color: var(--cp-ink); }
+.btn.apply { height: 40px; border-color: var(--cp-plum); background: var(--cp-plum); color: #fff; font-weight: 600; text-decoration: none; }
+.btn.apply:hover:not(:disabled) { background: var(--cp-ink); border-color: var(--cp-ink); }
 .btn.save, .btn.add-profile { height: 40px; border-color: var(--cp-coral); background: var(--cp-peach); color: var(--cp-ink); font-weight: 600; }
 .btn.save:hover:not(:disabled), .btn.add-profile:hover:not(:disabled) { background: var(--cp-peach); }
 .btn.save.on svg { fill: currentColor; }
