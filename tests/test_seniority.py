@@ -389,3 +389,23 @@ def test_a_range_open_to_every_level_decides_nothing(job, text):
 )
 def test_narrow_ranges_still_decide(job, title, level, signal, want):
     assert settle(title, level, "inferred", signal) == (want, "inferred", signal)
+
+
+@pytest.mark.parametrize(
+    "job, signal",
+    [
+        (1184, "2-10 years of experience"),
+        (2589, "2–10 years of experience"),
+    ],
+)
+def test_a_2_to_10_year_range_still_reads_senior(job, signal):
+    """Only a range from 0 or 1 to 10+ welcomes every level; 2-10 is read at its midpoint."""
+    assert settle("AI Engineer", "junior", "inferred", signal) == ("senior", "inferred", signal)
+
+
+def test_depending_on_level_elsewhere_in_the_posting_does_not_silence_the_range():
+    text = (
+        "Requirements: 2-5 years of experience building ML systems.\n"
+        "Salary depending on level of experience."
+    )
+    assert settle("ML Engineer", None, None, None, text) == ("mid", "inferred", "2-5 years")

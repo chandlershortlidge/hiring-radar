@@ -18,8 +18,8 @@ Does: `settle(title, level, basis, signal, text)` gives the (level, basis, signa
      "stated", the title's words as the signal.
   2. Otherwise a years range ("2–5 years", "Etwa 2–5 Jahre", "5-7+ years") is read at its
      midpoint, not its lowest number: under 3 junior, 3 to under 5 mid, 5 or more senior.
-     A range 7 or more years wide ("0 to 10+ years"), or one said to depend on the
-     seniority level, welcomes every level and decides nothing.
+     A range from 0 or 1 to 10 or more years ("0 to 10+ years"), or one whose own sentence
+     says it depends on the seniority level, welcomes every level and decides nothing.
      From the model's own quoted signal when it inferred the level from years; or, when the
      model gave no level, from the posting text when it holds exactly one such range.
   3. "Internal" is not "intern": a junior reading whose only signal is the word "internal"
@@ -64,10 +64,12 @@ _ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5}
 _YEARS_RANGE = re.compile(
     r"(\d{1,2})\s*\+?\s*(?:-|–|—|to|bis)\s*(\d{1,2})\s*\+?\s*(?:years?|yrs?|jahren?)\b", re.I
 )
-# A range this wide ("0 to 10+ years", "1 to 10+ years") welcomes every level; its
-# midpoint is not a level (HIR-643).
-_ALL_LEVELS_SPAN = 7
+# A range from 0 or 1 to 10+ years ("0 to 10+ years", "1 to 10+ years") welcomes every
+# level; its midpoint is not a level. "2-10 years" still reads senior (HIR-643).
+_ALL_LEVELS_LOW, _ALL_LEVELS_HIGH = 1, 10
 # "2-6 years (depending on seniority level)": the range spans the levels being hired.
+# Checked only in the range's own sentence, so a pay line that says "depending on level"
+# does not silence the requirements (HIR-643).
 _DEPENDS_ON_LEVEL = re.compile(r"depending\s+on\s+(?:the\s+)?(?:seniority|level)", re.I)
 _INTERNAL = re.compile(r"\binternal\b", re.I)
 
@@ -113,9 +115,17 @@ def _range_level(signal: str | None) -> tuple[str, str] | None:
     if not m:
         return None
     low, high = int(m.group(1)), int(m.group(2))
-    if high < low or high - low >= _ALL_LEVELS_SPAN:
+    if high < low or (low <= _ALL_LEVELS_LOW and high >= _ALL_LEVELS_HIGH):
+        return None
+    if _DEPENDS_ON_LEVEL.search(_sentence_from(signal or "", m)):
         return None
     return _level_of_years((low + high) / 2), m.group(0)
+
+
+def _sentence_from(text: str, m: re.Match) -> str:
+    """The range and the rest of its sentence: up to the next full stop or line break."""
+    end = re.search(r"[.\n]", text[m.end() :])
+    return text[m.start() : m.end() + end.start()] if end else text[m.start() :]
 
 
 def settle(
@@ -131,14 +141,15 @@ def settle(
         if named[0] == level and basis:  # the reading already agrees: keep its own signal
             return level, basis, signal
         return named[0], "stated", named[1]
-    if level and basis == "inferred" and not _DEPENDS_ON_LEVEL.search(signal or ""):
+    if level and basis == "inferred":
         ranged = _range_level(signal)
         if ranged:
             return ranged[0], "inferred", signal
-    if level is None and not _DEPENDS_ON_LEVEL.search(text or ""):
-        ranges = {m.group(0) for m in _YEARS_RANGE.finditer(text or "")}
-        if len(ranges) == 1:
-            ranged = _range_level(next(iter(ranges)))
+    if level is None:
+        t = text or ""
+        found = {m.group(0): _sentence_from(t, m) for m in _YEARS_RANGE.finditer(t)}
+        if len(found) == 1:
+            ranged = _range_level(next(iter(found.values())))
             if ranged:
                 return ranged[0], "inferred", ranged[1]
     if level == "junior" and signal and _INTERNAL.search(signal) and not _JUNIOR.search(signal):
