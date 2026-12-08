@@ -108,10 +108,10 @@ export function SignInDrawer({ providers = {}, onClose }) {
 export function AccountNote({ text, onDismiss }) {
   if (!text) return null;
   return (
-    <div className="acct-note" role="status">
+    <div className="acct-note" role="status"><div className="acct-note-in">
       <span><Check /> {text}</span>
       <button type="button" className="x" aria-label="Dismiss" onClick={onDismiss}><X size={16} /></button>
-    </div>
+    </div></div>
   );
 }
 
