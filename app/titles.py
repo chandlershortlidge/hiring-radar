@@ -102,7 +102,7 @@ _SEPARATOR = re.compile(r"\s+(?:·|\||-{1,2}|–|—)\s*|\s*(?:·|\|)\s*|\s+(?:�
 
 _BOARD = re.compile(
     r"^(?:view role|view job|apply now|apply|jobs? at\b.*|careers?(?: at\b.*)?|hiring now|new|"
-    r"linkedin|indeed|stepstone|glassdoor|learn4good|xing|join|welcome to the jungle)$"
+    r"linkedin|indeed|stepstone|glassdoor|learn4good|xing|join|welcome to the jungle|neu)$"
     # a board's count of openings: "5 vacatures", "3 positions" (HIR-702)
     r"|^\d+\s+(?:vacatures?|vacancies|vacancy|positions?|openings?|stellen)$"
     r"|\b\d+\+?\s+(?:minutes?|hours?|days?|weeks?|months?)\s+ago\b",
@@ -114,7 +114,7 @@ _REQ_ID = re.compile(r"^(?:#|id\s*:?\s*)?[A-Z]{0,4}-?\d{4,}$", re.I)
 # not part of the title.
 _MODE_WORDS = re.compile(
     r"\b(?:remote|remotely|hybrid|on-?site|in-?office|office|home ?office|wfh|fully|first|friendly|"
-    r"flexible|based|only|with|equity|w2|c2c|or|and|in|within|from|anywhere|worldwide|global|"
+    r"flexible|based|only|with|equity|w2|c2c|or|oder|and|und|in|within|from|anywhere|worldwide|global|"
     r"possible|days?|week|months?|asap|\d+%?)\b",
     re.I,
 )
@@ -322,6 +322,27 @@ def _is_junk(piece: str, keep_places: bool) -> bool:
     return not keep_places and _is_place_or_mode(piece)
 
 
+# A piece opening with one of these says where or at what kind of employer, never what the job
+# is: "in B2B SaaS AI Startup", "bei Acme", "for a fintech".
+_PREPOSITION = re.compile(r"^(?:in|im|at|bei|für|fuer|for|with|mit|an|am|zu)\b", re.I)
+
+
+def _is_subtitle(rest: str) -> bool:
+    """What follows learn4good's gender marker is kept only when it reads as the role's own
+    subtitle ("ML Engineering & MLOps", HIR-702 job 138): one piece, no comma (a comma list is
+    the board's category list), not a place, work mode, salary or board badge in any wording
+    ("Dresden oder remote", "Neu"), and not a "where / at what" phrase ("in B2B SaaS AI
+    Startup"). Judged as if places were dropped, so a place never survives here even when the
+    place rules read the title."""
+    return bool(
+        rest
+        and "," not in rest
+        and ";" not in rest
+        and not _PREPOSITION.match(rest)
+        and not _is_junk(rest, keep_places=False)
+    )
+
+
 def _ends_in_place(piece: str) -> bool:
     """A comma piece that is a place and nothing else: it names one, and the rest is work
     mode words. "Post-Training" and "Machine Learning" are not."""
@@ -415,7 +436,7 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
         # role's own subtitle ("; ML Engineering & MLOps", HIR-702 job 138) and stays.
         rest = m[2].strip(" ;")
         t = t[: m.start()] + f" ({re.sub(r'\s+', '', m[1]) if '/' in m[1] else m[1]})"
-        if rest and "," not in rest and ";" not in rest:
+        if _is_subtitle(rest):
             t += f" - {rest}"
         t = _restore_lost_open(t)
     else:

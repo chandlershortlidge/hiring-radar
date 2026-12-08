@@ -293,6 +293,41 @@ def test_hir_702_repair_dry_run_lines_are_right(raw, company, clean):
     assert clean_title(raw, company=company) == clean
 
 
+# HIR-702 review: the subtitle kept after the gender marker (job 138) must not keep a place,
+# a work mode, a board badge or a "where" phrase. Stored titles as they are, U+200B included;
+# the expected title is the 2026-12-08 dry run's.
+@pytest.mark.parametrize(
+    "raw, clean",
+    [
+        ("Senior AI Engineer; m​/w​/d; Dresden oder remote", "Senior AI Engineer (m/w/d)"),  # 714
+        (
+            "Senior AI Architect - Quality Engineering; m​/w​/d) Dresden oder remote",
+            "Senior AI Architect - Quality Engineering (m/w/d)",
+        ),  # 380
+        (
+            "Senior AI Engineer; m​/f​/d) in B2B SaaS AI Startup",
+            "Senior AI Engineer (m/f/d)",
+        ),  # 776
+        (
+            "Principal Machine Learning Engineer - Applied AI & LLMs; x​/f​/m) Neu",
+            "Principal Machine Learning Engineer - Applied AI & LLMs (x/f/m)",
+        ),  # 873
+        # the stored forms of 138 and 327, with the zero-width spaces and the arbeitnow tail
+        (
+            "Senior) Consultant; w​/m​/d; ML Engineering & MLOps",
+            "(Senior) Consultant (w/m/d) - ML Engineering & MLOps",
+        ),  # 138
+        (
+            "AI Application Engineer – AI Products; LLM & RAG); m​/f​/d) arbeitnow"
+            " Machine Learning Reply",
+            "AI Application Engineer – AI Products (LLM & RAG) (m/f/d)",
+        ),  # 327
+    ],
+)
+def test_hir_702_text_after_the_gender_marker_is_kept_only_as_a_subtitle(raw, clean):
+    assert clean_title(raw) == clean
+
+
 @pytest.mark.parametrize(
     "title, company",
     [
