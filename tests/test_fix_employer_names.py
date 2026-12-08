@@ -198,3 +198,30 @@ def test_the_stored_jobs_of_the_2026_12_07_audit_get_their_employer_and_a_dry_ru
     assert {k: _company(conn, j) for k, j in jobs.items()} == want
     assert conn.execute("SELECT COUNT(*) FROM job").fetchone()[0] == 4  # nothing deleted
     assert script.renames(conn) == []  # a second run finds nothing
+
+
+# --- One employer under several spellings (HIR-703) -----------------------------------------
+
+
+def test_one_employer_under_several_spellings_gets_one_name_on_every_job(conn):
+    """REPLY / Reply / Reply Group, Databricks, Inc., Amazon.com Inc. and Kimchi as the
+    2026-12-08 audit found them; Machine Learning Reply and a lone legal form untouched."""
+    shouted = _add(conn, "REPLY", title="Junior AI Engineer")
+    plain = [_add(conn, "Reply", title=f"AI Engineer {i}") for i in range(2)]
+    group = _add(conn, "Reply Group", title="Lead AI Engineer")
+    mlr = _add(conn, "Machine Learning Reply", title="Data Scientist")
+    dbx = _add(conn, "Databricks", title="FDE")
+    dbx_inc = _add(conn, "Databricks, Inc.", title="Sr. Data Scientist")
+    amazon = _add(conn, "Amazon Inc.", title="AI Engineer")
+    amazon_com = _add(conn, "Amazon.com Inc.", title="Software Dev Engineer; ML")
+    kimchi = _add(conn, "Kimchi", "Made by Cast AI, a remote-first team.", title="ML Engineer")
+    cisco = _add(conn, "Cisco Systems, Inc.", title="ML Engineer")
+    script.apply(conn, script.renames(conn), commit=True)
+    assert [_company(conn, j) for j in (shouted, *plain, group)] == ["Reply"] * 4
+    assert _company(conn, mlr) == "Machine Learning Reply"
+    assert [_company(conn, j) for j in (dbx, dbx_inc)] == ["Databricks"] * 2
+    assert [_company(conn, j) for j in (amazon, amazon_com)] == ["Amazon"] * 2
+    assert _company(conn, kimchi) == "Cast AI"
+    assert _company(conn, cisco) == "Cisco Systems, Inc."
+    assert conn.execute("SELECT COUNT(*) FROM job").fetchone()[0] == 11  # nothing deleted
+    assert script.renames(conn) == []  # a second run finds nothing

@@ -121,3 +121,15 @@ def test_a_salary_only_job_stays_queued_for_its_reading(path):
     queued = {r["id"] for r in job_facts.pending_jobs(c, job_facts.facts_version(), job_ids=[3448])}
     c.close()
     assert queued == {3448}
+
+
+def test_only_jobs_the_public_site_serves_are_touched(path):
+    # A retired copy is hidden from the public site, so its pay cannot be checked there.
+    c = db.connect(path)
+    c.execute("UPDATE job SET duplicate_of = 3448 WHERE id = 3472")
+    c.commit()
+    c.close()
+    out = run(path, "--apply")
+    listed = {int(line.split(" · ")[0]) for line in out.splitlines() if " · " in line}
+    assert listed == set(FILLED) - {3472}
+    assert 3472 not in snapshot(path)[1]

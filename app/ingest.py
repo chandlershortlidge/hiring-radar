@@ -537,7 +537,26 @@ _NOT_AI_ROLE = re.compile(
     r"|\bdev\s+ops\b"
     r"|(?-i:\bSoC\b)"
     r"|\bquality\s+(?:systems?|management)\s+engineer"
-    r"|\bsecurity\s+engineer\W+identity\b",
+    # HIR-701 (audit of 2026-12-08) widens HIR-688's identity-security word to a security
+    # title tied to a cloud platform ("AI Security Engineer – Azure & GCP" is cloud security).
+    r"|\bsecurity\s+engineer\W+(?:identity|azure|aws|gcp|cloud)\b"
+    # HIR-701: a title that opens with "Security Engineer" (after seniority words) is a
+    # security role, whatever AI area follows it ("Security Engineer, AI Platform", "Staff /
+    # Principal Security Engineer, AI Safety and Security"). "AI Security Engineer" titles
+    # keep their family: the title alone cannot tell cloud security from LLM security, and
+    # "Applied AI" security titles stay out of scope as in HIR-688.
+    r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s*(?:/\s*)?)*security\s+engineer\b"
+    r"(?!.*\bapplied\s+ai\b)"
+    # HIR-701: embedded Linux and device work; SAP/ABAP development; a full-stack title
+    # whose subject is a web stack ("Full Stack Software Engineer – React, Node.js …"), and
+    # UI engineering. A full-stack title naming AI first ("Full Stack Engineer - AI") or an
+    # AI engineer ("Full Stack AI Engineer") keeps its family.
+    r"|\blinux\s+(?:device|kernel|driver)|\bdevice[\s-]drivers?\b|\byocto\b|\bfirmware\b"
+    r"|\bembedded\s+(?:linux|software|firmware)\b"
+    r"|\babap\b|\bsap\s+(?:sd|mm|fico?|basis)\b"
+    r"|\bfull[\s-]?stack\s+(?:software\s+)?(?:engineer|developer)\W+"
+    r"(?:react|angular|vue|node|next|typescript|javascript|java|php)\b"
+    r"|\bui\s+engineer",
     re.I,
 )
 # HIR-649: a role that is not engineering at all, even when its title names an AI role as
@@ -546,8 +565,11 @@ _NOT_AI_ROLE = re.compile(
 # HIR-688: an AI-engineer title whose team is a mobile app, named after a comma ("Helix AI
 # Engineer, Android" builds the consumer Android app), is the app role. An AI engineer
 # who builds on-device AI on Android ("Android Full-stack AI Engineer") keeps the AI title.
+# HIR-701: a data-lakehouse title is data engineering even when it says "Data AI Engineer";
+# a paid expert or survey panel is a gig, not a job, even when it names an AI engineer.
 _NOT_AI_EVEN_IF_NAMED = re.compile(
-    r"\bgrowth\s+lead\b|\bdeveloper\s+growth\b|\bengineer\s*,\s*(?:android|ios)\s*(?:\([^)]*\)\s*)*$",
+    r"\bgrowth\s+lead\b|\bdeveloper\s+growth\b|\bengineer\s*,\s*(?:android|ios)\s*(?:\([^)]*\)\s*)*$"
+    r"|\blakehouse\b|\b(?:expert|survey|paid)\s+panel\b",
     re.I,
 )
 # HIR-688: MLOps written apart ("ML Ops Engineer") and AI infrastructure reliability roles
@@ -763,6 +785,26 @@ def _candidates(conn: sqlite3.Connection, company: str | None, title: str) -> li
     ]
 
 
+def _shown_company(conn: sqlite3.Connection, company: str | None) -> str | None:
+    """The name this employer is shown under when stored jobs already carry it under
+    another spelling dedup counts as the same ("Databricks, Inc." arriving where
+    "Databricks" is stored), picked by employer.shown_name over the stored spellings and
+    this one (HIR-703). Marks ("via <reposter>", "Unnamed client") stay as they are."""
+    if not company or employer.is_via(company) or company == employer.UNNAMED:
+        return company
+    ck = dedup.company_key(company)
+    if not ck:
+        return company
+    spellings = {company: 1}
+    for r in conn.execute(
+        "SELECT company, COUNT(*) FROM job WHERE company IS NOT NULL AND duplicate_of IS NULL"
+        " GROUP BY company"
+    ):
+        if dedup.company_key(r[0]) == ck and not employer.is_via(r[0]):
+            spellings[r[0]] = spellings.get(r[0], 0) + r[1]
+    return employer.shown_name(spellings)
+
+
 def ingest_one(
     conn: sqlite3.Connection,
     p: Posting,
@@ -798,7 +840,7 @@ def ingest_one(
         p = replace(p, description_text=text)
     # The employer, not the board or recruiter that reposted it, tidied (HIR-539). Before
     # the screen, so dedup and the stored row both see the employer's name.
-    company = employer.employer_of(p.company, p.description_text, p.url)
+    company = _shown_company(conn, employer.employer_of(p.company, p.description_text, p.url))
     if company != p.company:
         p = replace(p, company=company)
     stopped_by = screen(p, require_city=require_city, trust_title=trust_title)
