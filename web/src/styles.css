@@ -112,6 +112,7 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--butt
 .market-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .market-head .chart-h { padding-top: 8px; }
 .market-filters { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.market-filters > .fpill { align-self: flex-start; }
 .sel-band { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 16px; background: var(--cp-plum); border-radius: 8px; color: #fff; }
 .sel-band .chip-filter { background: var(--cp-plum-pale); color: var(--cp-ink); }
 .sel-band .chip-filter button { color: var(--cp-ink); }
@@ -708,6 +709,7 @@ select.qb-sel { padding-right: 34px; background-color: var(--paper); appearance:
   .qfilters > .qsep:first-child { display: none; }
   .qmenu { flex: none; }
   .qmenu-pop { position: fixed; top: 0; left: 0; right: 0; width: auto; max-height: 85vh; overflow-y: auto; border-radius: 0 0 12px 12px; }
+  .qmore { max-height: none; overflow-y: visible; }
   .qb-right { width: 100%; flex-wrap: wrap; gap: 4px 12px; }
   .cmp-cities > .picker, .cmp-cities .qb-btn { width: 100%; }
   .qb-sel, .qb .picker .qb-btn { width: 100%; justify-content: space-between; }
