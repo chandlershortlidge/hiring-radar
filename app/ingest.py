@@ -537,16 +537,17 @@ _NOT_AI_ROLE = re.compile(
     r"|\bdev\s+ops\b"
     r"|(?-i:\bSoC\b)"
     r"|\bquality\s+(?:systems?|management)\s+engineer"
-    # HIR-701 (audit of 2026-12-08) widens HIR-688's identity-security word to a security
-    # title tied to a cloud platform ("AI Security Engineer – Azure & GCP" is cloud security).
-    r"|\bsecurity\s+engineer\W+(?:identity|azure|aws|gcp|cloud)\b"
+    r"|\bsecurity\s+engineer\W+identity\b"
     # HIR-701: a title that opens with "Security Engineer" (after seniority words) is a
-    # security role, whatever AI area follows it ("Security Engineer, AI Platform", "Staff /
-    # Principal Security Engineer, AI Safety and Security"). "AI Security Engineer" titles
-    # keep their family: the title alone cannot tell cloud security from LLM security, and
-    # "Applied AI" security titles stay out of scope as in HIR-688.
+    # security role ("Security Engineer, GRC Frameworks & AI Governance"), unless the title
+    # names an AI-security focus: securing agents, models, LLMs or an AI platform, AI red
+    # teaming, AI safety, "AI & Application Security". Those roles secure AI systems and
+    # stay in the AI track (HIR-701 follow-up, every one read on its posting text), as do
+    # "AI Security Engineer" titles and "Applied AI" security titles (HIR-688).
     r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s*(?:/\s*)?)*security\s+engineer\b"
-    r"(?!.*\bapplied\s+ai\b)"
+    r"(?!.*\b(?:applied\s+ai|agent\w*|agentic|ai\s+platform|ai\s+safety|ai\s+red\s+team"
+    r"|red\s+team\w*|model\s+security|llms?|genai|ai\s+security"
+    r"|ai\s*(?:&|and)\s*(?:\w+\s+)?security)\b)"
     # HIR-701: embedded Linux and device work; SAP/ABAP development; a full-stack title
     # whose subject is a web stack ("Full Stack Software Engineer – React, Node.js …"), and
     # UI engineering. A full-stack title naming AI first ("Full Stack Engineer - AI") or an
