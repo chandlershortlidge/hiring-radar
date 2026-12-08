@@ -293,3 +293,58 @@ def test_washington_dc_is_not_seattle():
         read_pay("For Washington state: salary $150,000 - $200,000 per year.", ["Seattle"]).max
         == 200000
     )
+
+
+# --- HIR-689 round 3: an abbreviation's full stop ends no sentence ----------------------
+
+
+@pytest.mark.parametrize(
+    "text, places",
+    [
+        ("Gehalt: 80.000 € - 100.000 € brutto/Jahr (inkl. Bonus)", ["Berlin"]),
+        ("Jahresgehalt 80.000 – 100.000 € inkl. Boni und Provision.", ["Berlin"]),
+        ("Salary: $150,000 - $200,000 incl. Bonus.", ["New York"]),
+        ("Salary: $150,000 - $200,000 p.a. California only.", ["Chicago"]),
+        ("Gehalt: 80.000 € - 100.000 € brutto/Jahr (inkl. 8% Bonus)", ["Berlin"]),
+        ("Gehalt: 80.000 € - 100.000 € pro Jahr zzgl. Bonus", ["Berlin"]),
+        ("Salary: $150,000 - $200,000 excl. Bonus.", ["New York"]),
+        ("Salary: $150,000 - $200,000 p. a. California only.", ["Chicago"]),
+        ("Gehalt: 80.000 € - 100.000 € pro Jahr, ggf. Bonus", ["Berlin"]),
+    ],
+)
+def test_an_abbreviations_full_stop_never_cuts_a_qualifier_off_the_figures(text, places):
+    assert read_pay(text, places) is None
+
+
+def test_an_abbreviation_inside_a_plain_pay_sentence_still_reads_and_is_quoted_whole():
+    line = "Gehalt: ca. 80.000 € - 100.000 € p.a. Vollzeit in Berlin."
+    pay = read_pay(line, ["Berlin"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (80000, 100000, "EUR", "year")
+    assert pay.quote == line
+
+
+def test_a_real_sentence_end_still_ends_the_sentence():
+    text = "Salary: $150,000 - $200,000 per year. California is where our founders met."
+    pay = read_pay(text, ["Chicago"])
+    assert pay.max == 200000
+    assert pay.quote == "Salary: $150,000 - $200,000 per year."
+
+
+def test_a_line_break_after_an_abbreviation_still_ends_the_line():
+    text = "Salary: €80,000 - €100,000 p.a.\nBonus scheme and 30 days of holiday."
+    assert read_pay(text, ["Berlin"]).max == 100000
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Gesamtvergütung: 90.000 € - 110.000 € pro Jahr",
+        "Zielvergütung: 90.000 € - 110.000 € pro Jahr",
+        "Salary, on target earnings: €90,000 - €110,000 a year.",
+        "Salary package: €90,000 - €110,000 a year.",
+        "Salary: €90,000 - €110,000 a year, all-inclusive.",
+        "Salaris: €4.500 - €5.500 per maand inclusief vakantiegeld",
+    ],
+)
+def test_total_pay_target_pay_and_packages_are_not_base_round_3(text):
+    assert read_pay(text, ["Berlin"]) is None

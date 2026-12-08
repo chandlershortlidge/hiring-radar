@@ -79,7 +79,10 @@ NOT_PAY = re.compile(
     r"|variable|incentive|total\s+cash|total\s+(?:target\s+)?compensation|total\s+rewards?"
     r"|\bTTC\b|\bOTE\b|profit[- ]shar"
     # round 2: target pay (on-target earnings), commission, all-in packages
-    r"|zielgehalt|zieleinkommen|provision|total\s+package|all[- ]in\b",
+    r"|zielgehalt|zieleinkommen|provision|total\s+package|all[- ]in\b"
+    # round 3: total and target pay in German, more package wordings, Dutch holiday pay
+    r"|gesamtverg(?:ü|ue)tung|zielverg(?:ü|ue)tung|on\s+target\s+earnings|salary\s+package"
+    r"|all[- ]inclusive|inclusief\s+vakantiegeld",
     re.I,
 )
 PERIOD_WORDS = (
@@ -269,12 +272,23 @@ def _amounts(sentence: str) -> list[_Amount]:
     return out
 
 
-# A sentence ends at ". " before a capital, a line break or a bullet. Sentences the feed
+# A sentence ends at ". " before a capital (unless the full stop is an abbreviation's,
+# _ABBREVIATION), a line break or a bullet. Sentences the feed
 # glued together ("100% of the timeRequired Education") stay one sentence for every check:
 # splitting at a capital inside a word also splits "DevOps", "PyTorch" or "JavaScript",
 # and could cut a place or a "total compensation" off the figures it qualifies (HIR-689
 # round 2). The glue is used only to shorten the quote (_GLUE, _quote).
 _SENTENCE_END = re.compile(r"(?<=[.!?;])\s+(?=[A-ZÀ-Þ*\"'])|\n+|\s+•\s+")
+# A full stop that belongs to an abbreviation ends no sentence, even before a capital:
+# "80.000 - 100.000 € inkl. Bonus" and "$150,000 - $200,000 p.a. California only" are one
+# sentence each, so "Bonus" and "California" stay with the figures they qualify (HIR-689
+# round 3). When the abbreviation really did end the sentence, the next one is read with
+# it: that can only add words to check, so it can only turn a reading into None.
+_ABBREVIATION = re.compile(
+    r"(?<![A-Za-zÀ-ÿ])(?:inkl|incl|zzgl|exkl|excl|ca|approx|bzw|ggf|etc|max|min|z\.\s?b"
+    r"|p\.\s?a|p\.\s?m|e\.\s?g|i\.\s?e)\.$",
+    re.I,
+)
 # Where two sentences were glued: a whole lower-case word (two letters or more, nothing
 # before it but a space or a sign) or a full stop, straight before a capitalised word.
 # "timeRequired" is glue; "DevOps", "PyTorch", "GitHub", "iPhone" are words.
@@ -285,6 +299,12 @@ def _sentences(text: str):
     """(start, end) of each sentence or line of the text."""
     start = 0
     for m in _SENTENCE_END.finditer(text):
+        if (
+            m.group().isspace()
+            and "\n" not in m.group()
+            and _ABBREVIATION.search(text, start, m.start())
+        ):
+            continue  # "inkl. Bonus": the full stop is the abbreviation's
         yield start, m.start()
         start = m.end()
     yield start, len(text)
