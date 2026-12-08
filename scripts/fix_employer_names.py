@@ -42,18 +42,21 @@ def renames(conn: sqlite3.Connection) -> list[dict]:
 
     First each job's name as employer_of gives it; then, where one employer ends up under
     several spellings dedup counts as one ("REPLY", "Reply", "Reply Group"), every job of
-    it gets the one employer.shown_name picks (HIR-703)."""
+    it gets the name employer.shown_names picks from how its postings write it (HIR-703)."""
     named = _employer_names(conn)
     groups: dict[str, dict[str, int]] = {}
+    texts: dict[str, list[str]] = {}
     for r in named:
         if _is_mark(r["new"]):
             continue
-        g = groups.setdefault(dedup.company_key(r["new"]), {})
+        key = dedup.company_key(r["new"])
+        g = groups.setdefault(key, {})
         g[r["new"]] = g.get(r["new"], 0) + 1
-    shown = {key: employer.shown_name(g) for key, g in groups.items()}
+        texts.setdefault(key, []).append(r["text"] or "")
+    shown = {key: employer.shown_names(g, texts[key]) for key, g in groups.items()}
     out = []
     for r in named:
-        new = r["new"] if _is_mark(r["new"]) else shown[dedup.company_key(r["new"])]
+        new = r["new"] if _is_mark(r["new"]) else shown[dedup.company_key(r["new"])][r["new"]]
         if new and new != r["old"] and dedup.company_key(new):
             out.append({"id": r["id"], "old": r["old"], "new": new, "title": r["title"]})
     return out
@@ -64,7 +67,8 @@ def _is_mark(name: str | None) -> bool:
 
 
 def _employer_names(conn: sqlite3.Connection) -> list[dict]:
-    """{"id", "old", "new", "title"} for every stored job, "new" as employer_of gives it."""
+    """{"id", "old", "new", "title", "text"} for every stored job, "new" as employer_of
+    gives it."""
     out = []
     for r in conn.execute(
         "SELECT id, company, title, description_text FROM job WHERE company IS NOT NULL ORDER BY id"
@@ -81,7 +85,15 @@ def _employer_names(conn: sqlite3.Connection) -> list[dict]:
             new = employer.employer_of(r["company"], r["description_text"], url)
             if not employer.is_via(new) and new != employer.UNNAMED:  # read off this link's posting
                 break
-        out.append({"id": r["id"], "old": r["company"], "new": new, "title": r["title"]})
+        out.append(
+            {
+                "id": r["id"],
+                "old": r["company"],
+                "new": new,
+                "title": r["title"],
+                "text": r["description_text"],
+            }
+        )
     return out
 
 
