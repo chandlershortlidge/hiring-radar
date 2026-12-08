@@ -8,7 +8,8 @@
 // into a profile.
 //
 // Does NOT: read a level next to a language (names only), guess a field it cannot see,
-// read role, seniority or production experience, or call a model.
+// read a role from anywhere but the CV's header, read seniority or production experience,
+// or call a model.
 //
 // Invariants:
 //   - A miss costs the visitor one click; a false language or degree quietly changes which
@@ -303,11 +304,36 @@ export function findDegree(cvText) {
   return { level, field: "" };
 }
 
+// --- role --------------------------------------------------------------------------------
+
+// The target role, read only from the CV's header: the part before its first section
+// heading, where a CV states what the person is ("CHANDLER SHORTLIDGE / AI ENGINEER |
+// Berlin"). Chandler, 8 Dec: his CV says "AI Engineer" on line two and the drawer still
+// asked for a role. A title further down is a past job, not a target, so it is never read.
+// Exactly one role must match: a header naming two ("Data Scientist & ML Engineer") is
+// left for the visitor, as before. The labels are the drawer's own role choices.
+const ROLE_PATTERNS = [
+  ["AI engineer", /\b(?:ai|a\.i\.|llm|genai|generative ai|applied ai)\s+engineer\b/i],
+  ["ML engineer", /\b(?:ml|machine[- ]learning|mlops)\s+engineer\b/i],
+  ["Data scientist", /\bdata\s+scientist\b/i],
+  ["LLM / applied scientist", /\b(?:applied|research|llm|ai|nlp)\s+scientist\b/i],
+];
+const HEADER_END = /\b(?:summary|profile|about me|skills|experience|professional experience|work experience|education|projects|selected projects|berufserfahrung|kenntnisse|ausbildung)\b\s*:?\s*(?:\n|$)/i;
+
+/** The one role the CV's header names, as a drawer role label; "" when none or several. */
+export function findRole(cvText) {
+  const text = cvText || "";
+  const end = text.search(HEADER_END);
+  const header = text.slice(0, end > 0 ? Math.min(end, 600) : 300);
+  const hits = ROLE_PATTERNS.filter(([, re]) => re.test(header)).map(([role]) => role);
+  return hits.length === 1 ? hits[0] : "";
+}
+
 // --- the whole CV ------------------------------------------------------------------------
 
-/** Languages and degree from a CV's text: { languages, degree: { level, field } }. */
+/** Role, languages and degree from a CV's text: { role, languages, degree: { level, field } }. */
 export function readCvProfile(cvText) {
-  return { languages: findLanguages(cvText), degree: findDegree(cvText) };
+  return { role: findRole(cvText), languages: findLanguages(cvText), degree: findDegree(cvText) };
 }
 
 const DEGREE_SAID = { ...DEGREE_NAMES, bootcamp: "bootcamp" };
@@ -329,12 +355,13 @@ export function cvSummary({ skills = 0, languages = 0, degree = "" }) {
  * which fields the CV filled, for the drawer's "from CV" mark:
  *   - skills and languages the profile lacks are added after its own (languages compared
  *     without case); nothing is removed;
+ *   - a role named in the CV's header fills an empty role, never one already picked;
  *   - a Bachelor's, Master's or PhD replaces the profile's degree and field (the field
  *     only as the CV writes it, empty when unreadable). A bootcamp or no degree changes
  *     nothing: "None / bootcamp" is already the empty choice, and a CV that names no
  *     degree must not clear one the visitor picked.
  */
-export function fillFromCv(profile, { skills = [], languages = [], degree = { level: "", field: "" } }) {
+export function fillFromCv(profile, { role = "", skills = [], languages = [], degree = { level: "", field: "" } }) {
   const have = new Set(profile.skills);
   const addedSkills = skills.filter((id) => !have.has(id));
   const spoken = new Set(profile.languages.map((l) => l.toLowerCase()));
@@ -346,8 +373,10 @@ export function fillFromCv(profile, { skills = [], languages = [], degree = { le
       skills: [...profile.skills, ...addedSkills],
       languages: [...profile.languages, ...addedLanguages],
       ...(realDegree ? { degree: degree.level, degree_field: degree.field || "" } : {}),
+      // A role the visitor already picked is theirs: the CV only fills an empty one.
+      ...(role && !profile.role ? { role } : {}),
     },
-    marks: { languages: addedLanguages.length > 0, degree: realDegree },
+    marks: { languages: addedLanguages.length > 0, degree: realDegree, role: Boolean(role && !profile.role) },
     added: { skills: addedSkills.length, languages: addedLanguages.length },
   };
 }
