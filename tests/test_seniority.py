@@ -298,3 +298,114 @@ def test_1665_associate_manager_is_not_junior():
         "inferred",
         "4+ years of experience",
     )
+
+
+# --- HIR-643, round 2: the stored-job dry run of 2026-12-08 ------------------------------
+
+
+@pytest.mark.parametrize(
+    "job, title, level, signal",
+    [
+        (175, "Member of Technical Staff (Machine Learning Research Engineer)", "mid", "3 years"),
+        (412, "Member of Technical Staff (AI Inference Engineer)", "mid", "3+ years"),
+        (413, "Member of Technical Staff (AI Infrastructure Engineer)", "mid", "3-5 years"),
+        (
+            418,
+            "Member of Technical Staff (Software Engineer, Enterprise AI Products)",
+            "mid",
+            "4+ years of software engineering experience",
+        ),
+        (
+            1225,
+            "Member of Technical Staff (Machine Learning Engineer, Ranking Quality - Search)",
+            "mid",
+            "Proven ownership of a large-scale production ranking system",
+        ),
+        (350, "Member of Technical Staff (Machine Learning Engineer, Search Agent RL)", None, None),
+        (414, "Member of Technical Staff (AI Researcher)", None, None),
+        (
+            417,
+            "Member of Technical Staff (ML Engineer, Recommendations & User Modeling)",
+            None,
+            None,
+        ),
+        (422, "Member of Technical Staff (AI Software Engineer, Agent Engine)", None, None),
+        (
+            822,
+            "Member of Technical Staff (Software Engineer, AI Policy and Strategic Initiatives)",
+            None,
+            None,
+        ),
+        (
+            1141,
+            "Member of Technical Staff, Integration/RL Team (Research Engineer)",
+            None,
+            None,
+        ),
+    ],
+)
+def test_member_of_technical_staff_is_not_a_staff_level(job, title, level, signal):
+    """Real titles from the 2026-12-08 dry run; each keeps the level it has."""
+    basis = "inferred" if level else None
+    assert title_level(title) is None
+    assert settle(title, level, basis, signal) == (level, basis, signal)
+
+
+def test_414_a_range_that_depends_on_the_level_decides_nothing():
+    text = "Minimum 2-6 years of experience on relevant projects (depending on seniority level)"
+    title = "Member of Technical Staff (AI Researcher)"
+    assert settle(title, None, None, None, text) == (None, None, None)
+
+
+def test_staff_alone_is_still_senior():
+    assert title_level("Staff Machine Learning Engineer") == ("senior", "Staff")
+    assert title_level("Senior Member of Technical Staff")[0] == "senior"
+
+
+def test_687_mid_training_is_a_training_stage_not_a_level():
+    title = "Research Engineer, Mid-Training"
+    assert title_level(title) is None
+    assert settle(title, None, None, None) == (None, None, None)
+
+
+@pytest.mark.parametrize(
+    "job, text",
+    [
+        (1135, "Candidates ranging from 0 to 10+ years of experience considered."),
+        (1136, "We typically hire engineers with 1 to 10+ years of experience."),
+    ],
+)
+def test_a_range_open_to_every_level_decides_nothing(job, text):
+    assert settle("AI Engineer", None, None, None, text) == (None, None, None)
+    assert settle("AI Engineer", "junior", "inferred", text) == ("junior", "inferred", text)
+
+
+@pytest.mark.parametrize(
+    "job, title, level, signal, want",
+    [
+        (1118, "AI Engineer (m/w/d)", "junior", "2 bis 5 Jahre Berufserfahrung", "mid"),
+        (599, "Machine Learning Engineer", "junior", "2-4 years of experience", "mid"),
+    ],
+)
+def test_narrow_ranges_still_decide(job, title, level, signal, want):
+    assert settle(title, level, "inferred", signal) == (want, "inferred", signal)
+
+
+@pytest.mark.parametrize(
+    "job, signal",
+    [
+        (1184, "2-10 years of experience"),
+        (2589, "2–10 years of experience"),
+    ],
+)
+def test_a_2_to_10_year_range_still_reads_senior(job, signal):
+    """Only a range from 0 or 1 to 10+ welcomes every level; 2-10 is read at its midpoint."""
+    assert settle("AI Engineer", "junior", "inferred", signal) == ("senior", "inferred", signal)
+
+
+def test_depending_on_level_elsewhere_in_the_posting_does_not_silence_the_range():
+    text = (
+        "Requirements: 2-5 years of experience building ML systems.\n"
+        "Salary depending on level of experience."
+    )
+    assert settle("ML Engineer", None, None, None, text) == ("mid", "inferred", "2-5 years")
