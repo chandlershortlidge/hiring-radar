@@ -49,7 +49,20 @@ JOBS = {
     2573: (VISA, "Austin", "rule"),
     3448: (BAFIN, "Frankfurt", "rule"),  # base pay read right: kept
     3472: (ZYPP, "Amsterdam", "rule"),  # base pay read right: kept
-    1262: (TENSTORRENT, "Austin", "model"),  # same figures, the model's own quote: kept
+    # Same figures, but quoted from another sentence than the pay sentence: not the first
+    # reader's work, kept.
+    1262: (TENSTORRENT, "Austin", "other sentence"),
+}
+# Live, 2238 and 2573 hold a shorter cut of the pay sentence than the first reader quotes
+# (read from hiringradar.app/api/jobs/<id> on 2026-12-08): they are stored that way here.
+LIVE_QUOTES = {
+    2238: (
+        "The total cash compensation range for this position is €85,100 to €215,700 with "
+        "30% of this being comprised of an annual incentive target"
+    ),
+    2573: (
+        "the estimated salary range for this position is $123,400.00 to $ 191,100.00 USD per year"
+    ),
 }
 EMPTIED = {1260, 2238, 1191, 2573}
 SALARY = ("salary_min", "salary_max", "salary_currency", "salary_period", "salary_signal")
@@ -69,7 +82,9 @@ def path(tmp_path):
         )
         first = read_pay_v1(job_facts.extraction_input("AI Engineer", text))
         assert first is not None, job_id  # the first reader did store pay for each of these
-        quote = first.quote if how == "rule" else "$100k - $500k"
+        quote = LIVE_QUOTES.get(job_id, first.quote)
+        if how == "other sentence":
+            quote = "Experience, skills, education, background and location all impact"
         facts = job_facts.Facts(summary="Builds AI.", salary_min=first.min,
                                 salary_max=first.max, salary_currency=first.currency,
                                 salary_period=first.period, salary_signal=quote)  # fmt: skip
@@ -151,3 +166,14 @@ def test_only_jobs_the_public_site_serves_are_touched(path):
     out = run(path, "--apply")
     assert listed(out) == EMPTIED - {2238}
     assert snapshot(path)[1][2238]["salary_max"] == 215700
+
+
+@pytest.mark.parametrize("job_id", sorted(LIVE_QUOTES))
+def test_a_shorter_cut_of_the_same_pay_sentence_is_emptied_2238_2573(path, job_id):
+    c = db.connect(path)
+    stored = c.execute("SELECT salary_signal FROM job_facts WHERE job_id = ?", (job_id,))
+    assert stored.fetchone()[0] == LIVE_QUOTES[job_id]  # the quote as the live site holds it
+    c.close()
+    assert job_id in listed(run(path))
+    run(path, "--apply")
+    assert all(snapshot(path)[1][job_id][k] is None for k in SALARY)

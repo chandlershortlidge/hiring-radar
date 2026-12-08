@@ -465,9 +465,12 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
     """Re-read, with the stricter pay reader (app/pay_text.py), every stored salary the
     first rule-based reader wrote (HIR-706), and empty the ones it leaves empty: pay that
     includes bonus or incentives, pay stated for another place, and the like. A salary
-    "the first reader wrote" is one that reader (app/pay_text_v1.py) reads from the posting
-    exactly as stored, figures and quote: a model's own reading has its own quote and is
-    never touched. Only jobs the public site serves, as fill_stated_salaries. Writes only
+    counts as the first reader's (app/pay_text_v1.py) when that reader reads the posting
+    to the same figures and the stored quote is a piece of its quote, i.e. of the same pay
+    sentence: live, some of these were stored with a shorter cut of that sentence (2238,
+    2573). A salary read from another sentence, or with other figures, is never touched,
+    nor one the stricter reader still reads. Only jobs the public site serves, as
+    fill_stated_salaries. Writes only
     the five salary columns of `job_facts`, to NULL; no row and no job is ever deleted.
     Does not commit: the caller decides."""
     public_rule, public_params = public_clause()
@@ -486,7 +489,7 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
         first = read_pay_v1(text)
         if first is None or (first.min, first.max, first.currency, first.period) != stored:
             continue
-        if first.quote != r["salary_signal"]:
+        if not r["salary_signal"] or r["salary_signal"] not in first.quote:
             continue
         places = [
             p["place"]

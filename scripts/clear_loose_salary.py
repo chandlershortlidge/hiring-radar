@@ -8,14 +8,15 @@ place. Some jobs now show pay that includes bonus or sales incentives, or pay st
 another city. The stricter reader (PR #473) stores nothing for those, but the fill repair
 only fills empty pay, so it never clears them.
 
-Does: for every stored salary the first reader wrote (it reads the posting exactly as
-stored, figures and quote; `job_facts.clear_loose_salaries`), read the posting again with
+Does: for every stored salary the first reader wrote (it reads the posting to the same
+figures, and the stored quote is a piece of its quote, the same pay sentence;
+`job_facts.clear_loose_salaries`), read the posting again with
 the stricter reader and empty the salary when it stores nothing. A salary it still reads
 (even with other figures) is left as it is. One line per job, then the count. Without
 --apply everything is rolled back: the dry run writes nothing.
 
 Does NOT: delete a job or a row, change any other field, call a model, or touch a salary
-the model read itself (its quote differs from the first reader's).
+read from another sentence or with other figures than the first reader's.
 
 Safe to run twice: the second run finds nothing, because an emptied salary is no longer
 one the first reader wrote.
