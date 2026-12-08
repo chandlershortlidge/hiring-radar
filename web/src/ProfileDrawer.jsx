@@ -57,7 +57,8 @@ export function cvLine({ skills, languages, degree }) {
 // `cities` is the city page's place, which the suggested skills are counted in (HIR-672);
 // empty away from a city page, and they are then Berlin's.
 export default function ProfileDrawer({ onClose, profile, save, taxonomyList, startAtCv = false, onShowJobs, cities = [] }) {
-  // A new profile starts with no role picked: the role is never guessed (spec §7a).
+  // A new profile starts with no role picked. Only a CV whose header names one role fills
+  // it (8 Dec); nothing else guesses it.
   const [p, setP] = useState(profile || { ...EMPTY, role: "" });
   // A new profile shows "Level" and "Choose" until picked; a saved one shows its answers.
   // (An empty degree is both "not picked" and "None / bootcamp" in the stored shape.)
@@ -132,8 +133,8 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
     try {
       const text = await readCvFile(file);
       const { ids } = matchCvSkills(text, taxonomyList);
-      const { languages, degree } = readCvProfile(text);
-      const { profile: next, marks } = fillFromCv(p, { skills: ids, languages, degree });
+      const { role, languages, degree } = readCvProfile(text);
+      const { profile: next, marks } = fillFromCv(p, { role, skills: ids, languages, degree });
       const added = next.skills.filter((id) => !p.skills.includes(id));
       setP(next);
       setFromCv((s) => new Set([...s, ...added]));
