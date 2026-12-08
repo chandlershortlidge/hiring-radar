@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Drawer from "./Drawer.jsx";
 import { api, withRetry } from "./api.js";
-import { cvSummary, fillFromCv, readCvProfile } from "./cvProfile.js";
+import { LANGUAGES as CV_LANGUAGES, cvSummary, fillFromCv, readCvProfile } from "./cvProfile.js";
 import { matchCvSkills } from "./cvSkills.js";
 import { CvReadError, readCvFile } from "./cvText.js";
 import { DEGREE_NAMES, SENIORITIES, cap } from "./format.js";
 import { EMPTY } from "./profile.js";
 
 // "English, German" → ["English", "German"]: split on commas, trimmed, blanks and repeats
-// (in any case) dropped, first spelling kept.
+// (in any case) dropped, first spelling kept. What "+ Add a language" adds when a visitor
+// types several at once.
 export function parseLanguages(text) {
   const out = [];
   for (const raw of text.split(",")) {
@@ -20,40 +21,52 @@ export function parseLanguages(text) {
 
 const ROLES = ["AI engineer", "ML engineer", "Data scientist", "LLM / applied scientist", "Other"];
 
-// Role → seniority → skill chips ordered by how often the market asks for them. No score:
-// the profile is a set of taxonomy ids, and matching is set overlap.
+// What "+ Add a language" offers as you type: the language names the CV reader knows
+// (HIR-670), in English. Names only, as on a CV (spec §7a: no levels). Not a closed list:
+// a language missing here is added as typed.
+export const LANGUAGES = Object.keys(CV_LANGUAGES);
+
+// How many skills the search shows before you type: the most-asked-for ones.
+const SEARCH_SHOWN = 12;
+
+// The CV line once a CV is read (Chandler's wording, 7 Dec): what was found, counted by
+// HIR-670's summary ("14 skills, 3 languages, a Bachelor's."), then "Check them below.",
+// or, when nothing matched, a plain way on.
+export function cvLine({ skills, languages, degree }) {
+  const said = cvSummary({ skills, languages, degree }).replace(/^CV read · /, "");
+  const nothing = said === cvSummary({}).replace(/^CV read · /, "");
+  return `${said} ${nothing ? "Fill in your profile below." : "Check them below."}`;
+}
+
+// The profile drawer (spec §7a, HIR-669). Top to bottom: the CV upload, "or add manually",
+// then six numbered fields, and a footer whose one action, "Show my jobs", saves and closes.
+// It stays inactive until a role and at least one level are picked.
 //
-// Seniority is any of Junior / Mid / Senior, languages a typed list, the degree a level
-// and a field (HIR-668). These controls are a stop-gap: Profile 2/6 rebuilds the drawer.
-// The level buttons sit in `.levels`, not `.pchips`: the site watch clicks the first
-// `.pchips .pchip` and expects a skill.
+// The CV is read in this browser and thrown away when the drawer closes: no endpoint, no
+// model call, nothing stored (DECISIONS 2026-11-01). It fills skills, languages and the
+// degree (HIR-670). Skills it added carry a "from CV" mark on their chip while the drawer
+// is open; the languages and the degree each carry one by their heading until changed.
 //
-// A CV can pre-tick those chips (HIR-14) and fill the languages and the degree (HIR-670),
-// each of those two marked "from CV" until the visitor changes it. It is read in this
-// browser and thrown away when the drawer closes — no endpoint, no model call, nothing stored (DECISIONS 2026-11-01), so
-// the drawer's "nothing is uploaded" promise stays true.
-// `startAtCv` (HIR-694): opened from the job list's "Upload your CV" card, the drawer
-// scrolls to its CV button and focuses it, so the next tap or Enter picks the file.
-export default function ProfileDrawer({ onClose, profile, save, taxonomyList, startAtCv = false }) {
-  const [p, setP] = useState(profile || EMPTY);
-  // The languages box keeps what is typed ("English, " mid-word) and stores the list.
-  const [langs, setLangs] = useState((profile || EMPTY).languages.join(", "));
-  // Which fields the last CV filled; a field loses its "from CV" mark once it is changed.
-  const [fromCv, setFromCv] = useState({ languages: false, degree: false });
-  const onLangs = (text) => { setLangs(text); setFromCv((m) => ({ ...m, languages: false })); setP((x) => ({ ...x, languages: parseLanguages(text) })); };
-  const onDegree = (patch) => { setFromCv((m) => ({ ...m, degree: false })); setP((x) => ({ ...x, ...patch })); };
-  const toggleLevel = (s) => setP((x) => ({ ...x, seniority: x.seniority.includes(s) ? x.seniority.filter((v) => v !== s) : SENIORITIES.filter((v) => v === s || x.seniority.includes(v)) }));
-  const levelChips = (
-    <>
-      <button type="button" className="pchip" aria-pressed={!p.seniority.length} onClick={() => setP((x) => ({ ...x, seniority: [] }))}>Any</button>
-      {SENIORITIES.map((s) => (
-        <button key={s} type="button" className="pchip" aria-pressed={p.seniority.includes(s)} onClick={() => toggleLevel(s)}>{cap(s)}</button>
-      ))}
-    </>
-  );
+// One fixed width in every state (styles.css `.drawer`); long content wraps and the drawer
+// scrolls. `startAtCv` (HIR-694): opened from an "Upload your CV" button elsewhere, the
+// drawer focuses its own, so the next tap or Enter picks the file. `onShowJobs` is the
+// page's half of "Show my jobs": back to the city's job list, sorted by Best match.
+export default function ProfileDrawer({ onClose, profile, save, taxonomyList, startAtCv = false, onShowJobs }) {
+  // A new profile starts with no role picked: the role is never guessed (spec §7a).
+  const [p, setP] = useState(profile || { ...EMPTY, role: "" });
+  // A new profile shows "Level" and "Choose" until picked; a saved one shows its answers.
+  // (An empty degree is both "not picked" and "None / bootcamp" in the stored shape.)
+  const [degreePicked, setDegreePicked] = useState(Boolean(profile));
+  const [prodPicked, setProdPicked] = useState(Boolean(profile));
   const [freq, setFreq] = useState([]);
+  const [searching, setSearching] = useState(false);
   const [q, setQ] = useState("");
-  const [cv, setCv] = useState(null);   // { reading } | { summary, any } | { error }
+  const [addingLang, setAddingLang] = useState(false);
+  const [langQ, setLangQ] = useState("");
+  const [cv, setCv] = useState(null);   // { reading } | { line } | { error }
+  const [fromCv, setFromCv] = useState(() => new Set());   // skill ids the CV added
+  // Whether the last CV filled the languages / the degree; cleared once that field changes.
+  const [cvMarks, setCvMarks] = useState({ languages: false, degree: false });
   const fileRef = useRef(null);
   const cvButton = useRef(null);
   useEffect(() => {
@@ -63,17 +76,17 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
   }, [startAtCv]);
   useEffect(() => { withRetry(() => api.skills({ cities: [], seniorities: [], requirement: "all", window: "all" })).then((r) => setFreq(r.skills), () => {}); }, []);
 
+  const names = useMemo(() => Object.fromEntries(taxonomyList.map((s) => [s.id, s.display])), [taxonomyList]);
   const have = new Set(p.skills);
-  const ordered = useMemo(() => {
+  // The search's rows: the market's most-asked-for first, then the rest of the skill list;
+  // skills already in the profile are left out (they are the filled chips above).
+  const results = useMemo(() => {
     const seen = new Set(freq.map((s) => s.skill_id));
     const rest = taxonomyList.filter((s) => !seen.has(s.id)).map((s) => ({ skill_id: s.id, display: s.display, count: 0 }));
-    const all = [...freq, ...rest];
     const needle = q.trim().toLowerCase();
-    const rows = needle ? all.filter((s) => s.display.toLowerCase().includes(needle) || s.skill_id.includes(needle)) : all;
-    // Selected first, each group keeping its frequency order: a skill the CV ticked must be
-    // visible without searching for it, even when the market rarely asks for it.
-    const picked = new Set(p.skills);
-    return [...rows.filter((s) => picked.has(s.skill_id)), ...rows.filter((s) => !picked.has(s.skill_id))];
+    const rows = [...freq, ...rest].filter((s) => !p.skills.includes(s.skill_id));
+    return needle ? rows.filter((s) => s.display.toLowerCase().includes(needle) || s.skill_id.includes(needle)).slice(0, 20)
+      : rows.slice(0, SEARCH_SHOWN);
   }, [freq, taxonomyList, q, p.skills]);
 
   async function onCvPick(e) {
@@ -86,85 +99,175 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
       const { ids } = matchCvSkills(text, taxonomyList);
       const { languages, degree } = readCvProfile(text);
       const { profile: next, marks } = fillFromCv(p, { skills: ids, languages, degree });
+      const added = next.skills.filter((id) => !p.skills.includes(id));
       setP(next);
-      if (marks.languages) setLangs(next.languages.join(", "));
-      setFromCv((m) => ({ languages: m.languages || marks.languages, degree: m.degree || marks.degree }));
-      setCv({
-        summary: cvSummary({ skills: ids.length, languages: languages.length, degree: degree.level }),
-        any: Boolean(ids.length || languages.length || degree.level),
-      });
+      setFromCv((s) => new Set([...s, ...added]));
+      setCvMarks((m) => ({ languages: m.languages || marks.languages, degree: m.degree || marks.degree }));
+      if (marks.degree) setDegreePicked(true);
+      setCv({ line: cvLine({ skills: ids.length, languages: languages.length, degree: degree.level }) });
     } catch (err) {
       setCv({ error: err instanceof CvReadError ? err.message : "That file could not be read." });
     }
   }
-  const toggle = (id) => setP((x) => ({ ...x, skills: have.has(id) ? x.skills.filter((s) => s !== id) : [...x.skills, id] }));
-  const shown = q ? ordered : ordered.slice(0, 40);
+  const pickCv = () => fileRef.current && fileRef.current.click();
+  const cvRead = Boolean(cv?.line);
+
+  const addSkill = (id) => setP((x) => (x.skills.includes(id) ? x : { ...x, skills: [...x.skills, id] }));
+  const dropSkill = (id) => setP((x) => ({ ...x, skills: x.skills.filter((s) => s !== id) }));
+  const toggleLevel = (s) => setP((x) => ({ ...x, seniority: x.seniority.includes(s) ? x.seniority.filter((v) => v !== s) : SENIORITIES.filter((v) => v === s || x.seniority.includes(v)) }));
+  const addLanguages = (text) => {
+    const add = parseLanguages(text);
+    if (!add.length) return;
+    setCvMarks((m) => ({ ...m, languages: false }));
+    setP((x) => ({ ...x, languages: parseLanguages([...x.languages, ...add].join(",")) }));
+    setLangQ("");
+  };
+  const dropLanguage = (name) => { setCvMarks((m) => ({ ...m, languages: false })); setP((x) => ({ ...x, languages: x.languages.filter((l) => l !== name) })); };
+  const onDegree = (patch) => { setCvMarks((m) => ({ ...m, degree: false })); setP((x) => ({ ...x, ...patch })); };
+  const langNeedle = langQ.trim().toLowerCase();
+  const langOffers = langNeedle
+    ? LANGUAGES.filter((l) => l.toLowerCase().startsWith(langNeedle) && !p.languages.some((m) => m.toLowerCase() === l.toLowerCase())).slice(0, 6)
+    : [];
+
+  const ready = Boolean(p.role && p.seniority.length);
+  const showJobs = () => { if (!ready) return; save(p); onShowJobs?.(); onClose(); };
+  const addedFromCv = p.skills.filter((id) => fromCv.has(id)).length;
+  // After a CV is read, role and seniority are the fields still to answer, and the only
+  // ones in colour while they are unanswered (the CV can't tell us either).
+  const askRole = cvRead && !p.role;
+  const askLevel = cvRead && !p.seniority.length;
 
   return (
-    <Drawer title="Your profile" onClose={onClose}
-      sub="Stays in this browser. Used to show which required skills you cover; nothing is scored or uploaded."
-      foot={<div className="actions"><button type="button" className="btn primary" onClick={() => { save(p); onClose(); }}>Save</button>
-        {profile && <button type="button" className="btn" onClick={() => { save(null); onClose(); }}>Clear profile</button>}
-        <span className="dim" style={{ marginLeft: "auto" }}>{p.skills.length} skills</span></div>}>
-      <div className="grid2">
-        <div className="field"><label htmlFor="role">Role family</label>
-          <select id="role" value={p.role} onChange={(e) => setP({ ...p, role: e.target.value })}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></div>
-        <div className="field" role="group" aria-label="Levels you're targeting"><span className="label">Levels you're targeting</span>
-          <div className="levels">{levelChips}</div></div>
-        <div className="field"><label htmlFor="deg">Highest degree{fromCv.degree && <small className="cvmark">from CV</small>}</label>
-          <select id="deg" value={p.degree || ""} onChange={(e) => onDegree({ degree: e.target.value })}>
-            <option value="">None / bootcamp</option>{Object.entries(DEGREE_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
-        <div className="field"><label htmlFor="dfield">Field of study</label>
-          <input id="dfield" type="text" placeholder="e.g. Journalism" value={p.degree_field}
-            onChange={(e) => onDegree({ degree_field: e.target.value })} /></div>
-        <div className="field"><label htmlFor="langs">Languages{fromCv.languages && <small className="cvmark">from CV</small>}</label>
-          <input id="langs" type="text" placeholder="e.g. English, German" value={langs} onChange={(e) => onLangs(e.target.value)} /></div>
-        <div className="field"><label htmlFor="prod">Shipped to production?</label>
-          <select id="prod" value={p.production ? "yes" : "no"} onChange={(e) => setP({ ...p, production: e.target.value === "yes" })}>
-            <option value="no">No</option><option value="yes">Yes</option></select></div>
-      </div>
-      <div className="field">
-        <label htmlFor="sq">Skills you have</label>
-        <span className="help">Ordered by how often postings ask for them. Pick what you could defend in an interview — 10 to 15 is plenty.</span>
-        <input id="sq" type="search" placeholder="Search the taxonomy" value={q} onChange={(e) => setQ(e.target.value)} />
-      </div>
-      <div className="field">
-        <div className="actions">
-          <button type="button" className="btn" disabled={cv?.reading} ref={cvButton}
-            onClick={() => fileRef.current && fileRef.current.click()}>
-            {cv?.reading ? "Reading…" : "Fill from your CV"}
-          </button>
-          <input ref={fileRef} type="file" accept=".pdf,.docx,.txt,.md" onChange={onCvPick}
-            style={{ display: "none" }} aria-hidden="true" tabIndex={-1} />
-        </div>
-        <span className="help">
-          Fills in the skills, languages and degree your CV names, for you to correct. Read in this browser only — the
-          file is not uploaded, not sent to a model, and not kept. PDF, .docx or plain text.
-        </span>
-        {cv?.error && <span className="help" role="alert">{cv.error}</span>}
-        {cv?.summary && (
-          <span className="help" role="status">
-            {cv.summary} {cv.any ? "Check them below — a CV only matches what it spells out." : "Fill in your profile by hand below."}
-          </span>
+    <Drawer title="Your profile" onClose={onClose} sub="Saved only on this device."
+      foot={<div className="actions profile-foot">
+        <button type="button" className="btn show-jobs" disabled={!ready} onClick={showJobs}>Show my jobs</button>
+        {!ready && <span className="dim">Pick a role and seniority first</span>}
+        {profile && <button type="button" className="btn ghost clear" onClick={() => { save(null); onClose(); }}>Clear profile</button>}
+      </div>}>
+      <div className={`cv-box${cvRead ? " done" : ""}`}>
+        {cvRead ? (
+          <p className="cv-line" role="status">
+            <b>CV read</b><span aria-hidden="true"> · </span>{cv.line}<span aria-hidden="true"> · </span>
+            <button type="button" className="link more" onClick={pickCv}>Replace CV</button>
+          </p>
+        ) : (
+          <>
+            <button type="button" className="btn cv-up" disabled={cv?.reading} ref={cvButton} onClick={pickCv}>
+              {cv?.reading ? "Reading…" : "Upload your CV"}
+            </button>
+            <p>Automatically add your skills, languages, degree and experience. Saved in this browser only.</p>
+          </>
         )}
-        {cv?.summary && (
-          <div className="pchips" style={{ marginTop: 8 }}>
-            <span className="help" style={{ flexBasis: "100%" }}>
-              Which levels are you targeting? The CV doesn't say — pick all that fit, or Any.
+        {cv?.error && <p className="cv-err" role="alert">{cv.error}</p>}
+        <input ref={fileRef} type="file" accept=".pdf,.docx,.txt,.md" onChange={onCvPick}
+          style={{ display: "none" }} aria-hidden="true" tabIndex={-1} />
+      </div>
+
+      <div className="or-line"><span>or add manually</span></div>
+
+      <div className={`field${askRole ? " ask" : ""}`}>
+        <label htmlFor="role">1 · Target role</label>
+        {askRole && <span className="help">We couldn't figure it out. Please add it below.</span>}
+        <select id="role" value={p.role} onChange={(e) => setP((x) => ({ ...x, role: e.target.value }))}>
+          <option value="" disabled hidden>Choose a role</option>
+          {ROLES.map((r) => <option key={r}>{r}</option>)}
+        </select>
+      </div>
+
+      <div className={`field${askLevel ? " ask" : ""}`} role="group" aria-labelledby="lvl-label">
+        <span className="label" id="lvl-label">2 · Seniority</span>
+        <span className="help">Any level you'd apply for.</span>
+        <div className="levels">
+          {SENIORITIES.map((s) => (
+            <button key={s} type="button" className="opt" aria-pressed={p.seniority.includes(s)} onClick={() => toggleLevel(s)}>{cap(s)}</button>
+          ))}
+        </div>
+      </div>
+
+      <div className="field">
+        <span className="label">
+          {cvRead || p.skills.length ? "3 · Skills" : "3 · Your skills"}
+          {addedFromCv > 0 && <span className="dim"> · {addedFromCv} added from your CV</span>}
+        </span>
+        <span className="help">Filled: in your profile. Outlined: often asked in your role; tap to add.</span>
+        <div className="skillbox">
+          <div className="chips mine">
+            {!p.skills.length && !searching && <span className="dim placeholder">Python, SQL, etc.</span>}
+            {p.skills.map((id) => (
+              <button key={id} type="button" className="chip have" aria-pressed="true" title="Tap to remove" onClick={() => dropSkill(id)}>
+                <span className="tick" aria-hidden="true">✓</span>{names[id] || id}
+                {fromCv.has(id) && <small className="cv-mark">from CV</small>}
+              </button>
+            ))}
+            {/* Profile 5/6 puts 4–6 suggested skills here, between yours and "+ Choose more". */}
+            <button type="button" className="chip-add" aria-expanded={searching} onClick={() => setSearching((o) => !o)}>+ Choose more</button>
+          </div>
+          {searching && (
+            <div className="skill-search">
+              <input id="sq" type="search" placeholder="Python, SQL, etc." aria-label="Search skills" autoFocus
+                value={q} onChange={(e) => setQ(e.target.value)} />
+              <div className="chips results">
+                {results.map((s) => (
+                  <button key={s.skill_id} type="button" className="chip" onClick={() => addSkill(s.skill_id)}>
+                    <span className="plus" aria-hidden="true">+</span>{s.display}{s.count > 0 && <small>{s.count}</small>}
+                  </button>
+                ))}
+                {!results.length && <span className="dim">No skill matches “{q}”.</span>}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="field" role="group" aria-labelledby="lang-label">
+        <span className="label" id="lang-label">4 · Languages{cvMarks.languages && <small className="cvmark">from CV</small>}</span>
+        <div className="chips langs">
+          {p.languages.map((l) => (
+            <span key={l} className="chip lang">{l}
+              <button type="button" className="x-chip" aria-label={`Remove ${l}`} onClick={() => dropLanguage(l)}>✕</button>
             </span>
-            {levelChips}
+          ))}
+          {!addingLang && <button type="button" className="link more" onClick={() => setAddingLang(true)}>+ Add a language</button>}
+        </div>
+        {addingLang && (
+          <div className="lang-add">
+            <input id="lang" type="text" placeholder="e.g. Spanish" aria-label="Add a language" autoFocus value={langQ}
+              onChange={(e) => setLangQ(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addLanguages(langQ); } }} />
+            {langOffers.length > 0 && (
+              <div className="chips">
+                {langOffers.map((l) => (
+                  <button key={l} type="button" className="chip" onClick={() => addLanguages(l)}><span className="plus" aria-hidden="true">+</span>{l}</button>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
-      <div className="pchips">
-        {shown.map((s) => (
-          <button key={s.skill_id} type="button" className="pchip" aria-pressed={have.has(s.skill_id)} onClick={() => toggle(s.skill_id)}>
-            {s.display}{s.count > 0 && <small>{s.count}</small>}
-          </button>
-        ))}
-        {!shown.length && <span className="dim">No skill matches “{q}”.</span>}
+
+      <div className="field">
+        <span className="label" id="deg-label">5 · Degree{cvMarks.degree && <small className="cvmark">from CV</small>}</span>
+        <div className="grid2">
+          <select id="deg" aria-label="Degree level" value={p.degree || (degreePicked ? "none" : "")}
+            onChange={(e) => { setDegreePicked(true); onDegree({ degree: e.target.value === "none" ? "" : e.target.value }); }}>
+            <option value="" disabled hidden>Level</option>
+            <option value="none">None / bootcamp</option>
+            {Object.entries(DEGREE_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <input id="dfield" type="text" placeholder="Field" aria-label="Field of study" value={p.degree_field}
+            onChange={(e) => onDegree({ degree_field: e.target.value })} />
+        </div>
       </div>
-      {!q && ordered.length > 40 && <span className="dim" style={{ fontSize: 12.5 }}>Showing the 40 most-asked-for. Search to find the rest.</span>}
+
+      <div className="field">
+        <label htmlFor="prod">6 · Shipped to production?</label>
+        <select id="prod" value={prodPicked ? (p.production ? "yes" : "no") : ""}
+          onChange={(e) => { setProdPicked(true); setP((x) => ({ ...x, production: e.target.value === "yes" })); }}>
+          <option value="" disabled hidden>Choose</option>
+          <option value="yes">Yes</option>
+          <option value="no">No</option>
+        </select>
+      </div>
     </Drawer>
   );
 }

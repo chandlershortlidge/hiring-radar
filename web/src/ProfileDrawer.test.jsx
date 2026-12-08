@@ -1,88 +1,221 @@
 // @vitest-environment jsdom
-// HIR-616: the robot visitor's profile step clicks the drawer's first skill chip and expects
-// match pills on the list. The chips draw at once in the skill list's own order and are
-// reordered by how often the market asks for each skill when those counts arrive; only
-// then does a chip show its count. The visitor waits for that count before clicking, so
-// this pins the signal it waits on: no count before the market's answer, and after it the
-// first chip is the most-asked-for skill, with its count.
+// HIR-669: the profile drawer as spec §7a draws it, in Chandler's wording of 7 Dec. Top to
+// bottom: "Upload your CV", "or add manually", six numbered fields, and "Show my jobs",
+// which stays inactive until a role and a level are picked. Driven the way a visitor
+// clicks, against a stand-in server for the market's skill counts and a stand-in file
+// reader for the CV (the matching itself is the real one).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
 let answer;
 vi.mock("./api.js", () => ({ api: { skills: () => new Promise((resolve) => { answer = resolve; }) }, withRetry: (fn) => fn() }));
-const { default: ProfileDrawer } = await import("./ProfileDrawer.jsx");
+let cvText = "";
+vi.mock("./cvText.js", () => ({ CvReadError: class extends Error {}, readCvFile: () => Promise.resolve(cvText) }));
+const { default: ProfileDrawer, parseLanguages, cvLine } = await import("./ProfileDrawer.jsx");
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 // The skill list's own order puts a rare skill first; the market asks for Python most.
-const taxonomyList = [{ id: "airflow", display: "Airflow" }, { id: "python", display: "Python" }];
+const taxonomyList = [{ id: "airflow", display: "Airflow" }, { id: "python", display: "Python" }, { id: "sql", display: "SQL" }];
+const SAVED = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "bachelor", degree_field: "",
+  production: false, skills: [] };
 
 let box, root;
 beforeEach(() => { box = document.createElement("div"); document.body.append(box); root = createRoot(box); });
 afterEach(() => { act(() => root.unmount()); box.remove(); });
-const firstChip = () => box.querySelector(".pchips .pchip");
 
-describe("the profile drawer's skill chips", () => {
-  it("show no count until the market's counts arrive, then lead with the most-asked-for skill", async () => {
-    act(() => root.render(<ProfileDrawer onClose={() => {}} profile={null} save={() => {}} taxonomyList={taxonomyList} />));
-    expect(firstChip().textContent).toBe("Airflow");
-    expect(firstChip().querySelector("small")).toBeNull();
+const open = (props = {}) => act(() => root.render(
+  <ProfileDrawer onClose={() => {}} profile={null} save={() => {}} taxonomyList={taxonomyList} {...props} />));
+const button = (text) => [...box.querySelectorAll("button")].find((b) => b.textContent === text);
+const click = (el) => act(() => el.click());
+const choose = (id, value) => act(() => {
+  const el = box.querySelector(`#${id}`);
+  el.value = value;
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+});
+const type = (id, value) => act(() => {
+  const el = box.querySelector(`#${id}`);
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, value);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const labels = () => [...box.querySelectorAll(".drawer-body .field > label, .drawer-body .field > .label")].map((l) => l.textContent);
+const mine = () => [...box.querySelectorAll(".skillbox .chips.mine .chip.have")].map((c) => c.textContent);
+const uploadCv = async (text) => {
+  cvText = text;
+  const input = box.querySelector('input[type="file"]');
+  Object.defineProperty(input, "files", { value: [new File([text], "cv.txt")], configurable: true });
+  await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+};
 
-    await act(async () => answer({ skills: [{ skill_id: "python", display: "Python", count: 120 }] }));
-    expect(firstChip().firstChild.textContent).toBe("Python");
-    expect(firstChip().querySelector("small").textContent).toBe("120");
+describe("the empty profile drawer", () => {
+  it("opens on the CV upload, then 'or add manually' and the six fields in order, in Chandler's words", () => {
+    open();
+    expect(box.querySelector(".drawer-head p").textContent).toBe("Saved only on this device.");
+    const body = box.querySelector(".drawer-body");
+    expect(body.firstElementChild.className).toBe("cv-box");
+    expect(body.firstElementChild.querySelector("button").textContent).toBe("Upload your CV");
+    expect(body.firstElementChild.querySelector("p").textContent)
+      .toBe("Automatically add your skills, languages, degree and experience. Saved in this browser only.");
+    expect(body.children[1].textContent).toBe("or add manually");
+    expect(labels()).toEqual(["1 · Target role", "2 · Seniority", "3 · Your skills", "4 · Languages", "5 · Degree",
+      "6 · Shipped to production?"]);
+    expect(box.querySelector("#role option:checked").textContent).toBe("Choose a role");
+    expect(box.querySelector("#deg option:checked").textContent).toBe("Level");
+    expect(box.querySelector("#dfield").placeholder).toBe("Field");
+    expect(box.querySelector("#prod option:checked").textContent).toBe("Choose");
+    expect(box.querySelector(".skillbox .placeholder").textContent).toBe("Python, SQL, etc.");
+    expect(body.textContent).toContain("Any level you'd apply for.");
+    expect(body.textContent).toContain("Filled: in your profile. Outlined: often asked in your role; tap to add.");
+  });
+
+  it("has no professional-German question and no single seniority dropdown", () => {
+    open();
+    expect(box.textContent).not.toMatch(/professional german/i);
+    expect(box.querySelectorAll("select")).toHaveLength(3);   // role, degree level, production
+    expect([...box.querySelectorAll(".levels .opt")].map((b) => b.textContent)).toEqual(["Junior", "Mid", "Senior"]);
   });
 });
 
-// HIR-694: the job list's "Upload your CV" card opens the drawer at its CV upload: the
-// "Fill from your CV" button has the focus, so the next tap or Enter picks the file.
-describe("the profile drawer opened from the CV card", () => {
-  const cvButton = () => [...box.querySelectorAll("button")].find((b) => b.textContent === "Fill from your CV");
-  it("focuses Fill from your CV", () => {
-    act(() => root.render(<ProfileDrawer onClose={() => {}} profile={null} save={() => {}} taxonomyList={taxonomyList} startAtCv />));
-    expect(document.activeElement).toBe(cvButton());
+describe("Show my jobs", () => {
+  it("is inactive until a role and at least one level are picked, then saves, shows the jobs and closes", () => {
+    const save = vi.fn(), onShowJobs = vi.fn(), onClose = vi.fn();
+    open({ save, onShowJobs, onClose });
+    const show = () => button("Show my jobs");
+    expect(show().disabled).toBe(true);
+    expect(box.querySelector(".drawer-foot").textContent).toContain("Pick a role and seniority first");
+    choose("role", "ML engineer");
+    expect(show().disabled).toBe(true);
+    click(button("Junior"));
+    click(button("Mid"));
+    expect(show().disabled).toBe(false);
+    expect(box.querySelector(".drawer-foot").textContent).not.toContain("Pick a role and seniority first");
+    click(show());
+    expect(save).toHaveBeenCalledWith({ role: "ML engineer", seniority: ["junior", "mid"], languages: [], degree: "",
+      degree_field: "", production: false, skills: [] });
+    expect(onShowJobs).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes inactive again when the last level is taken off", () => {
+    open({ profile: SAVED });
+    expect(button("Show my jobs").disabled).toBe(false);
+    click(button("Mid"));
+    expect(button("Show my jobs").disabled).toBe(true);
+  });
+});
+
+describe("the skills box", () => {
+  it("shows every skill in the profile as a filled chip, never 'and N more', then + Choose more", () => {
+    const many = Array.from({ length: 45 }, (_, i) => ({ id: `s${i}`, display: `Skill ${i}` }));
+    open({ profile: { ...SAVED, skills: many.map((s) => s.id) }, taxonomyList: many });
+    expect(mine()).toHaveLength(45);
+    expect(box.textContent).not.toMatch(/and \d+ more/i);
+    const chips = box.querySelector(".skillbox .chips.mine");
+    expect(chips.lastElementChild.textContent).toBe("+ Choose more");
+    expect(labels()[2]).toBe("3 · Skills");
+  });
+
+  // HIR-616: the robot visitor waits for a count before it clicks the first search result,
+  // so the counts are the signal it waits on: none before the market's answer, and after it
+  // the first result is the most-asked-for skill, with its count.
+  it("+ Choose more opens the search, led by the most-asked-for skill once the counts arrive", async () => {
+    open();
+    expect(box.querySelector(".skill-search")).toBeNull();
+    click(button("+ Choose more"));
+    const first = () => box.querySelector(".skill-search .chip");
+    expect(first().textContent).toBe("+Airflow");
+    expect(first().querySelector("small")).toBeNull();
+    await act(async () => answer({ skills: [{ skill_id: "python", display: "Python", count: 120 }] }));
+    expect(first().textContent).toBe("+Python120");
+    expect(first().querySelector("small").textContent).toBe("120");
+  });
+
+  it("adds a found skill as a filled chip at the end, leaves it out of the search, and a tap takes it off", () => {
+    open({ profile: { ...SAVED, skills: ["sql"] } });
+    click(button("+ Choose more"));
+    type("sq", "pyth");
+    click(box.querySelector(".skill-search .chip"));
+    expect(mine()).toEqual(["✓SQL", "✓Python"]);
+    expect(box.querySelector(".skill-search").textContent).toContain("No skill matches");
+    click(box.querySelectorAll(".skillbox .chip.have")[0]);
+    expect(mine()).toEqual(["✓Python"]);
+  });
+});
+
+describe("the drawer after a CV is read", () => {
+  it("shrinks the CV box to one line, marks the CV's skills, and colours only role and seniority", async () => {
+    open();
+    await uploadCv("Built pipelines in Python and SQL for five years.");
+    const cv = box.querySelector(".cv-box.done");
+    expect(cv.textContent).toBe("CV read · 2 skills. Check them below. · Replace CV");
+    expect(cv.querySelector("button").textContent).toBe("Replace CV");
+    expect(labels()[2]).toBe("3 · Skills · 2 added from your CV");
+    expect(mine()).toEqual(["✓Pythonfrom CV", "✓SQLfrom CV"]);
+    const asked = [...box.querySelectorAll(".field.ask")];
+    expect(asked.map((f) => f.querySelector("label, .label").textContent)).toEqual(["1 · Target role", "2 · Seniority"]);
+    expect(asked[0].textContent).toContain("We couldn't figure it out. Please add it below.");
+    choose("role", "AI engineer");
+    click(button("Senior"));
+    expect(box.querySelectorAll(".field.ask")).toHaveLength(0);
+  });
+
+  it("says so plainly when the CV names no skill", async () => {
+    open();
+    await uploadCv("Nothing here the skill list knows.");
+    expect(box.querySelector(".cv-box.done").textContent).toBe("CV read · nothing in it we could match. Fill in your profile below. · Replace CV");
+    expect(cvLine({ skills: 1, languages: 0, degree: "" })).toBe("1 skill. Check them below.");
+    expect(cvLine({ skills: 14, languages: 3, degree: "bachelor" })).toBe("14 skills, 3 languages, a Bachelor's. Check them below.");
+  });
+});
+
+// HIR-694: opened from an "Upload your CV" button elsewhere on the page, the drawer focuses
+// its own, so the next tap or Enter picks the file.
+describe("the profile drawer opened at the CV upload", () => {
+  it("focuses Upload your CV", () => {
+    open({ startAtCv: true });
+    expect(document.activeElement).toBe(button("Upload your CV"));
   });
 
   it("leaves the focus alone when opened any other way", () => {
-    act(() => root.render(<ProfileDrawer onClose={() => {}} profile={null} save={() => {}} taxonomyList={taxonomyList} />));
-    expect(document.activeElement).not.toBe(cvButton());
+    open();
+    expect(document.activeElement).not.toBe(button("Upload your CV"));
   });
 });
 
-// HIR-668: until Profile 2/6 rebuilds the drawer, its controls write the new shape: any
-// number of levels, a typed list of languages, and a field next to the degree.
-describe("the profile drawer's stop-gap controls", () => {
-  const button = (text) => [...box.querySelectorAll(".levels button")].find((b) => b.textContent === text);
-  const type = (id, value) => {
-    const el = box.querySelector(`#${id}`);
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
-    act(() => { setter.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); });
-  };
-
-  it("save several levels, the languages typed and the degree's field", () => {
+describe("languages, degree and production", () => {
+  it("adds languages by type-ahead or as typed, removes them, and saves the degree's level and field", () => {
     const save = vi.fn();
-    const profile = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "bachelor", degree_field: "",
-      production: false, skills: [] };
-    act(() => root.render(<ProfileDrawer onClose={() => {}} profile={profile} save={save} taxonomyList={taxonomyList} />));
-    expect(button("Mid").getAttribute("aria-pressed")).toBe("true");
-    act(() => button("Junior").click());
-    type("langs", "English, german, English, ");
+    open({ profile: SAVED, save });
+    expect(box.querySelector("#deg option:checked").textContent).toBe("Bachelor's");
+    expect(box.querySelector("#prod option:checked").textContent).toBe("No");
+    click(button("+ Add a language"));
+    type("lang", "ger");
+    click(button("+German"));
+    type("lang", "Klingon, english");
+    act(() => box.querySelector("#lang").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect([...box.querySelectorAll(".chip.lang")].map((c) => c.firstChild.textContent)).toEqual(["English", "German", "Klingon"]);
+    click(box.querySelector('[aria-label="Remove Klingon"]'));
+    choose("deg", "master");
     type("dfield", "Journalism");
-    act(() => [...box.querySelectorAll("button")].find((b) => b.textContent === "Save").click());
-    expect(save).toHaveBeenCalledWith({ ...profile, seniority: ["junior", "mid"], languages: ["English", "german"], degree_field: "Journalism" });
-    expect(box.querySelector("#prod").textContent).not.toMatch(/not yet/i);
+    choose("prod", "yes");
+    click(button("Show my jobs"));
+    expect(save).toHaveBeenCalledWith({ ...SAVED, languages: ["English", "German"], degree: "master",
+      degree_field: "Journalism", production: true });
   });
 
-  it("keep the first chip in the skill rows a skill, as the site watch expects", () => {
-    act(() => root.render(<ProfileDrawer onClose={() => {}} profile={null} save={() => {}} taxonomyList={taxonomyList} />));
-    expect(firstChip().textContent).toBe("Airflow");
+  it("stores None / bootcamp as no degree", () => {
+    const save = vi.fn();
+    open({ profile: SAVED, save });
+    choose("deg", "none");
+    expect(box.querySelector("#deg option:checked").textContent).toBe("None / bootcamp");
+    click(button("Show my jobs"));
+    expect(save.mock.calls[0][0].degree).toBe("");
   });
 });
 
 describe("the languages box", () => {
-  it("splits on commas, trims, and drops blanks and repeats", async () => {
-    const { parseLanguages } = await import("./ProfileDrawer.jsx");
+  it("splits on commas, trims, and drops blanks and repeats", () => {
     expect(parseLanguages(" English,German ,, english, Spanish,")).toEqual(["English", "German", "Spanish"]);
     expect(parseLanguages("")).toEqual([]);
   });

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // HIR-670: reading a CV fills the languages and the degree as well as the skills. Each of
-// the two carries a "from CV" mark until the visitor changes it, and the line under the
-// CV button counts what was found. The file reading itself is mocked: the text is what
-// matters here, and cvProfile.test.js covers the reading rules.
+// the two carries a "from CV" mark until the visitor changes it, and the line in the CV
+// box counts what was found. The file reading itself is mocked: the text is what matters
+// here, and cvProfile.test.js covers the reading rules. Since HIR-669 the drawer's
+// languages are a list of removable names and "Show my jobs" saves (it needs a level).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -21,8 +22,11 @@ let box, root;
 beforeEach(() => { box = document.createElement("div"); document.body.append(box); root = createRoot(box); });
 afterEach(() => { act(() => root.unmount()); box.remove(); });
 
-const marks = () => [...box.querySelectorAll(".cvmark")].map((m) => m.closest("label").htmlFor);
+// The fields whose heading carries the "from CV" mark, by heading id.
+const marks = () => [...box.querySelectorAll(".cvmark")].map((m) => m.closest(".label").id);
 const status = () => box.querySelector('[role="status"]')?.textContent;
+const languages = () => [...box.querySelectorAll(".chip.lang")].map((c) => c.firstChild.textContent);
+const button = (text) => [...box.querySelectorAll("button")].find((b) => b.textContent === text);
 async function readCv(text) {
   cvText = text;
   const input = box.querySelector('input[type="file"]');
@@ -43,27 +47,29 @@ describe("reading a CV in the profile drawer", () => {
     expect(marks()).toEqual([]);
 
     await readCv("Skills: Python, AWS\nEducation\nB.A. in Journalism, 2009\nLanguages\nEnglish (native), German (B1), Spanish (A2)");
-    expect(status()).toMatch(/^CV read · 2 skills, 3 languages, a Bachelor's\./);
-    expect(box.querySelector("#langs").value).toBe("English, German, Spanish");
+    expect(status()).toMatch(/^CV read · 2 skills, 3 languages, a Bachelor's\. Check them below\./);
+    expect(languages()).toEqual(["English", "German", "Spanish"]);
     expect(box.querySelector("#deg").value).toBe("bachelor");
     expect(box.querySelector("#dfield").value).toBe("Journalism");
-    expect(marks()).toEqual(["deg", "langs"]);
+    expect(marks()).toEqual(["lang-label", "deg-label"]);
 
-    type("langs", "English, German");
-    expect(marks()).toEqual(["deg"]);
+    act(() => box.querySelector('[aria-label="Remove Spanish"]').click());
+    expect(marks()).toEqual(["deg-label"]);
     type("dfield", "Media");
     expect(marks()).toEqual([]);
 
-    act(() => [...box.querySelectorAll("button")].find((b) => b.textContent === "Save").click());
-    expect(save).toHaveBeenCalledWith({ ...profile, skills: ["aws", "python"], languages: ["English", "German"], degree: "bachelor", degree_field: "Media" });
+    act(() => button("Mid").click());
+    act(() => button("Show my jobs").click());
+    expect(save).toHaveBeenCalledWith({ ...profile, seniority: ["mid"], skills: ["aws", "python"], languages: ["English", "German"],
+      degree: "bachelor", degree_field: "Media" });
   });
 
   it("fills nothing for languages or degree, and claims none, when the CV names neither", async () => {
     act(() => root.render(<ProfileDrawer onClose={() => {}} profile={profile} save={() => {}} taxonomyList={taxonomyList} />));
     await readCv("Built pipelines in Python for a German bank. Programming languages: Python, Go.");
     expect(status()).toMatch(/^CV read · 1 skill\. /);
-    expect(box.querySelector("#langs").value).toBe("English");
-    expect(box.querySelector("#deg").value).toBe("");
+    expect(languages()).toEqual(["English"]);
+    expect(box.querySelector("#deg").value).toBe("none");   // a saved profile with no degree: "None / bootcamp"
     expect(marks()).toEqual([]);
   });
 });

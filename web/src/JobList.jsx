@@ -66,10 +66,13 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // The page remembers the pick, so it survives a visit to the Market tab (HIR-605).
   const chosen = useRef(Boolean(sortPick));
   const setSort = (s) => { chosen.current = true; setSortState(s); onSortPick?.(s); };
+  // A sort set from outside the list: the profile drawer's "Show my jobs" asks for Best
+  // match (HIR-669), also over a sort picked earlier.
+  useEffect(() => { if (sortPick) { chosen.current = true; setSortState(sortPick); } }, [sortPick]);
   useEffect(() => {
     if (sort === MATCH && !profile) setSortState("newest");
-    else if (profile && !chosen.current) setSortState(MATCH);
-  }, [sort, profile]);
+    else if (profile && (!chosen.current || sortPick === MATCH)) setSortState(MATCH);
+  }, [sort, profile, sortPick]);
   const [page, setPage] = useState(EMPTY_PAGE);
   const [shown, setShown] = useState(PAGE);   // only Best match pages locally; see FIT_MAX
   const [loading, setLoading] = useState(false);
