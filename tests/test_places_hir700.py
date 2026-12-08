@@ -248,6 +248,106 @@ def test_an_overlap_or_an_eu_zone_is_still_remote_eu(text):
     assert geo.is_remote_eu("Remote", "AI Engineer", text)
 
 
+# --- fix round 1: the first dry run took off cities these postings do name ----------------
+
+PPLWISE = (
+    "Условия:\n3 days in office (Mannheim, Berlin or Munich) Start: As soon as possible "
+    "Compensation: Top of market"
+)
+PERSONIO = (
+    "This role requires 2 days per week in the office and is based in Munich, Berlin, or "
+    "Dublin.\n\nWho will thrive here"
+)
+NOMINAL_TITLE = "Staff Machine Learning Engineer, Time Series & Statistical Methods - UK"
+NOMINAL = "🏢 In-office 5 days per week\n\nThe base pay range for this role is £180,000 – £220,000 per year."
+
+
+@pytest.mark.parametrize(
+    "job, city, title, text, company",
+    [
+        (84, "Berlin", "AI engineer in manufacturing", PPLWISE, "pplwise GmbH"),
+        (88, "Munich", "AI engineer in manufacturing", PPLWISE, "pplwise GmbH"),
+        (
+            261,
+            "Berlin",
+            "AI Agent Engineer (m/w/d)",
+            "# AI Agent Engineer (m/w/d)BerlinVollzeit\nWir bauen Agenten.",
+            "Vectoryx",
+        ),
+        (
+            362,
+            "Berlin",
+            "AI Engineer",
+            "Ob im Berliner Office oder remote: du entscheidest.",
+            "getpress",
+        ),
+        (
+            325,
+            "Berlin",
+            "AI Engineer",
+            "Alternativ stehen dir unsere Offices in Köln, Berlin und Hamburg offen.",
+            "Sunhat",
+        ),
+        (1028, "Berlin", "Senior Software Engineer (d/f/m) - Internal AI", PERSONIO, "Medwing"),
+        (
+            1185,
+            "London",
+            "AI Engineer",
+            "Job Title: AI Engineer - Business ApplicationsLocation: LondonAbout the role",
+            "Capgemini",
+        ),
+        (1912, "London", "ML Engineer (Shoreditch)", "We build models.", "C"),
+        (2733, "London", "AI Engineer", "You will work from our office in Marylebone.", "Forsters"),
+        (3236, "Amsterdam", "AI Engineer", "Elke dag lunch aan de Keizersgracht.", "Gaide"),
+        (188, "Berlin", "AI Engineer", "4 Bürotage pro Woche. BVG company ticket.", "eGroup"),
+        (
+            3225,
+            "Berlin",
+            "KI-Ingenieur (m/w/d)",
+            "Wir suchen dich.",
+            "Charité – Universitätsmedizin Berlin",
+        ),
+        (
+            3592,
+            "London",
+            "Applied Scientist",
+            "Join our team.",
+            "Amazon Development Centre (London) Limited",
+        ),
+    ],
+    ids=lambda v: str(v) if isinstance(v, int) else None,
+)
+def test_round_1_the_posting_names_its_city(job, city, title, text, company):
+    assert geo.posting_names_city(city, title, text, [], company), job
+    assert geo.search_town_cities([city], title, text, [], company) == [], job
+
+
+def test_round_1_why_84_and_88_lost_berlin():
+    # The repair reads the stored posting text. Its sentence names two tracked cities and the
+    # word "office", which the first version took for a company's list of offices. An office
+    # list now needs wording about where the company is, as Fieldfisher's has ("weltweit").
+    assert not geo._office_list("3 days in office (Mannheim, Berlin or Munich)")
+    assert geo._office_list(
+        "von Hamburg über Berlin, Düsseldorf und Frankfurt am Main bis nach München – und in "
+        "unseren Büros weltweit."
+    )
+    assert geo._office_list("With offices in New York, Berlin, London, São Paulo, and Iași.")
+
+
+def test_round_1_2832_a_uk_job_does_not_keep_a_us_city_it_never_names():
+    gone = geo.search_town_cities(["London", "Los Angeles"], NOMINAL_TITLE, NOMINAL, [], "Nominal")
+    assert gone == ["London", "Los Angeles"]
+    # A US city stays when the posting is not tied to the UK.
+    assert geo.search_town_cities(["Los Angeles"], "ML Engineer", "We build models.") == []
+
+
+def test_round_1_the_adapter_keeps_a_city_named_another_way():
+    p = _parse("AI Engineer", "Ob im Berliner Office oder remote.", "", "Berlin")
+    assert p.location_raw == "Berlin"
+    p = _parse("KI-Ingenieur", "Wir suchen dich.", "", "Berlin", employer_name="Charité Berlin")
+    assert p.location_raw == "Berlin"
+
+
 # --- the stored-job repair ----------------------------------------------------------------
 
 
@@ -348,8 +448,37 @@ JOBS = [
         ["Berlin"],
         "software-engineer",
     ),
+    # Fix round 1. 84 pplwise: the cities offered to the hire are named: kept.
+    (
+        84,
+        "Berlin     •  über JobLeads",
+        "AI engineer in manufacturing",
+        PPLWISE,
+        [
+            (
+                "jsearch",
+                "https://www.jobleads.com/de/job/ai-engineer-in-manufacturing--berlin--e280c1",
+            )
+        ],
+        ["Berlin"],
+    ),
+    # 2832 Nominal: a UK job; London and Los Angeles are never named: both off.
+    (
+        2832,
+        "London",
+        NOMINAL_TITLE,
+        NOMINAL,
+        [
+            (
+                "jsearch",
+                "https://uk.linkedin.com/jobs/view/staff-ml-engineer-uk-at-nominal-4487133057",
+            )
+        ],
+        ["London", "Los Angeles"],
+    ),
 ]
 AFTER = {
+    2832: set(),
     3581: set(),
     3593: set(),
     3576: set(),
@@ -408,7 +537,7 @@ def _stored(conn, job_id):
 def test_repair_dry_run_writes_nothing(repaired):
     fix, conn = repaired
     lines = fix.fix(conn, commit=False)
-    assert lines[-1] == "9 jobs, 10 places taken off"
+    assert lines[-1] == "10 jobs, 12 places taken off"
     assert all(_stored(conn, j[0]) == set(j[5]) for j in JOBS)
     assert conn.execute("SELECT COUNT(*) FROM job_place_removed").fetchone()[0] == 0
 
@@ -432,7 +561,7 @@ def test_repair_leaves_each_job_with_its_posting_places(repaired, job):
 def test_repair_prints_a_short_quote_for_every_change(repaired):
     fix, conn = repaired
     lines = fix.fix(conn, commit=False)[:-1]
-    assert len(lines) == 10
+    assert len(lines) == 12
     for line in lines:
         quote = re.search(r'"([^"]*)"$', line)
         assert quote, line

@@ -167,11 +167,7 @@ def _named(loc, j: dict) -> str | None:
     cities = geo._cities_in(loc)
     title, text = j.get("job_title"), j.get("job_description")
     urls = [u for u in (j.get("job_apply_link"), j.get("job_google_link")) if u]
-    gone = [
-        c
-        for c in geo.unnamed_cities(cities, title, text, urls)
-        if geo.REGION_OF.get(c) == geo.EUROPE
-    ]
+    gone = geo.search_town_cities(cities, title, text, urls, j.get("employer_name"))
     if not gone:
         return loc
     return "; ".join(c for c in cities if c not in gone) or None

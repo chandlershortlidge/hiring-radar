@@ -739,39 +739,130 @@ def listing_link_text(url: str | None) -> str:
     return re.sub(r"[-_/+]+", " ", path)
 
 
+# Wording that makes a list of places the company's presence, not this job's workplace
+# (HIR-700 fix round 1). Office wording alone is not enough: "3 days in office (Mannheim,
+# Berlin or Munich)" (pplwise, jobs 84/88), "2 days per week in the office and is based in
+# Munich, Berlin, or Dublin" (Personio, 1028) and "stehen dir unsere Offices in Köln, Berlin
+# und Hamburg offen" (Sunhat, 325) all offer the hire those cities.
+_COMPANY_PRESENCE = re.compile(
+    r"\b(?:weltweit|worldwide|globally|around\s+the\s+world|gibt\s+es|vertreten|präsent"
+    r"|present\s+in|headquarter\w*|hauptsitz|niederlassungen|with\s+offices\s+in"
+    r"|offices\s+(?:across|around|all\s+over))\b",
+    re.I,
+)
+
+
 def _office_list(sentence: str) -> bool:
     """Is this sentence a company's list of its offices ("von Hamburg über Berlin, Düsseldorf
     und Frankfurt am Main bis nach München – und in unseren Büros weltweit", "With offices in
-    New York, Berlin, London")? Two or more tracked cities and office wording. One city with
-    office wording ("our office in Berlin") is the job's own place, not a list."""
-    return len(_cities_in(sentence)) >= 2 and bool(_NOT_WORKPLACE.search(sentence))
+    New York, Berlin, London")? Two or more tracked cities and wording about where the
+    company is (`_COMPANY_PRESENCE`)."""
+    return len(_cities_in(sentence)) >= 2 and bool(_COMPANY_PRESENCE.search(sentence))
 
 
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n")
 
+# Words glued together when a page's markup is stripped ("(m/w/d)BerlinVollzeit",
+# "Business ApplicationsLocation: London"): a space goes in where a lower-case letter is
+# followed by a capitalised word.
+_GLUED = re.compile(r"(?<=[a-zäöüß])(?=[A-ZÄÖÜ][a-zäöüß])")
+
+# Other ways a posting names its city (HIR-700 fix round 1): the German adjective ("im
+# Berliner Office"), a district ("Shoreditch", "lunch aan de Keizersgracht"), the city's
+# public transport ("BVG company ticket"). Transport names count in capitals only.
+_CITY_ALSO = {
+    "Berlin": r"berliner\w*|kreuzberg|friedrichshain|prenzlauer\s+berg|charlottenburg"
+    r"|schöneberg|neukölln|adlershof|moabit|(?-i:BVG)",
+    "Munich": r"münchner\w*|muenchner\w*|schwabing|maxvorstadt|(?-i:MVV)",
+    "Hamburg": r"hamburger\w*|hafencity|altona|ottensen|eppendorf|(?-i:HVV)",
+    "Frankfurt": r"frankfurter\w*|(?-i:RMV)",
+    "London": r"londoner\w*|shoreditch|marylebone|canary\s+wharf|king'?s\s+cross|clerkenwell"
+    r"|farringdon|holborn|southwark|soho|mayfair|islington|camden|(?-i:TfL)",
+    "Amsterdam": r"amsterdamse?|keizersgracht|herengracht|prinsengracht|zuidas|(?-i:GVB)",
+}
+_CITY_ALSO_PATTERNS = {c: re.compile(r"\b(?:" + p + r")\b", re.I) for c, p in _CITY_ALSO.items()}
+
+
+def _names(city: str, s: str) -> bool:
+    """Does this piece of text name the city, by name or by `_CITY_ALSO`?"""
+    also = _CITY_ALSO_PATTERNS.get(city)
+    return bool(_PATTERNS[city].search(s) or (also and also.search(s)))
+
 
 def posting_names_city(
-    city: str, title: str | None, text: str | None, urls: list[str] | tuple = ()
+    city: str,
+    title: str | None,
+    text: str | None,
+    urls: list[str] | tuple = (),
+    company: str | None = None,
 ) -> bool:
-    """Does the posting itself name this tracked city (HIR-700)? In its title, in a sentence
-    of its text that is not a list of the company's offices (`_office_list`), or in the
-    listing's own words in one of its links (`listing_link_text`)."""
-    pat = _PATTERNS[city]
-    if pat.search(title or ""):
+    """Does the posting itself name this tracked city (HIR-700)? In its title or the
+    employer's name ("Charité – Universitätsmedizin Berlin"), in a sentence of its text that
+    is not a list of the company's offices (`_office_list`), or in the listing's own words in
+    one of its links (`listing_link_text`). Glued words are pulled apart first, and an
+    adjective, district or transport name counts (`_CITY_ALSO`)."""
+    for s in (title or "", company or ""):
+        if _names(city, _GLUED.sub(" ", s)):
+            return True
+    if any(
+        _names(city, s) and not _office_list(s)
+        for s in _SENTENCE.split(_GLUED.sub(" ", text or ""))
+    ):
         return True
-    if any(pat.search(s) and not _office_list(s) for s in _SENTENCE.split(text or "")):
-        return True
-    return any(pat.search(listing_link_text(u)) for u in urls)
+    return any(_PATTERNS[city].search(listing_link_text(u)) for u in urls)
 
 
 def unnamed_cities(
-    places: list[str], title: str | None, text: str | None, urls: list[str] | tuple = ()
+    places: list[str],
+    title: str | None,
+    text: str | None,
+    urls: list[str] | tuple = (),
+    company: str | None = None,
 ) -> list[str]:
     """The tracked cities among `places` that the posting never names (HIR-700). A job
     board that hands us the location of a search ("AI engineer in Berlin") files postings
     under that town, so a city from such a board is the job's only when the posting names
     it. Remote (EU) is never in this list: it is judged by `is_remote_eu`."""
-    return [p for p in places if p in CITIES and not posting_names_city(p, title, text, urls)]
+    return [
+        p for p in places if p in CITIES and not posting_names_city(p, title, text, urls, company)
+    ]
+
+
+# A posting tied to the UK (HIR-700 fix round 1: Nominal's "Staff Machine Learning Engineer,
+# Time Series & Statistical Methods - UK", £180,000 – £220,000, job 2832, which had Los
+# Angeles from another sighting): "UK" in its title, pay in pounds, or the right to work in
+# the UK.
+_UK_TITLE = re.compile(
+    r"(?<![\w.])(?:(?-i:UK|U\.K\.)|United Kingdom|England|Scotland|Wales)(?!\w)", re.I
+)
+_UK_TEXT = re.compile(
+    r"£\s?\d|(?<![\w.])(?-i:GBP)(?!\w)"
+    r"|\b(?:right|eligib\w*|authori[sz]\w*)\s+to\s+work\s+in\s+(?:the\s+)?"
+    r"(?:(?-i:UK|U\.K\.)|United Kingdom|Great Britain|Britain)(?!\w)",
+    re.I,
+)
+
+
+def uk_tied(title: str | None, text: str | None) -> bool:
+    """Is the posting tied to the UK by its title, its pay or the right to work there?"""
+    return bool(_UK_TITLE.search(title or "") or _UK_TEXT.search(text or ""))
+
+
+def search_town_cities(
+    places: list[str],
+    title: str | None,
+    text: str | None,
+    urls: list[str] | tuple = (),
+    company: str | None = None,
+) -> list[str]:
+    """The cities to take off a posting found through a search (HIR-700): every European
+    city it never names (`unnamed_cities`), and a US city it never names when the posting is
+    tied to the UK (`uk_tied`). A US city is otherwise kept: on the recorded US search Google
+    gives the city with its state and the jobs are there, even where the text never names
+    it."""
+    gone = unnamed_cities(places, title, text, urls, company)
+    uk = uk_tied(title, text)
+    return [c for c in gone if REGION_OF.get(c) == EUROPE or (uk and REGION_OF.get(c) == US)]
 
 
 def own_location(
