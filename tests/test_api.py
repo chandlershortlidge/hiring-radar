@@ -78,6 +78,23 @@ def test_stats_and_skills(api):
     assert {s["skill_id"] for s in r["skills"]} == {"python", "rag", "aws"} and r["total"] == 1
 
 
+def test_job_counts_for_the_filter_menus(api):
+    """HIR-671: one request answers "N of M jobs" and the number beside each menu option."""
+    r = api.get("/api/jobs/counts", params={"city": "Berlin", "seniority": ["junior", "unstated"]})
+    assert r.status_code == 200
+    body = r.json()
+    assert (
+        body["total"]
+        == api.get(
+            "/api/jobs", params={"city": "Berlin", "seniority": ["junior", "unstated"]}
+        ).json()["total"]
+    )
+    assert body["all"] == api.get("/api/jobs", params={"city": "Berlin"}).json()["total"]
+    assert set(body["options"]) == {"seniorities", "german", "degree", "production", "window"}
+    assert set(body["options"]["seniorities"]) == {"junior", "mid", "senior", "unstated"}
+    assert api.get("/api/jobs/counts", params={"seniority": "intern"}).status_code == 422
+
+
 def test_filter_validation(api):
     client = api
     assert client.get("/api/skills", params={"window": "yesterday"}).status_code == 422

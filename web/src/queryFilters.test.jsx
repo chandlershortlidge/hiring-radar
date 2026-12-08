@@ -1,0 +1,154 @@
+// @vitest-environment jsdom
+// HIR-671 (spec §7): the query row's filters. They start from the profile, apply at once,
+// show how many jobs each option keeps, and hold the posting-text search that used to sit
+// behind the job list's "Advanced filters" button (HIR-189), which is gone.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act, useState } from "react";
+import { createRoot } from "react-dom/client";
+import QueryFilters, { JobCount } from "./QueryFilters.jsx";
+import { emptyMessage } from "./JobList.jsx";
+import { profileFilters } from "./visitFilters.js";
+import { EMPTY } from "./profile.js";
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const DEFAULT = { cities: ["Berlin"], compare: false, seniorities: [], families: [], requirement: "required", window: "open",
+  german: "any", degree: "any", production: "any", skillIds: [], query: "", text: "" };
+const WINDOWS = { open: "Currently open", "30d": "Last 30 days", "90d": "Last 90 days", all: "All" };
+const COUNTS = { total: 98, all: 143, options: {
+  seniorities: { junior: 20, mid: 50, senior: 40, unstated: 33 }, german: { any: 143, not_required: 120 },
+  degree: { any: 143, none: 90, open: 100, required: 43 }, production: { any: 143, none: 100, not_required: 110, required: 33 },
+  window: { open: 143, "30d": 150, "90d": 200, all: 400 } } };
+const juniorMid = { ...EMPTY, role: "AI engineer", seniority: ["junior", "mid"], languages: ["English"] };
+
+let host, root, page;
+function Page({ profile }) {
+  const [filters, setFilters] = useState(() => ({ ...DEFAULT, ...profileFilters(profile, DEFAULT) }));
+  page = { filters };
+  const set = (patch) => setFilters((f) => ({ ...f, ...patch }));
+  return <QueryFilters filters={filters} set={set} defaults={DEFAULT} windows={WINDOWS} profile={profile} counts={COUNTS} />;
+}
+const draw = (profile) => act(async () => root.render(<Page profile={profile} />));
+const chip = (name) => host.querySelector(`.qchip[aria-label^="${name}:"]`);
+const open = (name) => act(async () => chip(name).click());
+const option = (words) => [...host.querySelectorAll(".qopt")].find((b) => b.querySelector(".t").textContent === words);
+const wait = (ms) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+
+beforeEach(() => { host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
+afterEach(() => { act(() => root.unmount()); host.remove(); });
+
+describe("the chips, set from a Junior + Mid, English-only profile", () => {
+  beforeEach(() => draw(juniorMid));
+
+  it("read the profile's values and are filled plum", () => {
+    expect(chip("Seniority").textContent).toBe("Junior + Mid▾");
+    expect(chip("Seniority").className).toBe("qchip mine");
+    expect(chip("Language").textContent).toBe("English▾");
+    expect(chip("Language").className).toBe("qchip mine");
+    expect(chip("More filters").textContent).toBe("More▾");
+    expect(chip("More filters").className).toBe("qchip");
+  });
+
+  it("hide German-required jobs and keep jobs that name no level", () => {
+    expect(page.filters.german).toBe("not_required");
+    expect(page.filters.seniorities).toEqual(["junior", "mid", "unstated"]);
+    expect(page.filters.degree).toBe("any");
+    expect(page.filters.production).toBe("any");
+  });
+
+  it("show how many jobs each option keeps, and apply a pick at once", async () => {
+    await open("Seniority");
+    expect(option("Senior").querySelector(".n").textContent).toBe("40");
+    expect(option("Not stated").getAttribute("aria-pressed")).toBe("true");
+    await act(async () => option("Junior").click());
+    expect(page.filters.seniorities).toEqual(["mid", "unstated"]);
+    expect(chip("Seniority").textContent).toBe("Mid▾");
+    expect(chip("Seniority").className).toBe("qchip on");   // changed this visit: outlined
+    // every option on is every job: "Any level", filtering nothing
+    await act(async () => option("Junior").click());
+    await act(async () => option("Senior").click());
+    expect(page.filters.seniorities).toEqual([]);
+    expect(chip("Seniority").textContent).toBe("Any level▾");
+  });
+
+  it("say the change is for this visit and put the profile's values back on Reset", async () => {
+    await open("Language");
+    await act(async () => option("Show jobs that require German").click());
+    expect(page.filters.german).toBe("any");
+    expect(chip("Language").textContent).toBe("Any language▾");
+    const foot = host.querySelector(".qmenu-foot");
+    expect(foot.textContent).toBe("This visit only · Reset to my profile");
+    await act(async () => foot.querySelector("button").click());
+    expect(page.filters.german).toBe("not_required");
+    expect(chip("Language").textContent).toBe("English▾");
+  });
+
+  it("holds degree, production experience, time window and the posting text in More", async () => {
+    await open("More filters");
+    expect([...host.querySelectorAll(".qmore legend")].map((l) => l.textContent))
+      .toEqual(["Degree", "Production experience", "Time window"]);
+    expect(option("Last 90 days").querySelector(".n").textContent).toBe("200");
+    await act(async () => option("Degree required").click());
+    expect(page.filters.degree).toBe("required");
+    expect(chip("More filters").textContent).toBe("More · 1▾");
+  });
+});
+
+describe("the posting-text search, now in More", () => {
+  const type = async (value) => {
+    const input = host.querySelector("#jd");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    await act(async () => { setter.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await wait(300);   // past the quarter-second the box waits after the last key
+  };
+
+  it("sends the words a moment after the last key, counts as a More filter, and clears", async () => {
+    await draw(null);
+    await open("More filters");
+    await type("kubernetes terraform");
+    expect(page.filters.text).toBe("kubernetes terraform");
+    expect(chip("More filters").textContent).toBe("More · 1▾");
+    await type("");
+    expect(page.filters.text).toBe("");
+    expect(chip("More filters").textContent).toBe("More▾");
+  });
+});
+
+describe("without a profile", () => {
+  it("the chips read Any level, Any language, More and filter nothing", async () => {
+    await draw(null);
+    expect(chip("Seniority").textContent).toBe("Any level▾");
+    expect(chip("Language").textContent).toBe("Any language▾");
+    expect(chip("Seniority").className).toBe("qchip");
+    expect(page.filters.german).toBe("any");
+    await open("Seniority");
+    expect(host.querySelector(".qmenu-foot").textContent).toBe("This visit only");
+  });
+});
+
+describe("the count at the right of the row", () => {
+  const show = (props) => act(async () => root.render(<JobCount counts={COUNTS} onShowAll={() => {}} onAddProfile={() => {}} {...props} />));
+
+  it("reads 'N of M jobs · show all' when filtered", async () => {
+    await show({ filtered: true, profile: juniorMid });
+    expect(host.textContent).toBe("98 of 143 jobs · show all");
+  });
+
+  it("asks for a profile when there is none and nothing is filtered", async () => {
+    await show({ filtered: false, profile: null });
+    expect(host.textContent).toBe("143 jobs · Add your profile to see only jobs that fit");
+  });
+});
+
+describe("the empty list's message", () => {
+  it("without posting words, points at the time window and the skill filter as before", () => {
+    expect(emptyMessage("")).toBe("No jobs match. Widen the time window or clear the skill filter.");
+    expect(emptyMessage("   ")).toBe("No jobs match. Widen the time window or clear the skill filter.");
+  });
+  it("one word: says no posting contains that word", () => {
+    expect(emptyMessage(" rust ")).toBe("No posting contains that word. Every word you type has to appear somewhere in the posting.");
+  });
+  it("several words: says no posting contains all of them", () => {
+    expect(emptyMessage("rust  go")).toMatch(/^No posting contains all of those words\./);
+  });
+});

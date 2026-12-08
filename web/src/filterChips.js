@@ -9,7 +9,7 @@
 // Does NOT: make chips for city or job family (the sentence at the top of the page owns
 // those), for the search box, or for the selected skills (the list draws those itself).
 import { DEGREE_FILTERS, EXTRA_FILTER_NAMES, PRODUCTION_FILTERS, SENIORITIES, cap } from "./format.js";
-import { germanLabel } from "./FilterPills.jsx";
+import { germanLabel } from "./visitFilters.js";
 
 // "Degree: open without one", but "Degree required" rather than "Degree: degree required".
 const named = (name, option) => (option.toLowerCase().startsWith(name.toLowerCase()) ? option : `${name}: ${option.toLowerCase()}`);
