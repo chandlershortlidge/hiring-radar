@@ -293,6 +293,21 @@ test("a job card, its permanent page, and the original posting link", async ({ p
   }
 });
 
+// HIR-705: the profile drawer's skill counts are the whole market's, asked for the same way
+// on every visit. Worked out afresh they took 7–20 s, the drawer's chips came without counts
+// past the 15 s below, and a deploy was rolled back for it. The server now works them out
+// at startup and keeps them: the first ask may still wait for that, the next must be quick.
+test("the profile drawer's skill counts answer at once", async ({ page, problems }) => {
+  await openBusiestCity(page);
+  const counts = "/api/skills?requirement=all&window=all"; // web/src/ProfileDrawer.jsx
+  expect((await page.request.get(counts, { timeout: 45_000 })).status(), "the drawer's skill counts").toBe(200);
+  const started = Date.now();
+  const again = await page.request.get(counts);
+  const took = Date.now() - started;
+  expect(again.status(), "the drawer's skill counts").toBe(200);
+  expect(took, `the drawer's skill counts took ${took} ms on a second ask`).toBeLessThan(3_000);
+});
+
 // `exact: true` on every name below, because a name without it matches any control whose
 // own name merely contains it (HIR-430): once a profile exists, each chip on the gaps line
 // is named "... not in your profile. Filter job list", so a loose "Your profile" resolved
