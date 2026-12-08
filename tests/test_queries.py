@@ -1449,3 +1449,68 @@ def test_skills_together_counts_every_pair_beside_the_most_asked(bare, monkeypat
 def test_skills_together_with_no_jobs_is_empty(bare):
     r = q.skills_together(bare, q.Filters(window="all"), NOW)
     assert r == {"total": 0, "skills": [], "together": {}}
+
+
+# HIR-712: a job's posting text sits in the middle of its row, and every filter column
+# added since sits after it, so a query that reads the row reads the posting text. The
+# Skill demand chart, the filter counts and the header did that for every job, several
+# times per request; on the live server the chart came after 15 s and the robot visitor
+# rolled a deploy back. Their job filters are answered from one index (migration 041), and
+# each per-city count walks the jobs first. Any read of the job table here must come from
+# a covering index, which holds the filter columns and never the posting text. The one
+# exception is a lookup on one of the narrow "is it required" indexes (`NARROW_INDEXES`),
+# which reads only the few jobs that ask for German, a degree or production experience.
+# A scan of the rows, a family lookup, or a row fetched by id in a join reads them all.
+NARROW_INDEXES = ("job_german", "job_degree", "job_production", "job_extracted_version")
+
+
+def _reads_job_rows(step: str) -> bool:
+    if not (step == "SCAN j" or step.startswith(("SCAN j ", "SEARCH j "))):
+        return False
+    if "USING COVERING INDEX" in step:
+        return False
+    return not any(step.startswith(f"SEARCH j USING INDEX {name} (") for name in NARROW_INDEXES)
+
+
+def _job_row_reads(conn, run) -> list[str]:
+    statements = []
+    conn.set_trace_callback(statements.append)
+    try:
+        run()
+    finally:
+        conn.set_trace_callback(None)
+    bad = []
+    for sql in statements:
+        for row in conn.execute(f"EXPLAIN QUERY PLAN {sql}"):
+            if _reads_job_rows(row[3]):
+                bad.append(f"{row[3]}: {sql[:120]}")
+    return bad
+
+
+@pytest.mark.parametrize(
+    "f",
+    [
+        q.Filters(),
+        q.Filters(families=("ai-engineer",)),
+        q.Filters(cities=("Berlin",), families=("ai-engineer",)),
+        q.Filters(cities=("Berlin",), requirement="all", window="all", seniorities=("mid",)),
+        q.Filters(german="not_required", degree="open", production="required", window="30d"),
+    ],
+    ids=["every city", "family", "city and family", "all time, a level", "every menu"],
+)
+def test_the_chart_and_the_counts_never_read_a_jobs_posting_text(conn, f):
+    reads = _job_row_reads(
+        conn,
+        lambda: (
+            q.skill_frequency(conn, f, NOW),
+            q.city_totals(conn, f, NOW),
+            q.option_counts(conn, f, NOW),
+            q.related_skills(conn, q.replace(f, skill_ids=("python",)), NOW),
+        ),
+    )
+    assert reads == [], "\n".join(reads)
+
+
+def test_the_headers_counts_never_read_a_jobs_posting_text(conn):
+    reads = _job_row_reads(conn, lambda: q.stats(conn, NOW, skills_tracked=3))
+    assert reads == [], "\n".join(reads)
