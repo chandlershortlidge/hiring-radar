@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
-vi.mock("./api.js", () => ({ api: { skills: () => new Promise(() => {}) } }));
+vi.mock("./api.js", () => ({ api: { skills: () => new Promise(() => {}) }, withRetry: (fn) => fn() }));
 let cvText = "";
 vi.mock("./cvText.js", () => ({ CvReadError: class extends Error {}, readCvFile: async () => cvText }));
 const { default: ProfileDrawer } = await import("./ProfileDrawer.jsx");
