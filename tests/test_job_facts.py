@@ -464,3 +464,16 @@ def test_raising_the_cap_re_reads_no_stored_job(monkeypatch):
     before = job_facts.facts_version()
     monkeypatch.setattr(job_facts, "MAX_TOKENS", 1024)
     assert job_facts.facts_version() == before
+
+
+# HIR-722: a model salary that is a total with commission (OTE) is not base pay.
+@pytest.mark.parametrize(
+    "signal", ["Salary range: £80,000 - 125,000 OTE", "Salary range: £80,000 - 125,000"]
+)
+def test_a_model_salary_that_includes_commission_is_dropped_3680(signal):
+    from tests.test_pay_text import ASSEMBLYAI
+
+    text = ASSEMBLYAI if "OTE" in signal else ASSEMBLYAI.replace(" OTE", "")
+    answer = {"salary_min": 80000, "salary_max": 125000, "salary_currency": "GBP",
+              "salary_signal": signal}  # fmt: skip
+    assert _salary(answer, text) == (None, None, None, None)

@@ -12,11 +12,15 @@ Does: for every stored salary the first reader wrote (it reads the posting to th
 figures, and the stored quote is a piece of its quote, the same pay sentence;
 `job_facts.clear_loose_salaries`), read the posting again with
 the stricter reader and empty the salary when it stores nothing. A salary it still reads
-(even with other figures) is left as it is. One line per job, then the count. Without
---apply everything is rolled back: the dry run writes nothing.
+(even with other figures) is left as it is. Also empties any stored salary, the model's
+reading included, whose quote or the posting sentence right after it says the figure is a
+total with commission: "OTE", "on-target earnings", "including base salary and
+commission" (HIR-722, job 3680). One line per job, then the count. Without --apply
+everything is rolled back: the dry run writes nothing.
 
 Does NOT: delete a job or a row, change any other field, call a model, or touch a salary
-read from another sentence or with other figures than the first reader's.
+read from another sentence or with other figures than the first reader's, unless its
+quote says it includes commission as above.
 
 Safe to run twice: the second run finds nothing, because an emptied salary is no longer
 one the first reader wrote.
