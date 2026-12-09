@@ -20,6 +20,8 @@ import RisingSkills from "./RisingSkills.jsx";
 import ProfileDrawer from "./ProfileDrawer.jsx";
 import JobPage from "./JobPage.jsx";
 import Panel from "./Panel.jsx";
+import { useAccount } from "./account.js";
+import { AccountButton, AccountNote, AccountPage, SignInDrawer } from "./Account.jsx";
 
 // The time windows the server accepts, with the wording a person reads. Keys here and on
 // the server have to match; tests/test_frontend_lists.py fails if they drift (HIR-203).
@@ -52,10 +54,12 @@ function rememberedMarket() {
 
 // A job's page and the connect page open over a market without being one: closing them
 // returns to the market you came from.
-const overMarket = (r) => r.view === "job" || r.view === "connect";
+const overMarket = (r) => r.view === "job" || r.view === "connect" || r.view === "account";
 
 export default function App() {
   const [savedProfile, saveProfile] = useProfile();
+  // Sign-in (HIR-563). Switched off on the server, every piece of it draws nothing.
+  const account = useAccount();
   // The filters the profile sets (HIR-671, spec §7): the page starts from them, and a change
   // on the page lasts for the visit (sessionStorage), never written to the profile. A visit
   // whose changes were made over another profile starts over from this one.
@@ -86,6 +90,7 @@ export default function App() {
   const [market, setMarket] = useState(() => (overMarket(route) ? rememberedMarket() : route));
   const pageJob = route.view === "job" ? route.jobId : null;
   const pageConnect = route.view === "connect";
+  const pageAccount = route.view === "account";
 
   useEffect(() => {
     const onPop = () => { const r = parsePath(); setRoute(r); if (!overMarket(r)) setMarket(r); };
@@ -102,6 +107,7 @@ export default function App() {
   };
   const openPage = (id) => { const r = { ...HOME, view: "job", jobId: id }; window.history.pushState(null, "", pathFor(r)); setRoute(r); window.scrollTo(0, 0); };
   const openConnect = () => { const r = { ...HOME, view: "connect" }; window.history.pushState(null, "", pathFor(r)); setRoute(r); window.scrollTo(0, 0); };
+  const openAccount = () => { const r = { ...HOME, view: "account" }; window.history.pushState(null, "", pathFor(r)); setRoute(r); window.scrollTo(0, 0); };
   const closePage = () => { window.history.pushState(null, "", pathFor(market)); setRoute(market); };
   // The job open in the city page's pane is part of the address (HIR-604: /berlin/jobs/42),
   // so it can be shared and the back button closes it. Opening one changes nothing else:
@@ -115,7 +121,7 @@ export default function App() {
   // from a job's own page or the connect page, the market behind it.
   const showMyJobs = () => {
     setSortPick(MATCH);
-    if (route.view === "job" || route.view === "connect") closePage();
+    if (overMarket(route)) closePage();
     else if (market.view === "city" && market.tab === "market") goMarket({ ...market, tab: null, jobId: null });
   };
   const addToProfile = (id) => { if (savedProfile && !savedProfile.skills.includes(id)) saveProfile({ ...savedProfile, skills: [...savedProfile.skills, id] }); };
@@ -369,10 +375,13 @@ export default function App() {
             <Person /><span className="lbl">{profile ? `${profile.skills.length} skills in your profile` : "Add your profile"}</span>
           </button>}
           <ConnectPill onOpen={openConnect} />
+          <AccountButton account={account} onSignIn={() => setDrawer("signin")} onOpenAccount={openAccount} />
         </div>
       </div><div className="brand-rule" aria-hidden="true" /></header>
+      <AccountNote text={account.note} onDismiss={account.dismissNote} />
 
-      {pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel> : <>
+      {pageAccount ? <AccountPage account={account} onBack={closePage} onSignIn={() => setDrawer("signin")} />
+        : pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel> : <>
 
       {/* Home (Chandler, 1 Dec): one thing only, the tagline and the search box, centred on
           a photo. The top-skills chart, the MCP strip, the recent-cities row and the market
@@ -455,7 +464,8 @@ export default function App() {
       </main>}</>}
 
       {/* "cv": the opened job's "Upload your CV" button opens the drawer at its CV upload (HIR-698) */}
-      {drawer && <Panel label="The profile drawer"><ProfileDrawer onClose={() => setDrawer(null)} profile={savedProfile} save={saveProfile} taxonomyList={tax.skills} startAtCv={drawer === "cv"} onShowJobs={showMyJobs}
+      {drawer === "signin" && <Panel label="The sign-in panel"><SignInDrawer providers={account.state?.providers} onClose={() => setDrawer(null)} /></Panel>}
+      {drawer && drawer !== "signin" && <Panel label="The profile drawer"><ProfileDrawer onClose={() => setDrawer(null)} profile={savedProfile} save={saveProfile} taxonomyList={tax.skills} startAtCv={drawer === "cv"} onShowJobs={showMyJobs}
         cities={market.view === "city" ? placeCities(market.place) : []} /></Panel>}
     </>
   );

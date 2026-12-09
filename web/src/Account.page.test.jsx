@@ -1,0 +1,229 @@
+// @vitest-environment jsdom
+// HIR-563, driven through the whole page with a stand-in server: switched off nothing
+// shows; signed out the header offers Sign in and its panel the three ways in; signed in the
+// browser's profile and saved jobs move into the account once, with a note; the account menu,
+// the Account page, sign-out and deleting the account.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import App from "./App.jsx";
+import { useSaved } from "./saved.js";
+import { setSynced } from "./accountSync.js";
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const PROFILE_KEY = "hiring-radar.profile.v2";
+const SAVED_KEY = "hiring-radar.saved.v1";
+const MARK = "hiring-radar.account.v1";
+const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "", degree_field: "", production: true, skills: ["python"] };
+const ALL_WAYS = { email: true, google: true, github: true };
+const ADA = { email: "ada@example.com", methods: ["google", "email"] };
+
+let root, host, sent, server;
+const reply = (method, path, body) => {
+  sent.push([method, path, body]);
+  if (path === "/api/auth/state") return [200, server.state];
+  if (path === "/api/auth/email") return [200, { sent: true }];
+  if (path === "/api/auth/logout") { server.state = { ...server.state, user: null }; return [200, { signed_in: false }]; }
+  if (path === "/api/me/import") return [200, server.importAnswer(body)];
+  if (path === "/api/me/profile") return [200, { profile: server.profile }];
+  if (path === "/api/me/saved") return [200, { job_ids: server.saved }];
+  if (path.startsWith("/api/me/saved/")) return [200, {}];
+  if (path === "/api/me" && method === "DELETE") { server.state = { ...server.state, user: null }; return [200, { deleted: true }]; }
+  if (path === "/api/stats") return [200, { open_by_city: { Berlin: 50 }, open_by_family_city: {}, last_updated: null }];
+  if (path === "/api/taxonomy") return [200, { version: 1, skills: [] }];
+  if (path === "/api/skills") return [200, { total: 0, skills: [], city_totals: {} }];
+  if (path === "/api/jobs/counts") return [200, { total: 0, all: 0, options: {} }];
+  if (path === "/api/jobs") return [200, { jobs: [], total: 0 }];
+  return [200, { reason: "few_jobs", risers: [], fallers: [] }];
+};
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+const click = async (el) => { act(() => el.click()); await settle(); };
+const type = async (el, value) => {
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+};
+const byText = (sel, words) => [...host.querySelectorAll(sel)].find((el) => el.textContent.trim() === words);
+const mount = async (path, ui = <App />) => {
+  window.history.pushState(null, "", path);
+  host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+  act(() => root.render(ui));
+  await settle();
+};
+const writes = () => sent.filter(([m, p]) => m !== "GET" && p.startsWith("/api/"));
+const stored = (key) => JSON.parse(localStorage.getItem(key) || "null");
+
+beforeEach(() => {
+  sent = [];
+  server = { state: { enabled: false }, profile: null, saved: [], importAnswer: () => ({}) };
+  localStorage.clear(); sessionStorage.clear();
+  vi.stubGlobal("fetch", async (url, init = {}) => {
+    const u = new URL(url, "http://x");
+    const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+    return { ok: status < 400, status, json: async () => body };
+  });
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+});
+afterEach(() => { if (host?.isConnected) { act(() => root.unmount()); host.remove(); } setSynced(null); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe("accounts switched off", () => {
+  it("draws nothing new and sends nothing but the one question", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    localStorage.setItem(SAVED_KEY, "[4]");
+    await mount("/berlin");
+    expect(host.querySelector(".hdr-actions").textContent).not.toMatch(/Sign in/);
+    expect(host.querySelector(".avatar, .acct-note")).toBeNull();
+    expect(sent.filter(([, p]) => p.startsWith("/api/auth") || p.startsWith("/api/me")).map(([m, p]) => `${m} ${p}`)).toEqual(["GET /api/auth/state"]);
+    expect(writes()).toEqual([]);
+    expect(stored(PROFILE_KEY)).toEqual(PROFILE);
+  });
+
+  it("a server that cannot be asked reads as switched off", async () => {
+    vi.stubGlobal("fetch", async () => { throw new TypeError("Failed to fetch"); });
+    await mount("/");
+    await act(async () => { await new Promise((r) => setTimeout(r, 4200)); }); // the retries
+    expect(host.querySelector(".hdr-actions").textContent).not.toMatch(/Sign in/);
+  }, 10_000);
+});
+
+describe("signed out", () => {
+  beforeEach(() => { server.state = { enabled: true, providers: ALL_WAYS, user: null }; });
+
+  it("offers Sign in, and the panel offers Google, GitHub and an emailed link", async () => {
+    await mount("/berlin");
+    await click(byText(".hdr-actions button", "Sign in"));
+    const panel = host.querySelector('[role="dialog"][aria-label="Sign in"]');
+    expect(panel.textContent).toContain("Accounts are optional. Signing in keeps your profile and saved jobs on every device.");
+    const links = [...panel.querySelectorAll("a.signin-way")].map((a) => [a.textContent, a.getAttribute("href")]);
+    expect(links).toEqual([
+      ["Continue with Google", "/api/auth/google?next=%2Fberlin"],
+      ["Continue with GitHub", "/api/auth/github?next=%2Fberlin"],
+    ]);
+    expect(byText("button", "Email me a sign-in link")).toBeTruthy();
+    expect(writes()).toEqual([]); // opening the panel sends nothing
+  });
+
+  it("sends the emailed link and says to check the inbox", async () => {
+    await mount("/berlin");
+    await click(byText(".hdr-actions button", "Sign in"));
+    await type(host.querySelector("#signin-email"), " ada@example.com ");
+    await act(async () => { host.querySelector("form.signin-email").requestSubmit(); });
+    await settle();
+    expect(writes()).toEqual([["POST", "/api/auth/email", { email: "ada@example.com", next: "/berlin" }]]);
+    expect(host.querySelector(".signin-sent").textContent).toContain("Check your inbox");
+    expect(host.querySelector(".signin-sent").textContent).toContain("ada@example.com");
+  });
+
+  it("shows only the ways in the server has set up", async () => {
+    server.state.providers = { email: true, google: false, github: true };
+    await mount("/berlin");
+    await click(byText(".hdr-actions button", "Sign in"));
+    expect([...host.querySelectorAll("a.signin-way")].map((a) => a.textContent)).toEqual(["Continue with GitHub"]);
+  });
+
+  it("forgets which account this browser was in step with, so the next sign-in brings its copy again", async () => {
+    localStorage.setItem(MARK, "ada@example.com");
+    await mount("/berlin");
+    expect(localStorage.getItem(MARK)).toBeNull();
+  });
+});
+
+describe("signed in", () => {
+  beforeEach(() => { server.state = { enabled: true, providers: ALL_WAYS, user: ADA }; });
+
+  it("on first sign-in moves the browser's profile and saved jobs into the account once, and says so", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ ...PROFILE, german: true }));
+    localStorage.setItem(SAVED_KEY, "[4,9]");
+    server.importAnswer = (body) => ({ profile: body.profile, profile_from: "browser", job_ids: [1, 4, 9], skipped: [] });
+    await mount("/berlin");
+    expect(writes()).toEqual([["POST", "/api/me/import", { profile: PROFILE, saved: [4, 9] }]]);
+    expect(host.querySelector(".acct-note").textContent).toBe(" Your profile and 2 saved jobs from this browser are now in your account.");
+    expect(stored(SAVED_KEY)).toEqual([1, 4, 9]);
+    expect(localStorage.getItem(MARK)).toBe("ada@example.com");
+    await click(host.querySelector('.acct-note button[aria-label="Dismiss"]'));
+    expect(host.querySelector(".acct-note")).toBeNull();
+  });
+
+  it("on a later load reads the account's copy into the page, and the profile button shows it", async () => {
+    localStorage.setItem(MARK, "ada@example.com");
+    server.profile = { ...PROFILE, skills: ["python", "sql", "rag"] };
+    server.saved = [7];
+    await mount("/berlin");
+    expect(writes()).toEqual([]);
+    expect(stored(PROFILE_KEY).skills).toEqual(["python", "sql", "rag"]);
+    expect(stored(SAVED_KEY)).toEqual([7]);
+    expect(host.querySelector('[aria-label="Your profile"]').textContent).toBe("3 skills in your profile");
+    expect(host.querySelector(".acct-note")).toBeNull();
+  });
+
+  it("shows the email's first letter, and a menu with Account and Sign out", async () => {
+    localStorage.setItem(MARK, "ada@example.com");
+    await mount("/berlin");
+    const avatar = host.querySelector(".avatar");
+    expect(avatar.textContent).toBe("A");
+    expect(avatar.getAttribute("aria-label")).toBe("Your account, ada@example.com");
+    expect(byText(".hdr-actions button", "Sign in")).toBeUndefined();
+    await click(avatar);
+    expect([...host.querySelectorAll('.acct-menu [role="menuitem"]')].map((m) => m.textContent)).toEqual(["Account", "Sign out"]);
+    await click(byText('.acct-menu [role="menuitem"]', "Account"));
+    expect(window.location.pathname).toBe("/account");
+    const page = host.querySelector(".account-page");
+    expect(page.querySelector(".acct-facts").textContent).toBe("Emailada@example.comSigned in withGoogle, Emailed link");
+    expect(page.querySelector('a[href="/api/me/export"]').textContent).toBe("Download my data");
+  });
+
+  it("signing out ends the session and takes the account's copy off this browser", async () => {
+    localStorage.setItem(MARK, "ada@example.com");
+    server.profile = PROFILE; server.saved = [7];
+    await mount("/berlin");
+    await click(host.querySelector(".avatar"));
+    await click(byText('.acct-menu [role="menuitem"]', "Sign out"));
+    expect(writes()).toEqual([["POST", "/api/auth/logout", undefined]]);
+    expect(localStorage.getItem(PROFILE_KEY)).toBeNull();
+    expect(stored(SAVED_KEY)).toEqual([]);
+    expect(localStorage.getItem(MARK)).toBeNull();
+    expect(byText(".hdr-actions button", "Sign in")).toBeTruthy();
+    expect(host.querySelector('[aria-label="Your profile"]').textContent).toBe("Add your profile");
+  });
+
+  it("deletes the account only once DELETE is typed", async () => {
+    localStorage.setItem(MARK, "ada@example.com");
+    server.profile = PROFILE;
+    await mount("/account");
+    const del = byText(".account-page button", "Delete my account");
+    expect(del.disabled).toBe(true);
+    await type(host.querySelector("#acct-confirm"), "delete");
+    expect(del.disabled).toBe(true);
+    await type(host.querySelector("#acct-confirm"), "DELETE");
+    expect(del.disabled).toBe(false);
+    await click(del);
+    expect(writes()).toEqual([["DELETE", "/api/me", undefined]]);
+    expect(localStorage.getItem(PROFILE_KEY)).toBeNull();
+    expect(window.location.pathname).not.toBe("/account");
+    expect(byText(".hdr-actions button", "Sign in")).toBeTruthy();
+  });
+
+  it("each star click and profile save goes to the account too", async () => {
+    localStorage.setItem(MARK, "ada@example.com");
+    let toggle;
+    function Star() { const [, t] = useSaved(); toggle = t; return null; }
+    await mount("/berlin", <><App /><Star /></>);
+    act(() => toggle(12)); act(() => toggle(12));
+    await settle();
+    expect(writes()).toEqual([["PUT", "/api/me/saved/12", undefined], ["DELETE", "/api/me/saved/12", undefined]]);
+  });
+});
+
+describe("the Account page signed out", () => {
+  it("says so and offers Sign in", async () => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: null };
+    await mount("/account");
+    const page = host.querySelector(".account-page");
+    expect(page.textContent).toContain("You are not signed in.");
+    await click(byText(".account-page button", "Sign in"));
+    expect(host.querySelector('[role="dialog"][aria-label="Sign in"]')).toBeTruthy();
+  });
+});
