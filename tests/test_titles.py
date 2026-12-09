@@ -488,6 +488,43 @@ def test_hir_720_real_titles_stay(title, company):
     assert clean_title(title, company=company) == title
 
 
+@pytest.mark.parametrize(
+    "title, company",
+    [
+        # a "*" right after the job noun is the German gender star, not a footnote mark
+        ("Data Engineer* / Machine Learning Engineer*", "inovex GmbH"),  # 127
+        ("Senior Data Engineer* / Machine Learning Engineer*", "inovex GmbH"),  # 134
+        ("Entwickler*in KI", None),  # a star inside a word was never touched
+        # the "(all" learn4good lost is already back: nothing more to do
+        ("Senior Backend & AI Engineer (all identities)", "Aimlroles"),
+    ],
+)
+def test_hir_720_follow_up_titles_stay(title, company):
+    assert clean_title(title, company=company) == title
+
+
+@pytest.mark.parametrize(
+    "raw, company, clean",
+    [
+        # a footnote "*" after the gender marker still goes
+        ("AI Engineering Lead (m/w/d)*", None, "AI Engineering Lead (m/w/d)"),  # 2619
+        ("GISA GmbH: AI Platform Architect (m/w/d)*", "GISA GmbH", "AI Platform Architect (m/w/d)"),
+        ("ML Engineer *", None, "ML Engineer"),  # a star after a space is no gender star
+        ("* AI Engineer", None, "AI Engineer"),  # nor one in front
+        # learn4good wrote "(all identities)" as "; identities" (job 289)
+        (
+            "Senior Backend & AI Engineer; identities",
+            "Aimlroles",
+            "Senior Backend & AI Engineer (all identities)",
+        ),  # 289
+        ("ML Engineer; genders", None, "ML Engineer (all genders)"),
+        ("ML Engineer; Clinical AI", None, "ML Engineer (Clinical AI)"),  # other pieces as before
+    ],
+)
+def test_hir_720_follow_up_shapes(raw, company, clean):
+    assert clean_title(raw, company=company) == clean
+
+
 def test_hir_720_a_clean_title_is_stored_without_reading_the_posting(monkeypatch):
     # Where a posting is placed reads its whole text; worked out for every stored title, most
     # of them already clean, it made the title repair outlast the workflow's 17 minutes.

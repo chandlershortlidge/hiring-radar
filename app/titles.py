@@ -13,7 +13,7 @@ the title ends it: "AI Engineer Adobe $120.7k - $228.6k/year - San Jose" keeps
 "AI Engineer Adobe". An unclosed "(" at the end is closed. HIR-702 adds: a slogan after a
 separator (three or more words opening like a sentence: "| Build AI That Ships", "— Power
 the Future of Travel", "| jij bouwt …"); a board's count of openings ("| 5 vacatures"); a
-contract length ("6+ Months", "ASAP"); a leading "<the stored employer>:"; a stray "*";
+contract length ("6+ Months", "ASAP"); a leading "<the stored employer>:"; a stray "*" (one right after a letter is a gender star and stays);
 and a last "; Clinical AI" that learn4good wrote for "(Clinical AI)". HIR-720 adds: a board's
 own label in front ('Cleaned original title: "…"', with the gender marker that board made
 up); a scrape row with a "time ago" ("… Epic Games London, … a day ago" keeps what comes
@@ -352,6 +352,23 @@ _SEMI_PAREN = re.compile(r"^([^;]+?)\s*;\s*([^;()]{1,40})$")
 _COMPANY_PREFIX = re.compile(r"^([^:]{2,60}):\s+(.+)$")
 
 
+_LOST_ALL = re.compile(r"identities|genders", re.I)
+_EDGE = " -–—|·,;:/"
+# A "*" right after a letter is a German gender star on the job noun ("Data Engineer*", jobs
+# 127 and 134) and stays; elsewhere ("(m/w/d)*", job 2619) it is a footnote mark and goes.
+_GENDER_STAR = re.compile(r"[^\W\d_]\*$")
+
+
+def _strip_edges(title: str) -> str:
+    while True:
+        t = title.lstrip(_EDGE + "*").rstrip(_EDGE)
+        if t.endswith("*") and not _GENDER_STAR.search(t):
+            t = t[:-1]
+        if t == title:
+            return t
+        title = t
+
+
 def _tidy_spaces(title: str) -> str:
     return " ".join(_ODD_SPACE.sub(" ", _INVISIBLE.sub("", title)).split())
 
@@ -528,7 +545,11 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
     else:
         semi = _SEMI_PAREN.match(t)
         if semi and len(semi[2].split()) <= 4:
-            t = f"{semi[1]} ({semi[2].strip()})"
+            inner = semi[2].strip()
+            # "(all identities)" lost its "(all" as one ";" (job 289): put the "all" back.
+            if _LOST_ALL.fullmatch(inner):
+                inner = f"all {inner}"
+            t = f"{semi[1]} ({inner})"
     t = _ARBEITNOW.sub("", t)
     t = _LEADING_NUMBER.sub("", t)
     prefix = _COMPANY_PREFIX.match(t)
@@ -542,10 +563,10 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
     money = _MONEY.search(t)
     if money and money.start() > 0:
         t = _drop_glued_company(t[: money.start()], company)
-    t = t.strip(" -–—|·,;:/*")
+    t = _strip_edges(t)
     t = _strip_tail(t, keep_places, company)
     t = _TRAILING_ID.sub("", t)
-    t = t.strip(" -–—|·,;:/*")
+    t = _strip_edges(t)
     if t.count("(") > t.count(")"):
         t = _OPEN_LEVEL.sub(r"(\1) ", t, count=1) if _OPEN_LEVEL.match(t) else t + ")"
     t = " ".join(t.split())
