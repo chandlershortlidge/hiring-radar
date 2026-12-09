@@ -6,7 +6,7 @@ Does: for every stored job, open or closed, that has no salary, read the posting
 rule-based pay reader (`app/pay_text.py`): German thousands with dots ("64.000 - 104.000 €
 pro Jahr"), a range with no period word ("Salaris: €4500 - €5500" is a month by size),
 cents ("€43,000.00"), a currency code on both ends ("EUR 113,000 - EUR 141,251"), "k"
-amounts. When the posting's money says one thing, its salary is stored with the sentence
+amounts, the word "euro" after the figures ("120,000 - 130,000 euro", HIR-722). When the posting's money says one thing, its salary is stored with the sentence
 that states it (`job_facts.fill_stated_salaries`). One line per job, then the count.
 Without --apply everything is rolled back: the dry run writes nothing.
 

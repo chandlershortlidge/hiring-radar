@@ -2,7 +2,7 @@
 
 Does: find every amount of money written in a posting ("64.000 - 104.000 €",
 "Salaris: €4500 - €5500", "€43,000.00 to €60,500.00", "EUR 113,000 - EUR 141,251",
-"€195,750 EUR", "$90K"), and return one salary {min, max, currency, period} with the
+"€195,750 EUR", "$90K", "120,000 - 130,000 euro"), and return one salary {min, max, currency, period} with the
 sentence that states it, but only when the posting's money says one thing.
 
 Does NOT: choose. A posting with two different pay figures (one per level, one per
@@ -24,6 +24,9 @@ Invariants (tests/test_pay_text_properties.py):
     None; so does one that names a place (city, state, country) none of the job's places
     is in or contains; and so does one figure whose range goes on past what could be read
     ("$193,461.00 to $1…"): it is never stored as both ends.
+  - A figure called OTE / on-target earnings, or said to include commission, in its own
+    sentence or the one right after ("listed above (including base salary and
+    commission)"), gives None (HIR-722, job 3680).
   - In the money of one of the job's places (follow-up, job 1593): USD on a job whose
     only place is London, Berlin or Remote (EU) gives None, as does EUR on a US-only job.
   - The quote is the sentence the figures were read from, or the words around them when
@@ -51,7 +54,7 @@ _AMOUNT = re.compile(
     r"(?P<num>\d(?:[\d.,]*\d)?)"
     r"(?P<k>\s?[kK](?![A-Za-z]))?"
     r"(?P<plus>\s?\+)?"
-    r"(?:\s?(?P<post>€|£|\$|\b" + _CODE + r"\b))?"
+    r"(?:\s?(?P<post>€|£|\$|\b" + _CODE + r"\b|\b(?i:euros?)\b))?"
 )
 # What may stand between the two ends of a range.
 _BETWEEN = re.compile(r"\s*(?:-|‐|‑|‒|–|—|―|−|to|bis|tot|and|und|en)\s*", re.I)
@@ -87,6 +90,15 @@ NOT_PAY = re.compile(
     r"|all[- ]inclusive|inclusief\s+vakantiegeld",
     re.I,
 )
+# Pay that is a total with commission, not base pay (HIR-722, job 3680): "£80,000 - 125,000
+# OTE", "on-target earnings", "(including base salary and commission)". Checked on the pay
+# sentence and on the sentence right after it, where postings often say what the figure
+# "listed above" holds (states_total_pay). Narrower than NOT_PAY on purpose: a next
+# sentence that only mentions a bonus or equity on top of base does not make base a total.
+TOTAL_PAY = re.compile(
+    r"\bOTE\b|\bon[- ]target\b|\binclu(?:d\w*|sive\s+of)\b[^.]{0,80}?\bcommission", re.I
+)
+
 PERIOD_WORDS = (
     ("hour", re.compile(r"per\s+hour|an\s+hour|/\s?h(?:ou)?r\b|hourly|pro\s+stunde|stündlich|per\s+uur", re.I)),
     ("month", re.compile(r"per\s+month|a\s+month|/\s?mo(?:nth)?\b|monthly|pro\s+monat|monatlich|im\s+monat|per\s+maand|maandelijks|p\.?\s?m\.?\b", re.I)),
@@ -263,6 +275,8 @@ def _currency(pre: str | None, post: str | None) -> str | None | bool:
     for c in (pre, post):
         if not c:
             continue
+        if c.lower() in ("euro", "euros"):
+            c = "EUR"  # "120,000 - 130,000 euro" (HIR-722, job 1824)
         if c in CURRENCY:
             codes.add(CURRENCY[c])
         else:
@@ -457,5 +471,30 @@ def read_pay(text: str, places=None) -> Pay | None:
             return None
     if not found:
         return None
+    if states_total_pay(text, quote):
+        return None  # "(including base salary and commission)" right after the figures
     lo, hi, currency, period = found.pop()
     return Pay(lo, hi, currency, period, quote)
+
+
+def states_total_pay(text: str, quote: str | None) -> bool:
+    """True when the pay `quote` (from the posting `text`) says it is a total with
+    commission, not base pay: OTE, on-target earnings, or "including … commission", in the
+    quote itself, the sentence that holds it, or the sentence right after (HIR-722). A
+    quote not found in the text as written is judged on its own words."""
+    if not isinstance(quote, str) or not quote:
+        return False
+    if TOTAL_PAY.search(quote):
+        return True
+    if not isinstance(text, str) or (at := text.find(quote)) < 0:
+        return False
+    spans = list(_sentences(text))
+    for i, (start, end) in enumerate(spans):
+        if end < at or start > at + len(quote):
+            continue
+        near = text[start:end]
+        if i + 1 < len(spans):
+            near += " " + text[slice(*spans[i + 1])]
+        if TOTAL_PAY.search(near):
+            return True
+    return False

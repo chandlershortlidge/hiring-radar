@@ -19,6 +19,8 @@ Invariants:
   - Numbers are sane or dropped: years 0–40 with min <= max; salary positive with
     min <= max and a known currency and period. A salary may have a max and no min
     ("Up to £90,000", HIR-570); never a min with no max (a single figure is both).
+  - The stored salary is base pay: a model salary whose quote, or the sentence right
+    after it, calls the figure OTE or says it includes commission is dropped (HIR-722).
   - When the model's answer carries no usable salary, the rule-based pay reader
     (app/pay_text.py, HIR-689) fills it if the posting's money says one thing; the model's
     salary, when it passes the checks, is never replaced.
@@ -38,7 +40,7 @@ from dataclasses import dataclass, field
 
 from app.extract import DEFAULT_MODEL, _norm, extraction_input, make_client
 from app.ingest import now_iso
-from app.pay_text import read_pay
+from app.pay_text import read_pay, states_total_pay
 from app.pay_text_v1 import read_pay as read_pay_v1
 from app.queries import MIN_TEXT_CHARS, open_clause, public_clause
 from app.reread_cost import Tokens, price_eur
@@ -258,6 +260,8 @@ def parse_facts(data: dict, text: str, places=None) -> Facts:
         or smax is None
         or smax <= 0
         or (smin is not None and not 0 < smin <= smax)
+        # a total with commission, not base pay: "£80,000 - 125,000 OTE" (HIR-722)
+        or states_total_pay(text, ssig)
     ):
         smin = smax = cur = period = ssig = None
     if smax is None and (pay := read_pay(text, places)) is not None:
@@ -470,7 +474,10 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
     sentence: live, some of these were stored with a shorter cut of that sentence (2238,
     2573). A salary read from another sentence, or with other figures, is never touched,
     nor one the stricter reader still reads. Only jobs the public site serves, as
-    fill_stated_salaries. Writes only
+    fill_stated_salaries. Also empties any stored salary, whoever read it, whose own quote
+    or the posting sentence right after it says the figure is a total with commission
+    (OTE, on-target earnings, "including base salary and commission"; HIR-722, job 3680):
+    such a figure is never base pay. Writes only
     the five salary columns of `job_facts`, to NULL; no row and no job is ever deleted.
     Does not commit: the caller decides."""
     public_rule, public_params = public_clause()
@@ -486,17 +493,18 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
     for r in rows:
         text = extraction_input(r["title"], r["description_text"])
         stored = (r["salary_min"], r["salary_max"], r["salary_currency"], r["salary_period"])
-        first = read_pay_v1(text)
-        if first is None or (first.min, first.max, first.currency, first.period) != stored:
-            continue
-        if not r["salary_signal"] or r["salary_signal"] not in first.quote:
-            continue
-        places = [
-            p["place"]
-            for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
-        ] or ([r["city"]] if r["city"] else [])
-        if read_pay(text, places) is not None:
-            continue
+        if not states_total_pay(text, r["salary_signal"]):
+            first = read_pay_v1(text)
+            if first is None or (first.min, first.max, first.currency, first.period) != stored:
+                continue
+            if not r["salary_signal"] or r["salary_signal"] not in first.quote:
+                continue
+            places = [
+                p["place"]
+                for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
+            ] or ([r["city"]] if r["city"] else [])
+            if read_pay(text, places) is not None:
+                continue
         conn.execute(
             "UPDATE job_facts SET salary_min = NULL, salary_max = NULL, salary_currency = NULL,"
             " salary_period = NULL, salary_signal = NULL WHERE job_id = ?",
