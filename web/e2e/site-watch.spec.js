@@ -5,7 +5,7 @@
 // Does: read the site exactly as a visitor would, at desktop and phone width (the two
 // projects in playwright.watch.config.js). Each test is one visitor path, so a failure names
 // the path that broke; the ticket filed by scripts/site_watch_ticket.py is titled after it.
-// Does NOT: write anything. Every request to /api that is not a GET is refused before it
+// Does NOT: write anything. Every request to our /api that is not a GET is refused before it
 // leaves the browser and fails the test — so no click here can change the site or start
 // a model call. The profile it sets up lives in this
 // test browser's own storage, which is thrown away after each test.
@@ -17,6 +17,7 @@
 // Env: WATCH_URL (the site's origin), WATCH_AUTH ("user:password", optional) — read by the
 // config. Without WATCH_URL every test is skipped.
 import { test as base, expect, request as pwRequest } from "@playwright/test";
+import { isReport, ourApi } from "./watch-routes.js";
 
 const URL_SET = !!process.env.WATCH_URL;
 
@@ -27,7 +28,10 @@ const test = base.extend({
     const problems = [];
     const ours = (u) => { try { return new URL(u).origin === origin; } catch { return false; } };
 
-    await page.route("**/api/**", (route) => {
+    // The browser's own speed and error reports (HIR-728) go to Sentry at an address that
+    // also holds "/api/": answered here, never sent, never refused (HIR-730; watch-routes.js).
+    await page.route(isReport, (route) => route.fulfill({ status: 200, body: "{}" }));
+    await page.route(ourApi(origin), (route) => {
       const req = route.request();
       if (req.method() === "GET") return route.continue();
       problems.push(`refused a ${req.method()} to ${new URL(req.url()).pathname}: the robot visitor never writes`);
