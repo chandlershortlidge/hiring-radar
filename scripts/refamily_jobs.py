@@ -11,7 +11,10 @@ QA and growth-marketing titles leave the AI families, "Forward Deployed" alone i
 SoC, quality-systems and identity-security titles, and sends "ML Ops" and AI
 infrastructure reliability titles to ml-platform. HIR-701 added titles that open with
 "Security Engineer" or tie security to a cloud platform, embedded Linux, SAP/ABAP, web-stack
-full-stack and UI titles, data-lakehouse titles and paid expert panels. New jobs get the rule
+full-stack and UI titles, data-lakehouse titles and paid expert panels. HIR-719 added
+AI-trainer gigs ("PyTorch Expert", a title ending in "- PhD", "Software Engineer — Agentic
+Coding"), a training course, "Product Engineer - AI Finance", "Data and Cloud Engineer",
+"Qualitätsingenieur" and on-prem infrastructure titles. New jobs get the rule
 when they are stored; this moves the jobs stored before it.
 
 Does: for every stored job whose stored family differs from `app.ingest.family_of` of its
