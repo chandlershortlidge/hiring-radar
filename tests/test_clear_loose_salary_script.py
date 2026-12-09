@@ -14,7 +14,7 @@ import pytest
 
 from app import db, job_facts
 from app.pay_text_v1 import read_pay as read_pay_v1
-from tests.test_pay_text import BAFIN, ZYPP
+from tests.test_pay_text import ASSEMBLYAI, BAFIN, ZYPP
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -177,3 +177,31 @@ def test_a_shorter_cut_of_the_same_pay_sentence_is_emptied_2238_2573(path, job_i
     assert job_id in listed(run(path))
     run(path, "--apply")
     assert all(snapshot(path)[1][job_id][k] is None for k in SALARY)
+
+
+# HIR-722: a salary the model read itself, whose figures are an OTE total including
+# commission (job 3680), is emptied too; its reading keeps everything else.
+def test_a_model_read_total_including_commission_is_emptied_3680(path):
+    c = db.connect(path)
+    c.execute(
+        "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+        " family, first_seen, last_seen) VALUES (3680, 'AssemblyAI', 'Forward Deployed"
+        " Engineer, Onboarding', 'x', 'London', 'London', ?, 'forward-deployed-engineer',"
+        " '2026-12-09T00:00:00Z', '2026-12-09T00:00:00Z')",
+        (ASSEMBLYAI,),
+    )
+    facts = job_facts.Facts(summary="Wins customers.", salary_min=80000, salary_max=125000,
+                            salary_currency="GBP", salary_period="year",
+                            salary_signal="Salary range: £80,000 - 125,000 OTE")  # fmt: skip
+    job_facts.store(c, 3680, facts, "f1", "model")
+    c.commit()
+    c.close()
+    _, before = snapshot(path)
+    out = run(path)
+    assert listed(out) == EMPTIED | {3680}
+    run(path, "--apply")
+    _, after = snapshot(path)
+    assert all(after[3680][k] is None for k in SALARY)
+    assert after[3680]["summary"] == before[3680]["summary"]
+    for job_id in set(JOBS) - EMPTIED:
+        assert after[job_id] == before[job_id]
