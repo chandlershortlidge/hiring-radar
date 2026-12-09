@@ -41,22 +41,23 @@ def renames(conn: sqlite3.Connection) -> list[dict]:
     """Pure read: {"id", "old", "new", "title"} for every job whose name would change.
 
     First each job's name as employer_of gives it; then, where one employer ends up under
-    several spellings dedup counts as one ("REPLY", "Reply", "Reply Group"), every job of
-    it gets the name employer.shown_names picks from how its postings write it (HIR-703)."""
+    several spellings employer.name_key counts as one ("REPLY", "Reply", "Reply Group";
+    "Adobe Systems" and "Adobe", HIR-721), every job of it gets the name
+    employer.shown_names picks from how its postings write it (HIR-703)."""
     named = _employer_names(conn)
     groups: dict[str, dict[str, int]] = {}
     texts: dict[str, list[str]] = {}
     for r in named:
         if _is_mark(r["new"]):
             continue
-        key = dedup.company_key(r["new"])
+        key = employer.name_key(r["new"])
         g = groups.setdefault(key, {})
         g[r["new"]] = g.get(r["new"], 0) + 1
         texts.setdefault(key, []).append(r["text"] or "")
     shown = {key: employer.shown_names(g, texts[key]) for key, g in groups.items()}
     out = []
     for r in named:
-        new = r["new"] if _is_mark(r["new"]) else shown[dedup.company_key(r["new"])][r["new"]]
+        new = r["new"] if _is_mark(r["new"]) else shown[employer.name_key(r["new"])][r["new"]]
         if new and new != r["old"] and dedup.company_key(new):
             out.append({"id": r["id"], "old": r["old"], "new": new, "title": r["title"]})
     return out

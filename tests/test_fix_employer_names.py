@@ -369,3 +369,63 @@ def test_the_wrong_renames_of_the_second_2026_12_08_dry_run_are_gone(conn):
     script.apply(conn, script.renames(conn), commit=True)
     assert {k: _company(conn, j) for k, j in jobs.items()} == want
     assert script.renames(conn) == []  # a second run finds nothing
+
+
+def test_the_names_of_the_2026_12_09_audit_are_fixed_and_a_second_run_finds_nothing(conn):
+    """HIR-721's table: each job stored as the audit found it, with a line of its posting."""
+    uhg = "https://careers.unitedhealthgroup.com/job/minneapolis/lead-ai-ml-engineer/34088/1"
+    jobs = {
+        599: _add(conn, "doordashusa", "About DoorDash. DoorDash connects.", title="AI SA"),
+        3678: _add(
+            conn,
+            "sonyinteractiveentertainmentglobal",
+            "Sony Interactive Entertainment is the company behind PlayStation.",
+            title="Data Scientist - Forecasting",
+        ),
+        1974: _add(conn, "Artefactlinkedin", "Artefact is a data company.", title="FDE"),
+        2620: _add(conn, "Artefact Germany GmbH", "Artefact.", title="FDE Anthropic"),
+        3669: _add(conn, "Adobe (old)", "Fraud & Trust AI.", title="MLE Fraud"),
+        3188: _add(conn, "Adobe (old)", "Native C++.", title="Senior AI Systems Eng"),
+        1749: _add(conn, "Adobe Inc.", "Gen AI Assistant.", title="AI/ML Engineer"),
+        1128: _add(conn, "Adobe Systems", "Fraud Prevention.", title="Senior AI / MLE"),
+        2786: _add(conn, "Adobe", "Adobe is hiring.", title="Sr / Staff MLE"),
+        3666: _add(conn, "Advanced Micro Devices", "AMD.", title="AI Eng 1"),
+        1671: _add(conn, "Advanced Micro Devices, Inc", "AMD.", title="AI Eng 2"),
+        3183: _add(conn, "Advanced Micro Devices, Inc.", "AMD.", title="AI Eng 3"),
+        1519: _add(conn, "Accenture PLC", "Snowflake.", title="Snowflake AI Engineer"),
+        907: _add(conn, "Accenture Global", "Data.", title="AI Native SWE – Data"),
+        3627: _add(conn, "Accenture", "Google Cloud.", title="AI Prototyping Lead"),
+        2973: _add(conn, "Abn Amro", "Builds GenAI applications for a large bank.", title="AI"),
+        1197: _add(conn, "ABN AMRO", "At ABN AMRO, we believe.", title="AI Engineer"),
+        94: _add(conn, "aconium GmbH Hauptsitz Berlin", "Die aconium GmbH.", title="AI Eng"),
+        3659: _add(conn, "Ent Digital Experience", "Optum Tech.", title="Lead AI/ML", url=uhg),
+        # Kept apart: a lone "Systems" name, and the department name off its company's site.
+        2149: _add(conn, "EPAM Systems, Inc.", "EPAM.", title="AI Platform Engineer"),
+        9100: _add(conn, "Ent Digital Experience", "Agency.", title="Designer"),
+    }
+    want = {
+        599: "DoorDash",
+        3678: "Sony Interactive Entertainment",
+        1974: "Artefact",
+        2620: "Artefact",
+        3669: "Adobe",
+        3188: "Adobe",
+        1749: "Adobe",
+        1128: "Adobe",
+        2786: "Adobe",
+        3666: "Advanced Micro Devices",
+        1671: "Advanced Micro Devices",
+        3183: "Advanced Micro Devices",
+        1519: "Accenture",
+        907: "Accenture",
+        3627: "Accenture",
+        2973: "ABN AMRO",
+        1197: "ABN AMRO",
+        94: "aconium",
+        3659: "UnitedHealth Group",
+        2149: "EPAM Systems, Inc.",  # its only spelling: kept whole, as before
+        9100: "Ent Digital Experience",
+    }
+    script.apply(conn, script.renames(conn), commit=True)
+    assert {k: _company(conn, j) for k, j in jobs.items()} == want
+    assert script.renames(conn) == []  # a second run finds nothing
