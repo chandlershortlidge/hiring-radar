@@ -1,5 +1,6 @@
-// The "what does this mean for me" profile. Lives only in this browser (localStorage);
-// the server never sees it. Shape (HIR-668, spec §7a):
+// The "what does this mean for me" profile. Lives in this browser (localStorage); the
+// server never sees it, unless the visitor signs in: then each save is also sent to their
+// account and the account's copy is written back here (HIR-563, accountSync.js, account.js). Shape (HIR-668, spec §7a):
 //   { role, seniority: [junior | mid | senior] (any that fit; empty = any level),
 //     languages: [language name] (as on a CV: "English", "German"; no levels),
 //     degree: '' | bachelor | master | phd, degree_field: free text ("Journalism"),
@@ -20,6 +21,7 @@
 // SKILL_FLOOR required skills, so both thin evidence and a thin posting sort lower.
 import { useCallback, useEffect, useState } from "react";
 import { DEGREE_RANK } from "./format.js";
+import { SYNCED, pushProfile } from "./accountSync.js";
 
 // The profile is stored under KEY. OLD_KEY is where a profile saved before HIR-668 sits:
 // the first read converts it and stores the result under KEY, and leaves OLD_KEY as it
@@ -79,11 +81,14 @@ export function useProfile() {
   const save = useCallback((p) => {
     setProfile(p);
     storeProfile(p);
+    pushProfile(p); // signed in: the account keeps it too (HIR-563); otherwise nothing is sent
   }, []);
   useEffect(() => {
     const onStorage = (e) => { if (e.key === KEY || e.key === OLD_KEY) setProfile(loadProfile()); };
+    const onSynced = () => setProfile(loadProfile()); // the account's copy was written here
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    window.addEventListener(SYNCED, onSynced);
+    return () => { window.removeEventListener("storage", onStorage); window.removeEventListener(SYNCED, onSynced); };
   }, []);
   return [profile, save];
 }
