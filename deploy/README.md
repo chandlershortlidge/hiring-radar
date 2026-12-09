@@ -19,6 +19,7 @@ the setup in the 2026-11-01 entry.
 | `hiring-radar-poll-us.service` / `.timer` | The US poll, 07:00 America/New_York (`poll --region us`, HIR-369). |
 | `hiring-radar-backup.service` / `.timer` | The 03:30 Europe/Berlin backup. |
 | `hiring-radar-caretaker.service` / `.timer` | The 10:00 Europe/Berlin caretaker. |
+| `hiring-radar-catch-up.service` / `.timer` | Every hour at half past, unless a poll is running: `python -m app catch-up` reads any job a poll stored but did not read, and fails (reported to Sentry) if a job has been unread for over 6 hours. |
 | `install-units.sh` | Makes the unit files in `/etc/systemd/system` match the ones here. Run by every deploy and by `provision.sh`. |
 | `Caddyfile` | HTTPS in front of the API. Reading (any GET or HEAD) is open, and so are `/mcp`, the pages that tell an agent where it is, and sign-in (`/api/auth/*`, `/api/me`, HIR-561); the admin page and every write (flagging, unflagging, flag notes) ask for the password (HIR-519). The bcrypt hash is a placeholder. |
 | `mcp-registry/server.json` | The MCP server's entry in the public MCP Registry, published by hand ("List the MCP server in the MCP Registry", below). |
@@ -101,7 +102,7 @@ Each side has its own key, and each is off until its key is set:
 | Server | `SENTRY_DSN` | `/etc/hiring-radar.env`, then `sudo systemctl restart hiring-radar` |
 | Browser | `VITE_SENTRY_DSN` | GitHub → repository settings → Actions → **Variables** (not secrets: the key ships in the page). Read by the deploy's frontend build, so it takes effect on the next deploy |
 
-Only the dashboard server reports; the polls and the caretaker do not. A new error group
+The dashboard server reports, and so does any `python -m app` command run on the server (a crashed poll, the hourly catch-up). A new error group
 reaches Chandler as Sentry's own email alert. To switch either side off, remove its key.
 
 ## Accounts (sign-in)
