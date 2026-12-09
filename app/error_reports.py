@@ -99,7 +99,9 @@ def scrub_span(span: dict, _hint: dict | None = None) -> dict:
     attrs = span.get("attributes")
     if isinstance(attrs, dict):
         span["attributes"] = {
-            k: _no_query(v) for k, v in attrs.items() if "query" not in k and "client.address" not in k
+            k: _no_query(v)
+            for k, v in attrs.items()
+            if "query" not in k and "client.address" not in k
         }
     return _redact(span)
 
