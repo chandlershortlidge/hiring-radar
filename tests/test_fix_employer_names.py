@@ -429,3 +429,33 @@ def test_the_names_of_the_2026_12_09_audit_are_fixed_and_a_second_run_finds_noth
     script.apply(conn, script.renames(conn), commit=True)
     assert {k: _company(conn, j) for k, j in jobs.items()} == want
     assert script.renames(conn) == []  # a second run finds nothing
+
+
+def test_the_wrong_renames_of_the_2026_12_09_dry_run_are_gone(conn):
+    """Run 48273995808 (after #522) would have renamed 3069 "NEURA Robotics" to "Neura
+    Robotics", because its repost's text writes "Neura Robotics Gmbh is hiring" once, and
+    2725 "T-Systems International" to "T-Systems". Each job is stored with its posting's
+    lines; 2153/2154 write "NEURA Gym" and glue "NEURAGym"."""
+    neura = (
+        "That's the idea behind NEURA Gym. As Team Lead AI Engineering – NEURAGym, you lead. "
+        "Grow the team that makes NEURA Gym possible. Connect teams across NEURA."
+    )
+    jobs = {
+        3069: _add(
+            conn, "NEURA Robotics", "Neura Robotics Gmbh is hiring an AI Engineer.", title="AI E"
+        ),
+        2153: _add(conn, "Neura Robotics", neura, title="Teamlead AI Engineering (Mensch)"),
+        2154: _add(conn, "Neura Robotics", neura, title="Teamlead AI Engineering (human)"),
+        2725: _add(conn, "T-Systems International", "Werkstudent*in.", title="Werkstudent AI"),
+        9200: _add(conn, "T-Systems", "T-Systems is hiring.", title="AI Engineer T"),
+    }
+    want = {
+        3069: "NEURA Robotics",
+        2153: "NEURA Robotics",
+        2154: "NEURA Robotics",
+        2725: "T-Systems International",
+        9200: "T-Systems",
+    }
+    script.apply(conn, script.renames(conn), commit=True)
+    assert {k: _company(conn, j) for k, j in jobs.items()} == want
+    assert script.renames(conn) == []  # a second run finds nothing

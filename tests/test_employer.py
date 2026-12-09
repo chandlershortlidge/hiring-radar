@@ -964,3 +964,34 @@ def test_a_new_adobe_systems_posting_takes_the_stored_adobe_name():
     assert stored.is_new
     got = conn.execute("SELECT company FROM job WHERE id=?", (stored.job_id,)).fetchone()[0]
     assert got == "Adobe"
+
+
+def test_one_repost_writing_the_name_otherwise_does_not_outweigh_the_employers_postings():
+    """3069 "NEURA Robotics" beside 2153/2154 "Neura Robotics" (HIR-721 follow-up): 3069's
+    repost writes "Neura Robotics Gmbh" once; the employer's own postings write "NEURA" many
+    times (and "NEURAGym" glued). The name stays "NEURA Robotics", as #501 decided."""
+    repost = "Neura Robotics Gmbh is hiring an AI Engineer - Human-to-Robot Learning."
+    own = (
+        "That's the idea behind NEURA Gym. As Team Lead AI Engineering – NEURAGym, you lead. "
+        "Grow the team that makes NEURA Gym possible. Connect teams across NEURA."
+    )
+    got = employer.shown_names({"NEURA Robotics": 1, "Neura Robotics": 2}, [repost, own, own])
+    assert got == {"NEURA Robotics": "NEURA Robotics", "Neura Robotics": "NEURA Robotics"}
+
+
+@pytest.mark.parametrize(
+    "spellings, want",
+    [
+        # 2725 beside "T-Systems": "International" is part of the name, not a branch tag.
+        (
+            {"T-Systems International": 1, "T-Systems": 3},
+            {"T-Systems International": "T-Systems International", "T-Systems": "T-Systems"},
+        ),
+        (
+            {"T-Systems International GmbH": 1, "T-Systems": 1},
+            {"T-Systems International GmbH": "T-Systems International", "T-Systems": "T-Systems"},
+        ),
+    ],
+)
+def test_international_is_kept_unlike_systems_and_global(spellings, want):
+    assert employer.shown_names(spellings) == want
