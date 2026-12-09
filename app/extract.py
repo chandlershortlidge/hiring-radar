@@ -49,6 +49,9 @@ DEFAULT_MODEL = os.environ.get("HIRING_RADAR_MODEL", "claude-haiku-5-5")
 # Haiku writes longer answers than Sonnet and a reading cut off at the cap returns nothing,
 # so it was measured at 8192 (HIR-223, HIR-368) and runs live at 8192.
 MAX_TOKENS = 8192
+# A reading cut off at MAX_TOKENS is tried once more with this much room (9 Dec: postings
+# with very long requirement lists were cut off on every run and stayed "not read yet").
+LONG_MAX_TOKENS = 16384
 NEW_PREFIX = "new:"
 # What the model is sent, beyond the prompt. Part of extractor_version, so changing how the
 # input is built re-extracts every job, the same as a prompt or taxonomy change.
@@ -304,6 +307,10 @@ TOOL = {
 
 class ExtractionError(RuntimeError):
     pass
+
+
+class CutOffError(ExtractionError):
+    """The answer hit the output cap before it finished. Worth one try with more room."""
 
 
 class EmptyExtractionError(ExtractionError):
@@ -591,10 +598,10 @@ def parse_production(data: dict, jd_text: str) -> Production:
     return Production(req, "stated", signal) if signal else NO_PRODUCTION
 
 
-def build_request(tax: Taxonomy, jd_text: str, model: str) -> dict:
+def build_request(tax: Taxonomy, jd_text: str, model: str, max_tokens: int = MAX_TOKENS) -> dict:
     return {
         "model": model,
-        "max_tokens": MAX_TOKENS,
+        "max_tokens": max_tokens,
         "system": [
             {"type": "text", "text": system_prompt(tax), "cache_control": {"type": "ephemeral"}}
         ],
@@ -620,7 +627,9 @@ def extraction_from_message(response, tax: Taxonomy, jd_text: str, model: str) -
     whichever call produced it: `client.messages.create`'s return value, or one item's
     `result.message` from the Batch API (app/pipeline.py, HIR-222) — both carry the same
     shape, so a batched reading is validated exactly like a direct one."""
-    if response.stop_reason in ("max_tokens", "refusal"):
+    if response.stop_reason == "max_tokens":
+        raise CutOffError("call did not complete: stop_reason='max_tokens'")
+    if response.stop_reason == "refusal":
         raise ExtractionError(f"call did not complete: stop_reason={response.stop_reason!r}")
     blocks = [
         b
@@ -673,6 +682,20 @@ def extraction_from_message(response, tax: Taxonomy, jd_text: str, model: str) -
     )
 
 
-def extract(jd_text: str, tax: Taxonomy, client, model: str = DEFAULT_MODEL) -> Extraction:
-    response = client.messages.create(**build_request(tax, jd_text, model))
+def extract(
+    jd_text: str,
+    tax: Taxonomy,
+    client,
+    model: str = DEFAULT_MODEL,
+    max_tokens: int = MAX_TOKENS,
+) -> Extraction:
+    """One reading. An answer cut off at the normal cap is asked for once more with
+    LONG_MAX_TOKENS; `max_tokens=LONG_MAX_TOKENS` goes straight to the long call."""
+    try:
+        response = client.messages.create(**build_request(tax, jd_text, model, max_tokens))
+        return extraction_from_message(response, tax, jd_text, model)
+    except CutOffError:
+        if max_tokens >= LONG_MAX_TOKENS:
+            raise
+    response = client.messages.create(**build_request(tax, jd_text, model, LONG_MAX_TOKENS))
     return extraction_from_message(response, tax, jd_text, model)

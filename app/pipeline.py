@@ -60,6 +60,8 @@ from dataclasses import dataclass, field
 from app import langsmith_live, scope, seniority, targeted_reread
 from app.extract import (
     DEFAULT_MODEL,
+    LONG_MAX_TOKENS,
+    CutOffError,
     EmptyExtractionError,
     Extraction,
     ExtractionError,
@@ -719,6 +721,7 @@ def default_batch_fn(client=None, poll_interval: float = BATCH_POLL_INTERVAL_S):
             raise BatchGone(batch_id) from e
 
     call.resume = resume
+    call.long_read = default_long_read_fn(client)  # a cut-off answer is read again
     return call
 
 
@@ -811,16 +814,47 @@ def resume_open_batches(
         log(
             f"  batch {batch_id}: collecting {len(rows)} reading{'' if len(rows) == 1 else 's'} from an earlier run"
         )
-        _apply_batch_results(conn, rows, results, tax, model, trace, report, log, version)
+        _apply_batch_results(
+            conn,
+            rows,
+            results,
+            tax,
+            model,
+            trace,
+            report,
+            log,
+            version,
+            long_read_fn=getattr(batch_fn, "long_read", None),
+        )
         close_batch(conn, batch_id, "applied")
     return in_flight
 
 
-def _apply_batch_results(conn, rows, results, tax, model, trace, report, log, version) -> None:
+def default_long_read_fn(client=None):
+    """The retry for a batch answer that was cut off: one direct call with more room."""
+    held = {"client": langsmith_live.wrap_client(client)}
+
+    def call(text: str, tax: Taxonomy, model: str) -> Extraction:
+        if held["client"] is None:
+            held["client"] = langsmith_live.wrap_client(make_client())
+        return extract(text, tax, held["client"], model, max_tokens=LONG_MAX_TOKENS)
+
+    return call
+
+
+def _apply_batch_results(
+    conn, rows, results, tax, model, trace, report, log, version, long_read_fn=None
+) -> None:
     for row in rows:
         report.attempted += 1
         sent = extraction_input(row["title"], row["description_text"])
         ex_or_exc = _result_to_extraction(results.get(str(row["id"])), tax, sent, model)
+        if isinstance(ex_or_exc, CutOffError) and long_read_fn is not None:
+            log(f"  job {row['id']}: answer cut off; reading again with more room")
+            try:
+                ex_or_exc = long_read_fn(sent, tax, model)
+            except Exception as e:  # the job stays pending, as before
+                ex_or_exc = e
         _apply_job_result(
             conn, row, sent, ex_or_exc, model, trace, report, log, batch=True, version=version
         )
@@ -1171,7 +1205,18 @@ def _extract_pending_batch(
         if hasattr(batch_fn, "resume")
         else batch_fn(requests)
     )
-    _apply_batch_results(conn, rows, results, tax, model, trace, report, log, version)
+    _apply_batch_results(
+        conn,
+        rows,
+        results,
+        tax,
+        model,
+        trace,
+        report,
+        log,
+        version,
+        long_read_fn=getattr(batch_fn, "long_read", None),
+    )
     for batch_id in submitted:
         close_batch(conn, batch_id, "applied")
     return report
