@@ -560,9 +560,11 @@ select.sel { padding-right: 28px; }
 .signin-sent h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 16px; font-weight: 600; }
 .signin-sent p { margin: 0 0 8px; }
 .signin-error { margin: 4px 0 0; color: var(--ink); font-size: 13px; padding: 8px 10px; border: 1px solid var(--coral); border-radius: 6px; }
-.acct-note { max-width: 1200px; margin: 12px auto 0; padding: 0 24px; display: flex; }
-.acct-note > span { flex: 1; display: flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid var(--plum); border-radius: 6px 0 0 6px; border-right: 0; background: var(--paper); font-size: 13.5px; }
-.acct-note .x { border: 1px solid var(--plum); border-left: 0; border-radius: 0 6px 6px 0; background: var(--paper); min-width: 44px; }
+.acct-note { max-width: 1200px; margin: 12px auto 0; padding: 0 24px; }
+.acct-note-in { display: flex; align-items: center; gap: 8px; padding: 0 0 0 14px; border: 1px solid var(--plum); border-radius: 6px; background: var(--paper); font-size: 13.5px; }
+.acct-note-in > span { flex: 1; display: flex; align-items: center; gap: 8px; padding: 10px 0; }
+.acct-note-in > span svg { flex: none; }
+.acct-note .x { width: 44px; height: 44px; border: 0; background: none; color: var(--ink-2); flex: none; }
 .account-page .card { padding: 20px; max-width: 720px; }
 .account-page h1 { margin: 0 0 12px; font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
 .account-page h2 { margin: 24px 0 6px; font-size: 16px; font-weight: 600; }
