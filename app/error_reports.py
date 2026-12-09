@@ -68,10 +68,20 @@ def _redact(value):
     return value
 
 
-def scrub(event: dict, _hint: dict | None = None) -> dict:
+# Not our errors: the other side hung up before its request finished (a closed tab, a tool
+# that gave up, a request in flight when a deploy restarted the app). Reporting them files a
+# ticket nobody can act on (9 Dec, the first evening server reports were on).
+_NOT_OURS = {"ClientDisconnect"}
+
+
+def scrub(event: dict, _hint: dict | None = None) -> dict | None:
     """The last filter before an event leaves: no user block, no query string, no
     headers, cookies, body or client address, whatever an integration added; and no email
-    address or sign-in token anywhere in what is left."""
+    address or sign-in token anywhere in what is left. Returns None, which drops the event,
+    for an error in `_NOT_OURS`."""
+    values = (event.get("exception") or {}).get("values") or []
+    if values and values[-1].get("type") in _NOT_OURS:
+        return None
     event.pop("user", None)
     req = event.get("request")
     if isinstance(req, dict):
