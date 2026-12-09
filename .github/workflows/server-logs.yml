@@ -21,6 +21,7 @@ on:
           - hiring-radar-poll-us
           - hiring-radar
           - hiring-radar-caretaker
+          - hiring-radar-catch-up
           - hiring-radar-backup
       since:
         description: How far back, e.g. "2 days ago"

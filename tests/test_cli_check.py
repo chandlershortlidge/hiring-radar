@@ -373,5 +373,6 @@ def test_poll_only_reads_first_reads_only(tmp_path, monkeypatch):
         cli, "run_extraction", lambda conn, **kw: calls.append(kw.get("first_reads_only"))
     )
     cli.main(["poll", "--only", "ashby:acme"])
-    cli.main(["poll"])
-    assert calls == [True, False]
+    assert calls == [True]
+    cli.main(["poll"])  # the full poll reads new jobs first, then the re-reads
+    assert calls == [True, True, False]
