@@ -14,8 +14,12 @@ Does: `settle(title, level, basis, signal, text)` gives the (level, basis, signa
      An "Associate" is never senior: "Senior Associate" is mid. "Associate Manager" and
      "Associate Director" are not junior, and "Mid-Market" is a sales segment, not "mid":
      both leave the reading alone (HIR-643). A title naming two levels
-     ("(Mid)-Senior", "Junior/Senior", "all levels") leaves the reading alone. Basis
-     "stated", the title's words as the signal.
+     ("(Mid)-Senior", "Junior/Senior", "all levels") leaves the reading alone, and so does
+     one that offers the same role at several levels as "/" alternatives
+     ("Consultant/Senior Consultant/Principal", "ML Engineer / Senior ML Engineer"): the
+     plain "Consultant" is a level too, so one level word does not decide (HIR-643, job
+     2703). "Senior/Staff" both mean senior and still decide. Basis "stated", the title's
+     words as the signal.
   2. Otherwise a years range ("2–5 years", "Etwa 2–5 Jahre", "5-7+ years") is read at its
      midpoint, not its lowest number: under 3 junior, 3 to under 5 mid, 5 or more senior.
      A range from 0 or 1 to 10 or more years ("0 to 10+ years"), or one whose own sentence
@@ -72,6 +76,8 @@ _ALL_LEVELS_LOW, _ALL_LEVELS_HIGH = 1, 10
 # does not silence the requirements (HIR-643).
 _DEPENDS_ON_LEVEL = re.compile(r"depending\s+on\s+(?:the\s+)?(?:seniority|level)", re.I)
 _INTERNAL = re.compile(r"\binternal\b", re.I)
+# Where a title's "/" alternatives end: a spaced dash, bar or colon, a comma, a bracket.
+_CHUNK = re.compile(r"\s[-|:]\s|[,()\[\]|–—]")
 
 
 def _level_of_years(years: float) -> str:
@@ -82,10 +88,37 @@ def _number_level(n: int) -> str:
     return "junior" if n <= 1 else "mid" if n <= 3 else "senior"
 
 
+def _levels_as_alternatives(title: str) -> bool:
+    """True when "/" alternatives in the title name different levels: two level words
+    ("Junior/Senior"), or the same role with and without one ("Consultant/Senior
+    Consultant"). Pure."""
+    patterns = (("junior", _JUNIOR), ("mid", _MID), ("senior", _SENIOR))
+    for chunk in _CHUNK.split(title):
+        parts = [" ".join(p.split()).lower() for p in chunk.split("/")]
+        if len(parts) < 2:
+            continue
+        levels: set[str] = set()
+        bare: set[str] = set()  # alternatives with no level word: "consultant"
+        rest: set[str] = set()  # alternatives with their level word removed
+        for part in parts:
+            named = {level for level, pattern in patterns if pattern.search(part)}
+            if named:
+                levels |= named
+                for _, pattern in patterns:
+                    part = pattern.sub(" ", part)
+                rest.add(" ".join(part.split()))
+            elif part:
+                bare.add(part)
+        rest.discard("")
+        if len(levels) > 1 or (levels and bare & rest):
+            return True
+    return False
+
+
 def title_level(title: str | None) -> tuple[str, str] | None:
     """(level, the title's words for it) when the title names exactly one level, else None. Pure."""
     t = title or ""
-    if _ALL_LEVELS.search(t):
+    if _ALL_LEVELS.search(t) or _levels_as_alternatives(t):
         return None
     found: dict[str, str] = {}
     for level, pattern in (("junior", _JUNIOR), ("mid", _MID), ("senior", _SENIOR)):
