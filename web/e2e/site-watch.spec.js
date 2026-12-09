@@ -258,11 +258,11 @@ test("compare mode with a second city", async ({ page, problems }) => {
 
 // HIR-694: a list row is the title, company · age and one line of summary; no tags, and no
 // "Not specified" anywhere in the list. HIR-698: the robot has no profile, and the list
-// holds no card asking for a CV. HIR-710: the opened job's match box is the scored plum box
-// with "Create a profile to see your match" in Chandler's exact words where the percentage
-// would be, and that link opens the profile drawer. Classes, not role names, so these
+// holds no card asking for a CV. HIR-737: the opened job's match box is the match ring
+// greyed out, "?" over "MATCH", the job's skill count under it, and a "See how you match"
+// button in Chandler's exact words that opens the profile drawer. Classes, not role names, so these
 // never collide with another control's name (tests/test_site_watch_names.py).
-test("job list rows carry no tags; without a profile the opened job's match box links to the profile", async ({ page, problems }) => {
+test("job list rows carry no tags; without a profile the opened job's match ring opens the profile", async ({ page, problems }) => {
   await openBusiestCity(page);
   const list = page.locator(".jobs .list .rows");
   await expect(list.locator(".row").first()).toBeVisible();
@@ -273,10 +273,12 @@ test("job list rows carry no tags; without a profile the opened job's match box 
   await expect(list.locator(":scope > :not(.row)")).toHaveCount(0);
   await list.locator(".row").first().click();
   const box = page.locator(".pane-head .match-box.add");
-  await expect(box.locator(".l")).toHaveText("Match");
-  await expect(box.locator("button.match-link")).toHaveText("Create a profile to see your match");
+  await expect(box.locator(".ring .n")).toHaveText("?");
+  await expect(box.locator(".ring .l")).toHaveText("Match");
+  await expect(box.locator(".match-side .b")).toHaveText(/^(This job asks for \d+ skills?|No required skills listed|Not read yet)$/);
+  await expect(box.locator("button.match-go")).toHaveText("See how you match");
   await expect(box.getByText("Upload your CV")).toHaveCount(0);
-  await box.locator("button.match-link").click();
+  await box.locator("button.match-go").click();
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 

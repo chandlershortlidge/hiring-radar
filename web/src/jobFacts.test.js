@@ -161,17 +161,17 @@ describe("the opened job", () => {
   it("leads with the match box and the actions, then the boxes, the summary, what you'll do, then the skills", () => {
     const html = page(me);
     const at = (s) => html.indexOf(s);
-    for (const s of ["match-box", "Apply on company site", ">Save<", facts.summary, "Seniority", "What you&#x27;ll do", ">Required<", ">Nice to have<", "Saved copy"]) {
+    for (const s of ["match-box", "Apply ↗", ">Save<", facts.summary, "Seniority", "What you&#x27;ll do", ">Required<", ">Nice to have<", "Saved copy"]) {
       expect(at(s), s).toBeGreaterThan(-1);
     }
-    expect(at("match-box")).toBeLessThan(at("Apply on company site"));
-    expect(at("Apply on company site")).toBeLessThan(at("Seniority"));
+    expect(at("match-box")).toBeLessThan(at("Apply ↗"));
+    expect(at("Apply ↗")).toBeLessThan(at("Seniority"));
     expect(at("Seniority")).toBeLessThan(at(facts.summary));
     expect(at(facts.summary)).toBeLessThan(at("What you&#x27;ll do"));
     expect(at("What you&#x27;ll do")).toBeLessThan(at(">Required<"));
     expect(at(">Required<")).toBeLessThan(at(">Nice to have<"));
     // the match box carries the fraction; the headings carry no counts
-    expect(html).toContain("1 of 2 required");
+    expect(html).toContain("1 of 2 skills");
     expect(html).not.toMatch(/Required[ ·(]+\d|Nice to have[ ·(]+\d/);
   });
 
@@ -188,8 +188,10 @@ describe("the opened job", () => {
     expect(html).toContain(">Required<");
     expect(html).not.toContain("Your skills");
     // HIR-606: the match box is the invitation to add a profile, never a score
-    // HIR-710: the scored box, with a link to the profile where the percentage would be
-    expect(html).toContain('<div class="match-box add"><button type="button" class="match-link">Create a profile to see your match</button><span class="l">Match</span><span class="b" aria-hidden="true">\u00a0</span></div>');
+    // HIR-737: the ring greyed out, the job's real count, and "See how you match"
+    expect(html).toContain('<div class="match-box add">');
+    expect(html).toContain('<span class="b">This job asks for 2 skills</span>');
+    expect(html).toContain('<button type="button" class="btn primary match-go">See how you match</button>');
     expect(html).not.toContain("2 required");
     expect(html).toContain("Have these skills? Add your profile and every job gets a match score.");
     expect(html).toMatch(/Nice to have.*<button[^>]*>Add your profile<\/button>/s);

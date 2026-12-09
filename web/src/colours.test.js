@@ -57,6 +57,16 @@ describe("the colour list", () => {
     expect(look(css, [".token.col-1"]).background).toBe("var(--data-2)");
   });
 
+  // HIR-737: the match ring is data, so near-black on a light track at every score; the
+  // no-profile ring is the same ring in light greys. Never plum, red or green.
+  it("draws the match ring near-black on a light track, and greyed out without a profile", () => {
+    expect(look(css, [".match-box .ring .arc"]).stroke).toBe("var(--data)");
+    expect(look(css, [".match-box .ring .track"]).stroke).toBe("var(--line)");
+    expect(look(css, [".match-box.add .ring .arc"]).stroke).toBe("var(--line-strong)");
+    expect(look(css, [".match-box.add .ring .track"]).stroke).toBe("var(--grid)");
+    expect(look(css, [".match-box"]).background).toBeUndefined();
+  });
+
   it("makes the New tag butter with near-black text", () => {
     const tag = paint(look(css, [".new-tag"]), vars);
     expect(tag.fill).toBe("#FCDEA6");
@@ -76,7 +86,7 @@ describe("the colour list", () => {
 // One entry per button on the site, by kind. `bases` is the selectors that style it,
 // as a browser would stack them.
 const KINDS = {
-  main: [[".btn", ".btn.primary"], [".btn", ".btn.apply"], [".btn", ".btn.cv-up"], [".btn", ".btn.show-jobs"], [".qb-go"], [".avatar"]],
+  main: [[".btn", ".btn.primary"], [".btn", ".btn.primary", ".btn.match-go"], [".btn", ".btn.apply"], [".btn", ".btn.cv-up"], [".btn", ".btn.show-jobs"], [".qb-go"], [".avatar"]],
   secondary: [[".btn"], [".btn", ".btn.add-profile"]],
   quiet: [[".btn", ".btn.save"], [".btn", ".btn.signin-way"], [".btn", ".btn.danger"], [".pill"], [".pill", ".pill.connect"],
     [".qb-btn"], [".fpill"], [".qchip"]],

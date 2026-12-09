@@ -419,16 +419,27 @@ select.sel { padding-right: 28px; }
 .detail { display: flex; flex-direction: column; gap: 18px; color: var(--text); }
 .detail .link { border: 0; background: none; padding: 0; color: var(--action); text-decoration: underline; font-size: 13px; cursor: pointer; }
 .pane-head { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 16px; }
-.match-box { flex: 0 0 150px; width: 150px; display: flex; flex-direction: column; align-items: center; padding: 14px 10px 12px; border-radius: 8px; background: var(--action); color: var(--text-inverse); text-align: center; }
-.match-box.none { background: var(--selected); color: var(--text-quiet); }
-.match-box .n { font-size: 40px; font-weight: 600; line-height: 1; letter-spacing: -0.02em; }
-.match-box .l { margin-top: 6px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
-.match-box .b { width: 100%; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hairline-on-dark); font-size: 12px; line-height: 1.3; }
-.match-box.none .b { border-top-color: var(--hairline-on-light); }
-/* no profile (HIR-710): the scored box exactly, with a white link in the number's 40 px slot (two lines of 20 px) */
-.match-box .match-link { min-height: 40px; display: flex; align-items: center; justify-content: center; border: 0; padding: 0; background: none; color: var(--text-inverse); font: inherit; font-size: 13px; font-weight: 600; line-height: 20px; text-align: center; text-decoration: underline; text-underline-offset: 2px; text-wrap: balance; cursor: pointer; }
-.match-box .match-link:hover { text-decoration-thickness: 2px; }
-.match-box .match-link:focus-visible { outline: 2px solid var(--text-inverse); outline-offset: 2px; border-radius: 2px; }
+/* The match box (HIR-737): a 96 px ring in a 150 px column, the same size and place with
+   or without a profile. Data in near-black on a light track at every score; without a
+   profile the same ring greyed out, with the plum "See how you match" button under it. */
+.match-box { flex: 0 0 150px; width: 150px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--text); }
+.match-box .ring { position: relative; flex: none; width: 96px; height: 96px; display: block; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+button.ring { cursor: pointer; }
+.match-box .ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.match-box .ring circle { fill: none; stroke-width: 8; }
+.match-box .ring .track { stroke: var(--line); }
+.match-box .ring .arc { stroke: var(--data); stroke-linecap: round; }
+.match-box.add .ring .track { stroke: var(--grid); }
+.match-box.add .ring .arc { stroke: var(--line-strong); }
+.match-box .ring-in { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.match-box .n { font-size: 24px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
+.match-box.none .n, .match-box.add .n { color: var(--data-2); }
+.match-box .l { margin-top: 3px; font-size: 9px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-quiet); }
+.match-box.scored .ring-in .l { color: var(--text); }
+.match-box .match-side { display: flex; flex-direction: column; gap: 2px; }
+.match-box .match-side .l { display: none; }
+.match-box .b { font-size: 12px; line-height: 1.3; color: var(--text-quiet); }
+.btn.match-go { width: 100%; height: auto; min-height: 40px; justify-content: center; padding: 6px 8px; font-weight: 600; line-height: 1.25; text-align: center; }
 .pane-title { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .pane-lede { font-size: 13px; color: var(--text-quiet); }
 .pane-title h2 { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; color: var(--text); overflow-wrap: anywhere; }
@@ -824,6 +835,20 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .pane-back { display: inline-flex; }
   .pane-head { gap: 12px; }
   .pane-title h2 { font-size: 20px; }
+  /* HIR-737: under the title, a strip with a 56 px ring and "MATCH" and the skills line
+     beside it; without a profile, "See how you match" full width under them. Then Apply
+     (full width) and Save. The pane is already light grey, so the strip is white. */
+  .pane-title { order: 1; flex-basis: 100%; }
+  .pane-head .match-box { order: 2; flex: 1 1 100%; width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); text-align: left; }
+  .pane-acts { order: 3; flex: 1 1 100%; flex-wrap: nowrap; }
+  .pane-acts .btn.apply { flex: 1 1 auto; justify-content: center; }
+  .match-box .ring { width: 56px; height: 56px; }
+  .match-box .n { font-size: 17px; }
+  .match-box .ring-in .l { display: none; }
+  .match-box .match-side { flex: 1 1 0; min-width: 0; }
+  .match-box .match-side .l { display: block; margin: 0; font-size: 14px; letter-spacing: .04em; color: var(--text); }
+  .match-box.none .match-side .l, .match-box.add .match-side .l { color: var(--text-quiet); }
+  .btn.match-go { flex: 1 1 100%; }
   .page .detail { padding: 16px; }
   .drawer { width: 100%; }
 }
