@@ -409,3 +409,47 @@ def test_depending_on_level_elsewhere_in_the_posting_does_not_silence_the_range(
         "Salary depending on level of experience."
     )
     assert settle("ML Engineer", None, None, None, text) == ("mid", "inferred", "2-5 years")
+
+
+# --- HIR-643 follow-up: a title offering several levels as "/" alternatives ---------------
+
+
+def test_2703_a_title_offering_several_levels_decides_none():
+    """Slalom hires at three levels with three pay bands and asks "3+ years"."""
+    title = "AI/ML Engineer - Consultant/Senior Consultant/ Principal - (US-CENTRAL)"
+    text = (
+        "3+ years of experience designing and building data, AI, software, or machine"
+        " learning solutions. The targeted base salary range at the Consultant level is"
+        " $106,000 - $133,000, at the Senior Consultant level is $133,000 - $166,000, and at"
+        " the Principal level is $157,000 - $196,000."
+    )
+    assert title_level(title) is None
+    assert settle(title, None, None, None, text) == (None, None, None)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "ML Engineer / Senior ML Engineer",
+        "Data Scientist/Senior Data Scientist (m/f/d)",
+        "Mid/Senior AI Engineer",
+    ],
+)
+def test_the_same_role_at_several_levels_leaves_the_reading(title):
+    assert title_level(title) is None
+    assert settle(title, "mid", "inferred", "3+ years") == ("mid", "inferred", "3+ years")
+
+
+@pytest.mark.parametrize(
+    "title, want",
+    [
+        ("(Senior) AI/ML Engineer (m/f/d)", ("senior", "(Senior)")),  # one optional level
+        ("(Senior) GenAI Engineer", ("senior", "(Senior)")),
+        ("Senior AI/ML Engineer", ("senior", "Senior")),  # "/" between subjects, not levels
+        ("Senior Data/ML Engineer", ("senior", "Senior")),
+        ("Senior/Staff ML Engineer", ("senior", "Senior")),  # both alternatives mean senior
+    ],
+)
+def test_a_slash_between_subjects_or_one_bracketed_level_still_decides(title, want):
+    assert title_level(title) == want
+    assert settle(title, None, None, None)[:2] == ("senior", "stated")
