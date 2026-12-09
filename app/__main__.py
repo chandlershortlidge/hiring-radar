@@ -303,6 +303,19 @@ def old_unread_jobs(conn, hours=UNREAD_ALARM_HOURS, now=None):
     return [r[0] for r in rows]
 
 
+class TestAlarm(RuntimeError):
+    """Raised on purpose by `test-alarm`. Nothing is wrong."""
+
+
+def cmd_test_alarm(args):
+    """Prove the alarm path end to end: crash on purpose, so Sentry gets an error from the
+    server and its alert emails Chandler and files a ticket. Run by the "Test alarm" workflow."""
+    raise TestAlarm(
+        "Test alarm, raised on purpose to prove server errors reach Sentry, email and Linear."
+        " Nothing is wrong. Close this."
+    )
+
+
 def cmd_catch_up(args):
     """The hourly safety net (deploy/hiring-radar-catch-up.timer): read any job a poll
     stored and did not read, whatever stopped it, then fail loudly if a job has still been
@@ -996,6 +1009,9 @@ def main(argv=None):
     sub.add_parser(
         "catch-up", help="read any job a poll stored but did not read; fail if one stays unread"
     ).set_defaults(fn=cmd_catch_up)
+    sub.add_parser(
+        "test-alarm", help="crash on purpose, to prove a server error reaches Sentry and Linear"
+    ).set_defaults(fn=cmd_test_alarm)
     p = sub.add_parser("extract")
     p.add_argument("--limit", type=int)
     p.set_defaults(fn=cmd_extract)
@@ -1231,7 +1247,7 @@ def main(argv=None):
     from app import error_reports
 
     reporting = error_reports.start()
-    if args.cmd in ("poll", "catch-up"):
+    if args.cmd in ("poll", "catch-up", "test-alarm"):
         print(f"error reports: {'on' if reporting else 'off (no SENTRY_DSN)'}")
     args.fn(args)
 
