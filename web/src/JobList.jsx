@@ -20,6 +20,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, withRetry } from "./api.js";
+import { startTiming } from "./errorReports.js";
 import { Ext, Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
@@ -113,9 +114,10 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     setFailed(false);
     setShown(PAGE);
     setPage(EMPTY_PAGE);
+    const done = startTiming("jobs.load");
     withRetry(() => api.jobs(filters, { sort: byMatch ? "newest" : sort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 }))
-      .then((r) => { if (live) { setPage(r); setLoading(false); } })
-      .catch(() => { if (live) { setLoading(false); setFailed(true); } });
+      .then((r) => { if (live) { setPage(r); setLoading(false); done(); } })
+      .catch(() => { if (live) { setLoading(false); setFailed(true); done(false); } });
     return () => { live = false; };
   }, [filters, sort, byMatch, refreshKey, attempt]);
 
@@ -444,7 +446,8 @@ export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onS
     setD(null); setFailed(false);
     if (id === null) return;
     let live = true;
-    api.job(id).then((r) => { if (live) setD(r); }, () => { if (live) setFailed(true); });
+    const done = startTiming("job.open");
+    api.job(id).then((r) => { if (live) { setD(r); done(); } }, () => { if (live) { setFailed(true); done(false); } });
     return () => { live = false; };
   }, [id, refreshKey]);
   const flag = useFlag(id, job?.flagged, getView);

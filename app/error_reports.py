@@ -3,7 +3,10 @@
 Does: start the Sentry SDK when `SENTRY_DSN` is set, so an unhandled error in a request
 becomes one grouped entry in Sentry (decisions/2026-11-25-hir-259-errors-go-to-sentry.md).
 
-Does NOT: send anything when the key is absent; trace requests, profile, or keep logs;
+Speed (HIR-728): one request in five (TRACE_RATE) is timed and sent, named by its route
+("/api/jobs/{job_id}"), through the same filter as an error: no query string, no visitor.
+
+Does NOT: send anything when the key is absent; profile, or keep logs;
 collect who the visitor is (address, cookies, headers, request bodies, query strings,
 local variables, MCP tool inputs and outputs), or any email address or sign-in token. The browser side is web/src/errorReports.js.
 """
@@ -80,12 +83,34 @@ def scrub(event: dict, _hint: dict | None = None) -> dict:
     return _redact(event)
 
 
+TRACE_RATE = 0.2
+
+
+def _no_query(value):
+    return value.split("?", 1)[0] if isinstance(value, str) else value
+
+
+def scrub_span(span: dict, _hint: dict | None = None) -> dict:
+    """The last filter before a timed span leaves (HIR-728): no query string in its name or
+    any attribute, no attribute holding one, and no email address or sign-in token."""
+    for k in ("name", "description"):
+        if k in span:
+            span[k] = _no_query(span[k])
+    attrs = span.get("attributes")
+    if isinstance(attrs, dict):
+        span["attributes"] = {
+            k: _no_query(v) for k, v in attrs.items() if "query" not in k and "client.address" not in k
+        }
+    return _redact(span)
+
+
 def options(dsn: str) -> dict:
     return {
         "dsn": dsn,
         "data_collection": DATA_COLLECTION,
         "before_send": scrub,
-        "traces_sample_rate": None,
+        "traces_sample_rate": TRACE_RATE,
+        "before_send_span": scrub_span,
         "auto_session_tracking": False,
         "server_name": "",
         "max_request_body_size": "never",
