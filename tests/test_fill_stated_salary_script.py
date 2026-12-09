@@ -10,7 +10,17 @@ from pathlib import Path
 import pytest
 
 from app import db, job_facts
-from tests.test_pay_text import BAFIN, CONSTRUCTOR, DUCKDUCKGO, EXPEDIA, GRAFANA, ZYPP
+from tests.test_pay_text import (
+    ABN_AMRO,
+    ASSEMBLYAI,
+    BAFIN,
+    CONDUCTOR,
+    CONSTRUCTOR,
+    DUCKDUCKGO,
+    EXPEDIA,
+    GRAFANA,
+    ZYPP,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -133,3 +143,31 @@ def test_only_jobs_the_public_site_serves_are_touched(path):
     listed = {int(line.split(" · ")[0]) for line in out.splitlines() if " · " in line}
     assert listed == set(FILLED) - {3472}
     assert 3472 not in snapshot(path)[1]
+
+
+# HIR-722: 1824's pay is written "120,000 - 130,000 euro" and gets filled; 2973 states pay
+# only in its title, and 3680's figure is an OTE total including commission: both stay empty.
+def test_euro_written_out_is_filled_and_title_only_or_ote_pay_is_not_1824_2973_3680(path):
+    c = db.connect(path)
+    for job_id, title, text, city in (
+        (1824, "Staff Software Engineer, Applied AI", CONDUCTOR, "Berlin"),
+        (2973, "Medior Ai Engineer - €63.000 - €90.000 A Year", ABN_AMRO, None),
+        (3680, "Forward Deployed Engineer, Onboarding", ASSEMBLYAI, "London"),
+    ):
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+            " family, first_seen, last_seen) VALUES (?, 'Acme', ?, 'x', ?, ?, ?, 'ai-engineer',"
+            " '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (job_id, title, city, city, text),
+        )
+    c.commit()
+    c.close()
+    out = run(path)
+    listed = {int(line.split(" · ")[0]) for line in out.splitlines() if " · " in line}
+    assert listed == set(FILLED) | {1824}
+    run(path, "--apply")
+    facts = snapshot(path)[1]
+    salary = ("salary_min", "salary_max", "salary_currency", "salary_period")
+    assert tuple(facts[1824][k] for k in salary) == (120000, 130000, "EUR", "year")
+    assert facts[1824]["salary_signal"] in CONDUCTOR
+    assert 2973 not in facts and 3680 not in facts

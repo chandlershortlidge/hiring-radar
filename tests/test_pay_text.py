@@ -396,3 +396,78 @@ def test_us_dollar_pay_on_a_san_francisco_and_new_york_job_still_stores_645():
 def test_a_job_with_no_place_keeps_its_stated_pay_3472():
     assert read_pay("Salaris: €4500 - €5500", []).max == 5500
     assert read_pay("Salaris: €4500 - €5500").max == 5500
+
+
+# --- HIR-722: commission-inclusive totals, and "euro" written out --------------------------
+ASSEMBLYAI = (
+    "The range provided applies to candidates located in the United Kingdom. For candidates "
+    "outside of the U.K., compensation ranges may differ; any adjustments will be "
+    "communicated throughout the interview process.\n\n"
+    "Salary range: £80,000 - 125,000 OTE\n\n"
+    "The expected total compensation for this role is listed above (including base salary "
+    "and commission). Our total compensation package includes competitive equity grants, "
+    "100% employer-paid benefits, and working alongside the team in our London office.\n"
+)
+CONDUCTOR = (
+    "• Moving experimental ML systems into reliable production services.\n"
+    "Compensation: Conductor maintains competitive, performance-based compensation programs. "
+    "The Berlin base salary range for this role is currently 120,000 - 130,000 euro.\n"
+    "Conductor LLC is an equal opportunity employer.\n"
+)
+ABN_AMRO_TITLE = "Medior Ai Engineer - €63.000 - €90.000 A Year"
+ABN_AMRO = (
+    "Builds and deploys Generative AI applications end-to-end for a large bank, focusing on "
+    "LLMs, RAG pipelines, and agentic workflows. Requires production experience with AI "
+    "applications and Python."
+)
+
+
+def test_an_ote_total_including_commission_is_not_base_pay_3680():
+    assert read_pay(ASSEMBLYAI, ["London"]) is None
+
+
+def test_including_commission_in_the_next_sentence_is_a_total_too_3680():
+    # Without the word OTE, the sentence after the figures still says they hold commission.
+    assert read_pay(ASSEMBLYAI.replace(" OTE", ""), ["London"]) is None
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Salary: €70,000 - €90,000 on-target earnings.",
+        "Salary: €70,000 - €90,000 per year, including base and commission.",
+        "Salary: €70,000 - €90,000 per year.\nThis figure is inclusive of commission.",
+    ],
+)
+def test_on_target_and_including_commission_give_nothing(line):
+    assert read_pay(line, ["Berlin"]) is None
+
+
+def test_a_bonus_on_top_of_base_in_the_next_sentence_keeps_the_base_pay():
+    text = "Base salary: €70,000 - €90,000 per year.\nYou are also eligible for an annual bonus."
+    assert read_pay(text, ["Berlin"]) == Pay(
+        70000, 90000, "EUR", "year", "Base salary: €70,000 - €90,000 per year."
+    )
+
+
+def test_a_range_followed_by_the_word_euro_is_euros_a_year_1824():
+    assert read_pay(CONDUCTOR, ["Berlin"]) == Pay(
+        120000,
+        130000,
+        "EUR",
+        "year",
+        "The Berlin base salary range for this role is currently 120,000 - 130,000 euro.",
+    )
+
+
+@pytest.mark.parametrize("word", ["euro", "Euro", "euros", "EUR"])
+def test_euro_written_out_after_a_figure_is_eur(word):
+    pay = read_pay(f"Salary: 60.000 - 70.000 {word} per year", ["Berlin"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (60000, 70000, "EUR", "year")
+
+
+def test_pay_only_in_the_title_is_not_stated_pay_2973():
+    # The posting text never states pay; the title's figures carry no pay word.
+    from app.extract import extraction_input
+
+    assert read_pay(extraction_input(ABN_AMRO_TITLE, ABN_AMRO), []) is None
