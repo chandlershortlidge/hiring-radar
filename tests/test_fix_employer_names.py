@@ -459,3 +459,56 @@ def test_the_wrong_renames_of_the_2026_12_09_dry_run_are_gone(conn):
     script.apply(conn, script.renames(conn), commit=True)
     assert {k: _company(conn, j) for k, j in jobs.items()} == want
     assert script.renames(conn) == []  # a second run finds nothing
+
+
+def test_the_reposts_of_the_2026_12_09_audit_get_their_employer_and_a_second_run_finds_nothing(
+    conn,
+):
+    """HIR-623: each job stored as the 2026-12-09 audit found it, with the lines of its
+    posting that name the employer, or that name none."""
+    jobs = {
+        2246: _add(
+            conn,
+            "via Latent Roles",
+            "Who we areMelotech is revolutionizing media. Melotech has raised more than $16M.",
+            title="AI/ML Engineer",
+        ),
+        3263: _add(
+            conn,
+            "via JoinStartup",
+            "Plaid# Staff ML Engineer. Plaid is proud to be an equal opportunity employer.",
+            title="Staff MLE (Research Scientist)",
+        ),
+        777: _add(
+            conn,
+            "via Loomans & Matz AG",
+            "Es gibt gute Gründe für eine Karriere bei KPMG: In unseren Teams.",
+            title="AI & Automation Engineer",
+        ),
+        289: _add(
+            conn,
+            "Aimlroles",
+            "healthcare.Caspar Health is the leading digital platform for rehabilitation.",
+            title="Senior Backend & AI Engineer",
+        ),
+        3706: _add(conn, "Will Werk", "Solliciteer direct via Will Werk.", title="AI SE Analyst"),
+        3703: _add(conn, "Vallum", "Senior Delivery Consultant", title="AI FDE Engineer"),
+        2263: _add(
+            conn,
+            "via eFinancialCareers",
+            "I'm working with a Series B start-up that helps businesses use AI securely.",
+            title="Senior Backend Engineer Java",
+        ),
+    }
+    want = {
+        2246: "Melotech",
+        3263: "Plaid",
+        777: "KPMG",
+        289: "Caspar Health",
+        3706: "via Will Werk",
+        3703: "via Vallum",
+        2263: "via eFinancialCareers",  # names no employer: unchanged
+    }
+    script.apply(conn, script.renames(conn), commit=True)
+    assert {k: _company(conn, j) for k, j in jobs.items()} == want
+    assert script.renames(conn) == []  # a second run finds nothing
