@@ -1,0 +1,55 @@
+name: Server logs
+
+# Print the recent log of one of the server's jobs, read only, so an agent can see why a
+# poll or a deploy went wrong without a person logging in to the VM.
+#
+# Started by hand or by an agent:
+#   gh workflow run server-logs.yml -f unit=hiring-radar-poll-us -f since="2 days ago"
+#
+# Does: one `journalctl` for a unit on the allowed list below. Does NOT: change anything on
+# the server, or print the environment file (journalctl never shows it).
+
+on:
+  workflow_dispatch:
+    inputs:
+      unit:
+        description: Which job's log
+        required: true
+        type: choice
+        options:
+          - hiring-radar-poll
+          - hiring-radar-poll-us
+          - hiring-radar
+          - hiring-radar-caretaker
+          - hiring-radar-backup
+      since:
+        description: How far back, e.g. "2 days ago"
+        required: false
+        type: string
+        default: 2 days ago
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy/vm-ssh.sh
+      - uses: google-github-actions/auth@v2
+        with:
+          project_id: hiring-radar-512318
+          workload_identity_provider: projects/128016795965/locations/global/workloadIdentityPools/github/providers/hiring-radar-repo
+          service_account: github-deployer@hiring-radar-512318.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Print the log
+        env:
+          UNIT: ${{ inputs.unit }}
+          SINCE: ${{ inputs.since }}
+        run: |
+          [[ "$SINCE" =~ ^[0-9A-Za-z\ :-]+$ ]] || { echo "::error::bad since: $SINCE"; exit 2; }
+          bash deploy/vm-ssh.sh "sudo journalctl -u $UNIT.service --since '$SINCE' --no-pager | tail -n 400"
