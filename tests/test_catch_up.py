@@ -96,3 +96,8 @@ def test_the_catch_up_runs_hourly_and_never_during_a_poll():
     assert "python -m app catch-up" in service
     assert "ExecCondition=" in service
     assert "hiring-radar-poll hiring-radar-poll-us" in service
+
+
+def test_the_test_alarm_command_crashes_on_purpose(monkeypatch):
+    with pytest.raises(cli.TestAlarm, match="Nothing is wrong"):
+        cli.main(["test-alarm"])
