@@ -198,3 +198,13 @@ def test_a_failing_sign_in_is_reported_without_the_email_or_the_token(tmp_path, 
     text = json.dumps(ev)
     assert EMAIL not in text and "example.co.uk" not in text and stored not in text
     assert "/api/auth/email/callback?token=[token]" in text  # the link was there, not its token
+
+
+def test_a_client_that_hung_up_is_not_reported():
+    """9 Dec: a tool dropped its connection mid-request and that became a ticket."""
+    from app import error_reports
+
+    gone = {"exception": {"values": [{"type": "ClientDisconnect", "value": None}]}}
+    assert error_reports.scrub(gone) is None
+    ours = {"exception": {"values": [{"type": "ValueError", "value": "x"}]}}
+    assert error_reports.scrub(ours) is not None
