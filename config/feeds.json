@@ -152,6 +152,7 @@
     {"type": "greenhouse", "enabled": true, "token": "nice", "company": "NiCE"},
     {"type": "ashby", "enabled": true, "token": "GetYourGuide", "company": "GetYourGuide"},
     {"type": "greenhouse", "enabled": true, "token": "project_a_ventures_management_gmbh", "company": "Project A"},
-    {"type": "join", "enabled": true, "token": "overf", "company": "Overfly GmbH"}
+    {"type": "join", "enabled": true, "token": "overf", "company": "Overfly GmbH"},
+    {"type": "join", "enabled": true, "token": "genobroker", "company": "GENO Broker GmbH"}
   ]
 }
