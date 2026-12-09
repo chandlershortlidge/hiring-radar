@@ -211,7 +211,8 @@ DEPARTMENT_OF = {
 # A legal form at the end of a name ("Databricks, Inc.", "Reply AG"), and the branch or
 # country words a group of companies adds ("Reply Group", "Reply Deutschland SE"). Dropped
 # from the name shown only when the same employer is stored under another spelling too
-# (shown_names, HIR-703).
+# (shown_names, HIR-703). Not "International": it is part of the name ("T-Systems
+# International", 2725), not a branch tag (HIR-721 follow-up).
 _LEGAL_FORMS = (
     "gmbh ag se inc ltd llc co kg ug bv b.v sa s.a sarl sas sl srl spa plc limited corp "
     "corporation nv ab oy pte pty kgaa mbh"
@@ -221,7 +222,7 @@ _LEGAL_TAIL = re.compile(
 )
 _BRANCH_WORDS = frozenset(
     "group holding holdings emea europe eu dach germany deutschland uk us usa ireland france "
-    "netherlands international systems global".split()
+    "netherlands systems global".split()
 )
 # Words that end one employer's longer name ("Adobe Systems", "Accenture Global") but that
 # dedup.company_key keeps, because alone they do not show the shorter name is the same
@@ -634,9 +635,10 @@ def shown_names(spellings: dict[str, int], texts: Iterable[str] = ()) -> dict[st
     written another way with its own capitals is never rewritten:
 
     - The winner is a name in mixed case ("Reply", "NEURA Robotics", "SThree"), ranked by
-      how the postings write it: the whole name exactly so, then the words that differ
-      only in case from another spelling ("NEURA" in "NEURA Gym"), then a capital inside
-      a word ("SThree", "myBridge"), then the most jobs. A tie has no winner. Only when
+      how the postings write it: the times they write the whole name exactly so and the
+      words that differ only in case from another spelling ("NEURA" in "NEURA Gym"),
+      counted together; then the whole name alone; then a capital inside a word
+      ("SThree", "myBridge"); then the most jobs. A tie has no winner. Only when
       every spelling is in plain capitals or lower case can one of those win, and then
       only if the postings write it so ("n8n" over "N8N").
     - A spelling in plain capitals or lower case takes the winner when it has the same
@@ -706,7 +708,11 @@ def shown_names(spellings: dict[str, int], texts: Iterable[str] = ()) -> dict[st
     written = {n: _times_written(n, texts) for n in names}
 
     def evidence(name: str) -> tuple[int, int, bool, int]:
-        return (written[name], case_words(name), inner_capital(name), jobs[name])
+        # The whole name and its words in dispute count together, so one repost that
+        # rewrites the name ("Neura Robotics Gmbh is hiring", 3069) does not outweigh the
+        # employer's own postings writing "NEURA" a dozen times (HIR-721 follow-up).
+        votes = written[name] + case_words(name)
+        return (votes, written[name], inner_capital(name), jobs[name])
 
     candidates = [n for n in names if not slug(n)]
 
