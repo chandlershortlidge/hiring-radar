@@ -810,13 +810,14 @@ def _shown_company(
     conn: sqlite3.Connection, company: str | None, text: str | None = None
 ) -> str | None:
     """The name this employer is shown under when stored jobs already carry it under
-    another spelling dedup counts as the same ("Databricks, Inc." arriving where
-    "Databricks" is stored), picked by employer.shown_names over the stored spellings and
-    this one, and their postings (HIR-703). Marks ("via <reposter>", "Unnamed client")
+    another spelling employer.name_key counts as the same ("Databricks, Inc." arriving where
+    "Databricks" is stored; "Adobe Systems" where "Adobe" is, HIR-721), picked by
+    employer.shown_names over the stored spellings and this one, and their postings
+    (HIR-703). Marks ("via <reposter>", "Unnamed client")
     stay as they are."""
     if not company or employer.is_via(company) or company == employer.UNNAMED:
         return company
-    ck = dedup.company_key(company)
+    ck = employer.name_key(company)
     if not ck:
         return company
     spellings = {company: 1}
@@ -825,7 +826,7 @@ def _shown_company(
         "SELECT company, description_text FROM job WHERE company IS NOT NULL"
         " AND duplicate_of IS NULL"
     ):
-        if dedup.company_key(r[0]) == ck and not employer.is_via(r[0]):
+        if employer.name_key(r[0]) == ck and not employer.is_via(r[0]):
             spellings[r[0]] = spellings.get(r[0], 0) + 1
             texts.append(r[1] or "")
     return employer.shown_names(spellings, texts)[company]

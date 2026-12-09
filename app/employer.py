@@ -10,8 +10,10 @@ company first, cannot see that two copies are the same job.
 
 Does: `employer_of(company, text, url)` gives the name to store.
   1. Tidy the name (`clean_name`): spaces trimmed and collapsed, a leading number of two or
-     more digits dropped, a trailing "Careers" / "Jobs" / "Karriere" dropped, and the few
-     employers known under two names written one way (DISPLAY_ALIASES).
+     more digits dropped, a trailing "Careers" / "Jobs" / "Karriere" dropped, a feed's
+     "(old)" tail dropped ("Adobe (old)"), a head-office address dropped with the legal form
+     before it ("aconium GmbH Hauptsitz Berlin" → "aconium"), and the few employers known
+     under two names written one way (DISPLAY_ALIASES).
   2. If the name is a known reposting site or recruiter (REPOSTERS), read the employer off
      the posting: first the link's site name when the text spells it out
      ("hudsonrivertrading.com" and "Hudson River Trading"), then the phrases a posting uses
@@ -19,7 +21,11 @@ Does: `employer_of(company, text, url)` gives the name to store.
      "About Market Muse"). The name that most of those phrases agree on wins.
   3. Otherwise, if the name looks like a slug (one word, all lower case or only its first
      letter capital), take its spelling from the posting text ("Tomtom" → "TomTom",
-     "Vinteden" → "Vinted").
+     "Vinteden" → "Vinted"), also when a board glued a word onto it ("doordashusa" →
+     "DoorDash", "Artefactlinkedin" → "Artefact", HIR-721).
+
+  A department a company posts under on its own careers site (DEPARTMENT_OF: "Ent Digital
+  Experience" on careers.unitedhealthgroup.com) becomes the company's name, HIR-721.
 
   A name that only says the employer is not named ("Confidential", CONFIDENTIAL) is read
   off the posting the same way; when the posting names none either, it is stored as
@@ -29,10 +35,10 @@ Does: `employer_of(company, text, url)` gives the name to store.
   when the posting names that company ("Made by Cast AI"), HIR-703.
 
   `shown_names(spellings, texts)` picks the name shown for an employer stored under
-  several spellings that dedup already counts as one ("REPLY", "Reply", "Reply Group";
-  "Databricks, Inc."), from how its own postings write it; app/ingest.py gives a new
-  posting that name, and scripts/fix_employer_names.py gives it to the stored jobs
-  (HIR-703).
+  several spellings that `name_key` counts as one ("REPLY", "Reply", "Reply Group";
+  "Databricks, Inc."; "Adobe Systems" beside "Adobe"), from how its own postings write it;
+  app/ingest.py gives a new posting that name, and scripts/fix_employer_names.py gives it
+  to the stored jobs (HIR-703, HIR-721).
 
   A reposter whose posting names no employer is stored as "via <reposter>" (HIR-590): it
   is not the one hiring, and the mark says where the posting came from. A name already
@@ -192,6 +198,16 @@ PRODUCT_OF = {
     "kimchi": "Cast AI",
 }
 
+# A department a company posts under, the company's own careers-site name (as _site_label
+# gives it), and the company (HIR-721): "Ent Digital Experience" (3659) is a UnitedHealth
+# Group department, posted on careers.unitedhealthgroup.com. Keyed by dedup.company_key.
+# Used only when the posting's link is on that site, so a company that happens to share the
+# department's name keeps its own. Nothing general tells a department from a company, so
+# add an entry only from a stored job seen with it.
+DEPARTMENT_OF = {
+    "entdigitalexperience": ("unitedhealthgroup", "UnitedHealth Group"),
+}
+
 # A legal form at the end of a name ("Databricks, Inc.", "Reply AG"), and the branch or
 # country words a group of companies adds ("Reply Group", "Reply Deutschland SE"). Dropped
 # from the name shown only when the same employer is stored under another spelling too
@@ -205,12 +221,25 @@ _LEGAL_TAIL = re.compile(
 )
 _BRANCH_WORDS = frozenset(
     "group holding holdings emea europe eu dach germany deutschland uk us usa ireland france "
-    "netherlands international".split()
+    "netherlands international systems global".split()
 )
+# Words that end one employer's longer name ("Adobe Systems", "Accenture Global") but that
+# dedup.company_key keeps, because alone they do not show the shorter name is the same
+# company (HIR-721). name_key drops them so the two spellings are compared at all; the
+# name shown loses the word only where the shorter name is stored too (shown_names).
+_NAME_TAILS = frozenset(("systems", "global"))
 
 _SPACES = re.compile(r"\s+")
 _LEADING_NUMBER = re.compile(r"^\d{2,}\s+(?=[^\d\s])")
 _CAREERS_SUFFIX = re.compile(r"(?<=\S)(?:\s+(?:careers|jobs|karriere))+$", re.IGNORECASE)
+# A feed's mark on an employer it renamed ("Adobe (old)", HIR-721).
+_OLD_SUFFIX = re.compile(r"(?<=\S)\s*\(old\)$", re.IGNORECASE)
+# A head-office address after the name ("aconium GmbH Hauptsitz Berlin", HIR-721).
+_HEAD_OFFICE = re.compile(r"(?<=\S)\s+Hauptsitz\b.*$", re.IGNORECASE)
+# Words a board glues onto an employer's slug ("doordashusa", "Artefactlinkedin",
+# "sonyinteractiveentertainmentglobal", HIR-721); tried off when the whole slug is not in
+# the posting text.
+_SLUG_TAILS = ("linkedin", "global", "usa", "group", "gmbh", "inc")
 
 # A company name in running text: up to five capitalised words, "&", "and" or "of" between
 # them. Group "name" in every cue pattern below.
@@ -400,6 +429,10 @@ def clean_name(name: str | None) -> str | None:
     s = _SPACES.sub(" ", name).strip()
     s = _LEADING_NUMBER.sub("", s)
     s = _CAREERS_SUFFIX.sub("", s)
+    s = _OLD_SUFFIX.sub("", s)
+    office = _HEAD_OFFICE.sub("", s)
+    if office != s:  # the legal form before the address goes with it
+        s = without_legal_form(office)
     return DISPLAY_ALIASES.get(dedup.company_key(s), s)
 
 
@@ -458,7 +491,8 @@ def _best_spelling(squashed: str, text: str) -> str | None:
 def fix_case(name: str, text: str | None) -> str:
     """A slug-looking name spelled as the posting spells it; any other name unchanged.
     A feed's slug can carry a short tail after the name ("Vinteden", "Coreweaveu"), so up
-    to two trailing letters are tried off when the whole slug is not in the text. Pure."""
+    to two trailing letters are tried off when the whole slug is not in the text; then a
+    word a board glues on ("doordashusa", "Artefactlinkedin", HIR-721). Pure."""
     if not _looks_like_slug(name):
         return name
     squashed = _squash(name)
@@ -469,6 +503,12 @@ def fix_case(name: str, text: str | None) -> str:
         found = _best_spelling(stem, text or "")
         if found:
             return found
+    for tail in _SLUG_TAILS:
+        stem = squashed[: -len(tail)]
+        if squashed.endswith(tail) and len(stem) >= 4:
+            found = _best_spelling(stem, text or "")
+            if found:
+                return found
     return name
 
 
@@ -544,6 +584,9 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
     owner = PRODUCT_OF.get(dedup.company_key(name))
     if owner and _spellings(_squash(owner), text or ""):
         return owner
+    site, parent = DEPARTMENT_OF.get(dedup.company_key(name), (None, None))
+    if site and _site_label(url) == site:
+        return parent
     return fix_case(name, text)
 
 
@@ -559,6 +602,18 @@ def without_legal_form(name: str) -> str:
         s = cut
 
 
+@lru_cache(maxsize=65536)
+def name_key(name: str | None) -> str:
+    """The key under which spellings of one employer are gathered to pick the name shown
+    (HIR-721): dedup.company_key, after a trailing "Systems" or "Global" is dropped, so
+    "Adobe Systems" and "Accenture Global" are compared with "Adobe" and "Accenture".
+    Whether the word goes from the name shown is shown_names' call. Empty means blank."""
+    words = without_legal_form(name or "").split()
+    while len(words) > 1 and words[-1].lower().strip(",.") in _NAME_TAILS:
+        words = without_legal_form(" ".join(words[:-1]).rstrip(" ,&-")).split()
+    return dedup.company_key(" ".join(words))
+
+
 def _times_written(phrase: str, texts: list[str]) -> int:
     """How often the texts write `phrase` exactly so, letter case included, as whole words."""
     pattern = re.compile(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)")
@@ -568,11 +623,11 @@ def _times_written(phrase: str, texts: list[str]) -> int:
 def shown_names(spellings: dict[str, int], texts: Iterable[str] = ()) -> dict[str, str]:
     """The name shown for each spelling of one employer stored under several (HIR-703).
 
-    `spellings` maps each spelling to how many jobs carry it; all share one
-    dedup.company_key. `texts` are those jobs' postings. Each spelling loses its legal form
+    `spellings` maps each spelling to how many jobs carry it; all share one name_key. `texts` are those jobs' postings. Each spelling loses its legal form
     ("Reply AG" → "Reply"), then a trailing branch or country word, but only where another
     spelling already is the shorter name ("Reply Group" → "Reply" because "Reply" is
-    stored; a lone "Tenth Revolution Group" keeps its "Group").
+    stored; a lone "Tenth Revolution Group" keeps its "Group"; "Adobe Systems" → "Adobe"
+    because "Adobe" is stored, while a lone "EPAM Systems" keeps its "Systems", HIR-721).
 
     Then one name wins, and only some spellings take it; the rest keep their own, less
     the tail. A spelling is never re-cased toward capitals or lower case, and a spelling
@@ -593,6 +648,10 @@ def shown_names(spellings: dict[str, int], texts: Iterable[str] = ()) -> dict[st
       differs in spaces keeps its own ("JPMorganChase", "PaloAlto Networks").
     - A URL slug, one lower-case word that is another spelling without its spaces
       ("alexanderthamm"), never wins and takes the winner.
+    - A name in capitals of short words, as a bank or a brand writes its initials ("ABN
+      AMRO"), wins over the same letters in mixed case when the postings write it and
+      never write the mixed one ("Abn Amro", a board's capitalising), HIR-721. A longer
+      word in capitals ("DYMATRIX") does not: there the mixed spelling keeps its own.
 
     A single spelling is returned as it is, legal form and all. Pure."""
     if len(spellings) <= 1:
@@ -650,7 +709,17 @@ def shown_names(spellings: dict[str, int], texts: Iterable[str] = ()) -> dict[st
         return (written[name], case_words(name), inner_capital(name), jobs[name])
 
     candidates = [n for n in names if not slug(n)]
-    mixed = [n for n in candidates if not plain(n)]
+
+    def initials(name: str) -> bool:
+        return name.isupper() and all(len(w) <= 4 for w in name.split())
+
+    def outwritten(name: str) -> bool:
+        """A mixed spelling the postings never write, beside initials they do write."""
+        return written[name] == 0 and any(
+            initials(p) and written[p] > 0 and _squash(p) == _squash(name) for p in candidates
+        )
+
+    mixed = [n for n in candidates if not plain(n) and not outwritten(n)]
     pool = mixed or [n for n in candidates if written[n] > 0]
     ranked = sorted(pool, key=evidence, reverse=True)
     if not ranked or (len(ranked) > 1 and evidence(ranked[0]) == evidence(ranked[1])):

@@ -826,3 +826,141 @@ def test_unnamed_client_stays_a_mark_when_the_posting_names_no_client():
     text = "Für unseren Kunden suchen wir einen Senior AI Infrastructure Engineer."
     assert employer.employer_of("Unnamed client", text) == employer.UNNAMED
     assert employer.employer_of("Unnamed client", "On behalf of KPMG we are hiring.") == "KPMG"
+
+
+# The data-quality audit of 2026-12-09 (HIR-721): each case a stored job, with the line of
+# its posting that names the employer.
+
+
+@pytest.mark.parametrize(
+    "company, text, want",
+    [
+        # 599: a Greenhouse board slug with the country glued on.
+        ("doordashusa", "About DoorDash\nDoorDash connects people.", "DoorDash"),
+        # 3678: an arbeitnow slug with "global" glued on.
+        (
+            "sonyinteractiveentertainmentglobal",
+            "Why Sony Interactive Entertainment?\nSony Interactive Entertainment (SIE) is",
+            "Sony Interactive Entertainment",
+        ),
+        # 1974: an arbeitnow slug with "linkedin" glued on.
+        ("Artefactlinkedin", "Artefact is a data and AI services company.", "Artefact"),
+    ],
+)
+def test_a_slug_with_a_glued_on_word_takes_the_postings_spelling(company, text, want):
+    assert employer.employer_of(company, text) == want
+
+
+def test_a_slug_whose_stem_the_posting_never_writes_keeps_its_name():
+    """Nothing is cut off when the posting does not spell the rest: the name stays."""
+    assert employer.employer_of("acmeusa", "We are hiring an engineer.") == "acmeusa"
+
+
+@pytest.mark.parametrize(
+    "company, want",
+    [
+        ("Adobe (old)", "Adobe"),  # 3669, 3188
+        ("aconium GmbH Hauptsitz Berlin", "aconium"),  # 94: "head office Berlin"
+    ],
+)
+def test_an_old_mark_and_a_head_office_address_are_dropped(company, want):
+    assert employer.employer_of(company, "") == want
+
+
+def test_a_department_on_its_companys_careers_site_is_the_company():
+    """3659: "Ent Digital Experience" is a department, posted on
+    careers.unitedhealthgroup.com. The same name on another site keeps its name."""
+    url = "https://careers.unitedhealthgroup.com/job/minneapolis/lead-ai-ml-engineer/34088/1"
+    assert employer.employer_of("Ent Digital Experience", "", url) == "UnitedHealth Group"
+    assert (
+        employer.employer_of("Ent Digital Experience", "", "https://example.com/jobs/1")
+        == "Ent Digital Experience"
+    )
+
+
+@pytest.mark.parametrize(
+    "spellings, want",
+    [
+        # 1128 beside 1749 and the plain Adobe jobs.
+        (
+            {"Adobe Systems": 1, "Adobe Inc.": 1, "Adobe": 5},
+            {"Adobe Systems": "Adobe", "Adobe Inc.": "Adobe", "Adobe": "Adobe"},
+        ),
+        # 907 and 1519 beside the plain Accenture jobs.
+        (
+            {"Accenture Global": 1, "Accenture PLC": 1, "Accenture": 5},
+            {
+                "Accenture Global": "Accenture",
+                "Accenture PLC": "Accenture",
+                "Accenture": "Accenture",
+            },
+        ),
+        # 3666 / 1671 / 3183, 2784, 1505.
+        (
+            {
+                "Advanced Micro Devices": 1,
+                "Advanced Micro Devices, Inc": 1,
+                "Advanced Micro Devices, Inc.": 3,
+            },
+            {
+                "Advanced Micro Devices": "Advanced Micro Devices",
+                "Advanced Micro Devices, Inc": "Advanced Micro Devices",
+                "Advanced Micro Devices, Inc.": "Advanced Micro Devices",
+            },
+        ),
+        # A "Systems" name with no shorter name stored keeps its "Systems".
+        (
+            {"EPAM Systems, Inc.": 1, "EPAM Systems": 1},
+            {"EPAM Systems, Inc.": "EPAM Systems", "EPAM Systems": "EPAM Systems"},
+        ),
+    ],
+)
+def test_systems_and_global_fold_only_into_a_stored_shorter_name(spellings, want):
+    assert len({employer.name_key(s) for s in spellings}) == 1
+    assert employer.shown_names(spellings) == want
+
+
+def test_name_key_keeps_different_companies_apart():
+    """Only a trailing "Systems" / "Global" goes; a name that is only that word stays."""
+    assert employer.name_key("Adobe Systems") == employer.name_key("Adobe")
+    assert employer.name_key("Accenture Global") == employer.name_key("Accenture")
+    assert employer.name_key("Systems") == "systems"
+    assert employer.name_key("Global Systems") == "global"
+    assert employer.name_key("Machine Learning Reply") != employer.name_key("Reply")
+    assert employer.name_key("Amazon Web Services") != employer.name_key("Amazon")
+
+
+def test_initials_the_postings_write_win_over_a_capitalising_they_never_write():
+    """2973 "Abn Amro" (a board's capitalising; its posting never names the bank) and 1197
+    "ABN AMRO" (its posting writes "At ABN AMRO")."""
+    texts = ["Builds GenAI applications for a large bank.", "At ABN AMRO, we believe in it."]
+    assert employer.shown_names({"Abn Amro": 1, "ABN AMRO": 1}, texts) == {
+        "Abn Amro": "ABN AMRO",
+        "ABN AMRO": "ABN AMRO",
+    }
+
+
+def test_a_long_word_in_capitals_does_not_win_over_a_mixed_spelling():
+    """DYMATRIX / Dymatrix (HIR-703's decision): a long word in capitals is not initials, so
+    the mixed spelling keeps its own even when its posting does not write it."""
+    texts = ["DYMATRIX is a consultancy.", "Senior data scientist wanted."]
+    assert employer.shown_names({"DYMATRIX": 1, "Dymatrix": 1}, texts) == {
+        "DYMATRIX": "DYMATRIX",
+        "Dymatrix": "Dymatrix",
+    }
+
+
+def test_a_new_adobe_systems_posting_takes_the_stored_adobe_name():
+    """A new posting arrives with the name its employer is stored under (HIR-721)."""
+    conn = db.connect(":memory:")
+    db.migrate(conn)
+    first = " ".join(f"a{n}" for n in range(120))
+    second = " ".join(f"b{n}" for n in range(120))
+    ingest.ingest_one(conn, _posting("Adobe", first, "https://example.com/a"))
+    other_role = replace(
+        _posting("Adobe Systems", second, "https://example.com/b"), title="Senior ML Engineer"
+    )
+    stored = ingest.ingest_one(conn, other_role)
+    assert stored.is_new
+    got = conn.execute("SELECT company FROM job WHERE id=?", (stored.job_id,)).fetchone()[0]
+    assert got == "Adobe"
