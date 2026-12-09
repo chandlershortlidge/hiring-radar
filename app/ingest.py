@@ -557,7 +557,22 @@ _NOT_AI_ROLE = re.compile(
     r"|\babap\b|\bsap\s+(?:sd|mm|fico?|basis)\b"
     r"|\bfull[\s-]?stack\s+(?:software\s+)?(?:engineer|developer)\W+"
     r"(?:react|angular|vue|node|next|typescript|javascript|java|php)\b"
-    r"|\bui\s+engineer",
+    r"|\bui\s+engineer"
+    # HIR-719 (audit of 2026-12-09), each checked on its posting text and against every
+    # stored title sharing its words: an AI-trainer gig titled "Software Engineer — Agentic
+    # Coding" (the whole title; "Full Stack Software Engineer - AI-Driven Development &
+    # Agentic Coding" is a real job and stays); a funded training course titled "Prompt
+    # Engineer/AI Consultant"; the product role "Product Engineer - AI Finance" (other
+    # "Product Engineer, AI" titles build AI products and stay); "Data and Cloud
+    # Engineer" (data pipelines); "Qualitätsingenieur" (QA); and AI infrastructure on
+    # on-prem VMware/Citrix/Windows ("für on-prem Infrastruktur", IT operations).
+    r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*software\s+engineer\s*[-–—]+\s*"
+    r"agentic\s+coding\W*$"
+    r"|\bprompt\s+engineer\s*/\s*ai\s+consultant\b"
+    r"|^\W*product\s+engineer\s*[-–—]+\s*ai\s+finance\b"
+    r"|\bdata\s+(?:and|&)\s+cloud\s+engineer"
+    r"|\bqualit(?:ä|ae|a)ts?ingenieur"
+    r"|\bon[\s-]?prem\w*\s+infrastru[ck]tur",
     re.I,
 )
 # HIR-649: a role that is not engineering at all, even when its title names an AI role as
@@ -570,7 +585,12 @@ _NOT_AI_ROLE = re.compile(
 # a paid expert or survey panel is a gig, not a job, even when it names an AI engineer.
 _NOT_AI_EVEN_IF_NAMED = re.compile(
     r"\bgrowth\s+lead\b|\bdeveloper\s+growth\b|\bengineer\s*,\s*(?:android|ios)\s*(?:\([^)]*\)\s*)*$"
-    r"|\blakehouse\b|\b(?:expert|survey|paid)\s+panel\b",
+    r"|\blakehouse\b|\b(?:expert|survey|paid)\s+panel\b"
+    # HIR-719: AI-trainer gigs that name a research role: an expert wanted for a framework
+    # ("ML Research Engineer PyTorch Expert") or a title that ends in "- PhD" ("ML Research
+    # Scientist - PhD"). PhD internships ("(Internship, Masters or PhD)", "2027 Start
+    # (PhD)") end in a bracket and stay.
+    r"|\b(?:pytorch|jax|tensorflow)\s+expert\b|\s[-–—]+\s*ph\.?d\.?\s*$",
     re.I,
 )
 # HIR-688: MLOps written apart ("ML Ops Engineer") and AI infrastructure reliability roles
