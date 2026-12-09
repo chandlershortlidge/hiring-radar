@@ -505,6 +505,16 @@ _STRONG_REMOTE_TEXT = re.compile(
 )
 
 
+# A posting that says the job is done in the office only (HIR-718: Air Apps' "This is a
+# fully onsite position, based at our office in Lisbon", job 3071, came in as "Remote
+# (Germany)" from a search). Not after "not": "this is not a fully on-site role".
+_ONSITE_ONLY = re.compile(
+    r"(?<!\bnot\s)(?<!\bnot\sa\s)\b(?:fully|100\s?%|entirely)\s+on[- ]?site\b"
+    r"|\bon[- ]?site\s+only\b",
+    re.I,
+)
+
+
 def names_eu_region(location_raw: str | None) -> bool:
     """Does this location string name Germany or an EU-wide region? Source adapters ask
     before adding a remote marker of their own, so they never invent a region."""
@@ -940,7 +950,15 @@ _BASED_AT = re.compile(
 # The parts of a title after its role ("Gen AI Engineer - Austin, TX, Houston, TX",
 # "AI/ML Engineer - Chicago, IL"); the role itself is left out, so "Boston Dynamics ML
 # Engineer" names no city.
-_TITLE_TAIL = re.compile(r"\s[-–—|@]\s|[(\[]")
+_TITLE_TAIL = re.compile(r"\s[-–—|@]\s|[(\[]|--")  # "--": "Entwickler--remote/Frankfurt" (HIR-718)
+
+# A remote job's rule on where the hire must live (HIR-718: Conquest Consulting's "100%
+# remote but must be in living in Austin TX", job 3640): the place is the job's own.
+_MUST_LIVE_IN = re.compile(
+    r"\b(?:must|need\s+to|required\s+to)\s+(?:be\s+)?(?:in\s+)?"
+    r"(?:living|located|based|residing|resident|local)\s+(?:in|to)\s+([^.;\n]{1,40})",
+    re.I,
+)
 
 # JobLeads' links carry the country site and the listing's town (HIR-647):
 # jobleads.com/us/job/<slug>--seattle--e582…, …-remote--chicago--e015…. The US site lists
@@ -963,14 +981,16 @@ def link_us(url: str | None) -> bool:
 def named_cities(title: str | None, text: str | None, url: str | None = None) -> list[str]:
     """The tracked cities a posting names as its own place outside the location field
     (HIR-647), in CITIES order: its "Location: …" line, the part of its title after the role,
-    an office sentence ("based in our New York office"), or the town in a link on JobLeads'
-    US site. []
+    an office sentence ("based in our New York office"), a rule on where the hire must live
+    ("must be living in Austin TX", HIR-718), or the town in a link on JobLeads' US site. []
     when none does. A remote posting with no city in its location counts under these."""
     found: list[str] = []
     for m in _LOCATION_LINE.finditer(text or ""):
         found += _cities_in(m.group(1))
     for piece in _TITLE_TAIL.split(title or "")[1:]:
         found += _cities_in(piece)
+    for m in _MUST_LIVE_IN.finditer(text or ""):
+        found += _cities_in(m.group(1))
     for m in _BASED_AT.finditer(text or ""):
         for city, pat in _PATTERNS.items():
             if any(
@@ -1000,7 +1020,7 @@ _WORK_LABEL = re.compile(
 _WORK_PHRASE = re.compile(
     r"\b(?:am|an\s+(?:den|unseren?|einem\s+unserer))\s+standort(?:en|e)?\b\s*([^\n]{1,150})"
     r"|\b(?:für|fuer)\s+(?:unser(?:e[mn]?)?|das|die|den)\s+team\s+(in\s+[^\n]{1,150})"
-    r"|\bfor\s+our\s+team\s+(in\s+[^\n]{1,150})",
+    r"|\bfor\s+our\s+(?:team|labs?)\s+(in\s+[^\n]{1,150})",  # labs: Microsoft, job 812 (HIR-718)
     re.I,
 )
 _LIST_SPLIT = re.compile(r"\s*(?:[,;/|•]|\s(?:und|oder|or|and)\s)\s*", re.I)
@@ -1121,6 +1141,8 @@ def is_remote_eu(
 ) -> bool:
     if title_restricts_to_non_eu(title) or text_ties_to_non_eu(title, text):
         return False
+    if text and _ONSITE_ONLY.search(text):
+        return False  # HIR-718: the posting says the job is done in the office only
     kind = _remote_kind(location_raw, title, text)
     if kind == "eu":
         return True

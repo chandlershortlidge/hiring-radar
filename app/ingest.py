@@ -6,7 +6,8 @@ Does: for each posting decide, in order —
      it's a repost (repost_count+1) only when that source had a *different* id for this job
      and none of those ids is in the current fetch — the earlier listing went away. Only
      board feeds (REPOST_SOURCES) can say that; a second id listed at the same time is a
-     concurrent duplicate and just merges;
+     concurrent duplicate and just merges — unless its title differs, which on an
+     employer's own board makes it a different role and a new job (HIR-718);
   3. otherwise insert a new job.
 Every place a sighting names is recorded against its job in `job_place`, on all three
 paths, so a posting for Berlin and Munich — or a Munich copy merged into a Berlin job —
@@ -898,9 +899,15 @@ def ingest_one(
             if skip_dropped and was_dropped(conn, p.source, p.source_job_id):
                 return Stored(SKIPPED_UNREADABLE)
 
-        match = dedup.find_match(
-            p.company, title, p.description_text, _candidates(conn, p.company, title)
-        )
+        candidates = _candidates(conn, p.company, title)
+        match = dedup.find_match(p.company, title, p.description_text, candidates)
+        # HIR-718: the employer lists this and the matched job side by side under different
+        # titles, so they are two roles, however alike their text (Databricks' "Sr. Forward
+        # Deployed Engineer (FDE) - Healthcare" in Boston and "… - Emerging Enterprise &
+        # DNB" in London; Cohere's "ML Ops" and "GPU Infrastructure"). Try the next best.
+        while match and _listed_beside(conn, match.job_id, p, title, fetched_ids):
+            candidates = [c for c in candidates if c.job_id != match.job_id]
+            match = dedup.find_match(p.company, title, p.description_text, candidates)
         if match:
             job_id = match.job_id
             other_ids = {
@@ -981,6 +988,35 @@ def ingest_one(
         if screenshot is not None:
             _insert_screenshot(conn, job_id, screenshot)
         return Stored(NEW, job_id)
+
+
+def _listed_beside(
+    conn: sqlite3.Connection,
+    job_id: int,
+    p: Posting,
+    title: str,
+    fetched_ids: frozenset[str] | None,
+) -> bool:
+    """Is this board posting a different role from stored job `job_id` (HIR-718)? True when
+    the posting comes from an employer's own board (REPOST_SOURCES), the job has another
+    sighting on that board that is in this same fetch (the employer lists both at once), and
+    the two titles differ. An employer posting one role once per city uses one title, so
+    those copies still merge and the job counts under each city (HIR-289); a listing that
+    replaced an earlier one is not in the fetch beside it, so a renamed repost still merges.
+    Without `fetched_ids` (a posting added by hand) nothing is known to be listed beside it."""
+    if p.source not in REPOST_SOURCES or fetched_ids is None:
+        return False
+    stored = conn.execute("SELECT title FROM job WHERE id=?", (job_id,)).fetchone()
+    if stored is None or dedup.title_key(stored["title"] or "") == dedup.title_key(title):
+        return False
+    return any(
+        r[0] in fetched_ids
+        for r in conn.execute(
+            "SELECT source_job_id FROM job_source WHERE job_id=? AND source=?"
+            " AND source_job_id IS NOT ?",
+            (job_id, p.source, p.source_job_id),
+        )
+    )
 
 
 def _add_places(conn: sqlite3.Connection, job_id: int, p: Posting) -> None:
