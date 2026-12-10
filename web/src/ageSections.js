@@ -3,7 +3,7 @@
 // given (Best match or Newest) inside each section, so a section is the sort, split by age.
 //
 // Does: say which section a job is in, split a sorted list into its non-empty sections,
-// and say whether Older starts folded. Pure: `now` is a parameter so a test can pin the day.
+// and say whether Older starts open. Pure: `now` is a parameter so a test can pin the day.
 // Does NOT: sort (orderByMatch and the server do), or remember the fold (the list does).
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -21,9 +21,6 @@ export const SECTIONS = [
   { key: "older", label: "Older" },
 ];
 
-// Under this many jobs in This week and This month together, Older starts open, so a thin
-// list never looks empty with everything folded away.
-export const THIN_LIST = 5;
 
 export function ageSection(job, now = Date.now()) {
   const seen = Date.parse(job?.first_seen);
@@ -42,11 +39,9 @@ export function splitByAge(jobs, now = Date.now()) {
   return SECTIONS.filter((s) => by[s.key].length).map((s) => ({ ...s, jobs: by[s.key] }));
 }
 
-// Older starts folded unless the two sections above it hold fewer than THIN_LIST jobs.
-export function olderStartsOpen(sections) {
-  const recent = sections.filter((s) => s.key !== "older").reduce((n, s) => n + s.jobs.length, 0);
-  return recent < THIN_LIST;
-}
+// Older starts open on every list; it folds only when the visitor clicks Hide (Chandler,
+// 10 Dec, HIR-756 — replaces HIR-741's "folded unless the list is thin").
+export const OLDER_STARTS_OPEN = true;
 
 // "3 jobs", "1 job".
 export const jobCount = (n) => `${n} ${n === 1 ? "job" : "jobs"}`;
