@@ -13,7 +13,7 @@ import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import JobList from "./JobList.jsx";
 import { DEFAULT } from "./App.jsx";
-import { clearChips, filterChips, requirementChip } from "./filterChips.js";
+import { clearChips, filterChips, requirementChip, textChip } from "./filterChips.js";
 import { germanLabel } from "./visitFilters.js";
 import { DEGREE_FILTERS, GERMAN_FILTERS, PRODUCTION_FILTERS } from "./format.js";
 
@@ -166,5 +166,32 @@ describe("the jobs card's header", () => {
 
   it("one skill chip alone is as it was: no Clear filters", () => {
     expect(head({ ...berlin, skillIds: ["python"] })).not.toContain("Clear filters");
+  });
+});
+
+// HIR-664: words left in the posting-text search show as their own chip.
+describe("the posting-text chip", () => {
+  it("shows the words still in the posting-text search", () => {
+    expect(textChip({ ...berlin, text: "  rust kafka " })?.label).toBe("Posting text: “rust kafka”");
+  });
+  it("is absent when the search is empty or only spaces", () => {
+    expect(textChip(berlin)).toBeNull();
+    expect(textChip({ ...berlin, text: "   " })).toBeNull();
+  });
+  it("removing it empties the search and leaves every other filter alone", () => {
+    const f = { ...berlin, text: "rust", seniorities: ["junior"] };
+    expect(textChip(f).reset(f)).toEqual({ ...f, text: "" });
+  });
+  it("\"Clear filters\" empties it along with the other chips", () => {
+    const f = { ...berlin, text: "rust", german: "not_required" };
+    const chips = [...filterChips(f, DEFAULT, WINDOWS), textChip(f)];
+    const cleared = clearChips(chips)(f);
+    expect(cleared.text).toBe("");
+    expect(cleared.german).toBe(DEFAULT.german);
+  });
+  it("the job list draws it in its header", () => {
+    const html = renderToStaticMarkup(<JobList filters={{ ...berlin, text: "rust" }} setFilters={() => {}}
+      defaults={{ requirement: DEFAULT.requirement }} windows={WINDOWS} requirements={REQUIREMENTS} />);
+    expect(html).toContain("Posting text: “rust”");
   });
 });

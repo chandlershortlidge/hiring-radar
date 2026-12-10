@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import QueryFilters, { JobCount } from "./QueryFilters.jsx";
-import { emptyMessage } from "./JobList.jsx";
+import { emptyHints, emptyMessage } from "./JobList.jsx";
 import { profileFilters } from "./visitFilters.js";
 import { EMPTY } from "./profile.js";
 
@@ -141,6 +141,13 @@ describe("the count at the right of the row", () => {
 });
 
 describe("the empty list's message", () => {
+  it("offers the time window whenever it can still be widened, since its control is in the query row on every list page (HIR-664)", () => {
+    expect(emptyHints({ window: "open", skillIds: [], query: "" }).window).toBe(true);
+    expect(emptyHints({ window: "30d", skillIds: [], query: "" }).window).toBe(true);
+    expect(emptyHints({ window: "all", skillIds: [], query: "" }).window).toBe(false);
+    expect(emptyMessage("", emptyHints({ window: "open", skillIds: ["python"], query: "" }, 1)))
+      .toBe("No jobs match. Clear the skill filter, remove a filter chip or widen the time window.");
+  });
   it("without posting words, names only the filters actually on (HIR-664)", () => {
     expect(emptyMessage("")).toBe("No jobs match.");
     expect(emptyMessage("   ")).toBe("No jobs match.");
