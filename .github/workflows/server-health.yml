@@ -29,3 +29,15 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v2
       - name: Print the server's health
         run: bash deploy/vm-ssh.sh "cat > /tmp/server-health.sh && sudo bash /tmp/server-health.sh 2>&1; rm -f /tmp/server-health.sh" deploy/server-health.sh
+      - name: Print the server's size, address and disk (read only)
+        run: |
+          gcloud compute instances describe hiring-radar --zone europe-west3-a \
+            --format="yaml(name,status,machineType,scheduling,deletionProtection,networkInterfaces[].networkIP,networkInterfaces[].accessConfigs[].natIP,disks[].source,disks[].autoDelete,disks[].boot,disks[].diskSizeGb,serviceAccounts[].email,shieldedInstanceConfig)"
+          echo "-- reserved addresses"
+          gcloud compute addresses list --format="table(name,address,status,addressType,region.basename(),users.basename())"
+          echo "-- disks"
+          gcloud compute disks list --format="table(name,zone.basename(),sizeGb,type.basename(),status,users.basename())"
+          echo "-- snapshots"
+          gcloud compute snapshots list --format="table(name,diskSizeGb,status,creationTimestamp)" || true
+          echo "-- is e2-small offered in this zone"
+          gcloud compute machine-types list --zones europe-west3-a --filter="name=(e2-micro,e2-small,e2-medium)" --format="table(name,guestCpus,memoryMb)"
