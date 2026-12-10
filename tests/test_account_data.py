@@ -407,6 +407,7 @@ def test_import_leaves_an_archived_job_archived(env, jobs):
     c.put(f"/api/me/archived/{a}", headers=ORIGIN)
     body = c.post("/api/me/import", json={"saved": [a, b]}, headers=ORIGIN).json()
     assert body["job_ids"] == [b] and body["skipped"] == [a]
+    assert body["archived"] == [a]  # so the browser learns the archive in the same answer
     assert c.get("/api/me/archived").json() == {"job_ids": [a]}
 
 

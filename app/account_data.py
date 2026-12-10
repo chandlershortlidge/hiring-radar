@@ -400,6 +400,7 @@ def add_routes(
                 "updated_at": updated,
                 "profile_from": source,
                 "job_ids": saved_ids(conn, user_id),
+                "archived": archived_ids(conn, user_id),
                 "skipped": skipped,
                 "full": full,
             }

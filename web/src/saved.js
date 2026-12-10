@@ -10,52 +10,124 @@
 // nor filters: a saved job that has closed, or dropped out of every server filter, still
 // sorts and exports like any other — the saved list never silently shrinks.
 //
+// Archived jobs (HIR-740) live the same way, under their own key: the jobs a signed-in
+// visitor cleared out of their list. Only a signed-in visitor can archive (the list draws
+// no control otherwise), and signing out clears them from this browser (account.js). A job
+// is never both saved and archived: archiving takes it out of Saved, saving takes it out of
+// Archived, here and on the account alike.
+//
 // What this file does NOT do: application status (applied / interviewing — Dossier's job,
 // HIR-11/HIR-15), notes, or talk to the account itself (accountSync.js does).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { orderByMatch } from "./profile.js";
-import { SYNCED, pushSaved } from "./accountSync.js";
+import { SYNCED, pushArchived, pushSaved } from "./accountSync.js";
 
 const KEY = "hiring-radar.saved.v1";
+const ARCHIVED_KEY = "hiring-radar.archived.v1";
+// Fired on window when this page changed one list because of the other (an archive took a
+// job out of Saved), so every useSaved and useArchived on the page reads both again.
+const LISTS_CHANGED = "hiring-radar:lists-changed";
 
 // The stored shape is a plain array of job ids. Anything else — garbage, an old shape,
 // storage that throws in private modes — reads as "nothing saved", never as a crash.
-export function loadSaved() {
+function readIds(key) {
   try {
-    const ids = JSON.parse(localStorage.getItem(KEY) || "[]");
+    const ids = JSON.parse(localStorage.getItem(key) || "[]");
     return Array.isArray(ids) ? ids.filter((n) => Number.isInteger(n)) : [];
   } catch { return []; }
 }
+function writeIds(key, ids) {
+  try { localStorage.setItem(key, JSON.stringify(ids)); } catch {}
+}
 
-export function saveSaved(ids) {
-  try { localStorage.setItem(KEY, JSON.stringify(ids)); } catch {}
+export const loadSaved = () => readIds(KEY);
+export const saveSaved = (ids) => writeIds(KEY, ids);
+export const loadArchived = () => readIds(ARCHIVED_KEY);
+export const saveArchived = (ids) => writeIds(ARCHIVED_KEY, ids);
+const listsChanged = () => { try { window.dispatchEvent(new Event(LISTS_CHANGED)); } catch {} };
+
+// Archive one job: it joins the archived list (newest last) and leaves Saved. Pure; returns
+// both lists and whether it had been saved, so an Undo can put the save back.
+export function archiveId(lists, id) {
+  return {
+    saved: lists.saved.filter((x) => x !== id),
+    archived: lists.archived.includes(id) ? lists.archived : [...lists.archived, id],
+    wasSaved: lists.saved.includes(id),
+  };
+}
+
+// A list kept in this browser as React state that follows every other copy on the page:
+// another tab, the account's list written here after a sign-in, and the other list's hook.
+function useStoredIds(key, load) {
+  const [ids, setState] = useState(load);
+  // The list as this hook last knew it, so a click is worked out once, outside React's
+  // updater (which may run twice), and the account is told exactly once.
+  const current = useRef(ids);
+  const setIds = useCallback((next) => { current.current = next; setState(next); }, []);
+  useEffect(() => {
+    const reload = () => setIds(load());
+    const onStorage = (e) => { if (e.key === key) reload(); };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener(SYNCED, reload);
+    window.addEventListener(LISTS_CHANGED, reload);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(SYNCED, reload);
+      window.removeEventListener(LISTS_CHANGED, reload);
+    };
+  }, [key, load, setIds]);
+  return [ids, current, setIds];
 }
 
 // One star click: saved becomes unsaved and back. Pure; returns a new array, newest save last.
 export const toggleId = (ids, id) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
 
 export function useSaved() {
-  const [ids, setState] = useState(loadSaved);
-  // The list as this hook last knew it, so a click is worked out once, outside React's
-  // updater (which may run twice), and the account is told exactly once.
-  const current = useRef(ids);
-  const setIds = useCallback((next) => { current.current = next; setState(next); }, []);
+  const [ids, current, setIds] = useStoredIds(KEY, loadSaved);
   const toggle = useCallback((id) => {
     const next = toggleId(current.current, id);
     saveSaved(next);
     setIds(next);
+    // Saving an archived job (from the Archived view) takes it out of Archived; the account
+    // does the same on its side when the save reaches it.
+    const archived = loadArchived();
+    if (next.includes(id) && archived.includes(id)) {
+      saveArchived(archived.filter((x) => x !== id));
+      listsChanged();
+    }
     pushSaved(id, next.includes(id));
-  }, [setIds]);
-  // Another tab starring a job updates this one, same as the profile; so does the account's
-  // list being written here after a sign-in.
-  useEffect(() => {
-    const onStorage = (e) => { if (e.key === KEY) setIds(loadSaved()); };
-    const onSynced = () => setIds(loadSaved());
-    window.addEventListener("storage", onStorage);
-    window.addEventListener(SYNCED, onSynced);
-    return () => { window.removeEventListener("storage", onStorage); window.removeEventListener(SYNCED, onSynced); };
-  }, [setIds]);
+  }, [current, setIds]);
   return [ids, toggle];
+}
+
+// The archived list and its two actions (HIR-740). `archive(id)` returns whether the job
+// had been saved; `restore(id, resave)` takes it out of Archived and, for the Undo of a
+// saved job's archive, puts the save back.
+export function useArchived() {
+  const [ids, current, setIds] = useStoredIds(ARCHIVED_KEY, loadArchived);
+  const archive = useCallback((id) => {
+    const next = archiveId({ saved: loadSaved(), archived: current.current }, id);
+    saveArchived(next.archived);
+    setIds(next.archived);
+    if (next.wasSaved) saveSaved(next.saved);
+    listsChanged();
+    pushArchived(id, true);
+    return next.wasSaved;
+  }, [current, setIds]);
+  const restore = useCallback((id, resave = false) => {
+    const next = current.current.filter((x) => x !== id);
+    saveArchived(next);
+    setIds(next);
+    if (resave) {
+      const saved = loadSaved();
+      if (!saved.includes(id)) saveSaved([...saved, id]);
+      pushSaved(id, true);   // the account drops the archive when it saves
+    } else {
+      pushArchived(id, false);
+    }
+    listsChanged();
+  }, [current, setIds]);
+  return [ids, archive, restore];
 }
 
 // --- the Saved view's pure logic ---------------------------------------------------------

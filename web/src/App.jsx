@@ -447,7 +447,7 @@ export default function App() {
         {!onMarket && <Panel label="The job list"><JobList filters={listFilters} setFilters={setFilters}
           cityHead={cityJobs ? { tools: toolsEl, fit: <FitLine place={placeName} profile={profile} data={skills} requirement={filters.requirement}
             selected={filters.skillIds} names={taxName} onRemove={removeSkill} /> } : null}
-          defaults={{ requirement: DEFAULT.requirement }} windows={WINDOWS} requirements={REQUIREMENTS} filtered={filtered}
+          defaults={{ requirement: DEFAULT.requirement }} windows={WINDOWS} requirements={REQUIREMENTS} filtered={filtered} signedIn={Boolean(account.user)}
           profile={profile} taxonomy={taxName} demand={demand} refreshKey={refresh} onOpenPage={openPage}
           taxonomyRows={taxRows} aliases={taxAliases} suggestions={skillSuggestions} onAddSkill={addSkill} market={market}
           skillChips={market.view !== "city"} sortPick={sortPick} onSortPick={setSortPick}
