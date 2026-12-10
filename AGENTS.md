@@ -258,6 +258,14 @@ HIRING_RADAR_DB=/tmp/demo.db uv run python scripts/seed_demo.py   # fake data to
 uv run python scripts/import_legacy.py --screenshots ~/Downloads/screenshots --city Berlin --dry-run
 ```
 
+**A change to the site's pages runs the robot visitor before it merges** (HIR-754). The check
+"Robot visitor (this build)" builds the PR's site, serves it with the live site's data behind it
+(read-only, `web/e2e/serve-build.mjs`) and runs the same robot a release runs. When your change
+alters a page's shape on purpose (a new section, a renamed class, a moved button), update the
+robot's check in `web/e2e/` in the same PR; a release is no longer where that is found out. By
+hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
+`WATCH_URL=http://localhost:8000 npm run watch`.
+
 ### Stack
 
 - Python 3.13, `uv`. FastAPI; Anthropic SDK called in-process from the add endpoints.
