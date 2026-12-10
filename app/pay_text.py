@@ -93,7 +93,10 @@ NOT_PAY = re.compile(
     r"|zielgehalt|zieleinkommen|provision|total\s+package|all[- ]in\b"
     # round 3: total and target pay in German, more package wordings, Dutch holiday pay
     r"|gesamtverg(?:ü|ue)tung|zielverg(?:ü|ue)tung|on\s+target\s+earnings|salary\s+package"
-    r"|all[- ]inclusive|inclusief\s+vakantiegeld",
+    r"|all[- ]inclusive|inclusief\s+vakantiegeld"
+    # HIR-746 follow-up (job 2863): any pay "package" is a total, not base pay ("Salary:
+    # package of up to $1,000,000", "compensation package of ...")
+    r"|\bpackages?\b",
     re.I,
 )
 # Pay that is a total with commission, not base pay (HIR-722, job 3680): "£80,000 - 125,000

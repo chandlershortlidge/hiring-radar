@@ -554,3 +554,47 @@ def test_an_hourly_rate_only_in_the_title_is_not_stated_pay_3806():
     text = "Remote Backend Engineer for AI systems, designing coding problems."
     assert read_pay(extraction_input(title, text), ["Remote (EU)"]) is None
     assert read_pay(extraction_input(title, text), ["San Francisco"]) is None
+
+
+# HIR-746 follow-up: a pay "package" is total pay (base plus bonus), not base pay.
+HUNTER_BOND = (
+    "Job title: HPC/GPU Engineer – AI/ML\n\nClient: Trading Firm\n\n"
+    "Salary: package of up to $1,000,000\n\nLocation: New York\n\n"
+    "Skills: HPC, GPU, AI, ML, Slurm, Ray, Python, Linux\n"
+)
+
+
+def test_a_package_is_not_base_pay_2863():
+    assert read_pay(HUNTER_BOND, ["New York"]) is None
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Salary: package of up to $1,000,000",
+        "Compensation package: $150,000 - $200,000 per year",
+        "Total package €90,000 - €110,000",
+        "Salary: €70,000 - €90,000 + equity (full package)",
+    ],
+)
+def test_pay_called_a_package_gives_nothing_2863(line):
+    assert read_pay(line, ["New York", "Berlin"]) is None
+
+
+@pytest.mark.parametrize(
+    "line, places, want",
+    [
+        ("Base salary is €85,000 to €160,000 annually, plus equity.", ["Berlin"],
+         (85000, 160000, "EUR", "year")),  # 81
+        ("Base salary is $130,000 to $170,000 annually, plus founding-hire equity.",
+         ["San Francisco"], (130000, 170000, "USD", "year")),  # 723
+        ("The United States base range for this position is $164,448–$234,926 USD, plus "
+         "equity.", ["New York"], (164448, 234926, "USD", "year")),  # 757
+        ("The US base salary range for this full-time position is 134,400.00 USD - "
+         "168,000.00 USD, plus bonus, equity, and benefits as applicable.", ["Boston"],
+         (134400, 168000, "USD", "year")),  # 1645
+    ],
+)  # fmt: skip
+def test_base_pay_plus_extras_still_reads_after_the_package_rule(line, places, want):
+    pay = read_pay(line, places)
+    assert (pay.min, pay.max, pay.currency, pay.period) == want

@@ -19,3 +19,11 @@
 
 Undo: revert the PR; the salaries the repair filled are listed in its dry run on the
 ticket and the script's undo line clears them by job id.
+
+**Follow-up (same day, after the repair dry run listed job 2863).** Pay called a
+"package" ("Salary: package of up to $1,000,000", "compensation package", "total
+package") is total pay, base plus bonus, not base pay: the rule-based reader stores
+nothing for it. A sentence that calls the pay a package and also names the salary inside
+it (job 213, "Compensation package …, including competitive salary … 6000 up to 10000 Euro
+gross monthly") now also gives nothing from the rule; that job's salary was read by the
+model and stays as stored.
