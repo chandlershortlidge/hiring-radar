@@ -54,8 +54,10 @@ BETA = "experimental-cc-routine-2026-04-01"
 def signature_ok(secret: str, body: bytes, signature: str | None) -> bool:
     if not secret or not signature:
         return False
-    expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature.strip())
+    expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest().encode()
+    # Bytes, not str: compare_digest raises on a non-ASCII str, which would answer a
+    # stranger's junk header with a server error instead of a refusal.
+    return hmac.compare_digest(expected, signature.strip().encode("utf-8", "replace"))
 
 
 def describe(payload: dict) -> dict | None:

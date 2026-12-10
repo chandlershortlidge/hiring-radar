@@ -462,7 +462,11 @@ def create_app(
             payload = json.loads(body or b"{}")
         except ValueError:
             raise HTTPException(400, "not JSON") from None
-        if resource != "issue" or payload.get("action") not in sentry_hook.ACTIONS:
+        if (
+            not isinstance(payload, dict)
+            or resource != "issue"
+            or payload.get("action") not in sentry_hook.ACTIONS
+        ):
             return Response(status_code=204)
         issue = sentry_hook.describe(payload)
         if issue and dispatcher.add(issue):

@@ -74,6 +74,19 @@ def test_an_unsigned_or_wrongly_signed_post_is_refused(hook):
     assert d.pending == [] and d.seen == set() and fires.calls == []
 
 
+def test_a_signature_header_with_odd_characters_is_refused_not_an_error(hook):
+    client, d, fires, _ = hook
+    r = client.post(
+        sentry_hook.PATH,
+        content=json.dumps(issue_post()).encode(),
+        headers={
+            "Sentry-Hook-Signature": "caf\u00e9".encode("utf-8"),
+            "Sentry-Hook-Resource": "issue",
+        },
+    )
+    assert r.status_code == 401 and fires.calls == []
+
+
 def test_without_a_secret_set_every_post_is_refused(hook, monkeypatch):
     client, d, fires, _ = hook
     monkeypatch.delenv("SENTRY_HOOK_SECRET")
@@ -133,6 +146,8 @@ def test_a_second_burst_waits_out_the_cooldown():
         (issue_post(), "comment"),
         (issue_post(title="ClientDisconnect: the client hung up"), "issue"),
         (issue_post(priority="low"), "issue"),
+        ([], "issue"),
+        ("just text", "issue"),
     ],
 )
 def test_posts_that_start_nothing(hook, payload, resource):
