@@ -250,6 +250,14 @@ def cmd_poll(args):
     # A poll of named boards reads only what has never been read; re-reads after a
     # version bump belong to the full daily poll (HIR-576).
     if not args.only:
+        from app.pipeline import pending_count
+
+        # Only when a re-read is waiting. Without this the second pass held nothing but the
+        # few postings that had just read blank, read them blank again, took "every job
+        # blank" for a broken reader and ended the collection as failed (10 Dec, US).
+        if pending_count(conn, current_version(), stale_only=True) == 0:
+            print("re-reads: none waiting")
+            return
         run_extraction(
             conn,
             run_kind=langsmith_live.POLL,

@@ -368,9 +368,8 @@ def create_app(
     # tests/test_admin.py fails when that file would answer this address without it.
 
     @app.get("/admin", include_in_schema=False, response_class=HTMLResponse)
-    def get_admin(conn=Depends(conn_dep), mcp_days: int = 7):
+    def get_admin(conn=Depends(conn_dep)):
         now = now_iso()
-        log = mcp.usage_log
         rows = admin.overview(conn, now, extractor_version(tax, EXTRACT_MODEL))
         return HTMLResponse(
             admin.page(
@@ -379,14 +378,27 @@ def create_app(
                 now,
                 admin.costs(conn, now),
                 admin.mcp_use(conn, now),
+            ),
+            headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"},
+        )
+
+    # The MCP calls section on its own page (HIR-762), behind the same password: the web
+    # server asks for it on /admin and everything under it (deploy/Caddyfile).
+    @app.get(admin.MCP_PAGE, include_in_schema=False, response_class=HTMLResponse)
+    def get_admin_mcp(conn=Depends(conn_dep), days: int = 7):
+        now = now_iso()
+        log = mcp.usage_log
+        return HTMLResponse(
+            admin.mcp_page(
                 admin.mcp_telemetry(
                     conn,
                     now,
-                    mcp_days,
+                    days,
                     dropped=log.dropped if log is not None else 0,
                     failed=log.failed if log is not None else 0,
                     sentry_url=os.environ.get("SENTRY_ISSUES_URL", "").strip() or None,
                 ),
+                now,
             ),
             headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"},
         )

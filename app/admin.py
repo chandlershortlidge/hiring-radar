@@ -664,7 +664,7 @@ def _mcp_telemetry_html(t: McpTelemetry) -> str:
         return _spark([getattr(w, attr) for w in t.weeks], marks, f"{what}, last 12 weeks")
 
     toggle = " ".join(
-        f"<b>{d} days</b>" if d == t.days else f'<a href="?mcp_days={d}">{d} days</a>'
+        f"<b>{d} days</b>" if d == t.days else f'<a href="?days={d}">{d} days</a>'
         for d in MCP_PERIODS
     )
     poll_line = (
@@ -1011,17 +1011,37 @@ _FLAGGER_SCRIPT = (
 )
 
 
+MCP_PAGE = "/admin/mcp"  # the MCP calls section's own page (HIR-762)
+
+
+def mcp_page(t: McpTelemetry | None, now: str) -> str:
+    """The MCP calls page, /admin/mcp (HIR-762): the section HIR-750 built, on its own.
+    Pure; every value is escaped. `t` None (a database from before the telemetry): says so."""
+    body = (
+        _mcp_telemetry_html(t) if t is not None else "<p>No MCP telemetry in this database yet.</p>"
+    )
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Hiring Radar admin: MCP calls</title><style>{_CSS}</style></head>
+<body><main>
+<p><a href="/admin">← Admin</a> · As of {html.escape(now)}.</p>
+{body}
+</main></body></html>
+"""
+
+
 def page(
     rows: list[Row],
     spending: list[Spend],
     now: str,
     model_costs: Costs | None = None,
     mcp_days: list[mcp_usage.Day] | None = None,
-    mcp: McpTelemetry | None = None,
 ) -> str:
     """The whole page as HTML. Pure; every value is escaped. `model_costs` left out leaves
-    the model-cost section off; `mcp_days` left out (None) the MCP use section; `mcp` left
-    out the MCP calls section (HIR-750)."""
+    the model-cost section off; `mcp_days` left out (None) the MCP use section. The MCP calls
+    section has its own page (`mcp_page`), linked from here (HIR-762)."""
     spend_rows = "".join(
         "<tr>" + _cell(s.what) + _cell(s.used) + _cell(s.limit) + _cell(s.note, "wrap") + "</tr>"
         for s in spending
@@ -1046,7 +1066,9 @@ posting was last seen.</p>
 <div class=scroll><table><thead><tr><th>What</th><th>Used this month</th><th>Limit</th><th>Note</th></tr></thead>
 <tbody>{spend_rows}</tbody></table></div>
 {_costs_html(model_costs) if model_costs else ""}
-{_mcp_telemetry_html(mcp) if mcp is not None else ""}
+<h2>MCP calls</h2>
+<p><a href="{MCP_PAGE}">MCP calls →</a> How each call an assistant made ended, retry loops, clients, empty
+searches, trends and the robot benchmark, on their own page.</p>
 {_mcp_html(mcp_days) if mcp_days is not None else ""}
 </main>{_FLAGGER_SCRIPT}</body></html>
 """

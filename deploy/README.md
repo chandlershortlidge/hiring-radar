@@ -728,9 +728,16 @@ The deploy robot may not stop or resize the server, so this is run from a laptop
 `gcloud` is logged in as the project owner:
 
 ```
-bash deploy/resize-server.sh --check     # changes nothing; says whether it is safe to go
-bash deploy/resize-server.sh --go        # about 5 minutes with the site offline
+bash deploy/resize-server.sh --check      # changes nothing; says whether it is safe to go
+bash deploy/resize-server.sh --rehearse   # boots a throwaway copy at the new size; no downtime
+bash deploy/resize-server.sh --go         # about 5 minutes with the site offline
 ```
+
+`--rehearse` copies the disk, starts the copy at the new size with no internet address, reads
+its boot log (kernel, memory, app and proxy started) and deletes the copy. A restart of the
+real server also starts whatever kernel an update installed since the last boot, so this is
+what proves the disk boots before the real server is touched. `--go` refuses without a
+rehearsal that passed on the same laptop in the last 24 hours.
 
 `--go` takes a fresh database backup, stops the server, snapshots the whole disk, changes the
 size (default `e2-small`, 2 GB; `NEW=e2-medium` for 4 GB), starts it and checks memory, swap,
