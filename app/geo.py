@@ -56,6 +56,11 @@ requirements ("5h overlap with PST" still counts as remote). Work done in a US t
 ("remote work in the PST zone") and US citizen status ("requires USC status") are read as
 non-EU evidence (HIR-700).
 
+A posting that requires set office time ("40% Mindest-Präsenz im Büro", "2 days per week in
+the office") is hybrid, not EU-remote, and a 401(k) or pay in pounds ties a posting to the US
+or UK unless Europe is named as a place for the hire, not as the company's footprint or in
+arbeitnow's footer (HIR-743).
+
 A city a job board gave that the posting itself never names (`unnamed_cities`, HIR-700) is
 taken off by the JSearch adapter before this module sees the location; `places_of` itself
 still trusts a location that comes from the employer's own board.
@@ -445,7 +450,14 @@ _NON_EU_EVIDENCE = re.compile(
     + _NON_EU_NAME
     + r"\s+(?:preferred|only)\b"
     + r"|"
-    + _US_ZONE_OR_STATUS,
+    + _US_ZONE_OR_STATUS
+    # HIR-743: "We offer relocation assistance to San Francisco" (fal, job 1588): the job is
+    # done where the hire moves to.
+    + r"|\brelocat\w*\s+(?:assistance\s+|support\s+|package\s+|help\s+)?to\s+(?:"
+    + "|".join(re.escape(a) for c, al in CITIES.items() if REGION_OF.get(c) != EUROPE for a in al)
+    + r"|"
+    + _NON_EU_NAME
+    + r")(?!\w)",
     re.I,
 )
 
@@ -513,6 +525,69 @@ _ONSITE_ONLY = re.compile(
     r"|\bon[- ]?site\s+only\b",
     re.I,
 )
+
+
+# A posting that requires set time in an office is hybrid, not Remote (EU) (HIR-743):
+# BaFin's "Mobiles Arbeiten mit grds. 40% Mindest-Präsenz im Büro" (job 2638), Grabarz &
+# Partner's "hybrides Arbeiten (50 % Büro …, 50 % Remote …)" (875), Passion for People's
+# "Die anderen 50% sollte man in der Zentrale in Frankfurt am Main … sein" (389), QuBit's
+# "ein Tag pro Woche im Raum Bern" (2723), Medwing's "2 days per week in the office" (1028).
+# Three shapes: a share of time ("40% … im Büro"), a number of days a week in an office or
+# on site, and the words for a minimum presence ("Mindest-Präsenz", "Präsenzpflicht").
+# "Home office" / "Homeoffice" is remote work, never an office; and a sentence that makes the
+# office optional ("you can work from our Berlin office 2 days a week", "bis zu") is not a
+# requirement.
+_OFFICE_WORD = r"(?:büro|office|zentrale|präsenz|hq|headquarters|on[- ]?site|vor\s+ort|raum\s+\w+)"
+_DAYS_DE = r"(?:\d|eine?n?|zwei|drei|vier|fünf)(?:\s*(?:-|bis|oder)\s*(?:\d|zwei|drei|vier|fünf))?\s+tage?n?\b"
+_OFFICE_SHARE = re.compile(
+    r"\b(?:mindest-?\s?präsenz|präsenzpflicht|anwesenheitspflicht|präsenztage?)\b"
+    r"|\bminimum\s+(?:office\s+)?(?:presence|attendance)\b"
+    r"|\b\d{1,3}\s?%[^.\n%]{0,40}?(?<!home )(?<!home-)\b(?:büro|office|zentrale|präsenz)\b"
+    r"|\b(?:" + _DAYS + r"|" + _DAYS_DE + r")\s+(?:a|per|each|every|pro|die|je|in\s+der|/)\s*"
+    r"(?:week|woche)\b[^.\n]{0,40}?\b(?:in|at|from|on|im|vor|in\s+der|in\s+unserem)\s+"
+    r"(?:the\s+|our\s+|an?\s+|dem\s+|der\s+|unserem\s+)?(?:\w+\s+)?" + _OFFICE_WORD + r"(?!\w)"
+    r"|\b(?:in|at)\s+(?:the|our)\s+(?:\w+\s+)?office\s+" + _DAYS + r"\s+(?:a|per|each)\s+week\b"
+    r"|\b" + _DAYS + r"\s+(?:in[- ]office|on[- ]?site|in\s+the\s+office)\b",
+    re.I,
+)
+# What makes office time a choice rather than a rule, in the sentence that names it.
+_OFFICE_OPTIONAL = re.compile(
+    r"\b(?:optional\w*|option|if\s+you\s+(?:want|like|prefer|wish)|you\s+(?:can|may|could)"
+    r"|welcome\s+to|up\s+to|bis\s+zu|kann|kannst|können|möglich\w*|freiwillig\w*|travel\w*|reise\w*)\b"
+    r"|\bhome[- ]?office\b",
+    re.I,
+)
+
+
+def required_office_time(text: str | None) -> bool:
+    """Does the posting require set time in an office (HIR-743)? True for a share of time, a
+    number of days a week in an office or on site, or a minimum presence, in a sentence that
+    does not make it optional."""
+    for m in _OFFICE_SHARE.finditer(text or ""):
+        start = max(text.rfind(".", 0, m.start()), text.rfind("\n", 0, m.start())) + 1
+        # Only what sits before the requirement can make it optional: "50% remote, 50%
+        # office" names home work beside the office share, which is the hybrid itself.
+        before = text[start : m.start()]
+        inside = m.group(0)
+        if _OFFICE_OPTIONAL.search(before) or _OFFICE_OPTIONAL.search(inside):
+            continue
+        return True
+    return False
+
+
+# A Workday-style "Primary Work Location" with a street (BD's "DEU Heidelberg -
+# Tullastrasse", job 1073, HIR-743): the job's own site, not remote work.
+_PRIMARY_WORK_LOCATION = re.compile(
+    r"^[\s*•·-]*primary\s+work\s+location\s*:?[ \t]*\n?[ \t]*([^\n]+)$", re.I | re.M
+)
+
+
+def primary_work_site(text: str | None) -> bool:
+    """Does the posting name a primary work location that is not remote (HIR-743)?"""
+    return any(
+        m.group(1).strip() and not _REMOTE.search(m.group(1))
+        for m in _PRIMARY_WORK_LOCATION.finditer(text or "")
+    )
 
 
 def names_eu_region(location_raw: str | None) -> bool:
@@ -636,9 +711,48 @@ def text_ties_to_non_eu(title: str | None, text: str | None) -> bool:
     return bool(
         not worldwide
         and (_NON_EU_PAY.search(text) or _US_BENEFIT.search(text))
-        and not _EU_WIDE.search(text)
+        and not text_names_eu_for_hire(text)
         and not (title and _EU_WIDE.search(title))
     )
+
+
+# arbeitnow's footer in any of its wordings ("Find Jobs in United Kingdom on Arbeitnow",
+# "Find more English Speaking Jobs in Germany on Arbeitnow"): the board's country site, not
+# the job's (HIR-743: CircuitHub, job 3782, paid "UK £80k–£125k · US $125k–$250k", kept
+# Remote (EU) through the "Germany" in this line).
+_ARBEITNOW_FOOTER = re.compile(
+    r"\bfind\b[^.\n]{0,40}?\bjobs\s+in\b[^.\n]{0,40}?\bon\s+arbeitnow\b", re.I
+)
+
+# A sentence about where the company is, naming Europe beside regions outside it (Egen's "78
+# top-tier engineers across North America, Europe, and India", job 695, HIR-743), says
+# nothing about where this hire may live, unless it uses a word about hiring or remote work
+# ("we hire remotely across the US and Europe").
+_HIRE_WORDS = re.compile(
+    r"\b(?:remote\w*|hir\w+|candidat\w*|applicant\w*|based|located|locations?|live|living"
+    r"|resid\w*|anywhere|time\s*zones?|timezones?|work\s+from|open\s+to)\b",
+    re.I,
+)
+
+
+_EURO_PAY = re.compile(r"€\s?\d|\d\s?€|(?<![\w.])(?-i:EUR)(?!\w)")
+
+
+def text_names_eu_for_hire(text: str | None) -> bool:
+    """Does the text name Europe, the EU or Germany as somewhere this job may be done
+    (HIR-743)? An EU-wide word counts, except in arbeitnow's footer and in a sentence that
+    lists the company's regions (`_HIRE_WORDS` absent, a region outside the EU beside it).
+    Pay in euros counts as naming Europe (DuckDuckGo's "All other regions*: €195,750 EUR",
+    job 3318: open to the EU, whatever the board's footer says)."""
+    if _EURO_PAY.search(text or ""):
+        return True
+    for s in _SENTENCE.split(_ARBEITNOW_FOOTER.sub(" ", text or "")):
+        if not _EU_WIDE.search(s):
+            continue
+        if _TITLE_NON_EU_COUNTRY.search(s) and not _HIRE_WORDS.search(s):
+            continue
+        return True
+    return False
 
 
 # A posting's own "Location: Dubai, UAE (On-site)" line (Dec 6: Puffy's on-site Dubai role was
@@ -1020,7 +1134,10 @@ _WORK_LABEL = re.compile(
 _WORK_PHRASE = re.compile(
     r"\b(?:am|an\s+(?:den|unseren?|einem\s+unserer))\s+standort(?:en|e)?\b\s*([^\n]{1,150})"
     r"|\b(?:für|fuer)\s+(?:unser(?:e[mn]?)?|das|die|den)\s+team\s+(in\s+[^\n]{1,150})"
-    r"|\bfor\s+our\s+(?:team|labs?)\s+(in\s+[^\n]{1,150})",  # labs: Microsoft, job 812 (HIR-718)
+    r"|\bfor\s+our\s+(?:team|labs?)\s+(in\s+[^\n]{1,150})"  # labs: Microsoft, job 812 (HIR-718)
+    # HIR-743: "This role requires 2 days per week in the office and is based in Munich,
+    # Berlin, or Dublin" (Medwing, job 1028). Only the list right after "based in" is read.
+    r"|\b(?:role|position|job|stelle)\b[^.;\n]{0,80}?\bbased\s+in\s+([^\n]{1,150})",
     re.I,
 )
 _LIST_SPLIT = re.compile(r"\s*(?:[,;/|•]|\s(?:und|oder|or|and)\s)\s*", re.I)
@@ -1094,6 +1211,35 @@ def _list_line_cities(line: str) -> list[str]:
     return cities if len(cities) >= 2 else []
 
 
+def _leading_list(clause: str) -> str:
+    """The list of places a clause starts with: its pieces up to the first one longer than a
+    place name ("London, working with our team in Berlin" is "London")."""
+    kept = []
+    for piece in _LIST_SPLIT.split(clause):
+        if len(piece.split()) > _LIST_PIECE_WORDS:
+            break
+        kept.append(piece)
+    return ", ".join(kept)
+
+
+# A US pay line per city (HIR-743: Capital One's "San Francisco, CA: $293,600 - $335,100 for
+# Director, Machine Learning Engineer San Jose, CA: $293,600 …", job 3718): pay is stated
+# for each city the hire may work in. The city must end right at its state code.
+_PAY_LINE = re.compile(r",\s*(?-i:[A-Z]{2})\s*:\s*\$\s?\d")
+
+
+def pay_line_cities(text: str | None) -> list[str]:
+    """The tracked cities a posting states US pay for, one line per city ("San Francisco,
+    CA: $…"), in CITIES order (HIR-743)."""
+    found: list[str] = []
+    for m in _PAY_LINE.finditer(text or ""):
+        tail = text[max(0, m.start() - 40) : m.start() + len(m.group(0).split(":")[0])]
+        for city, pat in _PATTERNS.items():
+            if any(h.end() in (len(tail), tail.rfind(",")) for h in pat.finditer(tail)):
+                found.append(city)
+    return [c for c in CITIES if c in found]
+
+
 def work_cities(text: str | None) -> list[str]:
     """The tracked cities a posting's text lists as where the hire may work (HIR-652), in
     CITIES order: a "Standorte:" / "Location:" line (with the place lines right under it),
@@ -1118,6 +1264,8 @@ def work_cities(text: str | None) -> list[str]:
             continue
         for p in _WORK_PHRASE.finditer(line):
             clause = _clause(next(g for g in p.groups() if g is not None))
+            if p.lastindex == 4:
+                clause = _leading_list(clause)
             if not _NOT_WORKPLACE.search(clause):
                 found += _cities_in(clause)
         m = label
@@ -1143,6 +1291,8 @@ def is_remote_eu(
         return False
     if text and _ONSITE_ONLY.search(text):
         return False  # HIR-718: the posting says the job is done in the office only
+    if required_office_time(text) or primary_work_site(text):
+        return False  # HIR-743: set office time, or a site of its own, is not remote work
     kind = _remote_kind(location_raw, title, text)
     if kind == "eu":
         return True
@@ -1192,7 +1342,7 @@ def places_of(
     if own is not None:
         return places_of(own or None, title, text, url)
     if cities:
-        extra = work_cities(text)
+        extra = work_cities(text) + pay_line_cities(text)
         return [c for c in CITIES if c in cities or c in extra] if extra else cities
     remote = bool(_REMOTE.search(location_raw or "")) or (
         _remote_kind(location_raw, title, text) is not None
