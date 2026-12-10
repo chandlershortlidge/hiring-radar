@@ -632,6 +632,31 @@ def test_a_stored_job_from_a_fake_posting_site_is_in_no_public_read(conn):
         assert not q.is_public(conn, other)
 
 
+def _stored_under(conn, company, sid):
+    """A job as stored before ingest refused its employer: added under a harmless name,
+    which is then set to the one it really had (ingest would not store it today)."""
+    jid = add(conn, "Harmless", "AI Engineer", "Berlin", "paste", ts(0), [], sid=sid)
+    conn.execute("UPDATE job SET company = ? WHERE id = ?", (company, jid))
+    conn.commit()
+    return jid
+
+
+def test_a_stored_job_from_an_interview_stand_in_employer_is_in_no_public_read(conn):
+    """HIR-748: job 3716, "Skillstand In", was stored before ingest refused it. It is not
+    deleted; it is out of every public read, its own page included, in any spelling of the
+    name, and a company whose name only contains those words is still shown."""
+    everything = q.Filters(window="all")
+    before = q.list_jobs(conn, everything, NOW)
+    jid = _stored_under(conn, "Skillstand In", "si")
+    assert q.list_jobs(conn, everything, NOW) == before
+    assert not q.is_public(conn, jid) and q.job_detail(conn, jid, NOW) is None
+    assert q.job_detail(conn, jid, NOW, include_incubating=True)["company"] == "Skillstand In"
+    for i, name in enumerate(("SKILL STAND-IN", "skill stand in", "Skillstand.In")):
+        assert not q.is_public(conn, _stored_under(conn, name, f"si{i}")), name
+    kept = add(conn, "Skillstand Inc Labs", "AI Engineer", "Berlin", "paste", ts(0), [], sid="k")
+    assert q.is_public(conn, kept)
+
+
 def test_a_job_whose_link_is_on_another_site_is_still_shown(conn):
     jid = _stored_before_the_block(conn, "https://lowongan.web.id/jobs/1", company="Real Employer")
     assert q.is_public(conn, jid) and q.job_detail(conn, jid, NOW)["company"] == "Real Employer"

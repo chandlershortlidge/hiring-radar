@@ -530,9 +530,9 @@ def test_with_nothing_incubating_the_public_rule_adds_nothing_to_a_query(monkeyp
     )
     # What is left are the two rules that have nothing to do with incubating: no copy
     # retired into another job (HIR-591), and no job whose link goes to a site known for
-    # fake postings (HIR-441).
+    # fake postings (HIR-441) or from an employer that hires interview stand-ins (HIR-748).
     rule, params = q.public_clause()
-    assert params == list(ingest.BLOCKED_SITES)
+    assert params == list(ingest.BLOCKED_SITES) + list(ingest.BLOCKED_EMPLOYERS)
     assert rule.startswith("j.duplicate_of IS NULL AND NOT EXISTS (SELECT 1 FROM job_source")
     assert "job_place" not in rule and "family" not in rule
     assert q.job_set_clause(q.Filters(window="all"), NOW, include_legacy=True) == (rule, params)
