@@ -3,8 +3,14 @@
 # with the site offline. Run from a laptop where `gcloud` is logged in as the project owner;
 # the deploy robot is not allowed to stop or resize the server, on purpose.
 #
-#   bash deploy/resize-server.sh --check     # change nothing; say whether it is safe to go
-#   bash deploy/resize-server.sh --go        # do it
+#   bash deploy/resize-server.sh --check      # change nothing; say whether it is safe to go
+#   bash deploy/resize-server.sh --rehearse   # boot a throwaway copy at the new size; no downtime
+#   bash deploy/resize-server.sh --go         # do it (refuses without a passed rehearsal)
+#
+# Why a rehearsal: `--go` is this server's first restart in weeks, and a restart also starts
+# whatever kernel an update installed meanwhile. The rehearsal copies the disk, starts the
+# copy at the new size with no internet address, and reads its boot log: it proves this disk
+# boots, at this size, with the kernel it will pick, before the real server is touched.
 #
 # Does: a fresh database backup to the bucket, stop, a snapshot of the whole disk, change the
 # size, start, then checks (memory, swap, app, proxy, the public site, same address).
@@ -23,7 +29,10 @@ SITE=${SITE:-https://hiringradar.app}
 BUCKET=${BUCKET:-gs://hiring-radar-512318-backups/db}
 SNAP="hiring-radar-before-resize-$(date -u +%Y%m%d-%H%M)"
 
-[ "$MODE" = "--check" ] || [ "$MODE" = "--go" ] || { echo "usage: $0 --check | --go"; exit 2; }
+case "$MODE" in --check|--rehearse|--go) ;; *) echo "usage: $0 --check | --rehearse | --go"; exit 2;; esac
+REPO=${REPO:-chandlershortlidge/hiring-radar}
+COPY=${COPY:-hiring-radar-rehearsal}
+PASSED_FILE=${PASSED_FILE:-${TMPDIR:-/tmp}/hiring-radar-rehearsal-passed}
 
 say()  { printf '\n→ %s\n' "$*"; }
 ok()   { printf '   ok: %s\n' "$*"; }
@@ -89,14 +98,81 @@ BUSY=$(on_vm 'for u in hiring-radar-poll hiring-radar-poll-us hiring-radar-catch
 [ -z "$BUSY" ] || stop "busy right now: $(echo $BUSY). Wait until it finishes and run this again."
 ok "no collection, backup, deploy or repair running"
 
+say "no release is on its way to the server"
+if command -v gh >/dev/null 2>&1; then
+  MOVING=$(gh api "repos/$REPO/actions/runs?branch=main&per_page=20" \
+    --jq '[.workflow_runs[] | select(.name=="CI" and (.status=="in_progress" or .status=="queued"))] | length' 2>/dev/null)
+  [ "${MOVING:-0}" = "0" ] || stop "a release is running on GitHub right now. Wait until it is done (about 25 minutes)."
+  ok "none"
+else
+  ok "skipped (no gh on this laptop); the server itself shows no deploy running"
+fi
+
 say "the server is set up to come back by itself"
 READY=$(on_vm 'p=0; for u in hiring-radar caddy hiring-radar-poll.timer hiring-radar-poll-us.timer hiring-radar-catch-up.timer hiring-radar-backup.timer hiring-radar-caretaker.timer; do [ "$(systemctl is-enabled $u 2>/dev/null)" = enabled ] || { echo "not-enabled:$u"; p=1; }; done; grep -q "^/swapfile .*swap" /etc/fstab || { echo no-swap-in-fstab; p=1; }; [ -s /etc/hiring-radar.env ] || { echo no-settings-file; p=1; }; exit 0')
 [ -z "$READY" ] || stop "would not come back cleanly: $(echo $READY)"
 ok "app, proxy, timers and swap all start on boot"
 
 if [ "$MODE" = "--check" ]; then
-  printf '\nCHECK PASSED. Nothing was changed. To do it: bash deploy/resize-server.sh --go\n'
+  printf '\nCHECK PASSED. Nothing was changed. Next: bash deploy/resize-server.sh --rehearse\n'
   exit 0
+fi
+
+# ------------------------------------------------------------------------- the rehearsal
+if [ "$MODE" = "--rehearse" ]; then
+  RSNAP="hiring-radar-rehearsal-$(date -u +%Y%m%d-%H%M)"
+  tidy() {
+    g compute instances delete "$COPY" --zone "$ZONE" --quiet >/dev/null 2>&1
+    g compute snapshots delete "$RSNAP" --quiet >/dev/null 2>&1
+  }
+  rm -f "$PASSED_FILE"
+  say "copying the disk (the real server keeps running)"
+  g compute disks snapshot "$DISK" --zone "$ZONE" --snapshot-names "$RSNAP" --quiet \
+    || stop "could not copy the disk"
+  ok "$RSNAP"
+
+  say "starting a throwaway copy at $NEW, with no internet address"
+  g compute instances create "$COPY" --zone "$ZONE" --machine-type "$NEW" \
+    --create-disk="boot=yes,auto-delete=yes,source-snapshot=$RSNAP" \
+    --network-interface=no-address --no-service-account --no-scopes \
+    --shielded-secure-boot --shielded-vtpm --shielded-integrity-monitoring --quiet \
+    || { tidy; stop "could not start the copy (the real server was not touched)"; }
+
+  say "reading the copy's boot log (up to 6 minutes)"
+  LOG=""; UP=0; T=0
+  while [ "$T" -lt 360 ]; do
+    LOG=$(g compute instances get-serial-port-output "$COPY" --zone "$ZONE" 2>/dev/null)
+    echo "$LOG" | grep -q "Started hiring-radar.service" && echo "$LOG" | grep -q " login: " && { UP=1; break; }
+    echo "$LOG" | grep -qi "kernel panic\|emergency mode\|Failed to start hiring-radar.service" && break
+    T=$((T + 10)); sleep 10
+  done
+  KERNEL=$(echo "$LOG" | sed -n 's/.*Linux version \([^ ]*\).*/\1/p' | head -1)
+  MEMK=$(echo "$LOG" | sed -n 's/.*Memory: [0-9]*K\/\([0-9]*\)K available.*/\1/p' | head -1)
+  echo "   kernel it booted: ${KERNEL:-not seen}"
+  echo "   memory it saw: $(( ${MEMK:-0} / 1024 )) MB"
+  echo "$LOG" | grep -o "Started caddy.service[^.]*\|Started hiring-radar.service[^.]*\|Activated swap[^.]*\|Reached target multi-user[^.]*\|Reached target graphical[^.]*" | sort -u | sed 's/^/   /'
+
+  say "removing the copy"
+  tidy; ok "copy and its snapshot deleted"
+
+  if [ "$UP" = 1 ] && [ "$(( ${MEMK:-0} / 1024 ))" -ge 1800 ]; then
+    date -u +%s > "$PASSED_FILE"
+    printf '\nREHEARSAL PASSED: a copy of this disk boots at %s on kernel %s and starts the app.\n' "$NEW" "$KERNEL"
+    printf 'The real server was not touched. To do it: bash deploy/resize-server.sh --go\n'
+    exit 0
+  fi
+  printf '\nREHEARSAL FAILED. The real server was not touched and is still running as before.\n'
+  echo "Last lines of the copy's boot log:"; echo "$LOG" | tail -25
+  exit 1
+fi
+
+say "a rehearsal passed in the last 24 hours"
+if [ "${SKIP_REHEARSAL:-0}" = 1 ]; then
+  ok "skipped on request (SKIP_REHEARSAL=1)"
+else
+  WHEN=$(cat "$PASSED_FILE" 2>/dev/null || echo 0)
+  [ $(( $(date -u +%s) - WHEN )) -lt 86400 ] || stop "no passed rehearsal on this laptop. Run: bash deploy/resize-server.sh --rehearse"
+  ok "yes"
 fi
 
 # ---------------------------------------------------------------------------- the change
@@ -157,10 +233,13 @@ NOW_IP=$(field 'networkInterfaces[0].accessConfigs[0].natIP')
 [ "$NOW_IP" = "$IP" ] && ok "$IP" || bad "address is now $NOW_IP, was $IP"
 
 say "the server lets us in"
-wait_for 240 vm_answers && ok "yes" || bad "no login after 4 minutes"
+wait_for 240 vm_answers && ok "yes" || {
+  bad "no login after 4 minutes. Last lines of its boot log:"
+  g compute instances get-serial-port-output "$VM" --zone "$ZONE" 2>/dev/null | tail -15
+}
 
 say "memory, swap, app and proxy"
-REPORT=$(on_vm 'echo "memory_mb=$(free -m | awk "/^Mem:/{print \$2}")"; echo "swap_mb=$(free -m | awk "/^Swap:/{print \$2}")"; echo "app=$(systemctl is-active hiring-radar)"; echo "proxy=$(systemctl is-active caddy)"; echo "failed_units=$(systemctl --failed --no-legend | wc -l)"')
+REPORT=$(on_vm 'echo "kernel=$(uname -r)"; echo "memory_mb=$(free -m | awk "/^Mem:/{print \$2}")"; echo "swap_mb=$(free -m | awk "/^Swap:/{print \$2}")"; echo "app=$(systemctl is-active hiring-radar)"; echo "proxy=$(systemctl is-active caddy)"; echo "failed_units=$(systemctl --failed --no-legend | wc -l)"')
 echo "$REPORT" | sed 's/^/   /'
 MEM=$(echo "$REPORT" | sed -n 's/^memory_mb=//p')
 [ "${MEM:-0}" -ge 1800 ] || bad "memory is ${MEM:-unknown} MB, expected about 1970"

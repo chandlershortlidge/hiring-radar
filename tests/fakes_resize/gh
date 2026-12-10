@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+echo "${FAKE_RELEASES_RUNNING:-0}"
