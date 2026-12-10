@@ -47,9 +47,9 @@ links, the selected tab, selected chips and filters.
 | Highlight | `--highlight` | `#FCDEA6` | Butter: the New tag, open-job counts, the underline behind a marked word. Near-black text |
 | Brand gradient | `--brand-gradient` | `#FCDEA6` → `#F89781` → `#6B4769` | One 4px line under the header. Kept as it is for now (not decided). Nowhere else |
 
-The list also holds the shades for shadows and the home photo's dark overlay, the match
-box's tints (unchanged until the match ring, HIR-737), and the skill tree's three branch
-hues, which are not on any page.
+The list also holds the shades for shadows and the home photo's dark overlay, and the skill
+tree's three branch hues, which are not on any page. The match ring and the row's match
+pill (a tiny copy of the ring, HIR-738) use only the data, line and text names above.
 
 Rules that follow from the list:
 

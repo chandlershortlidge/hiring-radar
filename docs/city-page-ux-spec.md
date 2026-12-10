@@ -43,7 +43,7 @@ Rules:
 - City is not shown on the row; the city filter already says it.
 - The age is always relative ("2 h ago", "3 days ago", "6 weeks ago", "4 months ago", "1 year ago"), never a calendar date; the full date is in the opened job's description meta line.
 - **New pill**: 18 px, fully rounded, peach fill `#F5C4B3`, dark text. Window is 24 h; nothing older carries it.
-- **Match pill**: 20 px, fully rounded, 12 px semibold, `NN% match`. Fill steps with the score (plum scale, §6). Always a percentage, never a count like "1/3 match": the pill prints the plain share of required skills covered, so 2 of 2 reads "100% match". Best match sorts by this same number (§8a); a posting that lists three or fewer required skills is not pushed down, and its tooltip says it lists only a few. **Below 30 %** the pill says **Low match** instead of a number, in the palest band. There is never a 0 % pill: a job with no skill overlap shows no pill. A job the reader could not extract skills from shows no pill either.
+- **Match pill**: an 18 px ring filled in near-black to the match (the opened job's ring in miniature, §3) with `NN% match` beside it, 12 px semibold near-black. No fill colour and no plum: the pill can't be clicked, and the ring's fill does the ranking (HIR-738). Always a percentage, never a count like "1/3 match": the pill prints the plain share of required skills covered, so 2 of 2 reads "100% match". Best match sorts by this same number (§8a); a posting that lists three or fewer required skills is not pushed down, and its tooltip says it lists only a few. **Below 30 %** the pill says **Low match** instead of a number, in quiet grey; its ring still shows the real share. There is never a 0 % pill: a job with no skill overlap shows no pill. A job the reader could not extract skills from shows no pill either.
 - **No profile**: no pill on any row, and nothing above the rows: the list is rows only, with or without a profile. The one invitation to add a profile is the opened job's match box (§3).
 - Selected row: pale plum fill `#EDE3EF`, 3 px plum left edge `#5E3A66`.
 - *Superseded 7 Dec 2026:* four fixed slots with a missing value named; the seniority, work-mode and "German required" row tags; "Salary not stated" on a US row; the "Add profile to see match" pill on every row; the "Find your best match" card above the rows.
@@ -97,16 +97,9 @@ Removed on purpose: the "What they're looking for" paragraph, the "In the [city]
 
 Base: white ground; job pane surface warm off-white `#FAF7F4`; lines `#E8E3DE`; ink `#2C2C2A`; muted text `#5F5E5A`.
 
-Plum scale (match pills, your-skill chips, chart bars, applied filters). Stepped, not continuous: four bands, one tint each.
+*Superseded 10 Dec 2026 (HIR-738):* the match pill's four plum bands (≥ 80 %, 60–79 %, 45–59 %, < 45 %). The pill is now a tiny near-black ring (§2); the colour list in docs/style.md is the one source for colours.
 
-| score | fill | text |
-|---|---|---|
-| ≥ 80 % | `#5E3A66` | white |
-| 60–79 % | `#8A6392` | white |
-| 45–59 % | `#C4A8C8` | ink |
-| < 45 % | `#EDE3EF` | ink |
-
-Below 30 % the pill reads "Low match" and the match box "Low", in the < 45 % tint; the 30 % line is one constant in the code, so it can move.
+Below 30 % the pill reads "Low match" (quiet grey) and the match box "Low"; the 30 % line is one constant in the code, so it can move.
 
 Peach `#F5C4B3` + coral `#D85A30`: New pill, the German-required fact box's edge, secondary buttons (peach fill, coral outline). Solid coral buttons are not used. Solid plum: primary action (Apply).
 
@@ -206,4 +199,5 @@ Full-width explorer, on its own tab.
 - 2026-12-09: §3 — the match box becomes a ring: near-black arc filled to the match on a light grey track, the percentage and "MATCH" inside, "N of M skills" under it. Without a profile, the same ring greyed out with "?", "This job asks for N skills" and a plum "See how you match" button; the button and the ring open the profile drawer at its top. On a phone the ring sits in a strip under the title. The apply button reads "Apply ↗" (HIR-737, Chandler).
 - 2026-12-10: §8a — Older starts open; it folds only on Hide (HIR-756).
 - 2026-12-10: §2, §8a — age sections This week · This month · Older (Older folded unless the two above hold fewer than 5); Best match sorts by the pill's number, the short-list discount is gone; "based on your filters" beside the sort while a filter is on; the note under the list is removed (HIR-741, Chandler).
+- 2026-12-10: §2, §6 — the row's match pill becomes an 18 px near-black ring with the words beside it, "Low match" in quiet grey; the four plum bands go (HIR-738, Chandler picked the mini ring).
 - 2026-12-06: §7 rewritten (the profile sets the filters; query row carries Seniority, Language, More; "Compare with…" removed; visit-only changes; German rule; degree and production never filter by default; links carry no filters). New §7a profile drawer (CV first, order, one skills box with suggestions, languages by name, degree with field, production Yes/No, fixed width). Profile button off the home page.

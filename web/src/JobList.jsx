@@ -24,7 +24,7 @@ import { startTiming } from "./errorReports.js";
 import { Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
-import { EMPTY, fit, haveSkills, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides, speaksGerman } from "./profile.js";
+import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, seenLately, skillSides, speaksGerman } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip, textChip as postingTextChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
@@ -413,19 +413,32 @@ export function bestMatchList(profile, jobs, demand = null, now = Date.now()) {
   return { ranked: orderByMatch(profile, recent, demand), recent: recent.length };
 }
 
-// The match pill (spec §2): "NN% match" in one of four plum bands, or "Low match" under
-// LOW_MATCH (HIR-626). Always a percentage, never a "1/3" count: a thinly listed job
-// (SKILL_FLOOR) prints the ratio it is ranked by, 2 of 2 read as 2 of 4, so the number and
-// the colour agree with where it sorts. Null — no pill at all — when nothing is covered,
-// the job lists no required skills, there is no profile, or the posting is not read yet.
-// There is never a 0% pill.
+// The match pill (spec §2, HIR-738): a tiny ring filled in near-black to the share of
+// required skills covered, the opened job's ring in miniature, with "NN% match" beside it,
+// or "Low match" in quiet grey under LOW_MATCH (HIR-626). No fill colour: the ring does the
+// ranking. Always a percentage, never a "1/3" count. Null — no pill at all — when nothing
+// is covered, the job lists no required skills, there is no profile, or the posting is not
+// read yet. There is never a 0% pill. `share` is what the ring fills to; `low` greys the words.
 export function matchPill(cov, job = null) {
   if (job && notRead(job)) return null;
   const key = matchShare(cov);
   if (key === null) return null;
   const pct = matchPct(key);
-  const text = pct === null ? "Low match" : `${pct}% match`;
-  return { text, band: matchBand(key) };
+  return pct === null ? { text: "Low match", share: key, low: true } : { text: `${pct}% match`, share: key, low: false };
+}
+
+// The pill's ring: an 18-unit square, a track of radius 7 and an arc from the top,
+// clockwise, the same drawing as the opened job's ring (MatchRing) at row size.
+const MINI_R = 7;
+const MINI_C = 2 * Math.PI * MINI_R;
+function MiniRing({ share }) {
+  const arc = Math.max(0, Math.min(1, share)) * MINI_C;
+  return (
+    <svg className="mini-ring" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" focusable="false">
+      <circle className="track" cx="9" cy="9" r={MINI_R} />
+      {arc > 0 && <circle className="arc" cx="9" cy="9" r={MINI_R} strokeDasharray={`${arc.toFixed(1)} ${MINI_C.toFixed(1)}`} transform="rotate(-90 9 9)" />}
+    </svg>
+  );
 }
 
 // The missing requirements as words. A group of alternatives is one requirement, so it is
@@ -484,7 +497,7 @@ export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy,
       </span>
       <span className="by">
         <span className="by-text"><span className="by-co">{j.company}</span><span className="by-rest">{after.map((x) => ` · ${x}`).join("")}</span></span>
-        {pill && <span className={`fit ${pill.band}`} title={fitTitle(cov, taxonomy)}>{pill.text}</span>}
+        {pill && <span className={`fit${pill.low ? " low" : ""}`} title={fitTitle(cov, taxonomy)}><MiniRing share={pill.share} />{pill.text}</span>}
       </span>
       {summary && <span className="sum">{summary}</span>}
     </div>

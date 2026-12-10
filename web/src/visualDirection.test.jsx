@@ -10,7 +10,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import App from "./App.jsx";
 import { HeroChart, Tagline, heroFacts, heroPlace, heroRoles } from "./HomeHero.jsx";
 import { CLAUDE_INSTALL_URL, ConnectPill, PROVIDER_DOCS } from "./ConnectClaude.jsx";
-import { matchBand } from "./profile.js";
 import { ALL_GERMANY, PLACES, placeBySlug } from "./format.js";
 
 const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
@@ -327,31 +326,22 @@ describe("a city page's layout", () => {
   });
 });
 
-// HIR-604 (spec §6): the match pill's four plum bands, stepped, one tint each.
-describe("the match pill's four bands", () => {
-  it("steps at 80, 60 and 45 percent", () => {
-    expect(matchBand(0.8)).toBe("m80");
-    expect(matchBand(1)).toBe("m80");
-    expect(matchBand(0.79)).toBe("m60");
-    expect(matchBand(0.6)).toBe("m60");
-    expect(matchBand(0.59)).toBe("m45");
-    expect(matchBand(0.45)).toBe("m45");
-    expect(matchBand(0.44)).toBe("m0");
-    expect(matchBand(0.01)).toBe("m0");
-    expect(matchBand(null)).toBeNull();
+// HIR-738 (spec §2): the match pill is a tiny ring filled in near-black, the opened job's
+// ring in miniature, with near-black words beside it; "Low match" in quiet grey. No fill
+// and no plum: plum is for things you can click, and the pill can't be clicked.
+describe("the match pill", () => {
+  const rule = (sel) => css.match(new RegExp(`(?:^|\\n)${sel.replace(/[.*]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] ?? "";
+  it("has no fill and no plum, near-black words, quiet grey when low", () => {
+    expect(rule(".fit")).toContain("color: var(--text);");
+    expect(rule(".fit")).not.toMatch(/background|--action|--selected/);
+    expect(rule(".fit.low")).toContain("color: var(--text-quiet);");
+    expect(css).not.toMatch(/\.fit\.m(80|60|45|0)\b/);
+    expect(css).not.toContain("--match-60");
   });
 
-  // HIR-736 moved the tints into the one colour list, unchanged: the match pill and box
-  // change with the match ring (HIR-737), not before.
-  it("is drawn in the spec's exact tints, white text on the two darker ones", () => {
-    expect(css).toContain("--action: #5E3A66;");
-    expect(css).toContain("--match-60: #8A6392;");
-    expect(css).toContain("--action-muted: #C4A8C8;");
-    expect(css).toContain("--selected: #EDE3EF;");
-    expect(css).toContain(".fit.m80 { background: var(--action); color: var(--text-inverse); }");
-    expect(css).toContain(".fit.m60 { background: var(--match-60); color: var(--text-inverse); }");
-    expect(css).toContain(".fit.m45 { background: var(--action-muted); color: var(--text); }");
-    expect(css).toContain(".fit.m0 { background: var(--selected); color: var(--text); }");
+  it("draws its ring like the job's: a light track and a near-black arc", () => {
+    expect(rule(".fit .mini-ring .track")).toContain("stroke: var(--line);");
+    expect(rule(".fit .mini-ring .arc")).toContain("stroke: var(--data);");
   });
 
   // The row's "German required" tag went with HIR-694 (rows carry no tags); the coral line
