@@ -6,6 +6,11 @@ becomes one grouped entry in Sentry (decisions/2026-11-25-hir-259-errors-go-to-s
 Speed (HIR-728): one request in five (TRACE_RATE) is timed and sent, named by its route
 ("/api/jobs/{job_id}"), through the same filter as an error: no query string, no visitor.
 
+HIR-750: `/mcp` requests are not timed (the admin page's MCP section covers their speed and
+how each call ended); their errors are still reported. Each event names its release, the
+same short git commit the MCP usage log stores. `install_hooks` sends errors raised outside
+a request too: in the main thread, a background thread, or an async task nobody awaited.
+
 Does NOT: send anything when the key is absent; profile, or keep logs;
 collect who the visitor is (address, cookies, headers, request bodies, query strings,
 local variables, MCP tool inputs and outputs), or any email address or sign-in token. The browser side is web/src/errorReports.js.
@@ -13,6 +18,8 @@ local variables, MCP tool inputs and outputs), or any email address or sign-in t
 
 import os
 import re
+import sys
+import threading
 
 # Every automatic collection category that could carry a visitor detail, switched off.
 DATA_COLLECTION = {
@@ -116,12 +123,35 @@ def scrub_span(span: dict, _hint: dict | None = None) -> dict:
     return _redact(span)
 
 
+UNTIMED_PATHS = ("/mcp",)  # timed by the MCP usage log instead (HIR-750)
+
+
+def _path_of(context: dict) -> str | None:
+    scope = context.get("asgi_scope") or {}
+    path = scope.get("path") if isinstance(scope, dict) else None
+    if path is None:
+        name = (context.get("transaction_context") or {}).get("name")
+        path = name if isinstance(name, str) else None
+    return path.split("?", 1)[0] if isinstance(path, str) else None
+
+
+def traces_sampler(context: dict) -> float:
+    """One request in five is timed (TRACE_RATE), except the MCP route: never."""
+    path = _path_of(context)
+    if path is not None and any(path == p or path.startswith(p + "/") for p in UNTIMED_PATHS):
+        return 0.0
+    return TRACE_RATE
+
+
 def options(dsn: str) -> dict:
+    from app import mcp_usage
+
     return {
         "dsn": dsn,
+        "release": mcp_usage.release(),
         "data_collection": DATA_COLLECTION,
         "before_send": scrub,
-        "traces_sample_rate": TRACE_RATE,
+        "traces_sampler": traces_sampler,
         "before_send_span": scrub_span,
         "auto_session_tracking": False,
         "server_name": "",
@@ -138,3 +168,57 @@ def start(env: dict | None = None) -> bool:
 
     sentry_sdk.init(**options(dsn))
     return True
+
+
+# --- errors outside a request (HIR-750) -------------------------------------------------------
+
+
+def report(error: BaseException, where: str, echo: bool = True) -> None:
+    """Send one error to Sentry, if it is on, and say so on stderr (unless the caller already
+    printed it). Never raises: the hooks below call it while something has gone wrong."""
+    if echo:
+        print(f"  [error] {where}: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+    try:
+        import sentry_sdk
+
+        if sentry_sdk.is_initialized():
+            sentry_sdk.capture_exception(error)
+    except Exception:  # noqa: BLE001 - reporting must not raise a second error
+        pass
+
+
+def install_hooks() -> None:
+    """Report an uncaught error in the main thread or in any other thread. The previous
+    hooks still run, so the traceback is printed as before."""
+    previous_sys, previous_thread = sys.excepthook, threading.excepthook
+
+    def on_main(kind, error, tb):
+        if not issubclass(kind, KeyboardInterrupt):
+            report(error, "uncaught error")
+        previous_sys(kind, error, tb)
+
+    def on_thread(args):
+        if args.exc_value is not None and not issubclass(args.exc_type, SystemExit):
+            name = args.thread.name if args.thread is not None else "a thread"
+            report(args.exc_value, f"uncaught error in {name}")
+        previous_thread(args)
+
+    if not getattr(sys.excepthook, "_hiring_radar", False):
+        on_main._hiring_radar = True  # type: ignore[attr-defined]
+        sys.excepthook = on_main
+    if not getattr(threading.excepthook, "_hiring_radar", False):
+        on_thread._hiring_radar = True  # type: ignore[attr-defined]
+        threading.excepthook = on_thread
+
+
+def install_loop_hook(loop) -> None:
+    """Report an error from an async task nobody awaited, or a callback that raised, on
+    `loop`; asyncio's own handler still logs it."""
+
+    def on_loop(loop, context):
+        error = context.get("exception")
+        if isinstance(error, BaseException):
+            report(error, context.get("message") or "error in the event loop")
+        loop.default_exception_handler(context)
+
+    loop.set_exception_handler(on_loop)

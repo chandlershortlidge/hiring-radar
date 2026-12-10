@@ -125,6 +125,10 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app):
         # Before the first visitor: the kept counts are ready when the site is.
+        # An async task nobody awaited, or a callback that raised, reaches Sentry (HIR-750).
+        from app import error_reports
+
+        error_reports.install_loop_hook(asyncio.get_running_loop())
         kept.warm(*KEPT_SKILLS)
         async with mcp.session_manager.run():
             yield
@@ -439,4 +443,5 @@ def factory() -> FastAPI:
     from app import error_reports
 
     error_reports.start()
+    error_reports.install_hooks()  # errors outside a request, in threads too (HIR-750)
     return create_app()
