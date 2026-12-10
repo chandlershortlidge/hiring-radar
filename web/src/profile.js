@@ -411,16 +411,24 @@ export function matchPct(key) {
   return pct < Math.round(LOW_MATCH * 100) ? null : pct;
 }
 
-// Best match, as the spec orders it: match descending, ties newest first, and the jobs
-// with no pill (nothing covered, no required skills, or not read yet) last, newest first.
+// Best match, as the spec orders it: by the number printed on the pill, descending, ties
+// newest first, and the jobs with no pill (nothing covered, no required skills, or not
+// read yet) last, newest first. Since HIR-741 the pill's number is the whole rule: a
+// thinly listed posting is no longer pushed down (Chandler, 10 Dec: people expect the
+// numbers to go down the page), so "100%" from 2 of 2 sits with the other 100s.
 // No exception for a hard ask the profile fails (German, degree, production, level): a
 // flagged 93% sits above an unflagged 73%, and the row's tag does the marking. Stable:
 // jobs that still tie keep the order they came in. Returns a new array; without a
 // profile the jobs are returned as they are.
+// The whole-number percentage a match share prints as, Low match included (the pill hides
+// numbers under 30% but they still order the rows). Never 0.
+export const pillNumber = (share) => Math.max(1, Math.round(share * 100));
+
 export function orderByMatch(profile, jobs, demand = null, read = (job) => job?.read !== false) {
   if (!profile) return jobs;
   const keyed = jobs.map((job, i) => {
-    const key = read(job) ? matchKey(fit(profile, job, demand)) : null;
+    const share = read(job) ? matchShare(fit(profile, job, demand)) : null;
+    const key = share === null ? null : pillNumber(share);
     return { job, i, pill: key === null ? 1 : 0, key: key || 0, seen: Date.parse(job.first_seen) || 0 };
   });
   keyed.sort((a, b) => a.pill - b.pill || b.key - a.key || b.seen - a.seen || a.i - b.i);
