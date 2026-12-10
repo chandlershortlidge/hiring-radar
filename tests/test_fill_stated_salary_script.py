@@ -18,6 +18,7 @@ from tests.test_pay_text import (
     CONSTRUCTOR,
     DUCKDUCKGO,
     EXPEDIA,
+    FEW_AND_FAR,
     GRAFANA,
     ZYPP,
 )
@@ -171,3 +172,52 @@ def test_euro_written_out_is_filled_and_title_only_or_ote_pay_is_not_1824_2973_3
     assert tuple(facts[1824][k] for k in salary) == (120000, 130000, "EUR", "year")
     assert facts[1824]["salary_signal"] in CONDUCTOR
     assert 2973 not in facts and 3680 not in facts
+
+
+# HIR-746: 3791's base pay with equity on top is filled; 3716's stored model reading is
+# kept although its posting also states another range; 3806's hourly rate only in the
+# title and 3731's contractor bill rate stay empty.
+def test_base_pay_with_equity_on_top_is_filled_and_the_settled_cases_are_not_3791(path):
+    c = db.connect(path)
+    for job_id, title, text, city in (
+        (3791, "AI Product Engineer", FEW_AND_FAR, "Berlin"),
+        (
+            3806,
+            "Remote Backend Engineer For Ai Systems & Impact - $50 - $100 An Hour - Remote",
+            "Remote Backend Engineer for AI systems, designing coding problems.",
+            "Remote (EU)",
+        ),
+        (
+            3731,
+            "Senior ML Engineer",
+            "A 12-month position with an advertised bill rate of $88 per hour.",
+            "San Francisco",
+        ),
+        (
+            3716,
+            "AI Software Engineer",
+            "Compensation is $5k–$8k/month based on qualifications.",
+            "New York",
+        ),
+    ):
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+            " family, first_seen, last_seen) VALUES (?, 'Acme', ?, 'x', ?, ?, ?, 'ai-engineer',"
+            " '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (job_id, title, city, city, text),
+        )
+    stored = job_facts.Facts(summary="x", salary_min=5000, salary_max=5500, salary_currency="USD",
+                             salary_period="month", salary_signal="$5k–$5.5k/month")  # fmt: skip
+    job_facts.store(c, 3716, stored, "f1-old", "m")
+    c.commit()
+    c.close()
+    out = run(path)
+    listed = {int(line.split(" · ")[0]) for line in out.splitlines() if " · " in line}
+    assert listed == set(FILLED) | {3791}
+    run(path, "--apply")
+    facts = snapshot(path)[1]
+    salary = ("salary_min", "salary_max", "salary_currency", "salary_period")
+    assert tuple(facts[3791][k] for k in salary) == (80000, 120000, "EUR", "year")
+    assert facts[3791]["salary_signal"] == "💰€80k - €120k base + meaningful equity"
+    assert tuple(facts[3716][k] for k in salary) == (5000, 5500, "USD", "month")
+    assert 3806 not in facts and 3731 not in facts
