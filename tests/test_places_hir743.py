@@ -81,10 +81,18 @@ def test_875_keeps_both_its_cities():
         "Remote across Europe. Up to 2 days per week in the office, if you want.",
         "Remote in Europe; willingness to travel 20% to client offices.",
         "Fully remote team across Europe, with an optional on-site week each quarter.",
+        "We are a 100% remote team across Europe; no office required.",
+        "100% Remote oder im Büro in Berlin – du entscheidest.",
+        "Work 100% remote or from our office in Berlin.",
     ],
 )
 def test_a_remote_europe_role_that_mentions_an_office_keeps_remote_eu(text):
-    assert geo.places_of("Remote (Europe)", "AI Engineer", text) == [R]
+    assert geo.required_office_time(text) is False
+    assert geo.is_remote_eu("Remote (Europe)", "AI Engineer", text) is True
+    # A remote posting that names its own office in a tracked city ("from our office in
+    # Berlin") counts under that city instead (HIR-534); every other one is Remote (EU).
+    own = geo.office_city(text)
+    assert geo.places_of("Remote (Europe)", "AI Engineer", text) == ([own] if own else [R])
 
 
 # --- the place reader: tied to the US or UK -----------------------------------------------

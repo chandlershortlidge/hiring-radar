@@ -542,7 +542,7 @@ _DAYS_DE = r"(?:\d|eine?n?|zwei|drei|vier|fünf)(?:\s*(?:-|bis|oder)\s*(?:\d|zwe
 _OFFICE_SHARE = re.compile(
     r"\b(?:mindest-?\s?präsenz|präsenzpflicht|anwesenheitspflicht|präsenztage?)\b"
     r"|\bminimum\s+(?:office\s+)?(?:presence|attendance)\b"
-    r"|\b\d{1,3}\s?%[^.\n%]{0,40}?(?<!home )(?<!home-)\b(?:büro|office|zentrale|präsenz)\b"
+    r"|\b\d{1,3}\s?%(?!\s*(?:remote|home|from\s+home|mobil))[^.\n%]{0,40}?(?<!home )(?<!home-)\b(?:büro|office|zentrale|präsenz)\b"
     r"|\b(?:" + _DAYS + r"|" + _DAYS_DE + r")\s+(?:a|per|each|every|pro|die|je|in\s+der|/)\s*"
     r"(?:week|woche)\b[^.\n]{0,40}?\b(?:in|at|from|on|im|vor|in\s+der|in\s+unserem)\s+"
     r"(?:the\s+|our\s+|an?\s+|dem\s+|der\s+|unserem\s+)?(?:\w+\s+)?" + _OFFICE_WORD + r"(?!\w)"
