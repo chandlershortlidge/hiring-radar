@@ -248,6 +248,32 @@ def blocked_site(url: str | None, text: str | None = None) -> str | None:
     return next((site for site in BLOCKED_SITES if site in low), None)
 
 
+# Postings that hire someone to sit another person's job interview (HIR-748: job 3716,
+# "Skillstand In" on talents.vaia.com, "a 1099 contractor role representing a candidate in
+# a final onsite interview"). Not a job, and its link is an ordinary job board, so the
+# site list above cannot catch it: the employer's name, or the posting's own wording, does.
+# Same rule as the sites: every source, no hand-added escape, and only names and wording
+# actually seen, never a guess at a class ("interview coaching" is a real job).
+# BLOCKED_EMPLOYERS is matched on the whole name squashed to letters and digits
+# (squashed_name), so spacing and case make no difference; app/queries.py hides
+# already-stored jobs by it.
+BLOCKED_EMPLOYERS = ("skillstandin",)
+STAND_IN_WORDING = re.compile(
+    r"skill\s*stand[\s-]*in\b"
+    r"|represent(?:s|ing)? a candidate in (?:a|an|the|their) [\w\s-]{0,30}?interview",
+    re.IGNORECASE,
+)
+
+
+def interview_stand_in(company: str | None, text: str | None = None) -> str | None:
+    """What marks this posting as hiring a stand-in for someone's interview, or None. Pure."""
+    if squashed_name(company) in BLOCKED_EMPLOYERS:
+        return f"the employer {company!r}"
+    if m := STAND_IN_WORDING.search(text or ""):
+        return f"the wording {m.group(0)!r}"
+    return None
+
+
 # A link that names a different job than the one stored (HIR-527). Job 1577, an AI
 # engineer role, was stored with a link to ".../job/plastics-process-engineer-arlington-vt";
 # job 2639, a software and AI role, with one to a security-staff job in Bonn. Most job
@@ -710,7 +736,9 @@ SKIPPED_AGENCY = "skipped_agency"  # a country-wide source published an agency's
 SKIPPED_UNREADABLE = (
     "skipped_unreadable"  # a feed re-listed a posting dropped for reading blank twice
 )
-SKIPPED_BLOCKED = "skipped_blocked"  # the posting links to a site known for fake postings (HIR-441)
+# a known fake posting: it links to a site known for them (HIR-441), or it hires a stand-in
+# for someone's job interview (HIR-748)
+SKIPPED_BLOCKED = "skipped_blocked"
 SKIPPED_TRACK_PLACE = (
     "skipped_track_place"  # its track is limited to places it does not name (HIR-397)
 )
@@ -802,8 +830,9 @@ def stops(p: Posting, *, require_city: bool = True, trust_title: bool = False):
     # postings are left out. HIR-220.
     if p.source in SCREENED_SOURCES and agency_name_word(p.company):
         yield SKIPPED_AGENCY
-    # Every source, and no hand-added escape: see BLOCKED_SITES. HIR-441.
-    if blocked_site(p.url, p.description_text):
+    # Every source, and no hand-added escape: see BLOCKED_SITES (HIR-441) and
+    # BLOCKED_EMPLOYERS (HIR-748).
+    if blocked_site(p.url, p.description_text) or interview_stand_in(p.company, p.description_text):
         yield SKIPPED_BLOCKED
     # A track limited to some places takes a posting only when it names one of them
     # (HIR-397). Not for a hand-added posting stored without a city, which was chosen.
