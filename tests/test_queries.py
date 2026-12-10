@@ -676,6 +676,45 @@ def test_the_chart_hides_exactly_the_titles_ingest_refuses_as_sales(conn):
     assert kept >= set(NOT_SALES_TITLES) and not kept & set(SALES_TITLES)
 
 
+def test_the_chart_hides_exactly_the_texts_ingest_refuses_as_sales(conn):
+    """HIR-319: one list, two readers, for the posting text as for the title."""
+    from app.ingest import sales_text
+    from tests.test_ingest import NOT_SALES_TEXTS, SALES_TEXTS
+
+    texts = SALES_TEXTS + NOT_SALES_TEXTS
+    for i, t in enumerate(texts):
+        add_text(conn, f"Co{i}", body(t))
+    kept = {
+        r["company"]
+        for r in conn.execute(f"SELECT j.company FROM job j WHERE {q._NOT_SALES}")
+        if r["company"].startswith("Co")
+    }
+    assert kept == {f"Co{i}" for i, t in enumerate(texts) if not sales_text(body(t))}
+    assert kept == {f"Co{i}" for i in range(len(SALES_TEXTS), len(texts))}
+
+
+def test_a_stored_quota_carrying_posting_leaves_the_charts_but_stays_in_the_list(conn):
+    """HIR-319: Ramp's "AI Solutions Engineer" names no sales word in its title; its text
+    says it carries a quota. Not deleted, not counted, still listed."""
+    from tests.test_ingest import SALES_TEXTS
+
+    f = q.Filters(window="all", requirement="all")
+    before = q.skill_frequency(conn, f, NOW)
+    jid = add_text(conn, "Ramp", body(SALES_TEXTS[0]))
+    store_extraction(
+        conn,
+        jid,
+        Extraction(
+            mentions=[Mention("kubernetes", "required", "Kubernetes")],
+            extractor_version="t",
+            taxonomy_version=3,
+        ),
+    )
+    assert q.skill_frequency(conn, f, NOW) == before
+    assert q.city_totals(conn, f, NOW) == {"Berlin": 4, "San Francisco": 1}
+    assert "Ramp" in companies(conn)
+
+
 def test_too_short_jobs_stay_out_of_the_chart_but_in_the_list(conn):
     p = Posting(
         "screenshot", "", "", "Theta", "AI Engineer", "Berlin", "Theta AI Engineer. Python."

@@ -207,6 +207,7 @@ def poll_feeds(
             "skipped_unreadable",
             "skipped_blocked",
             "skipped_track_place",
+            "skipped_sales",
         ):
             setattr(total, k, getattr(total, k) + getattr(r, k))
         total.new_job_ids += r.new_job_ids
