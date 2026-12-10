@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# A pretend gcloud for tests. State lives in $FAKE_STATE (status, size); $FAKE_* switch faults on.
+S=$FAKE_STATE; a="$*"; echo "$a" >> "$S/calls"
+get() { cat "$S/$1"; }
+case "$a" in
+  "config get-value account") echo "${FAKE_ACCOUNT-chandler@example.com}";;
+  *"instances describe"*"value(status)"*) get status;;
+  *"instances describe"*"value(machineType)"*) echo "https://x/zones/z/machineTypes/$(get size)";;
+  *"instances describe"*natIP*) [ "${FAKE_IP_CHANGES:-0}" = 1 ] && [ "$(get size)" = e2-small ] && echo 9.9.9.9 || echo 34.1.2.3;;
+  *"instances describe"*"disks[0].source"*) echo "https://x/disks/hiring-radar";;
+  *"addresses list"*) [ "${FAKE_NO_STATIC:-0}" = 1 ] || echo hiring-radar-ip;;
+  *"machine-types describe"*) echo "e2-small 2048";;
+  *"storage ls"*) [ "${FAKE_NO_BACKUP:-0}" = 1 ] || echo "gs://b/db/hiring-radar-today.db.gz";;
+  *"instances stop"*) echo TERMINATED > "$S/status";;
+  *"disks snapshot"*) [ "${FAKE_SNAP_FAILS:-0}" = 1 ] && exit 1; echo snap >> "$S/snaps";;
+  *"set-machine-type"*) echo "$a" | sed 's/.*--machine-type \([a-z0-9-]*\).*/\1/' > "$S/size";;
+  *"instances start"*) if [ "${FAKE_START_FAILS:-0}" = 1 ] && [ "$(get size)" = e2-small ]; then exit 1; fi; echo RUNNING > "$S/status";;
+  *"compute ssh"*)
+     [ "$(get status)" = RUNNING ] || exit 255
+     case "$a" in
+       *"hiring-radar-backup.service'"*|*"systemctl start hiring-radar-backup"*) [ "${FAKE_BACKUP_FAILS:-0}" = 1 ] && exit 1; exit 0;;
+       *"is-active \$u.service"*) [ -n "${FAKE_BUSY:-}" ] && echo "$FAKE_BUSY"; exit 0;;
+       *"is-enabled"*) [ -n "${FAKE_NOT_READY:-}" ] && echo "$FAKE_NOT_READY"; exit 0;;
+       *memory_mb*) m=969; [ "$(get size)" = e2-small ] && m=1975; printf 'memory_mb=%s\nswap_mb=1023\napp=active\nproxy=active\nfailed_units=0\n' $m;;
+       *) exit 0;;
+     esac;;
+  *) echo "fake gcloud: unhandled: $a" >&2; exit 3;;
+esac

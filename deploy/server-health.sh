@@ -23,3 +23,14 @@ t as_app $PY -c "from app import api"
 echo "== slowest imports of the command-line entry"
 as_app $PY -X importtime -c "import app.__main__" 2>&1 | sort -t'|' -k2 -n | tail -15
 echo "== database files"; ls -la /var/lib/hiring-radar/ | grep -i "\.db" | cat
+echo "== ready for a restart of the whole server?"
+for u in hiring-radar caddy; do printf '%-34s enabled=%s active=%s\n' "$u" "$(systemctl is-enabled $u 2>&1)" "$(systemctl is-active $u 2>&1)"; done
+for t in hiring-radar-poll hiring-radar-poll-us hiring-radar-catch-up hiring-radar-caretaker hiring-radar-backup hiring-radar-telemetry-prune; do
+  printf '%-34s timer enabled=%s  job now=%s\n' "$t" "$(systemctl is-enabled $t.timer 2>&1)" "$(systemctl is-active $t.service 2>&1)"
+done
+echo "-- swap comes back after a restart:"; grep -n swap /etc/fstab || echo "NO SWAP LINE IN /etc/fstab"
+echo "-- units that failed:"; systemctl --failed --no-legend | cat
+echo "-- settings file and certificates on the disk:"; ls -la /etc/hiring-radar.env | cat; sudo ls /var/lib/caddy/.local/share/caddy/certificates 2>&1 | head -3
+echo "-- open reading batches (a restart must not lose one):"; sudo -u hiring-radar sqlite3 "file:/var/lib/hiring-radar/hiring-radar.db?mode=ro" "select name from sqlite_master where name like '%batch%'" 2>&1 | head
+echo "-- last backups:"; journalctl -u hiring-radar-backup --since "2 days ago" --no-pager | grep -i "uploaded\|ok\|fail\|error\|gs://" | tail -4
+echo "-- kernel and boot:"; uname -r; systemctl get-default; who -b
