@@ -1,4 +1,4 @@
-"""A signed-in person's profile and saved jobs on the server (HIR-562, app/account_data.py):
+"""A signed-in person's profile, saved and archived jobs on the server (HIR-562, app/account_data.py):
 each route, signed out = 401, one account never reaching another's rows, the first-sign-in
 import rules, the download holding exactly what is stored, and delete leaving no row."""
 
@@ -68,6 +68,7 @@ def account_rows(env):
         "login_token",
         "user_profile",
         "user_saved_job",
+        "user_archived_job",
     ):
         out[table] = rows(env, f"SELECT * FROM {table}")
     return out
@@ -82,6 +83,10 @@ ROUTES = [
     ("get", "/api/me/saved", None),
     ("put", "/api/me/saved/1", None),
     ("delete", "/api/me/saved/1", None),
+    ("get", "/api/me/archived", None),
+    ("get", "/api/me/archived/matching", None),
+    ("put", "/api/me/archived/1", None),
+    ("delete", "/api/me/archived/1", None),
     ("post", "/api/me/import", {"profile": PROFILE, "saved": [1]}),
     ("get", "/api/me/export", None),
     ("delete", "/api/me", None),
@@ -269,17 +274,22 @@ def test_one_account_never_sees_or_changes_anothers_rows(env, jobs):
     ada = signed_in(env, "ada@example.com")
     ada.put("/api/me/profile", json=PROFILE, headers=ORIGIN)
     ada.put(f"/api/me/saved/{a}", headers=ORIGIN)
+    ada.put(f"/api/me/archived/{b}", headers=ORIGIN)
     ada_rows = account_rows(env)
 
     bob = signed_in(env, "bob@example.com")
     assert bob.get("/api/me/profile").json()["profile"] is None
     assert bob.get("/api/me/saved").json() == {"job_ids": []}
+    assert bob.get("/api/me/archived").json() == {"job_ids": []}
+    assert bob.get("/api/me/archived/matching").json() == {"job_ids": []}
     export = bob.get("/api/me/export").json()
     assert "ada@example.com" not in json.dumps(export)
     bob.put("/api/me/profile", json=EMPTY, headers=ORIGIN)
     bob.delete(f"/api/me/saved/{a}", headers=ORIGIN)
     bob.delete("/api/me/profile", headers=ORIGIN)
     bob.put(f"/api/me/saved/{b}", headers=ORIGIN)
+    bob.delete(f"/api/me/archived/{b}", headers=ORIGIN)
+    bob.put(f"/api/me/archived/{a}", headers=ORIGIN)
     bob.delete("/api/me", headers=ORIGIN)
 
     # Ada's rows are exactly as they were: Bob's whole life left no mark on them.
@@ -296,6 +306,108 @@ def test_one_account_never_sees_or_changes_anothers_rows(env, jobs):
         assert now == before, table
     assert ada.get("/api/me/profile").json()["profile"] == PROFILE
     assert ada.get("/api/me/saved").json() == {"job_ids": [a]}
+    assert ada.get("/api/me/archived").json() == {"job_ids": [b]}
+
+
+# --- archived jobs (HIR-740) ---------------------------------------------------------------
+
+
+def test_archiving_and_restoring_a_job(env, jobs):
+    a, b, _ = jobs
+    c = signed_in(env)
+    assert c.get("/api/me/archived").json() == {"job_ids": []}
+    r = c.put(f"/api/me/archived/{a}", headers=ORIGIN)
+    assert r.json() == {"job_id": a, "archived": True}
+    assert r.headers["cache-control"] == "no-store"
+    env.clock.move(minutes=1)
+    c.put(f"/api/me/archived/{b}", headers=ORIGIN)
+    c.put(f"/api/me/archived/{a}", headers=ORIGIN)  # again: still one row, keeps its place
+    assert c.get("/api/me/archived").json() == {"job_ids": [a, b]}
+    r = c.delete(f"/api/me/archived/{a}", headers=ORIGIN)
+    assert r.json() == {"job_id": a, "archived": False}
+    assert c.get("/api/me/archived").json() == {"job_ids": [b]}
+    assert c.delete(f"/api/me/archived/{a}", headers=ORIGIN).status_code == 200  # already gone
+
+
+def test_archiving_a_job_that_does_not_exist_is_404(env, jobs):
+    c = signed_in(env)
+    assert c.put("/api/me/archived/999999", headers=ORIGIN).status_code == 404
+    assert c.put("/api/me/archived/abc", headers=ORIGIN).status_code == 422
+    assert c.get("/api/me/archived").json() == {"job_ids": []}
+
+
+def test_a_job_is_never_both_saved_and_archived(env, jobs):
+    a, b, _ = jobs
+    c = signed_in(env)
+    c.put(f"/api/me/saved/{a}", headers=ORIGIN)
+    c.put(f"/api/me/saved/{b}", headers=ORIGIN)
+    c.put(f"/api/me/archived/{a}", headers=ORIGIN)  # archiving a saved job unsaves it
+    assert c.get("/api/me/saved").json() == {"job_ids": [b]}
+    assert c.get("/api/me/archived").json() == {"job_ids": [a]}
+    c.put(f"/api/me/saved/{a}", headers=ORIGIN)  # saving an archived job restores it
+    assert c.get("/api/me/saved").json() == {"job_ids": [b, a]}
+    assert c.get("/api/me/archived").json() == {"job_ids": []}
+    both = rows(
+        env,
+        "SELECT count(*) FROM user_saved_job s JOIN user_archived_job x"
+        " ON x.user_id = s.user_id AND x.job_id = s.job_id",
+    )
+    assert both == [(0,)]
+
+
+def test_archiving_a_folded_copy_archives_the_job_it_was_folded_into(env, jobs):
+    from app.repair import merge_jobs
+
+    kept, copy, _ = jobs
+    conn = env.conn()
+    merge_jobs(conn, kept, copy, retire=True)
+    conn.commit()
+    conn.close()
+    c = signed_in(env)
+    assert c.put(f"/api/me/archived/{copy}", headers=ORIGIN).json()["job_id"] == kept
+    assert c.get("/api/me/archived").json() == {"job_ids": [kept]}
+    c.delete(f"/api/me/archived/{copy}", headers=ORIGIN)
+    assert c.get("/api/me/archived").json() == {"job_ids": []}
+
+
+def test_archived_jobs_stop_at_the_cap_and_keep_the_save(env, jobs, monkeypatch):
+    monkeypatch.setattr(account_data, "ARCHIVED_MAX", 2)
+    a, b, x = jobs
+    c = signed_in(env)
+    c.put(f"/api/me/saved/{x}", headers=ORIGIN)
+    c.put(f"/api/me/archived/{a}", headers=ORIGIN)
+    c.put(f"/api/me/archived/{b}", headers=ORIGIN)
+    assert c.put(f"/api/me/archived/{x}", headers=ORIGIN).status_code == 409
+    assert c.put(f"/api/me/archived/{a}", headers=ORIGIN).status_code == 200  # already in
+    assert c.get("/api/me/archived").json() == {"job_ids": [a, b]}
+    assert c.get("/api/me/saved").json() == {"job_ids": [x]}  # the refused one stays saved
+
+
+def test_matching_names_the_archived_jobs_the_list_would_show(env, jobs):
+    """The list hides these and takes them off its count, so they must be exactly the
+    archived jobs inside the list's own job set for the same filters."""
+    a, b, _ = jobs
+    c = signed_in(env)
+    listed = {j["id"] for j in c.get("/api/jobs?window=all&limit=200").json()["jobs"]}
+    assert {a, b} <= listed
+    c.put(f"/api/me/archived/{b}", headers=ORIGIN)
+    c.put(f"/api/me/archived/{a}", headers=ORIGIN)
+    assert c.get("/api/me/archived/matching?window=all").json() == {"job_ids": sorted([a, b])}
+    # A filter that leaves a job out of the list leaves it out here too.
+    assert c.get("/api/me/archived/matching?window=all&q=nosuchword").json() == {"job_ids": []}
+    assert c.get("/api/me/archived/matching?window=all&city=Nowhere").json() == {"job_ids": []}
+    assert c.get("/api/me/archived/matching?seniority=astronaut").status_code == 422
+    # Archiving changes nothing in the list itself, for anyone.
+    assert {j["id"] for j in c.get("/api/jobs?window=all&limit=200").json()["jobs"]} == listed
+
+
+def test_import_leaves_an_archived_job_archived(env, jobs):
+    a, b, _ = jobs
+    c = signed_in(env)
+    c.put(f"/api/me/archived/{a}", headers=ORIGIN)
+    body = c.post("/api/me/import", json={"saved": [a, b]}, headers=ORIGIN).json()
+    assert body["job_ids"] == [b] and body["skipped"] == [a]
+    assert c.get("/api/me/archived").json() == {"job_ids": [a]}
 
 
 # --- the first sign-in's import ------------------------------------------------------------
@@ -377,6 +489,7 @@ def test_the_download_holds_exactly_what_is_stored(env, jobs):
     c.put("/api/me/profile", json=PROFILE, headers=ORIGIN)
     c.put(f"/api/me/saved/{a}", headers=ORIGIN)
     c.put(f"/api/me/saved/{b}", headers=ORIGIN)
+    c.put(f"/api/me/archived/{jobs[2]}", headers=ORIGIN)
     google = env.client()
     google_start = google.get("/api/auth/google")
     state = google_start.headers["location"].split("state=")[1].split("&")[0]
@@ -406,6 +519,10 @@ def test_the_download_holds_exactly_what_is_stored(env, jobs):
     assert [tuple(s.values()) for s in got["saved_jobs"]] == rows(
         env, "SELECT job_id, saved_at FROM user_saved_job WHERE user_id = ? ORDER BY rowid", uid
     )
+    assert [tuple(s.values()) for s in got["archived_jobs"]] == rows(
+        env, "SELECT job_id, archived_at FROM user_archived_job WHERE user_id = ?", uid
+    )
+    assert len(got["archived_jobs"]) == 1
     # Nothing beyond those, and no session or link code in any form.
     assert set(got) == {
         "exported_at",
@@ -416,6 +533,7 @@ def test_the_download_holds_exactly_what_is_stored(env, jobs):
         "profile",
         "profile_updated_at",
         "saved_jobs",
+        "archived_jobs",
         "left_out",
     }
     dump = json.dumps(got)
@@ -429,7 +547,7 @@ def test_the_download_holds_exactly_what_is_stored(env, jobs):
 def test_the_download_of_a_new_account_is_nearly_empty(env):
     c = signed_in(env)
     got = c.get("/api/me/export").json()
-    assert got["profile"] is None and got["saved_jobs"] == []
+    assert got["profile"] is None and got["saved_jobs"] == [] and got["archived_jobs"] == []
     assert got["account"]["email"] == "ada@example.com"
 
 
@@ -441,6 +559,7 @@ def test_deleting_the_account_leaves_no_row_behind(env, jobs):
     c = signed_in(env)
     c.put("/api/me/profile", json=PROFILE, headers=ORIGIN)
     c.put(f"/api/me/saved/{a}", headers=ORIGIN)
+    c.put(f"/api/me/archived/{jobs[1]}", headers=ORIGIN)
     other_device = env.client()
     sign_in_by_email(env, other_device)  # a second session and a second link
     assert other_device.get("/api/me").status_code == 200

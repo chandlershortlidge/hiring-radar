@@ -261,6 +261,22 @@ BREAK = {
 }
 
 
+def test_an_archived_job_left_on_a_folded_copy_is_caught(conn):
+    """HIR-740: archived jobs follow the saved-job rule, reported as negated rowids."""
+    j = new_job(conn)
+    raw(conn, "INSERT INTO user_archived_job VALUES (1, ?, ?)", (j, WHEN))
+    assert invariants.saved_retired_copy(conn) == []
+    raw(conn, "UPDATE job SET duplicate_of = (SELECT min(id) FROM job) WHERE id = ?", (j,))
+    rowid = conn.execute("SELECT rowid FROM user_archived_job WHERE job_id = ?", (j,)).fetchone()[0]
+    assert invariants.saved_retired_copy(conn) == [-rowid]
+
+
+def test_an_archived_job_with_a_time_in_another_format_is_caught(conn):
+    j = new_job(conn)
+    raw(conn, "INSERT INTO user_archived_job VALUES (1, ?, '2026-11-20 07:00')", (j,))
+    assert invariants.account_time_shape(conn) == [1]
+
+
 def test_a_deleted_accounts_rows_left_behind_are_dangling_links(conn):
     """A delete written past the app, with foreign keys off, leaves the account's rows."""
     raw(conn, "DELETE FROM user WHERE id = 1")

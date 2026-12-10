@@ -1,7 +1,9 @@
-"""What a signed-in person keeps on the server: their profile and saved jobs, the first
+"""What a signed-in person keeps on the server: their profile, saved and archived jobs, the first
 sign-in's copy from the browser, "download my data" and "delete my account" (HIR-562).
 
-Does: under /api/me, read and replace the profile, add and remove saved jobs, bring the
+Does: under /api/me, read and replace the profile, add and remove saved jobs and archived
+jobs (HIR-740: the jobs a person cleared out of their list), say which archived jobs a job
+list's filters would show (so the list can take them out of its count), bring the
 browser's profile and saved jobs over on first sign-in (`POST /api/me/import`), hand back
 everything stored about the person as one JSON file (`GET /api/me/export`), and delete the
 account with every row that belongs to it (`DELETE /api/me`).
@@ -20,8 +22,11 @@ Invariants:
   EMPTY): role, seniority (a list of levels), languages (free text), degree, degree_field
   (free text), production (yes/no), skills (ids on the skill list). Nothing else is stored,
   and a profile with an unknown field, value or skill is refused whole (422), never trimmed.
-- A saved job is an open or closed job that exists; a copy folded into another job is saved
-  as the job it was folded into (app/invariants.py "saved-retired-copy").
+- A saved or archived job is an open or closed job that exists; a copy folded into another
+  job is saved or archived as the job it was folded into (app/invariants.py
+  "saved-retired-copy").
+- A job is never both saved and archived for one person: archiving removes the save, and
+  saving removes the archive. The first sign-in's import leaves an archived job archived.
 - Deleting the account removes the user row; the database removes the rest (migration 039:
   cascades and a trigger), so no later table can be forgotten here.
 """
@@ -32,6 +37,7 @@ from typing import Callable
 from fastapi import Body, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from app import queries as q
 from app.accounts import SESSION_COOKIE, Settings, session_user, site_check
 
 # The profile drawer's roles (web/src/ProfileDrawer.jsx ROLES); "" is a profile with no role
@@ -47,6 +53,7 @@ LANGUAGES_MAX = 30
 LANGUAGE_CHARS = 60
 DEGREE_FIELD_CHARS = 200
 SAVED_MAX = 2_000  # saved jobs per account
+ARCHIVED_MAX = 5_000  # archived jobs per account
 COPY_HOPS = 10  # a copy folded into a copy: at most this many steps to the kept job
 
 EXPORT_NAME = "hiring-radar-my-data.json"
@@ -141,8 +148,45 @@ def kept_job(conn, job_id: int) -> int | None:
     return None
 
 
+def archived_ids(conn, user_id: int) -> list[int]:
+    """Oldest archive first."""
+    return [
+        r[0]
+        for r in conn.execute(
+            "SELECT job_id FROM user_archived_job WHERE user_id = ? ORDER BY archived_at, rowid",
+            (user_id,),
+        )
+    ]
+
+
+def is_archived(conn, user_id: int, job_id: int) -> bool:
+    return bool(
+        conn.execute(
+            "SELECT 1 FROM user_archived_job WHERE user_id = ? AND job_id = ?", (user_id, job_id)
+        ).fetchone()
+    )
+
+
+def archive_job(conn, user_id: int, job_id: int, now: str) -> bool:
+    """Archive one job and drop its save (already archived is fine). False when the account
+    is at ARCHIVED_MAX; then nothing changes."""
+    if not is_archived(conn, user_id, job_id):
+        count = conn.execute(
+            "SELECT count(*) FROM user_archived_job WHERE user_id = ?", (user_id,)
+        ).fetchone()[0]
+        if count >= ARCHIVED_MAX:
+            return False
+        conn.execute(
+            "INSERT INTO user_archived_job (user_id, job_id, archived_at) VALUES (?, ?, ?)",
+            (user_id, job_id, now),
+        )
+    conn.execute("DELETE FROM user_saved_job WHERE user_id = ? AND job_id = ?", (user_id, job_id))
+    return True
+
+
 def save_job(conn, user_id: int, job_id: int, now: str) -> bool:
-    """Save one job (already saved is fine). False when the account is at SAVED_MAX."""
+    """Save one job (already saved is fine) and drop its archive. False when the account is
+    at SAVED_MAX; then nothing changes."""
     if conn.execute(
         "SELECT 1 FROM user_saved_job WHERE user_id = ? AND job_id = ?", (user_id, job_id)
     ).fetchone():
@@ -155,6 +199,9 @@ def save_job(conn, user_id: int, job_id: int, now: str) -> bool:
     conn.execute(
         "INSERT INTO user_saved_job (user_id, job_id, saved_at) VALUES (?, ?, ?)",
         (user_id, job_id, now),
+    )
+    conn.execute(
+        "DELETE FROM user_archived_job WHERE user_id = ? AND job_id = ?", (user_id, job_id)
     )
     return True
 
@@ -191,6 +238,10 @@ def export(conn, user_id: int, now: str) -> dict:
         "saved_jobs": rows(
             "SELECT job_id, saved_at FROM user_saved_job WHERE user_id = ? ORDER BY saved_at, rowid"
         ),
+        "archived_jobs": rows(
+            "SELECT job_id, archived_at FROM user_archived_job WHERE user_id = ?"
+            " ORDER BY archived_at, rowid"
+        ),
         "left_out": (
             "The scrambled form of each session cookie and sign-in link. It is a random code, "
             "not information about you, and it is kept secret so that this file cannot be "
@@ -208,8 +259,11 @@ def add_routes(
     conn_dep,
     now: Callable[[], str],
     skill_ids,
+    filters_dep=None,
 ) -> None:
-    """Added to the app itself, after app/accounts.py's routes and before the /api catch-all."""
+    """Added to the app itself, after app/accounts.py's routes and before the /api catch-all.
+    `filters_dep` reads the job list's filters from the query string (app/api.py), for the
+    archived jobs a list would show; without it that one route is left out."""
     same_site = site_check(settings)
     secure = settings.site.startswith("https://")
     skill_ids = frozenset(skill_ids)
@@ -275,6 +329,44 @@ def add_routes(
         conn.commit()
         return answer({"job_id": job_id, "saved": False})
 
+    @r.get("/api/me/archived")
+    def get_archived(user_id: int = Depends(me), conn=Depends(conn_dep)):
+        return answer({"job_ids": archived_ids(conn, user_id)})
+
+    if filters_dep is not None:
+
+        @r.get("/api/me/archived/matching")
+        def get_archived_matching(
+            f: q.Filters = Depends(filters_dep),
+            user_id: int = Depends(me),
+            conn=Depends(conn_dep),
+        ):
+            """The archived jobs the job list would show under these filters: the list
+            hides them and takes them off its count."""
+            ids = q.matching_job_ids(conn, f, now(), archived_ids(conn, user_id))
+            return answer({"job_ids": ids})
+
+    @r.put("/api/me/archived/{job_id}", dependencies=[Depends(same_site)])
+    def put_archived(job_id: int, user_id: int = Depends(me), conn=Depends(conn_dep)):
+        kept = kept_job(conn, job_id)
+        if kept is None:
+            raise HTTPException(404, "no such job")
+        if not archive_job(conn, user_id, kept, now()):
+            raise HTTPException(409, f"at most {ARCHIVED_MAX} archived jobs")
+        conn.commit()
+        return answer({"job_id": kept, "archived": True})
+
+    @r.delete("/api/me/archived/{job_id}", dependencies=[Depends(same_site)])
+    def delete_archived(job_id: int, user_id: int = Depends(me), conn=Depends(conn_dep)):
+        ids = {job_id, kept_job(conn, job_id)} - {None}
+        conn.execute(
+            f"DELETE FROM user_archived_job WHERE user_id = ? AND job_id IN"
+            f" ({','.join('?' * len(ids))})",
+            (user_id, *ids),
+        )
+        conn.commit()
+        return answer({"job_id": job_id, "archived": False})
+
     @r.post("/api/me/import", dependencies=[Depends(same_site)])
     def post_import(
         profile=Body(None),
@@ -284,7 +376,8 @@ def add_routes(
     ):
         """The browser's copy on first sign-in. The profile: the server's wins when there is
         one, otherwise the browser's is stored. Saved jobs: both lists together, oldest
-        first; ids of jobs that no longer exist are skipped and listed back."""
+        first; ids of jobs that no longer exist, or that the account has archived (the
+        archive is the later choice), are skipped and listed back."""
         browser = valid(profile) if profile is not None else None
         stamp = now()
         kept, updated = stored_profile(conn, user_id)
@@ -295,7 +388,7 @@ def add_routes(
         skipped, full = [], False
         for job_id in saved:
             target = kept_job(conn, job_id)
-            if target is None:
+            if target is None or is_archived(conn, user_id, target):
                 skipped.append(job_id)
             elif not save_job(conn, user_id, target, stamp):
                 full = True

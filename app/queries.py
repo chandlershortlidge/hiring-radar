@@ -31,6 +31,7 @@ whole table; with `include_incubating` left off, nothing returned names an incub
 place or belongs to an incubating track.
 """
 
+import json
 import re
 import sqlite3
 import statistics
@@ -1023,6 +1024,26 @@ def _job_list_clause(
         where.append(f"{_SALARY_MAX} >= ?")
         params.append(min_salary)
     return " AND ".join(where), params
+
+
+def matching_job_ids(
+    conn: sqlite3.Connection, filters: Filters, now: str, job_ids: list[int]
+) -> list[int]:
+    """Which of `job_ids` the job list would show under these filters, smallest id first.
+    The same clause as list_jobs, so a signed-in person's list can take their archived
+    jobs out of list_jobs's total exactly (HIR-740)."""
+    if not job_ids:
+        return []
+    _register_words(conn)
+    where_sql, params = _job_list_clause(filters, now)
+    return [
+        r[0]
+        for r in conn.execute(
+            f"SELECT j.id FROM job j WHERE {where_sql}"
+            " AND j.id IN (SELECT value FROM json_each(?)) ORDER BY j.id",
+            params + [json.dumps(list(job_ids))],
+        )
+    ]
 
 
 def text_counts(
