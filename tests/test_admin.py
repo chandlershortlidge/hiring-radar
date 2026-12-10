@@ -359,9 +359,10 @@ def test_the_page_is_read_only_and_tells_search_engines_to_stay_away(api, conn):
     # The one script allowed only marks this browser as Chandler's, for the flag button
     # (HIR-519); it changes nothing on the server.
     assert r.text.count(admin._FLAGGER_SCRIPT) == 1
-    assert not re.search(
-        r"<(form|button|input|script|a)\b", r.text.replace(admin._FLAGGER_SCRIPT, "")
-    )
+    # The one kind of link allowed switches the MCP section between 7 and 30 days, a read
+    # of this same page (HIR-750); the Sentry link appears only when its address is set.
+    text = re.sub(r'<a href="\?mcp_days=(7|30)">', "", r.text.replace(admin._FLAGGER_SCRIPT, ""))
+    assert not re.search(r"<(form|button|input|script|a)\b", text)
     assert (
         r.headers["x-robots-tag"] == "noindex, nofollow"
         and r.headers["cache-control"] == "no-store"

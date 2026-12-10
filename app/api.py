@@ -368,8 +368,9 @@ def create_app(
     # tests/test_admin.py fails when that file would answer this address without it.
 
     @app.get("/admin", include_in_schema=False, response_class=HTMLResponse)
-    def get_admin(conn=Depends(conn_dep)):
+    def get_admin(conn=Depends(conn_dep), mcp_days: int = 7):
         now = now_iso()
+        log = mcp.usage_log
         rows = admin.overview(conn, now, extractor_version(tax, EXTRACT_MODEL))
         return HTMLResponse(
             admin.page(
@@ -378,6 +379,14 @@ def create_app(
                 now,
                 admin.costs(conn, now),
                 admin.mcp_use(conn, now),
+                admin.mcp_telemetry(
+                    conn,
+                    now,
+                    mcp_days,
+                    dropped=log.dropped if log is not None else 0,
+                    failed=log.failed if log is not None else 0,
+                    sentry_url=os.environ.get("SENTRY_ISSUES_URL", "").strip() or None,
+                ),
             ),
             headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"},
         )

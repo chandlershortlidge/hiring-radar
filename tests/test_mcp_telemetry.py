@@ -529,3 +529,103 @@ def test_the_last_poll_is_read_from_the_feed_runs(db_path):  # noqa: F811
     )
     c.commit()
     assert tel.last_poll(c) == ("2026-12-10T06:09:00Z", 1)
+
+
+# --- the admin page's MCP calls section ----------------------------------------------------------
+
+from app import admin  # noqa: E402
+
+
+def section(path, **kw) -> str:
+    c = db.connect(path)
+    t = admin.mcp_telemetry(c, at(), **kw)
+    return admin._mcp_telemetry_html(t)
+
+
+def test_the_section_renders_every_table_and_leaves_the_robot_out(db_path):  # noqa: F811
+    put(
+        db_path,
+        session_id="s1",
+        client_name="claude-ai",
+        args_json='{"city": ["Berlin"]}',
+        outcome="empty_result",
+        result_count=0,
+    )
+    put(db_path, session_id="r1", client_name=mcp_usage.ROBOT, tool="get_job")
+    html_ = section(db_path)
+    for heading in (
+        "Per tool",
+        "Retry loops",
+        "Clients",
+        "Empty answers",
+        "Robot benchmark",
+        "Before and after the last release",
+    ):
+        assert heading in html_
+    assert "claude-ai" in html_
+    assert "(1 call, 1 connection) but its own benchmark" in html_
+    clients_table = html_.split("<h3>Clients</h3>")[1].split("<h3>")[0]
+    assert mcp_usage.ROBOT not in clients_table
+
+
+def test_crashed_is_red_only_above_zero(db_path):  # noqa: F811
+    put(db_path)
+    assert "big alarm" not in section(db_path) and "no runtime errors" in section(db_path)
+    put(
+        db_path,
+        outcome="runtime_error",
+        error="UnexpectedToolError",
+        error_code="crash",
+        result_count=None,
+    )
+    assert "big alarm'>50.0%" in section(db_path)
+
+
+def test_the_refused_card_lists_its_reasons(db_path):  # noqa: F811
+    for code in ("unknown_skill", "unknown_skill", "schema"):
+        put(
+            db_path,
+            outcome="validation_error",
+            error="ToolError",
+            error_code=code,
+            result_count=None,
+        )
+    html_ = section(db_path)
+    assert "3 refused, by reason:" in html_
+    assert "<code>unknown_skill</code> 2" in html_ and "<code>schema</code> 1" in html_
+
+
+def test_the_header_has_the_last_poll_and_sentry_only_when_configured(db_path):  # noqa: F811
+    c = db.connect(db_path)
+    c.execute(
+        "INSERT INTO feed_run (day, ran_at, label, kind, ok) VALUES ('2026-12-10',"
+        " '2026-12-10T06:04:00Z', 'a', 'board', 1)"
+    )
+    c.commit()
+    html_ = section(db_path)
+    assert "Last poll: 2026-12-10 06:04 UTC · every feed answered" in html_
+    assert "Sentry issues" not in html_
+    assert 'href="https://sentry.example/issues/"' in section(
+        db_path, sentry_url="https://sentry.example/issues/"
+    )
+
+
+def test_the_thirty_day_view_is_a_link_and_other_periods_fall_back(db_path):  # noqa: F811
+    assert '<a href="?mcp_days=30">30 days</a>' in section(db_path)
+    assert "last 30 days" in section(db_path, days=30)
+    assert "last 7 days" in section(db_path, days=9999)
+
+
+def test_nothing_stored_is_printed_unescaped(db_path):  # noqa: F811
+    put(db_path, client_name="<b>x</b>", session_id="s1")
+    assert "<b>x</b>" not in section(db_path) and "&lt;b&gt;x&lt;/b&gt;" in section(db_path)
+
+
+def test_the_admin_route_shows_the_section(db_path, monkeypatch):  # noqa: F811
+    from fastapi.testclient import TestClient as Client_
+
+    monkeypatch.setenv("SENTRY_ISSUES_URL", "https://sentry.example/issues/")
+    put(db_path)
+    with Client_(create_app(db_path, TAX)) as http:
+        page = http.get("/admin?mcp_days=30").text
+    assert "MCP calls, last 30 days" in page and "Sentry issues" in page
