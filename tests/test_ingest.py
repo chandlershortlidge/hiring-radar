@@ -751,6 +751,31 @@ HIR_719_CASES = [
 ]
 _HIR_719_TITLES = {p.values[0] for p in HIR_719_CASES}
 
+# HIR-744: the two title words the 2026-12-10 audit adds, on every stored title that has
+# them (search by title over all jobs); the test id is the job id.
+HIR_744_CASES = [
+    pytest.param("AI Engineering Ecosystem & Systems Administrator", SWE, id="3760"),  # IT
+    pytest.param(
+        "Machine Learning Infrastructure Engineer, Recommendations and Search",
+        "ml-platform",
+        id="3750",
+    ),
+    pytest.param("Machine Learning Infrastructure Engineer, Technology", "ml-platform", id="1109"),
+    pytest.param(
+        "S Senior Machine Learning Infrastructure Engineer Schrödinger · New York, NY, US Python"
+        " Kubernetes LLM",
+        "ml-platform",
+        id="1042",
+    ),
+    # a research title keeps its family: the research row is tried first
+    pytest.param(
+        "Machine Learning Infrastructure Engineer, Safeguards Research", "research", id="528"
+    ),
+    pytest.param("Senior Machine Learning Engineer", "ml-engineer", id="mle-stays"),
+    pytest.param("Linux System Administrator (AI Cluster)", SWE, id="system-singular"),
+]
+_HIR_744_TITLES = {p.values[0] for p in HIR_744_CASES}
+
 # The titles whose family HIR-536 and HIR-649 changed, which the SQL in the migrations still
 # files the old way.
 _HIR_536_MOVED = (
@@ -760,6 +785,7 @@ _HIR_536_MOVED = (
     | _HIR_688_TITLES
     | _HIR_701_TITLES
     | _HIR_719_TITLES
+    | _HIR_744_TITLES
 )
 
 
@@ -771,7 +797,8 @@ _HIR_536_MOVED = (
     + HIR_649_CASES
     + HIR_688_CASES
     + HIR_701_CASES
-    + HIR_719_CASES,
+    + HIR_719_CASES
+    + HIR_744_CASES,
 )
 def test_family_of_buckets_the_title(title, family):
     assert family_of(title) == family
@@ -781,7 +808,7 @@ def test_family_of_only_returns_known_families():
     assert all(f in FAMILIES for _, f in FAMILY_CASES + FDE_CASES + HIR_536_CASES)
     assert all(
         p.values[1] in FAMILIES
-        for p in HIR_649_CASES + HIR_688_CASES + HIR_701_CASES + HIR_719_CASES
+        for p in HIR_649_CASES + HIR_688_CASES + HIR_701_CASES + HIR_719_CASES + HIR_744_CASES
     )
     assert family_of("") == "ai-engineer"
 
@@ -940,6 +967,101 @@ def test_new_job_gets_a_family_on_insert(conn):
         conn, posting(title="Senior Machine Learning Engineer"), when="2026-10-16T00:00:00Z"
     ) == Stored("new", 1)
     assert conn.execute("SELECT family FROM job").fetchone()["family"] == "ml-engineer"
+
+
+# HIR-744: an AI-training gig platform's posting is software engineer whatever its title;
+# the same title from any other employer keeps its family. Stored jobs of the 2026-12-10
+# audit: (company, title, link) → family; the test id is the job id.
+HIR_744_GIG_CASES = [
+    pytest.param(
+        "DataAnnotation",
+        "Remote Backend Engineer For Ai Systems & Impact - $50 - $100 An Hour - Remote",
+        "https://nl.jooble.org/jdp/8710824516464982273",
+        SWE,
+        id="3806",
+    ),
+    pytest.param(
+        "Mercor",
+        "ML Scientist - Adversarial Robustness",
+        "https://de.talent.com/view?id=648648618463854835",
+        SWE,
+        id="3217",
+    ),
+    pytest.param(
+        "Mercor",
+        "ML Engineer - Model Evaluation",
+        "https://trabajos.univision.com/job/23-16275_117c50a42",
+        SWE,
+        id="1040",
+    ),
+    pytest.param(
+        "Alignerr",
+        "Principal Python Engineer — ML Infrastructure",
+        "https://nl.linkedin.com/jobs/view/principal-python-engineer-ml-infrastructure-at-alignerr",
+        SWE,
+        id="1207",
+    ),
+    pytest.param(
+        "Alignerr",
+        "Senior Software Engineer: Agentic AI Coding (Remote)",
+        "https://www.jobleads.com/nl/job/senior-software-engineer-agentic-ai-coding-remote",
+        SWE,
+        id="1835",
+    ),
+    pytest.param("Alignerr Corp.", "AI Engineer", "https://x/1", SWE, id="alignerr-corp"),
+    pytest.param("DataAnnotation Tech", "AI Engineer", "https://x/1", SWE, id="da-tech"),
+    pytest.param("Outlier", "AI Engineer", "https://x/1", SWE, id="outlier"),
+    # Mercor's own staff jobs, on its careers board, are real jobs: the title decides
+    pytest.param(
+        "Mercor",
+        "Research Engineer - Environments, Data and Post-Training",
+        "https://jobs.ashbyhq.com/mercor/97b8c17e-e438-4b61-bab1-9ae18e2c3f34",
+        "research",
+        id="626",
+    ),
+    pytest.param(
+        "Mercor",
+        "AI Infrastructure Engineer",
+        "https://jobs.ashbyhq.com/mercor/799ecfcc-4258-4075-8b11-12fc64fb2868",
+        "ai-engineer",
+        id="635",
+    ),
+    # the same titles at a normal employer keep their family
+    pytest.param(
+        "Acme", "ML Scientist - Adversarial Robustness", "https://x/1", "ml-engineer", id="acme-mls"
+    ),
+    pytest.param(
+        "Acme",
+        "Principal Python Engineer — ML Infrastructure",
+        "https://x/1",
+        "ml-platform",
+        id="acme-mlinfra",
+    ),
+    pytest.param(
+        "Outlier Ventures", "AI Engineer", "https://x/1", "ai-engineer", id="name-not-prefix"
+    ),
+    pytest.param(
+        "Scale AI", "Research Scientist, Agent Robustness", "https://x/1", "research", id="618"
+    ),
+]
+
+
+@pytest.mark.parametrize("company,title,url,family", HIR_744_GIG_CASES)
+def test_family_of_sends_gig_platform_postings_to_software_engineer(company, title, url, family):
+    assert family_of(title, company, [url]) == family
+
+
+@pytest.mark.parametrize("company,title,url,family", HIR_744_GIG_CASES)
+def test_a_new_gig_platform_job_is_stored_as_software_engineer(conn, company, title, url, family):
+    """Ingest stores the employer rule's family, not the title's alone."""
+    stored = ingest_one(
+        conn,
+        posting(company=company, title=title, url=url),
+        when="2026-12-10T00:00:00Z",
+        trust_title=True,
+    )
+    assert stored.is_new
+    assert conn.execute("SELECT family FROM job").fetchone()["family"] == family
 
 
 def test_a_hand_added_job_gets_a_family_too(conn):
