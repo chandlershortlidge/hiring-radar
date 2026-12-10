@@ -344,3 +344,153 @@ def test_hir_719_apply_moves_the_ticket_jobs_keeps_the_rest_and_deletes_nothing(
     }
     assert {i: after[i] for i in HIR_719_KEPT} == {i: f for i, (_, f) in HIR_719_KEPT.items()}
     assert "dry run: 0 job(s)" in run(path_719)
+
+
+# HIR-744: the jobs the 2026-12-10 audit names, as stored (id → employer, title, link,
+# stored family, family after the repair). Gig platforms' postings leave the AI families
+# whatever the title; Mercor's own staff jobs, on its careers board, keep theirs, as do the
+# same titles at a normal employer.
+HIR_744_MOVES = {
+    3806: (
+        "DataAnnotation",
+        "Remote Backend Engineer For Ai Systems & Impact - $50 - $100 An Hour - Remote",
+        "https://nl.jooble.org/jdp/8710824516464982273",
+        "ai-engineer",
+        SWE,
+    ),
+    3217: (
+        "Mercor",
+        "ML Scientist - Adversarial Robustness",
+        "https://de.talent.com/view?id=648648618463854835",
+        "ml-engineer",
+        SWE,
+    ),
+    1040: (
+        "Mercor",
+        "ML Engineer - Model Evaluation",
+        "https://trabajos.univision.com/job/23-16275_117c50a42",
+        "ml-engineer",
+        SWE,
+    ),
+    1207: (
+        "Alignerr",
+        "Principal Python Engineer — ML Infrastructure",
+        "https://nl.linkedin.com/jobs/view/4490841133",
+        "ml-platform",
+        SWE,
+    ),
+    1835: (
+        "Alignerr",
+        "Senior Software Engineer: Agentic AI Coding (Remote)",
+        "https://www.jobleads.com/nl/job/e55e25a17d30738f53a9dc8547b5a7778",
+        "ai-engineer",
+        SWE,
+    ),
+    3760: (
+        "Lenovo",
+        "AI Engineering Ecosystem & Systems Administrator",
+        "https://www.indeed.com/viewjob?jk=0d35db5ec5541b20",
+        "ai-engineer",
+        SWE,
+    ),
+    3750: (
+        "TikTok USDS Joint Venture",
+        "Machine Learning Infrastructure Engineer, Recommendations and Search",
+        "https://www.linkedin.com/jobs/view/4499425087",
+        "ai-engineer",
+        "ml-platform",
+    ),
+}
+HIR_744_KEPT = {
+    626: (
+        "Mercor",
+        "Research Engineer - Environments, Data and Post-Training",
+        "https://jobs.ashbyhq.com/mercor/97b8c17e-e438-4b61-bab1-9ae18e2c3f34",
+        "research",
+    ),
+    635: (
+        "Mercor",
+        "AI Infrastructure Engineer",
+        "https://jobs.ashbyhq.com/mercor/799ecfcc-4258-4075-8b11-12fc64fb2868",
+        "ai-engineer",
+    ),
+    9101: ("Acme", "ML Scientist - Adversarial Robustness", "https://x/9101", "ml-engineer"),
+    9102: (
+        "Acme",
+        "Principal Python Engineer — ML Infrastructure",
+        "https://x/9102",
+        "ml-platform",
+    ),
+    528: (
+        "Anthropic",
+        "Machine Learning Infrastructure Engineer, Safeguards Research",
+        "https://job-boards.greenhouse.io/anthropic/jobs/5364804008",
+        "research",
+    ),
+}
+
+
+@pytest.fixture
+def path_744(tmp_path):
+    p = tmp_path / "copy744.db"
+    c = db.connect(p)
+    db.migrate(c)
+    rows = [(i, co, t, u, f) for i, (co, t, u, f, _) in HIR_744_MOVES.items()]
+    rows += [(i, co, t, u, f) for i, (co, t, u, f) in HIR_744_KEPT.items()]
+    for job_id, company, title, url, family in rows:
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, description_text, family,"
+            " first_seen, last_seen) VALUES (?, ?, ?, 'x', 'Berlin', 'jd', ?,"
+            " '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (job_id, company, title, family),
+        )
+        c.execute(
+            "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+            " VALUES (?, 'url', ?, ?, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (job_id, str(job_id), url),
+        )
+    c.commit()
+    c.close()
+    return p
+
+
+def test_hir_744_dry_run_lists_every_ticket_job_and_none_of_the_kept_ones(path_744):
+    before = families(path_744)
+    out = run(path_744)
+    for job_id, (_, _, _, old, new) in HIR_744_MOVES.items():
+        assert f"{job_id} · " in out and f"{old} → {new}" in out
+    listed = {line.split(" · ")[0] for line in out.splitlines() if " · " in line}
+    assert not listed & {str(i) for i in HIR_744_KEPT}
+    assert f"dry run: {len(HIR_744_MOVES)} job(s) would move" in out
+    assert families(path_744) == before
+
+
+def test_hir_744_apply_moves_the_ticket_jobs_keeps_the_rest_and_leaves_no_drift(path_744):
+    from app import invariants
+
+    assert f"applied: {len(HIR_744_MOVES)} job(s) moved" in run(path_744, "--apply")
+    after = families(path_744)
+    assert len(after) == len(HIR_744_MOVES) + len(HIR_744_KEPT)
+    assert {i: after[i] for i in HIR_744_MOVES} == {
+        i: new for i, (*_, new) in HIR_744_MOVES.items()
+    }
+    assert {i: after[i] for i in HIR_744_KEPT} == {i: v[-1] for i, v in HIR_744_KEPT.items()}
+    assert "dry run: 0 job(s)" in run(path_744)
+    c = db.connect(path_744)
+    assert invariants.family_drift(c) == []
+
+
+def test_hir_744_a_mercor_job_also_seen_on_its_careers_board_is_a_real_job(path_744):
+    """A Mercor job with one link on a job board and one on Mercor's own careers board is a
+    staff job: any link on the board is enough."""
+    c = db.connect(path_744)
+    c.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+        " VALUES (3217, 'ashby', 'm1', 'https://jobs.ashbyhq.com/mercor/abc',"
+        " '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')"
+    )
+    c.commit()
+    c.close()
+    out = run(path_744)
+    assert "3217 · " not in out
+    assert f"dry run: {len(HIR_744_MOVES) - 1} job(s) would move" in out

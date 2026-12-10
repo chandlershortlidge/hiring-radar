@@ -205,7 +205,7 @@ def repair_companies(conn: sqlite3.Connection, fetch_page=fetch_text) -> list[Re
             # recompute the family and clear the stamp so the job is read again (HIR-208).
             # The old skills stay on the chart until that reading happens.
             sets += ", family=?, extracted_version=NULL"
-            params.append(ingest.family_of(title))
+            params.append(ingest.stored_family(conn, r["id"], title, company))
         params.append(r["id"])
         conn.execute(f"UPDATE job SET {sets} WHERE id=?", params)
         merged_into, absorbed = _merge_if_duplicate(
@@ -284,7 +284,12 @@ def repair_titles(conn: sqlite3.Connection) -> list[TitleLine]:
             continue
         conn.execute(
             "UPDATE job SET title=?, title_key=?, family=? WHERE id=?",
-            (new, dedup.title_key(new), ingest.family_of(new), r["id"]),
+            (
+                new,
+                dedup.title_key(new),
+                ingest.stored_family(conn, r["id"], new, r["company"]),
+                r["id"],
+            ),
         )
         out.append(TitleLine(r["id"], r["title"], new))
     return out
