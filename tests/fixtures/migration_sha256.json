@@ -38,5 +38,6 @@
   "040_github_sign_in.sql": "4b54d00ed9c2248978d4c5fd70f4323eae8ccabe95672339c4dccf1d07816686",
   "041_job_filter_index.sql": "a78a840a9588943c9f5b3d658fecd717160ed7a86c1aacf02bd66d6b7a7aa301",
   "042_mcp_telemetry.sql": "5362e34138e6b2fafb8b7106277cdce5f5f4473abdde2d070cb0f2f8a48b065b",
-  "043_job_filter_sales_text.sql": "e68d4e9b62e27a44e389924456402d96a86b333dfb2e85fc0ee1781ffdb86a08"
+  "043_job_filter_sales_text.sql": "e68d4e9b62e27a44e389924456402d96a86b333dfb2e85fc0ee1781ffdb86a08",
+  "044_user_archived_job.sql": "0513519bac00d0006b0a4cd1a683199f0e98d05578054f4de720f181dd468cbf"
 }
