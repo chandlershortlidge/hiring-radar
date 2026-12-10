@@ -721,3 +721,22 @@ gcloud compute instances add-iam-policy-binding hiring-radar --zone "$ZONE" \
 `workload_identity_provider` and `service_account` in `.github/workflows/deploy.yml` must match
 what this creates — the provider is named by project **number**, not id. The attribute
 condition is the security boundary: only `main` of this repo can assume the account.
+
+## Changing the server's size
+
+The deploy robot may not stop or resize the server, so this is run from a laptop where
+`gcloud` is logged in as the project owner:
+
+```
+bash deploy/resize-server.sh --check     # changes nothing; says whether it is safe to go
+bash deploy/resize-server.sh --go        # about 5 minutes with the site offline
+```
+
+`--go` takes a fresh database backup, stops the server, snapshots the whole disk, changes the
+size (default `e2-small`, 2 GB; `NEW=e2-medium` for 4 GB), starts it and checks memory, swap,
+the app, the proxy, the public site and that the address is the same. It refuses to start
+while a collection, backup, deploy or repair is running. If the server will not start at the
+new size it is put back to the old size and started. If the laptop loses its connection
+while the server is stopped, `--go` again picks up from there. Run it outside collection
+hours (07:00–09:00 and 13:00–15:15 Berlin) and when no pull request is about to merge.
+The read-only "Server health" workflow shows the server's size and whether it is ready.

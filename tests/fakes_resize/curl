@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+[ "$(cat $FAKE_STATE/status)" = RUNNING ] && [ "${FAKE_SITE_DOWN:-0}" != 1 ] && printf 200 || printf 000
