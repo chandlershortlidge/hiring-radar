@@ -611,7 +611,7 @@ def test_the_header_has_the_last_poll_and_sentry_only_when_configured(db_path): 
 
 
 def test_the_thirty_day_view_is_a_link_and_other_periods_fall_back(db_path):  # noqa: F811
-    assert '<a href="?mcp_days=30">30 days</a>' in section(db_path)
+    assert '<a href="?days=30">30 days</a>' in section(db_path)
     assert "last 30 days" in section(db_path, days=30)
     assert "last 7 days" in section(db_path, days=9999)
 
@@ -621,11 +621,16 @@ def test_nothing_stored_is_printed_unescaped(db_path):  # noqa: F811
     assert "<b>x</b>" not in section(db_path) and "&lt;b&gt;x&lt;/b&gt;" in section(db_path)
 
 
-def test_the_admin_route_shows_the_section(db_path, monkeypatch):  # noqa: F811
+def test_the_section_has_its_own_admin_page(db_path, monkeypatch):  # noqa: F811
+    # HIR-762: /admin/mcp shows the section; /admin only links to it.
     from fastapi.testclient import TestClient as Client_
 
     monkeypatch.setenv("SENTRY_ISSUES_URL", "https://sentry.example/issues/")
     put(db_path)
     with Client_(create_app(db_path, TAX)) as http:
-        page = http.get("/admin?mcp_days=30").text
+        page = http.get("/admin/mcp?days=30").text
+        main = http.get("/admin").text
     assert "MCP calls, last 30 days" in page and "Sentry issues" in page
+    assert '<a href="/admin">' in page
+    assert '<a href="/admin/mcp">MCP calls →</a>' in main
+    assert "MCP calls, last" not in main and "Robot benchmark" not in main
