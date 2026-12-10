@@ -28,6 +28,11 @@ on:
         required: false
         type: string
         default: 2 days ago
+      match:
+        description: Keep only lines holding one of these words, separated by | (optional)
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -51,6 +56,10 @@ jobs:
         env:
           UNIT: ${{ inputs.unit }}
           SINCE: ${{ inputs.since }}
+          MATCH: ${{ inputs.match }}
         run: |
           [[ "$SINCE" =~ ^[0-9A-Za-z\ :-]+$ ]] || { echo "::error::bad since: $SINCE"; exit 2; }
-          bash deploy/vm-ssh.sh "sudo journalctl -u $UNIT.service --since '$SINCE' --no-pager | tail -n 400"
+          [[ "$MATCH" =~ ^[0-9A-Za-z\ :_.|-]*$ ]] || { echo "::error::bad match: $MATCH"; exit 2; }
+          filter="cat"
+          if [ -n "$MATCH" ]; then filter="grep -E '$MATCH'"; fi
+          bash deploy/vm-ssh.sh "sudo journalctl -u $UNIT.service --since '$SINCE' --no-pager | $filter | tail -n 400"
