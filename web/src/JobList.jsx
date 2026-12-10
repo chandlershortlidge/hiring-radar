@@ -26,7 +26,7 @@ import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from ".
 import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
 import { EMPTY, SEEN_DAYS, fit, haveSkills, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides, speaksGerman } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
-import { clearChips, filterChips, requirementChip } from "./filterChips.js";
+import { clearChips, filterChips, requirementChip, textChip as postingTextChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
 import { FlagNote, FlagToggle, useFlag } from "./FlagButton.jsx";
 import { flagView } from "./flagView.js";
@@ -214,7 +214,8 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       <button type="button" aria-label={`Remove the ${c.label} filter`} onClick={() => setFilters(c.reset)}><X size={12} /></button>
     </span>
   );
-  const allChips = reqChip ? [...chips, reqChip] : chips;
+  const textChip = postingTextChip(filters);
+  const allChips = [...chips, ...(reqChip ? [reqChip] : []), ...(textChip ? [textChip] : [])];
   const countText = loading ? "Loading jobs…" : line.count;
   const savedButton = (
     <button type="button" className={`pill saved-toggle${savedOn ? " on" : ""}`} aria-pressed={savedOn}
@@ -255,6 +256,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     <AddSkillChip selected={filters.skillIds} suggestions={suggestions} taxonomy={taxonomyRows}
       aliases={aliases} onAdd={onAddSkill} />
     {reqChip && chipFor(reqChip)}
+    {textChip && chipFor(textChip)}
     {allChips.length + filters.skillIds.length >= 2 && (
       <button type="button" className="btn ghost clear-filters" onClick={() => setFilters(clearChips(allChips))}>Clear filters</button>
     )}
@@ -311,7 +313,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
                 <button type="button" className="link" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
               </div>
             )}
-            {!savedOn && !loading && !failed && !rows.length && <div className="empty">{emptyMessage(filters.text)}</div>}
+            {!savedOn && !loading && !failed && !rows.length && <div className="empty">{emptyMessage(filters.text, emptyHints(filters, chips.length + (reqChip ? 1 : 0)))}</div>}
           </div>
           <div className="jobs-foot">
             {!savedOn && left > 0 && <button type="button" className="btn" onClick={more}>Load {Math.min(PAGE, left)} more</button>}
@@ -333,9 +335,30 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
 // while it is in the list, so the pane is never blank while the list has rows (HIR-625).
 // What the empty list says. With words in the posting-text search it names them as the
 // likely cause (HIR-67, back with the box in HIR-189): every word has to be in the posting.
-export function emptyMessage(text = "") {
+// Otherwise it suggests only what the visitor can change from where they are (HIR-664):
+// `window` is true only where a time-window control is on screen (not a city's Jobs tab),
+// and the skill filter, the search box and the other filter chips are named only when set.
+// What the empty list may suggest, from the filters actually on (HIR-664). The time
+// window is offered whenever it can still be widened: since HIR-671 its control sits in
+// the query row's "More" menu, which is drawn on every page that shows this list.
+export function emptyHints(filters, otherChips = 0) {
+  return { window: (filters.window || "open") !== "all", skills: (filters.skillIds || []).length > 0,
+    query: filters.query || "", others: otherChips > 0 };
+}
+
+export function emptyMessage(text = "", { window = false, skills = false, query = "", others = false } = {}) {
   const words = (text || "").trim();
-  if (!words) return "No jobs match. Widen the time window or clear the skill filter.";
+  if (!words) {
+    const tries = [
+      (query || "").trim() && "change the company-or-title search",
+      skills && "clear the skill filter",
+      others && "remove a filter chip",
+      window && "widen the time window",
+    ].filter(Boolean);
+    if (!tries.length) return "No jobs match.";
+    const said = tries.length > 1 ? `${tries.slice(0, -1).join(", ")} or ${tries.at(-1)}` : tries[0];
+    return `No jobs match. ${said[0].toUpperCase()}${said.slice(1)}.`;
+  }
   return `No posting contains ${words.split(/\s+/).length > 1 ? "all of those words" : "that word"}. Every word you type has to appear somewhere in the posting.`;
 }
 
