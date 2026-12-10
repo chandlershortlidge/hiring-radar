@@ -1,0 +1,15 @@
+[Unit]
+Description=hiring-radar hourly catch-up: read any job a poll stored but did not read
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=hiring-radar
+Group=hiring-radar
+WorkingDirectory=/opt/hiring-radar/app
+EnvironmentFile=/etc/hiring-radar.env
+Environment=PYTHONUNBUFFERED=1
+# Not while a poll is running: the poll reads its own jobs. A skipped run is not a failure.
+ExecCondition=/bin/sh -c 'for u in hiring-radar-poll hiring-radar-poll-us; do s=$(systemctl is-active $u.service); if [ "$s" = activating ] || [ "$s" = active ]; then exit 1; fi; done; exit 0'
+ExecStart=/opt/hiring-radar/app/.venv/bin/python -m app catch-up

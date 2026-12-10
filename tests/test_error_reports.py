@@ -53,7 +53,34 @@ def test_options_switch_off_every_visitor_detail():
         == "off"
     )
     assert dc["mcp"] == {"inputs": False, "outputs": False}
-    assert o["traces_sample_rate"] is None and o["auto_session_tracking"] is False
+    assert o["auto_session_tracking"] is False
+    # HIR-728: one request in five is timed, through the same filter as an error
+    assert o["traces_sample_rate"] == error_reports.TRACE_RATE == 0.2
+    assert o["before_send_span"] is error_reports.scrub_span
+
+
+def test_a_timed_request_leaves_with_no_query_string_or_visitor():
+    s = error_reports.scrub_span(
+        {
+            "name": "GET /api/jobs?text=my+cv",
+            "attributes": {
+                "url.full": "https://hiringradar.app/api/jobs?text=my+cv",
+                "url.query": "text=my+cv",
+                "http.query": "text=my+cv",
+                "client.address": "1.2.3.4",
+                "http.route": "/api/jobs",
+                "note": "sent to a@b.com",
+            },
+        }
+    )
+    assert s == {
+        "name": "GET /api/jobs",
+        "attributes": {
+            "url.full": "https://hiringradar.app/api/jobs",
+            "http.route": "/api/jobs",
+            "note": "sent to [email]",
+        },
+    }
 
 
 def test_scrub_drops_what_an_integration_added():
@@ -171,3 +198,13 @@ def test_a_failing_sign_in_is_reported_without_the_email_or_the_token(tmp_path, 
     text = json.dumps(ev)
     assert EMAIL not in text and "example.co.uk" not in text and stored not in text
     assert "/api/auth/email/callback?token=[token]" in text  # the link was there, not its token
+
+
+def test_a_client_that_hung_up_is_not_reported():
+    """9 Dec: a tool dropped its connection mid-request and that became a ticket."""
+    from app import error_reports
+
+    gone = {"exception": {"values": [{"type": "ClientDisconnect", "value": None}]}}
+    assert error_reports.scrub(gone) is None
+    ours = {"exception": {"values": [{"type": "ValueError", "value": "x"}]}}
+    assert error_reports.scrub(ours) is not None

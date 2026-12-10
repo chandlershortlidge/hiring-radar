@@ -391,12 +391,13 @@ def test_real_names_that_start_like_page_navigation_or_a_skill_are_kept(name):
             "https://www.ziprecruiter.com/c/linkedin-job-wrapping/Job/AI-Engineering-Intern",
             "Artefact",
         ),
-        # 2185: a startup-jobs board; its text names Plaid in no phrase the reader knows.
+        # 2185: a startup-jobs board; since HIR-623 (2026-12-09 audit) the reader knows the
+        # board's "Plaid# <title>" heading, so the job shows Plaid, not "via JoinStartup".
         (
             "JoinStartup",
             "Plaid# Staff Machine Learning Engineer. Plaid powers the tools millions rely on.",
             "https://www.learn4good.com/jobs/seattle/washington/software_development/1/e/",
-            "via JoinStartup",
+            "Plaid",
         ),
         # 1556: a job board on a Capital One posting.
         (
@@ -995,3 +996,119 @@ def test_one_repost_writing_the_name_otherwise_does_not_outweigh_the_employers_p
 )
 def test_international_is_kept_unlike_systems_and_global(spellings, want):
     assert employer.shown_names(spellings) == want
+
+
+# The data-quality audit of 2026-12-09 (HIR-623): reposts that kept "via <reposter>" although
+# their posting names the employer, each with the lines of its stored posting that name it.
+_2246 = (
+    "Builds, deploys, and scales production ML models for a media content platform.Who we "
+    "areMelotech is revolutionizing media and entertainment. Founded by entrepreneur and "
+    "investor Soheil Mirpour, Melotech has raised more than $16M from Drive Capital."
+)
+_3263 = (
+    "Plaid# Staff Machine Learning Engineer (Research Scientist) - DFAI$249k–368k Remote-friendly"
+    " Remote United StatesAT A GLANCEStaff ML Engineer. Plaid powers the tools millions of "
+    "people rely on. Plaid is proud to be an equal opportunity employer and values diversity."
+)
+_2185 = (
+    "Position: P Open role · via a16z Speedrun 3d ago Staff Machine Learning Engineer (Research "
+    "Scientist) - DFAI Plaid US $249k–368k\nPlaid# Staff Machine Learning Engineer (Research "
+    "Scientist) - DFAI $249k–368k Remote-friendly Remote United StatesAT A GLANCE Staff ML "
+    "Engineer. Plaid powers the tools millions of people rely on."
+)
+_289 = (
+    "Stellenbezeichnung: Senior Backend & AI Engineer (all identities) Build intelligent backend"
+    " systems that make a genuine impact in healthcare.Caspar Health is the leading digital "
+    "platform for medical rehabilitation. Access to all Caspar offerings for…"
+)
+_777 = (
+    "Job-ID: 12914 Drucken Begleite KPMG bei den zukünftigen Herausforderungen unserer "
+    "Kund.innen. Es gibt gute Gründe für eine Karriere bei KPMG: In unseren Teams arbeiten "
+    "rund 14.000 Mitarbeiterinnen. Über KPMG Informationen zum Unternehmen"
+)
+_3706 = (
+    "Je springt in een snel groeiend veld waar AI echt dingen verandert.\n\nInteresse?\n"
+    "Solliciteer direct via Will Werk. Laat Will weten dat jij de perfecte match bent!"
+)
+_3703 = (
+    "Job Title: AI FDE Engineer - Banking Client Experience Required\n\nLocation: Hybrid London"
+    "\n\nPriyanka Sharma\n\nSenior Delivery Consultant"
+)
+_1762 = (
+    "A recently launched, boutique multi-strategy hedge fund is looking for a Lead AI Engineer "
+    "to become its first dedicated AI hire."
+)
+
+
+@pytest.mark.parametrize(
+    "company,text,url,want",
+    [
+        (
+            "via Latent Roles",
+            _2246,
+            "https://www.learn4good.com/jobs/berlin/deutschland/software_entwicklung/5668587551/g/",
+            "Melotech",
+        ),
+        (
+            "via JoinStartup",
+            _3263,
+            "https://talents.vaia.com/companies/joinstartup/san-francisco/p-open-role-268180000/",
+            "Plaid",
+        ),
+        (
+            "via JoinStartup",
+            _2185,
+            "https://www.learn4good.com/jobs/seattle/washington/software_development/5667036549/e/",
+            "Plaid",
+        ),
+        (
+            "Aimlroles",
+            _289,
+            "https://www.learn4good.com/jobs/online/software_entwicklung/5560864976/g/",
+            "Caspar Health",
+        ),
+        ("via Loomans & Matz AG", _777, "https://www.technikjobs.de/job/1956049", "KPMG"),
+        # Recruiters whose posting names no employer: the "via" mark, not the recruiter.
+        (
+            "Will Werk",
+            _3706,
+            "https://www.willwerk.nl/vacatures/word-ai-solutions-b3f2c5",
+            "via Will Werk",
+        ),
+        (
+            "Vallum",
+            _3703,
+            "https://www.jobserve.com/gb/en/AI-FDE-ENGINEER-A61D35306D0880E13F/",
+            "via Vallum",
+        ),
+        (
+            "via eFinancialCareers",
+            _1762,
+            "https://www.reed.co.uk/jobs/lead-ai-engineer-boutique-hedge-fund-selby-jennings/57580544",
+            "via eFinancialCareers",
+        ),
+    ],
+)
+def test_the_reposts_of_the_2026_12_09_audit_show_the_employer_their_posting_names(
+    company, text, url, want
+):
+    assert employer.employer_of(company, text, url) == want
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We have raised $20M. We are an equal opportunity employer.",
+        "The team has raised the bar. Our company is revolutionizing logistics.",
+        "Karriere bei uns: flexible Arbeitszeiten.",
+        "# Requirements\n- Python",
+    ],
+)
+def test_the_2026_12_09_phrases_name_no_employer_when_none_is_named(text):
+    assert employer.employer_of("Jobgether", text) == "via Jobgether"
+
+
+def test_will_werk_and_vallum_are_reposters_but_a_name_containing_them_is_not():
+    assert employer.is_reposter("Will Werk") and employer.is_reposter("Vallum")
+    assert employer.is_reposter("Aimlroles")
+    assert not employer.is_reposter("Vallum Capital Partners")

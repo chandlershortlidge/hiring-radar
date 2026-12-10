@@ -131,6 +131,13 @@ REPOSTERS = frozenset(
         # tech, stored as "Tech Ladies, Inc." (2593) and "Tech Ladies®" (3527) on postings
         # that say "TikTok USDS Joint Venture LLC is seeking".
         "Tech Ladies",
+        # The data-quality audit of 2026-12-09 (HIR-623), each checked against its stored job:
+        # a board stored on a Caspar Health posting (289), a Dutch recruiter whose posting
+        # says "Solliciteer direct via Will Werk" (3706), and a UK contract recruiter whose
+        # posting is signed by its "Senior Delivery Consultant" (3703).
+        "Aimlroles",
+        "Will Werk",
+        "Vallum",
     )
 )
 
@@ -269,6 +276,17 @@ _CUES = tuple(
         rf"{_NAME}\s+(?i:is)\s+(?i:een)\s+(?!(?i:(?:grote|sterke)\s+)?(?:pr[eé]|plus|pluspunt|must|vereiste|voordeel|vereist)(?:\W|$))",
         rf"(?i:\bbij)\s+{_NAME}\s+(?i:werken we|werk je)\b",
         rf"(?:^|\n)(?i:over)[ \t]+{_NAME}[ \t]*(?=\n|$)",
+        # The data-quality audit of 2026-12-09 (HIR-623), each from a stored repost that kept
+        # "via <reposter>" although its posting names the employer:
+        # "Plaid is proud to be an equal opportunity employer" (3263);
+        rf"{_NAME}\s+(?i:is)\s+(?i:proud to be\s+)?(?i:an?)\s+(?i:equal opportunity employer)\b",
+        # "Melotech has raised more than $16M", "Melotech is revolutionizing media" (2246);
+        rf"{_NAME}\s+(?i:has|have)\s+(?i:raised)\b",
+        rf"{_NAME}\s+(?i:is)\s+(?i:revolutioni[sz]ing|transforming|redefining|reinventing)\b",
+        # "Es gibt gute Gründe für eine Karriere bei KPMG" on a German repost (777);
+        rf"(?i:\bkarriere bei)\s+{_NAME}",
+        # a board's heading "Plaid# Staff Machine Learning Engineer" on its own line (2185).
+        rf"(?:^|\n){_NAME}#[ \t]",
     )
 )
 # Words that start a cue match without being a company.

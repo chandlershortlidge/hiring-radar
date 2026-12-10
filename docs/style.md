@@ -10,64 +10,86 @@ variable, never a hex code, in new CSS.
 
 ## Colour
 
-| Name | Variable | Hex | Used for |
+**One set of colours, each named for its job** (HIR-736, approved by Chandler on the design
+canvas on 9 Dec 2026: "much better"). It replaced two sets that had grown side by side
+(two plums, two blacks, two peaches, two corals, two backgrounds) and the one-off colours
+typed into the code. A rule asks for the job ("action", "quiet text"), never a colour
+code; a test fails the build if a colour code appears anywhere else in the stylesheet.
+
+**About 60 / 30 / 10.** 60%: white and light greys with a slight plum tint. 30%:
+near-black, for text and data. 10%: plum, **only on things you can click**: main buttons,
+links, the selected tab, selected chips and filters.
+
+| Job | Variable | Hex | Used for |
 |---|---|---|---|
-| Background | `--ground` | `#F9F7F5` | Page background, the hover and open state of a row |
-| White | `--paper` | `#FFFFFF` | Cards, the header, the hero band, inputs |
-| Light stone | `--stone` | `#EEE8E1` | Bar tracks, chart grid lines, row dividers, neutral chips and badges |
-| Warm grey | `--warm-grey` | `#D0C3B7` | Card and input borders, dashed "add" controls |
-| Ink | `--ink` | `#1F1A1C` | Text |
-| Secondary text | `--ink-2` | `#6B5F63` | Labels and muted text (4.5:1 on white and on the background) |
-| Plum | `--plum` | `#603C5F` | Leads the site: skill bars, the first city in compare, active filter pills, links, the logo, the Connect-Claude strip |
-| Plum tint | `--plum-tint` | `#CFC4CF` | Skills not yet in the profile: their bars, their chips, the gap chips |
-| Peach | `--peach` | `#FAB995` | The second city in compare; the fill of the main buttons |
-| Coral | `--coral` | `#F38155` | Outlines only: main buttons, the job-family button, the Connect-Claude pill, warning chips on a job; the dot in the logo |
-| Butter | `--butter` | `#FCDEA6` | Highlights: best-fit badges (90% and up), open-job counts, the proposed-skills count, the underline behind the marked word of the home headline |
-| Brand gradient | `--brand-gradient` | `#FCDEA6` → `#F89781` → `#6B4769` | One 4px rule under the header. Nowhere else, never behind data |
+| Page | `--page` | `#F7F6F7` | Behind everything; the opened job's pane |
+| Card | `--card` | `#FFFFFF` | Cards, the header, the drawer, inputs, quiet buttons |
+| Hover fill | `--fill-hover` | `#F7F6F7` | A row or a quiet button under the pointer |
+| Pressed fill | `--fill-press` | `#ECE9EC` | A quiet button pressed; a selected chart row; the skills box on a job |
+| Grid | `--grid` | `#ECE9EC` | Chart grid lines and bar tracks |
+| Line | `--line` | `#E4E0E3` | Dividers, card edges |
+| Strong line | `--line-strong` | `#D6D1D5` | Input and quiet-button edges, dashed "add" controls |
+| Hover / pressed line | `--line-hover`, `--line-press` | `#9E959B`, `#645C62` | A quiet button's edge under the pointer, and pressed |
+| Text | `--text` | `#221E21` | Titles and body (16:1 on white) |
+| Quiet text | `--text-quiet` | `#645C62` | Labels, captions, disabled words (6.5:1 on white, 5.4:1 on the pressed fill) |
+| Text on colour | `--text-inverse`, `--text-inverse-quiet` | `#FFFFFF`, `#ECE9EC` | On plum, on near-black, on the home photo |
+| Action | `--action` | `#5E3A66` | Main buttons, links, the selected tab and chips (9.2:1 under white) |
+| Action, hover / pressed | `--action-hover`, `--action-press` | `#4C2F53`, `#3A2440` | One and two steps darker |
+| Action, soft | `--action-soft` | `#F6F0F7` | A secondary button's fill under the pointer |
+| Selected | `--selected` | `#EDE3EF` | The opened job row; a secondary button pressed; a disabled main button |
+| Action, muted | `--action-muted` | `#C4A8C8` | A disabled main button's edge |
+| Focus | `--focus` | `#8A6392` | The keyboard-focus ring |
+| Data | `--data` | `#221E21` | Chart bars, the first compared city, the open-job dot |
+| Data, second / third | `--data-2`, `--data-3` | `#B8B1B6`, `#6E666C` | The second compared city; a third (no colour chosen, a middle grey until one is) |
+| Missing / dimmed | `--data-gap`, `--data-dim` | `#B8B1B6`, `#E4E0E3` | A skill not yet in the profile; a bar outside the selection |
+| Warning | `--warn` | `#D85A30` | Coral: the "German required" box on a job, and nothing else |
+| Error | `--error` | `#B3261E` | Something failed, always with words (6.5:1 on white) |
+| Highlight | `--highlight` | `#FCDEA6` | Butter: the New tag, open-job counts, the underline behind a marked word. Near-black text |
+| Brand gradient | `--brand-gradient` | `#FCDEA6` → `#F89781` → `#6B4769` | One 4px line under the header. Kept as it is for now (not decided). Nowhere else |
 
-Rules that follow from the palette:
+The list also holds the shades for shadows and the home photo's dark overlay, the match
+box's tints (unchanged until the match ring, HIR-737), and the skill tree's three branch
+hues, which are not on any page.
 
-- **Text on colour.** White text only on plum. Peach, coral, butter, plum tint and stone
-  always carry ink text (white on coral is 2.6:1, on peach 1.7:1).
-- **Coral is never a fill.** Chandler rejected solid coral buttons.
-- **One series is plum.** A second series is peach. There is no chosen colour for a third
-  compared city; it is drawn in warm grey until Chandler picks one.
-- **Missing is a colour, not a pattern.** A skill the visitor does not have is plum tint,
+Rules that follow from the list:
+
+- **Plum means "you can click this".** Bars, dots, headings, boxes and notes are grey or
+  near-black. A new plum thing that cannot be clicked breaks this rule.
+- **Coral is the warning, once.** Errors are red, with words. No coral or peach fills.
+- **Text is at least 4.5:1 on its background,** disabled words included: a disabled
+  control is drawn in quiet text and a grey fill, never faded with opacity.
+- **Missing is a colour, not a pattern.** A skill the visitor does not have is light grey,
   solid. No hatching, no hollow outlines (both tried and rejected).
-- **Peach bars are below the 3:1 guideline for chart marks** (about 1.6:1 on white).
-  Chandler accepted the look; every peach bar therefore has its percentage printed
-  beside it.
-- **No new colours.** No shadows tinted with colour, no gradients other than the header
-  rule, no darker "edge" on a bar.
+- **No new colours.** A new shade is added to the list with its job, or not at all.
 
 Tried and rejected, so not to be proposed again: solid coral buttons; a darker coral edge
 on bars; mustard `#F1AC34` for badges; coral bars for the second city; hollow bars for
-missing skills; a full-width Connect-Claude band ("very distracting").
+missing skills; a full-width Connect-Claude band ("very distracting"); peach and coral
+accents on buttons and pickers (too much colour, replaced 9 Dec 2026).
 
 ## Buttons and controls
 
-| Control | Fill | Outline | Text | Class |
-|---|---|---|---|---|
-| Main button (the city picker, a drawer's submit) | Peach | Coral | Ink | `.btn.primary`, `.btn.outline`, `.qb-btn` on the city picker |
-| Job-family picker | White | Coral, 2px | Ink | `select.qb-sel` |
-| "View jobs →", the home page's main action (HIR-474) | Plum | none | White | `.qb-go` |
-| Home search box, holding the pickers and "View jobs" | Ground | Warm grey, 2px, 12px corners | | `.qbar.landing .qb` |
-| Secondary button ("Show 15 more", "Load 20 more") | White | Plum | Plum | `.btn` |
-| "Required only" switch beside the chart, off | White | Warm grey | Ink | `.fpill` |
-| "Required only" switch, on | Plum | Plum | White | `.fpill[aria-pressed="true"]` |
-| Query-row filter chip, filtering nothing (HIR-671) | White | Warm grey | Ink | `.qchip` |
-| Query-row filter chip, set from the profile | Plum | Plum | White | `.qchip.mine` |
-| Query-row filter chip, changed this visit | White | Plum, 2px | Plum | `.qchip.on` |
-| "Add" control ("+ add a city", "+ Add skill") | White | Warm grey, dashed | Secondary text | `.qb-btn.add`, `.chip-add` |
-| Header pill (All markets, profile) | White | Warm grey | Ink | `.pill` |
-| Connect-Claude pill | White | Coral, 2px | Ink | `.pill.connect` |
+Every button has five looks: normal, hover (one step darker), pressed (two steps darker),
+keyboard focus (a 2px plum ring, 2px away, on every control) and disabled. There are four
+kinds; a new button joins one of them, and a test checks each kind's hover differs from its
+normal look and keeps its words at 4.5:1.
+
+| Kind | Normal | Hover | Pressed | Disabled | Classes |
+|---|---|---|---|---|---|
+| Main: one per view (Show my jobs, Apply, Upload your CV, View jobs, Sign in) | Plum, white words | Plum one step darker | Two steps darker | Pale plum, quiet words | `.btn.primary`, `.btn.apply`, `.btn.cv-up`, `.btn.show-jobs`, `.qb-go`, `.avatar` |
+| Secondary ("Show 15 more", "Add your profile") | White, plum edge and words | Faint plum fill, darker edge | Pale plum fill | White, grey edge, quiet words | `.btn`, `.btn.add-profile` |
+| Quiet (Save, Connect MCP, the role and city pickers, header and filter pills) | White, grey edge, near-black words | Light grey fill, darker edge | Grey fill, darkest edge | Grey fill, quiet words | `.btn.save`, `.pill`, `.qb-btn`, `.fpill`, `.qchip`, `.btn.signin-way`, `.btn.danger` (red words) |
+| Link | Plum, underlined | Near-black, thicker line | Darkest plum | Quiet words, no line | `a`, `.btn.ghost`, `.link-btn`, `.link`, `.link.more` |
+
+Selected states of the quiet controls ("Required only" on, a filter set from the
+profile, a chosen seniority) are solid plum with white words: they are things you can
+click, and plum says so.
 
 - Anything a finger presses on its own is 44px high: header pills, buttons, filter pills,
   pickers. Small controls inside a dense row (the star, the flag, a chip's remove button)
   may be smaller.
 - Pills are fully rounded (radius = half the height). Buttons and inputs have a 6px
   radius, pickers 8px.
-- Keyboard focus is a 2px plum outline, 2px away from the control.
 
 ## Type
 
@@ -109,35 +131,37 @@ Nothing smaller than 10.5px. No third font family.
 
 ## Cards, tables and rows
 
-- A card is white, with a 1px warm-grey border and an 8px radius. No shadow. (Pop-overs
+- A card is white, with a 1px light-grey line and an 8px radius. No shadow. (Pop-overs
   and drawers, which float above the page, keep a soft neutral shadow.)
-- A list inside a card (jobs, markets) is rows divided by a 1px light-stone line. A row
-  that is a link or a button turns the background colour on hover.
+- A list inside a card (jobs, markets) is rows divided by a 1px light-grey line. A row
+  that is a link or a button turns light grey on hover.
 - A job row is two lines: the title in 14px/600, then company · city · when in secondary
   text. The fit badge sits on the right.
-- Badges and neutral chips: mono 12px, 4px radius, light-stone fill. Best fit (90% and
-  up) is butter. A warning on a job (flagged, a hard requirement the profile fails) is a
-  white chip with a coral outline.
+- Badges and neutral chips: mono 12px, 4px radius, light-grey fill. The New tag is
+  butter with near-black words. The one warning on a job, German required, is a white
+  box with a coral edge.
 
 ## Charts
 
 - Bars are plain CSS, 22px high, with a 3px radius on the right end only, on a track of
-  light-stone grid lines at every quarter of the scale.
+  light-grey grid lines at every quarter of the scale.
 - The value sits to the right of the bar in mono: the count in ink, the percentage in
   secondary text.
-- With a profile: plum for a skill in it, plum tint for one not yet in it, and a legend
-  under the chart that says so.
-- Small bars inside a table row (the markets table) are 6px high, fully rounded, plum on
-  a light-stone track.
+- Bars are near-black. With a profile: near-black for a skill in it, light grey for one
+  not yet in it, and a legend under the chart that says so.
+- Compare cities: the first city near-black, the second light grey, a third middle grey.
+- Small bars inside a table row (the markets table) are 6px high, fully rounded,
+  near-black on a light-grey track.
 
 ## The Connect-Claude (MCP) pieces
 
 - A small plum strip with butter "MCP" label and white text: under the hero on the home
   page, on top of the jobs list on a city page. Never a full-width band. Its "Connect"
   link is a small butter-outlined pill on the right.
-- A coral-outlined "Connect MCP" pill in the header on every page, phones included.
+- A quiet "Connect MCP" pill (white, grey edge, bold words) in the header on every page,
+  phones included.
 - Both lead to the connect page (/connect, HIR-339, HIR-556): sections for ChatGPT,
-  Claude, Gemini and Grok in alphabetical order. Claude's is a peach "Add to Claude"
+  Claude, Gemini and Grok in alphabetical order. Claude's is a main (plum) "Add to Claude"
   button that opens its add-connector window with Hiring Radar filled in; the others
   show the address with a copy button and three steps each.
 - The strip's sentence is a placeholder until the launch wording is settled.
@@ -156,3 +180,8 @@ sentence, heading, page title, button and message a visitor or an assistant read
 (Chandler, 3 Dec 2026). `hiring-radar` stays only where it is an identifier: the repo, the
 domain, the MCP server's technical id, storage keys and file names.
 
+## Changelog
+
+- 9 Dec 2026 (HIR-736): one colour list named by job replaces the two palettes; plum only
+  on things you can click; peach and orange removed, coral kept for "German required";
+  chart bars near-black; the New tag butter; five looks for every button.

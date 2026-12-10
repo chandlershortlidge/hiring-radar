@@ -69,6 +69,16 @@ else
   echo "   installed"
 fi
 
+# The server's Sentry key, if the deploy passed one and the server has none (see deploy.yml).
+# Before the restart, so the app starts with it; the polls and the catch-up read the same file.
+SENTRY_KEY=${2:-}
+ENV_FILE=${ENV_FILE:-/etc/hiring-radar.env}
+if [ -n "$SENTRY_KEY" ] && [ -f "$ENV_FILE" ] && ! grep -q '^SENTRY_DSN=.' "$ENV_FILE"; then
+  sed -i '/^SENTRY_DSN=$/d' "$ENV_FILE"
+  printf 'SENTRY_DSN=%s\n' "$SENTRY_KEY" >> "$ENV_FILE"
+  echo "→ error reports: key added to $ENV_FILE"
+fi
+
 echo "→ restart"
 systemctl restart hiring-radar
 

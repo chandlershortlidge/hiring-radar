@@ -7,6 +7,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
+import { startTiming } from "./errorReports.js";
 import { fit } from "./profile.js";
 import { useSaved } from "./saved.js";
 import { Detail } from "./JobList.jsx";
@@ -24,7 +25,8 @@ export default function JobPage({ id, onBack, profile, taxonomy, demand = null, 
   useEffect(() => {
     let live = true;
     setD(null); setError(null);
-    api.job(id).then((r) => { if (live) setD(r); }).catch((e) => { if (live) setError(e.message); });
+    const done = startTiming("job.open");
+    api.job(id).then((r) => { if (live) { setD(r); done(); } }).catch((e) => { if (live) { setError(e.message); done(false); } });
     return () => { live = false; };
   }, [id]);
 

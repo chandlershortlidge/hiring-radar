@@ -124,6 +124,7 @@ def run_extraction(
     batch=False,
     cost_kind=run_cost.REREAD,
     first_reads_only=False,
+    wait_open_batches=True,
 ):
     """Extract pending jobs; `job_ids` narrows to those jobs. The add commands pass the one job
     they added, so adding a posting never triggers a full re-extract after a version bump.
@@ -144,6 +145,7 @@ def run_extraction(
         run_kind=run_kind,
         batch=batch,
         first_reads_only=first_reads_only,
+        wait_open_batches=wait_open_batches,
     )
     run_cost.record(conn, cost_kind, report, started, batch)
     print(report.line())
@@ -225,7 +227,16 @@ def cmd_poll(args):
     if args.launch and args.launch not in geo.ACTIVE_CITIES:
         sys.exit(f"{args.launch!r} is not collected; add it to geo.ACTIVE_CITIES first")
     conn = open_db()
-    r = poll_feeds(conn, feeds)
+    try:
+        r = poll_feeds(conn, feeds)
+    except Exception:
+        # 8 Dec: the US poll crashed while storing and never reached the reading step, so a
+        # day of postings showed "not read yet". What was stored before a crash is read
+        # anyway; the crash itself is still raised (and reported) afterwards.
+        if not args.no_extract and not args.launch:
+            print("poll: stopped by an error while storing; reading what was stored first")
+            read_new_jobs(conn)
+        raise
     print(f"TOTAL {r.line()}")
     print_held(conn)
     if args.no_extract:
@@ -233,15 +244,92 @@ def cmd_poll(args):
     if args.launch:  # a launch's first collection reads only the city's new jobs (HIR-380)
         launch_first_reading(conn, r.new_job_ids, args.launch)
         return
+    # New jobs first, as a small batch of their own: on 9 Dec the day's 40 new postings sat
+    # in one batch with 2,800 re-reads and showed "not read yet" until all of it ended.
+    read_new_jobs(conn)
     # A poll of named boards reads only what has never been read; re-reads after a
     # version bump belong to the full daily poll (HIR-576).
-    run_extraction(
+    if not args.only:
+        run_extraction(
+            conn,
+            run_kind=langsmith_live.POLL,
+            batch=True,
+            cost_kind=run_cost.POLL,
+            first_reads_only=False,
+        )
+
+
+def read_new_jobs(conn, wait_open_batches=True):
+    """Read every stored job that has never been read, and nothing else."""
+    return run_extraction(
         conn,
         run_kind=langsmith_live.POLL,
         batch=True,
         cost_kind=run_cost.POLL,
-        first_reads_only=bool(args.only),
+        first_reads_only=True,
+        wait_open_batches=wait_open_batches,
     )
+
+
+# A job the public can see must not stay unread longer than this (cmd_catch_up).
+UNREAD_ALARM_HOURS = 6
+
+
+class JobsLeftUnread(RuntimeError):
+    """Raised by the hourly catch-up so the failure reaches Sentry and becomes a ticket."""
+
+
+def old_unread_jobs(conn, hours=UNREAD_ALARM_HOURS, now=None):
+    """Ids of jobs that should have been read, never were, and were stored over `hours` ago."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.pipeline import _pending_where
+
+    where, params = _pending_where(
+        current_version(),
+        job_ids=None,
+        place=None,
+        family=None,
+        include_held=False,
+        stale_only=False,
+        now=None,
+        first_reads_only=True,
+    )
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(hours=hours)
+    rows = conn.execute(
+        f"SELECT j.id FROM job j WHERE {where} AND j.first_seen < ? ORDER BY j.id",
+        [*params, cutoff.strftime("%Y-%m-%dT%H:%M:%SZ")],
+    ).fetchall()
+    return [r[0] for r in rows]
+
+
+class TestAlarm(RuntimeError):
+    """Raised on purpose by `test-alarm`. Nothing is wrong."""
+
+
+def cmd_test_alarm(args):
+    """Prove the alarm path end to end: crash on purpose, so Sentry gets an error from the
+    server and its alert emails Chandler and files a ticket. Run by the "Test alarm" workflow."""
+    raise TestAlarm(
+        "Test alarm, raised on purpose to prove server errors reach Sentry, email and Linear."
+        " Nothing is wrong. Close this."
+    )
+
+
+def cmd_catch_up(args):
+    """The hourly safety net (deploy/hiring-radar-catch-up.timer): read any job a poll
+    stored and did not read, whatever stopped it, then fail loudly if a job has still been
+    unread for over UNREAD_ALARM_HOURS. Normally there is nothing to read and it costs
+    nothing. It never re-reads, and it is not started while a poll is running."""
+    conn = open_db()
+    read_new_jobs(conn, wait_open_batches=False)
+    left = old_unread_jobs(conn)
+    if left:
+        raise JobsLeftUnread(
+            f"{len(left)} job(s) stored over {UNREAD_ALARM_HOURS} hours ago are still not"
+            f" read: ids {left[:20]}"
+        )
+    print("catch-up: no job has been waiting unread")
 
 
 def launch_first_reading(conn, new_job_ids, city):
@@ -918,6 +1006,12 @@ def main(argv=None):
         "priced first and stopped above the launch cap; older jobs are left unread",
     )
     p.set_defaults(fn=cmd_poll)
+    sub.add_parser(
+        "catch-up", help="read any job a poll stored but did not read; fail if one stays unread"
+    ).set_defaults(fn=cmd_catch_up)
+    sub.add_parser(
+        "test-alarm", help="crash on purpose, to prove a server error reaches Sentry and Linear"
+    ).set_defaults(fn=cmd_test_alarm)
     p = sub.add_parser("extract")
     p.add_argument("--limit", type=int)
     p.set_defaults(fn=cmd_extract)
@@ -1148,6 +1242,13 @@ def main(argv=None):
     p.add_argument("--reload", action="store_true")
     p.set_defaults(fn=cmd_serve)
     args = ap.parse_args(argv)
+    # A command that crashes on the server (a poll, the catch-up) reports itself to Sentry,
+    # which files the ticket. On 8 Dec a crashed poll was noticed only on the dashboard.
+    from app import error_reports
+
+    reporting = error_reports.start()
+    if args.cmd in ("poll", "catch-up", "test-alarm"):
+        print(f"error reports: {'on' if reporting else 'off (no SENTRY_DSN)'}")
     args.fn(args)
 
 
