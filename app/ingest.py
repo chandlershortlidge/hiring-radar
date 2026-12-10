@@ -16,7 +16,8 @@ job on purpose (`job_place_removed`, HIR-589) is never added back by a later sig
 Also applies the title/city filters so feeds' unrelated postings never become rows:
 a title needs both an AI/ML domain term and a technical role term, or to match the title
 pattern of a career track added in app/scope.py (HIR-395), and must not name a
-sales role (sales_title, HIR-246). A track limited to some places takes only a posting
+sales role (sales_title, HIR-246); a feed posting whose text says the role carries a sales
+quota is dropped too (sales_text, HIR-319). A track limited to some places takes only a posting
 that names one of them (outside_track_places, HIR-397). Live and incubating places and tracks are stored
 alike: what the public may see is decided when it is read (app/queries.py). A posting with no
 company is dropped here too (HIR-207): dedup matches on company first, so a blank-company
@@ -142,6 +143,22 @@ def sales_title(title: str | None) -> bool:
     """True when the title names a sales role. Pure."""
     low = (title or "").lower()
     return any(p in low for p in SALES_TITLE_PHRASES)
+
+
+# Wordings by which a posting's own text says the role carries a sales quota (DECISIONS
+# 2026-12-10, HIR-319): a seller with an engineering-looking title ("AI Solutions
+# Engineer") that the title list cannot catch. Kept short on purpose: a wrong match
+# silently drops a real engineering job, so pay boilerplate ("OTE", "commission"), "sales
+# cycle", "pre-sales" and a bare "quota" are left out. Same rules as SALES_TITLE_PHRASES:
+# plain lowercase substrings, read here and by app/queries.py's SQL, ASCII only, no `%`,
+# `_` or quote characters.
+SALES_TEXT_PHRASES = ("quota-carrying", "quota carrying", "carry a quota", "carry a revenue quota")
+
+
+def sales_text(text: str | None) -> bool:
+    """True when the posting's text says the role carries a sales quota. Pure."""
+    low = (text or "").lower()
+    return any(p in low for p in SALES_TEXT_PHRASES)
 
 
 def _ai_ml_title(title: str) -> bool:
@@ -742,6 +759,7 @@ SKIPPED_BLOCKED = "skipped_blocked"
 SKIPPED_TRACK_PLACE = (
     "skipped_track_place"  # its track is limited to places it does not name (HIR-397)
 )
+SKIPPED_SALES = "skipped_sales"  # its text says the role carries a sales quota (HIR-319)
 
 
 @dataclass(frozen=True)
@@ -757,8 +775,8 @@ class Screenshot:
 class Stored:
     """What storing one posting did, so no caller has to read it out of a string.
 
-    `kind` is one of the eleven constants above. `job_id` is the job the posting ended up
-    on, and is None only for the seven skipped kinds, where no job was touched.
+    `kind` is one of the twelve constants above. `job_id` is the job the posting ended up
+    on, and is None only for the eight skipped kinds, where no job was touched.
     """
 
     kind: str
@@ -787,6 +805,7 @@ class Report:
     skipped_unreadable: int = 0
     skipped_blocked: int = 0
     skipped_track_place: int = 0
+    skipped_sales: int = 0
     new_job_ids: list[int] = field(default_factory=list)
 
     def line(self) -> str:
@@ -795,7 +814,7 @@ class Report:
             f"reposts={self.reposts} skipped_title={self.skipped_title} skipped_city={self.skipped_city} "
             f"skipped_company={self.skipped_company} skipped_agency={self.skipped_agency} "
             f"skipped_unreadable={self.skipped_unreadable} skipped_blocked={self.skipped_blocked} "
-            f"skipped_track_place={self.skipped_track_place}"
+            f"skipped_track_place={self.skipped_track_place} skipped_sales={self.skipped_sales}"
         )
 
 
@@ -838,6 +857,10 @@ def stops(p: Posting, *, require_city: bool = True, trust_title: bool = False):
     # (HIR-397). Not for a hand-added posting stored without a city, which was chosen.
     if require_city and outside_track_places(p):
         yield SKIPPED_TRACK_PLACE
+    # A seller's posting under a title that names no sales role (HIR-319). Skipped for a
+    # hand-added posting, as the title check is.
+    if not trust_title and sales_text(p.description_text):
+        yield SKIPPED_SALES
 
 
 def outside_track_places(p: Posting) -> bool:

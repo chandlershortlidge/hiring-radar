@@ -16,6 +16,7 @@ from app.ingest import (
     ingest,
     ingest_one,
     now_iso,
+    sales_text,
     sales_title,
 )
 from app.sources import Posting, registry
@@ -224,6 +225,65 @@ def test_a_feed_posting_with_a_sales_title_is_counted_not_stored(conn):
     r = ingest(conn, [posting(sid="s1", title="PreSales Engineer Data & AI"), posting(sid="s2")])
     assert (r.skipped_title, r.new) == (1, 1)
     assert [row["title"] for row in conn.execute("SELECT title FROM job")] == [posting().title]
+
+
+# Seller wording in a posting's own text (HIR-319). Reused by tests/test_queries.py to check
+# that the chart's SQL hides exactly the texts ingest refuses.
+SALES_TEXTS = [
+    # Ramp's "AI Solutions Engineer", dev answer key 063: the ticket's posting.
+    "This is a product-focused, quota-carrying technical sales role",
+    "- Direct quota-carrying or deal-closing ownership of the pre-sale cycle",
+    "- Carry a revenue quota and own the progression of AI product opportunities",
+    "You will carry a quota for the EMEA region.",
+    "A QUOTA CARRYING role.",
+]
+# Sales words in postings for people who build: these stay in.
+NOT_SALES_TEXTS = [
+    "You will work closely with the sales team to understand what customers need.",
+    "Build forecasting models that help our sales team close deals faster.",
+    # Pay boilerplate on research and engineering postings (answer keys 083, 087).
+    'For sales roles, the range provided is the role\u2019s On Target Earnings ("OTE") range,'
+    " meaning that the range includes both the sales commissions/sales bonuses target",
+    "Familiarity with B2B enterprise sales cycle metrics and processes",  # answer key 053
+    "Experience in solutions architecture or pre-sales engineering",  # answer key 051
+    "Design rate limits and API quota enforcement for the inference gateway.",
+]
+
+
+@pytest.mark.parametrize("text", SALES_TEXTS)
+def test_seller_wording_in_the_text_is_a_sales_posting(text):
+    assert sales_text(text) is True
+
+
+@pytest.mark.parametrize("text", NOT_SALES_TEXTS + ["", None])
+def test_sales_words_in_a_builders_text_are_not_a_sales_posting(text):
+    assert sales_text(text) is False
+
+
+def test_the_ticket_posting_is_caught_by_its_text_not_its_title():
+    """Ramp's posting as stored in the answer keys: its title passes, its text does not."""
+    golden = json.loads(
+        (pathlib.Path(__file__).parent.parent / "evals/goldens/golden_063.json").read_text()
+    )
+    text = golden["job_description"]
+    assert text.startswith("AI Solutions Engineer")
+    assert in_scope_title("AI Solutions Engineer") and sales_text(text)
+
+
+def test_a_feed_posting_whose_text_carries_a_quota_is_counted_not_stored(conn):
+    seller = posting(sid="s1", title="AI Solutions Engineer", text=JD + " " + SALES_TEXTS[0])
+    builder = posting(sid="s2", text=JD + " " + NOT_SALES_TEXTS[0])
+    r = ingest(conn, [seller, builder])
+    assert (r.skipped_sales, r.skipped_title, r.new) == (1, 0, 1)
+    assert "skipped_sales=1" in r.line()
+    assert [row["title"] for row in conn.execute("SELECT title FROM job")] == [builder.title]
+
+
+def test_a_hand_added_posting_skips_the_text_check_as_it_skips_the_title_check(conn):
+    p = posting(
+        source="paste", sid="", title="AI Solutions Engineer", text=JD + " " + SALES_TEXTS[0]
+    )
+    assert ingest_one(conn, p, now_iso(), require_city=False, trust_title=True).is_new
 
 
 @pytest.mark.parametrize(

@@ -42,7 +42,7 @@ from app import scope
 from app.extract import SENIORITY_LEVELS
 from app.geo import CITIES, COLLECTING_SINCE, REMOTE_EU
 from app.html_text import clean_posting_text
-from app.ingest import BLOCKED_EMPLOYERS, BLOCKED_SITES, SALES_TITLE_PHRASES
+from app.ingest import BLOCKED_EMPLOYERS, BLOCKED_SITES, SALES_TEXT_PHRASES, SALES_TITLE_PHRASES
 from app.rising import skill_change_calculation
 from app.sources import registry
 
@@ -104,14 +104,23 @@ _NOT_LEGACY = "(j.extracted_version IS NULL OR j.extracted_version != 'legacy')"
 # the job would only shrink every share on the chart. DECISIONS 2026-10-21.
 MIN_TEXT_CHARS = 400
 _LONG_ENOUGH = f"length(j.description_text) >= {MIN_TEXT_CHARS}"
-# Stored postings whose title names a sales role are out of the chart, like the two kinds
-# above; ingest no longer stores them, and nothing is deleted (DECISIONS 2026-11-16,
-# HIR-246). Built from ingest's own tuple so the two cannot drift; tests/test_queries.py
-# checks this SQL and ingest.sales_title agree title by title.
+# Stored postings whose title names a sales role, or whose text says the role carries a
+# sales quota, are out of the chart, like the two kinds above; ingest no longer stores
+# them, and nothing is deleted (DECISIONS 2026-11-16, HIR-246; 2026-12-10, HIR-319). Built
+# from ingest's own tuples so the two cannot drift; tests/test_queries.py checks this SQL
+# agrees with ingest.sales_title and ingest.sales_text posting by posting.
+# The text half is one sum of `instr`s, written exactly as migration 043 indexes it, so the
+# chart reads the answer from the job_filter index and never a posting's text (HIR-712):
+# zero when no phrase is in the text. A change to SALES_TEXT_PHRASES needs a migration
+# that rebuilds that index; the query-plan tests in tests/test_queries.py fail without one.
+_SALES_TEXT_HITS = " + ".join(
+    f"instr(lower(j.description_text), '{phrase}')" for phrase in SALES_TEXT_PHRASES
+)
 _NOT_SALES = (
     "("
     + " AND ".join(
-        f"lower(coalesce(j.title, '')) NOT LIKE '%{phrase}%'" for phrase in SALES_TITLE_PHRASES
+        [f"lower(coalesce(j.title, '')) NOT LIKE '%{phrase}%'" for phrase in SALES_TITLE_PHRASES]
+        + [f"({_SALES_TEXT_HITS}) = 0"]
     )
     + ")"
 )
@@ -313,7 +322,8 @@ def job_set_clause(
     Unless include_legacy, three kinds of job are out of the chart (the job list shows them):
     legacy imports, whose skills never came from the evaluated extractor, jobs whose
     text is shorter than MIN_TEXT_CHARS, a fragment rather than a posting, and jobs whose
-    title names a sales role, which are outside the market the chart measures (HIR-246).
+    title names a sales role or whose text says it carries a sales quota, which are outside
+    the market the chart measures (HIR-246, HIR-319).
 
     Returns (job_clause, job_params): the SQL text, and the values for its ? slots, in
     order. Callers name them that way and pass the params to the query beside the clause.
