@@ -138,6 +138,18 @@ REPOSTERS = frozenset(
         "Aimlroles",
         "Will Werk",
         "Vallum",
+        # The data-quality audit of 2026-12-10 (HIR-745), each checked against its stored
+        # job: a Berlin recruiter whose posting never names its client, "This start-up"
+        # (3791); a Dutch recruiter (3807, "CareerValue B.V."); a staffing firm stored as
+        # "TEKsystems c/o Allegis Group" whose posting says "TEKsystems Global Services is
+        # seeking" for an unnamed client (3746); and a recruiter whose posting says "We
+        # recruit on behalf of our clients" (3727, and 2756 stored as "Pragmatike").
+        "Few&Far",
+        "CareerValue",
+        "TEKsystems",
+        "TEKsystems c/o Allegis Group",
+        "TEKsystems Global Services",
+        "Pragmatike",
     )
 )
 
@@ -195,6 +207,13 @@ DISPLAY_ALIASES = {
     # Corporation" (1668, 3264) and "Capital One Financial Corp" (2112) are the Capital One
     # that 1800 stores as "Capital One Group".
     "capitalonefinancial": "Capital One",
+    # The data-quality audit of 2026-12-10 (HIR-745): "TikTok USDS JV" (3770, 3653, 1785) is
+    # the "TikTok USDS Joint Venture" its own postings name ("TikTok USDS Joint Venture LLC
+    # is dedicated to"); two recruiters shown under their short names, without the legal
+    # form or the parent group ("CareerValue B.V.", "TEKsystems c/o Allegis Group").
+    "tiktokusdsjv": "TikTok USDS Joint Venture",
+    "careervalue": "CareerValue",
+    "teksystemscoallegis": "TEKsystems",
 }
 
 # A product a company posts under, and the company (HIR-703): "Kimchi" (3436) is Cast AI's
@@ -203,6 +222,9 @@ DISPLAY_ALIASES = {
 # keeps its own.
 PRODUCT_OF = {
     "kimchi": "Cast AI",
+    # HIR-745: "Builders" (3809) posts the AI Engineer role of the platform it builds, and
+    # the posting names it as the employer: "an AI Engineer at Superpower Hub".
+    "builders": "Superpower Hub",
 }
 
 # A department a company posts under, the company's own careers-site name (as _site_label
@@ -244,6 +266,9 @@ _CAREERS_SUFFIX = re.compile(r"(?<=\S)(?:\s+(?:careers|jobs|karriere))+$", re.IG
 _OLD_SUFFIX = re.compile(r"(?<=\S)\s*\(old\)$", re.IGNORECASE)
 # A head-office address after the name ("aconium GmbH Hauptsitz Berlin", HIR-721).
 _HEAD_OFFICE = re.compile(r"(?<=\S)\s+Hauptsitz\b.*$", re.IGNORECASE)
+# A job title a board put in front of the company ("Principal AI/ML Engineer @ Pragmatike",
+# HIR-745): the part after the last " @ " is the company.
+_TITLE_AT = re.compile(r"^.*\S\s+@\s+(?=\S)")
 # Words a board glues onto an employer's slug ("doordashusa", "Artefactlinkedin",
 # "sonyinteractiveentertainmentglobal", HIR-721); tried off when the whole slug is not in
 # the posting text.
@@ -252,7 +277,9 @@ _SLUG_TAILS = ("linkedin", "global", "usa", "group", "gmbh", "inc")
 # A company name in running text: up to five capitalised words, "&", "and" or "of" between
 # them. Group "name" in every cue pattern below.
 _WORD = r"[A-Z][\w&.'’-]*"
-_NAME = rf"(?P<name>{_WORD}(?:[ \t]+(?:&|and|of|{_WORD})){{0,4}})"
+# A name never starts inside a word or a number: "$50M and is looking for" names no "M"
+# (HIR-745, the reviewer note on HIR-623).
+_NAME = rf"(?<![\w$€£])(?P<name>{_WORD}(?:[ \t]+(?:&|and|of|{_WORD})){{0,4}})"
 _CUES = tuple(
     re.compile(p)
     for p in (
@@ -330,6 +357,9 @@ _NOT_NAMES = frozenset(
         "careers",
         "impressum",
         "imprint",  # page navigation (HIR-623)
+        # A sentence after a colon ("Join a fast-growing company: Work on AI infrastructure",
+        # 3727, HIR-745).
+        "work",
     )
 )
 _CONNECTORS = ("&", "and", "of")
@@ -441,11 +471,13 @@ def _squash(s: str) -> str:
 
 
 def clean_name(name: str | None) -> str | None:
-    """The name tidied: spaces, a leading number, a "Careers" tail, known second names.
+    """The name tidied: spaces, a job title in front ("<title> @ <company>"), a leading
+    number, a "Careers" tail, known second names.
     Pure; None stays None, and a name that is only spaces becomes ""."""
     if name is None:
         return None
     s = _SPACES.sub(" ", name).strip()
+    s = _TITLE_AT.sub("", s)
     s = _LEADING_NUMBER.sub("", s)
     s = _CAREERS_SUFFIX.sub("", s)
     s = _OLD_SUFFIX.sub("", s)
@@ -579,10 +611,29 @@ def employer_in_text(
             key = dedup.company_key(name)
             if name.lower() in _NOT_NAMES or key in skip | {""} or key in _not_employers():
                 continue
+            if _names_reposter(name, skip):
+                continue
             votes[name] += 1
     if not votes:
         return None
     return max(votes, key=lambda n: (votes[n], text.count(n), -len(n)))
+
+
+# The words that join two names in one cue match ("TEKsystems and TEKsystems Global
+# Services", "Equal Opportunity & PrivacyPragmatike").
+_JOINERS = re.compile(r"\s+(?:&|and)\s+", re.IGNORECASE)
+
+
+def _names_reposter(name: str, skip: set[str]) -> bool:
+    """Whether a cue match is the reposter after all (HIR-745): one of the names joined in
+    it by "and" or "&" is a reposter ("About TEKsystems and TEKsystems Global Services"), or
+    ends with one that the page's heading was glued onto ("PrivacyPragmatike is an Equal
+    Opportunity Employer"). Pure."""
+    for part in _JOINERS.split(name):
+        key = dedup.company_key(part)
+        if key in skip or any(len(r) >= 5 and key.endswith(r) for r in skip):
+            return True
+    return False
 
 
 def employer_of(company: str | None, text: str | None, url: str | None = None) -> str | None:
