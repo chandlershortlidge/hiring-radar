@@ -453,3 +453,43 @@ def test_the_same_role_at_several_levels_leaves_the_reading(title):
 def test_a_slash_between_subjects_or_one_bracketed_level_still_decides(title, want):
     assert title_level(title) == want
     assert settle(title, None, None, None)[:2] == ("senior", "stated")
+
+
+# --- HIR-747: "Senior Associate" in the posting text, and a level-dependent range ---------
+
+
+def test_3747_a_senior_associate_named_in_the_text_is_mid():
+    """PwC: the model stated senior from "As a Senior Associate"; the title names no level.
+    An Associate is never senior, in the text as in the title."""
+    title = "Cybersecurity, Privacy and Forensics - Agentic AI Engineer"
+    signal = "As a Senior Associate"
+    assert settle(title, "senior", "stated", signal) == ("mid", "stated", signal)
+    assert settle(title, "mid", "stated", signal) == ("mid", "stated", signal)  # settled twice
+
+
+@pytest.mark.parametrize(
+    "signal",
+    [
+        "Senior Associate Director of AI",
+        "As a Senior Associate Manager",
+        "Senior ML Engineer",
+        # job 3768: mentoring Senior Associates is a senior role's duty
+        "Mentor Principal and Senior Associates on scalable design, performance tuning and"
+        " research-to-production translation",
+    ],
+)
+def test_a_senior_signal_without_a_senior_associate_stays_senior(signal):
+    assert settle("AI Engineer", "senior", "stated", signal) == ("senior", "stated", signal)
+
+
+def test_a_senior_associate_signal_does_not_override_a_title_level():
+    signal = "As a Senior Associate"
+    assert settle("Lead AI Engineer", "senior", "stated", signal) == ("senior", "stated", signal)
+
+
+def test_414_stays_blank_because_its_range_depends_on_the_level():
+    """Perplexity: "Minimum 2-6 years ... (depending on seniority level)". A range that
+    depends on the level hires at every level and sets none (HIR-643); HIR-747 keeps that."""
+    text = " - Minimum 2-6 years of experience on relevant projects (depending on seniority level)"
+    title = "Member of Technical Staff (AI Researcher)"
+    assert settle(title, None, None, None, text) == (None, None, None)
