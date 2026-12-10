@@ -21,10 +21,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, withRetry } from "./api.js";
 import { startTiming } from "./errorReports.js";
-import { Ext, Search, Star, X } from "./icons.jsx";
+import { Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
-import { SEEN_DAYS, fit, haveSkills, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides, speaksGerman } from "./profile.js";
+import { EMPTY, SEEN_DAYS, fit, haveSkills, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides, speaksGerman } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
@@ -482,7 +482,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
   const url = (d || job).sources?.find((s) => s.url)?.url;
   const head = (
     <div className="pane-head">
-      {profile ? <MatchBox cov={cov} job={d || job} /> : <NoProfileBox onOpenProfile={onOpenProfile} />}
+      {profile ? <MatchBox cov={cov} job={d || job} /> : <NoProfileBox job={d || job} onOpenProfile={onOpenProfile} />}
       <div className="pane-title">
         <span className="pane-lede">
           {isNew(job.first_seen) && <span className="new-tag" title="Arrived on the board in the last 24 hours">New</span>}
@@ -491,7 +491,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
         <h2 id="job-title">{job.title}</h2>
       </div>
       <div className="pane-acts">
-        {url && <a className="btn apply" href={url} target="_blank" rel="noopener">Apply on company site<Ext /></a>}
+        {url && <a className="btn apply" href={url} target="_blank" rel="noopener">Apply ↗</a>}
         {onSave && (
           <button type="button" className={`btn save${saved ? " on" : ""}`} aria-pressed={saved}
             aria-label={saved ? `Remove ${name} from saved` : `Save ${name}`}
@@ -644,45 +644,83 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
   );
 }
 
-// The match box (spec §3): the big number, "MATCH", a hairline and the basis. First in
-// reading order on purpose. A job with nothing to score — no required skills read, or
-// not read yet — gets the pale box: "Low" when the posting names no required skills (Chandler,
-// 4 Dec: no "?%"), and "…" while the posting waits to be read. Never a made-up number.
+// The match box (spec §3, HIR-737): a ring, the same size and place with or without a
+// profile, so the header does not move when someone makes one. With a profile the
+// near-black arc fills to the share of required skills covered, at every score (no red
+// for low, no green for high); inside it the percentage over "MATCH", under it "N of M
+// skills". First in reading order on purpose. A job with nothing to score — no required
+// skills read, or not read yet — gets an empty ring: "Low" when the posting names no
+// required skills (Chandler, 4 Dec: no "?%"), "…" while it waits to be read. Never a
+// made-up number.
 export function MatchBox({ cov, job }) {
-  const key = job && notRead(job) ? null : matchShare(cov);
-  const scored = Boolean(cov && cov.total) && !(job && notRead(job));
+  const unread = Boolean(job && notRead(job));
+  const scored = Boolean(cov && cov.total) && !unread;
   if (!scored) {
     return (
-      <div className="match-box none" aria-label={job && notRead(job) ? "Match: not read yet" : "Low match: the posting lists no required skills"}>
-        <span className="n">{job && notRead(job) ? "…" : "Low"}</span><span className="l">Match</span><span className="b">{job && notRead(job) ? "Not read yet" : "No required skills listed"}</span>
+      <div className="match-box none" aria-label={unread ? "Match: not read yet" : "Low match: the posting lists no required skills"}>
+        <MatchRing share={0} big={unread ? "…" : "Low"} />
+        <MatchSide line={unread ? "Not read yet" : "No required skills listed"} />
       </div>
     );
   }
   // The same number as the row's pill, or "Low" under LOW_MATCH (HIR-626); nothing covered
-  // is low too. The basis line below keeps the plain count.
+  // is low too. The arc still shows the real share, and the line under it the plain count.
+  const key = matchShare(cov);
   const pct = matchPct(key);
-  const big = pct === null ? "Low" : `${pct}%`;
   return (
-    <div className={`match-box ${matchBand(key ?? 0)}`} aria-label={`Match: ${cov.covered} of ${cov.total} required skills`}>
-      <span className="n">{big}</span><span className="l">Match</span>
-      <span className="b">{cov.covered} of {cov.total} required</span>
+    <div className="match-box scored" aria-label={`Match: ${cov.covered} of ${cov.total} required skills`}>
+      <MatchRing share={key ?? 0} big={pct === null ? "Low" : `${pct}%`} />
+      <MatchSide line={`${cov.covered} of ${cov.total} ${cov.total === 1 ? "skill" : "skills"}`} />
     </div>
   );
 }
 
-// The match box for a visitor with no profile (spec §3, HIR-710): the scored box exactly —
-// solid plum, "Match", the hairline — with a white link, "Create a profile to see your
-// match" (Chandler's words), where the percentage would be. It opens the profile drawer
-// as any other "add your profile" does, at its top: not at the CV upload, no file picker.
-// The line under the hairline is left blank so the box keeps the scored box's height.
-export function NoProfileBox({ onOpenProfile }) {
+// The match box for a visitor with no profile (spec §3, HIR-737): the same ring, greyed
+// out — a fixed grey arc that is decoration, the same on every job, not a score — with "?"
+// over "MATCH", the job's real count of required skills under it, and a plum "See how you
+// match" button (Chandler's words). The button and the ring both open the profile drawer
+// at its top. The ring is a second, mouse-only way in: the button is the one keyboard stop.
+export function NoProfileBox({ job, onOpenProfile }) {
+  const open = () => onOpenProfile?.();
+  const unread = Boolean(job && notRead(job));
+  const total = job && !unread ? fit(EMPTY, job).total : 0;
+  const line = unread ? "Not read yet"
+    : total ? `This job asks for ${total} ${total === 1 ? "skill" : "skills"}` : "No required skills listed";
   return (
     <div className="match-box add">
-      <button type="button" className="match-link" onClick={() => onOpenProfile?.()}>Create a profile to see your match</button>
-      <span className="l">Match</span>
-      <span className="b" aria-hidden="true">{" "}</span>
+      <MatchRing blank big="?" onClick={open} />
+      <MatchSide line={line} />
+      <button type="button" className="btn primary match-go" onClick={open}>See how you match</button>
     </div>
   );
+}
+
+// The ring itself: a 96-unit square, a track of radius 42 and an arc drawn from the top,
+// clockwise. `share` 0–1 fills it; `blank` draws the fixed grey decoration arc instead.
+// "MATCH" sits inside on a wide screen and beside the ring on a phone (MatchSide); the
+// stylesheet shows one of the two.
+const RING_R = 42;
+const RING_C = 2 * Math.PI * RING_R;
+const BLANK_ARC = 150; // of ~264: a little over half, fixed, never a score
+function MatchRing({ share = 0, blank = false, big, onClick }) {
+  const arc = blank ? BLANK_ARC : Math.max(0, Math.min(1, share)) * RING_C;
+  const body = (
+    <>
+      <svg viewBox="0 0 96 96" aria-hidden="true" focusable="false">
+        <circle className="track" cx="48" cy="48" r={RING_R} />
+        {arc > 0 && <circle className="arc" cx="48" cy="48" r={RING_R} strokeDasharray={`${arc.toFixed(1)} ${RING_C.toFixed(1)}`} transform="rotate(-90 48 48)" />}
+      </svg>
+      <span className="ring-in"><span className="n">{big}</span><span className="l">Match</span></span>
+    </>
+  );
+  return onClick
+    ? <button type="button" className="ring" tabIndex={-1} aria-hidden="true" onClick={onClick}>{body}</button>
+    : <span className="ring">{body}</span>;
+}
+
+// The line under the ring (beside it on a phone, after "MATCH").
+function MatchSide({ line }) {
+  return <span className="match-side"><span className="l">Match</span><span className="b">{line}</span></span>;
 }
 
 // The posting text as scraped (spec §5): two paragraphs, then "Read the rest". Expanded,

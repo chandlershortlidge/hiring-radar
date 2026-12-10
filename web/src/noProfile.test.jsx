@@ -2,8 +2,8 @@
 // HIR-606 (docs/city-page-ux-spec.md §2, §3, §5): what a visitor with no profile sees.
 // Rendered for real, because what matters is what a click does: each invitation opens the
 // profile drawer. Since HIR-694 the rows carry none; since HIR-698 the opened job's match
-// box is the one invitation, and the card that sat above the list is gone; since HIR-710
-// it is the scored box with a link to the profile in place of the percentage.
+// box is the one invitation, and the card that sat above the list is gone; since HIR-737
+// it is the match ring greyed out, with a "See how you match" button under it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -40,27 +40,49 @@ describe("an open job without a profile", () => {
   const show = (profile, onOpenProfile, detail = d) =>
     draw(<Detail job={detail} d={detail} profile={profile} taxonomy={{}} cov={fit(profile, detail)} onOpenProfile={onOpenProfile} />);
 
-  // HIR-710: the match box is the scored box exactly — solid plum, "Match", the hairline —
-  // with a white link where the percentage would be, in Chandler's words. No pale box, no
+  // HIR-737: the ring greyed out — "?" over "MATCH", the job's real count of required
+  // skills under it, then "See how you match" in Chandler's words. No percentage, no
   // "Upload your CV" button.
-  it("reads 'Create a profile to see your match' in the scored box's place, over 'Match'", () => {
+  it("shows the greyed ring, '?', the job's skill count and 'See how you match'", () => {
     show(null, () => {});
     const m = box.querySelector(".match-box");
     expect(m.className).toBe("match-box add");
-    expect(m.tagName).toBe("DIV");
-    expect([...m.children].map((c) => [c.tagName, c.className, c.textContent])).toEqual([
-      ["BUTTON", "match-link", "Create a profile to see your match"], ["SPAN", "l", "Match"], ["SPAN", "b", "\u00a0"]]);
-    expect(m.className).not.toContain("none");
+    expect(m.querySelector(".ring .n").textContent).toBe("?");
+    expect(m.querySelector(".ring .l").textContent).toBe("Match");
+    expect(m.querySelector(".match-side .b").textContent).toBe("This job asks for 1 skill");
+    expect(m.querySelector("button.match-go").textContent).toBe("See how you match");
+    expect(m.textContent).not.toMatch(/\d+%/);
     expect(box.textContent).not.toContain("Upload your CV");
-    expect(box.textContent).not.toContain("Your match");
+    expect(box.textContent).not.toContain("Create a profile to see your match");
   });
 
-  it("opens the profile drawer at its top, not at the CV upload, from the match box", () => {
-    const onOpenProfile = vi.fn();
-    show(null, onOpenProfile);
-    act(() => box.querySelector(".match-box button").click());
-    expect(onOpenProfile).toHaveBeenCalledTimes(1);
-    expect(onOpenProfile).toHaveBeenCalledWith();
+  it("counts every required skill the job asks for", () => {
+    const req = (id) => ({ skill_id: id, requirement: "required", raw_text: id, display: id });
+    const many = job({ skills: [...skills, req("aws"), req("sql")], required_skills: ["python", "aws", "sql"] });
+    show(null, () => {}, many);
+    expect(box.querySelector(".match-side .b").textContent).toBe("This job asks for 3 skills");
+  });
+
+  it("draws the same fixed grey arc on every job: decoration, not a score", () => {
+    const arc = () => box.querySelector(".ring .arc").getAttribute("stroke-dasharray");
+    show(null, () => {});
+    const one = arc();
+    show(null, () => {}, job({ id: 2, skills, required_skills: ["python", "aws", "sql", "go"] }));
+    expect(arc()).toBe(one);
+  });
+
+  it.each([["the button", "button.match-go"], ["the ring", "button.ring"]])(
+    "opens the profile drawer at its top, not at the CV upload, from %s", (_, sel) => {
+      const onOpenProfile = vi.fn();
+      show(null, onOpenProfile);
+      act(() => box.querySelector(`.match-box ${sel}`).click());
+      expect(onOpenProfile).toHaveBeenCalledTimes(1);
+      expect(onOpenProfile).toHaveBeenCalledWith();
+    });
+
+  it("leaves the button as the only keyboard stop: the ring is mouse-only", () => {
+    show(null, () => {});
+    expect(box.querySelector("button.ring").getAttribute("tabindex")).toBe("-1");
   });
 
   it("opens the profile from 'Add your profile'", () => {
@@ -70,15 +92,17 @@ describe("an open job without a profile", () => {
     expect(onOpenProfile).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the match box on a job not read yet", () => {
+  it("keeps the button on a job not read yet, and invents no count", () => {
     show(null, () => {}, job({ read: false, skills: [] }));
-    expect(box.querySelector(".match-box button").textContent).toBe("Create a profile to see your match");
+    expect(box.querySelector(".match-box button.match-go").textContent).toBe("See how you match");
+    expect(box.querySelector(".match-side .b").textContent).toBe("Not read yet");
   });
 
-  it("shows the scored box, not the link, with a profile", () => {
+  it("shows the scored ring, not the button, with a profile", () => {
     show({ ...EMPTY, skills: ["python"] }, () => {});
-    expect(box.querySelector(".match-box").className).not.toContain("add");
+    expect(box.querySelector(".match-box").className).toBe("match-box scored");
     expect(box.querySelector(".match-box button")).toBeNull();
+    expect(box.querySelector(".match-side .b").textContent).toBe("1 of 1 skill");
   });
 
   it("draws every chip plain, in both lists", () => {

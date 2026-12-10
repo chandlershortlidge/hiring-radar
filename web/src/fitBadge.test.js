@@ -137,8 +137,7 @@ describe("MatchBox", () => {
     expect(big(cov(1, 5))).toBe("Low");
     expect(big(cov(0, 5))).toBe("Low");
     expect(box(cov(1, 4))).toContain(">Match<");
-    expect(box(cov(1, 4))).toContain("1 of 4 required");
-    expect(box(cov(1, 4))).toContain("match-box m0");
+    expect(box(cov(1, 4))).toContain("1 of 4 skills");
   });
 
   // Chandler, 4 Dec: no "?%" box. A posting with no required skills reads Low, and says why.
@@ -147,6 +146,17 @@ describe("MatchBox", () => {
     expect(html).not.toContain("?%");
     expect(big({ covered: 0, total: 0, score: null, missing: [], thin: false })).toBe("Low");
     expect(html).toContain("No required skills listed");
+  });
+
+  // HIR-737: the ring fills to the share in near-black at every score; nothing covered
+  // draws no arc at all, not a dot.
+  it("fills the ring to the share covered, and draws no arc for none", () => {
+    const dash = (c) => (box(c).match(/stroke-dasharray="([\d.]+) /) || [])[1];
+    const full = 2 * Math.PI * 42;
+    expect(Number(dash(cov(7, 9)))).toBeCloseTo((7 / 9) * full, 0);
+    expect(Number(dash(cov(1, 4)))).toBeCloseTo(full / 4, 0);
+    expect(Number(dash(cov(2, 2)))).toBeCloseTo(full, 0);
+    expect(dash(cov(0, 5))).toBeUndefined();
   });
 
   it("never shows an N/M count as the big number", () => {
