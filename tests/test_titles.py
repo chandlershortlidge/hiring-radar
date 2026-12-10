@@ -682,3 +682,261 @@ def test_repair_titles_tidies_stored_rows_once(conn):
     row = conn.execute("SELECT title, title_key FROM job").fetchone()
     assert (row["title"], row["title_key"]) == ("Senior AI Engineer", "senior ai engineer")
     assert repair_titles(conn) == []
+
+
+# HIR-742: shapes the 2026-12-10 audit found in stored titles. One case per shape, each the
+# live title of the job named in the comment.
+@pytest.mark.parametrize(
+    "raw, company, clean",
+    [
+        # pay in euros written "35,00 €/Std.", and the place glued before the gender marker
+        (
+            "Machine Learning Engineer Frankfurt am Main (m/w/d) – 35,00 €/Std. – Freelance",
+            "CALUMA GmbH",
+            "Machine Learning Engineer (m/w/d)",
+        ),  # 3795
+        # a Dutch board's "Vacature In <city>:", a working week, "Ai" for "AI"
+        (
+            "Vacature In Amsterdam: Ai Engineer | Duurzaamheid | 4×9 Werken",
+            "CareerValue B.V.",
+            "AI Engineer | Duurzaamheid",
+        ),  # 3807
+        # a leading "Remote" before a role word, pay per hour, a closing "Remote"
+        (
+            "Remote Backend Engineer For Ai Systems & Impact - $50 - $100 An Hour - Remote",
+            "DataAnnotation",
+            "Backend Engineer For AI Systems & Impact",
+        ),  # 3806
+        # hyphens glued to the word before them, "ONSITE 2X Week", the employer at the end
+        (
+            "Agentic/AI Software Engineer (Python, Java, C++, or GoLang) - Chicago, IL- ONSITE 2X"
+            " Week- FreeWheel",
+            "FreeWheel",
+            "Agentic/AI Software Engineer (Python, Java, C++, or GoLang)",
+        ),  # 3660
+        # "::" pieces: years of experience asked, who may apply; "Exp." for "experience"
+        (
+            "AI Full Stack Engineer- Telecom Domain Exp. :: 10+ Years exp. in Seattle, WA (Onsite)"
+            " :: No CPT/OPTs",
+            "Vaspire Technologies Inc.",
+            "AI Full Stack Engineer- Telecom Domain",
+        ),  # 2767
+        # a closing "NEW" in capitals, then the work mode and "at <employer>, <city>, <country>"
+        (
+            "Senior AI Automation Engineer at Later, Boston, US (On-site) NEW",
+            "Later",
+            "Senior AI Automation Engineer",
+        ),  # 2175
+        # "local to NY- W2 Only" in brackets
+        (
+            "Sr. Python Developer with AI (local to NY- W2 Only)",
+            "Apptad",
+            "Sr. Python Developer with AI",
+        ),  # 3722
+        # "||" and "Local to Tri state"
+        (
+            "Sr. AI Developer || New York, New York- Local to Tri state",
+            "Stellent IT LLC",
+            "Sr. AI Developer",
+        ),  # 1013
+        # "Hiring - " in front, "Local within TX" behind
+        (
+            "Hiring - AI Engineer - Austin, TX - Local within TX",
+            "Narvee Technologies Pvt. Ltd.",
+            "AI Engineer",
+        ),  # 1849
+        # "or remote but nearby"
+        (
+            "AI Solution Engineers - Hybrid in Chicago, IL or remote but nearby",
+            "Largeton Group",
+            "AI Solution Engineers",
+        ),  # 2106
+        # a list of cities with a city the place list did not know
+        (
+            "Gen AI Engineer - Austin, TX, Houston, TX, San Antonio",
+            "TechniPros, LLC",
+            "Gen AI Engineer",
+        ),  # 3269
+        # a place list glued to the gender marker by a comma with no space
+        ("AI Engineer (m/w/d),Burghausen", "Elektro Kreutzpointner GmbH", "AI Engineer (m/w/d)"),
+        (
+            "(Senior) Platform Engineer - Kubernetes, Private AI (m/w/d),Bielefeld,Augsburg,Ol...",
+            "OEDIV",
+            "(Senior) Platform Engineer - Kubernetes, Private AI (m/w/d)",
+        ),  # 3334, 121
+        # a place glued to the gender marker with no space at all
+        (
+            "Machine Learning Engineer (m/w/d)Berlin - Hybrides ArbeitenTeilzeit oder Vollzeit",
+            "netpipe GmbH",
+            "Machine Learning Engineer (m/w/d)",
+        ),  # 1909
+        # "| Berlin, DE | Home-Office"
+        (
+            "Senior Machine Learning Engineer (m/w/d) | Berlin, DE | Home-Office",
+            "PDR.cloud GmbH",
+            "Senior Machine Learning Engineer (m/w/d)",
+        ),  # 815
+        # ", Frankfurt am Main" after the marker
+        (
+            "(Senior) AI-Native Software Engineer / Architect Node.js/TypeScript (m/w/d), Frankfurt"
+            " am Main",
+            "Institutional Investment Group",
+            "(Senior) AI-Native Software Engineer / Architect Node.js/TypeScript (m/w/d)",
+        ),  # 850
+        # a place and work mode after the marker, a start date, a closing arrow
+        (
+            "AI & Automation Engineer (m/w/d) Bochum oder remote (DACH) ab März 2027 →",
+            "Heylocals",
+            "AI & Automation Engineer (m/w/d)",
+        ),  # 1758
+        # requisition numbers in front
+        (
+            "R-10068105 Senior Field Application Engineer - MPU & Embedded AI, Datacenter",
+            "NXP Semiconductors",
+            "Senior Field Application Engineer - MPU & Embedded AI, Datacenter",
+        ),  # 3300
+        (
+            "741/B - LLMOps Engineer für CI / CD & Inference Services (m/w/d)",
+            "Finanz Informatik GmbH & Co. KG",
+            "LLMOps Engineer für CI / CD & Inference Services (m/w/d)",
+        ),  # 960 (942 is "742/B - …")
+        # a badge in square brackets
+        (
+            "Senior Software Engineer - AI, FDE [updated]",
+            "Primis",
+            "Senior Software Engineer - AI, FDE",
+        ),  # 1014
+        # a time zone in brackets
+        (
+            "Research Engineer, Simulation (Pacific Time)",
+            "Principal AI/ML Engineer @ Pragmatike",
+            "Research Engineer, Simulation",
+        ),  # 3727
+        # job-board slogans the posting's own text does not carry (jobleads.com copies)
+        (
+            "Spatial AI Engineer: From Vision Breakthroughs to Product",
+            "Augmodo",
+            "Spatial AI Engineer",
+        ),  # 3748
+        (
+            "Senior AI-Native Software Engineer — Own What Ships",
+            "Avante",
+            "Senior AI-Native Software Engineer",
+        ),  # 3749
+        (
+            "On-Site AI Software Engineer — Equity & High Impact",
+            "Broadcom, Inc.",
+            "AI Software Engineer",
+        ),  # 3769
+        (
+            "AI Engineering Manager: Lead Production-Ready AI",
+            "MiniMed",
+            "AI Engineering Manager",
+        ),  # 3757
+        # learn4good's ";" for "(" and for ") -", checked against the posting's own heading
+        # "Senior Software Engineer (Backend) - AI/ML"
+        (
+            "Senior Software Engineer; Backend; AI/ML",
+            "ClickHouse",
+            "Senior Software Engineer (Backend) - AI/ML",
+        ),  # 968
+        (
+            "Machine Learning Engineer ; Manager, Ic)",
+            "Capital One",
+            "Machine Learning Engineer (Manager, Ic)",
+        ),  # 1556
+    ],
+)
+def test_hir742_junk_is_removed(raw, company, clean):
+    assert clean_title(raw, company=company) == clean
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        # real titles with the same words as the HIR-742 shapes
+        "Hybrid Cloud ML Engineer",
+        "Remote Sensing ML Engineer",
+        "AI & Platform Engineering Lead_London (Lead I - ML Engineering)",
+        "Senior AI/ML Engineer – Lead Scalable AI",
+        "Principal ML Engineer - Lead AI/LLM & Search",
+        "AI Engineer (m/w/d) - Microsoft Azure",
+        "Machine Learning Engineer (m/w/d) mit Schwerpunkt LLM-Anwendungen und Optimierung",
+        "Praktikant (m/w/d) Multi-Agent Orchestration & AI Engineering",
+        "AI Engineer: GenAI, MLOps & Azure",
+        "Senior Machine Learning Engineer: ML Recall / Search Quality",
+        "Software Engineering Manager - Machine Learning- Systematic Quant Fund",
+        "Senior Machine Learning Engineer, Robot Learning, Loco- Manipulation",
+        "Machine Learning Engineer; Research Scientist; DFAI Plaid",
+        "AI Engineering Intern (Summer 2027)",
+        "2027 University Graduate - Machine Learning Engineer",
+        "[T] Software Engineer III, AI/ML GenAI, Google Cloud",
+        "Senior Front- und Backend Developer (m/w/d)",
+        "AI Engineer at Superpower Hub",
+        "AI Platform Engineer — Remote Infra, Kubernetes & CI/CD",
+    ],
+)
+def test_hir742_a_real_title_is_left_alone(title):
+    assert clean_title(title) == title
+
+
+_HIR742_TITLES = st.sampled_from(
+    [
+        "AI Engineer",
+        "Senior Machine Learning Engineer",
+        "(Senior) AI-Native Software Engineer / Architect",
+        "Research Engineer, Simulation",
+        "Data Scientist - NLP",
+    ]
+)
+_HIR742_TAILS = st.sampled_from(
+    [
+        " - Chicago, IL- ONSITE 2X Week",
+        " :: 10+ Years exp. in Seattle, WA (Onsite) :: No CPT/OPTs",
+        " (local to NY- W2 Only)",
+        " || New York, New York- Local to Tri state",
+        " - Hybrid in Chicago, IL or remote but nearby",
+        " - Austin, TX, Houston, TX, San Antonio",
+        " | Berlin, DE | Home-Office",
+        " (Pacific Time)",
+        " [updated]",
+        " NEW",
+        " – 35,00 €/Std.",
+        ": From Vision Breakthroughs to Product",
+        " — Own What Ships",
+    ]
+)
+_HIR742_HEADS = st.sampled_from(
+    ["", "Vacature In Amsterdam: ", "Hiring - ", "R-10068105 ", "741/B - "]
+)
+
+
+@settings(max_examples=200, deadline=None)
+@given(_HIR742_HEADS, _HIR742_TITLES, st.lists(_HIR742_TAILS, min_size=1, max_size=3))
+def test_hir742_board_words_around_a_title_never_survive(head, title, tails):
+    """Whatever mix of the HIR-742 board pieces a feed wraps around a title, only the title is
+    left, and tidying it again changes nothing."""
+    raw = head + title + "".join(tails)
+    assert clean_title(raw) == title
+    assert clean_title(clean_title(raw)) == clean_title(raw)
+
+
+_GENDERED = st.sampled_from(
+    ["AI Engineer (m/w/d)", "Senior ML Engineer (w/m/d)", "Data Scientist (m/f/d)"]
+)
+_GENDER_PLACES = st.sampled_from(
+    [
+        ",Burghausen",
+        ",Bielefeld,Augsburg,Ol...",
+        ", Frankfurt am Main",
+        "Berlin - Hybrides Arbeiten",
+        " Bochum oder remote",
+        " Hamburg",
+    ]
+)
+
+
+@settings(max_examples=100, deadline=None)
+@given(_GENDERED, _GENDER_PLACES)
+def test_hir742_a_place_after_the_gender_marker_goes(title, place):
+    assert clean_title(title + place) == title
