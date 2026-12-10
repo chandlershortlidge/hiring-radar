@@ -97,7 +97,7 @@ describe("fitBadge", () => {
 describe("fitTitle", () => {
   it("says a thinly listed job ranks lower, and why", () => {
     expect(fitTitle(cov(2, 2), TAX)).toBe(
-      "You cover 2 of 2 required skills — the posting lists only a few, so it ranks below fuller ones");
+      "You cover 2 of 2 required skills — the posting lists only a few");
   });
 
   it("still calls a full list fully covered a full match", () => {
@@ -108,9 +108,9 @@ describe("fitTitle", () => {
   });
 
   // HIR-161: 3 asks is still too few to call a match, 4 is not.
-  it("draws the 'ranks below fuller ones' line between 3 asks and 4", () => {
+  it("draws the 'lists only a few' line between 3 asks and 4", () => {
     expect(fitTitle(cov(3, 3), TAX)).toBe(
-      "You cover 3 of 3 required skills — the posting lists only a few, so it ranks below fuller ones");
+      "You cover 3 of 3 required skills — the posting lists only a few");
   });
 
   it("names the missing skills first whatever the list's length", () => {

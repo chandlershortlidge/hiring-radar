@@ -24,13 +24,14 @@ import { startTiming } from "./errorReports.js";
 import { Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
-import { EMPTY, SEEN_DAYS, fit, haveSkills, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides, speaksGerman } from "./profile.js";
+import { EMPTY, fit, haveSkills, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides, speaksGerman } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip, textChip as postingTextChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
 import { FlagNote, FlagToggle, useFlag } from "./FlagButton.jsx";
 import { flagView } from "./flagView.js";
 import { MarkedPosting, hasMarks } from "./postingText.jsx";
+import { jobCount, olderStartsOpen, splitByAge } from "./ageSections.js";
 
 // The sorts the server does, with the plain names the spec gives them (§8a: no window in
 // a label). Best match is the one sort the server cannot do: it never learns the profile.
@@ -144,12 +145,23 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     () => sortJobs((savedJobs || []).filter((j) => savedIds.includes(j.id)), byMatch ? "fit" : sort, profile, demand),
     [savedJobs, savedIds, sort, byMatch, profile, demand],
   );
-  const rows = savedOn ? savedRows : byMatch ? ordered.slice(0, shown) : ordered;
+  // Best match and Newest split the list into This week · This month · Older (HIR-741,
+  // spec §8a), each section in the sort's own order. Older starts folded unless the two
+  // sections above it are thin; a Show / Hide click is kept while the list stays on screen.
+  const sectioned = !savedOn && (byMatch || sort === "newest");
+  const sections = useMemo(() => (sectioned ? splitByAge(ordered) : []), [sectioned, ordered]);
+  const [olderPick, setOlderPick] = useState(null);
+  const olderOpen = olderPick ?? olderStartsOpen(sections);
+  const olderHidden = sectioned && !olderOpen && sections.some((x) => x.key === "older");
+  const listed = sectioned ? sections.flatMap((x) => (x.key === "older" && !olderOpen ? [] : x.jobs)) : ordered;
+  const rows = savedOn ? savedRows : byMatch ? listed.slice(0, shown) : listed;
   const more = byMatch
     ? () => setShown((n) => n + PAGE)
     : () => withRetry(() => api.jobs(filters, { sort, limit: PAGE, offset: page.jobs.length }))
       .then((r) => setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })), () => {});
-  const left = byMatch ? Math.min(ordered.length, page.total) - rows.length : page.total - rows.length;
+  // Newest pages from the server, so a folded Older stops the paging: what it would load
+  // lands under the fold. Show opens it and "Load more" comes back.
+  const left = byMatch ? listed.length - rows.length : olderHidden ? 0 : page.total - page.jobs.length;
 
   // A sort or filter change moves the pane to the first job of the new list (HIR-625): the
   // last click is forgotten and the address drops the job it named. City, family and
@@ -166,8 +178,13 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   }, [viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const shownId = paneJobId(rows, openId, picked);
+  const rowIds = new Set(rows.map((j) => j.id));
   const shownJob = rows.find((j) => j.id === shownId) || null;
   const open = (id) => { setPicked(id); setCursor(id); onOpen?.(id); };
+  const rowFor = (j) => (
+    <Row key={j.id} job={j} open={shownId === j.id} atCursor={cursor === j.id} onOpen={() => open(j.id)}
+      profile={profile} taxonomy={taxonomy} demand={demand} />
+  );
 
   // j / k walk the list, Enter opens the cursor's row (spec §1). Typing in a box is not
   // walking the list, so keys from inputs and selects are left alone.
@@ -217,6 +234,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const textChip = postingTextChip(filters);
   const allChips = [...chips, ...(reqChip ? [reqChip] : []), ...(textChip ? [textChip] : [])];
   const countText = loading ? "Loading jobs…" : line.count;
+  // "13 jobs [Best match] based on your filters" (Chandler's wording, HIR-741), only while a
+  // filter is on: the query row's menus, a chip, the posting text or a selected skill.
+  const anyFilter = filtered || allChips.length > 0 || filters.skillIds.length > 0;
   const savedButton = (
     <button type="button" className={`pill saved-toggle${savedOn ? " on" : ""}`} aria-pressed={savedOn}
       onClick={() => setSavedOn((v) => !v)} title="Only the jobs you starred. Saved jobs live in this browser; the server never sees them.">
@@ -274,6 +294,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
         <h2 id="jobs-title">{savedOn ? "Saved jobs" : countText}</h2>
         <label htmlFor="sort" className="sr">Sort</label>
         {sortSelect}
+        {!savedOn && anyFilter && <span className="based-on">based on your filters</span>}
       </div>
       <div className="r">
         {savedOn ? <>{savedNote}{copyButton}</> : <>{cityHead.fit}{filterLine}</>}
@@ -301,10 +322,24 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       <div className={`jobs-body${openId ? " has-open" : ""}`}>
         <div className="list">
           <div className="rows">
-            {rows.map((j) => (
-              <Row key={j.id} job={j} open={shownId === j.id} atCursor={cursor === j.id} onOpen={() => open(j.id)}
-                profile={profile} taxonomy={taxonomy} demand={demand} />
-            ))}
+            {sectioned ? sections.map((x) => {
+              const shownHere = x.jobs.filter((j) => rowIds.has(j.id));
+              if (x.key !== "older" && !shownHere.length) return null;
+              return (
+                <div key={x.key} className="age-section" role="group" aria-label={x.label}>
+                  {x.key === "older" ? (
+                    <button type="button" className="age-head older" aria-expanded={olderOpen}
+                      onClick={() => setOlderPick(!olderOpen)}>
+                      <span>{x.label} <span className="age-count">· {jobCount(x.jobs.length)}</span></span>
+                      <span className="age-toggle">{olderOpen ? "Hide ▴" : "Show ▾"}</span>
+                    </button>
+                  ) : (
+                    <div className="age-head"><span>{x.label} <span className="age-count">· {jobCount(x.jobs.length)}</span></span></div>
+                  )}
+                  {shownHere.map(rowFor)}
+                </div>
+              );
+            }) : rows.map(rowFor)}
             {savedOn && !savedJobs && savedIds.length > 0 && <div className="empty">Loading your saved jobs…</div>}
             {savedOn && !rows.length && (savedJobs || !savedIds.length) && <div className="empty">Nothing saved yet. Star a job to keep it here.</div>}
             {!savedOn && failed && (
@@ -317,10 +352,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
           </div>
           <div className="jobs-foot">
             {!savedOn && left > 0 && <button type="button" className="btn" onClick={more}>Load {Math.min(PAGE, left)} more</button>}
-            <span>{savedOn ? `Showing all ${rows.length} saved` : `Showing ${rows.length} of ${page.total}`}</span>
-            {!savedOn && byMatch && <span className="dim">{matchCapped
-              ? `Best match orders the ${FIT_MAX} newest jobs seen listed in the last ${SEEN_DAYS} days.`
-              : `Best match orders the jobs seen listed in the last ${SEEN_DAYS} days.`}</span>}
+            {savedOn ? <span>{`Showing all ${rows.length} saved`}</span>
+              : !sectioned ? <span>{`Showing ${rows.length} of ${page.total}`}</span> : null}
+            {!savedOn && matchCapped && <span className="dim">{`Best match covers the ${FIT_MAX} newest jobs.`}</span>}
           </div>
         </div>
         <JobPane job={shownJob} profile={profile} taxonomy={taxonomy} demand={demand} onOpenPage={onOpenPage}
@@ -416,7 +450,7 @@ export function missingNames(missing, taxonomy) {
 export function fitTitle(cov, taxonomy) {
   const head = `You cover ${cov.covered} of ${cov.total} required skills`;
   if (cov.missing.length) return `${head}. Missing, most asked for first: ${missingNames(cov.missing, taxonomy)}`;
-  if (cov.thin) return `${head} — the posting lists only a few, so it ranks below fuller ones`;
+  if (cov.thin) return `${head} — the posting lists only a few`;
   return `${head} — a full match`;
 }
 

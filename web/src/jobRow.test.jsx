@@ -130,7 +130,10 @@ describe("the job list's top", () => {
     await list(profile);
     const rows = box.querySelector(".rows");
     expect(rows.querySelectorAll(".cv-nudge")).toHaveLength(0);
-    expect([...rows.children].map((c) => c.className.split(" ")[0])).toEqual(["row", "row"]);
+    // HIR-741: the rows sit in age sections; besides the section headers there is nothing.
+    expect([...rows.children].every((c) => c.className === "age-section")).toBe(true);
+    expect([...rows.querySelectorAll(".age-section > *")].map((c) => c.className.split(" ")[0])
+      .filter((c) => c !== "age-head")).toEqual(["row", "row"]);
     expect(rows.textContent).not.toContain("Find your best match");
     expect(rows.textContent).not.toContain("Upload your CV");
   });
