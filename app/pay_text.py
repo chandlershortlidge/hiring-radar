@@ -24,6 +24,10 @@ Invariants (tests/test_pay_text_properties.py):
     None; so does one that names a place (city, state, country) none of the job's places
     is in or contains; and so does one figure whose range goes on past what could be read
     ("$193,461.00 to $1…"): it is never stored as both ends.
+  - Extras listed after the figures with "+" or "plus" and no figure of their own (equity,
+    stock, options, bonus, benefits: "€80k - €120k base + meaningful equity") come on top
+    of base pay and do not count as money of another kind (HIR-746, job 3791). Commission,
+    OTE, variable or incentive pay, a total or "including" in that tail still give None.
   - A figure called OTE / on-target earnings, or said to include commission, in its own
     sentence or the one right after ("listed above (including base salary and
     commission)"), gives None (HIR-722, job 3680).
@@ -53,7 +57,9 @@ _AMOUNT = re.compile(
     r"(?P<pre>(?:[A-Z]{1,2}\$|US\$|\$|€|£)|\b" + _CODE + r"\b)?\s?"
     r"(?P<num>\d(?:[\d.,]*\d)?)"
     r"(?P<k>\s?[kK](?![A-Za-z]))?"
-    r"(?P<plus>\s?\+)?"
+    # "+" is a floor ("$90K+"), unless extras follow it ("€90k + equity", HIR-746)
+    r"(?P<plus>\s?\+(?!\s*(?:(?:meaningful|generous|significant|competitive|attractive)\s+)?"
+    r"(?:equity|stock|options|esop|vsop|bonus|benefits|rsus?|shares)\b))?"
     r"(?:\s?(?P<post>€|£|\$|\b" + _CODE + r"\b|\b(?i:euros?)\b))?"
 )
 # What may stand between the two ends of a range.
@@ -364,6 +370,38 @@ def _period(sentence: str, lo: int | None, hi: int) -> str | None:
 
 _UNREADABLE = object()
 
+# Extras listed after the pay figures, joined with "+" or "plus" and holding no figure of
+# their own: "€80k - €120k base + meaningful equity" (HIR-746, job 3791). The figures are the
+# base pay and the extras come on top of it, so the extras do not make the sentence money of
+# another kind. Only equity, stock, options, bonus and benefits: a tail naming commission,
+# OTE, variable or incentive pay, a total, or "including", or with a figure in it, stays in
+# the sentence and gives None as before.
+_ADD_ON_TAIL = re.compile(
+    r"(?P<lead>[^\d$€£+]{0,30}?)\s*(?:\+|\bplus\b)\s*"
+    r"(?P<extras>[A-Za-z][A-Za-z\s,&+\-]*?)\s*[.!)]?\s*",
+    re.I,
+)
+_ADD_ON_EXTRA = re.compile(
+    r"equity|stock|options|\besop\b|\bvsop\b|bonus|benefits|\brsus?\b|shares", re.I
+)
+_ADD_ON_BLOCK = re.compile(
+    r"commission|\bote\b|on[- ]target|variable|incentive|total|includ|inkl|incl", re.I
+)
+
+
+def _without_add_on(sentence: str, money: list) -> str:
+    """The sentence without the extras listed after its last pay figure, when they are only
+    extras on top of base pay (_ADD_ON_TAIL); otherwise the sentence as it is."""
+    last = max(a.end for a in money)
+    m = _ADD_ON_TAIL.fullmatch(sentence, last)
+    if (
+        m
+        and _ADD_ON_EXTRA.search(m.group("extras"))
+        and not _ADD_ON_BLOCK.search(m.group("extras") + m.group("lead"))
+    ):
+        return sentence[: last + len(m.group("lead"))]
+    return sentence
+
 
 def _read_sentence(sentence: str, places):
     """The salary one sentence states, None when it states no money, _UNREADABLE when it
@@ -387,7 +425,7 @@ def _read_sentence(sentence: str, places):
             i += 1
         else:
             i += 1  # a bare number: a year, a count, a street number
-    if not PAY_WORDS.search(sentence) or NOT_PAY.search(sentence):
+    if not PAY_WORDS.search(sentence) or NOT_PAY.search(_without_add_on(sentence, money)):
         return _UNREADABLE
     readings = set()
     for a, b in statements:
