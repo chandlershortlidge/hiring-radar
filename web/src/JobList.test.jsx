@@ -11,6 +11,7 @@
 // Does NOT cover: the Saved view's ranking, tested in saved.test.js; or the line under
 // the list in a browser, which the PR screenshots show.
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import JobList, { Detail, Row, bestMatchList } from "./JobList.jsx";
 import { sortJobs } from "./saved.js";
@@ -232,5 +233,23 @@ describe("an opened row whose detail request failed", () => {
     const html = renderToStaticMarkup(<Detail job={j} d={null} failed={false} profile={me} taxonomy={{}} cov={null} />);
     expect(html).toContain("Loading…");
     expect(html).not.toContain("Try again");
+  });
+});
+
+// HIR-675: on a phone the search box shared its row with the buttons, and its hint was cut
+// to "Search company or ti" at 320px. It now takes a full-width row of its own there; the
+// desktop row (search and Saved side by side) is untouched.
+describe("the job search box on a phone", () => {
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  const at = css.indexOf("@media (max-width: 720px)");
+  const phone = css.slice(at);
+  const desktop = css.slice(0, at);
+  it("gets a row of its own, with Saved wrapping under it", () => {
+    expect(phone).toMatch(/\.list-tools\s*\{\s*flex-wrap:\s*wrap;\s*\}/);
+    expect(phone).toMatch(/\.list-tools \.search\s*\{\s*flex:\s*1 1 100%;\s*\}/);
+  });
+  it("leaves the desktop row as it was", () => {
+    expect(desktop).toMatch(/\.list-tools\s*\{\s*display:\s*flex;\s*align-items:\s*center;\s*gap:\s*10px;\s*\}/);
+    expect(desktop).not.toMatch(/\.list-tools[^{]*\{[^}]*flex-wrap/);
   });
 });
