@@ -512,3 +512,38 @@ def test_the_reposts_of_the_2026_12_09_audit_get_their_employer_and_a_second_run
     script.apply(conn, script.renames(conn), commit=True)
     assert {k: _company(conn, j) for k, j in jobs.items()} == want
     assert script.renames(conn) == []  # a second run finds nothing
+
+
+def test_the_names_of_the_2026_12_10_audit_are_fixed_and_a_second_run_finds_nothing(conn):
+    """HIR-745: recruiters and a job title shown as the employer, and TikTok USDS's two names."""
+    few = _add(conn, "Few&Far", "This start-up is changing that.")
+    cv = _add(conn, "CareerValue B.V.", "Als AI Engineer in Amsterdam bouw je modellen.")
+    tek = _add(
+        conn,
+        "TEKsystems c/o Allegis Group",
+        "TEKsystems Global Services is seeking engineers. About TEKsystems and TEKsystems "
+        "Global Services",
+    )
+    prag = _add(
+        conn,
+        "Principal AI/ML Engineer @ Pragmatike",
+        "Equal Opportunity & PrivacyPragmatike is an Equal Opportunity Employer.",
+        title="Research Engineer",
+    )
+    sup = _add(conn, "Builders", "We're looking for an AI Engineer at Superpower Hub.")
+    jv = _add(conn, "TikTok USDS JV", title="ML Engineer A")
+    joint = _add(conn, "TikTok USDS Joint Venture", title="ML Engineer B")
+    comp = _add(conn, "Compunnel", "We are seeking an experienced ML Engineer.", title="X")
+    found = script.renames(conn)
+    assert {c["id"]: c["new"] for c in found} == {
+        few: "via Few&Far",
+        cv: "via CareerValue",
+        tek: "via TEKsystems",
+        prag: "via Pragmatike",
+        sup: "Superpower Hub",
+        jv: "TikTok USDS Joint Venture",
+    }
+    script.apply(conn, found, commit=True)
+    assert _company(conn, joint) == "TikTok USDS Joint Venture"
+    assert _company(conn, comp) == "Compunnel"
+    assert script.renames(conn) == []
