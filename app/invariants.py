@@ -36,7 +36,7 @@ from typing import Callable
 from app import dedup, geo, scope
 from app.db import connect_readonly
 from app.extract import _norm, extraction_input
-from app.ingest import BLOCKED_SITES, family_of, in_scope_title
+from app.ingest import BLOCKED_SITES, in_scope_title, stored_family
 from app.queries import LEGACY_VERSION, MIN_TEXT_CHARS
 from app.sources import registry
 from app.taxonomy import Taxonomy
@@ -96,8 +96,10 @@ def no_family(conn):
 def family_drift(conn):
     return sorted(
         r["id"]
-        for r in conn.execute("SELECT id, title, family FROM job WHERE family IS NOT NULL")
-        if family_of(r["title"] or "") != r["family"]
+        for r in conn.execute(
+            "SELECT id, title, company, family FROM job WHERE family IS NOT NULL"
+        ).fetchall()
+        if stored_family(conn, r["id"], r["title"] or "", r["company"]) != r["family"]
     )
 
 

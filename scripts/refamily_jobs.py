@@ -14,11 +14,15 @@ infrastructure reliability titles to ml-platform. HIR-701 added titles that open
 full-stack and UI titles, data-lakehouse titles and paid expert panels. HIR-719 added
 AI-trainer gigs ("PyTorch Expert", a title ending in "- PhD", "Software Engineer — Agentic
 Coding"), a training course, "Product Engineer - AI Finance", "Data and Cloud Engineer",
-"Qualitätsingenieur" and on-prem infrastructure titles. New jobs get the rule
+"Qualitätsingenieur" and on-prem infrastructure titles. HIR-744 added the employer: an
+AI-training gig platform's posting (DataAnnotation, Alignerr, Outlier, and Mercor unless the
+job is on Mercor's own careers board) is software engineer whatever its title; "Systems
+Administrator" titles leave the AI families and "Machine Learning Infrastructure" titles are
+ML platform. New jobs get the rule
 when they are stored; this moves the jobs stored before it.
 
-Does: for every stored job whose stored family differs from `app.ingest.family_of` of its
-title, set the family to that. One line per job (id, title, old → new), then the count.
+Does: for every stored job whose stored family differs from `app.ingest.stored_family` (its
+title, and for a gig platform its employer and links), set the family to that. One line per job (id, title, old → new), then the count.
 Without --apply everything is rolled back: the dry run writes nothing.
 
 Does NOT: remove a stored job, change a title, its places or its skills, call a model, or
@@ -44,14 +48,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import db
-from app.ingest import family_of
+from app.ingest import stored_family
 
 
 def changes(conn: sqlite3.Connection) -> list[tuple[int, str, str | None, str]]:
     """(id, title, stored family, today's family) for every job whose family would change. Pure read."""
     out = []
-    for r in conn.execute("SELECT id, title, family FROM job ORDER BY id"):
-        new = family_of(r["title"] or "")
+    for r in conn.execute("SELECT id, title, company, family FROM job ORDER BY id").fetchall():
+        new = stored_family(conn, r["id"], r["title"] or "", r["company"])
         if new != r["family"]:
             out.append((r["id"], r["title"] or "", r["family"], new))
     return out
