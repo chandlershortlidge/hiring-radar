@@ -59,6 +59,7 @@ the title, city and company counts mean what they always did); no row in `job` i
 import re
 import sqlite3
 import urllib.parse
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
@@ -587,6 +588,9 @@ _NOT_AI_ROLE = re.compile(
 _NOT_AI_EVEN_IF_NAMED = re.compile(
     r"\bgrowth\s+lead\b|\bdeveloper\s+growth\b|\bengineer\s*,\s*(?:android|ios)\s*(?:\([^)]*\)\s*)*$"
     r"|\blakehouse\b|\b(?:expert|survey|paid)\s+panel\b"
+    # HIR-744: a systems administrator is IT work, even when the title names the AI
+    # engineering team it looks after ("AI Engineering Ecosystem & Systems Administrator").
+    r"|\bsystems?\s+administrator\b"
     # HIR-719: AI-trainer gigs that name a research role: an expert wanted for a framework
     # ("ML Research Engineer PyTorch Expert") or a title that ends in "- PhD" ("ML Research
     # Scientist - PhD"). PhD internships ("(Internship, Masters or PhD)", "2027 Start
@@ -598,7 +602,11 @@ _NOT_AI_EVEN_IF_NAMED = re.compile(
 # are ML platform work. Tried last, only on a title no other rule placed, so a DevOps or
 # SRE title stays where HIR-536 put it and "ML Engineer (Computer Vision & ML Ops)" or
 # "Data Scientist/ML Ops Engineer" keep their family. Python only, like the rules above.
-_ML_PLATFORM_EXTRA = re.compile(r"\bml[\s-]ops\b|\binfrastructure\s+reliability\b", re.I)
+# HIR-744: "Machine Learning Infrastructure" written out is the same work as "ML infra",
+# which the rows below already file as ML platform.
+_ML_PLATFORM_EXTRA = re.compile(
+    r"\bml[\s-]ops\b|\binfrastructure\s+reliability\b|\bmachine[\s-]learning\s+infra", re.I
+)
 # HIR-649: a misspelt "research" ("AI Reasearch Engineer"). Python only, like the rules
 # above: the SQL copy of the rows below is the rule as it stood before HIR-536.
 _RESEARCH_MISSPELT = re.compile(r"\breasearch\b", re.I)
@@ -610,7 +618,60 @@ _AI_ROLE_NAMED = re.compile(
 NOT_AI_FAMILY = "software-engineer"
 
 
-def family_of(title: str) -> str:
+# HIR-744 (audit of 2026-12-10): AI-training gig platforms. They pay people by the hour to
+# write and grade AI training data and post those gigs with engineer titles ("Backend
+# Engineer For AI Systems", "Principal Python Engineer — ML Infrastructure"), so the title
+# cannot catch them; the employer can. Their postings leave the AI families for the
+# software engineer track, whatever the title. Names are compared lowercased with every
+# separator removed, with an optional company-form ending ("Alignerr Corp",
+# "DataAnnotation Tech").
+_GIG_PLATFORMS = ("dataannotation", "alignerr", "outlier", "mercor")
+_COMPANY_FORM = ("", "tech", "ai", "corp", "inc", "llc", "com")
+# A gig platform that also hires its own staff, and the careers board where it posts them:
+# a job with a link on that board is a real job and keeps its title's family. Mercor's
+# staff roles are on its Ashby board; its gigs come through job boards and work.mercor.com.
+_GIG_PLATFORM_STAFF_BOARD = {"mercor": "jobs.ashbyhq.com/mercor"}
+
+
+def _gig_platform(company: str | None) -> str | None:
+    """The gig platform this employer name is, or None. Pure."""
+    key = re.sub(r"[^a-z0-9]", "", (company or "").lower())
+    for name in _GIG_PLATFORMS:
+        if key.startswith(name) and key[len(name) :] in _COMPANY_FORM:
+            return name
+    return None
+
+
+def gig_platform_posting(company: str | None, urls: Iterable[str | None] = ()) -> bool:
+    """True when this is an AI-training gig: the employer is a gig platform, and none of
+    the job's links is on that platform's own careers board. Pure."""
+    platform = _gig_platform(company)
+    if platform is None:
+        return False
+    board = _GIG_PLATFORM_STAFF_BOARD.get(platform)
+    return not (board and any(board in (u or "").lower() for u in urls))
+
+
+def stored_family(conn: sqlite3.Connection, job_id: int, title: str, company: str | None) -> str:
+    """The family today's rule gives a stored job: `family_of` with the job's employer and,
+    for a gig platform with a staff board, every link the job was seen at. Reads only."""
+    urls: list[str] = []
+    if _gig_platform(company) in _GIG_PLATFORM_STAFF_BOARD:
+        urls = [
+            r[0]
+            for r in conn.execute(
+                "SELECT url FROM job_source WHERE job_id=? AND url IS NOT NULL", (job_id,)
+            )
+        ]
+    return family_of(title, company, urls)
+
+
+def family_of(title: str, company: str | None = None, urls: Iterable[str | None] = ()) -> str:
+    """The job family (career track) of a posting. The title decides, except that an
+    AI-training gig platform's posting is software engineer whatever its title (HIR-744).
+    Without a company it is the title rule alone, as the collector's place screen uses it."""
+    if gig_platform_posting(company, urls):
+        return NOT_AI_FAMILY
     added = added_track(title)
     if added and (scope.TRACKS[added].outranks_built_in or not _ai_ml_title(title or "")):
         return added
@@ -964,7 +1025,7 @@ def ingest_one(
                 city,
                 p.location_raw,
                 p.description_text,
-                family_of(title),
+                family_of(title, p.company, [p.url]),
                 when,
                 when,
             ),
