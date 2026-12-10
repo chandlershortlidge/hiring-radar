@@ -53,6 +53,9 @@ STOPPED = {
     ingest.SKIPPED_BLOCKED: posting(
         source="jsearch", company="Northwind Intelligence", url=SCAM_LINK
     ),
+    ingest.SKIPPED_SALES: posting(
+        title="AI Solutions Engineer", text=JD + " A quota-carrying technical sales role."
+    ),
 }
 
 
@@ -444,3 +447,10 @@ def test_a_sixth_check_added_to_the_function_changes_all_three_answers(conn, mon
     assert run().candidates[0].relevant == []  # the board search
     # A posting the new check does not touch is answered as before by all three.
     assert ingest.ingest_one(conn, posting(sid="2"), WHEN).kind == ingest.NEW
+
+
+def test_a_quota_carrying_posting_is_explained_by_the_link_checker():
+    """HIR-319: the miss names the text, not the title, as the reason."""
+    p = STOPPED[ingest.SKIPPED_SALES]
+    assert ingest.screen(p, trust_title=True) is None  # a hand-added posting skips it
+    assert "sales quota" in check._why_stopped(ingest.SKIPPED_SALES, p)

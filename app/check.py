@@ -789,6 +789,8 @@ def _why_stopped(stop: str, posting: Posting) -> str:
             f"title {posting.title!r} is the {track} track, which is collected only in "
             f"{', '.join(scope.track_places(track) or ())}"
         )
+    if stop == ingest.SKIPPED_SALES:
+        return "its text says the role carries a sales quota: a sales job, outside what the charts measure"
     # A check added to the collector since: reported under its own name until it gets a
     # sentence here, never passed over in silence (HIR-427).
     return f"the collector's check {stop!r} stops it"
