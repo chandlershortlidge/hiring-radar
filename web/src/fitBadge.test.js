@@ -1,6 +1,6 @@
 // What the row says about a match, on the two pure text builders only: no DOM, no network.
-// HIR-604: the row's pill reads "NN% match" in one of four plum bands (docs/city-page-ux-spec.md
-// §2, §6), and there is never a 0% pill.
+// HIR-604: the row's pill reads "NN% match" (docs/city-page-ux-spec.md §2), and there is
+// never a 0% pill. HIR-738: its tiny ring fills to the share; no colour bands.
 // HIR-154: a job that lists fewer required skills than a posting normally does is never
 // called a full match (HIR-626 took its "1/3" count away: it prints a percentage too). HIR-161 put "fewer" at 3 or
 // fewer, so the cases below are written in absolute counts as well as in SKILL_FLOOR: a
@@ -24,7 +24,7 @@ const cov = (covered, total) => {
 
 const TAX = { lack0: "Kubernetes", lack1: "Go" };
 
-// The pill's words: `text`, with the band it is drawn in.
+// The pill's words: `text`, beside the ring it fills to `share`.
 const fitBadge = (c) => matchPill(c)?.text ?? null;
 
 describe("fitBadge", () => {
@@ -44,14 +44,15 @@ describe("fitBadge", () => {
     expect(fitTitle(cov(2, 2), TAX)).toContain("lists only a few");
   });
 
-  // HIR-626: under LOW_MATCH (30%) the pill says "Low match", in the palest band.
+  // HIR-626: under LOW_MATCH (30%) the pill says "Low match"; HIR-738 greys it.
   it("says Low match below 30% and the number from 30% up", () => {
     expect(fitBadge(cov(1, 4))).toBe("Low match");   // 25%
     expect(fitBadge(cov(2, 7))).toBe("Low match");   // 28.6%, prints as 29
     expect(fitBadge(cov(3, 10))).toBe("30% match");
     expect(fitBadge(cov(2, 6))).toBe("33% match");
     expect(fitBadge(cov(1, 20))).toBe("Low match");  // 5%
-    expect(matchPill(cov(1, 4)).band).toBe("m0");
+    expect(matchPill(cov(1, 4)).low).toBe(true);
+    expect(matchPill(cov(3, 10)).low).toBe(false);
     expect(LOW_MATCH).toBe(0.3);
   });
 
@@ -79,18 +80,14 @@ describe("fitBadge", () => {
     expect(matchPill(cov(3, 4), { read: true })).not.toBeNull();
   });
 
-  // Spec §6: four bands, stepped, on the share the pill prints.
-  it("draws the pill in the band its score falls in", () => {
-    expect(matchPill(cov(8, 10)).band).toBe("m80");    // 80%
-    expect(matchPill(cov(10, 10)).band).toBe("m80");
-    expect(matchPill(cov(6, 10)).band).toBe("m60");    // 60%
-    expect(matchPill(cov(7, 10)).band).toBe("m60");
-    expect(matchPill(cov(5, 10)).band).toBe("m45");    // 50%
-    expect(matchPill(cov(2, 4)).band).toBe("m45");     // 50%, the floor width
-    expect(matchPill(cov(4, 10)).band).toBe("m0");     // 40%
-    expect(matchPill(cov(1, 10)).band).toBe("m0");
-    expect(matchPill(cov(2, 2)).band).toBe("m80");     // 100%
-    expect(matchPill(cov(1, 2)).band).toBe("m45");     // 50%
+  // HIR-738: the ring fills to the plain share the pill prints, low matches included; the
+  // four plum bands are gone, so there is no band to report.
+  it("fills the ring to the share it prints, with no colour band", () => {
+    expect(matchPill(cov(8, 10)).share).toBe(0.8);
+    expect(matchPill(cov(2, 2)).share).toBe(1);
+    expect(matchPill(cov(1, 2)).share).toBe(0.5);
+    expect(matchPill(cov(1, 10)).share).toBe(0.1);     // "Low match", the arc still real
+    expect(matchPill(cov(8, 10))).not.toHaveProperty("band");
   });
 });
 

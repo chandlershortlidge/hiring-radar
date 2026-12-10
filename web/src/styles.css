@@ -36,8 +36,6 @@
   --warn: #D85A30;              /* coral: "German required" and nothing else */
   --error: #B3261E;             /* something failed; always with words. 6.5:1 on white */
   --highlight: #FCDEA6;         /* butter: the New tag, open-job counts, a marked word. Near-black text, 12.6:1 */
-  /* the match box and the match pill, unchanged until the match ring (HIR-737) */
-  --match-60: #8A6392;
   /* shades and overlays */
   --shadow-sm: rgba(34, 30, 33, .12);
   --shadow-md: rgba(34, 30, 33, .14);
@@ -407,12 +405,15 @@ select.sel { padding-right: 28px; }
 .row .by .fit { margin-left: auto; flex-shrink: 0; }
 .row .sum { font-size: 13px; color: var(--text); opacity: .82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .new-tag { display: inline-flex; align-items: center; height: 18px; margin-right: 6px; padding: 0 8px; border-radius: 9px; background: var(--highlight); color: var(--text); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; vertical-align: 2px; }
-/* The match pill: four plum bands, one tint each (spec §6). Never a 0% pill. */
-.fit { display: inline-flex; align-items: center; height: 20px; padding: 0 10px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.fit.m80 { background: var(--action); color: var(--text-inverse); }
-.fit.m60 { background: var(--match-60); color: var(--text-inverse); }
-.fit.m45 { background: var(--action-muted); color: var(--text); }
-.fit.m0 { background: var(--selected); color: var(--text); }
+/* The match pill (spec §2, HIR-738): an 18 px ring filled in near-black to the match, the
+   opened job's ring in miniature, and the words beside it in near-black; "Low match" in
+   quiet grey. No fill and no plum: it can't be clicked. Never a 0% pill. */
+.fit { display: inline-flex; align-items: center; gap: 6px; height: 20px; font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--text); }
+.fit.low { color: var(--text-quiet); }
+.fit .mini-ring { flex: none; }
+.fit .mini-ring circle { fill: none; stroke-width: 3; }
+.fit .mini-ring .track { stroke: var(--line); }
+.fit .mini-ring .arc { stroke: var(--data); stroke-linecap: round; }
 
 /* The opened job (spec §3–5): match box · title · actions, then the four fact boxes, the
    summary, what you'll do, the skills box and the posting. */

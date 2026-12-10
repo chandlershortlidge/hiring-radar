@@ -389,17 +389,9 @@ export function matchShare(cov) {
   return cov.covered / cov.total;
 }
 
-// The pill's four plum bands (spec §6), stepped not continuous: the class name of the band
-// a score falls in. Null for no score.
-export const MATCH_BANDS = [[0.8, "m80"], [0.6, "m60"], [0.45, "m45"], [0, "m0"]];
-export function matchBand(key) {
-  if (key === null || key === undefined) return null;
-  return MATCH_BANDS.find(([floor]) => key >= floor)[1];
-}
-
 // Below this the pill says "Low match" and the match box "Low" instead of a number
 // (HIR-626, spec §2, §3): a weak overlap reads as weak, not as a precise small percentage.
-// Chandler set 30% "for now"; it sits in the palest band, so the colour does not change.
+// Chandler set 30% "for now". Under it the row's pill also turns its words quiet grey (HIR-738).
 export const LOW_MATCH = 0.3;
 
 // The whole-number percentage the pill and the match box print for a key, or null when
