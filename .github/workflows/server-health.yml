@@ -1,0 +1,31 @@
+name: Server health
+
+# Print how busy the server is and how long the app's start-up steps take. Read only.
+#
+#   gh workflow run server-health.yml
+#
+# Does: run deploy/server-health.sh on the server. Does NOT change anything there.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy
+      - uses: google-github-actions/auth@v2
+        with:
+          project_id: hiring-radar-512318
+          workload_identity_provider: projects/128016795965/locations/global/workloadIdentityPools/github/providers/hiring-radar-repo
+          service_account: github-deployer@hiring-radar-512318.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Print the server's health
+        run: bash deploy/vm-ssh.sh "cat > /tmp/server-health.sh && sudo bash /tmp/server-health.sh 2>&1; rm -f /tmp/server-health.sh" deploy/server-health.sh
