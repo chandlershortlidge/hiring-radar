@@ -5,18 +5,21 @@ special is needed from you (HIR-610): the "Rules gate" check labels it `rule-cha
 merges after review like any other PR, Chandler is told the same day on the Risky merges
 ticket, and one command undoes it. Do not write a "Did you authorize these?" block.
 
-Two kinds of PR are still Chandler's merge, whatever the review says (AGENTS.md "What
-Chandler is asked", "the two path stops"): one that deletes stored jobs, and one that
-changes how the score is measured (the labelling guide, the extractor's instructions, the
-eval's rules and stop lines, the Goldens). Only for those, write as the first three lines
-of this description the recommendation to approve (AGENTS.md "Big calls come in two
-kinds"), one sentence each, plain words, no ticket ids:
+Two kinds of PR need Chandler's yes on the ticket, given before the work (AGENTS.md
+"What Chandler is asked", "the two path stops" and "Chandler approves ahead, never at
+merge", HIR-656): one that deletes stored jobs, and one that changes how the score is
+measured (the labelling guide, the extractor's instructions, the eval's rules and stop
+lines, the Goldens). Open such a PR only when the ticket carries the label `approved` and
+an Authorized section; then say in the first line of this description which stop it is
+and that the ticket is approved. It merges after review; he never merges. Without the
+approval, do not open the PR: ask on the ticket first, with the recommendation to approve
+(AGENTS.md "Big calls come in two kinds"), one sentence each, plain words, no ticket ids:
 
 **Recommend:** <what to do>.
 **What it is:** <one sentence>.
 **Why:** <one sentence>.
 
-Write them above this comment, as plain text. Any other PR has no such lines.
+Any other PR says nothing about this.
 
 If this PR removes a test or adds a skip/xfail, the reviewer writes the "Did you authorize
 these?" block here; you do not write it. It does not wait for Chandler (HIR-630): when the

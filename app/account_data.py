@@ -1,0 +1,330 @@
+"""What a signed-in person keeps on the server: their profile and saved jobs, the first
+sign-in's copy from the browser, "download my data" and "delete my account" (HIR-562).
+
+Does: under /api/me, read and replace the profile, add and remove saved jobs, bring the
+browser's profile and saved jobs over on first sign-in (`POST /api/me/import`), hand back
+everything stored about the person as one JSON file (`GET /api/me/export`), and delete the
+account with every row that belongs to it (`DELETE /api/me`).
+
+Does NOT: decide who is signed in (app/accounts.py does, from the session cookie), work out
+how well a job fits (that stays in the browser, web/src/profile.js), or draw anything (the
+site's buttons and Account page are HIR-563). Exists only when accounts are switched on,
+like every route in app/accounts.py.
+
+Invariants:
+- Signed out, every route here answers 401. A route reads and writes only the signed-in
+  person's rows: no route takes a user id, so another person's data cannot be asked for.
+- Every request that changes something comes from the site's own pages (Origin), as in
+  app/accounts.py.
+- A stored profile is in the shape the browser keeps since HIR-668 (web/src/profile.js
+  EMPTY): role, seniority (a list of levels), languages (free text), degree, degree_field
+  (free text), production (yes/no), skills (ids on the skill list). Nothing else is stored,
+  and a profile with an unknown field, value or skill is refused whole (422), never trimmed.
+- A saved job is an open or closed job that exists; a copy folded into another job is saved
+  as the job it was folded into (app/invariants.py "saved-retired-copy").
+- Deleting the account removes the user row; the database removes the rest (migration 039:
+  cascades and a trigger), so no later table can be forgotten here.
+"""
+
+import json
+from typing import Callable
+
+from fastapi import Body, Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from app.accounts import SESSION_COOKIE, Settings, session_user, site_check
+
+# The profile drawer's roles (web/src/ProfileDrawer.jsx ROLES); "" is a profile with no role
+# picked yet. Levels and degrees as web/src/profile.js and web/src/format.js store them ("" is
+# "None / bootcamp").
+ROLES = ("", "AI engineer", "ML engineer", "Data scientist", "LLM / applied scientist", "Other")
+LEVELS = ("junior", "mid", "senior")
+DEGREES = ("", "bachelor", "master", "phd")
+FIELDS = ("role", "seniority", "languages", "degree", "degree_field", "production", "skills")
+
+PROFILE_MAX_BYTES = 16_000  # a profile with every skill on the list is about 4 KB
+LANGUAGES_MAX = 30
+LANGUAGE_CHARS = 60
+DEGREE_FIELD_CHARS = 200
+SAVED_MAX = 2_000  # saved jobs per account
+COPY_HOPS = 10  # a copy folded into a copy: at most this many steps to the kept job
+
+EXPORT_NAME = "hiring-radar-my-data.json"
+NO_STORE = {"Cache-Control": "no-store"}
+
+
+def check_profile(raw, skill_ids) -> dict:
+    """The profile to store, in field order, or ValueError saying what is wrong with it.
+    Nothing is coerced: "true" is not a yes, "3" is not a level."""
+    if not isinstance(raw, dict):
+        raise ValueError("profile must be an object")
+    if len(json.dumps(raw)) > PROFILE_MAX_BYTES:
+        raise ValueError("profile is too large")
+    unknown = sorted(set(raw) - set(FIELDS))
+    if unknown:
+        raise ValueError(f"unknown profile fields: {', '.join(unknown)}")
+    missing = [f for f in FIELDS if f not in raw]
+    if missing:
+        raise ValueError(f"missing profile fields: {', '.join(missing)}")
+
+    def strings(name: str) -> list[str]:
+        xs = raw[name]
+        if not isinstance(xs, list) or not all(isinstance(x, str) for x in xs):
+            raise ValueError(f"{name} must be a list of strings")
+        if len(set(xs)) != len(xs):
+            raise ValueError(f"{name} lists a value twice")
+        return xs
+
+    if raw["role"] not in ROLES or not isinstance(raw["role"], str):
+        raise ValueError("unknown role")
+    seniority = strings("seniority")
+    if not set(seniority) <= set(LEVELS):
+        raise ValueError("unknown seniority level")
+    languages = strings("languages")
+    if len(languages) > LANGUAGES_MAX:
+        raise ValueError("too many languages")
+    if any(not x.strip() or len(x) > LANGUAGE_CHARS for x in languages):
+        raise ValueError("a language is empty or too long")
+    if not isinstance(raw["degree"], str) or raw["degree"] not in DEGREES:
+        raise ValueError("unknown degree")
+    if not isinstance(raw["degree_field"], str) or len(raw["degree_field"]) > DEGREE_FIELD_CHARS:
+        raise ValueError("degree_field must be text of at most 200 characters")
+    if not isinstance(raw["production"], bool):
+        raise ValueError("production must be true or false")
+    skills = strings("skills")
+    unknown_skills = [s for s in skills if s not in skill_ids]
+    if unknown_skills:
+        raise ValueError(f"unknown skills: {', '.join(unknown_skills[:5])}")
+    return {f: raw[f] for f in FIELDS}
+
+
+# --- the database -------------------------------------------------------------------------
+
+
+def stored_profile(conn, user_id: int) -> tuple[dict | None, str | None]:
+    row = conn.execute(
+        "SELECT profile_json, updated_at FROM user_profile WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    return (json.loads(row[0]), row[1]) if row else (None, None)
+
+
+def store_profile(conn, user_id: int, profile: dict, now: str) -> None:
+    conn.execute(
+        "INSERT INTO user_profile (user_id, profile_json, updated_at) VALUES (?, ?, ?)"
+        " ON CONFLICT (user_id) DO UPDATE SET profile_json = excluded.profile_json,"
+        " updated_at = excluded.updated_at",
+        (user_id, json.dumps(profile), now),
+    )
+
+
+def saved_ids(conn, user_id: int) -> list[int]:
+    """Oldest save first, as the browser keeps them (newest save last)."""
+    return [
+        r[0]
+        for r in conn.execute(
+            "SELECT job_id FROM user_saved_job WHERE user_id = ? ORDER BY saved_at, rowid",
+            (user_id,),
+        )
+    ]
+
+
+def kept_job(conn, job_id: int) -> int | None:
+    """The job to save for this id: itself, or the job a copy was folded into. None when no
+    such job exists."""
+    for _ in range(COPY_HOPS):
+        row = conn.execute("SELECT duplicate_of FROM job WHERE id = ?", (job_id,)).fetchone()
+        if row is None:
+            return None
+        if row[0] is None:
+            return job_id
+        job_id = row[0]
+    return None
+
+
+def save_job(conn, user_id: int, job_id: int, now: str) -> bool:
+    """Save one job (already saved is fine). False when the account is at SAVED_MAX."""
+    if conn.execute(
+        "SELECT 1 FROM user_saved_job WHERE user_id = ? AND job_id = ?", (user_id, job_id)
+    ).fetchone():
+        return True
+    count = conn.execute(
+        "SELECT count(*) FROM user_saved_job WHERE user_id = ?", (user_id,)
+    ).fetchone()[0]
+    if count >= SAVED_MAX:
+        return False
+    conn.execute(
+        "INSERT INTO user_saved_job (user_id, job_id, saved_at) VALUES (?, ?, ?)",
+        (user_id, job_id, now),
+    )
+    return True
+
+
+def export(conn, user_id: int, now: str) -> dict:
+    """Everything stored about the account, in one object. Left out, and said so: the SHA-256
+    of each session cookie and sign-in link, which describe a random code and not the person,
+    and which are kept secret so a copy of this file signs no one in."""
+    user = conn.execute(
+        "SELECT email, created_at, last_seen_at FROM user WHERE id = ?", (user_id,)
+    ).fetchone()
+    rows = lambda sql: [dict(r) for r in conn.execute(sql, (user_id,))]  # noqa: E731
+    profile, updated = stored_profile(conn, user_id)
+    return {
+        "exported_at": now,
+        "account": dict(user),
+        "sign_in_methods": rows(
+            "SELECT provider, provider_subject, created_at FROM user_identity"
+            " WHERE user_id = ? ORDER BY created_at, provider"
+        ),
+        "sessions": rows(
+            "SELECT created_at, expires_at FROM session WHERE user_id = ? ORDER BY created_at"
+        ),
+        "sign_in_links": [
+            dict(r)
+            for r in conn.execute(
+                "SELECT created_at, expires_at, used_at FROM login_token WHERE email = ?"
+                " ORDER BY created_at",
+                (user["email"],),
+            )
+        ],
+        "profile": profile,
+        "profile_updated_at": updated,
+        "saved_jobs": rows(
+            "SELECT job_id, saved_at FROM user_saved_job WHERE user_id = ? ORDER BY saved_at, rowid"
+        ),
+        "left_out": (
+            "The scrambled form of each session cookie and sign-in link. It is a random code, "
+            "not information about you, and it is kept secret so that this file cannot be "
+            "used to sign in."
+        ),
+    }
+
+
+# --- the routes ---------------------------------------------------------------------------
+
+
+def add_routes(
+    r: FastAPI,
+    settings: Settings,
+    conn_dep,
+    now: Callable[[], str],
+    skill_ids,
+) -> None:
+    """Added to the app itself, after app/accounts.py's routes and before the /api catch-all."""
+    same_site = site_check(settings)
+    secure = settings.site.startswith("https://")
+    skill_ids = frozenset(skill_ids)
+
+    def me(request: Request, conn=Depends(conn_dep)) -> int:
+        """The signed-in account's id, or 401."""
+        user = session_user(conn, request.cookies.get(SESSION_COOKIE), now())
+        if user is None:
+            raise HTTPException(401, "not signed in")
+        return user["id"]
+
+    def answer(body: dict) -> JSONResponse:
+        return JSONResponse(body, headers=NO_STORE)
+
+    def valid(raw) -> dict:
+        try:
+            return check_profile(raw, skill_ids)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @r.get("/api/me/profile")
+    def get_profile(user_id: int = Depends(me), conn=Depends(conn_dep)):
+        profile, updated = stored_profile(conn, user_id)
+        return answer({"profile": profile, "updated_at": updated})
+
+    @r.put("/api/me/profile", dependencies=[Depends(same_site)])
+    def put_profile(raw=Body(...), user_id: int = Depends(me), conn=Depends(conn_dep)):
+        profile = valid(raw)
+        stamp = now()
+        store_profile(conn, user_id, profile, stamp)
+        conn.commit()
+        return answer({"profile": profile, "updated_at": stamp})
+
+    @r.delete("/api/me/profile", dependencies=[Depends(same_site)])
+    def delete_profile(user_id: int = Depends(me), conn=Depends(conn_dep)):
+        """Clearing the profile in the drawer clears the stored one too."""
+        conn.execute("DELETE FROM user_profile WHERE user_id = ?", (user_id,))
+        conn.commit()
+        return answer({"profile": None, "updated_at": None})
+
+    @r.get("/api/me/saved")
+    def get_saved(user_id: int = Depends(me), conn=Depends(conn_dep)):
+        return answer({"job_ids": saved_ids(conn, user_id)})
+
+    @r.put("/api/me/saved/{job_id}", dependencies=[Depends(same_site)])
+    def put_saved(job_id: int, user_id: int = Depends(me), conn=Depends(conn_dep)):
+        kept = kept_job(conn, job_id)
+        if kept is None:
+            raise HTTPException(404, "no such job")
+        if not save_job(conn, user_id, kept, now()):
+            raise HTTPException(409, f"at most {SAVED_MAX} saved jobs")
+        conn.commit()
+        return answer({"job_id": kept, "saved": True})
+
+    @r.delete("/api/me/saved/{job_id}", dependencies=[Depends(same_site)])
+    def delete_saved(job_id: int, user_id: int = Depends(me), conn=Depends(conn_dep)):
+        ids = {job_id, kept_job(conn, job_id)} - {None}
+        conn.execute(
+            f"DELETE FROM user_saved_job WHERE user_id = ? AND job_id IN"
+            f" ({','.join('?' * len(ids))})",
+            (user_id, *ids),
+        )
+        conn.commit()
+        return answer({"job_id": job_id, "saved": False})
+
+    @r.post("/api/me/import", dependencies=[Depends(same_site)])
+    def post_import(
+        profile=Body(None),
+        saved: list[int] = Body(default_factory=list, max_length=SAVED_MAX),
+        user_id: int = Depends(me),
+        conn=Depends(conn_dep),
+    ):
+        """The browser's copy on first sign-in. The profile: the server's wins when there is
+        one, otherwise the browser's is stored. Saved jobs: both lists together, oldest
+        first; ids of jobs that no longer exist are skipped and listed back."""
+        browser = valid(profile) if profile is not None else None
+        stamp = now()
+        kept, updated = stored_profile(conn, user_id)
+        source = "server" if kept is not None else None
+        if kept is None and browser is not None:
+            store_profile(conn, user_id, browser, stamp)
+            kept, updated, source = browser, stamp, "browser"
+        skipped, full = [], False
+        for job_id in saved:
+            target = kept_job(conn, job_id)
+            if target is None:
+                skipped.append(job_id)
+            elif not save_job(conn, user_id, target, stamp):
+                full = True
+                skipped.append(job_id)
+        conn.commit()
+        return answer(
+            {
+                "profile": kept,
+                "updated_at": updated,
+                "profile_from": source,
+                "job_ids": saved_ids(conn, user_id),
+                "skipped": skipped,
+                "full": full,
+            }
+        )
+
+    @r.get("/api/me/export")
+    def get_export(user_id: int = Depends(me), conn=Depends(conn_dep)):
+        return JSONResponse(
+            export(conn, user_id, now()),
+            headers=NO_STORE | {"Content-Disposition": f'attachment; filename="{EXPORT_NAME}"'},
+        )
+
+    @r.delete("/api/me", dependencies=[Depends(same_site)])
+    def delete_me(user_id: int = Depends(me), conn=Depends(conn_dep)):
+        """The account and everything in it, now. The database removes every row that belongs
+        to the user (migration 039), sessions included, so every device is signed out."""
+        conn.execute("DELETE FROM user WHERE id = ?", (user_id,))
+        conn.commit()
+        resp = answer({"deleted": True})
+        resp.delete_cookie(SESSION_COOKIE, path="/", secure=secure, httponly=True, samesite="lax")
+        return resp

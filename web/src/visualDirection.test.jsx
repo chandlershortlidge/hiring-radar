@@ -8,7 +8,6 @@ import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import App from "./App.jsx";
-import FilterPills, { germanLabel, seniorityLabel } from "./FilterPills.jsx";
 import { HeroChart, Tagline, heroFacts, heroPlace, heroRoles } from "./HomeHero.jsx";
 import { CLAUDE_INSTALL_URL, ConnectPill, PROVIDER_DOCS } from "./ConnectClaude.jsx";
 import { matchBand } from "./profile.js";
@@ -24,25 +23,12 @@ const firstPaint = (pathname) => {
 const row = (id, count, by_city = {}) => ({ skill_id: id, display: id.toUpperCase(), count, by_city });
 const ROWS = Array.from({ length: 20 }, (_, i) => row(`s${i + 1}`, 100 - i * 5));
 
+// The colour list itself, and the rule that it is the only place a colour is written,
+// are held in colours.test.js (HIR-736).
 describe("the palette", () => {
-  it("is the one Chandler chose", () => {
-    for (const [name, hex] of [["ground", "#F9F7F5"], ["stone", "#EEE8E1"], ["warm-grey", "#D0C3B7"], ["ink", "#1F1A1C"],
-      ["ink-2", "#6B5F63"], ["plum", "#603C5F"], ["plum-tint", "#CFC4CF"], ["peach", "#FAB995"], ["coral", "#F38155"], ["butter", "#FCDEA6"]]) {
-      expect(css).toContain(`--${name}: ${hex};`);
-    }
-  });
-
-  it("is the only place a colour is written: the rest of the sheet uses the variables", () => {
-    // Left out: the palette itself, and the skill tree's three branch hues, which are a
-    // recorded decision of their own and are not on the page.
-    const rest = css.slice(css.indexOf("* { box-sizing")).split("\n").filter((l) => !/tree|swatch|#3987e5/.test(l)).join("\n");
-    const hexes = (rest.match(/#[0-9a-fA-F]{3,8}\b/g) || []).filter((h) => h.toLowerCase() !== "#fff");
-    expect(hexes).toEqual([]);
-  });
-
-  it("never fills with coral, and draws a missing skill as a colour, not a pattern", () => {
-    expect(css).not.toMatch(/background(-color)?:\s*var\(--coral\)/);
-    expect(css).toMatch(/\.fill\.gap \{ background: var\(--plum-tint\); \}/);
+  it("never fills with the warning colour, and draws a missing skill as a colour, not a pattern", () => {
+    expect(css).not.toMatch(/background(-color)?:\s*var\(--warn\)/);
+    expect(css).toMatch(/\.fill\.gap \{ background: var\(--data-gap\); \}/);
     expect(css).not.toContain("repeating-linear-gradient(135deg");
   });
 
@@ -155,54 +141,43 @@ describe("the home page's headline and chart", () => {
     expect(html).not.toContain('class="mcp-wrap"');
   });
 
-  it("keeps the dashed compare picker, and no View jobs, on a city page", () => {
+  // HIR-671: a city page's row holds the filters where "+ Compare with…" was; the cities to
+  // compare are picked inside the Compare cities tab.
+  it("puts the filters, and no compare picker or View jobs, in a city page's row", () => {
     const html = firstPaint("/berlin");
-    expect(html).toContain("+ Compare with…");
+    expect(html).not.toContain("Compare with");
     expect(html).not.toContain("View jobs");
-    expect(html).not.toContain("or compare with another city");
+    expect(html).toMatch(/<div class="qfilters" role="group" aria-label="Filters">/);
+    expect(html).toContain('aria-label="Seniority: Any level"');
+    expect(html).toContain('aria-label="Language: Any language"');
+    expect(html).toContain('aria-label="More filters: More"');
+    expect(html).not.toContain("Advanced filters");
+  });
+
+  it("picks the compared cities at the top of the Compare cities tab, with the same filters above", () => {
+    const html = firstPaint("/compare/berlin+munich");
+    expect(html).toContain('<span class="qb-cities">Berlin + Munich</span>');
+    expect(html).toMatch(/<div class="cmp-cities" role="group" aria-label="Comparison">.*Remove Munich from the comparison/s);
+    expect(html).toContain('aria-label="Seniority: Any level"');
+    expect(html).not.toContain('class="fpills"');
   });
 
   it("styles View jobs plum with white text, and the hero as a shaded photo with a white headline", () => {
-    expect(css).toMatch(/\.qb-go \{[^}]*height: 56px;[^}]*background: var\(--plum\); color: #fff;/);
+    expect(css).toMatch(/\.qb-go \{[^}]*height: 56px;/);
+    expect(css).toMatch(/\.btn\.primary, [^{]*\.qb-go, [^{]*\{ border-color: var\(--action\); background: var\(--action\); color: var\(--text-inverse\); \}/);
     expect(css).toMatch(/\.qbar\.landing \.qb-btn \{ height: 56px;/);
     expect(css).toMatch(/\.hero \{[^}]*url\(\/hero\.webp\)/);
     expect(css).toMatch(/\.hero::before \{[^}]*radial-gradient/);
-    expect(css).toMatch(/\.hero h1 \{[^}]*color: var\(--paper\); text-shadow:/);
-    expect(css).toMatch(/\.hero h1 mark \{[^}]*text-decoration-color: var\(--coral\)/);
+    expect(css).toMatch(/\.hero h1 \{[^}]*color: var\(--card\); text-shadow:/);
+    expect(css).toMatch(/\.hero h1 mark \{[^}]*text-decoration-color: var\(--highlight\)/);
   });
 });
 
-describe("the chart's filters as pills", () => {
-  const base = { requirement: "required", seniorities: [], german: "any" };
-  const render = (filters, extraOn = 0) => renderToStaticMarkup(
-    <FilterPills filters={{ ...base, ...filters }} set={() => {}} toggleSeniority={() => {}} requiredLabel="Required only" extraOn={extraOn}>
-      <span id="extra" />
-    </FilterPills>);
-
-  it("shows Required only as on by default and off when nice-to-have is included", () => {
-    expect(render({})).toContain('aria-pressed="true">Required only<');
-    expect(render({ requirement: "all" })).toContain('aria-pressed="false">Required only<');
-  });
-
-  it("says which seniority levels are on, in the pill itself", () => {
-    expect(seniorityLabel([])).toBe("Any seniority");
-    expect(seniorityLabel(["mid", "senior"])).toBe("Mid + Senior");
-    expect(render({ seniorities: ["senior"] })).toMatch(/class="fpill on"[^>]*>Senior</);
-  });
-
-  it("words each German choice so it reads without a label beside it", () => {
-    expect(germanLabel("any")).toBe("Any German");
-    expect(germanLabel("not_required")).toBe("German: not required");
-    const html = render({ german: "required" });
-    expect(html).toContain('<label class="fpill pick on">');
-    expect(html.match(/<option/g)).toHaveLength(4);
-  });
-
-  it("keeps the less-used filters closed until asked for, and open while one is set", () => {
-    expect(render({})).not.toContain('id="extra"');
-    const on = render({}, 2);
-    expect(on).toContain('id="extra"');
-    expect(on).toContain("More filters · 2");
+describe("the Required only switch beside the chart", () => {
+  // HIR-671: the pill row left the chart for the query row; this one switch stays, because
+  // it decides how the chart counts a skill, not which jobs show.
+  it("is on by default on Skill demand", () => {
+    expect(firstPaint("/berlin/market")).toMatch(/<div class="market-filters"><button type="button" class="fpill" aria-pressed="true">Required only<\/button><\/div>/);
   });
 });
 
@@ -344,9 +319,11 @@ describe("a city page's layout", () => {
     expect(css).toContain(".market-side { position: static; max-height: none; }");
   });
 
-  it("draws Market's bars in the spec's two plums", () => {
-    expect(css).toContain(".main.market .fill { background: var(--cp-plum); }");
-    expect(css).toContain(".main.market .fill.gap { background: var(--cp-plum-45); }");
+  // HIR-736: bars are data, near-black, and a skill not in the profile light grey;
+  // plum is kept for things you can click.
+  it("draws Market's bars in near-black, and a missing skill in light grey", () => {
+    expect(css).toContain(".main.market .fill { background: var(--data); }");
+    expect(css).toContain(".main.market .fill.gap { background: var(--data-gap); }");
   });
 });
 
@@ -364,20 +341,23 @@ describe("the match pill's four bands", () => {
     expect(matchBand(null)).toBeNull();
   });
 
+  // HIR-736 moved the tints into the one colour list, unchanged: the match pill and box
+  // change with the match ring (HIR-737), not before.
   it("is drawn in the spec's exact tints, white text on the two darker ones", () => {
-    expect(css).toContain("--cp-plum: #5E3A66;");
-    expect(css).toContain("--cp-plum-60: #8A6392;");
-    expect(css).toContain("--cp-plum-45: #C4A8C8;");
-    expect(css).toContain("--cp-plum-pale: #EDE3EF;");
-    expect(css).toContain(".fit.m80 { background: var(--cp-plum); color: #fff; }");
-    expect(css).toContain(".fit.m60 { background: var(--cp-plum-60); color: #fff; }");
-    expect(css).toContain(".fit.m45 { background: var(--cp-plum-45); color: var(--cp-ink); }");
-    expect(css).toContain(".fit.m0 { background: var(--cp-plum-pale); color: var(--cp-ink); }");
+    expect(css).toContain("--action: #5E3A66;");
+    expect(css).toContain("--match-60: #8A6392;");
+    expect(css).toContain("--action-muted: #C4A8C8;");
+    expect(css).toContain("--selected: #EDE3EF;");
+    expect(css).toContain(".fit.m80 { background: var(--action); color: var(--text-inverse); }");
+    expect(css).toContain(".fit.m60 { background: var(--match-60); color: var(--text-inverse); }");
+    expect(css).toContain(".fit.m45 { background: var(--action-muted); color: var(--text); }");
+    expect(css).toContain(".fit.m0 { background: var(--selected); color: var(--text); }");
   });
 
-  it("never fills with coral: the New pill and the German tag are peach with a coral line", () => {
-    expect(css).toContain(".tag.german { background: var(--cp-peach); border-color: var(--cp-coral); }");
-    expect(css).toMatch(/\.new-tag \{[^}]*background: var\(--cp-peach\)/);
-    expect(css).not.toMatch(/background(-color)?:\s*var\(--cp-coral\)/);
+  // The row's "German required" tag went with HIR-694 (rows carry no tags); the coral line
+  // lives on in the opened job's German-required fact box.
+  it("never fills with coral: the New pill is butter (HIR-736)", () => {
+    expect(css).toMatch(/\.new-tag \{[^}]*background: var\(--highlight\)/);
+    expect(css).not.toMatch(/background(-color)?:\s*var\(--warn\)/);
   });
 });

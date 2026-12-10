@@ -1,6 +1,7 @@
 // The four fact boxes of an opened job (HIR-545). Pure: each takes the job detail the API
 // sends (`facts` comes from the facts reading, the rest from the skill reading) and returns
-// { label, value, sub }, where `sub` is the smaller second line or null.
+// { label, value, sub }, where `sub` is the smaller second line or null. Education may also
+// carry `you`, the visitor's own degree, shown under a divider.
 //
 // The same four boxes on every job in a region, never dropped or swapped per job: Europe
 // and the UK show Seniority, Education, work mode (labelled "On-site · Hybrid · Remote") and Language; US places show Salary in
@@ -45,12 +46,25 @@ export function seniorityBox(d) {
   return { label: LABELS.seniority, value: cap(d.seniority), sub: yearsLine(d.facts) };
 }
 
-export function educationBox(d) {
+// Under the job's ask, the visitor's own degree, "You: Bachelor's, Journalism" (level alone
+// when the profile has no field), so they can judge whether it counts (HIR-673, spec §7 "In
+// the job"). Only when the profile has a degree and the job names one, and never coloured or
+// compared: whether a field counts is the visitor's call, not ours.
+export function youDegree(profile) {
+  const level = DEGREE_NAMES[profile?.degree];
+  if (!level) return null;
+  const field = (profile.degree_field || "").trim();
+  return `You: ${level}${field ? `, ${field}` : ""}`;
+}
+
+export function educationBox(d, profile = null) {
   if (!d.degree) return { label: LABELS.education, value: "No degree asked", sub: null };
   const field = d.facts?.education_field || null;
   const preferred = d.degree_requirement === "nice_to_have" ? "preferred" : d.degree_or_equivalent ? "or equivalent" : null;
   const sub = field && preferred ? `${field} · ${preferred}` : field || (preferred ? cap(preferred) : null);
-  return { label: LABELS.education, value: DEGREE_NAMES[d.degree] || cap(d.degree), sub };
+  const box = { label: LABELS.education, value: DEGREE_NAMES[d.degree] || cap(d.degree), sub };
+  const you = youDegree(profile);
+  return you ? { ...box, you } : box;
 }
 
 export function workModeBox(d) {
@@ -60,11 +74,10 @@ export function workModeBox(d) {
 
 // Every posting is checked for German, so this box always has an answer. German required
 // is the one disqualifying fact, so it is the one box that gets colour (`warn`, a coral
-// edge; spec §4).
+// edge; spec §4) and it says so in those words, whether the posting asks for German
+// outright or is written in it: "German" alone read as "the job is in German" (HIR-698).
 export function languageBox(d) {
-  if (d.german === "required") {
-    return { label: LABELS.language, value: d.german_basis === "inferred" ? "German" : "English + German", sub: null, warn: true };
-  }
+  if (d.german === "required") return { label: LABELS.language, value: "German required", sub: null, warn: true };
   if (d.german === "nice_to_have") return { label: LABELS.language, value: "English", sub: "German a plus" };
   return { label: LABELS.language, value: "English", sub: null };
 }
@@ -81,13 +94,17 @@ export function salaryText(f) {
     ? `${sign}${n(f.salary_min)}–${n(f.salary_max)}` : `${sign}${n(f.salary_min)}`;
 }
 
-// The list row's salary (HIR-604): the same figure, from the shape list_jobs sends
-// (`salary: {min, max, currency, period}`), with the period only when it is not yearly.
+// The pay on a list row (HIR-695): US jobs only, in the Salary box's own words, and
+// nothing at all when the posting states none. A list job carries its pay as `salary`
+// ({min, max, currency, period}, app/queries.py) rather than in `facts`. Pay that is not
+// yearly keeps its period ("$65–80 per hour"), which the box shows on its second line, so
+// an hourly figure never reads as a year's pay.
 export function rowSalary(j) {
   const s = j?.salary;
-  if (!s || s.max == null) return null;
+  if (!s || !isUS(j)) return null;
   const text = salaryText({ salary_min: s.min, salary_max: s.max, salary_currency: s.currency, salary_period: s.period });
-  return s.period && s.period !== "year" ? `${text} ${PERIODS[s.period] || s.period}` : text;
+  if (!text) return null;
+  return s.period && s.period !== "year" && PERIODS[s.period] ? `${text} ${PERIODS[s.period]}` : text;
 }
 
 export function salaryBox(d) {
@@ -95,6 +112,6 @@ export function salaryBox(d) {
   return { label: LABELS.salary, value: text || NOT_SPECIFIED, sub: text ? PERIODS[d.facts.salary_period] || null : null };
 }
 
-export function factBoxes(d) {
-  return [seniorityBox(d), educationBox(d), workModeBox(d), isUS(d) ? salaryBox(d) : languageBox(d)];
+export function factBoxes(d, profile = null) {
+  return [seniorityBox(d), educationBox(d, profile), workModeBox(d), isUS(d) ? salaryBox(d) : languageBox(d)];
 }

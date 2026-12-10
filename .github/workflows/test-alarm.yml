@@ -1,0 +1,37 @@
+name: Test alarm
+
+# Crash a harmless command on the server on purpose, to prove that a server error reaches
+# Sentry, and from there Chandler's email and a Linear ticket.
+#
+#   gh workflow run test-alarm.yml
+#
+# Does: run `python -m app test-alarm` once, as the app's user with the app's settings, the
+# same way the polls run. It raises an error and exits. Does NOT touch the database.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  alarm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy/vm-ssh.sh
+      - uses: google-github-actions/auth@v2
+        with:
+          project_id: hiring-radar-512318
+          workload_identity_provider: projects/128016795965/locations/global/workloadIdentityPools/github/providers/hiring-radar-repo
+          service_account: github-deployer@hiring-radar-512318.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Raise the test alarm
+        run: |
+          # The command is meant to fail; the step passes when it failed the expected way.
+          bash deploy/vm-ssh.sh "sudo systemd-run --wait --pipe --quiet -p User=hiring-radar -p Group=hiring-radar -p EnvironmentFile=/etc/hiring-radar.env -p WorkingDirectory=/opt/hiring-radar/app /opt/hiring-radar/app/.venv/bin/python -m app test-alarm 2>&1 || true" | tee out.txt
+          grep -q "error reports: on" out.txt || { echo "::error::the server has no Sentry key"; exit 1; }
+          grep -q "TestAlarm" out.txt || { echo "::error::the command did not raise"; exit 1; }

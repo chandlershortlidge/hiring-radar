@@ -35,7 +35,7 @@ describe("the profile against a market", () => {
 
 describe("the skills line above the job list", () => {
   const line = (props) => text(<FitLine place="Berlin" profile={profile} data={data} requirement="required" selected={[]}
-    names={{ s1: "LLMs", s2: "RAG" }} onRemove={none} onOpenProfile={none} {...props} />);
+    names={{ s1: "LLMs", s2: "RAG" }} onRemove={none} {...props} />);
 
   it("says how many of the place's top skills you have, and names the three most-asked you lack, without percentages", () => {
     expect(line()).toBe("You have 3 of Berlin's top 15 skills · missing S3 S5 S6");
@@ -43,7 +43,7 @@ describe("the skills line above the job list", () => {
   });
 
   it("shows the missing skills as pale tags, and no link to the Skill demand tab", () => {
-    const html = renderToStaticMarkup(<FitLine place="Berlin" profile={profile} data={data} requirement="required" selected={[]} names={{}} onRemove={none} onOpenProfile={none} />);
+    const html = renderToStaticMarkup(<FitLine place="Berlin" profile={profile} data={data} requirement="required" selected={[]} names={{}} onRemove={none} />);
     expect(html.match(/class="fit-tag"/g)).toHaveLength(3);
     expect(html).not.toContain("Explore");
   });
@@ -53,8 +53,9 @@ describe("the skills line above the job list", () => {
       .toBe("You have 2 of Berlin's top 2 skills");
   });
 
-  it("offers to add a profile without one, and says nothing while the numbers load", () => {
-    for (const p of [{ profile: null }, { profile: { skills: [] } }]) expect(line(p)).toBe("Add a profile to see how you match");
+  // HIR-710: no link to add a profile here; the opened job's match box is the one prompt.
+  it("says nothing without a profile, and nothing while the numbers load", () => {
+    for (const p of [{ profile: null }, { profile: { skills: [] } }]) expect(line(p)).toBe("");
     for (const p of [{ data: null }, { data: { total: 0, skills: [] } }]) expect(line(p)).toBe("");
   });
 
@@ -102,7 +103,7 @@ describe("the tabs, driven as a visitor would", () => {
   const reply = (url) => {
     const u = new URL(url, "http://x");
     asked.push(u.pathname + u.search);
-    if (u.pathname === "/api/stats") return { open_by_city: { Berlin: 50, Munich: 40 }, last_updated: null };
+    if (u.pathname === "/api/stats") return { open_by_city: { Berlin: 50, Munich: 40 }, open_by_family_city: { "ai-engineer": { Berlin: 50, Munich: 40 } }, last_updated: null };
     if (u.pathname === "/api/taxonomy") return { version: 1, skills: ROWS.map((s) => ({ id: s.skill_id, display: s.display, aliases: [] })) };
     if (u.pathname === "/api/skills") return { ...data, city_totals: { Berlin: 50, Munich: 40 } };
     if (u.pathname === "/api/skills/related") return { selected_count: 41, total: 200, skills: [{ skill_id: "s9", display: "S9", pct: 50, base_pct: 30 }] };
@@ -167,7 +168,9 @@ describe("the tabs, driven as a visitor would", () => {
     const head = host.querySelector(".jobs-head.city");
     expect(head.querySelector(".l").textContent).toBe("0 open jobsSortNewestOldestMost repostedCompany A–Z");
     expect(head.querySelector("label[for=sort]").className).toBe("sr");
-    expect(head.querySelector(".r .fit-line").textContent).toBe("Add a profile to see how you match");
+    // HIR-710: no profile, so no skills line and no "Add a profile to see how you match"
+    expect(head.querySelector(".r .fit-line")).toBeNull();
+    expect(head.textContent).not.toContain("Add a profile to see how you match");
     expect(head.querySelector(".r .chip-add")).not.toBeNull();
     expect(host.querySelectorAll(".jobs-head")).toHaveLength(1);
     expect(host.querySelector(".card.jobs #q")).toBeNull();

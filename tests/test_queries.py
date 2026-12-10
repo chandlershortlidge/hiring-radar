@@ -298,6 +298,50 @@ def test_a_job_posted_for_two_cities_counts_under_both(conn):
     assert q.skill_frequency(conn, q.Filters(cities=("Munich",)), NOW)["total"] == 1
 
 
+def test_city_split_says_how_many_listed_jobs_are_in_several_cities(conn):
+    """HIR-663: Compare Berlin + Munich showed "Berlin 20 jobs" and "Munich 7 jobs" over a
+    list of 25, with nothing saying why. The split counts a two-city job in each city and
+    names how many such jobs there are, so total = sum(by_city) - in_several (two cities)."""
+    add(
+        conn,
+        "jupus",
+        "Senior Applied AI Engineer",
+        "Berlin; Munich; Hamburg",
+        "ashby",
+        ts(0),
+        [("python", "required")],
+    )
+    add(conn, "Zeta", "AI Engineer", "Munich", "ashby", ts(0), [("python", "required")])
+    f = q.Filters(cities=("Berlin", "Munich"))
+    total = q.list_jobs(conn, f, NOW)["total"]
+    split = q.city_split(conn, f, NOW)
+    # Open in Berlin: Acme, Gamma, jupus; in Munich: jupus, Zeta. Hamburg is not asked for.
+    assert split == {"by_city": {"Berlin": 3, "Munich": 2}, "in_several": 1}
+    assert total == sum(split["by_city"].values()) - split["in_several"] == 4
+    assert q.city_split(conn, q.Filters(), NOW) == {"by_city": {}, "in_several": 0}
+
+
+def test_stats_counts_open_jobs_per_city_within_each_family(conn):
+    """HIR-663: the city picker showed every family's count beside a page of one family."""
+    add(
+        conn,
+        "Theta",
+        "MLOps Engineer",
+        "Berlin; Munich",
+        "arbeitnow",
+        ts(1),
+        [("python", "required")],
+    )
+    s = q.stats(conn, NOW, skills_tracked=143)
+    assert s["open_by_family_city"] == {
+        "ai-engineer": {"Berlin": 2, "San Francisco": 1},
+        "ml-platform": {"Berlin": 1, "Munich": 1},
+    }
+    for fam, by_city in s["open_by_family_city"].items():
+        for city, n in by_city.items():
+            assert q.list_jobs(conn, q.Filters(cities=(city,), families=(fam,)), NOW)["total"] == n
+
+
 def test_list_jobs_filters_search_sort_and_status(conn):
     r = q.list_jobs(conn, q.Filters(window="all"), NOW)
     assert r["total"] == 5 and [j["company"] for j in r["jobs"]][:2] == [
@@ -1337,3 +1381,180 @@ def test_the_job_page_says_whether_a_screenshot_is_stored(conn):
         (jid,),
     )
     assert q.job_detail(conn, jid, NOW)["has_screenshot"] is True
+
+
+def test_not_stated_seniority_keeps_jobs_that_name_no_level(conn):
+    """HIR-671: the city page's "Not stated" option is the jobs whose posting names no level,
+    and it combines with levels as "any of these". Berlin, every window: Acme mid, Beta
+    senior, Delta junior, Epsilon no level."""
+    berlin = dict(cities=("Berlin",), window="all")
+    names = lambda seniorities: sorted(  # noqa: E731
+        j["company"]
+        for j in q.list_jobs(conn, q.Filters(seniorities=seniorities, **berlin), NOW)["jobs"]
+    )
+    assert names(("unstated",)) == ["Epsilon"]
+    assert names(("junior", "mid", "unstated")) == ["Acme", "Delta", "Epsilon"]
+    assert names(("junior", "mid")) == ["Acme", "Delta"]
+    # the chart reads the same clause
+    assert (
+        q.skill_frequency(conn, q.Filters(seniorities=("unstated",), **berlin), NOW)["total"] == 1
+    )
+
+
+def test_make_filters_accepts_not_stated_but_no_other_made_up_level():
+    f = q.make_filters({}, seniorities=["junior", "unstated"])
+    assert f.seniorities == ("junior", "unstated")
+    with pytest.raises(ValueError, match="bad seniority"):
+        q.make_filters({}, seniorities=["lead"])
+
+
+def test_option_counts_say_what_each_choice_would_leave(conn):
+    """HIR-671: "98 of 143 jobs" and the number beside each menu option. An option's number
+    is the list's count with only that menu changed; `all` clears every menu but keeps the
+    city."""
+    f = q.Filters(cities=("Berlin",), seniorities=("junior", "mid"), window="all")
+    r = q.option_counts(conn, f, NOW)
+    assert r["total"] == q.list_jobs(conn, f, NOW)["total"] == 2  # Acme, Delta
+    assert r["all"] == 2  # open Berlin jobs: Acme, Delta (Beta closed, Epsilon past 30 days)
+    assert r["options"]["seniorities"] == {"junior": 1, "mid": 1, "senior": 1, "unstated": 1}
+    assert r["options"]["window"] == {"open": 2, "30d": 2, "90d": 2, "all": 2}
+    assert r["options"]["german"] == {"any": 2, "not_required": 2}
+    assert set(r["options"]["degree"]) == set(q.DEGREE_FILTERS)
+    assert set(r["options"]["production"]) == set(q.PRODUCTION_FILTERS)
+    # every Berlin job in every window, whatever the level
+    assert (
+        q.option_counts(
+            conn, q.Filters(cities=("Berlin",), window="all", seniorities=("senior",)), NOW
+        )["options"]["window"]["all"]
+        == 1
+    )
+
+
+# --- the profile drawer's suggested skills (HIR-672) ------------------------------------
+
+
+@pytest.fixture
+def bare(tmp_path):
+    c = db.connect(tmp_path / "bare.db")
+    db.migrate(c)
+    return c
+
+
+def test_skills_together_counts_every_pair_beside_the_most_asked(bare, monkeypatch):
+    """The pool is the most-asked skills; each pool skill carries the jobs it shares with
+    every other skill. With "required", a nice-to-have mention counts on neither side."""
+    jobs = [
+        ("A1", ["python", "docker", "rag"]),
+        ("A2", ["python", "docker"]),
+        ("A3", ["python", "aws"]),
+        ("A4", ["aws", "rag"]),
+    ]
+    for company, skills in jobs:
+        add(
+            bare,
+            company,
+            "AI Engineer",
+            "Berlin",
+            "arbeitnow",
+            ts(1),
+            [(s, "required") for s in skills],
+        )
+    add(
+        bare,
+        "N1",
+        "AI Engineer",
+        "Berlin",
+        "arbeitnow",
+        ts(1),
+        [("python", "required"), ("docker", "nice_to_have")],
+    )
+    monkeypatch.setattr(q, "SUGGEST_POOL", 3)
+
+    r = q.skills_together(bare, q.Filters(window="all", requirement="required"), NOW)
+    assert r["total"] == 5
+    # The three most-asked, count desc then id: python 4, aws 2, docker 2 (rag 2 is cut by id).
+    assert [(s["skill_id"], s["count"]) for s in r["skills"]] == [
+        ("python", 4),
+        ("aws", 2),
+        ("docker", 2),
+    ]
+    assert r["together"]["python"] == {
+        "docker": 2,
+        "rag": 1,
+        "aws": 1,
+    }  # N1's docker is nice-to-have
+    assert r["together"]["docker"] == {"python": 2, "rag": 1}
+    assert r["together"]["aws"] == {"python": 1, "rag": 1}
+    # Any mention: N1's nice-to-have docker now pairs with python.
+    r = q.skills_together(bare, q.Filters(window="all", requirement="all"), NOW)
+    assert r["together"]["python"]["docker"] == 3
+
+
+def test_skills_together_with_no_jobs_is_empty(bare):
+    r = q.skills_together(bare, q.Filters(window="all"), NOW)
+    assert r == {"total": 0, "skills": [], "together": {}}
+
+
+# HIR-712: a job's posting text sits in the middle of its row, and every filter column
+# added since sits after it, so a query that reads the row reads the posting text. The
+# Skill demand chart, the filter counts and the header did that for every job, several
+# times per request; on the live server the chart came after 15 s and the robot visitor
+# rolled a deploy back. Their job filters are answered from one index (migration 041), and
+# each per-city count walks the jobs first. Any read of the job table here must come from
+# a covering index, which holds the filter columns and never the posting text. The one
+# exception is a lookup on one of the narrow "is it required" indexes (`NARROW_INDEXES`),
+# which reads only the few jobs that ask for German, a degree or production experience.
+# A scan of the rows, a family lookup, or a row fetched by id in a join reads them all.
+NARROW_INDEXES = ("job_german", "job_degree", "job_production", "job_extracted_version")
+
+
+def _reads_job_rows(step: str) -> bool:
+    if not (step == "SCAN j" or step.startswith(("SCAN j ", "SEARCH j "))):
+        return False
+    if "USING COVERING INDEX" in step:
+        return False
+    return not any(step.startswith(f"SEARCH j USING INDEX {name} (") for name in NARROW_INDEXES)
+
+
+def _job_row_reads(conn, run) -> list[str]:
+    statements = []
+    conn.set_trace_callback(statements.append)
+    try:
+        run()
+    finally:
+        conn.set_trace_callback(None)
+    bad = []
+    for sql in statements:
+        for row in conn.execute(f"EXPLAIN QUERY PLAN {sql}"):
+            if _reads_job_rows(row[3]):
+                bad.append(f"{row[3]}: {sql[:120]}")
+    return bad
+
+
+@pytest.mark.parametrize(
+    "f",
+    [
+        q.Filters(),
+        q.Filters(families=("ai-engineer",)),
+        q.Filters(cities=("Berlin",), families=("ai-engineer",)),
+        q.Filters(cities=("Berlin",), requirement="all", window="all", seniorities=("mid",)),
+        q.Filters(german="not_required", degree="open", production="required", window="30d"),
+    ],
+    ids=["every city", "family", "city and family", "all time, a level", "every menu"],
+)
+def test_the_chart_and_the_counts_never_read_a_jobs_posting_text(conn, f):
+    reads = _job_row_reads(
+        conn,
+        lambda: (
+            q.skill_frequency(conn, f, NOW),
+            q.city_totals(conn, f, NOW),
+            q.option_counts(conn, f, NOW),
+            q.related_skills(conn, q.replace(f, skill_ids=("python",)), NOW),
+        ),
+    )
+    assert reads == [], "\n".join(reads)
+
+
+def test_the_headers_counts_never_read_a_jobs_posting_text(conn):
+    reads = _job_row_reads(conn, lambda: q.stats(conn, NOW, skills_tracked=3))
+    assert reads == [], "\n".join(reads)

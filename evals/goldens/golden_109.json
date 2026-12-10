@@ -71,7 +71,7 @@
     },
     {
       "skill_id": "github-copilot",
-      "requirement": "required",
+      "requirement": "nice_to_have",
       "raw_text": "z. B. Copilot"
     },
     {

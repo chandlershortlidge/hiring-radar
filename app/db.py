@@ -22,13 +22,19 @@ import sqlite3
 from pathlib import Path
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
+LOCK_WAIT_S = 60  # how long a write waits for another process's write (see `connect`)
 _NAME = re.compile(r"^(\d{3})_[a-z0-9_]+\.sql$")
 
 
 def connect(path: str | Path, same_thread: bool = True) -> sqlite3.Connection:
     """same_thread=False is for the HTTP layer, where a request's connection is opened and
-    closed on different threadpool threads but never used concurrently."""
-    conn = sqlite3.connect(path, check_same_thread=same_thread)
+    closed on different threadpool threads but never used concurrently.
+
+    A write waits up to LOCK_WAIT_S for another process's write to finish, instead of
+    SQLite's default 5 s. On 8 Dec a deploy held the database for longer than that while
+    the US poll was storing postings; the poll stopped with "database is locked" before
+    reading anything, and that day's US postings showed "not read yet" until the next run."""
+    conn = sqlite3.connect(path, check_same_thread=same_thread, timeout=LOCK_WAIT_S)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")

@@ -1,0 +1,500 @@
+"""Read the pay a posting states, by fixed rules, when the facts reading leaves it empty (HIR-689).
+
+Does: find every amount of money written in a posting ("64.000 - 104.000 €",
+"Salaris: €4500 - €5500", "€43,000.00 to €60,500.00", "EUR 113,000 - EUR 141,251",
+"€195,750 EUR", "$90K", "120,000 - 130,000 euro"), and return one salary {min, max, currency, period} with the
+sentence that states it, but only when the posting's money says one thing.
+
+Does NOT: choose. A posting with two different pay figures (one per level, one per
+region, a range plus a higher "up to" figure, a salary plus a bonus) returns None: picking
+one of them is the model's job (app/job_facts.py, which is told the job's location), and a
+rule that picked would be guessing. Nor does it read pay with no currency sign or code.
+
+Invariants (tests/test_pay_text_properties.py):
+  - The returned quote is a piece of the posting text, character for character, so it
+    passes the facts reading's own check that every fact is quoted from the posting.
+  - min <= max, both positive; min is None only for "up to X" (HIR-570). A floor with no
+    ceiling ("$90K+", "from €60,000", "starts at") is never stored: the facts table holds
+    a top figure or both, never a bottom figure alone.
+  - Every money amount in the posting is part of a sentence that names pay (salary,
+    Gehalt, salaris, compensation, ...) and nothing else money-like (bonus, equity,
+    budget, ...), and all such sentences read the same salary. Otherwise None.
+  - Base pay only, for this job's place, both ends read (HIR-689 round 1): a sentence that
+    says the figure includes variable pay, an incentive or "total cash/compensation" gives
+    None; so does one that names a place (city, state, country) none of the job's places
+    is in or contains; and so does one figure whose range goes on past what could be read
+    ("$193,461.00 to $1…"): it is never stored as both ends.
+  - A figure called OTE / on-target earnings, or said to include commission, in its own
+    sentence or the one right after ("listed above (including base salary and
+    commission)"), gives None (HIR-722, job 3680).
+  - In the money of one of the job's places (follow-up, job 1593): USD on a job whose
+    only place is London, Berlin or Remote (EU) gives None, as does EUR on a US-only job.
+  - The quote is the sentence the figures were read from, or the words around them when
+    the sentence is long: it always holds the figures.
+  - Period: the sentence's own word ("pro Jahr", "per month", "/hour") when it has one.
+    With none, by size, which leaves one reading in these currencies: a top figure of
+    20,000 or more is a year, an amount of 1,000 to 9,999 is a month (no full-time job is
+    paid that a year, nobody quotes that an hour). Anything else with no word is None.
+"""
+
+import re
+from dataclasses import dataclass
+
+CURRENCY = {"€": "EUR", "EUR": "EUR", "$": "USD", "USD": "USD", "US$": "USD", "£": "GBP",
+            "GBP": "GBP", "CHF": "CHF"}  # fmt: skip
+# Codes for money we do not store. They still count as money: a posting listing CAD and
+# EUR pay has two figures, not one.
+FOREIGN = ("CAD", "AUD", "NZD", "SGD", "INR", "JPY", "SEK", "NOK", "DKK", "PLN", "CZK")
+
+_CODE = r"(?:EUR|USD|GBP|CHF|" + "|".join(FOREIGN) + r")"
+# One amount: an optional currency before, the number, an optional k, an optional "+",
+# an optional currency after. "CA$" / "A$" is a foreign dollar.
+_AMOUNT = re.compile(
+    r"(?P<pre>(?:[A-Z]{1,2}\$|US\$|\$|€|£)|\b" + _CODE + r"\b)?\s?"
+    r"(?P<num>\d(?:[\d.,]*\d)?)"
+    r"(?P<k>\s?[kK](?![A-Za-z]))?"
+    r"(?P<plus>\s?\+)?"
+    r"(?:\s?(?P<post>€|£|\$|\b" + _CODE + r"\b|\b(?i:euros?)\b))?"
+)
+# What may stand between the two ends of a range.
+_BETWEEN = re.compile(r"\s*(?:-|‐|‑|‒|–|—|―|−|to|bis|tot|and|und|en)\s*", re.I)
+_UP_TO = re.compile(r"(?:up\s+to|bis\s+zu|tot\s+maximaal|maximal|max\.?)\s*$", re.I)
+_FLOOR = re.compile(
+    r"(?:from|starting\s+at|starts\s+at|at\s+least|minimum(?:\s+of)?|min\.?|ab|vanaf|mindestens)\s*$",
+    re.I,
+)
+
+# One figure that is the start of a range the reader could not pair ("$193,461.00 to $1…",
+# "between €60,000" with no second figure): never read as a single figure (HIR-689 round 1).
+_RANGE_OPEN = re.compile(r"(?:between|zwischen|tussen|range\s+(?:of|from))\s*$", re.I)
+_RANGE_GOES_ON = re.compile(r"\s*(?:-|‐|‑|‒|–|—|―|−|to\b|bis\b|tot\b|and\b|und\b|en\b)", re.I)
+
+PAY_WORDS = re.compile(
+    r"salar|gehalt|vergütung|verguetung|entgelt|salaris|loon|\bcompensation|\bpay\b|\bpaid\b"
+    r"|\bwage|\blohn|base\b",
+    re.I,
+)
+# Money that is not base pay, or pay that says it holds more than base: a figure "including
+# base and variable compensation", a "total cash" range with an incentive share (HIR-689
+# round 1: Tenstorrent, Siemens). The stored salary is base pay.
+NOT_PAY = re.compile(
+    r"bonus|budget|stipend|allowance|equity|stock|\brsu|\bote\b|on-target|commission|signing"
+    r"|sign-on|relocation|revenue|funding|raised|valuation|million|billion|\bmio\b|zuschuss"
+    r"|prämie|praemie|reimburs|discount|zuschlag|voucher|per employee"
+    r"|variable|incentive|total\s+cash|total\s+(?:target\s+)?compensation|total\s+rewards?"
+    r"|\bTTC\b|\bOTE\b|profit[- ]shar"
+    # round 2: target pay (on-target earnings), commission, all-in packages
+    r"|zielgehalt|zieleinkommen|provision|total\s+package|all[- ]in\b"
+    # round 3: total and target pay in German, more package wordings, Dutch holiday pay
+    r"|gesamtverg(?:ü|ue)tung|zielverg(?:ü|ue)tung|on\s+target\s+earnings|salary\s+package"
+    r"|all[- ]inclusive|inclusief\s+vakantiegeld",
+    re.I,
+)
+# Pay that is a total with commission, not base pay (HIR-722, job 3680): "£80,000 - 125,000
+# OTE", "on-target earnings", "(including base salary and commission)". Checked on the pay
+# sentence and on the sentence right after it, where postings often say what the figure
+# "listed above" holds (states_total_pay). Narrower than NOT_PAY on purpose: a next
+# sentence that only mentions a bonus or equity on top of base does not make base a total.
+TOTAL_PAY = re.compile(
+    r"\bOTE\b|\bon[- ]target\b|\binclu(?:d\w*|sive\s+of)\b[^.]{0,80}?\bcommission", re.I
+)
+
+PERIOD_WORDS = (
+    ("hour", re.compile(r"per\s+hour|an\s+hour|/\s?h(?:ou)?r\b|hourly|pro\s+stunde|stündlich|per\s+uur", re.I)),
+    ("month", re.compile(r"per\s+month|a\s+month|/\s?mo(?:nth)?\b|monthly|pro\s+monat|monatlich|im\s+monat|per\s+maand|maandelijks|p\.?\s?m\.?\b", re.I)),
+    ("year", re.compile(r"per\s+year|a\s+year|/\s?y(?:ea)?r\b|per\s+annum|p\.?\s?a\.?\b|annual|yearly|pro\s+jahr|jährlich|im\s+jahr|jahresgehalt|per\s+jaar|jaarlijks|bruto\s+jaar", re.I)),
+)  # fmt: skip
+
+# --- places a pay sentence names (HIR-689 round 1) ----------------------------------------
+# Pay stated for a named place that is not one of the job's ("the range across Switzerland"
+# on a London job, "California Salary Range" on a Chicago job, "to be performed in Las Vegas
+# NV" on a San Jose job) is that place's pay, not this job's. Each place has a parent
+# (city -> state -> country -> EU); a named place fits the job when it is one of the job's
+# places, a parent of one, or inside one (a Remote (EU) job fits "In Germany").
+_PARENT = {
+    # countries in the EU, and the EU itself
+    **dict.fromkeys(
+        ("Germany", "Netherlands", "France", "Spain", "Ireland", "Poland", "Portugal", "Italy",
+         "Austria", "Sweden", "Denmark", "Finland", "Belgium", "Czechia", "Romania", "Greece",
+         "Hungary", "Luxembourg", "Estonia", "Latvia", "Lithuania", "Bulgaria", "Croatia",
+         "Slovakia", "Slovenia", "Cyprus", "Malta"),
+        "EU",
+    ),  # fmt: skip
+    # US states
+    **dict.fromkeys(
+        ("California", "New York State", "Texas", "Massachusetts", "Washington", "Illinois",
+         "Nevada", "Maryland", "New Jersey", "Colorado", "Virginia", "Georgia", "Florida",
+         "Oregon", "Utah", "Arizona", "North Carolina", "Pennsylvania", "Ohio", "Michigan",
+         "Minnesota", "Connecticut", "District of Columbia", "Tennessee", "Missouri",
+         "Wisconsin", "Indiana", "Rhode Island", "Delaware", "Hawaii", "Alaska", "Idaho",
+         "Montana", "Nebraska", "Kansas", "Oklahoma", "Iowa", "Kentucky", "Louisiana",
+         "Alabama", "Mississippi", "Arkansas", "South Carolina", "New Hampshire", "Vermont",
+         "Maine", "New Mexico", "North Dakota", "South Dakota", "West Virginia", "Wyoming"),
+        "United States",
+    ),  # fmt: skip
+    # the job places (geo.CITIES) and the other cities pay lines name
+    "Berlin": "Germany", "Hamburg": "Germany", "Frankfurt": "Germany", "Munich": "Germany",
+    "Amsterdam": "Netherlands", "London": "United Kingdom",
+    "San Francisco": "California", "San Jose": "California", "Los Angeles": "California",
+    "San Diego": "California", "New York": "New York State", "Jersey City": "New Jersey",
+    "Austin": "Texas", "Dallas": "Texas", "Houston": "Texas", "Boston": "Massachusetts",
+    "Seattle": "Washington", "Chicago": "Illinois", "Las Vegas": "Nevada",
+    "Rockville": "Maryland", "Denver": "Colorado", "Atlanta": "Georgia", "Miami": "Florida",
+    "Portland": "Oregon", "Philadelphia": "Pennsylvania", "Pittsburgh": "Pennsylvania",
+    "Washington, D.C.": "District of Columbia", "Madrid": "Spain", "Barcelona": "Spain",
+    "Paris": "France", "Dublin": "Ireland", "Zurich": "Switzerland", "Toronto": "Canada",
+    "Vancouver": "Canada", "Remote (EU)": "EU",
+}  # fmt: skip
+_STATE_CODES = {
+    "CA": "California", "NY": "New York State", "TX": "Texas", "MA": "Massachusetts",
+    "WA": "Washington", "IL": "Illinois", "NV": "Nevada", "MD": "Maryland", "NJ": "New Jersey",
+    "CO": "Colorado", "VA": "Virginia", "GA": "Georgia", "FL": "Florida", "OR": "Oregon",
+    "UT": "Utah", "AZ": "Arizona", "NC": "North Carolina", "PA": "Pennsylvania", "OH": "Ohio",
+    "MI": "Michigan", "MN": "Minnesota", "CT": "Connecticut", "DC": "District of Columbia",
+}  # fmt: skip
+# Other spellings of a place, beyond its own name (case-insensitive unless (?-i:...)).
+_ALIASES = {
+    "United States": r"United States|(?-i:U\.S\.A?\.?|USA|US)(?![A-Za-z$])",
+    "United Kingdom": r"United Kingdom|Great Britain|Britain|England|Scotland|Wales|(?-i:UK|U\.K\.)(?![A-Za-z])",
+    "Germany": r"Germany|Deutschland",
+    "Netherlands": r"Netherlands|Nederland|Holland",
+    "Switzerland": r"Switzerland|Schweiz|Suisse",
+    "Austria": r"Austria|Österreich",
+    "Czechia": r"Czechia|Czech Republic",
+    "EU": r"Europe|European Union|(?-i:EU|EEA|EMEA)(?![A-Za-z])",
+    "Munich": r"Munich|München|Muenchen",
+    "Zurich": r"Zurich|Zürich",
+    "New York": r"New York City|NYC|Manhattan|Brooklyn",
+    "New York State": r"New York",
+    "San Francisco": r"San Francisco|Bay Area",
+    "San Jose": r"San Jose|Santa Clara|Sunnyvale|Mountain View|Palo Alto|Cupertino",
+    "Washington, D.C.": r"Washington,?\s+D\.?\s?C\.?",
+    # the state, not the capital ("Washington, D.C." is not Seattle's state)
+    "Washington": r"Washington(?!,?\s+D\.?\s?C\b)",
+}  # fmt: skip
+_OTHER_COUNTRIES = ("Canada", "India", "Israel", "Australia", "Singapore", "Japan", "Mexico",
+                    "Brazil", "Norway", "Switzerland", "United Kingdom", "United States")  # fmt: skip
+_PLACE_NAMES = sorted({*_PARENT, *_PARENT.values(), *_OTHER_COUNTRIES} - {"Remote (EU)"})
+_PLACE_RE = [
+    (name, re.compile(r"(?<![A-Za-z])(?:" + _ALIASES.get(name, re.escape(name)) + r")(?![a-z])", re.I))
+    for name in _PLACE_NAMES
+]  # fmt: skip
+_STATE_CODE_RE = re.compile(r"(?:,\s*|-)(" + "|".join(_STATE_CODES) + r")(?![A-Za-z$])")
+
+
+def _lineage(place: str) -> set[str]:
+    out = set()
+    while place and place not in out:
+        out.add(place)
+        place = _PARENT.get(place)
+    return out
+
+
+def named_places(sentence: str) -> set[str]:
+    """The places a sentence names, by the names above."""
+    found = {name for name, rx in _PLACE_RE if rx.search(sentence)}
+    found |= {_STATE_CODES[m.group(1)] for m in _STATE_CODE_RE.finditer(sentence)}
+    return found
+
+
+def _fits(named: set[str], places) -> bool:
+    """True when the sentence names no place, or one that fits one of the job's places."""
+    if not named:
+        return True
+    for place in places or ():
+        place = "EU" if place == "Remote (EU)" else place
+        up = _lineage(place)
+        for n in named:
+            if n in up or place in _lineage(n):
+                return True
+    return False
+
+
+# The money each of the job's places pays in (HIR-689 follow-up, job 1593). Pay in a
+# currency none of the job's places uses ("250,000 to 300,000 USD per year (or local
+# equivalent)" on a London job) is a band for somewhere else, or one to be converted: it is
+# not this job's stated pay.
+_HOME_CURRENCY = {
+    "United States": "USD",
+    "United Kingdom": "GBP",
+    "Switzerland": "CHF",
+    "EU": "EUR",
+}
+
+
+def _currency_fits(currency: str, places) -> bool:
+    """True when the job has no places, one of them pays in `currency`, or one of them is a
+    place whose money this module does not know."""
+    if not places:
+        return True
+    for place in places:
+        up = _lineage("EU" if place == "Remote (EU)" else place)
+        home = {_HOME_CURRENCY[x] for x in up if x in _HOME_CURRENCY}
+        if not home or currency in home:
+            return True
+    return False
+
+
+YEAR_FROM = 20_000
+MONTH_RANGE = (1_000, 9_999)
+
+
+@dataclass(frozen=True)
+class Pay:
+    min: int | None
+    max: int
+    currency: str
+    period: str
+    quote: str
+
+
+def _number(raw: str, k: bool) -> int | None:
+    """'64.000' 64000, '43,000.00' 43000, '4.500,00' 4500, '4500' 4500, '90' + k 90000."""
+    s = raw
+    m = re.fullmatch(r"(\d{1,3})((?:([.,])\d{3})(?:\3\d{3})*)(?:([.,])(\d{1,2}))?", s)
+    if m and not (m.group(4) and m.group(4) == m.group(3)):
+        whole = int(m.group(1) + re.sub(r"[.,]", "", m.group(2)))
+        frac = m.group(5)
+        if k:
+            return None  # "64.000k" is not a way pay is written
+        return whole + (1 if frac and int(frac.ljust(2, "0")) >= 50 else 0)
+    m = re.fullmatch(r"(\d+)(?:[.,](\d{1,2}))?", s)
+    if not m:
+        return None
+    if k:
+        value = float(m.group(1) + "." + (m.group(2) or "0")) * 1000
+        return int(round(value))
+    frac = m.group(2)
+    return int(m.group(1)) + (1 if frac and int(frac.ljust(2, "0")) >= 50 else 0)
+
+
+def _currency(pre: str | None, post: str | None) -> str | None | bool:
+    """The stored code, None for no sign at all, False for money we do not store (or two
+    different signs on one amount)."""
+    codes = set()
+    for c in (pre, post):
+        if not c:
+            continue
+        if c.lower() in ("euro", "euros"):
+            c = "EUR"  # "120,000 - 130,000 euro" (HIR-722, job 1824)
+        if c in CURRENCY:
+            codes.add(CURRENCY[c])
+        else:
+            return False  # CA$, A$, CAD, ...
+    if len(codes) > 1:
+        return False
+    return codes.pop() if codes else None
+
+
+@dataclass
+class _Amount:
+    start: int
+    end: int
+    value: int | None
+    currency: str | None | bool
+    plus: bool
+    k: bool
+
+
+def _amounts(sentence: str) -> list[_Amount]:
+    out = []
+    for m in _AMOUNT.finditer(sentence):
+        k = bool(m.group("k"))
+        out.append(
+            _Amount(
+                m.start(),
+                m.end(),
+                _number(m.group("num"), k),
+                _currency(m.group("pre"), m.group("post")),
+                bool(m.group("plus")),
+                k,
+            )
+        )
+    return out
+
+
+# A sentence ends at ". " before a capital (unless the full stop is an abbreviation's,
+# _ABBREVIATION), a line break or a bullet. Sentences the feed
+# glued together ("100% of the timeRequired Education") stay one sentence for every check:
+# splitting at a capital inside a word also splits "DevOps", "PyTorch" or "JavaScript",
+# and could cut a place or a "total compensation" off the figures it qualifies (HIR-689
+# round 2). The glue is used only to shorten the quote (_GLUE, _quote).
+_SENTENCE_END = re.compile(r"(?<=[.!?;])\s+(?=[A-ZÀ-Þ*\"'])|\n+|\s+•\s+")
+# A full stop that belongs to an abbreviation ends no sentence, even before a capital:
+# "80.000 - 100.000 € inkl. Bonus" and "$150,000 - $200,000 p.a. California only" are one
+# sentence each, so "Bonus" and "California" stay with the figures they qualify (HIR-689
+# round 3). When the abbreviation really did end the sentence, the next one is read with
+# it: that can only add words to check, so it can only turn a reading into None.
+_ABBREVIATION = re.compile(
+    r"(?<![A-Za-zÀ-ÿ])(?:inkl|incl|zzgl|exkl|excl|ca|approx|bzw|ggf|etc|max|min|z\.\s?b"
+    r"|p\.\s?a|p\.\s?m|e\.\s?g|i\.\s?e)\.$",
+    re.I,
+)
+# Where two sentences were glued: a whole lower-case word (two letters or more, nothing
+# before it but a space or a sign) or a full stop, straight before a capitalised word.
+# "timeRequired" is glue; "DevOps", "PyTorch", "GitHub", "iPhone" are words.
+_GLUE = re.compile(r"(?:(?<![A-Za-z])[a-z]{2,}|[.!?])(?=[A-Z][a-z]{2})")
+
+
+def _sentences(text: str):
+    """(start, end) of each sentence or line of the text."""
+    start = 0
+    for m in _SENTENCE_END.finditer(text):
+        if (
+            m.group().isspace()
+            and "\n" not in m.group()
+            and _ABBREVIATION.search(text, start, m.start())
+        ):
+            continue  # "inkl. Bonus": the full stop is the abbreviation's
+        yield start, m.start()
+        start = m.end()
+    yield start, len(text)
+
+
+def _period(sentence: str, lo: int | None, hi: int) -> str | None:
+    for name, words in PERIOD_WORDS:
+        if words.search(sentence):
+            return name
+    if hi >= YEAR_FROM:
+        return "year"
+    if MONTH_RANGE[0] <= (lo if lo is not None else hi) and hi <= MONTH_RANGE[1]:
+        return "month"
+    return None
+
+
+_UNREADABLE = object()
+
+
+def _read_sentence(sentence: str, places):
+    """The salary one sentence states, None when it states no money, _UNREADABLE when it
+    states money this module will not turn into a salary."""
+    found = _amounts(sentence)
+    money = [a for a in found if a.currency is not None]
+    if not money:
+        return None
+    # Pair each amount with the one after it when only a range word stands between: the
+    # sign may sit on either end ("64.000 - 104.000 €", "€4500 - €5500").
+    statements, i = [], 0
+    while i < len(found):
+        a = found[i]
+        b = found[i + 1] if i + 1 < len(found) else None
+        joined = b is not None and _BETWEEN.fullmatch(sentence[a.end : b.start]) is not None
+        if joined and (a.currency is not None or b.currency is not None):
+            statements.append((a, b))
+            i += 2
+        elif a.currency is not None:
+            statements.append((a, None))
+            i += 1
+        else:
+            i += 1  # a bare number: a year, a count, a street number
+    if not PAY_WORDS.search(sentence) or NOT_PAY.search(sentence):
+        return _UNREADABLE
+    readings = set()
+    for a, b in statements:
+        cur = {x.currency for x in (a, b) if x is not None and x.currency is not None}
+        if len(cur) != 1 or False in cur:
+            return _UNREADABLE
+        currency = cur.pop()
+        if b is None:
+            lo = hi = a.value
+            if a.plus or _FLOOR.search(sentence[: a.start]):
+                return _UNREADABLE  # a floor with no ceiling
+            if _RANGE_OPEN.search(sentence[: a.start]) or _RANGE_GOES_ON.match(sentence[a.end :]):
+                return _UNREADABLE  # one end of a range whose other end is cut or unreadable
+            if _UP_TO.search(sentence[: a.start]):
+                lo = None
+        else:
+            if a.plus or b.plus:
+                return _UNREADABLE
+            lo, hi = a.value, b.value
+            if b.k and not a.k and lo is not None and lo < 1000:
+                lo *= 1000  # "$150-200K"
+        if hi is None or (lo is None and b is not None):
+            return _UNREADABLE
+        if hi <= 0 or (lo is not None and not 0 < lo <= hi):
+            return _UNREADABLE
+        period = _period(sentence, lo, hi)
+        if period is None:
+            return _UNREADABLE
+        readings.add((lo, hi, currency, period))
+    if len(readings) != 1:
+        return _UNREADABLE
+    if not _fits(named_places(sentence), places):
+        return _UNREADABLE  # pay for another place than the job's
+    if not _currency_fits(next(iter(readings))[2], places):
+        return _UNREADABLE  # pay in money none of the job's places uses
+    span = (statements[0][0].start, max(x.end for s in statements for x in s if x is not None))
+    return readings.pop(), span
+
+
+QUOTE_MAX = 240
+
+
+def _quote(sentence: str, start: int, end: int) -> str:
+    """The sentence, or for a long one the words around its amounts: always a piece of the
+    posting, character for character, holding the figures it was read from. A sentence the
+    feed glued to the one before is quoted from the glue on."""
+    cut = max((m.end() for m in _GLUE.finditer(sentence, 0, start)), default=0)
+    sentence, start, end = sentence[cut:], start - cut, end - cut
+    if len(sentence) <= QUOTE_MAX:
+        return sentence.strip()
+    room = max(0, QUOTE_MAX - (end - start))
+    lo = max(0, start - room * 2 // 3)
+    hi = min(len(sentence), end + room // 3)
+    if lo > 0 and " " in sentence[lo:start]:
+        lo = sentence.index(" ", lo) + 1
+    if hi < len(sentence) and " " in sentence[end:hi]:
+        hi = sentence.rindex(" ", end, hi)
+    return sentence[lo:hi].strip()
+
+
+def read_pay(text: str, places=None) -> Pay | None:
+    """The one salary the posting states for a job in `places` (geo.CITIES names or
+    "Remote (EU)"), or None (see the module docstring). Pay a sentence ties to another
+    place gives None; with no places given, any sentence that names a place does."""
+    if not isinstance(text, str) or not text:
+        return None
+    found, quote = set(), None
+    for start, end in _sentences(text):
+        sentence = text[start:end].strip()
+        if not sentence:
+            continue
+        r = _read_sentence(sentence, places)
+        if r is None:
+            continue
+        if r is _UNREADABLE:
+            return None
+        reading, span = r
+        found.add(reading)
+        quote = quote or _quote(sentence, *span)
+        if len(found) > 1:
+            return None
+    if not found:
+        return None
+    if states_total_pay(text, quote):
+        return None  # "(including base salary and commission)" right after the figures
+    lo, hi, currency, period = found.pop()
+    return Pay(lo, hi, currency, period, quote)
+
+
+def states_total_pay(text: str, quote: str | None) -> bool:
+    """True when the pay `quote` (from the posting `text`) says it is a total with
+    commission, not base pay: OTE, on-target earnings, or "including … commission", in the
+    quote itself, the sentence that holds it, or the sentence right after (HIR-722). A
+    quote not found in the text as written is judged on its own words."""
+    if not isinstance(quote, str) or not quote:
+        return False
+    if TOTAL_PAY.search(quote):
+        return True
+    if not isinstance(text, str) or (at := text.find(quote)) < 0:
+        return False
+    spans = list(_sentences(text))
+    for i, (start, end) in enumerate(spans):
+        if end < at or start > at + len(quote):
+            continue
+        near = text[start:end]
+        if i + 1 < len(spans):
+            near += " " + text[slice(*spans[i + 1])]
+        if TOTAL_PAY.search(near):
+            return True
+    return False

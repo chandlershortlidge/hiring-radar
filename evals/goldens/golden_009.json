@@ -42,7 +42,7 @@
     },
     {
       "skill_id": "cursor",
-      "requirement": "required",
+      "requirement": "nice_to_have",
       "raw_text": "Experience with AI developer tooling (e.g., Cursor, intelligent CI/CD, AI-powered QA)"
     },
     {

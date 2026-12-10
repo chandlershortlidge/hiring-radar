@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app import discovery, mcp_server
+from app import accounts, discovery, mcp_server
 from app.api import create_app
 from tests.test_admin import asks_for_password
 from tests.test_api import TAX
@@ -132,13 +132,39 @@ def test_anyone_can_read_the_site_without_the_password(path, method):
 
 
 def _writes(tmp_path) -> list[tuple[str, str]]:
-    """Every route of the app that changes something, as (method, an example path)."""
+    """Every route of the app that changes something, as (method, an example path), with
+    accounts switched on. Sign-in and a person's own account are left out: they are open on
+    purpose and check requests themselves (HIR-561, tests/test_accounts.py; HIR-562,
+    tests/test_account_data.py)."""
     out = []
-    for route in create_app(tmp_path / "t.db", TAX).routes:
+    on = accounts.Settings(enabled=True)
+    for route in create_app(tmp_path / "t.db", TAX, account_settings=on).routes:
+        if route.path.startswith(("/mcp", "/api/auth/")) or _own_account(route.path):
+            continue
         for method in sorted(getattr(route, "methods", None) or ()):
-            if method not in ("GET", "HEAD") and not route.path.startswith("/mcp"):
+            if method not in ("GET", "HEAD"):
                 out.append((method, re.sub(r"\{[^}]+\}", "1", route.path)))
     return out
+
+
+def _own_account(path: str) -> bool:
+    return path == "/api/me" or path.startswith("/api/me/")
+
+
+def test_a_persons_own_account_is_not_behind_the_password(tmp_path):
+    """Saving a job, the profile, the download and deleting the account (HIR-562) are the
+    signed-in person's, not Chandler's: the web server lets them through and the app refuses
+    them without a session or from another site (tests/test_account_data.py)."""
+    on = accounts.Settings(enabled=True)
+    mine = [
+        (method, re.sub(r"\{[^}]+\}", "1", route.path))
+        for route in create_app(tmp_path / "t.db", TAX, account_settings=on).routes
+        if _own_account(route.path)
+        for method in sorted(getattr(route, "methods", None) or ())
+    ]
+    assert ("DELETE", "/api/me") in mine and ("PUT", "/api/me/saved/1") in mine
+    for method, path in mine:
+        assert not asks_for_password(CADDYFILE, path, method), f"{method} {path}"
 
 
 def test_everything_that_writes_and_the_admin_page_still_ask_for_the_password(tmp_path):

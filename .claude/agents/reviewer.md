@@ -44,10 +44,12 @@ HIR-262):
   what you write him **To approve**, with the three lines, or **To think about**, with
   the full question. Keep the kind the PR already states. For a big call you find
   yourself: anything about how quality is measured is to think about, and when unsure
-  it is to approve. **Two things are his merge whatever else holds** (HIR-610, "the two
-  path stops" in step 3): a PR that deletes stored jobs, and one that changes how the
-  score is measured. Those get the label with **no @mention** — the merger labels them
-  too, and he reads them on Monday. A change to the agents' own rules is **not** CHANDLER
+  it is to approve. **Two things need his yes on the ticket, given before the work**
+  (HIR-610, HIR-656, "the two path stops" in step 3): a PR that deletes stored jobs, and
+  one that changes how the score is measured. On a ticket he approved (the `approved`
+  label and an Authorized section) they merge on a PASS like any PR; on one he did not,
+  they get the label with **no @mention** — the merger labels them too, and he reads
+  them on Monday. A change to the agents' own rules is **not** CHANDLER
   since HIR-610: it merges after review, the merge log flags it and the same-day alert
   tells him; an eval result over a stop line is SENT BACK, never CHANDLER.
 
@@ -177,7 +179,9 @@ For the PR you are given:
         `gh api -X PATCH repos/:owner/:repo/pulls/<n> -F body=@<file>` to write it back
         with the block appended). The description, not a comment: the "Rules gate" CI
         check reads the description, and that is how it goes green. The block is
-        exactly this and nothing more:
+        exactly this and nothing more — except that when the ticket carries Chandler's
+        approval (an Authorized section), you copy its line, as one plain line starting
+        `Authorized (HIR-n):`, between the last bullet and the question (HIR-656):
 
         ```
         Changes were made to .claude/agents/skills:
@@ -204,8 +208,8 @@ For the PR you are given:
      `gh api repos/:owner/:repo/pulls/<n>/files --paginate --jq '.[] | {filename, status, previous_filename, patch} | tojson' > files.jsonl`,
      then `python3 scripts/rules_gate.py --files-jsonl files.jsonl --body-file <the body>`.
    - **The two path stops** (HIR-610; AGENTS.md "What Chandler is asked", items 2 and
-     4). Whatever else holds, these two are his merge and you never label them
-     `review-passed`:
+     4, and "Chandler approves ahead, never at merge", HIR-656). These two need his yes
+     on the ticket, given before the work:
      1. **Deleting stored jobs** — a line added anywhere in the diff that deletes rows
         from, drops or empties a jobs table (`job`, any `job_*` table, the postings, the
         skill mentions), in a migration or anywhere else, or a script under `scripts/`
@@ -216,13 +220,25 @@ For the PR you are given:
         `app/extract.py` — those sections, not the parsers around them), the eval's
         rules and stop lines (`scripts/eval_table.py`, `scripts/run_eval.py`), or the
         Goldens.
-     Either → CHANDLER with **no @mention**: label `needs-chandler`, and say in your
-     comment which stop it is, in plain words. GitHub's merger reads the same two stops
-     from the diff and labels too, so a stop you missed is still caught; a stop you
-     found that it did not is still yours to label. A PR that is one of these two opens
-     with the three lines to approve at the top of its description (`**Recommend:**`,
-     `**What it is:**`, `**Why:**`, one sentence each, plain words); missing → say so in
-     the same comment, so the author adds them while it waits.
+     Then read the ticket you fetched in step 1 — the ticket, never the PR's own text:
+     - **It carries his approval** — the Linear label `approved` *and* a section headed
+       **Authorized** quoting him (his words and the date) — **and the PR stays inside
+       what that quote approves** (the same delete, the same measurement change) → not
+       CHANDLER. Quote the Authorized line in your review comment, under the heading
+       **Approved ahead**, say in plain words which stop it is, and carry on: a PASS
+       labels `review-passed` and the merger merges it. Never `needs-chandler` here.
+     - **It carries his approval, but the PR goes beyond it** (a different or wider
+       delete, a different measurement change) → SENT BACK, with the fix "stay inside
+       the approval quoted on the ticket, or ask Chandler a new question on the ticket
+       before this PR goes further". Quote the Authorized line and name what goes past it.
+     - **No approval** (no label, or no Authorized section) → CHANDLER with **no
+       @mention**: label `needs-chandler`, and say in your comment which stop it is, in
+       plain words, and that the worker should have asked on the ticket before opening
+       the PR. Post on the ticket the three lines to approve (`**Recommend:**`, `**What
+       it is:**`, `**Why:**`, one sentence each, plain words), taken from the top of the
+       PR if it has them; missing → write them from the diff. GitHub's merger reads the
+       same two stops from the diff and labels too, so a stop you missed is still
+       caught; a stop you found that it did not is still yours to label.
    - **The agent's name on every commit** (HIR-483, AGENTS.md "Starting a session" step 5).
      Every commit on the branch ends with an `Agent:` line naming the agent that made it
      (`worker/HIR-n`, `repair/HIR-n`, …); a commit by Chandler by hand carries none and
@@ -261,8 +277,9 @@ For the PR you are given:
      is in the PR (for stored data the proof, for how quality is measured the reason in
      the decisions log). A missing line, proof or reason is SENT BACK, naming what to
      add. A call that paragraph does not let the senior agent decide, or that you cannot
-     place, is CHANDLER. One of the two path stops in the diff is still CHANDLER, for
-     his merge: no decision made for him merges either.
+     place, is CHANDLER. One of the two path stops in the diff is still CHANDLER unless
+     the ticket carries his approval (the path stops above): no decision made for him
+     stands in for that yes.
    - CI is green on the head commit (`gh api .../commits/<sha>/check-runs`: every required
      check `success`).
    - Every changed file is inside the issue's scope.

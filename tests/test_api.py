@@ -1,3 +1,4 @@
+import threading
 import json
 from pathlib import Path
 
@@ -5,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import db
-from app.api import create_app
+from app.api import DRAWER_SKILLS, EVERY_CITY_SKILLS, create_app
 from app.taxonomy import Taxonomy
 from tests.test_queries import NOW, RELATED_JOBS, add, ts
 
@@ -76,6 +77,23 @@ def test_stats_and_skills(api):
     assert r["city_totals"] == {"Berlin": 1, "San Francisco": 1}
     r = client.get("/api/skills", params={"city": "Berlin", "requirement": "all"}).json()
     assert {s["skill_id"] for s in r["skills"]} == {"python", "rag", "aws"} and r["total"] == 1
+
+
+def test_job_counts_for_the_filter_menus(api):
+    """HIR-671: one request answers "N of M jobs" and the number beside each menu option."""
+    r = api.get("/api/jobs/counts", params={"city": "Berlin", "seniority": ["junior", "unstated"]})
+    assert r.status_code == 200
+    body = r.json()
+    assert (
+        body["total"]
+        == api.get(
+            "/api/jobs", params={"city": "Berlin", "seniority": ["junior", "unstated"]}
+        ).json()["total"]
+    )
+    assert body["all"] == api.get("/api/jobs", params={"city": "Berlin"}).json()["total"]
+    assert set(body["options"]) == {"seniorities", "german", "degree", "production", "window"}
+    assert set(body["options"]["seniorities"]) == {"junior", "mid", "senior", "unstated"}
+    assert api.get("/api/jobs/counts", params={"seniority": "intern"}).status_code == 422
 
 
 def test_filter_validation(api):
@@ -196,6 +214,20 @@ def test_repeated_skill_params_are_anded(wide_api):
     assert companies(skill=["python", "python"]) == companies(skill="python")
 
 
+def test_skills_together_names_its_pool_and_reads_the_filters(wide_api):
+    """The profile drawer's suggestions (HIR-672): the pool carries display names, the pairs
+    follow the city filter, and a bad filter value is refused like on every other route."""
+    r = wide_api.get("/api/skills/together", params={"window": "all"}).json()
+    assert r["total"] == len(RELATED_JOBS)
+    assert r["skills"][0] == {"skill_id": "rag", "display": "RAG", "count": 13, "pct": 86.7}
+    assert r["together"]["rag"]["aws"] == 7
+    sf = wide_api.get(
+        "/api/skills/together", params={"window": "all", "city": "San Francisco"}
+    ).json()
+    assert [s["skill_id"] for s in sf["skills"]] == ["rag"] and sf["together"] == {"rag": {}}
+    assert wide_api.get("/api/skills/together", params={"window": "yesterday"}).status_code == 422
+
+
 def test_skill_tree_carries_both_shares_and_display_names(wide_api):
     r = wide_api.get("/api/skills/tree", params={"window": "all"}).json()
     assert r["total"] == len(RELATED_JOBS) and r["size"] > 0
@@ -247,7 +279,8 @@ def test_skill_validation_over_a_list(api):
 # fixture job carries a flag), and HIR-484 added `read` (always true: every fixture job was read),
 # and HIR-557 added `salary` (always null: no fixture job has had its facts read), and
 # HIR-487 added `nice_groups` (always [], as `required_groups`), and HIR-604 added
-# `work_mode` (always null: no fixture job has had its facts read).
+# `work_mode` (always null: no fixture job has had its facts read), and HIR-694 added
+# `summary` (always null, for the same reason).
 SNAPSHOT = json.loads(
     (Path(__file__).parent / "fixtures" / "single_skill_api_snapshot.json").read_text()
 )
@@ -317,3 +350,118 @@ def test_the_removed_write_routes_answer_404_when_the_built_site_is_served(tmp_p
 
 def test_stats_no_longer_carries_the_proposed_count(api):
     assert "proposed_pending" not in api.get("/api/stats").json()
+
+
+# HIR-705: the profile drawer asks for the whole market's skill counts on every visit. Worked
+# out afresh that took 7 to 20 s live, past the robot visitor's 15 s wait, and a deploy was
+# rolled back. The answer is worked out at startup and the drawer's request reads it.
+DRAWER_SKILLS_URL = "/api/skills?requirement=all&window=all"  # web/src/ProfileDrawer.jsx
+
+
+def test_the_drawers_skill_counts_are_worked_out_at_startup_not_per_visit(api, monkeypatch):
+    import app.queries as queries
+
+    real, calls = queries.skill_frequency, []
+
+    def counted(conn, f, now):
+        calls.append(f)
+        return real(conn, f, now)
+
+    monkeypatch.setattr(queries, "skill_frequency", counted)
+    with api as client:  # startup runs, as it does on a deploy
+        for _ in range(50):
+            if DRAWER_SKILLS in calls:
+                break
+            threading.Event().wait(0.05)
+        first = client.get(DRAWER_SKILLS_URL).json()
+        for _ in range(3):
+            assert client.get(DRAWER_SKILLS_URL).json() == first
+    assert calls.count(DRAWER_SKILLS) == 1, "the drawer's counts were worked out again on a visit"
+    assert first["total"] == 2 and {s["skill_id"] for s in first["skills"]} == {
+        "python",
+        "rag",
+        "aws",
+    }
+    assert {s["skill_id"]: s["display"] for s in first["skills"]}["python"] == "Python"
+
+
+def test_the_drawers_counts_follow_a_new_job_without_a_visitor_waiting(api, tmp_path):
+    with api as client:
+        assert client.get(DRAWER_SKILLS_URL).json()["total"] == 2
+        c = db.connect(tmp_path / "t.db")
+        add(
+            c, "Delta", "AI Engineer", "Berlin", "arbeitnow", ts(0), [("docker", "required")], "mid"
+        )
+        c.close()
+        totals = []
+        for _ in range(100):  # the stored answer first, the new one once the background is done
+            totals.append(client.get(DRAWER_SKILLS_URL).json()["total"])
+            if totals[-1] == 3:
+                break
+            threading.Event().wait(0.05)
+        assert totals[0] == 2 and totals[-1] == 3
+
+
+def test_other_skill_requests_are_worked_out_fresh(api, tmp_path):
+    with api as client:
+        assert client.get("/api/skills?requirement=all&window=all&city=Berlin").json()["total"] == 1
+        c = db.connect(tmp_path / "t.db")
+        add(
+            c, "Delta", "AI Engineer", "Berlin", "arbeitnow", ts(0), [("docker", "required")], "mid"
+        )
+        c.close()
+        assert client.get("/api/skills?requirement=all&window=all&city=Berlin").json()["total"] == 2
+
+
+# HIR-707: the home page and the Compare cities chart ask for every city's skill counts in
+# one request (compare mode keeps the cities empty, HIR-196). Worked out afresh that took
+# about 14 s live and the robot visitor's compare check, which waits 15, flaked on a phone.
+# At the default filters, for all roles and for each job family, it is worked out at startup.
+COMPARE_SKILLS_URLS = [  # web/src/api.js filterParams, as compare mode sends it
+    "/api/skills?requirement=required&window=open&german=any&production=any&degree=any",
+    "/api/skills?family=ai-engineer&requirement=required&window=open&german=any"
+    "&production=any&degree=any",
+]
+
+
+def test_the_compare_charts_skill_counts_are_worked_out_at_startup_not_per_visit(api, monkeypatch):
+    import app.queries as queries
+
+    real, calls = queries.skill_frequency, []
+
+    def counted(conn, f, now):
+        calls.append(f)
+        return real(conn, f, now)
+
+    monkeypatch.setattr(queries, "skill_frequency", counted)
+    with api as client:  # startup runs, as it does on a deploy
+        for _ in range(100):
+            if set(EVERY_CITY_SKILLS) <= set(calls):
+                break
+            threading.Event().wait(0.05)
+        answers = [client.get(url).json() for url in COMPARE_SKILLS_URLS]
+        for _ in range(3):
+            assert [client.get(url).json() for url in COMPARE_SKILLS_URLS] == answers
+    for f in EVERY_CITY_SKILLS:
+        assert calls.count(f) == 1, (
+            f"the every-city counts for {f.families} were worked out on a visit"
+        )
+    every, ai = answers
+    assert every["total"] == 2 and every["city_totals"] == {"Berlin": 1, "San Francisco": 1}
+    assert {s["skill_id"]: s["by_city"] for s in every["skills"]}["python"] == {
+        "Berlin": 1,
+        "San Francisco": 1,
+    }
+    assert ai["total"] == 2
+
+
+def test_the_compare_chart_with_a_picked_level_is_worked_out_fresh(api, tmp_path):
+    url = COMPARE_SKILLS_URLS[0] + "&seniority=mid"
+    with api as client:
+        assert client.get(url).json()["total"] == 1
+        c = db.connect(tmp_path / "t.db")
+        add(
+            c, "Delta", "AI Engineer", "Berlin", "arbeitnow", ts(0), [("docker", "required")], "mid"
+        )
+        c.close()
+        assert client.get(url).json()["total"] == 2

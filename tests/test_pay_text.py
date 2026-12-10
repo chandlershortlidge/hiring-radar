@@ -1,0 +1,473 @@
+"""The rule-based pay reader (HIR-689): one test per way the audit found pay written, and
+the shapes it must leave alone. The texts are cut from the live postings named on the
+ticket (job ids in each test's name)."""
+
+import pytest
+
+from app.pay_text import Pay, read_pay
+
+BAFIN = (
+    "AI Engineer (w/m/d) – Künstliche Intelligenz\n"
+    "Bundesanstalt für Finanzdienstleistungsaufsicht (Bafin) sucht Database Spezialisten! "
+    "Gehaltsspanne 64.000 - 104.000 € pro Jahr\n\n"
+    "- Erfüllung der Voraussetzungen des § 7 Abs. 1 Bundesbeamtengesetz\n"
+    "Kategorie: Database\nAdresse: Marie-Curie-Straße 24-28, Frankfurt, Germany\n\n"
+    "Gehalt: 64.000 - 104.000 € pro Jahr\n\n"
+    "mobiles Arbeiten bei grundsätzlich mindestens 40 Prozent Präsenz im Büro. "
+    "Die Vergütung erfolgt nach Entgeltgruppe 13 TVöD. Bewerbungsschluss ist der 17.12.2026.\n"
+)
+ZYPP = (
+    "Een moderne werkplek in het hart van Rotterdam.\nVacature-informatie\n"
+    "• Dienstverband: Fulltime\n• Ervaringsniveau: Medior\n• Salaris: €4500 - €5500\n"
+)
+EXPEDIA = (
+    "The total cash range for this position in Madrid is €43,000.00 to €60,500.00. "
+    "Employees in this role have the potential to increase their pay up to €69,000.00, "
+    "which is the top of the range, based on ongoing, demonstrated, and sustained performance."
+)
+CONSTRUCTOR = (
+    "📈 Stock options - offered in addition to the base salary\n\nCompensation\n\n"
+    "The base salary for this role starts at $90K+ USD for Mid-level and $100K USD for "
+    "Senior. Your starting salary will depend on your experience."
+)
+GRAFANA = (
+    "We are a 100% remote company with team members across 40+ countries.\n\n"
+    "In Germany, the Base compensation range for this role is EUR 113,000 - EUR 141,251. "
+    "Actual compensation may vary based on level, experience, and skillset as assessed "
+    "throughout the interview process. All of our roles include Restricted Stock Units "
+    "(RSUs), giving every team member ownership in Grafana Labs' success.\n"
+)
+DUCKDUCKGO = (
+    "Compensation\n\n-\nUnited States: $239,033 USD\n\n-\nUnited Kingdom: £167,433 GBP\n\n-\n"
+    "Canada: CA$315,333 CAD\n\n-\nAll other regions*: €195,750 EUR\n\n"
+    "*Team members outside the US, UK and Canada are currently paid $222,033 USD.\n"
+)
+
+
+def test_german_thousands_with_dots_3448_2634():
+    pay = read_pay(BAFIN)
+    assert (pay.min, pay.max, pay.currency, pay.period) == (64000, 104000, "EUR", "year")
+    assert pay.quote == "Gehaltsspanne 64.000 - 104.000 € pro Jahr"
+    assert pay.quote in BAFIN
+
+
+def test_dutch_monthly_range_with_no_period_word_3472():
+    pay = read_pay(ZYPP)
+    assert (pay.min, pay.max, pay.currency, pay.period) == (4500, 5500, "EUR", "month")
+    assert pay.quote in ZYPP
+
+
+def test_cents_and_to():
+    # 3459's figures; its own line says "total cash" (base plus incentive) and is not stored.
+    pay = read_pay("The base salary range is €43,000.00 to €60,500.00.")
+    assert (pay.min, pay.max, pay.currency, pay.period) == (43000, 60500, "EUR", "year")
+
+
+def test_a_range_plus_a_higher_up_to_figure_is_left_to_the_model_3459():
+    # Two different figures: the range and a top "up to €69,000.00". Picking is a choice.
+    assert read_pay(EXPEDIA) is None
+
+
+def test_k_with_plus_is_a_floor_and_is_not_stored_3435():
+    # "$90K+ for Mid-level and $100K for Senior" is a floor per level, with no top.
+    assert read_pay(CONSTRUCTOR) is None
+    assert read_pay("Salary: from $90K a year.") is None
+    assert read_pay("Salary: $90K+ a year.") is None
+
+
+def test_k_range():
+    pay = read_pay("Salary: $150-200K a year.")
+    assert (pay.min, pay.max, pay.currency, pay.period) == (150000, 200000, "USD", "year")
+    pay = read_pay("Base pay: $90K - $110K USD.")
+    assert (pay.min, pay.max, pay.currency, pay.period) == (90000, 110000, "USD", "year")
+
+
+def test_currency_code_on_both_ends_3036():
+    pay = read_pay(GRAFANA, ["Remote (EU)"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (113000, 141251, "EUR", "year")
+    assert pay.quote == (
+        "In Germany, the Base compensation range for this role is EUR 113,000 - EUR 141,251."
+    )
+
+
+def test_one_figure_with_sign_and_code_3318():
+    pay = read_pay("Compensation: €195,750 EUR\n")
+    assert (pay.min, pay.max, pay.currency, pay.period) == (195750, 195750, "EUR", "year")
+
+
+def test_one_figure_per_region_is_left_to_the_model_3318():
+    assert read_pay(DUCKDUCKGO) is None
+
+
+def test_up_to_keeps_a_top_figure_only():
+    pay = read_pay("Salary: Up to £90,000 per year.")
+    assert (pay.min, pay.max, pay.currency, pay.period) == (None, 90000, "GBP", "year")
+
+
+def test_hourly_needs_its_word():
+    pay = read_pay("Pay: $28—$68 per hour.")
+    assert (pay.min, pay.max, pay.currency, pay.period) == (28, 68, "USD", "hour")
+    assert read_pay("Pay: $28 - $68.") is None  # an hour? a day? not said
+
+
+def test_german_with_cents():
+    pay = read_pay("Gehalt: 4.500,00 € - 5.200,00 € brutto pro Monat")
+    assert (pay.min, pay.max, pay.currency, pay.period) == (4500, 5200, "EUR", "month")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Salary: €70,000 - €80,000. We also give a €1,000 learning budget.",
+        "We raised $20M. Salary: €70,000 - €80,000.",
+        "Salary: €70,000 - €80,000 plus a €10,000 bonus.",
+        "Salary: €12,000 - €15,000.",  # a month? a year? not said, and not clear by size
+        "Salary: CA$120,000 - CA$140,000 a year.",
+        "Salary is competitive.",
+        "",
+    ],
+)
+def test_money_that_is_not_one_clear_salary_gives_nothing(text):
+    assert read_pay(text) is None
+
+
+def test_money_outside_a_pay_sentence_blocks_the_reading():
+    # A sentence with money and no pay word might be pay ("United States: $239,033"),
+    # so the posting no longer says one thing.
+    assert read_pay("United States: $239,033 USD\nSalary: €80,000 a year.") is None
+
+
+def test_the_same_salary_twice_is_one_salary():
+    assert read_pay("Salary: €80,000 a year.\nGehalt: 80.000 € pro Jahr") == Pay(
+        80000, 80000, "EUR", "year", "Salary: €80,000 a year."
+    )
+
+
+# --- HIR-689 round 1: rows the first repair dry run got wrong --------------------------
+
+
+def test_pay_including_variable_compensation_is_not_base_1260_1270():
+    text = (
+        "Compensation for all engineers at Tenstorrent ranges from $100k - $500k including "
+        "base and variable compensation targets. Experience, skills, education, background "
+        "and location all impact the actual offer made."
+    )
+    assert read_pay(text, ["Austin"]) is None
+
+
+def test_total_cash_with_an_incentive_share_is_not_base_2238():
+    text = (
+        "**Our Benefits & Rewards**The total cash compensation range for this position is "
+        "€85,100 to €215,700 with 30% of this being comprised of an annual incentive target."
+    )
+    assert read_pay(text, ["Munich"]) is None
+    assert read_pay("Total compensation: €90,000 - €110,000 a year.", ["Berlin"]) is None
+
+
+def test_pay_for_another_country_is_not_this_jobs_1811():
+    text = (
+        "The typical base pay range for this role across Switzerland is CHF 183,800.00 - "
+        "CHF 309,700.00 per year."
+    )
+    assert read_pay(text, ["London"]) is None
+
+
+def test_pay_for_another_state_is_not_this_jobs_1558():
+    text = (
+        "https://kpmg.com/us/en/how-we-work/pay-transparency.html/?id=7462BPG_9_27 "
+        "California Salary Range: $127200 - $201300"
+    )
+    assert read_pay(text, ["Chicago"]) is None
+    pay = read_pay(text, ["San Francisco"])  # the same line fits a California job
+    assert (pay.min, pay.max) == (127200, 201300)
+
+
+def test_pay_for_another_city_is_not_this_jobs_1745():
+    text = (
+        "GlobalLogic estimates the starting pay range for this role to be performed in Las "
+        "Vegas NV is $150,000 to $200,000 and reflects base salary only."
+    )
+    assert read_pay(text, ["San Jose"]) is None
+
+
+def test_a_place_that_holds_the_job_fits():
+    us = "The national base pay range for this job in the United States is $280,500-$346,500 per year."
+    assert read_pay(us, ["Chicago"]).max == 346500
+    assert (
+        read_pay("Boston, MA: the salary range is $130,500 - $200,100.", ["Boston"]).min == 130500
+    )
+    assert read_pay(GRAFANA, ["London"]) is None  # Germany is not the UK
+    assert read_pay(us, ["Remote (EU)"]) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The base salary for this role if filled within New York, NY is $193,461.00 to $",
+        "The base salary for this role is $193,461.00 to $1",
+        "The base salary for this role is $193,461.00 - see the pay site for the rest.",
+        "Salary between €60,000",
+    ],
+)
+def test_a_range_cut_after_its_first_figure_is_not_stored_as_one_figure_2571(text):
+    assert read_pay(text, ["New York"]) is None
+
+
+def test_the_quote_is_the_words_the_figures_were_read_from_3124():
+    glued = (
+        "This means work will be conducted on location at a BAE Systems facility 100% of the "
+        "timeRequired Education, Experience, & Skills: a degree and 5 years of experience in "
+        "a related field, with clearance. " + "Lots of words about the job. " * 12 + "Pay "
+        "Information Full-Time Salary Range: $107,359 - $182,510 annually."
+    )
+    pay = read_pay(glued, ["Boston"])
+    assert (pay.min, pay.max) == (107359, 182510)
+    assert "$107,359 - $182,510" in pay.quote and pay.quote in glued
+    assert "BAE Systems facility" not in pay.quote
+    assert len(pay.quote) <= 240
+
+
+# --- HIR-689 round 2: the reviewer's sentences -----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text, places",
+    [
+        ("For California only: DevOps Engineer salary $150,000 - $200,000 per year.", ["Chicago"]),
+        (
+            "Across Switzerland our PyTorch team salary band is CHF 183,800 - CHF 309,700 per year.",
+            ["London"],
+        ),
+        (
+            "Total compensation (OTE) for our JavaScript team: salary $150,000 - $200,000 per year.",
+            ["New York"],
+        ),
+        ("Our GitHub team in Canada: salary $150,000 - $200,000 per year.", ["Seattle"]),
+    ],
+)
+def test_a_word_with_a_capital_inside_never_cuts_a_qualifier_off_the_figures(text, places):
+    assert read_pay(text, places) is None
+
+
+def test_a_word_with_a_capital_inside_is_not_glue_in_the_quote():
+    pay = read_pay("Our DevOps Engineer salary is $150,000 - $200,000 per year.", ["Chicago"])
+    assert pay.quote == "Our DevOps Engineer salary is $150,000 - $200,000 per year."
+
+
+def test_a_glued_posting_is_checked_whole_and_quoted_from_the_glue():
+    glued = (
+        "Work is on location at our facility 100% of the timeRequired Skills: Python and "
+        "PyTorch, salary $107,359 - $182,510 annually."
+    )
+    pay = read_pay(glued, ["Boston"])
+    assert pay.quote == "Required Skills: Python and PyTorch, salary $107,359 - $182,510 annually."
+    # The same glued run with a place in its first half is pay for that place.
+    assert (
+        read_pay(
+            "Based in Toronto all the timeRequired: salary $107,359 - $182,510 annually.",
+            ["Boston"],
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Zielgehalt: 90.000 € - 110.000 € pro Jahr",
+        "Jahreszielgehalt: 90.000 € - 110.000 € pro Jahr",
+        "Gehalt inkl. Provision: 90.000 € - 110.000 € pro Jahr",
+        "Salary: €90,000 - €110,000 a year, total package.",
+        "Salary: €90,000 - €110,000 a year all-in.",
+        "Salary (OTE): €90,000 - €110,000 a year.",
+    ],
+)
+def test_target_pay_commission_and_packages_are_not_base(text):
+    assert read_pay(text, ["Berlin"]) is None
+
+
+def test_washington_dc_is_not_seattle():
+    line = "For Washington, D.C.: salary $150,000 - $200,000 per year."
+    assert read_pay(line, ["Seattle"]) is None
+    assert (
+        read_pay("For Washington state: salary $150,000 - $200,000 per year.", ["Seattle"]).max
+        == 200000
+    )
+
+
+# --- HIR-689 round 3: an abbreviation's full stop ends no sentence ----------------------
+
+
+@pytest.mark.parametrize(
+    "text, places",
+    [
+        ("Gehalt: 80.000 € - 100.000 € brutto/Jahr (inkl. Bonus)", ["Berlin"]),
+        ("Jahresgehalt 80.000 – 100.000 € inkl. Boni und Provision.", ["Berlin"]),
+        ("Salary: $150,000 - $200,000 incl. Bonus.", ["New York"]),
+        ("Salary: $150,000 - $200,000 p.a. California only.", ["Chicago"]),
+        ("Gehalt: 80.000 € - 100.000 € brutto/Jahr (inkl. 8% Bonus)", ["Berlin"]),
+        ("Gehalt: 80.000 € - 100.000 € pro Jahr zzgl. Bonus", ["Berlin"]),
+        ("Salary: $150,000 - $200,000 excl. Bonus.", ["New York"]),
+        ("Salary: $150,000 - $200,000 p. a. California only.", ["Chicago"]),
+        ("Gehalt: 80.000 € - 100.000 € pro Jahr, ggf. Bonus", ["Berlin"]),
+    ],
+)
+def test_an_abbreviations_full_stop_never_cuts_a_qualifier_off_the_figures(text, places):
+    assert read_pay(text, places) is None
+
+
+def test_an_abbreviation_inside_a_plain_pay_sentence_still_reads_and_is_quoted_whole():
+    line = "Gehalt: ca. 80.000 € - 100.000 € p.a. Vollzeit in Berlin."
+    pay = read_pay(line, ["Berlin"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (80000, 100000, "EUR", "year")
+    assert pay.quote == line
+
+
+def test_a_real_sentence_end_still_ends_the_sentence():
+    text = "Salary: $150,000 - $200,000 per year. California is where our founders met."
+    pay = read_pay(text, ["Chicago"])
+    assert pay.max == 200000
+    assert pay.quote == "Salary: $150,000 - $200,000 per year."
+
+
+def test_a_line_break_after_an_abbreviation_still_ends_the_line():
+    text = "Salary: €80,000 - €100,000 p.a.\nBonus scheme and 30 days of holiday."
+    assert read_pay(text, ["Berlin"]).max == 100000
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Gesamtvergütung: 90.000 € - 110.000 € pro Jahr",
+        "Zielvergütung: 90.000 € - 110.000 € pro Jahr",
+        "Salary, on target earnings: €90,000 - €110,000 a year.",
+        "Salary package: €90,000 - €110,000 a year.",
+        "Salary: €90,000 - €110,000 a year, all-inclusive.",
+        "Salaris: €4.500 - €5.500 per maand inclusief vakantiegeld",
+    ],
+)
+def test_total_pay_target_pay_and_packages_are_not_base_round_3(text):
+    assert read_pay(text, ["Berlin"]) is None
+
+
+# --- HIR-689 follow-up: pay in money none of the job's places uses ----------------------
+
+HRT_1593 = (
+    "The estimated base salary range for this position is 250,000 to 300,000 USD per year "
+    "(or local equivalent)."
+)
+
+
+def test_a_dollar_band_on_a_london_job_is_not_londons_pay_1593():
+    assert read_pay(HRT_1593, ["London"]) is None
+    # The same line on a New York job, or on one listed in both, is that job's pay.
+    assert read_pay(HRT_1593, ["New York"]).max == 300000
+    assert read_pay(HRT_1593, ["London", "New York"]).max == 300000
+
+
+@pytest.mark.parametrize(
+    "text, places",
+    [
+        ("Salary: $150,000 - $200,000 per year.", ["Berlin"]),
+        ("Salary: $150,000 - $200,000 per year.", ["Amsterdam"]),
+        ("Salary: $150,000 - $200,000 per year.", ["Remote (EU)"]),
+        ("Salary: €90,000 - €110,000 per year.", ["London"]),
+        ("Salary: €90,000 - €110,000 per year.", ["Chicago"]),
+        ("Salary: £90,000 - £110,000 per year.", ["Berlin", "Remote (EU)"]),
+        ("Salary: CHF 90,000 - CHF 110,000 per year.", ["Munich"]),
+    ],
+)
+def test_pay_in_money_none_of_the_jobs_places_uses_is_not_stored(text, places):
+    assert read_pay(text, places) is None
+
+
+def test_euro_pay_for_germany_on_a_remote_eu_job_still_stores_3036():
+    line = "In Germany, the Base compensation range for this role is EUR 113,000 - EUR 141,251."
+    pay = read_pay(line, ["Remote (EU)"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (113000, 141251, "EUR", "year")
+
+
+def test_us_dollar_pay_on_a_san_francisco_and_new_york_job_still_stores_645():
+    line = "US: the pay range for this role is $211,000 to $290,500 per year."
+    pay = read_pay(line, ["San Francisco", "New York"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (211000, 290500, "USD", "year")
+
+
+def test_a_job_with_no_place_keeps_its_stated_pay_3472():
+    assert read_pay("Salaris: €4500 - €5500", []).max == 5500
+    assert read_pay("Salaris: €4500 - €5500").max == 5500
+
+
+# --- HIR-722: commission-inclusive totals, and "euro" written out --------------------------
+ASSEMBLYAI = (
+    "The range provided applies to candidates located in the United Kingdom. For candidates "
+    "outside of the U.K., compensation ranges may differ; any adjustments will be "
+    "communicated throughout the interview process.\n\n"
+    "Salary range: £80,000 - 125,000 OTE\n\n"
+    "The expected total compensation for this role is listed above (including base salary "
+    "and commission). Our total compensation package includes competitive equity grants, "
+    "100% employer-paid benefits, and working alongside the team in our London office.\n"
+)
+CONDUCTOR = (
+    "• Moving experimental ML systems into reliable production services.\n"
+    "Compensation: Conductor maintains competitive, performance-based compensation programs. "
+    "The Berlin base salary range for this role is currently 120,000 - 130,000 euro.\n"
+    "Conductor LLC is an equal opportunity employer.\n"
+)
+ABN_AMRO_TITLE = "Medior Ai Engineer - €63.000 - €90.000 A Year"
+ABN_AMRO = (
+    "Builds and deploys Generative AI applications end-to-end for a large bank, focusing on "
+    "LLMs, RAG pipelines, and agentic workflows. Requires production experience with AI "
+    "applications and Python."
+)
+
+
+def test_an_ote_total_including_commission_is_not_base_pay_3680():
+    assert read_pay(ASSEMBLYAI, ["London"]) is None
+
+
+def test_including_commission_in_the_next_sentence_is_a_total_too_3680():
+    # Without the word OTE, the sentence after the figures still says they hold commission.
+    assert read_pay(ASSEMBLYAI.replace(" OTE", ""), ["London"]) is None
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Salary: €70,000 - €90,000 on-target earnings.",
+        "Salary: €70,000 - €90,000 per year, including base and commission.",
+        "Salary: €70,000 - €90,000 per year.\nThis figure is inclusive of commission.",
+    ],
+)
+def test_on_target_and_including_commission_give_nothing(line):
+    assert read_pay(line, ["Berlin"]) is None
+
+
+def test_a_bonus_on_top_of_base_in_the_next_sentence_keeps_the_base_pay():
+    text = "Base salary: €70,000 - €90,000 per year.\nYou are also eligible for an annual bonus."
+    assert read_pay(text, ["Berlin"]) == Pay(
+        70000, 90000, "EUR", "year", "Base salary: €70,000 - €90,000 per year."
+    )
+
+
+def test_a_range_followed_by_the_word_euro_is_euros_a_year_1824():
+    assert read_pay(CONDUCTOR, ["Berlin"]) == Pay(
+        120000,
+        130000,
+        "EUR",
+        "year",
+        "The Berlin base salary range for this role is currently 120,000 - 130,000 euro.",
+    )
+
+
+@pytest.mark.parametrize("word", ["euro", "Euro", "euros", "EUR"])
+def test_euro_written_out_after_a_figure_is_eur(word):
+    pay = read_pay(f"Salary: 60.000 - 70.000 {word} per year", ["Berlin"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (60000, 70000, "EUR", "year")
+
+
+def test_pay_only_in_the_title_is_not_stated_pay_2973():
+    # The posting text never states pay; the title's figures carry no pay word.
+    from app.extract import extraction_input
+
+    assert read_pay(extraction_input(ABN_AMRO_TITLE, ABN_AMRO), []) is None

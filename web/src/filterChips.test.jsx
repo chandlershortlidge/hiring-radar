@@ -14,7 +14,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import JobList from "./JobList.jsx";
 import { DEFAULT } from "./App.jsx";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
-import { germanLabel } from "./FilterPills.jsx";
+import { germanLabel } from "./visitFilters.js";
 import { DEGREE_FILTERS, GERMAN_FILTERS, PRODUCTION_FILTERS } from "./format.js";
 
 const WINDOWS = { open: "Currently open", "30d": "Last 30 days", "90d": "Last 90 days", all: "All" };

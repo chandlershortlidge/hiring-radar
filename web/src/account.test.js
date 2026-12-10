@@ -1,0 +1,140 @@
+// @vitest-environment jsdom
+// HIR-563: the rules that keep the browser's profile and saved jobs in step with an account,
+// without a server. The page itself, driven as a visitor would, is in Account.page.test.jsx.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { importNote, syncAccount } from "./account.js";
+import { FIELDS, pushProfile, pushSaved, setSynced, toServerProfile } from "./accountSync.js";
+
+const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "", degree_field: "", production: true, skills: ["python"] };
+const ADA = { email: "ada@example.com", methods: ["google"] };
+
+// A stand-in for the browser's storage, recording what account.js writes into it.
+function local({ profile = null, saved = [], mark = null } = {}) {
+  const l = { stored: { profile, saved, mark }, writes: [] };
+  l.profile = () => l.stored.profile;
+  l.saved = () => l.stored.saved;
+  l.mark = () => l.stored.mark;
+  l.setMark = (m) => { l.stored.mark = m; };
+  l.write = (p, s) => { l.stored.profile = p; l.stored.saved = s; l.writes.push([p, s]); };
+  return l;
+}
+
+const refused = () => Object.assign(new Error("unknown profile fields"), { status: 422 });
+
+describe("the note after the first sign-in", () => {
+  it("names what moved, in one sentence", () => {
+    expect(importNote({ hadProfile: true, profileFrom: "browser", moved: 3 })).toBe("Your profile and 3 saved jobs from this browser are now in your account.");
+    expect(importNote({ hadProfile: true, profileFrom: "browser", moved: 0 })).toBe("Your profile from this browser is now in your account.");
+    expect(importNote({ hadProfile: false, profileFrom: null, moved: 1 })).toBe("1 saved job from this browser is now in your account.");
+    expect(importNote({ hadProfile: false, profileFrom: null, moved: 2 })).toBe("2 saved jobs from this browser are now in your account.");
+  });
+
+  it("says when the account's own profile was kept over this browser's", () => {
+    expect(importNote({ hadProfile: true, profileFrom: "server", moved: 2 }))
+      .toBe("2 saved jobs from this browser are now in your account. Your account already had a profile, so that one is kept.");
+    expect(importNote({ hadProfile: true, profileFrom: "server", moved: 0 })).toBe("Your account already had a profile, so that one is kept.");
+  });
+
+  it("is no note at all when the browser had nothing to bring", () => {
+    expect(importNote({ hadProfile: false, profileFrom: "server", moved: 0 })).toBeNull();
+    expect(importNote({ hadProfile: false, profileFrom: null, moved: 0 })).toBeNull();
+  });
+});
+
+describe("bringing the browser into step with the account", () => {
+  it("on first sign-in sends the browser's profile and saved jobs once, and keeps the account's answer", async () => {
+    const l = local({ profile: PROFILE, saved: [7, 3, 99] });
+    const api = { importBrowser: vi.fn(async () => ({ profile: PROFILE, profile_from: "browser", job_ids: [7, 3], skipped: [99] })) };
+    const note = await syncAccount(ADA, api, l);
+    expect(api.importBrowser).toHaveBeenCalledTimes(1);
+    expect(api.importBrowser).toHaveBeenCalledWith(PROFILE, [7, 3, 99]);
+    expect(l.stored).toEqual({ profile: PROFILE, saved: [7, 3], mark: "ada@example.com" });
+    expect(note).toBe("Your profile and 2 saved jobs from this browser are now in your account.");
+  });
+
+  it("on a later load reads the account's copy over the browser's, and sends nothing", async () => {
+    const server = { ...PROFILE, skills: ["python", "sql"] };
+    const l = local({ profile: PROFILE, saved: [1], mark: "ada@example.com" });
+    const api = { importBrowser: vi.fn(), profile: async () => ({ profile: server }), saved: async () => ({ job_ids: [4, 5] }) };
+    expect(await syncAccount(ADA, api, l)).toBeNull();
+    expect(api.importBrowser).not.toHaveBeenCalled();
+    expect(l.stored.profile).toEqual(server);
+    expect(l.stored.saved).toEqual([4, 5]);
+  });
+
+  it("a profile cleared on another device is cleared here too", async () => {
+    const l = local({ profile: PROFILE, saved: [1], mark: "ada@example.com" });
+    await syncAccount(ADA, { profile: async () => ({ profile: null }), saved: async () => ({ job_ids: [] }) }, l);
+    expect(l.stored.profile).toBeNull();
+    expect(l.stored.saved).toEqual([]);
+  });
+
+  it("another account signed in on this browser is a first sign-in for that account", async () => {
+    const l = local({ profile: null, saved: [2], mark: "bob@example.com" });
+    const api = { importBrowser: vi.fn(async () => ({ profile: null, profile_from: null, job_ids: [2], skipped: [] })) };
+    await syncAccount(ADA, api, l);
+    expect(api.importBrowser).toHaveBeenCalledWith(null, [2]);
+    expect(l.stored.mark).toBe("ada@example.com");
+  });
+
+  it("a profile the account refuses does not keep the saved jobs out, and is not lost", async () => {
+    const l = local({ profile: PROFILE, saved: [5] });
+    const api = { importBrowser: vi.fn(async (p) => { if (p) throw refused(); return { profile: null, profile_from: null, job_ids: [5], skipped: [] }; }) };
+    const note = await syncAccount(ADA, api, l);
+    expect(api.importBrowser.mock.calls).toEqual([[PROFILE, [5]], [null, [5]]]);
+    expect(l.stored.profile).toEqual(PROFILE); // kept in this browser
+    expect(l.stored.saved).toEqual([5]);
+    expect(l.stored.mark).toBeNull(); // so the next load does not read the empty profile over it
+    expect(note).toBe("1 saved job from this browser is now in your account. Your profile could not be added to your account, so it stays in this browser for now.");
+  });
+
+  it("a refused profile gives way to the account's own, which is then the one kept", async () => {
+    const theirs = { ...PROFILE, role: "ML engineer" };
+    const l = local({ profile: PROFILE, saved: [] });
+    const api = { importBrowser: vi.fn(async (p) => { if (p) throw refused(); return { profile: theirs, profile_from: "server", job_ids: [], skipped: [] }; }) };
+    expect(await syncAccount(ADA, api, l)).toBe("Your account already had a profile, so that one is kept.");
+    expect(l.stored).toEqual({ profile: theirs, saved: [], mark: "ada@example.com" });
+  });
+
+  it("any other failure leaves the browser's copy as it was", async () => {
+    const l = local({ profile: PROFILE, saved: [5] });
+    const api = { importBrowser: async () => { throw Object.assign(new Error("down"), { status: 503 }); } };
+    await expect(syncAccount(ADA, api, l)).rejects.toThrow("down");
+    expect(l.writes).toEqual([]);
+    expect(l.stored.mark).toBeNull();
+  });
+});
+
+describe("sending each change on to the account", () => {
+  afterEach(() => setSynced(null));
+  const spy = () => ({ putProfile: vi.fn(async () => ({})), clearProfile: vi.fn(async () => ({})), save: vi.fn(async () => ({})), unsave: vi.fn(async () => ({})) });
+
+  it("sends nothing while no account is in step with this browser", () => {
+    const api = spy();
+    pushProfile(PROFILE, api); pushProfile(null, api); pushSaved(3, true, api); pushSaved(3, false, api);
+    for (const f of Object.values(api)) expect(f).not.toHaveBeenCalled();
+  });
+
+  it("signed in, sends a saved profile, a cleared one, a star and an unstar", () => {
+    setSynced("ada@example.com");
+    const api = spy();
+    pushProfile(PROFILE, api); pushProfile(null, api); pushSaved(3, true, api); pushSaved(4, false, api);
+    expect(api.putProfile).toHaveBeenCalledWith(PROFILE);
+    expect(api.clearProfile).toHaveBeenCalledTimes(1);
+    expect(api.save).toHaveBeenCalledWith(3);
+    expect(api.unsave).toHaveBeenCalledWith(4);
+  });
+
+  it("a failed send is dropped quietly", async () => {
+    setSynced("ada@example.com");
+    const api = { ...spy(), save: vi.fn(async () => { throw new Error("offline"); }) };
+    expect(() => pushSaved(3, true, api)).not.toThrow();
+    await new Promise((r) => setTimeout(r, 0)); // no unhandled rejection
+  });
+
+  it("sends only the fields the account stores", () => {
+    expect(toServerProfile({ ...PROFILE, german: true, extra: 1 })).toEqual(PROFILE);
+    expect(Object.keys(toServerProfile(PROFILE))).toEqual(FIELDS);
+    expect(toServerProfile(null)).toBeNull();
+  });
+});

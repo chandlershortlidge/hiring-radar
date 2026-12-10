@@ -176,6 +176,9 @@ def test_an_incubating_citys_jobs_are_stored_but_absent_from_the_public_api(api,
     assert api.get("/api/skills/tree", params={"window": "all"}).json()["total"] == 3
     related = api.get("/api/skills/related", params={"window": "all", "skill": "python"}).json()
     assert related["total"] == 3 and related["selected_count"] == 3
+    together = api.get("/api/skills/together", params={"window": "all"}).json()
+    assert together["total"] == 3 and "aws" not in together["together"]
+    assert all("aws" not in pairs for pairs in together["together"].values())
 
     # The review queue names each job's company: Windy's proposal is not in it.
     groups = api.get("/api/proposed").json()["groups"]
@@ -275,16 +278,23 @@ SOFTWARE = scope.Track(scope.INCUBATING, r"\bsoftware (engineer|developer)\b")
 
 def allow_track_in_database(conn, name: str) -> None:
     """What the migration that adds a track does: rebuild the list of values the database
-    accepts in job.family, keeping every stored value. Only supported ALTER statements."""
+    accepts in job.family, keeping every stored value. Only supported ALTER statements.
+    Every index that holds the column goes first and comes back after: SQLite refuses to
+    drop an indexed column (job_filter, migration 041, HIR-712)."""
     allowed = ", ".join(f"'{t}'" for t in (*ingest.FAMILIES, name))
+    (job_filter,) = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'job_filter'"
+    ).fetchone()
     conn.executescript(f"""
         BEGIN;
         DROP INDEX job_family;
+        DROP INDEX job_filter;
         ALTER TABLE job ADD COLUMN family_next TEXT CHECK (family_next IN ({allowed}));
         UPDATE job SET family_next = family;
         ALTER TABLE job DROP COLUMN family;
         ALTER TABLE job RENAME COLUMN family_next TO family;
         CREATE INDEX job_family ON job (family);
+        {job_filter};
         COMMIT;""")
 
 

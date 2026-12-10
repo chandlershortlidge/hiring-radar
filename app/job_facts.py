@@ -19,6 +19,11 @@ Invariants:
   - Numbers are sane or dropped: years 0–40 with min <= max; salary positive with
     min <= max and a known currency and period. A salary may have a max and no min
     ("Up to £90,000", HIR-570); never a min with no max (a single figure is both).
+  - The stored salary is base pay: a model salary whose quote, or the sentence right
+    after it, calls the figure OTE or says it includes commission is dropped (HIR-722).
+  - When the model's answer carries no usable salary, the rule-based pay reader
+    (app/pay_text.py, HIR-689) fills it if the posting's money says one thing; the model's
+    salary, when it passes the checks, is never replaced.
   - A job holds one row, the latest reading; `facts_version` says which reading made it,
     and a job whose row has another version is read again.
   - Only open, long-enough, non-legacy jobs are queued; a closed job keeps
@@ -35,10 +40,18 @@ from dataclasses import dataclass, field
 
 from app.extract import DEFAULT_MODEL, _norm, extraction_input, make_client
 from app.ingest import now_iso
-from app.queries import MIN_TEXT_CHARS, open_clause
+from app.pay_text import read_pay, states_total_pay
+from app.pay_text_v1 import read_pay as read_pay_v1
+from app.queries import MIN_TEXT_CHARS, open_clause, public_clause
 from app.reread_cost import Tokens, price_eur
 
-MAX_TOKENS = 1024
+# The cap on the model's answer. At 1024, 822 of 857 queued jobs (mostly longer, German
+# postings) stopped at the cap and stored nothing, every night (HIR-642). This is the same
+# model as the skill reading, whose cap was measured at 8192 because Haiku writes longer
+# answers than its output needs (app/extract.py, HIR-223/HIR-368). A cap costs only the
+# tokens the model writes, so jobs that finished under 1024 cost and read the same. Not
+# part of facts_version: changing it re-reads no stored job.
+MAX_TOKENS = 8192
 WORK_MODES = ("on_site", "hybrid", "remote")
 CURRENCIES = ("USD", "EUR", "GBP", "CHF")
 PERIODS = ("year", "month", "hour")
@@ -204,8 +217,9 @@ def _int(value) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def parse_facts(data: dict, text: str) -> Facts:
-    """Validate one answer against the posting it came from; drop anything unsupported."""
+def parse_facts(data: dict, text: str, places=None) -> Facts:
+    """Validate one answer against the posting it came from; drop anything unsupported.
+    `places` are the job's places, for the rule-based pay reader (app/pay_text.py)."""
     summary = _short(data.get("summary"), SUMMARY_MAX)
     duties = tuple(
         d
@@ -246,8 +260,15 @@ def parse_facts(data: dict, text: str) -> Facts:
         or smax is None
         or smax <= 0
         or (smin is not None and not 0 < smin <= smax)
+        # a total with commission, not base pay: "£80,000 - 125,000 OTE" (HIR-722)
+        or states_total_pay(text, ssig)
     ):
         smin = smax = cur = period = ssig = None
+    if smax is None and (pay := read_pay(text, places)) is not None:
+        # The model left pay empty, or gave one this check dropped (a period it did not
+        # name, HIR-689): the rule-based reader fills it when the posting's money says one
+        # thing, quoted from the posting like every other fact.
+        smin, smax, cur, period, ssig = pay.min, pay.max, pay.currency, pay.period, pay.quote
 
     efield, esig = (
         _short(data.get("education_field"), FIELD_MAX),
@@ -274,7 +295,7 @@ def parse_facts(data: dict, text: str) -> Facts:
     )
 
 
-def facts_from_message(response, text: str) -> Facts:
+def facts_from_message(response, text: str, places=None) -> Facts:
     if getattr(response, "stop_reason", None) in ("max_tokens", "refusal"):
         raise FactsError(f"call did not complete: stop_reason={response.stop_reason!r}")
     blocks = [
@@ -284,7 +305,7 @@ def facts_from_message(response, text: str) -> Facts:
     ]
     if len(blocks) != 1:
         raise FactsError(f"expected one {TOOL['name']} call, got {len(blocks)}")
-    facts = parse_facts(dict(blocks[0].input), text)
+    facts = parse_facts(dict(blocks[0].input), text, places)
     if not facts.summary and not facts.duties:
         raise FactsError("answer carried no summary and no duties")
     usage = getattr(response, "usage", None)
@@ -360,6 +381,137 @@ def store(conn: sqlite3.Connection, job_id: int, facts: Facts, version: str, mod
                 json.dumps(facts.usage),
             ),
         )
+
+
+# The version a row carries when only its salary was written, by the rule-based pay reader
+# and not by a reading (HIR-689). It is never the current version, so the job stays queued
+# for its full reading, which replaces the row (and keeps the pay: parse_facts falls back to
+# the same reader).
+SALARY_ONLY_VERSION = "salary-only"
+SALARY_ONLY_MODEL = "rules"
+
+
+@dataclass(frozen=True)
+class SalaryFill:
+    job_id: int
+    min: int | None
+    max: int
+    currency: str
+    period: str
+    quote: str
+    new_row: bool  # the job had no facts row; one holding only the salary was added
+
+    def line(self) -> str:
+        lo = "" if self.min is None else f"{self.min:,}–"
+        how = "new salary-only row" if self.new_row else "salary added to its reading"
+        return (
+            f"{self.job_id} · {lo}{self.max:,} {self.currency} a {self.period}"
+            f' · "{self.quote}" ({how})'
+        )
+
+
+def fill_stated_salaries(conn: sqlite3.Connection) -> list[SalaryFill]:
+    """Give every stored job with no salary the one its posting states, as the rule-based
+    pay reader reads it (app/pay_text.py). Only jobs the public site serves (open or closed;
+    `queries.public_clause`): a hidden job cannot be checked against its posting through
+    the public tools, so it is left as it is (HIR-689 round 2). Retired duplicates are
+    never public. Writes only the five salary columns of `job_facts`, or, for a job with
+    no row, a row holding only those (SALARY_ONLY_VERSION). Never touches a salary that is
+    there, any other column, or any other table. Does not commit: the caller decides."""
+    public_rule, public_params = public_clause()
+    rows = conn.execute(
+        "SELECT j.id, j.title, j.description_text, j.city, f.job_id AS has_row FROM job j"
+        " LEFT JOIN job_facts f ON f.job_id = j.id"
+        f" WHERE {public_rule} AND f.salary_max IS NULL"
+        " AND j.description_text IS NOT NULL ORDER BY j.id",
+        public_params,
+    ).fetchall()
+    out = []
+    for r in rows:
+        places = [
+            p["place"]
+            for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
+        ] or ([r["city"]] if r["city"] else [])
+        pay = read_pay(extraction_input(r["title"], r["description_text"]), places)
+        if pay is None:
+            continue
+        values = (pay.min, pay.max, pay.currency, pay.period, pay.quote)
+        if r["has_row"] is None:
+            conn.execute(
+                "INSERT INTO job_facts (job_id, facts_version, model, read_at, salary_min,"
+                " salary_max, salary_currency, salary_period, salary_signal)"
+                " VALUES (?,?,?,?,?,?,?,?,?)",
+                (r["id"], SALARY_ONLY_VERSION, SALARY_ONLY_MODEL, now_iso(), *values),
+            )
+        else:
+            conn.execute(
+                "UPDATE job_facts SET salary_min = ?, salary_max = ?, salary_currency = ?,"
+                " salary_period = ?, salary_signal = ? WHERE job_id = ? AND salary_max IS NULL",
+                (*values, r["id"]),
+            )
+        out.append(SalaryFill(r["id"], *values, new_row=r["has_row"] is None))
+    return out
+
+
+@dataclass(frozen=True)
+class SalaryClear:
+    job_id: int
+    stored: tuple  # (min, max, currency, period) as stored
+    quote: str  # the stored quote, the words the first reader took it from
+
+    def line(self) -> str:
+        lo, hi, cur, per = self.stored
+        shown = f"{'' if lo is None else f'{lo:,}–'}{hi:,} {cur} a {per}"
+        return f'{self.job_id} · {shown} · emptied · "{self.quote[:160]}"'
+
+
+def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
+    """Re-read, with the stricter pay reader (app/pay_text.py), every stored salary the
+    first rule-based reader wrote (HIR-706), and empty the ones it leaves empty: pay that
+    includes bonus or incentives, pay stated for another place, and the like. A salary
+    counts as the first reader's (app/pay_text_v1.py) when that reader reads the posting
+    to the same figures and the stored quote is a piece of its quote, i.e. of the same pay
+    sentence: live, some of these were stored with a shorter cut of that sentence (2238,
+    2573). A salary read from another sentence, or with other figures, is never touched,
+    nor one the stricter reader still reads. Only jobs the public site serves, as
+    fill_stated_salaries. Also empties any stored salary, whoever read it, whose own quote
+    or the posting sentence right after it says the figure is a total with commission
+    (OTE, on-target earnings, "including base salary and commission"; HIR-722, job 3680):
+    such a figure is never base pay. Writes only
+    the five salary columns of `job_facts`, to NULL; no row and no job is ever deleted.
+    Does not commit: the caller decides."""
+    public_rule, public_params = public_clause()
+    rows = conn.execute(
+        "SELECT j.id, j.title, j.description_text, j.city, f.salary_min, f.salary_max,"
+        " f.salary_currency, f.salary_period, f.salary_signal FROM job j"
+        " JOIN job_facts f ON f.job_id = j.id"
+        f" WHERE {public_rule} AND f.salary_max IS NOT NULL"
+        " AND j.description_text IS NOT NULL ORDER BY j.id",
+        public_params,
+    ).fetchall()
+    out = []
+    for r in rows:
+        text = extraction_input(r["title"], r["description_text"])
+        stored = (r["salary_min"], r["salary_max"], r["salary_currency"], r["salary_period"])
+        if not states_total_pay(text, r["salary_signal"]):
+            first = read_pay_v1(text)
+            if first is None or (first.min, first.max, first.currency, first.period) != stored:
+                continue
+            if not r["salary_signal"] or r["salary_signal"] not in first.quote:
+                continue
+            places = [
+                p["place"]
+                for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
+            ] or ([r["city"]] if r["city"] else [])
+            if read_pay(text, places) is not None:
+                continue
+        conn.execute(
+            "UPDATE job_facts SET salary_min = NULL, salary_max = NULL, salary_currency = NULL,"
+            " salary_period = NULL, salary_signal = NULL WHERE job_id = ?",
+            (r["id"],),
+        )
+        out.append(SalaryClear(r["id"], stored, r["salary_signal"]))
+    return out
 
 
 def facts_for(conn: sqlite3.Connection, job_id: int) -> dict | None:
@@ -488,7 +640,9 @@ def _apply(conn, row, response_or_exc, version, model, report, batch, log):
         return
     try:
         facts = facts_from_message(
-            response_or_exc, extraction_input(row["title"], row["description_text"])
+            response_or_exc,
+            extraction_input(row["title"], row["description_text"]),
+            [row["city"]] if row["city"] else [],
         )
     except FactsError as e:
         report.failed.append((row["id"], str(e)))

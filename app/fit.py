@@ -95,9 +95,11 @@ def skills_rank_scorer(covered, total):
 # profiles, jobs and the answers both sides must give; web/src/fitCases.test.js and
 # tests/test_fit_cases.py both read it, so a change on one side fails the other's tests.
 #
-# A profile is a dict shaped like the browser's: {"skills": [skill ids], "seniority":
-# "" | junior | mid | senior, "german": bool, "production": bool, "degree": "" | bachelor
-# | master | phd}. A job is a dict as app/queries.py's list_jobs returns it (or a job
+# A profile is a dict shaped like the browser's was before HIR-668: {"skills": [skill
+# ids], "seniority": "" | junior | mid | senior, "german": bool, "production": bool,
+# "degree": "" | bachelor | master | phd}. The browser now keeps a list of levels and a
+# list of languages; its fit-case test converts these profiles the way it converts an old
+# saved one, and gets the same answers, so the two sides still agree on every case. A job is a dict as app/queries.py's list_jobs returns it (or a job
 # detail, with "skills"). Nothing here reads the database, the clock or the network.
 
 # The hard asks a profile can fail, in the order a job names the reason in.

@@ -1,0 +1,154 @@
+"""The kept answers of app/response_cache.py (HIR-705): worked out ahead of the first
+visitor, handed back at once, and worked out again in the background, never in a
+visitor's request, once the database or the clock has moved on."""
+
+import threading
+
+from app.response_cache import ResponseCache, file_fingerprint
+
+
+class Box:
+    """A fake database: a version that changes when it is written, and a call count."""
+
+    def __init__(self):
+        self.version = 1
+        self.calls = 0
+        self.broken = False
+
+    def compute(self, key):
+        if self.broken:
+            raise RuntimeError("database gone")
+        self.calls += 1
+        return f"{key}@{self.version}"
+
+
+def make(box, **kw):
+    later = []
+    cache = ResponseCache(box.compute, lambda: box.version, spawn=later.append, **kw)
+    return cache, later
+
+
+def run(later):
+    while later:
+        later.pop(0)()
+
+
+def test_warm_works_the_answer_out_before_the_first_request():
+    box = Box()
+    cache, later = make(box)
+    cache.warm("k")
+    assert box.calls == 0 and len(later) == 1  # in the background, not in the caller
+    run(later)
+    assert cache.get("k") == "k@1"
+    assert cache.get("k") == "k@1"
+    assert box.calls == 1
+
+
+def test_warming_several_keys_works_them_out_one_after_another_on_one_thread():
+    # HIR-707: side by side they would share the small server's processor and all come late.
+    box, order, later = Box(), [], []
+
+    def compute(key):
+        order.append(key)
+        return box.compute(key)
+
+    cache = ResponseCache(compute, lambda: box.version, spawn=later.append)
+    cache.warm("a", "b", "a", "c")
+    assert len(later) == 1 and order == []
+    run(later)
+    assert order == ["a", "b", "c"]
+    assert [cache.get(k) for k in "abc"] == ["a@1", "b@1", "c@1"] and box.calls == 3
+    cache.warm("a", "b")  # already kept: nothing to do
+    assert later == []
+
+
+def test_a_cold_key_is_worked_out_in_the_request_once():
+    box = Box()
+    cache, later = make(box)
+    assert cache.get("k") == "k@1"
+    assert cache.get("k") == "k@1"
+    assert box.calls == 1 and later == []
+
+
+def test_after_a_write_the_stored_answer_is_served_once_and_refreshed_in_the_background():
+    box = Box()
+    cache, later = make(box)
+    cache.get("k")
+    box.version = 2
+    assert cache.get("k") == "k@1"  # no visitor waits for the recompute
+    assert box.calls == 1 and len(later) == 1
+    assert cache.get("k") == "k@1"
+    assert len(later) == 1  # one recompute at a time per key
+    run(later)
+    assert cache.get("k") == "k@2" and box.calls == 2
+    assert later == []
+
+
+def test_an_old_answer_is_refreshed_even_with_no_write():
+    box, now = Box(), [0.0]
+    cache, later = make(box, max_age=60, clock=lambda: now[0])
+    cache.get("k")
+    now[0] = 59
+    cache.get("k")
+    assert later == []
+    now[0] = 61
+    cache.get("k")
+    run(later)
+    assert box.calls == 2
+
+
+def test_a_failed_refresh_keeps_the_stored_answer():
+    box = Box()
+    cache, later = make(box)
+    cache.get("k")
+    box.version = 2
+    box.broken = True
+    cache.get("k")
+    run(later)  # prints a warning, raises nothing
+    assert cache.get("k") == "k@1"
+
+
+def test_a_write_during_the_work_leaves_the_answer_stale_not_fresh():
+    box = Box()
+
+    def compute(key):
+        box.version = 2  # the poller writes while the answer is being worked out
+        return "old"
+
+    cache, later = make(Box())
+    cache = ResponseCache(compute, lambda: box.version, spawn=later.append)
+    cache.get("k")
+    cache.get("k")
+    assert len(later) == 1
+
+
+def test_a_second_visitor_waits_for_the_first_answer_rather_than_starting_another():
+    started, release, calls = threading.Event(), threading.Event(), []
+
+    def compute(key):
+        calls.append(key)
+        started.set()
+        release.wait(5)
+        return "v"
+
+    cache = ResponseCache(compute, lambda: 1)
+    out = []
+    first = threading.Thread(target=lambda: out.append(cache.get("k")))
+    first.start()
+    started.wait(5)
+    second = threading.Thread(target=lambda: out.append(cache.get("k")))
+    second.start()
+    release.set()
+    first.join(5)
+    second.join(5)
+    assert out == ["v", "v"] and calls == ["k"]
+
+
+def test_file_fingerprint_moves_on_a_write_and_ignores_an_empty_log(tmp_path):
+    path = tmp_path / "t.db"
+    path.write_bytes(b"a")
+    before = file_fingerprint(path)
+    (tmp_path / "t.db-wal").write_bytes(b"")
+    assert file_fingerprint(path) == before  # SQLite opening a connection is not a write
+    (tmp_path / "t.db-wal").write_bytes(b"frame")
+    assert file_fingerprint(path) != before

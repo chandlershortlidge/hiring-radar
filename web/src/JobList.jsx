@@ -1,29 +1,30 @@
 // The city page's job list and job pane (HIR-604, docs/city-page-ux-spec.md §1–6, §8a).
 //
 // Two panes under the toolbar: the list on the left, 400 px wide, and the opened job on
-// the right, which stays in view while the list scrolls. A row is four fixed slots (New
-// pill + title; company; seniority, work mode, German-required and age tags; match pill
-// and salary), the same height on every row, with a missing value named rather than
-// skipped. The opened job leads with the match box, then Apply and Save, four fact boxes,
+// the right, which stays in view while the list scrolls. A row makes you curious and the
+// opened job gives the facts (HIR-694): the title (New pill first), company · age with the
+// match pill at its end (a US job's stated pay between the two, HIR-695), and one line of
+// the job's summary. No tags and no "Not
+// specified" on a row; a visitor with no profile gets one card at the top of the list
+// asking for a CV instead of a pill on every row. The opened job leads with the match box, then Apply and Save, four fact boxes,
 // the summary, what you'll do, the skills box (Required / Nice to have) and the posting
 // text. An open job has its own address (/berlin/jobs/42), `j` / `k` move a cursor down
 // and up the list and Enter opens the cursor's row. On a phone the list and the pane are
 // two screens: the pane replaces the list while a job is open.
 //
-// Two region views, same layout: US rows show the stated salary ("Salary not stated"
-// otherwise) and the pane's fourth fact box is Salary; EU rows show no salary at all and
-// carry a "German required" tag when the posting insists on it; their fourth box is
-// Language. Which one a job gets is read from its city (jobFacts.isUS).
+// Two region views, same layout: the pane's fourth fact box is Salary on a US job and
+// Language on an EU one. Which one a job gets is read from its city (jobFacts.isUS).
 //
 // Does NOT: fetch the profile from anywhere but this browser (profile.js), or rank on the
 // server; Best match asks for the newest FIT_MAX jobs and orders them here (HIR-51).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api } from "./api.js";
-import { Ext, Search, Star, X } from "./icons.jsx";
+import { api, withRetry } from "./api.js";
+import { startTiming } from "./errorReports.js";
+import { Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
-import { NOT_SPECIFIED, WORK_MODES, factBoxes, isUS, rowSalary } from "./jobFacts.js";
-import { SEEN_DAYS, fit, haveSkills, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides } from "./profile.js";
+import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
+import { EMPTY, SEEN_DAYS, fit, haveSkills, matchBand, matchPct, matchShare, orderByMatch, seenLately, skillSides, speaksGerman } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
@@ -41,27 +42,49 @@ const PAGE = 20;
 // honest limit of the trick: past it the ordering only covers the newest FIT_MAX jobs, so
 // the foot says so rather than quietly ordering a slice.
 const FIT_MAX = 200;
+const EMPTY_PAGE = { jobs: [], total: 0 };
+
+// The list's count. With several cities (compare) a job posted for two of them is one row
+// but counts in each city's column, so the count says how many such jobs there are, and
+// the cities carry their own numbers: "25 open jobs (2 listed in both cities)" over
+// "Berlin 20 + Munich 7" adds up (HIR-663). `split` is /api/jobs's city_split.
+// `filtered`: the query row's menus narrow the list, so the count is "98 jobs" — the list's
+// own number, with "of 143" in the query row — never a plain "143 open jobs" (HIR-671).
+export function countLine(total, window, cities, split, filtered = false) {
+  const count = `${total} ${window === "open" && !filtered ? "open " : ""}jobs`;
+  const several = split?.in_several || 0;
+  const both = cities.length === 2 ? "listed in both cities" : "listed in more than one of these cities";
+  const scope = !cities.length ? "all cities"
+    : split && cities.length > 1 ? cities.map((c) => `${c} ${split.by_city?.[c] || 0}`).join(" + ")
+      : cities.join(" + ");
+  return { count: several ? `${count} (${several} ${both})` : count, scope };
+}
 
 export default function JobList({ filters, setFilters, profile, taxonomy, demand = null, refreshKey, onOpenPage,
   taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onOpenProfile, market = null, cityHead = null,
-  defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, skillChips = true, sortPick = null, onSortPick }) {
+  defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, skillChips = true, sortPick = null, onSortPick, filtered = false }) {
   // Best match is where the list opens with a profile, Newest without one (spec §8). A sort
   // the visitor picked is kept; only the default follows the profile.
   const [sort, setSortState] = useState(() => sortPick || (profile ? MATCH : "newest"));
   // The page remembers the pick, so it survives a visit to the Market tab (HIR-605).
   const chosen = useRef(Boolean(sortPick));
   const setSort = (s) => { chosen.current = true; setSortState(s); onSortPick?.(s); };
+  // A sort set from outside the list: the profile drawer's "Show my jobs" asks for Best
+  // match (HIR-669), also over a sort picked earlier.
+  useEffect(() => { if (sortPick) { chosen.current = true; setSortState(sortPick); } }, [sortPick]);
   useEffect(() => {
     if (sort === MATCH && !profile) setSortState("newest");
-    else if (profile && !chosen.current) setSortState(MATCH);
-  }, [sort, profile]);
-  const [page, setPage] = useState({ jobs: [], total: 0 });
+    else if (profile && (!chosen.current || sortPick === MATCH)) setSortState(MATCH);
+  }, [sort, profile, sortPick]);
+  const [page, setPage] = useState(EMPTY_PAGE);
   const [shown, setShown] = useState(PAGE);   // only Best match pages locally; see FIT_MAX
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);   // the list could not be fetched (7 Dec)
+  const [attempt, setAttempt] = useState(0);     // "Try again" bumps it
   const [q, setQ] = useState(filters.query);
   // The posting-text search (HIR-67) is not a second box beside this one: two unexplained
-  // search boxes side by side confused people and pushed the toolbar onto two rows
-  // (HIR-187). It lives in the "Advanced filters" panel beside the search box (HIR-189).
+  // search boxes side by side confused people (HIR-187). It is in the query row's More menu
+  // (HIR-671; before that, an "Advanced filters" panel here).
   // Saved jobs (HIR-99): ids live only in this browser. The Saved view fetches each saved
   // job by its id — the one request no filter touches — so a job that has since closed, or
   // left the current window, still shows with its status instead of silently vanishing.
@@ -78,14 +101,25 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
 
   const byMatch = sort === MATCH && Boolean(profile);
 
+  // The last answer's rows go as soon as a new one is asked for (HIR-663): they were
+  // fetched under the old filters, and left in place they sat under the new chips, a
+  // "German required" job under "German: not required", until the new answer arrived.
+  //
+  // A failed request is retried twice (a deploy restarts the server for a few seconds),
+  // then the list says so with a "Try again" button. It never stays on "Loading jobs…"
+  // with nothing under it (7 Dec: the request failed and nothing caught it).
   useEffect(() => {
     let live = true;
     setLoading(true);
+    setFailed(false);
     setShown(PAGE);
-    api.jobs(filters, { sort: byMatch ? "newest" : sort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 })
-      .then((r) => { if (live) { setPage(r); setLoading(false); } });
+    setPage(EMPTY_PAGE);
+    const done = startTiming("jobs.load");
+    withRetry(() => api.jobs(filters, { sort: byMatch ? "newest" : sort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 }))
+      .then((r) => { if (live) { setPage(r); setLoading(false); done(); } })
+      .catch(() => { if (live) { setLoading(false); setFailed(true); done(false); } });
     return () => { live = false; };
-  }, [filters, sort, byMatch, refreshKey]);
+  }, [filters, sort, byMatch, refreshKey, attempt]);
 
   // A saved id whose job the server no longer has (deleted by hand) is dropped from the
   // view rather than crashing it; un-starring filters below without waiting for a refetch.
@@ -113,8 +147,8 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const rows = savedOn ? savedRows : byMatch ? ordered.slice(0, shown) : ordered;
   const more = byMatch
     ? () => setShown((n) => n + PAGE)
-    : () => api.jobs(filters, { sort, limit: PAGE, offset: page.jobs.length })
-      .then((r) => setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })));
+    : () => withRetry(() => api.jobs(filters, { sort, limit: PAGE, offset: page.jobs.length }))
+      .then((r) => setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })), () => {});
   const left = byMatch ? Math.min(ordered.length, page.total) - rows.length : page.total - rows.length;
 
   // A sort or filter change moves the pane to the first job of the new list (HIR-625): the
@@ -164,7 +198,8 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
 
   // The cities in the filter name the list's scope in every mode — compare mode passes the
   // compared cities in (HIR-196), so there is no compare special case here.
-  const scope = filters.cities.length ? filters.cities.join(" + ") : "all cities";
+  const line = countLine(page.total, filters.window, filters.cities, page.city_split, filtered);
+  const scope = line.scope;
   // What a "doesn't belong here" flag records about this screen (HIR-226): read at the
   // click, so it is the state the row was showing under, not the state at first render.
   const getView = () => flagView({ filters, sort: byMatch ? MATCH : sort, saved: savedOn, market });
@@ -179,13 +214,11 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       <button type="button" aria-label={`Remove the ${c.label} filter`} onClick={() => setFilters(c.reset)}><X size={12} /></button>
     </span>
   );
-  // Words still in the posting-text search show as a chip of their own (HIR-664): the
-  // panel that holds the box closes on a job-family change, and "Advanced filters · 1"
-  // alone did not say which word was still filtering.
+  // Words still in the posting-text search show as a chip of their own (HIR-664).
   const textChip = filters.text?.trim()
     ? { key: "text", label: `Posting text: “${filters.text.trim()}”`, reset: (f) => ({ ...f, text: "" }) } : null;
   const allChips = [...chips, ...(reqChip ? [reqChip] : []), ...(textChip ? [textChip] : [])];
-  const countText = `${page.total} ${filters.window === "open" ? "open " : ""}jobs`;
+  const countText = loading ? "Loading jobs…" : line.count;
   const savedButton = (
     <button type="button" className={`pill saved-toggle${savedOn ? " on" : ""}`} aria-pressed={savedOn}
       onClick={() => setSavedOn((v) => !v)} title="Only the jobs you starred. Saved jobs live in this browser; the server never sees them.">
@@ -203,7 +236,6 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const searchBox = (<>
     <label htmlFor="q" className="sr">Search company or title</label>
     <div className="search"><Search /><input id="q" type="search" className="inp" placeholder="Search company or title" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-    <AdvancedFilters text={filters.text} setFilters={setFilters} />
   </>);
   const sortSelect = (
     <select id="sort" className="sel" value={sort} onChange={(e) => setSort(e.target.value)}>
@@ -273,11 +305,17 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
           <div className="rows">
             {rows.map((j) => (
               <Row key={j.id} job={j} open={shownId === j.id} atCursor={cursor === j.id} onOpen={() => open(j.id)}
-                profile={profile} taxonomy={taxonomy} demand={demand} onOpenProfile={onOpenProfile} />
+                profile={profile} taxonomy={taxonomy} demand={demand} />
             ))}
             {savedOn && !savedJobs && savedIds.length > 0 && <div className="empty">Loading your saved jobs…</div>}
             {savedOn && !rows.length && (savedJobs || !savedIds.length) && <div className="empty">Nothing saved yet. Star a job to keep it here.</div>}
-            {!savedOn && !loading && !rows.length && <div className="empty">{emptyMessage(filters.text, {
+            {!savedOn && failed && (
+              <div className="empty" role="alert">
+                Couldn&apos;t load the jobs.{" "}
+                <button type="button" className="link" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+              </div>
+            )}
+            {!savedOn && !loading && !failed && !rows.length && <div className="empty">{emptyMessage(filters.text, {
               window: !cityHead, skills: filters.skillIds.length > 0, query: filters.query, others: chips.length + (reqChip ? 1 : 0) > 0 })}</div>}
           </div>
           <div className="jobs-foot">
@@ -317,48 +355,6 @@ export function emptyMessage(text = "", { window = false, skills = false, query 
     return `No jobs match. ${said[0].toUpperCase()}${said.slice(1)}.`;
   }
   return `No posting contains ${words.split(/\s+/).length > 1 ? "all of those words" : "that word"}. Every word you type has to appear somewhere in the posting.`;
-}
-
-// The "Advanced filters" button beside the company-and-title search, and the small panel it
-// opens: the posting-text search (HIR-189). The button says when a filter is set in it
-// ("Advanced filters · 1"), because a filter you cannot see is one you forget you set. The
-// box writes `filters.text` a quarter-second after the last key, as the search box does;
-// Clear empties it at once. Closes on a click elsewhere or Escape, as the seniority menu does.
-export function AdvancedFilters({ text = "", setFilters }) {
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(text);
-  const box = useRef(null);
-  // A reset from outside (the filters going back to their defaults) empties the box too.
-  useEffect(() => { if (!text) setDraft(""); }, [text]);
-  useEffect(() => {
-    const t = setTimeout(() => setFilters((f) => (f.text === draft ? f : { ...f, text: draft })), 250);
-    return () => clearTimeout(t);
-  }, [draft, setFilters]);
-  useEffect(() => {
-    if (!open) return undefined;
-    const away = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
-    const esc = (e) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
-  }, [open]);
-  const on = (text || "").trim() ? 1 : 0;
-  const clear = () => { setDraft(""); setFilters((f) => ({ ...f, text: "" })); };
-  return (
-    <div className="adv" ref={box}>
-      <button type="button" className={`pill adv-toggle${on ? " on" : ""}`} aria-expanded={open} aria-controls="adv-panel"
-        onClick={() => setOpen((v) => !v)}>Advanced filters{on ? ` · ${on}` : ""}</button>
-      {open && (
-        <div id="adv-panel" className="adv-pop" role="group" aria-label="Advanced filters">
-          <label htmlFor="jd">Search the posting text</label>
-          <div className="search"><Search /><input id="jd" type="search" className="inp" placeholder="e.g. kubernetes terraform"
-            value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus /></div>
-          <p className="adv-note">Matches every word you type anywhere in the whole posting. The other box matches only the company and the title.</p>
-          {draft && <button type="button" className="btn ghost" onClick={clear}>Clear</button>}
-        </div>
-      )}
-    </div>
-  );
 }
 
 export function paneJobId(rows, openId, picked) {
@@ -427,40 +423,31 @@ export function placeLabel(j) {
   return { text: places.length > 1 ? `${places[0]} +${places.length - 1}` : places[0], title: places.join(", ") };
 }
 
-// What stands where a match would be for a visitor with no profile (Chandler's wording).
-const ADD_PROFILE = "Add profile to see match";
-
-// With no profile every row's match slot is the "Add profile to see match" pill. It sits
-// inside the row, which is itself clickable, so its click and its Enter / Space stay its
-// own and do not also open the job.
-// One list row: the four slots of spec §2. The city is not on the row (the city filter
-// says it); a hard ask other than German has no mark here, its fact box carries it.
-export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy, demand, onOpenProfile }) {
+// One list row (spec §2): the title (New pill first, two lines at most), company · age
+// with the match pill at the end of that line, and one line of the job's summary, the
+// same text the opened job leads with. A job not summarised yet has no third line and no
+// placeholder. No tags: seniority, work mode and German are in the opened job's fact
+// boxes, where "Not specified" sits under a heading. A US job whose posting states pay
+// shows it between company and age, as the Salary box words it (HIR-695); no pay, or an
+// EU job, shows nothing there. "Closed" and "Not read yet" follow the age, as before.
+// On a narrow line only the company name shortens ("…"); pay, age and the pill stay whole.
+export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy, demand }) {
   const cov = profile ? fit(profile, j, demand) : null;
   const pill = matchPill(cov, j);
-  const us = isUS(j);
   const extra = [j.status && j.status !== "open" ? cap(j.status) : null, notRead(j) ? NOT_READ : null].filter(Boolean);
+  const after = [rowSalary(j), timeAgo(j.first_seen), ...extra].filter(Boolean);
+  const summary = (j.summary || "").trim();
   return (
     <div className={`row${open ? " open" : ""}${atCursor ? " cursor" : ""}`} data-job={j.id} onClick={onOpen} role="button" tabIndex={0} aria-pressed={open}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
       <span className="ti">
         {isNew(j.first_seen) && <span className="new-tag" title="Arrived on the board in the last 24 hours">New</span>}{j.title}
       </span>
-      <span className="by">{j.company}</span>
-      <span className="tags">
-        <span className="tag">{j.seniority ? cap(j.seniority) : NOT_SPECIFIED}</span>
-        <span className="tag">{WORK_MODES[j.work_mode] || NOT_SPECIFIED}</span>
-        {!us && j.german === "required" && <span className="tag german">German required</span>}
-        <span className="age">{timeAgo(j.first_seen)}{extra.map((x) => ` · ${x}`).join("")}</span>
-      </span>
-      <span className="rowmatch">
-        {!profile && (
-          <button type="button" className="fit m0 add" onClick={(e) => { e.stopPropagation(); onOpenProfile?.(); }}
-            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}>{ADD_PROFILE}</button>
-        )}
+      <span className="by">
+        <span className="by-text"><span className="by-co">{j.company}</span><span className="by-rest">{after.map((x) => ` · ${x}`).join("")}</span></span>
         {pill && <span className={`fit ${pill.band}`} title={fitTitle(cov, taxonomy)}>{pill.text}</span>}
-        {us && <span className={`sal${rowSalary(j) ? "" : " none"}`}>{rowSalary(j) || "Salary not stated"}</span>}
       </span>
+      {summary && <span className="sum">{summary}</span>}
     </div>
   );
 }
@@ -477,7 +464,8 @@ export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onS
     setD(null); setFailed(false);
     if (id === null) return;
     let live = true;
-    api.job(id).then((r) => { if (live) setD(r); }, () => { if (live) setFailed(true); });
+    const done = startTiming("job.open");
+    api.job(id).then((r) => { if (live) { setD(r); done(); } }, () => { if (live) { setFailed(true); done(false); } });
     return () => { live = false; };
   }, [id, refreshKey]);
   const flag = useFlag(id, job?.flagged, getView);
@@ -512,7 +500,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
   const url = (d || job).sources?.find((s) => s.url)?.url;
   const head = (
     <div className="pane-head">
-      {profile ? <MatchBox cov={cov} job={d || job} /> : <NoProfileBox onOpenProfile={onOpenProfile} />}
+      {profile ? <MatchBox cov={cov} job={d || job} /> : <NoProfileBox job={d || job} onOpenProfile={onOpenProfile} />}
       <div className="pane-title">
         <span className="pane-lede">
           {isNew(job.first_seen) && <span className="new-tag" title="Arrived on the board in the last 24 hours">New</span>}
@@ -521,7 +509,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
         <h2 id="job-title">{job.title}</h2>
       </div>
       <div className="pane-acts">
-        {url && <a className="btn apply" href={url} target="_blank" rel="noopener">Apply on company site<Ext /></a>}
+        {url && <a className="btn apply" href={url} target="_blank" rel="noopener">Apply ↗</a>}
         {onSave && (
           <button type="button" className={`btn save${saved ? " on" : ""}`} aria-pressed={saved}
             aria-label={saved ? `Remove ${name} from saved` : `Save ${name}`}
@@ -610,11 +598,12 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       {head}
       {flag && <FlagNote flag={flag} id={`flag-note-${d.id}`} />}
       <div className="facts">
-        {factBoxes(d).map((b) => (
+        {factBoxes(d, profile).map((b) => (
           <div key={b.label} className={`fact${b.warn ? " warn" : ""}`}>
             <span className="k">{b.label}</span>
             <span className={`v${b.value === NOT_SPECIFIED ? " none" : ""}`}>{b.value}</span>
             {b.sub && <span className="s">{b.sub}</span>}
+            {b.you && <span className="you">{b.you}</span>}
           </div>
         ))}
       </div>
@@ -636,8 +625,8 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
             <div className="chips">
               {niceShown.map(chip)}
               {germanPlus && (
-                <span className={`chip${profile?.german ? " have" : ""}`} title="The posting says German is a plus">
-                  {profile?.german && <span className="tick">✓</span>}German
+                <span className={`chip${speaksGerman(profile) ? " have" : ""}`} title="The posting says German is a plus">
+                  {speaksGerman(profile) && <span className="tick">✓</span>}German
                 </span>
               )}
               {nice.length > NICE_SHOWN && (
@@ -673,40 +662,83 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
   );
 }
 
-// The match box (spec §3): the big number, "MATCH", a hairline and the basis. First in
-// reading order on purpose. A job with nothing to score — no required skills read, or
-// not read yet — gets the pale box: "Low" when the posting names no required skills (Chandler,
-// 4 Dec: no "?%"), and "…" while the posting waits to be read. Never a made-up number.
+// The match box (spec §3, HIR-737): a ring, the same size and place with or without a
+// profile, so the header does not move when someone makes one. With a profile the
+// near-black arc fills to the share of required skills covered, at every score (no red
+// for low, no green for high); inside it the percentage over "MATCH", under it "N of M
+// skills". First in reading order on purpose. A job with nothing to score — no required
+// skills read, or not read yet — gets an empty ring: "Low" when the posting names no
+// required skills (Chandler, 4 Dec: no "?%"), "…" while it waits to be read. Never a
+// made-up number.
 export function MatchBox({ cov, job }) {
-  const key = job && notRead(job) ? null : matchShare(cov);
-  const scored = Boolean(cov && cov.total) && !(job && notRead(job));
+  const unread = Boolean(job && notRead(job));
+  const scored = Boolean(cov && cov.total) && !unread;
   if (!scored) {
     return (
-      <div className="match-box none" aria-label={job && notRead(job) ? "Match: not read yet" : "Low match: the posting lists no required skills"}>
-        <span className="n">{job && notRead(job) ? "…" : "Low"}</span><span className="l">Match</span><span className="b">{job && notRead(job) ? "Not read yet" : "No required skills listed"}</span>
+      <div className="match-box none" aria-label={unread ? "Match: not read yet" : "Low match: the posting lists no required skills"}>
+        <MatchRing share={0} big={unread ? "…" : "Low"} />
+        <MatchSide line={unread ? "Not read yet" : "No required skills listed"} />
       </div>
     );
   }
   // The same number as the row's pill, or "Low" under LOW_MATCH (HIR-626); nothing covered
-  // is low too. The basis line below keeps the plain count.
+  // is low too. The arc still shows the real share, and the line under it the plain count.
+  const key = matchShare(cov);
   const pct = matchPct(key);
-  const big = pct === null ? "Low" : `${pct}%`;
   return (
-    <div className={`match-box ${matchBand(key ?? 0)}`} aria-label={`Match: ${cov.covered} of ${cov.total} required skills`}>
-      <span className="n">{big}</span><span className="l">Match</span>
-      <span className="b">{cov.covered} of {cov.total} required</span>
+    <div className="match-box scored" aria-label={`Match: ${cov.covered} of ${cov.total} required skills`}>
+      <MatchRing share={key ?? 0} big={pct === null ? "Low" : `${pct}%`} />
+      <MatchSide line={`${cov.covered} of ${cov.total} ${cov.total === 1 ? "skill" : "skills"}`} />
     </div>
   );
 }
 
-// The match box for a visitor with no profile (spec §3): the same size as the scored one,
-// and all of it opens the profile drawer.
-function NoProfileBox({ onOpenProfile }) {
+// The match box for a visitor with no profile (spec §3, HIR-737): the same ring, greyed
+// out — a fixed grey arc that is decoration, the same on every job, not a score — with "?"
+// over "MATCH", the job's real count of required skills under it, and a plum "See how you
+// match" button (Chandler's words). The button and the ring both open the profile drawer
+// at its top. The ring is a second, mouse-only way in: the button is the one keyboard stop.
+export function NoProfileBox({ job, onOpenProfile }) {
+  const open = () => onOpenProfile?.();
+  const unread = Boolean(job && notRead(job));
+  const total = job && !unread ? fit(EMPTY, job).total : 0;
+  const line = unread ? "Not read yet"
+    : total ? `This job asks for ${total} ${total === 1 ? "skill" : "skills"}` : "No required skills listed";
   return (
-    <button type="button" className="match-box none add" onClick={() => onOpenProfile?.()}>
-      <span className="n sm">Your match</span><span className="b">{ADD_PROFILE}</span>
-    </button>
+    <div className="match-box add">
+      <MatchRing blank big="?" onClick={open} />
+      <MatchSide line={line} />
+      <button type="button" className="btn primary match-go" onClick={open}>See how you match</button>
+    </div>
   );
+}
+
+// The ring itself: a 96-unit square, a track of radius 42 and an arc drawn from the top,
+// clockwise. `share` 0–1 fills it; `blank` draws the fixed grey decoration arc instead.
+// "MATCH" sits inside on a wide screen and beside the ring on a phone (MatchSide); the
+// stylesheet shows one of the two.
+const RING_R = 42;
+const RING_C = 2 * Math.PI * RING_R;
+const BLANK_ARC = 150; // of ~264: a little over half, fixed, never a score
+function MatchRing({ share = 0, blank = false, big, onClick }) {
+  const arc = blank ? BLANK_ARC : Math.max(0, Math.min(1, share)) * RING_C;
+  const body = (
+    <>
+      <svg viewBox="0 0 96 96" aria-hidden="true" focusable="false">
+        <circle className="track" cx="48" cy="48" r={RING_R} />
+        {arc > 0 && <circle className="arc" cx="48" cy="48" r={RING_R} strokeDasharray={`${arc.toFixed(1)} ${RING_C.toFixed(1)}`} transform="rotate(-90 48 48)" />}
+      </svg>
+      <span className="ring-in"><span className="n">{big}</span><span className="l">Match</span></span>
+    </>
+  );
+  return onClick
+    ? <button type="button" className="ring" tabIndex={-1} aria-hidden="true" onClick={onClick}>{body}</button>
+    : <span className="ring">{body}</span>;
+}
+
+// The line under the ring (beside it on a phone, after "MATCH").
+function MatchSide({ line }) {
+  return <span className="match-side"><span className="l">Match</span><span className="b">{line}</span></span>;
 }
 
 // The posting text as scraped (spec §5): two paragraphs, then "Read the rest". Expanded,

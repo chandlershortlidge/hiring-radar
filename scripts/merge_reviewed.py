@@ -17,6 +17,13 @@ It merges only when all of these hold at the moment it looks:
   comment naming the reason, so a reviewer that missed one is not the last line. A change
   to the agents' own rules is NOT a stop since HIR-610: it merges after review, the merge
   log flags it and the same-day alert tells him (AGENTS.md "The rules gate");
+- **unless Chandler approved the ticket ahead of time** (HIR-656, `approval` below): a path
+  stop whose ticket — the `hir-N` in the PR's branch name — carries the Linear label
+  `approved` and an "Authorized" section in its description merges after review like any
+  other PR. He approves on the ticket before work starts and never merges by hand. The
+  approval is read from Linear only, never from the PR's own text; whether the PR stays
+  inside what he approved is the reviewer's check, made before `review-passed`. Linear
+  unreachable: no merge and no label, and the next event retries;
 - while fixes-only mode is on (HIR-341, the Christmas break; one line in
   config/lead_agent.json, read through app/fixes_only.py), it carries the label `fix`,
   which the reviewer adds only to a pull request whose ticket is labelled Bug. A feature
@@ -104,6 +111,12 @@ STOP = "needs-chandler"
 UNDO = "undo"
 BOT = "github-actions[bot]"
 UNDO_TITLE = re.compile(r"^Undo #(\d+)\b")
+# Chandler's approval ahead of time (HIR-656): the Linear label on the ticket, plus the
+# "Authorized" section that quotes his yes. Both, so neither a stray label nor a heading
+# alone is read as a yes.
+APPROVED = "approved"
+AUTHORIZED = re.compile(r"^\s*#{1,6}\s*Authori[sz]ed\b", re.IGNORECASE | re.MULTILINE)
+TICKET_IN_BRANCH = re.compile(r"(?:^|[/_-])hir-(\d+)(?:\b|[-_/])", re.IGNORECASE)
 # The two path stops (HIR-610): what is Chandler's merge whatever the review said. The
 # reviewer is what normally stops them (AGENTS.md "What Chandler is asked"); this is the
 # backstop that does not depend on the reviewer having read its instructions.
@@ -316,7 +329,15 @@ def is_clean_undo(pr, clean_revert):
     )
 
 
-def decide(pr, files, own_check_only=False, fixes_only=False, clean_revert=False, stops=()):
+def decide(
+    pr,
+    files,
+    own_check_only=False,
+    fixes_only=False,
+    clean_revert=False,
+    stops=(),
+    approved_by=None,
+):
     """(merge, reason) for a PR as the REST API returns it and its changed-file list.
 
     `own_check_only`: this script's own check is the only thing on the head commit that is
@@ -324,7 +345,8 @@ def decide(pr, files, own_check_only=False, fixes_only=False, clean_revert=False
     `fixes_only`: the mode is on today (HIR-341), so only a PR labelled `fix` merges.
     `clean_revert`: the PR's tree equals a fresh `git revert -m 1` of the merge it names
     (HIR-597); with the `undo` label and the bot as author it stands in for `review-passed`.
-    `stops`: what `path_stops` found (HIR-610); anything there is Chandler's merge.
+    `stops`: what `path_stops` found (HIR-610); anything there is Chandler's merge,
+    unless `approved_by` names the ticket that carries his approval (HIR-656).
     """
     labels = {lbl["name"] for lbl in pr.get("labels", [])}
     if pr.get("state") != "open":
@@ -341,7 +363,7 @@ def decide(pr, files, own_check_only=False, fixes_only=False, clean_revert=False
         return False, f"no '{PASSED}' label: the reviewer has not passed it"
     if STOP in labels:
         return False, f"labelled '{STOP}': it waits for Chandler"
-    if stops:
+    if stops and not approved_by:
         return False, "it is Chandler's merge: " + "; ".join(stops)
     if fixes_only and fixes.PR_LABEL not in labels:
         return False, (
@@ -350,17 +372,19 @@ def decide(pr, files, own_check_only=False, fixes_only=False, clean_revert=False
         )
     state = pr.get("mergeable_state")
     how = "a clean undo (bot-opened, byte-identical revert)" if undo else "reviewed"
+    if stops:
+        how += f", approved ahead by Chandler on {approved_by}"
     if state == "unstable" and own_check_only:
         return (
             True,
-            f"{how}, every check but the merger's own green, branch up to date, no path stop",
+            f"{how}, every check but the merger's own green, branch up to date",
         )
     if state != "clean":
         return (
             False,
             f"GitHub says '{state}', not 'clean' (checks still running or failed, or the branch is behind)",
         )
-    return True, f"{how}, checks green, branch up to date, no path stop"
+    return True, f"{how}, checks green, branch up to date"
 
 
 def paused(issues):
@@ -407,6 +431,15 @@ class Linear:
         )
         return d["issues"]["nodes"]
 
+    def issue(self, identifier):
+        """The ticket's labels and description (HIR-656), or None when there is none."""
+        d = self.q(
+            """query($id: String!) {
+            issue(id: $id) { identifier description labels { nodes { name } } } }""",
+            id=identifier,
+        )
+        return d.get("issue")
+
 
 def _pause_state():
     """(paused, why): whether the merger may decide anything at all (HIR-608). Paused when
@@ -423,6 +456,41 @@ def _pause_state():
     if paused(issues):
         return True, f"agents are paused ({PAUSE_TITLE} is open)"
     return False, None
+
+
+def ticket_of(pr):
+    """The ticket id (`HIR-n`) in the PR's branch name, or None. The branch, not the title
+    or the body: those are the PR's own text, which never carries an approval (HIR-656)."""
+    m = TICKET_IN_BRANCH.search((pr.get("head") or {}).get("ref") or "")
+    return f"HIR-{m.group(1)}" if m else None
+
+
+def approval(issue):
+    """Did Chandler approve this ticket ahead of time (HIR-656)? `issue` as Linear returns
+    it: `labels.nodes[].name` and `description`. True only with both the `approved` label
+    and an "Authorized" heading in the description."""
+    if not issue:
+        return False
+    names = {
+        (n.get("name") or "").lower() for n in ((issue.get("labels") or {}).get("nodes") or ())
+    }
+    return APPROVED in names and bool(AUTHORIZED.search(issue.get("description") or ""))
+
+
+def _approval_state(pr):
+    """(ticket, approved, why_unknown) for this PR. `approved` is None when Linear could not
+    be asked: then nothing is merged or labelled, and the next event retries."""
+    ticket = ticket_of(pr)
+    if not ticket:
+        return None, False, None
+    key = os.environ.get("LINEAR_API_KEY")
+    if not key:
+        return ticket, None, "LINEAR_API_KEY is not set, so the ticket's approval cannot be read"
+    try:
+        issue = Linear(key).issue(ticket)
+    except Exception as e:  # noqa: BLE001 - unreadable approval means "not now", not "no"
+        return ticket, None, f"Linear could not be asked whether {ticket} is approved ({e})"
+    return ticket, approval(issue), None
 
 
 def _gh(*args):
@@ -560,7 +628,9 @@ def _pr(repo, n, sleep):
     return pr
 
 
-def _only_waiting_on_checks(pr, files, fixes_only=False, clean_revert=False, stops=()):
+def _only_waiting_on_checks(
+    pr, files, fixes_only=False, clean_revert=False, stops=(), approved_by=None
+):
     """True when the PR is 'unstable' and would merge if GitHub said 'clean' instead."""
     return (
         pr.get("mergeable_state") == "unstable"
@@ -570,6 +640,7 @@ def _only_waiting_on_checks(pr, files, fixes_only=False, clean_revert=False, sto
             fixes_only=fixes_only,
             clean_revert=clean_revert,
             stops=stops,
+            approved_by=approved_by,
         )[0]
     )
 
@@ -639,10 +710,19 @@ def run(repo, n, sleep=time.sleep):
     clean = _clean_revert(repo, pr) if _undo_candidate(pr) else False
     stops = _stops(repo, pr, files, patches)
     seen_head = pr["head"]["sha"]
+    # Chandler's approval ahead of time (HIR-656), asked only when there is a stop.
+    ticket, ok, unknown = _approval_state(pr) if stops else (None, False, None)
+    if stops and ok is None:
+        print(f"{unknown}; not merging PR #{n}, and not labelling it.")
+        return False
+    approved_by = ticket if ok else None
 
     waited = quiet = 0
     own_check_only = False
-    while _only_waiting_on_checks(pr, files, frozen, clean, stops) and waited < PENDING_MAX_WAIT_S:
+    while (
+        _only_waiting_on_checks(pr, files, frozen, clean, stops, approved_by)
+        and waited < PENDING_MAX_WAIT_S
+    ):
         sha = pr["head"]["sha"]
         checks = _checks(repo, sha)
         # Only the required checks are waited for (HIR-624): the screenshots can run on,
@@ -672,16 +752,21 @@ def run(repo, n, sleep=time.sleep):
             clean = _clean_revert(repo, pr) if _undo_candidate(pr) else False
             stops = _stops(repo, pr, files, patches)
             seen_head = pr["head"]["sha"]
+            ticket, ok, unknown = _approval_state(pr) if stops else (None, False, None)
+            if stops and ok is None:
+                print(f"{unknown}; not merging PR #{n}, and not labelling it.")
+                return False
+            approved_by = ticket if ok else None
 
     # A path stop is labelled and explained whatever else holds (HIR-610): the label is
     # what keeps it from merging after someone removes it by mistake, and the comment is
-    # how Chandler learns why it waits.
-    if stops and pr.get("state") == "open" and not pr.get("draft"):
+    # how Chandler learns why it waits. Not when he approved the ticket ahead (HIR-656).
+    if stops and not approved_by and pr.get("state") == "open" and not pr.get("draft"):
         _mark_stopped(repo, n, {lbl["name"] for lbl in pr.get("labels", [])}, stops)
 
     # `pr` here is the same look the checks were read for; --match-head-commit below
     # refuses the merge if the head has moved since.
-    merge, reason = decide(pr, files, own_check_only, frozen, clean, stops)
+    merge, reason = decide(pr, files, own_check_only, frozen, clean, stops, approved_by)
     if not merge:
         if (
             pr.get("mergeable_state") == "behind"
@@ -691,6 +776,7 @@ def run(repo, n, sleep=time.sleep):
                 fixes_only=frozen,
                 clean_revert=clean,
                 stops=stops,
+                approved_by=approved_by,
             )[0]
         ):
             _update_branch(repo, n, seen_head)
@@ -703,6 +789,18 @@ def run(repo, n, sleep=time.sleep):
     # merging a commit the reviewer never saw.
     _gh("pr", "merge", str(n), "--repo", repo, "--merge", "--match-head-commit", sha)
     print(f"PR #{n} merged: {reason}.")
+    if stops:
+        # The record, on the PR, of what his approval let through (HIR-656).
+        _gh(
+            "api",
+            "-X",
+            "POST",
+            f"repos/{repo}/issues/{n}/comments",
+            "-f",
+            f"body=**Merged on Chandler's approval** (the merger, HIR-656): this pull request "
+            f"would have waited for him because {'; '.join(stops)}. He approved {approved_by} "
+            "ahead of time (the ticket carries the `approved` label and an Authorized section).",
+        )
     # A merge made with the workflow's token does not fire `push`, so the deploy would not
     # run. Starting the CI workflow on main by hand is the one event that token may cause.
     _gh("workflow", "run", "ci.yml", "--repo", repo, "--ref", "main")

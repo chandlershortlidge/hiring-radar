@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "./api.js";
+import { api, withRetry } from "./api.js";
 
 // "What's rising" (HIR-232): the skills required by a larger or smaller share of open jobs
 // in the last 4 weeks than in the 4 weeks before, for one place and job family.
@@ -94,7 +94,9 @@ export default function RisingSkills({ cities, family, place, role, refreshKey }
   useEffect(() => {
     let live = true;
     setData(null);
-    api.risingSkills({ cities, families: family ? [family] : [] }).then((r) => { if (live) setData(r); });
+    // A failed request leaves the panel hidden rather than throwing unhandled (8 Dec).
+    withRetry(() => api.risingSkills({ cities, families: family ? [family] : [] }))
+      .then((r) => { if (live) setData(r); }, () => {});
     return () => { live = false; };
     // `key` stands in for `cities`: the array is rebuilt on every render of the page.
   }, [key, family, refreshKey]);

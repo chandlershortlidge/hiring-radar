@@ -4,6 +4,8 @@ Each case is a stored job from the ticket or the 2026-12-02 data-quality audit, 
 sentence of its posting that names the employer.
 """
 
+from dataclasses import replace
+
 import pytest
 
 from app import db, employer, ingest
@@ -389,12 +391,13 @@ def test_real_names_that_start_like_page_navigation_or_a_skill_are_kept(name):
             "https://www.ziprecruiter.com/c/linkedin-job-wrapping/Job/AI-Engineering-Intern",
             "Artefact",
         ),
-        # 2185: a startup-jobs board; its text names Plaid in no phrase the reader knows.
+        # 2185: a startup-jobs board; since HIR-623 (2026-12-09 audit) the reader knows the
+        # board's "Plaid# <title>" heading, so the job shows Plaid, not "via JoinStartup".
         (
             "JoinStartup",
             "Plaid# Staff Machine Learning Engineer. Plaid powers the tools millions rely on.",
             "https://www.learn4good.com/jobs/seattle/washington/software_development/1/e/",
-            "via JoinStartup",
+            "Plaid",
         ),
         # 1556: a job board on a Capital One posting.
         (
@@ -480,3 +483,632 @@ def test_291_machine_learning_reply_is_read_off_its_repost():
         "applications. Convincing communication and presentation skills in German and English."
     )
     assert employer.employer_of("Free resume", text) == "Machine Learning Reply"
+
+
+# --- The data-quality audit of 2026-12-07 (HIR-687): Dutch and UK job boards ---------------
+
+# Excerpts of the stored jobs' text, as the live job page gave them on 2026-12-07.
+_3475 = (
+    "Media Distillery is an Amsterdam-based B2B software company using AI to help "
+    "broadcasters, TV operators and streaming platforms make video content easier to discover. "
+    "As a Medior AI Engineer, you will build applied products with LLMs and VLMs."
+)
+_1766 = (
+    "Omoda Brands zoekt een AI Engineer die AI-functionaliteit in toepassingen bouwt en "
+    "production ready maakt. Je werkt met Python of een vergelijkbare backendtaal."
+)
+_3472 = (
+    "Bij Zypp werken we aan de toekomst door state-of-the-art AI-technologieën te ontwikkelen. "
+    "Als jij graag wilt groeien, dan past Zypp bij jou. Jouw rol\n"
+    "Je kent de werking van LLMs zoals OpenAI en Anthropic. Daarnaast beheers je backend "
+    "development, met een voorkeur voor Azure en Supabase. Frontend ervaring is een plus.\n"
+    "• Ervaring met cloudplatformen zoals Azure, containerisatie en CI/CD processen is een pré\n"
+    "Over Zypp\n"
+    "Zypp is een innovatief softwarebedrijf dat AI-gedreven oplossingen ontwikkelt.\n"
+    "&Work helpt je verder\n"
+    "Zypp werkt samen met &Work. &Work kan je helpen bij de introductie bij Zypp."
+)
+_3468 = (
+    "Datacareers is recruiting a Machine Learning Engineer focused on full-stack development "
+    "for an innovative technology business building intelligent SaaS products.\n\n#J-18808-Ljbffr"
+)
+
+
+@pytest.mark.parametrize(
+    "company,text,url,want",
+    [
+        # 3475: Vacaturebank on a Media Distillery posting.
+        (
+            "Vacaturebank",
+            _3475,
+            "https://www.jobleads.com/nl/job/applied-genai-engineer-build-ai-for-global-video",
+            "Media Distillery",
+        ),
+        # 1766: Vacaturebank on a Dutch Omoda Brands posting ("Omoda Brands zoekt").
+        (
+            "Vacaturebank",
+            _1766,
+            "https://www.jobleads.com/nl/job/ai-engineer-build-production-ready-ai-apps",
+            "Omoda Brands",
+        ),
+        # 3472: Jooble on a Dutch Zypp posting that names a skill, a vendor and a recruiter too.
+        ("Jooble", _3472, "https://nl.jooble.org/jdp/3549469333674331362", "Zypp"),
+        # 3468: Datacareers recruits for a client it does not name.
+        (
+            "Datacareers",
+            _3468,
+            "https://uk.jobrapido.com/jobpreview/5535889331501137920",
+            "via Datacareers",
+        ),
+    ],
+)
+def test_the_boards_of_the_2026_12_07_audit_are_never_shown_as_the_employer(
+    company, text, url, want
+):
+    assert employer.is_reposter(company)
+    assert employer.employer_of(company, text, url) == want
+
+
+@pytest.mark.parametrize("company", ["Vacaturebank", "Jooble", "Datacareers"])
+def test_a_2026_12_07_board_whose_posting_names_no_employer_is_marked_via(company):
+    assert employer.employer_of(company, "We zijn een snelgroeiend team.") == "via " + company
+    # a stored "via" mark is read again, not marked twice
+    assert employer.employer_of("via " + company, "We zijn een team.") == "via " + company
+    assert employer.employer_of("via " + company, "Over Zypp\nWe bouwen AI.") == "Zypp"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Engels is een pré.",
+        "Nederlands is een pluspunt.",
+        "Python is een must.",
+        "Kennis van Azure is een plus.",
+        "Ervaring met Docker is een grote plus.",
+        "Over Python\nWe bouwen met Python.",
+        "Bij Azure werken we niet.",
+    ],
+)
+def test_a_dutch_requirement_language_or_tool_is_never_the_employer(text):
+    assert employer.employer_of("Jooble", text) == "via Jooble"
+
+
+@pytest.mark.parametrize(
+    "text,want",
+    [
+        ("Over Zypp\nZypp bouwt AI.", "Zypp"),
+        ("Bij Media Distillery werken we aan video.", "Media Distillery"),
+        ("Omoda Brands is op zoek naar een AI Engineer.", "Omoda Brands"),
+        ("Zypp is een innovatief softwarebedrijf.", "Zypp"),
+    ],
+)
+def test_the_dutch_phrases_that_name_an_employer_are_read(text, want):
+    assert employer.employer_of("Vacaturebank", text) == want
+
+
+def test_over_inside_a_sentence_is_not_a_heading():
+    # "Over" also means "about" mid-sentence; only a heading on its own line names the employer.
+    assert employer.employer_of("Jooble", "We praten over Kubernetes Clusters.") == "via Jooble"
+
+
+# HIR-703: one employer stored under several spellings, from the data-quality audit of
+# 2026-12-08. Each case is the spellings of stored jobs and how many jobs carry each.
+@pytest.mark.parametrize(
+    "spellings, want",
+    [
+        # 3442 / 3216 "REPLY", 2641 "Reply", 3578 "Reply Group", 932 "Reply AG",
+        # 928 "Reply Deutschland SE": one name, Reply.
+        (
+            {"REPLY": 2, "Reply": 6, "Reply Group": 1, "Reply AG": 1, "Reply Deutschland SE": 7},
+            "Reply",
+        ),
+        # 3553 "Databricks, Inc." and 3541 "Databricks Inc." beside 50-odd "Databricks".
+        ({"Databricks": 50, "Databricks, Inc.": 1, "Databricks Inc.": 1}, "Databricks"),
+        # 3445 "Amazon.com Inc." (after its alias) beside 3526 "Amazon Inc.".
+        ({"Amazon": 1, "Amazon Inc.": 4}, "Amazon"),
+        # Short capitals are a name, not shouting.
+        ({"SAP": 3, "SAP SE": 2}, "SAP"),
+        # A chain of legal forms goes whole.
+        ({"Foo GmbH & Co. KG": 1, "Foo": 1}, "Foo"),
+        # The stop a legal form leaves goes too (1511, 1721, 1876 "Quantum Technologies. LLC",
+        # 2182 "Quantum Technologies LLC"): never "Quantum Technologies.".
+        ({"Quantum Technologies. LLC": 3, "Quantum Technologies LLC": 1}, "Quantum Technologies"),
+        # A country tag in brackets is dropped, never added (969 "nemensis AG").
+        ({"nemensis AG": 1, "nemensis AG (Germany)": 1}, "nemensis"),
+    ],
+)
+def test_one_employer_under_several_spellings_gets_one_name(spellings, want):
+    assert set(employer.shown_names(spellings).values()) == {want}
+
+
+# HIR-703, the employer clean-up's dry runs of 2026-12-08 (48045053468, 48079510486): each
+# case is the stored spellings, a line of their postings, and what each spelling must be
+# shown as. A spelling the case leaves out is not checked.
+@pytest.mark.parametrize(
+    "spellings, text, want",
+    [
+        # 1132, 1658, 1774, 2694, 3117, 3146, 3159, 3336, 3518: never "Nvidia".
+        (
+            {"NVIDIA": 6, "NVIDIA Corporation": 2, "NVIDIA USA": 1, "NVIDIA GmbH": 1, "Nvidia": 3},
+            "NVIDIA is the world leader in accelerated computing. At NVIDIA you will",
+            {"NVIDIA": "NVIDIA", "NVIDIA Corporation": "NVIDIA", "NVIDIA USA": "NVIDIA"},
+        ),
+        # 3406 "n8n GmbH" beside 915 "N8N": never "N8N".
+        (
+            {"n8n GmbH": 1, "N8N": 1},
+            "n8n is the workflow automation platform. Join n8n.",
+            {"n8n GmbH": "n8n", "N8N": "n8n"},
+        ),
+        # 1657 "myBridge Corporation" beside 1796 "Mybridge": never "Mybridge".
+        (
+            {"myBridge Corporation": 1, "Mybridge": 1},
+            "At myBridge we build apps.",
+            {"myBridge Corporation": "myBridge", "Mybridge": "myBridge"},
+        ),
+        # 3069 "NEURA Robotics" beside 2153/2154 "Neura Robotics", whose postings write
+        # "NEURA Gym" and "NEURA": never "Neura Robotics".
+        (
+            {"NEURA Robotics": 1, "Neura Robotics": 2},
+            "die Idee hinter NEURA Gym. Verbinde Teams innerhalb von NEURA.",
+            {"NEURA Robotics": "NEURA Robotics", "Neura Robotics": "NEURA Robotics"},
+        ),
+        # 829 "DYMATRIX GmbH" beside 1893 "Dymatrix": never "Dymatrix".
+        (
+            {"DYMATRIX GmbH": 1, "Dymatrix": 1},
+            "DYMATRIX is a consultancy.",
+            {"DYMATRIX GmbH": "DYMATRIX"},
+        ),
+        # 800, 909 "voize" beside 181 "Voize": stays lower case.
+        ({"voize": 2, "Voize": 1}, "voize is building voice AI. At voize", {"voize": "voize"}),
+        # 1045 "adjoe" beside 351 "Adjoe": stays lower case.
+        ({"adjoe": 1, "Adjoe": 1}, "adjoe is a leading mobile ad platform.", {"adjoe": "adjoe"}),
+        # 1960 "Palo Alto Networks, Inc." beside "PaloAlto Networks": the space stays.
+        (
+            {"Palo Alto Networks, Inc.": 1, "PaloAlto Networks": 1},
+            "At Palo Alto Networks, everything starts with our mission.",
+            {"Palo Alto Networks, Inc.": "Palo Alto Networks"},
+        ),
+        # 2095 "Arm" beside 2769 "ARM", both postings "Arm is seeking": never "ARM".
+        (
+            {"Arm": 1, "ARM": 1},
+            "Arm is seeking an AI Engineer. AI on Arm.",
+            {"Arm": "Arm", "ARM": "Arm"},
+        ),
+        # The ticket's own case, read off its postings.
+        (
+            {"REPLY": 2, "Reply": 6, "Reply Group": 1},
+            "Reply specialises in the design and implementation of solutions.",
+            {"REPLY": "Reply", "Reply": "Reply", "Reply Group": "Reply"},
+        ),
+        # Run 48079510486. 1989, 2789 "Alexander Thamm GmbH" beside the URL slug
+        # "alexanderthamm" (897, 898, 1971), which a posting's web address writes most:
+        # the slug never wins, and takes the real name.
+        (
+            {"Alexander Thamm GmbH": 2, "alexanderthamm": 3},
+            "Apply at www.alexanderthamm.com/careers or mail jobs@alexanderthamm.com.",
+            {"Alexander Thamm GmbH": "Alexander Thamm", "alexanderthamm": "Alexander Thamm"},
+        ),
+        # 2625 "Sthree GMBH" beside 2957 "SThree Germany", postings that name neither: the
+        # brand's capital inside the word wins.
+        (
+            {"Sthree GMBH": 1, "SThree Germany": 1},
+            "Unser Mandant zählt zu den führenden IT-Beratungsunternehmen.",
+            {"Sthree GMBH": "SThree", "SThree Germany": "SThree"},
+        ),
+        # 294 "Dexter Health" beside 31, 296 "dexter health", whose postings write it in
+        # lower case: a properly cased name is never lower-cased.
+        (
+            {"Dexter Health": 1, "dexter health": 2},
+            "Welcome to dexter health! At dexter health, we build AI-powered software.",
+            {"Dexter Health": "Dexter Health"},
+        ),
+        # 1166 "Uforce" beside 2141 "UFORCE": never "UFORCE".
+        (
+            {"Uforce": 1, "UFORCE": 1},
+            "Staff Data Engineer.",
+            {"Uforce": "Uforce", "UFORCE": "Uforce"},
+        ),
+        # 2180 "STONEGATE TECHNOLOGIES LLC" beside 2096 "StoneGate-Technologies LLC": never
+        # the capitals.
+        (
+            {"STONEGATE TECHNOLOGIES LLC": 1, "StoneGate-Technologies LLC": 1},
+            "Agentic AI Developer.",
+            {
+                "STONEGATE TECHNOLOGIES LLC": "StoneGate-Technologies",
+                "StoneGate-Technologies LLC": "StoneGate-Technologies",
+            },
+        ),
+        # 2663 "JPMorganChase" beside 2599 "JP Morgan Chase", whose posting writes "JP Morgan
+        # Chase" once: a name written differently, not in other case, keeps its own.
+        (
+            {"JPMorganChase": 1, "JP Morgan Chase": 1},
+            "JP Morgan Chase in the United States seeks an Applied AI ML Lead.",
+            {"JPMorganChase": "JPMorganChase", "JP Morgan Chase": "JP Morgan Chase"},
+        ),
+    ],
+)
+def test_the_name_is_shown_as_the_postings_write_it(spellings, text, want):
+    got = employer.shown_names(spellings, [text])
+    assert {s: got[s] for s in want} == want
+
+
+def test_capitals_take_the_mixed_case_name_unless_the_postings_write_the_capitals():
+    """1188 "Citi" stays; 2266 "CITI" becomes "Citi", which no posting contradicts."""
+    assert employer.shown_names({"Citi": 1, "CITI": 1}) == {"Citi": "Citi", "CITI": "Citi"}
+    assert employer.shown_names({"Foo GmbH": 1, "FOO": 1}) == {"Foo GmbH": "Foo", "FOO": "Foo"}
+
+
+def test_a_group_is_kept_when_no_job_has_the_bare_name():
+    got = employer.shown_names({"Tenth Revolution Group": 1, "TENTH REVOLUTION GROUP": 1})
+    assert set(got.values()) == {"Tenth Revolution Group"}
+
+
+@pytest.mark.parametrize(
+    "name", ["Cisco Systems, Inc.", "Alexander Thamm GmbH", "Tenth Revolution Group", "REPLY"]
+)
+def test_a_single_spelling_is_shown_as_stored(name):
+    assert employer.shown_names({name: 3}) == {name: name}
+
+
+@pytest.mark.parametrize(
+    "company",
+    ["Capital One Financial Corporation", "Capital One Financial Corp", "Capital One Group"],
+)
+def test_capital_one_is_one_employer(company):
+    """1668, 3264, 2112 and 1800: one employer, shown as Capital One."""
+    assert employer.shown_names({employer.clean_name(company): 1, "Capital One": 1}) == {
+        employer.clean_name(company): "Capital One",
+        "Capital One": "Capital One",
+    }
+
+
+@pytest.mark.parametrize("company", ["Tech Ladies, Inc.", "Tech Ladies®"])
+def test_tech_ladies_is_a_board_and_the_employer_is_read_off_the_posting(company):
+    """2593 and 3527: a job board; the posting names TikTok USDS Joint Venture, the name
+    2906 and 3546 are stored under."""
+    text = "TikTok USDS Joint Venture LLC is seeking a Machine Learning Engineer."
+    assert employer.employer_of(company, text) == "TikTok USDS Joint Venture LLC"
+
+
+def test_distinct_companies_with_similar_names_keep_their_names():
+    """Machine Learning Reply is not Reply, and Amazon Web Services is not Amazon (HIR-703):
+    each stays its own name, because dedup counts them as different companies."""
+    conn = db.connect(":memory:")
+    db.migrate(conn)
+    # Each posting its own text, so dedup keeps them apart and only the name is under test.
+    for i, company in enumerate(["Reply", "Amazon Inc."]):
+        text = " ".join(f"first{i}w{n}" for n in range(120))
+        ingest.ingest_one(conn, _posting(company, text, f"https://example.com/jobs/{i}"))
+    for i, company in enumerate(
+        ["Machine Learning Reply", "Amazon Web Services", "Amazon.com Services LLC"]
+    ):
+        text = " ".join(f"other{i}w{n}" for n in range(120))
+        stored = ingest.ingest_one(conn, _posting(company, text, f"https://example.com/o/{i}"))
+        assert stored.is_new
+        got = conn.execute("SELECT company FROM job WHERE id=?", (stored.job_id,)).fetchone()[0]
+        assert got == company
+
+
+@pytest.mark.parametrize(
+    "company, want",
+    [("Amazon.com Inc.", "Amazon"), ("Amazon.com Services LLC", "Amazon.com Services LLC")],
+)
+def test_amazon_com_is_amazon(company, want):
+    assert employer.employer_of(company, "") == want
+
+
+def test_a_new_posting_takes_the_name_its_employer_is_stored_under():
+    """3553 "Databricks, Inc." arriving where Databricks is stored is stored as Databricks."""
+    conn = db.connect(":memory:")
+    db.migrate(conn)
+    first = " ".join(f"a{n}" for n in range(120))
+    second = " ".join(f"b{n}" for n in range(120))
+    ingest.ingest_one(conn, _posting("Databricks", first, "https://example.com/a"))
+    other_role = replace(
+        _posting("Databricks, Inc.", second, "https://example.com/b"), title="Sr. Data Scientist"
+    )
+    stored = ingest.ingest_one(conn, other_role)
+    assert stored.is_new  # a second job, not merged into the first
+    got = conn.execute("SELECT company FROM job WHERE id=?", (stored.job_id,)).fetchone()[0]
+    assert got == "Databricks"
+
+
+def test_a_product_name_becomes_its_company_only_when_the_posting_names_it():
+    """3436 "Kimchi": its posting says "Made by Cast AI", so the employer is Cast AI. A Kimchi
+    posting that never names Cast AI keeps its name."""
+    text = "Why Kimchi?\nWe started inside CAST AI.\nMade by Cast AI, a Miami-headquartered team."
+    assert employer.employer_of("Kimchi", text) == "Cast AI"
+    assert employer.employer_of("Kimchi", "Kimchi is a Korean restaurant in Berlin.") == "Kimchi"
+
+
+def test_unnamed_client_stays_a_mark_when_the_posting_names_no_client():
+    """3076: "Für unseren Kunden suchen wir…" names no client, so the stored mark stays the
+    one HIR-601 chose; a posting that names the client gets the client (HIR-703)."""
+    text = "Für unseren Kunden suchen wir einen Senior AI Infrastructure Engineer."
+    assert employer.employer_of("Unnamed client", text) == employer.UNNAMED
+    assert employer.employer_of("Unnamed client", "On behalf of KPMG we are hiring.") == "KPMG"
+
+
+# The data-quality audit of 2026-12-09 (HIR-721): each case a stored job, with the line of
+# its posting that names the employer.
+
+
+@pytest.mark.parametrize(
+    "company, text, want",
+    [
+        # 599: a Greenhouse board slug with the country glued on.
+        ("doordashusa", "About DoorDash\nDoorDash connects people.", "DoorDash"),
+        # 3678: an arbeitnow slug with "global" glued on.
+        (
+            "sonyinteractiveentertainmentglobal",
+            "Why Sony Interactive Entertainment?\nSony Interactive Entertainment (SIE) is",
+            "Sony Interactive Entertainment",
+        ),
+        # 1974: an arbeitnow slug with "linkedin" glued on.
+        ("Artefactlinkedin", "Artefact is a data and AI services company.", "Artefact"),
+    ],
+)
+def test_a_slug_with_a_glued_on_word_takes_the_postings_spelling(company, text, want):
+    assert employer.employer_of(company, text) == want
+
+
+def test_a_slug_whose_stem_the_posting_never_writes_keeps_its_name():
+    """Nothing is cut off when the posting does not spell the rest: the name stays."""
+    assert employer.employer_of("acmeusa", "We are hiring an engineer.") == "acmeusa"
+
+
+@pytest.mark.parametrize(
+    "company, want",
+    [
+        ("Adobe (old)", "Adobe"),  # 3669, 3188
+        ("aconium GmbH Hauptsitz Berlin", "aconium"),  # 94: "head office Berlin"
+    ],
+)
+def test_an_old_mark_and_a_head_office_address_are_dropped(company, want):
+    assert employer.employer_of(company, "") == want
+
+
+def test_a_department_on_its_companys_careers_site_is_the_company():
+    """3659: "Ent Digital Experience" is a department, posted on
+    careers.unitedhealthgroup.com. The same name on another site keeps its name."""
+    url = "https://careers.unitedhealthgroup.com/job/minneapolis/lead-ai-ml-engineer/34088/1"
+    assert employer.employer_of("Ent Digital Experience", "", url) == "UnitedHealth Group"
+    assert (
+        employer.employer_of("Ent Digital Experience", "", "https://example.com/jobs/1")
+        == "Ent Digital Experience"
+    )
+
+
+@pytest.mark.parametrize(
+    "spellings, want",
+    [
+        # 1128 beside 1749 and the plain Adobe jobs.
+        (
+            {"Adobe Systems": 1, "Adobe Inc.": 1, "Adobe": 5},
+            {"Adobe Systems": "Adobe", "Adobe Inc.": "Adobe", "Adobe": "Adobe"},
+        ),
+        # 907 and 1519 beside the plain Accenture jobs.
+        (
+            {"Accenture Global": 1, "Accenture PLC": 1, "Accenture": 5},
+            {
+                "Accenture Global": "Accenture",
+                "Accenture PLC": "Accenture",
+                "Accenture": "Accenture",
+            },
+        ),
+        # 3666 / 1671 / 3183, 2784, 1505.
+        (
+            {
+                "Advanced Micro Devices": 1,
+                "Advanced Micro Devices, Inc": 1,
+                "Advanced Micro Devices, Inc.": 3,
+            },
+            {
+                "Advanced Micro Devices": "Advanced Micro Devices",
+                "Advanced Micro Devices, Inc": "Advanced Micro Devices",
+                "Advanced Micro Devices, Inc.": "Advanced Micro Devices",
+            },
+        ),
+        # A "Systems" name with no shorter name stored keeps its "Systems".
+        (
+            {"EPAM Systems, Inc.": 1, "EPAM Systems": 1},
+            {"EPAM Systems, Inc.": "EPAM Systems", "EPAM Systems": "EPAM Systems"},
+        ),
+    ],
+)
+def test_systems_and_global_fold_only_into_a_stored_shorter_name(spellings, want):
+    assert len({employer.name_key(s) for s in spellings}) == 1
+    assert employer.shown_names(spellings) == want
+
+
+def test_name_key_keeps_different_companies_apart():
+    """Only a trailing "Systems" / "Global" goes; a name that is only that word stays."""
+    assert employer.name_key("Adobe Systems") == employer.name_key("Adobe")
+    assert employer.name_key("Accenture Global") == employer.name_key("Accenture")
+    assert employer.name_key("Systems") == "systems"
+    assert employer.name_key("Global Systems") == "global"
+    assert employer.name_key("Machine Learning Reply") != employer.name_key("Reply")
+    assert employer.name_key("Amazon Web Services") != employer.name_key("Amazon")
+
+
+def test_initials_the_postings_write_win_over_a_capitalising_they_never_write():
+    """2973 "Abn Amro" (a board's capitalising; its posting never names the bank) and 1197
+    "ABN AMRO" (its posting writes "At ABN AMRO")."""
+    texts = ["Builds GenAI applications for a large bank.", "At ABN AMRO, we believe in it."]
+    assert employer.shown_names({"Abn Amro": 1, "ABN AMRO": 1}, texts) == {
+        "Abn Amro": "ABN AMRO",
+        "ABN AMRO": "ABN AMRO",
+    }
+
+
+def test_a_long_word_in_capitals_does_not_win_over_a_mixed_spelling():
+    """DYMATRIX / Dymatrix (HIR-703's decision): a long word in capitals is not initials, so
+    the mixed spelling keeps its own even when its posting does not write it."""
+    texts = ["DYMATRIX is a consultancy.", "Senior data scientist wanted."]
+    assert employer.shown_names({"DYMATRIX": 1, "Dymatrix": 1}, texts) == {
+        "DYMATRIX": "DYMATRIX",
+        "Dymatrix": "Dymatrix",
+    }
+
+
+def test_a_new_adobe_systems_posting_takes_the_stored_adobe_name():
+    """A new posting arrives with the name its employer is stored under (HIR-721)."""
+    conn = db.connect(":memory:")
+    db.migrate(conn)
+    first = " ".join(f"a{n}" for n in range(120))
+    second = " ".join(f"b{n}" for n in range(120))
+    ingest.ingest_one(conn, _posting("Adobe", first, "https://example.com/a"))
+    other_role = replace(
+        _posting("Adobe Systems", second, "https://example.com/b"), title="Senior ML Engineer"
+    )
+    stored = ingest.ingest_one(conn, other_role)
+    assert stored.is_new
+    got = conn.execute("SELECT company FROM job WHERE id=?", (stored.job_id,)).fetchone()[0]
+    assert got == "Adobe"
+
+
+def test_one_repost_writing_the_name_otherwise_does_not_outweigh_the_employers_postings():
+    """3069 "NEURA Robotics" beside 2153/2154 "Neura Robotics" (HIR-721 follow-up): 3069's
+    repost writes "Neura Robotics Gmbh" once; the employer's own postings write "NEURA" many
+    times (and "NEURAGym" glued). The name stays "NEURA Robotics", as #501 decided."""
+    repost = "Neura Robotics Gmbh is hiring an AI Engineer - Human-to-Robot Learning."
+    own = (
+        "That's the idea behind NEURA Gym. As Team Lead AI Engineering – NEURAGym, you lead. "
+        "Grow the team that makes NEURA Gym possible. Connect teams across NEURA."
+    )
+    got = employer.shown_names({"NEURA Robotics": 1, "Neura Robotics": 2}, [repost, own, own])
+    assert got == {"NEURA Robotics": "NEURA Robotics", "Neura Robotics": "NEURA Robotics"}
+
+
+@pytest.mark.parametrize(
+    "spellings, want",
+    [
+        # 2725 beside "T-Systems": "International" is part of the name, not a branch tag.
+        (
+            {"T-Systems International": 1, "T-Systems": 3},
+            {"T-Systems International": "T-Systems International", "T-Systems": "T-Systems"},
+        ),
+        (
+            {"T-Systems International GmbH": 1, "T-Systems": 1},
+            {"T-Systems International GmbH": "T-Systems International", "T-Systems": "T-Systems"},
+        ),
+    ],
+)
+def test_international_is_kept_unlike_systems_and_global(spellings, want):
+    assert employer.shown_names(spellings) == want
+
+
+# The data-quality audit of 2026-12-09 (HIR-623): reposts that kept "via <reposter>" although
+# their posting names the employer, each with the lines of its stored posting that name it.
+_2246 = (
+    "Builds, deploys, and scales production ML models for a media content platform.Who we "
+    "areMelotech is revolutionizing media and entertainment. Founded by entrepreneur and "
+    "investor Soheil Mirpour, Melotech has raised more than $16M from Drive Capital."
+)
+_3263 = (
+    "Plaid# Staff Machine Learning Engineer (Research Scientist) - DFAI$249k–368k Remote-friendly"
+    " Remote United StatesAT A GLANCEStaff ML Engineer. Plaid powers the tools millions of "
+    "people rely on. Plaid is proud to be an equal opportunity employer and values diversity."
+)
+_2185 = (
+    "Position: P Open role · via a16z Speedrun 3d ago Staff Machine Learning Engineer (Research "
+    "Scientist) - DFAI Plaid US $249k–368k\nPlaid# Staff Machine Learning Engineer (Research "
+    "Scientist) - DFAI $249k–368k Remote-friendly Remote United StatesAT A GLANCE Staff ML "
+    "Engineer. Plaid powers the tools millions of people rely on."
+)
+_289 = (
+    "Stellenbezeichnung: Senior Backend & AI Engineer (all identities) Build intelligent backend"
+    " systems that make a genuine impact in healthcare.Caspar Health is the leading digital "
+    "platform for medical rehabilitation. Access to all Caspar offerings for…"
+)
+_777 = (
+    "Job-ID: 12914 Drucken Begleite KPMG bei den zukünftigen Herausforderungen unserer "
+    "Kund.innen. Es gibt gute Gründe für eine Karriere bei KPMG: In unseren Teams arbeiten "
+    "rund 14.000 Mitarbeiterinnen. Über KPMG Informationen zum Unternehmen"
+)
+_3706 = (
+    "Je springt in een snel groeiend veld waar AI echt dingen verandert.\n\nInteresse?\n"
+    "Solliciteer direct via Will Werk. Laat Will weten dat jij de perfecte match bent!"
+)
+_3703 = (
+    "Job Title: AI FDE Engineer - Banking Client Experience Required\n\nLocation: Hybrid London"
+    "\n\nPriyanka Sharma\n\nSenior Delivery Consultant"
+)
+_1762 = (
+    "A recently launched, boutique multi-strategy hedge fund is looking for a Lead AI Engineer "
+    "to become its first dedicated AI hire."
+)
+
+
+@pytest.mark.parametrize(
+    "company,text,url,want",
+    [
+        (
+            "via Latent Roles",
+            _2246,
+            "https://www.learn4good.com/jobs/berlin/deutschland/software_entwicklung/5668587551/g/",
+            "Melotech",
+        ),
+        (
+            "via JoinStartup",
+            _3263,
+            "https://talents.vaia.com/companies/joinstartup/san-francisco/p-open-role-268180000/",
+            "Plaid",
+        ),
+        (
+            "via JoinStartup",
+            _2185,
+            "https://www.learn4good.com/jobs/seattle/washington/software_development/5667036549/e/",
+            "Plaid",
+        ),
+        (
+            "Aimlroles",
+            _289,
+            "https://www.learn4good.com/jobs/online/software_entwicklung/5560864976/g/",
+            "Caspar Health",
+        ),
+        ("via Loomans & Matz AG", _777, "https://www.technikjobs.de/job/1956049", "KPMG"),
+        # Recruiters whose posting names no employer: the "via" mark, not the recruiter.
+        (
+            "Will Werk",
+            _3706,
+            "https://www.willwerk.nl/vacatures/word-ai-solutions-b3f2c5",
+            "via Will Werk",
+        ),
+        (
+            "Vallum",
+            _3703,
+            "https://www.jobserve.com/gb/en/AI-FDE-ENGINEER-A61D35306D0880E13F/",
+            "via Vallum",
+        ),
+        (
+            "via eFinancialCareers",
+            _1762,
+            "https://www.reed.co.uk/jobs/lead-ai-engineer-boutique-hedge-fund-selby-jennings/57580544",
+            "via eFinancialCareers",
+        ),
+    ],
+)
+def test_the_reposts_of_the_2026_12_09_audit_show_the_employer_their_posting_names(
+    company, text, url, want
+):
+    assert employer.employer_of(company, text, url) == want
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We have raised $20M. We are an equal opportunity employer.",
+        "The team has raised the bar. Our company is revolutionizing logistics.",
+        "Karriere bei uns: flexible Arbeitszeiten.",
+        "# Requirements\n- Python",
+    ],
+)
+def test_the_2026_12_09_phrases_name_no_employer_when_none_is_named(text):
+    assert employer.employer_of("Jobgether", text) == "via Jobgether"
+
+
+def test_will_werk_and_vallum_are_reposters_but_a_name_containing_them_is_not():
+    assert employer.is_reposter("Will Werk") and employer.is_reposter("Vallum")
+    assert employer.is_reposter("Aimlroles")
+    assert not employer.is_reposter("Vallum Capital Partners")

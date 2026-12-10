@@ -6,7 +6,8 @@ Does: for each posting decide, in order —
      it's a repost (repost_count+1) only when that source had a *different* id for this job
      and none of those ids is in the current fetch — the earlier listing went away. Only
      board feeds (REPOST_SOURCES) can say that; a second id listed at the same time is a
-     concurrent duplicate and just merges;
+     concurrent duplicate and just merges — unless its title differs, which on an
+     employer's own board makes it a different role and a new job (HIR-718);
   3. otherwise insert a new job.
 Every place a sighting names is recorded against its job in `job_place`, on all three
 paths, so a posting for Berlin and Munich — or a Munich copy merged into a Berlin job —
@@ -522,13 +523,82 @@ _NOT_AI_ROLE = re.compile(
     r"|\bjura\b|\blegal\s+engineering\b"
     r"|\bdevsecops\b"
     r"|\b(?:cloud|software|platform)\s+quality\s+engineer"
-    r"|\bmac(?:os)?\s+expert\b",
+    r"|\bmac(?:os)?\s+expert\b"
+    # HIR-688 (audit of 2026-12-07): IT operations (a title that opens with "Operations
+    # Engineer"; "AI Operations Engineer", "Machine Learning Operations Engineer" and "AI
+    # Delivery & Operations Engineer" are AI work and stay); test and QA roles ("Test Engineer", "(ML QA)",
+    # but not "AI Test Engineer", which builds AI test generation); Azure DevOps and Azure
+    # platform roles ("Plattform" is German); browser engineering; "Dev Ops" written apart;
+    # system-on-chip design ("SoC" in that spelling only, so a security "SOC" never counts);
+    # quality-management systems; identity security.
+    r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*operations\s+engineer"
+    r"|(?<!\bai\s)\btest\s+engineer|\bqa\b"
+    r"|\bazure\s+(?:devops|plat?tform\s+engineer)"
+    r"|\bchromium\b|\bweb\s+rendering\b|\bbrowser\s+engineer"
+    r"|\bdev\s+ops\b"
+    r"|(?-i:\bSoC\b)"
+    r"|\bquality\s+(?:systems?|management)\s+engineer"
+    r"|\bsecurity\s+engineer\W+identity\b"
+    # HIR-701: a title that opens with "Security Engineer" (after seniority words) is a
+    # security role ("Security Engineer, GRC Frameworks & AI Governance"), unless the title
+    # names an AI-security focus: securing agents, models, LLMs or an AI platform, AI red
+    # teaming, AI safety, "AI & Application Security". Those roles secure AI systems and
+    # stay in the AI track (HIR-701 follow-up, every one read on its posting text), as do
+    # "AI Security Engineer" titles and "Applied AI" security titles (HIR-688).
+    r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s*(?:/\s*)?)*security\s+engineer\b"
+    r"(?!.*\b(?:applied\s+ai|agent\w*|agentic|ai\s+platform|ai\s+safety|ai\s+red\s+team"
+    r"|red\s+team\w*|model\s+security|llms?|genai|ai\s+security"
+    r"|ai\s*(?:&|and)\s*(?:\w+\s+)?security)\b)"
+    # HIR-701: embedded Linux and device work; SAP/ABAP development; a full-stack title
+    # whose subject is a web stack ("Full Stack Software Engineer – React, Node.js …"), and
+    # UI engineering. A full-stack title naming AI first ("Full Stack Engineer - AI") or an
+    # AI engineer ("Full Stack AI Engineer") keeps its family.
+    r"|\blinux\s+(?:device|kernel|driver)|\bdevice[\s-]drivers?\b|\byocto\b|\bfirmware\b"
+    r"|\bembedded\s+(?:linux|software|firmware)\b"
+    r"|\babap\b|\bsap\s+(?:sd|mm|fico?|basis)\b"
+    r"|\bfull[\s-]?stack\s+(?:software\s+)?(?:engineer|developer)\W+"
+    r"(?:react|angular|vue|node|next|typescript|javascript|java|php)\b"
+    r"|\bui\s+engineer"
+    # HIR-719 (audit of 2026-12-09), each checked on its posting text and against every
+    # stored title sharing its words: an AI-trainer gig titled "Software Engineer — Agentic
+    # Coding" (the whole title; "Full Stack Software Engineer - AI-Driven Development &
+    # Agentic Coding" is a real job and stays); a funded training course titled "Prompt
+    # Engineer/AI Consultant"; the product role "Product Engineer - AI Finance" (other
+    # "Product Engineer, AI" titles build AI products and stay); "Data and Cloud
+    # Engineer" (data pipelines); "Qualitätsingenieur" (QA); and AI infrastructure on
+    # on-prem VMware/Citrix/Windows ("für on-prem Infrastruktur", IT operations).
+    r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*software\s+engineer\s*[-–—]+\s*"
+    r"agentic\s+coding\W*$"
+    r"|\bprompt\s+engineer\s*/\s*ai\s+consultant\b"
+    r"|^\W*product\s+engineer\s*[-–—]+\s*ai\s+finance\b"
+    r"|\bdata\s+(?:and|&)\s+cloud\s+engineer"
+    r"|\bqualit(?:ä|ae|a)ts?ingenieur"
+    r"|\bon[\s-]?prem\w*\s+infrastru[ck]tur",
     re.I,
 )
 # HIR-649: a role that is not engineering at all, even when its title names an AI role as
 # the audience ("Developer Growth Lead — AI Engineer Acquisition" is marketing). Tried
 # before the AI-role exception below.
-_NOT_AI_EVEN_IF_NAMED = re.compile(r"\bgrowth\s+lead\b|\bdeveloper\s+growth\b", re.I)
+# HIR-688: an AI-engineer title whose team is a mobile app, named after a comma ("Helix AI
+# Engineer, Android" builds the consumer Android app), is the app role. An AI engineer
+# who builds on-device AI on Android ("Android Full-stack AI Engineer") keeps the AI title.
+# HIR-701: a data-lakehouse title is data engineering even when it says "Data AI Engineer";
+# a paid expert or survey panel is a gig, not a job, even when it names an AI engineer.
+_NOT_AI_EVEN_IF_NAMED = re.compile(
+    r"\bgrowth\s+lead\b|\bdeveloper\s+growth\b|\bengineer\s*,\s*(?:android|ios)\s*(?:\([^)]*\)\s*)*$"
+    r"|\blakehouse\b|\b(?:expert|survey|paid)\s+panel\b"
+    # HIR-719: AI-trainer gigs that name a research role: an expert wanted for a framework
+    # ("ML Research Engineer PyTorch Expert") or a title that ends in "- PhD" ("ML Research
+    # Scientist - PhD"). PhD internships ("(Internship, Masters or PhD)", "2027 Start
+    # (PhD)") end in a bracket and stay.
+    r"|\b(?:pytorch|jax|tensorflow)\s+expert\b|\s[-–—]+\s*ph\.?d\.?\s*$",
+    re.I,
+)
+# HIR-688: MLOps written apart ("ML Ops Engineer") and AI infrastructure reliability roles
+# are ML platform work. Tried last, only on a title no other rule placed, so a DevOps or
+# SRE title stays where HIR-536 put it and "ML Engineer (Computer Vision & ML Ops)" or
+# "Data Scientist/ML Ops Engineer" keep their family. Python only, like the rules above.
+_ML_PLATFORM_EXTRA = re.compile(r"\bml[\s-]ops\b|\binfrastructure\s+reliability\b", re.I)
 # HIR-649: a misspelt "research" ("AI Reasearch Engineer"). Python only, like the rules
 # above: the SQL copy of the rows below is the rule as it stood before HIR-536.
 _RESEARCH_MISSPELT = re.compile(r"\breasearch\b", re.I)
@@ -562,6 +632,8 @@ def family_of(title: str) -> str:
             return family
         if family == "ml-engineer" and " mle " in padded:
             return family
+    if _ML_PLATFORM_EXTRA.search(title or ""):
+        return "ml-platform"
     return "ai-engineer"
 
 
@@ -735,6 +807,32 @@ def _candidates(conn: sqlite3.Connection, company: str | None, title: str) -> li
     ]
 
 
+def _shown_company(
+    conn: sqlite3.Connection, company: str | None, text: str | None = None
+) -> str | None:
+    """The name this employer is shown under when stored jobs already carry it under
+    another spelling employer.name_key counts as the same ("Databricks, Inc." arriving where
+    "Databricks" is stored; "Adobe Systems" where "Adobe" is, HIR-721), picked by
+    employer.shown_names over the stored spellings and this one, and their postings
+    (HIR-703). Marks ("via <reposter>", "Unnamed client")
+    stay as they are."""
+    if not company or employer.is_via(company) or company == employer.UNNAMED:
+        return company
+    ck = employer.name_key(company)
+    if not ck:
+        return company
+    spellings = {company: 1}
+    texts = [text or ""]
+    for r in conn.execute(
+        "SELECT company, description_text FROM job WHERE company IS NOT NULL"
+        " AND duplicate_of IS NULL"
+    ):
+        if employer.name_key(r[0]) == ck and not employer.is_via(r[0]):
+            spellings[r[0]] = spellings.get(r[0], 0) + 1
+            texts.append(r[1] or "")
+    return employer.shown_names(spellings, texts)[company]
+
+
 def ingest_one(
     conn: sqlite3.Connection,
     p: Posting,
@@ -770,7 +868,9 @@ def ingest_one(
         p = replace(p, description_text=text)
     # The employer, not the board or recruiter that reposted it, tidied (HIR-539). Before
     # the screen, so dedup and the stored row both see the employer's name.
-    company = employer.employer_of(p.company, p.description_text, p.url)
+    company = _shown_company(
+        conn, employer.employer_of(p.company, p.description_text, p.url), p.description_text
+    )
     if company != p.company:
         p = replace(p, company=company)
     stopped_by = screen(p, require_city=require_city, trust_title=trust_title)
@@ -800,9 +900,15 @@ def ingest_one(
             if skip_dropped and was_dropped(conn, p.source, p.source_job_id):
                 return Stored(SKIPPED_UNREADABLE)
 
-        match = dedup.find_match(
-            p.company, title, p.description_text, _candidates(conn, p.company, title)
-        )
+        candidates = _candidates(conn, p.company, title)
+        match = dedup.find_match(p.company, title, p.description_text, candidates)
+        # HIR-718: the employer lists this and the matched job side by side under different
+        # titles, so they are two roles, however alike their text (Databricks' "Sr. Forward
+        # Deployed Engineer (FDE) - Healthcare" in Boston and "… - Emerging Enterprise &
+        # DNB" in London; Cohere's "ML Ops" and "GPU Infrastructure"). Try the next best.
+        while match and _listed_beside(conn, match.job_id, p, title, fetched_ids):
+            candidates = [c for c in candidates if c.job_id != match.job_id]
+            match = dedup.find_match(p.company, title, p.description_text, candidates)
         if match:
             job_id = match.job_id
             other_ids = {
@@ -883,6 +989,35 @@ def ingest_one(
         if screenshot is not None:
             _insert_screenshot(conn, job_id, screenshot)
         return Stored(NEW, job_id)
+
+
+def _listed_beside(
+    conn: sqlite3.Connection,
+    job_id: int,
+    p: Posting,
+    title: str,
+    fetched_ids: frozenset[str] | None,
+) -> bool:
+    """Is this board posting a different role from stored job `job_id` (HIR-718)? True when
+    the posting comes from an employer's own board (REPOST_SOURCES), the job has another
+    sighting on that board that is in this same fetch (the employer lists both at once), and
+    the two titles differ. An employer posting one role once per city uses one title, so
+    those copies still merge and the job counts under each city (HIR-289); a listing that
+    replaced an earlier one is not in the fetch beside it, so a renamed repost still merges.
+    Without `fetched_ids` (a posting added by hand) nothing is known to be listed beside it."""
+    if p.source not in REPOST_SOURCES or fetched_ids is None:
+        return False
+    stored = conn.execute("SELECT title FROM job WHERE id=?", (job_id,)).fetchone()
+    if stored is None or dedup.title_key(stored["title"] or "") == dedup.title_key(title):
+        return False
+    return any(
+        r[0] in fetched_ids
+        for r in conn.execute(
+            "SELECT source_job_id FROM job_source WHERE job_id=? AND source=?"
+            " AND source_job_id IS NOT ?",
+            (job_id, p.source, p.source_job_id),
+        )
+    )
 
 
 def _add_places(conn: sqlite3.Connection, job_id: int, p: Posting) -> None:

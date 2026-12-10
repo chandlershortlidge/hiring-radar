@@ -273,12 +273,16 @@ def test_a_rules_pull_request_needs_no_approval_lines_but_a_path_stop_does():
     assert "No approval lines, no block in the description, no `needs-chandler`" in gate
     reviewer = " ".join(REVIEWER.read_text().split())
     assert "No three approval lines are needed for a rule file" in reviewer
-    assert (
-        "**The two path stops**" in reviewer and "opens with the three lines to approve" in reviewer
-    )
+    # HIR-656: a path stop's three lines go on the ticket, before any PR, unless the
+    # ticket already carries his approval; then the reviewer quotes the Authorized line.
+    assert "**The two path stops**" in reviewer and "the three lines to approve" in reviewer
+    assert "**Approved ahead**" in reviewer and "`approved`" in reviewer
+    agents = " ".join(AGENTS_MD.read_text().split())
+    assert "**Chandler approves ahead, never at merge**" in agents
+    assert "No PR is opened to wait on `needs-chandler` for his merge" in agents
     template = (ROOT / ".github" / "pull_request_template.md").read_text()
     assert "**Recommend:**" in template and "**What it is:**" in template and "**Why:**" in template
-    assert "Only for those" in template
+    assert "do not open the PR: ask on the ticket first" in template
 
 
 def test_the_senior_agent_has_a_reply_for_each_kind():

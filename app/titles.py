@@ -10,7 +10,20 @@ mode, "HybridJob ID: 5566") or the stored employer's own name ("- CADFEM Germany
 trailing ", <place>" goes when it names a place ("AI/ML Engineer, Berlin"), and so does a
 closing "at <Company> <City>, <State>" (HIR-592). A salary anywhere in
 the title ends it: "AI Engineer Adobe $120.7k - $228.6k/year - San Jose" keeps
-"AI Engineer Adobe". An unclosed "(" at the end is closed.
+"AI Engineer Adobe". An unclosed "(" at the end is closed. HIR-702 adds: a slogan after a
+separator (three or more words opening like a sentence: "| Build AI That Ships", "— Power
+the Future of Travel", "| jij bouwt …"); a board's count of openings ("| 5 vacatures"); a
+contract length ("6+ Months", "ASAP"); a leading "<the stored employer>:"; a stray "*" (one right after a letter is a gender star and stays);
+and a last "; Clinical AI" that learn4good wrote for "(Clinical AI)". HIR-720 adds: a board's
+own label in front ('Cleaned original title: "…"', with the gender marker that board made
+up); a scrape row with a "time ago" ("… Epic Games London, … a day ago" keeps what comes
+before the stored employer, "CO Coinflow … 4 months ago Machine Learning Engineer" what comes
+after the time); TikTok's "<City> Regular R&D" before its job id; a German board's category
+list ("- Anwendungsentwicklung, Ingenieur"); a recruiter or job board named after a dash
+("- Selby Jennings", "- Jobbird.com"); the Dutch "Word " ("become") in front; "Full Time",
+"Preferred" and "only local to …" tails; a city left glued in front of ", <country>"; and a
+title written in capitals, which gets ordinary capitals (acronyms such as AI, ML and LLM
+stay, the gender marker goes to lower case).
 
 `stored_title` is what ingest stores. It never changes where a job is placed: the place
 rules read the title as well as the location (a title tying a remote job to the US keeps it
@@ -22,7 +35,8 @@ invisible characters and spacing are tidied.
 Does NOT: drop a piece it cannot name ("AI Engineer - NLP" keeps its subtitle), touch the
 first piece of a title, drop a leading work mode ("Hybrid Senior ML Engineer": "Hybrid
 Cloud Engineer" is a real title), split a company name off the end with no separator
-("Machine Learning Engineer IMC Trading" stays), drop a comma subtitle that is not a place
+("Machine Learning Engineer IMC Trading" stays, unless a salary or a "time ago" follows and
+the name is the stored employer's), drop a comma subtitle that is not a place
 ("Research Scientist, Post-Training"), or call a model.
 
 Invariants: pure; idempotent (cleaning a clean title changes nothing); never returns an
@@ -42,8 +56,33 @@ _G = r"(?:div|[mwfdx])"
 _GENDER = r"(?:" + _G + r"\s*/\s*" + _G + r"(?:\s*/\s*" + _G + r")?|all genders?|gn)"
 # learn4good writes it after ";" and loses the "(" of a leading "(Junior)"; what follows the
 # marker in that shape is the board's category list or a work mode, never the title.
-_SEMI_GENDER = re.compile(r"\s*;\s*\(?(" + _GENDER + r")\)?(?![\w/]).*$", re.I)
+_SEMI_GENDER = re.compile(r"\s*;\s*\(?(" + _GENDER + r")\)?(?![\w/])(.*)$", re.I)
 _LOST_OPEN = re.compile(r"^([^()]{1,40})\)")
+# A level in front whose ")" was lost: "(Senior/Junior AI Engineer" (HIR-702, job 669).
+_LEVEL = r"(?:senior|junior|lead|staff|principal|mid|medior|sr\.?|jr\.?)"
+_OPEN_LEVEL = re.compile(r"^\((" + _LEVEL + r"(?:\s*/\s*" + _LEVEL + r")*)\s+(?=\w)", re.I)
+
+
+def _restore_lost_open(t: str) -> str:
+    """Put back a "(" learn4good wrote as ";" before an unmatched ")" (HIR-702, jobs 291 and
+    327): "AI Products; LLM & RAG)" is "AI Products (LLM & RAG)". With no ";" to turn back,
+    a short leading "Junior)" gets its "(" in front (HIR-540)."""
+    depth = 0
+    for i, ch in enumerate(t):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            if depth:
+                depth -= 1
+                continue
+            semi = t.rfind(";", 0, i)
+            if semi != -1 and "(" not in t[semi:i] and ")" not in t[semi:i]:
+                return _restore_lost_open(
+                    t[:semi].rstrip() + " (" + t[semi + 1 : i].strip() + t[i:]
+                )
+            return _LOST_OPEN.sub(r"(\1)", t)
+    return t
+
 
 _ARBEITNOW = re.compile(r"\s+arbeitnow\b.*$", re.I)
 _LEADING_NUMBER = re.compile(r"^#\d+\s+")
@@ -62,8 +101,9 @@ _OPENS_TAB = re.compile(
 # The whole title in one pair of quotes, with no quote inside (HIR-580).
 _QUOTED = re.compile(r'^["“„]([^"“”„]+)["”“]$')
 
+# A "c", "ca." or "Est." before the figure means "about" and goes with it ("c£95K", HIR-702).
 _MONEY = re.compile(
-    r"(?:\bup\s+to\s+)?(?:[$€£]\s?\d|\b\d[\d.,]*\s?k?\s?(?:€|eur|usd|gbp|chf)\b|\b(?:eur|usd|gbp|chf)\s?\d)",
+    r"(?:\bup\s+to\s+|\b(?:c|ca|circa|est|estimated)\.?\s?|~\s?)?(?:[$€£]\s?\d|\b\d[\d.,]*\s?k?\s?(?:€|eur|usd|gbp|chf)\b|\b(?:eur|usd|gbp|chf)\s?\d)",
     re.I,
 )
 
@@ -72,18 +112,60 @@ _SEPARATOR = re.compile(r"\s+(?:·|\||-{1,2}|–|—)\s*|\s*(?:·|\|)\s*|\s+(?:�
 
 _BOARD = re.compile(
     r"^(?:view role|view job|apply now|apply|jobs? at\b.*|careers?(?: at\b.*)?|hiring now|new|"
-    r"linkedin|indeed|stepstone|glassdoor|learn4good|xing|join|welcome to the jungle)$"
+    r"linkedin|indeed|stepstone|glassdoor|learn4good|xing|join|welcome to the jungle|neu)$"
+    # a board's count of openings: "5 vacatures", "3 positions" (HIR-702)
+    r"|^\d+\s+(?:vacatures?|vacancies|vacancy|positions?|openings?|stellen)$"
     r"|\b\d+\+?\s+(?:minutes?|hours?|days?|weeks?|months?)\s+ago\b",
     re.I,
 )
+# How long ago a board says the job was posted: "a day ago", "6 hours ago", "3d ago" (HIR-720).
+_AGO = r"\b(?:an?|one|\d+\+?)\s*(?:[dhw]|mo|mins?|minutes?|hrs?|hours?|days?|weeks?|months?|years?)\s+ago\b"
+# A scrape row that ends in that time: the title is what comes before the employer's name.
+_AGO_TAIL = re.compile(_AGO + r"\W*$", re.I)
+# A scrape row that opens with the board's badge, the employer and that time ("CO Coinflow
+# Financial Services 4 months ago Machine Learning Engineer", "P Open role · via a16z Speedrun
+# 3d ago Staff …"): the title is what follows the time.
+_AGO_LEAD = re.compile(r"^.{0,80}?" + _AGO + r"\s+(?=\S+\s+\S)", re.I)
+# A board's own label in front of the title it rewrote (job 3661, talents.vaia.com).
+_LABEL = re.compile(r"^(?:cleaned\s+)?original\s+title\s*:\s*", re.I)
+# The gender marker that board adds to every title it rewrites, US jobs included.
+_GENDER_TAIL = re.compile(r"\s*\(\s*" + _GENDER + r"\s*\)\s*$", re.I)
+# TikTok's row: "<title> San Jose Regular R&D Job ID: A140436"; "- USDS" is its US unit's label.
+_REGULAR_RD = re.compile(r"\s+Regular\s+R&D\b.*$", re.I)
+_USDS = re.compile(r"\s+-\s+(?-i:USDS)$")
+# A German board's category list after the title: "- Anwendungsentwicklung, Ingenieur",
+# "- Datenbankentwicklung/BI, Ingenieur", "- Anwendungsentwicklung, Ingenieurwesen" (absolventa
+# and the boards that copy it). Two or more of these words, comma-separated, and nothing else.
+_CATEGORY = re.compile(
+    r"^(?:anwendungsentwicklung|softwareentwicklung|datenbankentwicklung(?:/bi)?|it-security|"
+    r"it-sicherheit|consulting|beratung|it-beratung|ingenieur|ingenieurwesen|"
+    r"system engineering(?:/admin)?|forschung (?:&|und) entwicklung|projektmanagement|informatik)$",
+    re.I,
+)
+# Recruiters and job boards a title names after a dash (HIR-720): "- Selby Jennings",
+# "- Orbis Consultants London". Only names seen in stored titles; a bare web address
+# ("- Jobbird.com") is a board too.
+_RECRUITER = re.compile(
+    r"^(?:selby jennings|orbis consultants|nigel frank(?: international)?|harnham|jefferson frank)"
+    r"\b(.*)$",
+    re.I,
+)
+_WEB_ADDRESS = re.compile(r"^[\w-]+\.(?:com|de|nl|co\.uk|uk|io|net|org|eu)$", re.I)
+# The Dutch "Word …" ("Become …") in front of the title (job 3706, a Dutch agency).
+_WORD = re.compile(r"^Word\s+(?!(?:processing|embeddings?|press)\b)(?=\S+\s+\S)", re.I)
+# "-Only consultants local to Austin TX", "- Need only local to Austin TX": who may apply, not
+# the job.
+_LOCAL_ONLY = re.compile(r"(?:\s+-\s+|-)(?:need\s+)?only\s+(?:[\w-]+\s+){0,2}local\s+to\b.*$", re.I)
 _REQ_ID = re.compile(r"^(?:#|id\s*:?\s*)?[A-Z]{0,4}-?\d{4,}$", re.I)
 
 # Words that say how or where, never what: a piece made only of these and place names is
 # not part of the title.
 _MODE_WORDS = re.compile(
     r"\b(?:remote|remotely|hybrid|on-?site|in-?office|office|home ?office|wfh|fully|first|friendly|"
-    r"flexible|based|only|with|equity|w2|c2c|or|and|in|within|from|anywhere|worldwide|global|"
-    r"possible|days?|week|\d+%?)\b",
+    r"flexible|based|only|with|equity|w2|c2c|or|oder|and|und|in|within|from|anywhere|worldwide|global|"
+    r"possible|days?|week|months?|asap|\d+%?|"
+    # HIR-720: "– Full Time", "Minneapolis or Chicago Preferred, Remote Considered"
+    r"full[\s-]?time|part[\s-]?time|vollzeit|teilzeit|preferred|considered)\b",
     re.I,
 )
 _EU_PLACES = (
@@ -190,6 +272,9 @@ _EU_PLACES = (
     "Salt Lake City",
     "Phoenix",
     "Minneapolis",
+    "Detroit",
+    "Columbus",
+    "Madison",
 )
 _PLACE_NAMES = re.compile(
     r"(?<![\w.])(?:"
@@ -208,7 +293,7 @@ _PLACE_NAMES = re.compile(
 )
 # US state codes, in capitals only; the ones that are also a word ("IN", "OR", "ME") are left out.
 _STATE_CODES = re.compile(
-    r"(?<![\w.])(?-i:CA|NY|WA|MA|TX|IL|CO|NJ|GA|NC|VA|PA|FL|UT|AZ|MN|MI|OH|DC|MD|CT)(?!\w)"
+    r"(?<![\w.])(?-i:CA|NY|WA|MA|TX|IL|CO|NJ|GA|NC|VA|PA|FL|UT|AZ|MN|MI|OH|DC|MD|CT|WI)(?!\w)"
 )
 
 
@@ -249,6 +334,41 @@ _IN_PLACE = re.compile(r"\s+in\s+([^,]+(?:,\s*[^,]+)?)$")
 _AT_TAIL = re.compile(r"\s+at\s+((?:(?!\sat\s).)+)$")
 
 
+# A slogan after the title (HIR-702): "| Build AI That Ships", "— Power the Future of Travel",
+# "| jij bouwt de AI in onze toepassingen". A piece of three or more words that opens like a
+# sentence: a call to action, or a "you"/"we". A role's subtitle ("| NLP", "— Recommendations",
+# "- Design Systems") is shorter or opens with a noun, and stays.
+_SLOGAN = re.compile(
+    r"^(?:build(?!\s+(?:systems?|tools?|tooling|infra\w*|release|&|and)\b)|power\s+(?:the|our|your)|"
+    r"shape|join|help|make|create|transform|redefine|reinvent|solve|empower|accelerate|"
+    r"revolutioni[sz]e|you|you'll|your|we|we're|our|jij|je|wij|du|wir|ihr|vous|nous)"
+    r"\b\S*\s+\S+\s+\S+",
+    re.I,
+)
+# learn4good writes "(" as ";" (HIR-702): "Machine Learning Engineer; Clinical AI" is
+# "Machine Learning Engineer (Clinical AI)". Only one short last piece with no bracket in it.
+_SEMI_PAREN = re.compile(r"^([^;]+?)\s*;\s*([^;()]{1,40})$")
+# "<Employer>: <title>" at the start (HIR-702); only when it is the stored employer.
+_COMPANY_PREFIX = re.compile(r"^([^:]{2,60}):\s+(.+)$")
+
+
+_LOST_ALL = re.compile(r"identities|genders", re.I)
+_EDGE = " -–—|·,;:/"
+# A "*" right after a letter is a German gender star on the job noun ("Data Engineer*", jobs
+# 127 and 134) and stays; elsewhere ("(m/w/d)*", job 2619) it is a footnote mark and goes.
+_GENDER_STAR = re.compile(r"[^\W\d_]\*$")
+
+
+def _strip_edges(title: str) -> str:
+    while True:
+        t = title.lstrip(_EDGE + "*").rstrip(_EDGE)
+        if t.endswith("*") and not _GENDER_STAR.search(t):
+            t = t[:-1]
+        if t == title:
+            return t
+        title = t
+
+
 def _tidy_spaces(title: str) -> str:
     return " ".join(_ODD_SPACE.sub(" ", _INVISIBLE.sub("", title)).split())
 
@@ -267,7 +387,41 @@ def _is_junk(piece: str, keep_places: bool) -> bool:
         return True
     if _BOARD.search(piece) or _REQ_ID.match(piece) or _MONEY.search(piece):
         return True
+    if _SLOGAN.match(piece):
+        return True
+    if _is_category_list(piece) or _WEB_ADDRESS.match(piece):
+        return True
+    recruiter = _RECRUITER.match(piece)
+    if recruiter and (not recruiter[1].strip() or _is_place_or_mode(recruiter[1])):
+        return True
     return not keep_places and _is_place_or_mode(piece)
+
+
+def _is_category_list(piece: str) -> bool:
+    """A German board's category list: two or more category words, comma-separated (HIR-720)."""
+    items = [i.strip() for i in piece.split(",")]
+    return len(items) >= 2 and all(_CATEGORY.match(i) for i in items)
+
+
+# A piece opening with one of these says where or at what kind of employer, never what the job
+# is: "in B2B SaaS AI Startup", "bei Acme", "for a fintech".
+_PREPOSITION = re.compile(r"^(?:in|im|at|bei|für|fuer|for|with|mit|an|am|zu)\b", re.I)
+
+
+def _is_subtitle(rest: str) -> bool:
+    """What follows learn4good's gender marker is kept only when it reads as the role's own
+    subtitle ("ML Engineering & MLOps", HIR-702 job 138): one piece, no comma (a comma list is
+    the board's category list), not a place, work mode, salary or board badge in any wording
+    ("Dresden oder remote", "Neu"), and not a "where / at what" phrase ("in B2B SaaS AI
+    Startup"). Judged as if places were dropped, so a place never survives here even when the
+    place rules read the title."""
+    return bool(
+        rest
+        and "," not in rest
+        and ";" not in rest
+        and not _PREPOSITION.match(rest)
+        and not _is_junk(rest, keep_places=False)
+    )
 
 
 def _ends_in_place(piece: str) -> bool:
@@ -325,9 +479,20 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
         # ("Research Scientist, Post-Training"), so only a named place goes.
         comma = re.search(r",\s*([^,]+)$", title)
         if comma and comma.start() > 0 and not keep_places and _ends_in_place(comma[1]):
-            title = title[: comma.start()].rstrip()
+            title = _drop_glued_place(title[: comma.start()].rstrip())
             continue
         return title
+
+
+def _drop_glued_place(title: str) -> str:
+    """The city of a "<City>, <Country>" pair, left glued to the title once the country went
+    ("AI Engineer Berlin, Germany", HIR-720 job 2138). Only right before that comma, and only
+    when at least two words of title stay."""
+    words = title.split()
+    for k in (3, 2, 1):
+        if len(words) - k >= 2 and _ends_in_place(" ".join(words[-k:])):
+            return " ".join(words[:-k])
+    return title
 
 
 def clean_title(
@@ -347,33 +512,148 @@ def clean_title(
         if once == t:
             break
         t = once
-    return t
+    return _normal_capitals(t)
 
 
 def _clean_once(original: str, keep_places: bool, company: str | None = None) -> str:
     t = original
+    label = _LABEL.match(t)
+    if label:
+        t = t[label.end() :]
+        inner = _QUOTED.match(t)
+        t = _GENDER_TAIL.sub("", inner[1] if inner else t).strip()
+    lead = _AGO_LEAD.match(t)
+    if lead:
+        t = t[lead.end() :]
+    elif _AGO_TAIL.search(t):
+        t = _cut_at_employer(t, company)
+    t = _WORD.sub("", t)
     quoted = _QUOTED.match(t)
     if quoted:
         t = quoted[1].strip()
     t = _OPENS_TAB.sub("", t)
     m = _SEMI_GENDER.search(t)
     if m:
+        # What follows the marker is the board's category list ("; System Engineering/Admin,
+        # Anwendungsentwicklung, …") unless it is one piece with no comma: then it is the
+        # role's own subtitle ("; ML Engineering & MLOps", HIR-702 job 138) and stays.
+        rest = m[2].strip(" ;")
         t = t[: m.start()] + f" ({re.sub(r'\s+', '', m[1]) if '/' in m[1] else m[1]})"
-        t = _LOST_OPEN.sub(r"(\1)", t)
+        if _is_subtitle(rest):
+            t += f" - {rest}"
+        t = _restore_lost_open(t)
+    else:
+        semi = _SEMI_PAREN.match(t)
+        if semi and len(semi[2].split()) <= 4:
+            inner = semi[2].strip()
+            # "(all identities)" lost its "(all" as one ";" (job 289): put the "all" back.
+            if _LOST_ALL.fullmatch(inner):
+                inner = f"all {inner}"
+            t = f"{semi[1]} ({inner})"
     t = _ARBEITNOW.sub("", t)
     t = _LEADING_NUMBER.sub("", t)
+    prefix = _COMPANY_PREFIX.match(t)
+    if prefix and _is_company(prefix[1], company):
+        t = prefix[2]
     t = _JOB_ID.sub("", t)
+    rd = _REGULAR_RD.search(t)
+    if rd and rd.start() > 0:
+        t = _USDS.sub("", _drop_glued_place(t[: rd.start()]))
+    t = _LOCAL_ONLY.sub("", t) or t
     money = _MONEY.search(t)
     if money and money.start() > 0:
-        t = t[: money.start()]
-    t = t.strip(" -–—|·,;:/")
+        t = _drop_glued_company(t[: money.start()], company)
+    t = _strip_edges(t)
     t = _strip_tail(t, keep_places, company)
     t = _TRAILING_ID.sub("", t)
-    t = t.strip(" -–—|·,;:/")
+    t = _strip_edges(t)
     if t.count("(") > t.count(")"):
-        t += ")"
+        t = _OPEN_LEVEL.sub(r"(\1) ", t, count=1) if _OPEN_LEVEL.match(t) else t + ")"
     t = " ".join(t.split())
     return t if len(t) >= 3 else original
+
+
+def _cut_at_employer(t: str, company: str | None) -> str:
+    """A scrape row ending in "a day ago": the board wrote the employer, its place and its
+    categories after the title ("Machine Learning Engineer, Memory Epic Games London,…", HIR-720
+    job 3705). The title ends where the stored employer's name starts (spaces and case aside;
+    "IMC" also cuts "IMC Trading"). Without a stored employer, or when its name is not there
+    after the first two words, nothing is cut here."""
+    words = _company_words(company or "").split()
+    if not words:
+        return t
+    name = re.compile(r"(?<!\w)" + r"\s*".join(re.escape(w) for w in words) + r"(?!\w)", re.I)
+    for m in name.finditer(t):
+        if len(t[: m.start()].split()) >= 2:
+            return t[: m.start()].rstrip(" ,-–—|·")
+    return t
+
+
+# Words a title written in capitals keeps in capitals, and the spelling of those that are
+# neither all capitals nor ordinary words (HIR-720).
+_KEEP_CAPS = frozenset(
+    "AI ML LLM NLP NLU CV RAG KI IT BI QA UX UI SRE VP GPU CUDA SQL ETL API AWS GCP HR US UK EU"
+    " USA DACH B2B B2C R&D II III IV CTO CEO MLE AR VR XR".split()
+)
+_SPELLED = {
+    "LLMS": "LLMs",
+    "APIS": "APIs",
+    "GENAI": "GenAI",
+    "MLOPS": "MLOps",
+    "LLMOPS": "LLMOps",
+    "DEVOPS": "DevOps",
+    "SAAS": "SaaS",
+    "AIOPS": "AIOps",
+    "FINTECH": "FinTech",
+}
+_SMALL = {"and", "or", "of", "the", "for", "in", "with", "to", "at", "on", "a", "an", "und", "für"}
+
+
+def _normal_capitals(t: str) -> str:
+    """A title written all in capitals ("JUNIOR AI / CLOUD ENGINEER (M/F/D)") in ordinary
+    capitals: each word capitalised, small joining words in lower case, the gender marker in
+    lower case, and acronyms (AI, ML, LLM, NLP, …) as they are written. Only a title with no
+    lower-case letter at all and at least two words of four letters or more; any other
+    title is returned as it is."""
+    if re.search(r"[a-zäöüß]", t) or len(re.findall(r"[A-ZÄÖÜ]{4,}", t)) < 2:
+        return t
+    t = re.sub(r"\(\s*(" + _GENDER + r")\s*\)", lambda m: "(" + m[1].lower() + ")", t, flags=re.I)
+    out = []
+    for i, word in enumerate(t.split(" ")):
+        out.append(
+            re.sub(
+                r"[A-ZÄÖÜ][A-ZÄÖÜ&0-9]*",
+                lambda m: _word_case(m[0], first=i == 0 and m.start() == 0),
+                word,
+            )
+        )
+    return " ".join(out)
+
+
+def _word_case(w: str, first: bool) -> str:
+    if w in _KEEP_CAPS:
+        return w
+    if w in _SPELLED:
+        return _SPELLED[w]
+    low = w.lower()
+    if low in _SMALL and not first:
+        return low
+    return w[0] + w[1:].lower()
+
+
+def _drop_glued_company(t: str, company: str | None) -> str:
+    """Before a salary, a board writes the employer straight after the title with no separator
+    ("Machine Learning Engineer Flohealth Est. £125,000", HIR-702 job 2737). Only there, and
+    only the stored employer's name (spaces and case aside), goes; elsewhere a company glued to
+    the end stays (see the module docstring)."""
+    want = _company_words(company or "").replace(" ", "")
+    words = t.split()
+    if not want:
+        return t
+    for k in (1, 2, 3):
+        if k < len(words) and re.sub(r"\W", "", "".join(words[-k:]).lower()) == want:
+            return " ".join(words[:-k])
+    return t
 
 
 def _placed(location_raw: str | None, title: str | None, text: str | None) -> tuple:
@@ -390,14 +670,20 @@ def stored_title(
     location_raw: str | None, title: str | None, text: str | None, company: str | None = None
 ) -> str | None:
     """The title to store for a posting: `clean_title`, unless that would change where the
-    place rules put the posting; then the least tidying that does not."""
+    place rules put the posting; then the least tidying that does not.
+
+    Where the posting is placed is worked out only when tidying changes the title (HIR-720):
+    it reads the whole posting text, and doing it for every stored title, most of them
+    already clean, is what made the title repair outlast the repair workflow's time limit."""
     if not title:
         return title
-    before = _placed(location_raw, title, text)
-    for candidate in (
-        clean_title(title, company=company),
-        clean_title(title, keep_places=True, company=company),
-    ):
-        if candidate == title or _placed(location_raw, candidate, text) == before:
+    before = None
+    for keep_places in (False, True):
+        candidate = clean_title(title, keep_places=keep_places, company=company)
+        if candidate == title:
+            return candidate
+        if before is None:
+            before = _placed(location_raw, title, text)
+        if _placed(location_raw, candidate, text) == before:
             return candidate
     return _tidy_spaces(title)

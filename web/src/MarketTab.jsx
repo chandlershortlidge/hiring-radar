@@ -70,8 +70,9 @@ function SkillChips({ ids, names, onRemove, joiner = null }) {
 // The quiet line on the right of the job list's count and sort (HIR-627; it replaced the
 // plum strip and its "Explore the market" link). Selected skills show as removable chips;
 // otherwise how the profile covers the place's top skills, with the most-asked missing ones
-// as small tags, names only. No profile: a link to add one. Nothing while the numbers load.
-export function FitLine({ place, profile, data, requirement, selected, names, onRemove, onOpenProfile }) {
+// as small tags, names only. No profile: nothing — the opened job's match box is the Jobs
+// tab's one invitation to add one (HIR-710). Nothing while the numbers load.
+export function FitLine({ place, profile, data, requirement, selected, names, onRemove }) {
   if (selected.length) {
     return (
       <span className="fit-line"><span>Showing jobs {listVerb(requirement)}</span>{" "}
@@ -79,10 +80,7 @@ export function FitLine({ place, profile, data, requirement, selected, names, on
       </span>
     );
   }
-  if (!hasSkills(profile)) {
-    return <span className="fit-line"><button type="button" className="link-btn" onClick={onOpenProfile}>Add a profile to see how you match</button></span>;
-  }
-  if (!data?.total) return null;
+  if (!hasSkills(profile) || !data?.total) return null;
   const f = cityFit(profile, data.skills, data.total);
   const tags = f.topGaps.slice(0, FIT_TAGS);
   return (

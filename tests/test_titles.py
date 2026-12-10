@@ -189,6 +189,375 @@ def test_hir_580_real_titles_stay(title, company):
     assert clean_title(title, company=company) == title
 
 
+# HIR-702: shapes the 2026-12-08 audit found on new jobs; each is the live stored title.
+@pytest.mark.parametrize(
+    "raw, company, clean",
+    [
+        # a slogan after the title
+        ("Senior GenAI Engineer | Build AI That Ships", None, "Senior GenAI Engineer"),  # 3595
+        (
+            "Forward-Deployed AI Engineer | Build AI That Works in the Real World",
+            None,
+            "Forward-Deployed AI Engineer",
+        ),  # 3597
+        (
+            "Applied AI/ML Scientist III — Power the Future of Travel",
+            "Expedia, Inc.",
+            "Applied AI/ML Scientist III",
+        ),  # 3554
+        (
+            "Graduate AI Agent Engineer — Build Self-Evolving Systems",
+            "TikTok Inc.",
+            "Graduate AI Agent Engineer",
+        ),  # 3549
+        # a slogan in Dutch, then the board's count of openings
+        (
+            "AI Engineer | jij bouwt de AI in onze toepassingen | 5 vacatures",
+            "Omoda Brands",
+            "AI Engineer",
+        ),  # 3599
+        ("Data Engineer - 3 positions", None, "Data Engineer"),
+        # ";" where the board lost a "("
+        (
+            "Machine Learning Engineer; Clinical AI",
+            "GP Triage",
+            "Machine Learning Engineer (Clinical AI)",
+        ),  # 3581
+        ("Software Dev Engineer; ML", "Amazon.com Inc.", "Software Dev Engineer (ML)"),  # 3445
+        # the employer's name in front, and a stray "*" after the gender marker
+        (
+            "GISA GmbH: AI Platform Architect (m/w/d)*",
+            "GISA GmbH",
+            "AI Platform Architect (m/w/d)",
+        ),  # 3440
+        # place, work mode and an "about" salary
+        (
+            "Senior AI Engineer - London (Hybrid) - c£95K",
+            "Nigel Frank International",
+            "Senior AI Engineer",
+        ),  # 2001
+        # place and contract length
+        (
+            "Automation Engineer - AI | Onsite in Austin, TX | 6+ Months",
+            None,
+            "Automation Engineer - AI",
+        ),  # 3143
+        (
+            "Agentforce Architects & AI Engineers - 100% remote, ASAP, 12+ months",
+            None,
+            "Agentforce Architects & AI Engineers",
+        ),  # 1120
+    ],
+)
+def test_hir_702_shapes_are_removed(raw, company, clean):
+    assert clean_title(raw, company=company) == clean
+
+
+# HIR-702 follow-up: the five wrong lines in the stored-title repair dry run of 2026-12-08.
+@pytest.mark.parametrize(
+    "raw, company, clean",
+    [
+        # a subtitle after the gender marker is the role's own, not the board's category list
+        (
+            "Senior) Consultant; w/m/d; ML Engineering & MLOps",
+            None,
+            "(Senior) Consultant (w/m/d) - ML Engineering & MLOps",
+        ),  # 138
+        # a ";" for "(" in the middle of the title, closed by a ")" later on
+        (
+            "AI Application Engineer – AI Products; LLM & RAG); m/f/d",
+            None,
+            "AI Application Engineer – AI Products (LLM & RAG) (m/f/d)",
+        ),  # 291
+        (
+            "AI Application Engineer – AI Products; LLM & RAG); m/f/d",
+            "Acme GmbH",
+            "AI Application Engineer – AI Products (LLM & RAG) (m/f/d)",
+        ),  # 327
+        # a level in front lost its ")": close it there, not at the end of the title
+        (
+            "(Senior/Junior AI Inference Reliability Engineer, Compute Infra",
+            None,
+            "(Senior/Junior) AI Inference Reliability Engineer, Compute Infra",
+        ),  # 669
+        # "Est." before the salary, and the employer glued on in front of it
+        (
+            "Senior/Lead Machine Learning Engineer Flohealth Est. £125,000 - £188,000 London"
+            " Engineering Machine Learning London a day ago",
+            "Flo Health",
+            "Senior/Lead Machine Learning Engineer",
+        ),  # 2737
+    ],
+)
+def test_hir_702_repair_dry_run_lines_are_right(raw, company, clean):
+    assert clean_title(raw, company=company) == clean
+
+
+# HIR-702 review: the subtitle kept after the gender marker (job 138) must not keep a place,
+# a work mode, a board badge or a "where" phrase. Stored titles as they are, U+200B included;
+# the expected title is the 2026-12-08 dry run's.
+@pytest.mark.parametrize(
+    "raw, clean",
+    [
+        ("Senior AI Engineer; m​/w​/d; Dresden oder remote", "Senior AI Engineer (m/w/d)"),  # 714
+        (
+            "Senior AI Architect - Quality Engineering; m​/w​/d) Dresden oder remote",
+            "Senior AI Architect - Quality Engineering (m/w/d)",
+        ),  # 380
+        (
+            "Senior AI Engineer; m​/f​/d) in B2B SaaS AI Startup",
+            "Senior AI Engineer (m/f/d)",
+        ),  # 776
+        (
+            "Principal Machine Learning Engineer - Applied AI & LLMs; x​/f​/m) Neu",
+            "Principal Machine Learning Engineer - Applied AI & LLMs (x/f/m)",
+        ),  # 873
+        # the stored forms of 138 and 327, with the zero-width spaces and the arbeitnow tail
+        (
+            "Senior) Consultant; w​/m​/d; ML Engineering & MLOps",
+            "(Senior) Consultant (w/m/d) - ML Engineering & MLOps",
+        ),  # 138
+        (
+            "AI Application Engineer – AI Products; LLM & RAG); m​/f​/d) arbeitnow"
+            " Machine Learning Reply",
+            "AI Application Engineer – AI Products (LLM & RAG) (m/f/d)",
+        ),  # 327
+    ],
+)
+def test_hir_702_text_after_the_gender_marker_is_kept_only_as_a_subtitle(raw, clean):
+    assert clean_title(raw) == clean
+
+
+@pytest.mark.parametrize(
+    "title, company",
+    [
+        ("ML Engineer | NLP", None),  # a short subtitle after "|"
+        ("Senior ML Engineer — Recommendations", None),
+        ("Senior Engineer — Build Systems & Tooling", None),  # "Build Systems" is an area
+        ("ML Engineer — Power Systems Optimization", None),  # "Power" as a noun
+        ("Senior Data Scientist: Ads Ranking", None),  # not the employer before the ":"
+        ("Acme: AI Engineer", None),  # no stored employer to compare with
+        ("Research Scientist, Post-Training", None),
+    ],
+)
+def test_hir_702_real_titles_stay(title, company):
+    assert clean_title(title, company=company) == title
+
+
+# HIR-720: shapes the 2026-12-09 audit found; each is the live stored title and employer.
+@pytest.mark.parametrize(
+    "raw, company, clean",
+    [
+        # a board's own label in front, with the gender marker it made up for a US job
+        (
+            'Cleaned original title: "Machine Learning Engineer (m/w/d)"',
+            "Capital One",
+            "Machine Learning Engineer",
+        ),  # 3661
+        # a scrape row ending in "time ago": the title stops at the employer's name
+        (
+            "Machine Learning Engineer, Memory Epic Games London,England,United Kingdom Engineering"
+            " Machine Learning AI London,England,United Kingdom a day ago",
+            "Epic Games",
+            "Machine Learning Engineer, Memory",
+        ),  # 3705
+        (
+            "Senior/Lead Machine Learning Engineer Flohealth Est. £125,000 - £188,000 London"
+            " Engineering Machine Learning London a day ago",
+            "Flo Health",
+            "Senior/Lead Machine Learning Engineer",
+        ),  # 2737
+        (
+            "Machine Learning Engineer IMC Trading · , Netherlands 6 hours ago",
+            "IMC",
+            "Machine Learning Engineer",
+        ),  # 2977
+        # a scrape row opening with badge, employer and "time ago": the title follows the time
+        (
+            "CO Coinflow Financial Services 4 months ago Machine Learning Engineer",
+            "Coinflow",
+            "Machine Learning Engineer",
+        ),  # 1742
+        (
+            "P Open role · via a16z Speedrun 3d ago Staff Machine Learning Engineer (Research"
+            " Scientist)",
+            "via JoinStartup",
+            "Staff Machine Learning Engineer (Research Scientist)",
+        ),  # 3263
+        # TikTok's "<City> Regular R&D Job ID: …", and its "- USDS" unit label
+        (
+            "Senior Software Engineer, Data Platform AI Tooling San Jose Regular R&D Job ID: A140436",
+            "TikTok Economic Impact",
+            "Senior Software Engineer, Data Platform AI Tooling",
+        ),  # 2116
+        (
+            "Machine Learning Engineer, Ads Pangle - USDS Seattle Regular R&D Job ID: A68589",
+            "TikTok USDS Joint Venture LLC",
+            "Machine Learning Engineer, Ads Pangle",
+        ),  # 2906
+        # "Full Time" with the work mode glued to the job id
+        ("AI Engineer, VP – Full Time – HybridJob ID: 5566", "Benchmark IT", "AI Engineer, VP"),
+        # 2990
+        # a German board's category list after the gender marker
+        (
+            "AI Engineer / KI-Entwickler – LLM & RAG (m/w/d) - Anwendungsentwicklung, Ingenieurwesen",
+            "PTA",
+            "AI Engineer / KI-Entwickler – LLM & RAG (m/w/d)",
+        ),  # 3698
+        (
+            "(Junior) Data Scientist / AI Engineer (m/w/d) - Datenbankentwicklung/BI, Ingenieur",
+            "Reply Deutschland SE",
+            "(Junior) Data Scientist / AI Engineer (m/w/d)",
+        ),  # 928
+        (
+            "Junior Graph AI Engineer (m/w/d) - Anwendungsentwicklung, Ingenieur",
+            "Reply Deutschland SE",
+            "Junior Graph AI Engineer (m/w/d)",
+        ),  # 871
+        # the Dutch "Word " ("become") in front
+        ("Word AI Solutions Engineering Analyst", "Will Werk", "AI Solutions Engineering Analyst"),
+        # 3706
+        # who may apply, and preferred places
+        (
+            "AI/ML Engineer-Only consultants local to Austin TX",
+            "Conquest Consulting",
+            "AI/ML Engineer",
+        ),  # 3640
+        (
+            "Lead AI/ML Engineer - Minneapolis or Chicago Preferred, Remote Considered",
+            "Ent Digital Experience",
+            "Lead AI/ML Engineer",
+        ),  # 3659
+        # the city of "Berlin, Germany" left glued once the country went
+        ("AI Engineer Berlin, Germany (Hybrid) · View role", "Point11", "AI Engineer"),  # 2138
+        # a recruiter or a job board after a dash
+        (
+            "Lead AI Engineer - Boutique Hedge Fund - Selby Jennings",
+            "via eFinancialCareers",
+            "Lead AI Engineer - Boutique Hedge Fund",
+        ),  # 1762
+        ("AI Platform Engineer - Jobbird.com", "via Jobster", "AI Platform Engineer"),  # 2621
+        (
+            "Senior Backend Engineer Java  Series B AI start-up - Orbis Consultants London",
+            "via eFinancialCareers",
+            "Senior Backend Engineer Java Series B AI start-up",
+        ),  # 2263
+        # a title in capitals gets ordinary capitals; acronyms and the gender marker as usual
+        (
+            "JUNIOR AI / CLOUD ENGINEER (M/F/D) – GRADUATES WELCOME!",
+            "REPLY",
+            "Junior AI / Cloud Engineer (m/f/d) – Graduates Welcome!",
+        ),  # 3442
+        (
+            "AI ENGINEER – GENERATIVE AI & SOLUTIONS",
+            "Reply",
+            "AI Engineer – Generative AI & Solutions",
+        ),  # 2641
+        ("SENIOR LLM ENGINEER - GENAI & MLOPS", None, "Senior LLM Engineer - GenAI & MLOps"),
+        (
+            "KI-ENTWICKLER FÜR SPRACHMODELLE (W/M/D)",
+            None,
+            "KI-Entwickler für Sprachmodelle (w/m/d)",
+        ),
+    ],
+)
+def test_hir_720_shapes_are_removed(raw, company, clean):
+    assert clean_title(raw, company=company) == clean
+
+
+@pytest.mark.parametrize(
+    "title, company",
+    [
+        # titles that are already right stay exactly as they are
+        ("Machine Learning Engineer", "IMC"),
+        ("AI Engineer - NLP", None),
+        ("Senior AI Engineer (m/w/d)", "Acme"),
+        ("AI Engineer - Data Science", None),  # one category-like word is a subtitle
+        ("AI Engineer / KI-Entwickler – LLM & RAG (m/w/d)", "PTA"),
+        ("Software Engineer, Machine Learning", None),  # a comma subtitle, no place
+        ("Word Embedding Researcher", None),  # "Word" as the English word
+        ("Machine Learning Engineer, Chicago Team", None),  # a place inside a subtitle
+        ("NLP Engineer (LLM, RAG)", None),  # capitals, but too short to be a shouted title
+        ("AI/ML Engineer (Python Preferred)", None),  # "Preferred" after a skill stays
+        ("ML Engineer - Python only", None),  # "only" without "local to"
+        ("Machine Learning Engineer, Epic Games Store", "Epic Games"),  # no "time ago": no cut
+        ("Data Engineer - Selby Jennings Analytics Team", None),  # more than the recruiter
+    ],
+)
+def test_hir_720_real_titles_stay(title, company):
+    assert clean_title(title, company=company) == title
+
+
+@pytest.mark.parametrize(
+    "title, company",
+    [
+        # a "*" right after the job noun is the German gender star, not a footnote mark
+        ("Data Engineer* / Machine Learning Engineer*", "inovex GmbH"),  # 127
+        ("Senior Data Engineer* / Machine Learning Engineer*", "inovex GmbH"),  # 134
+        ("Entwickler*in KI", None),  # a star inside a word was never touched
+        # the "(all" learn4good lost is already back: nothing more to do
+        ("Senior Backend & AI Engineer (all identities)", "Aimlroles"),
+    ],
+)
+def test_hir_720_follow_up_titles_stay(title, company):
+    assert clean_title(title, company=company) == title
+
+
+@pytest.mark.parametrize(
+    "raw, company, clean",
+    [
+        # a footnote "*" after the gender marker still goes
+        ("AI Engineering Lead (m/w/d)*", None, "AI Engineering Lead (m/w/d)"),  # 2619
+        ("GISA GmbH: AI Platform Architect (m/w/d)*", "GISA GmbH", "AI Platform Architect (m/w/d)"),
+        ("ML Engineer *", None, "ML Engineer"),  # a star after a space is no gender star
+        ("* AI Engineer", None, "AI Engineer"),  # nor one in front
+        # learn4good wrote "(all identities)" as "; identities" (job 289)
+        (
+            "Senior Backend & AI Engineer; identities",
+            "Aimlroles",
+            "Senior Backend & AI Engineer (all identities)",
+        ),  # 289
+        ("ML Engineer; genders", None, "ML Engineer (all genders)"),
+        ("ML Engineer; Clinical AI", None, "ML Engineer (Clinical AI)"),  # other pieces as before
+    ],
+)
+def test_hir_720_follow_up_shapes(raw, company, clean):
+    assert clean_title(raw, company=company) == clean
+
+
+def test_hir_720_a_clean_title_is_stored_without_reading_the_posting(monkeypatch):
+    # Where a posting is placed reads its whole text; worked out for every stored title, most
+    # of them already clean, it made the title repair outlast the workflow's 17 minutes.
+    def placed(*_):
+        raise AssertionError("placed a posting whose title does not change")
+
+    monkeypatch.setattr("app.titles._placed", placed)
+    assert stored_title("Berlin", "Machine Learning Engineer", JD, "Acme") == (
+        "Machine Learning Engineer"
+    )
+
+
+def test_hir_720_repair_places_only_the_titles_it_changes(conn, monkeypatch):
+    for title in ("Senior AI Engineer", "ML Engineer (m/w/d)", "AI Engineer · View role"):
+        conn.execute(
+            "INSERT INTO job (company, title, title_key, city, location_raw, description_text,"
+            " family, first_seen, last_seen) VALUES ('Acme', ?, 'x', 'Berlin', 'Berlin', ?,"
+            " 'ai-engineer', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (title, JD),
+        )
+    import app.titles as titles_mod
+
+    real, seen = titles_mod._placed, []
+
+    def counting(location_raw, title, text):
+        seen.append(title)
+        return real(location_raw, title, text)
+
+    monkeypatch.setattr(titles_mod, "_placed", counting)
+    assert [l.new for l in repair_titles(conn)] == ["AI Engineer"]
+    assert set(seen) == {"AI Engineer · View role", "AI Engineer"}
+
+
 def test_ingest_drops_the_employer_suffix_and_the_city(conn):
     a = ingest_one(
         conn,
