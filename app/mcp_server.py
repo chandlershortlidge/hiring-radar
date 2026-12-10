@@ -28,18 +28,18 @@ the robot visitor calls it on the live site after every deploy and every morning
 the tool table in HIR-103.
 """
 
-import asyncio
 import difflib
 import functools
 import json
 import math
 import re
+import sys
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from uuid import uuid4
 
 from mcp.server.mcpserver import MCPServer
@@ -93,6 +93,47 @@ MAX_JOBS = 50  # per call; page with `offset` for more
 ProfileDegree = Literal["none", "bachelor", "master", "phd"]
 FIT_PAGE = 200  # match_profile reads the jobs to rank this many at a time, as the dashboard does
 
+
+class Refused(ToolError):
+    """A request a tool refuses, with the fixed code the usage log stores for it (HIR-750;
+    app/mcp_usage.py's ERROR_CODES). The model reads the message; the log keeps only the
+    code, since a message can repeat what was typed."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def _values(*types) -> frozenset[str]:
+    return frozenset(v for t in types for v in get_args(t))
+
+
+# Every argument whose values come from a fixed list, with that list: the usage log stores
+# such a value only if it is on it (app/mcp_usage.py's `allowed_args`, HIR-750).
+ARG_CHOICES: dict[str, frozenset[str]] = {
+    "city": _values(Place),
+    "seniority": _values(Seniority),
+    "family": _values(Family),
+    "requirement": _values(Requirement),
+    "window": _values(Window),
+    "german": _values(German),
+    "degree": _values(Degree, ProfileDegree),
+    "production": _values(Production),
+    "sort": _values(Sort),
+}
+
+# How many results each tool's answer holds, for the usage log (HIR-750): 0 is an empty
+# answer. Read from the tool's own return value, before the output checks.
+RESULT_COUNTS: dict[str, Callable[[dict], int]] = {
+    "search_jobs": lambda r: r["total"],
+    "search_postings": lambda r: r["total"],
+    "get_job": lambda r: 1,
+    "skill_demand": lambda r: r["total"],
+    "related_skills": lambda r: len(r["skills"]),
+    "rising_skills": lambda r: len(r.get("risers") or []) + len(r.get("fallers") or []),
+    "match_profile": lambda r: r["ranked"],
+}
+
 INSTRUCTIONS = """\
 Hiring Radar tracks AI and ML job postings (Berlin, Hamburg, Frankfurt, Munich, Remote (EU),
 San Francisco, New York, Austin, Boston, Seattle, Los Angeles, Chicago, San Jose, London, Amsterdam) and reads each posting into a fixed list of skills, each marked
@@ -130,51 +171,152 @@ def open_db(db_path: Path):
 
 class LoggedServer(MCPServer):
     """The MCP server, with every tool call written to the usage log and traced in LangSmith
-    (HIR-448, app/mcp_usage.py). What is kept: when, which tool, worked or not and the kind
-    of error, how long, the database part of that, and which assistant. Never the
-    arguments, never an error's message: either can hold what a person typed.
+    (HIR-448, app/mcp_usage.py). What is kept: when, which tool, how it ended (with a fixed
+    error code), how many results, how long and the database part of that, the connection,
+    the client and its own name and version, the protocol version, the release, and the
+    call's filters through the allowlist (HIR-750). Never a skill list, search text, company
+    name or error message: those can hold what a person typed.
 
-    The log is the server's own record, written on its own connection after the tool has
-    returned; the tool still only reads, through `open_db`. `usage_db` None logs nothing."""
+    The log is the server's own record, handed to a background writer after the tool has
+    returned (`usage_log`), so it never delays the answer; the tool still only reads,
+    through `open_db`. `usage_db` None logs nothing."""
 
     def __init__(self, *args, usage_db: Path | None, now: Callable[[], str], **kwargs):
         super().__init__(*args, **kwargs)
         self.usage_db, self.now = usage_db, now
+        self.usage_log = mcp_usage.Writer(usage_db) if usage_db is not None else None
+        self.sessions = mcp_usage.Sessions()
 
     async def call_tool(self, name, arguments, context=None):
-        tool = name if self._tool_manager.get_tool(name) is not None else mcp_usage.UNKNOWN_TOOL
+        known = self._tool_manager.get_tool(name) is not None
+        tool = name if known else mcp_usage.UNKNOWN_TOOL
         client = mcp_usage.client_of(_user_agent(context))
         at, started, error = self.now(), time.perf_counter(), None
         with (
             mcp_usage.db_timer() as db_seconds,
+            mcp_usage.counting_results() as results,
             mcp_output.collecting() as changes,
             langsmith_live.mcp_call(tool, client) as trace,
         ):
             try:
                 result = await super().call_tool(name, arguments, context)
                 if getattr(result, "is_error", False):
-                    error = mcp_usage.REFUSED
+                    error = ToolError("refused")
                 return result
             except BaseException as e:
-                error = type(e).__name__
+                error = e
                 raise
             finally:
                 ms, db_ms = 1000 * (time.perf_counter() - started), 1000 * db_seconds[0]
+                count = None if error is not None else results[0]
+                outcome, code = mcp_usage.classify(error, known, count)
+                kind = None if error is None else type(error).__name__
                 # What the output checks changed in the answer (HIR-450, app/mcp_output.py).
                 trace.finish(
                     {
                         "ok": error is None,
-                        "error": error,
+                        "error": kind,
+                        "outcome": outcome,
+                        "error_code": code,
                         "duration_ms": round(ms, 1),
                         "db_ms": round(db_ms, 1),
                         "output_checks": list(changes),
                     }
                 )
-                if self.usage_db is not None:
-                    call = mcp_usage.Call(
-                        at, tool, error, ms, db_ms, client, mcp_output.log_line(changes)
+                if self.usage_log is not None:
+                    self.usage_log.submit(
+                        self._row(
+                            at,
+                            tool,
+                            kind,
+                            ms,
+                            db_ms,
+                            client,
+                            changes,
+                            outcome,
+                            code,
+                            count,
+                            arguments,
+                            context,
+                        )
                     )
-                    await asyncio.to_thread(mcp_usage.record, self.usage_db, call)
+
+    def _row(
+        self, at, tool, kind, ms, db_ms, client, changes, outcome, code, count, arguments, context
+    ) -> mcp_usage.Call:
+        session = _connection(context)
+        name, version, protocol = _client_info(context)
+        if session and not name:  # handshake versions: the client said who it is on connecting
+            name, version, remembered = self.sessions.get(session)
+            protocol = protocol or remembered
+        return mcp_usage.Call(
+            at,
+            tool,
+            kind,
+            ms,
+            db_ms,
+            client,
+            mcp_output.log_line(changes),
+            outcome=outcome,
+            error_code=code,
+            result_count=count,
+            session_id=session,
+            client_name=name,
+            client_version=version,
+            protocol_version=protocol,
+            args_json=mcp_usage.allowed_args(arguments, ARG_CHOICES),
+            release=mcp_usage.release(),
+        )
+
+    def connected(self, session_id: str, params: dict | None, protocol: str | None) -> None:
+        """A client opened a connection with an `initialize` request (RateLimit): remember
+        what it said about itself for its later calls, and log the connection."""
+        info = (params or {}).get("clientInfo") if isinstance(params, dict) else None
+        info = info if isinstance(info, dict) else {}
+        protocol = protocol or (params or {}).get("protocolVersion")
+        self.sessions.remember(session_id, info.get("name"), info.get("version"), protocol)
+        name, version, protocol = self.sessions.get(session_id)
+        if self.usage_log is not None:
+            self.usage_log.submit(
+                mcp_usage.SessionSeen(session_id, self.now(), name, version, protocol)
+            )
+
+
+CONNECTION_KEY = "hiring_radar.mcp_connection"  # where RateLimit leaves the connection id
+
+
+def _request(context):
+    try:
+        return context.request_context.request if context is not None else None
+    except Exception:  # noqa: BLE001 - a context with no request behind it
+        return None
+
+
+def _connection(context) -> str | None:
+    """The connection id the rate limit gave this request, or None (protocol 2026-07-28, or
+    a call made without HTTP)."""
+    request = _request(context)
+    scope = getattr(request, "scope", None)
+    return scope.get(CONNECTION_KEY) if isinstance(scope, dict) else None
+
+
+def _client_info(context) -> tuple[str | None, str | None, str | None]:
+    """(name, version, protocol version) the request itself carries: on protocol 2026-07-28
+    each request says who its client is; on older versions this has the protocol only."""
+    if context is None:
+        return None, None, None
+    try:
+        protocol = context.protocol_version
+    except Exception:  # noqa: BLE001
+        protocol = None
+    try:
+        params = context.session.client_params
+        info = params.client_info if params is not None else None
+    except Exception:  # noqa: BLE001 - no session behind a direct call
+        info = None
+    name = getattr(info, "name", None)
+    version = getattr(info, "version", None)
+    return mcp_usage._short(name), mcp_usage._short(version), mcp_usage._short(protocol)
 
 
 def _user_agent(context) -> str | None:
@@ -216,11 +358,13 @@ def build_server(
         (HIR-450, app/mcp_output.py) before it leaves: only the fields its schema lists,
         employer text cleaned, posting text cut and marked as untrusted."""
 
+        count = RESULT_COUNTS[fn.__name__]
+
         @functools.wraps(fn)
         def checked(*args, **kwargs):
-            out, changes = mcp_output.check(
-                fn.__name__, fn(*args, **kwargs), sizes, job_id=kwargs.get("job_id")
-            )
+            answer = fn(*args, **kwargs)
+            mcp_usage.note_result_count(count(answer))
+            out, changes = mcp_output.check(fn.__name__, answer, sizes, job_id=kwargs.get("job_id"))
             mcp_output.note(changes)
             return out
 
@@ -251,7 +395,7 @@ def build_server(
             if sid is None:
                 close = suggestions(n)
                 hint = f"; did you mean {', '.join(close)}?" if close else ""
-                raise ToolError(f"unknown skill {n!r}{hint}")
+                raise Refused("unknown_skill", f"unknown skill {n!r}{hint}")
             out.append(sid)
         return out
 
@@ -335,11 +479,11 @@ def build_server(
         search_jobs(city=["San Francisco"], sort="salary")
         """
         if not 1 <= limit <= MAX_JOBS:
-            raise ToolError(f"limit must be between 1 and {MAX_JOBS}")
+            raise Refused("limit_range", f"limit must be between 1 and {MAX_JOBS}")
         if offset < 0:
-            raise ToolError("offset must be 0 or more")
+            raise Refused("offset_range", "offset must be 0 or more")
         if min_salary is not None and min_salary < 0:
-            raise ToolError("min_salary must be 0 or more")
+            raise Refused("salary_range", "min_salary must be 0 or more")
         try:
             f = q.make_filters(
                 tax.skills,
@@ -356,7 +500,7 @@ def build_server(
                 text=text,
             )
         except ValueError as e:
-            raise ToolError(str(e)) from None
+            raise Refused("bad_filter", str(e)) from None
         with connect() as conn:
             r = q.list_jobs(conn, f, now(), sort, limit, offset, min_salary=min_salary)
         return {"total": r["total"], "offset": offset, "jobs": [_job(j) for j in r["jobs"]]}
@@ -417,13 +561,13 @@ def build_server(
         search_postings(text="Claude", limit=0)
         """
         if not q.fts_query(text):
-            raise ToolError('text must name at least one word to find, e.g. "Claude"')
+            raise Refused("missing_text", 'text must name at least one word to find, e.g. "Claude"')
         if not 0 <= limit <= MAX_JOBS:
-            raise ToolError(f"limit must be between 0 and {MAX_JOBS}")
+            raise Refused("limit_range", f"limit must be between 0 and {MAX_JOBS}")
         if offset < 0:
-            raise ToolError("offset must be 0 or more")
+            raise Refused("offset_range", "offset must be 0 or more")
         if min_salary is not None and min_salary < 0:
-            raise ToolError("min_salary must be 0 or more")
+            raise Refused("salary_range", "min_salary must be 0 or more")
         try:
             f = q.make_filters(
                 tax.skills,
@@ -440,7 +584,7 @@ def build_server(
                 text=text,
             )
         except ValueError as e:
-            raise ToolError(str(e)) from None
+            raise Refused("bad_filter", str(e)) from None
         at = now()
         with connect() as conn:
             counts = q.text_counts(conn, f, at, min_salary)
@@ -489,7 +633,7 @@ def build_server(
         with connect() as conn:
             detail = q.job_detail(conn, job_id, now())
             if detail is None:
-                raise ToolError(f"no job with id {job_id}")
+                raise Refused("unknown_job", f"no job with id {job_id}")
         # The details hold one list of skill mentions; split it into the two lists the tool
         # returns. Required skills are counted as the match counts them: a group of
         # alternatives is one item (HIR-485). A nice-to-have group is one item too (HIR-487).
@@ -580,7 +724,7 @@ def build_server(
                 production=production,
             )
         except ValueError as e:
-            raise ToolError(str(e)) from None
+            raise Refused("bad_filter", str(e)) from None
         at = now()
         with connect() as conn:
             demand = q.skill_frequency(conn, f, at)
@@ -639,7 +783,7 @@ def build_server(
         related_skills(skills=["rag"], city=["Berlin"])
         """
         if not skills:
-            raise ToolError('skills must name at least one skill, e.g. ["rag"]')
+            raise Refused("missing_skills", 'skills must name at least one skill, e.g. ["rag"]')
         try:
             f = q.make_filters(
                 tax.skills,
@@ -654,7 +798,7 @@ def build_server(
                 skill_ids=skill_ids(skills),
             )
         except ValueError as e:
-            raise ToolError(str(e)) from None
+            raise Refused("bad_filter", str(e)) from None
         at = now()
         with connect() as conn:
             related = q.related_skills(conn, f, at)
@@ -718,7 +862,7 @@ def build_server(
                 tax.skills, cities=city or (), families=family or (), requirement=requirement
             )
         except ValueError as e:
-            raise ToolError(str(e)) from None
+            raise Refused("bad_filter", str(e)) from None
         with connect() as conn:
             return q.rising_skills(conn, f, now(), added)
 
@@ -801,13 +945,17 @@ def build_server(
                       city=["Berlin"], since="2026-11-22")
         """
         if not skills:
-            raise ToolError('skills must name at least one skill, e.g. ["python", "rag"]')
+            raise Refused(
+                "missing_skills", 'skills must name at least one skill, e.g. ["python", "rag"]'
+            )
         if not 1 <= limit <= MAX_JOBS:
-            raise ToolError(f"limit must be between 1 and {MAX_JOBS}")
+            raise Refused("limit_range", f"limit must be between 1 and {MAX_JOBS}")
         try:
             day = None if since is None else date.fromisoformat(since).isoformat()
         except ValueError:
-            raise ToolError(f'since must be an ISO date like "2026-11-22", not {since!r}') from None
+            raise Refused(
+                "bad_date", f'since must be an ISO date like "2026-11-22", not {since!r}'
+            ) from None
         profile = {
             "skills": skill_ids(skills),
             "seniority": seniority or "",
@@ -820,7 +968,7 @@ def build_server(
         try:
             f = q.make_filters(tax.skills, cities=city or (), families=family or ())
         except ValueError as e:
-            raise ToolError(str(e)) from None
+            raise Refused("bad_filter", str(e)) from None
         at = now()
         with connect() as conn:
             # Skill demand only orders missing_required, as the dashboard's skill counts do.
@@ -1026,8 +1174,10 @@ class RateLimit:
         ip_rate: float = IP_RATE,
         new_burst: int = NEW_BURST,
         new_rate: float = NEW_RATE,
+        on_connect: Callable[[str, dict | None, str | None], None] | None = None,
     ):
         self.app = app
+        self.on_connect = on_connect
         self.sessions = Buckets(burst, rate, clock)
         self.new_sessions = Buckets(new_burst, new_rate, clock)
         self.addresses = Buckets(ip_burst, ip_rate, clock)
@@ -1090,6 +1240,15 @@ class RateLimit:
                 }
             await send(message)
 
+        # The connection this request belongs to, for the usage log (HIR-750): the id this
+        # class hands out or took on; none on the protocol version that has no connections.
+        version = headers.get(b"mcp-protocol-version", "")
+        modern = bool(version) and version not in HANDSHAKE_PROTOCOL_VERSIONS
+        connection = None if modern else (issued or headers.get(b"mcp-session-id") or None)
+        scope = {**scope, CONNECTION_KEY: connection}
+        if issued and self.on_connect is not None:
+            body, receive = await _buffered(receive)
+            _note_initialize(body, issued, version or None, self.on_connect)
         await self.app(scope, receive, send_with_id)
 
     async def _refuse(self, send, wait: float, which: str, request_id: str | int | None) -> None:
@@ -1170,6 +1329,51 @@ async def _request_id(receive) -> str | int | None:
     return rid if isinstance(rid, (str, int)) and not isinstance(rid, bool) else None
 
 
+async def _buffered(receive):
+    """The request's whole body, and a `receive` that hands it on unchanged: the body of a
+    connection's first request is read for what the client says about itself (HIR-750)."""
+    chunks, first = [], None
+    while True:
+        message = await receive()
+        if message["type"] != "http.request":
+            first = message
+            break
+        chunks.append(message.get("body", b""))
+        if not message.get("more_body"):
+            break
+    body = b"".join(chunks)
+    sent = False
+
+    async def replay():
+        nonlocal sent
+        if not sent:
+            sent = True
+            if first is not None:
+                return first
+            return {"type": "http.request", "body": body, "more_body": False}
+        return await receive()
+
+    return body, replay
+
+
+def _note_initialize(body: bytes, session_id: str, protocol: str | None, on_connect) -> None:
+    """Pass an `initialize` request's params to `on_connect`; anything else is ignored. Never
+    raises: a body the log cannot read is still the transport's to answer."""
+    if len(body) > _MAX_BODY_READ:
+        return
+    try:
+        message = json.loads(body)
+        if isinstance(message, dict) and message.get("method") == "initialize":
+            params = message.get("params")
+            on_connect(session_id, params if isinstance(params, dict) else None, protocol)
+    except Exception as e:  # noqa: BLE001 - the log must never fail a request
+        print(
+            f"  [mcp usage] could not read a connection's first request: {type(e).__name__}",
+            file=sys.stderr,
+            flush=True,
+        )
+
+
 async def _plain(send, status: int, body: bytes, header: tuple[bytes, bytes]) -> None:
     await send(
         {
@@ -1193,4 +1397,4 @@ def endpoint(server: MCPServer) -> RateLimit:
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
     (route,) = [r for r in inner.routes if getattr(r, "path", None) == PATH]
-    return RateLimit(route.app)
+    return RateLimit(route.app, on_connect=getattr(server, "connected", None))

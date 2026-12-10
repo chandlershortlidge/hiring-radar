@@ -24,6 +24,7 @@ Invariants: every filter is validated against the allowed values and rejected wi
 otherwise; DB connections are per request; the API boots without model credentials.
 """
 
+import asyncio
 import json
 import os
 from contextlib import asynccontextmanager
@@ -124,9 +125,17 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app):
         # Before the first visitor: the kept counts are ready when the site is.
+        # An async task nobody awaited, or a callback that raised, reaches Sentry (HIR-750).
+        from app import error_reports
+
+        error_reports.install_loop_hook(asyncio.get_running_loop())
         kept.warm(*KEPT_SKILLS)
         async with mcp.session_manager.run():
             yield
+        # The MCP usage log is written in the background (HIR-750): on shutdown, write what
+        # is still waiting, so a deploy loses no calls.
+        if mcp.usage_log is not None:
+            await asyncio.to_thread(mcp.usage_log.flush, 5.0)
 
     app = FastAPI(title="Hiring Radar", version="0.1.0", lifespan=lifespan)
     app.add_route(mcp_server.PATH, mcp_server.endpoint(mcp), include_in_schema=False)
@@ -359,8 +368,9 @@ def create_app(
     # tests/test_admin.py fails when that file would answer this address without it.
 
     @app.get("/admin", include_in_schema=False, response_class=HTMLResponse)
-    def get_admin(conn=Depends(conn_dep)):
+    def get_admin(conn=Depends(conn_dep), mcp_days: int = 7):
         now = now_iso()
+        log = mcp.usage_log
         rows = admin.overview(conn, now, extractor_version(tax, EXTRACT_MODEL))
         return HTMLResponse(
             admin.page(
@@ -369,6 +379,14 @@ def create_app(
                 now,
                 admin.costs(conn, now),
                 admin.mcp_use(conn, now),
+                admin.mcp_telemetry(
+                    conn,
+                    now,
+                    mcp_days,
+                    dropped=log.dropped if log is not None else 0,
+                    failed=log.failed if log is not None else 0,
+                    sentry_url=os.environ.get("SENTRY_ISSUES_URL", "").strip() or None,
+                ),
             ),
             headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"},
         )
@@ -434,4 +452,5 @@ def factory() -> FastAPI:
     from app import error_reports
 
     error_reports.start()
+    error_reports.install_hooks()  # errors outside a request, in threads too (HIR-750)
     return create_app()

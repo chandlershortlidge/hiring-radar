@@ -963,6 +963,18 @@ def cmd_flags(args):
     print("\n".join(flags.report_lines(flags.open_flags(conn))))
 
 
+def cmd_prune_telemetry(args):
+    """Roll MCP calls older than 30 days up into daily rows, then delete them (HIR-750)."""
+    from app import mcp_telemetry
+
+    conn = open_db()
+    r = mcp_telemetry.prune(conn, now_iso())
+    print(
+        f"mcp telemetry: {r.calls} call(s) rolled up into {r.groups} daily row(s) and deleted;"
+        f" {r.sessions} old connection(s) deleted"
+    )
+
+
 def cmd_migrate(args):
     open_db()
     print("ok")
@@ -1188,6 +1200,10 @@ def main(argv=None):
     )
     p.set_defaults(fn=cmd_repair_companies)
     sub.add_parser(
+        "prune-telemetry",
+        help="roll MCP calls older than 30 days up into daily rows and delete them (HIR-750)",
+    ).set_defaults(fn=cmd_prune_telemetry)
+    sub.add_parser(
         "reread-cost",
         help="what merging an extractor or skill-list change would spend on re-reading",
     ).set_defaults(fn=cmd_reread_cost)
@@ -1247,6 +1263,7 @@ def main(argv=None):
     from app import error_reports
 
     reporting = error_reports.start()
+    error_reports.install_hooks()  # errors outside a request reach Sentry too (HIR-750)
     if args.cmd in ("poll", "catch-up", "test-alarm"):
         print(f"error reports: {'on' if reporting else 'off (no SENTRY_DSN)'}")
     args.fn(args)

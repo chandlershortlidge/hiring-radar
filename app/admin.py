@@ -8,7 +8,10 @@ day, days collected, kinds of source, and for an incubating row how ready it is 
 `spend` gives the month's model reading, JSearch requests and board searches, each next to
 its limit. `costs` gives what each model run actually cost, by day and kind of run, per
 posting by model, and per eval run (app/run_cost.py, HIR-449). `mcp_use` gives the MCP
-tools' calls, error rate and slowest call per day (app/mcp_usage.py, HIR-448). `page` turns them into HTML; `incubating_section` turns the same rows into the
+tools' calls, error rate and slowest call per day (app/mcp_usage.py, HIR-448);
+`mcp_telemetry` the MCP section above it: how calls ended, retry loops, clients, empty
+searches, trends, the robot benchmark and before/after a release (app/mcp_telemetry.py,
+HIR-750). `page` turns them into HTML; `incubating_section` turns the same rows into the
 Monday summary's lines, so the page and the summary cannot print different numbers.
 
 Does NOT: change anything. There is no button and no write: switching a place or track to
@@ -31,7 +34,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
-from app import caretaker, mcp_usage, poll, run_cost, scope
+from app import caretaker, mcp_telemetry as tel, mcp_usage, poll, run_cost, scope
 from app.ingest import family_of
 from app.launch_read import MAX_LAUNCH_COST_EUR
 from app.pipeline import pending_count
@@ -520,6 +523,412 @@ skill, a limit out of range), and its rows are highlighted. Nothing a person typ
 {_table(head, body) if days else "<p>No tool calls in these days.</p>"}"""
 
 
+# --- MCP telemetry (HIR-750) ---------------------------------------------------------------
+
+MCP_PERIODS = (7, 30)  # the section's two views, in days
+
+
+@dataclass(frozen=True)
+class McpTelemetry:
+    days: int
+    since: str
+    until: str
+    summary: tel.Summary
+    previous: tel.Summary  # the same number of days just before, for each card's change
+    tools: list[tel.ToolRow]
+    loops: list[tel.RetryLoop]
+    clients: list[tel.ClientRow]
+    empties: list[tel.EmptyRow]
+    weeks: list[tel.Week]
+    deploys: list[tuple[str, str]]
+    benchmark: tel.Benchmark
+    before_after: tel.BeforeAfter
+    last_poll: tuple[str, int] | None
+    dropped: int  # log rows the server could not queue, since it started
+    failed: int  # log rows the database refused, since it started
+    sentry_url: str | None
+
+
+def mcp_telemetry(
+    conn: sqlite3.Connection,
+    now: str,
+    days: int = 7,
+    dropped: int = 0,
+    failed: int = 0,
+    sentry_url: str | None = None,
+) -> McpTelemetry | None:
+    """The MCP section's numbers for the last `days` days; None on a database from before
+    the telemetry columns existed."""
+    days = days if days in MCP_PERIODS else MCP_PERIODS[0]
+    today = now[:10]
+    since = tel.day_start(run_cost.days_before(today, days - 1))
+    until = tel.day_start(run_cost.days_before(today, -1))
+    before = tel.day_start(run_cost.days_before(today, 2 * days - 1))
+    try:
+        weeks = tel.weekly_trend(conn, today)
+        return McpTelemetry(
+            days,
+            since,
+            until,
+            tel.summary(conn, since, until),
+            tel.summary(conn, before, since),
+            tel.per_tool(conn, since, until),
+            tel.retry_loops(conn, since, until),
+            tel.clients(conn, since, until),
+            tel.empty_answers(conn, since, until),
+            weeks,
+            tel.deploys(conn, weeks[0].start),
+            tel.robot_benchmark(conn),
+            tel.before_after(conn, weeks[0].start),
+            tel.last_poll(conn),
+            dropped,
+            failed,
+            sentry_url,
+        )
+    except sqlite3.OperationalError:
+        return None
+
+
+def _e(value) -> str:
+    return html.escape("" if value is None else str(value))
+
+
+def _pct_text(x: float) -> str:
+    return f"{x:.1f}%"
+
+
+def _change(now: float, before: float, calls_before: int, unit: str = " points") -> str:
+    if not calls_before:
+        return "no calls the period before"
+    d = now - before
+    if abs(d) < 0.05:
+        return "same as the period before"
+    amount = f"{abs(d):,.0f}" if unit == " calls" else f"{abs(d):.1f}"
+    return f"{'+' if d > 0 else '−'}{amount}{unit} vs the period before"
+
+
+def _spark(values: list[float | None], marks: list[int], label: str) -> str:
+    """A small line of the 12 weeks, oldest left; a tick under each week a release went out."""
+    w, h, pad = 160, 36, 3
+    known = [v for v in values if v is not None]
+    top = max(known) if known else 0
+    top = top or 1
+    step = (w - 2 * pad) / max(len(values) - 1, 1)
+    points = " ".join(
+        f"{pad + i * step:.1f},{h - 8 - (h - 12) * (v or 0) / top:.1f}"
+        for i, v in enumerate(values)
+    )
+    ticks = "".join(
+        f'<line x1="{pad + i * step:.1f}" x2="{pad + i * step:.1f}" y1="{h - 5}" y2="{h}" class=tick />'
+        for i in marks
+    )
+    return (
+        f'<svg class=spark viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img"'
+        f' aria-label="{_e(label)}"><polyline points="{points}" fill="none" />{ticks}</svg>'
+    )
+
+
+def _card(
+    title: str, value: str, lines: list[str], spark: str = "", alarm: bool = False, extra: str = ""
+) -> str:
+    """One summary card. `lines` and `extra` are HTML already escaped."""
+    body = "".join(f"<div class=sub>{line}</div>" for line in lines) + extra
+    return (
+        f"<div class=card><div class=label>{_e(title)}</div>"
+        f"<div class='big{' alarm' if alarm else ''}'>{_e(value)}</div>{body}{spark}</div>"
+    )
+
+
+def _chips(codes: list[str]) -> str:
+    return "".join(f"<code class=chip>{_e(c)}</code>" for c in codes)
+
+
+def _filters(value) -> str:
+    if value is None:
+        return "any"
+    return ", ".join(map(str, value)) if isinstance(value, list) else str(value)
+
+
+def _mcp_telemetry_html(t: McpTelemetry) -> str:
+    s, prev = t.summary, t.previous
+    week_starts = [w.start for w in t.weeks]
+    marks = sorted(
+        {
+            max(i for i, start in enumerate(week_starts) if start <= day)
+            for _, day in t.deploys
+            if day >= week_starts[0]
+        }
+    )
+
+    def spark(attr: str, what: str) -> str:
+        return _spark([getattr(w, attr) for w in t.weeks], marks, f"{what}, last 12 weeks")
+
+    toggle = " ".join(
+        f"<b>{d} days</b>" if d == t.days else f'<a href="?mcp_days={d}">{d} days</a>'
+        for d in MCP_PERIODS
+    )
+    poll_line = (
+        f"Last poll: {_e(t.last_poll[0][:16].replace('T', ' '))} UTC · "
+        + (
+            "every feed answered"
+            if not t.last_poll[1]
+            else f"{t.last_poll[1]} feed{'s' if t.last_poll[1] != 1 else ''} failed"
+        )
+        if t.last_poll
+        else "No poll recorded yet"
+    )
+    sentry = (
+        f' · <a href="{_e(t.sentry_url)}" rel="noopener" target="_blank">Sentry issues ↗</a>'
+        if t.sentry_url
+        else ""
+    )
+    reasons = "".join(
+        f"<div class=sub><code>{_e(code)}</code> {n:,}</div>" for code, n in s.reasons
+    )
+    cards = "".join(
+        [
+            _card(
+                "Tool calls",
+                f"{s.calls:,}",
+                [_n(s.connections, "connection"), _e(_change(s.calls, prev.calls, 1, " calls"))],
+                spark("calls", "Calls per week"),
+            ),
+            _card(
+                "Empty answers",
+                _pct_text(s.share(s.empty)),
+                [
+                    f"{s.empty:,} calls answered with no results",
+                    _e(_change(s.share(s.empty), prev.share(prev.empty), prev.calls)),
+                ],
+                spark("empty_pct", "Empty answers per week, percent"),
+            ),
+            _card(
+                "Refused",
+                _pct_text(s.share(s.refused)),
+                [f"{s.refused:,} refused, by reason:" if s.refused else "none refused"],
+                spark("refused_pct", "Refused calls per week, percent"),
+                extra=reasons
+                + "<div class=sub>"
+                + _e(_change(s.share(s.refused), prev.share(prev.refused), prev.calls))
+                + "</div>",
+            ),
+            _card(
+                "Crashed",
+                _pct_text(s.share(s.crashed)),
+                [
+                    f"{s.crashed:,} runtime error{'s' if s.crashed != 1 else ''}"
+                    if s.crashed
+                    else "no runtime errors",
+                    _e(_change(s.share(s.crashed), prev.share(prev.crashed), prev.calls)),
+                ],
+                spark("crashed_pct", "Crashed calls per week, percent"),
+                alarm=s.crashed > 0,
+            ),
+            _card(
+                "Slowest calls (95th percentile)",
+                f"{t.weeks[-1].p95_ms:,.0f} ms"
+                if t.weeks and t.weeks[-1].p95_ms is not None
+                else "–",
+                [
+                    "this week, all tools",
+                    f"log rows dropped since the server started: {t.dropped + t.failed:,}",
+                ],
+                spark("p95_ms", "95th-percentile time per week, milliseconds"),
+                alarm=(t.dropped + t.failed) > 0,
+            ),
+        ]
+    )
+
+    def table(head, rows, empty: str) -> str:
+        if not rows:
+            return f"<p>{_e(empty)}</p>"
+        return _table(head, "".join(rows))
+
+    tools = table(
+        (
+            ("Tool", 0),
+            ("Calls", 1),
+            ("Avg ms", 1),
+            ("p50 ms", 1),
+            ("p95 ms", 1),
+            ("Empty", 1),
+            ("Refused", 1),
+            ("Crashed", 1),
+        ),
+        [
+            f"<tr{' class=incubating' if r.crashed_pct else ''}>"
+            + _cell(r.tool)
+            + _cell(r.calls, "n")
+            + _cell(f"{r.avg_ms:,.0f}", "n")
+            + _cell(f"{r.p50_ms:,.0f}", "n")
+            + _cell(f"{r.p95_ms:,.0f}", "n")
+            + _cell(_pct_text(r.empty_pct), "n")
+            + _cell(_pct_text(r.refused_pct), "n")
+            + _cell(_pct_text(r.crashed_pct), "n")
+            + "</tr>"
+            for r in t.tools
+        ],
+        "No tool calls in this period.",
+    )
+    loops = table(
+        (
+            ("Connection", 0),
+            ("Tool", 0),
+            ("Client", 0),
+            ("Bad calls", 1),
+            ("Empty / refused", 0),
+            ("Last call's filters · reason", 0),
+            ("When", 0),
+            ("Recovered", 0),
+        ),
+        [
+            "<tr>"
+            + _cell(r.session_id[:4] + "…" + r.session_id[-2:])
+            + _cell(r.tool)
+            + _cell(r.client or "unnamed")
+            + _cell(r.bad_calls, "n")
+            + _cell(f"{r.empties} empty · {r.refused} refused")
+            + f"<td class=wrap>{_e(tel.args_text(r.last_args) or 'no filters')} {_chips(r.error_codes)}</td>"
+            + _cell(f"{r.first_at[5:16].replace('T', ' ')}–{r.last_at[11:16]}")
+            + f"<td><span class='pill {'ok' if r.recovered else 'bad'}'>{'Yes' if r.recovered else 'No'}</span></td>"
+            + "</tr>"
+            for r in t.loops
+        ],
+        "No retry loops in this period.",
+    )
+    clients = table(
+        (
+            ("Client", 0),
+            ("Version", 0),
+            ("Protocol", 0),
+            ("Calls", 1),
+            ("Connections", 1),
+            ("Not success", 1),
+        ),
+        [
+            "<tr>"
+            + f"<td>{_e(r.client)}{' <span class=muted>(User-Agent)</span>' if r.from_user_agent else ''}</td>"
+            + _cell(r.version or "unknown")
+            + _cell(r.protocol or "unknown")
+            + _cell(r.calls, "n")
+            + _cell(r.connections if r.connections else "none", "n")
+            + _cell(_pct_text(r.not_success_pct), "n")
+            + "</tr>"
+            for r in t.clients
+        ],
+        "No tool calls in this period.",
+    )
+    empties = table(
+        (("Tool", 0), ("City", 0), ("Job family", 0), ("Calls", 1), ("Empty", 1)),
+        [
+            "<tr>"
+            + _cell(r.tool)
+            + _cell(_filters(r.city))
+            + _cell(_filters(r.family))
+            + _cell(r.calls, "n")
+            + _cell(f"{r.empties:,} · {100 * r.empties / r.calls:.0f}%", "n")
+            + "</tr>"
+            for r in t.empties
+        ],
+        "No search came back empty in this period.",
+    )
+    b = t.benchmark
+    bench_head = (("Tool", 0),) + tuple((r, 1) for r in b.releases)
+    bench = table(
+        bench_head,
+        [
+            "<tr>"
+            + _cell(tool)
+            + "".join(
+                (
+                    f"<td class='n{' flag' if c.changed else ''}'>{c.p50_ms:,.0f} ms · "
+                    f"{_e(c.result_count if c.result_count is not None else '–')} results"
+                    + (" <b>count changed</b>" if c.changed else "")
+                    + (
+                        " <span class=muted>(a poll ran in between)</span>"
+                        if c.poll_between
+                        else ""
+                    )
+                    + "</td>"
+                )
+                if (c := cells.get(r))
+                else "<td class=n>–</td>"
+                for r in b.releases
+            )
+            + "</tr>"
+            for tool, cells in sorted(b.tools.items())
+        ],
+        "The robot visitor has made no calls yet.",
+    )
+    ba = t.before_after
+
+    def side(x: tel.Side) -> str:
+        return (
+            f"{x.calls:,} calls · p95 {x.p95_ms:,.0f} ms · empty {x.empty_pct:.1f}% · "
+            f"refused {x.refused_pct:.1f}% · crashed {x.crashed_pct:.1f}%"
+            if x.calls
+            else "no calls"
+        )
+
+    compare = table(
+        (
+            ("Tool", 0),
+            (f"Before ({ba.before or '–'})", 0),
+            (f"After ({ba.after or '–'})", 0),
+            ("Verdict", 0),
+        ),
+        [
+            f"<tr{'' if c.enough else ' class=few'}>"
+            + _cell(c.tool)
+            + _cell(side(c.before), "wrap")
+            + _cell(side(c.after), "wrap")
+            + (
+                _cell(
+                    ("worse: " + ", ".join(c.worse) if c.worse else "")
+                    + ("; " if c.worse and c.better else "")
+                    + ("better: " + ", ".join(c.better) if c.better else "")
+                    or "no clear change"
+                )
+                if c.enough
+                else _cell(f"too few calls (under {tel.MIN_CALLS})", "wrap")
+            )
+            + "</tr>"
+            for c in ba.tools
+        ],
+        "Only one release has answered calls so far: nothing to compare yet.",
+    )
+    return f"""<h2>MCP calls, last {t.days} days</h2>
+<p>{toggle} · {poll_line}{sentry}</p>
+<p>Every call an assistant made to the tools at /mcp, by how it ended: answered, answered with nothing (an empty
+search), refused (a bad request: an unknown skill, a limit out of range) or crashed (the tool broke). The robot
+visitor, our own health check, is left out of every number here
+({_n(s.robot_calls, "call")}, {_n(s.robot_connections, "connection")}) but its own benchmark below. Each line shows 12 weeks; a tick marks a week a
+new release went out.</p>
+<div class=cards>{cards}</div>
+<h3>Per tool</h3>
+{tools}
+<h3>Retry loops</h3>
+<p>One connection, one tool, {tel.RETRY_CALLS} or more empty, refused or crashed answers within {tel.RETRY_MINUTES}
+minutes. Calls on the newest MCP protocol carry no connection, so they cannot appear here.</p>
+{loops}
+<h3>Clients</h3>
+<p>By the name and version each client gives itself; "(User-Agent)" when it gave none.</p>
+{clients}
+<h3>Empty answers</h3>
+<p>Which searches come back with nothing. A city or family the radar does not know is stored as (other).</p>
+{empties}
+<h3>Robot benchmark, last {tel.BENCHMARK_RELEASES} releases</h3>
+<p>The robot visitor makes the same example calls after every deploy and every morning, so a change here comes
+from the code, not from what people asked. Median time and result count per release; a count that moved between
+two runs with no poll in between is flagged.</p>
+{bench}
+<h3>Before and after the last release</h3>
+<p>People's calls only. A tool is judged only when both releases have {tel.MIN_CALLS} calls or more; worse means
+the 95th-percentile time grew by a quarter or more, or a share of empty, refused or crashed calls grew by
+{tel.RATE_WORSE:.0f} points or more.</p>
+{compare}"""
+
+
 # --- the page -----------------------------------------------------------------------------
 
 _CSS = """
@@ -537,6 +946,18 @@ td.wrap { white-space: normal; min-width: 22ch; }
 th { font-weight: 600; color: var(--muted); }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 tr.incubating td { background: var(--mark); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 8px 0 4px; }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.card .label, .sub, .muted { color: var(--muted); }
+.card .label { font-size: 12px; } .sub { font-size: 12px; }
+.big { font-size: 24px; font-weight: 700; } .big.alarm { color: #b3261e; }
+@media (prefers-color-scheme: dark) { .big.alarm { color: #ff8a80; } }
+svg.spark { display: block; margin-top: 6px; } svg.spark polyline { stroke: currentColor; stroke-width: 1.5; }
+svg.spark .tick { stroke: var(--muted); }
+code.chip { font-size: 12px; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+.pill { padding: 1px 8px; border-radius: 999px; font-weight: 600; }
+.pill.ok { background: var(--line); } .pill.bad { background: var(--mark); }
+td.flag { background: var(--mark); } tr.few td { color: var(--muted); }
 """
 
 
@@ -596,9 +1017,11 @@ def page(
     now: str,
     model_costs: Costs | None = None,
     mcp_days: list[mcp_usage.Day] | None = None,
+    mcp: McpTelemetry | None = None,
 ) -> str:
     """The whole page as HTML. Pure; every value is escaped. `model_costs` left out leaves
-    the model-cost section off; `mcp_days` left out (None) the MCP use section."""
+    the model-cost section off; `mcp_days` left out (None) the MCP use section; `mcp` left
+    out the MCP calls section (HIR-750)."""
     spend_rows = "".join(
         "<tr>" + _cell(s.what) + _cell(s.used) + _cell(s.limit) + _cell(s.note, "wrap") + "</tr>"
         for s in spending
@@ -623,6 +1046,7 @@ posting was last seen.</p>
 <div class=scroll><table><thead><tr><th>What</th><th>Used this month</th><th>Limit</th><th>Note</th></tr></thead>
 <tbody>{spend_rows}</tbody></table></div>
 {_costs_html(model_costs) if model_costs else ""}
+{_mcp_telemetry_html(mcp) if mcp is not None else ""}
 {_mcp_html(mcp_days) if mcp_days is not None else ""}
 </main>{_FLAGGER_SCRIPT}</body></html>
 """

@@ -67,6 +67,7 @@ def test_the_repo_has_the_units_this_file_expects():
         "hiring-radar-poll.timer",
         "hiring-radar-backup.timer",
         "hiring-radar-caretaker.timer",
+        "hiring-radar-telemetry-prune.timer",
     } <= set(TIMERS)
 
 

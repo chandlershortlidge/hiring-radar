@@ -54,8 +54,10 @@ def test_options_switch_off_every_visitor_detail():
     )
     assert dc["mcp"] == {"inputs": False, "outputs": False}
     assert o["auto_session_tracking"] is False
-    # HIR-728: one request in five is timed, through the same filter as an error
-    assert o["traces_sample_rate"] == error_reports.TRACE_RATE == 0.2
+    # HIR-728: one request in five is timed, through the same filter as an error; HIR-750:
+    # never the MCP route, which the usage log times instead
+    assert error_reports.TRACE_RATE == 0.2 and o["traces_sampler"] is error_reports.traces_sampler
+    assert "traces_sample_rate" not in o
     assert o["before_send_span"] is error_reports.scrub_span
 
 
@@ -208,3 +210,93 @@ def test_a_client_that_hung_up_is_not_reported():
     assert error_reports.scrub(gone) is None
     ours = {"exception": {"values": [{"type": "ValueError", "value": "x"}]}}
     assert error_reports.scrub(ours) is not None
+
+
+# --- HIR-750 -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "context, rate",
+    [
+        ({"asgi_scope": {"path": "/mcp"}}, 0.0),
+        ({"asgi_scope": {"path": "/mcp/"}}, 0.0),
+        ({"transaction_context": {"name": "/mcp"}}, 0.0),
+        ({"asgi_scope": {"path": "/api/jobs"}}, 0.2),
+        ({"asgi_scope": {"path": "/mcpx"}}, 0.2),
+        ({}, 0.2),
+    ],
+)
+def test_the_mcp_route_is_never_timed(context, rate):
+    assert error_reports.traces_sampler(context) == rate
+
+
+def test_errors_carry_the_release_the_usage_log_stores(monkeypatch):
+    from app import mcp_usage
+
+    monkeypatch.setattr(mcp_usage, "_RELEASE", ["abc1234"])
+    assert error_reports.options("https://k@o.ingest.de.sentry.io/1")["release"] == "abc1234"
+
+
+def test_an_error_in_a_background_thread_is_reported(monkeypatch):
+    import threading
+
+    sent = []
+    monkeypatch.setattr(
+        error_reports, "report", lambda e, where, echo=True: sent.append((e, where))
+    )
+    import sys
+
+    monkeypatch.setattr(threading, "excepthook", lambda args: None)
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)  # restored after the test
+    error_reports.install_hooks()
+
+    def boom():
+        raise RuntimeError("broken in a thread")
+
+    t = threading.Thread(target=boom, name="worker-1")
+    t.start()
+    t.join()
+    ((error, where),) = sent
+    assert str(error) == "broken in a thread" and "worker-1" in where
+
+
+def test_an_error_nobody_awaited_is_reported(monkeypatch):
+    import asyncio
+
+    sent = []
+    monkeypatch.setattr(error_reports, "report", lambda e, where, echo=True: sent.append(e))
+
+    async def go():
+        loop = asyncio.get_running_loop()
+        error_reports.install_loop_hook(loop)
+        loop.call_exception_handler(
+            {"message": "Task exception was never retrieved", "exception": ValueError("lost")}
+        )
+
+    asyncio.run(go())
+    assert [str(e) for e in sent] == ["lost"]
+
+
+def test_report_sends_to_sentry_when_it_is_on(monkeypatch, capsys):
+    import sentry_sdk
+
+    captured = []
+    monkeypatch.setattr(sentry_sdk, "is_initialized", lambda: True)
+    monkeypatch.setattr(sentry_sdk, "capture_exception", captured.append)
+    error = RuntimeError("x")
+    error_reports.report(error, "somewhere")
+    assert captured == [error] and "somewhere" in capsys.readouterr().err
+
+
+def test_a_kept_answer_that_cannot_be_refreshed_is_reported(monkeypatch):
+    from app import response_cache
+
+    sent = []
+    monkeypatch.setattr(error_reports, "report", lambda e, where, echo=True: sent.append(where))
+
+    def compute(key):
+        raise RuntimeError("no")
+
+    cache = response_cache.ResponseCache(compute, lambda: 1, spawn=lambda fn: fn())
+    cache.warm("rag")
+    assert sent == ["refreshing a kept answer"]

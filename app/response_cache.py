@@ -116,6 +116,10 @@ class ResponseCache:
             self._fill(key, done)
         except Exception as e:  # noqa: BLE001 — the stored answer stays; the next request retries
             print(f"warning: could not refresh a kept answer: {type(e).__name__}: {e}")
+            # It was only printed, and the server's log keeps 14 days: Sentry too (HIR-750).
+            from app import error_reports
+
+            error_reports.report(e, "refreshing a kept answer", echo=False)
 
 
 def file_fingerprint(db_path) -> Hashable:
