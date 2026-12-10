@@ -109,7 +109,7 @@ reaches Chandler as Sentry's own email alert. To switch either side off, remove 
 
 Sentry files a Linear ticket for a high-priority error as it happens. Its internal
 integration also posts to `https://hiringradar.app/hooks/sentry`, and the server starts the
-"hiring-radar: error alert verdicts" scheduled task at once through that task's API
+scheduled task that judges error alerts at once through that task's API
 trigger, instead of waiting for its hourly run (`app/sentry_hook.py`). One run per burst,
 never two for one Sentry issue; the hourly run stays as the safety net. Off until these are
 in `/etc/hiring-radar.env` (then `sudo systemctl restart hiring-radar`):
