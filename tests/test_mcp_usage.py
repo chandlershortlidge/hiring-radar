@@ -15,7 +15,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.mcpserver.exceptions import ToolError
 
-from app import admin, db, langsmith_live, mcp_server, mcp_usage
+from app import admin, db, ingest, langsmith_live, mcp_server, mcp_usage
 from app import caretaker_run as run
 from app.api import create_app
 from tests.test_api import TAX
@@ -31,6 +31,7 @@ def server(db_path):  # noqa: F811
 
 
 def calls(path) -> list[dict]:
+    mcp_usage.flush_all()  # the log is written by a background writer (HIR-750)
     c = db.connect(path)
     try:
         return [dict(r) for r in c.execute("SELECT * FROM mcp_call ORDER BY id")]
@@ -117,24 +118,18 @@ def test_a_tool_name_we_do_not_have_is_not_stored_as_sent(server, db_path):  # n
 
 def test_nothing_the_person_typed_is_stored(server, db_path):  # noqa: F811
     # match_profile's skills are a person's profile; an error message repeats what was sent.
+    # Since HIR-750 the filters are stored through an allowlist (city, seniority, …), but a
+    # skill list, search text, company name or error message never is.
     call(server, "match_profile", skills=["python", "rag"], seniority="mid", city=["Berlin"])
     with pytest.raises(ToolError):
         call(server, "match_profile", skills=["zzsecretskillzz"])
     call(server, "search_postings", text="zzprivatephrasezz")
+    call(server, "search_jobs", company_or_title="zzacmecorpzz")
     stored = json.dumps(calls(db_path))
-    for typed in ("python", "rag", "Berlin", "mid", "zzsecretskillzz", "zzprivatephrasezz"):
+    for typed in ("python", "rag", "zzsecretskillzz", "zzprivatephrasezz", "zzacmecorpzz"):
         assert typed not in stored
-    assert set(calls(db_path)[0]) == {
-        "id",
-        "called_at",
-        "tool",
-        "ok",
-        "error",
-        "duration_ms",
-        "db_ms",
-        "client",
-        "output_checks",
-    }
+    first = calls(db_path)[0]
+    assert json.loads(first["args_json"]) == {"skills_n": 2, "seniority": "mid", "city": ["Berlin"]}
     # Clean postings: the output checks (HIR-450) changed nothing, so recorded nothing.
     assert {c["output_checks"] for c in calls(db_path)} == {None}
 
@@ -151,8 +146,11 @@ def test_a_log_that_cannot_be_written_never_fails_the_call(tmp_path, capsys):
     assert not missing.exists()
 
 
-def test_the_log_is_append_only(server, db_path):  # noqa: F811
+def test_the_log_is_append_only(db_path):  # noqa: F811
+    # For 30 days (HIR-750): a call younger than that may not be changed or deleted.
+    server = mcp_server.build_server(db_path, TAX, ingest.now_iso)
     call(server, "get_job", job_id=1)
+    calls(db_path)
     c = db.connect(db_path)
     with pytest.raises(sqlite3.IntegrityError, match="append-only"):
         c.execute("UPDATE mcp_call SET ok = 0")

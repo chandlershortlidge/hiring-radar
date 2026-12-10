@@ -24,6 +24,7 @@ Invariants: every filter is validated against the allowed values and rejected wi
 otherwise; DB connections are per request; the API boots without model credentials.
 """
 
+import asyncio
 import json
 import os
 from contextlib import asynccontextmanager
@@ -127,6 +128,10 @@ def create_app(
         kept.warm(*KEPT_SKILLS)
         async with mcp.session_manager.run():
             yield
+        # The MCP usage log is written in the background (HIR-750): on shutdown, write what
+        # is still waiting, so a deploy loses no calls.
+        if mcp.usage_log is not None:
+            await asyncio.to_thread(mcp.usage_log.flush, 5.0)
 
     app = FastAPI(title="Hiring Radar", version="0.1.0", lifespan=lifespan)
     app.add_route(mcp_server.PATH, mcp_server.endpoint(mcp), include_in_schema=False)
