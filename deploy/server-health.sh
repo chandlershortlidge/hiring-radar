@@ -34,3 +34,13 @@ echo "-- settings file and certificates on the disk:"; ls -la /etc/hiring-radar.
 echo "-- open reading batches (a restart must not lose one):"; sudo -u hiring-radar sqlite3 "file:/var/lib/hiring-radar/hiring-radar.db?mode=ro" "select name from sqlite_master where name like '%batch%'" 2>&1 | head
 echo "-- last backups:"; journalctl -u hiring-radar-backup --since "2 days ago" --no-pager | grep -i "uploaded\|ok\|fail\|error\|gs://" | tail -4
 echo "-- kernel and boot:"; uname -r; systemctl get-default; who -b
+echo "== first restart since the last boot: what would be different"
+echo "-- kernels installed (running: $(uname -r)):"; ls /boot/vmlinuz-* | cat
+echo "-- restart asked for by an update:"; ls /var/run/reboot-required* 2>/dev/null || echo none
+echo "-- packages waiting half-installed:"; dpkg --audit | head -5; echo "(end)"
+echo "-- started by hand, not by the system (would not come back):"
+ps -eo pid,ppid,user,etimes,args | awk '$2==1 && $3!="root" && $3!="caddy" && $3!="systemd+" && $3!="message+" && $3!="_chrony" && $3!="hiring-+"' | cut -c1-140 | head
+echo "-- open reading batches right now:"
+sudo -u hiring-radar sqlite3 "file:/var/lib/hiring-radar/hiring-radar.db?mode=ro" "select count(*) from extraction_batch" 2>&1 | head -3
+echo "-- disk check wanted at boot:"; tune2fs -l "$(findmnt -no SOURCE /)" 2>/dev/null | grep -i "mount count\|check interval\|Filesystem state" | cat
+echo "-- free space:"; df -h / | tail -1

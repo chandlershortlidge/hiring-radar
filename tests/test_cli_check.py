@@ -374,5 +374,10 @@ def test_poll_only_reads_first_reads_only(tmp_path, monkeypatch):
     )
     cli.main(["poll", "--only", "ashby:acme"])
     assert calls == [True]
-    cli.main(["poll"])  # the full poll reads new jobs first, then the re-reads
-    assert calls == [True, True, False]
+    cli.main(["poll"])  # nothing waits for a re-read: new jobs only (10 Dec)
+    assert calls == [True, True]
+    import app.pipeline as pipeline
+
+    monkeypatch.setattr(pipeline, "pending_count", lambda *a, **k: 2)
+    cli.main(["poll"])  # re-reads wait: new jobs first, then the re-reads
+    assert calls == [True, True, True, False]
