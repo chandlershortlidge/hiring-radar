@@ -20,7 +20,8 @@ Public rule (HIR-395): every read here answers for the public, so it leaves out 
 still incubating (app/scope.py): a job on an incubating career track, and a job posted
 only for incubating places. A job posted for a live place as well is shown, as a job in
 its live places only. A job whose link goes to a site known to publish fake postings is
-left out as well (HIR-441, `ingest.BLOCKED_SITES`). `public_clause` is that rule; the reads that take
+left out as well (HIR-441, `ingest.BLOCKED_SITES`), and so is a job from an employer that hires
+stand-ins for other people's job interviews (HIR-748, `ingest.BLOCKED_EMPLOYERS`). `public_clause` is that rule; the reads that take
 `include_incubating` exist for the tools that work behind the site (labelling, the add
 paths, evals), and no public route or MCP tool passes it.
 
@@ -39,7 +40,7 @@ from app import scope
 from app.extract import SENIORITY_LEVELS
 from app.geo import CITIES, COLLECTING_SINCE, REMOTE_EU
 from app.html_text import clean_posting_text
-from app.ingest import BLOCKED_SITES, SALES_TITLE_PHRASES
+from app.ingest import BLOCKED_EMPLOYERS, BLOCKED_SITES, SALES_TITLE_PHRASES
 from app.rising import skill_change_calculation
 from app.sources import registry
 
@@ -241,6 +242,13 @@ def _marks(values) -> str:
     return ",".join("?" * len(values))
 
 
+# The company name lowercased with the usual separators taken out: SQL's near-twin of
+# `ingest.squashed_name`, which BLOCKED_EMPLOYERS is written in.
+_SQUASHED_COMPANY = "lower(j.company)"
+for _sep in (" ", "-", ".", "_", ",", "''"):
+    _SQUASHED_COMPANY = f"replace({_SQUASHED_COMPANY}, '{_sep}', '')"
+
+
 def public_clause() -> tuple[str, list]:
     """SQL (over alias j) true for the jobs the public may see (HIR-395): not on an
     incubating track, and not posted only for incubating places. A job with no place at
@@ -248,14 +256,17 @@ def public_clause() -> tuple[str, list]:
     site known to publish fake postings (HIR-441): ingest no longer stores those, and this
     keeps the ones stored before out of every public read, with nothing deleted. Built
     from ingest's own tuple, so the two cannot drift. Nor a copy retired into another job
-    (HIR-591), in any window."""
+    (HIR-591), in any window. Nor a job from an employer that hires stand-ins for other
+    people's job interviews (HIR-748, `ingest.BLOCKED_EMPLOYERS`), for the same reason as
+    the fake-posting sites."""
     parts = [
         _NOT_RETIRED,
         "NOT EXISTS (SELECT 1 FROM job_source bs WHERE bs.job_id = j.id AND ("
         + " OR ".join("instr(lower(bs.url), ?) > 0" for _ in BLOCKED_SITES)
         + "))",
+        f"coalesce({_SQUASHED_COMPANY}, '') NOT IN ({_marks(BLOCKED_EMPLOYERS)})",
     ]
-    params = list(BLOCKED_SITES)
+    params = list(BLOCKED_SITES) + list(BLOCKED_EMPLOYERS)
     tracks, places = list(scope.incubating_tracks()), list(scope.incubating_places())
     if tracks:
         parts.append(f"(j.family IS NULL OR j.family NOT IN ({_marks(tracks)}))")
