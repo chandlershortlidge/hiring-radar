@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import QueryFilters, { JobCount } from "./QueryFilters.jsx";
-import { emptyMessage } from "./JobList.jsx";
+import { emptyHints, emptyMessage } from "./JobList.jsx";
 import { profileFilters } from "./visitFilters.js";
 import { EMPTY } from "./profile.js";
 
@@ -141,9 +141,18 @@ describe("the count at the right of the row", () => {
 });
 
 describe("the empty list's message", () => {
-  it("without posting words, points at the time window and the skill filter as before", () => {
-    expect(emptyMessage("")).toBe("No jobs match. Widen the time window or clear the skill filter.");
-    expect(emptyMessage("   ")).toBe("No jobs match. Widen the time window or clear the skill filter.");
+  it("offers the time window whenever it can still be widened, since its control is in the query row on every list page (HIR-664)", () => {
+    expect(emptyHints({ window: "open", skillIds: [], query: "" }).window).toBe(true);
+    expect(emptyHints({ window: "30d", skillIds: [], query: "" }).window).toBe(true);
+    expect(emptyHints({ window: "all", skillIds: [], query: "" }).window).toBe(false);
+    expect(emptyMessage("", emptyHints({ window: "open", skillIds: ["python"], query: "" }, 1)))
+      .toBe("No jobs match. Clear the skill filter, remove a filter chip or widen the time window.");
+  });
+  it("without posting words, names only the filters actually on (HIR-664)", () => {
+    expect(emptyMessage("")).toBe("No jobs match.");
+    expect(emptyMessage("   ")).toBe("No jobs match.");
+    expect(emptyMessage("", { window: true, skills: true })).toBe("No jobs match. Clear the skill filter or widen the time window.");
+    expect(emptyMessage("", { query: "tesla", others: true })).toBe("No jobs match. Change the company-or-title search or remove a filter chip.");
   });
   it("one word: says no posting contains that word", () => {
     expect(emptyMessage(" rust ")).toBe("No posting contains that word. Every word you type has to appear somewhere in the posting.");

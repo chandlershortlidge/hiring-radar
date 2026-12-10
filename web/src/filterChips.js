@@ -54,6 +54,15 @@ export function requirementChip(filters, defaults = {}, requirements = {}) {
     reset: (f) => ({ ...f, requirement: defaults.requirement }) };
 }
 
+// Words still in the posting-text search get a chip of their own (HIR-664): the box that
+// holds them sits in a menu, and the list alone did not say which word was still
+// filtering. Returns the chip, or null when the box is empty or only spaces.
+export function textChip(filters) {
+  const words = (filters.text || "").trim();
+  if (!words) return null;
+  return { key: "text", label: `Posting text: “${words}”`, reset: (f) => ({ ...f, text: "" }) };
+}
+
 // "Clear filters": every chip showing goes back to its default, and the selected skills
 // with them. City, job family and the search box are left as they are.
 export const clearChips = (chips) => (f) => ({ ...chips.reduce((g, chip) => chip.reset(g), f), skillIds: [] });
