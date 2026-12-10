@@ -28,6 +28,10 @@ Does: `settle(title, level, basis, signal, text)` gives the (level, basis, signa
      model gave no level, from the posting text when it holds exactly one such range.
   3. "Internal" is not "intern": a junior reading whose only signal is the word "internal"
      is dropped to no level.
+  4. An Associate is never senior in the posting text either: a senior reading the model
+     stated from a sentence naming a "Senior Associate" ("As a Senior Associate, you
+     will...") is mid, as the same words in the title are (HIR-747, job 3747). Checked
+     after the years range, which only applies to an inferred reading.
 
 Does NOT: call a model, change the model's instructions (the prompt still says a range is
 read at its lowest number; this rule overrides it on what is stored), touch the database,
@@ -59,6 +63,11 @@ _MID = re.compile(
 _ALL_LEVELS = re.compile(r"\ball\s+levels\b|\bany\s+level\b", re.I)
 _ASSOCIATE = re.compile(
     r"\bassociate\b(?!\s+(?:director|manager|principal|partner|vice|vp|head))", re.I
+)
+# "Senior Associate" in the model's quoted signal: rule 4 (HIR-747).
+_SENIOR_ASSOCIATE = re.compile(
+    r"\b(?:senior|sr\.?)\s+associate\b(?!\s+(?:director|manager|principal|partner|vice|vp|head))",
+    re.I,
 )
 _NUMBER = re.compile(
     r"\b(?:engineer|scientist|developer|researcher|analyst)\s+(iv|v|i{1,3}|[1-9])(?![\w.])", re.I
@@ -187,4 +196,6 @@ def settle(
                 return ranged[0], "inferred", ranged[1]
     if level == "junior" and signal and _INTERNAL.search(signal) and not _JUNIOR.search(signal):
         return None, None, None
+    if level == "senior" and basis == "stated" and signal and _SENIOR_ASSOCIATE.search(signal):
+        return "mid", "stated", signal
     return level, basis, signal
