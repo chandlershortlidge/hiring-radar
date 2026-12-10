@@ -2,10 +2,10 @@
 // This month, Older — by when the job was first posted, each in the sort's own order.
 //
 // Covers: the boundaries (7 and 30 days, both inclusive; an unreadable date is Older), the
-// split keeping the order it was given, empty sections left out, and when Older starts open.
+// split keeping the order it was given, empty sections left out, and that Older starts open.
 // Does NOT cover: drawing the sections or the fold's click (jobListSections.test.jsx).
 import { describe, expect, it } from "vitest";
-import { MONTH_DAYS, THIN_LIST, WEEK_DAYS, ageSection, jobCount, olderStartsOpen, splitByAge } from "./ageSections.js";
+import { MONTH_DAYS, OLDER_STARTS_OPEN, WEEK_DAYS, ageSection, jobCount, splitByAge } from "./ageSections.js";
 import { orderByMatch } from "./profile.js";
 import { EMPTY } from "./profile.js";
 
@@ -54,23 +54,8 @@ describe("splitting a sorted list", () => {
   });
 });
 
-describe("whether Older starts open", () => {
-  const sections = (week, month, older) => splitByAge([
-    ...Array.from({ length: week }, (_, i) => ago(1, 100 + i)),
-    ...Array.from({ length: month }, (_, i) => ago(10, 200 + i)),
-    ...Array.from({ length: older }, (_, i) => ago(40, 300 + i)),
-  ], NOW);
-
-  it("folded when This week and This month hold 5 or more jobs together", () => {
-    expect(THIN_LIST).toBe(5);
-    expect(olderStartsOpen(sections(3, 2, 5))).toBe(false);
-    expect(olderStartsOpen(sections(5, 0, 9))).toBe(false);
-  });
-
-  it("open when the two together hold fewer than 5, so a thin list never looks empty", () => {
-    expect(olderStartsOpen(sections(3, 1, 5))).toBe(true);
-    expect(olderStartsOpen(sections(0, 0, 8))).toBe(true);
-  });
+it("Older starts open on every list; only Hide folds it (HIR-756)", () => {
+  expect(OLDER_STARTS_OPEN).toBe(true);
 });
 
 it("counts say \"1 job\" and \"3 jobs\"", () => {

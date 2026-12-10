@@ -31,7 +31,7 @@ import AddSkillChip from "./AddSkillChip.jsx";
 import { FlagNote, FlagToggle, useFlag } from "./FlagButton.jsx";
 import { flagView } from "./flagView.js";
 import { MarkedPosting, hasMarks } from "./postingText.jsx";
-import { jobCount, olderStartsOpen, splitByAge } from "./ageSections.js";
+import { OLDER_STARTS_OPEN, jobCount, splitByAge } from "./ageSections.js";
 
 // The sorts the server does, with the plain names the spec gives them (§8a: no window in
 // a label). Best match is the one sort the server cannot do: it never learns the profile.
@@ -146,12 +146,12 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     [savedJobs, savedIds, sort, byMatch, profile, demand],
   );
   // Best match and Newest split the list into This week · This month · Older (HIR-741,
-  // spec §8a), each section in the sort's own order. Older starts folded unless the two
-  // sections above it are thin; a Show / Hide click is kept while the list stays on screen.
+  // spec §8a), each section in the sort's own order. Older starts open and folds only when the
+  // visitor clicks Hide (HIR-756); a Show / Hide click is kept while the list stays on screen.
   const sectioned = !savedOn && (byMatch || sort === "newest");
   const sections = useMemo(() => (sectioned ? splitByAge(ordered) : []), [sectioned, ordered]);
   const [olderPick, setOlderPick] = useState(null);
-  const olderOpen = olderPick ?? olderStartsOpen(sections);
+  const olderOpen = olderPick ?? OLDER_STARTS_OPEN;
   const olderHidden = sectioned && !olderOpen && sections.some((x) => x.key === "older");
   const listed = sectioned ? sections.flatMap((x) => (x.key === "older" && !olderOpen ? [] : x.jobs)) : ordered;
   const rows = savedOn ? savedRows : byMatch ? listed.slice(0, shown) : listed;
