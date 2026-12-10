@@ -1112,3 +1112,145 @@ def test_will_werk_and_vallum_are_reposters_but_a_name_containing_them_is_not():
     assert employer.is_reposter("Will Werk") and employer.is_reposter("Vallum")
     assert employer.is_reposter("Aimlroles")
     assert not employer.is_reposter("Vallum Capital Partners")
+
+
+# The data-quality audit of 2026-12-10 (HIR-745): new jobs that showed a recruiter, or a job
+# title, as the employer. Excerpts of each stored posting.
+_3791 = (
+    "AI Product Engineer | AI-Native Accounting Platform | Berlin Onsite\n\nThe company\n"
+    "Nobody in Europe has rebuilt the accounting stack in over 30 years.\n\n"
+    "This start-up is changing that. It builds an AI financial operating system.\n"
+    "• Backed by top-tier investors at SEED and about to raise Series A"
+)
+_3807 = (
+    "Als AI Engineer in Amsterdam bouw je modellen voor duurzaamheid. Je spreekt vloeiend "
+    "Nederlands en hebt ervaring met Python."
+)
+_3746 = (
+    "Description\n\nTEKsystems Global Services is seeking experienced HPC AI/ML Platform "
+    "Engineers to support one of the world's largest AI compute environments.\n\n"
+    "About TEKsystems\n\nWe're partners in transformation. TEKsystems is an Allegis Group "
+    "company.\n\nAbout TEKsystems and TEKsystems Global Services\n\nTEKsystems and TEKsystems "
+    "Global Services are Allegis Group companies. Learn more at TEKsystems.com."
+)
+_3727 = (
+    "About the OpportunityOur client is a fast-growing, YC-backed AI infrastructure company.\n"
+    "They are looking for a Research Engineer, Simulation.\n"
+    "This is a full-time, direct-hire role based primarily in San Francisco.\n"
+    "• Join a fast-growing company: Work on AI infrastructure backed by eight-figure funding.\n\n"
+    "Equal Opportunity & PrivacyPragmatike is an Equal Opportunity Employer. We recruit on "
+    "behalf of our clients."
+)
+_2756 = (
+    "Pragmatike is hiring a Staff Machine Learning Engineer in New York to define and build "
+    "the company’s ML capabilities from the ground up."
+)
+_3809 = (
+    "We're building Superpower Hub, a free mobile platform that helps young people in South "
+    "Africa start their own business.\n\nWe're looking for an AI Engineer at Superpower Hub "
+    "who wants to build something that changes lives."
+)
+
+
+@pytest.mark.parametrize(
+    "job,company,text,url,want",
+    [
+        (
+            3791,
+            "Few&Far",
+            _3791,
+            "https://de.linkedin.com/jobs/view/ai-product-engineer-berlin-at-few-far-4500258260",
+            "via Few&Far",
+        ),
+        (
+            3807,
+            "CareerValue B.V.",
+            _3807,
+            "https://nl.jooble.org/jdp/-679630145237873807",
+            "via CareerValue",
+        ),
+        (
+            3746,
+            "TEKsystems c/o Allegis Group",
+            _3746,
+            "https://www.dice.com/job-detail/99866629-d81e-4b05-905f-5acb1434f01e",
+            "via TEKsystems",
+        ),
+        (
+            3727,
+            "Principal AI/ML Engineer @ Pragmatike",
+            _3727,
+            "https://www.ziprecruiter.com/c/principal-ai-ml-engineer-pragmatike/Job/Research-Engineer",
+            "via Pragmatike",
+        ),
+        (
+            2756,
+            "Pragmatike",
+            _2756,
+            "https://www.jobleads.com/us/job/founding-ml-engineer-build-ai-security-platform",
+            "via Pragmatike",
+        ),
+        (
+            3809,
+            "Builders",
+            _3809,
+            "https://magnet.me/nl-NL/vacature/1122744/ai-engineer-at-superpower-hub",
+            "Superpower Hub",
+        ),
+    ],
+)
+def test_the_recruiters_of_the_2026_12_10_audit_are_never_shown_as_the_employer(
+    job, company, text, url, want
+):
+    assert employer.employer_of(company, text, url) == want
+
+
+@pytest.mark.parametrize("job,company", [(3770, "TikTok USDS JV"), (3653, "TikTok USDS JV")])
+def test_tiktok_usds_has_one_name_whatever_the_posting_board_wrote(job, company):
+    assert employer.employer_of(company, None) == "TikTok USDS Joint Venture"
+    assert employer.employer_of("TikTok USDS Joint Venture", None) == "TikTok USDS Joint Venture"
+
+
+def test_3750_tiktok_usds_joint_venture_keeps_its_name():
+    assert employer.employer_of("TikTok USDS Joint Venture", "TikTok recommendations") == (
+        "TikTok USDS Joint Venture"
+    )
+
+
+@pytest.mark.parametrize(
+    "company,want",
+    [
+        ("Principal AI/ML Engineer @ Pragmatike", "Pragmatike"),
+        ("Senior ML Engineer  @  Acme GmbH", "Acme GmbH"),
+        ("@Home Robotics", "@Home Robotics"),
+        ("Acme@Labs", "Acme@Labs"),
+    ],
+)
+def test_a_job_title_in_front_of_the_company_is_dropped(company, want):
+    assert employer.clean_name(company) == want
+
+
+def test_3736_compunnel_stays_as_its_posting_names_no_client():
+    # Compunnel's posting never says it recruits for someone else, so it is not a reposter.
+    assert not employer.is_reposter("Compunnel")
+    assert employer.employer_of("Compunnel", "We are seeking an experienced ML Engineer.") == (
+        "Compunnel"
+    )
+
+
+def test_builders_without_superpower_hub_in_the_posting_keeps_its_own_name():
+    assert employer.employer_of("Builders", "Builders is hiring an AI Engineer.") == "Builders"
+
+
+@pytest.mark.parametrize(
+    "text,want",
+    [
+        # The reviewer note on HIR-623: a funding sentence names no employer.
+        ("The company raised $50M and is looking for an AI Engineer.", "via Pragmatike"),
+        # A real employer joined by "&" is still read.
+        ("On behalf of Johnson & Johnson we are hiring.", "Johnson & Johnson"),
+        ("Our client Acme Robotics is hiring an ML Engineer.", "Acme Robotics"),
+    ],
+)
+def test_a_recruiter_named_inside_a_cue_is_never_the_employer_but_a_client_is(text, want):
+    assert employer.employer_of("Pragmatike", text) == want

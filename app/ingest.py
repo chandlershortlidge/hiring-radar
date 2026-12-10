@@ -59,6 +59,7 @@ the title, city and company counts mean what they always did); no row in `job` i
 import re
 import sqlite3
 import urllib.parse
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
@@ -245,6 +246,32 @@ def blocked_site(url: str | None, text: str | None = None) -> str | None:
     """The blocked site this link or posting text names, or None. Pure."""
     low = f"{url or ''}\n{text or ''}".lower()
     return next((site for site in BLOCKED_SITES if site in low), None)
+
+
+# Postings that hire someone to sit another person's job interview (HIR-748: job 3716,
+# "Skillstand In" on talents.vaia.com, "a 1099 contractor role representing a candidate in
+# a final onsite interview"). Not a job, and its link is an ordinary job board, so the
+# site list above cannot catch it: the employer's name, or the posting's own wording, does.
+# Same rule as the sites: every source, no hand-added escape, and only names and wording
+# actually seen, never a guess at a class ("interview coaching" is a real job).
+# BLOCKED_EMPLOYERS is matched on the whole name squashed to letters and digits
+# (squashed_name), so spacing and case make no difference; app/queries.py hides
+# already-stored jobs by it.
+BLOCKED_EMPLOYERS = ("skillstandin",)
+STAND_IN_WORDING = re.compile(
+    r"skill\s*stand[\s-]*in\b"
+    r"|represent(?:s|ing)? a candidate in (?:a|an|the|their) [\w\s-]{0,30}?interview",
+    re.IGNORECASE,
+)
+
+
+def interview_stand_in(company: str | None, text: str | None = None) -> str | None:
+    """What marks this posting as hiring a stand-in for someone's interview, or None. Pure."""
+    if squashed_name(company) in BLOCKED_EMPLOYERS:
+        return f"the employer {company!r}"
+    if m := STAND_IN_WORDING.search(text or ""):
+        return f"the wording {m.group(0)!r}"
+    return None
 
 
 # A link that names a different job than the one stored (HIR-527). Job 1577, an AI
@@ -587,6 +614,9 @@ _NOT_AI_ROLE = re.compile(
 _NOT_AI_EVEN_IF_NAMED = re.compile(
     r"\bgrowth\s+lead\b|\bdeveloper\s+growth\b|\bengineer\s*,\s*(?:android|ios)\s*(?:\([^)]*\)\s*)*$"
     r"|\blakehouse\b|\b(?:expert|survey|paid)\s+panel\b"
+    # HIR-744: a systems administrator is IT work, even when the title names the AI
+    # engineering team it looks after ("AI Engineering Ecosystem & Systems Administrator").
+    r"|\bsystems?\s+administrator\b"
     # HIR-719: AI-trainer gigs that name a research role: an expert wanted for a framework
     # ("ML Research Engineer PyTorch Expert") or a title that ends in "- PhD" ("ML Research
     # Scientist - PhD"). PhD internships ("(Internship, Masters or PhD)", "2027 Start
@@ -598,7 +628,11 @@ _NOT_AI_EVEN_IF_NAMED = re.compile(
 # are ML platform work. Tried last, only on a title no other rule placed, so a DevOps or
 # SRE title stays where HIR-536 put it and "ML Engineer (Computer Vision & ML Ops)" or
 # "Data Scientist/ML Ops Engineer" keep their family. Python only, like the rules above.
-_ML_PLATFORM_EXTRA = re.compile(r"\bml[\s-]ops\b|\binfrastructure\s+reliability\b", re.I)
+# HIR-744: "Machine Learning Infrastructure" written out is the same work as "ML infra",
+# which the rows below already file as ML platform.
+_ML_PLATFORM_EXTRA = re.compile(
+    r"\bml[\s-]ops\b|\binfrastructure\s+reliability\b|\bmachine[\s-]learning\s+infra", re.I
+)
 # HIR-649: a misspelt "research" ("AI Reasearch Engineer"). Python only, like the rules
 # above: the SQL copy of the rows below is the rule as it stood before HIR-536.
 _RESEARCH_MISSPELT = re.compile(r"\breasearch\b", re.I)
@@ -610,7 +644,60 @@ _AI_ROLE_NAMED = re.compile(
 NOT_AI_FAMILY = "software-engineer"
 
 
-def family_of(title: str) -> str:
+# HIR-744 (audit of 2026-12-10): AI-training gig platforms. They pay people by the hour to
+# write and grade AI training data and post those gigs with engineer titles ("Backend
+# Engineer For AI Systems", "Principal Python Engineer — ML Infrastructure"), so the title
+# cannot catch them; the employer can. Their postings leave the AI families for the
+# software engineer track, whatever the title. Names are compared lowercased with every
+# separator removed, with an optional company-form ending ("Alignerr Corp",
+# "DataAnnotation Tech").
+_GIG_PLATFORMS = ("dataannotation", "alignerr", "outlier", "mercor")
+_COMPANY_FORM = ("", "tech", "ai", "corp", "inc", "llc", "com")
+# A gig platform that also hires its own staff, and the careers board where it posts them:
+# a job with a link on that board is a real job and keeps its title's family. Mercor's
+# staff roles are on its Ashby board; its gigs come through job boards and work.mercor.com.
+_GIG_PLATFORM_STAFF_BOARD = {"mercor": "jobs.ashbyhq.com/mercor"}
+
+
+def _gig_platform(company: str | None) -> str | None:
+    """The gig platform this employer name is, or None. Pure."""
+    key = re.sub(r"[^a-z0-9]", "", (company or "").lower())
+    for name in _GIG_PLATFORMS:
+        if key.startswith(name) and key[len(name) :] in _COMPANY_FORM:
+            return name
+    return None
+
+
+def gig_platform_posting(company: str | None, urls: Iterable[str | None] = ()) -> bool:
+    """True when this is an AI-training gig: the employer is a gig platform, and none of
+    the job's links is on that platform's own careers board. Pure."""
+    platform = _gig_platform(company)
+    if platform is None:
+        return False
+    board = _GIG_PLATFORM_STAFF_BOARD.get(platform)
+    return not (board and any(board in (u or "").lower() for u in urls))
+
+
+def stored_family(conn: sqlite3.Connection, job_id: int, title: str, company: str | None) -> str:
+    """The family today's rule gives a stored job: `family_of` with the job's employer and,
+    for a gig platform with a staff board, every link the job was seen at. Reads only."""
+    urls: list[str] = []
+    if _gig_platform(company) in _GIG_PLATFORM_STAFF_BOARD:
+        urls = [
+            r[0]
+            for r in conn.execute(
+                "SELECT url FROM job_source WHERE job_id=? AND url IS NOT NULL", (job_id,)
+            )
+        ]
+    return family_of(title, company, urls)
+
+
+def family_of(title: str, company: str | None = None, urls: Iterable[str | None] = ()) -> str:
+    """The job family (career track) of a posting. The title decides, except that an
+    AI-training gig platform's posting is software engineer whatever its title (HIR-744).
+    Without a company it is the title rule alone, as the collector's place screen uses it."""
+    if gig_platform_posting(company, urls):
+        return NOT_AI_FAMILY
     added = added_track(title)
     if added and (scope.TRACKS[added].outranks_built_in or not _ai_ml_title(title or "")):
         return added
@@ -649,7 +736,9 @@ SKIPPED_AGENCY = "skipped_agency"  # a country-wide source published an agency's
 SKIPPED_UNREADABLE = (
     "skipped_unreadable"  # a feed re-listed a posting dropped for reading blank twice
 )
-SKIPPED_BLOCKED = "skipped_blocked"  # the posting links to a site known for fake postings (HIR-441)
+# a known fake posting: it links to a site known for them (HIR-441), or it hires a stand-in
+# for someone's job interview (HIR-748)
+SKIPPED_BLOCKED = "skipped_blocked"
 SKIPPED_TRACK_PLACE = (
     "skipped_track_place"  # its track is limited to places it does not name (HIR-397)
 )
@@ -741,8 +830,9 @@ def stops(p: Posting, *, require_city: bool = True, trust_title: bool = False):
     # postings are left out. HIR-220.
     if p.source in SCREENED_SOURCES and agency_name_word(p.company):
         yield SKIPPED_AGENCY
-    # Every source, and no hand-added escape: see BLOCKED_SITES. HIR-441.
-    if blocked_site(p.url, p.description_text):
+    # Every source, and no hand-added escape: see BLOCKED_SITES (HIR-441) and
+    # BLOCKED_EMPLOYERS (HIR-748).
+    if blocked_site(p.url, p.description_text) or interview_stand_in(p.company, p.description_text):
         yield SKIPPED_BLOCKED
     # A track limited to some places takes a posting only when it names one of them
     # (HIR-397). Not for a hand-added posting stored without a city, which was chosen.
@@ -964,7 +1054,7 @@ def ingest_one(
                 city,
                 p.location_raw,
                 p.description_text,
-                family_of(title),
+                family_of(title, p.company, [p.url]),
                 when,
                 when,
             ),

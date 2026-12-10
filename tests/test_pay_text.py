@@ -471,3 +471,86 @@ def test_pay_only_in_the_title_is_not_stated_pay_2973():
     from app.extract import extraction_input
 
     assert read_pay(extraction_input(ABN_AMRO_TITLE, ABN_AMRO), []) is None
+
+
+# HIR-746: pay shapes the audit of 2026-12-10 found, and the ones it settled as not pay.
+FEW_AND_FAR = (
+    "AI Product Engineer\n\n🚀 Join an early-stage AI startup in Berlin\n"
+    "💰€80k - €120k base + meaningful equity\n🏠 Hybrid, 2 days a week in the office\n"
+)
+
+
+def test_base_pay_with_equity_on_top_is_read_3791():
+    assert read_pay(FEW_AND_FAR, ["Berlin"]) == Pay(
+        80000, 120000, "EUR", "year", "💰€80k - €120k base + meaningful equity"
+    )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Salary: €70,000 - €90,000 plus equity",
+        "Base salary €70k–€90k + stock options and bonus.",
+        "Compensation: €70,000 - €90,000 per year + generous benefits",
+    ],
+)
+def test_extras_listed_after_base_pay_keep_the_base_pay(line):
+    pay = read_pay(line, ["Berlin"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (70000, 90000, "EUR", "year")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Salary: €70,000 - €90,000 + €10,000 bonus",  # the extra has its own figure
+        "Salary: €70,000 - €90,000 + commission",  # commission makes it a different pay
+        "Salary: €70,000 - €90,000 plus variable pay",
+        "Salary: €70,000 - €90,000 + equity, total compensation",
+        "Equity: €70,000 - €90,000 + bonus",  # the money itself is not base pay
+        "Total compensation €70,000 - €90,000 + equity",
+        "Salary: €70,000 - €90,000 including equity",  # no "+": the old rule still applies
+    ],
+)
+def test_extras_that_are_not_only_on_top_still_give_nothing(line):
+    assert read_pay(line, ["Berlin"]) is None
+
+
+def test_a_monthly_k_range_is_read_3716():
+    line = "Compensation is $5k–$8k/month based on qualifications."
+    assert read_pay(line, ["New York"]) == Pay(5000, 8000, "USD", "month", line)
+
+
+def test_a_posting_stating_two_monthly_ranges_gives_nothing_3716():
+    # 3716's posting states $5k–$8k at the top and $5k–$5.5k in its pay section: picking
+    # one is the model's job, so the stored 5,000–5,500 is left as the model read it.
+    text = (
+        "This is not a full-time job. Compensation is $5k–$8k/month based on "
+        "qualifications. Compensation This is a 1099 contractor role, not a full-time "
+        "position. Compensation is $5k–$5.5k/month based on qualifications."
+    )
+    assert read_pay(text, ["New York"]) is None
+
+
+def test_pay_by_zone_that_never_names_the_zones_gives_nothing_3726():
+    text = (
+        "Base Salary Range: We determine the base salary range for this role based on your "
+        "primary work location:\nZone A:$210,300 - $273,400\n\nZone B:$187,200 - $243,300\n"
+    )
+    assert read_pay(text, ["San Francisco"]) is None
+
+
+def test_a_contractor_bill_rate_is_not_pay_3731():
+    text = (
+        "This 12-month position focuses on developing, training, and deploying machine "
+        "learning models, with an advertised bill rate of $88 per hour."
+    )
+    assert read_pay(text, ["San Francisco"]) is None
+
+
+def test_an_hourly_rate_only_in_the_title_is_not_stated_pay_3806():
+    from app.extract import extraction_input
+
+    title = "Remote Backend Engineer For Ai Systems & Impact - $50 - $100 An Hour - Remote"
+    text = "Remote Backend Engineer for AI systems, designing coding problems."
+    assert read_pay(extraction_input(title, text), ["Remote (EU)"]) is None
+    assert read_pay(extraction_input(title, text), ["San Francisco"]) is None

@@ -20,7 +20,8 @@ Public rule (HIR-395): every read here answers for the public, so it leaves out 
 still incubating (app/scope.py): a job on an incubating career track, and a job posted
 only for incubating places. A job posted for a live place as well is shown, as a job in
 its live places only. A job whose link goes to a site known to publish fake postings is
-left out as well (HIR-441, `ingest.BLOCKED_SITES`). `public_clause` is that rule; the reads that take
+left out as well (HIR-441, `ingest.BLOCKED_SITES`), and so is a job from an employer that hires
+stand-ins for other people's job interviews (HIR-748, `ingest.BLOCKED_EMPLOYERS`). `public_clause` is that rule; the reads that take
 `include_incubating` exist for the tools that work behind the site (labelling, the add
 paths, evals), and no public route or MCP tool passes it.
 
@@ -30,8 +31,10 @@ whole table; with `include_incubating` left off, nothing returned names an incub
 place or belongs to an incubating track.
 """
 
+import re
 import sqlite3
 import statistics
+from functools import lru_cache
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 
@@ -39,7 +42,7 @@ from app import scope
 from app.extract import SENIORITY_LEVELS
 from app.geo import CITIES, COLLECTING_SINCE, REMOTE_EU
 from app.html_text import clean_posting_text
-from app.ingest import BLOCKED_SITES, SALES_TITLE_PHRASES
+from app.ingest import BLOCKED_EMPLOYERS, BLOCKED_SITES, SALES_TITLE_PHRASES
 from app.rising import skill_change_calculation
 from app.sources import registry
 
@@ -152,7 +155,7 @@ class Filters:
     # Job list and related panel only, never the chart. Several ids mean AND: the jobs
     # that list every one of them. () = no skill filter.
     skill_ids: tuple[str, ...] = ()
-    query: str = ""  # job list only: company/title substring
+    query: str = ""  # job list only: whole words in the company or title (HIR-664)
     text: str = ""  # job list only: words that must appear in the posting text
 
 
@@ -241,6 +244,13 @@ def _marks(values) -> str:
     return ",".join("?" * len(values))
 
 
+# The company name lowercased with the usual separators taken out: SQL's near-twin of
+# `ingest.squashed_name`, which BLOCKED_EMPLOYERS is written in.
+_SQUASHED_COMPANY = "lower(j.company)"
+for _sep in (" ", "-", ".", "_", ",", "''"):
+    _SQUASHED_COMPANY = f"replace({_SQUASHED_COMPANY}, '{_sep}', '')"
+
+
 def public_clause() -> tuple[str, list]:
     """SQL (over alias j) true for the jobs the public may see (HIR-395): not on an
     incubating track, and not posted only for incubating places. A job with no place at
@@ -248,14 +258,17 @@ def public_clause() -> tuple[str, list]:
     site known to publish fake postings (HIR-441): ingest no longer stores those, and this
     keeps the ones stored before out of every public read, with nothing deleted. Built
     from ingest's own tuple, so the two cannot drift. Nor a copy retired into another job
-    (HIR-591), in any window."""
+    (HIR-591), in any window. Nor a job from an employer that hires stand-ins for other
+    people's job interviews (HIR-748, `ingest.BLOCKED_EMPLOYERS`), for the same reason as
+    the fake-posting sites."""
     parts = [
         _NOT_RETIRED,
         "NOT EXISTS (SELECT 1 FROM job_source bs WHERE bs.job_id = j.id AND ("
         + " OR ".join("instr(lower(bs.url), ?) > 0" for _ in BLOCKED_SITES)
         + "))",
+        f"coalesce({_SQUASHED_COMPANY}, '') NOT IN ({_marks(BLOCKED_EMPLOYERS)})",
     ]
-    params = list(BLOCKED_SITES)
+    params = list(BLOCKED_SITES) + list(BLOCKED_EMPLOYERS)
     tracks, places = list(scope.incubating_tracks()), list(scope.incubating_places())
     if tracks:
         parts.append(f"(j.family IS NULL OR j.family NOT IN ({_marks(tracks)}))")
@@ -398,6 +411,35 @@ def fts_query(text: str) -> str:
 
 
 _FTS_CLAUSE = "j.id IN (SELECT rowid FROM job_fts WHERE job_fts MATCH ?)"
+
+
+# --- company/title search -----------------------------------------------------------------
+
+# The company-and-title box matches whole words (HIR-664): "intern" finds "Intern (m/w/d)"
+# and "Data Intern", not "Internationaler Versicherungsmakler". What was typed is one
+# phrase, as before; only its two ends must sit on a word edge (no letter, digit or "_"
+# on the far side). SQLite's LIKE cannot see word edges, so the clause calls a small
+# Python function registered on the connection just before the query runs.
+_WORDS_FN = "hr_has_words"
+
+
+@lru_cache(maxsize=64)
+def _word_pattern(typed: str) -> re.Pattern:
+    words = [re.escape(word) for word in typed.split()]
+    return re.compile(r"(?<!\w)" + r"\s+".join(words) + r"(?!\w)", re.IGNORECASE)
+
+
+def has_words(haystack: str | None, typed: str) -> bool:
+    """True when `typed` appears in `haystack` as whole words, case ignored."""
+    if not haystack or not typed.split():
+        return False
+    return bool(_word_pattern(typed).search(haystack))
+
+
+def _register_words(conn: sqlite3.Connection) -> None:
+    conn.create_function(
+        _WORDS_FN, 2, lambda haystack, typed: int(has_words(haystack, typed)), deterministic=True
+    )
 
 
 # --- stats ------------------------------------------------------------------------------
@@ -960,9 +1002,9 @@ def _job_list_clause(
         where.append(skill_clause)
         params += skill_params
     if filters.query.strip():
-        like_pattern = f"%{filters.query.strip().lower()}%"
-        where.append("(lower(j.company) LIKE ? OR lower(j.title) LIKE ?)")
-        params += [like_pattern, like_pattern]
+        typed = filters.query.strip()
+        where.append(f"({_WORDS_FN}(j.company, ?) OR {_WORDS_FN}(j.title, ?))")
+        params += [typed, typed]
     match = fts_query(filters.text)
     if match:
         where.append(_FTS_CLAUSE)
@@ -988,6 +1030,7 @@ def text_counts(
     largest first, ties in the dashboard's place order or by name; places and tracks with
     no matching job are left out.
     """
+    _register_words(conn)
     where_sql, params = _job_list_clause(filters, now, min_salary=min_salary)
     total = conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
     place_clause, place_params = _public_place("jpl.place")
@@ -1110,6 +1153,7 @@ def list_jobs(
             limit, offset: as passed in.
         When nothing matches, total is 0 and jobs is an empty list.
     """
+    _register_words(conn)
     where_sql, params = _job_list_clause(filters, now, include_incubating, min_salary)
     total = conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
     order = SORTS.get(sort, SORTS["newest"])

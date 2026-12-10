@@ -358,7 +358,7 @@ def test_list_jobs_filters_search_sort_and_status(conn):
     }
     r = q.list_jobs(conn, q.Filters(window="all", skill_ids=("rag",)), NOW)
     assert {j["company"] for j in r["jobs"]} == {"Acme", "Delta"}
-    r = q.list_jobs(conn, q.Filters(window="all", query="ml eng"), NOW)
+    r = q.list_jobs(conn, q.Filters(window="all", query="ml engineer"), NOW)
     assert [j["company"] for j in r["jobs"]] == ["Beta"]
     r = q.list_jobs(conn, q.Filters(window="all"), NOW, sort="company", limit=2, offset=1)
     assert [j["company"] for j in r["jobs"]] == ["Beta", "Delta"] and r["total"] == 5
@@ -630,6 +630,31 @@ def test_a_stored_job_from_a_fake_posting_site_is_in_no_public_read(conn):
             (other, f"HTTP://Sub.{site.upper()}/x", ts(0), ts(0)),
         )
         assert not q.is_public(conn, other)
+
+
+def _stored_under(conn, company, sid):
+    """A job as stored before ingest refused its employer: added under a harmless name,
+    which is then set to the one it really had (ingest would not store it today)."""
+    jid = add(conn, "Harmless", "AI Engineer", "Berlin", "paste", ts(0), [], sid=sid)
+    conn.execute("UPDATE job SET company = ? WHERE id = ?", (company, jid))
+    conn.commit()
+    return jid
+
+
+def test_a_stored_job_from_an_interview_stand_in_employer_is_in_no_public_read(conn):
+    """HIR-748: job 3716, "Skillstand In", was stored before ingest refused it. It is not
+    deleted; it is out of every public read, its own page included, in any spelling of the
+    name, and a company whose name only contains those words is still shown."""
+    everything = q.Filters(window="all")
+    before = q.list_jobs(conn, everything, NOW)
+    jid = _stored_under(conn, "Skillstand In", "si")
+    assert q.list_jobs(conn, everything, NOW) == before
+    assert not q.is_public(conn, jid) and q.job_detail(conn, jid, NOW) is None
+    assert q.job_detail(conn, jid, NOW, include_incubating=True)["company"] == "Skillstand In"
+    for i, name in enumerate(("SKILL STAND-IN", "skill stand in", "Skillstand.In")):
+        assert not q.is_public(conn, _stored_under(conn, name, f"si{i}")), name
+    kept = add(conn, "Skillstand Inc Labs", "AI Engineer", "Berlin", "paste", ts(0), [], sid="k")
+    assert q.is_public(conn, kept)
 
 
 def test_a_job_whose_link_is_on_another_site_is_still_shown(conn):
@@ -1034,6 +1059,50 @@ def test_text_search_finds_words_the_taxonomy_does_not_track(conn):
     # Diacritics are folded, so the index finds the city typed either way.
     assert companies(conn, text="munchen") == {"Theta"}
     assert companies(conn, text="München") == {"Theta"}
+
+
+def test_company_title_search_matches_whole_words(conn):
+    # HIR-664: "intern" found "Internationaler Versicherungsmakler". The box now matches
+    # whole words only, in the company or the title, as one phrase, case ignored.
+    add(
+        conn,
+        "Internationaler Versicherungsmakler GmbH",
+        "Data Analyst",
+        "Berlin",
+        "arbeitnow",
+        ts(1),
+        [],
+        "mid",
+    )
+    add(conn, "Kappa", "Werkstudent/Intern (m/w/d) KI", "Berlin", "arbeitnow", ts(1), [], "junior")
+    add(conn, "Lambda", "Internal Tools Engineer", "Berlin", "arbeitnow", ts(1), [], "mid")
+
+    def found(typed):
+        return {
+            j["company"]
+            for j in q.list_jobs(conn, q.Filters(window="all", query=typed), NOW)["jobs"]
+        }
+
+    assert found("intern") == {"Kappa"}
+    assert found("INTERN") == {"Kappa"}
+    assert found("internationaler") == {"Internationaler Versicherungsmakler GmbH"}
+    assert found("ml eng") == set()  # a word cut short no longer matches
+    assert found("ml  engineer") == {"Beta"}  # one phrase; extra spaces between words are fine
+    assert found("tools engineer") == {"Lambda"}
+    assert found("acme") == {"Acme"}
+    # The count beside the list agrees with the list.
+    assert q.text_counts(conn, q.Filters(window="all", query="intern"), NOW)["total"] == 1
+
+
+def test_has_words_edges():
+    assert q.has_words("Intern (m/w/d)", "intern")
+    assert q.has_words("Werkstudent/Intern", "intern")
+    assert not q.has_words("Internationaler", "intern")
+    assert not q.has_words("Praktikant", "praktikum")
+    assert q.has_words("Senior C++ Engineer", "c++")
+    assert q.has_words("Münchner Rück", "münchner")
+    assert not q.has_words(None, "intern")
+    assert not q.has_words("Intern", "   ")
 
 
 def test_text_search_is_separate_from_the_company_title_search(conn):
