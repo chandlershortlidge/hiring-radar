@@ -105,6 +105,23 @@ Each side has its own key, and each is off until its key is set:
 The dashboard server reports, and so does any `python -m app` command run on the server (a crashed poll, the hourly catch-up). A new error group
 reaches Chandler as Sentry's own email alert. To switch either side off, remove its key.
 
+### Real-time alert verdicts (HIR-764)
+
+Sentry files a Linear ticket for a high-priority error as it happens. Its internal
+integration also posts to `https://hiringradar.app/hooks/sentry`, and the server starts the
+"hiring-radar: error alert verdicts" scheduled task at once through that task's API
+trigger, instead of waiting for its hourly run (`app/sentry_hook.py`). One run per burst,
+never two for one Sentry issue; the hourly run stays as the safety net. Off until these are
+in `/etc/hiring-radar.env` (then `sudo systemctl restart hiring-radar`):
+
+| Key | Where it comes from |
+|---|---|
+| `SENTRY_HOOK_SECRET` | Sentry → Settings → Developer Settings → the internal integration → Client Secret |
+| `ALERT_ROUTINE_FIRE_URL` | claude.ai/code/routines → the verdict task → its API trigger's URL |
+| `ALERT_ROUTINE_TOKEN` | the same API trigger → Generate token (shown once) |
+
+Without the secret every post is refused; without the URL or token posts are accepted and start nothing.
+
 ## Accounts (sign-in)
 
 Signing in with Google, GitHub or an emailed link (HIR-561, HIR-657, `app/accounts.py`) is off until

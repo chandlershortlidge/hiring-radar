@@ -31,12 +31,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app import account_data, accounts, admin, db, discovery, flags, mcp_server, queries as q
+from app import sentry_hook
 from app.response_cache import ResponseCache, file_fingerprint
 from app.extract import DEFAULT_MODEL as EXTRACT_MODEL, extractor_version
 from app.ingest import now_iso
@@ -100,6 +101,7 @@ def create_app(
     mailer: accounts.Mailer | None = None,
     google: accounts.Google | None = None,
     github: accounts.GitHub | None = None,
+    alert_dispatcher: sentry_hook.Dispatcher | None = None,
 ) -> FastAPI:
     tax = taxonomy or Taxonomy.load()
     # The day each skill joined the list; only "what's rising" (here and in the MCP) reads it.
@@ -440,6 +442,34 @@ def create_app(
             include_in_schema=False,
             response_class=HTMLResponse,
         )
+
+    # --- Sentry's webhook (HIR-764) ----------------------------------------------------
+    # Open at the web server (deploy/Caddyfile); only a post signed with the integration's
+    # secret is acted on. It starts the alert-verdict agent at once (app/sentry_hook.py).
+
+    dispatcher = alert_dispatcher or sentry_hook.Dispatcher()
+    app.state.alert_dispatcher = dispatcher
+    background: set[asyncio.Task] = set()
+
+    @app.post(sentry_hook.PATH, include_in_schema=False)
+    async def sentry_webhook(request: Request):
+        body = await request.body()
+        secret = os.environ.get("SENTRY_HOOK_SECRET", "").strip()
+        if not sentry_hook.signature_ok(secret, body, request.headers.get("sentry-hook-signature")):
+            raise HTTPException(401, "bad signature")
+        resource = request.headers.get("sentry-hook-resource", "")
+        try:
+            payload = json.loads(body or b"{}")
+        except ValueError:
+            raise HTTPException(400, "not JSON") from None
+        if resource != "issue" or payload.get("action") not in sentry_hook.ACTIONS:
+            return Response(status_code=204)
+        issue = sentry_hook.describe(payload)
+        if issue and dispatcher.add(issue):
+            task = asyncio.create_task(dispatcher.schedule())
+            background.add(task)
+            task.add_done_callback(background.discard)
+        return Response(status_code=204)
 
     # --- frontend -------------------------------------------------------------------
 

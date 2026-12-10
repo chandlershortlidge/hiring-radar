@@ -135,11 +135,15 @@ def _writes(tmp_path) -> list[tuple[str, str]]:
     """Every route of the app that changes something, as (method, an example path), with
     accounts switched on. Sign-in and a person's own account are left out: they are open on
     purpose and check requests themselves (HIR-561, tests/test_accounts.py; HIR-562,
-    tests/test_account_data.py)."""
+    tests/test_account_data.py). Sentry's webhook is left out too: Sentry cannot send the
+    password, and the app acts only on a post signed with the integration's secret (HIR-764,
+    tests/test_sentry_hook.py)."""
     out = []
     on = accounts.Settings(enabled=True)
     for route in create_app(tmp_path / "t.db", TAX, account_settings=on).routes:
-        if route.path.startswith(("/mcp", "/api/auth/")) or _own_account(route.path):
+        if route.path.startswith(("/mcp", "/api/auth/", "/hooks/sentry")) or _own_account(
+            route.path
+        ):
             continue
         for method in sorted(getattr(route, "methods", None) or ()):
             if method not in ("GET", "HEAD"):
