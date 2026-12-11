@@ -477,3 +477,21 @@ def test_a_model_salary_that_includes_commission_is_dropped_3680(signal):
     answer = {"salary_min": 80000, "salary_max": 125000, "salary_currency": "GBP",
               "salary_signal": signal}  # fmt: skip
     assert _salary(answer, text) == (None, None, None, None)
+
+
+# HIR-771: a model salary labelled "total cash compensation" is not base pay (job 3842); a
+# base figure the next sentence calls part of total compensation is kept.
+def test_a_model_salary_labelled_total_cash_compensation_is_dropped_3842():
+    from tests.test_pay_text import RED_VENTURES, RED_VENTURES_QUOTE
+
+    answer = {"salary_min": 185000, "salary_max": 235000, "salary_currency": "USD",
+              "salary_period": "year", "salary_signal": RED_VENTURES_QUOTE}  # fmt: skip
+    assert _salary(answer, RED_VENTURES) == (None, None, None, None)
+
+
+def test_a_model_base_salary_that_is_part_of_total_compensation_is_kept():
+    from tests.test_pay_text import BASE_IN_TOTAL, BASE_IN_TOTAL_QUOTE
+
+    answer = {"salary_min": 150000, "salary_max": 200000, "salary_currency": "USD",
+              "salary_period": "year", "salary_signal": BASE_IN_TOTAL_QUOTE}  # fmt: skip
+    assert _salary(answer, BASE_IN_TOTAL) == (150000, 200000, "USD", "year")

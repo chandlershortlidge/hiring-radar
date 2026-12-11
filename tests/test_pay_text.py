@@ -4,7 +4,7 @@ ticket (job ids in each test's name)."""
 
 import pytest
 
-from app.pay_text import Pay, read_pay
+from app.pay_text import Pay, read_pay, states_total_pay
 
 BAFIN = (
     "AI Engineer (w/m/d) – Künstliche Intelligenz\n"
@@ -598,3 +598,63 @@ def test_pay_called_a_package_gives_nothing_2863(line):
 def test_base_pay_plus_extras_still_reads_after_the_package_rule(line, places, want):
     pay = read_pay(line, places)
     assert (pay.min, pay.max, pay.currency, pay.period) == want
+
+
+# --- HIR-771: "total cash compensation" is a total, not base pay (job 3842) ------------------
+RED_VENTURES = (
+    "• You've shipped SDKs, templates, reference apps or other building blocks used by "
+    "multiple teams to build agents faster.\n\nCompensation:\n\n"
+    "Total Cash Compensation Range: $185,000 – $235,000 per year\n\n"
+    "Actual compensation varies based on location, experience, and qualifications.\n\n"
+    "Additionally, the following benefits are provided by Red Ventures, subject to "
+    "eligibility requirements.\n"
+)
+RED_VENTURES_QUOTE = "Total Cash Compensation Range: $185,000 – $235,000 per year"
+# A separate base figure, with "total compensation" in the sentence after: kept.
+BASE_IN_TOTAL = (
+    "The base salary range for this role is $150,000 - $200,000 per year. Base salary is "
+    "one part of total compensation, which also includes an annual bonus and equity.\n"
+)
+BASE_IN_TOTAL_QUOTE = "The base salary range for this role is $150,000 - $200,000 per year."
+
+
+def test_a_total_cash_compensation_range_is_not_base_pay_3842():
+    assert states_total_pay(RED_VENTURES, RED_VENTURES_QUOTE)
+    assert read_pay(RED_VENTURES, ["New York"]) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Total compensation: $150,000 - $200,000 per year.",
+        "Salary: $150,000 - $200,000 per year.\nThis range is total cash compensation.",
+        "Salary: $150,000 - $200,000 per year in total target cash compensation.",
+    ],
+)
+def test_total_compensation_wording_marks_the_figure_a_total(text):
+    quote = text.split("\n")[0]
+    assert states_total_pay(text, quote)
+    assert read_pay(text, ["New York"]) is None
+
+
+SALARY_LINE = "Salary: $150,000 - $200,000 per year."
+
+
+@pytest.mark.parametrize(
+    "text, quote",
+    [
+        (BASE_IN_TOTAL, BASE_IN_TOTAL_QUOTE),
+        # the base figure, then the total it is part of, in other words
+        (
+            "Base pay: $150,000 - $200,000 per year.\nBase pay is part of our total compensation.",
+            "Base pay: $150,000 - $200,000 per year.",
+        ),
+        (SALARY_LINE + "\nBase salary is part of the total compensation.", SALARY_LINE),
+        # the whole offer described around the base figure (Workday, job 3093; Intel, 3846)
+        (SALARY_LINE + "\nWe offer a total compensation package with stock.", SALARY_LINE),
+    ],
+)
+def test_a_separate_base_figure_inside_total_compensation_is_kept(text, quote):
+    assert not states_total_pay(text, quote)
+    pay = read_pay(text, ["New York"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (150000, 200000, "USD", "year")

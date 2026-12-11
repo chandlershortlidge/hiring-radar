@@ -30,7 +30,9 @@ Invariants (tests/test_pay_text_properties.py):
     OTE, variable or incentive pay, a total or "including" in that tail still give None.
   - A figure called OTE / on-target earnings, or said to include commission, in its own
     sentence or the one right after ("listed above (including base salary and
-    commission)"), gives None (HIR-722, job 3680).
+    commission)"), gives None (HIR-722, job 3680). So does one labelled "total (cash)
+    compensation" there (HIR-771, job 3842), unless its own sentence calls it base salary
+    or base pay ("part of total compensation" around a base figure keeps it).
   - In the money of one of the job's places (follow-up, job 1593): USD on a job whose
     only place is London, Berlin or Remote (EU) gives None, as does EUR on a US-only job.
   - The quote is the sentence the figures were read from, or the words around them when
@@ -106,6 +108,20 @@ NOT_PAY = re.compile(
 # sentence that only mentions a bonus or equity on top of base does not make base a total.
 TOTAL_PAY = re.compile(
     r"\bOTE\b|\bon[- ]target\b|\binclu(?:d\w*|sive\s+of)\b[^.]{0,80}?\bcommission", re.I
+)
+# A figure labelled "total cash compensation" or "total compensation" includes bonus, so it
+# is not base pay either (HIR-771, job 3842: "Total Cash Compensation Range: $185,000 –
+# $235,000 per year"). Narrower than NOT_PAY too: "part of (our) total compensation" and a
+# "total compensation package" describe the whole offer around a base figure, and a pay
+# sentence that calls its own figure base salary or base pay keeps it ("The base salary is
+# $X - $Y. Base salary is one part of total compensation."; states_total_pay).
+TOTAL_COMP = re.compile(
+    r"(?<!part of )(?<!part of the )(?<!part of our )(?<!part of your )"
+    r"\btotal\s+(?:target\s+)?(?:cash\s+)?compensation\b(?!\s+packages?\b)",
+    re.I,
+)
+BASE_NAMED = re.compile(
+    r"(?<!including )(?<!includes )(?<!include )\bbase\s+(?:salary|pay)\b", re.I
 )
 
 PERIOD_WORDS = (
@@ -519,23 +535,27 @@ def read_pay(text: str, places=None) -> Pay | None:
 
 
 def states_total_pay(text: str, quote: str | None) -> bool:
-    """True when the pay `quote` (from the posting `text`) says it is a total with
-    commission, not base pay: OTE, on-target earnings, or "including … commission", in the
-    quote itself, the sentence that holds it, or the sentence right after (HIR-722). A
-    quote not found in the text as written is judged on its own words."""
+    """True when the pay `quote` (from the posting `text`) says it is a total, not base
+    pay: OTE, on-target earnings, or "including … commission" (HIR-722), or a figure
+    labelled "total (cash) compensation" (HIR-771), in the quote itself, the sentence that
+    holds it, or the sentence right after. The "total compensation" wording does not count
+    when the pay sentence calls its figure base salary or base pay: that is a separate base
+    figure, and the total is what it is part of. A quote not found in the text as written
+    is judged on its own words."""
     if not isinstance(quote, str) or not quote:
         return False
     if TOTAL_PAY.search(quote):
         return True
     if not isinstance(text, str) or (at := text.find(quote)) < 0:
-        return False
+        return bool(TOTAL_COMP.search(quote)) and not BASE_NAMED.search(quote)
     spans = list(_sentences(text))
     for i, (start, end) in enumerate(spans):
         if end < at or start > at + len(quote):
             continue
         near = text[start:end]
+        base = BASE_NAMED.search(near) or BASE_NAMED.search(quote)
         if i + 1 < len(spans):
             near += " " + text[slice(*spans[i + 1])]
-        if TOTAL_PAY.search(near):
+        if TOTAL_PAY.search(near) or (TOTAL_COMP.search(near) and not base):
             return True
     return False

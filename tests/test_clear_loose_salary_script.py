@@ -14,7 +14,15 @@ import pytest
 
 from app import db, job_facts
 from app.pay_text_v1 import read_pay as read_pay_v1
-from tests.test_pay_text import ASSEMBLYAI, BAFIN, ZYPP
+from tests.test_pay_text import (
+    ASSEMBLYAI,
+    BAFIN,
+    BASE_IN_TOTAL,
+    BASE_IN_TOTAL_QUOTE,
+    RED_VENTURES,
+    RED_VENTURES_QUOTE,
+    ZYPP,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -205,3 +213,35 @@ def test_a_model_read_total_including_commission_is_emptied_3680(path):
     assert after[3680]["summary"] == before[3680]["summary"]
     for job_id in set(JOBS) - EMPTIED:
         assert after[job_id] == before[job_id]
+
+
+# HIR-771: a model-read salary labelled "Total Cash Compensation Range" (job 3842) is
+# emptied; a model-read base salary whose next sentence calls base "one part of total
+# compensation" states a separate base figure and is kept.
+def test_a_model_read_total_cash_compensation_is_emptied_and_a_base_inside_it_kept_3842(path):
+    c = db.connect(path)
+    for job_id, text in ((3842, RED_VENTURES), (3843, BASE_IN_TOTAL)):
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw,"
+            " description_text, family, first_seen, last_seen) VALUES (?, 'Red Ventures',"
+            " 'AI Engineering Manager | Platform', 'x', 'New York', 'New York', ?,"
+            " 'ai-engineer', '2026-12-10T00:00:00Z', '2026-12-10T00:00:00Z')",
+            (job_id, text),
+        )
+    total = job_facts.Facts(summary="Leads a platform team.", salary_min=185000,
+                            salary_max=235000, salary_currency="USD", salary_period="year",
+                            salary_signal=RED_VENTURES_QUOTE)  # fmt: skip
+    base = job_facts.Facts(summary="Leads a platform team.", salary_min=150000,
+                           salary_max=200000, salary_currency="USD", salary_period="year",
+                           salary_signal=BASE_IN_TOTAL_QUOTE)  # fmt: skip
+    job_facts.store(c, 3842, total, "f1", "model")
+    job_facts.store(c, 3843, base, "f1", "model")
+    c.commit()
+    c.close()
+    _, before = snapshot(path)
+    assert listed(run(path)) == EMPTIED | {3842}
+    run(path, "--apply")
+    _, after = snapshot(path)
+    assert all(after[3842][k] is None for k in SALARY)
+    assert after[3842]["summary"] == before[3842]["summary"]
+    assert after[3843] == before[3843]

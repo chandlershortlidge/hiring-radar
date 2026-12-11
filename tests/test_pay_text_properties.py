@@ -9,7 +9,7 @@ gives nothing; whatever is returned is quoted from the posting and is a sane sal
 
 from hypothesis import given, strategies as st
 
-from app.pay_text import read_pay
+from app.pay_text import read_pay, states_total_pay
 
 SIGNS = {"EUR": ("€", "EUR"), "USD": ("$", "USD"), "GBP": ("£", "GBP"), "CHF": ("CHF",)}
 
@@ -151,3 +151,40 @@ def test_a_camel_case_word_never_separates_a_place_from_the_pay(stated, places, 
 @given(stated_range(), CAMEL)
 def test_a_camel_case_word_never_separates_a_qualifier_from_the_pay(stated, word):
     assert read_pay(f"Total compensation for our {word} team: {stated[0]}", ["Berlin"]) is None
+
+
+# HIR-771 (job 3842): a figure labelled "total (cash) compensation" is a total, never base
+# pay, wherever the label sits; a base figure the next sentence calls part of total
+# compensation is still read as itself.
+TOTAL_LABELS = st.sampled_from(
+    ("Total Cash Compensation Range:", "Total compensation:", "total target cash compensation")
+)
+
+
+@given(stated_range(), TOTAL_LABELS, st.booleans())
+def test_pay_labelled_total_compensation_gives_nothing(stated, label, label_first):
+    # A line that calls its own figure base pay is the base figure, not the total: the
+    # next property.
+    quote = stated[0].replace("Base pay:", "Salary:")
+    text = f"{label} {quote}" if label_first else f"{quote}\nThis is {label}"
+    assert states_total_pay(text, quote), text
+    assert read_pay(text) is None, text
+
+
+@given(
+    stated_range(),
+    st.sampled_from(
+        (
+            "Base salary is one part of total compensation.",
+            "Base pay is part of our total cash compensation.",
+            "We offer a total compensation package with equity.",
+        )
+    ),
+)
+def test_a_base_figure_inside_total_compensation_reads_as_itself(stated, after):
+    line, want = stated
+    text = f"{line}\n{after}"
+    assert not states_total_pay(text, line), text
+    pay = read_pay(text)
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == want, text
