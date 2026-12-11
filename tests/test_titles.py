@@ -940,3 +940,94 @@ _GENDER_PLACES = st.sampled_from(
 @given(_GENDERED, _GENDER_PLACES)
 def test_hir742_a_place_after_the_gender_marker_goes(title, place):
     assert clean_title(title + place) == title
+
+
+# HIR-770: work-mode and contract tails the 2026-12-11 audit found on open jobs. One case per
+# title, each the live title of the job named in the comment, with its stored employer.
+@pytest.mark.parametrize(
+    "raw, company, clean",
+    [
+        # a work mode with a day count in the middle
+        (
+            "Senior Full-Stack AI Engineer — Hybrid (3 days) – Investment Tech",
+            "New York Life Insurance Co.",
+            "Senior Full-Stack AI Engineer – Investment Tech",
+        ),  # 2747
+        (
+            "Senior AI/ML Engineer — Onsite 4+ Days | GenAI/MLOps Lead",
+            "Lululemon Athletica Inc.",
+            "Senior AI/ML Engineer | GenAI/MLOps Lead",
+        ),  # 1867
+        # a work mode with "Role" or "Work"
+        (
+            "Senior ML Engineer & AI Tech Lead – Hybrid Role",
+            "via Arbeitnow",
+            "Senior ML Engineer & AI Tech Lead",
+        ),  # 2151
+        ("Generative AI Engineer – Flexible Work", "Crowe", "Generative AI Engineer"),  # 3658
+        # "//" as a separator, "100% remote" behind it; the spaced "/" in the title stays
+        (
+            "FREELANCE Data Scientist – KI-Pricing / Machine Learning // 100% remote",
+            "WeMatch Consulting GmbH",
+            "FREELANCE Data Scientist – KI-Pricing / Machine Learning",
+        ),  # 1062
+        # a work mode at either end of a comma list
+        (
+            "Senior AI Engineer Consultant – Hybrid, Enterprise AI",
+            "EY",
+            "Senior AI Engineer Consultant – Enterprise AI",
+        ),  # 1834
+        (
+            "Senior AI Engineer Consultant | Enterprise AI, Hybrid",
+            "EY",
+            "Senior AI Engineer Consultant | Enterprise AI",
+        ),  # 1764
+        # a contract length in German, a place with a work mode, a start month
+        (
+            "AI Data Scientist - 12+ Monate - Remote und Frankfurt - Januar",
+            "RED Global",
+            "AI Data Scientist",
+        ),  # 953
+        # a board's code after "(Hybrid)", and the city before it
+        (
+            "Senior Data & Machine Learning Engineer – NYC (Hybrid) PTQ",
+            "Sivad Consulting",
+            "Senior Data & Machine Learning Engineer",
+        ),  # 2560
+        # a security clearance asked for
+        (
+            "Senior Python Engineer (ML) - DV Required",
+            "Searchability",
+            "Senior Python Engineer (ML)",
+        ),  # 1194
+    ],
+)
+def test_hir770_work_mode_and_contract_tails_are_removed(raw, company, clean):
+    assert clean_title(raw, company=company) == clean
+    assert clean_title(clean, company=company) == clean
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        # real titles with the same words as the HIR-770 shapes
+        "Senior Software Engineer | AI SaaS Software Role",
+        "Machine Learning Engineer - Future of Work",
+        "AI Engineer - Hybrid Cloud",
+        "Data Scientist – KI-Pricing / Machine Learning",
+        "Research Scientist, Post-Training",
+        "Founding AI Engineer — RL Security",
+        "Senior Engineer - Remote Sensing, Earth Observation",
+    ],
+)
+def test_hir770_a_real_title_is_left_alone(title):
+    assert clean_title(title) == title
+
+
+def test_hir770_a_work_mode_the_place_rules_read_still_stays():
+    """The new work-mode shapes never remove the "Remote" that places a job with no location
+    line in Remote (EU): the guard keeps the title's work modes then (HIR-770 leaves it)."""
+    raw = "ML Engineer – Remote – Hybrid Role"
+    assert clean_title(raw) == "ML Engineer"
+    assert stored_title(None, raw, "Build models.") == raw
+    assert stored_title("Berlin", raw, "Build models in Berlin.") == "ML Engineer"
