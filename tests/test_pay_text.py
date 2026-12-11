@@ -658,3 +658,73 @@ def test_a_separate_base_figure_inside_total_compensation_is_kept(text, quote):
     assert not states_total_pay(text, quote)
     pay = read_pay(text, ["New York"])
     assert (pay.min, pay.max, pay.currency, pay.period) == (150000, 200000, "USD", "year")
+
+
+# --- HIR-771 follow-up: the cleanup's dry run would have emptied right pay --------------------
+# Adobe (1575, 2605, 2786): a U.S. range and a California range; the California one is this
+# San Jose / San Francisco job's pay, and the next sentence's "total target compensation"
+# is about sales roles, not this range.
+ADOBE = (
+    "Expected Pay Range:\nOur compensation reflects the cost of labor across several  U.S. "
+    "geographic markets, and we pay differently based on those defined markets. The U.S. pay "
+    "range for this position is $139,000 - $257,550 annually. Pay within this range varies "
+    "by work location and may also depend on job-related knowledge, skills, and experience. "
+    "Your recruiter can share more about the specific salary range for the job location "
+    "during the hiring process.\n\n"
+    "In California, the pay range for this position is $177,900 - $257,550\n\n"
+    "At Adobe, for sales roles starting salaries are expressed as total target compensation "
+    "(TTC = base + commission), and short-term incentives are in the form of sales "
+    "commission plans. Non-sales roles starting salaries are expressed as base salary and "
+    "short-term incentives are in the form of the Annual Incentive Plan (AIP).\n"
+)
+ADOBE_QUOTE = "In California, the pay range for this position is $177,900 - $257,550"
+# Blue Cross Boston (3012): a "benefits package" beside the salary is not a pay package.
+BLUE_CROSS = (
+    "The position offers a competitive salary ranging from $151,200 to $184,800 per year, "
+    "along with a comprehensive benefits package, including paid time off and medical "
+    "insurance.\n\nOur organisation is growing.\n"
+)
+# Nominal (2832): pounds on a San Francisco job; Newtyn (3483): a total compensation figure.
+NOMINAL = "Compensation\n\nThe base pay range for this role is £180,000 – £220,000 per year.\n"
+NEWTYN = (
+    "Newtyn Management | Senior AI Engineer (Full Time) | NYC preferred / Hybrid 2-3 days | "
+    "185k - 215k USD Total Compensation + Generous Bonus Package\n\nWe're a NYC hedge fund.\n"
+)
+NEWTYN_QUOTE = "185k - 215k USD Total Compensation + Generous Bonus Package"
+
+
+@pytest.mark.parametrize("places", [["San Jose"], ["San Francisco", "San Jose"], ["Los Angeles"]])
+def test_the_range_for_the_jobs_own_state_beats_the_countrywide_one_1575_2605_2786(places):
+    assert read_pay(ADOBE, places) == Pay(177900, 257550, "USD", "year", ADOBE_QUOTE)
+    assert not states_total_pay(ADOBE, ADOBE_QUOTE)
+
+
+def test_a_state_range_for_another_state_still_gives_nothing():
+    # Chicago is not in California: the California line is another place's pay.
+    assert read_pay(ADOBE, ["Chicago"]) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Salary in Berlin: €70,000 - €90,000 per year.\nSalary in Munich: €80,000 - €95,000.",
+        "Salary: €70,000 - €90,000 per year.\nSalary: €80,000 - €95,000 per year.",
+    ],
+)
+def test_two_ranges_with_no_narrower_place_still_give_nothing(text):
+    assert read_pay(text, ["Berlin", "Munich"]) is None
+
+
+def test_a_benefits_package_beside_the_salary_keeps_the_salary_3012():
+    pay = read_pay(BLUE_CROSS, ["Boston"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (151200, 184800, "USD", "year")
+
+
+def test_a_salary_package_is_still_not_base_pay():
+    assert read_pay("Salary: package of up to $250,000 per year.", ["New York"]) is None
+
+
+def test_the_right_lines_of_the_dry_run_still_give_nothing_2832_3483():
+    assert read_pay(NOMINAL, ["San Francisco"]) is None  # pounds on a San Francisco job
+    assert states_total_pay(NEWTYN, NEWTYN_QUOTE)
+    assert read_pay(NEWTYN, ["New York"]) is None

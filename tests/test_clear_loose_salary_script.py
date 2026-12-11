@@ -15,10 +15,16 @@ import pytest
 from app import db, job_facts
 from app.pay_text_v1 import read_pay as read_pay_v1
 from tests.test_pay_text import (
+    ADOBE,
+    ADOBE_QUOTE,
     ASSEMBLYAI,
     BAFIN,
     BASE_IN_TOTAL,
     BASE_IN_TOTAL_QUOTE,
+    BLUE_CROSS,
+    NEWTYN,
+    NEWTYN_QUOTE,
+    NOMINAL,
     RED_VENTURES,
     RED_VENTURES_QUOTE,
     ZYPP,
@@ -245,3 +251,51 @@ def test_a_model_read_total_cash_compensation_is_emptied_and_a_base_inside_it_ke
     assert all(after[3842][k] is None for k in SALARY)
     assert after[3842]["summary"] == before[3842]["summary"]
     assert after[3843] == before[3843]
+
+
+# HIR-771 follow-up: the live dry run (repair run 48758519775) listed seven jobs; four of them
+# hold the right pay. Each job here is stored as it is live: who read it, its figures and its
+# quote. Only 2832 (pounds on a San Francisco job), 3483 (a total compensation figure) and
+# 3842 (total cash compensation) are emptied.
+ADOBE_2605 = ADOBE.replace("$139,000", "$172,500").replace("$177,900", "$211,800")
+ADOBE_2605 = ADOBE_2605.replace("$257,550", "$306,625")
+ADOBE_2605_QUOTE = ADOBE_QUOTE.replace("$177,900", "$211,800").replace("$257,550", "$306,625")
+DRY_RUN = {
+    # job id: (posting, places, (min, max, currency), quote, read by; None = first reader)
+    1575: (ADOBE, ["San Jose"], (177900, 257550, "USD"), ADOBE_QUOTE, "model"),
+    2605: (ADOBE_2605, ["San Francisco", "San Jose"], (211800, 306625, "USD"),
+           ADOBE_2605_QUOTE, "model"),
+    2786: (ADOBE_2605, ["San Jose"], (211800, 306625, "USD"), ADOBE_2605_QUOTE, "model"),
+    3012: (BLUE_CROSS, ["Boston"], (151200, 184800, "USD"), None, None),
+    2832: (NOMINAL, ["San Francisco"], (180000, 220000, "GBP"), None, None),
+    3483: (NEWTYN, ["New York"], (185000, 215000, "USD"), NEWTYN_QUOTE, "model"),
+    3842: (RED_VENTURES, ["Austin"], (185000, 235000, "USD"), RED_VENTURES_QUOTE, "model"),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("job_id", sorted(DRY_RUN))
+def test_the_live_dry_run_empties_only_the_wrong_pay(path, job_id):
+    text, places, (lo, hi, cur), quote, how = DRY_RUN[job_id]
+    c = db.connect(path)
+    c.execute(
+        "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+        " family, first_seen, last_seen) VALUES (?, 'Acme', 'AI Engineer', 'x', ?, ?, ?,"
+        " 'ai-engineer', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+        (job_id, places[0], places[0], text),
+    )
+    for place in places:
+        c.execute("INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)", (job_id, place))
+    if how is None:  # the first rule-based reader stored it
+        first = read_pay_v1(job_facts.extraction_input("AI Engineer", text))
+        assert (first.min, first.max, first.currency) == (lo, hi, cur)
+        quote = first.quote
+    facts = job_facts.Facts(summary="Builds AI.", salary_min=lo, salary_max=hi,
+                            salary_currency=cur, salary_period="year", salary_signal=quote)  # fmt: skip
+    job_facts.store(c, job_id, facts, "f1", how or "m")
+    c.commit()
+    c.close()
+    wrong = job_id in {2832, 3483, 3842}
+    assert (job_id in listed(run(path))) is wrong
+    run(path, "--apply")
+    kept = snapshot(path)[1][job_id]
+    assert (kept["salary_max"] is None) is wrong
