@@ -563,8 +563,8 @@ def test_the_section_renders_every_table_and_leaves_the_robot_out(db_path):  # n
     ):
         assert heading in html_
     assert "claude-ai" in html_
-    assert "(1 call, 1 connection) but its own benchmark" in html_
-    clients_table = html_.split("<h3>Clients</h3>")[1].split("<h3>")[0]
+    assert "robot visitor left out of every number\n(1 call, 1 connection)" in html_
+    clients_table = html_.split("<h2>Clients</h2>")[1].split("<h2>")[0]
     assert mcp_usage.ROBOT not in clients_table
 
 
@@ -592,7 +592,7 @@ def test_the_refused_card_lists_its_reasons(db_path):  # noqa: F811
         )
     html_ = section(db_path)
     assert "3 refused, by reason:" in html_
-    assert "<code>unknown_skill</code> 2" in html_ and "<code>schema</code> 1" in html_
+    assert "<code>unknown_skill</code><b>2</b>" in html_ and "<code>schema</code><b>1</b>" in html_
 
 
 def test_the_header_has_the_last_poll_and_sentry_only_when_configured(db_path):  # noqa: F811
@@ -611,9 +611,9 @@ def test_the_header_has_the_last_poll_and_sentry_only_when_configured(db_path): 
 
 
 def test_the_thirty_day_view_is_a_link_and_other_periods_fall_back(db_path):  # noqa: F811
-    assert '<a href="?days=30">30 days</a>' in section(db_path)
-    assert "last 30 days" in section(db_path, days=30)
-    assert "last 7 days" in section(db_path, days=9999)
+    assert '<a href="?days=30" class=btn>30 days</a>' in section(db_path)
+    assert "Last 30 days" in section(db_path, days=30)
+    assert "Last 7 days" in section(db_path, days=9999)
 
 
 def test_nothing_stored_is_printed_unescaped(db_path):  # noqa: F811
@@ -630,7 +630,21 @@ def test_the_section_has_its_own_admin_page(db_path, monkeypatch):  # noqa: F811
     with Client_(create_app(db_path, TAX)) as http:
         page = http.get("/admin/mcp?days=30").text
         main = http.get("/admin").text
-    assert "MCP calls, last 30 days" in page and "Sentry issues" in page
+    assert "Last 30 days" in page and "Sentry issues" in page
     assert '<a href="/admin">' in page
     assert '<a href="/admin/mcp">MCP calls →</a>' in main
-    assert "MCP calls, last" not in main and "Robot benchmark" not in main
+    assert "Last 30 days" not in main and "Robot benchmark" not in main
+
+
+def test_refusals_from_before_tracking_are_not_recorded(db_path):  # noqa: F811
+    # HIR-767: a call from before the reason was stored is not filed under "refused".
+    put(db_path, outcome=None, error="ToolError", result_count=None)
+    put(
+        db_path,
+        outcome="validation_error",
+        error="ToolError",
+        error_code="schema",
+        result_count=None,
+    )
+    s = tel.summary(db.connect(db_path), *window())
+    assert s.reasons == [("not recorded", 1), ("schema", 1)]
