@@ -34,6 +34,12 @@ square brackets ("[updated]"); a closing "NEW" in capitals; who may apply ("loca
 Week") as separators; a slogan after ":" ("Spatial AI Engineer: From Vision Breakthroughs to
 Product"); a leading "Remote" / "On-Site" / "Hybrid" in front of a level or a role word
 ("Remote Backend Engineer"); learn4good's "A; B; C" for "A (B) - C"; and "Ai" for "AI".
+HIR-770 adds: a work mode in the middle of a title ("— Hybrid (3 days) –", "— Onsite 4+ Days
+|") or at either end of a comma list after a separator ("– Hybrid, Enterprise AI"), with a
+perk next to it ("Equity"); "Role" and "Work" after a work mode ("– Flexible Work"); " // " as
+a separator; a German contract length ("12+ Monate"); a start month alone ("- Januar"); a
+security clearance asked for ("- DV Required", "— TS/SCI Cleared"); and a board's code after
+a bracketed work mode ("NYC (Hybrid) PTQ").
 
 `stored_title` is what ingest stores. It never changes where a job is placed: the place
 rules read the title as well as the location (a title tying a remote job to the US keeps it
@@ -121,7 +127,7 @@ _MONEY = re.compile(
 # HIR-742: "::" too, and a hyphen glued to the word before it but spaced after ("Chicago,
 # IL- ONSITE 2X Week- FreeWheel"); "Front- und Backend" splits there too, but a piece that is
 # not junk is never dropped.
-_SEPARATOR = re.compile(r"\s+(?:·|\||-{1,2}|–|—)\s*|\s*(?:·|\||::)\s*|\s+(?:–|—)|(?<=\w)-\s+")
+_SEPARATOR = re.compile(r"\s+(?:·|\||-{1,2}|–|—|//)\s*|\s*(?:·|\||::)\s*|\s+(?:–|—)|(?<=\w)-\s+")
 
 _BOARD = re.compile(
     r"^(?:view role|view job|apply now|apply|jobs? at\b.*|careers?(?: at\b.*)?|hiring now|new|"
@@ -187,9 +193,33 @@ _MODE_WORDS = re.compile(
     # HIR-742: "Home-Office", "ONSITE 2X Week", "local to NY", "Local to Tri state", "or remote
     # but nearby", "(Pacific Time)", "Equity & High Impact"
     r"home-office|\d+x|local(?:\s+(?:to|within|in))?|tri[\s-]?state|but\s+nearby|nearby|"
-    r"(?:pacific|eastern|central|mountain)\s+time(?:\s+zone)?|pst|pdt|cet|cest|high[\s-]impact)\b",
+    r"(?:pacific|eastern|central|mountain)\s+time(?:\s+zone)?|pst|pdt|cet|cest|high[\s-]impact|"
+    # HIR-770: "– Hybrid Role", "– Flexible Work", "- 12+ Monate"
+    r"role|work|monate|monaten)\b",
     re.I,
 )
+# A word that says how the job is worked, not where (HIR-770): a piece needs one of these to be
+# dropped from the middle of a title or from one end of a comma list.
+_WORK_MODE = re.compile(
+    r"\b(?:remote|remotely|hybrid|on-?site|in-?office|home[\s-]?office|wfh|flexible)\b", re.I
+)
+# A start month on its own after a dash: "- Januar", "- January 2027" (HIR-770, job 953).
+_MONTH = re.compile(
+    r"^(?:ab\s+|from\s+|start\s+)?(?:januar|februar|märz|maerz|april|mai|juni|juli|august|"
+    r"september|oktober|november|dezember|january|february|march|may|june|july|october|"
+    r"december)(?:\s+\d{4})?$",
+    re.I,
+)
+# A security clearance asked for: "DV Required", "SC Cleared", "DV Clearance" (HIR-770, job
+# 1194). Who may apply, not the job.
+_CLEARANCE = re.compile(
+    r"^(?:edv|dv|sc|ctc|bpss|ts/sci|ts|top secret|security)\s*(?:clear(?:ed|ance)\s*)?"
+    r"(?:required|needed|essential|eligible|only)$"
+    r"|^(?:edv|dv|sc|ctc|bpss|ts/sci)\s+clear(?:ed|ance)$",
+    re.I,
+)
+# A board's code after a work mode in brackets: "NYC (Hybrid) PTQ" (HIR-770, job 2560).
+_MODE_CODE = re.compile(r"(\((?i:remote|hybrid|on-?site)\))\s+[A-Z]{2,4}$")
 _EU_PLACES = (
     "Europe",
     "European Union",
@@ -496,6 +526,8 @@ def _is_junk(piece: str, keep_places: bool) -> bool:
         return True
     if _BOARD.search(piece) or _REQ_ID.match(piece) or _MONEY.search(piece):
         return True
+    if _MONTH.match(piece) or _CLEARANCE.match(piece):
+        return True
     if _SLOGAN.match(piece):
         return True
     if _is_category_list(piece) or _WEB_ADDRESS.match(piece):
@@ -544,8 +576,67 @@ def _ends_in_place(piece: str) -> bool:
     return bool(named) and _is_place_or_mode(piece)
 
 
+def _is_work_mode(piece: str) -> bool:
+    """A piece that only says how the job is worked: "Hybrid (3 days)", "Onsite 4+ Days",
+    "Hybrid" (HIR-770). It names no place, so dropping it never drops a city."""
+    piece = piece.strip(" ,;:/&+()[]")
+    return bool(
+        piece
+        and _WORK_MODE.search(piece)
+        and _is_place_or_mode(piece)
+        and not _PLACE_NAMES.search(piece)
+        and not _STATE_CODES.search(piece)
+        and not geo._TITLE_NON_EU_COUNTRY.search(piece)
+    )
+
+
+def _is_perk_or_mode(item: str) -> bool:
+    """A comma item that is a work mode, or only words of the work-mode list with no place
+    and at least one letter ("Equity" in "— RL Security, Equity, Hybrid", job 1915)."""
+    if _is_work_mode(item):
+        return True
+    item = item.strip(" ,;:/&+()[]")
+    return bool(
+        re.search(r"[^\W\d_]", item)
+        and _is_place_or_mode(item)
+        and not _PLACE_NAMES.search(item)
+        and not _STATE_CODES.search(item)
+        and not geo._TITLE_NON_EU_COUNTRY.search(item)
+    )
+
+
+def _drop_work_mode_pieces(title: str) -> str:
+    """A work mode anywhere after the first separator (HIR-770): a whole piece in the middle
+    ("Senior Full-Stack AI Engineer — Hybrid (3 days) – Investment Tech", job 2747), or the
+    first or last item of a comma list in a piece ("– Hybrid, Enterprise AI", job 1834;
+    "| Enterprise AI, Hybrid", job 1764; a perk next to it, "Equity, Hybrid", goes too). The
+    rest of the title stays as it is."""
+    seps = [m for m in _SEPARATOR.finditer(title) if m.start() > 0]
+    for i, m in enumerate(seps):
+        end = seps[i + 1].start() if i + 1 < len(seps) else len(title)
+        piece = title[m.end() : end]
+        if _is_work_mode(piece):
+            return (title[: m.start()] + title[end:]).strip()
+        items = piece.split(",")
+        if len(items) < 2:
+            continue
+        if _is_perk_or_mode(items[0]):
+            items = items[1:]
+        elif _is_perk_or_mode(items[-1]):
+            items = items[:-1]
+        else:
+            continue
+        return title[: m.end()] + ",".join(items).strip() + title[end:]
+    return title
+
+
 def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> str:
     while True:
+        if not keep_places:
+            moded = _drop_work_mode_pieces(title)
+            if moded != title:
+                title = moded
+                continue
         for tail in (_NEW_TAIL, _EXP_TAIL):
             hit = tail.search(title)
             if hit and hit.start() > 0:
@@ -697,6 +788,7 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
     t = _HIRING.sub("", t)
     t = _BADGE.sub(" ", t).strip()
     t = _START_DATE.sub("", t)
+    t = _MODE_CODE.sub(r"\1", t)
     if not keep_places:
         t = _LEAD_MODE.sub("", t)
     prefix = _COMPANY_PREFIX.match(t)

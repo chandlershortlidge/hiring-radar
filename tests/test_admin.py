@@ -364,7 +364,7 @@ def test_the_page_is_read_only_and_tells_search_engines_to_stay_away(api, conn, 
     # MCP calls page link to each other, and the MCP page switches between 7 and 30 days.
     # The Sentry link appears only when its address is set.
     text = re.sub(
-        r'<a href="(/admin|/admin/mcp|\?days=(7|30))">',
+        r'<a href="(/admin|/admin/mcp|\?days=(7|30))"( class=btn)?>',
         "",
         r.text.replace(admin._FLAGGER_SCRIPT, ""),
     )
