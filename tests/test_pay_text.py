@@ -4,7 +4,7 @@ ticket (job ids in each test's name)."""
 
 import pytest
 
-from app.pay_text import Pay, read_pay, states_total_pay
+from app.pay_text import Pay, read_pay, states_floor, states_total_pay
 
 BAFIN = (
     "AI Engineer (w/m/d) – Künstliche Intelligenz\n"
@@ -728,3 +728,24 @@ def test_the_right_lines_of_the_dry_run_still_give_nothing_2832_3483():
     assert read_pay(NOMINAL, ["San Francisco"]) is None  # pounds on a San Francisco job
     assert states_total_pay(NEWTYN, NEWTYN_QUOTE)
     assert read_pay(NEWTYN, ["New York"]) is None
+
+
+# HIR-689 (job 3735): a single figure given as where pay starts is a floor; one end of a
+# range, or a figure with extras on top, is not.
+@pytest.mark.parametrize(
+    "quote, value, floor",
+    [
+        ("$110,000 + depending on qualifications", 110000, True),
+        ("starts at $90K+ USD for Mid-level", 90000, True),
+        ("Gehalt ab 60.000 € brutto im Jahr", 60000, True),
+        ("from €60,000 a year", 60000, True),
+        ("Salary: $110,000 per year", 110000, False),
+        ("from $90,000 to $110,000 per year", 90000, False),
+        ("from $90,000 to $110,000 per year", 110000, False),
+        ("€90k + equity", 90000, False),
+        ("$110,000 + depending on qualifications", 90000, False),
+        (None, 110000, False),
+    ],
+)
+def test_a_floor_is_told_from_a_salary(quote, value, floor):
+    assert states_floor(quote, value) is floor

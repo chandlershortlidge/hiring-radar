@@ -495,3 +495,33 @@ def test_a_model_base_salary_that_is_part_of_total_compensation_is_kept():
     answer = {"salary_min": 150000, "salary_max": 200000, "salary_currency": "USD",
               "salary_period": "year", "salary_signal": BASE_IN_TOTAL_QUOTE}  # fmt: skip
     assert _salary(answer, BASE_IN_TOTAL) == (150000, 200000, "USD", "year")
+
+
+# HIR-689 (2026-12-10 audit, job 3735): "$110,000 + depending on qualifications" is where
+# pay starts, not a fixed salary. Stored as 110,000-110,000 it showed a pay the posting
+# never states; a model reading of a floor is dropped, and a real range is kept.
+UT_FLOOR = "Salary: $110,000 + depending on qualifications. Benefits include health insurance."
+
+
+@pytest.mark.parametrize("lo, hi", [(110000, 110000), (110000, None)])
+def test_a_floor_the_model_read_as_one_figure_is_dropped_3735(lo, hi):
+    answer = dict(
+        salary_min=lo,
+        salary_max=hi,
+        salary_currency="USD",
+        salary_period="year",
+        salary_signal="$110,000 + depending on qualifications",
+    )
+    assert _salary(answer, UT_FLOOR) == (None, None, None, None)
+
+
+def test_a_range_whose_quote_holds_a_floor_word_is_kept():
+    text = "Salary: from $90,000 to $110,000 per year, depending on experience."
+    answer = dict(
+        salary_min=90000,
+        salary_max=110000,
+        salary_currency="USD",
+        salary_period="year",
+        salary_signal="from $90,000 to $110,000 per year",
+    )
+    assert _salary(answer, text) == (90000, 110000, "USD", "year")

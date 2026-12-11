@@ -16,7 +16,10 @@ the stricter reader and empty the salary when it stores nothing. A salary it sti
 reading included, whose quote or the posting sentence right after it says the figure is a
 total: "OTE", "on-target earnings", "including base salary and commission" (HIR-722,
 job 3680), or "Total Cash Compensation Range" / "total compensation" (HIR-771, job 3842;
-not "base salary ... is part of total compensation", which states a separate base). One line per job, then the count. Without --apply
+not "base salary ... is part of total compensation", which states a separate base). Also
+empties any stored single figure whose quote gives it as a floor with no top, "$110,000 +
+depending on qualifications" (HIR-689, job 3735): it shows a fixed salary the posting never
+states. A range is never touched by this. One line per job, then the count. Without --apply
 everything is rolled back: the dry run writes nothing.
 
 Does NOT: delete a job or a row, change any other field, call a model, or touch a salary

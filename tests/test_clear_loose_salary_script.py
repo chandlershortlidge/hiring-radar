@@ -299,3 +299,36 @@ def test_the_live_dry_run_empties_only_the_wrong_pay(path, job_id):
     run(path, "--apply")
     kept = snapshot(path)[1][job_id]
     assert (kept["salary_max"] is None) is wrong
+
+
+# HIR-689 (2026-12-10 audit): a model-read single figure whose quote gives it as a floor,
+# "$110,000 + depending on qualifications" (job 3735), is emptied; a model-read single
+# figure that is a plain salary (3736) is kept, as is everything else in the reading.
+def test_a_model_read_floor_stored_as_one_figure_is_emptied_3735(path):
+    c = db.connect(path)
+    posts = {
+        3735: ("Salary: $110,000 + depending on qualifications.", "$110,000 + depending on qualifications"),
+        3736: ("Salary: $110,000 per year, paid monthly.", "$110,000 per year"),
+    }  # fmt: skip
+    for job_id, (text, quote) in posts.items():
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw,"
+            " description_text, family, first_seen, last_seen) VALUES (?, 'University',"
+            " 'AI Engineer', 'x', 'Austin', 'Austin', ?, 'ai-engineer',"
+            " '2026-12-10T00:00:00Z', '2026-12-10T00:00:00Z')",
+            (job_id, text),
+        )
+        facts = job_facts.Facts(summary="Builds AI.", salary_min=110000, salary_max=110000,
+                                salary_currency="USD", salary_period="year",
+                                salary_signal=quote)  # fmt: skip
+        job_facts.store(c, job_id, facts, "f1", "model")
+    c.commit()
+    c.close()
+    _, before = snapshot(path)
+    assert listed(run(path)) == EMPTIED | {3735}
+    run(path, "--apply")
+    _, after = snapshot(path)
+    assert all(after[3735][k] is None for k in SALARY)
+    assert after[3735]["summary"] == before[3735]["summary"]
+    assert after[3736] == before[3736]
+    assert listed(run(path)) == set()  # safe to run twice

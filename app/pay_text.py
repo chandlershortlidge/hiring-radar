@@ -565,6 +565,30 @@ def _most_specific(stated: list) -> list | None:
     return None
 
 
+def states_floor(quote: str | None, value: int | None) -> bool:
+    """True when the pay `quote` states `value` as where pay starts, with no top:
+    "$110,000 + depending on qualifications" (job 3735), "starts at $90K+", "ab 60.000 €".
+    Such a figure is not a salary: storing it as both ends shows a fixed pay the posting
+    never states (HIR-689). A figure that is one end of a range ("$90K – $110K", "from
+    €60,000 to €80,000") is not a floor, and neither is one with extras on top
+    ("€90k + equity")."""
+    if not isinstance(quote, str) or value is None:
+        return False
+    found = _amounts(quote)
+    for i, a in enumerate(found):
+        if a.currency is None or a.value != value:
+            continue
+        before = found[i - 1] if i > 0 else None
+        after = found[i + 1] if i + 1 < len(found) else None
+        if (after is not None and _BETWEEN.fullmatch(quote[a.end : after.start])) or (
+            before is not None and _BETWEEN.fullmatch(quote[before.end : a.start])
+        ):
+            continue  # one end of a range
+        if a.plus or _FLOOR.search(quote[: a.start]):
+            return True
+    return False
+
+
 def states_total_pay(text: str, quote: str | None) -> bool:
     """True when the pay `quote` (from the posting `text`) says it is a total, not base
     pay: OTE, on-target earnings, or "including … commission" (HIR-722), or a figure

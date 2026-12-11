@@ -21,7 +21,9 @@ Invariants:
     ("Up to £90,000", HIR-570); never a min with no max (a single figure is both).
   - The stored salary is base pay: a model salary whose quote, or the sentence right
     after it, calls the figure OTE or says it includes commission (HIR-722), or labels it
-    "total (cash) compensation" (HIR-771), is dropped.
+    "total (cash) compensation" (HIR-771), is dropped. So is a single figure its quote
+    gives as a floor ("$110,000 + depending on qualifications", HIR-689, job 3735): where
+    pay starts is not a fixed salary.
   - When the model's answer carries no usable salary, the rule-based pay reader
     (app/pay_text.py, HIR-689) fills it if the posting's money says one thing; the model's
     salary, when it passes the checks, is never replaced.
@@ -41,7 +43,7 @@ from dataclasses import dataclass, field
 
 from app.extract import DEFAULT_MODEL, _norm, extraction_input, make_client
 from app.ingest import now_iso
-from app.pay_text import read_pay, states_total_pay
+from app.pay_text import read_pay, states_floor, states_total_pay
 from app.pay_text_v1 import read_pay as read_pay_v1
 from app.queries import MIN_TEXT_CHARS, open_clause, public_clause
 from app.reread_cost import Tokens, price_eur
@@ -263,6 +265,8 @@ def parse_facts(data: dict, text: str, places=None) -> Facts:
         or (smin is not None and not 0 < smin <= smax)
         # a total with commission, not base pay: "£80,000 - 125,000 OTE" (HIR-722)
         or states_total_pay(text, ssig)
+        # a floor with no top, not a fixed salary: "$110,000 + depending on ..." (HIR-689)
+        or (smin == smax and states_floor(ssig, smax))
     ):
         smin = smax = cur = period = ssig = None
     if smax is None and (pay := read_pay(text, places)) is not None:
@@ -479,7 +483,9 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
     or the posting sentence right after it says the figure is a total with commission
     (OTE, on-target earnings, "including base salary and commission"; HIR-722, job 3680)
     or labels it "total (cash) compensation" (HIR-771, job 3842):
-    such a figure is never base pay. Writes only
+    such a figure is never base pay. And any stored single figure, whoever read it, whose
+    quote gives it as a floor with no top ("$110,000 + depending on qualifications",
+    HIR-689, job 3735): it was stored as a fixed salary the posting never states. Writes only
     the five salary columns of `job_facts`, to NULL; no row and no job is ever deleted.
     Does not commit: the caller decides."""
     public_rule, public_params = public_clause()
@@ -495,7 +501,8 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
     for r in rows:
         text = extraction_input(r["title"], r["description_text"])
         stored = (r["salary_min"], r["salary_max"], r["salary_currency"], r["salary_period"])
-        if not states_total_pay(text, r["salary_signal"]):
+        floor = stored[0] == stored[1] and states_floor(r["salary_signal"], stored[1])
+        if not floor and not states_total_pay(text, r["salary_signal"]):
             first = read_pay_v1(text)
             if first is None or (first.min, first.max, first.currency, first.period) != stored:
                 continue
