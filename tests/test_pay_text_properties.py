@@ -188,3 +188,50 @@ def test_a_base_figure_inside_total_compensation_reads_as_itself(stated, after):
     pay = read_pay(text)
     assert pay is not None, text
     assert (pay.min, pay.max, pay.currency, pay.period) == want, text
+
+
+# HIR-771 follow-up: a range for the job's own state beats a countrywide one; a benefits
+# package beside the salary, and a next sentence about other roles' total compensation,
+# leave the salary as it is.
+@given(stated_range(), stated_range())
+def test_the_range_for_the_jobs_state_beats_the_countrywide_one(country, state):
+    def usd(stated):
+        line = stated[0]
+        for other, dollars in (("€", "$"), ("£", "$"), ("EUR", "USD"), ("GBP", "USD")):
+            line = line.replace(other, dollars)
+        return line
+
+    general, local = usd(country), usd(state)
+    if "CHF" in general or "CHF" in local:
+        return
+    text = f"US: {general}\nIn California: {local}"
+    pay = read_pay(text, ["San Jose"])
+    want = read_pay(local)
+    assert pay is not None and want is not None, text
+    assert (pay.min, pay.max, pay.period) == (want.min, want.max, want.period), text
+
+
+@given(
+    stated_range(),
+    st.sampled_from(
+        (
+            ", along with a comprehensive benefits package",
+            " and a benefits package",
+        )
+    ),
+)
+def test_a_benefits_package_beside_the_salary_reads_as_itself(stated, tail):
+    line, want = stated
+    pay = read_pay(line + tail)
+    assert pay is not None, line + tail
+    assert (pay.min, pay.max, pay.currency, pay.period) == want
+
+
+@given(stated_range())
+def test_other_roles_total_compensation_in_the_next_sentence_keeps_the_salary(stated):
+    line, want = stated
+    after = "For sales roles, starting salaries are expressed as total target compensation."
+    text = f"{line}\n{after}"
+    assert not states_total_pay(text, line), text
+    pay = read_pay(text)
+    assert pay is not None and (pay.min, pay.max, pay.currency, pay.period) == want, text
