@@ -14,13 +14,14 @@ figures, and the stored quote is a piece of its quote, the same pay sentence;
 the stricter reader and empty the salary when it stores nothing. A salary it still reads
 (even with other figures) is left as it is. Also empties any stored salary, the model's
 reading included, whose quote or the posting sentence right after it says the figure is a
-total with commission: "OTE", "on-target earnings", "including base salary and
-commission" (HIR-722, job 3680). One line per job, then the count. Without --apply
+total: "OTE", "on-target earnings", "including base salary and commission" (HIR-722,
+job 3680), or "Total Cash Compensation Range" / "total compensation" (HIR-771, job 3842;
+not "base salary ... is part of total compensation", which states a separate base). One line per job, then the count. Without --apply
 everything is rolled back: the dry run writes nothing.
 
 Does NOT: delete a job or a row, change any other field, call a model, or touch a salary
 read from another sentence or with other figures than the first reader's, unless its
-quote says it includes commission as above.
+quote says it is a total as above.
 
 Safe to run twice: the second run finds nothing, because an emptied salary is no longer
 one the first reader wrote.

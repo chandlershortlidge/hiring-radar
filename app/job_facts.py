@@ -20,7 +20,8 @@ Invariants:
     min <= max and a known currency and period. A salary may have a max and no min
     ("Up to £90,000", HIR-570); never a min with no max (a single figure is both).
   - The stored salary is base pay: a model salary whose quote, or the sentence right
-    after it, calls the figure OTE or says it includes commission is dropped (HIR-722).
+    after it, calls the figure OTE or says it includes commission (HIR-722), or labels it
+    "total (cash) compensation" (HIR-771), is dropped.
   - When the model's answer carries no usable salary, the rule-based pay reader
     (app/pay_text.py, HIR-689) fills it if the posting's money says one thing; the model's
     salary, when it passes the checks, is never replaced.
@@ -476,7 +477,8 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
     nor one the stricter reader still reads. Only jobs the public site serves, as
     fill_stated_salaries. Also empties any stored salary, whoever read it, whose own quote
     or the posting sentence right after it says the figure is a total with commission
-    (OTE, on-target earnings, "including base salary and commission"; HIR-722, job 3680):
+    (OTE, on-target earnings, "including base salary and commission"; HIR-722, job 3680)
+    or labels it "total (cash) compensation" (HIR-771, job 3842):
     such a figure is never base pay. Writes only
     the five salary columns of `job_facts`, to NULL; no row and no job is ever deleted.
     Does not commit: the caller decides."""
