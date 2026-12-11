@@ -110,7 +110,10 @@ def summary(conn: sqlite3.Connection, since: str, until: str) -> Summary:
         f"SELECT count(*), count(DISTINCT session_id) FROM {_calls(_ROBOT)}", p
     ).fetchone()
     reasons = conn.execute(
-        "SELECT COALESCE(error_code, 'refused') AS code, count(*) AS n"
+        # A call from before tracking began (migration 042) has no reason stored: say so,
+        # rather than file it under a code it was never given (HIR-767).
+        "SELECT CASE WHEN outcome IS NULL THEN 'not recorded'"
+        " ELSE COALESCE(error_code, 'refused') END AS code, count(*) AS n"
         f" FROM {_calls(_HUMAN)} WHERE oc = 'validation_error' GROUP BY code ORDER BY n DESC, code",
         p,
     ).fetchall()
