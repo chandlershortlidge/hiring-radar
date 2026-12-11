@@ -559,17 +559,3 @@ def states_total_pay(text: str, quote: str | None) -> bool:
         if TOTAL_PAY.search(near) or (TOTAL_COMP.search(near) and not base):
             return True
     return False
-    if TOTAL_PAY.search(quote):
-        return True
-    if not isinstance(text, str) or (at := text.find(quote)) < 0:
-        return False
-    spans = list(_sentences(text))
-    for i, (start, end) in enumerate(spans):
-        if end < at or start > at + len(quote):
-            continue
-        near = text[start:end]
-        if i + 1 < len(spans):
-            near += " " + text[slice(*spans[i + 1])]
-        if TOTAL_PAY.search(near):
-            return True
-    return False
