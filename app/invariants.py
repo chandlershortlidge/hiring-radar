@@ -368,7 +368,7 @@ def dangling_link(conn):
 
 def account_time_shape(conn):
     """Accounts (HIR-560) whose own times, or the times on their sign-ins, sessions,
-    profile or saved jobs, are not in the one stored format."""
+    profile, saved or archived jobs, are not in the one stored format."""
 
     def bad(*cols):
         return " OR ".join(f"{c} IS NULL OR {c} NOT GLOB '{_TS_GLOB}'" for c in cols)
@@ -379,7 +379,8 @@ def account_time_shape(conn):
         f" UNION SELECT user_id FROM user_identity WHERE {bad('created_at')}"
         f" UNION SELECT user_id FROM session WHERE {bad('created_at', 'expires_at')}"
         f" UNION SELECT user_id FROM user_profile WHERE {bad('updated_at')}"
-        f" UNION SELECT user_id FROM user_saved_job WHERE {bad('saved_at')}",
+        f" UNION SELECT user_id FROM user_saved_job WHERE {bad('saved_at')}"
+        f" UNION SELECT user_id FROM user_archived_job WHERE {bad('archived_at')}",
     )
 
 
@@ -402,11 +403,15 @@ def login_link_too_long(conn):
 
 
 def saved_retired_copy(conn):
-    """Saved jobs pointing at a copy folded into another job (HIR-591): the fold moves them,
-    so one left behind is a saved job the person can no longer open."""
+    """Saved or archived jobs (HIR-740) pointing at a copy folded into another job (HIR-591):
+    the fold moves them, so one left behind is a job the person can no longer open, or one
+    they archived that comes back into their list as the kept job. An archived row is
+    reported as its rowid negated, so a row of each table never counts as one."""
     return _ids(
         conn,
         "SELECT s.rowid FROM user_saved_job s JOIN job j ON j.id = s.job_id"
+        " WHERE j.duplicate_of IS NOT NULL"
+        " UNION SELECT -x.rowid FROM user_archived_job x JOIN job j ON j.id = x.job_id"
         " WHERE j.duplicate_of IS NOT NULL",
     )
 
@@ -693,7 +698,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "account-time-shape",
-        "Every time stored for an account (created, last seen, session, profile, saved job) has the one format.",
+        "Every time stored for an account (created, last seen, session, profile, saved or archived job) has the one format.",
         "A time in another format sorts wrong as text: a session can look unexpired, or a saved list misorders.",
         "HIR-560; migration 039",
         CONSTRAINT,
@@ -720,7 +725,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "saved-job-live",
-        "No saved job points at a copy that was folded into another job.",
+        "No saved or archived job points at a copy that was folded into another job.",
         "The saved job opens on a page the site no longer shows; the person loses it from their list.",
         "HIR-591 (folding moves every row tied to a job); HIR-560",
         MONITOR,
