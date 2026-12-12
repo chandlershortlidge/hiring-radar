@@ -547,3 +547,77 @@ def test_the_names_of_the_2026_12_10_audit_are_fixed_and_a_second_run_finds_noth
     assert _company(conn, joint) == "TikTok USDS Joint Venture"
     assert _company(conn, comp) == "Compunnel"
     assert script.renames(conn) == []
+
+
+def test_the_names_of_the_2026_12_12_audit_are_fixed_and_a_second_run_finds_nothing(conn):
+    """HIR-775: recruiters hiding their client become "via <recruiter>", "Facebook" becomes
+    the "Meta" other jobs show, and consultancies describing their own clients keep their
+    names."""
+    ald = _add(
+        conn,
+        "Aldenvere®",
+        "Our clients are Series B to pre IPO software companies. Nothing is shared with a "
+        "client until you have said yes.",
+        title="A",
+    )
+    cento = _add(
+        conn,
+        "Cento",
+        "I'm working with a well-established US security systems integrator. They're looking "
+        "for an AI Systems Engineer.",
+        title="B",
+    )
+    hive = _add(
+        conn,
+        "People Hive HR Consultancies LLC",
+        "People Hive is supporting a client in the search for a talented engineer.",
+        title="C",
+    )
+    blue = _add(conn, "Blue Signal Search", "Our client is seeking a senior engineer.", title="D")
+    be = _add(
+        conn,
+        "BE Consultancy Group",
+        "Our client in Berlin is expanding its AI capabilities and is looking for an AI Lead.",
+        title="E",
+    )
+    fb = _add(conn, "Facebook", "Meta in New York seeks experienced engineers.", title="F")
+    meta = _add(conn, "Meta", "Meta is seeking engineers.", title="G")
+    bcg = _add(
+        conn,
+        "Boston Consulting Group",
+        "We help clients with total transformation, generating results that allow our clients "
+        "to thrive.",
+        title="H",
+    )
+    slalom = _add(
+        conn,
+        "Slalom Consulting",
+        "Our clients are enterprises. We help clients move from AI ambition to production.",
+        title="I",
+    )
+    found = script.renames(conn)
+    assert {c["id"]: c["new"] for c in found} == {
+        ald: "via Aldenvere",
+        cento: "via Cento",
+        hive: "via People Hive",
+        blue: "via Blue Signal Search",
+        be: "via BE Consultancy Group",
+        fb: "Meta",
+    }
+    script.apply(conn, found, commit=True)
+    assert _company(conn, meta) == "Meta"
+    assert _company(conn, bcg) == "Boston Consulting Group"
+    assert _company(conn, slalom) == "Slalom Consulting"
+    assert conn.execute("SELECT COUNT(*) FROM job").fetchone()[0] == 9
+    assert script.renames(conn) == []
+
+
+def test_the_repair_workflow_may_send_the_employer_repair():
+    """HIR-775 repairs stored jobs with this script through the repair workflow: it has a dry
+    run and never deletes a job."""
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+    import repair_guard
+
+    assert repair_guard.check("fix_employer_names.py") is None
