@@ -27,7 +27,7 @@ stay, the gender marker goes to lower case). HIR-742 adds: a pay figure in euros
 "35,00 €/Std."; a place glued in front of the gender marker ("… Frankfurt am Main (m/w/d)")
 or after it ("(m/w/d),Burghausen", "(m/w/d)Berlin - …", "(m/w/d) Bochum oder remote"); a
 German start date ("ab März 2027") and a closing "→"; the board's "Vacature in <city>:" and
-"Hiring - " in front; a requisition number in front ("R-10068105 ", "741/B - "); a badge in
+"Hiring - " in front (HIR-775: and "<Company> is hiring:"); a requisition number in front ("R-10068105 ", "741/B - "); a badge in
 square brackets ("[updated]"); a closing "NEW" in capitals; who may apply ("local to NY",
 "No CPT/OPTs", "10+ Years exp."); a time zone ("(Pacific Time)"); a working-week pattern
 ("4×9 Werken"); "::" and a hyphen glued to the word before it ("Chicago, IL- ONSITE 2X
@@ -335,6 +335,8 @@ _EU_PLACES = (
     "Bielefeld",
     "Augsburg",
     "Mainz",
+    # HIR-775: "… Engineer in New York City" (job 2561); "New York" alone left "City" over.
+    "New York City",
 )
 _PLACE_NAMES = re.compile(
     r"(?<![\w.])(?:"
@@ -443,6 +445,10 @@ _EXP_TAIL = re.compile(r"\s+Exp\.$")
 # A Dutch board's "Vacature in Amsterdam:" (job 3807) and "Hiring - " (job 1849) in front.
 _VACATURE = re.compile(r"^vacatures?\s+in\s+[^:|]{2,40}:\s+", re.I)
 _HIRING = re.compile(r"^(?:now\s+|we'?re\s+)?hiring\s*[-–—:|]\s+", re.I)
+# A board's "<Company> is hiring:" in front (HIR-775, job 2561: "James Search Group is
+# hiring: Machine Learning Engineer in New York City"). Only with the colon, so a title that
+# merely contains the words keeps them.
+_IS_HIRING = re.compile(r"^[^:]{2,60}?\s+is\s+(?:now\s+)?hiring\s*:\s+(?=\S)", re.I)
 # A requisition number in front: "R-10068105 " (job 3300), "741/B - " (jobs 960, 942).
 _LEADING_REQ = re.compile(r"^(?:[A-Z]{1,3}-\d{5,}|\d{6,}|\d{2,5}/[A-Z]\s*[-–])\s+")
 # A work mode in front of a level or a role word: "Remote Backend Engineer" (job 3806),
@@ -786,6 +792,7 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
     t = _LEADING_REQ.sub("", t)
     t = _VACATURE.sub("", t)
     t = _HIRING.sub("", t)
+    t = _IS_HIRING.sub("", t)
     t = _BADGE.sub(" ", t).strip()
     t = _START_DATE.sub("", t)
     t = _MODE_CODE.sub(r"\1", t)
