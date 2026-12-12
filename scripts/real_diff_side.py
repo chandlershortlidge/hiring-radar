@@ -53,13 +53,13 @@ def load_code(code_dir: str):
 def rule_side(jobs: list[dict], profiles: dict[str, dict], now: str, family_of, fit) -> dict:
     """The track and level of every job, and each profile's Best fit. Pure.
 
-    Best fit is ranked as the assistant tools rank it: jobs first seen in the last month
-    and seen listed in the last week, read by the model, best first."""
+    Best fit is ranked as the assistant tools rank it: jobs first seen in the last month,
+    read by the model, best first."""
     per_job = {
         str(j["id"]): {"family": family_of(j.get("title") or ""), "seniority": fit.job_seniority(j)}
         for j in jobs
     }
-    candidates = [j for j in fit.seen_lately(fit.recent_jobs(jobs, now), now) if j.get("read")]
+    candidates = [j for j in fit.recent_jobs(jobs, now) if j.get("read")]
     ranking = {}
     for name, profile in profiles.items():
         ranked = fit.rank_jobs(profile, candidates)

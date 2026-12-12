@@ -40,7 +40,7 @@ JOBS = [
         [("python", "required"), ("rag", "nice_to_have")],
         "senior",
     ),
-    ("Gamma", "ML Engineer", "Berlin", ts(3), [("rag", "required"), ("aws", "required")], "junior"),
+    ("Gamma", "ML Engineer", "Berlin", ts(2), [("rag", "required"), ("aws", "required")], "junior"),
     ("Delta", "AI Engineer", "San Francisco", ts(0), [("rag", "required")], "mid"),
     ("Old", "AI Engineer", "Berlin", ts(200), [("rag", "required")], "mid"),  # long closed
 ]
@@ -1173,16 +1173,14 @@ def test_match_profile_order_matches_the_dashboard_best_fit(match_db, match_serv
             "production": False,
             "degree": "",
         }
-        dashboard = [
-            j["id"]
-            for j in fit.rank_jobs(profile, fit.seen_lately(fit.recent_jobs(api["jobs"], NOW), NOW))
-        ]
+        dashboard = [j["id"] for j in fit.rank_jobs(profile, fit.recent_jobs(api["jobs"], NOW))]
         assert [j["id"] for j in match(match_server, **MID, city=city or None)["jobs"]] == dashboard
 
 
-def test_match_profile_leaves_out_an_open_job_not_seen_for_over_a_week(match_db, match_server):
-    """HIR-569: a hand-added or search-only job stays open 30 days after we last saw it,
-    but match_profile leaves it out once it is unseen for more than 7 days."""
+def test_match_profile_ranks_an_open_job_not_seen_for_over_a_week(match_db, match_server):
+    """HIR-739: a hand-added or search-only job stays open 30 days after we last saw it
+    unless its posting is found gone, and match_profile ranks every open job, as the
+    dashboard counts them (HIR-569's 7-day rule is removed)."""
     c = db.connect(match_db)
     unseen_8 = add(
         c,
@@ -1208,8 +1206,7 @@ def test_match_profile_leaves_out_an_open_job_not_seen_for_over_a_week(match_db,
     c.commit()
     c.close()
     ranked = companies_of(match(match_server, **MID, limit=50))
-    assert "Unseen6" in ranked and "Unseen8" not in ranked
-    # Still open: nothing is closed by this, only left out of the ranking.
+    assert "Unseen6" in ranked and "Unseen8" in ranked
     listed = {
         j["company"]: j["status"] for j in search(match_server, window="open", limit=50)["jobs"]
     }

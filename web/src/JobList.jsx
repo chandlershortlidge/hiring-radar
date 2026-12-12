@@ -24,7 +24,7 @@ import { startTiming } from "./errorReports.js";
 import { Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
-import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, seenLately, skillSides, speaksGerman } from "./profile.js";
+import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, skillSides, speaksGerman } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip, textChip as postingTextChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
@@ -401,16 +401,14 @@ export function paneJobId(rows, openId, picked) {
   return inRows(openId) ? openId : inRows(picked) ? picked : rows[0]?.id ?? null;
 }
 
-// What the list shows under Best match: the jobs we still saw listed in the last SEEN_DAYS
-// days (HIR-569), in the spec's order (profile.js orderByMatch): match descending, ties
+// What the list shows under Best match: every open job on the page (a job whose posting is
+// gone is closed, HIR-739, so it never reaches here), in the spec's order (profile.js orderByMatch): match descending, ties
 // newest, the jobs with no pill last. A posting the model has not read yet has no pill,
 // so it sits at the end with its "not read yet" mark rather than being left out (spec
 // §8a). The 30-day age rule of HIR-391 is gone with the window in the label (spec §8a:
-// with a daily poll the feed is the window). `recent` is how many jobs passed the
-// listed-lately rule.
-export function bestMatchList(profile, jobs, demand = null, now = Date.now()) {
-  const recent = seenLately(jobs, now);
-  return { ranked: orderByMatch(profile, recent, demand), recent: recent.length };
+// with a daily poll the feed is the window).
+export function bestMatchList(profile, jobs, demand = null) {
+  return { ranked: orderByMatch(profile, jobs, demand) };
 }
 
 // The match pill (spec §2, HIR-738): a tiny ring filled in near-black to the share of

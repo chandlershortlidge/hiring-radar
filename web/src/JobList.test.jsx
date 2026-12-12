@@ -155,7 +155,6 @@ describe("Best match's order", () => {
     const old = job(1, "2026-09-01T00:00:00+00:00", { required_skills: ["python", "rag", "sql", "docker"], read: true });
     const out = bestMatchList(me, [old], null, NOW);
     expect(ids(out.ranked)).toEqual([1]);
-    expect(out.recent).toBe(1);
   });
 });
 
@@ -191,17 +190,14 @@ describe("a posting the model has not read yet", () => {
     // readWeak covers nothing, so it has no pill either; the two no-pill jobs go newest first.
     const out = bestMatchList(me, [unread, readGood, readWeak], null, NOW);
     expect(ids(out.ranked)).toEqual([8, 7, 9]);
-    expect(out.recent).toBe(3);
   });
 
-  // HIR-569: an open job we have not seen listed for over a week is probably filled.
-  it("Best match leaves out a job not seen listed for over a week", () => {
-    const stale = job(11, "2026-11-12T08:00:00+00:00", { required_skills: ["python", "rag"], read: true, last_seen: "2026-11-12T08:00:00+00:00" });
+  // HIR-739: a job whose posting is gone is closed, so the 7-day "seen lately" rule of
+  // HIR-569 is gone: Best match ranks every open job the list counts.
+  it("Best match ranks an open job not seen listed for over a week", () => {
+    const quiet = job(11, "2026-11-12T08:00:00+00:00", { required_skills: ["python", "rag"], read: true, last_seen: "2026-11-12T08:00:00+00:00" });
     const live = job(12, "2026-11-14T08:00:00+00:00", { required_skills: ["python", "rag"], read: true, last_seen: "2026-11-14T08:00:00+00:00" });
-    expect(orderByMatch(me, [stale, live])).toHaveLength(2);      // without the rule, both ordered
-    const out = bestMatchList(me, [stale, live], null, NOW);
-    expect(ids(out.ranked)).toEqual([12]);                        // 8 days unseen out, 6 days kept
-    expect(out.recent).toBe(1);
+    expect(ids(bestMatchList(me, [quiet, live], null).ranked)).toEqual([12, 11]);  // ties newest first
   });
 
   it("without the rule it would sit above a read job that asks for German", () => {

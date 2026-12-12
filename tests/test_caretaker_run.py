@@ -442,7 +442,7 @@ def test_sharp_city_drop_overnight_is_reported(conn):
         ingest_one(
             conn,
             posting("arbeitnow", "drop", i, f"Drop{i}", city="Hamburg"),
-            when="2026-11-12T10:00:00Z",
+            when="2026-11-13T10:00:00Z",
         )
     found = morning(conn)
     assert ("city:Hamburg", "city_drop") in {(f.subject, f.finding) for f in found}

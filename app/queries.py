@@ -53,12 +53,15 @@ from app.sources import registry
 # add is seen once. A job known only from them is assumed open for MANUAL_OPEN_DAYS after
 # its last sighting: 30 days, after which it is probably filled (HIR-533; it was 60, which
 # kept weeks-dead postings ranked like live ones). When a complete feed has the job, only
-# that feed's last sighting counts.
+# that feed's last sighting counts. FEED_OPEN_DAYS is 2 (HIR-739, was 3): the polls run
+# daily, so one missed poll does not close a live job, and a taken-down posting leaves the
+# list a day sooner. Either way a job whose posting link the daily check found dead is
+# closed until a source lists it again (`posting_check`, app/posting_check.py).
 # Which source is which kind is declared once, in the source registry (HIR-202).
 FEED_SOURCES = registry.COMPLETE_SOURCES
 SEARCH_SOURCES = registry.SEARCH_SOURCES
 MANUAL_SOURCES = registry.MANUAL_SOURCES
-FEED_OPEN_DAYS = 3
+FEED_OPEN_DAYS = 2
 MANUAL_OPEN_DAYS = 30
 WINDOWS = ("open", "30d", "90d", "all")
 REQUIREMENTS = ("required", "all")
@@ -240,11 +243,20 @@ _FEED_SEEN = (
 _NOT_RETIRED = "j.duplicate_of IS NULL"
 
 
+# A job whose posting link the daily check found dead (HIR-739, migration 045) is closed
+# until a source lists it again: the dead link must be no older than the last sighting.
+_LINK_NOT_DEAD = (
+    "NOT EXISTS (SELECT 1 FROM posting_check c WHERE c.job_id = j.id AND c.dead_at >= j.last_seen)"
+)
+
+
 def open_clause(now: str) -> tuple[str, list]:
     """SQL (over alias j) that is true when the job counts as open (rule above FEED_SOURCES).
-    A retired copy (`duplicate_of` set) is never open."""
+    A retired copy (`duplicate_of` set) is never open, nor is a job whose link was found
+    dead since it was last seen (`posting_check`)."""
     return (
-        f"({_NOT_RETIRED} AND ({_FEED_SEEN} OR (NOT {_HAS_FEED} AND j.last_seen >= ?)))",
+        f"({_NOT_RETIRED} AND {_LINK_NOT_DEAD}"
+        f" AND ({_FEED_SEEN} OR (NOT {_HAS_FEED} AND j.last_seen >= ?)))",
         [_days_ago(now, FEED_OPEN_DAYS), _days_ago(now, MANUAL_OPEN_DAYS)],
     )
 
@@ -983,8 +995,12 @@ def _salary(row) -> dict | None:
     }
 
 
-def _status(row, now: str, sources: list[dict]) -> str:
-    """Python twin of open_clause, over a job row and its job_source rows (need last_seen)."""
+def _status(row, now: str, sources: list[dict], dead_at: str | None = None) -> str:
+    """Python twin of open_clause, over a job row and its job_source rows (need last_seen)
+    and the time its posting link was last found dead (`posting_check.dead_at`), if ever.
+    A retired copy never reaches here: the reads that call it leave those out."""
+    if dead_at is not None and dead_at >= row["last_seen"]:
+        return "closed"
     feed_seen = [source["last_seen"] for source in sources if source["source"] in FEED_SOURCES]
     if feed_seen:
         return "open" if max(feed_seen) >= _days_ago(now, FEED_OPEN_DAYS) else "closed"
@@ -1170,7 +1186,8 @@ def list_jobs(
     rows = conn.execute(
         f"SELECT j.id, j.company, j.title, j.city, j.family, j.seniority, j.seniority_basis, j.first_seen, j.last_seen,"
         f" j.repost_count, j.extracted_version, length(j.description_text) AS text_len, j.german, j.degree, j.degree_requirement, j.degree_or_equivalent, j.production,"
-        f" f.salary_min, f.salary_max, f.salary_currency, f.salary_period, f.work_mode, f.summary"
+        f" f.salary_min, f.salary_max, f.salary_currency, f.salary_period, f.work_mode, f.summary,"
+        f" (SELECT c.dead_at FROM posting_check c WHERE c.job_id = j.id) AS dead_at"
         f" FROM job j LEFT JOIN job_facts f ON f.job_id = j.id WHERE {where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
         params + [limit, offset],
     ).fetchall()
@@ -1229,7 +1246,7 @@ def list_jobs(
         job["too_short"] = not job["legacy"] and job.pop("text_len") < MIN_TEXT_CHARS
         job["degree_or_equivalent"] = bool(job["degree_or_equivalent"])
         job["sources"] = sources_by_job[row["id"]]
-        job["status"] = _status(row, now, job["sources"])
+        job["status"] = _status(row, now, job["sources"], job.pop("dead_at"))
         job["skill_counts"] = skill_counts[row["id"]]
         # Ids only, both lists. The browser-side profile match scores a job on the required
         # ones and breaks ties on the nice-to-have ones (HIR-51); the profile itself never
@@ -1291,7 +1308,8 @@ def job_detail(
         "SELECT id, company, title, city, location_raw, family, seniority, seniority_basis, seniority_signal,"
         " german, german_basis, german_signal, degree, degree_requirement, degree_or_equivalent, degree_signal,"
         " production, production_basis, production_signal,"
-        " first_seen, last_seen, repost_count, extracted_version, description_text, length(description_text) AS text_len"
+        " first_seen, last_seen, repost_count, extracted_version, description_text, length(description_text) AS text_len,"
+        " (SELECT c.dead_at FROM posting_check c WHERE c.job_id = job.id) AS dead_at"
         " FROM job WHERE id = ?",
         (job_id,),
     ).fetchone()
@@ -1311,7 +1329,7 @@ def job_detail(
             (job_id,),
         )
     ]
-    job["status"] = _status(row, now, job["sources"])
+    job["status"] = _status(row, now, job["sources"], job.pop("dead_at"))
     job["read"] = job["extracted_version"] is not None  # as in list_jobs (HIR-484)
     job["legacy"] = job["extracted_version"] == LEGACY_VERSION
     job["too_short"] = not job["legacy"] and (job.pop("text_len") or 0) < MIN_TEXT_CHARS
