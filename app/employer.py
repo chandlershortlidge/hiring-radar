@@ -43,6 +43,10 @@ Does: `employer_of(company, text, url)` gives the name to store.
   A reposter whose posting names no employer is stored as "via <reposter>" (HIR-590): it
   is not the one hiring, and the mark says where the posting came from. A name already
   marked that way is read again as the reposter, so a later run can still find the employer.
+  A poster not on that list whose own posting says it fills the role for a client it does
+  not name ("I'm working with a … integrator … They're looking for", "Our client is seeking
+  a …", _CLIENT_CUES) is marked the same way, under the name its posting calls it by
+  ("People Hive HR Consultancies LLC" → "via People Hive"), HIR-775.
 
 Does NOT: call a model, fetch anything, or touch the database. Nor does it decide whether a
 posting is stored: the agency screen in app/ingest.py does that, on the name as the
@@ -180,6 +184,53 @@ UNNAMED = "Unnamed client"
 # findable, and the reposter is not shown as the one hiring.
 VIA = "via "
 
+# A recruiter that posts under its own name for a client it does not name (HIR-775). Each
+# cue says that the poster is filling a role *for* a client: the client described, never
+# named, and the hire going to that client. A company that only describes its own clients
+# ("Our clients are Fortune 500 banks" at a consultancy, "we are working with a leading
+# insurer to identify savings") is not caught: the cue needs the role to be the client's.
+# Each phrasing from a stored job: 3941, 3971, 2561, 2814, 1748, 1194, 288.
+# Who says it: "I'm", "We are", or the recruiter by name ("People Hive is"); the name is
+# group "poster", the name the posting itself calls the recruiter by.
+_SUBJECT = (
+    r"(?:\b(?i:I'?m|I’m|I am|we'?re|we’re|we are)"
+    r"|(?<![\w$€£])(?P<poster>[A-Z][\w&.'’-]*(?:[ \t]+[A-Z][\w&.'’-]*){0,4})[ \t]+is)"
+)
+# The client's own hire: "They're looking for an AI Systems Engineer", "to identify an AI/ML
+# Engineer to join their", "They are looking for an experienced …".
+_CLIENT_HIRES = (
+    r"(?:\bthey(?:'re|’re| are)\s+(?:now\s+)?(?:looking|searching)\s+for\s+(?:an?|the)\b"
+    r"|\bto\s+(?:identify|find|hire|recruit|appoint)\s+(?:an?|the)\s+[^.\n]{1,60}?\bto\s+join\s+(?:their|its)\b)"
+)
+_CLIENT_CUES = tuple(
+    re.compile(p)
+    for p in (
+        # "I'm working with a well-established US security systems integrator … They're
+        # looking for" (3971); "We are working with a leading AI and technology consultancy
+        # … They are looking for" (1194); "James Search Group is working closely with a
+        # top-tier global … carrier to identify an AI/ML Engineer to join their" (2561).
+        # The client's hire must follow within the next sentence or two.
+        rf"{_SUBJECT}\s+(?:currently\s+)?(?i:working|partnering|partnered)\s+(?i:(?:closely|exclusively)\s+)?"
+        rf"(?i:with)\s+(?i:an?)\s+(?s:.){{0,300}}?(?i:{_CLIENT_HIRES})",
+        # "People Hive is supporting a client in the search for" (2814).
+        rf"{_SUBJECT}\s+(?i:supporting|assisting)\s+(?i:an?|our)\s+(?i:client)\s+(?i:in\s+(?:the|their)\s+search|to\s+(?:find|hire|recruit|identify))\b",
+        # "Our client is seeking a senior, hands-on engineer" (1748); "Our client in Berlin
+        # is expanding its AI capabilities and is looking for" (288). "Our client" and then
+        # a lower-case word, so a named client ("Our client, Acme,") is read by the
+        # employer cues instead.
+        r"(?i:\bour\s+client)(?:\s+in\s+[A-Z][\w-]*(?:[ \t]+[A-Z][\w-]*){0,2})?\s+(?i:is)\b[^.\n]{0,80}?"
+        # The verb must take a person ("seeking a senior engineer"), so "Our client is a bank
+        # seeking to modernise" at a consultancy is not read as a recruiter's.
+        r"(?i:\b(?:seeking|looking\s+for|hiring|recruiting|searching\s+for)\s+(?:an?|the|two|three|several|\d+)\b)",
+        # "Our clients are Series B to pre IPO software companies" (3941), only beside a line
+        # that sends the candidate to a client: "Nothing is shared with a client until you
+        # have said yes".
+        r"(?is:\bour\s+clients\s+are\b.*\b(?:nothing|your\s+(?:cv|details|profile|application|resume))"
+        r"\s+(?:is|are|will\s+be|gets?)\s+(?:\w+\s+)?(?:shared\s+with|sent\s+to|forwarded\s+to|passed\s+(?:on\s+)?to|presented\s+to)\s+(?:a|the|our|any)\s+client)",
+    )
+)
+_MARKS = re.compile(r"[®™©]")
+
 # Employers known under several names, written the one way they are shown. Keyed by
 # dedup.company_key, so its own aliases ("Ernst & Young" and "EY"; "AWS EMEA SARL" and
 # "Amazon Web Services") land here already joined.
@@ -214,6 +265,10 @@ DISPLAY_ALIASES = {
     "tiktokusdsjv": "TikTok USDS Joint Venture",
     "careervalue": "CareerValue",
     "teksystemscoallegis": "TEKsystems",
+    # The data-quality audit of 2026-12-12 (HIR-775): "Facebook" (3935, 3352, 3268, 2771,
+    # 2748, 2746, 2681, each posting opening "Meta …") is the Meta ten other jobs show.
+    # dedup.company_key already folds "Facebook" and "Meta Platforms" into "meta".
+    "meta": "Meta",
 }
 
 # A product a company posts under, and the company (HIR-703): "Kimchi" (3436) is Cast AI's
@@ -492,8 +547,40 @@ def is_reposter(name: str | None) -> bool:
 
 
 def is_via(name: str | None) -> bool:
-    """Whether this is a stored "via <reposter>" mark rather than an employer's name."""
-    return bool(name) and name.startswith(VIA) and is_reposter(name[len(VIA) :])
+    """Whether this is a stored "via <reposter>" mark rather than an employer's name: a known
+    reposter, or since HIR-775 a recruiter its posting showed to hire for a client it does
+    not name (any name after the lower-case "via ", which no employer's name starts with)."""
+    return bool(name) and name.startswith(VIA) and bool(name[len(VIA) :].strip())
+
+
+def _client_cue(text: str | None) -> re.Match | None:
+    """The first cue in the posting that says its poster fills the role for a client it does
+    not name (_CLIENT_CUES, HIR-775), or None. Pure."""
+    for cue in _CLIENT_CUES:
+        m = cue.search(text or "")
+        if m:
+            return m
+    return None
+
+
+def recruits_for_unnamed_client(text: str | None) -> bool:
+    """Whether the posting says its poster fills the role for a client it does not name. Pure."""
+    return _client_cue(text) is not None
+
+
+def _via_name(name: str, text: str | None) -> str:
+    """The recruiter's name as the "via" mark shows it (HIR-775): without "®" or "™" and its
+    legal form ("Aldenvere®" → "Aldenvere"), and the shorter name the cue itself calls it by
+    when that is the start of the stored name ("People Hive HR Consultancies LLC", whose
+    posting says "People Hive is supporting a client" → "People Hive"). Pure."""
+    short = without_legal_form(" ".join(_MARKS.sub(" ", name).split())) or name
+    m = _client_cue(text)
+    poster = m.groupdict().get("poster") if m else None
+    if poster:
+        poster = _trim(poster)
+        if poster != short and (short + " ").startswith(poster + " "):
+            return poster
+    return short
 
 
 def is_confidential(name: str | None) -> bool:
@@ -657,6 +744,8 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
     site, parent = DEPARTMENT_OF.get(dedup.company_key(name), (None, None))
     if site and _site_label(url) == site:
         return parent
+    if recruits_for_unnamed_client(text):
+        return VIA + _via_name(name, text)
     return fix_case(name, text)
 
 

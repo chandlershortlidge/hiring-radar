@@ -1031,3 +1031,49 @@ def test_hir770_a_work_mode_the_place_rules_read_still_stays():
     assert clean_title(raw) == "ML Engineer"
     assert stored_title(None, raw, "Build models.") == raw
     assert stored_title("Berlin", raw, "Build models in Berlin.") == "ML Engineer"
+
+
+# HIR-775: a board's "<Company> is hiring:" in front of the title, and the place after it.
+_2561_TEXT = (
+    "AI/ML Engineer\nLocation: New York, NY\nJames Search Group is working closely with a "
+    "top-tier global property & casualty insurance carrier to identify an AI/ML Engineer to "
+    "join their enterprise Data and Artificial Intelligence division."
+)
+
+
+@pytest.mark.parametrize("company", ["James Search Group", "via James Search Group", None])
+def test_hir775_a_company_is_hiring_prefix_and_the_city_after_the_title_go(company):
+    raw = "James Search Group is hiring: Machine Learning Engineer in New York City"  # 2561
+    assert clean_title(raw, company=company) == "Machine Learning Engineer"
+    assert stored_title("New York, NY", raw, _2561_TEXT, company) == "Machine Learning Engineer"
+    # The place rules still read New York off the location and the posting.
+    assert stored_title(None, raw, _2561_TEXT, company) == "Machine Learning Engineer"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        # no colon: the words are part of the title, or not a board's prefix
+        "Who Is Hiring Manager Liaison",
+        "Engineer: Acme is hiring",
+        "Machine Learning Engineer in New York City Office Tools",
+    ],
+)
+def test_hir775_titles_without_the_prefix_are_left_alone(title):
+    assert clean_title(title) == title
+
+
+def test_hir775_the_title_repair_tidies_2561_and_keeps_its_job():
+    conn = db.connect(":memory:")
+    db.migrate(conn)
+    conn.execute(
+        "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+        " family, first_seen, last_seen) VALUES (2561, 'via James Search Group', ?, 'x',"
+        " 'New York', 'New York, NY', ?, 'ml-engineer', '2026-12-01T00:00:00Z',"
+        " '2026-12-01T00:00:00Z')",
+        ("James Search Group is hiring: Machine Learning Engineer in New York City", _2561_TEXT),
+    )
+    lines = repair_titles(conn)
+    assert [(line.job_id, line.new) for line in lines] == [(2561, "Machine Learning Engineer")]
+    assert conn.execute("SELECT COUNT(*) FROM job").fetchone()[0] == 1
+    assert repair_titles(conn) == []
