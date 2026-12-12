@@ -728,7 +728,8 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
     name = clean_name(company)
     if not name:
         return name
-    if is_via(name):
+    marked = is_via(name)
+    if marked:
         name = name[len(VIA) :]
     if is_reposter(name):
         found = employer_in_text(text, url, not_this=name)
@@ -746,7 +747,12 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
         return parent
     if recruits_for_unnamed_client(text):
         return VIA + _via_name(name, text)
-    return fix_case(name, text)
+    found = fix_case(name, text)
+    # A stored "via X" stays a mark when nothing names another employer: the same recruiter
+    # without its mark is never the answer (HIR-775 follow-up, job 1000 "via Futuri GmbH").
+    if marked and dedup.company_key(found) == dedup.company_key(name):
+        return VIA + name
+    return found
 
 
 def without_legal_form(name: str) -> str:
