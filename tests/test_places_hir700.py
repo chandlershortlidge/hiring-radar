@@ -181,6 +181,25 @@ def test_learn4good_link_town_is_the_searchs_not_the_listings():
     assert "frankfurt" not in geo.listing_link_text(GP_URL).lower()
 
 
+# Round 2 (12 Dec 2026 audit): job 3906 was filed under Hamburg from XING's link alone; its
+# text says "Ort: Bundesweit". The link here has 3906's shape (town first, then the title).
+XING_URL = "https://www.xing.com/jobs/hamburg-data-scientist-genai-m-w-d-151234567"
+
+
+def test_xing_link_town_is_the_boards_not_the_listings():
+    assert geo.listing_link_text(XING_URL) == ""
+    p = _parse(
+        "Data Scientist GenAI (m/w/d)", "Ort: Bundesweit\nWir bauen KI.", XING_URL, "Hamburg"
+    )
+    assert p.location_raw is None and "Hamburg" not in _places(p)
+
+
+def test_xing_job_whose_text_names_the_city_keeps_it():
+    text = "Ort: Hamburg\nWir bauen KI in unserem Team an der Alster."
+    p = _parse("Data Scientist GenAI (m/w/d)", text, XING_URL, "Hamburg")
+    assert _places(p) == ["Hamburg"]
+
+
 def test_a_us_city_is_not_touched():
     # On the recorded Boston search two of eight real Boston jobs never name Boston.
     p = _parse("Principal Software Engineer", "The Role: lead our data tools.", "", "Boston, MA")
