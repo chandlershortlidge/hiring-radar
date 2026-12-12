@@ -26,7 +26,8 @@ When LANGSMITH_API_KEY is set, the run is also reported to LangSmith as an exper
 after the extractor_version (app/langsmith_eval.py): the dev Goldens as a dataset, one
 trace per Golden per repeat, the scores attached. With --extras-judge, each judge call is
 recorded inside run 1's trace for that Golden, so it costs no extra LangSmith traces
-(HIR-162). Pass --no-langsmith to skip all of that. The committed evals/results/ directory stays the eval gate either way; LangSmith is the view.
+(HIR-162). Pass --no-langsmith to skip all of that; a held-out run skips it on its own
+(HIR-394). The committed evals/results/ directory stays the eval gate either way; LangSmith is the view.
 
 Does NOT: change prompts, taxonomy, or Goldens; run held-out Goldens without the explicit
 flag (AGENTS.md: never tune on held-out).
@@ -311,8 +312,16 @@ def main(argv=None):
         meta["prompt_trial"] = {"file": args.prompt_trial.name, "text": trial}
 
     # Held-out text is never uploaded (app/langsmith_eval.py raises on a non-dev Golden),
-    # and nothing is sent without a key.
-    experiment = None if args.no_langsmith else langsmith_eval.start(goldens, meta)
+    # and nothing is sent without a key. That guard stays; a held-out run simply never
+    # reaches it, because it skips tracing as if --no-langsmith had been passed (HIR-394).
+    no_langsmith = args.no_langsmith
+    if args.split != "dev" and not no_langsmith:
+        no_langsmith = True
+        print(
+            f"langsmith: skipped for the {args.split} split (only dev Goldens are uploaded)",
+            flush=True,
+        )
+    experiment = None if no_langsmith else langsmith_eval.start(goldens, meta)
     if experiment:
         print(f"langsmith experiment: {experiment.name} {experiment.url or ''}", flush=True)
 

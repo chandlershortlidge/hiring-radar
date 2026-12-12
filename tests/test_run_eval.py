@@ -346,3 +346,79 @@ def test_without_a_trial_the_prompt_is_the_live_one(monkeypatch, tmp_path):
     assert seen[0]["system"][0]["text"] == extract.system_prompt(Taxonomy.load())
     assert "prompt_trial" not in summary["meta"]
     assert summary["meta"]["extractor_version"] == extract.extractor_version(Taxonomy.load(), "m")
+
+
+def _split_golden(tmp_path, split):
+    (tmp_path / "evals/goldens").mkdir(parents=True)
+    (tmp_path / "evals/goldens/golden_001.json").write_text(
+        json.dumps(
+            {
+                "id": "g1",
+                "split": split,
+                "source_sha256": "x",
+                "job_description": "Python",
+                "expected": [
+                    {"skill_id": "python", "requirement": "required", "raw_text": "Python"}
+                ],
+            }
+        )
+    )
+    tool = SimpleNamespace(
+        type="tool_use",
+        name="record_skills",
+        input={"skills": [{"skill_id": "python", "requirement": "required", "raw_text": "Python"}]},
+    )
+    resp = SimpleNamespace(stop_reason="tool_use", content=[tool], usage=None)
+    return SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: resp))
+
+
+def test_a_heldout_run_with_a_tracing_key_skips_tracing_and_finishes(monkeypatch, tmp_path, capsys):
+    """HIR-394: a held-out run used to crash at startup on the upload guard unless
+    --no-langsmith was passed by hand. It now skips tracing itself and says so."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setenv("LANGSMITH_API_KEY", "ls-key")
+    monkeypatch.setattr(run_eval, "ROOT", tmp_path)
+    client = _split_golden(tmp_path, "heldout")
+    monkeypatch.setattr(run_eval, "make_client", lambda: client)
+    monkeypatch.setattr(
+        run_eval.langsmith_eval,
+        "start",
+        lambda *a, **kw: pytest.fail("no tracing session on the held-out split"),
+    )
+    monkeypatch.setattr(
+        run_eval.langsmith_eval,
+        "wrap_client",
+        lambda c: pytest.fail("the client must not be wrapped for tracing"),
+    )
+
+    run_eval.main(["--split", "heldout", "--i-am-releasing", "--repeats", "1", "--model", "m"])
+
+    assert "langsmith: skipped for the heldout split" in capsys.readouterr().out
+    [out] = list((tmp_path / "evals/results").iterdir())
+    assert json.loads((out / "summary.json").read_text())["meta"]["split"] == "heldout"
+
+
+def test_the_upload_guard_still_refuses_a_heldout_golden():
+    """The guard the skip sits in front of is unchanged (HIR-394 keeps it)."""
+    with pytest.raises(ValueError, match="only the dev split"):
+        run_eval.langsmith_eval.example_payload(
+            {"id": "g1", "split": "heldout", "job_description": "x", "expected": []}
+        )
+
+
+def test_a_dev_run_with_a_tracing_key_still_starts_tracing(monkeypatch, tmp_path):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setenv("LANGSMITH_API_KEY", "ls-key")
+    monkeypatch.setattr(run_eval, "ROOT", tmp_path)
+    client = _split_golden(tmp_path, "dev")
+    monkeypatch.setattr(run_eval, "make_client", lambda: client)
+    started = []
+    monkeypatch.setattr(
+        run_eval.langsmith_eval,
+        "start",
+        lambda goldens, meta: started.append([g["split"] for g in goldens]),
+    )
+
+    run_eval.main(["--repeats", "1", "--model", "m"])
+
+    assert started == [["dev"]]
