@@ -892,14 +892,18 @@ def search_town_link(url: str | None) -> bool:
 # learn4good writes the town of the search into its link ("/jobs/frankfurt-am-main/
 # deutschland/…" for GP Triage's Birmingham role, job 3581, HIR-700), so its path is not the
 # listing's own place; nor is arbeitnow's slug, which HIR-650 found carrying a search's
-# town ("-berlin-").
-_LEARN4GOOD = re.compile(r"^https?://(?:[a-z]+\.)?(?:learn4good\.com|arbeitnow\.[a-z.]+)/", re.I)
+# town ("-berlin-"); nor XING's, which starts with the board's location field
+# ("xing.com/jobs/hamburg-…" for a posting whose text says "Ort: Bundesweit", job 3906,
+# HIR-700 round 2).
+_LEARN4GOOD = re.compile(
+    r"^https?://(?:[a-z]+\.)?(?:learn4good\.com|arbeitnow\.[a-z.]+|xing\.com)/", re.I
+)
 
 
 def listing_link_text(url: str | None) -> str:
     """The words of a posting's link that are the listing's own, not a search's (HIR-700):
-    Jooble's and JobLeads' copy of the title (`link_title`); nothing for learn4good and
-    arbeitnow; else the
+    Jooble's and JobLeads' copy of the title (`link_title`); nothing for learn4good,
+    arbeitnow and XING; else the
     link's path with its separators as spaces ("talents.vaia.com/companies/tekfortune-inc/
     san-jose/genai-engineer-…" names San Jose). The query string is never read."""
     url = url or ""
