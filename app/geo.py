@@ -560,6 +560,17 @@ _ONSITE_ONLY = re.compile(
     re.I,
 )
 
+# A location line or heading that says the job is on site (HIR-774: Clera's "LOCATION\n\nOn-site.
+# The primary location was not provided.", job 4006, came in as a bare "Remote"). The word
+# "location" must be set off from "on-site" by a colon or dash, a line break or a wide gap, so
+# a sentence such as "lunch at our location on site" does not count; nor does a line that
+# offers remote work beside it ("Location: On-site or remote").
+_ONSITE_LOCATION = re.compile(
+    r"\blocation(?:[ \t]*[:\u2013\u2014|-][ \t]*\n?\s*|[ \t]*\n\s*|[ \t]{2,})on[- ]?site\b"
+    r"(?!\s*(?:or|/|,|&|and|\+|-)\s*(?:remote|hybrid|home))",
+    re.I,
+)
+
 
 # A posting that requires set time in an office is hybrid, not Remote (EU) (HIR-743):
 # BaFin's "Mobiles Arbeiten mit grds. 40% Mindest-Präsenz im Büro" (job 2638), Grabarz &
@@ -1128,14 +1139,19 @@ _JOBLEADS = re.compile(
 # "careerbuilder.com/job-details/…-remote-san-jose-ca--…"). Their European sites live on
 # other domains (monster.de, monster.co.uk, careerbuilder.de), so only the .com host counts.
 # The town in the link is not read: these remote listings carry one the job is not tied to.
+# HIR-774: Indeed's US site, www.indeed.com (Block, job 3970, "indeed.com/viewjob?jk=…", "U.S.
+# roles are typically open for an average of 55 days"). Indeed's other countries live on their
+# own subdomains (de.indeed.com, uk.indeed.com), which never match.
 _US_BOARD = re.compile(
-    r"^https?://(?:www\.)?(?:monster\.com/job-openings/|careerbuilder\.com/job-details?/)", re.I
+    r"^https?://(?:www\.)?(?:monster\.com/job-openings/|careerbuilder\.com/job-details?/"
+    r"|indeed\.com/)",
+    re.I,
 )
 
 
 def link_us(url: str | None) -> bool:
     """Is the posting's link on a US-only job site (JobLeads' /us/ site, HIR-647; Monster's
-    and CareerBuilder's .com sites, HIR-769)?"""
+    and CareerBuilder's .com sites, HIR-769; Indeed's www.indeed.com, HIR-774)?"""
     m = _JOBLEADS.match(url or "")
     return bool((m and m.group(1).lower() == "us") or _US_BOARD.match(url or ""))
 
@@ -1368,6 +1384,8 @@ def is_remote_eu(
         return False
     if text and _ONSITE_ONLY.search(text):
         return False  # HIR-718: the posting says the job is done in the office only
+    if text and _ONSITE_LOCATION.search(text):
+        return False  # HIR-774: the posting's location line says on-site
     if required_office_time(text) or primary_work_site(text):
         return False  # HIR-743: set office time, or a site of its own, is not remote work
     kind = _remote_kind(location_raw, title, text)
