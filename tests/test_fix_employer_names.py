@@ -621,3 +621,10 @@ def test_the_repair_workflow_may_send_the_employer_repair():
     import repair_guard
 
     assert repair_guard.check("fix_employer_names.py") is None
+
+
+def test_1000_the_employer_repair_leaves_a_stored_via_mark_alone(conn):
+    """HIR-775 follow-up: the dry run of 2026-12-12 would have renamed job 1000 from
+    "via Futuri GmbH" to "Futuri GmbH"."""
+    job = _add(conn, "via Futuri GmbH", "Du entwickelst Datenpipelines für Geodaten.")
+    assert job not in {c["id"] for c in script.renames(conn)}

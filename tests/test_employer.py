@@ -1383,3 +1383,16 @@ def test_a_client_cue_with_the_client_named_does_not_hide_a_named_reposters_clie
     # A known reposter still has its named client read off the posting first.
     text = "Our client Acme Robotics is hiring an ML Engineer. Our client is seeking a lead."
     assert employer.employer_of("Pragmatike", text) == "Acme Robotics"
+
+
+def test_1000_a_stored_via_mark_is_never_turned_back_into_the_recruiter():
+    """HIR-775 follow-up: "via Futuri GmbH" (job 1000), whose posting has no client cue and
+    names no other employer, stays marked rather than becoming "Futuri GmbH"."""
+    text = "Data Engineer / KI-Entwickler (m/w/d) – Geodaten & GIS. Du entwickelst Datenpipelines."
+    assert employer.employer_of("via Futuri GmbH", text) == "via Futuri GmbH"
+    assert employer.employer_of("via Futuri GmbH", None) == "via Futuri GmbH"
+    # Another employer the posting names still wins over the mark.
+    assert employer.employer_of("via Kimchi", "Made by Cast AI.") == "Cast AI"
+    assert employer.employer_of("via Jobot", "Flo Health is looking for an ML Engineer.") == (
+        "Flo Health"
+    )
