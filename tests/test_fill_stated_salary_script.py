@@ -12,14 +12,18 @@ import pytest
 from app import db, job_facts
 from tests.test_pay_text import (
     ABN_AMRO,
+    ALMEDIA,
     ASSEMBLYAI,
     BAFIN,
+    CITI,
     CONDUCTOR,
     CONSTRUCTOR,
     DUCKDUCKGO,
     EXPEDIA,
     FEW_AND_FAR,
     GRAFANA,
+    RYDER,
+    SARAGOSSA,
     ZYPP,
 )
 
@@ -221,3 +225,36 @@ def test_base_pay_with_equity_on_top_is_filled_and_the_settled_cases_are_not_379
     assert facts[3791]["salary_signal"] == "💰€80k - €120k base + meaningful equity"
     assert tuple(facts[3716][k] for k in salary) == (5000, 5500, "USD", "month")
     assert 3806 not in facts and 3731 not in facts
+
+
+# HIR-781: pay with cents on the line under its label (4010), separate minimum and maximum
+# lines (4074), a range in brackets under the job title (71) and "up to" with no bottom
+# figure (4045) are all filled by the repair.
+def test_labelled_lines_bracketed_ranges_and_up_to_are_filled_4010_4074_71_4045(path):
+    c = db.connect(path)
+    for job_id, title, text, city in (
+        (4010, "AI Engineer", CITI, "New York"),
+        (4074, "AI Engineer", RYDER, "Chicago"),
+        (71, "AI Full Stack Engineer", ALMEDIA, "Berlin"),
+        (4045, "Lead Python Engineer", SARAGOSSA, "Austin"),
+    ):
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+            " family, first_seen, last_seen) VALUES (?, 'Acme', ?, 'x', ?, ?, ?, 'ai-engineer',"
+            " '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (job_id, title, city, city, text),
+        )
+    c.commit()
+    c.close()
+    out = run(path)
+    listed = {int(line.split(" · ")[0]) for line in out.splitlines() if " · " in line}
+    assert listed == set(FILLED) | {4010, 4074, 71, 4045}
+    run(path, "--apply")
+    facts = snapshot(path)[1]
+    salary = ("salary_min", "salary_max", "salary_currency", "salary_period")
+    assert tuple(facts[4010][k] for k in salary) == (95770, 133630, "USD", "year")
+    assert tuple(facts[4074][k] for k in salary) == (140000, 150000, "USD", "year")
+    assert tuple(facts[71][k] for k in salary) == (60000, 130000, "EUR", "year")
+    assert tuple(facts[4045][k] for k in salary) == (None, 200000, "USD", "year")
+    for job_id, text in ((4010, CITI), (4074, RYDER), (71, ALMEDIA), (4045, SARAGOSSA)):
+        assert facts[job_id]["salary_signal"] in text
