@@ -9,13 +9,14 @@ const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"
 const ADA = { email: "ada@example.com", methods: ["google"] };
 
 // A stand-in for the browser's storage, recording what account.js writes into it.
-function local({ profile = null, saved = [], mark = null } = {}) {
-  const l = { stored: { profile, saved, mark }, writes: [] };
+function local({ profile = null, saved = [], archived = [], mark = null } = {}) {
+  const l = { stored: { profile, saved, archived, mark }, writes: [] };
   l.profile = () => l.stored.profile;
   l.saved = () => l.stored.saved;
+  l.archived = () => l.stored.archived;
   l.mark = () => l.stored.mark;
   l.setMark = (m) => { l.stored.mark = m; };
-  l.write = (p, s, a = []) => { l.stored.profile = p; l.stored.saved = s; l.archived = a; l.writes.push([p, s]); };
+  l.write = (p, s, a = []) => { l.stored.profile = p; l.stored.saved = s; l.stored.archived = a; l.writes.push([p, s]); };
   return l;
 }
 
@@ -46,11 +47,19 @@ describe("bringing the browser into step with the account", () => {
     const l = local({ profile: PROFILE, saved: [7, 3, 99] });
     const api = { importBrowser: vi.fn(async () => ({ profile: PROFILE, profile_from: "browser", job_ids: [7, 3], skipped: [99], archived: [12] })) };
     const note = await syncAccount(ADA, api, l);
-    expect(l.archived).toEqual([12]);   // the import's answer carries the account's archive
+    expect(l.stored.archived).toEqual([12]);   // the import's answer carries the account's archive
     expect(api.importBrowser).toHaveBeenCalledTimes(1);
-    expect(api.importBrowser).toHaveBeenCalledWith(PROFILE, [7, 3, 99]);
-    expect(l.stored).toEqual({ profile: PROFILE, saved: [7, 3], mark: "ada@example.com" });
+    expect(api.importBrowser).toHaveBeenCalledWith(PROFILE, [7, 3, 99], []);
+    expect(l.stored).toEqual({ profile: PROFILE, saved: [7, 3], archived: [12], mark: "ada@example.com" });
     expect(note).toBe("Your profile and 2 saved jobs from this browser are now in your account.");
+  });
+
+  it("on first sign-in also sends the jobs archived while signed out, and keeps the account's list (HIR-788)", async () => {
+    const l = local({ saved: [7], archived: [4, 9] });
+    const api = { importBrowser: vi.fn(async () => ({ profile: null, profile_from: null, job_ids: [7], skipped: [], archived: [2, 4, 9] })) };
+    await syncAccount(ADA, api, l);
+    expect(api.importBrowser).toHaveBeenCalledWith(null, [7], [4, 9]);
+    expect(l.stored.archived).toEqual([2, 4, 9]);
   });
 
   it("on a later load reads the account's copy over the browser's, and sends nothing", async () => {
@@ -61,7 +70,7 @@ describe("bringing the browser into step with the account", () => {
     expect(api.importBrowser).not.toHaveBeenCalled();
     expect(l.stored.profile).toEqual(server);
     expect(l.stored.saved).toEqual([4, 5]);
-    expect(l.archived).toEqual([8]);   // the account's archived jobs (HIR-740)
+    expect(l.stored.archived).toEqual([8]);   // the account's archived jobs (HIR-740)
   });
 
   it("a profile cleared on another device is cleared here too", async () => {
@@ -75,7 +84,7 @@ describe("bringing the browser into step with the account", () => {
     const l = local({ profile: null, saved: [2], mark: "bob@example.com" });
     const api = { importBrowser: vi.fn(async () => ({ profile: null, profile_from: null, job_ids: [2], skipped: [] })) };
     await syncAccount(ADA, api, l);
-    expect(api.importBrowser).toHaveBeenCalledWith(null, [2]);
+    expect(api.importBrowser).toHaveBeenCalledWith(null, [2], []);
     expect(l.stored.mark).toBe("ada@example.com");
   });
 
@@ -83,7 +92,7 @@ describe("bringing the browser into step with the account", () => {
     const l = local({ profile: PROFILE, saved: [5] });
     const api = { importBrowser: vi.fn(async (p) => { if (p) throw refused(); return { profile: null, profile_from: null, job_ids: [5], skipped: [] }; }) };
     const note = await syncAccount(ADA, api, l);
-    expect(api.importBrowser.mock.calls).toEqual([[PROFILE, [5]], [null, [5]]]);
+    expect(api.importBrowser.mock.calls).toEqual([[PROFILE, [5], []], [null, [5], []]]);
     expect(l.stored.profile).toEqual(PROFILE); // kept in this browser
     expect(l.stored.saved).toEqual([5]);
     expect(l.stored.mark).toBeNull(); // so the next load does not read the empty profile over it
@@ -95,7 +104,7 @@ describe("bringing the browser into step with the account", () => {
     const l = local({ profile: PROFILE, saved: [] });
     const api = { importBrowser: vi.fn(async (p) => { if (p) throw refused(); return { profile: theirs, profile_from: "server", job_ids: [], skipped: [] }; }) };
     expect(await syncAccount(ADA, api, l)).toBe("Your account already had a profile, so that one is kept.");
-    expect(l.stored).toEqual({ profile: theirs, saved: [], mark: "ada@example.com" });
+    expect(l.stored).toEqual({ profile: theirs, saved: [], archived: [], mark: "ada@example.com" });
   });
 
   it("any other failure leaves the browser's copy as it was", async () => {

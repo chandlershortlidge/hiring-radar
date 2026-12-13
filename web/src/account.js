@@ -8,10 +8,11 @@
 // its own profile if it has one, and joins the saved lists) and a short note says what moved;
 // on every later load the account's copy is read and written into the browser. From then on
 // every save in the drawer and every star click is also sent to the account (accountSync.js).
-// Archived jobs (HIR-740) exist only signed in, so a sign-in reads the account's list and
-// never imports one; each Archive or restore is then sent like a star click.
-// Signing out, or deleting the account, also clears the profile and saved jobs from this
-// browser, so a shared computer does not keep them.
+// Archived jobs (HIR-740, HIR-788) work the same way: archived in this browser while
+// signed out, they join the account's list at the first sign-in, and from then on each
+// Archive or restore is sent like a star click.
+// Signing out, or deleting the account, also clears the profile, saved and archived jobs
+// from this browser, so a shared computer does not keep them.
 // Does NOT: draw anything (Account.jsx), work out fit (profile.js, unchanged: it reads the
 // browser's copy as before), or store anything the server did not send. With accounts
 // switched off it sends the one question and nothing else, and changes nothing on the page.
@@ -23,7 +24,7 @@ import { useCallback, useEffect, useState } from "react";
 import { withRetry } from "./api.js";
 import { SYNCED, accountApi, setSynced } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
-import { loadSaved, saveArchived, saveSaved } from "./saved.js";
+import { loadArchived, loadSaved, saveArchived, saveSaved } from "./saved.js";
 
 // The email of the account this browser has already sent its copy to. Removed when the
 // visitor is seen signed out, so the next sign-in sends the browser's copy again (the
@@ -35,9 +36,9 @@ export const METHOD_NAMES = { google: "Google", github: "GitHub", email: "Emaile
 const browser = {
   profile: loadProfile,
   saved: loadSaved,
+  archived: loadArchived,
   mark: () => { try { return localStorage.getItem(MARK); } catch { return null; } },
   setMark: (email) => { try { if (email) localStorage.setItem(MARK, email); else localStorage.removeItem(MARK); } catch {} },
-  // `archived` (HIR-740) is the account's list; a browser has none of its own to send.
   write: (profile, saved, archived = []) => { storeProfile(profile); saveSaved(saved); saveArchived(archived); window.dispatchEvent(new Event(SYNCED)); },
 };
 
@@ -66,16 +67,17 @@ export async function syncAccount(user, api = accountApi, local = browser) {
   }
   const profile = local.profile();
   const saved = local.saved();
+  const archived = local.archived();
   let r;
   let refused = false;
   try {
-    r = await api.importBrowser(profile, saved);
+    r = await api.importBrowser(profile, saved, archived);
   } catch (e) {
     // A profile the server will not take (a skill since taken off the list, say) must not
     // keep the saved jobs out: send them alone.
     if (e.status !== 422 || !profile) throw e;
     refused = true;
-    r = await api.importBrowser(null, saved);
+    r = await api.importBrowser(null, saved, archived);
   }
   const moved = saved.length - (r.skipped || []).length;
   if (refused && !r.profile) {

@@ -463,6 +463,9 @@ button.ring { cursor: pointer; }
 .btn.apply { height: 40px; font-weight: 600; text-decoration: none; }
 .btn.save, .btn.add-profile { height: 40px; font-weight: 600; }
 .btn.save.on svg { fill: currentColor; }
+/* HIR-788: Archive is Save's twin (same quiet secondary looks); its outline icon stays
+   an outline when on, since a filled box would hide the lid line. */
+.btn.save.archive.on svg { fill: none; }
 /* HIR-783: "Save" and "Saved" share one grid cell, so the button keeps the width of the
    longer word in both states and Apply beside it never moves. */
 .save-word { display: inline-grid; justify-items: center; }

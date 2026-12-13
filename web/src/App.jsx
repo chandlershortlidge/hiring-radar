@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, fetchSkills, withRetry } from "./api.js";
-import { ALL_FAMILIES_LABEL, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, placeByName, placeBySlug, placeCities, pctInt, timeAgo } from "./format.js";
+import { ALL_FAMILIES_LABEL, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, listAsk, placeByName, placeBySlug, placeCities, pctInt, timeAgo } from "./format.js";
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
 import { dropSkill, roleFamily, useProfile, withParents } from "./profile.js";
@@ -219,7 +219,13 @@ export default function App() {
   useEffect(() => {
     if (!countsWanted) return undefined;
     let live = true;
-    withRetry(() => api.jobCounts(listFilters)).then((r) => { if (live) setJobCounts({ ...r, asked: listFilters }); }, () => {});
+    // The list asks for every job at "Currently open" (HIR-788), so its numbers do too, and
+    // the number beside "Currently open" in the menu is what picking it lists: every job.
+    withRetry(() => api.jobCounts(listAsk(listFilters))).then((r) => {
+      if (!live) return;
+      const win = r.options?.window;
+      setJobCounts({ ...r, options: win ? { ...r.options, window: { ...win, open: win.all } } : r.options, asked: listFilters });
+    }, () => {});
     return () => { live = false; };
   }, [listFilters, countsWanted, refresh]);
   const countsNow = jobCounts?.asked === listFilters ? jobCounts : null;
@@ -453,7 +459,7 @@ export default function App() {
         {!onMarket && <Panel label="The job list"><JobList filters={listFilters} setFilters={setFilters}
           cityHead={cityJobs ? { tools: toolsEl, fit: <FitLine place={placeName} profile={profile} data={skills} requirement={filters.requirement}
             selected={filters.skillIds} names={taxName} onRemove={removeSkill} /> } : null}
-          defaults={{ requirement: DEFAULT.requirement }} windows={WINDOWS} requirements={REQUIREMENTS} filtered={filtered} signedIn={Boolean(account.user)}
+          defaults={{ requirement: DEFAULT.requirement }} windows={WINDOWS} requirements={REQUIREMENTS} filtered={filtered}
           profile={profile} taxonomy={taxName} demand={demand} refreshKey={refresh} onOpenPage={openPage}
           taxonomyRows={taxRows} aliases={taxAliases} suggestions={skillSuggestions} onAddSkill={addSkill} market={market}
           skillChips={market.view !== "city"} sortPick={sortPick} onSortPick={setSortPick}

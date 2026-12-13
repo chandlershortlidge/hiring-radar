@@ -16,8 +16,6 @@
 // pushes return at once while `synced` is null. A failed push is dropped quietly; the
 // browser's copy keeps the change.
 
-import { listQuery } from "./api.js";
-
 // Fired on window after account.js wrote the account's copy into this browser, so every
 // useProfile and useSaved on the page reads it again ("storage" only reaches other tabs).
 export const SYNCED = "hiring-radar:account-synced";
@@ -54,9 +52,7 @@ export const accountApi = {
   archived: () => send("GET", "/api/me/archived"),
   archive: (id) => send("PUT", `/api/me/archived/${id}`),
   unarchive: (id) => send("DELETE", `/api/me/archived/${id}`),
-  // The archived jobs the list would show under these filters (its count leaves them out).
-  archivedMatching: (f) => send("GET", `/api/me/archived/matching${listQuery(f)}`),
-  importBrowser: (profile, saved) => send("POST", "/api/me/import", { profile: toServerProfile(profile), saved }),
+  importBrowser: (profile, saved, archived = []) => send("POST", "/api/me/import", { profile: toServerProfile(profile), saved, archived }),
   deleteAccount: () => send("DELETE", "/api/me"),
 };
 
