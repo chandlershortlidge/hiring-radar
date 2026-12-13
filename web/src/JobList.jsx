@@ -566,7 +566,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
           <button type="button" className={`btn save${saved ? " on" : ""}`} aria-pressed={saved}
             aria-label={saved ? `Remove ${name} from saved` : `Save ${name}`}
             title={saved ? "Saved — click to remove" : "Save this job (stays in this browser)"} onClick={onSave}>
-            <Star />{saved ? "Saved" : "Save"}
+            <Star /><SaveWord saved={saved} />
           </button>
         )}
         {flag && <FlagToggle flag={flag} name={name} />}
@@ -711,6 +711,18 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       <Posting d={d} all={allText} onAll={setAllText} />
       <DetailMeta d={d} onOpenPage={onOpenPage} />
     </div>
+  );
+}
+
+// "Save" or "Saved" in a box as wide as "Saved" (HIR-783): both words are laid in the same
+// grid cell and the one not shown is hidden, so tapping Save never widens the button and
+// never squeezes Apply beside it. The button's aria-label already says which it is.
+function SaveWord({ saved }) {
+  return (
+    <span className="save-word">
+      <span className={saved ? "off" : undefined}>Save</span>
+      <span className={saved ? undefined : "off"}>Saved</span>
+    </span>
   );
 }
 
