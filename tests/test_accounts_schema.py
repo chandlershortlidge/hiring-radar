@@ -264,6 +264,42 @@ def test_the_undo_in_044s_header_puts_the_schema_back(tmp_path):
     assert db.migrate(c, up_to_44) == [44]
 
 
+# --- 046: the last search (HIR-793) ----------------------------------------------------------
+
+UNDO_46 = "DROP TABLE user_last_search; DELETE FROM schema_migrations WHERE version = 46;"
+
+
+def remember(conn, uid):
+    conn.execute("INSERT INTO user_last_search VALUES (?, ?, ?)", (uid, '{"path": "/berlin"}', T0))
+
+
+def test_a_last_search_goes_with_its_account_and_is_one_per_account(conn):
+    gone = account(conn, "ada@example.com", 1)
+    kept = account(conn, "bob@example.com", 2)
+    remember(conn, gone)
+    remember(conn, kept)
+    with pytest.raises(sqlite3.IntegrityError):
+        remember(conn, kept)
+    with pytest.raises(sqlite3.IntegrityError):  # stored as JSON, or not at all
+        conn.execute("INSERT INTO user_last_search VALUES (?, 'not json', ?)", (gone, T0))
+    conn.execute("DELETE FROM user WHERE id = ?", (gone,))
+    assert [r[0] for r in conn.execute("SELECT user_id FROM user_last_search")] == [kept]
+
+
+def test_the_undo_in_046s_header_puts_the_schema_back(tmp_path):
+    before = db.connect(tmp_path / "before.db")
+    db.migrate(before, _dir_up_to(tmp_path / "to45", 45))
+    up_to_46 = _dir_up_to(tmp_path / "to46", 46)
+    c = db.connect(tmp_path / "t.db")
+    db.migrate(c, up_to_46)
+    remember(c, account(c, "ada@example.com"))
+    header = (db.MIGRATIONS_DIR / "046_user_last_search.sql").read_text()
+    assert UNDO_46 in " ".join(l.lstrip("- ") for l in header.splitlines())
+    c.executescript(UNDO_46)
+    assert _schema(c) == _schema(before)
+    assert db.migrate(c, up_to_46) == [46]
+
+
 def _dir_up_to(tmp_path, last):
     d = tmp_path / "migrations"
     d.mkdir(parents=True)

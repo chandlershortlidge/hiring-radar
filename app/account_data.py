@@ -1,8 +1,9 @@
-"""What a signed-in person keeps on the server: their profile, saved and archived jobs, the first
-sign-in's copy from the browser, "download my data" and "delete my account" (HIR-562).
+"""What a signed-in person keeps on the server: their profile, saved and archived jobs, their last
+search (HIR-793), the first sign-in's copy from the browser, "download my data" and "delete my account" (HIR-562).
 
 Does: under /api/me, read and replace the profile, add and remove saved jobs and archived
-jobs (HIR-740: the jobs a person cleared out of their list), say which archived jobs a job
+jobs (HIR-740: the jobs a person cleared out of their list), read and replace the last search
+(HIR-793: the city page and filters the site's main address brings back), say which archived jobs a job
 list's filters would show (so the list can take them out of its count), bring the
 browser's profile and saved jobs over on first sign-in (`POST /api/me/import`), hand back
 everything stored about the person as one JSON file (`GET /api/me/export`), and delete the
@@ -28,6 +29,11 @@ Invariants:
 - A job is never both saved and archived for one person: archiving removes the save, and
   saving removes the archive. The first sign-in's import leaves an archived job archived,
   and brings the browser's archived jobs over too (HIR-788).
+- A stored last search is the shape web/src/lastSearch.js keeps: the page's address, the query
+  row's menus and the profile's menus they were set over, the job list's company-or-title
+  search and sort, and the
+  browser's time of the search. Anything else is refused whole (422), never trimmed. The
+  browser decides which copy is newer; the server keeps whatever it was last sent.
 - Deleting the account removes the user row; the database removes the rest (migration 039:
   cascades and a trigger), so no later table can be forgotten here.
 """
@@ -56,6 +62,14 @@ DEGREE_FIELD_CHARS = 200
 SAVED_MAX = 2_000  # saved jobs per account
 ARCHIVED_MAX = 5_000  # archived jobs per account
 COPY_HOPS = 10  # a copy folded into a copy: at most this many steps to the kept job
+
+# The last search (HIR-793): the query row's menus (web/src/visitFilters.js MENU_KEYS).
+SEARCH_FIELDS = ("path", "menus", "from", "query", "sort", "at")
+MENU_KEYS = ("seniorities", "german", "degree", "production", "window", "text")
+SEARCH_MAX_BYTES = 4_000
+PATH_CHARS = 300
+MENU_CHARS = 500  # the posting-text search is the only long one
+SORT_CHARS = 40
 
 EXPORT_NAME = "hiring-radar-my-data.json"
 NO_STORE = {"Cache-Control": "no-store"}
@@ -106,6 +120,42 @@ def check_profile(raw, skill_ids) -> dict:
     return {f: raw[f] for f in FIELDS}
 
 
+def check_last_search(raw) -> dict:
+    """The last search to store, in field order, or ValueError saying what is wrong with it.
+    Only its shape is checked: the browser drops a city or a filter value it no longer
+    offers when it reads the search back."""
+    if not isinstance(raw, dict):
+        raise ValueError("last search must be an object")
+    if len(json.dumps(raw)) > SEARCH_MAX_BYTES:
+        raise ValueError("last search is too large")
+    if set(raw) != set(SEARCH_FIELDS):
+        raise ValueError(f"last search must have exactly: {', '.join(SEARCH_FIELDS)}")
+    path = raw["path"]
+    if not isinstance(path, str) or not path.startswith("/") or len(path) > PATH_CHARS:
+        raise ValueError("path must be a page address")
+    for name in ("menus", "from"):
+        menus = raw[name]
+        if not isinstance(menus, dict) or not set(menus) <= set(MENU_KEYS):
+            raise ValueError(f"{name} must hold only the query row's menus")
+        for key, value in menus.items():
+            if key == "seniorities":
+                if not isinstance(value, list) or not all(
+                    isinstance(x, str) and len(x) <= SORT_CHARS for x in value
+                ):
+                    raise ValueError(f"{name}.seniorities must be a list of levels")
+            elif not isinstance(value, str) or len(value) > MENU_CHARS:
+                raise ValueError(f"{name}.{key} must be text")
+    if not isinstance(raw["query"], str) or len(raw["query"]) > MENU_CHARS:
+        raise ValueError("query must be text")
+    sort = raw["sort"]
+    if sort is not None and (not isinstance(sort, str) or len(sort) > SORT_CHARS):
+        raise ValueError("sort must be text or null")
+    at = raw["at"]
+    if isinstance(at, bool) or not isinstance(at, int) or at < 0:
+        raise ValueError("at must be a time in milliseconds")
+    return {f: raw[f] for f in SEARCH_FIELDS}
+
+
 # --- the database -------------------------------------------------------------------------
 
 
@@ -122,6 +172,22 @@ def store_profile(conn, user_id: int, profile: dict, now: str) -> None:
         " ON CONFLICT (user_id) DO UPDATE SET profile_json = excluded.profile_json,"
         " updated_at = excluded.updated_at",
         (user_id, json.dumps(profile), now),
+    )
+
+
+def stored_last_search(conn, user_id: int) -> tuple[dict | None, str | None]:
+    row = conn.execute(
+        "SELECT search_json, updated_at FROM user_last_search WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    return (json.loads(row[0]), row[1]) if row else (None, None)
+
+
+def store_last_search(conn, user_id: int, search: dict, now: str) -> None:
+    conn.execute(
+        "INSERT INTO user_last_search (user_id, search_json, updated_at) VALUES (?, ?, ?)"
+        " ON CONFLICT (user_id) DO UPDATE SET search_json = excluded.search_json,"
+        " updated_at = excluded.updated_at",
+        (user_id, json.dumps(search), now),
     )
 
 
@@ -216,6 +282,7 @@ def export(conn, user_id: int, now: str) -> dict:
     ).fetchone()
     rows = lambda sql: [dict(r) for r in conn.execute(sql, (user_id,))]  # noqa: E731
     profile, updated = stored_profile(conn, user_id)
+    search, search_updated = stored_last_search(conn, user_id)
     return {
         "exported_at": now,
         "account": dict(user),
@@ -243,6 +310,8 @@ def export(conn, user_id: int, now: str) -> dict:
             "SELECT job_id, archived_at FROM user_archived_job WHERE user_id = ?"
             " ORDER BY archived_at, rowid"
         ),
+        "last_search": search,
+        "last_search_updated_at": search_updated,
         "left_out": (
             "The scrambled form of each session cookie and sign-in link. It is a random code, "
             "not information about you, and it is kept secret so that this file cannot be "
@@ -304,6 +373,22 @@ def add_routes(
         conn.execute("DELETE FROM user_profile WHERE user_id = ?", (user_id,))
         conn.commit()
         return answer({"profile": None, "updated_at": None})
+
+    @r.get("/api/me/last-search")
+    def get_last_search(user_id: int = Depends(me), conn=Depends(conn_dep)):
+        search, updated = stored_last_search(conn, user_id)
+        return answer({"search": search, "updated_at": updated})
+
+    @r.put("/api/me/last-search", dependencies=[Depends(same_site)])
+    def put_last_search(raw=Body(...), user_id: int = Depends(me), conn=Depends(conn_dep)):
+        try:
+            search = check_last_search(raw)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        stamp = now()
+        store_last_search(conn, user_id, search, stamp)
+        conn.commit()
+        return answer({"search": search, "updated_at": stamp})
 
     @r.get("/api/me/saved")
     def get_saved(user_id: int = Depends(me), conn=Depends(conn_dep)):

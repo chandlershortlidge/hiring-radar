@@ -4,8 +4,9 @@
 //
 // Does: hold `synced`, the email of the account this browser's copy is in step with (set by
 // account.js once the first sign-in's import or a later load's pull has finished), and send
-// each profile save, each star click and each archive or restore (HIR-740) to that account
-// while it is set. Saves and archives go out one at a time, in the order they were made, so
+// each profile save, each star click, each archive or restore (HIR-740) and the last search
+// (HIR-793) to that account while it is set. The last search changes with every filter
+// click, so it goes once the visitor has stopped for a moment, never once per click. Saves and archives go out one at a time, in the order they were made, so
 // an Archive and its Undo cannot reach the server the other way round.
 // Does NOT: decide who is signed in (the server's /api/auth/state does), draw anything
 // (Account.jsx), or read and write the browser's own copy (profile.js and saved.js keep
@@ -52,6 +53,8 @@ export const accountApi = {
   archived: () => send("GET", "/api/me/archived"),
   archive: (id) => send("PUT", `/api/me/archived/${id}`),
   unarchive: (id) => send("DELETE", `/api/me/archived/${id}`),
+  lastSearch: () => send("GET", "/api/me/last-search"),
+  putLastSearch: (search) => send("PUT", "/api/me/last-search", search),
   importBrowser: (profile, saved, archived = []) => send("POST", "/api/me/import", { profile: toServerProfile(profile), saved, archived }),
   deleteAccount: () => send("DELETE", "/api/me"),
 };
@@ -87,4 +90,17 @@ export function pushSaved(id, saved, api = accountApi) {
 export function pushArchived(id, archived, api = accountApi) {
   if (!synced) return;
   inOrder(() => (archived ? api.archive(id) : api.unarchive(id)));
+}
+
+// The last search (HIR-793), sent on to the account once nothing has changed for `wait` ms:
+// only the latest is sent. Signing out in between sends nothing.
+export const SEARCH_WAIT = 1500;
+let searchTimer = null;
+export function pushLastSearch(search, api = accountApi, wait = SEARCH_WAIT) {
+  if (!synced || !search) return;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    searchTimer = null;
+    if (synced) api.putLastSearch(search).catch(() => {});
+  }, wait);
 }

@@ -3,8 +3,9 @@ import { api, fetchSkills, withRetry } from "./api.js";
 import { ALL_FAMILIES_LABEL, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, listAsk, placeByName, placeBySlug, placeCities, pctInt, timeAgo } from "./format.js";
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
-import { dropSkill, roleFamily, useProfile, withParents } from "./profile.js";
+import { dropSkill, loadProfile, roleFamily, useProfile, withParents } from "./profile.js";
 import { menusOf, profileFilters, readVisit, sameMenus, writeVisit } from "./visitFilters.js";
+import { LAST_SEARCH, bareHome, readSearch, rememberSearch, restore, sameSearch, searchOf, searchable } from "./lastSearch.js";
 import { CHART_LEAVES_OUT, FitLine, GapsPanel, SelectionBand, Tabs, marketHeading } from "./MarketTab.jsx";
 import { Person, Radar } from "./icons.jsx";
 import QueryBar, { CompareCities } from "./QueryBar.jsx";
@@ -14,7 +15,7 @@ import { ConnectPage, ConnectPill } from "./ConnectClaude.jsx";
 import SkillChart, { ChartStatus } from "./SkillChart.jsx";
 import CompareChart from "./CompareChart.jsx";
 import CityFit from "./CityFit.jsx";
-import JobList, { MATCH } from "./JobList.jsx";
+import JobList, { MATCH, SORTS } from "./JobList.jsx";
 import RelatedSkills from "./RelatedSkills.jsx";
 import RisingSkills from "./RisingSkills.jsx";
 import ProfileDrawer from "./ProfileDrawer.jsx";
@@ -27,6 +28,8 @@ import { AccountButton, AccountNote, AccountPage, SignInDrawer } from "./Account
 // the server have to match; tests/test_frontend_lists.py fails if they drift (HIR-203).
 const WINDOWS = { open: "Currently open", "30d": "Last 30 days", "90d": "Last 90 days", all: "All" };
 const REQUIREMENTS = { required: "Required only", all: "Required + nice-to-have" };
+// The job list's sorts a remembered search may bring back (HIR-793).
+const SORT_KEYS = [...Object.keys(SORTS), MATCH];
 // The second tab's name (Chandler, 4 Dec: "Market" told a job seeker nothing). Its address stays /market.
 export const SKILL_DEMAND = "Skill demand";
 // Every key here is recorded by a "doesn't belong here" flag and must be known to its
@@ -45,8 +48,7 @@ const REQUEST_CITY_URL = "https://github.com/chandlershortlidge/hiring-radar/iss
 
 // The market a job's page or the connect page closes back to when the visit started on
 // that page (a shared link): what the browser remembered, as long as that place is still
-// one we collect. The main address never uses it: "/" always opens the home page
-// (Chandler, 3 Dec, HIR-595: landing on the last city was confusing).
+// one we collect. The main address opens the last search instead (lastSearch.js, HIR-793).
 function rememberedMarket() {
   const last = readLast();
   return last && placeBySlug(last.place) ? { ...HOME, view: "city", place: last.place, family: last.family } : HOME;
@@ -64,13 +66,24 @@ export default function App() {
   // on the page lasts for the visit (sessionStorage), never written to the profile. A visit
   // whose changes were made over another profile starts over from this one.
   const mine = useMemo(() => profileFilters(savedProfile, DEFAULT), [savedProfile]);
-  const [filters, setFilters] = useState(() => ({ ...DEFAULT, ...(readVisit(mine, Object.keys(WINDOWS)) || mine) }));
+  // The last search (HIR-793, spec §7): the main address, "/" with nothing after it, opens
+  // the page and filters the visitor was last on. Any other address is a page of its own,
+  // a shared link included, and never takes on the remembered filters. Nothing remembered
+  // (a first visit): the home page.
+  const [startedBare] = useState(() => bareHome());
+  const [restored] = useState(() => (startedBare ? restore(readSearch(), mine, Object.keys(WINDOWS), SORT_KEYS) : null));
+  const [filters, setFilters] = useState(() => (restored
+    ? { ...DEFAULT, ...restored.menus, query: restored.query }
+    : { ...DEFAULT, ...(readVisit(mine, Object.keys(WINDOWS)) || mine) }));
+  // Bumped when the account's search replaces the page after it opened: the job list starts
+  // over, so its search box shows the search brought in.
+  const [restoredN, setRestoredN] = useState(0);
   const [stats, setStats] = useState(null);
   const [skills, setSkills] = useState(null);
   const [skillsFailed, setSkillsFailed] = useState(false);
   const [tax, setTax] = useState({ version: 0, skills: [] });
   const [related, setRelated] = useState(null);
-  const [sortPick, setSortPick] = useState(null); // the job list's sort, once the visitor picked one
+  const [sortPick, setSortPick] = useState(() => restored?.sort || null); // the job list's sort, once the visitor picked one
   const [drawer, setDrawer] = useState(null); // 'profile'
   const [refresh, setRefresh] = useState(0);
   // What every match reads: the saved profile plus the skill list's hierarchy, so AWS meets
@@ -81,13 +94,17 @@ export default function App() {
   // Two pieces of address-bar state (HIR-188). `route` is what the URL says right now;
   // `market` is the last city, comparison or home view it showed — so closing a job's own
   // page returns to the market you came from rather than to the home grid.
-  // The address is the page: "/" is the home page even for a returning visitor (HIR-595);
-  // the city picker's "Recent" group is how they get back to a city in one click.
+  // The address is the page; "/" opens the last search when there is one (HIR-793, above),
+  // and the address bar is then set to that search's own address.
   // The home page's job family starts on the profile's role (spec §7); an address that names
   // a family keeps it.
   const home = useMemo(() => ({ ...HOME, family: roleFamily(savedProfile?.role) || HOME.family }), [savedProfile?.role]);
-  const [route, setRoute] = useState(() => { const r = parsePath(); return r.view === "home" ? home : r; });
+  const [route, setRoute] = useState(() => { if (restored) return restored.route; const r = parsePath(); return r.view === "home" ? home : r; });
   const [market, setMarket] = useState(() => (overMarket(route) ? rememberedMarket() : route));
+  useEffect(() => { if (restored) window.history.replaceState(null, "", pathFor(restored.route)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Whether the visitor has done anything yet. A search the account brings in from another
+  // device after the page opened (account.js) replaces the page only until then.
+  const touched = useRef(false);
   const pageJob = route.view === "job" ? route.jobId : null;
   const pageConnect = route.view === "connect";
   const pageAccount = route.view === "account";
@@ -100,6 +117,7 @@ export default function App() {
 
   // Going to a market is the one place the remembered city and the recent list are written.
   const goMarket = (r) => {
+    touched.current = true;
     window.history.pushState(null, "", pathFor(r));
     setRoute(r); setMarket(r);
     if (r.view === "city") { writeLast(r.place, r.family); setRecent(pushRecent(r.place)); }
@@ -158,6 +176,52 @@ export default function App() {
   }, [mineKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const menusKey = JSON.stringify(menusOf(filters));
   useEffect(() => { writeVisit(mine, filters); }, [menusKey, mineKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The last search, kept whenever the city or comparison, its tab, the menus or the sort
+  // change (HIR-793). The home page and a job's own page keep the one before. Kept only when
+  // something changed. The page as it opened, and menus put back by a profile saved since
+  // (the drawer, or the account's profile arriving), are not a search the visitor made: they
+  // never start one where none is kept (a link opened, a sign-out that cleared it), and they
+  // keep the old one's time, so they never outrank a newer one from another device.
+  const marketPath = searchable(market) ? pathFor({ ...market, jobId: null }) : null;
+  // The page at the last run. Null while the page is still as it opened on a city or
+  // comparison; a page that opened on home (or a job) starts with no page at all.
+  const searchWas = useRef(searchable(market) ? null : { path: null });
+  useEffect(() => {
+    if (!marketPath) return;
+    const was = searchWas.current;
+    searchWas.current = { path: marketPath, mine: mineKey, sort: sortPick, query: filters.query };
+    // Same page, sort and search box, and the menus either followed a new profile or are
+    // back on the profile's own (the reset lands a moment after the profile does).
+    const passive = !was || (was.path === marketPath && was.sort === sortPick && was.query === filters.query
+      && (was.mine !== mineKey || sameMenus(filters, mine)));
+    const before = readSearch();
+    if (passive && !before) return;
+    const next = searchOf(market, filters, mine, sortPick, passive && before ? before.at : Date.now());
+    if (sameSearch(next, before)) return;
+    if (!passive) touched.current = true;
+    rememberSearch(next);
+  }, [marketPath, menusKey, mineKey, sortPick, filters.query]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The account's newer search, written in after the page opened at "/": shown, unless the
+  // visitor has already moved on or opened a link to a page.
+  useEffect(() => {
+    if (!startedBare) return undefined;
+    const onSearch = () => {
+      if (touched.current) return;
+      // The profile as stored now: the account's may have been written a moment ago, before
+      // this page drew it, and the search's menus are set over that one.
+      const now = profileFilters(loadProfile(), DEFAULT);
+      const r = restore(readSearch(), now, Object.keys(WINDOWS), SORT_KEYS);
+      if (!r) return;
+      mineAt.current = JSON.stringify(now); // the menus below already follow this profile
+      window.history.replaceState(null, "", pathFor(r.route));
+      setRoute(r.route); setMarket(r.route);
+      setFilters((f) => ({ ...f, ...r.menus, query: r.query }));
+      setSortPick(r.sort);
+      setRestoredN((n) => n + 1);
+    };
+    window.addEventListener(LAST_SEARCH, onSearch);
+    return () => window.removeEventListener(LAST_SEARCH, onSearch);
+  }, [startedBare, mineKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const compareCities = market.view === "compare" ? market.cities : COMPARE_DEFAULT;
   // What the job-scoped consumers (the job list, the related-skills panel) filter by: in
   // compare mode the compared cities, otherwise `filters` untouched. `filters` itself keeps
@@ -456,7 +520,7 @@ export default function App() {
           <Panel label="Related skills"><RelatedSkills filters={relatedFilters} skillNames={skillNames} onAdd={addSkill} data={relatedNow} /></Panel>
         </>}
 
-        {!onMarket && <Panel label="The job list"><JobList filters={listFilters} setFilters={setFilters}
+        {!onMarket && <Panel label="The job list"><JobList key={restoredN} filters={listFilters} setFilters={setFilters}
           cityHead={cityJobs ? { tools: toolsEl, fit: <FitLine place={placeName} profile={profile} data={skills} requirement={filters.requirement}
             selected={filters.skillIds} names={taxName} onRemove={removeSkill} /> } : null}
           defaults={{ requirement: DEFAULT.requirement }} windows={WINDOWS} requirements={REQUIREMENTS} filtered={filtered}

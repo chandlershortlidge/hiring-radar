@@ -107,7 +107,7 @@ Peach `#F5C4B3` + coral `#D85A30`: New pill, the German-required fact box's edge
 
 ## 7. The profile sets the filters (decided 6 Dec; board "Profile sets the filters" on the wireframe canvas)
 
-Everything the city page filters by comes from the profile. The city page shows those choices and lets you loosen them for one visit; it never edits the profile.
+Everything the city page filters by starts from the profile. The city page shows those choices and lets you change them; it never edits the profile.
 
 **The query row.** "Compare with…" is removed from the query row; picking the cities to compare moves inside the Compare cities tab. Its place holds the filters, so the row reads as one sentence: `AI Engineer ▾ in Berlin ▾ · Junior + Mid ▾ · English, German ▾ · More ▾`, then on the right "98 of 143 jobs · show all" and the "updated" time. The role defaults to the profile's role. The same row, same values, on Jobs, Skill demand and Compare; the old filter pills on Skill demand and Compare go. The tabs row loses "Advanced filters" (its posting-text search moves into More); it keeps search and Saved.
 
@@ -115,11 +115,11 @@ Everything the city page filters by comes from the profile. The city page shows 
 - *Seniority* (multi-select: Junior, Mid, Senior, and "Not stated"): defaults to the profile's levels. Label shows the value ("Junior + Mid"), never just "Seniority".
 - *Language*: defaults to the profile's languages ("English, German"). The rule: **if German is on the profile, jobs that require German are shown; if not, they are hidden.** No levels anywhere. The reader only recognises German as a required language today; other listed languages are kept and shown but hide nothing until the reader learns them.
 - *More*: degree, production experience, time window, words in the posting. **Degree and production experience never hide jobs by default**, whatever the profile says; they are there for anyone who wants to narrow a visit.
-- Filled plum = set from the profile. Each menu shows how many jobs each option keeps, applies at once (no Apply button), and has "This visit only" and "Reset to my profile".
+- Filled plum = set from the profile. Each menu shows how many jobs each option keeps, applies at once (no Apply button), and has "Not saved to your profile" and "Reset to my profile".
 
-**How long a change lasts.** Changes on the city page last for the visit: they follow you to another city or tab, and are gone the next time the site is opened (back to the profile). Changing a filter never writes to the profile.
+**How long a change lasts** (Chandler, 13 Dec: "The site should 100% go back to what you were searching for and not the homepage when you return to the site."). Changes on the city page follow you to another city or tab, and they persist between visits: opening the site's main address (hiringradar.app, nothing after it) brings back your last search — city, role, tab, the Seniority, Language and More menus, the company-or-title search and the sort — instead of the home page. It is remembered in the browser and, signed in, in the account, so it follows you to another device; the newer search wins. A first visit, with nothing remembered, opens the home page; the logo always goes to the home page, and picking a city there works as before. A link opened and left as it was does not replace the last search; signing out clears it from the browser. Changing a filter never writes to the profile.
 
-**Links.** A page address carries city, role and tab only, never filters or profile. Someone opening a shared link sees it filtered by their own profile (or unfiltered without one).
+**Links.** A page address carries city, role and tab only, never filters or profile. Someone opening a shared link sees it filtered by their own profile (or unfiltered without one), never by their own remembered search.
 
 **No profile.** Chips read "Any level", "Any language", "More", and the right side says "143 jobs · Add your profile to see only jobs that fit".
 
@@ -204,4 +204,5 @@ Full-width explorer, on its own tab.
 - 2026-12-10: §0, §2, §3 — signed in, a job can be archived from its row and from the opened job: it leaves the list and the count, Undo brings it back, "Archived · N" beside Saved lists and restores archived jobs; never both saved and archived (HIR-740, Chandler).
 - 2026-12-10: §2, §8a — age sections This week · This month · Older (Older folded unless the two above hold fewer than 5); Best match sorts by the pill's number, the short-list discount is gone; "based on your filters" beside the sort while a filter is on; the note under the list is removed (HIR-741, Chandler).
 - 2026-12-10: §2, §6 — the row's match pill becomes an 18 px near-black ring with the words beside it, "Low match" in quiet grey; the four plum bands go (HIR-738, Chandler picked the mini ring).
+- 2026-12-13: §7 — filters now persist between visits: the main address opens the visitor's last search (city, role, tab, menus, company-or-title search, sort) instead of the home page, kept in the browser and the account; first visits, the logo and shared links unchanged; the menus' "This visit only" reads "Not saved to your profile". Reverses "visit-only changes" of 6 Dec (HIR-793, Chandler).
 - 2026-12-06: §7 rewritten (the profile sets the filters; query row carries Seniority, Language, More; "Compare with…" removed; visit-only changes; German rule; degree and production never filter by default; links carry no filters). New §7a profile drawer (CV first, order, one skills box with suggestions, languages by name, degree with field, production Yes/No, fixed width). Profile button off the home page.
