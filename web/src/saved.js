@@ -10,9 +10,10 @@
 // nor filters: a saved job that has closed, or dropped out of every server filter, still
 // sorts and exports like any other — the saved list never silently shrinks.
 //
-// Archived jobs (HIR-740) live the same way, under their own key: the jobs a signed-in
-// visitor cleared out of their list. Only a signed-in visitor can archive (the list draws
-// no control otherwise), and signing out clears them from this browser (account.js). A job
+// Archived jobs (HIR-740) live the same way, under their own key: the jobs a visitor
+// cleared out of their list. Since HIR-788 anyone can archive, signed in or not; the first
+// sign-in brings them into the account, and signing out clears them from this browser
+// (account.js), as it does saved jobs. A job
 // is never both saved and archived: archiving takes it out of Saved, saving takes it out of
 // Archived, here and on the account alike.
 //
