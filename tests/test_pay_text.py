@@ -749,3 +749,82 @@ def test_the_right_lines_of_the_dry_run_still_give_nothing_2832_3483():
 )
 def test_a_floor_is_told_from_a_salary(quote, value, floor):
     assert states_floor(quote, value) is floor
+
+
+# HIR-781: pay on a line of its own under its label, cents, a range in brackets under the
+# job title, and "up to" with no bottom figure. Cut from the live postings.
+CITI = (
+    "Primary Location:\r\nNew York New York United States\r\n"
+    "------------------------------------------------------ \r\n\r\n"
+    "Primary Location Full Time Salary Range:\r\n$95,770.00 - $133,630.00\r\n\r\n"
+    "In addition to salary, Citi's offerings may also include, for eligible employees, "
+    "discretionary and formulaic incentive and retention awards.\r\n"
+)
+RYDER = (
+    "The position may also be eligible to receive an annual bonus, commission, and/or "
+    "long-term incentive plan based on the level and/or type. Compensation ranges for the "
+    "position are below:\n\nPay Type\n\nSalaried\n\nMinimum Pay Range\n\n$140,000.00\n\n"
+    "Maximum Pay Range\n\n$150,000.00\n\nBenefits Information\n\n"
+    "If you are a current employee at Ryder, please click here "
+    "(https://wd5.myworkday.com/ryder/d/task/2998$46522.htmld) to log in to Workday.\n"
+)
+ALMEDIA = (
+    "We are offering a new way to acquire users for the biggest companies in the world.\n\n"
+    "AI FULL STACK ENGINEER\n\n(€60K – €130K)\n\n\nABOUT THE ROLE\n\n"
+    "You will build and iterate on internal tools and products.\n"
+)
+SARAGOSSA = (
+    "You're still going to be writing code as a lead, so that matters.\n\n"
+    "Starting salary will be up to $200,000, plus equity. It's a hybrid setup.\n"
+)
+
+
+def test_cents_on_the_line_under_the_salary_label_4010():
+    pay = read_pay(CITI, ["New York"])
+    assert pay == Pay(
+        95770,
+        133630,
+        "USD",
+        "year",
+        "Primary Location Full Time Salary Range:\r\n$95,770.00 - $133,630.00",
+    )
+    assert pay.quote in CITI
+
+
+def test_minimum_and_maximum_on_separate_labelled_lines_4074():
+    pay = read_pay(RYDER, ["Chicago"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (140000, 150000, "USD", "year")
+    assert pay.quote == "Minimum Pay Range\n\n$140,000.00\n\nMaximum Pay Range\n\n$150,000.00"
+    assert pay.quote in RYDER
+
+
+def test_a_range_in_brackets_under_the_job_title_71():
+    pay = read_pay(ALMEDIA, ["Berlin"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (60000, 130000, "EUR", "year")
+    assert pay.quote == "AI FULL STACK ENGINEER\n\n(€60K – €130K)"
+
+
+def test_up_to_with_no_bottom_figure_is_the_top_of_the_range_4045():
+    pay = read_pay(SARAGOSSA, ["Austin"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (None, 200000, "USD", "year")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Signing bonus\n\n$10,000.00\n",  # a label that is not base pay
+        "Our numbers\n\n$95,770.00 - $133,630.00\n",  # a label that names no pay
+        "AI FULL STACK ENGINEER\n\n€60K – €130K\n",  # not in brackets: no sign it is pay
+        "We raised money.\n\n(€60K – €130K)\n",  # under a sentence, not a heading
+        "Minimum Pay Range\n\n$140,000.00\n\nMaximum Bonus Range\n\n$150,000.00\n",
+        "Minimum Pay Range\n\n$140,000.00\n\nMaximum Pay Range\n\n€150,000.00\n",
+    ],
+)
+def test_figures_under_a_label_that_does_not_make_them_base_pay_give_nothing(text):
+    assert read_pay(text, ["Berlin", "New York"]) is None
+
+
+def test_a_bottom_figure_that_lost_its_thousands_gives_nothing_300():
+    # "$200—$350,000 USD": $200,000 was meant, but storing $200 or guessing is wrong.
+    assert read_pay("Base Compensation Range\n\n$200—$350,000 USD\n", ["New York"]) is None
+    assert read_pay("Salary: $200 - $350,000 per year.", ["New York"]) is None
