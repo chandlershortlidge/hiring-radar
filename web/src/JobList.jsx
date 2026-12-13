@@ -17,11 +17,11 @@
 //
 // Does NOT: fetch the profile from anywhere but this browser (profile.js), or rank on the
 // server; Best match asks for the newest FIT_MAX jobs and orders them here (HIR-51).
-import { useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, withRetry } from "./api.js";
 import { startTiming } from "./errorReports.js";
-import { Search, Star, X } from "./icons.jsx";
+import { Down, Search, Star, Up, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
 import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, seenLately, skillSides, skillsGiving, speaksGerman } from "./profile.js";
@@ -535,7 +535,7 @@ export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onS
 
 // How many nice-to-have skills show before "+N more".
 const NICE_SHOWN = 6;
-// How many paragraphs of the posting show before "Read the rest".
+// How many paragraphs of the posting show before "Read more".
 const PARAS_SHOWN = 2;
 // The posting as paragraphs: blank-line separated, blank ones dropped.
 export const paragraphs = (text) => (text || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
@@ -810,31 +810,53 @@ function MatchSide({ line }) {
   return <span className="match-side"><span className="l">Match</span><span className="b">{line}</span></span>;
 }
 
-// The posting text as scraped (spec §5): two paragraphs, then "Read the rest". Expanded,
-// it ends in "Show less", which collapses it and, if the visitor had scrolled past the
-// heading, brings the heading back into view rather than leaving them lower down (HIR-628).
-// `onAll(open)` sets the state, which `Detail` keeps.
+// The posting text as scraped (spec §5): two paragraphs, then a "Read more" button
+// (HIR-785). Opened, that button stays where it was and reads "Read less", the rest of the
+// text opens below it, and a second "Read less" ends the text, so folding never needs a
+// long scroll. Either "Read less" folds the text and brings the first button back into
+// view (HIR-628 kept the visitor from being left lower down). `onAll(open)` sets the
+// state, which `Detail` keeps.
 function Posting({ d, all, onAll }) {
-  const heading = useRef(null);
+  const top = useRef(null);
+  // Set by "Read less"; the scroll waits until the text has folded, so it is measured on
+  // the page the visitor will see, not on the long one that is about to go.
+  const folding = useRef(false);
+  useLayoutEffect(() => {
+    if (all || !folding.current) return;
+    folding.current = false;
+    top.current?.scrollIntoView?.({ block: "nearest" });
+  }, [all]);
   const paras = paragraphs(d.description_text);
   if (!paras.length) return null;
   const long = paras.length > PARAS_SHOWN;
-  const shown = all ? paras : paras.slice(0, PARAS_SHOWN);
-  // Judged on the whole posting, so opening "Read the rest" never switches how it is drawn.
+  // Judged on the whole posting, so opening "Read more" never switches how it is drawn.
   const marked = hasMarks(paras);
+  const block = (ps) => marked ? <MarkedPosting paras={ps} /> : <pre className="posting">{ps.join("\n\n")}</pre>;
   const less = () => {
+    folding.current = true;
     onAll(false);
-    heading.current?.scrollIntoView?.({ block: "nearest" });
   };
   return (
     <div className="sec posting-wrap">
-      <h4 ref={heading}>Description</h4>
-      {marked ? <MarkedPosting paras={shown} /> : <pre className="posting">{shown.join("\n\n")}</pre>}
-      {long && !all && <button type="button" className="link more" onClick={() => onAll(true)}>Read the rest ▾</button>}
-      {long && all && <button type="button" className="link more" onClick={less}>Show less ▴</button>}
+      <h4>Description</h4>
+      {block(long ? paras.slice(0, PARAS_SHOWN) : paras)}
+      {long && <ReadMore ref={top} open={all} onClick={all ? less : () => onAll(true)} />}
+      {long && all && block(paras.slice(PARAS_SHOWN))}
+      {long && all && <ReadMore open onClick={less} />}
     </div>
   );
 }
+
+// The posting's "Read more" / "Read less": a secondary button (white, plum text and edge)
+// with a chevron pointing the way the text will move. Wording is Chandler's (HIR-785).
+const ReadMore = forwardRef(function ReadMore({ open, onClick }, ref) {
+  return (
+    <button type="button" ref={ref} className="btn read-more" aria-expanded={open} onClick={onClick}>
+      {open ? "Read less" : "Read more"}
+      {open ? <Up /> : <Down />}
+    </button>
+  );
+});
 
 // Said wherever a posting is not read yet (HIR-486): what the mark means, in one sentence.
 const UNREAD_TITLE = "The model has not read this posting yet, so its skills and its German, degree and production asks are unknown, not missing. New postings are read a little after they are stored.";
