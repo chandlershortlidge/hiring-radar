@@ -168,7 +168,7 @@ export default function App() {
   // A profile saved or cleared during the visit (the drawer, another tab) moves the menus
   // the visitor has not set by hand to what it sets: adding German to the profile shows the
   // German-required jobs. A menu set by hand stays (HIR-790), and when the profile does move
-  // one, the query row says so until the visitor next changes a filter.
+  // one, the query row says so (beside the job count) until the visitor next changes a filter.
   const mineKey = JSON.stringify(mine);
   const mineAt = useRef(mineKey);
   const mineWas = useRef(mine);
@@ -434,11 +434,14 @@ export default function App() {
       onPlace={market.view === "home" ? setHeroPick : goPlace} onFamily={goFamily} onViewJobs={viewJobs}
       onRequestCity={requestCity}
       filters={market.view === "home" ? null
-        : <QueryFilters filters={filters} set={set} defaults={DEFAULT} windows={WINDOWS} profile={savedProfile} counts={countsNow} setByProfile={setByProfile} />}
+        : <QueryFilters filters={filters} set={set} defaults={DEFAULT} windows={WINDOWS} profile={savedProfile} counts={countsNow} />}
       right={market.view === "home" ? null : <>
         <JobCount counts={countsNow} filtered={filtered} profile={savedProfile}
           onShowAll={() => set(menusOf(DEFAULT))} onAddProfile={() => setDrawer("profile")} />
-        {stats && <span className="mono dim">updated {timeAgo(stats.last_updated)}</span>}
+        {/* A profile saved during the visit just moved a filter (HIR-790): said here, in place
+            of the update time, until the visitor next changes a filter. */}
+        {setByProfile ? <span className="qset dim" role="status">Filters set from your profile</span>
+          : stats && <span className="mono dim">updated {timeAgo(stats.last_updated)}</span>}
       </>} />
   );
 
