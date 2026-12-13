@@ -494,7 +494,7 @@ button.ring { cursor: pointer; }
 /* The posting's "Read more" / "Read less" (HIR-785): the secondary button (white, plum
    text and edge; its hover, pressed and focus looks are the .btn ones at the top), beside
    the text on a wide screen, the width of the text column on a phone (in the phone block below). */
-.btn.read-more { align-self: flex-start; height: 40px; font-weight: 600; }
+.btn.read-more { align-self: flex-start; height: 40px; font-weight: 600; scroll-margin: 24px 0; }
 /* a posting with heading, bold or bullet marks, drawn (HIR-632): the same box and type as
    the plain block, one blank line between paragraphs, headings no bigger than the text */
 .posting.marked .para + .para { margin-top: 1.55em; }

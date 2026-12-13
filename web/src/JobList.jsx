@@ -17,7 +17,7 @@
 //
 // Does NOT: fetch the profile from anywhere but this browser (profile.js), or rank on the
 // server; Best match asks for the newest FIT_MAX jobs and orders them here (HIR-51).
-import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, withRetry } from "./api.js";
 import { startTiming } from "./errorReports.js";
@@ -818,6 +818,14 @@ function MatchSide({ line }) {
 // state, which `Detail` keeps.
 function Posting({ d, all, onAll }) {
   const top = useRef(null);
+  // Set by "Read less"; the scroll waits until the text has folded, so it is measured on
+  // the page the visitor will see, not on the long one that is about to go.
+  const folding = useRef(false);
+  useLayoutEffect(() => {
+    if (all || !folding.current) return;
+    folding.current = false;
+    top.current?.scrollIntoView?.({ block: "nearest" });
+  }, [all]);
   const paras = paragraphs(d.description_text);
   if (!paras.length) return null;
   const long = paras.length > PARAS_SHOWN;
@@ -825,8 +833,8 @@ function Posting({ d, all, onAll }) {
   const marked = hasMarks(paras);
   const block = (ps) => marked ? <MarkedPosting paras={ps} /> : <pre className="posting">{ps.join("\n\n")}</pre>;
   const less = () => {
+    folding.current = true;
     onAll(false);
-    top.current?.scrollIntoView?.({ block: "nearest" });
   };
   return (
     <div className="sec posting-wrap">
