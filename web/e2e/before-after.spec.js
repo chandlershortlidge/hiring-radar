@@ -23,6 +23,10 @@
 // intercepted. /api GETs are fetched from SHOT_LIVE with the site login; any other path is
 // answered from the build folder (a file if it exists, else index.html, as the real app's
 // catch-all route does).
+//
+// The signed-in views (HIR-740) use a stand-in account: the questions about who is signed
+// in and what their account holds (/api/auth/state, /api/me/...) are answered here, never
+// by the live site, so no one signs in and nothing is written there. The jobs are live.
 import { expect, test } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
@@ -39,6 +43,9 @@ const authHeader = () => ({ authorization: "Basic " + Buffer.from(AUTH).toString
 // after it opens, long after the page's "network idle" moment has passed, so that moment
 // can't be waited for a second time; this count can.
 let waiting = 0;
+// The stand-in account for the current view, or null: (path, method) => an answer or
+// undefined. Set before the view loads, since the app asks who is signed in once.
+let account = null;
 
 async function serve(page, dist) {
   const root = resolve(dist);
@@ -48,6 +55,8 @@ async function serve(page, dist) {
     const url = new URL(req.url());
     // Everything off-site is refused: the fonts ship with the page itself (HIR-641).
     if (url.host !== "radar.test") return route.abort();
+    const stand = account?.(url.pathname, req.method());
+    if (stand !== undefined) return route.fulfill({ json: stand });
     if (url.pathname.startsWith("/api/")) {
       if (req.method() !== "GET") return route.abort(); // never write to the live site
       waiting += 1;
@@ -161,6 +170,39 @@ async function pickTwoBars(page) {
   await bars.nth(1).click({ modifiers: ["Shift"], timeout: 10_000 });
 }
 
+// A signed-in visitor whose account holds `archived` (job ids) and no saved jobs (HIR-740).
+// The account's mark in the browser says it was synced before, so the app reads the account
+// instead of sending the browser's copy; every write the clicks make is answered {} here.
+const SIGNED_IN_EMAIL = "demo@example.com";
+function signedIn(archived) {
+  return (path, method) => {
+    if (path === "/api/auth/state") {
+      return { enabled: true, providers: { email: true, google: true, github: false }, user: { email: SIGNED_IN_EMAIL, methods: ["email"] } };
+    }
+    if (!path.startsWith("/api/me")) return undefined;
+    if (method !== "GET") return {};
+    if (path === "/api/me/profile") return { profile: PROFILE, updated_at: null };
+    if (path === "/api/me/saved") return { job_ids: [] };
+    if (path === "/api/me/archived" || path === "/api/me/archived/matching") return { job_ids: archived };
+    return {};
+  };
+}
+async function markSynced(page) {
+  await page.evaluate((email) => localStorage.setItem("hiring-radar.account.v1", email), SIGNED_IN_EMAIL);
+}
+
+// The Archived view, from its button in the tab row; a build without it is left as it is.
+async function openArchived(page) {
+  const b = page.getByRole("button", { name: /^Archived · / });
+  if (await b.first().waitFor({ timeout: 5_000 }).then(() => true, () => false)) await b.first().click();
+}
+
+// Archives the first row from its corner button, so the Undo message shows.
+async function archiveFirstRow(page) {
+  const b = page.locator(".jobs .row .row-archive").first();
+  if (await b.waitFor({ timeout: 5_000 }).then(() => true, () => false)) await b.click();
+}
+
 // Opens the first job in the list. On main's build the row expands in place; on the
 // branch's it opens in the pane beside the list. Either way the page then shows one job.
 async function openFirstJob(page) {
@@ -174,6 +216,10 @@ test("before and after", async ({ page, request }, info) => {
   // One real job for the job page: the newest one on the live site.
   const res = await request.get(`${LIVE}/api/jobs?limit=1`, { headers: authHeader() });
   const jobId = res.ok() ? (await res.json()).jobs?.[0]?.id : undefined;
+  // Two real Berlin jobs for the stand-in account's archive (HIR-740): the 2nd and 3rd newest,
+  // so the list visibly loses them and the Archived view lists them.
+  const berlin = await request.get(`${LIVE}/api/jobs?city=Berlin&limit=3`, { headers: authHeader() });
+  const archivedIds = berlin.ok() ? ((await berlin.json()).jobs || []).slice(1, 3).map((j) => j.id) : [];
 
   const views = [
     ["home", "/"],
@@ -204,13 +250,22 @@ test("before and after", async ({ page, request }, info) => {
     // The same two without a profile: the invitations to add one (HIR-606).
     ["city-job-open-eu-no-profile", "/berlin", undefined, undefined, openFirstJob],
     ["city-job-open-us-no-profile", "/san-francisco", undefined, undefined, openFirstJob],
+    // Signed in, with two archived jobs (HIR-740): the rows and the opened job carry Archive,
+    // "Archived · 2" sits beside Saved; then the Archived view; then the Undo message. Last,
+    // so the account's copy written into the browser reaches no other view.
+    ...(archivedIds.length ? [
+      ["city-signed-in", "/berlin", undefined, PROFILE, openFirstJob, undefined, signedIn(archivedIds)],
+      ["city-archived-view", "/berlin", undefined, PROFILE, openArchived, undefined, signedIn(archivedIds)],
+      ["city-archive-undo", "/berlin", undefined, PROFILE, archiveFirstRow, undefined, signedIn(archivedIds)],
+    ] : []),
   ];
 
   const dir = `${OUT}/${info.project.name}`;
   mkdirSync(dir, { recursive: true });
   const changed = [];
   const broken = [];
-  for (const [name, path, button, profile, setup, inDrawer] of views) {
+  for (const [name, path, button, profile, setup, inDrawer, stand] of views) {
+    account = stand || null;
     const png = {};
     let problem = null;
     // A pair that differs is taken once more before it counts. On the first run of this
@@ -220,6 +275,8 @@ test("before and after", async ({ page, request }, info) => {
     for (let attempt = 0; attempt < 2; attempt++) {
       for (const side of ["before", "after"]) {
         await serve(page, SIDES[side]);
+        // The mark is set on a plain file of the site, before the app first runs.
+        if (account) { await page.goto("/hero-sm.webp"); await markSynced(page); }
         const got = await shot(page, path, button, profile, setup, inDrawer);
         png[side] = got.png;
         // Only the branch's build is judged: a PR that repairs a drawer broken on main must pass.

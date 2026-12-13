@@ -8,6 +8,8 @@
 // its own profile if it has one, and joins the saved lists) and a short note says what moved;
 // on every later load the account's copy is read and written into the browser. From then on
 // every save in the drawer and every star click is also sent to the account (accountSync.js).
+// Archived jobs (HIR-740) exist only signed in, so a sign-in reads the account's list and
+// never imports one; each Archive or restore is then sent like a star click.
 // Signing out, or deleting the account, also clears the profile and saved jobs from this
 // browser, so a shared computer does not keep them.
 // Does NOT: draw anything (Account.jsx), work out fit (profile.js, unchanged: it reads the
@@ -21,7 +23,7 @@ import { useCallback, useEffect, useState } from "react";
 import { withRetry } from "./api.js";
 import { SYNCED, accountApi, setSynced } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
-import { loadSaved, saveSaved } from "./saved.js";
+import { loadSaved, saveArchived, saveSaved } from "./saved.js";
 
 // The email of the account this browser has already sent its copy to. Removed when the
 // visitor is seen signed out, so the next sign-in sends the browser's copy again (the
@@ -35,7 +37,8 @@ const browser = {
   saved: loadSaved,
   mark: () => { try { return localStorage.getItem(MARK); } catch { return null; } },
   setMark: (email) => { try { if (email) localStorage.setItem(MARK, email); else localStorage.removeItem(MARK); } catch {} },
-  write: (profile, saved) => { storeProfile(profile); saveSaved(saved); window.dispatchEvent(new Event(SYNCED)); },
+  // `archived` (HIR-740) is the account's list; a browser has none of its own to send.
+  write: (profile, saved, archived = []) => { storeProfile(profile); saveSaved(saved); saveArchived(archived); window.dispatchEvent(new Event(SYNCED)); },
 };
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -57,8 +60,8 @@ export function importNote({ hadProfile, profileFrom, moved }) {
 // null. `api` and `local` are passed in so the rules can be tested without a server.
 export async function syncAccount(user, api = accountApi, local = browser) {
   if (local.mark() === user.email) {
-    const [p, s] = await Promise.all([api.profile(), api.saved()]);
-    local.write(p.profile, s.job_ids);
+    const [p, s, a] = await Promise.all([api.profile(), api.saved(), api.archived()]);
+    local.write(p.profile, s.job_ids, a.job_ids);
     return null;
   }
   const profile = local.profile();
@@ -79,11 +82,11 @@ export async function syncAccount(user, api = accountApi, local = browser) {
     // The account has no profile and could not take this one: it stays in this browser, and
     // the browser is not marked, so the next load offers it again instead of reading the
     // account's empty profile over it. A save in the drawer still goes to the account.
-    local.write(profile, r.job_ids);
+    local.write(profile, r.job_ids, r.archived);
     const kept = "Your profile could not be added to your account, so it stays in this browser for now.";
     return [importNote({ hadProfile: false, profileFrom: null, moved }), kept].filter(Boolean).join(" ");
   }
-  local.write(r.profile, r.job_ids);
+  local.write(r.profile, r.job_ids, r.archived);
   local.setMark(user.email);
   return importNote({ hadProfile: Boolean(profile), profileFrom: r.profile_from, moved });
 }
@@ -113,7 +116,7 @@ export function useAccount() {
   const forget = useCallback(() => {
     setSynced(null);
     browser.setMark(null);
-    browser.write(null, []);
+    browser.write(null, [], []);
     setNote(null);
   }, []);
   const signOut = useCallback(async () => {

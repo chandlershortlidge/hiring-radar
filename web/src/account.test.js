@@ -3,7 +3,7 @@
 // without a server. The page itself, driven as a visitor would, is in Account.page.test.jsx.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { importNote, syncAccount } from "./account.js";
-import { FIELDS, pushProfile, pushSaved, setSynced, toServerProfile } from "./accountSync.js";
+import { FIELDS, pushArchived, pushProfile, pushSaved, setSynced, toServerProfile } from "./accountSync.js";
 
 const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "", degree_field: "", production: true, skills: ["python"] };
 const ADA = { email: "ada@example.com", methods: ["google"] };
@@ -15,7 +15,7 @@ function local({ profile = null, saved = [], mark = null } = {}) {
   l.saved = () => l.stored.saved;
   l.mark = () => l.stored.mark;
   l.setMark = (m) => { l.stored.mark = m; };
-  l.write = (p, s) => { l.stored.profile = p; l.stored.saved = s; l.writes.push([p, s]); };
+  l.write = (p, s, a = []) => { l.stored.profile = p; l.stored.saved = s; l.archived = a; l.writes.push([p, s]); };
   return l;
 }
 
@@ -44,8 +44,9 @@ describe("the note after the first sign-in", () => {
 describe("bringing the browser into step with the account", () => {
   it("on first sign-in sends the browser's profile and saved jobs once, and keeps the account's answer", async () => {
     const l = local({ profile: PROFILE, saved: [7, 3, 99] });
-    const api = { importBrowser: vi.fn(async () => ({ profile: PROFILE, profile_from: "browser", job_ids: [7, 3], skipped: [99] })) };
+    const api = { importBrowser: vi.fn(async () => ({ profile: PROFILE, profile_from: "browser", job_ids: [7, 3], skipped: [99], archived: [12] })) };
     const note = await syncAccount(ADA, api, l);
+    expect(l.archived).toEqual([12]);   // the import's answer carries the account's archive
     expect(api.importBrowser).toHaveBeenCalledTimes(1);
     expect(api.importBrowser).toHaveBeenCalledWith(PROFILE, [7, 3, 99]);
     expect(l.stored).toEqual({ profile: PROFILE, saved: [7, 3], mark: "ada@example.com" });
@@ -55,16 +56,17 @@ describe("bringing the browser into step with the account", () => {
   it("on a later load reads the account's copy over the browser's, and sends nothing", async () => {
     const server = { ...PROFILE, skills: ["python", "sql"] };
     const l = local({ profile: PROFILE, saved: [1], mark: "ada@example.com" });
-    const api = { importBrowser: vi.fn(), profile: async () => ({ profile: server }), saved: async () => ({ job_ids: [4, 5] }) };
+    const api = { importBrowser: vi.fn(), profile: async () => ({ profile: server }), saved: async () => ({ job_ids: [4, 5] }), archived: async () => ({ job_ids: [8] }) };
     expect(await syncAccount(ADA, api, l)).toBeNull();
     expect(api.importBrowser).not.toHaveBeenCalled();
     expect(l.stored.profile).toEqual(server);
     expect(l.stored.saved).toEqual([4, 5]);
+    expect(l.archived).toEqual([8]);   // the account's archived jobs (HIR-740)
   });
 
   it("a profile cleared on another device is cleared here too", async () => {
     const l = local({ profile: PROFILE, saved: [1], mark: "ada@example.com" });
-    await syncAccount(ADA, { profile: async () => ({ profile: null }), saved: async () => ({ job_ids: [] }) }, l);
+    await syncAccount(ADA, { profile: async () => ({ profile: null }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }) }, l);
     expect(l.stored.profile).toBeNull();
     expect(l.stored.saved).toEqual([]);
   });
@@ -115,14 +117,42 @@ describe("sending each change on to the account", () => {
     for (const f of Object.values(api)) expect(f).not.toHaveBeenCalled();
   });
 
-  it("signed in, sends a saved profile, a cleared one, a star and an unstar", () => {
+  it("signed in, sends a saved profile, a cleared one, a star and an unstar", async () => {
     setSynced("ada@example.com");
     const api = spy();
     pushProfile(PROFILE, api); pushProfile(null, api); pushSaved(3, true, api); pushSaved(4, false, api);
     expect(api.putProfile).toHaveBeenCalledWith(PROFILE);
     expect(api.clearProfile).toHaveBeenCalledTimes(1);
-    expect(api.save).toHaveBeenCalledWith(3);
-    expect(api.unsave).toHaveBeenCalledWith(4);
+    expect(api.save).toHaveBeenCalledWith(3);   // the first goes out at once
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.unsave).toHaveBeenCalledWith(4);   // the next once it has been answered
+  });
+
+  it("signed in, sends an archive and a restore; signed out, neither (HIR-740)", async () => {
+    const api = { archive: vi.fn(async () => ({})), unarchive: vi.fn(async () => ({})) };
+    pushArchived(3, true, api);
+    expect(api.archive).not.toHaveBeenCalled();
+    setSynced("ada@example.com");
+    pushArchived(3, true, api); pushArchived(3, false, api);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.archive).toHaveBeenCalledWith(3);
+    expect(api.unarchive).toHaveBeenCalledWith(3);
+  });
+
+  it("an Archive and its Undo reach the account in the order made, even when the first is slow", async () => {
+    setSynced("ada@example.com");
+    const seen = [];
+    let answer;
+    const api = {
+      archive: vi.fn(() => new Promise((r) => { answer = () => { seen.push("archive"); r({}); }; })),
+      unarchive: vi.fn(async () => { seen.push("unarchive"); return {}; }),
+    };
+    pushArchived(7, true, api); pushArchived(7, false, api);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.unarchive).not.toHaveBeenCalled();   // waits for the archive's answer
+    answer();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen).toEqual(["archive", "unarchive"]);
   });
 
   it("a failed send is dropped quietly", async () => {

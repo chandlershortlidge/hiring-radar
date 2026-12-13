@@ -404,6 +404,17 @@ select.sel { padding-right: 28px; }
 .row .by-rest { flex-shrink: 0; white-space: pre; }
 .row .by .fit { margin-left: auto; flex-shrink: 0; }
 .row .sum { font-size: 13px; color: var(--text); opacity: .82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Archive (HIR-740): a quiet button in the row's top right corner, grey until pointed at; plum
+   only on hover and focus, as every clickable thing (HIR-736). The title stops short of it. */
+.row.can-archive { position: relative; }
+.row.can-archive .ti { padding-right: 84px; }
+.row-archive { position: absolute; top: 10px; right: 10px; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-quiet); font: inherit; font-size: 12.5px; cursor: pointer; }
+.row-archive:hover, .row-archive:focus-visible { border-color: var(--line-hover); background: var(--card); color: var(--action); }
+.row-archive:active { border-color: var(--line-press); background: var(--fill-press); color: var(--action-press); }
+.undo-bar { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 32px); padding: 6px 6px 6px 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--card); box-shadow: 0 8px 24px var(--shadow-md); font-size: 13.5px; }
+.undo-bar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.undo-bar .link { border: 0; background: none; padding: 0; color: var(--action); text-decoration: underline; font: inherit; font-weight: 600; cursor: pointer; flex: none; }
+.undo-bar .x { color: var(--text-quiet); }
 .new-tag { display: inline-flex; align-items: center; height: 18px; margin-right: 6px; padding: 0 8px; border-radius: 9px; background: var(--highlight); color: var(--text); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; vertical-align: 2px; }
 /* The match pill (spec §2, HIR-738): an 18 px ring filled in near-black to the match, the
    opened job's ring in miniature, and the words beside it in near-black; "Low match" in

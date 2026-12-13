@@ -348,7 +348,7 @@ def create_app(
     if acc.enabled:
         accounts.add_routes(app, acc, conn_dep, lambda: now_iso(), mailer, google, github=github)
         # The profile and saved jobs kept per account (HIR-562, app/account_data.py).
-        account_data.add_routes(app, acc, conn_dep, lambda: now_iso(), tax.skills)
+        account_data.add_routes(app, acc, conn_dep, lambda: now_iso(), tax.skills, filters)
     else:
         # Off, the site still asks whether to draw a Sign in button (HIR-563).
         accounts.add_off_route(app)

@@ -2,7 +2,7 @@
 // (including that a closed job is never dropped), and the clipboard format. No DOM, no
 // network — localStorage is a plain in-memory stub, which is all load/save touch.
 import { beforeEach, describe, expect, it } from "vitest";
-import { copyLines, jobUrl, loadSaved, saveSaved, sortJobs, toggleId } from "./saved.js";
+import { archiveId, copyLines, jobUrl, loadArchived, loadSaved, saveArchived, saveSaved, sortJobs, toggleId } from "./saved.js";
 import { EMPTY } from "./profile.js";
 
 // What localStorage looks like to saved.js: getItem/setItem over a map.
@@ -99,5 +99,25 @@ describe("copy format", () => {
   it("keeps the line, without a third part, for a job with no stored URL", () => {
     expect(copyLines([job({ sources: [{ source: "screenshot", url: null }] })])).toBe("Acme — AI Engineer");
     expect(jobUrl(job({ sources: [{ url: null }, { url: "https://x.example/1" }] }))).toBe("https://x.example/1");
+  });
+});
+
+describe("archive (HIR-740)", () => {
+  it("adds the job to Archived, newest last, and takes it out of Saved", () => {
+    expect(archiveId({ saved: [4, 7], archived: [1] }, 7)).toEqual({ saved: [4], archived: [1, 7], wasSaved: true });
+    expect(archiveId({ saved: [4], archived: [1] }, 9)).toEqual({ saved: [4], archived: [1, 9], wasSaved: false });
+  });
+
+  it("archiving an archived job changes nothing", () => {
+    expect(archiveId({ saved: [], archived: [1, 9] }, 9)).toEqual({ saved: [], archived: [1, 9], wasSaved: false });
+  });
+
+  it("is kept apart from Saved and survives a reload; garbage reads as nothing archived", () => {
+    saveArchived([3, 5]);
+    saveSaved([8]);
+    expect(loadArchived()).toEqual([3, 5]);
+    expect(loadSaved()).toEqual([8]);
+    store.set("hiring-radar.archived.v1", "{oops");
+    expect(loadArchived()).toEqual([]);
   });
 });

@@ -49,6 +49,10 @@ export const filterParams = (f) => ({
   degree: f.degree,
 });
 
+// The job list's own filters as a query string: what /api/jobs reads besides the page, and
+// what the signed-in list's archived-jobs question reads (accountSync.js, HIR-740).
+export const listQuery = (f) => qs({ ...filterParams(f), skill: f.skillIds, q: f.query, text: f.text });
+
 export const api = {
   stats: () => call("/api/stats"),
   taxonomy: () => call("/api/taxonomy"),

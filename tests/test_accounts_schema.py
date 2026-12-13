@@ -213,6 +213,57 @@ def test_040_lets_github_in_and_keeps_every_identity_and_the_cascade(tmp_path):
     assert c.execute("SELECT count(*) FROM user_identity").fetchone()[0] == 0
 
 
+# --- 044: archived jobs (HIR-740) ----------------------------------------------------------
+
+UNDO_44 = "DROP TABLE user_archived_job; DELETE FROM schema_migrations WHERE version = 44;"
+
+
+def archive(conn, uid, job_id):
+    conn.execute("INSERT INTO user_archived_job VALUES (?, ?, ?)", (uid, job_id, T0))
+
+
+def test_an_archived_job_goes_with_its_account_and_with_its_job(conn):
+    gone = account(conn, "ada@example.com", 1)
+    kept = account(conn, "bob@example.com", 2)
+    j1, j2 = job(conn, 5), job(conn, 6)
+    for uid in (gone, kept):
+        archive(conn, uid, j1)
+        archive(conn, uid, j2)
+    conn.execute("DELETE FROM user WHERE id = ?", (gone,))
+    assert {r[0] for r in conn.execute("SELECT user_id FROM user_archived_job")} == {kept}
+    conn.execute("DELETE FROM job WHERE id = ?", (j1,))
+    assert [tuple(r) for r in conn.execute("SELECT user_id, job_id FROM user_archived_job")] == [
+        (kept, j2)
+    ]
+
+
+def test_an_archived_job_follows_its_copy_into_the_kept_job(conn):
+    from app.repair import merge_jobs
+
+    uid = account(conn, "ada@example.com")
+    copy = job(conn, 5)
+    archive(conn, uid, copy)
+    kept = job(conn, 9)
+    merge_jobs(conn, kept, copy, retire=True)
+    assert [tuple(r) for r in conn.execute("SELECT user_id, job_id FROM user_archived_job")] == [
+        (uid, kept)
+    ]
+
+
+def test_the_undo_in_044s_header_puts_the_schema_back(tmp_path):
+    before = db.connect(tmp_path / "before.db")
+    db.migrate(before, _dir_up_to(tmp_path / "to43", 43))
+    up_to_44 = _dir_up_to(tmp_path / "to44", 44)
+    c = db.connect(tmp_path / "t.db")
+    db.migrate(c, up_to_44)
+    archive(c, account(c, "ada@example.com"), job(c, 5))
+    header = (db.MIGRATIONS_DIR / "044_user_archived_job.sql").read_text()
+    assert UNDO_44 in " ".join(l.lstrip("- ") for l in header.splitlines())
+    c.executescript(UNDO_44)
+    assert _schema(c) == _schema(before)
+    assert db.migrate(c, up_to_44) == [44]
+
+
 def _dir_up_to(tmp_path, last):
     d = tmp_path / "migrations"
     d.mkdir(parents=True)
