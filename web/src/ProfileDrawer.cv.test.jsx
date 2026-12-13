@@ -46,7 +46,7 @@ describe("reading a CV in the profile drawer", () => {
     act(() => root.render(<ProfileDrawer onClose={() => {}} profile={profile} save={save} taxonomyList={taxonomyList} />));
     expect(marks()).toEqual([]);
 
-    await readCv("Skills: Python, AWS\nEducation\nB.A. in Journalism, 2009\nLanguages\nEnglish (native), German (B1), Spanish (A2)");
+    await readCv("Skills: Python, AWS\nEducation\nB.A. in Journalism, 2009\nLanguages\nEnglish (native), German (B1), Spanish (B2)");
     expect(status()).toMatch(/^CV read · 2 skills, 3 languages, a Bachelor's\. Check them below\./);
     expect(languages()).toEqual(["English", "German", "Spanish"]);
     expect(box.querySelector("#deg").value).toBe("bachelor");
