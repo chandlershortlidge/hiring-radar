@@ -3,7 +3,7 @@ import { api, fetchSkills, withRetry } from "./api.js";
 import { ALL_FAMILIES_LABEL, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, placeByName, placeBySlug, placeCities, pctInt, timeAgo } from "./format.js";
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
-import { roleFamily, useProfile, withParents } from "./profile.js";
+import { dropSkill, roleFamily, useProfile, withParents } from "./profile.js";
 import { menusOf, profileFilters, readVisit, sameMenus, writeVisit } from "./visitFilters.js";
 import { CHART_LEAVES_OUT, FitLine, GapsPanel, SelectionBand, Tabs, marketHeading } from "./MarketTab.jsx";
 import { Person, Radar } from "./icons.jsx";
@@ -115,7 +115,7 @@ export default function App() {
   const openJob = (id) => { const r = { ...market, jobId: id }; window.history.pushState(null, "", pathFor(r)); setRoute(r); setMarket(r); };
   const closeJob = () => { const r = { ...market, jobId: null }; window.history.pushState(null, "", pathFor(r)); setRoute(r); setMarket(r); };
   // One click on a skill chip in the opened job adds that skill to the profile (spec §5,
-  // the chip's "+"); the drawer is where it is taken out again.
+  // the chip's "+"); a click on a ticked chip takes it out again (removeFromProfile).
   // The page's half of the drawer's "Show my jobs" (spec §7a, HIR-669): the job list of the
   // city you were on, sorted by Best match. From the Skill demand tab that is the Jobs tab;
   // from a job's own page or the connect page, the market behind it.
@@ -125,6 +125,12 @@ export default function App() {
     else if (market.view === "city" && market.tab === "market") goMarket({ ...market, tab: null, jobId: null });
   };
   const addToProfile = (id) => { if (savedProfile && !savedProfile.skills.includes(id)) saveProfile({ ...savedProfile, skills: [...savedProfile.skills, id] }); };
+  // A second tap on a ticked chip takes the skill back off (HIR-784): the skill, and any of
+  // the profile's skills that fall under it, so the chip goes back to "+".
+  const removeFromProfile = (id) => {
+    const next = savedProfile && dropSkill(savedProfile, profile, id);
+    if (next && next !== savedProfile) saveProfile(next);
+  };
 
   // The address bar owns city, family and compare mode; the rest of the filters are the
   // controls' own state. Keeping it one-way — route in, filters out — means the back
@@ -381,7 +387,7 @@ export default function App() {
       <AccountNote text={account.note} onDismiss={account.dismissNote} />
 
       {pageAccount ? <AccountPage account={account} onBack={closePage} onSignIn={() => setDrawer("signin")} />
-        : pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel> : <>
+        : pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} onRemoveFromProfile={removeFromProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel> : <>
 
       {/* Home (Chandler, 1 Dec): one thing only, the tagline and the search box, centred on
           a photo. The top-skills chart, the MCP strip, the recent-cities row and the market
@@ -451,7 +457,7 @@ export default function App() {
           profile={profile} taxonomy={taxName} demand={demand} refreshKey={refresh} onOpenPage={openPage}
           taxonomyRows={taxRows} aliases={taxAliases} suggestions={skillSuggestions} onAddSkill={addSkill} market={market}
           skillChips={market.view !== "city"} sortPick={sortPick} onSortPick={setSortPick}
-          openId={market.jobId || null} onOpen={openJob} onClose={closeJob} onAddToProfile={addToProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel>}
+          openId={market.jobId || null} onOpen={openJob} onClose={closeJob} onAddToProfile={addToProfile} onRemoveFromProfile={removeFromProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel>}
 
         {/* One place at a time: a comparison of cities has no single market to follow. */}
         {market.view === "city" && !onMarket && (
