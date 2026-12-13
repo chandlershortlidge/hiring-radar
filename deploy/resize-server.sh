@@ -120,6 +120,9 @@ HAVE=$(curl -s -m 30 -X POST -H "Authorization: Bearer $(gcloud auth print-acces
   -H "Content-Type: application/json" -d "{\"permissions\": $NEED}" \
   "https://cloudresourcemanager.googleapis.com/v1/projects/$PROJECT:testIamPermissions")
 MISSING=$(python3 -c 'import json,sys; need=json.loads(sys.argv[1]); have=set(json.loads(sys.argv[2] or "{}").get("permissions",[])); print(" ".join(p for p in need if p not in have))' "$NEED" "$HAVE" 2>/dev/null || echo "could-not-check")
+if echo "$HAVE" | grep -q '"error"'; then
+  stop "could not ask Google which rights $ACCOUNT holds: $(echo "$HAVE" | tr -s ' \n' ' ' | cut -c1-400)"
+fi
 [ -z "$MISSING" ] || stop "$ACCOUNT is missing rights it needs: $MISSING"
 ok "all $(echo "$NEED" | tr ',' '\n' | wc -l) rights present"
 
