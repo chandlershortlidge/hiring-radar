@@ -693,17 +693,30 @@ def _board_code(name: str, text: str | None) -> str | None:
 
 # A number in front of the name in the posting ("Company: 360 Treasury Systems AG", 4108,
 # HIR-780): the number is part of the name, though clean_name drops a feed's leading number
-# ("020 Cisco Systems, Inc."). Not a year ("10/20/2026 Melotech", "Since 2015 Acme"), and
-# not a number starting with 0 as phone numbers and feed codes do ("(0800 KPMG JOB)", 777).
-_NUMBER_BEFORE = r"(?<![\w/.,:(+-])(?!(?:19|20)\d\d\b)([1-9]\d+)[ \t]+"
+# ("020 Cisco Systems, Inc."). Only where the posting gives the number as part of the name:
+# after an employer label ("Company:", "Employer:", "About", "at", "bei") or at the start of
+# a line, and with the name ending in a legal form, punctuation, the end of the line or a
+# scrape's glued next field ("AGDepartment"), never in a plain lower-case word. So a
+# head-count is not read as a name ("Join over 500 Zalando engineers"). Not a year
+# ("Since 2015 Acme"), and not a number starting with 0 as phone numbers and feed codes
+# do ("(0800 KPMG JOB)", 777).
+_NUMBER_BEFORE = (
+    r"(?:(?:^|\n)[ \t]*|(?i:company|employer|unternehmen|arbeitgeber):[ \t]*"
+    r"|(?<![\w])(?i:about|at|bei)[ \t]+)"
+    r"(?!(?:19|20)\d\d\b)([1-9]\d+)[ \t]+"
+)
+_NAME_END = (
+    r"(?:[ \t,]+(?i:" + "|".join(re.escape(f) for f in _LEGAL_FORMS) + r")\.?(?![a-z\d])"
+    r"|(?=[ \t]*(?:[.,;:!?)]|\n|$))|(?=[A-Z]))"
+)
 
 
 def _with_number(name: str, text: str | None) -> str:
-    """The name with the number the posting writes in front of it ("Treasury Systems" →
-    "360 Treasury Systems"); any other name unchanged. Pure."""
+    """The name with the number the posting writes in front of it as part of the name
+    ("Treasury Systems" → "360 Treasury Systems"); any other name unchanged. Pure."""
     if not text or not name or name[0].isdigit():
         return name
-    m = re.search(_NUMBER_BEFORE + re.escape(name) + r"(?![a-z\d])", text)
+    m = re.search(_NUMBER_BEFORE + re.escape(name) + _NAME_END, text)
     return f"{m.group(1)} {name}" if m else name
 
 

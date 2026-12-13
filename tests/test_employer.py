@@ -1501,6 +1501,13 @@ def test_4108_a_number_the_posting_writes_in_front_of_the_name_is_kept():
     text = "Job-ID: 1346858Company: 360 Treasury Systems AGDepartment: Software Development"
     assert employer.employer_of("Treasury Systems", text) == "360 Treasury Systems"
     assert employer.employer_of("360 Treasury Systems AG", text) == "360 Treasury Systems AG"
+    # At the start of a line, or after "at" with punctuation behind the name.
+    assert employer.employer_of("Treasury Systems", "360 Treasury Systems\nFrankfurt") == (
+        "360 Treasury Systems"
+    )
+    assert employer.employer_of("Treasury Systems", "Work at 360 Treasury Systems, the FX") == (
+        "360 Treasury Systems"
+    )
 
 
 @pytest.mark.parametrize(
@@ -1513,6 +1520,10 @@ def test_4108_a_number_the_posting_writes_in_front_of_the_name_is_kept():
         ("Melotech", "arbeitnow Melotech 10/20/2026 Melotech is revolutionizing media", "Melotech"),
         ("Acme", "Since 2015 Acme has built robots.", "Acme"),
         ("KPMG", "Rückfragen unter 0800 5764 562 (0800 KPMG JOB).", "KPMG"),
+        # A head-count is not part of the name (the reviewer's cases on HIR-780).
+        ("Zalando", "Join over 500 Zalando engineers building fashion tech.", "Zalando"),
+        ("SAP", "You will join 100 SAP consultants in Walldorf.", "SAP"),
+        ("Zalando", "About 500 Zalando engineers work in Berlin.", "Zalando"),
     ],
 )
 def test_a_number_that_is_not_part_of_the_name_is_not_added(company, text, want):
