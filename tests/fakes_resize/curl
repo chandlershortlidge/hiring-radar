@@ -1,2 +1,8 @@
 #!/usr/bin/env bash
-[ "$(cat $FAKE_STATE/status)" = RUNNING ] && [ "${FAKE_SITE_DOWN:-0}" != 1 ] && printf 200 || printf 000
+case "$*" in
+  *testIamPermissions*)
+    body=$(printf '%s\n' "$@" | grep -m1 '^{"permissions"')
+    if [ "${FAKE_NO_PERMS:-0}" = 1 ]; then echo '{"permissions":["compute.instances.get"]}'
+    else echo "$body"; fi;;
+  *) [ "$(cat $FAKE_STATE/status)" = RUNNING ] && [ "${FAKE_SITE_DOWN:-0}" != 1 ] && printf 200 || printf 000;;
+esac
