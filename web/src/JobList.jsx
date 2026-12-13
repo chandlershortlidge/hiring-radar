@@ -24,7 +24,7 @@ import { startTiming } from "./errorReports.js";
 import { Search, Star, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
-import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, seenLately, skillSides, speaksGerman } from "./profile.js";
+import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, seenLately, skillSides, skillsGiving, speaksGerman } from "./profile.js";
 import { copyLines, sortJobs, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip, textChip as postingTextChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
@@ -62,7 +62,7 @@ export function countLine(total, window, cities, split, filtered = false) {
 }
 
 export default function JobList({ filters, setFilters, profile, taxonomy, demand = null, refreshKey, onOpenPage,
-  taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onOpenProfile, market = null, cityHead = null,
+  taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onRemoveFromProfile, onOpenProfile, market = null, cityHead = null,
   defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, skillChips = true, sortPick = null, onSortPick, filtered = false }) {
   // Best match is where the list opens with a profile, Newest without one (spec §8). A sort
   // the visitor picked is kept; only the default follows the profile.
@@ -359,7 +359,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
         </div>
         <JobPane job={shownJob} profile={profile} taxonomy={taxonomy} demand={demand} onOpenPage={onOpenPage}
           saved={shownJob ? savedIds.includes(shownJob.id) : false} onSave={() => shownJob && toggleSaved(shownJob.id)}
-          onAddToProfile={onAddToProfile} onOpenProfile={onOpenProfile} getView={getView} onBack={openId ? onClose : null} refreshKey={refreshKey} />
+          onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} getView={getView} onBack={openId ? onClose : null} refreshKey={refreshKey} />
       </div>
     </section>
   );
@@ -508,7 +508,7 @@ export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy,
 // A failed request (the API was briefly down and answered 502, HIR-542) must not leave
 // the pane on "Loading…" for good: the failure is kept so the pane can say so and offer a
 // retry. `onBack` is the phone's way back to the list; null on a wide screen.
-export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onSave, onAddToProfile, onOpenProfile, getView, onBack, refreshKey }) {
+export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onSave, onAddToProfile, onRemoveFromProfile, onOpenProfile, getView, onBack, refreshKey }) {
   const [d, setD] = useState(null);
   const [failed, setFailed] = useState(false);
   const id = job?.id ?? null;
@@ -528,7 +528,7 @@ export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onS
       {/* Keyed on the job, so a newly opened job starts with its description, its extra
           nice-to-haves and any skill quote closed (HIR-628). */}
       {job && <Detail key={job.id} job={job} d={d} failed={failed} onRetry={() => setFailed(false)} profile={profile} taxonomy={taxonomy}
-        cov={cov} onOpenPage={onOpenPage} saved={saved} onSave={onSave} onAddToProfile={onAddToProfile} onOpenProfile={onOpenProfile} flag={flag} />}
+        cov={cov} onOpenPage={onOpenPage} saved={saved} onSave={onSave} onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} flag={flag} />}
     </aside>
   );
 }
@@ -544,7 +544,7 @@ export const paragraphs = (text) => (text || "").split(/\n\s*\n/).map((p) => p.t
 // onOpenPage: it is already the page, so the "Saved copy" link is not repeated there.
 // Nothing here tells the visitor what they lack (Chandler's rule: copy never goes
 // negative); a hard ask is a plain fact in its box.
-export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpenPage, saved = false, onSave, onAddToProfile, onOpenProfile, flag = null }) {
+export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpenPage, saved = false, onSave, onAddToProfile, onRemoveFromProfile, onOpenProfile, flag = null }) {
   const [quote, setQuote] = useState(null);
   const [allNice, setAllNice] = useState(false);
   const [allText, setAllText] = useState(false);
@@ -631,16 +631,21 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
     return one(ms[0]);
   };
   // One skill: plum with a tick when it is in the profile, white with a trailing "+" when it
-  // is not (one click adds it to the profile), plain white with no profile. A ticked or plain
-  // chip shows the posting's own words for the skill.
+  // is not, plain white with no profile. With a profile a tap only adds or removes the skill
+  // (HIR-784); with none it shows the posting's own words for the skill.
   const one = (m) => {
     const had = Boolean(profile) && have.has(m.skill_id);
     const on = quote?.skill_id === m.skill_id;
     const addable = Boolean(profile) && !had && Boolean(onAddToProfile);
+    const removable = had && Boolean(onRemoveFromProfile);
+    const gives = removable ? skillsGiving(profile, m.skill_id).filter((s) => s !== m.skill_id) : [];
+    const title = addable ? `Add ${m.display} to your profile`
+      : removable ? `Remove ${[m.display, ...gives.map((s) => taxonomy?.[s] || s)].join(", ")} from your profile`
+      : "Show the quote";
     return (
       <button key={m.skill_id} type="button" className={`chip${had ? " have" : ""}${on ? " on" : ""}`}
-        title={addable ? `Add ${m.display} to your profile` : "Show the quote"}
-        onClick={() => (addable ? onAddToProfile(m.skill_id) : setQuote(on ? null : m))}>
+        title={title}
+        onClick={() => (addable ? onAddToProfile(m.skill_id) : removable ? onRemoveFromProfile(m.skill_id) : setQuote(on ? null : m))}>
         {had && <span className="tick">✓</span>}{m.display}{addable && <span className="plus">+</span>}
       </button>
     );
