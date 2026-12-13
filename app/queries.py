@@ -1095,6 +1095,8 @@ def option_counts(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
     Returns {"total": n, "all": n, "options": {menu: {option: n}}}.
     """
 
+    _register_words(conn)
+
     def count(f: Filters) -> int:
         where_sql, params = _job_list_clause(f, now)
         return conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
@@ -1265,6 +1267,7 @@ def city_split(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
     """
     if not filters.cities:
         return {"by_city": {}, "in_several": 0}
+    _register_words(conn)
     where_sql, params = _job_list_clause(filters, now)
     place_clause, place_params = _public_place("jpl.place")
     rows = conn.execute(
