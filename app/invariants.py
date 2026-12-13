@@ -368,7 +368,7 @@ def dangling_link(conn):
 
 def account_time_shape(conn):
     """Accounts (HIR-560) whose own times, or the times on their sign-ins, sessions,
-    profile, saved or archived jobs, are not in the one stored format."""
+    profile, last search, saved or archived jobs, are not in the one stored format."""
 
     def bad(*cols):
         return " OR ".join(f"{c} IS NULL OR {c} NOT GLOB '{_TS_GLOB}'" for c in cols)
@@ -379,6 +379,7 @@ def account_time_shape(conn):
         f" UNION SELECT user_id FROM user_identity WHERE {bad('created_at')}"
         f" UNION SELECT user_id FROM session WHERE {bad('created_at', 'expires_at')}"
         f" UNION SELECT user_id FROM user_profile WHERE {bad('updated_at')}"
+        f" UNION SELECT user_id FROM user_last_search WHERE {bad('updated_at')}"
         f" UNION SELECT user_id FROM user_saved_job WHERE {bad('saved_at')}"
         f" UNION SELECT user_id FROM user_archived_job WHERE {bad('archived_at')}",
     )
@@ -698,7 +699,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "account-time-shape",
-        "Every time stored for an account (created, last seen, session, profile, saved or archived job) has the one format.",
+        "Every time stored for an account (created, last seen, session, profile, last search, saved or archived job) has the one format.",
         "A time in another format sorts wrong as text: a session can look unexpired, or a saved list misorders.",
         "HIR-560; migration 039",
         CONSTRAINT,

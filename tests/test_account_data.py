@@ -1,4 +1,4 @@
-"""A signed-in person's profile, saved and archived jobs on the server (HIR-562, app/account_data.py):
+"""A signed-in person's profile, last search, saved and archived jobs on the server (HIR-562, app/account_data.py):
 each route, signed out = 401, one account never reaching another's rows, the first-sign-in
 import rules, the download holding exactly what is stored, and delete leaving no row."""
 
@@ -31,6 +31,27 @@ EMPTY = {
     "degree_field": "",
     "production": False,
     "skills": [],
+}
+SEARCH = {
+    "path": "/berlin/ai-engineer/market",
+    "menus": {
+        "seniorities": ["junior"],
+        "german": "not_required",
+        "degree": "any",
+        "production": "any",
+        "window": "open",
+        "text": "openai",
+    },
+    "from": {
+        "seniorities": [],
+        "german": "not_required",
+        "degree": "any",
+        "production": "any",
+        "window": "open",
+        "text": "",
+    },
+    "sort": "company",
+    "at": 1765650000000,
 }
 
 
@@ -69,6 +90,7 @@ def account_rows(env):
         "user_profile",
         "user_saved_job",
         "user_archived_job",
+        "user_last_search",
     ):
         out[table] = rows(env, f"SELECT * FROM {table}")
     return out
@@ -87,6 +109,8 @@ ROUTES = [
     ("get", "/api/me/archived/matching", None),
     ("put", "/api/me/archived/1", None),
     ("delete", "/api/me/archived/1", None),
+    ("get", "/api/me/last-search", None),
+    ("put", "/api/me/last-search", SEARCH),
     ("post", "/api/me/import", {"profile": PROFILE, "saved": [1]}),
     ("get", "/api/me/export", None),
     ("delete", "/api/me", None),
@@ -508,6 +532,91 @@ def test_import_refuses_a_list_longer_than_the_cap(env):
     assert r.status_code == 422
 
 
+# --- the last search (HIR-793) -------------------------------------------------------------
+
+
+def test_the_last_search_is_stored_and_read_back(env):
+    c = signed_in(env)
+    assert c.get("/api/me/last-search").json() == {"search": None, "updated_at": None}
+    r = c.put("/api/me/last-search", json=SEARCH, headers=ORIGIN)
+    assert r.status_code == 200 and r.json()["search"] == SEARCH
+    got = c.get("/api/me/last-search")
+    assert got.json()["search"] == SEARCH and got.json()["updated_at"]
+    assert got.headers["cache-control"] == "no-store"
+
+
+def test_a_later_last_search_replaces_the_earlier_one(env):
+    c = signed_in(env)
+    c.put("/api/me/last-search", json=SEARCH, headers=ORIGIN)
+    later = {**SEARCH, "path": "/munich", "at": SEARCH["at"] + 1}
+    c.put("/api/me/last-search", json=later, headers=ORIGIN)
+    assert c.get("/api/me/last-search").json()["search"] == later
+    assert rows(env, "SELECT count(*) FROM user_last_search") == [(1,)]
+
+
+def test_another_device_of_the_same_account_reads_the_last_search(env):
+    desktop = signed_in(env)
+    desktop.put("/api/me/last-search", json=SEARCH, headers=ORIGIN)
+    phone = signed_in(env)
+    assert phone.get("/api/me/last-search").json()["search"] == SEARCH
+
+
+def test_one_account_never_sees_anothers_last_search(env):
+    ada = signed_in(env, "ada@example.com")
+    ada.put("/api/me/last-search", json=SEARCH, headers=ORIGIN)
+    bob = signed_in(env, "bob@example.com")
+    assert bob.get("/api/me/last-search").json()["search"] is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"path": "berlin"},  # not an address
+        {"path": "/" + "x" * 400},
+        {"menus": {**SEARCH["menus"], "salary": "high"}},  # not a menu
+        {"menus": {**SEARCH["menus"], "seniorities": "junior"}},
+        {"from": {**SEARCH["from"], "german": 3}},
+        {"menus": {**SEARCH["menus"], "text": "x" * 600}},
+        {"sort": 7},
+        {"at": "yesterday"},
+        {"at": -1},
+        {"at": True},
+        {"extra": 1},
+    ],
+)
+def test_a_last_search_of_the_wrong_shape_is_refused_whole(env, change):
+    c = signed_in(env)
+    c.put("/api/me/last-search", json=SEARCH, headers=ORIGIN)
+    r = c.put("/api/me/last-search", json={**SEARCH, **change}, headers=ORIGIN)
+    assert r.status_code == 422
+    assert c.get("/api/me/last-search").json()["search"] == SEARCH
+
+
+def test_a_last_search_missing_a_field_or_not_an_object_is_refused(env):
+    c = signed_in(env)
+    no_sort = {k: v for k, v in SEARCH.items() if k != "sort"}
+    for body in (no_sort, ["/berlin"], "x"):
+        assert c.put("/api/me/last-search", json=body, headers=ORIGIN).status_code == 422
+    assert rows(env, "SELECT count(*) FROM user_last_search") == [(0,)]
+
+
+def test_a_last_search_with_no_sort_picked_is_stored(env):
+    c = signed_in(env)
+    r = c.put("/api/me/last-search", json={**SEARCH, "sort": None}, headers=ORIGIN)
+    assert r.status_code == 200
+
+
+def test_the_site_sends_exactly_the_menus_the_account_checks():
+    """The site keeps the query row's menus under these keys (web/src/visitFilters.js
+    MENU_KEYS); a key added there and not here would be refused (422)."""
+    import re
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parent.parent / "web" / "src" / "visitFilters.js").read_text()
+    keys = re.search(r"export const MENU_KEYS = \[([^\]]*)\]", src).group(1)
+    assert tuple(re.findall(r'"([a-z_]+)"', keys)) == account_data.MENU_KEYS
+
+
 # --- download my data ----------------------------------------------------------------------
 
 
@@ -518,6 +627,7 @@ def test_the_download_holds_exactly_what_is_stored(env, jobs):
     c.put(f"/api/me/saved/{a}", headers=ORIGIN)
     c.put(f"/api/me/saved/{b}", headers=ORIGIN)
     c.put(f"/api/me/archived/{jobs[2]}", headers=ORIGIN)
+    c.put("/api/me/last-search", json=SEARCH, headers=ORIGIN)
     google = env.client()
     google_start = google.get("/api/auth/google")
     state = google_start.headers["location"].split("state=")[1].split("&")[0]
@@ -551,6 +661,11 @@ def test_the_download_holds_exactly_what_is_stored(env, jobs):
         env, "SELECT job_id, archived_at FROM user_archived_job WHERE user_id = ?", uid
     )
     assert len(got["archived_jobs"]) == 1
+    search_json, search_updated = rows(env, "SELECT search_json, updated_at FROM user_last_search")[
+        0
+    ]
+    assert got["last_search"] == json.loads(search_json) == SEARCH
+    assert got["last_search_updated_at"] == search_updated
     # Nothing beyond those, and no session or link code in any form.
     assert set(got) == {
         "exported_at",
@@ -562,6 +677,8 @@ def test_the_download_holds_exactly_what_is_stored(env, jobs):
         "profile_updated_at",
         "saved_jobs",
         "archived_jobs",
+        "last_search",
+        "last_search_updated_at",
         "left_out",
     }
     dump = json.dumps(got)
@@ -576,6 +693,7 @@ def test_the_download_of_a_new_account_is_nearly_empty(env):
     c = signed_in(env)
     got = c.get("/api/me/export").json()
     assert got["profile"] is None and got["saved_jobs"] == [] and got["archived_jobs"] == []
+    assert got["last_search"] is None
     assert got["account"]["email"] == "ada@example.com"
 
 
@@ -588,6 +706,7 @@ def test_deleting_the_account_leaves_no_row_behind(env, jobs):
     c.put("/api/me/profile", json=PROFILE, headers=ORIGIN)
     c.put(f"/api/me/saved/{a}", headers=ORIGIN)
     c.put(f"/api/me/archived/{jobs[1]}", headers=ORIGIN)
+    c.put("/api/me/last-search", json=SEARCH, headers=ORIGIN)
     other_device = env.client()
     sign_in_by_email(env, other_device)  # a second session and a second link
     assert other_device.get("/api/me").status_code == 200

@@ -39,5 +39,6 @@
   "041_job_filter_index.sql": "a78a840a9588943c9f5b3d658fecd717160ed7a86c1aacf02bd66d6b7a7aa301",
   "042_mcp_telemetry.sql": "5362e34138e6b2fafb8b7106277cdce5f5f4473abdde2d070cb0f2f8a48b065b",
   "043_job_filter_sales_text.sql": "e68d4e9b62e27a44e389924456402d96a86b333dfb2e85fc0ee1781ffdb86a08",
-  "044_user_archived_job.sql": "0513519bac00d0006b0a4cd1a683199f0e98d05578054f4de720f181dd468cbf"
+  "044_user_archived_job.sql": "0513519bac00d0006b0a4cd1a683199f0e98d05578054f4de720f181dd468cbf",
+  "046_user_last_search.sql": "d8019ba31786993cf0c07cd7d02f1fa362a1dcfa66068fa3e66d3e0f9ab80737"
 }
