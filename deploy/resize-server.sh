@@ -152,11 +152,13 @@ if [ "$MODE" = "--rehearse" ]; then
     || { tidy; stop "could not start the copy (the real server was not touched)"; }
 
   say "reading the copy's boot log (up to 6 minutes)"
+  # `grep -q <<< "$LOG"`, not `echo "$LOG" | grep -q`: with pipefail a long log breaks the
+  # pipe when grep stops at the first match, and the match reads as a miss (13 Dec).
   LOG=""; UP=0; T=0
   while [ "$T" -lt 360 ]; do
     LOG=$(g compute instances get-serial-port-output "$COPY" --zone "$ZONE" 2>/dev/null)
-    echo "$LOG" | grep -q "Started hiring-radar.service" && echo "$LOG" | grep -q " login: " && { UP=1; break; }
-    echo "$LOG" | grep -qi "kernel panic\|emergency mode\|Failed to start hiring-radar.service" && break
+    grep -q "Started hiring-radar.service" <<< "$LOG" && grep -q " login: " <<< "$LOG" && { UP=1; break; }
+    grep -qi "kernel panic\|emergency mode\|Failed to start hiring-radar.service" <<< "$LOG" && break
     T=$((T + 10)); sleep 10
   done
   KERNEL=$(echo "$LOG" | sed -n 's/.*Linux version \([^ ]*\).*/\1/p' | head -1)
