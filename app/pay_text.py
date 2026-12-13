@@ -3,7 +3,10 @@
 Does: find every amount of money written in a posting ("64.000 - 104.000 €",
 "Salaris: €4500 - €5500", "€43,000.00 to €60,500.00", "EUR 113,000 - EUR 141,251",
 "€195,750 EUR", "$90K", "120,000 - 130,000 euro"), and return one salary {min, max, currency, period} with the
-sentence that states it, but only when the posting's money says one thing.
+sentence that states it, but only when the posting's money says one thing. A line that
+holds only the figures is read with its label on the line above ("Salary Range:" then
+"$95,770.00 - $133,630.00"; "Minimum Pay Range" / "Maximum Pay Range" lines; a range in
+brackets alone under the job title, HIR-781).
 
 Does NOT: choose. A posting with two different pay figures (one per level, one per
 region, a range plus a higher "up to" figure, a salary plus a bonus) returns None: picking
@@ -333,9 +336,17 @@ class _Amount:
     k: bool
 
 
+# A web address: a "$" or a number in it is part of the link, not money ("click here
+# (https://wd5.myworkday.com/ryder/d/task/2998$46522.htmld)", job 4074, HIR-781).
+_URL = re.compile(r"(?:https?://|www\.)\S+", re.I)
+
+
 def _amounts(sentence: str) -> list[_Amount]:
     out = []
+    links = [m.span() for m in _URL.finditer(sentence)]
     for m in _AMOUNT.finditer(sentence):
+        if any(s <= m.start() < e for s, e in links):
+            continue
         k = bool(m.group("k"))
         out.append(
             _Amount(
@@ -434,9 +445,97 @@ def _without_add_on(sentence: str, money: list) -> str:
     return sentence
 
 
-def _read_sentence(sentence: str, places):
+def _figures_only(line: str) -> list | None:
+    """The amounts of a line that holds nothing but one figure or one range, with at least
+    one currency sign, maybe in brackets, maybe with a period word after it
+    ("$95,770.00 - $133,630.00", "(€60K – €130K)", "€70,000 - €90,000 per year"); otherwise
+    None."""
+    found = _amounts(line)
+    if not 1 <= len(found) <= 2 or all(a.currency is None for a in found):
+        return None
+    if not re.fullmatch(r"[\s(\[]*", line[: found[0].start]):
+        return None
+    tail = line[found[-1].end :]
+    for _, words in PERIOD_WORDS:
+        tail = words.sub("", tail, count=1)
+    if not re.fullmatch(r"[\s)\].]*", tail):
+        return None
+    if len(found) == 2 and not _BETWEEN.fullmatch(line[found[0].end : found[1].start]):
+        return None
+    return found
+
+
+# A label on its own line: no money in it, short, and a line of its own in the posting.
+_LABEL_MAX = 80
+_MIN_LABEL = re.compile(r"(?:minimum|min\.?)\s+(?P<rest>[^\d$€£]+?)\s*:?", re.I)
+_MAX_LABEL = re.compile(r"(?:maximum|max\.?)\s+(?P<rest>[^\d$€£]+?)\s*:?", re.I)
+# A heading (a job title): no sentence punctuation at its end.
+_HEADING = re.compile(r"[^.:;!?,]*[A-Za-zÀ-ÿ][^.:;!?,]*")
+
+
+def _units(text: str):
+    """What read_pay reads, in posting order: (words read, words quoted, pay named). Each is
+    one sentence of the posting (_sentences), except a line holding only figures, which is
+    read with its label on the line above it (HIR-781): "Salary Range:\\n$95,770.00 -
+    $133,630.00" (job 4010); "Minimum Pay Range\\n$140,000.00\\nMaximum Pay Range\\n
+    $150,000.00", one range (job 4074); and "AI FULL STACK ENGINEER\\n(€60K – €130K)", a
+    range in brackets alone under a heading, which is the pay of the job that heading names
+    (job 71). The words quoted are always a piece of the posting."""
+    spans = [(s, e) for s, e in _sentences(text) if text[s:e].strip()]
+
+    def line(i):
+        return text[spans[i][0] : spans[i][1]].strip()
+
+    def own_line(i):  # starts a line, and the next unit starts the next line
+        before = i == 0 or "\n" in text[spans[i - 1][1] : spans[i][0]]
+        return before and i + 1 < len(spans) and "\n" in text[spans[i][1] : spans[i + 1][0]]
+
+    def label(i):
+        return (
+            own_line(i)
+            and len(line(i)) <= _LABEL_MAX
+            and not any(a.currency is not None for a in _amounts(line(i)))
+        )
+
+    i = 0
+    while i < len(spans):
+        if label(i) and (fig := _figures_only(line(i + 1))):
+            # "Minimum <x>" + figure, then "Maximum <x>" + figure: one range
+            lo_m = _MIN_LABEL.fullmatch(line(i))
+            if (
+                lo_m
+                and len(fig) == 1
+                and i + 3 < len(spans)
+                and label(i + 2)
+                and (hi_m := _MAX_LABEL.fullmatch(line(i + 2)))
+                and hi_m.group("rest").lower() == lo_m.group("rest").lower()
+                and (hi_fig := _figures_only(line(i + 3)))
+                and len(hi_fig) == 1
+            ):
+                read = f"{lo_m.group('rest')} {line(i + 1)} - {line(i + 3)}"
+                quote = text[spans[i][0] : spans[i + 3][1]].strip()
+                yield read, quote, False
+                i += 4
+                continue
+            quote = text[spans[i][0] : spans[i + 1][1]].strip()
+            # a range in brackets alone under a heading (job 71)
+            heading = (
+                len(fig) == 2
+                and line(i + 1).startswith("(")
+                and line(i + 1).endswith(")")
+                and _HEADING.fullmatch(line(i))
+            )
+            yield quote, quote, bool(heading)
+            i += 2
+            continue
+        yield line(i), line(i), False
+        i += 1
+
+
+def _read_sentence(sentence: str, places, pay_named: bool = False):
     """The salary one sentence states, None when it states no money, _UNREADABLE when it
-    states money this module will not turn into a salary."""
+    states money this module will not turn into a salary. `pay_named`: the posting's layout
+    already says the figures are pay (_units), so no pay word is needed."""
     found = _amounts(sentence)
     money = [a for a in found if a.currency is not None]
     if not money:
@@ -456,7 +555,9 @@ def _read_sentence(sentence: str, places):
             i += 1
         else:
             i += 1  # a bare number: a year, a count, a street number
-    if not PAY_WORDS.search(sentence) or NOT_PAY.search(_without_add_on(sentence, money)):
+    if not (pay_named or PAY_WORDS.search(sentence)) or NOT_PAY.search(
+        _without_add_on(sentence, money)
+    ):
         return _UNREADABLE
     readings = set()
     for a, b in statements:
@@ -478,6 +579,10 @@ def _read_sentence(sentence: str, places):
             lo, hi = a.value, b.value
             if b.k and not a.k and lo is not None and lo < 1000:
                 lo *= 1000  # "$150-200K"
+            elif lo is not None and hi is not None and lo < 1000 and hi >= YEAR_FROM:
+                # "$200—$350,000" (job 300, HIR-781): the bottom lost its thousands; which
+                # figure was meant is a guess, so the range is not read
+                return _UNREADABLE
         if hi is None or (lo is None and b is not None):
             return _UNREADABLE
         if hi <= 0 or (lo is not None and not 0 < lo <= hi):
@@ -524,17 +629,15 @@ def read_pay(text: str, places=None) -> Pay | None:
     if not isinstance(text, str) or not text:
         return None
     stated = []  # (reading, quote, places the sentence names), in posting order
-    for start, end in _sentences(text):
-        sentence = text[start:end].strip()
-        if not sentence:
-            continue
-        r = _read_sentence(sentence, places)
+    for sentence, quoted, pay_named in _units(text):
+        r = _read_sentence(sentence, places, pay_named)
         if r is None:
             continue
         if r is _UNREADABLE:
             return None
         reading, span = r
-        stated.append((reading, _quote(sentence, *span), named_places(sentence)))
+        quote = _quote(sentence, *span) if sentence == quoted else quoted
+        stated.append((reading, quote, named_places(quoted)))
     if not stated:
         return None
     if len({x[0] for x in stated}) > 1:
