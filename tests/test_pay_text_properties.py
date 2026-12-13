@@ -235,3 +235,28 @@ def test_other_roles_total_compensation_in_the_next_sentence_keeps_the_salary(st
     assert not states_total_pay(text, line), text
     pay = read_pay(text)
     assert pay is not None and (pay.min, pay.max, pay.currency, pay.period) == want, text
+
+
+# HIR-781: a salary written on the line under its label reads as the same salary written on
+# one line, and a "$" or a number inside a web address is never money.
+LINE_BREAKS = st.sampled_from(("\n", "\n\n", "\r\n", "\r\n\r\n"))
+
+
+@given(stated_range(), LINE_BREAKS, FILLER)
+def test_a_salary_on_the_line_under_its_label_reads_as_itself(stated, brk, other):
+    line, want = stated
+    label, figures = line.split(": ", 1)
+    text = "\n".join(x for x in (other, f"{label}:{brk}{figures}") if x)
+    pay = read_pay(text)
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == want, text
+    assert pay.quote in text
+
+
+@given(stated_range(), st.integers(1, 10**6), st.sampled_from(("$", "€", "£", "EUR ")))
+def test_a_sign_inside_a_web_address_is_not_money(stated, n, sign):
+    line, want = stated
+    text = f"{line}\nApply here (https://example.com/task/2998{sign}{n}.htmld) today."
+    pay = read_pay(text)
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == want, text
