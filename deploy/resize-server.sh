@@ -94,7 +94,7 @@ site_ok || stop "$SITE does not answer before we start. Fix that first."
 ok "yes"
 
 say "nothing is running on the server that a stop would cut off"
-BUSY=$(on_vm 'for u in hiring-radar-poll hiring-radar-poll-us hiring-radar-catch-up hiring-radar-caretaker hiring-radar-backup hiring-radar-telemetry-prune; do s=$(systemctl is-active $u.service); case $s in active|activating) echo $u;; esac; done; pgrep -f "[u]v .*sync|[r]emote-deploy.sh|[r]epair-on-vm" >/dev/null && echo a-deploy-or-repair') \
+BUSY=$(on_vm 'for u in hiring-radar-poll hiring-radar-poll-us hiring-radar-catch-up hiring-radar-caretaker hiring-radar-backup hiring-radar-telemetry-prune; do s=$(systemctl is-active $u.service); case $s in active|activating) echo $u;; esac; done; pgrep -f "[u]v .*sync|[r]emote-deploy.sh|[r]epair-on-vm" >/dev/null && echo a-deploy-or-repair; exit 0') \
   || stop "cannot log in to the server over IAP"
 [ -z "$BUSY" ] || stop "busy right now: $(echo $BUSY). Wait until it finishes and run this again."
 ok "no collection, backup, deploy or repair running"
