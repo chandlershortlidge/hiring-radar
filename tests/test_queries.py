@@ -51,7 +51,7 @@ def conn(tmp_path):
         "Acme",
         "AI Engineer",
         "Berlin",
-        "arbeitnow",
+        "startup_jobs",
         ts(1),
         [("python", "required"), ("rag", "required"), ("aws", "nice_to_have")],
         "mid",
@@ -62,7 +62,7 @@ def conn(tmp_path):
         "Beta",
         "ML Engineer",
         "Berlin",
-        "arbeitnow",
+        "startup_jobs",
         ts(10),
         [("python", "required"), ("docker", "required")],
         "senior",
@@ -117,7 +117,7 @@ def test_search_sources_use_the_manual_rule_and_never_keep_a_closed_feed_job_ope
     add(conn, "Zeta", "AI Engineer", "Berlin", "jsearch", ts(20), [("python", "required")])
     # Arbeitsagentur-only, 70 days: closed under the 30-day rule.
     add(conn, "Eta", "AI Engineer", "Berlin", "arbeitsagentur", ts(70), [("python", "required")])
-    # Beta's arbeitnow listing went stale 10 days ago; JSearch re-finding it today must not reopen it.
+    # Beta's Startup Jobs listing went stale 10 days ago; JSearch re-finding it today must not reopen it.
     beta = conn.execute("SELECT id FROM job WHERE company='Beta'").fetchone()[0]
     conn.execute(
         "INSERT INTO job_source (job_id, source, source_job_id, first_seen, last_seen) VALUES (?,?,?,?,?)",
@@ -128,6 +128,19 @@ def test_search_sources_use_the_manual_rule_and_never_keep_a_closed_feed_job_ope
     assert (s["Zeta"], s["Eta"], s["Beta"]) == ("open", "closed", "closed")
     assert q.stats(conn, NOW, 1)["open"] == 4  # Acme, Gamma, Delta, Zeta
     assert q.job_detail(conn, beta, NOW)["status"] == "closed"
+
+
+def test_an_arbeitnow_job_seen_once_five_days_ago_is_open_but_a_board_job_is_not(conn):
+    """HIR-787: Arbeitnow's list only reaches about a week back, so a live posting drops out
+    of it; counted as a complete feed, its jobs closed 3 days after we first saw them. Now
+    it keeps a job open for 30 days like any search source; company boards still close
+    after 3 days."""
+    add(conn, "Qorelo", "AI Engineer", "Berlin", "arbeitnow", ts(5), [("rag", "required")])
+    add(conn, "Board", "AI Engineer", "Berlin", "greenhouse", ts(5), [("rag", "required")])
+    s = {j["company"]: j["status"] for j in q.list_jobs(conn, q.Filters(window="all"), NOW)["jobs"]}
+    assert (s["Qorelo"], s["Board"]) == ("open", "closed")
+    open_now = {j["company"] for j in q.list_jobs(conn, q.Filters(), NOW)["jobs"]}
+    assert "Qorelo" in open_now and "Board" not in open_now
 
 
 def test_a_search_or_hand_added_job_unseen_for_40_days_is_closed(conn):
@@ -152,9 +165,9 @@ def test_a_search_or_hand_added_job_unseen_for_40_days_is_closed(conn):
 # (name, ((source, hours since that source last saw the job), ...), expected status)
 OPEN_AGREEMENT_CASES = [
     # Complete feed: open while a feed listed it within FEED_OPEN_DAYS (3 days = 72h).
-    ("feed-71h", (("arbeitnow", 71),), "open"),
-    ("feed-72h", (("arbeitnow", 72),), "open"),  # exactly on the edge counts as open
-    ("feed-73h", (("arbeitnow", 73),), "closed"),
+    ("feed-71h", (("startup_jobs", 71),), "open"),
+    ("feed-72h", (("startup_jobs", 72),), "open"),  # exactly on the edge counts as open
+    ("feed-73h", (("startup_jobs", 73),), "closed"),
     # Manual add: assumed open for MANUAL_OPEN_DAYS (30 days = 720h).
     ("manual-719h", (("paste", 719),), "open"),
     ("manual-720h", (("paste", 720),), "open"),
@@ -162,12 +175,16 @@ OPEN_AGREEMENT_CASES = [
     # Search sample: absence proves nothing, so it follows the manual window.
     ("search-719h", (("jsearch", 719),), "open"),
     ("search-721h", (("arbeitsagentur", 721),), "closed"),
+    # Arbeitnow's list holds only about a week, so it is a search sample (HIR-787).
+    ("arbeitnow-120h", (("arbeitnow", 120),), "open"),
+    ("arbeitnow-721h", (("arbeitnow", 721),), "closed"),
+    ("board-120h", (("greenhouse", 120),), "closed"),
     # Mixed: once a complete feed knows the job, only that feed's last sighting counts.
-    ("mixed-feed-fresh-manual-stale", (("arbeitnow", 71), ("paste", 721)), "open"),
-    ("mixed-feed-stale-manual-fresh", (("arbeitnow", 73), ("paste", 1)), "closed"),
-    ("mixed-feed-stale-search-fresh", (("arbeitnow", 73), ("jsearch", 1)), "closed"),
-    ("mixed-both-feeds-stale", (("arbeitnow", 73), ("greenhouse", 100)), "closed"),
-    ("mixed-one-feed-fresh", (("arbeitnow", 100), ("greenhouse", 71)), "open"),
+    ("mixed-feed-fresh-manual-stale", (("startup_jobs", 71), ("paste", 721)), "open"),
+    ("mixed-feed-stale-manual-fresh", (("startup_jobs", 73), ("paste", 1)), "closed"),
+    ("mixed-feed-stale-search-fresh", (("startup_jobs", 73), ("jsearch", 1)), "closed"),
+    ("mixed-both-feeds-stale", (("startup_jobs", 73), ("greenhouse", 100)), "closed"),
+    ("mixed-one-feed-fresh", (("startup_jobs", 100), ("greenhouse", 71)), "open"),
 ]
 
 
@@ -328,7 +345,7 @@ def test_stats_counts_open_jobs_per_city_within_each_family(conn):
         "Theta",
         "MLOps Engineer",
         "Berlin; Munich",
-        "arbeitnow",
+        "startup_jobs",
         ts(1),
         [("python", "required")],
     )
@@ -382,7 +399,7 @@ def test_job_detail(conn):
         ("rag", "required"),
         ("aws", "nice_to_have"),
     ]
-    assert d["sources"][0]["source"] == "arbeitnow"
+    assert d["sources"][0]["source"] == "startup_jobs"
     assert q.job_detail(conn, 999, NOW) is None
 
 
@@ -547,7 +564,7 @@ def test_stored_sales_jobs_stay_out_of_the_charts_but_in_the_list(conn):
         "Oediv",
         "PreSales Engineer Data & AI",
         "Berlin",
-        "arbeitnow",
+        "startup_jobs",
         ts(0),
         [("python", "required"), ("kubernetes", "required")],
     )
@@ -849,7 +866,7 @@ def wide(conn):
             company,
             "AI Engineer",
             city,
-            "arbeitnow",
+            "startup_jobs",
             ts(1),
             [(s, "required") for s in skills],
         )
@@ -1012,7 +1029,7 @@ def pair(tmp_path, monkeypatch):
             f"Pa{n:02d}",
             "AI Engineer",
             "Berlin",
-            "arbeitnow",
+            "startup_jobs",
             ts(1),
             [(s, "required") for s in skills],
         )
@@ -1108,13 +1125,22 @@ def test_company_title_search_matches_whole_words(conn):
         "Internationaler Versicherungsmakler GmbH",
         "Data Analyst",
         "Berlin",
-        "arbeitnow",
+        "startup_jobs",
         ts(1),
         [],
         "mid",
     )
-    add(conn, "Kappa", "Werkstudent/Intern (m/w/d) KI", "Berlin", "arbeitnow", ts(1), [], "junior")
-    add(conn, "Lambda", "Internal Tools Engineer", "Berlin", "arbeitnow", ts(1), [], "mid")
+    add(
+        conn,
+        "Kappa",
+        "Werkstudent/Intern (m/w/d) KI",
+        "Berlin",
+        "startup_jobs",
+        ts(1),
+        [],
+        "junior",
+    )
+    add(conn, "Lambda", "Internal Tools Engineer", "Berlin", "startup_jobs", ts(1), [], "mid")
 
     def found(typed):
         return {
@@ -1212,7 +1238,7 @@ def test_family_filter_narrows_the_job_set(conn):
         "Theta",
         "Senior Data Scientist",
         "Berlin",
-        "arbeitnow",
+        "startup_jobs",
         ts(1),
         [("python", "required")],
         "senior",
@@ -1230,7 +1256,7 @@ def test_family_filter_narrows_the_chart(conn):
         "Theta",
         "Senior Data Scientist",
         "Berlin",
-        "arbeitnow",
+        "startup_jobs",
         ts(1),
         [("docker", "required")],
         "senior",
@@ -1258,7 +1284,7 @@ def test_family_filter_combines_with_city_and_seniority(conn):
 
 
 def test_stats_counts_open_jobs_per_family(conn):
-    add(conn, "Theta", "MLOps Engineer", "Berlin", "arbeitnow", ts(1), [("python", "required")])
+    add(conn, "Theta", "MLOps Engineer", "Berlin", "startup_jobs", ts(1), [("python", "required")])
     s = q.stats(conn, NOW, skills_tracked=143)
     # Open: Acme, Gamma, Delta (all ai-engineer) and Theta. Beta (ml-engineer) is closed,
     # so a family with no open job is simply absent, as cities are.
@@ -1284,14 +1310,14 @@ def _berlin_vs_munich(tmp_path, name, skills_per_other_job):
     c = db.connect(tmp_path / name)
     db.migrate(c)
     names = [f"skill{i}" for i in range(skills_per_other_job)]
-    add(c, "Acme", "AI Engineer", "Berlin", "arbeitnow", ts(1), [("python", "required")])
+    add(c, "Acme", "AI Engineer", "Berlin", "startup_jobs", ts(1), [("python", "required")])
     for i in range(60):
         add(
             c,
             f"Co{i}",
             f"AI Engineer {i}",
             "Munich",
-            "arbeitnow",
+            "startup_jobs",
             ts(1),
             [(s, "required") for s in names],
         )
@@ -1519,7 +1545,7 @@ def test_skills_together_counts_every_pair_beside_the_most_asked(bare, monkeypat
             company,
             "AI Engineer",
             "Berlin",
-            "arbeitnow",
+            "startup_jobs",
             ts(1),
             [(s, "required") for s in skills],
         )
@@ -1528,7 +1554,7 @@ def test_skills_together_counts_every_pair_beside_the_most_asked(bare, monkeypat
         "N1",
         "AI Engineer",
         "Berlin",
-        "arbeitnow",
+        "startup_jobs",
         ts(1),
         [("python", "required"), ("docker", "nice_to_have")],
     )
