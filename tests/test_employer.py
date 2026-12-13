@@ -1254,3 +1254,277 @@ def test_builders_without_superpower_hub_in_the_posting_keeps_its_own_name():
 )
 def test_a_recruiter_named_inside_a_cue_is_never_the_employer_but_a_client_is(text, want):
     assert employer.employer_of("Pragmatike", text) == want
+
+
+# The data-quality audit of 2026-12-12 (HIR-775): recruiters stored as the employer whose
+# posting says it recruits for a client it does not name, and Meta stored as "Facebook".
+# Excerpts of each stored posting.
+_3941 = (
+    "VP of AI Engineering\n\nSan Francisco\nWhy this role exists\n\nOur clients are Series B to "
+    "pre IPO software companies, roughly 150 to 1,500 people, where AI is now the product.\n\n"
+    "How we work with you\n\nWe read every application ourselves. Nothing is shared with a "
+    "client until you have said yes.\n\nAldenvere®. Access. Direction. Trust."
+)
+_3971 = (
+    "AI Systems Engineer (Security Technology) – Chicago, IL (on-site)\n\nI'm working with a "
+    "well-established US security systems integrator that places embedded technical teams "
+    "inside some of the world's best-known technology companies. They're looking for an AI "
+    "Systems Engineer to work on-site at a global tech client in Chicago.\n\n"
+    "• Deploying and supporting AI security platforms such as Ambient.ai, Cobalt AI and Genetec"
+)
+_2561 = (
+    "Job Description\nAI/ML Engineer\nLocation: New York, NY\nAbout the role and the company.\n"
+    "James Search Group is working closely with a top-tier global property & casualty "
+    "insurance carrier to identify an AI/ML Engineer to join their enterprise Data and "
+    "Artificial Intelligence division."
+)
+_2814 = (
+    "People Hive is supporting a client in the search for a talented Reconstruction-AI "
+    "Engineer to develop advanced muon imaging and 3D tomographic reconstruction solutions.\n\n"
+    "The client combines particle physics, next-generation detectors and AI."
+)
+_1748 = (
+    "Lead AI Engineer, Internal Tooling\n\nLocation: Remote, Nationwide\n\nOur client is "
+    "seeking a senior, hands-on engineer to shape a new generation of intelligent internal "
+    "systems."
+)
+_1194 = (
+    "Machine Learning Engineer (AI Safety)\n\nThe Opportunity\n\n\n\nWe are working with a "
+    "leading AI and technology consultancy that specialises in developing and deploying "
+    "advanced AI solutions across government, financial services, defence and other critical "
+    "industries.\n\n\n\nThey are looking for an experienced Machine Learning Engineer to join "
+    "their National Security and AI Safety team."
+)
+_288 = (
+    "Our client in Berlin is expanding its AI capabilities and is looking for an experienced "
+    "AI Tech Lead to take ownership of the company's AI landscape."
+)
+
+
+@pytest.mark.parametrize(
+    "job,company,text,want",
+    [
+        (3941, "Aldenvere®", _3941, "via Aldenvere"),
+        (3971, "Cento", _3971, "via Cento"),
+        (2561, "James Search Group", _2561, "via James Search Group"),
+        (2814, "People Hive HR Consultancies LLC", _2814, "via People Hive"),
+        (1748, "Blue Signal Search", _1748, "via Blue Signal Search"),
+        (1194, "Searchability", _1194, "via Searchability"),
+        (288, "BE Consultancy Group", _288, "via BE Consultancy Group"),
+    ],
+)
+def test_the_recruiters_of_the_2026_12_12_audit_are_shown_via_the_recruiter(
+    job, company, text, want
+):
+    assert employer.employer_of(company, text) == want
+    # The mark is read again as the recruiter, so a second run keeps it.
+    assert employer.is_via(want)
+    assert employer.employer_of(want, text) == want
+
+
+@pytest.mark.parametrize("job", [3935, 3352, 3268, 2771, 2748, 2746, 2681])
+def test_facebook_whose_posting_opens_with_meta_is_meta(job):
+    text = "Meta is seeking a Software Engineer to join our Systems ML Engineering team."
+    assert employer.employer_of("Facebook", text) == "Meta"
+    assert employer.employer_of("Meta", text) == "Meta"
+
+
+# Direct employers whose postings talk about their own clients (excerpts of stored jobs: BCG
+# 1857, Deloitte Consulting 2960, Slalom 2703), and sentences a consultancy could write about
+# its clients without recruiting for one.
+_1857 = (
+    "Today, we help clients with total transformation-inspiring complex change. We work in a "
+    "uniquely collaborative model across the firm and throughout all levels of the client "
+    "organization, generating results that allow our clients to thrive. You'll have the "
+    "chance to partner with clients in a variety of BCG regions and industries. Our work often "
+    "requires travel to client sites."
+)
+_2960 = (
+    "Du willst im Bereich Consulting – Artificial Intelligence and Data Kunden helfen, "
+    "strategische Entscheidungen zu AI & Data zu treffen? Als Senior Consultant AI Engineering "
+    "(m/w/d) unterstützt du unsere Kunden beim Aufbau skalierbarer, produktiver Lösungen."
+)
+_2703 = (
+    "Employees must be willing to be onsite at the client and/or Slalom office when needed. "
+    "Slalom's AI Systems & Platforms team focuses on production AI systems for enterprise "
+    "clients. We build practical, scalable AI solutions, partner with leading technology "
+    "platforms, and help clients move from AI ambition to production outcomes."
+)
+
+
+@pytest.mark.parametrize(
+    "company,text",
+    [
+        ("Boston Consulting Group", _1857),
+        ("Deloitte Consulting GmbH", _2960),
+        ("Slalom Consulting", _2703),
+        ("Slalom Consulting", "Our clients are Fortune 500 companies across every industry."),
+        (
+            "Boston Consulting Group",
+            "We are working with a leading insurer to identify savings across its claims process.",
+        ),
+        (
+            "Deloitte Consulting GmbH",
+            "Our client is a global bank seeking to modernise its data platform; you will join "
+            "our team on site.",
+        ),
+        (
+            "Slalom Consulting",
+            "You will be supporting a client in the retail sector with its AI roadmap.",
+        ),
+    ],
+)
+def test_a_direct_employer_describing_its_own_clients_keeps_its_name(company, text):
+    assert not employer.recruits_for_unnamed_client(text)
+    assert employer.employer_of(company, text) == company
+
+
+def test_a_client_cue_with_the_client_named_does_not_hide_a_named_reposters_client():
+    # A known reposter still has its named client read off the posting first.
+    text = "Our client Acme Robotics is hiring an ML Engineer. Our client is seeking a lead."
+    assert employer.employer_of("Pragmatike", text) == "Acme Robotics"
+
+
+def test_1000_a_stored_via_mark_is_never_turned_back_into_the_recruiter():
+    """HIR-775 follow-up: "via Futuri GmbH" (job 1000), whose posting has no client cue and
+    names no other employer, stays marked rather than becoming "Futuri GmbH"."""
+    text = "Data Engineer / KI-Entwickler (m/w/d) – Geodaten & GIS. Du entwickelst Datenpipelines."
+    assert employer.employer_of("via Futuri GmbH", text) == "via Futuri GmbH"
+    assert employer.employer_of("via Futuri GmbH", None) == "via Futuri GmbH"
+    # Another employer the posting names still wins over the mark.
+    assert employer.employer_of("via Kimchi", "Made by Cast AI.") == "Cast AI"
+    assert employer.employer_of("via Jobot", "Flo Health is looking for an ML Engineer.") == (
+        "Flo Health"
+    )
+
+
+# The data-quality audit of 2026-12-13 (HIR-780): board codes, recruiters and a cut number,
+# each a stored job with the sentence of its posting that names the employer.
+@pytest.mark.parametrize(
+    "job, company, text, want",
+    [
+        (
+            2055,
+            "gleanwork",
+            "About Glean:\n\nGlean is the Work AI platform that helps everyone work smarter.",
+            "Glean",
+        ),
+        (
+            1333,
+            "bjakcareer",
+            "ABOUT BJAK\n\nThe original mission of BJAK is we believe people deserve smarter "
+            "ways to plan, save and grow their money.",
+            "BJAK",
+        ),
+        (
+            1509,
+            "q2ebanking",
+            "Q2 is seeking a Machine Learning Engineer to design, implement, and scale AI "
+            "solutions.",
+            "Q2",
+        ),
+        (
+            4092,
+            "Skdse",
+            "At Stark, we forge the future of European and national security.",
+            "Stark",
+        ),
+    ],
+)
+def test_a_board_code_becomes_the_name_its_posting_uses(job, company, text, want):
+    assert employer.employer_of(company, text) == want
+
+
+def test_a_slug_the_posting_does_not_name_by_its_start_keeps_its_own_name():
+    # "gleanwork" is not read as an employer the posting names that the code does not start
+    # with, nor as a one-letter one.
+    assert employer.employer_of("gleanwork", "Acme is seeking an engineer.") == "gleanwork"
+    assert employer.employer_of("zalando", "Zalando is seeking an engineer.") == "Zalando"
+
+
+@pytest.mark.parametrize(
+    "job, company, text, want",
+    [
+        # "Working @ <Company>" and "As a … at <Company>, you'll": the client is named.
+        (
+            4096,
+            "Eleve Talent",
+            "As a Founding Engineer at Sonder Health, you'll work directly with our Head of "
+            "Engineering.\n\nWorking @ Sonder Health\n\nCompensation",
+            "Sonder Health",
+        ),
+        # "My client is": the client is not named.
+        (
+            4035,
+            "Stabile Search",
+            "My client is a well-funded ($100M Series A) AI research lab building self-improving "
+            "multi-agent systems, and they are looking for exceptional researchers.",
+            "via Stabile Search",
+        ),
+        # No client wording at all: a recruiter seen on the stored job.
+        (
+            4045,
+            "Saragossa",
+            "It's a growing, well-funded company with equity on offer, and it's expanding fast "
+            "in the US.",
+            "via Saragossa",
+        ),
+        # "Our client is an established …", the role joining the client's team; the emoji in
+        # the stored name goes from the mark.
+        (
+            2635,
+            "Code Compass 🧭",
+            "Our client is an established technology-driven organisation specialising in the "
+            "development of intelligent software solutions.\n\nOperating at the intersection "
+            "of software engineering and generative AI, they are investing heavily and "
+            "expanding their engineering team.",
+            "via Code Compass",
+        ),
+    ],
+)
+def test_the_recruiter_wordings_of_the_2026_12_13_audit(job, company, text, want):
+    assert employer.employer_of(company, text) == want
+
+
+def test_a_consultancy_saying_our_client_is_keeps_its_name():
+    """HIR-780: "Our client is a …" from a company that serves the client itself, with the
+    role joining its own team, is not read as a recruiter's."""
+    text = (
+        "Our client is a leading European bank modernising its data platform. You will join "
+        "our team of consultants and work on site with their engineers."
+    )
+    assert not employer.recruits_for_unnamed_client(text)
+    assert employer.employer_of("Capgemini Invent", text) == "Capgemini Invent"
+
+
+def test_4108_a_number_the_posting_writes_in_front_of_the_name_is_kept():
+    text = "Job-ID: 1346858Company: 360 Treasury Systems AGDepartment: Software Development"
+    assert employer.employer_of("Treasury Systems", text) == "360 Treasury Systems"
+    assert employer.employer_of("360 Treasury Systems AG", text) == "360 Treasury Systems AG"
+    # At the start of a line, or after "at" with punctuation behind the name.
+    assert employer.employer_of("Treasury Systems", "360 Treasury Systems\nFrankfurt") == (
+        "360 Treasury Systems"
+    )
+    assert employer.employer_of("Treasury Systems", "Work at 360 Treasury Systems, the FX") == (
+        "360 Treasury Systems"
+    )
+
+
+@pytest.mark.parametrize(
+    "company, text, want",
+    [
+        # A feed's code in front still goes: the posting never writes it so.
+        ("020 Cisco Systems, Inc.", "Cisco Systems, Inc. is hiring.", "Cisco Systems, Inc."),
+        ("020 Cisco Systems, Inc.", None, "Cisco Systems, Inc."),
+        # A date, a year or a phone number in front of the name is not part of it (248, 777).
+        ("Melotech", "arbeitnow Melotech 10/20/2026 Melotech is revolutionizing media", "Melotech"),
+        ("Acme", "Since 2015 Acme has built robots.", "Acme"),
+        ("KPMG", "Rückfragen unter 0800 5764 562 (0800 KPMG JOB).", "KPMG"),
+        # A head-count is not part of the name (the reviewer's cases on HIR-780).
+        ("Zalando", "Join over 500 Zalando engineers building fashion tech.", "Zalando"),
+        ("SAP", "You will join 100 SAP consultants in Walldorf.", "SAP"),
+        ("Zalando", "About 500 Zalando engineers work in Berlin.", "Zalando"),
+    ],
+)
+def test_a_number_that_is_not_part_of_the_name_is_not_added(company, text, want):
+    assert employer.employer_of(company, text) == want

@@ -61,6 +61,16 @@ the office") is hybrid, not EU-remote, and a 401(k) or pay in pounds ties a post
 or UK unless Europe is named as a place for the hire, not as the company's footprint or in
 arbeitnow's footer (HIR-743).
 
+HIR-769: Monster's and CareerBuilder's .com sites are US-only like JobLeads' /us/ site;
+"authorization to work in the USA" and a pay range "across all U.S. locations" tie a posting
+to the US; remote work offered only as a benefit ("100% remote work option during
+pregnancy") does not make a job remote; "Hamburg or remote" in the text is Hamburg; and
+Amazon's per-city pay lines ("Boston, MA, USA - 129,000.00 USD Annually") add their cities.
+
+HIR-779: office time written "in-office 3–4 days a week" is set office time, and a metro
+area the hire must live in ("based in the NYC metro area") is the job's city; a city posting
+whose text says "fully remote … candidates based in the UK or Europe" is Remote (EU) too.
+
 A city a job board gave that the posting itself never names (`unnamed_cities`, HIR-700) is
 taken off by the JSearch adapter before this module sees the location; `places_of` itself
 still trusts a location that comes from the employer's own board.
@@ -239,7 +249,8 @@ _NON_EU_ONLY = re.compile(
     + r"|\b(?:roles?|position|job|candidates?|applicants?|hires?|you)\b[^.;\n]{0,30}?"
     r"\b(?:based|located|residing)\s+in\s+(?:the\s+)?"
     + _NON_EU_COUNTRY
-    + r"|\bauthori[sz]ed to work in the (?:US|U\.S\.|United States)\b"
+    # HIR-769: "permanent authorization to work in the USA" (LRS, job 3878).
+    + r"|\bauthori[sz](?:ed|ation) to work in the (?:USA|US|U\.S\.A?\.?|United States)(?!\w)"
     + r"|\b(?:US|U\.S\.|USA)[- ]only\b"
     + r"|\b(?:US|U\.S\.) (?:citizens?|residents?|persons?)\b",
     re.I,
@@ -404,7 +415,10 @@ _ONLY = re.compile(r"\bonly\b", re.I)
 # EU") is not evidence: the job is open to the EU too.
 _NON_EU_NAME = _TITLE_NON_EU_COUNTRY.pattern
 _UK = r"(?:(?-i:UK|U\.K\.)|United Kingdom|Great Britain|Britain|England|Scotland|London)"
-_DAYS = r"(?:\d|one|two|three|four|five)(?:\s*(?:-|to|or)\s*(?:\d|two|three|four|five))?\s+days?\b"
+# HIR-779: "3–4 days" is written with an en dash as often as a hyphen.
+_DAYS = (
+    r"(?:\d|one|two|three|four|five)(?:\s*(?:-|–|—|to|or)\s*(?:\d|two|three|four|five))?\s+days?\b"
+)
 # HIR-700: Tekfortune's "remote or hybrid work in the PST zone … requires USC status", job
 # 3302. Work done in a US time zone (not an overlap with one, which EU teams ask for too),
 # US citizen status ("USC"), and US work authorisation.
@@ -451,6 +465,9 @@ _NON_EU_EVIDENCE = re.compile(
     + r"\s+(?:preferred|only)\b"
     + r"|"
     + _US_ZONE_OR_STATUS
+    # HIR-769: a pay range "for new hires of this position across all U.S. locations" (LRS,
+    # jobs 3882 and 3878): the range covers every place the job may be done, all in the US.
+    + r"|\bacross\s+all\s+(?-i:US|U\.S\.)\s+locations\b"
     # HIR-743: "We offer relocation assistance to San Francisco" (fal, job 1588): the job is
     # done where the hire moves to.
     + r"|\brelocat\w*\s+(?:assistance\s+|support\s+|package\s+|help\s+)?to\s+(?:"
@@ -516,6 +533,30 @@ _STRONG_REMOTE_TEXT = re.compile(
     re.I,
 )
 
+# Remote work offered as a benefit for a stretch of life, not as how the job is done
+# (HIR-769: Helsing's "100% remote work option during pregnancy", job 3905, an office job
+# that came in as Remote (EU)). The whole line or sentence holding it is set aside.
+_REMOTE_BENEFIT = re.compile(
+    r"\b(?:remote|remotely|work from home|home ?office)\b[^.;\n]{0,40}?\b(?:during|while|throughout)"
+    r"\s+(?:your\s+|the\s+)?(?:pregnan\w*|maternity|paternity|parental\s+leave|return\s+from)",
+    re.I,
+)
+
+
+def _without_remote_benefits(text: str | None) -> str:
+    """The text with every line or sentence that offers remote work as a benefit for a
+    stretch of life (`_REMOTE_BENEFIT`) left out."""
+    return " ".join(s for s in _SENTENCE.split(text or "") if not _REMOTE_BENEFIT.search(s))
+
+
+def remote_only_as_benefit(text: str | None) -> bool:
+    """Does the text mention remote work only as a benefit for a stretch of life, such as
+    pregnancy (HIR-769)? Then a bare "Remote" beside it is the board's reading, not the
+    employer's: Helsing's office role, job 3905, says nothing else about remote work."""
+    return bool(
+        text and _REMOTE_BENEFIT.search(text) and not _REMOTE.search(_without_remote_benefits(text))
+    )
+
 
 # A posting that says the job is done in the office only (HIR-718: Air Apps' "This is a
 # fully onsite position, based at our office in Lisbon", job 3071, came in as "Remote
@@ -523,6 +564,17 @@ _STRONG_REMOTE_TEXT = re.compile(
 _ONSITE_ONLY = re.compile(
     r"(?<!\bnot\s)(?<!\bnot\sa\s)\b(?:fully|100\s?%|entirely)\s+on[- ]?site\b"
     r"|\bon[- ]?site\s+only\b",
+    re.I,
+)
+
+# A location line or heading that says the job is on site (HIR-774: Clera's "LOCATION\n\nOn-site.
+# The primary location was not provided.", job 4006, came in as a bare "Remote"). The word
+# "location" must be set off from "on-site" by a colon or dash, a line break or a wide gap, so
+# a sentence such as "lunch at our location on site" does not count; nor does a line that
+# offers remote work beside it ("Location: On-site or remote").
+_ONSITE_LOCATION = re.compile(
+    r"\blocation(?:[ \t]*[:\u2013\u2014|-][ \t]*\n?\s*|[ \t]*\n\s*|[ \t]{2,})on[- ]?site\b"
+    r"(?!\s*(?:or|/|,|&|and|\+|-)\s*(?:remote|hybrid|home))",
     re.I,
 )
 
@@ -547,7 +599,9 @@ _OFFICE_SHARE = re.compile(
     r"(?:week|woche)\b[^.\n]{0,40}?\b(?:in|at|from|on|im|vor|in\s+der|in\s+unserem)\s+"
     r"(?:the\s+|our\s+|an?\s+|dem\s+|der\s+|unserem\s+)?(?:\w+\s+)?" + _OFFICE_WORD + r"(?!\w)"
     r"|\b(?:in|at)\s+(?:the|our)\s+(?:\w+\s+)?office\s+" + _DAYS + r"\s+(?:a|per|each)\s+week\b"
-    r"|\b" + _DAYS + r"\s+(?:in[- ]office|on[- ]?site|in\s+the\s+office)\b",
+    r"|\b" + _DAYS + r"\s+(?:in[- ]office|on[- ]?site|in\s+the\s+office)\b"
+    # HIR-779: Sonder Health's "work together in-office 3–4 days a week" (job 4096).
+    r"|\bin[- ]office\s+" + _DAYS + r"\s+(?:a|per|each|every)\s+week\b",
     re.I,
 )
 # What makes office time a choice rather than a rule, in the sentence that names it.
@@ -664,7 +718,10 @@ def _remote_kind(location_raw: str | None, title: str | None, text: str | None) 
         kind = _segment_remote(piece)
         if kind:
             return kind
-    if text and (_STRONG_REMOTE_TEXT.search(text) or _WORLDWIDE_REMOTE.search(text)):
+    # A remote benefit for a stretch of life ("100% remote work option during pregnancy",
+    # HIR-769) is not the job's way of working.
+    rest = _without_remote_benefits(text)
+    if rest and (_STRONG_REMOTE_TEXT.search(rest) or _WORLDWIDE_REMOTE.search(rest)):
         return "open"
     return None
 
@@ -844,14 +901,18 @@ def search_town_link(url: str | None) -> bool:
 # learn4good writes the town of the search into its link ("/jobs/frankfurt-am-main/
 # deutschland/…" for GP Triage's Birmingham role, job 3581, HIR-700), so its path is not the
 # listing's own place; nor is arbeitnow's slug, which HIR-650 found carrying a search's
-# town ("-berlin-").
-_LEARN4GOOD = re.compile(r"^https?://(?:[a-z]+\.)?(?:learn4good\.com|arbeitnow\.[a-z.]+)/", re.I)
+# town ("-berlin-"); nor XING's, which starts with the board's location field
+# ("xing.com/jobs/hamburg-…" for a posting whose text says "Ort: Bundesweit", job 3906,
+# HIR-700 round 2).
+_LEARN4GOOD = re.compile(
+    r"^https?://(?:[a-z]+\.)?(?:learn4good\.com|arbeitnow\.[a-z.]+|xing\.com)/", re.I
+)
 
 
 def listing_link_text(url: str | None) -> str:
     """The words of a posting's link that are the listing's own, not a search's (HIR-700):
-    Jooble's and JobLeads' copy of the title (`link_title`); nothing for learn4good and
-    arbeitnow; else the
+    Jooble's and JobLeads' copy of the title (`link_title`); nothing for learn4good,
+    arbeitnow and XING; else the
     link's path with its separators as spaces ("talents.vaia.com/companies/tekfortune-inc/
     san-jose/genai-engineer-…" names San Jose). The query string is never read."""
     url = url or ""
@@ -1074,6 +1135,17 @@ _MUST_LIVE_IN = re.compile(
     re.I,
 )
 
+# A posting asking the hire to live in a tracked city's metro area (HIR-779: Sonder Health's
+# "Are based in the NYC metro area and excited to work together in-office 3–4 days a week",
+# job 4096, came in from arbeitnow as remote). "Metro" keeps it narrow: the area around one
+# city, not a company's list of offices.
+_BASED_IN_METRO = re.compile(
+    r"\b(?:based|located|living|live|resid\w*)\s+(?:in|near|within)\s+(?:the\s+)?("
+    + "|".join(re.escape(a) for al in CITIES.values() for a in al)
+    + r")\s+metro(?:politan)?\b",
+    re.I,
+)
+
 # JobLeads' links carry the country site and the listing's town (HIR-647):
 # jobleads.com/us/job/<slug>--seattle--e582…, …-remote--chicago--e015…. The US site lists
 # US jobs, and its town is the one the listing is for. The town is read on the US site only:
@@ -1086,17 +1158,46 @@ _JOBLEADS = re.compile(
 )
 
 
+# HIR-769: Monster's and CareerBuilder's US sites (Levi, Ray & Shoup's contract roles, jobs
+# 3882 and 3878, "monster.com/job-openings/…-remote-chicago-il--…"; SynergisticIT, job 3881,
+# "careerbuilder.com/job-details/…-remote-san-jose-ca--…"). Their European sites live on
+# other domains (monster.de, monster.co.uk, careerbuilder.de), so only the .com host counts.
+# The town in the link is not read: these remote listings carry one the job is not tied to.
+# HIR-774: Indeed's US site, www.indeed.com (Block, job 3970, "indeed.com/viewjob?jk=…", "U.S.
+# roles are typically open for an average of 55 days"). Indeed's other countries live on their
+# own subdomains (de.indeed.com, uk.indeed.com), which never match.
+_US_BOARD = re.compile(
+    r"^https?://(?:www\.)?(?:monster\.com/job-openings/|careerbuilder\.com/job-details?/"
+    r"|indeed\.com/)",
+    re.I,
+)
+
+
 def link_us(url: str | None) -> bool:
-    """Is the posting's link on a US-only job site (JobLeads' /us/ site, HIR-647)?"""
+    """Is the posting's link on a US-only job site (JobLeads' /us/ site, HIR-647; Monster's
+    and CareerBuilder's .com sites, HIR-769; Indeed's www.indeed.com, HIR-774)?"""
     m = _JOBLEADS.match(url or "")
-    return bool(m and m.group(1).lower() == "us")
+    return bool((m and m.group(1).lower() == "us") or _US_BOARD.match(url or ""))
+
+
+# "Hamburg or remote within Germany" (DeepRec.ai, job 2628, HIR-769): a tracked city offered
+# beside remote work is a place of the job, the way a location "Berlin or remote" is Berlin.
+# The city must stand right before "or remote", so a list of offices never reads as one.
+_CITY_OR_REMOTE = re.compile(
+    r"\b("
+    + "|".join(re.escape(a) for al in CITIES.values() for a in al)
+    + r")\s+(?:or|oder)\s+(?:fully\s+|100\s?%\s+)?remote\b",
+    re.I,
+)
 
 
 def named_cities(title: str | None, text: str | None, url: str | None = None) -> list[str]:
     """The tracked cities a posting names as its own place outside the location field
     (HIR-647), in CITIES order: its "Location: …" line, the part of its title after the role,
     an office sentence ("based in our New York office"), a rule on where the hire must live
-    ("must be living in Austin TX", HIR-718), or the town in a link on JobLeads' US site. []
+    ("must be living in Austin TX", HIR-718), a city offered beside remote work ("Hamburg or
+    remote within Germany", HIR-769), a metro area the hire must live in ("based in the NYC
+    metro area", HIR-779), or the town in a link on JobLeads' US site. []
     when none does. A remote posting with no city in its location counts under these."""
     found: list[str] = []
     for m in _LOCATION_LINE.finditer(text or ""):
@@ -1104,6 +1205,10 @@ def named_cities(title: str | None, text: str | None, url: str | None = None) ->
     for piece in _TITLE_TAIL.split(title or "")[1:]:
         found += _cities_in(piece)
     for m in _MUST_LIVE_IN.finditer(text or ""):
+        found += _cities_in(m.group(1))
+    for m in _CITY_OR_REMOTE.finditer(text or ""):
+        found += _cities_in(m.group(1))
+    for m in _BASED_IN_METRO.finditer(text or ""):
         found += _cities_in(m.group(1))
     for m in _BASED_AT.finditer(text or ""):
         for city, pat in _PATTERNS.items():
@@ -1226,16 +1331,31 @@ def _leading_list(clause: str) -> str:
 # Director, Machine Learning Engineer San Jose, CA: $293,600 …", job 3718): pay is stated
 # for each city the hire may work in. The city must end right at its state code.
 _PAY_LINE = re.compile(r",\s*(?-i:[A-Z]{2})\s*:\s*\$\s?\d")
+_AMAZON_PAY_LINE = re.compile(
+    r"^[ \t*•·-]*([^\n,]{2,40}),\s*(?-i:[A-Z]{2}),\s*(?:USA|US|United States)\s*[-–—:]\s*"
+    r"\$?\s?\d[\d,.]*\s*(?:USD)?\s*(?:annually|per\s+year|/\s*y(?:ea)?r|hourly|per\s+hour)\b",
+    re.I | re.M,
+)
 
 
 def pay_line_cities(text: str | None) -> list[str]:
     """The tracked cities a posting states US pay for, one line per city ("San Francisco,
-    CA: $…"), in CITIES order (HIR-743)."""
+    CA: $…", HIR-743; "Boston, MA, USA - 129,000.00 USD Annually", HIR-769), in CITIES
+    order."""
     found: list[str] = []
     for m in _PAY_LINE.finditer(text or ""):
         tail = text[max(0, m.start() - 40) : m.start() + len(m.group(0).split(":")[0])]
         for city, pat in _PATTERNS.items():
             if any(h.end() in (len(tail), tail.rfind(",")) for h in pat.finditer(tail)):
+                found.append(city)
+    # HIR-769: Amazon's lines, one per city at the start of a line ("Boston, MA, USA -
+    # 129,000.00 USD Annually", AWS, job 3827). The city must start the line, so "East Palo
+    # Alto, CA, USA" is not Palo Alto (San Jose).
+    for m in _AMAZON_PAY_LINE.finditer(text or ""):
+        place = m.group(1)
+        for city, pat in _PATTERNS.items():
+            h = pat.search(place)
+            if h and h.start() == 0:
                 found.append(city)
     return [c for c in CITIES if c in found]
 
@@ -1284,6 +1404,28 @@ def work_cities(text: str | None) -> list[str]:
     return [c for c in CITIES if c in found]
 
 
+# A fully remote job open to people living in Europe (HIR-779: Mimica's "This is a fully
+# remote position. To make sure we work well together, we're only considering candidates
+# based in the UK or Europe", job 4103, filed under London only). The residence sentence must
+# name Europe, the EU or the EEA, and sit in the same paragraph as the fully-remote phrase.
+_LIVING_IN_EUROPE = re.compile(
+    r"\b(?:candidates?|applicants?|people|anyone|you)\s+(?:who\s+(?:are|is)\s+)?"
+    r"(?:based|located|living|residing|resident)\s+(?:in|within|across)\s+(?:the\s+)?"
+    r"(?:[^.\n]{1,30}?\s(?:or|and)\s+(?:the\s+|anywhere\s+in\s+)?)?"
+    r"(?:Europe|European\s+Union|(?-i:EU|EEA))(?!\w)",
+    re.I,
+)
+
+
+def remote_open_to_europe(text: str | None) -> bool:
+    """Does one paragraph of the posting say the job is fully remote and open to people
+    living in Europe (HIR-779)? A posting stored under a city then counts as Remote (EU) too."""
+    return any(
+        _STRONG_REMOTE_TEXT.search(para) and _LIVING_IN_EUROPE.search(para)
+        for para in (text or "").split("\n")
+    )
+
+
 def is_remote_eu(
     location_raw: str | None, title: str | None = None, text: str | None = None
 ) -> bool:
@@ -1291,11 +1433,15 @@ def is_remote_eu(
         return False
     if text and _ONSITE_ONLY.search(text):
         return False  # HIR-718: the posting says the job is done in the office only
+    if text and _ONSITE_LOCATION.search(text):
+        return False  # HIR-774: the posting's location line says on-site
     if required_office_time(text) or primary_work_site(text):
         return False  # HIR-743: set office time, or a site of its own, is not remote work
     kind = _remote_kind(location_raw, title, text)
     if kind == "eu":
         return True
+    if kind == "open" and remote_only_as_benefit(text) and not _REMOTE.search(title or ""):
+        return False  # HIR-769: a bare "Remote" beside a text whose only remote is a benefit
     return kind == "open" and not (text and _NON_EU_ONLY.search(text))
 
 
@@ -1334,7 +1480,10 @@ def places_of(
     remote or elsewhere, is the aggregator's search town, not the job's place (HIR-650,
     `own_location`): the posting's own location is read instead. On JobLeads' European
     sites and Jooble the town may be the search's, so a city the posting never names is
-    dropped there when the posting places itself in the whole country or elsewhere (HIR-686)."""
+    dropped there when the posting places itself in the whole country or elsewhere (HIR-686).
+
+    A posting under a city whose text says it is fully remote and open to people living in
+    Europe (`remote_open_to_europe`, HIR-779) counts as Remote (EU) too, after its cities."""
     if text_location_non_eu(text):
         return []
     cities = _cities_in(location_raw)
@@ -1343,7 +1492,9 @@ def places_of(
         return places_of(own or None, title, text, url)
     if cities:
         extra = work_cities(text) + pay_line_cities(text)
-        return [c for c in CITIES if c in cities or c in extra] if extra else cities
+        found = [c for c in CITIES if c in cities or c in extra] if extra else cities
+        # HIR-779: "fully remote … candidates based in the UK or Europe" beside a city.
+        return found + [REMOTE_EU] if remote_open_to_europe(text) else found
     remote = bool(_REMOTE.search(location_raw or "")) or (
         _remote_kind(location_raw, title, text) is not None
     )

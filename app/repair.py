@@ -226,7 +226,9 @@ class DuplicateLine:
         return f"#{self.drop} {self.drop_label} → merged into #{self.keep} {self.keep_label}"
 
 
-def merge_open_duplicates(conn: sqlite3.Connection, now: str) -> list[DuplicateLine]:
+def merge_open_duplicates(
+    conn: sqlite3.Connection, now: str, leave_alone: frozenset[int] = frozenset()
+) -> list[DuplicateLine]:
     """Fold every open job that duplicates an older open job into it (HIR-538), and retire
     the copy rather than delete it (HIR-591): its row stays, marked as a duplicate of the
     kept job. Writes but never commits; the caller commits (--apply) or rolls back (the
@@ -235,7 +237,11 @@ def merge_open_duplicates(conn: sqlite3.Connection, now: str) -> list[DuplicateL
     Oldest first, so each copy is compared only with the jobs kept before it and goes into
     the oldest of them: merge_jobs keeps the earlier first_seen, which is always the kept
     job here. Closed jobs are left alone: they are not shown, so a copy among them costs
-    nothing, and folding them would rewrite history for no one."""
+    nothing, and folding them would rewrite history for no one.
+
+    `leave_alone` names jobs a person judged to be a different role from the one the rules
+    would fold them into: each is neither folded nor kept as a target, so it stays open and
+    nothing is folded into it either."""
     oc, params = open_clause(now)
     rows = conn.execute(
         f"SELECT j.id, j.company, j.title, j.description_text FROM job j"
@@ -246,6 +252,8 @@ def merge_open_duplicates(conn: sqlite3.Connection, now: str) -> list[DuplicateL
     labels: dict[int, str] = {}
     out: list[DuplicateLine] = []
     for r in rows:
+        if r["id"] in leave_alone:
+            continue
         label = f"{r['company']} · {r['title']}"
         text = clean_posting_text(r["description_text"] or "")
         m = dedup.find_match(r["company"], r["title"] or "", text, kept)

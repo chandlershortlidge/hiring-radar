@@ -3,7 +3,10 @@
 Does: find every amount of money written in a posting ("64.000 - 104.000 €",
 "Salaris: €4500 - €5500", "€43,000.00 to €60,500.00", "EUR 113,000 - EUR 141,251",
 "€195,750 EUR", "$90K", "120,000 - 130,000 euro"), and return one salary {min, max, currency, period} with the
-sentence that states it, but only when the posting's money says one thing.
+sentence that states it, but only when the posting's money says one thing. A line that
+holds only the figures is read with its label on the line above ("Salary Range:" then
+"$95,770.00 - $133,630.00"; "Minimum Pay Range" / "Maximum Pay Range" lines; a range in
+brackets alone under the job title, HIR-781).
 
 Does NOT: choose. A posting with two different pay figures (one per level, one per
 region, a range plus a higher "up to" figure, a salary plus a bonus) returns None: picking
@@ -18,7 +21,9 @@ Invariants (tests/test_pay_text_properties.py):
     a top figure or both, never a bottom figure alone.
   - Every money amount in the posting is part of a sentence that names pay (salary,
     Gehalt, salaris, compensation, ...) and nothing else money-like (bonus, equity,
-    budget, ...), and all such sentences read the same salary. Otherwise None.
+    budget, ...), and all such sentences read the same salary. Otherwise None, except
+    that a salary tied to a narrower place than the others wins ("In California, ..."
+    over "The U.S. pay range ..." on a San Jose job, HIR-771 follow-up).
   - Base pay only, for this job's place, both ends read (HIR-689 round 1): a sentence that
     says the figure includes variable pay, an incentive or "total cash/compensation" gives
     None; so does one that names a place (city, state, country) none of the job's places
@@ -30,7 +35,11 @@ Invariants (tests/test_pay_text_properties.py):
     OTE, variable or incentive pay, a total or "including" in that tail still give None.
   - A figure called OTE / on-target earnings, or said to include commission, in its own
     sentence or the one right after ("listed above (including base salary and
-    commission)"), gives None (HIR-722, job 3680).
+    commission)"), gives None (HIR-722, job 3680). So does one labelled "total (cash)
+    compensation" there (HIR-771, job 3842), unless its own sentence calls it base salary
+    or base pay ("part of total compensation" around a base figure keeps it). In the
+    sentence after, that wording counts only when it speaks of the figure ("This range is
+    total cash compensation"), not of other roles' pay.
   - In the money of one of the job's places (follow-up, job 1593): USD on a job whose
     only place is London, Berlin or Remote (EU) gives None, as does EUR on a US-only job.
   - The quote is the sentence the figures were read from, or the words around them when
@@ -96,7 +105,10 @@ NOT_PAY = re.compile(
     r"|all[- ]inclusive|inclusief\s+vakantiegeld"
     # HIR-746 follow-up (job 2863): any pay "package" is a total, not base pay ("Salary:
     # package of up to $1,000,000", "compensation package of ...")
-    r"|\bpackages?\b",
+    # A "benefits package" beside the salary is the benefits, not the pay (HIR-771 follow-up,
+    # job 3012: "a competitive salary ranging from $151,200 to $184,800 per year, along
+    # with a comprehensive benefits package").
+    r"|(?<!benefits )(?<!benefit )\bpackages?\b",
     re.I,
 )
 # Pay that is a total with commission, not base pay (HIR-722, job 3680): "£80,000 - 125,000
@@ -106,6 +118,25 @@ NOT_PAY = re.compile(
 # sentence that only mentions a bonus or equity on top of base does not make base a total.
 TOTAL_PAY = re.compile(
     r"\bOTE\b|\bon[- ]target\b|\binclu(?:d\w*|sive\s+of)\b[^.]{0,80}?\bcommission", re.I
+)
+# A figure labelled "total cash compensation" or "total compensation" includes bonus, so it
+# is not base pay either (HIR-771, job 3842: "Total Cash Compensation Range: $185,000 –
+# $235,000 per year"). Narrower than NOT_PAY too: "part of (our) total compensation" and a
+# "total compensation package" describe the whole offer around a base figure, and a pay
+# sentence that calls its own figure base salary or base pay keeps it ("The base salary is
+# $X - $Y. Base salary is one part of total compensation."; states_total_pay).
+TOTAL_COMP = re.compile(
+    r"(?<!part of )(?<!part of the )(?<!part of our )(?<!part of your )"
+    r"\btotal\s+(?:target\s+)?(?:cash\s+)?compensation\b(?!\s+packages?\b)",
+    re.I,
+)
+_POINTS_BACK = re.compile(
+    r"\b(?:this|these|that|the|above)\s+(?:range|ranges|figures?|amounts?|salary|pay)\b"
+    r"|\b(?:listed|stated|shown)\s+above\b|^\s*(?:this|that|it)\s+(?:is|reflects)\b",
+    re.I,
+)
+BASE_NAMED = re.compile(
+    r"(?<!including )(?<!includes )(?<!include )\bbase\s+(?:salary|pay)\b", re.I
 )
 
 PERIOD_WORDS = (
@@ -305,9 +336,17 @@ class _Amount:
     k: bool
 
 
+# A web address: a "$" or a number in it is part of the link, not money ("click here
+# (https://wd5.myworkday.com/ryder/d/task/2998$46522.htmld)", job 4074, HIR-781).
+_URL = re.compile(r"(?:https?://|www\.)\S+", re.I)
+
+
 def _amounts(sentence: str) -> list[_Amount]:
     out = []
+    links = [m.span() for m in _URL.finditer(sentence)]
     for m in _AMOUNT.finditer(sentence):
+        if any(s <= m.start() < e for s, e in links):
+            continue
         k = bool(m.group("k"))
         out.append(
             _Amount(
@@ -406,9 +445,97 @@ def _without_add_on(sentence: str, money: list) -> str:
     return sentence
 
 
-def _read_sentence(sentence: str, places):
+def _figures_only(line: str) -> list | None:
+    """The amounts of a line that holds nothing but one figure or one range, with at least
+    one currency sign, maybe in brackets, maybe with a period word after it
+    ("$95,770.00 - $133,630.00", "(€60K – €130K)", "€70,000 - €90,000 per year"); otherwise
+    None."""
+    found = _amounts(line)
+    if not 1 <= len(found) <= 2 or all(a.currency is None for a in found):
+        return None
+    if not re.fullmatch(r"[\s(\[]*", line[: found[0].start]):
+        return None
+    tail = line[found[-1].end :]
+    for _, words in PERIOD_WORDS:
+        tail = words.sub("", tail, count=1)
+    if not re.fullmatch(r"[\s)\].]*", tail):
+        return None
+    if len(found) == 2 and not _BETWEEN.fullmatch(line[found[0].end : found[1].start]):
+        return None
+    return found
+
+
+# A label on its own line: no money in it, short, and a line of its own in the posting.
+_LABEL_MAX = 80
+_MIN_LABEL = re.compile(r"(?:minimum|min\.?)\s+(?P<rest>[^\d$€£]+?)\s*:?", re.I)
+_MAX_LABEL = re.compile(r"(?:maximum|max\.?)\s+(?P<rest>[^\d$€£]+?)\s*:?", re.I)
+# A heading (a job title): no sentence punctuation at its end.
+_HEADING = re.compile(r"[^.:;!?,]*[A-Za-zÀ-ÿ][^.:;!?,]*")
+
+
+def _units(text: str):
+    """What read_pay reads, in posting order: (words read, words quoted, pay named). Each is
+    one sentence of the posting (_sentences), except a line holding only figures, which is
+    read with its label on the line above it (HIR-781): "Salary Range:\\n$95,770.00 -
+    $133,630.00" (job 4010); "Minimum Pay Range\\n$140,000.00\\nMaximum Pay Range\\n
+    $150,000.00", one range (job 4074); and "AI FULL STACK ENGINEER\\n(€60K – €130K)", a
+    range in brackets alone under a heading, which is the pay of the job that heading names
+    (job 71). The words quoted are always a piece of the posting."""
+    spans = [(s, e) for s, e in _sentences(text) if text[s:e].strip()]
+
+    def line(i):
+        return text[spans[i][0] : spans[i][1]].strip()
+
+    def own_line(i):  # starts a line, and the next unit starts the next line
+        before = i == 0 or "\n" in text[spans[i - 1][1] : spans[i][0]]
+        return before and i + 1 < len(spans) and "\n" in text[spans[i][1] : spans[i + 1][0]]
+
+    def label(i):
+        return (
+            own_line(i)
+            and len(line(i)) <= _LABEL_MAX
+            and not any(a.currency is not None for a in _amounts(line(i)))
+        )
+
+    i = 0
+    while i < len(spans):
+        if label(i) and (fig := _figures_only(line(i + 1))):
+            # "Minimum <x>" + figure, then "Maximum <x>" + figure: one range
+            lo_m = _MIN_LABEL.fullmatch(line(i))
+            if (
+                lo_m
+                and len(fig) == 1
+                and i + 3 < len(spans)
+                and label(i + 2)
+                and (hi_m := _MAX_LABEL.fullmatch(line(i + 2)))
+                and hi_m.group("rest").lower() == lo_m.group("rest").lower()
+                and (hi_fig := _figures_only(line(i + 3)))
+                and len(hi_fig) == 1
+            ):
+                read = f"{lo_m.group('rest')} {line(i + 1)} - {line(i + 3)}"
+                quote = text[spans[i][0] : spans[i + 3][1]].strip()
+                yield read, quote, False
+                i += 4
+                continue
+            quote = text[spans[i][0] : spans[i + 1][1]].strip()
+            # a range in brackets alone under a heading (job 71)
+            heading = (
+                len(fig) == 2
+                and line(i + 1).startswith("(")
+                and line(i + 1).endswith(")")
+                and _HEADING.fullmatch(line(i))
+            )
+            yield quote, quote, bool(heading)
+            i += 2
+            continue
+        yield line(i), line(i), False
+        i += 1
+
+
+def _read_sentence(sentence: str, places, pay_named: bool = False):
     """The salary one sentence states, None when it states no money, _UNREADABLE when it
-    states money this module will not turn into a salary."""
+    states money this module will not turn into a salary. `pay_named`: the posting's layout
+    already says the figures are pay (_units), so no pay word is needed."""
     found = _amounts(sentence)
     money = [a for a in found if a.currency is not None]
     if not money:
@@ -428,7 +555,9 @@ def _read_sentence(sentence: str, places):
             i += 1
         else:
             i += 1  # a bare number: a year, a count, a street number
-    if not PAY_WORDS.search(sentence) or NOT_PAY.search(_without_add_on(sentence, money)):
+    if not (pay_named or PAY_WORDS.search(sentence)) or NOT_PAY.search(
+        _without_add_on(sentence, money)
+    ):
         return _UNREADABLE
     readings = set()
     for a, b in statements:
@@ -450,6 +579,10 @@ def _read_sentence(sentence: str, places):
             lo, hi = a.value, b.value
             if b.k and not a.k and lo is not None and lo < 1000:
                 lo *= 1000  # "$150-200K"
+            elif lo is not None and hi is not None and lo < 1000 and hi >= YEAR_FROM:
+                # "$200—$350,000" (job 300, HIR-781): the bottom lost its thousands; which
+                # figure was meant is a guess, so the range is not read
+                return _UNREADABLE
         if hi is None or (lo is None and b is not None):
             return _UNREADABLE
         if hi <= 0 or (lo is not None and not 0 < lo <= hi):
@@ -495,47 +628,99 @@ def read_pay(text: str, places=None) -> Pay | None:
     place gives None; with no places given, any sentence that names a place does."""
     if not isinstance(text, str) or not text:
         return None
-    found, quote = set(), None
-    for start, end in _sentences(text):
-        sentence = text[start:end].strip()
-        if not sentence:
-            continue
-        r = _read_sentence(sentence, places)
+    stated = []  # (reading, quote, places the sentence names), in posting order
+    for sentence, quoted, pay_named in _units(text):
+        r = _read_sentence(sentence, places, pay_named)
         if r is None:
             continue
         if r is _UNREADABLE:
             return None
         reading, span = r
-        found.add(reading)
-        quote = quote or _quote(sentence, *span)
-        if len(found) > 1:
-            return None
-    if not found:
+        quote = _quote(sentence, *span) if sentence == quoted else quoted
+        stated.append((reading, quote, named_places(quoted)))
+    if not stated:
         return None
+    if len({x[0] for x in stated}) > 1:
+        stated = _most_specific(stated)
+        if stated is None:
+            return None
+    reading, quote, _ = stated[0]
     if states_total_pay(text, quote):
         return None  # "(including base salary and commission)" right after the figures
-    lo, hi, currency, period = found.pop()
+    lo, hi, currency, period = reading
     return Pay(lo, hi, currency, period, quote)
 
 
+def _most_specific(stated: list) -> list | None:
+    """Of several different salaries, the one tied to the narrowest place, or None. Every
+    sentence here already fits the job's places (_read_sentence), so a posting that gives
+    "The U.S. pay range is $139,000 - $257,550" and "In California, the pay range is
+    $177,900 - $257,550" for a San Jose job means the California range (HIR-771 follow-up,
+    Adobe 1575, 2605, 2786). One salary wins when every sentence stating another one names
+    no place, or only places that hold one of the winner's places (a country around its
+    state). Anything else (two cities, two ranges with no place) is two salaries: None."""
+    for reading, _, named in stated:
+        if not named:
+            continue
+        around = set().union(*(_lineage(p) for p in named)) - named
+        if all(r == reading or not n or n <= around for r, _, n in stated):
+            return [x for x in stated if x[0] == reading]
+    return None
+
+
+def states_floor(quote: str | None, value: int | None) -> bool:
+    """True when the pay `quote` states `value` as where pay starts, with no top:
+    "$110,000 + depending on qualifications" (job 3735), "starts at $90K+", "ab 60.000 €".
+    Such a figure is not a salary: storing it as both ends shows a fixed pay the posting
+    never states (HIR-689). A figure that is one end of a range ("$90K – $110K", "from
+    €60,000 to €80,000") is not a floor, and neither is one with extras on top
+    ("€90k + equity")."""
+    if not isinstance(quote, str) or value is None:
+        return False
+    found = _amounts(quote)
+    for i, a in enumerate(found):
+        if a.currency is None or a.value != value:
+            continue
+        before = found[i - 1] if i > 0 else None
+        after = found[i + 1] if i + 1 < len(found) else None
+        if (after is not None and _BETWEEN.fullmatch(quote[a.end : after.start])) or (
+            before is not None and _BETWEEN.fullmatch(quote[before.end : a.start])
+        ):
+            continue  # one end of a range
+        if a.plus or _FLOOR.search(quote[: a.start]):
+            return True
+    return False
+
+
 def states_total_pay(text: str, quote: str | None) -> bool:
-    """True when the pay `quote` (from the posting `text`) says it is a total with
-    commission, not base pay: OTE, on-target earnings, or "including … commission", in the
-    quote itself, the sentence that holds it, or the sentence right after (HIR-722). A
-    quote not found in the text as written is judged on its own words."""
+    """True when the pay `quote` (from the posting `text`) says it is a total, not base
+    pay: OTE, on-target earnings, or "including … commission" (HIR-722), or a figure
+    labelled "total (cash) compensation" (HIR-771), in the quote itself, the sentence that
+    holds it, or the sentence right after. The "total compensation" wording does not count
+    when the pay sentence calls its figure base salary or base pay: that is a separate base
+    figure, and the total is what it is part of. A quote not found in the text as written
+    is judged on its own words."""
     if not isinstance(quote, str) or not quote:
         return False
     if TOTAL_PAY.search(quote):
         return True
     if not isinstance(text, str) or (at := text.find(quote)) < 0:
-        return False
+        return bool(TOTAL_COMP.search(quote)) and not BASE_NAMED.search(quote)
     spans = list(_sentences(text))
     for i, (start, end) in enumerate(spans):
         if end < at or start > at + len(quote):
             continue
-        near = text[start:end]
-        if i + 1 < len(spans):
-            near += " " + text[slice(*spans[i + 1])]
-        if TOTAL_PAY.search(near):
+        own = text[start:end]
+        base = BASE_NAMED.search(own) or BASE_NAMED.search(quote)
+        after = text[slice(*spans[i + 1])] if i + 1 < len(spans) else ""
+        if TOTAL_PAY.search(own + " " + after):
+            return True
+        if base:
+            continue
+        # In the sentence after, "total compensation" counts only when it speaks of the
+        # figure ("This range is total cash compensation"): Adobe's next sentence, "for
+        # sales roles starting salaries are expressed as total target compensation", is
+        # about other roles, not this range (HIR-771 follow-up, jobs 1575, 2605, 2786).
+        if TOTAL_COMP.search(own) or (TOTAL_COMP.search(after) and _POINTS_BACK.search(after)):
             return True
     return False

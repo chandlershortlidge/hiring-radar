@@ -24,14 +24,14 @@
 //
 // Does NOT: fetch the profile from anywhere but this browser (profile.js), or rank on the
 // server; Best match asks for the newest FIT_MAX jobs and orders them here (HIR-51).
-import { useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, withRetry } from "./api.js";
 import { startTiming } from "./errorReports.js";
-import { Archive, Search, Star, X } from "./icons.jsx";
+import { Archive, Down, Search, Star, Up, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
-import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, seenLately, skillSides, speaksGerman } from "./profile.js";
+import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, seenLately, skillSides, skillsGiving, speaksGerman } from "./profile.js";
 import { copyLines, sortJobs, useArchived, useSaved } from "./saved.js";
 import { accountApi } from "./accountSync.js";
 import { clearChips, filterChips, requirementChip, textChip as postingTextChip } from "./filterChips.js";
@@ -72,7 +72,7 @@ export function countLine(total, window, cities, split, filtered = false) {
 }
 
 export default function JobList({ filters, setFilters, profile, taxonomy, demand = null, refreshKey, onOpenPage,
-  taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onOpenProfile, market = null, cityHead = null,
+  taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onRemoveFromProfile, onOpenProfile, market = null, cityHead = null,
   defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, skillChips = true, sortPick = null, onSortPick, filtered = false,
   signedIn = false }) {
   // Best match is where the list opens with a profile, Newest without one (spec §8). A sort
@@ -435,7 +435,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
         <JobPane job={shownJob} profile={profile} taxonomy={taxonomy} demand={demand} onOpenPage={onOpenPage}
           saved={shownJob ? savedIds.includes(shownJob.id) : false} onSave={() => shownJob && toggleSaved(shownJob.id)}
           archived={archivedOn} onArchive={onArchive && shownJob ? () => onArchive(shownJob) : null}
-          onAddToProfile={onAddToProfile} onOpenProfile={onOpenProfile} getView={getView} onBack={openId ? onClose : null} refreshKey={refreshKey} />
+          onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} getView={getView} onBack={openId ? onClose : null} refreshKey={refreshKey} />
       </div>
       {undo && (
         <div className="undo-bar" role="status">
@@ -600,7 +600,7 @@ export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy,
 // A failed request (the API was briefly down and answered 502, HIR-542) must not leave
 // the pane on "Loading…" for good: the failure is kept so the pane can say so and offer a
 // retry. `onBack` is the phone's way back to the list; null on a wide screen.
-export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onSave, archived = false, onArchive = null, onAddToProfile, onOpenProfile, getView, onBack, refreshKey }) {
+export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onSave, archived = false, onArchive = null, onAddToProfile, onRemoveFromProfile, onOpenProfile, getView, onBack, refreshKey }) {
   const [d, setD] = useState(null);
   const [failed, setFailed] = useState(false);
   const id = job?.id ?? null;
@@ -621,14 +621,14 @@ export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onS
           nice-to-haves and any skill quote closed (HIR-628). */}
       {job && <Detail key={job.id} job={job} d={d} failed={failed} onRetry={() => setFailed(false)} profile={profile} taxonomy={taxonomy}
         cov={cov} onOpenPage={onOpenPage} saved={saved} onSave={onSave} archived={archived} onArchive={onArchive}
-        onAddToProfile={onAddToProfile} onOpenProfile={onOpenProfile} flag={flag} />}
+        onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} flag={flag} />}
     </aside>
   );
 }
 
 // How many nice-to-have skills show before "+N more".
 const NICE_SHOWN = 6;
-// How many paragraphs of the posting show before "Read the rest".
+// How many paragraphs of the posting show before "Read more".
 const PARAS_SHOWN = 2;
 // The posting as paragraphs: blank-line separated, blank ones dropped.
 export const paragraphs = (text) => (text || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
@@ -637,7 +637,7 @@ export const paragraphs = (text) => (text || "").split(/\n\s*\n/).map((p) => p.t
 // onOpenPage: it is already the page, so the "Saved copy" link is not repeated there.
 // Nothing here tells the visitor what they lack (Chandler's rule: copy never goes
 // negative); a hard ask is a plain fact in its box.
-export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpenPage, saved = false, onSave, archived = false, onArchive = null, onAddToProfile, onOpenProfile, flag = null }) {
+export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpenPage, saved = false, onSave, archived = false, onArchive = null, onAddToProfile, onRemoveFromProfile, onOpenProfile, flag = null }) {
   const [quote, setQuote] = useState(null);
   const [allNice, setAllNice] = useState(false);
   const [allText, setAllText] = useState(false);
@@ -659,7 +659,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
           <button type="button" className={`btn save${saved ? " on" : ""}`} aria-pressed={saved}
             aria-label={saved ? `Remove ${name} from saved` : `Save ${name}`}
             title={saved ? "Saved — click to remove" : "Save this job (stays in this browser)"} onClick={onSave}>
-            <Star />{saved ? "Saved" : "Save"}
+            <Star /><SaveWord saved={saved} />
           </button>
         )}
         {onArchive && (
@@ -730,16 +730,21 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
     return one(ms[0]);
   };
   // One skill: plum with a tick when it is in the profile, white with a trailing "+" when it
-  // is not (one click adds it to the profile), plain white with no profile. A ticked or plain
-  // chip shows the posting's own words for the skill.
+  // is not, plain white with no profile. With a profile a tap only adds or removes the skill
+  // (HIR-784); with none it shows the posting's own words for the skill.
   const one = (m) => {
     const had = Boolean(profile) && have.has(m.skill_id);
     const on = quote?.skill_id === m.skill_id;
     const addable = Boolean(profile) && !had && Boolean(onAddToProfile);
+    const removable = had && Boolean(onRemoveFromProfile);
+    const gives = removable ? skillsGiving(profile, m.skill_id).filter((s) => s !== m.skill_id) : [];
+    const title = addable ? `Add ${m.display} to your profile`
+      : removable ? `Remove ${[m.display, ...gives.map((s) => taxonomy?.[s] || s)].join(", ")} from your profile`
+      : "Show the quote";
     return (
       <button key={m.skill_id} type="button" className={`chip${had ? " have" : ""}${on ? " on" : ""}`}
-        title={addable ? `Add ${m.display} to your profile` : "Show the quote"}
-        onClick={() => (addable ? onAddToProfile(m.skill_id) : setQuote(on ? null : m))}>
+        title={title}
+        onClick={() => (addable ? onAddToProfile(m.skill_id) : removable ? onRemoveFromProfile(m.skill_id) : setQuote(on ? null : m))}>
         {had && <span className="tick">✓</span>}{m.display}{addable && <span className="plus">+</span>}
       </button>
     );
@@ -810,6 +815,18 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       <Posting d={d} all={allText} onAll={setAllText} />
       <DetailMeta d={d} onOpenPage={onOpenPage} />
     </div>
+  );
+}
+
+// "Save" or "Saved" in a box as wide as "Saved" (HIR-783): both words are laid in the same
+// grid cell and the one not shown is hidden, so tapping Save never widens the button and
+// never squeezes Apply beside it. The button's aria-label already says which it is.
+function SaveWord({ saved }) {
+  return (
+    <span className="save-word">
+      <span className={saved ? "off" : undefined}>Save</span>
+      <span className={saved ? undefined : "off"}>Saved</span>
+    </span>
   );
 }
 
@@ -892,31 +909,53 @@ function MatchSide({ line }) {
   return <span className="match-side"><span className="l">Match</span><span className="b">{line}</span></span>;
 }
 
-// The posting text as scraped (spec §5): two paragraphs, then "Read the rest". Expanded,
-// it ends in "Show less", which collapses it and, if the visitor had scrolled past the
-// heading, brings the heading back into view rather than leaving them lower down (HIR-628).
-// `onAll(open)` sets the state, which `Detail` keeps.
+// The posting text as scraped (spec §5): two paragraphs, then a "Read more" button
+// (HIR-785). Opened, that button stays where it was and reads "Read less", the rest of the
+// text opens below it, and a second "Read less" ends the text, so folding never needs a
+// long scroll. Either "Read less" folds the text and brings the first button back into
+// view (HIR-628 kept the visitor from being left lower down). `onAll(open)` sets the
+// state, which `Detail` keeps.
 function Posting({ d, all, onAll }) {
-  const heading = useRef(null);
+  const top = useRef(null);
+  // Set by "Read less"; the scroll waits until the text has folded, so it is measured on
+  // the page the visitor will see, not on the long one that is about to go.
+  const folding = useRef(false);
+  useLayoutEffect(() => {
+    if (all || !folding.current) return;
+    folding.current = false;
+    top.current?.scrollIntoView?.({ block: "nearest" });
+  }, [all]);
   const paras = paragraphs(d.description_text);
   if (!paras.length) return null;
   const long = paras.length > PARAS_SHOWN;
-  const shown = all ? paras : paras.slice(0, PARAS_SHOWN);
-  // Judged on the whole posting, so opening "Read the rest" never switches how it is drawn.
+  // Judged on the whole posting, so opening "Read more" never switches how it is drawn.
   const marked = hasMarks(paras);
+  const block = (ps) => marked ? <MarkedPosting paras={ps} /> : <pre className="posting">{ps.join("\n\n")}</pre>;
   const less = () => {
+    folding.current = true;
     onAll(false);
-    heading.current?.scrollIntoView?.({ block: "nearest" });
   };
   return (
     <div className="sec posting-wrap">
-      <h4 ref={heading}>Description</h4>
-      {marked ? <MarkedPosting paras={shown} /> : <pre className="posting">{shown.join("\n\n")}</pre>}
-      {long && !all && <button type="button" className="link more" onClick={() => onAll(true)}>Read the rest ▾</button>}
-      {long && all && <button type="button" className="link more" onClick={less}>Show less ▴</button>}
+      <h4>Description</h4>
+      {block(long ? paras.slice(0, PARAS_SHOWN) : paras)}
+      {long && <ReadMore ref={top} open={all} onClick={all ? less : () => onAll(true)} />}
+      {long && all && block(paras.slice(PARAS_SHOWN))}
+      {long && all && <ReadMore open onClick={less} />}
     </div>
   );
 }
+
+// The posting's "Read more" / "Read less": a secondary button (white, plum text and edge)
+// with a chevron pointing the way the text will move. Wording is Chandler's (HIR-785).
+const ReadMore = forwardRef(function ReadMore({ open, onClick }, ref) {
+  return (
+    <button type="button" ref={ref} className="btn read-more" aria-expanded={open} onClick={onClick}>
+      {open ? "Read less" : "Read more"}
+      {open ? <Up /> : <Down />}
+    </button>
+  );
+});
 
 // Said wherever a posting is not read yet (HIR-486): what the mark means, in one sentence.
 const UNREAD_TITLE = "The model has not read this posting yet, so its skills and its German, degree and production asks are unknown, not missing. New postings are read a little after they are stored.";

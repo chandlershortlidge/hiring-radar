@@ -663,27 +663,36 @@ def _mcp_telemetry_html(t: McpTelemetry) -> str:
     def spark(attr: str, what: str) -> str:
         return _spark([getattr(w, attr) for w in t.weeks], marks, f"{what}, last 12 weeks")
 
-    toggle = " ".join(
-        f"<b>{d} days</b>" if d == t.days else f'<a href="?days={d}">{d} days</a>'
+    toggle = "".join(
+        f"<span class='btn on'>{d} days</span>"
+        if d == t.days
+        else f'<a href="?days={d}" class=btn>{d} days</a>'
         for d in MCP_PERIODS
     )
-    poll_line = (
-        f"Last poll: {_e(t.last_poll[0][:16].replace('T', ' '))} UTC · "
-        + (
-            "every feed answered"
-            if not t.last_poll[1]
-            else f"{t.last_poll[1]} feed{'s' if t.last_poll[1] != 1 else ''} failed"
+    if t.last_poll:
+        failed = t.last_poll[1]
+        poll_line = (
+            f"<span class='dot{' warn' if failed else ''}' aria-hidden=true></span>"
+            f"Last poll: {_e(t.last_poll[0][:16].replace('T', ' '))} UTC · "
+            + (
+                "every feed answered"
+                if not failed
+                else f"{failed} feed{'s' if failed != 1 else ''} failed"
+            )
         )
-        if t.last_poll
-        else "No poll recorded yet"
-    )
+    else:
+        poll_line = "<span class='dot warn' aria-hidden=true></span>No poll recorded yet"
     sentry = (
-        f' · <a href="{_e(t.sentry_url)}" rel="noopener" target="_blank">Sentry issues ↗</a>'
+        f'<a href="{_e(t.sentry_url)}" rel="noopener" target="_blank" class=btn>Sentry issues ↗</a>'
         if t.sentry_url
         else ""
     )
-    reasons = "".join(
-        f"<div class=sub><code>{_e(code)}</code> {n:,}</div>" for code, n in s.reasons
+    reasons = (
+        "<div class=reasons>"
+        + "".join(f"<div><code>{_e(code)}</code><b>{n:,}</b></div>" for code, n in s.reasons)
+        + "</div>"
+        if s.reasons
+        else ""
     )
     cards = "".join(
         [
@@ -756,15 +765,15 @@ def _mcp_telemetry_html(t: McpTelemetry) -> str:
             ("Crashed", 1),
         ),
         [
-            f"<tr{' class=incubating' if r.crashed_pct else ''}>"
-            + _cell(r.tool)
+            "<tr>"
+            + _cell(r.tool, "mono")
             + _cell(r.calls, "n")
             + _cell(f"{r.avg_ms:,.0f}", "n")
             + _cell(f"{r.p50_ms:,.0f}", "n")
             + _cell(f"{r.p95_ms:,.0f}", "n")
-            + _cell(_pct_text(r.empty_pct), "n")
-            + _cell(_pct_text(r.refused_pct), "n")
-            + _cell(_pct_text(r.crashed_pct), "n")
+            + _rate(r.empty_pct, HOT_EMPTY)
+            + _rate(r.refused_pct, HOT_REFUSED)
+            + _rate(r.crashed_pct, 0.0, alarm=True)
             + "</tr>"
             for r in t.tools
         ],
@@ -783,14 +792,14 @@ def _mcp_telemetry_html(t: McpTelemetry) -> str:
         ),
         [
             "<tr>"
-            + _cell(r.session_id[:4] + "…" + r.session_id[-2:])
-            + _cell(r.tool)
+            + _cell(r.session_id[:4] + "…" + r.session_id[-2:], "mono muted")
+            + _cell(r.tool, "mono")
             + _cell(r.client or "unnamed")
             + _cell(r.bad_calls, "n")
             + _cell(f"{r.empties} empty · {r.refused} refused")
             + f"<td class=wrap>{_e(tel.args_text(r.last_args) or 'no filters')} {_chips(r.error_codes)}</td>"
             + _cell(f"{r.first_at[5:16].replace('T', ' ')}–{r.last_at[11:16]}")
-            + f"<td><span class='pill {'ok' if r.recovered else 'bad'}'>{'Yes' if r.recovered else 'No'}</span></td>"
+            + f"<td><span class='pill {'yes' if r.recovered else 'no'}'>{'Yes' if r.recovered else 'No'}</span></td>"
             + "</tr>"
             for r in t.loops
         ],
@@ -807,9 +816,9 @@ def _mcp_telemetry_html(t: McpTelemetry) -> str:
         ),
         [
             "<tr>"
-            + f"<td>{_e(r.client)}{' <span class=muted>(User-Agent)</span>' if r.from_user_agent else ''}</td>"
+            + f"<td><b>{_e(r.client)}</b>{' <span class=muted>(User-Agent)</span>' if r.from_user_agent else ''}</td>"
             + _cell(r.version or "unknown")
-            + _cell(r.protocol or "unknown")
+            + _cell(r.protocol or "unknown", "mono")
             + _cell(r.calls, "n")
             + _cell(r.connections if r.connections else "none", "n")
             + _cell(_pct_text(r.not_success_pct), "n")
@@ -822,11 +831,15 @@ def _mcp_telemetry_html(t: McpTelemetry) -> str:
         (("Tool", 0), ("City", 0), ("Job family", 0), ("Calls", 1), ("Empty", 1)),
         [
             "<tr>"
-            + _cell(r.tool)
+            + _cell(r.tool, "mono")
             + _cell(_filters(r.city))
             + _cell(_filters(r.family))
             + _cell(r.calls, "n")
-            + _cell(f"{r.empties:,} · {100 * r.empties / r.calls:.0f}%", "n")
+            + (
+                f"<td class=n><span class='pill hot'>{r.empties:,} · {100 * r.empties / r.calls:.0f}%</span></td>"
+                if r.empties / r.calls >= 0.5
+                else _cell(f"{r.empties:,} · {100 * r.empties / r.calls:.0f}%", "n")
+            )
             + "</tr>"
             for r in t.empties
         ],
@@ -838,7 +851,7 @@ def _mcp_telemetry_html(t: McpTelemetry) -> str:
         bench_head,
         [
             "<tr>"
-            + _cell(tool)
+            + _cell(tool, "mono")
             + "".join(
                 (
                     f"<td class='n{' flag' if c.changed else ''}'>{c.p50_ms:,.0f} ms · "
@@ -879,7 +892,7 @@ def _mcp_telemetry_html(t: McpTelemetry) -> str:
         ),
         [
             f"<tr{'' if c.enough else ' class=few'}>"
-            + _cell(c.tool)
+            + _cell(c.tool, "mono")
             + _cell(side(c.before), "wrap")
             + _cell(side(c.after), "wrap")
             + (
@@ -897,36 +910,115 @@ def _mcp_telemetry_html(t: McpTelemetry) -> str:
         ],
         "Only one release has answered calls so far: nothing to compare yet.",
     )
-    return f"""<h2>MCP calls, last {t.days} days</h2>
-<p>{toggle} · {poll_line}{sentry}</p>
-<p>Every call an assistant made to the tools at /mcp, by how it ended: answered, answered with nothing (an empty
-search), refused (a bad request: an unknown skill, a limit out of range) or crashed (the tool broke). The robot
-visitor, our own health check, is left out of every number here
-({_n(s.robot_calls, "call")}, {_n(s.robot_connections, "connection")}) but its own benchmark below. Each line shows 12 weeks; a tick marks a week a
-new release went out.</p>
+    return f"""<div class=mcpx>
+<header class=top>
+<div>
+<p class=eyebrow>Hiring Radar admin</p>
+<h1>MCP calls</h1>
+<p class=muted>Last {t.days} days · robot visitor left out of every number
+({_n(s.robot_calls, "call")}, {_n(s.robot_connections, "connection")})</p>
+</div>
+<div class=controls>
+<div class=buttons>{toggle}{sentry}</div>
+<p class=poll>{poll_line}</p>
+</div>
+</header>
+<p class=intro>Every call an assistant made to the tools at /mcp, by how it ended: answered, answered with nothing (an
+empty search), refused (a bad request: an unknown skill, a limit out of range) or crashed (the tool broke). Each line
+shows 12 weeks; a tick marks a week a new release went out.</p>
 <div class=cards>{cards}</div>
-<h3>Per tool</h3>
-{tools}
-<h3>Retry loops</h3>
-<p>One connection, one tool, {tel.RETRY_CALLS} or more empty, refused or crashed answers within {tel.RETRY_MINUTES}
-minutes. Calls on the newest MCP protocol carry no connection, so they cannot appear here.</p>
-{loops}
-<h3>Clients</h3>
-<p>By the name and version each client gives itself; "(User-Agent)" when it gave none.</p>
-{clients}
-<h3>Empty answers</h3>
-<p>Which searches come back with nothing. A city or family the radar does not know is stored as (other).</p>
-{empties}
-<h3>Robot benchmark, last {tel.BENCHMARK_RELEASES} releases</h3>
-<p>The robot visitor makes the same example calls after every deploy and every morning, so a change here comes
-from the code, not from what people asked. Median time and result count per release; a count that moved between
-two runs with no poll in between is flagged.</p>
-{bench}
-<h3>Before and after the last release</h3>
-<p>People's calls only. A tool is judged only when both releases have {tel.MIN_CALLS} calls or more; worse means
-the 95th-percentile time grew by a quarter or more, or a share of empty, refused or crashed calls grew by
-{tel.RATE_WORSE:.0f} points or more.</p>
-{compare}"""
+<section><h2>Per tool</h2>
+<p class=intro>Server time per call, and how each call ended.</p>
+{tools}</section>
+<section><h2>Retry loops</h2>
+<p class=intro>One connection, one tool, {tel.RETRY_CALLS} or more empty, refused or crashed answers within
+{tel.RETRY_MINUTES} minutes. Calls on the newest MCP protocol carry no connection, so they cannot appear here.</p>
+{loops}</section>
+<div class=pair>
+<section><h2>Clients</h2>
+<p class=intro>By the name and version each client gives itself; "(User-Agent)" when it gave none.</p>
+{clients}</section>
+<section><h2>Empty answers</h2>
+<p class=intro>Which searches come back with nothing. A city or family the radar does not know is stored as
+(other).</p>
+{empties}</section>
+</div>
+<section><h2>Robot benchmark, last {tel.BENCHMARK_RELEASES} releases</h2>
+<p class=intro>The robot visitor makes the same example calls after every deploy and every morning, so a change here
+comes from the code, not from what people asked. Median time and result count per release; a count that moved
+between two runs with no poll in between is flagged.</p>
+{bench}</section>
+<section><h2>Before and after the last release</h2>
+<p class=intro>People's calls only. A tool is judged only when both releases have {tel.MIN_CALLS} calls or more;
+worse means the 95th-percentile time grew by a quarter or more, or a share of empty, refused or crashed calls grew
+by {tel.RATE_WORSE:.0f} points or more.</p>
+{compare}</section>
+</div>"""
+
+
+HOT_EMPTY = 10.0  # an empty-answer rate at or above this many percent gets a peach pill
+HOT_REFUSED = 10.0
+
+
+def _rate(pct: float, hot: float, alarm: bool = False) -> str:
+    """A percentage cell: a pill above `hot` (peach), red text for any crash (`alarm`)."""
+    text = _e(_pct_text(pct))
+    if alarm and pct > 0:
+        return f"<td class=n><b class=alarm>{text}</b></td>"
+    if not alarm and pct >= hot and pct > 0:
+        return f"<td class=n><span class='pill hot'>{text}</span></td>"
+    return f"<td class=n>{text}</td>"
+
+
+# The MCP calls page's own look (HIR-767): the mockup approved on HIR-750, plum-led, light.
+_MCP_CSS = """
+:root { color-scheme: light; --fg: #1F1A1F; --bg: #FBF8F4; --muted: #5E555E; --line: #E7DFD6;
+  --plum: #3E1A40; --plum-2: #5B2A5E; --tint: #F5EEF4; --peach: #F6D2BA; --coral: #E8735A;
+  --red: #A3361F; --mark: #F9DCD5; }
+body { font: 14px/1.5 Inter, system-ui, sans-serif; background: var(--bg); color: var(--fg); padding: 32px 24px 64px; }
+a { color: var(--plum-2); }
+.mcpx { display: flex; flex-direction: column; gap: 24px; }
+.mcpx .muted { color: var(--muted); }
+.mcpx h1 { font-size: 30px; color: var(--plum); margin: 0; }
+.mcpx h2 { font-size: 18px; color: var(--plum); margin: 0 0 4px; }
+.mcpx .eyebrow { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.mcpx p { margin: 0; } .mcpx .intro { color: var(--muted); font-size: 13px; margin-bottom: 10px; max-width: 80ch; }
+.mcpx header.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
+.mcpx .controls { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.mcpx .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.mcpx .btn { min-height: 40px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 8px;
+  border: 1px solid #D8CCD8; background: #fff; color: #4A3A4B; font-weight: 500; text-decoration: none; }
+.mcpx .btn.on { border-color: var(--coral); background: var(--peach); color: var(--plum); font-weight: 600; }
+.mcpx .poll { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.mcpx .dot { width: 8px; height: 8px; border-radius: 999px; background: #3F8A5C; display: inline-block; }
+.mcpx .dot.warn { background: var(--coral); }
+.mcpx .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 0; }
+.mcpx .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 3px; }
+.mcpx .card .label, .mcpx .sub { font-size: 12px; color: var(--muted); }
+.mcpx .big { font-size: 28px; font-weight: 700; color: var(--plum); }
+.mcpx .big.alarm, .mcpx b.alarm { color: var(--red); }
+.mcpx .reasons { display: flex; flex-direction: column; gap: 2px; font-size: 12px; margin: 2px 0; }
+.mcpx .reasons div { display: flex; justify-content: space-between; gap: 8px; }
+.mcpx .reasons code { color: var(--plum); }
+.mcpx svg.spark { margin-top: 8px; color: var(--plum-2); } .mcpx svg.spark .tick { stroke: var(--coral); }
+.mcpx .scroll { overflow-x: auto; }
+.mcpx table { width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; background: #fff;
+  border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.mcpx th, .mcpx td { padding: 10px 14px; border-bottom: 1px solid #EFE8E0; text-align: left; vertical-align: middle; }
+.mcpx thead th { background: var(--tint); color: #4A3A4B; font-weight: 600; font-size: 12px; }
+.mcpx tbody tr:last-child td { border-bottom: none; }
+.mcpx td.n, .mcpx th.n { text-align: right; }
+.mcpx td.mono, .mcpx .mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12.5px; }
+.mcpx .pill { padding: 2px 8px; border-radius: 999px; font-weight: 600; white-space: nowrap; }
+.mcpx .pill.hot { background: var(--peach); color: var(--plum); }
+.mcpx .pill.yes { background: #E8DCEA; color: var(--plum); }
+.mcpx .pill.no { background: var(--mark); color: #7A2414; }
+.mcpx code.chip { font-size: 12px; background: var(--tint); color: var(--plum); border: none; border-radius: 4px; padding: 1px 6px; margin-left: 6px; }
+.mcpx td.flag { background: var(--mark); } .mcpx tr.few td { color: var(--muted); }
+.mcpx .pair { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.mcpx .pair section { flex: 1 1 520px; min-width: 0; }
+.mcpx .back { font-size: 13px; color: var(--muted); }
+"""
 
 
 # --- the page -----------------------------------------------------------------------------
@@ -1024,9 +1116,9 @@ def mcp_page(t: McpTelemetry | None, now: str) -> str:
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Hiring Radar admin: MCP calls</title><style>{_CSS}</style></head>
+<title>Hiring Radar admin: MCP calls</title><style>{_CSS}{_MCP_CSS}</style></head>
 <body><main>
-<p><a href="/admin">← Admin</a> · As of {html.escape(now)}.</p>
+<p class=back><a href="/admin">← Admin</a> · As of {html.escape(now[:16].replace("T", " "))} UTC</p>
 {body}
 </main></body></html>
 """

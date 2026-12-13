@@ -547,3 +547,137 @@ def test_the_names_of_the_2026_12_10_audit_are_fixed_and_a_second_run_finds_noth
     assert _company(conn, joint) == "TikTok USDS Joint Venture"
     assert _company(conn, comp) == "Compunnel"
     assert script.renames(conn) == []
+
+
+def test_the_names_of_the_2026_12_12_audit_are_fixed_and_a_second_run_finds_nothing(conn):
+    """HIR-775: recruiters hiding their client become "via <recruiter>", "Facebook" becomes
+    the "Meta" other jobs show, and consultancies describing their own clients keep their
+    names."""
+    ald = _add(
+        conn,
+        "Aldenvere®",
+        "Our clients are Series B to pre IPO software companies. Nothing is shared with a "
+        "client until you have said yes.",
+        title="A",
+    )
+    cento = _add(
+        conn,
+        "Cento",
+        "I'm working with a well-established US security systems integrator. They're looking "
+        "for an AI Systems Engineer.",
+        title="B",
+    )
+    hive = _add(
+        conn,
+        "People Hive HR Consultancies LLC",
+        "People Hive is supporting a client in the search for a talented engineer.",
+        title="C",
+    )
+    blue = _add(conn, "Blue Signal Search", "Our client is seeking a senior engineer.", title="D")
+    be = _add(
+        conn,
+        "BE Consultancy Group",
+        "Our client in Berlin is expanding its AI capabilities and is looking for an AI Lead.",
+        title="E",
+    )
+    fb = _add(conn, "Facebook", "Meta in New York seeks experienced engineers.", title="F")
+    meta = _add(conn, "Meta", "Meta is seeking engineers.", title="G")
+    bcg = _add(
+        conn,
+        "Boston Consulting Group",
+        "We help clients with total transformation, generating results that allow our clients "
+        "to thrive.",
+        title="H",
+    )
+    slalom = _add(
+        conn,
+        "Slalom Consulting",
+        "Our clients are enterprises. We help clients move from AI ambition to production.",
+        title="I",
+    )
+    found = script.renames(conn)
+    assert {c["id"]: c["new"] for c in found} == {
+        ald: "via Aldenvere",
+        cento: "via Cento",
+        hive: "via People Hive",
+        blue: "via Blue Signal Search",
+        be: "via BE Consultancy Group",
+        fb: "Meta",
+    }
+    script.apply(conn, found, commit=True)
+    assert _company(conn, meta) == "Meta"
+    assert _company(conn, bcg) == "Boston Consulting Group"
+    assert _company(conn, slalom) == "Slalom Consulting"
+    assert conn.execute("SELECT COUNT(*) FROM job").fetchone()[0] == 9
+    assert script.renames(conn) == []
+
+
+def test_the_repair_workflow_may_send_the_employer_repair():
+    """HIR-775 repairs stored jobs with this script through the repair workflow: it has a dry
+    run and never deletes a job."""
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+    import repair_guard
+
+    assert repair_guard.check("fix_employer_names.py") is None
+
+
+def test_1000_the_employer_repair_leaves_a_stored_via_mark_alone(conn):
+    """HIR-775 follow-up: the dry run of 2026-12-12 would have renamed job 1000 from
+    "via Futuri GmbH" to "Futuri GmbH"."""
+    job = _add(conn, "via Futuri GmbH", "Du entwickelst Datenpipelines für Geodaten.")
+    assert job not in {c["id"] for c in script.renames(conn)}
+
+
+def test_the_names_of_the_2026_12_13_audit_are_fixed_and_a_second_run_finds_nothing(conn):
+    """HIR-780: board codes become the employer's name, recruiters are marked or give their
+    client, and the number cut from "360 Treasury Systems" comes back."""
+    glean = _add(conn, "gleanwork", "About Glean:\n\nGlean is the Work AI platform.", title="A")
+    bjak = _add(conn, "bjakcareer", "ABOUT BJAK\n\nThe original mission of BJAK is", title="B")
+    q2 = _add(conn, "q2ebanking", "Q2 is seeking a Machine Learning Engineer.", title="C")
+    stark = _add(conn, "Skdse", "At Stark, we forge the future of security.", title="D")
+    sonder = _add(
+        conn,
+        "Eleve Talent",
+        "As a Founding Engineer at Sonder Health, you'll build.\n\nWorking @ Sonder Health",
+        title="E",
+    )
+    stabile = _add(conn, "Stabile Search", "My client is a well-funded AI research lab.", title="F")
+    sara = _add(conn, "Saragossa", "It's a growing, well-funded company.", title="G")
+    compass = _add(
+        conn,
+        "Code Compass 🧭",
+        "Our client is an established technology-driven organisation. They are expanding "
+        "their engineering team.",
+        title="H",
+    )
+    t360 = _add(
+        conn,
+        "Treasury Systems",
+        "Job-ID: 1346858Company: 360 Treasury Systems AGDepartment",
+        title="I",
+    )
+    cisco = _add(conn, "020 Cisco Systems, Inc.", "Cisco Systems, Inc. is hiring.", title="J")
+    consultancy = _add(
+        conn,
+        "Capgemini Invent",
+        "Our client is a leading bank. You will join our team of consultants.",
+        title="K",
+    )
+    found = script.renames(conn)
+    assert {c["id"]: c["new"] for c in found} == {
+        glean: "Glean",
+        bjak: "BJAK",
+        q2: "Q2",
+        stark: "Stark",
+        sonder: "Sonder Health",
+        stabile: "via Stabile Search",
+        sara: "via Saragossa",
+        compass: "via Code Compass",
+        t360: "360 Treasury Systems",
+        cisco: "Cisco Systems, Inc.",
+    }
+    script.apply(conn, found, commit=True)
+    assert _company(conn, consultancy) == "Capgemini Invent"
+    assert script.renames(conn) == []

@@ -27,7 +27,7 @@ KIND_WAS = {
     "ashby": "board",
     "join": "board",
     "startup_jobs": "feed",
-    "arbeitnow": "feed",
+    "arbeitnow": "search",  # was "feed" until HIR-787: its list holds only ~a week
     "jsearch": "search",
     "arbeitsagentur": "search",
     "url": "manual",

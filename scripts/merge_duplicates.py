@@ -18,6 +18,10 @@ It does not decide whether it may run: through the repair workflow
 (`.github/workflows/repair.yml`) it may run at any count (AGENTS.md "What Chandler is
 asked", item 4).
 
+Leaves alone the jobs in LEAVE_ALONE: the second run's dry run (12 Dec) would have folded
+them into a job with a different role (another specialism, level or team), so they stay
+open and are reported on the ticket instead.
+
 Safe to run twice: the second run finds nothing, because a retired copy is no longer open.
 
 To undo one copy: `UPDATE job SET duplicate_of = NULL WHERE id = <id>` puts its row back
@@ -40,6 +44,26 @@ from app import db
 from app.ingest import now_iso
 from app.repair import merge_open_duplicates
 
+# Jobs the dry run of 12 Dec would fold into a different role (HIR-591). Holding one back
+# costs at most a duplicate that stays listed; folding a real role hides it.
+LEAVE_ALONE = frozenset(
+    {
+        957,  # Celonis Senior Value Engineer -> the "(Pharma)" one
+        3001,  # DoorDash Senior ML Engineer, Drive -> Senior ML Scientist, Causal Inference
+        3169,  # DoorDash Staff ML Scientist -> Staff ML Engineer, Causal Inference
+        # OpenAI Applied Scientist, Life Sciences: eight specialisms -> the general posting
+        3920,
+        3921,
+        3922,
+        3923,
+        3924,
+        3925,
+        3926,
+        3927,
+        3931,  # Roku AI Software Engineer, Early Careers -> Software Engineer, Early Careers AI/UI
+    }
+)
+
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -47,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     conn = db.connect(os.environ.get("HIRING_RADAR_DB", "data/hiring-radar.db"))
     db.migrate(conn)
-    lines = merge_open_duplicates(conn, now_iso())
+    lines = merge_open_duplicates(conn, now_iso(), LEAVE_ALONE)
     for line in lines:
         print(line.line())
     if args.apply:

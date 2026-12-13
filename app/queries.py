@@ -49,7 +49,8 @@ from app.sources import registry
 
 # Complete feeds list every live posting on every poll, so not seeing a job for
 # FEED_OPEN_DAYS means it closed. Search sources are queried with a published-since limit
-# (JSearch: the last week; Arbeitsagentur: the last 30 days), so a job stops being re-seen
+# (JSearch: the last week; Arbeitsagentur: the last 30 days; Arbeitnow's list holds only
+# about the last week, HIR-787), so a job stops being re-seen
 # at a fixed age whether or not it is still live, and absence there proves nothing; a hand
 # add is seen once. A job known only from them is assumed open for MANUAL_OPEN_DAYS after
 # its last sighting: 30 days, after which it is probably filled (HIR-533; it was 60, which
@@ -1116,6 +1117,8 @@ def option_counts(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
     Returns {"total": n, "all": n, "options": {menu: {option: n}}}.
     """
 
+    _register_words(conn)
+
     def count(f: Filters) -> int:
         where_sql, params = _job_list_clause(f, now)
         return conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
@@ -1286,6 +1289,7 @@ def city_split(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
     """
     if not filters.cities:
         return {"by_city": {}, "in_several": 0}
+    _register_words(conn)
     where_sql, params = _job_list_clause(filters, now)
     place_clause, place_params = _public_place("jpl.place")
     rows = conn.execute(

@@ -463,3 +463,22 @@ def test_a_new_posting_of_a_retired_copy_lands_on_the_kept_job(conn):
     assert (
         conn.execute("SELECT count(*) FROM job_source WHERE job_id=?", (copy,)).fetchone()[0] == 0
     )
+
+
+def test_a_job_left_alone_is_neither_folded_nor_folded_into(conn):
+    kept = add_job(conn, "statworx GmbH", "AI Engineer", "2026-11-20T10:00:00Z")
+    held = add_job(conn, "STATWORX", "AI Engineer", "2026-11-21T10:00:00Z")
+    later = add_job(conn, "statworx", "AI Engineer", "2026-11-22T10:00:00Z")
+
+    lines = merge_open_duplicates(conn, NOW, frozenset({held}))
+
+    assert [(l.keep, l.drop) for l in lines] == [(kept, later)]
+    marks = {r["id"]: r["duplicate_of"] for r in conn.execute("SELECT id, duplicate_of FROM job")}
+    assert marks == {kept: None, held: None, later: kept}
+
+
+def test_the_script_holds_back_the_wrong_folds_of_12_december():
+    from scripts.merge_duplicates import LEAVE_ALONE
+
+    assert {3001, 3169, 957, 3931} <= LEAVE_ALONE
+    assert set(range(3920, 3928)) <= LEAVE_ALONE

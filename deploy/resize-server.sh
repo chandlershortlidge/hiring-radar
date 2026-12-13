@@ -39,7 +39,8 @@ ok()   { printf '   ok: %s\n' "$*"; }
 stop() { printf '\nSTOPPED, nothing was changed: %s\n' "$*"; exit 1; }
 g()    { gcloud --project "$PROJECT" "$@"; }
 field() { g compute instances describe "$VM" --zone "$ZONE" --format="value($1)"; }
-on_vm() { g compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet --command "$1" 2>/dev/null; }
+on_vm() { g compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet \
+  --strict-host-key-checking=no --ssh-key-expire-after=30m --command "$1" 2>/dev/null; }
 site_ok() { [ "$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$SITE/api/stats")" = "200" ]; }
 wait_for() { # wait_for <seconds> <command...>: true as soon as the command passes
   local limit=$1; shift; local t=0
@@ -93,7 +94,7 @@ site_ok || stop "$SITE does not answer before we start. Fix that first."
 ok "yes"
 
 say "nothing is running on the server that a stop would cut off"
-BUSY=$(on_vm 'for u in hiring-radar-poll hiring-radar-poll-us hiring-radar-catch-up hiring-radar-caretaker hiring-radar-backup hiring-radar-telemetry-prune; do s=$(systemctl is-active $u.service); case $s in active|activating) echo $u;; esac; done; pgrep -f "uv .*sync|remote-deploy.sh|repair-on-vm" >/dev/null && echo a-deploy-or-repair') \
+BUSY=$(on_vm 'for u in hiring-radar-poll hiring-radar-poll-us hiring-radar-catch-up hiring-radar-caretaker hiring-radar-backup hiring-radar-telemetry-prune; do s=$(systemctl is-active $u.service); case $s in active|activating) echo $u;; esac; done; pgrep -f "[u]v .*sync|[r]emote-deploy.sh|[r]epair-on-vm" >/dev/null && echo a-deploy-or-repair; exit 0') \
   || stop "cannot log in to the server over IAP"
 [ -z "$BUSY" ] || stop "busy right now: $(echo $BUSY). Wait until it finishes and run this again."
 ok "no collection, backup, deploy or repair running"
@@ -112,6 +113,18 @@ say "the server is set up to come back by itself"
 READY=$(on_vm 'p=0; for u in hiring-radar caddy hiring-radar-poll.timer hiring-radar-poll-us.timer hiring-radar-catch-up.timer hiring-radar-backup.timer hiring-radar-caretaker.timer; do [ "$(systemctl is-enabled $u 2>/dev/null)" = enabled ] || { echo "not-enabled:$u"; p=1; }; done; grep -q "^/swapfile .*swap" /etc/fstab || { echo no-swap-in-fstab; p=1; }; [ -s /etc/hiring-radar.env ] || { echo no-settings-file; p=1; }; exit 0')
 [ -z "$READY" ] || stop "would not come back cleanly: $(echo $READY)"
 ok "app, proxy, timers and swap all start on boot"
+
+say "this account may do every step, including putting things back"
+NEED='["compute.instances.get","compute.instances.stop","compute.instances.start","compute.instances.setMachineType","compute.instances.create","compute.instances.delete","compute.instances.getSerialPortOutput","compute.disks.create","compute.disks.createSnapshot","compute.snapshots.create","compute.snapshots.get","compute.snapshots.delete","compute.snapshots.useReadOnly","compute.subnetworks.use","iam.serviceAccounts.actAs"]'
+HAVE=$(curl -s -m 30 -X POST -H "Authorization: Bearer $(gcloud auth print-access-token 2>/dev/null)" \
+  -H "Content-Type: application/json" -d "{\"permissions\": $NEED}" \
+  "https://cloudresourcemanager.googleapis.com/v1/projects/$PROJECT:testIamPermissions")
+MISSING=$(python3 -c 'import json,sys; need=json.loads(sys.argv[1]); have=set(json.loads(sys.argv[2] or "{}").get("permissions",[])); print(" ".join(p for p in need if p not in have))' "$NEED" "$HAVE" 2>/dev/null || echo "could-not-check")
+if echo "$HAVE" | grep -q '"error"'; then
+  stop "could not ask Google which rights $ACCOUNT holds: $(echo "$HAVE" | tr -s ' \n' ' ' | cut -c1-400)"
+fi
+[ -z "$MISSING" ] || stop "$ACCOUNT is missing rights it needs: $MISSING"
+ok "all $(echo "$NEED" | tr ',' '\n' | wc -l) rights present"
 
 if [ "$MODE" = "--check" ]; then
   printf '\nCHECK PASSED. Nothing was changed. Next: bash deploy/resize-server.sh --rehearse\n'
@@ -177,11 +190,9 @@ fi
 
 # ---------------------------------------------------------------------------- the change
 say "fresh database backup to the bucket (the site stays up)"
-on_vm 'sudo systemctl start hiring-radar-backup.service' \
-  || stop "the backup failed. Not touching the server without one."
-NEWEST=$(g storage ls "$BUCKET/hiring-radar-$(date -u +%Y-%m-%d)*" 2>/dev/null | tail -1)
-[ -n "$NEWEST" ] || stop "no backup from today in $BUCKET"
-ok "$NEWEST"
+NEWEST=$(on_vm 'sudo systemctl start hiring-radar-backup.service && sudo journalctl -u hiring-radar-backup --since "-15 min" --no-pager | grep -o "backup ok: .*" | tail -1')
+[ -n "$NEWEST" ] || stop "the backup failed. Not touching the server without one."
+ok "${NEWEST#backup ok: }"
 
 say "stopping the server (the site is offline from here)"
 g compute instances stop "$VM" --zone "$ZONE" --quiet || true
