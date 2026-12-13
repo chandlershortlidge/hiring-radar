@@ -741,8 +741,11 @@ condition is the security boundary: only `main` of this repo can assume the acco
 
 ## Changing the server's size
 
-The deploy robot may not stop or resize the server, so this is run from a laptop where
-`gcloud` is logged in as the project owner:
+The deploy robot may not stop or resize the server. Either run this from a laptop where
+`gcloud` is logged in as the project owner, or grant `github-deployer` two roles for the day
+(Compute Instance Admin (v1) and Service Account User, in IAM & Admin → IAM), run the
+"Resize server" workflow with the same three modes, and remove the two roles afterwards.
+`--check` lists any right still missing.
 
 ```
 bash deploy/resize-server.sh --check      # changes nothing; says whether it is safe to go

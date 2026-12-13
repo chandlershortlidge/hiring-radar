@@ -1,0 +1,65 @@
+name: Resize server
+run-name: "Resize server: ${{ inputs.mode }}"
+
+# Run deploy/resize-server.sh from GitHub instead of a laptop. Started by hand only.
+#
+#   gh workflow run resize-server.yml -f mode=--check
+#   gh workflow run resize-server.yml -f mode=--rehearse
+#   gh workflow run resize-server.yml -f mode=--go
+#
+# The deploy robot cannot stop or resize the server. For a resize, Chandler grants it two
+# roles for the day (Compute Instance Admin (v1) and Service Account User) and removes them
+# afterwards; `--check` lists any right still missing and changes nothing.
+# `--go` refuses unless a `--rehearse` run of this workflow passed in the last 24 hours.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: --check (changes nothing), --rehearse (throwaway copy), --go (the move)
+        required: true
+        type: choice
+        options: [--check, --rehearse, --go]
+
+permissions:
+  contents: read
+  id-token: write
+  actions: read
+
+concurrency:
+  group: resize-server
+  cancel-in-progress: false
+
+jobs:
+  resize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy
+      - uses: google-github-actions/auth@v2
+        with:
+          project_id: hiring-radar-512318
+          workload_identity_provider: projects/128016795965/locations/global/workloadIdentityPools/github/providers/hiring-radar-repo
+          service_account: github-deployer@hiring-radar-512318.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Find a passed rehearsal (for --go)
+        if: inputs.mode == '--go'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          when=$(gh api "repos/${{ github.repository }}/actions/workflows/resize-server.yml/runs?status=success&per_page=50" \
+            --jq "[.workflow_runs[] | select(.display_title==\"Resize server: --rehearse\" and .updated_at > \"$since\")][0].updated_at // empty")
+          if [ -n "$when" ]; then
+            date -u -d "$when" +%s > "$RUNNER_TEMP/rehearsal-passed"
+            echo "rehearsal passed at $when"
+          else
+            echo "no rehearsal passed in the last 24 hours"
+          fi
+      - name: Resize server ${{ inputs.mode }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+        run: PASSED_FILE="$RUNNER_TEMP/rehearsal-passed" bash deploy/resize-server.sh "$MODE"

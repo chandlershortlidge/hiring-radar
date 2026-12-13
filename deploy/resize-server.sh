@@ -39,7 +39,8 @@ ok()   { printf '   ok: %s\n' "$*"; }
 stop() { printf '\nSTOPPED, nothing was changed: %s\n' "$*"; exit 1; }
 g()    { gcloud --project "$PROJECT" "$@"; }
 field() { g compute instances describe "$VM" --zone "$ZONE" --format="value($1)"; }
-on_vm() { g compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet --command "$1" 2>/dev/null; }
+on_vm() { g compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet \
+  --strict-host-key-checking=no --ssh-key-expire-after=30m --command "$1" 2>/dev/null; }
 site_ok() { [ "$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$SITE/api/stats")" = "200" ]; }
 wait_for() { # wait_for <seconds> <command...>: true as soon as the command passes
   local limit=$1; shift; local t=0
@@ -113,6 +114,15 @@ READY=$(on_vm 'p=0; for u in hiring-radar caddy hiring-radar-poll.timer hiring-r
 [ -z "$READY" ] || stop "would not come back cleanly: $(echo $READY)"
 ok "app, proxy, timers and swap all start on boot"
 
+say "this account may do every step, including putting things back"
+NEED='["compute.instances.get","compute.instances.stop","compute.instances.start","compute.instances.setMachineType","compute.instances.create","compute.instances.delete","compute.instances.getSerialPortOutput","compute.disks.create","compute.disks.createSnapshot","compute.snapshots.create","compute.snapshots.get","compute.snapshots.delete","compute.snapshots.useReadOnly","compute.subnetworks.use","iam.serviceAccounts.actAs"]'
+HAVE=$(curl -s -m 30 -X POST -H "Authorization: Bearer $(gcloud auth print-access-token 2>/dev/null)" \
+  -H "Content-Type: application/json" -d "{\"permissions\": $NEED}" \
+  "https://cloudresourcemanager.googleapis.com/v1/projects/$PROJECT:testIamPermissions")
+MISSING=$(python3 -c 'import json,sys; need=json.loads(sys.argv[1]); have=set(json.loads(sys.argv[2] or "{}").get("permissions",[])); print(" ".join(p for p in need if p not in have))' "$NEED" "$HAVE" 2>/dev/null || echo "could-not-check")
+[ -z "$MISSING" ] || stop "$ACCOUNT is missing rights it needs: $MISSING"
+ok "all $(echo "$NEED" | tr ',' '\n' | wc -l) rights present"
+
 if [ "$MODE" = "--check" ]; then
   printf '\nCHECK PASSED. Nothing was changed. Next: bash deploy/resize-server.sh --rehearse\n'
   exit 0
@@ -177,11 +187,9 @@ fi
 
 # ---------------------------------------------------------------------------- the change
 say "fresh database backup to the bucket (the site stays up)"
-on_vm 'sudo systemctl start hiring-radar-backup.service' \
-  || stop "the backup failed. Not touching the server without one."
-NEWEST=$(g storage ls "$BUCKET/hiring-radar-$(date -u +%Y-%m-%d)*" 2>/dev/null | tail -1)
-[ -n "$NEWEST" ] || stop "no backup from today in $BUCKET"
-ok "$NEWEST"
+NEWEST=$(on_vm 'sudo systemctl start hiring-radar-backup.service && sudo journalctl -u hiring-radar-backup --since "-15 min" --no-pager | grep -o "backup ok: .*" | tail -1')
+[ -n "$NEWEST" ] || stop "the backup failed. Not touching the server without one."
+ok "${NEWEST#backup ok: }"
 
 say "stopping the server (the site is offline from here)"
 g compute instances stop "$VM" --zone "$ZONE" --quiet || true
