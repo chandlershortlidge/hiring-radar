@@ -411,6 +411,33 @@ def test_import_leaves_an_archived_job_archived(env, jobs):
     assert c.get("/api/me/archived").json() == {"job_ids": [a]}
 
 
+def test_import_brings_the_browsers_archived_jobs_over(env, jobs):
+    """HIR-788: archived while signed out, kept at sign-in. An archive from the browser drops
+    the account's save of that job, so a job is never both; a job that is gone is dropped."""
+    a, b, x = jobs
+    c = signed_in(env)
+    c.put(f"/api/me/saved/{a}", headers=ORIGIN)
+    c.put(f"/api/me/archived/{x}", headers=ORIGIN)
+    env.clock.move(minutes=1)
+    body = c.post(
+        "/api/me/import", json={"saved": [b], "archived": [a, 999999]}, headers=ORIGIN
+    ).json()
+    assert body["job_ids"] == [b]
+    assert body["archived"] == [x, a]  # both lists, oldest archive first
+    assert body["skipped"] == [] and body["full"] is False
+    assert c.get("/api/me/archived").json() == {"job_ids": [x, a]}
+
+
+def test_import_refuses_an_archived_list_longer_than_the_cap(env):
+    c = signed_in(env)
+    r = c.post(
+        "/api/me/import",
+        json={"archived": list(range(1, account_data.ARCHIVED_MAX + 2))},
+        headers=ORIGIN,
+    )
+    assert r.status_code == 422
+
+
 # --- the first sign-in's import ------------------------------------------------------------
 
 

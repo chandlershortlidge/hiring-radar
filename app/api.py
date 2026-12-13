@@ -31,7 +31,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -264,6 +264,17 @@ def create_app(
         for j in r["jobs"]:
             j["flagged"] = j["id"] in flagged
         return r
+
+    @app.post("/api/jobs/matching")
+    def post_jobs_matching(
+        f: q.Filters = Depends(filters),
+        job_ids: list[int] = Body(..., embed=True, max_length=account_data.ARCHIVED_MAX),
+        conn=Depends(conn_dep),
+    ):
+        """Which of these jobs the job list holds under these filters (HIR-788): the list
+        hides a visitor's archived jobs and takes them off its count. Stores nothing and
+        is the same for anyone, so it needs no account; the ids come from the browser."""
+        return {"job_ids": q.matching_job_ids(conn, f, now_iso(), job_ids)}
 
     @app.get("/api/jobs/counts")
     def get_job_counts(f: q.Filters = Depends(filters), conn=Depends(conn_dep)):

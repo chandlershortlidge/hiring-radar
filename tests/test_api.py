@@ -96,6 +96,26 @@ def test_job_counts_for_the_filter_menus(api):
     assert api.get("/api/jobs/counts", params={"seniority": "intern"}).status_code == 422
 
 
+def test_jobs_matching_names_the_given_jobs_the_list_holds(api):
+    """HIR-788: a signed-out visitor's archived jobs live in the browser, so the list sends
+    their ids to learn which of them its filters cover and takes those off its count."""
+    ids = {
+        j["company"]: j["id"] for j in api.get("/api/jobs", params={"window": "all"}).json()["jobs"]
+    }
+    acme, gamma = ids["Acme"], ids["Gamma"]
+    ask = lambda params, job_ids: api.post(
+        "/api/jobs/matching", params=params, json={"job_ids": job_ids}
+    )
+    assert ask({"window": "all"}, [gamma, acme, 999999]).json() == {
+        "job_ids": sorted([acme, gamma])
+    }
+    assert ask({"window": "all", "city": "Berlin"}, [acme, gamma]).json() == {"job_ids": [acme]}
+    assert ask({"window": "all", "q": "nosuchword"}, [acme]).json() == {"job_ids": []}
+    assert ask({"window": "all"}, []).json() == {"job_ids": []}
+    assert ask({"seniority": "astronaut"}, [acme]).status_code == 422
+    assert ask({}, list(range(1, 5_002))).status_code == 422  # one account's cap at most
+
+
 def test_filter_validation(api):
     client = api
     assert client.get("/api/skills", params={"window": "yesterday"}).status_code == 422
