@@ -11,8 +11,10 @@
 // Archived jobs (HIR-740, HIR-788) work the same way: archived in this browser while
 // signed out, they join the account's list at the first sign-in, and from then on each
 // Archive or restore is sent like a star click.
+// The last search (HIR-793) is kept in step after that, the newer copy winning: a search made
+// on the phone opens on the laptop, and one made here while signed out reaches the account.
 // Signing out, or deleting the account, also clears the profile, saved and archived jobs
-// from this browser, so a shared computer does not keep them.
+// and the last search from this browser, so a shared computer does not keep them.
 // Does NOT: draw anything (Account.jsx), work out fit (profile.js, unchanged: it reads the
 // browser's copy as before), or store anything the server did not send. With accounts
 // switched off it sends the one question and nothing else, and changes nothing on the page.
@@ -25,6 +27,7 @@ import { withRetry } from "./api.js";
 import { SYNCED, accountApi, setSynced } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 import { loadArchived, loadSaved, saveArchived, saveSaved } from "./saved.js";
+import { LAST_SEARCH, readSearch, writeSearch } from "./lastSearch.js";
 
 // The email of the account this browser has already sent its copy to. Removed when the
 // visitor is seen signed out, so the next sign-in sends the browser's copy again (the
@@ -40,6 +43,8 @@ const browser = {
   mark: () => { try { return localStorage.getItem(MARK); } catch { return null; } },
   setMark: (email) => { try { if (email) localStorage.setItem(MARK, email); else localStorage.removeItem(MARK); } catch {} },
   write: (profile, saved, archived = []) => { storeProfile(profile); saveSaved(saved); saveArchived(archived); window.dispatchEvent(new Event(SYNCED)); },
+  search: readSearch,
+  writeSearch: (search) => { writeSearch(search); if (search) window.dispatchEvent(new Event(LAST_SEARCH)); },
 };
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -93,6 +98,16 @@ export async function syncAccount(user, api = accountApi, local = browser) {
   return importNote({ hadProfile: Boolean(profile), profileFrom: r.profile_from, moved });
 }
 
+// The last search, kept in step with the account (HIR-793): the newer of the two wins, by the
+// time the browser made it. The account's is written into this browser (and the page told);
+// this browser's is sent to the account. Same time, or neither has one: nothing moves.
+export async function syncLastSearch(api = accountApi, local = browser) {
+  const { search: theirs } = await api.lastSearch();
+  const mine = local.search();
+  if (theirs && (!mine || theirs.at > mine.at)) local.writeSearch(theirs);
+  else if (mine && (!theirs || mine.at > theirs.at)) await api.putLastSearch(mine);
+}
+
 // Everything the header, the sign-in panel and the Account page need. `state` is null until
 // the server has answered, then { enabled, providers, user }; a server that cannot be asked
 // reads as accounts off, so the page looks exactly as it did before accounts.
@@ -108,7 +123,7 @@ export function useAccount() {
     if (!email) { setSynced(null); browser.setMark(null); return undefined; }
     let live = true;
     syncAccount(state.user).then(
-      (n) => { if (!live) return; setSynced(email); if (n) setNote(n); },
+      (n) => { if (!live) return; setSynced(email); if (n) setNote(n); syncLastSearch().catch(() => {}); },
       () => {},
     );
     return () => { live = false; };
@@ -119,6 +134,7 @@ export function useAccount() {
     setSynced(null);
     browser.setMark(null);
     browser.write(null, [], []);
+    browser.writeSearch(null);
     setNote(null);
   }, []);
   const signOut = useCallback(async () => {

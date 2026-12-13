@@ -30,7 +30,8 @@ Invariants:
   saving removes the archive. The first sign-in's import leaves an archived job archived,
   and brings the browser's archived jobs over too (HIR-788).
 - A stored last search is the shape web/src/lastSearch.js keeps: the page's address, the query
-  row's menus and the profile's menus they were set over, the job list's sort, and the
+  row's menus and the profile's menus they were set over, the job list's company-or-title
+  search and sort, and the
   browser's time of the search. Anything else is refused whole (422), never trimmed. The
   browser decides which copy is newer; the server keeps whatever it was last sent.
 - Deleting the account removes the user row; the database removes the rest (migration 039:
@@ -63,7 +64,7 @@ ARCHIVED_MAX = 5_000  # archived jobs per account
 COPY_HOPS = 10  # a copy folded into a copy: at most this many steps to the kept job
 
 # The last search (HIR-793): the query row's menus (web/src/visitFilters.js MENU_KEYS).
-SEARCH_FIELDS = ("path", "menus", "from", "sort", "at")
+SEARCH_FIELDS = ("path", "menus", "from", "query", "sort", "at")
 MENU_KEYS = ("seniorities", "german", "degree", "production", "window", "text")
 SEARCH_MAX_BYTES = 4_000
 PATH_CHARS = 300
@@ -144,6 +145,8 @@ def check_last_search(raw) -> dict:
                     raise ValueError(f"{name}.seniorities must be a list of levels")
             elif not isinstance(value, str) or len(value) > MENU_CHARS:
                 raise ValueError(f"{name}.{key} must be text")
+    if not isinstance(raw["query"], str) or len(raw["query"]) > MENU_CHARS:
+        raise ValueError("query must be text")
     sort = raw["sort"]
     if sort is not None and (not isinstance(sort, str) or len(sort) > SORT_CHARS):
         raise ValueError("sort must be text or null")

@@ -50,6 +50,7 @@ SEARCH = {
         "window": "open",
         "text": "",
     },
+    "query": "OpenAI",
     "sort": "company",
     "at": 1765650000000,
 }
@@ -578,6 +579,8 @@ def test_one_account_never_sees_anothers_last_search(env):
         {"from": {**SEARCH["from"], "german": 3}},
         {"menus": {**SEARCH["menus"], "text": "x" * 600}},
         {"sort": 7},
+        {"query": None},
+        {"query": "x" * 600},
         {"at": "yesterday"},
         {"at": -1},
         {"at": True},

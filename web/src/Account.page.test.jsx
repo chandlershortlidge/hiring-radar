@@ -2,17 +2,19 @@
 // HIR-563, driven through the whole page with a stand-in server: switched off nothing
 // shows; signed out the header offers Sign in and its panel the three ways in; signed in the
 // browser's profile and saved jobs move into the account once, with a note; the account menu,
-// the Account page, sign-out and deleting the account.
+// the Account page, sign-out and deleting the account. The last search (HIR-793) follows the
+// account from device to device.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import { useSaved } from "./saved.js";
-import { setSynced } from "./accountSync.js";
+import { SEARCH_WAIT, setSynced } from "./accountSync.js";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const PROFILE_KEY = "hiring-radar.profile.v2";
+const SEARCH_KEY = "hiring-radar.lastSearch.v1";
 const SAVED_KEY = "hiring-radar.saved.v1";
 const MARK = "hiring-radar.account.v1";
 const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "", degree_field: "", production: true, skills: ["python"] };
@@ -28,6 +30,8 @@ const reply = (method, path, body) => {
   if (path === "/api/me/import") return [200, server.importAnswer(body)];
   if (path === "/api/me/profile") return [200, { profile: server.profile }];
   if (path === "/api/me/saved") return [200, { job_ids: server.saved }];
+  if (path === "/api/me/last-search" && method === "GET") return [200, { search: server.lastSearch }];
+  if (path === "/api/me/last-search") { server.lastSearch = body; return [200, { search: body }]; }
   if (path.startsWith("/api/me/saved/")) return [200, {}];
   if (path === "/api/me" && method === "DELETE") { server.state = { ...server.state, user: null }; return [200, { deleted: true }]; }
   if (path === "/api/stats") return [200, { open_by_city: { Berlin: 50 }, open_by_family_city: {}, last_updated: null }];
@@ -53,12 +57,14 @@ const mount = async (path, ui = <App />) => {
   act(() => root.render(ui));
   await settle();
 };
-const writes = () => sent.filter(([m, p]) => m !== "GET" && p.startsWith("/api/"));
+// The account's writes, the last search aside: it has tests of its own below.
+const writes = () => sent.filter(([m, p]) => m !== "GET" && p.startsWith("/api/") && p !== "/api/me/last-search");
+const searchWrites = () => sent.filter(([m, p]) => m === "PUT" && p === "/api/me/last-search");
 const stored = (key) => JSON.parse(localStorage.getItem(key) || "null");
 
 beforeEach(() => {
   sent = [];
-  server = { state: { enabled: false }, profile: null, saved: [], importAnswer: () => ({}) };
+  server = { state: { enabled: false }, profile: null, saved: [], lastSearch: null, importAnswer: () => ({}) };
   localStorage.clear(); sessionStorage.clear();
   vi.stubGlobal("fetch", async (url, init = {}) => {
     const u = new URL(url, "http://x");
@@ -185,6 +191,7 @@ describe("signed in", () => {
     expect(localStorage.getItem(PROFILE_KEY)).toBeNull();
     expect(stored(SAVED_KEY)).toEqual([]);
     expect(localStorage.getItem(MARK)).toBeNull();
+    expect(localStorage.getItem(SEARCH_KEY)).toBeNull();   // the last search goes too (HIR-793)
     expect(byText(".hdr-actions button", "Sign in")).toBeTruthy();
     expect(host.querySelector('[aria-label="Your profile"]').textContent).toBe("Add your profile");
   });
@@ -225,5 +232,50 @@ describe("the Account page signed out", () => {
     expect(page.textContent).toContain("You are not signed in.");
     await click(byText(".account-page button", "Sign in"));
     expect(host.querySelector('[role="dialog"][aria-label="Sign in"]')).toBeTruthy();
+  });
+});
+
+// HIR-793: the last search follows the account from device to device.
+describe("signed in, the last search", () => {
+  const MENUS = { seniorities: ["junior"], german: "not_required", degree: "any", production: "any", window: "open", text: "" };
+  const FROM = { seniorities: [], german: "not_required", degree: "any", production: "any", window: "open", text: "" };
+  const laptop = { path: "/berlin/ai-engineer/market", menus: MENUS, from: FROM, query: "", sort: null, at: Date.now() - 60_000 };
+  const wait = () => act(async () => { await new Promise((r) => setTimeout(r, SEARCH_WAIT + 200)); });
+  beforeEach(() => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    localStorage.setItem(MARK, "ada@example.com");
+    server.profile = { ...PROFILE, seniority: [], languages: ["English"] };
+  });
+
+  it("made on the laptop opens on the phone, a new browser with nothing remembered", async () => {
+    server.lastSearch = laptop;
+    await mount("/");
+    expect(window.location.pathname).toBe("/berlin/ai-engineer/market");
+    expect(host.querySelector('.qchip[aria-label^="Seniority:"]').textContent).toBe("Junior▾");
+    expect(searchWrites()).toEqual([]);   // nothing new to send back
+  });
+
+  it("made here goes to the account once the visitor stops clicking", async () => {
+    await mount("/munich");
+    await click(byText(".tabs a, .tabs button", "Skill demand") || [...host.querySelectorAll("a")].find((a) => a.textContent.trim() === "Skill demand"));
+    await wait();
+    expect(searchWrites().at(-1)[2].path).toBe("/munich/market");
+    expect(server.lastSearch.path).toBe("/munich/market");
+  });
+
+  it("is not started by a link opened and left as it was", async () => {
+    await mount("/munich");
+    await wait();
+    expect(searchWrites()).toEqual([]);
+    expect(localStorage.getItem(SEARCH_KEY)).toBeNull();
+  });
+
+  it("an older one in this browser gives way to the account's newer one", async () => {
+    localStorage.setItem(SEARCH_KEY, JSON.stringify({ ...laptop, path: "/munich", at: laptop.at - 60_000 }));
+    server.lastSearch = laptop;
+    await mount("/");
+    expect(window.location.pathname).toBe("/berlin/ai-engineer/market");
+    await wait();
+    expect(server.lastSearch.path).toBe("/berlin/ai-engineer/market");
   });
 });
