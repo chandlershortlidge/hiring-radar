@@ -1520,6 +1520,16 @@ def test_option_counts_say_what_each_choice_would_leave(conn):
     )
 
 
+def test_counts_with_a_company_search_work_on_a_fresh_connection(conn, tmp_path):
+    """The counts endpoint failed with "no such function: hr_has_words" when the company/title
+    box was filled: option_counts and city_split never registered the word-match function."""
+    fresh = db.connect(tmp_path / "t.db")
+    f = q.Filters(cities=("Berlin",), window="all", query="Acme")
+    assert q.option_counts(fresh, f, NOW)["total"] == 1
+    fresh2 = db.connect(tmp_path / "t.db")
+    assert q.city_split(fresh2, f, NOW)["by_city"] == {"Berlin": 1}
+
+
 # --- the profile drawer's suggested skills (HIR-672) ------------------------------------
 
 
