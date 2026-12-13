@@ -44,6 +44,10 @@ jobs:
           workload_identity_provider: projects/128016795965/locations/global/workloadIdentityPools/github/providers/hiring-radar-repo
           service_account: github-deployer@hiring-radar-512318.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v2
+      - name: Make the login key first
+        # gcloud otherwise makes it on the first login and prints its picture into that
+        # command's output, which the script reads as the server's answer.
+        run: mkdir -p ~/.ssh && ssh-keygen -q -t rsa -b 3072 -N "" -f ~/.ssh/google_compute_engine
       - name: Find a passed rehearsal (for --go)
         if: inputs.mode == '--go'
         env:
