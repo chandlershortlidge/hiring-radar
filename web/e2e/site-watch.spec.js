@@ -266,8 +266,9 @@ test("job list rows carry no tags; without a profile the opened job's match ring
   await openBusiestCity(page);
   const list = page.locator(".jobs .list .rows");
   await expect(list.locator(".row").first()).toBeVisible();
-  // A row holds its title, company · age line and summary line, and nothing else.
-  await expect(list.locator(".row > :not(.ti):not(.by):not(.sum)")).toHaveCount(0);
+  // A row holds its title, company · age line and summary line, and its Archive button in
+  // the corner (every visitor can archive since HIR-788), nothing else.
+  await expect(list.locator(".row > :not(.ti):not(.by):not(.sum):not(.row-archive)")).toHaveCount(0);
   await expect(list).not.toContainText("Not specified");
   // No card over the rows: the list holds rows and nothing else. Under Best match and Newest
   // the rows sit in age sections (HIR-741): the list then holds sections, and a section its

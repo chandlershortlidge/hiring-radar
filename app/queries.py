@@ -1099,9 +1099,10 @@ OPTION_DIMENSIONS = {
     "window": list(WINDOWS),
 }
 # "Show all": every filter the menus set back to its default; city, job family, the
-# selected skills, the company/title search and "Required only" are left as they are.
+# selected skills, the company/title search and "Required only" are left as they are. The
+# window goes to "all": at its default the job list holds every job, open or not (HIR-788).
 _SHOW_ALL = dict(
-    seniorities=(), german="any", degree="any", production="any", window="open", text=""
+    seniorities=(), german="any", degree="any", production="any", window="all", text=""
 )
 
 

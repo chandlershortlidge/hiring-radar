@@ -26,7 +26,8 @@ Invariants:
   job is saved or archived as the job it was folded into (app/invariants.py
   "saved-retired-copy").
 - A job is never both saved and archived for one person: archiving removes the save, and
-  saving removes the archive. The first sign-in's import leaves an archived job archived.
+  saving removes the archive. The first sign-in's import leaves an archived job archived,
+  and brings the browser's archived jobs over too (HIR-788).
 - Deleting the account removes the user row; the database removes the rest (migration 039:
   cascades and a trigger), so no later table can be forgotten here.
 """
@@ -371,13 +372,17 @@ def add_routes(
     def post_import(
         profile=Body(None),
         saved: list[int] = Body(default_factory=list, max_length=SAVED_MAX),
+        archived: list[int] = Body(default_factory=list, max_length=ARCHIVED_MAX),
         user_id: int = Depends(me),
         conn=Depends(conn_dep),
     ):
         """The browser's copy on first sign-in. The profile: the server's wins when there is
         one, otherwise the browser's is stored. Saved jobs: both lists together, oldest
         first; ids of jobs that no longer exist, or that the account has archived (the
-        archive is the later choice), are skipped and listed back."""
+        archive is the later choice), are skipped and listed back. Archived jobs (HIR-788:
+        a signed-out visitor archives in the browser): both lists together, and an archive
+        from the browser drops the account's save of that job; ids of jobs that no longer
+        exist are dropped quietly."""
         browser = valid(profile) if profile is not None else None
         stamp = now()
         kept, updated = stored_profile(conn, user_id)
@@ -393,6 +398,10 @@ def add_routes(
             elif not save_job(conn, user_id, target, stamp):
                 full = True
                 skipped.append(job_id)
+        for job_id in archived:
+            target = kept_job(conn, job_id)
+            if target is not None and not archive_job(conn, user_id, target, stamp):
+                full = True
         conn.commit()
         return answer(
             {

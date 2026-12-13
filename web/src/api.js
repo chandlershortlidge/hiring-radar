@@ -50,7 +50,7 @@ export const filterParams = (f) => ({
 });
 
 // The job list's own filters as a query string: what /api/jobs reads besides the page, and
-// what the signed-in list's archived-jobs question reads (accountSync.js, HIR-740).
+// what the list's archived-jobs question reads (jobsMatching, HIR-788).
 export const listQuery = (f) => qs({ ...filterParams(f), skill: f.skillIds, q: f.query, text: f.text });
 
 export const api = {
@@ -72,6 +72,9 @@ export const api = {
   jobs: (f, { sort, limit, offset }) =>
     call(`/api/jobs${qs({ ...filterParams(f), skill: f.skillIds, q: f.query, text: f.text, sort, limit, offset })}`),
   job: (id) => call(`/api/jobs/${id}`),
+  // Which of these jobs (the visitor's archived ones, HIR-788) the list holds under these
+  // filters, so its count can leave them out. Sent in the body: the list can be long.
+  jobsMatching: (f, ids) => call(`/api/jobs/matching${listQuery(f)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ job_ids: ids }) }),
   // "Doesn't belong here" (HIR-226). `view` is the whole screen state (flagView.js), stored
   // as sent; un-flagging closes the flag on the server, it does not delete it.
   flag: (id, view) => call(`/api/jobs/${id}/flag`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ view }) }),

@@ -1505,7 +1505,12 @@ def test_option_counts_say_what_each_choice_would_leave(conn):
     f = q.Filters(cities=("Berlin",), seniorities=("junior", "mid"), window="all")
     r = q.option_counts(conn, f, NOW)
     assert r["total"] == q.list_jobs(conn, f, NOW)["total"] == 2  # Acme, Delta
-    assert r["all"] == 2  # open Berlin jobs: Acme, Delta (Beta closed, Epsilon past 30 days)
+    # every Berlin job, open or not: at its default the list hides no job as closed (HIR-788)
+    assert (
+        r["all"]
+        == q.list_jobs(conn, q.Filters(cities=("Berlin",), window="all"), NOW)["total"]
+        == 4
+    )
     assert r["options"]["seniorities"] == {"junior": 1, "mid": 1, "senior": 1, "unstated": 1}
     assert r["options"]["window"] == {"open": 2, "30d": 2, "90d": 2, "all": 2}
     assert r["options"]["german"] == {"any": 2, "not_required": 2}

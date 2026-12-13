@@ -139,7 +139,7 @@ describe("signed in", () => {
     localStorage.setItem(SAVED_KEY, "[4,9]");
     server.importAnswer = (body) => ({ profile: body.profile, profile_from: "browser", job_ids: [1, 4, 9], skipped: [] });
     await mount("/berlin");
-    expect(writes()).toEqual([["POST", "/api/me/import", { profile: PROFILE, saved: [4, 9] }]]);
+    expect(writes()).toEqual([["POST", "/api/me/import", { profile: PROFILE, saved: [4, 9], archived: [] }]]);
     expect(host.querySelector(".acct-note").textContent).toBe(" Your profile and 2 saved jobs from this browser are now in your account.");
     expect(stored(SAVED_KEY)).toEqual([1, 4, 9]);
     expect(localStorage.getItem(MARK)).toBe("ada@example.com");

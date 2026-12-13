@@ -179,6 +179,7 @@ function signedIn(archived) {
     if (path === "/api/auth/state") {
       return { enabled: true, providers: { email: true, google: true, github: false }, user: { email: SIGNED_IN_EMAIL, methods: ["email"] } };
     }
+    if (path === "/api/jobs/matching") return { job_ids: archived };   // HIR-788: the list's count question
     if (!path.startsWith("/api/me")) return undefined;
     if (method !== "GET") return {};
     if (path === "/api/me/profile") return { profile: PROFILE, updated_at: null };

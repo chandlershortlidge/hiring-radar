@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-// HIR-740: a signed-in visitor archives a job from its row or from the opened job. It leaves
-// the list and the count above it, Undo puts it back where it was, "Archived · N" lists the
-// archived jobs and restores one, archiving a saved job takes it out of Saved, and signed
-// out there is no archive control anywhere. Driven through a stand-in server, as a visitor
-// clicks; the account's half (what reaches the server) is in account.test.js and
-// tests/test_account_data.py.
+// HIR-740, HIR-788: a visitor, signed in or not, archives a job from its row or from the
+// opened job. It leaves the list and the count above it, Undo puts it back where it was,
+// the opened job's button turns into "Archived" and brings the job back when tapped again,
+// "Archived · N" lists the archived jobs and restores one, and archiving a saved job takes
+// it out of Saved. The list hides no job as closed (HIR-788). Driven through a stand-in
+// server, as a visitor clicks; the account's half (what reaches the server) is in
+// account.test.js and tests/test_account_data.py.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -16,8 +17,10 @@ const JOBS = [
   required_skills: [], nice_skills: [], skills: [], skill_counts: {}, description_text: "", places: ["Berlin"], status: "open", repost_count: 0,
   german: null, production: null, degree: null, degree_requirement: null, degree_or_equivalent: false, seniority: null, ...j,
 }));
-// The account's answer to "which archived jobs do these filters cover": set per test.
+// The server's answer to "which archived jobs do these filters cover": set per test.
 let matching = [];
+// What the list asked the server for, newest last.
+let asked = [];
 
 vi.mock("./api.js", async (orig) => {
   const real = await orig();
@@ -25,14 +28,11 @@ vi.mock("./api.js", async (orig) => {
     ...real,
     api: {
       ...real.api,
-      jobs: () => Promise.resolve({ jobs: JOBS, total: JOBS.length + 2 }),   // two more on a later page
+      jobs: (f) => { asked.push(f); return Promise.resolve({ jobs: JOBS, total: JOBS.length + 2 }); },   // two more on a later page
       job: (id) => Promise.resolve(JOBS.find((j) => j.id === id)),
+      jobsMatching: () => Promise.resolve({ job_ids: matching }),
     },
   };
-});
-vi.mock("./accountSync.js", async (orig) => {
-  const real = await orig();
-  return { ...real, accountApi: { ...real.accountApi, archivedMatching: () => Promise.resolve({ job_ids: matching }) } };
 });
 
 const { default: JobList } = await import("./JobList.jsx");
@@ -43,37 +43,40 @@ const FILTERS = { cities: ["Berlin"], compare: false, seniorities: [], families:
   german: "any", degree: "any", production: "any", skillIds: [], query: "", text: "" };
 
 let host, root;
-function Page({ signedIn }) {
+function Page() {
   const [openId, setOpenId] = useState(null);
   const [filters, setFilters] = useState(FILTERS);
-  return <JobList filters={filters} setFilters={setFilters} profile={null} taxonomy={{}} signedIn={signedIn}
+  return <JobList filters={filters} setFilters={setFilters} profile={null} taxonomy={{}}
     openId={openId} onOpen={setOpenId} onClose={() => setOpenId(null)} />;
 }
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-const land = async (signedIn = true) => { await act(async () => root.render(<Page signedIn={signedIn} />)); await flush(); };
+const land = async () => { await act(async () => root.render(<Page />)); await flush(); };
 const titles = () => [...host.querySelectorAll(".row .ti")].map((t) => t.textContent);
 const count = () => host.querySelector("#jobs-title").textContent;
 const paneTitle = () => host.querySelector(".pane #job-title")?.textContent ?? null;
 const press = async (el) => { await act(async () => el.click()); await flush(); };
 const rowButton = (title) => [...host.querySelectorAll(".row")].find((r) => r.textContent.includes(title)).querySelector(".row-archive");
 const button = (text) => [...host.querySelectorAll("button")].find((b) => b.textContent.includes(text));
-const paneButton = (text) => [...host.querySelectorAll(".pane button")].find((b) => b.textContent === text);
+// The pane's buttons by the word showing: Save / Archive lay both words in one box (HIR-783).
+const shown = (b) => [...b.querySelectorAll(".save-word > span:not(.off)")].map((x) => x.textContent).join("") || b.textContent;
+const paneButton = (text) => [...host.querySelectorAll(".pane button")].find((b) => shown(b) === text);
 
 beforeEach(() => {
   localStorage.clear();
   matching = [];
+  asked = [];
   host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
-describe("archiving a job, signed in", () => {
+describe("archiving a job", () => {
   it("from its row: the job leaves the list and the count drops by one", async () => {
     await land();
     expect(titles()).toEqual(["Job A", "Job B", "Job C"]);
-    expect(count()).toContain("5 open jobs");
+    expect(count()).toContain("5 jobs");
     await press(rowButton("Job B"));
     expect(titles()).toEqual(["Job A", "Job C"]);
-    expect(count()).toContain("4 open jobs");
+    expect(count()).toContain("4 jobs");
     expect(JSON.parse(localStorage.getItem("hiring-radar.archived.v1"))).toEqual([2]);
   });
 
@@ -83,23 +86,55 @@ describe("archiving a job, signed in", () => {
     expect(host.querySelector(".undo-bar").textContent).toContain("Archived Co — Job B.");
     await press(button("Undo"));
     expect(titles()).toEqual(["Job A", "Job B", "Job C"]);
-    expect(count()).toContain("5 open jobs");
+    expect(count()).toContain("5 jobs");
     expect(host.querySelector(".undo-bar")).toBeNull();
   });
 
-  it("from the opened job: it leaves the list and the next row opens", async () => {
+  it("from the opened job: it leaves the list, stays open, and its button reads Archived", async () => {
     await land();
     expect(paneTitle()).toBe("Job A");
     await press(paneButton("Archive"));
     expect(titles()).toEqual(["Job B", "Job C"]);
-    expect(paneTitle()).toBe("Job B");
+    expect(count()).toContain("4 jobs");
+    expect(paneTitle()).toBe("Job A");
+    expect(paneButton("Archived").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Archived · 1")).toBeTruthy();
+  });
+
+  it("tapping Archived in the opened job brings it back, with its save", async () => {
+    localStorage.setItem("hiring-radar.saved.v1", JSON.stringify([3]));
+    await land();
+    await press(paneButton("Archive"));
+    expect(button("Saved · 0")).toBeTruthy();
+    await press(paneButton("Archived"));
+    expect(titles()).toEqual(["Job A", "Job B", "Job C"]);
+    expect(paneTitle()).toBe("Job A");
+    expect(paneButton("Archive")).toBeTruthy();
+    expect(button("Saved · 1")).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("hiring-radar.archived.v1"))).toEqual([]);
+  });
+
+  it("opening another job lets the archived one go", async () => {
+    await land();
+    await press(paneButton("Archive"));
+    await press([...host.querySelectorAll(".row")].find((r) => r.textContent.includes("Job C")));
+    expect(paneTitle()).toBe("Job C");
+    expect(titles()).toEqual(["Job B", "Job C"]);
+  });
+
+  it("Save and Archive keep one width whichever word shows (both words share one box)", async () => {
+    await land();
+    for (const words of [["Save", "Saved"], ["Archive", "Archived"]]) {
+      const b = paneButton(words[0]);
+      expect([...b.querySelectorAll(".save-word > span")].map((x) => x.textContent)).toEqual(words);
+    }
   });
 
   it("stays gone after a reload: the list reads the archive kept for the account", async () => {
     localStorage.setItem("hiring-radar.archived.v1", JSON.stringify([1]));
     await land();
     expect(titles()).toEqual(["Job A", "Job B"]);
-    expect(count()).toContain("4 open jobs");
+    expect(count()).toContain("4 jobs");
   });
 
   it("the count also leaves out an archived job on a page not loaded yet", async () => {
@@ -107,13 +142,13 @@ describe("archiving a job, signed in", () => {
     matching = [77];
     await land();
     expect(titles()).toEqual(["Job A", "Job B", "Job C"]);
-    expect(count()).toContain("4 open jobs");
+    expect(count()).toContain("4 jobs");
   });
 
   it("an archived job somewhere else is not taken off this list's count", async () => {
     localStorage.setItem("hiring-radar.archived.v1", JSON.stringify([88]));
     await land();
-    expect(count()).toContain("5 open jobs");
+    expect(count()).toContain("5 jobs");
   });
 
   it("Archived · N lists the archived jobs and restores one", async () => {
@@ -143,14 +178,24 @@ describe("archiving a job, signed in", () => {
   });
 });
 
-describe("signed out", () => {
-  it("has no archive control anywhere, and hides nothing", async () => {
-    localStorage.setItem("hiring-radar.archived.v1", JSON.stringify([2]));
-    await land(false);
-    expect(titles()).toEqual(["Job A", "Job B", "Job C"]);
-    expect(host.querySelector(".row-archive")).toBeNull();
-    expect(paneButton("Archive")).toBeUndefined();
-    expect(button("Archived")).toBeUndefined();
-    expect(count()).toContain("5 open jobs");
+describe("the list hides no job as closed (HIR-788)", () => {
+  it("asks the server for every job at Currently open, and says jobs, not open jobs", async () => {
+    await land();
+    expect(asked.at(-1).window).toBe("all");
+    expect(count()).toContain("5 jobs");
+  });
+
+  it("lists a closed job with no Closed mark; the Archived view still names it", async () => {
+    const closed = JOBS[1];
+    closed.status = "closed";
+    try {
+      await land();
+      expect(titles()).toEqual(["Job A", "Job B", "Job C"]);
+      const row = () => [...host.querySelectorAll(".row")].find((r) => r.textContent.includes("Job B"));
+      expect(row().textContent).not.toContain("Closed");
+      await press(rowButton("Job B"));
+      await press(button("Archived · 1"));
+      expect(row().textContent).toContain("Closed");
+    } finally { closed.status = "open"; }
   });
 });
