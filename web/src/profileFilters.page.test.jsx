@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
+import { readCvProfile } from "./cvProfile.js";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -122,5 +123,74 @@ describe("the home page with a profile", () => {
     localStorage.setItem(PROFILE_KEY, JSON.stringify({ ...juniorMid, role: "Data scientist" }));
     await mount("/");
     expect(host.querySelector("#qb-family").value).toBe("data-scientist");
+  });
+});
+
+// HIR-790, from the persona walk-throughs of 13 Dec: adding a profile undid filters the
+// visitor had set by hand. A profile saved during the visit now moves only the menus the
+// visitor left alone, and the query row says when it moved one.
+describe("a profile added after the visitor set filters by hand", () => {
+  const saveProfile = async (p) => {
+    act(() => {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(p));
+      window.dispatchEvent(new StorageEvent("storage", { key: PROFILE_KEY }));
+    });
+    await settle();
+  };
+  const note = () => host.querySelector(".qset");
+  beforeEach(async () => { localStorage.clear(); asked = []; await mount("/berlin"); });
+
+  it("keeps 'No German required' on when the CV says German (A2) (Kofi)", async () => {
+    await click(chip("Language"));
+    await click(option("Hide jobs that require German"));
+    expect(lastJobs().get("german")).toBe("not_required");
+    const { languages } = readCvProfile("Kofi Mensah\nLanguages\nEnglish (C1), German (A2)");
+    expect(languages).toEqual(["English"]);
+    await saveProfile({ ...juniorMid, seniority: [], languages });
+    expect(lastJobs().get("german")).toBe("not_required");
+    // Now also what the profile sets, so the chip names the profile's languages.
+    expect(chip("Language").textContent).toBe("English▾");
+  });
+
+  it("keeps 'No German required' on even with German in the profile, and Arjun's CV adds no German", async () => {
+    await click(chip("Language"));
+    await click(option("Hide jobs that require German"));
+    expect(readCvProfile("Languages: English (fluent), Hindi (native), No German").languages).toEqual(["English", "Hindi"]);
+    // A senior profile, so the save moves the level menu while the language menu stays.
+    await saveProfile({ ...juniorMid, seniority: ["senior"], languages: ["English", "German"] });
+    expect(lastJobs().getAll("seniority")).toEqual(["senior", "unstated"]);
+    expect(lastJobs().get("german")).toBe("not_required");
+    expect(chip("Language").textContent).toBe("No German required▾");
+  });
+
+  it("keeps a Junior filter set by hand as it was (Mia)", async () => {
+    await click(chip("Seniority"));
+    await click(option("Junior"));
+    expect(lastJobs().getAll("seniority")).toEqual(["junior"]);
+    const before = asked.filter((a) => a.startsWith("/api/jobs/counts")).at(-1);
+    await saveProfile({ ...juniorMid, seniority: ["junior", "mid"], languages: ["English", "German"] });
+    expect(lastJobs().getAll("seniority")).toEqual(["junior"]);
+    expect(chip("Seniority").textContent).toBe("Junior▾");
+    // The same filters, so the same count: no new count was asked for.
+    expect(asked.filter((a) => a.startsWith("/api/jobs/counts")).at(-1)).toBe(before);
+    expect(note()).toBeNull();
+  });
+
+  it("sets untouched filters from the profile and says so until the visitor changes one", async () => {
+    expect(note()).toBeNull();
+    await saveProfile(juniorMid);
+    expect(lastJobs().getAll("seniority")).toEqual(["junior", "mid", "unstated"]);
+    expect(lastJobs().get("german")).toBe("not_required");
+    expect(note().textContent).toBe("Filters set from your profile");
+    await click(chip("Seniority"));
+    await click(option("Senior"));
+    expect(note()).toBeNull();
+  });
+
+  it("says nothing when the profile moves no filter", async () => {
+    await click(chip("Language"));
+    await click(option("Hide jobs that require German"));
+    await saveProfile({ ...juniorMid, seniority: [], languages: ["English"] });
+    expect(note()).toBeNull();
   });
 });

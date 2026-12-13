@@ -713,6 +713,7 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
 .qmenu-foot .link:disabled { color: var(--text-quiet); text-decoration: none; cursor: default; }
 .qb-right { display: flex; align-items: center; gap: 12px; }
 .qcount { font-size: 13px; color: var(--text); }
+.qset { font-size: 12.5px; white-space: nowrap; }
 .qb-cities { font-size: 15px; font-weight: 600; }
 /* the Compare cities tab's own top row: the compared cities, and "+ add a city" */
 .cmp-cities { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }

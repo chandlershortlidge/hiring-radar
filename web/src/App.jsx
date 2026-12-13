@@ -4,7 +4,7 @@ import { ALL_FAMILIES_LABEL, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PL
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
 import { dropSkill, loadProfile, roleFamily, useProfile, withParents } from "./profile.js";
-import { menusOf, profileFilters, readVisit, sameMenus, writeVisit } from "./visitFilters.js";
+import { followProfile, menusOf, profileFilters, readVisit, sameMenus, writeVisit } from "./visitFilters.js";
 import { LAST_SEARCH, bareHome, readSearch, rememberSearch, restore, sameSearch, searchOf, searchable } from "./lastSearch.js";
 import { CHART_LEAVES_OUT, FitLine, GapsPanel, SelectionBand, Tabs, marketHeading } from "./MarketTab.jsx";
 import { Person, Radar } from "./icons.jsx";
@@ -165,14 +165,22 @@ export default function App() {
       families: market.family ? [market.family] : [],
     }));
   }, [marketKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A profile saved or cleared during the visit (the drawer, another tab) puts the menus
-  // back to what it sets: adding German to the profile shows the German-required jobs.
+  // A profile saved or cleared during the visit (the drawer, another tab) moves the menus
+  // the visitor has not set by hand to what it sets: adding German to the profile shows the
+  // German-required jobs. A menu set by hand stays (HIR-790), and when the profile does move
+  // one, the query row says so until the visitor next changes a filter.
   const mineKey = JSON.stringify(mine);
   const mineAt = useRef(mineKey);
+  const mineWas = useRef(mine);
+  const [setByProfile, setSetByProfile] = useState(false);
   useEffect(() => {
     if (mineAt.current === mineKey) return;
     mineAt.current = mineKey;
-    setFilters((f) => ({ ...f, ...mine }));
+    const patch = followProfile(filters, mineWas.current, mine);
+    mineWas.current = mine;
+    if (!Object.keys(patch).length) return;
+    setFilters((f) => ({ ...f, ...patch }));
+    setSetByProfile(true);
   }, [mineKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const menusKey = JSON.stringify(menusOf(filters));
   useEffect(() => { writeVisit(mine, filters); }, [menusKey, mineKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -213,6 +221,7 @@ export default function App() {
       const r = restore(readSearch(), now, Object.keys(WINDOWS), SORT_KEYS);
       if (!r) return;
       mineAt.current = JSON.stringify(now); // the menus below already follow this profile
+      mineWas.current = now;
       window.history.replaceState(null, "", pathFor(r.route));
       setRoute(r.route); setMarket(r.route);
       setFilters((f) => ({ ...f, ...r.menus, query: r.query }));
@@ -312,7 +321,7 @@ export default function App() {
     ? (related?.skills || []).map((s) => ({ skill_id: s.skill_id, display: s.display, note: `${Math.round(s.pct)}% · vs ${Math.round(s.base_pct)}% of all jobs` }))
     : (skills?.skills || []).map((s) => ({ skill_id: s.skill_id, display: s.display, note: `${pctInt(s.count, skills.total)}% of jobs` }))),
   [filters.skillIds, related, skills]);
-  const set = (patch) => setFilters((f) => ({ ...f, ...patch }));
+  const set = (patch) => { setSetByProfile(false); setFilters((f) => ({ ...f, ...patch })); };
 
   // Everything the query bar can do, as moves between addresses.
   const goPlace = (slug) => goMarket({ ...HOME, view: "city", place: slug, family: market.family, tab: market.tab });
@@ -425,7 +434,7 @@ export default function App() {
       onPlace={market.view === "home" ? setHeroPick : goPlace} onFamily={goFamily} onViewJobs={viewJobs}
       onRequestCity={requestCity}
       filters={market.view === "home" ? null
-        : <QueryFilters filters={filters} set={set} defaults={DEFAULT} windows={WINDOWS} profile={savedProfile} counts={countsNow} />}
+        : <QueryFilters filters={filters} set={set} defaults={DEFAULT} windows={WINDOWS} profile={savedProfile} counts={countsNow} setByProfile={setByProfile} />}
       right={market.view === "home" ? null : <>
         <JobCount counts={countsNow} filtered={filtered} profile={savedProfile}
           onShowAll={() => set(menusOf(DEFAULT))} onAddProfile={() => setDrawer("profile")} />

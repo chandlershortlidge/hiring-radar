@@ -71,7 +71,9 @@ function PostingText({ text = "", set }) {
   );
 }
 
-export default function QueryFilters({ filters, set, defaults, windows, profile, counts }) {
+// `setByProfile`: a profile saved during the visit just moved a menu (App.jsx, HIR-790); the
+// row says so in a few words until the visitor next changes a filter.
+export default function QueryFilters({ filters, set, defaults, windows, profile, counts, setByProfile = false }) {
   const mine = profileFilters(profile, defaults);
   const opt = counts?.options || {};
   const reset = () => set(mine);
@@ -132,6 +134,7 @@ export default function QueryFilters({ filters, set, defaults, windows, profile,
           <PostingText text={filters.text} set={set} />
         </div>
       </Menu>
+      {setByProfile && <span className="qset dim" role="status">Filters set from your profile</span>}
     </div>
   );
 }

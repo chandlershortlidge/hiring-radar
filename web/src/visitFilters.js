@@ -41,6 +41,18 @@ export function profileFilters(profile, defaults) {
 export const sameList = (a = [], b = []) => a.length === b.length && a.every((x) => b.includes(x));
 export const sameMenus = (a, b) => MENU_KEYS.every((k) => (k === "seniorities" ? sameList(a[k], b[k]) : a[k] === b[k]));
 
+// Which menus follow a profile that changed from `before` to `after` (both from
+// profileFilters), and to what (HIR-790). A menu still on the old profile's value follows
+// the new one; a menu the visitor set by hand stays as they set it, so adding a profile
+// never turns "No German required" back off or widens "Junior". Returns the patch to
+// apply: only the menus that move, empty when none does.
+export function followProfile(current, before, after) {
+  const same = (k, a, b) => (k === "seniorities" ? sameList(a, b) : a === b);
+  return Object.fromEntries(MENU_KEYS
+    .filter((k) => same(k, current[k], before[k]) && !same(k, after[k], before[k]))
+    .map((k) => [k, after[k]]));
+}
+
 // A stored value the server would refuse is dropped for the profile's own (`base`), so a
 // changed option list can never leave the page asking for jobs it cannot have.
 export function cleanMenus(menus, base, windowKeys) {
