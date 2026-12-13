@@ -215,10 +215,10 @@ describe("the opened job", () => {
     expect(renderToStaticMarkup(createElement(Detail, { job: us, d: us, profile: me, taxonomy: {}, cov: fit(me, us) }))).not.toContain(">German<");
   });
 
-  it("shows two paragraphs of the posting, then Read the rest", () => {
+  it("shows two paragraphs of the posting, then Read more", () => {
     const html = page(null);
     expect(html).toContain('<pre class="posting">First paragraph.\n\nSecond.</pre>');
-    expect(html).toContain(">Read the rest ▾</button>");
+    expect(html).toMatch(/<button type="button" class="btn read-more" aria-expanded="false">Read more<svg/);
     expect(html).toContain("Saved 30 Nov 2026 · via JSearch (Google for Jobs)");
   });
 
