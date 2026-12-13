@@ -433,7 +433,9 @@ button.ring { cursor: pointer; }
 .match-box.add .ring .track { stroke: var(--grid); }
 .match-box.add .ring .arc { stroke: var(--line-strong); }
 .match-box .ring-in { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.match-box .n { font-size: 24px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
+/* The number is in the page's own font, not the typewriter font the site's other counts
+   (.n) use, and without their left margin, which pushed "100%" off centre (HIR-783). */
+.match-box .n { margin: 0; font-family: var(--sans); font-size: 24px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; white-space: nowrap; }
 .match-box.none .n, .match-box.add .n { color: var(--data-2); }
 .match-box .l { margin-top: 3px; font-size: 9px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-quiet); }
 .match-box.scored .ring-in .l { color: var(--text); }
@@ -450,6 +452,11 @@ button.ring { cursor: pointer; }
 .btn.apply { height: 40px; font-weight: 600; text-decoration: none; }
 .btn.save, .btn.add-profile { height: 40px; font-weight: 600; }
 .btn.save.on svg { fill: currentColor; }
+/* HIR-783: "Save" and "Saved" share one grid cell, so the button keeps the width of the
+   longer word in both states and Apply beside it never moves. */
+.save-word { display: inline-grid; justify-items: center; }
+.save-word > span { grid-area: 1 / 1; }
+.save-word > .off { visibility: hidden; }
 .detail h4 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-quiet); }
 .detail .summary { margin: 0; font-size: 15px; line-height: 1.55; color: var(--text); max-width: 68ch; }
 /* Four white cards, the same four on every job in a region; 78px so a one-line box and a
@@ -859,7 +866,7 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .pane-acts { order: 3; flex: 1 1 100%; flex-wrap: nowrap; }
   .pane-acts .btn.apply { flex: 1 1 auto; justify-content: center; }
   .match-box .ring { width: 56px; height: 56px; }
-  .match-box .n { font-size: 17px; }
+  .match-box .n { font-size: 14px; } /* "100%" is ~38 px at 14 px; the 56 px ring is ~44 px inside (HIR-783) */
   .match-box .ring-in .l { display: none; }
   .match-box .match-side { flex: 1 1 0; min-width: 0; }
   .match-box .match-side .l { display: block; margin: 0; font-size: 14px; letter-spacing: .04em; color: var(--text); }
