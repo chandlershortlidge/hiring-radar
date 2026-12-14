@@ -549,9 +549,9 @@ def test_hir_720_repair_places_only_the_titles_it_changes(conn, monkeypatch):
 
     real, seen = titles_mod._placed, []
 
-    def counting(location_raw, title, text):
+    def counting(location_raw, title, text, urls):
         seen.append(title)
-        return real(location_raw, title, text)
+        return real(location_raw, title, text, urls)
 
     monkeypatch.setattr(titles_mod, "_placed", counting)
     assert [l.new for l in repair_titles(conn)] == ["AI Engineer"]
@@ -1076,4 +1076,107 @@ def test_hir775_the_title_repair_tidies_2561_and_keeps_its_job():
     lines = repair_titles(conn)
     assert [(line.job_id, line.new) for line in lines] == [(2561, "Machine Learning Engineer")]
     assert conn.execute("SELECT COUNT(*) FROM job").fetchone()[0] == 1
+    assert repair_titles(conn) == []
+
+
+# HIR-807 ----------------------------------------------------------------------------------
+_4142_TEXT = (
+    "Scribd, Inc. is seeking a Senior Machine Learning Engineer to own recommendations for"
+    " Fable and grow into the technical lead for Premium recommendations."
+)
+_4142_URL = (
+    "https://www.jobleads.com/us/job/senior-ml-engineer-discovery-leader-remote--los-angeles"
+    "--ec99d4b49f765a2aab389ac5e7ae35a2b"
+)
+_4117_RAW = (
+    "A Senior Staff Machine Learning Engineer, Post Training Airbnb via Greenhouse Remote -"
+    " USA Software"
+)
+_4117_TEXT = (
+    "Senior Staff Machine Learning Engineer, Post Training via Greenhouse | Location: Remote |"
+    " Employment Type: Full Time | Location Type: Remote | Department: Software Engineering |"
+    " Compensation: Not disclosed About the role Airbnb was born in 2007."
+)
+_4117_URL = (
+    "https://talents.vaia.com/companies/nubeero-limited/new-york/a-senior-staff-machine-"
+    "learning-engineer-post-training-airbnb-via-greenhouse-remote-usa-software-279796007/"
+)
+
+
+@pytest.mark.parametrize("location", ["Los Angeles, CA", "Los Angeles"])
+def test_hir807_a_bracketed_remote_goes_when_the_link_names_the_city(location):
+    raw = "Senior ML Engineer — Discovery Leader (Remote)"  # 4142
+    want = "Senior ML Engineer — Discovery Leader"
+    assert stored_title(location, raw, _4142_TEXT, "Scribd", [_4142_URL]) == want
+    # Without the link the place rules read "(Remote)" as a remote job, so it stays.
+    assert stored_title(location, raw, _4142_TEXT, "Scribd") == raw
+
+
+def test_hir807_a_trailing_list_of_skills_goes():
+    raw = "Forward Deployed AI Engineer - LLMs, Agentic AI, Python"  # 4162
+    assert clean_title(raw, company="Findr") == "Forward Deployed AI Engineer"
+    assert clean_title(raw, keep_places=True, company="Findr") == "Forward Deployed AI Engineer"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "ML Engineer - Computer Vision, NLP",  # two items: the role's own area
+        "AI Engineer - NLP",
+        "Research Scientist, Post-Training",
+        "AI Engineer - Search, Ranking, Recommendations",  # not skills on the list
+    ],
+)
+def test_hir807_a_subtitle_that_is_not_a_skill_list_stays(title):
+    assert clean_title(title) == title
+
+
+def test_hir807_the_employer_with_a_generic_ending_goes_and_the_terms_stay():
+    raw = "Full-Stack AI Engineer (Contract, Project-Based) - Realfy Solutions"  # 4163
+    want = "Full-Stack AI Engineer (Contract, Project-Based)"
+    assert clean_title(raw, company="Realfy") == want
+    assert clean_title(raw, keep_places=True, company="Realfy") == want
+    assert clean_title(raw, company="Someone Else") == raw
+
+
+def test_hir807_a_repost_row_gives_way_to_the_title_in_its_text():
+    # The board's tail ties the job to the USA, which the place rules read (HIR-455): the
+    # place stays, in brackets; the "A ", the glued "Airbnb" and the category "Software" go.
+    want = "Senior Staff Machine Learning Engineer, Post Training (Remote - USA)"
+    for location in ("New York", "Remote", None):
+        got = stored_title(location, _4117_RAW, _4117_TEXT, "Nubeero Limited", [_4117_URL])
+        assert got == want
+        assert stored_title(location, got, _4117_TEXT, "Nubeero Limited", [_4117_URL]) == got
+    # Without the text, a stored employer that matches the glued name lets it go too.
+    assert clean_title(_4117_RAW, company="Airbnb") == (
+        "Senior Staff Machine Learning Engineer, Post Training"
+    )
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "A/B Testing Engineer",
+        "Machine Learning Engineer via Partner Network",  # not a careers system
+        "A Machine Learning Engineer",  # no repost tail: the "A" stays
+    ],
+)
+def test_hir807_titles_without_a_repost_tail_are_left_alone(title):
+    assert clean_title(title) == title
+
+
+def test_hir807_the_title_repair_reads_each_jobs_link(conn):
+    conn.execute(
+        "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+        " family, first_seen, last_seen) VALUES (4142, 'Scribd', ?, 'x', 'Los Angeles',"
+        " 'Los Angeles, CA', ?, 'ml-engineer', '2026-12-13T00:00:00Z', '2026-12-13T00:00:00Z')",
+        ("Senior ML Engineer — Discovery Leader (Remote)", _4142_TEXT),
+    )
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+        " VALUES (4142, 'jsearch', 'x1', ?, '2026-12-13T00:00:00Z', '2026-12-13T00:00:00Z')",
+        (_4142_URL,),
+    )
+    lines = repair_titles(conn)
+    assert [(l.job_id, l.new) for l in lines] == [(4142, "Senior ML Engineer — Discovery Leader")]
     assert repair_titles(conn) == []
