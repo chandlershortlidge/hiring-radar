@@ -27,10 +27,10 @@ READS = [
 
 @pytest.mark.parametrize("route,params", READS)
 def test_a_repeat_click_is_answered_from_memory_with_the_same_bytes(
-    api,
+    api,  # noqa: F811
     monkeypatch,
     route,
-    params,  # noqa: F811
+    params,
 ):
     first = api.get(route, params=params)
     assert first.status_code == 200 and first.headers["content-type"] == "application/json"
