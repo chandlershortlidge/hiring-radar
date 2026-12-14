@@ -9,7 +9,10 @@ Group=hiring-radar
 WorkingDirectory=/opt/hiring-radar/app
 EnvironmentFile=/etc/hiring-radar.env
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/opt/hiring-radar/app/.venv/bin/python -m app serve --host 127.0.0.1 --port 8000
+# HIR-801: two processes, so one slow request no longer makes every visitor wait. The
+# machine has 2 shared CPUs and 1 GB of memory; one process takes about 165 MB plus up to
+# 32 MB of kept answers, and the polls and backups need room beside them.
+ExecStart=/opt/hiring-radar/app/.venv/bin/python -m app serve --host 127.0.0.1 --port 8000 --workers 2
 # HIR-543: on restart the server waits for open connections to close, and the MCP
 # streams from Claude never do, so the stop ran to systemd's default 90 s and the
 # site answered 502 the whole time. Five seconds is enough for a real request.

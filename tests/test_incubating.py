@@ -147,9 +147,14 @@ def test_an_incubating_track_is_collected_exactly_like_a_live_one(conn, monkeypa
 # --- an incubating city: nothing public shows it -------------------------------------------
 
 
-def test_an_incubating_citys_jobs_are_stored_but_absent_from_the_public_api(api, conn, monkeypatch):
+def test_an_incubating_citys_jobs_are_stored_but_absent_from_the_public_api(
+    api, path, conn, monkeypatch
+):
     assert companies(api) == {"Acme", "Windy", "Both", "Lab"}  # all live: all shown
     incubate_city(monkeypatch)
+    # A place's state changes only with a deploy, which restarts the server and so empties
+    # the answers it kept (HIR-801): the restart here is that deploy.
+    api = TestClient(create_app(path, TAX, skill_added={}))
     windy, both = job_id(conn, "Windy"), job_id(conn, "Both")
     assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 4  # still stored
 
