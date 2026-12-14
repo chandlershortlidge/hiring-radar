@@ -51,7 +51,11 @@ Does: `employer_of(company, text, url)` gives the name to store.
   A poster not on that list whose own posting says it fills the role for a client it does
   not name ("I'm working with a … integrator … They're looking for", "Our client is seeking
   a …", _CLIENT_CUES) is marked the same way, under the name its posting calls it by
-  ("People Hive HR Consultancies LLC" → "via People Hive"), HIR-775.
+  ("People Hive HR Consultancies LLC" → "via People Hive"), HIR-775. HIR-804 added the
+  wordings "is sought for a growing team", "are engaged on the search for a", "Our client is"
+  under an "About the company" heading, and the German "Unser Klient / Mandant ist"; and a
+  reposter's posting that names a recruiter hiring for an unnamed client is marked "via" that
+  recruiter, never shown with it as the employer.
 
 Does NOT: call a model, fetch anything, or touch the database. Nor does it decide whether a
 posting is stored: the agency screen in app/ingest.py does that, on the name as the
@@ -164,6 +168,14 @@ REPOSTERS = frozenset(
         # and one whose posting never names it, "It's a growing, well-funded company" (4045).
         "Eleve Talent",
         "Saragossa",
+        # The data-quality audit of 2026-12-14 (HIR-804): names a repost site stored as the
+        # company on another employer's posting, each checked against its stored job:
+        # "Nubeero Limited" on Airbnb's posting (4117) and "Praxis, Inc." on "Paylocity is
+        # seeking" (4118), both on talents.vaia.com; "Bay Area Chronicle" on "Reddit seeks"
+        # (4124), on jobleads.com.
+        "Nubeero Limited",
+        "Praxis, Inc.",
+        "Bay Area Chronicle",
     )
 )
 
@@ -219,9 +231,11 @@ _CLIENT_CUES = tuple(
         # looking for" (3971); "We are working with a leading AI and technology consultancy
         # … They are looking for" (1194); "James Search Group is working closely with a
         # top-tier global … carrier to identify an AI/ML Engineer to join their" (2561).
-        # The client's hire must follow within the next sentence or two.
+        # The client's hire must follow within the next sentence or two; "We're partnering
+        # with an early-stage AI-for-Science company …" puts two long sentences before
+        # "They're now looking for" (4132, HIR-804), so the reach is 600 characters.
         rf"{_SUBJECT}\s+(?:currently\s+)?(?i:working|partnering|partnered)\s+(?i:(?:closely|exclusively)\s+)?"
-        rf"(?i:with)\s+(?i:an?)\s+(?s:.){{0,300}}?(?i:{_CLIENT_HIRES})",
+        rf"(?i:with)\s+(?i:an?)\s+(?s:.){{0,600}}?(?i:{_CLIENT_HIRES})",
         # "People Hive is supporting a client in the search for" (2814).
         rf"{_SUBJECT}\s+(?i:supporting|assisting)\s+(?i:an?|our)\s+(?i:client)\s+(?i:in\s+(?:the|their)\s+search|to\s+(?:find|hire|recruit|identify))\b",
         # "Our client is seeking a senior, hands-on engineer" (1748); "Our client in Berlin
@@ -235,6 +249,8 @@ _CLIENT_CUES = tuple(
         # "Our clients are Series B to pre IPO software companies" (3941), only beside a line
         # that sends the candidate to a client: "Nothing is shared with a client until you
         # have said yes".
+        r"(?is:\bour\s+clients\s+are\b.*\b(?:nothing|your\s+(?:cv|details|profile|application|resume))"
+        r"\s+(?:is|are|will\s+be|gets?)\s+(?:\w+\s+)?(?:shared\s+with|sent\s+to|forwarded\s+to|passed\s+(?:on\s+)?to|presented\s+to)\s+(?:a|the|our|any)\s+client)",
         # "My client is a well-funded ($100M Series A) AI research lab" (4035, HIR-780): a
         # company never calls an employer "my client", so the wording alone is enough. A
         # lower-case word after it, so a named client ("My client, Acme,") is not caught.
@@ -245,8 +261,27 @@ _CLIENT_CUES = tuple(
         # you will join our team") is not caught: the team is never "their" team.
         r"(?i:\bour\s+client)\s+(?i:is|has)\s+[a-z][^.\n]{0,200}(?s:.){0,400}?"
         r"(?i:\b(?:join|joining|expanding|expand|growing|grow|building|build)\s+their\s+(?:[\w-]+\s+){0,2}teams?\b)",
-        r"(?is:\bour\s+clients\s+are\b.*\b(?:nothing|your\s+(?:cv|details|profile|application|resume))"
-        r"\s+(?:is|are|will\s+be|gets?)\s+(?:\w+\s+)?(?:shared\s+with|sent\s+to|forwarded\s+to|passed\s+(?:on\s+)?to|presented\s+to)\s+(?:a|the|our|any)\s+client)",
+        # The data-quality audit of 2026-12-14 (HIR-804), each from a stored job:
+        # "Our client is a venture backed Physical AI company" right under the heading "About
+        # the company:" (4126): the company the posting is about is the client, so the client
+        # is the one hiring. Without the heading, "Our client is a …" alone stays a
+        # consultancy's customer.
+        r"(?i:(?:^|\n)[ \t]*(?:#+[ \t]*)?(?:\*\*)?(?:about[ \t]+(?:the[ \t]+)?)?"
+        r"(?:company|client|employer|organi[sz]ation)(?:\*\*)?[ \t]*:?[ \t]*(?:\*\*)?[ \t]*\n\s*"
+        r"our\s+client\s+(?:is|has)\b)",
+        # "AI Futures are engaged on the search for a Senior AI Engineer to work at a top
+        # financial services organisation" (4159): a search firm's own words.
+        r"(?i:\b(?:is|are|we'?re|we’re)\s+(?:currently\s+|exclusively\s+)*(?:engaged|retained)"
+        r"\s+(?:on|in|for)\s+(?:the|a|this)\s+search\s+for\s+(?:an?|two|three|several|\d+)\b)",
+        # "A Senior Machine Learning Engineer is sought for a growing engineering team" (4170):
+        # the hire wanted for a team or company described, never "our" one.
+        r"(?i:\bis\s+(?:being\s+)?sought\s+(?:for|by)\s+an?\s+(?![^.\n]{0,80}\b(?:our|we)\b)[^.\n]{0,60}?"
+        r"\b(?:team|company|business|firm|organi[sz]ation|start-?up|scale-?up|client|employer)\b)",
+        # German: "Unser Klient ist ein etabliertes Technologie- und Softwareunternehmen"
+        # (4158), and its heading "Das bietet unser Klient". "Klient" and "Mandant" are a
+        # recruiter's words; "Kunde" (a consultancy's customer) is not caught.
+        r"(?i:\bunser(?:e)?\s+(?:Klient|Mandant)(?:in)?\s+(?:ist|sucht)\b)",
+        r"(?i:\b(?:bietet|bieten)\s+(?:unser|unsere)\s+(?:Klient|Mandant)(?:in)?\b)",
     )
 )
 # Marks and symbols around a recruiter's name: "®", "™", and an emoji ("Code Compass 🧭",
@@ -368,6 +403,11 @@ _CUES = tuple(
         # HIR-623): the same cue, after a lower-case letter instead of a word boundary.
         rf"(?<=[a-z])(?:Company|Employer):\s+{_NAME}",
         rf"{_NAME}\s+(?i:is|are)\s+(?i:seeking|hiring|looking for|searching for|recruiting)\b",
+        # "Reddit seeks an experienced machine-learning infrastructure professional" (4124,
+        # HIR-804).
+        rf"{_NAME}\s+(?i:seeks)\s+(?i:an?|the|two|three|several)\b",
+        # "Airbnb was born in 2007 when two hosts welcomed three guests" (4117, HIR-804).
+        rf"{_NAME}\s+(?i:was)\s+(?i:born|founded|established)\s+(?i:in)\s+(?:19|20)\d\d\b",
         # Not "X is a plus / bonus / must": that names a requirement, not the employer
         # ("German is a bonus", HIR-600).
         rf"{_NAME}\s+(?i:is)\s+(?i:a|an|the)\s+(?!(?i:(?:big|huge|strong|definite|great)\s+)?(?:plus|bonus|must|advantage|requirement|prerequisite|benefit|nice)\b)",
@@ -610,6 +650,14 @@ def _via_name(name: str, text: str | None) -> str:
     return short
 
 
+def _is_named_recruiter(name: str, text: str | None) -> bool:
+    """Whether the posting's client cue names `name` as the one filling the role for a client
+    it does not name ("Searchability is working with a …", HIR-804). Pure."""
+    m = _client_cue(text)
+    poster = m.groupdict().get("poster") if m else None
+    return bool(poster) and dedup.company_key(_trim(poster)) == dedup.company_key(name)
+
+
 def is_confidential(name: str | None) -> bool:
     """Whether this name says the employer is not named ("Confidential", "Vertraulich", and
     the stored "Unnamed client" mark itself, so a later run can still find the employer)."""
@@ -803,6 +851,11 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
         name = name[len(VIA) :]
     if is_reposter(name):
         found = employer_in_text(text, url, not_this=name)
+        if found and _is_named_recruiter(found, text):
+            # The name the posting gives is a recruiter's own, hiring for a client it does not
+            # name ("Searchability is working with a … They're looking for"), HIR-804: it is
+            # marked, never shown as the employer.
+            return VIA + _via_name(clean_name(found), text)
         if found:
             return clean_name(found)
         return VIA + name

@@ -40,6 +40,11 @@ perk next to it ("Equity"); "Role" and "Work" after a work mode ("– Flexible W
 a separator; a German contract length ("12+ Monate"); a start month alone ("- Januar"); a
 security clearance asked for ("- DV Required", "— TS/SCI Cleared"); and a board's code after
 a bracketed work mode ("NYC (Hybrid) PTQ").
+HIR-807 adds: a keyword list after the title ("- LLMs, Agentic AI, Python": three or more
+items, all on the skill list or a "<kind> AI"); the stored employer with a generic ending
+("- Realfy Solutions" for "Realfy"); and a repost board's row ("A <title> <Company> via
+Greenhouse <Place> - <Category>"), read against the title its posting text opens with.
+`stored_title` now places the posting with its links too, as ingest does.
 
 `stored_title` is what ingest stores. It never changes where a job is placed: the place
 rules read the title as well as the location (a title tying a remote job to the US keeps it
@@ -59,7 +64,11 @@ Invariants: pure; idempotent (cleaning a clean title changes nothing); never ret
 empty title for a non-empty one.
 """
 
+import json
 import re
+from collections.abc import Sequence
+from functools import lru_cache
+from pathlib import Path
 
 from app import geo
 
@@ -365,7 +374,9 @@ _STATE_CODES = re.compile(
 # "CADFEM" name the same employer.
 _LEGAL = re.compile(
     r"\b(?:gmbh|ag|se|kg|ug|mbh|co|llc|inc|ltd|limited|plc|bv|b\.v|nv|sa|sas|sarl|srl|spa|ab|as|oy|"
-    r"corp|corporation|company|group|holding|holdings)\b\.?",
+    r"corp|corporation|company|group|holding|holdings|"
+    # HIR-807: generic endings too, "- Realfy Solutions" for the stored "Realfy" (job 4163)
+    r"solutions|technologies|labs)\b\.?",
     re.I,
 )
 
@@ -473,6 +484,60 @@ _COLON_LEAD = re.compile(
 _SEMI_THREE = re.compile(r"^([^;()]+?)\s*;\s*([\w/+&.-]+)\s*;\s*([^;()]{1,40})$")
 
 
+# HIR-807 ----------------------------------------------------------------------------------
+# A repost board's (talents.vaia.com) row: "A <title> <Company> via Greenhouse Remote - USA
+# Software" (job 4117). What follows " via <careers system>" is the board's place and category,
+# never the job; the "A " in front is the board's too.
+_ATS = (
+    r"(?:greenhouse|lever|ashby|workday|workable|smartrecruiters|recruitee|personio|bamboohr|"
+    r"jobvite|icims|teamtailor|breezy(?:\s*hr)?|jazzhr|rippling|pinpoint|dover|join\.com)"
+)
+_VIA_ATS = re.compile(r"\s+via\s+" + _ATS + r"\b.*$", re.I)
+_A_PREFIX = re.compile(r"^An?\s+(?=[A-Z])")
+# The same board's posting text opens with the title it had before the employer was glued on:
+# "Senior Staff Machine Learning Engineer, Post Training via Greenhouse | Location: …".
+_TEXT_VIA_ATS = re.compile(r"^\s*(.{3,150}?)\s+via\s+" + _ATS + r"\b", re.I)
+
+
+def _drop_via_ats(t: str, company: str | None, keep_places: bool = False) -> str:
+    """ "A <title> <Company> via Greenhouse <Place> - <Category>" → "<title> <Company>", and
+    "<title>" when the company is the stored employer. The "A " goes only with that tail.
+    keep_places keeps the place the tail names, in brackets: "(Remote - USA)"."""
+    via = _VIA_ATS.search(t)
+    if not via or via.start() == 0:
+        return t
+    head = _A_PREFIX.sub("", t[: via.start()]).rstrip()
+    head = _drop_glued_company(head, company)
+    if len(head.split()) < 2:
+        return t
+    if keep_places:
+        words = re.sub(r"^\s+via\s+\S+\s*", "", via[0], flags=re.I).split()
+        # the board's category ("Software") is last; the place is what comes before it
+        while words and not _ends_in_place(" ".join(words)) and not _is_work_mode(" ".join(words)):
+            words.pop()
+        if words:
+            return f"{head} ({' '.join(words).strip(_EDGE)})"
+    return head
+
+
+def _title_from_text(title: str, text: str | None) -> str:
+    """When a repost board's row ends in " via <careers system> …" and its posting text opens
+    with "<the title> via <the same system>", the text's title is the job's: the row is that
+    title with the employer glued on. The row's " via …" tail is kept for `clean_title` to
+    read. Used only when the row starts with the text's title."""
+    via = _VIA_ATS.search(title or "")
+    if not text or not via:
+        return title
+    m = _TEXT_VIA_ATS.match(text)
+    if not m:
+        return title
+    own = _tidy_spaces(m[1])
+    row = _A_PREFIX.sub("", _tidy_spaces(title[: via.start()]))
+    if len(own.split()) >= 2 and row.lower().startswith(own.lower() + " "):
+        return own + title[via.start() :]
+    return title
+
+
 def _drop_place_before_gender(title: str) -> str:
     """ "Machine Learning Engineer Frankfurt am Main (m/w/d)" → "Machine Learning Engineer
     (m/w/d)": a named place right before the closing marker, two words of title kept."""
@@ -536,12 +601,46 @@ def _is_junk(piece: str, keep_places: bool) -> bool:
         return True
     if _SLOGAN.match(piece):
         return True
-    if _is_category_list(piece) or _WEB_ADDRESS.match(piece):
+    if _is_category_list(piece) or _WEB_ADDRESS.match(piece) or _is_skill_list(piece):
         return True
     recruiter = _RECRUITER.match(piece)
     if recruiter and (not recruiter[1].strip() or _is_place_or_mode(recruiter[1])):
         return True
     return not keep_places and _is_place_or_mode(piece)
+
+
+_TAXONOMY = Path(__file__).resolve().parent.parent / "taxonomy" / "skills.json"
+
+
+@lru_cache(maxsize=1)
+def _skill_names() -> frozenset[str]:
+    """Every skill's id, name and aliases from the skill list, in lower case."""
+    names = set()
+    for skill in json.loads(_TAXONOMY.read_text(encoding="utf-8"))["skills"]:
+        for n in (skill["id"], skill["display"], *skill.get("aliases", [])):
+            names.add(" ".join(n.lower().split()))
+    return frozenset(names)
+
+
+def _is_skill(item: str) -> bool:
+    item = " ".join(item.lower().split())
+    return item in _skill_names() or (item.endswith("s") and item[:-1] in _skill_names())
+
+
+# "Agentic AI", "Generative AI": a kind of AI named in a skill list, not on the skill list.
+_KIND_OF_AI = re.compile(r"^[a-z][\w-]*\s+ai$", re.I)
+
+
+def _is_skill_list(piece: str) -> bool:
+    """A board's keyword list after the title: "- LLMs, Agentic AI, Python" (HIR-807, job
+    4162). Three or more comma items, at least two of them on the skill list and every other
+    one a "<kind> AI". Two items ("- Computer Vision, NLP") may be the role's own area and
+    stay."""
+    items = [i.strip() for i in piece.split(",")]
+    if len(items) < 3 or not all(items):
+        return False
+    known = sum(_is_skill(i) for i in items)
+    return known >= 2 and all(_is_skill(i) or _KIND_OF_AI.match(i) for i in items)
 
 
 def _is_category_list(piece: str) -> bool:
@@ -806,6 +905,7 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
     if rd and rd.start() > 0:
         t = _USDS.sub("", _drop_glued_place(t[: rd.start()]))
     t = _LOCAL_ONLY.sub("", t) or t
+    t = _drop_via_ats(t, company, keep_places)
     money = _MONEY.search(t)
     if money and money.start() > 0:
         t = _drop_glued_company(t[: money.start()], company)
@@ -902,10 +1002,13 @@ def _drop_glued_company(t: str, company: str | None) -> str:
     return t
 
 
-def _placed(location_raw: str | None, title: str | None, text: str | None) -> tuple:
-    """Everything the place rules read from a title, for one posting."""
+def _placed(
+    location_raw: str | None, title: str | None, text: str | None, urls: Sequence[str | None]
+) -> tuple:
+    """Everything the place rules read from a title, for one posting, under each of its
+    links (the place rules read a link too, as ingest does: JobLeads' town in it, HIR-807)."""
     return (
-        geo.places_of(location_raw, title, text),
+        tuple(tuple(geo.places_of(location_raw, title, text, u)) for u in urls),
         geo.is_remote_eu(location_raw, title, text),
         geo.title_restricts_to_non_eu(title),
         geo.text_ties_to_non_eu(title, text),
@@ -913,23 +1016,34 @@ def _placed(location_raw: str | None, title: str | None, text: str | None) -> tu
 
 
 def stored_title(
-    location_raw: str | None, title: str | None, text: str | None, company: str | None = None
+    location_raw: str | None,
+    title: str | None,
+    text: str | None,
+    company: str | None = None,
+    urls: Sequence[str | None] | None = None,
 ) -> str | None:
     """The title to store for a posting: `clean_title`, unless that would change where the
     place rules put the posting; then the least tidying that does not.
+
+    urls are the posting's links: the place rules read them as ingest does, so a "(Remote)"
+    whose city the link names ("…-remote--los-angeles-…", HIR-807 job 4142) can go. With
+    none, the posting is placed as if it had no link.
 
     Where the posting is placed is worked out only when tidying changes the title (HIR-720):
     it reads the whole posting text, and doing it for every stored title, most of them
     already clean, is what made the title repair outlast the repair workflow's time limit."""
     if not title:
         return title
+    links = list(urls or []) or [None]
+    # A repost board's row whose posting text gives the title it glued the employer onto.
+    source = _title_from_text(title, text)
     before = None
     for keep_places in (False, True):
-        candidate = clean_title(title, keep_places=keep_places, company=company)
+        candidate = clean_title(source, keep_places=keep_places, company=company)
         if candidate == title:
             return candidate
         if before is None:
-            before = _placed(location_raw, title, text)
-        if _placed(location_raw, candidate, text) == before:
+            before = _placed(location_raw, title, text, links)
+        if _placed(location_raw, candidate, text, links) == before:
             return candidate
     return _tidy_spaces(title)

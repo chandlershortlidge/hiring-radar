@@ -44,6 +44,14 @@ Invariants (tests/test_pay_text_properties.py):
     only place is London, Berlin or Remote (EU) gives None, as does EUR on a US-only job.
   - The quote is the sentence the figures were read from, or the words around them when
     the sentence is long: it always holds the figures.
+  - A figure with no pay word counts only as a repeat of the salary another sentence states
+    ("Compensation: €45K – €58K", then "- • €45K – €58K"): the same figures add nothing,
+    other figures give None (HIR-808, job 279). A sentence whose only money is a one-off
+    sign-up bonus or a perk in kind ("Sachbezug"), naming no salary, states no salary and
+    blocks none (HIR-808, jobs 4149, 297). A money emoji names pay ("💶 78.000€ – 88.000€").
+  - What past placements were paid, in a training company's marketing ("Job offers of $95k
+    to $154k", "salaries often ... after successful completion", "our graduates earn"), is
+    not this job's pay: it gives None (HIR-812, job 3881).
   - Period: the sentence's own word ("pro Jahr", "per month", "/hour") when it has one.
     With none, by size, which leaves one reading in these currencies: a top figure of
     20,000 or more is a year, an amount of 1,000 to 9,999 is a month (no full-time job is
@@ -86,7 +94,20 @@ _RANGE_GOES_ON = re.compile(r"\s*(?:-|‐|‑|‒|–|—|―|−|to\b|bis\b|tot
 
 PAY_WORDS = re.compile(
     r"salar|gehalt|vergütung|verguetung|entgelt|salaris|loon|\bcompensation|\bpay\b|\bpaid\b"
-    r"|\bwage|\blohn|base\b",
+    r"|\bwage|\blohn|base\b"
+    # a money emoji used as the pay label ("💶 78.000€ – 88.000€ / Jahr", job 293, HIR-808)
+    r"|💶|💵|💷|💰",
+    re.I,
+)
+# A sentence whose only money is a one-off sign-up bonus ("a sign-up bonus of 500 GBP gross
+# (paid with your first payroll) to set up your home office", job 4149) or a perk in kind
+# ("50 € monatlichen steuerfreien Sachbezug", job 297) states no salary, so it neither gives
+# one nor blocks the one another sentence states (HIR-808). Only when it names no salary:
+# "Salary €70k plus a €10k signing bonus" still gives None, as before.
+ONE_OFF = re.compile(r"\b(?:sign(?:ing|[- ]?up|[- ]?on)|welcome|joining)[- ]bonus|sachbezug", re.I)
+SALARY_NAMED = re.compile(
+    r"salar|gehalt|vergütung|verguetung|entgelt|salaris|loon|\bcompensation|\bwage|\blohn"
+    r"|base\b",
     re.I,
 )
 # Money that is not base pay, or pay that says it holds more than base: a figure "including
@@ -108,7 +129,13 @@ NOT_PAY = re.compile(
     # A "benefits package" beside the salary is the benefits, not the pay (HIR-771 follow-up,
     # job 3012: "a competitive salary ranging from $151,200 to $184,800 per year, along
     # with a comprehensive benefits package").
-    r"|(?<!benefits )(?<!benefit )\bpackages?\b",
+    r"|(?<!benefits )(?<!benefit )\bpackages?\b"
+    # HIR-812 (job 3881): what past placements were paid, in a training company's marketing,
+    # is not this job's pay ("helped thousands of candidates land full-time jobs ... with Job
+    # offers of $95k to $154k", "salaries often $95k–$154k after successful completion",
+    # "our graduates earn")
+    r"|\bjob\s+offers?\s+of\b|\bafter\s+(?:(?:the|a|your|successful)\s+)*(?:program(?:me)?\s+|course\s+|training\s+|bootcamp\s+)?completion\b"
+    r"|\b(?:graduates|alumni|placements?)\s+(?:typically\s+|often\s+|have\s+)?(?:earn|earned|land|landed|receive|received|make|made)\b",
     re.I,
 )
 # Pay that is a total with commission, not base pay (HIR-722, job 3680): "£80,000 - 125,000
@@ -142,7 +169,7 @@ BASE_NAMED = re.compile(
 PERIOD_WORDS = (
     ("hour", re.compile(r"per\s+hour|an\s+hour|/\s?h(?:ou)?r\b|hourly|pro\s+stunde|stündlich|per\s+uur", re.I)),
     ("month", re.compile(r"per\s+month|a\s+month|/\s?mo(?:nth)?\b|monthly|pro\s+monat|monatlich|im\s+monat|per\s+maand|maandelijks|p\.?\s?m\.?\b", re.I)),
-    ("year", re.compile(r"per\s+year|a\s+year|/\s?y(?:ea)?r\b|per\s+annum|p\.?\s?a\.?\b|annual|yearly|pro\s+jahr|jährlich|im\s+jahr|jahresgehalt|per\s+jaar|jaarlijks|bruto\s+jaar", re.I)),
+    ("year", re.compile(r"per\s+year|a\s+year|/\s?y(?:ea)?r\b|per\s+annum|p\.?\s?a\.?\b|annual|yearly|pro\s+jahr|jährlich|im\s+jahr|jahresgehalt|/\s?jahr\b|per\s+jaar|jaarlijks|bruto\s+jaar", re.I)),
 )  # fmt: skip
 
 # --- places a pay sentence names (HIR-689 round 1) ----------------------------------------
@@ -419,8 +446,11 @@ _UNREADABLE = object()
 # OTE, variable or incentive pay, a total, or "including", or with a figure in it, stays in
 # the sentence and gives None as before.
 _ADD_ON_TAIL = re.compile(
-    r"(?P<lead>[^\d$€£+]{0,30}?)\s*(?:\+|\bplus\b)\s*"
-    r"(?P<extras>[A-Za-z][A-Za-z\s,&+\-]*?)\s*[.!)]?\s*",
+    # the lead may hold a few words ("Bruttojahresgehalt, abhängig von deiner Erfahrung,",
+    # job 297) and the extras end in a short code in brackets ("plus Equity (VSOP).", HIR-808;
+    # other words in brackets stay, so "+ equity (full package)" is still a package)
+    r"(?P<lead>[^\d$€£+]{0,60}?)\s*(?:\+|\bplus\b)\s*"
+    r"(?P<extras>[A-Za-z][A-Za-z\s,&+\-]*?(?:\s*\((?-i:[A-Z]{2,6})\))?)\s*[.!)]?\s*",
     re.I,
 )
 _ADD_ON_EXTRA = re.compile(
@@ -455,10 +485,12 @@ def _figures_only(line: str) -> list | None:
         return None
     if not re.fullmatch(r"[\s(\[]*", line[: found[0].start]):
         return None
-    tail = line[found[-1].end :]
-    for _, words in PERIOD_WORDS:
-        tail = words.sub("", tail, count=1)
-    if not re.fullmatch(r"[\s)\].]*", tail):
+    # extras on top of base pay may follow the figures ("€85,000 to €160,000 annually, plus
+    # equity.", job 1688, HIR-808); the label and NOT_PAY still judge the rest
+    tail = _without_add_on(line, found)[found[-1].end :]
+    for _, words in PERIOD_WORDS:  # the whole word: "annually", not "annual" + "ly"
+        tail = re.sub(f"(?:{words.pattern})\\w*", "", tail, count=1, flags=re.I)
+    if not re.fullmatch(r"[\s)\].,]*", tail):
         return None
     if len(found) == 2 and not _BETWEEN.fullmatch(line[found[0].end : found[1].start]):
         return None
@@ -532,14 +564,18 @@ def _units(text: str):
         i += 1
 
 
-def _read_sentence(sentence: str, places, pay_named: bool = False):
+def _read_sentence(sentence: str, places, pay_named: bool = False, need_pay_word: bool = True):
     """The salary one sentence states, None when it states no money, _UNREADABLE when it
     states money this module will not turn into a salary. `pay_named`: the posting's layout
-    already says the figures are pay (_units), so no pay word is needed."""
+    already says the figures are pay (_units), so no pay word is needed. `need_pay_word`
+    False reads figures that name no pay, for read_pay's check that they only repeat a
+    salary read elsewhere (HIR-808)."""
     found = _amounts(sentence)
     money = [a for a in found if a.currency is not None]
     if not money:
         return None
+    if ONE_OFF.search(sentence) and not SALARY_NAMED.search(sentence):
+        return None  # a one-off bonus or a perk in kind, not a salary (HIR-808)
     # Pair each amount with the one after it when only a range word stands between: the
     # sign may sit on either end ("64.000 - 104.000 €", "€4500 - €5500").
     statements, i = [], 0
@@ -555,7 +591,7 @@ def _read_sentence(sentence: str, places, pay_named: bool = False):
             i += 1
         else:
             i += 1  # a bare number: a year, a count, a street number
-    if not (pay_named or PAY_WORDS.search(sentence)) or NOT_PAY.search(
+    if not (pay_named or PAY_WORDS.search(sentence) or not need_pay_word) or NOT_PAY.search(
         _without_add_on(sentence, money)
     ):
         return _UNREADABLE
@@ -629,12 +665,17 @@ def read_pay(text: str, places=None) -> Pay | None:
     if not isinstance(text, str) or not text:
         return None
     stated = []  # (reading, quote, places the sentence names), in posting order
+    repeats = set()  # readings of figures that name no pay ("- • €45K – €58K", job 279)
     for sentence, quoted, pay_named in _units(text):
         r = _read_sentence(sentence, places, pay_named)
         if r is None:
             continue
         if r is _UNREADABLE:
-            return None
+            bare = _read_sentence(sentence, places, pay_named, need_pay_word=False)
+            if not isinstance(bare, tuple):
+                return None
+            repeats.add(bare[0])
+            continue
         reading, span = r
         quote = _quote(sentence, *span) if sentence == quoted else quoted
         stated.append((reading, quote, named_places(quoted)))
@@ -645,6 +686,8 @@ def read_pay(text: str, places=None) -> Pay | None:
         if stated is None:
             return None
     reading, quote, _ = stated[0]
+    if repeats - {reading}:
+        return None  # figures with no pay word that are not the salary: money of some other kind
     if states_total_pay(text, quote):
         return None  # "(including base salary and commission)" right after the figures
     lo, hi, currency, period = reading
