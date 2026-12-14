@@ -284,9 +284,15 @@ def repair_titles(conn: sqlite3.Connection) -> list[TitleLine]:
         "SELECT id, title, location_raw, description_text, company FROM job"
         " WHERE title IS NOT NULL ORDER BY id"
     ).fetchall()
+    # Each job's links, which the place rules read as ingest does (HIR-807).
+    links: dict[int, list[str]] = {}
+    for s in conn.execute(
+        "SELECT job_id, url FROM job_source WHERE url IS NOT NULL ORDER BY id"
+    ).fetchall():
+        links.setdefault(s["job_id"], []).append(s["url"])
     for r in rows:
         new = titles.stored_title(
-            r["location_raw"], r["title"], r["description_text"], r["company"]
+            r["location_raw"], r["title"], r["description_text"], r["company"], links.get(r["id"])
         )
         if new == r["title"]:
             continue
