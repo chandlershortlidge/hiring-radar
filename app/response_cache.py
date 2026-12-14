@@ -12,6 +12,14 @@ database has changed since it was worked out (`fingerprint`), or it is older tha
 background. A visitor who arrives while the first answer is still being worked out waits
 for that one rather than starting a second.
 
+Two ways of keeping (HIR-801). The one above (`stale_ok=True`, the default) is for the
+few answers worked out at startup. With `stale_ok=False` an answer from before the last
+database change is never handed back: the first visitor after the change works it out
+again, and visitors asking the same while it is being worked out wait for that one. That is
+the way every other filtered answer is kept (counts, skills, stats, job lists), so a
+visitor never sees a number the uncached site would not show. `max_bytes` caps the memory
+those answers take: past it, the answers asked for least recently are dropped first.
+
 Does NOT: decide which requests are worth keeping (app/api.py names them), write
 anything, or keep more than one answer per key. A background recompute that fails
 leaves the stored answer in place; the next request after it tries again.
@@ -19,6 +27,7 @@ leaves the stored answer in place; the next request after it tries again.
 
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Hashable
 from typing import Any
 
@@ -40,14 +49,22 @@ class ResponseCache:
         max_age: float = MAX_AGE_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         spawn: Callable[[Callable[[], None]], None] = _start_thread,
+        stale_ok: bool = True,
+        max_bytes: int | None = None,
+        size: Callable[[Any], int] = len,
     ):
         self._compute = compute
         self._fingerprint = fingerprint
         self._max_age = max_age
         self._clock = clock
         self._spawn = spawn
+        self._stale_ok = stale_ok
+        self._max_bytes = max_bytes
+        self._size = size
+        self._bytes = 0
         self._lock = threading.Lock()
-        self._entries: dict[Hashable, tuple[Any, Hashable, float]] = {}
+        # In the order last asked for, oldest first: what `max_bytes` drops first.
+        self._entries: OrderedDict[Hashable, tuple[Any, Hashable, float]] = OrderedDict()
         self._inflight: dict[Hashable, threading.Event] = {}
 
     def get(self, key: Hashable) -> Any:
@@ -58,8 +75,17 @@ class ResponseCache:
                 entry = self._entries.get(key)
                 if entry is not None:
                     value, made_with, made_at = entry
-                    if made_with != self._fingerprint() or self._clock() - made_at > self._max_age:
+                    stale = (
+                        made_with != self._fingerprint() or self._clock() - made_at > self._max_age
+                    )
+                    if stale and not self._stale_ok:
+                        self._drop(key)
+                        entry = None
+                    elif stale:
                         refresh = self._claim(key)
+                    if entry is not None:
+                        self._entries.move_to_end(key)
+                if entry is not None:
                     waiting = None
                 else:
                     waiting = self._inflight.get(key)
@@ -89,6 +115,12 @@ class ResponseCache:
         if queued:
             self._spawn(lambda: [self._fill_quietly(key, done) for key, done in queued])
 
+    def _drop(self, key: Hashable) -> None:
+        # Called with the lock held.
+        entry = self._entries.pop(key, None)
+        if entry is not None and self._max_bytes is not None:
+            self._bytes -= self._size(entry[0])
+
     def _claim(self, key: Hashable) -> threading.Event | None:
         # Called with the lock held: one recompute per key at a time. None when one is
         # already running.
@@ -104,7 +136,12 @@ class ResponseCache:
         try:
             value = self._compute(key)
             with self._lock:
+                self._drop(key)
                 self._entries[key] = (value, made_with, self._clock())
+                if self._max_bytes is not None:
+                    self._bytes += self._size(value)
+                    while self._bytes > self._max_bytes and len(self._entries) > 1:
+                        self._drop(next(iter(self._entries)))
             return value
         finally:
             with self._lock:
