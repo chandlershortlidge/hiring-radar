@@ -291,11 +291,11 @@ def auto_check(parsed: dict, posting: str, tax: Taxonomy) -> list[dict]:
                 scope,
                 f'{attr}_basis is "stated" but {attr}_signal is null; a stated label quotes the text',
             )
-    if parsed.get("german_basis") == "inferred" and parsed.get("german_signal") is not None:
+    if parsed.get("german_basis") == "inferred":
         add(
             "field:german",
-            'german_basis is "inferred" (the posting is written in German), '
-            "so german_signal must be null",
+            'german_basis is "inferred"; the language a posting is written in is never '
+            'evidence (HIR-535), so German is "stated" with a quote or null',
         )
     if parsed.get("seniority_basis") == "inferred" and parsed.get("seniority_signal") is None:
         add(
