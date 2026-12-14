@@ -13,15 +13,20 @@ from app import db, job_facts
 from tests.test_pay_text import (
     ABN_AMRO,
     ALMEDIA,
+    ALMETRA,
     ASSEMBLYAI,
     BAFIN,
+    CASPAR,
     CITI,
+    CLERA,
     CONDUCTOR,
     CONSTRUCTOR,
+    DATAPAO,
     DUCKDUCKGO,
     EXPEDIA,
     FEW_AND_FAR,
     GRAFANA,
+    PADDY,
     RYDER,
     SARAGOSSA,
     ZYPP,
@@ -257,4 +262,40 @@ def test_labelled_lines_bracketed_ranges_and_up_to_are_filled_4010_4074_71_4045(
     assert tuple(facts[71][k] for k in salary) == (60000, 130000, "EUR", "year")
     assert tuple(facts[4045][k] for k in salary) == (None, 200000, "USD", "year")
     for job_id, text in ((4010, CITI), (4074, RYDER), (71, ALMEDIA), (4045, SARAGOSSA)):
+        assert facts[job_id]["salary_signal"] in text
+
+
+# HIR-808: "€X to €Y annually, plus equity" under its label (1688), a money emoji and
+# "/ Jahr" (293), a bare repeat of the salary (279), a sign-up bonus beside the salary (4149,
+# once filed under the UK) and gross annual pay beside a perk in kind (297) are filled.
+def test_plainly_stated_pay_is_filled_1688_293_279_4149_297(path):
+    c = db.connect(path)
+    for job_id, text, city in (
+        (1688, CLERA, "Berlin"),
+        (293, CASPAR, "Remote (EU)"),
+        (279, ALMETRA, "Berlin"),
+        (4149, DATAPAO, "London"),
+        (297, PADDY, "Berlin"),
+    ):
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+            " family, first_seen, last_seen) VALUES (?, 'Acme', 'AI Engineer', 'x', ?, ?, ?,"
+            " 'ai-engineer', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (job_id, city, city, text),
+        )
+    c.commit()
+    c.close()
+    out = run(path)
+    listed = {int(line.split(" · ")[0]) for line in out.splitlines() if " · " in line}
+    assert listed == set(FILLED) | {1688, 293, 279, 4149, 297}
+    run(path, "--apply")
+    facts = snapshot(path)[1]
+    salary = ("salary_min", "salary_max", "salary_currency", "salary_period")
+    assert tuple(facts[1688][k] for k in salary) == (85000, 160000, "EUR", "year")
+    assert tuple(facts[293][k] for k in salary) == (78000, 88000, "EUR", "year")
+    assert tuple(facts[279][k] for k in salary) == (45000, 58000, "EUR", "year")
+    assert tuple(facts[4149][k] for k in salary) == (80000, 100000, "GBP", "year")
+    assert tuple(facts[297][k] for k in salary) == (70000, 100000, "EUR", "year")
+    for job_id, text in ((1688, CLERA), (293, CASPAR), (279, ALMETRA), (4149, DATAPAO),
+                         (297, PADDY)):  # fmt: skip
         assert facts[job_id]["salary_signal"] in text
