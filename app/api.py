@@ -38,7 +38,6 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app import account_data, accounts, admin, busy, db, discovery, flags, mcp_server, queries as q
-from app import refill, scope
 from app import sentry_hook
 from app.response_cache import ResponseCache, data_version
 from app.extract import DEFAULT_MODEL as EXTRACT_MODEL, extractor_version
@@ -120,7 +119,6 @@ def create_app(
     github: accounts.GitHub | None = None,
     alert_dispatcher: sentry_hook.Dispatcher | None = None,
     max_in_flight: int = busy.DEFAULT_LIMIT,
-    refill_answers: bool = False,
 ) -> FastAPI:
     tax = taxonomy or Taxonomy.load()
     # The day each skill joined the list; only "what's rising" (here and in the MCP) reads it.
@@ -192,17 +190,6 @@ def create_app(
     fingerprint = lambda: data_version(db_path)  # noqa: E731
     kept = ResponseCache(skills_answer, fingerprint)
     answers = ResponseCache(answer, fingerprint, stale_ok=False, max_bytes=ANSWERS_MAX_BYTES)
-    # Visitor reads under way in this process (app/busy.py): the refill pauses on it.
-    traffic = busy.Traffic()
-    # The answers first-time visitors land on, worked out in the background after each job
-    # update and before they expire (app/refill.py, HIR-814). The live server only.
-    landing = refill.Refill(
-        answers,
-        refill.landing_keys(scope.live_places(), q.FAMILIES),
-        fingerprint,
-        lambda: traffic.in_flight,
-        cap_bytes=ANSWERS_MAX_BYTES,
-    )
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -212,13 +199,8 @@ def create_app(
 
         error_reports.install_loop_hook(asyncio.get_running_loop())
         kept.warm(*KEPT_SKILLS)
-        if refill_answers:
-            landing.start()
-        try:
-            async with mcp.session_manager.run():
-                yield
-        finally:
-            landing.stop.set()
+        async with mcp.session_manager.run():
+            yield
         # The MCP usage log is written in the background (HIR-750): on shutdown, write what
         # is still waiting, so a deploy loses no calls.
         if mcp.usage_log is not None:
@@ -226,9 +208,8 @@ def create_app(
 
     app = FastAPI(title="Hiring Radar", version="0.1.0", lifespan=lifespan)
     # Past this many public reads under way, "busy, try again" at once (app/busy.py, HIR-801).
-    app.add_middleware(busy.InFlightLimit, limit=max_in_flight, traffic=traffic)
+    app.add_middleware(busy.InFlightLimit, limit=max_in_flight)
     app.add_route(mcp_server.PATH, mcp_server.endpoint(mcp), include_in_schema=False)
-    app.state.landing_refill = landing  # for tests: run one round by hand
     _record_snapshot(db_path, tax)
 
     def conn_dep():
@@ -579,4 +560,4 @@ def factory() -> FastAPI:
 
     error_reports.start()
     error_reports.install_hooks()  # errors outside a request, in threads too (HIR-750)
-    return create_app(refill_answers=os.environ.get("HIRING_RADAR_REFILL", "1") != "0")
+    return create_app()

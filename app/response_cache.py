@@ -118,34 +118,6 @@ class ResponseCache:
         if queued:
             self._spawn(lambda: [self._fill_quietly(key, done) for key, done in queued])
 
-    def refill(self, key: Hashable, lead: float = 0.0) -> bool:
-        """Work the answer for `key` out now, in the calling thread, unless the stored one is
-        still good: made from the current data and more than `lead` seconds from its age
-        limit (HIR-814). The stored answer, if any, stays in place and is handed out while
-        the new one is worked out. True when an answer was worked out; False when none was
-        needed, a visitor is already working it out, or working it out failed (reported, as
-        a background refresh is)."""
-        with self._lock:
-            entry = self._entries.get(key)
-            if entry is not None:
-                _, made_with, made_at = entry
-                fresh = made_with == self._fingerprint()
-                if fresh and self._clock() - made_at <= self._max_age - lead:
-                    return False
-            done = self._claim(key)
-        if done is None:
-            return False
-        try:
-            self._fill(key, done)
-        except Exception as e:  # noqa: BLE001 — the next round tries again
-            self._report(e)
-            return False
-        return True
-
-    def kept_bytes(self) -> int:
-        """The memory the stored answers take, as `size` counts it (0 with no `max_bytes`)."""
-        return self._bytes
-
     def _drop(self, key: Hashable) -> None:
         # Called with the lock held.
         entry = self._entries.pop(key, None)
@@ -183,15 +155,11 @@ class ResponseCache:
         try:
             self._fill(key, done)
         except Exception as e:  # noqa: BLE001 — the stored answer stays; the next request retries
-            self._report(e)
+            print(f"warning: could not refresh a kept answer: {type(e).__name__}: {e}")
+            # It was only printed, and the server's log keeps 14 days: Sentry too (HIR-750).
+            from app import error_reports
 
-    @staticmethod
-    def _report(e: Exception) -> None:
-        print(f"warning: could not refresh a kept answer: {type(e).__name__}: {e}")
-        # It was only printed, and the server's log keeps 14 days: Sentry too (HIR-750).
-        from app import error_reports
-
-        error_reports.report(e, "refreshing a kept answer", echo=False)
+            error_reports.report(e, "refreshing a kept answer", echo=False)
 
 
 def file_fingerprint(db_path) -> Hashable:

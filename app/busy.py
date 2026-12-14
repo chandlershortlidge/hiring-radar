@@ -36,29 +36,15 @@ def counted(scope) -> bool:
     )
 
 
-class Traffic:
-    """The count of public reads under way in this process, shared with whatever needs to
-    know whether visitors are waiting: the background refill of kept answers pauses while
-    it is above zero (app/refill.py, HIR-814). Only the event loop writes it; another
-    thread reading a whole number needs no lock."""
-
-    def __init__(self):
-        self.in_flight = 0
-
-
 class InFlightLimit:
     """ASGI middleware. The count lives on the event loop, which is one thread, so it needs
     no lock: it goes up when a read starts and down when its answer has been sent."""
 
-    def __init__(self, app, limit: int = DEFAULT_LIMIT, traffic: Traffic | None = None):
+    def __init__(self, app, limit: int = DEFAULT_LIMIT):
         self.app = app
         self.limit = limit
-        self.traffic = traffic or Traffic()
+        self.in_flight = 0
         self.refused = 0
-
-    @property
-    def in_flight(self) -> int:
-        return self.traffic.in_flight
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or not counted(scope):
@@ -80,8 +66,8 @@ class InFlightLimit:
             )
             await send({"type": "http.response.body", "body": body})
             return
-        self.traffic.in_flight += 1
+        self.in_flight += 1
         try:
             await self.app(scope, receive, send)
         finally:
-            self.traffic.in_flight -= 1
+            self.in_flight -= 1
