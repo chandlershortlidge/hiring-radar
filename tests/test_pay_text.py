@@ -828,3 +828,101 @@ def test_a_bottom_figure_that_lost_its_thousands_gives_nothing_300():
     # "$200—$350,000 USD": $200,000 was meant, but storing $200 or guessing is wrong.
     assert read_pay("Base Compensation Range\n\n$200—$350,000 USD\n", ["New York"]) is None
     assert read_pay("Salary: $200 - $350,000 per year.", ["New York"]) is None
+
+
+# HIR-808: Berlin and Remote (EU) postings that state their pay plainly. The lines are the
+# postings' own, with the lines that used to make the reader give up.
+CLERA = (  # job 1688
+    "Comfort learning unfamiliar domains, taking initiative.\n"
+    "Compensation & Benefits\n"
+    "€85,000 to €160,000 annually, plus equity. Visa sponsorship is available.\n"
+    "Location\nOn-site in Berlin, Germany. Relocation support is available.\n"
+)
+CASPAR = (  # job 293
+    "🏡 100% Remote oder Berlin | 💶 78.000€ – 88.000€ / Jahr | 🌍 Wohnsitz in Deutschland 🇩🇪 |"
+    "\n\nCaspar Health is hiring a Remote Senior Backend & AI Engineer.\n"
+    "• Monthly homeoffice allowance and meal subsidy\n"
+)
+ALMETRA = (  # job 279
+    "Employee Share Options Program for all permanent employees*\n\n"
+    "*Only full-time, permanent roles are eligible for stock options.\n\n"
+    "Compensation: €45K – €58K • Offers Equity\n\n"
+    "- • €45K – €58K • Offers Equity\n\n"
+    "Find more English Speaking Jobs in Germany on Arbeitnow\n"
+)
+DATAPAO = (  # job 4149
+    "-\n\nTop-notch working equipment - You will get a MacBook Pro and a sign-up bonus of 500 "
+    "GBP gross (paid with your first payroll) to set up your home office or whatever else you "
+    "need to give your best.\n\n"
+    "The standard gross salary for this position ranges from 80.000 to 100.000 GBP/year, "
+    "depending on your assessed seniority level during the selection process. We also have an "
+    "annual bonus scheme in place, ranging from 5.5% to 11% in the UK. \n\n"
+    "For particularly strong candidates, we'd be open to considering a slightly higher "
+    "compensation range or a more meaningful sign-on bonus.\n"
+)
+PADDY = (  # job 297
+    "Benefits\n\n"
+    "- 70.000 bis 100.000 € Bruttojahresgehalt, abhängig von deiner Erfahrung, plus Equity "
+    "(VSOP).\n\n"
+    "- 100 % Remote-Arbeit.\n\n"
+    "- 30 Urlaubstage und 50 € monatlichen steuerfreien Sachbezug.\n"
+)
+
+
+def test_a_range_a_year_with_equity_on_top_under_its_label_1688():
+    pay = read_pay(CLERA, ["Berlin"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (85000, 160000, "EUR", "year")
+    assert pay.quote == "Compensation & Benefits\n€85,000 to €160,000 annually, plus equity."
+    assert pay.quote in CLERA
+
+
+def test_a_money_emoji_labels_the_pay_and_slash_jahr_is_a_year_293():
+    pay = read_pay(CASPAR, ["Remote (EU)"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (78000, 88000, "EUR", "year")
+    assert pay.quote in CASPAR
+
+
+def test_a_bare_repeat_of_the_salary_is_the_same_salary_279():
+    pay = read_pay(ALMETRA, ["Berlin"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (45000, 58000, "EUR", "year")
+    assert pay.quote == "Compensation: €45K – €58K"
+
+
+def test_a_sign_up_bonus_does_not_block_the_salary_4149():
+    pay = read_pay(DATAPAO, ["London"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (80000, 100000, "GBP", "year")
+    assert pay.quote.startswith("The standard gross salary")
+    # filed under Remote (EU), pay in pounds is not that place's pay (HIR-689 follow-up)
+    assert read_pay(DATAPAO, ["Remote (EU)"]) is None
+
+
+def test_gross_annual_salary_with_equity_and_a_perk_in_kind_297():
+    pay = read_pay(PADDY, ["Berlin", "Remote (EU)"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (70000, 100000, "EUR", "year")
+    assert pay.quote.startswith("- 70.000 bis 100.000 € Bruttojahresgehalt")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # a figure with no pay word that is not the salary: money of some other kind
+        "Compensation: €45K – €58K\n\n- • €50K – €70K • Offers Equity\n",
+        "- • €50K – €70K\n\nCompensation: €45K – €58K\n",
+        # a signing bonus in the salary's own sentence, or one that names the salary
+        "Salary: €70,000 - €80,000 plus a €10,000 signing bonus.",
+        "Salary: €70,000 - €80,000.\nOn top of your salary, a €10,000 sign-on bonus.",
+        "Gehalt: 70.000 - 80.000 € pro Jahr.\n50 € Sachbezug zusätzlich zum Gehalt.",
+        # a money emoji does not make a budget pay
+        "Salary: €70,000 - €80,000.\n💶 €2,000 learning budget",
+        # extras in brackets that are more than a short code
+        "Salary: €70,000 - €90,000 + equity (full package)",
+    ],
+)
+def test_what_hir_808_still_does_not_read(text):
+    assert read_pay(text, ["Berlin"]) is None
+
+
+def test_a_one_off_bonus_alone_is_no_salary():
+    assert (
+        read_pay("A sign-up bonus of 500 GBP gross to set up your home office.", ["London"]) is None
+    )
