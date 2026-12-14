@@ -1,8 +1,21 @@
 // Thin fetch layer over the FastAPI routes. Every function returns parsed JSON or throws
 // an Error whose message is the server's `detail` when there is one.
 
-async function call(path, init) {
-  const r = await fetch(path, init);
+// A read the server answered "busy, try again" (503 with Retry-After, HIR-801) is asked once
+// more after that wait, at most BUSY_WAIT_MAX_MS, so a spike costs a visitor a second rather
+// than an error. Writes are never refused as busy, so never repeated here.
+export const BUSY_WAIT_MAX_MS = 2000;
+const busyWait = (r) => {
+  const s = Number(r.headers?.get?.("retry-after"));
+  return Math.min(BUSY_WAIT_MAX_MS, Number.isFinite(s) && s >= 0 ? s * 1000 : 1000) * (0.5 + Math.random() / 2);
+};
+
+export async function call(path, init, sleep = (ms) => new Promise((res) => setTimeout(res, ms))) {
+  let r = await fetch(path, init);
+  if (r.status === 503 && (!init || !init.method || init.method === "GET")) {
+    await sleep(busyWait(r));
+    r = await fetch(path, init);
+  }
   const body = await r.json().catch(() => null);
   if (!r.ok) {
     const err = new Error((body && body.detail) || `${r.status} ${r.statusText}`);

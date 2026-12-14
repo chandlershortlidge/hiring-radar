@@ -37,9 +37,9 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app import account_data, accounts, admin, db, discovery, flags, mcp_server, queries as q
+from app import account_data, accounts, admin, busy, db, discovery, flags, mcp_server, queries as q
 from app import sentry_hook
-from app.response_cache import ResponseCache, file_fingerprint
+from app.response_cache import ResponseCache, data_version
 from app.extract import DEFAULT_MODEL as EXTRACT_MODEL, extractor_version
 from app.ingest import now_iso
 from app.skill_tree import skill_tree
@@ -70,7 +70,7 @@ KEPT_SKILLS = (EVERY_CITY_SKILLS[0], DRAWER_SKILLS, *EVERY_CITY_SKILLS[1:])
 # someone already made costs almost nothing. At 20 visitors at once the live server, which
 # worked each one out afresh, took 19 s on the slowest clicks. The memory they may take, per
 # server process: past it the answers asked for least recently are dropped first.
-ANSWERS_MAX_BYTES = int(os.environ.get("HIRING_RADAR_ANSWERS_MB", "48")) * 1024 * 1024
+ANSWERS_MAX_BYTES = int(os.environ.get("HIRING_RADAR_ANSWERS_MB", "32")) * 1024 * 1024
 
 
 def _json_bytes(body) -> bytes:
@@ -118,6 +118,7 @@ def create_app(
     google: accounts.Google | None = None,
     github: accounts.GitHub | None = None,
     alert_dispatcher: sentry_hook.Dispatcher | None = None,
+    max_in_flight: int = busy.DEFAULT_LIMIT,
 ) -> FastAPI:
     tax = taxonomy or Taxonomy.load()
     # The day each skill joined the list; only "what's rising" (here and in the MCP) reads it.
@@ -185,7 +186,8 @@ def create_app(
         finally:
             c.close()
 
-    fingerprint = lambda: file_fingerprint(db_path)  # noqa: E731
+    # Moves only when the job data changes (migration 047), not on every write to the file.
+    fingerprint = lambda: data_version(db_path)  # noqa: E731
     kept = ResponseCache(skills_answer, fingerprint)
     answers = ResponseCache(answer, fingerprint, stale_ok=False, max_bytes=ANSWERS_MAX_BYTES)
 
@@ -205,6 +207,8 @@ def create_app(
             await asyncio.to_thread(mcp.usage_log.flush, 5.0)
 
     app = FastAPI(title="Hiring Radar", version="0.1.0", lifespan=lifespan)
+    # Past this many public reads under way, "busy, try again" at once (app/busy.py, HIR-801).
+    app.add_middleware(busy.InFlightLimit, limit=max_in_flight)
     app.add_route(mcp_server.PATH, mcp_server.endpoint(mcp), include_in_schema=False)
     _record_snapshot(db_path, tax)
 
