@@ -93,6 +93,8 @@ the model quoted evidence that is not in the posting — see [Tracing the poll](
 
 **How many visitors at once it holds** (HIR-801): from the Mac, `uv run python tools/loadtest.py out/ --steps 20,50,100` replays recorded visitor clicks against the live site and prints, per step, the slowest 5% of clicks and the error share. The API runs two processes (`--workers 2` in `hiring-radar.service`). Each keeps answers in memory up to `HIRING_RADAR_ANSWERS_MB` (default 32), and past `HIRING_RADAR_MAX_IN_FLIGHT` reads under way (default 24) it answers "busy, try again" at once; either can be set in `/etc/hiring-radar.env`.
 
+**First visitors after a job update** (HIR-814): each process works out every city × job family landing page in the background, at the lowest CPU priority and only while no visitor is waiting, once the job data has stood still for a minute after a change, and again shortly before those answers expire. After each round that worked something out the server log has a line `kept answers refilled: N of 540 landing answers worked out in S s; kept answers take M MB of 32 MB allowed` (`journalctl -u hiring-radar | grep 'kept answers refilled'`). `HIRING_RADAR_REFILL=0` in `/etc/hiring-radar.env` switches it off.
+
 ## Error reports (Sentry)
 
 Errors from the dashboard server and from visitors' browsers go to Sentry, one entry per
