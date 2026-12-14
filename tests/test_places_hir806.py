@@ -155,3 +155,141 @@ def test_vaia_link_town():
     assert geo.link_search_town_cities(MCGRAW_URL) == ["Chicago"]
     assert geo.link_search_town_cities(WILLWERK_URL) == []
     assert geo.link_search_town_cities(None) == []
+
+
+# --- the repair script --------------------------------------------------------------------
+
+import importlib.util  # noqa: E402
+
+from app import db  # noqa: E402
+
+
+def _load_script():
+    spec = importlib.util.spec_from_file_location("fix806", "scripts/fix_places_hir806.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# (id, title, text, url, location, places today)
+JOBS = [
+    (4117, NUBEERO_TITLE, NUBEERO, NUBEERO_URL, "New York; Remote (US)", ["New York"]),
+    (4118, PRAXIS_TITLE, PRAXIS, PRAXIS_URL, "New York, NY", ["New York"]),
+    (4144, MCGRAW_TITLE, MCGRAW, MCGRAW_URL, "Chicago, IL", ["Chicago"]),
+    (4112, WILLWERK_TITLE, WILLWERK, WILLWERK_URL, "Amsterdam", ["Amsterdam"]),
+]
+BYSTANDERS = [
+    (3302, TEK_TITLE, TEKFORTUNE, TEK_URL, "San Jose, CA; Remote", ["San Jose"]),
+    (5001, "ML Engineer", "Hybrid, 3 days in our office.", "https://x.io/2", "London", ["London"]),
+]
+# Not named by the ticket, read the same way: listed, never changed.
+LOOK = (
+    5002,
+    "AI Engineer - Remote",
+    "This is a fully remote role.",
+    "https://talents.vaia.com/companies/acme/boston/remote-ai-engineer-1/",
+    "Boston, MA",
+    ["Boston"],
+)
+
+
+def _places_of_job(conn, job_id):
+    return {r[0] for r in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (job_id,))}
+
+
+def _city(conn, job_id):
+    return conn.execute("SELECT city FROM job WHERE id = ?", (job_id,)).fetchone()[0]
+
+
+def _add_job(conn, job_id, title, text, url, location, places):
+    row = {
+        "id": job_id,
+        "company": "C",
+        "title": title,
+        "location_raw": location,
+        "description_text": text,
+        "city": places[0] if places else None,
+    }
+    notnull = [
+        r[1] for r in conn.execute("PRAGMA table_info(job)") if r[3] and r[4] is None and not r[5]
+    ]
+    row.update({c: f"{c}{job_id}" for c in notnull if c not in row})
+    conn.execute(
+        f"INSERT INTO job ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+        list(row.values()),
+    )
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+        " VALUES (?, 'url', ?, ?, '2026-12-14', '2026-12-14')",
+        (job_id, str(job_id), url),
+    )
+    for p in places:
+        conn.execute("INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)", (job_id, p))
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = db.connect(str(tmp_path / "r.db"))
+    db.migrate(c)
+    for job in JOBS + BYSTANDERS + [LOOK]:
+        _add_job(c, *job)
+    c.commit()
+    return c
+
+
+def test_dry_run_changes_nothing(conn):
+    lines = _load_script().fix(conn, commit=False)
+    assert lines[-1] == "1 places added, 4 places taken off"
+    assert _places_of_job(conn, 4117) == {"New York"}
+    assert _places_of_job(conn, 4112) == {"Amsterdam"}
+
+
+def test_apply_moves_the_four_jobs_and_leaves_the_rest(conn):
+    lines = _load_script().fix(conn, commit=True)
+    assert _places_of_job(conn, 4117) == set()
+    assert _places_of_job(conn, 4118) == set()
+    assert _places_of_job(conn, 4144) == set()
+    assert _places_of_job(conn, 4112) == {R}
+    assert _city(conn, 4117) is None
+    assert _city(conn, 4112) == R
+    removed = {(r[0], r[1]) for r in conn.execute("SELECT job_id, place FROM job_place_removed")}
+    assert removed == {
+        (4117, "New York"),
+        (4118, "New York"),
+        (4144, "Chicago"),
+        (4112, "Amsterdam"),
+    }
+    # Bystanders and the listed job are untouched.
+    assert _places_of_job(conn, 3302) == {"San Jose"}
+    assert _places_of_job(conn, 5001) == {"London"}
+    assert _places_of_job(conn, 5002) == {"Boston"}
+    assert any(l.startswith("look: job 5002") and "Boston" in l for l in lines)
+    assert not any(l.startswith(("look: job 3302", "look: job 5001")) for l in lines)
+
+
+def test_a_line_today_s_reader_disagrees_with_is_skipped(conn):
+    conn.execute(
+        "UPDATE job SET description_text = ? WHERE id = 4118",
+        (PRAXIS + " You will join us in New York.",),
+    )
+    conn.commit()
+    lines = _load_script().fix(conn, commit=True)
+    assert "job 4118: skipped, today's reader does not agree" in lines
+    assert _places_of_job(conn, 4118) == {"New York"}
+
+
+def test_a_place_a_repair_took_off_before_is_not_added_back(conn):
+    conn.execute(
+        "INSERT INTO job_place_removed (job_id, place, removed_at, reason)"
+        " VALUES (4112, ?, '2026-12-01', 'x')",
+        (R,),
+    )
+    conn.commit()
+    _load_script().fix(conn, commit=True)
+    assert R not in _places_of_job(conn, 4112)
+
+
+def test_repair_script_passes_the_repair_workflow_guard():
+    from scripts import repair_guard
+
+    assert repair_guard.check("fix_places_hir806.py") is None
