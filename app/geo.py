@@ -525,7 +525,9 @@ _WORLDWIDE_REMOTE = re.compile(
     r"|\bremotely\s+from\s+(?:every\s+corner\s+of\s+the\s+world|anywhere\s+in\s+the\s+world)\b"
     r"|\b(?:work|working)\s+from\s+anywhere\s+in\s+the\s+world\b"
     r"|\bhires?\s+(?:new\s+)?team\s+members\s+in\s+countries\s+around\s+the\s+world\b"
-    r"|\bfully\s+remote,?\s+(?:and\s+)?global\s+team\b",
+    r"|\bfully\s+remote,?\s+(?:and\s+)?global\s+team\b"
+    # HIR-806: Will Werk's "100% remote werken, wereldwijd" (job 4112).
+    r"|\bremote\s+werken,?\s+(?:vanuit\s+)?wereldwijd\b",
     re.I,
 )
 
@@ -1488,6 +1490,69 @@ def place_of(
     return (places_of(location_raw, title, text, url) or [None])[0]
 
 
+# Vaia's talents site writes a town between the company and the listing's slug
+# (talents.vaia.com/companies/nubeero-limited/new-york/…-remote-usa-…, job 4117; …/mcgraw-hill/
+# chicago/remote-…, job 4144, HIR-806). For a remote job it is the town of the search that found
+# it, the way JobLeads' European sites write theirs (HIR-686).
+_VAIA_TOWN = re.compile(r"^https?://(?:www\.)?talents\.vaia\.com/companies/[^/]+/([^/?#]+)/", re.I)
+
+# A posting that says, in its own words, that the job is remote (HIR-806): a strong phrase
+# ("fully remote"), a worldwide phrase, a location line that is remote ("Location: Remote",
+# "Location Type: Remote", inline in a one-line posting), "this remote position", or a remote
+# title. Hybrid and on-site wording, or set office time, takes it back (Tekfortune's "remote or
+# hybrid work in the PST zone", job 3302, keeps its San Jose).
+_REMOTE_LOCATION_WORDS = re.compile(
+    r"\blocation(?:\s+type)?\s*:\s*(?:100\s?%\s+|fully\s+)?remote\b"
+    r"|\b(?:this|the|a)\s+(?:\w+\s+)?remote\s+(?:position|role|job|opportunity)\b",
+    re.I,
+)
+
+
+def says_remote_job(title: str | None, text: str | None) -> bool:
+    """Does the posting say the job is remote, with no hybrid or on-site wording (HIR-806)?"""
+    text = text or ""
+    remote = (
+        _STRONG_REMOTE_TEXT.search(text)
+        or _WORLDWIDE_REMOTE.search(text)
+        or _REMOTE_LOCATION_WORDS.search(text)
+        or _REMOTE.search(title or "")
+    )
+    return bool(
+        remote
+        and not _HYBRID.search(text)
+        and not _HYBRID.search(title or "")
+        and not _ONSITE_ONLY.search(text)
+        and not required_office_time(text)
+    )
+
+
+def link_search_town_cities(url: str | None) -> list[str]:
+    """The tracked cities in the town part of a Vaia talents link (HIR-806), or []."""
+    m = _VAIA_TOWN.match(url or "")
+    return _cities_in(urllib.parse.unquote(m.group(1)).replace("-", " ")) if m else []
+
+
+def unnamed_remote_cities(
+    cities: list[str], title: str | None, text: str | None, url: str | None
+) -> list[str]:
+    """The cities among `cities` that are not the job's place, for a remote posting that never
+    names them in its title or text (HIR-806): the town in a Vaia talents link, and, for a
+    worldwide-remote posting ("100% remote werken, wereldwijd"), every city. A worldwide job
+    then counts as Remote (EU), the rule of HIR-575."""
+    if not cities or not says_remote_job(title, text):
+        return []
+    pool = cities if worldwide_remote(title, text) else link_search_town_cities(url)
+    return [c for c in cities if c in pool and not posting_names_city(c, title, text)]
+
+
+def _without_cities(location_raw: str, gone: list[str]) -> str | None:
+    """The location with every part that names only cities in `gone` left out; None if
+    nothing is left."""
+    parts = [s.strip() for s in re.split(r"[;|]", location_raw) if s.strip()]
+    keep = [s for s in parts if not (_cities_in(s) and set(_cities_in(s)) <= set(gone))]
+    return "; ".join(keep) or None
+
+
 def places_of(
     location_raw: str | None,
     title: str | None = None,
@@ -1516,10 +1581,19 @@ def places_of(
     dropped there when the posting places itself in the whole country or elsewhere (HIR-686).
 
     A posting under a city whose text says it is fully remote and open to people living in
-    Europe (`remote_open_to_europe`, HIR-779) counts as Remote (EU) too, after its cities."""
+    Europe (`remote_open_to_europe`, HIR-779) counts as Remote (EU) too, after its cities.
+
+    A remote posting loses a city its title and text never name when the city is the town in
+    its Vaia talents link, or when the posting is remote worldwide (`unnamed_remote_cities`,
+    HIR-806); the rest of its location is read instead."""
     if text_location_non_eu(text):
         return []
     cities = _cities_in(location_raw)
+    # HIR-806: a remote posting's Vaia search town, or any city of a worldwide-remote posting,
+    # that its title and text never name is not the job's place.
+    gone = unnamed_remote_cities(cities, title, text, url)
+    if gone:
+        return places_of(_without_cities(location_raw, gone), title, text, url)
     own = own_location(cities, title, text, url)
     if own is not None:
         return places_of(own or None, title, text, url)
