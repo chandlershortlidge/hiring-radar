@@ -56,8 +56,12 @@ def test_789_location_remote_europe_is_remote_eu_not_berlin():
     assert geo.places_of("Berlin", title, SIDEKICK) == [geo.REMOTE_EU]
 
 
-def test_367_368_369_remote_title_with_no_berlin_in_the_text_is_remote_eu():
-    assert geo.places_of("Berlin", "Lead AI Engineer (m/w/d) – Remote", MAIA) == [geo.REMOTE_EU]
+def test_367_368_369_remote_title_with_no_berlin_in_the_text_is_every_german_city():
+    # The board's Berlin is still not the job's own place (HIR-650); since HIR-498 a remote
+    # job open only to people living in Germany is every German city, not Remote (EU).
+    assert geo.places_of("Berlin", "Lead AI Engineer (m/w/d) – Remote", MAIA) == list(
+        geo.GERMAN_CITIES
+    )
 
 
 def test_352_remote_course_title_is_not_berlin():
