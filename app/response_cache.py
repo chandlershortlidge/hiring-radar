@@ -25,10 +25,13 @@ anything, or keep more than one answer per key. A background recompute that fail
 leaves the stored answer in place; the next request after it tries again.
 """
 
+import os
+import sqlite3
 import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Hashable
+from pathlib import Path
 from typing import Any
 
 # How old a stored answer may get before it is worked out again, even with no change to
@@ -172,3 +175,40 @@ def file_fingerprint(db_path) -> Hashable:
             continue
         out.append((st.st_mtime_ns, st.st_size) if st.st_size else None)
     return tuple(out)
+
+
+_local = threading.local()
+
+
+def data_version(db_path) -> Hashable:
+    """The count the database itself moves on every write to the job data the kept answers
+    are worked out from (migration 047, HIR-801): a visitor saving a job, a sign-in or a
+    logged AI-assistant call leaves it alone, so they no longer empty the kept answers.
+
+    Read on one read-only connection per thread, kept open: asked on every request, a new
+    connection each time would cost more than the answer it guards. The file's identity is
+    part of the key, so a database put back from a backup is read afresh. On a database
+    without the counter (not migrated yet) it falls back to `file_fingerprint`."""
+    path = os.fspath(db_path)
+    try:
+        ident = (path, os.stat(path).st_ino)
+    except FileNotFoundError:
+        return file_fingerprint(db_path)
+    conns = getattr(_local, "conns", None)
+    if conns is None:
+        conns = _local.conns = {}
+    try:
+        conn = conns.get(ident)
+        if conn is None:
+            for key in [k for k in conns if k[0] == path]:
+                conns.pop(key).close()
+            uri = f"{Path(path).resolve().as_uri()}?mode=ro"
+            conn = conns[ident] = sqlite3.connect(uri, uri=True)
+        # fetchall, not fetchone: the statement must finish, or it would hold the connection
+        # on one moment of the database and the count would stop moving.
+        return ("v", conn.execute("SELECT n FROM data_version WHERE id = 1").fetchall()[0][0])
+    except (sqlite3.Error, IndexError):
+        bad = conns.pop(ident, None)
+        if bad is not None:
+            bad.close()
+        return file_fingerprint(db_path)

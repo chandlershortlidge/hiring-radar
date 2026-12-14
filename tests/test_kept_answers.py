@@ -120,3 +120,97 @@ def test_the_summary_leaves_out_the_warm_up_and_counts_errors():
     row = loadtest.summarize(5, 0.0, 60.0, reqs, clicks)
     assert row["requests"] == 20 and row["error_pct"] == 5.0 and row["busy_answers"] == 1
     assert row["click_max"] == 119 and row["click_p50"] == 110
+
+
+# --- what drops the kept answers: job data, nothing else (migration 047) -----------------
+
+import sqlite3  # noqa: E402
+
+from app.response_cache import data_version  # noqa: E402
+
+KEPT_READ_TABLES = {"job", "skill_mention", "job_place", "job_source", "job_facts", "job_flag"}
+
+
+def _triggered_tables(conn) -> set[str]:
+    return {
+        r[0]
+        for r in conn.execute(
+            "SELECT tbl_name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'data_version_%'"
+        )
+    }
+
+
+def test_a_write_outside_the_job_data_keeps_the_answers(api, tmp_path, monkeypatch):  # noqa: F811
+    first = api.get("/api/skills", params={"city": "Berlin"}).content
+    c = db.connect(tmp_path / "t.db")
+    c.execute(
+        "INSERT INTO mcp_call (called_at, tool, ok, duration_ms, db_ms, client)"
+        " VALUES ('2026-12-14T00:00:00Z', 'search_jobs', 1, 1, 1, 'claude')"
+    )
+    c.execute("INSERT INTO user (email, created_at, last_seen_at) VALUES ('a@b.c', 'x', 'x')")
+    c.commit()
+    c.close()
+    opened = []
+    real = db.connect_readonly
+    monkeypatch.setattr(db, "connect_readonly", lambda *a, **k: opened.append(1) or real(*a, **k))
+    assert api.get("/api/skills", params={"city": "Berlin"}).content == first
+    assert opened == []
+
+
+def test_the_count_moves_on_every_kind_of_write_to_each_job_data_table(tmp_path):
+    path = tmp_path / "v.db"
+    c = db.connect(path)
+    db.migrate(c)
+    assert _triggered_tables(c) == KEPT_READ_TABLES
+    add(c, "Acme", "AI Engineer", "Berlin", "arbeitnow", ts(0), [("python", "required")], "mid")
+    c.commit()
+    job_id = c.execute("SELECT id FROM job").fetchone()[0]
+    seen = [data_version(path)]
+    for sql in [
+        f"UPDATE job SET title = 'ML Engineer' WHERE id = {job_id}",
+        f"UPDATE skill_mention SET requirement = 'nice_to_have' WHERE job_id = {job_id}",
+        f"INSERT INTO job_place VALUES ({job_id}, 'Munich')",
+        f"UPDATE job_source SET last_seen = 'z' WHERE job_id = {job_id}",
+        f"INSERT INTO job_flag (job_id, created_at, view, job) VALUES ({job_id}, 'x', '{{}}', '{{}}')",
+        f"DELETE FROM job_place WHERE job_id = {job_id} AND place = 'Munich'",
+        f"DELETE FROM job WHERE id = {job_id}",
+    ]:
+        c.execute(sql)
+        c.commit()
+        seen.append(data_version(path))
+    assert len(set(seen)) == len(seen)  # every write moved it
+    assert all(v[0] == "v" for v in seen)  # read from the counter, not the file
+
+
+def test_every_kept_read_reads_only_tables_that_move_the_count(api, tmp_path, monkeypatch):  # noqa: F811
+    """A change that makes a kept answer read a new table must give that table the
+    triggers too (a new migration), or the answer would outlive a change to it."""
+    read: set[str] = set()
+
+    def watch(action, table, *_):
+        if action == sqlite3.SQLITE_READ and table:
+            read.add(table)
+        return sqlite3.SQLITE_OK
+
+    real = db.connect_readonly
+
+    def watched(*a, **k):
+        conn = real(*a, **k)
+        conn.set_authorizer(watch)
+        return conn
+
+    monkeypatch.setattr(db, "connect_readonly", watched)
+    for route, params in READS:
+        assert api.get(route, params={**params, "window": "all"}).status_code == 200
+    assert {"job", "skill_mention", "job_place", "job_source"} <= read  # it did watch
+    c = db.connect(tmp_path / "t.db")
+    fts = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE name LIKE 'job_fts%'")}
+    others = read - KEPT_READ_TABLES - fts - {"sqlite_master", "json_each"}
+    assert others == set(), f"kept answers read {others}, which no trigger in 047 watches"
+    assert _triggered_tables(c) >= read - fts - {"sqlite_master", "json_each"}
+
+
+def test_a_database_without_the_count_falls_back_to_the_file(tmp_path):
+    path = tmp_path / "old.db"
+    sqlite3.connect(path).execute("CREATE TABLE x (a)").connection.commit()
+    assert data_version(path)[0] != "v"
