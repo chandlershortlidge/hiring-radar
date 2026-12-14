@@ -922,6 +922,45 @@ def test_what_hir_808_still_does_not_read(text):
     assert read_pay(text, ["Berlin"]) is None
 
 
+# HIR-812: a training company's marketing of what its past placements were paid, in the
+# posting's own words (job 3881, SynergisticIT, no place).
+SYNERGISTIC = (
+    "Since 2010, we've helped thousands of candidates land full-time jobs at tech leaders like "
+    "Google, Apple, PayPal, Visa, Western Union, Wells Fargo, Client, Paypal, Banking, Wayfair, "
+    "Client, Client and hundreds more with Job offers of $95k to $154k. Synergisticit focuses "
+    "on closing the gap between your tech skills and what employers want now.\n"
+    "Get Hired for Work, Not Another Class\n"
+    "Target roles include ML engineer, AI engineer, data scientist, and hybrid seats. Program "
+    "marketing cites salaries often $95k–$154k after successful completion and employers such "
+    "as Apple, Google, Client, PayPal, and Banking.\n"
+)
+
+
+@pytest.mark.parametrize("places", [[], ["San Jose"], None])
+def test_past_placements_pay_is_not_the_jobs_salary_3881(places):
+    assert read_pay(SYNERGISTIC, places) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Our graduates earn $95,000 - $154,000 per year.",
+        "Alumni typically earn salaries of $90k to $120k.",
+        "Candidates received job offers of $95k to $154k.",
+        "Salaries of $95k–$154k after programme completion.",
+    ],
+)
+def test_marketing_of_past_placements_pay_gives_nothing(text):
+    assert read_pay(text, ["San Francisco"]) is None
+
+
+def test_a_salary_beside_hiring_wording_still_reads():
+    pay = read_pay(
+        "Salary: $95,000 - $154,000 per year. We make job offers within a week.", ["San Francisco"]
+    )
+    assert (pay.min, pay.max, pay.currency, pay.period) == (95000, 154000, "USD", "year")
+
+
 def test_a_one_off_bonus_alone_is_no_salary():
     assert (
         read_pay("A sign-up bonus of 500 GBP gross to set up your home office.", ["London"]) is None
