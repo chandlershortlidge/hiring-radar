@@ -468,6 +468,11 @@ _NON_EU_EVIDENCE = re.compile(
     # HIR-769: a pay range "for new hires of this position across all U.S. locations" (LRS,
     # jobs 3882 and 3878): the range covers every place the job may be done, all in the US.
     + r"|\bacross\s+all\s+(?-i:US|U\.S\.)\s+locations\b"
+    # HIR-805: "We are currently looking for a Senior AI Engineer to join us remotely in the
+    # UK" (Datapao, job 4149): remote work in one country outside the EU. A sentence that
+    # offers Europe beside it ("remotely in the UK or the EU") is not evidence, as above.
+    + r"|\bremotely\s+(?:with)?in\s+(?:the\s+)?"
+    + _NON_EU_COUNTRY
     # HIR-743: "We offer relocation assistance to San Francisco" (fal, job 1588): the job is
     # done where the hire moves to.
     + r"|\brelocat\w*\s+(?:assistance\s+|support\s+|package\s+|help\s+)?to\s+(?:"
@@ -480,6 +485,8 @@ _NON_EU_EVIDENCE = re.compile(
 
 # The HIR-700 branches on their own, so the stored-job repair can tell what is new.
 US_ZONE_OR_STATUS = re.compile(_US_ZONE_OR_STATUS, re.I)
+# The HIR-805 branch on its own, for the same reason.
+REMOTELY_IN_NON_EU = re.compile(r"\bremotely\s+(?:with)?in\s+(?:the\s+)?" + _NON_EU_COUNTRY, re.I)
 
 # Pay in pounds or Swiss francs (HIR-534). Weaker than the evidence above — a UK company can
 # hire across Europe and quote pounds — so it counts only when neither the title nor the
@@ -1426,11 +1433,37 @@ def remote_open_to_europe(text: str | None) -> bool:
     )
 
 
+# A hybrid job offered with relocation to one place (HIR-805: Celonis's "a relocation
+# opportunity to Germany. Right to work in the region and fluent German will be required" and
+# "a flexible hybrid work model", job 1680, came in from arbeitnow as remote). The hire moves
+# to that place and works from its office part of the week: not remote work. The place must
+# be a name (a capital letter), so "willing to relocate to work with us" is not one.
+_RELOCATION_TO = re.compile(
+    r"\brelocat\w*\s+(?:(?:opportunity|assistance|support|package|help|offered)\s+)?to\s+"
+    r"(?:the\s+)?(?-i:[A-Z])",
+    re.I,
+)
+_HYBRID = re.compile(r"\bhybrid\b", re.I)
+
+
+def relocation_hybrid(text: str | None) -> bool:
+    """Does the posting offer relocation to a named place and a hybrid way of working, with
+    no strong remote phrase ("fully remote", "remote-first") anywhere (HIR-805)?"""
+    return bool(
+        text
+        and _RELOCATION_TO.search(text)
+        and _HYBRID.search(text)
+        and not _STRONG_REMOTE_TEXT.search(text)
+    )
+
+
 def is_remote_eu(
     location_raw: str | None, title: str | None = None, text: str | None = None
 ) -> bool:
     if title_restricts_to_non_eu(title) or text_ties_to_non_eu(title, text):
         return False
+    if relocation_hybrid(text):
+        return False  # HIR-805: relocation to one place and a hybrid model is not remote
     if text and _ONSITE_ONLY.search(text):
         return False  # HIR-718: the posting says the job is done in the office only
     if text and _ONSITE_LOCATION.search(text):
