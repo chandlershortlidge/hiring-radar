@@ -49,6 +49,9 @@ Invariants (tests/test_pay_text_properties.py):
     other figures give None (HIR-808, job 279). A sentence whose only money is a one-off
     sign-up bonus or a perk in kind ("Sachbezug"), naming no salary, states no salary and
     blocks none (HIR-808, jobs 4149, 297). A money emoji names pay ("💶 78.000€ – 88.000€").
+  - What past placements were paid, in a training company's marketing ("Job offers of $95k
+    to $154k", "salaries often ... after successful completion", "our graduates earn"), is
+    not this job's pay: it gives None (HIR-812, job 3881).
   - Period: the sentence's own word ("pro Jahr", "per month", "/hour") when it has one.
     With none, by size, which leaves one reading in these currencies: a top figure of
     20,000 or more is a year, an amount of 1,000 to 9,999 is a month (no full-time job is
@@ -126,7 +129,13 @@ NOT_PAY = re.compile(
     # A "benefits package" beside the salary is the benefits, not the pay (HIR-771 follow-up,
     # job 3012: "a competitive salary ranging from $151,200 to $184,800 per year, along
     # with a comprehensive benefits package").
-    r"|(?<!benefits )(?<!benefit )\bpackages?\b",
+    r"|(?<!benefits )(?<!benefit )\bpackages?\b"
+    # HIR-812 (job 3881): what past placements were paid, in a training company's marketing,
+    # is not this job's pay ("helped thousands of candidates land full-time jobs ... with Job
+    # offers of $95k to $154k", "salaries often $95k–$154k after successful completion",
+    # "our graduates earn")
+    r"|\bjob\s+offers?\s+of\b|\bafter\s+(?:(?:the|a|your|successful)\s+)*(?:program(?:me)?\s+|course\s+|training\s+|bootcamp\s+)?completion\b"
+    r"|\b(?:graduates|alumni|placements?)\s+(?:typically\s+|often\s+|have\s+)?(?:earn|earned|land|landed|receive|received|make|made)\b",
     re.I,
 )
 # Pay that is a total with commission, not base pay (HIR-722, job 3680): "£80,000 - 125,000
