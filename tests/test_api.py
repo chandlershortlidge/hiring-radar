@@ -494,3 +494,38 @@ def test_the_compare_chart_with_a_picked_level_is_worked_out_fresh(api, tmp_path
         )
         c.close()
         assert client.get(url).json()["total"] == 2
+
+
+def test_a_request_never_applies_a_migration(api, monkeypatch):
+    """HIR-757: on a deploy the new code is on disk minutes before the restart, and the old
+    app, migrating on every request, applied the new change and two requests raced on it."""
+
+    def no_migrating(*_a, **_k):
+        raise AssertionError("a request applied migrations")
+
+    monkeypatch.setattr(db, "migrate", no_migrating)
+    assert api.get("/api/skills/tree").status_code == 200
+    assert api.get("/api/jobs/1").status_code in (200, 404)
+    assert api.get("/api/stats").status_code == 200
+
+
+def test_a_fresh_database_is_fully_migrated_before_the_first_request(tmp_path):
+    path = tmp_path / "new" / "t.db"
+    client = TestClient(create_app(path, TAX))
+    c = db.connect(path)
+    applied = {r[0] for r in c.execute("SELECT version FROM schema_migrations")}
+    c.close()
+    assert db.pending_migrations(applied) == []
+    assert client.get("/api/stats").status_code == 200
+    assert client.get("/api/skills/tree").status_code == 200
+
+
+def test_a_migration_that_fails_at_start_stops_the_server(tmp_path, monkeypatch):
+    """Requests no longer migrate, so a failed start-up migration must not be swallowed."""
+
+    def broken(*_a, **_k):
+        raise RuntimeError("migration 999 failed")
+
+    monkeypatch.setattr(db, "migrate", broken)
+    with pytest.raises(RuntimeError, match="migration 999"):
+        create_app(tmp_path / "t.db", TAX)
