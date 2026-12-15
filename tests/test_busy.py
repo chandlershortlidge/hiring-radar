@@ -1,0 +1,99 @@
+"""Past a set number of public reads under way, the server answers "busy, try again" at
+once instead of making everyone wait (app/busy.py, HIR-801); and the live server runs
+more than one process."""
+
+import asyncio
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import busy, db
+from app.api import create_app
+from tests.test_api import TAX
+
+
+async def _run(mw, path, method="GET"):
+    sent = []
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(msg):
+        sent.append(msg)
+
+    await mw({"type": "http", "method": method, "path": path, "headers": []}, receive, send)
+    return sent[0]
+
+
+def test_the_read_past_the_limit_is_refused_at_once_and_the_others_finish():
+    release = asyncio.Event()
+
+    async def slow_app(scope, receive, send):
+        await release.wait()
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"{}"})
+
+    mw = busy.InFlightLimit(slow_app, limit=2)
+
+    async def go():
+        first = [asyncio.create_task(_run(mw, "/api/skills")) for _ in range(2)]
+        await asyncio.sleep(0)
+        refused = await _run(mw, "/api/jobs")  # answered while the two are still under way
+        write = asyncio.create_task(_run(mw, "/api/jobs/1/flag", "POST"))
+        sign_in = asyncio.create_task(_run(mw, "/api/auth/state"))
+        mine = asyncio.create_task(_run(mw, "/api/me/saved"))
+        page = asyncio.create_task(_run(mw, "/"))
+        release.set()
+        done = await asyncio.gather(*first, write, sign_in, mine, page)
+        return refused, done
+
+    refused, done = asyncio.run(go())
+    assert refused["status"] == 503
+    assert dict(refused["headers"])[b"retry-after"] == b"1"
+    assert [d["status"] for d in done] == [200] * 6  # writes, sign-in, own data, pages: never
+    assert mw.in_flight == 0 and mw.refused == 1
+
+
+@pytest.mark.parametrize(
+    "method,path,expected",
+    [
+        ("GET", "/api/skills", True),
+        ("HEAD", "/api/stats", True),
+        ("POST", "/api/jobs/1/flag", False),
+        ("GET", "/api/auth/state", False),
+        ("GET", "/api/me", False),
+        ("GET", "/mcp", False),
+        ("GET", "/assets/app.js", False),
+    ],
+)
+def test_only_public_reads_are_counted(method, path, expected):
+    assert busy.counted({"method": method, "path": path}) is expected
+
+
+def test_the_app_answers_busy_with_a_short_message(tmp_path):
+    path = tmp_path / "t.db"
+    db.migrate(db.connect(path))
+    client = TestClient(create_app(path, TAX, skill_added={}, max_in_flight=0))
+    r = client.get("/api/stats")
+    assert r.status_code == 503 and r.json() == {"detail": busy.BUSY}
+    assert client.get("/api/auth/state").status_code != 503
+
+
+def test_serve_starts_the_number_of_processes_asked_for(monkeypatch):
+    import uvicorn
+
+    from app import __main__ as cli
+
+    calls = []
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: calls.append(k))
+    monkeypatch.setattr(cli, "open_db", lambda: type("C", (), {"close": lambda self: None})())
+    cli.cmd_serve(type("A", (), dict(host="h", port=1, reload=False, workers=2))())
+    cli.cmd_serve(type("A", (), dict(host="h", port=1, reload=True, workers=2))())
+    assert [c["workers"] for c in calls] == [2, 1]  # --reload needs one
+
+
+def test_the_live_server_runs_two_processes():
+    from pathlib import Path
+
+    unit = (Path(__file__).resolve().parent.parent / "deploy" / "hiring-radar.service").read_text()
+    assert "app serve --host 127.0.0.1 --port 8000 --workers 2" in unit
