@@ -45,6 +45,13 @@ items, all on the skill list or a "<kind> AI"); the stored employer with a gener
 ("- Realfy Solutions" for "Realfy"); and a repost board's row ("A <title> <Company> via
 Greenhouse <Place> - <Category>"), read against the title its posting text opens with.
 `stored_title` now places the posting with its links too, as ingest does.
+HIR-821 adds sales tails after a separator or ":", only with a job noun in front: "Customer /
+Enterprise / Production Impact"; "… Startup"; "End-to-End … Delivery"; "Deploy …"; a keyword
+list ending in a field ("LLMs, RAG & Fintech") or opening with "Production" ("Production
+GenAI, Data Pipelines"). A tail that names AI stays when the title in front does not (it
+decides the job's family). Also: ". Job in Hamburg German Careers"; a closing "Remote" with
+no separator ("Research Engineer Remote", "(fmd) Remote"); and LinkedIn's "· TypeScript /
+Node.js · Berlin / Remote · Baugewerbe / Construction" (a code stack and a trade).
 
 `stored_title` is what ingest stores. It never changes where a job is placed: the place
 rules read the title as well as the location (a title tying a remote job to the US keeps it
@@ -499,6 +506,74 @@ _A_PREFIX = re.compile(r"^An?\s+(?=[A-Z])")
 _TEXT_VIA_ATS = re.compile(r"^\s*(.{3,150}?)\s+via\s+" + _ATS + r"\b", re.I)
 
 
+# HIR-821 ----------------------------------------------------------------------------------
+# A sales tail goes only when the title in front of it holds a job noun.
+_JOB_NOUN = (
+    r"(?:engineer|developer|scientist|researcher|architect|consultant|analyst|specialist|"
+    r"manager|lead|entwickler|ingenieur)(?:s|in)?"
+)
+_HAS_JOB_NOUN = re.compile(r"\b" + _JOB_NOUN + r"\b", re.I)
+# "— Production Impact" (job 4192), "- Enterprise Impact & Travel" (1874), "- Profitable AI
+# Startup" (4185), "| Legal AI Startup" (3396), ": End-to-End Production Delivery" (4172),
+# "- Deploy LLMs & RAG" (4173). A closed list before "Impact", so "Social Impact" and
+# "Economic Impact" (teams) stay; "Startups" (Anthropic's and OpenAI's team) stays.
+_SALES = re.compile(
+    r"^(?:(?:customer|enterprise|production|business)\s+impact(?:\s*&\s*travel)?"
+    r"|(?:[\w-]+\s+){0,3}start-?up"
+    r"|end[\s-]to[\s-]end\s+(?:\w+\s+){0,2}delivery"
+    r"|deploy\s+\S.*)$",
+    re.I,
+)
+_FIELD = re.compile(r"^(?:fin|health|insur|ad|ed|prop|legal|bio|med)[\s-]?tech$", re.I)
+_PRODUCTION = re.compile(r"^production\s+", re.I)
+_NAMES_AI = re.compile(
+    r"\b(?:ai|ki|ml|mle|mlops|llms?|llmops|genai|rag|nlp|agentic|machine learning|"
+    r"deep learning)\b",
+    re.I,
+)
+_FORWARD_DEPLOYED = re.compile(r"\b(?:forward[\s-]deployed|fde)\b", re.I)
+# "… (all genders). Job in Hamburg German Careers" (job 2627): the board's own words.
+_JOB_IN = re.compile(r"\s*[.|·–—-]\s*jobs?\s+in\s+", re.I)
+# "Research Engineer Remote" (job 4205), "Engineer (fmd) Remote" (1064): no separator. Only
+# right after a job noun or a bracket, so "Cloud & Remote" stays.
+_REMOTE_TAIL = re.compile(r"(?:\b" + _JOB_NOUN + r"|\))(\s+remote)$", re.I)
+# LinkedIn's "· TypeScript / Node.js" and "· Baugewerbe / Construction" (job 2241): only
+# after "·", and the trade only in German ("Construction" alone may be the role's own field).
+_CODE = r"(?:typescript|javascript|node\.?js|react|next\.?js|python|java|kotlin|go|c\+\+|c#)"
+_DOT_TAIL = re.compile(
+    r"^(?:" + _CODE + r"(?:\s*/\s*" + _CODE + r")+|baugewerbe(?:\s*/\s*construction)?)$", re.I
+)
+
+
+def _is_sales_list(piece: str) -> bool:
+    """A keyword list that sells the job: skills and then a field ("LLMs, RAG & Fintech", job
+    4177), or "Production <skill>" and more skills ("Production Genai, Data Pipelines", job
+    4259). "LLMs, RAG & AI Agents" and "Production AI & MLOps" may be the role's own area."""
+    items = [i.strip() for i in re.split(r"[,&]", piece)]
+    if len(items) >= 3 and _FIELD.match(items[-1]):
+        return all(_is_skill(i) for i in items[:-1])
+    if "&" in piece or len(items) < 2 or not _PRODUCTION.match(items[0]):
+        return False
+    return all(_is_skill(_PRODUCTION.sub("", i)) for i in items)
+
+
+def _sells(piece: str) -> bool:
+    piece = piece.strip()
+    return bool(_SALES.match(piece)) or _is_sales_list(piece)
+
+
+def _is_sales_tail(head: str, piece: str) -> bool:
+    """The piece after a separator or ":" sells the job and the head is a whole job title. A
+    piece that names AI stays when nothing in front of it but other sales pieces does: the
+    family is read from it."""
+    if not _HAS_JOB_NOUN.search(head) or not _sells(piece):
+        return False
+    if not _NAMES_AI.search(piece):
+        return True
+    own = " | ".join(p for p in re.split(_SEPARATOR.pattern + r"|:\s+", head) if not _sells(p))
+    return bool(_NAMES_AI.search(own) or _FORWARD_DEPLOYED.search(own))
+
+
 def _drop_via_ats(t: str, company: str | None, keep_places: bool = False) -> str:
     """ "A <title> <Company> via Greenhouse <Place> - <Category>" → "<title> <Company>", and
     "<title>" when the company is the stored employer. The "A " goes only with that tail.
@@ -760,9 +835,26 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
         if (
             colon
             and len(title[: colon.start()].split()) >= 2
-            and (_SLOGAN.match(colon[1].strip()) or _COLON_LEAD.match(colon[1].strip()))
+            and (
+                _SLOGAN.match(colon[1].strip())
+                or _COLON_LEAD.match(colon[1].strip())
+                or _is_sales_tail(title[: colon.start()], colon[1])
+            )
         ):
             title = title[: colon.start()].rstrip()
+            continue
+        job_in = _JOB_IN.search(title)
+        if (
+            job_in
+            and job_in.start() > 0
+            and not keep_places
+            and _PLACE_NAMES.match(title, job_in.end())
+        ):
+            title = title[: job_in.start()].rstrip()
+            continue
+        remote = _REMOTE_TAIL.search(title)
+        if remote and not keep_places:
+            title = title[: remote.start(1)]
             continue
         at = _AT_PLACE.search(title)
         # The word before the comma is the city, the piece after it a state or country:
@@ -798,7 +890,10 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
             if m.start() > 0:
                 last = m
         if last is not None and (
-            _is_junk(title[last.end() :], keep_places) or _is_company(title[last.end() :], company)
+            _is_junk(title[last.end() :], keep_places)
+            or _is_company(title[last.end() :], company)
+            or _is_sales_tail(title[: last.start()], title[last.end() :])
+            or ("·" in last[0] and _DOT_TAIL.match(title[last.end() :].strip()))
         ):
             title = title[: last.start()].rstrip()
             continue
