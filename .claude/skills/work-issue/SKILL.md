@@ -215,8 +215,7 @@ Chandler, because changing a stop line is one of the two path stops (step 5). Do
 re-run the eval hoping for a kinder number — three repeats is already the average, and
 picking the best of several runs is tuning.
 
-The eval needs an API key from `.env` at the repo root, and **a worktree has no `.env`** —
-symlink it in before the run or the first call fails (see the session's memory on this).
+The eval finds the API key in the main checkout's `.env` on its own, from any worktree (HIR-299).
 **A session with no key at all** (a cloud run) runs nothing here (HIR-696): open the PR, and
 the "Eval run" workflow runs the eval on GitHub, commits the result directory to the branch
 and writes the `## Eval (dev)` section into the PR body. Wait for it before step 5c; a
