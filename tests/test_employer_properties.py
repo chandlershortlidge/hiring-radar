@@ -43,3 +43,19 @@ def test_a_name_dedup_can_match_is_never_made_blank(name, text):
 def test_the_answer_for_a_reposter_is_never_another_reposter(reposter, text):
     got = employer.employer_of(reposter, text)
     assert dedup.company_key(got) == reposter or not employer.is_reposter(got)
+
+
+@given(
+    st.sampled_from(("Acme Search", "Northgate Talent", "Big Wave Digital - USA")),
+    st.sampled_from(("a startup", "an early-stage AI company", "a leading global trading firm")),
+    st.sampled_from(("to hire a", "to recruit an", "to identify a", "seeking a", "looking for a")),
+    st.sampled_from(("Senior", "Founding", "AI / ML", "Forward Deployed")),
+    st.sampled_from(("Engineer", "Data Scientist", "Software Architect")),
+)
+def test_a_poster_hiring_for_an_unnamed_partner_is_always_marked(poster, client, verb, level, job):
+    # HIR-811: however the partner, the verb and the job are worded, the recruiter is never
+    # shown as the employer; and marking a marked name again changes nothing.
+    text = f"We're partnering with {client} in New York {verb} {level} {job}."
+    got = employer.employer_of(poster, text)
+    assert employer.is_via(got)
+    assert employer.employer_of(got, text) == got

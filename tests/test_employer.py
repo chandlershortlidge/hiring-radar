@@ -1699,3 +1699,321 @@ def test_other_stored_jobs_the_2026_12_14_wordings_move_are_moved_as_their_posti
         "the next generation of modeling and prediction engines for shelf life."
     )
     assert employer.employer_of("via Energy Jobline ZR", text_2770) == "Strella"
+
+
+# The data-quality audit of 2026-12-15 (HIR-811): each a stored job with its posting's own
+# words.
+@pytest.mark.parametrize(
+    "job, company, text, want",
+    [
+        (
+            4111,
+            "Oakwell Hampton Group",
+            "I’m currently partnering with an ambitious, VC-backed European FinTech scale-up that "
+            "is building an AI-first financial services platform for SMEs!\n\nThey're now looking "
+            "to appoint a Head of AI to take ownership of their AI strategy.",
+            "via Oakwell Hampton Group",
+        ),
+        (
+            3396,
+            "Big Wave Digital - USA",
+            "Big Wave Digital is partnering with a fast-growing, venture-backed legal AI startup "
+            "that is building the largest dataset of US case law. They're actively hiring Senior "
+            "Software Engineers to join a small team.",
+            "via Big Wave Digital",
+        ),
+        (
+            4043,
+            "Evolve Group",
+            "We’ve partnered with one of the most ambitious and technically rigorous AI research "
+            "labs in the world.\n\nThey are now hiring ML Infrastructure Engineers to design and "
+            "scale the systems.",
+            "via Evolve Group",
+        ),
+        (
+            3613,
+            "Inventure",
+            "I've partnered with a New York startup building a consumer AI assistant that plans "
+            "and books hotels.",
+            "via Inventure",
+        ),
+        (
+            4177,
+            "Russell Tobin",
+            "Russell Tobin is partnering with an innovative, fast-growing fintech startup in New "
+            "York City to identify an AI / ML Engineer.",
+            "via Russell Tobin",
+        ),
+        (
+            2589,
+            "Fuel Talent",
+            "Fuel Talent is partnering with a well-funded AI startup in Seattle to recruit a "
+            "Software Engineer who will own full-stack projects end-to-end.",
+            "via Fuel Talent",
+        ),
+        (
+            1497,
+            "Fintal Partners",
+            "We’re partnering with a leading global trading firm to hire a Machine Learning "
+            "Engineer to make ML models run as fast as possible.",
+            "via Fintal Partners",
+        ),
+        (
+            3261,
+            "Shields Group Search",
+            "Shields Group Search is partnering with an early-stage AI startup seeking a Founding "
+            "Engineer in San Francisco or New York.",
+            "via Shields Group Search",
+        ),
+        (
+            2001,
+            "Nigel Frank International",
+            "We are working with an established, forward-thinking organisation looking to appoint "
+            "a Senior AI Engineer into its growing AI Engineering function.",
+            "via Nigel Frank International",
+        ),
+        (
+            1694,
+            "Oxford Knight",
+            "I'm working with several of the world's leading quantitative trading firms and "
+            "systematic investment managers looking for exceptional engineers.",
+            "via Oxford Knight",
+        ),
+        (
+            3161,
+            "Henderson Scott",
+            "We’re partnering with a global tech powerhouse on a high-impact Applied Scientist "
+            "hire, developing intelligent machine learning systems.",
+            "via Henderson Scott",
+        ),
+        (
+            1710,
+            "Stelvio Inc.",
+            "Immediate Start\n\nI’m partnering with an Austin-based AI company expanding its "
+            "engineering team to build domain-specialized models.",
+            "via Stelvio",
+        ),
+        (
+            2265,
+            "Dex",
+            "Dex is partnering with a Series A startup building native agentic infrastructure for "
+            "private equity funds. You will join as a Senior AI Engineer.",
+            "via Dex",
+        ),
+        (
+            1913,
+            "Dex",
+            "Dex is partnering with a well-funded London startup building multimodal AI. You will "
+            "be the first engineering hire.",
+            "via Dex",
+        ),
+        (3458, "Dex", "This role is with one of Dex's trusted partner companies.", "via Dex"),
+        (
+            4185,
+            "Skyrocket Ventures",
+            "This opportunity is with one of our client companies for a full-time hire.",
+            "via Skyrocket Ventures",
+        ),
+        (
+            2881,
+            "Calyptus",
+            "This role is being recruited by Calyptus on behalf of one of our clients.",
+            "via Calyptus",
+        ),
+        (
+            2875,
+            "CoffeeSpace",
+            "This role is being recruited by CoffeeSpace on behalf of an anonymous seed-stage "
+            "startup.",
+            "via CoffeeSpace",
+        ),
+        (
+            1702,
+            "Salt",
+            "pSalt is currently hiring for one of our clients in the Amsterdam area.",
+            "via Salt",
+        ),
+        (
+            4070,
+            "Signify Technology",
+            "Signify Technology is recruiting a forward deployed engineering leader for an "
+            "early-stage AI company that helps enterprises become AI-native.",
+            "via Signify Technology",
+        ),
+        (
+            1184,
+            "Selby Jennings",
+            "Our client, a leading global hedge fund, is looking for an Applied AI Engineer in "
+            "London.",
+            "via Selby Jennings",
+        ),
+        (
+            3804,
+            "Scot Lewis Associates",
+            "My client, a global Hedge Fund & Asset Management firm are looking for a permanent "
+            "Full Stack AI Engineer to join the team.",
+            "via Scot Lewis Associates",
+        ),
+        (
+            2863,
+            "Hunter Bond",
+            "My client are seeking a senior Engineer with extensive experience.",
+            "via Hunter Bond",
+        ),
+        (
+            3423,
+            "Lorven Technologies, Inc.",
+            "Our client is looking for ML Engineer position in Mountain View, CA location.",
+            "via Lorven Technologies",
+        ),
+        (
+            2968,
+            "DCV Technologies",
+            "If so, our client is looking for someone like you!",
+            "via DCV Technologies",
+        ),
+        (
+            2267,
+            "Picture More Ltd",
+            "Our client is an equal opportunity employer. They celebrate diversity.",
+            "via Picture More",
+        ),
+        (
+            1911,
+            "Ryder Reid Legal",
+            "London | International Law Firm\n\nRyder Reid Legal is a recruitment specialist.",
+            "via Ryder Reid Legal",
+        ),
+        (
+            3501,
+            "Storm2",
+            "Storm2 is a specialist FinTech recruitment firm with clients across Europe.",
+            "via Storm2",
+        ),
+        (
+            2718,
+            "Projekt 3T GmbH",
+            "Für unseren Mandanten, einen namhaften deutschen Konzern mit starker Marke, suchen "
+            "wir eine erfahrene Persönlichkeit.",
+            "via Projekt 3T",
+        ),
+        (
+            2955,
+            "Projekt 3T GmbH",
+            "Gesprächskultur gibt.\n\nÜber unseren Mandanten\n\nEin modernes Unternehmen.",
+            "via Projekt 3T",
+        ),
+        (
+            2812,
+            "Projekt 3T GmbH",
+            "conversational culture.\nAbout our client\nA modern service company.",
+            "via Projekt 3T",
+        ),
+        (
+            863,
+            "TechMinds GmbH",
+            "Wir besetzen Fach-\nund Führungspositionen exklusiv im Auftrag unserer Mandanten.",
+            "via TechMinds",
+        ),
+        (
+            2625,
+            "SThree",
+            "Über das Unternehmen\nUnser Mandant zählt zu den führenden IT-Beratungen.",
+            "via SThree",
+        ),
+        # Nothing in the posting says so: the list of known recruiters.
+        (
+            4187,
+            "Cross Border Talents",
+            "A high-growth AI startup in San Francisco is seeking a Senior Full Stack Engineer.",
+            "via Cross Border Talents",
+        ),
+        (
+            2628,
+            "DeepRec.ai",
+            "DeepRec.ai is partnering with one of Europe's leading software companies for the "
+            "fitness industry.",
+            "via DeepRec.ai",
+        ),
+        (
+            1832,
+            "Hackajob Ltd",
+            "Our client is a global legal and business information company.",
+            "via Hackajob",
+        ),
+        # The wrong name, or none.
+        (
+            4221,
+            "Sigma Gamma Rho Sorority, Inc",
+            "Capital One is hiring an AI Engineer 5 for its Intelligent Foundations team.",
+            "Capital One",
+        ),
+        (
+            4190,
+            "ATOMS Careers page",
+            "Atoms is building the machines that power the next era of progress.",
+            "Atoms",
+        ),
+        (
+            4259,
+            "Data & AI consultancy",
+            "A boutique Data AI consultancy in Amsterdam is seeking an AI Engineer.",
+            "Unnamed client",
+        ),
+        (
+            3821,
+            "Empresa Confidencial",
+            "Empresa Confidencial is seeking a skilled Senior AI Engineer.",
+            "Unnamed client",
+        ),
+        (
+            3906,
+            "IT / SAP Consulting Unternehmen, 1001 bis 5000 Mitarbeiter",
+            "Der Arbeitgeber\nUnser Mandant gehört zu den 5 größten IT-Dienstleistern.",
+            "Unnamed client",
+        ),
+        (0, "mistral.ai", "About Mistral", "Mistral AI"),
+        (3471, "Mistral", "Mistral is hiring.", "Mistral AI"),
+    ],
+)
+def test_the_2026_12_15_audit_recruiters_and_wrong_names(job, company, text, want):
+    got = employer.employer_of(company, text, "https://www.deeprec.ai/jobs/x")
+    assert got == want
+    assert employer.employer_of(got, text, "https://www.deeprec.ai/jobs/x") == want
+
+
+@pytest.mark.parametrize(
+    "company, text",
+    [
+        # Stored jobs whose poster hires the person itself (1745, 3878, 2203, 3431, 3572, 3805).
+        (
+            "GlobalLogic",
+            "Our Client is leading private bank based out of Las Vegas which provides credit "
+            "card products.",
+        ),
+        (
+            "Levi, Ray & Shoup",
+            "LRS is seeking (2) AI Developers for a 6-month contract to hire opportunity with "
+            "our client in Central Illinois!",
+        ),
+        (
+            "advanced engineering GmbH",
+            "You will be employed by advanced engineering GmbH and work directly with our "
+            "client's project team.",
+        ),
+        ("Project A", "We are looking for support in the Berlin office of our client company."),
+        (
+            "Fieldfisher",
+            "Gemeinsam beraten wir unsere Mandant:innen klar. Für unsere Mandanten entwickeln "
+            "wir Lösungen, dafür suchen wir dich.",
+        ),
+        ("Deloitte", "An opportunity to join Deloitte for an engagement with one of our clients."),
+        # A company's partners and customers, with no hire for them.
+        ("Acme", "We are partnering with a hospital to identify new ways for engineers to help."),
+        ("Acme", "We are working with a leading bank looking for a way to help its analysts."),
+        ("Acme", "Our client, a leading bank, is looking for a partner to modernise."),
+        ("Acme", "Acme sells software. Every customer is a recruitment agency."),
+    ],
+)
+def test_a_company_hiring_for_itself_keeps_its_name_beside_its_clients(company, text):
+    assert employer.employer_of(company, text) == company
