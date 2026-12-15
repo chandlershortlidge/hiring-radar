@@ -16,7 +16,9 @@ extract of a posting another stores in full — the shorter text almost entirely
 the longer one, with the title corroborating. See `is_same_posting`. A *non-identical* title
 is still never enough on its own — only an exact normalized match skips the text test, and
 one narrow extension of it (HIR-117): the same posting in German and in English, whose
-titles differ only by a bracketed work-mode tag such as "(on-site)" / "(vor Ort)".
+titles differ only by a bracketed work-mode tag such as "(on-site)" / "(vor Ort)". And the
+two text tests never run for titles that name different roles (HIR-776, `titles_conflict`):
+another level, another kind of role, or one title plus a specialism, team or place.
 
 Across two different company names (HIR-538) a match needs much more: both names non-blank,
 the shorter title's words all in the longer one, enough text to mean something, and the texts
@@ -110,6 +112,36 @@ _ALIASES = {
     "facebook": "meta",
     "metaplatforms": "meta",
 }
+
+
+# Titles that name a different role (HIR-776). One employer's postings share most of their
+# text (its boilerplate), so at one company the text paths matched pairs like DoorDash
+# "Senior ML Engineer, Drive" / "Senior ML Scientist, Applied Causal Inference" and OpenAI
+# "Applied Scientist, Life Sciences - Genomics" / "Applied Scientist, Life Sciences". A pair
+# is refused before any text test when the titles disagree on level, on the kind of role, or
+# when one title is the other plus a whole extra piece (a specialism, team or place).
+_LEVELS = {
+    "intern": "intern",
+    "internship": "intern",
+    "werkstudent": "werkstudent",
+    "junior": "junior",
+    "jr": "junior",
+    "senior": "senior",
+    "sr": "senior",
+    "staff": "staff",
+    "principal": "principal",
+    "lead": "lead",
+    "head": "head",
+    "director": "director",
+    "distinguished": "distinguished",
+}
+_ROLE_NOUNS = frozenset(
+    "engineer scientist analyst researcher architect developer designer manager consultant "
+    "entwickler berater".split()
+)
+# Where a title's pieces split: brackets, a comma, a dash or bar with spaces around it, a
+# slash, a colon. "Production-Grade" keeps its hyphen; "AI/UI" splits.
+_PIECE_SPLIT = re.compile(r"[()\[\],/|:;]|\s[-–—]\s")
 
 
 def _fold(s: str) -> str:
@@ -239,6 +271,40 @@ def is_translated_twin(title_a: str, text_a: str, title_b: str, text_b: str) -> 
     return la is not None and lb is not None and la != lb
 
 
+def _title_pieces(title: str) -> list[frozenset[str]]:
+    """The title's pieces as word sets, gender tags and bracketed work-mode tags removed:
+    "Applied Scientist, Life Sciences - Genomics" -> {applied, scientist}, {life, sciences},
+    {genomics}."""
+    s = _GENDER_TAG.sub(" ", _BRACKET.sub(_drop_mode_tag, title))
+    pieces = (frozenset(_NONWORD.sub(" ", _fold(p)).split()) for p in _PIECE_SPLIT.split(s))
+    return [p for p in pieces if p]
+
+
+def titles_conflict(title_a: str, title_b: str) -> bool:
+    """Do two non-identical titles at one company name different roles (HIR-776)? True when
+    - their level words differ ("Senior" vs "Staff", or "Senior" vs none);
+    - each names a kind of role the other lacks ("Engineer" vs "Scientist"); or
+    - one title's words are all in the other, and the other has a whole piece none of whose
+      words the first has: "- Genomics", "(Pharma)", ", Inference", "/UI", "(Europe)".
+    A pair where each title has words the other lacks ("Senior Software Engineer, Berlin" /
+    "Senior Software Engineer (Remote, AI SaaS)") is left to the text, as before: a board
+    or feed rewriting a title is common, and the text decides. So is a longer title whose
+    extra words sit inside a shared piece ("AI Engineering & Automation Specialist")."""
+    wa, wb = _title_words(title_a), _title_words(title_b)
+    if wa == wb:
+        return False
+    if {_LEVELS[w] for w in wa if w in _LEVELS} != {_LEVELS[w] for w in wb if w in _LEVELS}:
+        return True
+    ra, rb = wa & _ROLE_NOUNS, wb & _ROLE_NOUNS
+    if ra - rb and rb - ra:
+        return True
+    for short, long_title in ((wa, title_b), (wb, title_a)):
+        if short and short < _title_words(long_title):
+            if any(not (piece & short) for piece in _title_pieces(long_title)):
+                return True
+    return False
+
+
 def is_same_posting(
     title_a: str, text_a: str, title_b: str, text_b: str, threshold: float = THRESHOLD
 ) -> bool:
@@ -258,12 +324,15 @@ def is_same_posting(
     the longer, long enough to mean something, and with the shorter title's words all
     present in the longer title. And one extension of the first path (HIR-117): the same
     posting in German and in English, titles identical but for a bracketed work-mode tag
-    (`is_translated_twin`).
+    (`is_translated_twin`). Before either text path, titles that name different roles
+    (`titles_conflict`, HIR-776) refuse the pair, however alike the texts.
     """
     if title_key(title_a) and title_key(title_a) == title_key(title_b):
         return True
     if is_translated_twin(title_a, text_a, title_b, text_b):
         return True
+    if titles_conflict(title_a, title_b):
+        return False
     if similarity(text_a, text_b) >= threshold:
         return True
     sa, sb = shingles(text_a), shingles(text_b)
