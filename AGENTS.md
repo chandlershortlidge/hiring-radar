@@ -441,8 +441,10 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
 - `scripts/eval_table.py` — the eval gate's table: finds the newest *committed* dev run,
   compares every aggregate metric with it, and exits non-zero on either stop line — a
   per-Golden attribute score that lost more than 2 Goldens, or a skill score down more than
-  0.02 (HIR-164); the two ranking scores are shown but never stop it, and the table says
-  when the two runs measured different skill lists (HIR-184). Flips come from rescoring both runs' `predictions.jsonl` through
+  0.02 (HIR-164), or a skill from the answer keys' top ten that the model's top ten holds
+  in at least 2 fewer readings than the baseline (HIR-135); the two ranking scores'
+  own drop never stops it, and the table says when the two runs measured different skill
+  lists (HIR-184). Flips come from rescoring both runs' `predictions.jsonl` through
   `app.evaluation.attribute_hits`, the function the runs scored with; when rescoring no
   longer reproduces what a run recorded, the Goldens were relabelled since and it says so
   instead of reporting a count. `--version-check` answers whether the baseline already
@@ -605,11 +607,17 @@ so this is not a judgment call:
   hundreds of mentions a run, so they keep the **0.02** drop rule. A smaller move is noise;
   note it in the PR and carry on.
 - **The two ranking scores** — top-ten agreement (`top10_overlap`) and rank correlation
-  (`rank_spearman`) — are **reported, never a stop** (DECISIONS 2026-12-01, HIR-184). Each
-  is one number per run over the whole set: one skill swapping places in the top ten is
-  0.033 by itself, and on 5 Nov the top-ten score ranged 0.700–0.833 across four runs of
-  the same extractor. Chandler cleared a stop on it that day by merging; this is that
-  clearance written down. The table shows their drop unflagged.
+  (`rank_spearman`) — are **never a stop on their drop** (DECISIONS 2026-12-01, HIR-184).
+  Each is one number per run over the whole set: one skill swapping places in the top ten
+  is 0.033 by itself, and on 5 Nov the top-ten score ranged 0.700–0.833 across four runs
+  of the same extractor. The table shows their drop unflagged.
+- **The top ten is gated on skills lost instead** (DECISIONS 2026-12-15, HIR-135). For
+  each skill in the answer keys' top ten, the table counts the readings (repeats) whose
+  model top ten holds it, in both runs, cut to the readings both runs have. A skill whose
+  count fell by **2 or more** — in 3 of 3 baseline readings, in 1 of 3 now — stops the
+  merge. A fall of one reading, usually a tie at tenth place, is listed and is not a
+  stop. With fewer than two readings on either side the check cannot stop anything, and
+  the table says so.
 
 **Either kind of stop is a refusal, not a question** (HIR-610): the PR does not merge as it
 is, and the reviewer sends it back to its author with the table. It never reaches Chandler.

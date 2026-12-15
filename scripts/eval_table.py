@@ -16,7 +16,12 @@ DECISIONS 2026-11-04):
 - the skill scores pool hundreds of mentions a run and keep the **0.02** drop rule —
   except the two ranking scores (top-ten agreement, rank correlation), which are one number
   per run over the whole set, swing more than 0.02 between identical runs, and since
-  HIR-184 are reported but never stop the merge (DECISIONS 2026-12-01).
+  HIR-184 are never judged on their drop (DECISIONS 2026-12-01).
+- the top ten is gated on **skills lost** instead (HIR-135, DECISIONS 2026-12-15): a
+  skill from the answer keys' top ten that the model's top ten holds in two or more fewer
+  readings than the baseline stops the merge. The rule is `app.top_skills` (HIR-288);
+  this script only feeds it each run's per-reading top tens, cut to the same number of
+  readings on both sides.
 
 When the two runs measured different skill lists, the table says so: part of the delta may
 have arrived with a skill-list change merged from main rather than with this branch. The
@@ -70,6 +75,10 @@ STOP_FLIPS = 2
 # top ten is 0.033 of top10_overlap by itself — and top10_overlap ranged 0.700-0.833 across
 # four runs of the same extractor on 5 Nov, six times the stop line.
 RANK_METRICS = ("rank_spearman", "top10_overlap")
+
+# HIR-135, DECISIONS 2026-12-15: the top-ten row is judged on skills that dropped out of
+# the model's top ten (app.top_skills, HIR-288), never on its overlap number's drop.
+TOP_TEN_METRIC = "top10_overlap"
 
 # Subtracting two means gives float noise in the last bits (0.90 - 0.88 lands at
 # 0.020000000000000018), which would make a drop of exactly the stop line read as "more
@@ -228,6 +237,67 @@ def annotate_flips(rows: list[dict], flips: dict[str, dict] | None) -> list[dict
     return rows
 
 
+# ---------------------------------------------------------------- top-ten skills lost
+
+
+def _readings_holding(tops: list[list[str]], skill: str) -> int:
+    return sum(1 for top in tops if skill in top)
+
+
+def top_ten_lost(current: dict, baseline: dict | None) -> dict | None:
+    """Which answer-key top-ten skills dropped out of the model's top ten (HIR-135).
+
+    Both runs are cut to the readings (repeats) they both have, so a run read three times
+    is never counted against one read once (Chandler, HIR-135 comment of 5 Nov). The
+    decision is `app.top_skills.find_skills_dropped_from_top_10_skills`; this only feeds it.
+
+    Returns {"repeats": n, "lost": [...], "slipped": [...]}, each entry
+    {"skill", "baseline", "current"} in readings; "slipped" are the skills whose count
+    fell but not far enough to be lost, shown and never a stop. None when a run carries
+    no per-reading top ten, so the check cannot be made.
+    """
+    sys.path.insert(0, str(ROOT))
+    from app.top_skills import find_skills_dropped_from_top_10_skills  # noqa: PLC0415
+
+    cur_runs = (current or {}).get("runs") or []
+    base_runs = (baseline or {}).get("runs") or []
+    n = min(len(cur_runs), len(base_runs))
+    if n == 0:
+        return None
+    cur_runs, base_runs = cur_runs[:n], base_runs[:n]
+    if any(r.get("pred_top") is None for r in cur_runs + base_runs):
+        return None
+    expected = cur_runs[0].get("gold_top")
+    if not expected:
+        return None
+
+    new = [list(r["pred_top"]) for r in cur_runs]
+    old = [list(r["pred_top"]) for r in base_runs]
+    lost = find_skills_dropped_from_top_10_skills(expected, old, new)
+
+    def entry(skill):
+        return {
+            "skill": skill,
+            "baseline": _readings_holding(old, skill),
+            "current": _readings_holding(new, skill),
+        }
+
+    fell = [entry(s) for s in expected if s not in lost]
+    return {
+        "repeats": n,
+        "lost": [entry(s) for s in lost],
+        "slipped": [e for e in fell if e["current"] < e["baseline"]],
+    }
+
+
+def annotate_top_ten(rows: list[dict], top_ten: dict | None) -> list[dict]:
+    """Attach the skills-lost count to the top-ten row, the one place it is judged."""
+    for r in rows:
+        if r["metric"] == TOP_TEN_METRIC and top_ten is not None:
+            r["top_ten"] = top_ten
+    return rows
+
+
 def regressions(
     rows: list[dict], threshold: float = STOP_DROP, flip_limit: int = STOP_FLIPS
 ) -> list[dict]:
@@ -235,12 +305,15 @@ def regressions(
 
     A row carrying flip counts (the per-Golden attributes) is judged on them: more than
     `flip_limit` Goldens going right -> wrong. The ranking scores (`RANK_METRICS`) never
-    stop it. Every other row keeps the delta rule, and so does an attribute row whose flips
-    could not be counted.
+    stop it on their drop; the top-ten row stops it when it carries a skill lost from the
+    model's top ten (HIR-135). Every other row keeps the delta rule, and so does an
+    attribute row whose flips could not be counted.
     """
     bad = []
     for r in rows:
         if r["metric"] in RANK_METRICS:
+            if (r.get("top_ten") or {}).get("lost"):
+                bad.append(r)
             continue
         if r.get("flips") is not None:
             if r["flips"]["worse"] > flip_limit:
@@ -330,11 +403,14 @@ def render(
         ranked = [r["metric"] for r in rows if r["metric"] in RANK_METRICS]
         if ranked:
             out += [
-                f"{' and '.join(ranked)} are reported, not gated: one number per run, "
-                "and they swing more than the stop line between identical runs. "
-                "(DECISIONS 2026-12-01, HIR-184.)",
+                f"{' and '.join(ranked)} {'is' if len(ranked) == 1 else 'are'} never "
+                "judged on the drop: one number per run, and they swing more than the stop "
+                "line between identical runs. (DECISIONS 2026-12-01, HIR-184.)",
                 "",
             ]
+        top_row = next((r for r in rows if r["metric"] == TOP_TEN_METRIC), None)
+        if top_row is not None:
+            out += [_top_ten_note(top_row.get("top_ten")), ""]
         cur_tax, base_tax = cm.get("taxonomy_version"), bm.get("taxonomy_version")
         if cur_tax is not None and base_tax is not None and cur_tax != base_tax:
             out += [
@@ -363,20 +439,54 @@ def render(
 
     bad = regressions(rows, threshold, flip_limit)
     if bad:
-        names = ", ".join(
-            f"{r['metric']} ({r['flips']['worse']} Goldens worse)"
-            if r.get("flips") is not None
-            else f"{r['metric']} ({r['delta']:+.3f})"
-            for r in bad
-        )
+        names = ", ".join(_stop_name(r) for r in bad)
         out += [f"**On the stop list, do not merge:** {names}. Needs Chandler.", ""]
     elif baseline is not None:
         out += [
             f"Nothing over the stop line: no attribute score lost more than {flip_limit} "
-            f"Goldens, and no gated skill score is down more than {threshold}.",
+            f"Goldens, no gated skill score is down more than {threshold}, and no skill "
+            "dropped out of the model's top ten.",
             "",
         ]
     return "\n".join(out)
+
+
+def _stop_name(r: dict) -> str:
+    if r.get("flips") is not None:
+        return f"{r['metric']} ({r['flips']['worse']} Goldens worse)"
+    if (r.get("top_ten") or {}).get("lost"):
+        skills = ", ".join(e["skill"] for e in r["top_ten"]["lost"])
+        return f"{r['metric']} (lost from the top ten: {skills})"
+    return f"{r['metric']} ({r['delta']:+.3f})"
+
+
+def _readings(entries: list[dict], n: int) -> str:
+    return ", ".join(f"`{e['skill']}` ({e['baseline']} → {e['current']} of {n})" for e in entries)
+
+
+def _top_ten_note(top_ten: dict | None) -> str:
+    """The line under the table that says what the top-ten check found (HIR-135)."""
+    rule = (
+        "The top ten is judged on skills lost: a skill from the answer keys' top ten that "
+        "the model's top ten holds in 2 or more fewer readings than the baseline stops the "
+        "merge. (DECISIONS 2026-12-15, HIR-135.)"
+    )
+    if top_ten is None:
+        return (
+            f"{rule} It could not be checked: a run has no per-reading top ten, so it "
+            "does not stop this merge."
+        )
+    n = top_ten["repeats"]
+    parts = [rule, f"Compared on {n} reading{'s' if n != 1 else ''} of each run."]
+    if n < 2:
+        parts.append("Too few readings for any skill to fall by 2, so it cannot stop this merge.")
+    if top_ten["lost"]:
+        parts.append(f"**Lost:** {_readings(top_ten['lost'], n)}.")
+    else:
+        parts.append("No skill lost.")
+    if top_ten["slipped"]:
+        parts.append(f"Slipped by one reading, not a stop: {_readings(top_ten['slipped'], n)}.")
+    return " ".join(parts)
 
 
 # ---------------------------------------------------------------- thin I/O
@@ -518,6 +628,7 @@ def main(argv: list[str] | None = None) -> int:
             rows,
             flip_counts(summary.parent, baseline_path.parent, load_goldens(), current, baseline),
         )
+        rows = annotate_top_ten(rows, top_ten_lost(current, baseline))
     print(render(rows, current, baseline, args.threshold, args.flip_limit))
     return 1 if regressions(rows, args.threshold, args.flip_limit) else 0
 
