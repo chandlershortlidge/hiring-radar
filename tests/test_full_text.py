@@ -181,7 +181,7 @@ def test_pay_figures_skip_company_money():
 # --- the search ------------------------------------------------------------------------
 
 
-def test_the_searches_use_the_employer_and_the_role_the_summary_names():
+def test_the_query_uses_the_role_and_employer_the_summary_names():
     assert ft.queries(thin(4197)) == (
         "Self Financial Principal Data Scientist, Machine Learning Austin",
         "Self Financial Principal Data Scientist, Machine Learning Analytics Austin",
