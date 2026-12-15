@@ -836,6 +836,35 @@ HIR_744_CASES = [
 ]
 _HIR_744_TITLES = {p.values[0] for p in HIR_744_CASES}
 
+# HIR-823: AI deployment engineers are forward-deployed, except on edge devices; a
+# full-stack internship in an "AI for Social Impact" programme is not an AI job. The titles
+# of the 2026-12-15 audit and the open jobs nearest to them; the test id is the job id.
+HIR_823_CASES = [
+    pytest.param("Staff AI Deployment Engineer", FDE, id="4258"),
+    pytest.param("Healthcare AI Deployment Engineer", FDE, id="4212"),
+    pytest.param("AI deployment engineer", FDE, id="3981"),
+    pytest.param("Head of AI Deployment Engineering", FDE, id="4070"),
+    pytest.param("Full-Stack Engineering Intern, AI for Social Impact", SWE, id="4214"),
+    # must not move
+    pytest.param("Senior Edge AI Deployment Engineer", "ai-engineer", id="2590"),
+    pytest.param("AI Edge Deployment Engineer", "ai-engineer", id="279"),
+    pytest.param("AI Deployment Engineer, Edge Devices", "ai-engineer", id="edge-after"),
+    pytest.param("AI Engineer for Mission-Critical ML & Edge Deployment", "ai-engineer", id="2669"),
+    pytest.param("Senior AI-Driven Deployment Engineer (Data & BI)", "ai-engineer", id="1958"),
+    pytest.param("Senior ML Engineer, Productionization & Deployment", "ml-engineer", id="2909"),
+    pytest.param(
+        "Mandatory/Voluntary Internship(Unpaid): Agentic Backend / Full-Stack Developer for AI"
+        " SaaS",
+        "ai-engineer",
+        id="3329",
+    ),
+    pytest.param("Full-Stack AI Engineering Intern", "ai-engineer", id="ai-intern"),
+    pytest.param(
+        "Full-Stack Engineering Intern, AI for Drug Discovery", "ai-engineer", id="ai-for-field"
+    ),
+]
+_HIR_823_TITLES = {p.values[0] for p in HIR_823_CASES}
+
 # The titles whose family HIR-536 and HIR-649 changed, which the SQL in the migrations still
 # files the old way.
 _HIR_536_MOVED = (
@@ -846,6 +875,7 @@ _HIR_536_MOVED = (
     | _HIR_701_TITLES
     | _HIR_719_TITLES
     | _HIR_744_TITLES
+    | _HIR_823_TITLES
 )
 
 
@@ -858,7 +888,8 @@ _HIR_536_MOVED = (
     + HIR_688_CASES
     + HIR_701_CASES
     + HIR_719_CASES
-    + HIR_744_CASES,
+    + HIR_744_CASES
+    + HIR_823_CASES,
 )
 def test_family_of_buckets_the_title(title, family):
     assert family_of(title) == family
@@ -868,7 +899,12 @@ def test_family_of_only_returns_known_families():
     assert all(f in FAMILIES for _, f in FAMILY_CASES + FDE_CASES + HIR_536_CASES)
     assert all(
         p.values[1] in FAMILIES
-        for p in HIR_649_CASES + HIR_688_CASES + HIR_701_CASES + HIR_719_CASES + HIR_744_CASES
+        for p in HIR_649_CASES
+        + HIR_688_CASES
+        + HIR_701_CASES
+        + HIR_719_CASES
+        + HIR_744_CASES
+        + HIR_823_CASES
     )
     assert family_of("") == "ai-engineer"
 
