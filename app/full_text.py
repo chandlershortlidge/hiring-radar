@@ -85,7 +85,7 @@ _HIRES = (
     r"|seeks|invites|sucht|zoekt"
 )
 _OPENING = re.compile(
-    r"^\s*(?:At\s+)?(?P<name>[A-Z0-9][\w.&'’+ -]{1,60}?)(?:,?\s+(?:Inc|LLC|LLP|Corp|Ltd|GmbH|AG)\b\.?)?"
+    r"^\s*(?:At\s+)?(?P<name>[A-Z0-9][\w.&'’+ -]{1,60}?)(?:,?\s+(?:Inc|LLC|LLP|Corp|Ltd|GmbH|AG|N\.A)\b\.?)?"
     r"(?:,?\s+(?:based\s+)?in\s+(?:the\s+)?[A-Z][\w., /-]{2,40}?)?,?\s+(?:" + _HIRES + r")\b"
 )
 _ROLE = re.compile(

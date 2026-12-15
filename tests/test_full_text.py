@@ -80,6 +80,7 @@ def test_the_employer_comes_from_the_summary_when_the_stored_company_is_wrong():
     assert ft.employers(thin(4064)) == ["Anthropic", "URise"]
     assert ft.employers(thin(1786))[0] == "Kanu AI"  # stored as a16z
     assert ft.employers(thin(3399))[0] == "Interfaze"  # stored as Adam AI Labs, Inc
+    assert ft.opening_employer("Citibank, N.A. is seeking an AI Engineer to build.") == "Citibank"
 
 
 def test_another_employers_posting_never_matches():

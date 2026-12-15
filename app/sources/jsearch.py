@@ -292,6 +292,13 @@ def fetch_raw(
     return fetch_json(url, headers=headers, timeout=60)
 
 
-def fetch(query: str, country: str | None = "de", **options) -> list[Posting]:
-    """One search as postings; `options` as `fetch_raw` takes them."""
-    return parse(fetch_raw(query, country, **options), country)
+def fetch(
+    query: str,
+    country: str | None = "de",
+    date_posted: str | None = "week",
+    num_pages: int = 1,
+    api_key: str | None = None,
+    host: str | None = None,
+) -> list[Posting]:
+    """One search as postings, with the arguments of `fetch_raw`."""
+    return parse(fetch_raw(query, country, date_posted, num_pages, api_key, host), country)
