@@ -323,8 +323,14 @@ def create_app(
     ):
         """Which of these jobs the job list holds under these filters (HIR-788): the list
         hides a visitor's archived jobs and takes them off its count. Stores nothing and
-        is the same for anyone, so it needs no account; the ids come from the browser."""
-        return {"job_ids": q.matching_job_ids(conn, f, now_iso(), job_ids)}
+        is the same for anyone, so it needs no account; the ids come from the browser.
+        With a city filter, `by_city` names them per chosen city too, so compare mode can
+        take them off each city's number (HIR-766)."""
+        stamp = now_iso()
+        found = {"job_ids": q.matching_job_ids(conn, f, stamp, job_ids)}
+        if f.cities:
+            found["by_city"] = q.matching_job_ids_by_city(conn, f, stamp, job_ids)
+        return found
 
     @app.get("/api/jobs/counts")
     def get_job_counts(f: q.Filters = Depends(filters)):
