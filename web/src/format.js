@@ -189,7 +189,11 @@ export const pctInt = (n, d) => (d ? Math.round((n / d) * 100) : 0);
 export const axisMax = (maxPct) => Math.min(100, Math.max(20, Math.ceil((maxPct || 0) / 20) * 20));
 
 export const GERMAN_FILTERS = { any: "Any", not_required: "Not required", none: "Not mentioned", required: "Required" };
-export const PRODUCTION_FILTERS = { any: "Any", not_required: "Not required", none: "Not asked for", required: "Required" };
+// "Not required" holds the jobs that never mention production experience and those that
+// call it a plus, so it includes "Not mentioned at all"; the menu says so (HIR-833: "Not
+// required 12 / Not asked for 10 / Required 2" of 14 read as two names for one thing).
+export const PRODUCTION_FILTERS = { any: "Any", not_required: "Not required", none: "Not mentioned at all", required: "Required" };
+export const PRODUCTION_NOTE = "“Not required” includes the jobs that call it a plus and every job under “Not mentioned at all”.";
 export const DEGREE_FILTERS = { any: "Any", open: "Open without one", none: "Not mentioned", required: "Degree required" };
 // The names of the three filters under "More filters", as their labels above the chart and
 // the chips in the jobs card both read them (HIR-415).

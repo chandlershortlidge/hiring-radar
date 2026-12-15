@@ -101,15 +101,17 @@ export function marketHeading({ place, role, profile, data }) {
 }
 
 // Above the chart while any bar is selected. `count` is empty until the answer for this
-// exact selection is in, so the band never shows another selection's number.
-export function SelectionBand({ selected, names, requirement, count, total, onRemove, onShow }) {
+// exact selection is in, so the band never shows another selection's number. It is the job
+// list's own count (HIR-833), the number of jobs "Show N jobs" opens: the band read "2 of 9"
+// from the chart's open jobs while the query row and the Jobs tab both said 4.
+export function SelectionBand({ selected, names, requirement, count, onRemove, onShow }) {
   if (!selected.length) return null;
   const known = count != null;
   return (
     <div className="sel-band">
       <span>Jobs {listVerb(requirement)}</span>{" "}
       <SkillChips ids={selected} names={names} onRemove={onRemove} />
-      {known && <span>{`· ${count} of ${total}`}</span>}
+      {known && <span>{`· ${count} ${count === 1 ? "job" : "jobs"}`}</span>}
       <button type="button" className="sel-go" onClick={onShow}>{known ? `Show ${count} ${count === 1 ? "job" : "jobs"} →` : "Show jobs →"}</button>
     </div>
   );
