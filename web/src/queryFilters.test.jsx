@@ -92,6 +92,17 @@ describe("the chips, set from a Junior + Mid, English-only profile", () => {
     expect(page.filters.degree).toBe("required");
     expect(chip("More filters").textContent).toBe("More · 1▾");
   });
+
+  // HIR-833: "Not required 12 / Not asked for 10 / Required 2" of 14 added up to more than
+  // the total, and two of the names read as one thing. One option holds the other; the
+  // names now differ and the menu says which holds which.
+  it("names the production options apart and says that Not required holds Not mentioned at all", async () => {
+    await open("More filters");
+    const box = [...host.querySelectorAll(".qmore fieldset")].find((f) => f.querySelector("legend").textContent === "Production experience");
+    expect([...box.querySelectorAll(".qopt .t")].map((t) => t.textContent)).toEqual(["Any", "Not required", "Not mentioned at all", "Required"]);
+    expect(box.querySelector(".qnote").textContent).toContain("“Not required” includes");
+    expect(box.querySelector(".qnote").textContent).toContain("“Not mentioned at all”");
+  });
 });
 
 describe("the posting-text search, now in More", () => {

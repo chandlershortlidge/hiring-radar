@@ -1564,6 +1564,39 @@ def test_option_counts_say_what_each_choice_would_leave(conn):
     )
 
 
+def test_the_city_pickers_numbers_are_what_the_list_holds_in_each_place(conn):
+    """HIR-833: "Frankfurt 72" in the picker over a list of 82 jobs. The picker counted open
+    jobs only and ignored the page's filters; the list holds every job, open or not, and
+    follows them. Each place's number is now the list's total for that place, and a job
+    posted for two German cities is one job under "All of Germany", not two."""
+    add(
+        conn,
+        "jupus",
+        "Senior Applied AI Engineer",
+        "Berlin; Munich",
+        "ashby",
+        ts(0),
+        [("python", "required")],
+        "senior",
+    )
+    for f in (
+        q.Filters(window="all"),
+        q.Filters(window="all", seniorities=("senior",)),
+        q.Filters(window="all", skill_ids=("python",), text="posting"),
+        q.Filters(window="open"),
+    ):
+        r = q.place_counts(conn, q.replace(f, cities=("Berlin", "Munich")), NOW)
+        for place in ("Berlin", "Munich", "San Francisco"):
+            listed = q.list_jobs(conn, q.replace(f, cities=(place,)), NOW)["total"]
+            assert r["by_place"].get(place, 0) == listed, (f, place)
+        both = q.list_jobs(conn, q.replace(f, cities=("Berlin", "Munich")), NOW)["total"]
+        assert r["total"] == both
+    r = q.place_counts(conn, q.Filters(window="all", cities=("Berlin", "Munich")), NOW)
+    # the old picker added the cities up: one job in both read as two
+    assert r["by_place"]["Munich"] == 1
+    assert r["total"] == r["by_place"]["Berlin"] < r["by_place"]["Berlin"] + r["by_place"]["Munich"]
+
+
 def test_counts_with_a_company_search_work_on_a_fresh_connection(conn, tmp_path):
     """The counts endpoint failed with "no such function: hr_has_words" when the company/title
     box was filled: option_counts and city_split never registered the word-match function."""
@@ -1693,6 +1726,7 @@ def test_the_chart_and_the_counts_never_read_a_jobs_posting_text(conn, f):
             q.skill_frequency(conn, f, NOW),
             q.city_totals(conn, f, NOW),
             q.option_counts(conn, f, NOW),
+            q.place_counts(conn, f, NOW),
             q.related_skills(conn, q.replace(f, skill_ids=("python",)), NOW),
         ),
     )

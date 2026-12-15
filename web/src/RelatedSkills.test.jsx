@@ -12,7 +12,7 @@ const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 describe("the related panel's explanation", () => {
   it("is one sentence of counts and one of what to do", () => {
     const p = html().match(/<div class="related-head">.*?<p>(.*?)<\/p>/s)[1];
-    expect(text(p)).toBe("12 of the 102 jobs in view require LLMs. Click a skill to add it.");
+    expect(text(p)).toBe("12 of the 102 jobs the chart counts require LLMs. Click a skill to add it.");
   });
 
   it("keeps the method behind an info icon a screen reader and a mouse can both reach", () => {

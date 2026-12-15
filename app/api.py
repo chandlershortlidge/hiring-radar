@@ -177,6 +177,9 @@ def create_app(
     def counts_response(conn, f: q.Filters) -> dict:
         return q.option_counts(conn, f, now_iso())
 
+    def places_response(conn, f: q.Filters) -> dict:
+        return q.place_counts(conn, f, now_iso())
+
     readers = {
         "skills": skills_response,
         "related": related_response,
@@ -185,6 +188,7 @@ def create_app(
         "stats": stats_response,
         "jobs": jobs_response,
         "counts": counts_response,
+        "places": places_response,
     }
 
     def answer(key) -> bytes:
@@ -349,6 +353,12 @@ def create_app(
         """The city page's filter menus (HIR-671): the list's count, its count with the
         menus cleared, and the count under each option of each menu."""
         return _json(answers.get(("counts", f, ())))
+
+    @app.get("/api/jobs/places")
+    def get_job_places(f: q.Filters = Depends(filters)):
+        """The city picker's numbers (HIR-833): the job list's count in each place under
+        these filters, and its count for the given cities together, each job once."""
+        return _json(answers.get(("places", f, ())))
 
     @app.get("/api/jobs/{job_id}")
     def get_job(job_id: int, conn=Depends(conn_dep)):

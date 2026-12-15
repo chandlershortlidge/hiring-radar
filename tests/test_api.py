@@ -96,6 +96,17 @@ def test_job_counts_for_the_filter_menus(api):
     assert api.get("/api/jobs/counts", params={"seniority": "intern"}).status_code == 422
 
 
+def test_the_city_pickers_numbers_match_the_list_in_each_place(api):
+    """HIR-833: the picker's number beside a place is the list's count there, filters and all."""
+    params = {"window": "all", "seniority": "mid"}
+    body = api.get("/api/jobs/places", params={**params, "city": ["Berlin", "Munich"]}).json()
+    berlin = api.get("/api/jobs", params={**params, "city": "Berlin"}).json()["total"]
+    assert body["by_place"].get("Berlin", 0) == berlin
+    both = api.get("/api/jobs", params={**params, "city": ["Berlin", "Munich"]}).json()["total"]
+    assert body["total"] == both
+    assert api.get("/api/jobs/places", params={"seniority": "intern"}).status_code == 422
+
+
 def test_jobs_matching_names_the_given_jobs_the_list_holds(api):
     """HIR-788: a signed-out visitor's archived jobs live in the browser, so the list sends
     their ids to learn which of them its filters cover and takes those off its count."""

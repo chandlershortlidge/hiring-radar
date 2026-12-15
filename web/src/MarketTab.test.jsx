@@ -83,8 +83,9 @@ describe("the Market tab's own pieces", () => {
   it("shows the band only with a selection, and no count before the answer is in", () => {
     const band = (props) => text(<SelectionBand selected={["s1"]} names={{ s1: "LLMs" }} requirement="required" onRemove={none} onShow={none} {...props} />);
     expect(band({ selected: [] })).toBe("");
-    expect(band({ count: 41, total: 158 })).toBe("Jobs requiring LLMs · 41 of 158 Show 41 jobs →");
-    expect(band({ count: 0, total: 158 })).toContain("Show 0 jobs →");
+    expect(band({ count: 41 })).toBe("Jobs requiring LLMs · 41 jobs Show 41 jobs →");
+    expect(band({ count: 1 })).toBe("Jobs requiring LLMs · 1 job Show 1 job →");
+    expect(band({ count: 0 })).toContain("Show 0 jobs →");
     expect(band()).toBe("Jobs requiring LLMs Show jobs →");
   });
 
@@ -107,6 +108,7 @@ describe("the tabs, driven as a visitor would", () => {
     if (u.pathname === "/api/taxonomy") return { version: 1, skills: ROWS.map((s) => ({ id: s.skill_id, display: s.display, aliases: [] })) };
     if (u.pathname === "/api/skills") return { ...data, city_totals: { Berlin: 50, Munich: 40 } };
     if (u.pathname === "/api/skills/related") return { selected_count: 41, total: 200, skills: [{ skill_id: "s9", display: "S9", pct: 50, base_pct: 30 }] };
+    if (u.pathname === "/api/jobs/counts") { const n = u.searchParams.getAll("skill").length ? 4 : 30; return { total: n, all: n, options: {} }; }
     if (u.pathname === "/api/jobs") return { jobs: [], total: 0 };
     return { reason: "few_jobs", risers: [], fallers: [] };
   };
@@ -137,7 +139,9 @@ describe("the tabs, driven as a visitor would", () => {
     const bars = () => host.querySelectorAll(".bar-row");
     await click(bars()[0]);
     await click(bars()[1]);
-    expect(host.querySelector(".sel-band").textContent).toContain("41 of 200");
+    // HIR-833: the band's number is the job list's ("Show 4 jobs" opens 4), as the query row's.
+    expect(host.querySelector(".sel-band").textContent).toContain("· 4 jobs");
+    expect(host.querySelector(".qb-right .qcount").textContent).toMatch(/^4 jobs/);
     expect(host.textContent).not.toContain("An example");
     await click(host.querySelector(".related-row"));
     expect(host.querySelectorAll(".sel-band .chip-filter")).toHaveLength(3);
