@@ -1177,6 +1177,34 @@ def option_counts(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
     }
 
 
+def place_counts(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
+    """The city picker's numbers (HIR-833): how many jobs the job list would hold in each
+    place if the visitor picked it now, every other filter as it is.
+
+    `by_place` is list_jobs's total with the city filter set to that one place, for every
+    public place with a matching job. `total` is list_jobs's total for the cities in the
+    filter as given, each job once: the picker's "All of Germany" asks with every German
+    place, and a job posted for two of them is one job there, not two.
+
+    Returns {"by_place": {place: n}, "total": n}.
+    """
+    _register_words(conn)
+    where_sql, params = _job_list_clause(replace(filters, cities=()), now)
+    place_clause, place_params = _public_place("jpl.place")
+    # Jobs first, as in city_totals (HIR-712): a job's row holds the posting text.
+    by_place = {
+        row["place"]: row["n"]
+        for row in conn.execute(
+            f"SELECT jpl.place, count(*) n FROM job j CROSS JOIN job_place jpl ON jpl.job_id = j.id"
+            f" WHERE {where_sql} AND {place_clause} GROUP BY jpl.place",
+            params + place_params,
+        )
+    }
+    where_sql, params = _job_list_clause(filters, now)
+    total = conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
+    return {"by_place": by_place, "total": total}
+
+
 def list_jobs(
     conn: sqlite3.Connection,
     filters: Filters,
