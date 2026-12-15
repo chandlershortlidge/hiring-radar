@@ -79,6 +79,30 @@ export function countLine(total, window, cities, split, filtered = false) {
   return { count: several ? `${count} (${several} ${both})` : count, scope };
 }
 
+// The city split without this visitor's archived jobs (HIR-766), so in compare mode
+// "Berlin 20 + Munich 7" drops with the count above it. Per city, an archived job is in the
+// split when the server named it for that city (`byCity`, from /api/jobs/matching) or it is
+// a row in hand posted there (archived since the server answered). One in two or more of the
+// cities also comes off "N listed in both cities".
+export function withoutArchived(split, cities, archivedIds, byCity, rows) {
+  if (!split || !archivedIds.length || !cities.length) return split;
+  const archived = new Set(archivedIds);
+  const seen = new Map();   // archived job id -> how many of the cities it is counted in
+  const by_city = { ...split.by_city };
+  for (const c of cities) {
+    const here = new Set([...(byCity?.[c] || []), ...rows.filter((j) => (j.places || [j.city]).includes(c)).map((j) => j.id)]);
+    let n = 0;
+    for (const id of here) {
+      if (!archived.has(id)) continue;
+      n += 1;
+      seen.set(id, (seen.get(id) || 0) + 1);
+    }
+    if (n && c in by_city) by_city[c] = Math.max(0, by_city[c] - n);
+  }
+  const several = [...seen.values()].filter((n) => n > 1).length;
+  return { ...split, by_city, in_several: Math.max(0, (split.in_several || 0) - several) };
+}
+
 export default function JobList({ filters, setFilters, profile, taxonomy, demand = null, refreshKey, onOpenPage,
   taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onRemoveFromProfile, onOpenProfile, market = null, cityHead = null,
   defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, skillChips = true, sortPick = null, onSortPick, filtered = false }) {
@@ -119,6 +143,8 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const [savedJobs, setSavedJobs] = useState(null);   // null until the first fetch answers
   // The archived jobs inside this list's filters, from the server: the count leaves them out.
   const [archivedIn, setArchivedIn] = useState([]);
+  // The same, per compared city (HIR-766): each city's number beside the count leaves them out.
+  const [archivedByCity, setArchivedByCity] = useState({});
   const [undo, setUndo] = useState(null);   // the last archive, while Undo is offered
   // A job archived from the opened job's own button: it stays in the pane, its button
   // reading "Archived", until another job is opened (HIR-788). { job, wasSaved }.
@@ -168,11 +194,13 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // Which archived jobs these filters cover, so the count can leave them out even before
   // their page is loaded. Asked again when the filters or the archived list change (an
   // account's list can arrive after the page). Nothing archived, nothing asked.
-  useEffect(() => { setArchivedIn([]); }, [ask]);
+  useEffect(() => { setArchivedIn([]); setArchivedByCity({}); }, [ask]);
   useEffect(() => {
     if (!archivedIds.length) return undefined;
     let live = true;
-    api.jobsMatching(ask, archivedIds).then((r) => { if (live) setArchivedIn(r.job_ids || []); }, () => {});
+    api.jobsMatching(ask, archivedIds).then((r) => {
+      if (live) { setArchivedIn(r.job_ids || []); setArchivedByCity(r.by_city || {}); }
+    }, () => {});
     return () => { live = false; };
   }, [ask, archivedIds, refreshKey]);
   useEffect(() => {
@@ -309,7 +337,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // named for these filters and those among the rows in hand (archived since it answered).
   const inSet = new Set([...archivedIn, ...page.jobs.map((j) => j.id)]);
   const archivedHere = archivedIds.filter((id) => inSet.has(id)).length;
-  const line = countLine(Math.max(0, page.total - archivedHere), ask.window, filters.cities, page.city_split, filtered);
+  const split = useMemo(() => withoutArchived(page.city_split, filters.cities, archivedIds, archivedByCity, page.jobs),
+    [page.city_split, filters.cities, archivedIds, archivedByCity, page.jobs]);
+  const line = countLine(Math.max(0, page.total - archivedHere), ask.window, filters.cities, split, filtered);
   const scope = line.scope;
   // What a "doesn't belong here" flag records about this screen (HIR-226): read at the
   // click, so it is the state the row was showing under, not the state at first render.

@@ -349,6 +349,34 @@ def test_city_split_says_how_many_listed_jobs_are_in_several_cities(conn):
     assert q.city_split(conn, q.Filters(), NOW) == {"by_city": {}, "in_several": 0}
 
 
+def test_matching_job_ids_by_city_names_archived_jobs_per_compared_city(conn):
+    """HIR-766: comparing Berlin + Munich, an archived Berlin job came off the list's count
+    but not off "Berlin N". The split names, per chosen city, which of the given jobs the
+    list holds there, counting a two-city job in each, as city_split does."""
+    jupus = add(
+        conn,
+        "jupus",
+        "Senior Applied AI Engineer",
+        "Berlin; Munich; Hamburg",
+        "ashby",
+        ts(0),
+        [("python", "required")],
+    )
+    zeta = add(conn, "Zeta", "AI Engineer", "Munich", "ashby", ts(0), [("python", "required")])
+    berlin = {
+        j["company"]: j["id"] for j in q.list_jobs(conn, q.Filters(cities=("Berlin",)), NOW)["jobs"]
+    }
+    acme = berlin["Acme"]
+    f = q.Filters(cities=("Berlin", "Munich"))
+    assert q.matching_job_ids_by_city(conn, f, NOW, [acme]) == {"Berlin": [acme]}
+    assert q.matching_job_ids_by_city(conn, f, NOW, [acme, jupus, zeta]) == {
+        "Berlin": sorted([acme, jupus]),
+        "Munich": sorted([jupus, zeta]),
+    }
+    assert q.matching_job_ids_by_city(conn, f, NOW, []) == {}
+    assert q.matching_job_ids_by_city(conn, q.Filters(), NOW, [acme]) == {}
+
+
 def test_stats_counts_open_jobs_per_city_within_each_family(conn):
     """HIR-663: the city picker showed every family's count beside a page of one family."""
     add(
