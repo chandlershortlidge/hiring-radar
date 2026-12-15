@@ -1056,3 +1056,50 @@ def test_a_small_monthly_figure_is_not_too_small_2206():
 def test_funding_or_a_perk_budget_in_its_own_sentence_does_not_block_the_salary(text):
     pay = read_pay(text)
     assert (pay.min, pay.max, pay.currency, pay.period) == (70000, 80000, "EUR", "year")
+
+
+# HIR-822 follow-up: extras with no figure after ", with" come on top of the stated base range.
+WITH_EXTRAS = {
+    4091: ("The annual salary range is $250,800–$286,200, with performance-based incentives.",
+           ["San Jose"], (250800, 286200)),
+    3532: ("Southern California base pay is $234,834–$375,734, with performance and profitability "
+           "bonuses and a retirement plan funded by Capital.", ["Los Angeles"], (234834, 375734)),
+    3522: ("Seattle base salary is $234,834–$375,734, with performance and profitability bonuses "
+           "and a retirement plan.", ["Seattle"], (234834, 375734)),
+    3973: ("For Illinois, the target salary range is $98,300–$135,250, with bonus eligibility and "
+           "comprehensive benefits.", ["Chicago"], (98300, 135250)),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("job_id", sorted(WITH_EXTRAS))
+def test_extras_after_with_leave_the_base_range_hir_822(job_id):
+    text, places, want = WITH_EXTRAS[job_id]
+    pay = read_pay(text, places)
+    assert pay is not None
+    assert (pay.min, pay.max, pay.currency, pay.period) == (*want, "USD", "year")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Salary: $100,000 - $150,000, with commission.",
+        "Salary: $100,000 - $150,000, with bonus and commission.",
+        "Salary: $100,000 - $150,000, with bonus included.",
+        "Salary: $100,000 - $150,000, with incentives making up a third.",
+        "Salary: $100,000 - $150,000, with a bonus of $10,000.",
+        "Salary: $100,000 - $150,000 OTE, with equity.",
+        "Salary: $100,000 - $150,000 including incentives, with equity.",
+        "Total compensation: $100,000 - $150,000, with equity.",
+        # job 2573 (Visa): the range itself may hold the incentive
+        "The estimated salary range for this position is $123,400.00 to $ 191,100.00 USD per "
+        "year, which may include potential sales incentive payments (if applicable).",
+    ],
+)
+def test_a_tail_that_says_more_than_extras_still_gives_nothing(text):
+    assert read_pay(text, ["Austin"]) is None
+
+
+def test_extras_after_a_range_whose_top_has_no_sign_of_its_own():
+    for tail in (", with annual bonus", " + equity"):
+        pay = read_pay(f"Salary: CHF 80,000 - 95,000{tail}")
+        assert (pay.min, pay.max, pay.currency, pay.period) == (80000, 95000, "CHF", "year")

@@ -294,3 +294,27 @@ def test_other_money_neither_blocks_nor_gives_a_salary(stated, other, first):
 @given(st.integers(1, 9_999), st.sampled_from(("USD ", "$", "€", "£")))
 def test_a_yearly_figure_too_small_for_a_year_gives_nothing(n, sign):
     assert read_pay(f"Base salary: {sign}{n}, per year") is None
+
+
+# HIR-822 follow-up: extras with no figure after ", with" leave the base range as it is; the
+# same tail with commission, or said to be included, gives nothing.
+@given(
+    stated_range(),
+    st.lists(
+        st.sampled_from(("annual bonus", "performance-based incentives", "equity", "benefits")),
+        min_size=1,
+        max_size=3,
+    ),
+    st.sampled_from(("", " and commission", " included")),
+)
+def test_extras_after_with_leave_the_salary_unless_it_holds_them(stated, extras, more):
+    line, want = stated
+    if more:
+        # "benefits" alone names no money on top, so "with benefits included" is still base
+        extras = ["annual bonus", *extras]
+    pay = read_pay(f"{line}, with {' and '.join(extras)}{more}.")
+    if more:
+        assert pay is None
+    else:
+        assert pay is not None
+        assert (pay.min, pay.max, pay.currency, pay.period) == want

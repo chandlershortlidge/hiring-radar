@@ -551,3 +551,20 @@ def test_an_internship_paid_by_the_month_is_kept_2206():
         salary_signal="€ 350 per maand",
     )
     assert _salary(answer, text) == (350, 350, "EUR", "month")
+
+
+# HIR-822 follow-up: when the model gives no pay for a posting stored as markup, the fallback
+# reads it as the site shows it, so a later full reading keeps the filled salary (job 1587).
+def test_the_fallback_reads_a_posting_stored_as_markup_as_shown_1587():
+    text = (
+        "<div>The annual gross salary range for this position is:</div><div><span>€74.000</span>"
+        "<span>&mdash;</span><span>€100.100 EUR</span></div>"
+    )
+    answer = dict(
+        salary_min=None,
+        salary_max=None,
+        salary_currency=None,
+        salary_period=None,
+        salary_signal=None,
+    )
+    assert _salary(answer, text) == (74000, 100100, "EUR", "year")
