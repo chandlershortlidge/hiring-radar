@@ -87,11 +87,6 @@
       "raw_text": "Datenschutz"
     },
     {
-      "skill_id": "evaluation",
-      "requirement": "required",
-      "raw_text": "überprüfst KI-generierte Ergebnisse systematisch"
-    },
-    {
       "skill_id": "forecasting",
       "requirement": "nice_to_have",
       "raw_text": "Forecasting"
@@ -150,6 +145,19 @@
       "skill_id": "tool-calling",
       "requirement": "required",
       "raw_text": "Tool Calling"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-516",
+      "change": "removed",
+      "skill_id": "evaluation",
+      "why": "'checking AI-generated results' describes evaluation without naming it; 'Evaluationen' appears only under the tasks",
+      "was": {
+        "skill_id": "evaluation",
+        "requirement": "required",
+        "raw_text": "überprüfst KI-generierte Ergebnisse systematisch"
+      }
     }
   ]
 }

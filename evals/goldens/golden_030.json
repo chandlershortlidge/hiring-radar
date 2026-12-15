@@ -49,11 +49,6 @@
       "skill_id": "software-architecture",
       "requirement": "nice_to_have",
       "raw_text": "moderner Architekturen"
-    },
-    {
-      "skill_id": "workflow-automation",
-      "requirement": "required",
-      "raw_text": "Automatisierungslösungen"
     }
   ],
   "spot_checked_by_human": [
@@ -69,6 +64,17 @@
         "skill_id": "ai-ml",
         "requirement": "required",
         "raw_text": "Hands-on Erfahrung in der technischen Umsetzung von AI- oder Automatisierungslösungen"
+      }
+    },
+    {
+      "ticket": "HIR-516",
+      "change": "removed",
+      "skill_id": "workflow-automation",
+      "why": "bare 'automation' does not name workflow automation, as a bare 'AI' does not name AI/ML",
+      "was": {
+        "skill_id": "workflow-automation",
+        "requirement": "required",
+        "raw_text": "Automatisierungslösungen"
       }
     }
   ]

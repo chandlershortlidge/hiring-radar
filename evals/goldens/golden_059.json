@@ -93,11 +93,6 @@
       "raw_text": "reinforcement learning, or alignment"
     },
     {
-      "skill_id": "software-architecture",
-      "requirement": "required",
-      "raw_text": "software design"
-    },
-    {
       "skill_id": "software-engineering",
       "requirement": "required",
       "raw_text": "building and operating substantial software systems"
@@ -123,6 +118,17 @@
         "skill_id": "ai-ml",
         "requirement": "required",
         "raw_text": "Demonstrated engagement with modern AI systems"
+      }
+    },
+    {
+      "ticket": "HIR-516",
+      "change": "removed",
+      "skill_id": "software-architecture",
+      "why": "'software design' is not a spelling of software architecture; the only 'architecture' in the posting is AI-agent architecture, a different skill",
+      "was": {
+        "skill_id": "software-architecture",
+        "requirement": "required",
+        "raw_text": "software design"
       }
     }
   ]

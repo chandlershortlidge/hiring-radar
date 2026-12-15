@@ -70,11 +70,6 @@
       "skill_id": "software-architecture",
       "requirement": "required",
       "raw_text": "modernen Integrationsarchitekturen"
-    },
-    {
-      "skill_id": "workflow-automation",
-      "requirement": "required",
-      "raw_text": "Automatisierung"
     }
   ],
   "relabeled": [
@@ -87,6 +82,17 @@
         "skill_id": "ai-ml",
         "requirement": "required",
         "raw_text": "Gute Kenntnisse AI"
+      }
+    },
+    {
+      "ticket": "HIR-516",
+      "change": "removed",
+      "skill_id": "workflow-automation",
+      "why": "bare 'Automatisierung' does not name workflow automation, as a bare 'AI' does not name AI/ML",
+      "was": {
+        "skill_id": "workflow-automation",
+        "requirement": "required",
+        "raw_text": "Automatisierung"
       }
     }
   ]

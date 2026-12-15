@@ -45,11 +45,6 @@
       "raw_text": "data modeling"
     },
     {
-      "skill_id": "data-science",
-      "requirement": "required",
-      "raw_text": "industry experience as a Data Scientist"
-    },
-    {
       "skill_id": "dbt",
       "requirement": "nice_to_have",
       "raw_text": "dbt"
@@ -73,6 +68,19 @@
       "skill_id": "testing",
       "requirement": "nice_to_have",
       "raw_text": "documentation + testing"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-516",
+      "change": "removed",
+      "skill_id": "data-science",
+      "why": "a job title in a years-of-experience line is a seniority signal, not a skill (adjudication rule 2)",
+      "was": {
+        "skill_id": "data-science",
+        "requirement": "required",
+        "raw_text": "industry experience as a Data Scientist"
+      }
     }
   ]
 }

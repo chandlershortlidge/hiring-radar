@@ -47,11 +47,6 @@
       "raw_text": "backend engineering"
     },
     {
-      "skill_id": "evaluation",
-      "requirement": "required",
-      "raw_text": "interpret model performance"
-    },
-    {
       "skill_id": "llms",
       "requirement": "nice_to_have",
       "raw_text": "curious about emerging AI technologies, including large language models"
@@ -60,11 +55,6 @@
       "skill_id": "machine-learning",
       "requirement": "required",
       "raw_text": "machine learning approaches"
-    },
-    {
-      "skill_id": "ml-engineering",
-      "requirement": "required",
-      "raw_text": "building, deploying, and improving machine learning systems"
     },
     {
       "skill_id": "python",
@@ -87,6 +77,28 @@
         "skill_id": "ai-ml",
         "requirement": "nice_to_have",
         "raw_text": "curious about emerging AI technologies"
+      }
+    },
+    {
+      "ticket": "HIR-516",
+      "change": "removed",
+      "skill_id": "evaluation",
+      "why": "describes judging model results, never names evaluation; the only 'evaluate' in an asking line is about experiments",
+      "was": {
+        "skill_id": "evaluation",
+        "requirement": "required",
+        "raw_text": "interpret model performance"
+      }
+    },
+    {
+      "ticket": "HIR-516",
+      "change": "removed",
+      "skill_id": "ml-engineering",
+      "why": "'building, deploying, and improving machine learning systems' describes ML engineering without naming it",
+      "was": {
+        "skill_id": "ml-engineering",
+        "requirement": "required",
+        "raw_text": "building, deploying, and improving machine learning systems"
       }
     }
   ]

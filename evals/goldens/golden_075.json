@@ -149,11 +149,19 @@
       "skill_id": "typescript",
       "requirement": "required",
       "raw_text": "Fundierte Kenntnisse in TypeScript"
-    },
+    }
+  ],
+  "relabeled": [
     {
+      "ticket": "HIR-516",
+      "change": "removed",
       "skill_id": "workflow-automation",
-      "requirement": "required",
-      "raw_text": "Automatisierungslösungen"
+      "why": "bare 'automation' does not name workflow automation, as a bare 'AI' does not name AI/ML",
+      "was": {
+        "skill_id": "workflow-automation",
+        "requirement": "required",
+        "raw_text": "Automatisierungslösungen"
+      }
     }
   ]
 }

@@ -40,11 +40,6 @@
       "raw_text": "large-scale ranking and training infrastructure"
     },
     {
-      "skill_id": "evaluation",
-      "requirement": "required",
-      "raw_text": "offline and online metrics"
-    },
-    {
       "skill_id": "llms",
       "requirement": "required",
       "raw_text": "Experience integrating LLMs"
@@ -63,6 +58,19 @@
       "skill_id": "recommender-systems",
       "requirement": "required",
       "raw_text": "production recommendation, ranking, or personalization systems"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-516",
+      "change": "removed",
+      "skill_id": "evaluation",
+      "why": "names metrics, not evaluation; 'evaluation foundations' appears only under responsibilities",
+      "was": {
+        "skill_id": "evaluation",
+        "requirement": "required",
+        "raw_text": "offline and online metrics"
+      }
     }
   ]
 }

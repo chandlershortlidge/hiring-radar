@@ -68,11 +68,6 @@
       "raw_text": "experiment tools"
     },
     {
-      "skill_id": "inference-optimization",
-      "requirement": "required",
-      "raw_text": "optimizing models for edge or embedded environments"
-    },
-    {
       "skill_id": "llms",
       "requirement": "nice_to_have",
       "raw_text": "LLMs"
@@ -138,5 +133,18 @@
     "degree",
     "german",
     "skill:onnx"
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-516",
+      "change": "removed",
+      "skill_id": "inference-optimization",
+      "why": "'optimizing models' never names inference; the posting names inference systems but not optimizing them in an asking line",
+      "was": {
+        "skill_id": "inference-optimization",
+        "requirement": "required",
+        "raw_text": "optimizing models for edge or embedded environments"
+      }
+    }
   ]
 }
