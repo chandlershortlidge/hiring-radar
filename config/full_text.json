@@ -1,0 +1,5 @@
+{
+  "_comment": "Full posting texts for jobs stored with only a board's summary (HIR-667, app/full_text.py). daily: true lets each daily poll look up new thin jobs before they are read; it stays false until the repair's dry run has shown the hit rate. daily_requests: the most searches a day, over both polls.",
+  "daily": false,
+  "daily_requests": 40
+}

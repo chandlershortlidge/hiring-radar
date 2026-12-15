@@ -11,8 +11,6 @@ import sqlite3
 import pytest
 
 from app import db
-from app.ingest import ingest_one
-from app.sources import Posting
 
 T0 = "2026-12-06T09:00:00Z"
 LATER = "2026-12-06T09:15:00Z"
@@ -45,16 +43,13 @@ def conn(tmp_path):
 
 
 def job(conn, n=1):
-    p = Posting(
-        "greenhouse",
-        f"j{n}",
-        f"https://boards.example/acme{n}",
-        f"Acme{n}",
-        "AI Engineer",
-        "Berlin, Germany",
-        f"AI Engineer at Acme{n}. " + "We build agents in Python. " * 20,
-    )
-    return ingest_one(conn, p, T0, require_city=False, trust_title=True).job_id
+    """A stored job, written as a row: some tests here stop at an older schema, which today's
+    ingest (it reads tables of later migrations) cannot write to."""
+    return conn.execute(
+        "INSERT INTO job (company, title, title_key, description_text, first_seen, last_seen)"
+        " VALUES (?, 'AI Engineer', 'ai engineer', 'We build agents in Python.', ?, ?)",
+        (f"Acme{n}", T0, T0),
+    ).lastrowid
 
 
 def account(conn, email, n=1):
