@@ -59,6 +59,26 @@ def test_title_key_strips_gender_tags():
     assert dedup.title_key("Senior AI Engineer") != dedup.title_key("AI Engineer")
 
 
+def test_a_gender_tag_without_slashes_is_still_a_gender_tag():
+    """HIR-829: jobs 1910 and 1064, one Synera posting listed twice because one board wrote
+    the tag without slashes. The texts given here share nothing, so the title alone decides."""
+    assert dedup.title_key("Senior AI Engineer (fmd)") == "senior ai engineer"
+    assert dedup.title_key("Senior AI Engineer (mwd)") == "senior ai engineer"
+    stored = [dedup.Candidate(1064, "Synera", "Senior AI Engineer (fmd)", JD)]
+    match = dedup.find_match("Synera", "Senior AI Engineer (f/m/d)", JD_OTHER, stored)
+    assert match is not None and match.job_id == 1064
+    # The rest of the title still has to match.
+    assert dedup.find_match("Synera", "AI Engineer (f/m/d)", JD_OTHER, stored) is None
+
+
+def test_three_letters_that_name_a_subject_are_not_a_gender_tag():
+    # "(MDX)" is on a stored job (607). The others use the tag's own letters in another order,
+    # or the tag's spelling with no brackets around it.
+    for title in ("Engineer (MDX)", "Engineer (DFM)", "Engineer (FDM)", "Engineer (MD)"):
+        assert dedup.title_key(title) != "engineer", title
+    assert dedup.title_key("FMD Engineer") == "fmd engineer"
+
+
 def test_similarity_is_high_for_reposts_and_low_for_other_roles():
     assert dedup.similarity(JD, JD) == 1.0
     assert dedup.similarity(JD, JD_REPOST) > 0.85

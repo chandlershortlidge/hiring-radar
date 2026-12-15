@@ -21,6 +21,9 @@ Two shapes, the ones the JSearch adapter and `geo` now handle for new postings:
    "Marylebone", 2733; "Keizersgracht", 3236), the city's transport ("BVG", 188) and the
    employer's name ("Universitätsmedizin Berlin", 3225; "Development Centre (London)",
    3592) all count.
+   Round 2 (12 Dec 2026): XING's link starts with the board's location field, so it no
+   longer counts as the posting naming its town ("xing.com/jobs/hamburg-…" with "Ort:
+   Bundesweit" in the text, job 3906). Running this script again takes such towns off.
 2. Remote (EU) on a US-only job. A job with Remote (EU) whose text ties it to the US by the
    wording HIR-700 added (`geo.US_ZONE_OR_STATUS`: work in a US time zone, "USC status", US
    work authorisation) and names no EU-wide region beside it (`geo.text_ties_to_non_eu`):

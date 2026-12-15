@@ -231,3 +231,36 @@ def test_a_posting_for_several_cities_counts_in_each(cities, sep, tail):
     HIR-289): every tracked city the location names is one of the posting's places."""
     location = sep.join(c + tail for c in cities)
     assert set(geo.places_of(location, "AI Engineer", "")) == set(cities)
+
+
+US_CITIES = tuple(c for c in TRACKED if geo.REGION_OF[c] == geo.US)
+REMOTE_SENTENCES = (
+    "This is a remote position.",
+    "This fully remote role offers the chance to shape architecture.",
+    "In this remote US role, engineers collaborate across functions.",
+    "AI Engineer Remote, United States Acme is hiring.",
+    "This role has been categorized as a Remote position.",
+)
+
+
+@given(
+    st.sampled_from(US_CITIES),
+    st.sampled_from(("{c}", "{c}; Remote", "{c}; Remote (US)")),
+    st.sampled_from(ROLES),
+    st.sampled_from(REMOTE_SENTENCES),
+)
+@example("New York", "{c}", "AI Engineer", REMOTE_SENTENCES[1])  # HIR-820, job 4029
+def test_a_remote_us_job_under_a_search_town_has_no_place(city, shape, title, text):
+    """The town in a Vaia link is the search's (HIR-806, HIR-820): a remote job that names
+    neither it nor Europe is in no city and is not Remote (EU), whatever its wording."""
+    url = f"https://talents.vaia.com/companies/acme/{city.lower().replace(' ', '-')}/ai-engineer-1/"
+    assert geo.places_of(shape.format(c=city), title, text, url) == []
+
+
+@given(st.lists(st.sampled_from(TRACKED), min_size=2, max_size=6, unique=True), st.data())
+def test_one_of_several_offices_counts_in_each(cities, data):
+    """ "Based in one of several offices including X, Y or Z" offers the hire every one of
+    them (HIR-820, job 4207)."""
+    text = f"Engineer based in one of several offices including {', '.join(cities[:-1])}, or {cities[-1]}."
+    location = data.draw(st.sampled_from(cities))
+    assert set(geo.places_of(location, "AI Engineer", text)) == set(cities)

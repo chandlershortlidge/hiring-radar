@@ -7,8 +7,14 @@ rule-based pay reader (`app/pay_text.py`): German thousands with dots ("64.000 -
 pro Jahr"), a range with no period word ("Salaris: €4500 - €5500" is a month by size),
 cents ("€43,000.00"), a currency code on both ends ("EUR 113,000 - EUR 141,251"), "k"
 amounts, the word "euro" after the figures ("120,000 - 130,000 euro", HIR-722), base pay
-with extras on top ("€80k - €120k base + meaningful equity", HIR-746). When the posting's money says one thing, its salary is stored with the sentence
-that states it (`job_facts.fill_stated_salaries`). One line per job, then the count.
+with extras on top ("€80k - €120k base + meaningful equity", HIR-746; "€85,000 to €160,000
+annually, plus equity", a money emoji label, a bare repeat of the salary, a sign-up bonus
+beside it, HIR-808), a "hiring range", a posting that also mentions company funding or a perk
+budget (HIR-822); figures on the line under
+their label, separate minimum and maximum lines, a range in brackets under the job title,
+HIR-781). The posting is read as the site shows it: one stored with its HTML tags is cleaned
+first (HIR-822, jobs 1587, 1157). When the posting's money says one thing, its salary is
+stored with the sentence that states it (`job_facts.fill_stated_salaries`). One line per job, then the count.
 Without --apply everything is rolled back: the dry run writes nothing.
 
 Does NOT: delete a job, change any salary already stored, change any other field, call a

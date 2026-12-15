@@ -211,6 +211,20 @@ export function haveSkills(profile) {
   return have;
 }
 
+// The profile's own skills that make it count as having `id`: `id` itself if it is listed, and
+// every listed skill that falls under it (AWS for Cloud). Taking these off is what un-ticks a
+// chip; a chip ticked only through AWS would otherwise stay ticked after a tap (HIR-784).
+export function skillsGiving(profile, id) {
+  return (profile?.skills || []).filter((s) => haveSkills({ skills: [s], parents: profile.parents }).has(id));
+}
+
+// The saved profile with `id` taken off, together with the skills that give it (above), so the
+// chip it came from goes back to "+". `profile` is the one the match reads, with parents.
+export function dropSkill(saved, profile, id) {
+  const off = new Set(skillsGiving(profile, id));
+  return off.size ? { ...saved, skills: saved.skills.filter((s) => !off.has(s)) } : saved;
+}
+
 // What the match counts as one requirement each: a skill asked for on its own (an id), or a
 // group of alternatives (an array of ids), met by any one member. A posting asking for
 // "Python, Rust, Go or Java" and Docker has two requirements, not five (DECISIONS 2026-11-11).

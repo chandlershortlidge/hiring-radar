@@ -92,15 +92,17 @@ def test_the_sentence_says_when_it_began_and_how_it_ends():
     )
 
 
-def test_the_committed_setting_starts_on_16_december_with_no_end():
-    assert fx.load() == {"from": "2026-12-16", "until": None}
-    # One line in the file, so turning it off is a one-line change.
+def test_the_committed_setting_is_off():
+    # Chandler turned the mode off on 15 Dec 2026, before it began (HIR-824).
+    assert fx.load() is None
+    assert not fx.is_on(fx.load(), DURING)
+    # One line in the file, so turning it back on is a one-line change.
     lines = [
         line
         for line in fx.CONFIG.read_text().splitlines()
         if line.lstrip().startswith('"fixes_only"')
     ]
-    assert len(lines) == 1 and "2026-12-16" in lines[0]
+    assert lines == ['  "fixes_only": null']
 
 
 def test_the_command_says_on_or_off(tmp_path, capsys):
@@ -193,7 +195,8 @@ def test_main_reads_the_setting_from_the_config(tmp_path, capsys):
         )
     )
     assert lp.main([str(state)]) == 0
-    assert [p["id"] for p in json.loads(capsys.readouterr().out)["picked"]] == ["HIR-2"]
+    # The committed setting is off (HIR-824), so the feature ticket is picked too.
+    assert [p["id"] for p in json.loads(capsys.readouterr().out)["picked"]] == ["HIR-1", "HIR-2"]
 
 
 # ---- GitHub's merger

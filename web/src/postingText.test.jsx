@@ -66,16 +66,16 @@ describe("a posting with no marks", () => {
   });
 });
 
-describe("Read the rest, on a drawn posting", () => {
+describe("Read more, on a drawn posting", () => {
   const text = "### One\nA\n\n- Two\n\n**Three**\n\nFour";
-  it("still shows two paragraphs, then Read the rest", () => {
+  it("still shows two paragraphs, then Read more", () => {
     const out = html(text);
     expect(out).toContain("<h5 class=\"posting-h\">One</h5>");
     expect(out).toContain("<li>Two</li>");
     expect(out).not.toContain("Three");
-    expect(out).toContain(">Read the rest ▾</button>");
+    expect(out).toMatch(/>Read more<svg[^]*<\/svg><\/button>/);
   });
-  it("draws every paragraph once opened, and two again after Show less", () => {
+  it("draws every paragraph once opened, and two again after Read less", () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const box = document.createElement("div"); document.body.append(box);
     const root = createRoot(box);
@@ -84,11 +84,11 @@ describe("Read the rest, on a drawn posting", () => {
     const click = (w) => act(() => [...box.querySelectorAll("button")].find((b) => b.textContent.includes(w)).click());
     const paras = () => box.querySelectorAll(".posting.marked .para").length;
     expect(paras()).toBe(2);
-    click("Read the rest");
+    click("Read more");
     expect(paras()).toBe(4);
     expect(box.querySelector(".posting.marked strong").textContent).toBe("Three");
     expect(box.querySelector(".posting.marked").textContent).not.toMatch(/[#*]/);
-    click("Show less");
+    click("Read less");
     expect(paras()).toBe(2);
     act(() => root.unmount()); box.remove();
   });

@@ -595,12 +595,25 @@ def test_german_stated_without_a_found_quote_is_not_mentioned():
     )
 
 
-def test_german_inferred_carries_no_signal():
+@pytest.mark.parametrize("signal", [None, "Deutschkenntnisse"])
+def test_a_posting_written_in_german_is_not_evidence(signal):
+    """HIR-535: the posting's language never makes German required. An "inferred" answer,
+    with or without a quote, is not mentioned (jobs 2240, 135: German text, English asked)."""
     g = ex.parse_german(
-        {"german": "required", "german_basis": "inferred", "german_signal": "Deutschkenntnisse"},
-        "Wir suchen...",
+        {"german": "required", "german_basis": "inferred", "german_signal": signal},
+        "Wir suchen... Deutschkenntnisse ... Gute Englischkenntnisse",
     )
-    assert g == ex.German("required", "inferred", None)
+    assert g == ex.NO_GERMAN
+
+
+def test_prompt_says_the_posting_language_is_not_evidence(tax):
+    """HIR-535: the reader is told the posting's language is never evidence, and the tool
+    schema no longer offers "inferred" as a basis for German."""
+    prompt = ex.system_prompt(tax)
+    assert "The language the posting is written in is never evidence" in prompt
+    assert "posting itself is written in German" not in prompt
+    props = ex.TOOL["input_schema"]["properties"]
+    assert props["german_basis"]["anyOf"][0]["enum"] == ["stated"]
 
 
 @pytest.mark.parametrize(
