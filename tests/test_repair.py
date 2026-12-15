@@ -477,14 +477,16 @@ def test_a_job_left_alone_is_neither_folded_nor_folded_into(conn):
     assert marks == {kept: None, held: None, later: kept}
 
 
-def test_the_script_holds_back_the_wrong_folds_of_12_december():
+def test_the_wrong_folds_the_duplicate_rules_now_refuse_are_off_the_hold_back_list():
+    """HIR-776: the title check refuses these pairs itself (tests/test_dedup.py, "titles that
+    name different roles"), so the clean-up no longer has to hold them back by number."""
     from scripts.merge_duplicates import LEAVE_ALONE
 
-    assert {3001, 3169, 957, 3931} <= LEAVE_ALONE
-    assert set(range(3920, 3928)) <= LEAVE_ALONE
+    assert not {3001, 3169, 957, 3931, 1593, 4009} & LEAVE_ALONE
+    assert not set(range(3920, 3928)) & LEAVE_ALONE
 
 
-def test_the_script_holds_back_the_wrong_folds_of_14_december():
+def test_the_script_still_holds_back_the_wrong_folds_the_rules_cannot_tell_apart():
     from scripts.merge_duplicates import LEAVE_ALONE
 
-    assert {1246, 1247, 1353, 1593, 1680, 2033, 2075, 2742, 4009} <= LEAVE_ALONE
+    assert {1246, 1247, 1353, 1680, 2033, 2075, 2742} <= LEAVE_ALONE
