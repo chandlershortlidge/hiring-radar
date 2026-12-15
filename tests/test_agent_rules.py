@@ -383,3 +383,23 @@ def test_the_pause_check_is_the_first_thing_each_unattended_skill_does(name, hea
 def test_the_lead_agent_still_logs_the_paused_line():
     text = " ".join((ROOT / ".claude" / "skills" / "lead-agent" / "SKILL.md").read_text().split())
     assert "write that one line as this run's comment on the **Lead agent log** issue" in text
+
+
+def test_a_repair_that_cannot_ask_the_senior_agent_hands_the_question_to_the_lead_agent():
+    """HIR-401: a repair worker started by a lead agent run cannot start the senior agent;
+    the lead agent carries the question and the answer, both unchanged, and decides
+    nothing."""
+    work = " ".join(WORK_ISSUE.read_text().split())
+    assert "**When you cannot start the senior agent**" in work
+    assert "scripts/collision.py --for-senior" in work and "Reply `ASK SENIOR`" in work
+    assert "Do not settle the file yourself." in work
+    assert "**When your prompt carries the senior agent's reply**" in work
+    assert "never ask a second time in the same run" in work
+    lead = " ".join(LEAD.read_text().split())
+    assert "**`ASK SENIOR`**" in lead
+    assert "`Senior agent's reply:`, and the senior agent's reply unchanged" in lead
+    assert "You judge neither the question nor the answer." in lead
+    assert "A second `ASK SENIOR` for the same pull request in one run → result `failed`" in lead
+    assert "Resolve a collision yourself, or tell a repair worker how to." in lead
+    agents = " ".join(AGENTS_MD.read_text().split())
+    assert "The lead agent still decides nothing about the collision." in agents

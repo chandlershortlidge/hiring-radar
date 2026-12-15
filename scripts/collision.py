@@ -16,6 +16,13 @@ collided file it answers one of two things:
 A worker repairing a collided pull request (`/work-issue` "Repairing a collided pull
 request") runs this instead of deciding by eye, so "do not guess" is code.
 
+With `--for-senior` it writes nothing and prints, for every file it would leave for the
+senior agent, the question that agent needs: why the file was left, the commits on main
+that changed it, and each collision with the ancestor's, the branch's and main's lines
+(HIR-401). A repair worker that cannot start the senior agent itself (one started by a
+lead agent run) hands this text back to the lead agent, which passes it on unchanged; the
+senior agent reads nothing but files, so the three versions must be in the text.
+
 Does NOT: start or finish a merge, commit, choose between two versions, edit a file it
 lists for the senior agent, run tests, or talk to GitHub or Linear. It reads git's own
 three versions of each file (the common ancestor, the branch's, main's), never the
@@ -30,6 +37,7 @@ Invariants:
 
     python scripts/collision.py            # say what would happen
     python scripts/collision.py --apply    # keep both where that is safe, list the rest
+    python scripts/collision.py --for-senior   # the senior agent's question, as text
 """
 
 import argparse
@@ -98,6 +106,44 @@ def verdict(path: str, stages: dict, merged: str | None) -> tuple[str, str]:
     return "keep", ""
 
 
+def hunks(merged: str, context: int = 3) -> list[str]:
+    """Each collision in `merged` (written as by `three_way`) with `context` lines either
+    side, the markers renamed to say whose lines follow. Overlapping context is repeated
+    rather than joined: each hunk stands alone."""
+    names = {
+        OURS: "<<< the branch",
+        BASE: "||| the common ancestor",
+        SEP: "=== main",
+        THEIRS: ">>> end",
+    }
+    lines = merged.splitlines()
+    out, start = [], None
+    for i, line in enumerate(lines):
+        mark = line.split(" ")[0]
+        if mark == OURS and start is None:
+            start = i
+        elif mark == THEIRS and start is not None:
+            body = [names.get(x.split(" ")[0], x) for x in lines[start : i + 1]]
+            before = lines[max(0, start - context) : start]
+            after = lines[i + 1 : i + 1 + context]
+            out.append("\n".join(before + body + after) + "\n")
+            start = None
+    return out
+
+
+def question(item: dict, merged: str | None, commits: str) -> str:
+    """The senior agent's question for one file left to it: `item` is a `for_senior` entry,
+    `merged` the three-way merge text (None when there is none), `commits` the commits on
+    main that changed the file."""
+    parts = [f"### {item['path']}", "", f"Left for the senior agent: {item['why']}.", ""]
+    parts += ["Commits on main that changed it:", "", commits.strip() or "(none found)", ""]
+    for n, hunk in enumerate(hunks(merged) if merged else [], 1):
+        parts += [f"Collision {n}:", "", "```", hunk.rstrip("\n"), "```", ""]
+    if not merged:
+        parts += ["No line-by-line merge exists for this file; read both versions.", ""]
+    return "\n".join(parts)
+
+
 # --- git ---------------------------------------------------------------------------------
 
 
@@ -158,6 +204,38 @@ def repair(apply: bool, cwd=None) -> dict:
     return answer
 
 
+def for_senior(cwd=None) -> str:
+    """The text a repair worker hands on when it cannot start the senior agent itself.
+    Writes nothing."""
+    files = unmerged(cwd)
+    items = repair(apply=False, cwd=cwd)["for_senior"]
+    if not items:
+        return ""
+    branch = _git("branch", "--show-current", cwd=cwd).stdout.decode().strip()
+    main_at = _git("rev-parse", "--short", "MERGE_HEAD", cwd=cwd, check=False).stdout.decode()
+    head = [
+        f"Branch `{branch}` collided with main (at {main_at.strip() or 'unknown'}) "
+        f"in {len(items)} file(s) the repair may not settle alone.",
+        "",
+    ]
+    out = []
+    for item in items:
+        stages = files[item["path"]]
+        merged = three_way(stages, cwd) if set(stages) == {1, 2, 3} else None
+        commits = _git(
+            "log",
+            "-3",
+            "--format=%h %s",
+            "HEAD..MERGE_HEAD",
+            "--",
+            item["path"],
+            cwd=cwd,
+            check=False,
+        ).stdout.decode()
+        out.append(question(item, merged, commits))
+    return "\n".join(head + out)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Keep both sides of add-only collisions in prose; list the rest."
@@ -167,7 +245,16 @@ def main(argv=None):
         action="store_true",
         help="rewrite and stage the files that are safe to keep both in",
     )
+    parser.add_argument(
+        "--for-senior",
+        action="store_true",
+        help="write nothing; print the senior agent's question for each file left to it",
+    )
     args = parser.parse_args(argv)
+    if args.for_senior:
+        text = for_senior()
+        print(text)
+        return 1 if text else 0
     answer = repair(args.apply)
     print(json.dumps(answer, indent=2, ensure_ascii=False))
     return 1 if answer["for_senior"] else 0
