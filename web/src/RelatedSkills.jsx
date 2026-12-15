@@ -47,7 +47,7 @@ export default function RelatedSkills({ filters, skillNames, onAdd, data, market
         {example && <p><b>An example, using the top skill.</b> Click a bar to choose your own.</p>}
         {data.skills.length > 0 ? (
           <p>
-            {data.selected_count} of the {data.total} jobs in view require {names}. Click a skill to add it.{" "}
+            {data.selected_count} of the {data.total} jobs the chart counts require {names}. Click a skill to add it.{" "}
             <span className="info-tip" role="img" tabIndex={0} aria-label={METHOD} title={METHOD}><Info size={14} /></span>
           </p>
         ) : (
