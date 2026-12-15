@@ -918,13 +918,25 @@ def _candidates(conn: sqlite3.Connection, company: str | None, title: str) -> li
     ck = dedup.company_key(company)
     # Cleaned like the incoming posting, so a job stored as markup before HIR-420 still
     # matches its own posting arriving as text from another source.
-    return [
+    out = [
         dedup.Candidate(
             r["id"], r["company"], r["title"], clean_posting_text(r["description_text"])
         )
         for r in rows
         if dedup.company_key(r["company"]) == ck or dedup.titles_agree(title, r["title"] or "")
     ]
+    # A job whose board summary was replaced by the full text (HIR-667) is also known by that
+    # summary: the board lists it again under a new id or title, and the rewritten summary
+    # shares too little with the full text to be recognized by it.
+    out += [
+        dedup.Candidate(r["id"], r["company"], r["title"], clean_posting_text(r["summary"]))
+        for r in conn.execute(
+            "SELECT j.id, j.company, j.title, f.summary FROM full_text f JOIN job j ON j.id = f.job_id"
+            " WHERE f.undone_at IS NULL AND j.company IS NOT NULL AND j.duplicate_of IS NULL"
+        )
+        if dedup.company_key(r["company"]) == ck or dedup.titles_agree(title, r["title"] or "")
+    ]
+    return out
 
 
 def _shown_company(

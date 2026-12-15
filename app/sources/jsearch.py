@@ -17,6 +17,7 @@ ceiling is `MONTHLY_CAP` (5,000): the poll counts this month's JSearch runs and 
 JSearch feed once the cap is reached (app/poll.py). One request = one results page (~10
 postings). Keep `num_pages` at 1 per feed and poll once a day: each feed is ~30 requests a
 month. `fetch` waits so two calls are never closer than `MIN_INTERVAL_S` apart.
+The searches for full posting texts (app/full_text.py, HIR-667) count against the same cap.
 
 Query: `query` is free text ("AI engineer in Berlin"); `country` (ISO code), `date_posted`
 (`all`, `today`, `3days`, `week`, `month`), `page`, `num_pages`.
@@ -266,14 +267,15 @@ def _pace(clock=time.monotonic, sleep=time.sleep) -> None:
     _last_call = clock()
 
 
-def fetch(
+def fetch_raw(
     query: str,
     country: str | None = "de",
     date_posted: str | None = "week",
     num_pages: int = 1,
     api_key: str | None = None,
     host: str | None = None,
-) -> list[Posting]:
+) -> dict:
+    """One search, as JSearch answers it."""
     key = api_key or os.environ.get("JSEARCH_API_KEY")
     if not key:
         raise RuntimeError("JSEARCH_API_KEY is not set")
@@ -287,4 +289,16 @@ def fetch(
         key,
     )
     _pace()
-    return parse(fetch_json(url, headers=headers, timeout=60), country)
+    return fetch_json(url, headers=headers, timeout=60)
+
+
+def fetch(
+    query: str,
+    country: str | None = "de",
+    date_posted: str | None = "week",
+    num_pages: int = 1,
+    api_key: str | None = None,
+    host: str | None = None,
+) -> list[Posting]:
+    """One search as postings, with the arguments of `fetch_raw`."""
+    return parse(fetch_raw(query, country, date_posted, num_pages, api_key, host), country)

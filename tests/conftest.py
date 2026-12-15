@@ -49,5 +49,11 @@ def no_langsmith(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def own_full_text_dir(monkeypatch, tmp_path_factory):
+    """The full-text searches' kept answers and request ledger (HIR-667), never the real ones."""
+    monkeypatch.setenv("HIRING_RADAR_FULL_TEXT_DIR", str(tmp_path_factory.mktemp("full-text")))
+
+
+@pytest.fixture(autouse=True)
 def no_sending_checks(monkeypatch):
     monkeypatch.setenv("HIRING_RADAR_SEND_CHECKS", "0")

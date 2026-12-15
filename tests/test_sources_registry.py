@@ -11,11 +11,12 @@ called with which arguments) that used to be an if-chain in the poller.
 """
 
 import re
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from app import caretaker, check, db, discover, ingest, poll, queries
-from app.sources import registry
+from app.sources import jsearch, registry
 
 # The kind each source had when the lists were written out by hand, before the registry
 # existed. Changing one of these changes behaviour (which jobs count as open, which
@@ -303,3 +304,27 @@ def test_fetch_board_refuses_a_source_that_is_not_a_board():
     for name in registry.SEARCH_SOURCES + registry.MANUAL_SOURCES + ("not_a_source",):
         with pytest.raises(KeyError):
             check.default_fetch_board(name, "acme")
+
+
+def test_every_jsearch_feed_runs_through_the_registry_to_the_http_call(monkeypatch):
+    """Only the HTTP call is mocked: a changed signature in the adapter once would have failed
+    every daily Google-for-Jobs feed while the tests that mock the adapter passed (HIR-667)."""
+    sent = []
+    payload = {
+        "data": [{"job_id": "x", "job_title": "AI Engineer", "job_description": "Build agents."}]
+    }
+    monkeypatch.setenv("JSEARCH_API_KEY", "k")
+    monkeypatch.setattr(jsearch, "_pace", lambda: None)
+    monkeypatch.setattr(jsearch, "fetch_json", lambda url, **kw: sent.append(url) or payload)
+    feeds = [f for f in poll.load_feeds() if f["type"] == "jsearch"]
+    assert feeds
+    for feed in feeds:
+        assert [p.title for p in registry.fetch(feed)] == ["AI Engineer"]
+        asked = {k: v[0] for k, v in parse_qs(urlsplit(sent[-1]).query).items()}
+        assert asked == {
+            "query": feed["search"],
+            "country": feed["country"],
+            "date_posted": feed["date_posted"],
+            "num_pages": str(feed["num_pages"]),
+            "page": "1",
+        }
