@@ -147,11 +147,19 @@
       "skill_id": "terraform",
       "requirement": "nice_to_have",
       "raw_text": "Terraform"
-    },
+    }
+  ],
+  "relabeled": [
     {
+      "ticket": "HIR-516",
+      "change": "removed",
       "skill_id": "workflow-automation",
-      "requirement": "nice_to_have",
-      "raw_text": "internal automation"
+      "why": "'internal automation' (developer tooling) does not name workflow automation; 'automate workflows' appears only under responsibilities",
+      "was": {
+        "skill_id": "workflow-automation",
+        "requirement": "nice_to_have",
+        "raw_text": "internal automation"
+      }
     }
   ]
 }

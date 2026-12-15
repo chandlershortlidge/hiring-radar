@@ -52,7 +52,7 @@
     {
       "skill_id": "evaluation",
       "requirement": "required",
-      "raw_text": "Strong understanding of how to design, test, validate, and improve AI outputs"
+      "raw_text": "Experience with evaluation, testing, validation, or quality checks for AI-generated outputs"
     },
     {
       "skill_id": "frontend-development",
@@ -124,6 +124,17 @@
       "change": "added",
       "skill_id": "ai-developer-tooling",
       "why": "the must-have list names AI development tools, a spelling of the skill"
+    },
+    {
+      "ticket": "HIR-516",
+      "change": "requoted",
+      "skill_id": "evaluation",
+      "why": "the old quote only described evaluation; a must-have line two bullets down names it",
+      "was": {
+        "skill_id": "evaluation",
+        "requirement": "required",
+        "raw_text": "Strong understanding of how to design, test, validate, and improve AI outputs"
+      }
     }
   ]
 }
