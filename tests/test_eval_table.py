@@ -135,7 +135,7 @@ def test_a_ranking_drop_is_shown_unflagged_and_said_to_be_ungated():
     out = eval_table.render(eval_table.compare(cur, base), cur, base)
     assert "| top10_overlap | 0.800 | 0.700 | -0.100 |" in out
     assert "⚠" not in out
-    assert "top10_overlap are reported, not gated" in out
+    assert "top10_overlap is never judged on the drop" in out
     assert "do not merge" not in out
 
 
@@ -534,3 +534,102 @@ def test_the_production_quote_is_judged_on_flips_not_on_the_drop():
         {"production_signal_agreement": {"worse": 1, "better": 0, "n": 9}},
     )
     assert eval_table.regressions(rows) == []
+
+
+# ---------------------------------------------------------------- top-ten skills lost (HIR-135)
+
+
+def with_tops(s, gold, *pred_tops):
+    """A summary carrying one model top ten per reading, as run_eval stores them."""
+    s["runs"] = [{"gold_top": gold, "pred_top": list(p)} for p in pred_tops]
+    return s
+
+
+GOLD = ["python", "llms", "rag", "agents", "apis", "cloud", "sql", "docker", "mlops", "evals"]
+
+
+def judged(cur, base):
+    rows = eval_table.compare(cur, base)
+    return eval_table.annotate_top_ten(rows, eval_table.top_ten_lost(cur, base))
+
+
+def test_the_hir_251_case_does_not_stop_the_merge():
+    """DECISIONS 2026-12-15: `apis` was in the baseline's top ten in 1 of 3 readings and in
+    none of the new run's. A fall of one reading is a tie at tenth place, not a loss."""
+    without_apis = [g for g in GOLD if g != "apis"]
+    base = with_tops(summary(top10_overlap=0.833), GOLD, without_apis, without_apis, GOLD)
+    cur = with_tops(summary(top10_overlap=0.800), GOLD, without_apis, without_apis, without_apis)
+    rows = judged(cur, base)
+    assert eval_table.regressions(rows) == []
+    out = eval_table.render(rows, cur, base)
+    assert "No skill lost" in out
+    assert "`apis` (1 → 0 of 3)" in out
+    assert "do not merge" not in out
+
+
+def test_a_skill_missing_in_two_of_three_readings_stops_the_merge():
+    without_cloud = [g for g in GOLD if g != "cloud"] + ["vector-databases"]
+    base = with_tops(summary(top10_overlap=0.9), GOLD, GOLD, GOLD, GOLD)
+    cur = with_tops(summary(top10_overlap=0.833), GOLD, GOLD, without_cloud, without_cloud)
+    rows = judged(cur, base)
+    assert [r["metric"] for r in eval_table.regressions(rows)] == ["top10_overlap"]
+    out = eval_table.render(rows, cur, base)
+    assert "**Lost:** `cloud` (3 → 1 of 3)" in out
+    assert "do not merge:** top10_overlap (lost from the top ten: cloud)" in out
+
+
+def test_a_run_that_gains_a_skill_never_stops_the_merge():
+    without_cloud = [g for g in GOLD if g != "cloud"] + ["excel"]
+    base = with_tops(summary(top10_overlap=0.9), GOLD, without_cloud, without_cloud, without_cloud)
+    cur = with_tops(summary(top10_overlap=1.0), GOLD, GOLD, GOLD, GOLD)
+    assert eval_table.regressions(judged(cur, base)) == []
+
+
+def test_the_table_still_shows_the_overlap_number_unflagged():
+    without_cloud = [g for g in GOLD if g != "cloud"]
+    base = with_tops(summary(top10_overlap=1.0), GOLD, GOLD, GOLD, GOLD)
+    cur = with_tops(summary(top10_overlap=0.9), GOLD, without_cloud, without_cloud, without_cloud)
+    out = eval_table.render(judged(cur, base), cur, base)
+    assert "| top10_overlap | 1.000 | 0.900 | -0.100 | — |" in out
+
+
+def test_runs_read_a_different_number_of_times_are_compared_on_the_readings_both_have():
+    """Chandler, 5 Nov on HIR-135: a single reading against an average of three adds a step
+    of its own. Three readings holding `cloud` once each must not count as 3 → 1."""
+    without_cloud = [g for g in GOLD if g != "cloud"]
+    base = with_tops(summary(top10_overlap=1.0), GOLD, GOLD, GOLD, GOLD)
+    cur = with_tops(summary(top10_overlap=0.9), GOLD, without_cloud)
+    top = eval_table.top_ten_lost(cur, base)
+    assert top["repeats"] == 1
+    assert top["lost"] == []
+    out = eval_table.render(judged(cur, base), cur, base)
+    assert "Compared on 1 reading of each run" in out
+    assert "cannot stop this merge" in out
+
+
+def test_a_run_without_per_reading_top_tens_is_not_checked_and_says_so():
+    base = summary(top10_overlap=1.0)
+    cur = with_tops(summary(top10_overlap=0.5), GOLD, [], [], [])
+    assert eval_table.top_ten_lost(cur, base) is None
+    rows = judged(cur, base)
+    assert eval_table.regressions(rows) == []
+    assert "could not be checked" in eval_table.render(rows, cur, base)
+
+
+def test_the_rule_is_the_shared_function_not_a_copy(monkeypatch):
+    """HIR-135 must call HIR-288's function rather than restate the rule."""
+    import app.top_skills
+
+    calls = []
+
+    def fake(expected, baseline, new_run):
+        calls.append((expected, baseline, new_run))
+        return ["python"]
+
+    monkeypatch.setattr(app.top_skills, "find_skills_dropped_from_top_10_skills", fake)
+    base = with_tops(summary(top10_overlap=1.0), GOLD, GOLD, GOLD, GOLD)
+    cur = with_tops(summary(top10_overlap=1.0), GOLD, GOLD, GOLD, GOLD)
+    assert eval_table.top_ten_lost(cur, base)["lost"] == [
+        {"skill": "python", "baseline": 3, "current": 3}
+    ]
+    assert calls == [(GOLD, [GOLD] * 3, [GOLD] * 3)]
