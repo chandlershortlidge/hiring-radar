@@ -89,11 +89,6 @@
       "raw_text": "LLM APIs"
     },
     {
-      "skill_id": "ml-engineering",
-      "requirement": "nice_to_have",
-      "raw_text": "production ML"
-    },
-    {
       "skill_id": "nosql",
       "requirement": "nice_to_have",
       "raw_text": "SQL/NoSQL",
@@ -119,6 +114,19 @@
       "requirement": "nice_to_have",
       "raw_text": "SQL/NoSQL",
       "alternative_group": 1
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-516",
+      "change": "removed",
+      "skill_id": "ml-engineering",
+      "why": "'production ML' does not name ML engineering",
+      "was": {
+        "skill_id": "ml-engineering",
+        "requirement": "nice_to_have",
+        "raw_text": "production ML"
+      }
     }
   ]
 }

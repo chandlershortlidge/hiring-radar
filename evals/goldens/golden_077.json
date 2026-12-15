@@ -31,11 +31,6 @@
       "skill_id": "business-intelligence",
       "requirement": "nice_to_have",
       "raw_text": "Business Intelligence"
-    },
-    {
-      "skill_id": "data-science",
-      "requirement": "nice_to_have",
-      "raw_text": "beispielsweise aus der Datenanalyse, dem Data Engineering, Business Intelligence oder als Data Scientist"
     }
   ],
   "relabeled": [
@@ -48,6 +43,17 @@
         "skill_id": "ai-ml",
         "requirement": "required",
         "raw_text": "ausgeprägte Leidenschaft für Daten und KI und hast bereits in Projekten in diesem Umfeld gearbeitet"
+      }
+    },
+    {
+      "ticket": "HIR-516",
+      "change": "removed",
+      "skill_id": "data-science",
+      "why": "names a previous role ('as a Data Scientist'), not the skill (adjudication rule 2)",
+      "was": {
+        "skill_id": "data-science",
+        "requirement": "nice_to_have",
+        "raw_text": "beispielsweise aus der Datenanalyse, dem Data Engineering, Business Intelligence oder als Data Scientist"
       }
     }
   ]

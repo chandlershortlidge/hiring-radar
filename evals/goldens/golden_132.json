@@ -58,11 +58,6 @@
       "raw_text": "data modeling"
     },
     {
-      "skill_id": "data-privacy-and-security",
-      "requirement": "nice_to_have",
-      "raw_text": "encryption at rest/transit (CMEK)"
-    },
-    {
       "skill_id": "deep-learning",
       "requirement": "required",
       "raw_text": "deep learning"
@@ -151,6 +146,19 @@
       "skill_id": "vertex-ai",
       "requirement": "required",
       "raw_text": "Vertex AI Agent Builder"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-516",
+      "change": "removed",
+      "skill_id": "data-privacy-and-security",
+      "why": "names one specific technique (encryption at rest/in transit), not data privacy and security; a specific skill does not imply its broad one",
+      "was": {
+        "skill_id": "data-privacy-and-security",
+        "requirement": "nice_to_have",
+        "raw_text": "encryption at rest/transit (CMEK)"
+      }
     }
   ]
 }

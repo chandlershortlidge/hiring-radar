@@ -90,7 +90,20 @@
     {
       "skill_id": "software-architecture",
       "requirement": "required",
-      "raw_text": "system design"
+      "raw_text": "modern service architectures"
+    }
+  ],
+  "relabeled": [
+    {
+      "ticket": "HIR-516",
+      "change": "requoted",
+      "skill_id": "software-architecture",
+      "why": "'system design' is not a spelling of software architecture; the same bullet names 'modern service architectures'",
+      "was": {
+        "skill_id": "software-architecture",
+        "requirement": "required",
+        "raw_text": "system design"
+      }
     }
   ]
 }
