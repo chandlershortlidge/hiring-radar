@@ -69,8 +69,9 @@ const UNDO_MS = 8000;
 // "Berlin 20 + Munich 7" adds up (HIR-663). `split` is /api/jobs's city_split.
 // `filtered`: the query row's menus narrow the list, so the count is "98 jobs" — the list's
 // own number, with "of 143" in the query row — never a plain "143 open jobs" (HIR-671).
+// One job is "1 job", "1 open job" (HIR-791).
 export function countLine(total, window, cities, split, filtered = false) {
-  const count = `${total} ${window === "open" && !filtered ? "open " : ""}jobs`;
+  const count = `${total} ${window === "open" && !filtered ? "open " : ""}${total === 1 ? "job" : "jobs"}`;
   const several = split?.in_several || 0;
   const both = cities.length === 2 ? "listed in both cities" : "listed in more than one of these cities";
   const scope = !cities.length ? "all cities"
@@ -483,7 +484,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
                 <button type="button" className="link" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
               </div>
             )}
-            {!pinned && !loading && !failed && !rows.length && !(left > 0) && <div className="empty">{emptyMessage(filters.text, emptyHints(ask, chips.length + (reqChip ? 1 : 0)))}</div>}
+            {/* Only when no job is in hand at all (HIR-791): a folded Older still lists its jobs
+                under its own header, so "No jobs match" there would contradict the count. */}
+            {!pinned && !loading && !failed && !ordered.length && !(left > 0) && <div className="empty">{emptyMessage(filters.text, emptyHints(ask, chips.length + (reqChip ? 1 : 0)))}</div>}
           </div>
           <div className="jobs-foot">
             {!pinned && left > 0 && <button type="button" className="btn" onClick={more}>Load {Math.min(PAGE, left)} more</button>}
