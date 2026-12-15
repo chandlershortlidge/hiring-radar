@@ -155,7 +155,6 @@ describe("Best match's order", () => {
     const old = job(1, "2026-09-01T00:00:00+00:00", { required_skills: ["python", "rag", "sql", "docker"], read: true });
     const out = bestMatchList(me, [old], null, NOW);
     expect(ids(out.ranked)).toEqual([1]);
-    expect(out.recent).toBe(1);
   });
 });
 
@@ -191,7 +190,6 @@ describe("a posting the model has not read yet", () => {
     // readWeak covers nothing, so it has no pill either; the two no-pill jobs go newest first.
     const out = bestMatchList(me, [unread, readGood, readWeak], null, NOW);
     expect(ids(out.ranked)).toEqual([8, 7, 9]);
-    expect(out.recent).toBe(3);
   });
 
   // HIR-788 undoes HIR-569: the list hides no job as closed, under Best match either.

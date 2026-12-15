@@ -59,6 +59,9 @@
                     screen against what was stored and what the posting says, grouped by cause.
                     Makes no model call. --fixed ID [ID ...] closes flags whose cause is fixed,
                     which takes the "flagged" mark off their jobs (HIR-226)
+  posting-check     open the posting link of every open job first seen over 7 days ago, once a day,
+                    and close the job when the page is missing or says the posting is over; prints
+                    the count per job site. The 09:00 Berlin timer runs it after the poll (HIR-739)
   migrate           apply pending migrations and exit
 
 Database path: $HIRING_RADAR_DB, default ./data/hiring-radar.db.
@@ -959,6 +962,14 @@ def cmd_caretaker(args):
     )
 
 
+def cmd_posting_check(args):
+    """The daily check of open jobs' posting links (HIR-739, app/posting_check.py)."""
+    from app import posting_check
+
+    result = posting_check.run(open_db(), now_iso(), limit=args.limit)
+    print("\n".join(posting_check.report_lines(result)))
+
+
 def cmd_flags(args):
     from app import flags
 
@@ -1184,6 +1195,12 @@ def main(argv=None):
     p.add_argument("--city", default=None, help="only this tracked city (default: all of them)")
     p.add_argument("--dry-run", action="store_true", help="count and show, write nothing")
     p.set_defaults(fn=cmd_backfill_places)
+    p = sub.add_parser(
+        "posting-check",
+        help="open each open job's posting link once a day; close the job when it is dead",
+    )
+    p.add_argument("--limit", type=int, default=None, help="check at most this many jobs")
+    p.set_defaults(fn=cmd_posting_check)
     sub.add_parser(
         "markup-postings",
         help="count stored postings whose text is web-page markup, by source; reads only",
