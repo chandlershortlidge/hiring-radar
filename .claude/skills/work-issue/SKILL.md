@@ -421,6 +421,22 @@ say so and stop.
      its three lines, unchanged, on the Linear issue under the heading **To approve**,
      with an @mention; label the pull request `needs-chandler`; reply `WAITING` and
      stop.
+
+   **When you cannot start the senior agent** (HIR-401): a worker a lead agent run started
+   has no tool for starting agents. Do not settle the file yourself. Run
+   `uv run python scripts/collision.py --for-senior` (it writes nothing and prints the
+   senior agent's question: why each file was left, main's commits on it, and each
+   collision's ancestor, branch and main lines), then `git merge --abort` and push
+   nothing. Reply `ASK SENIOR`, then the ticket id on a line of its own, then that
+   printed text unchanged. The lead agent asks the senior agent and starts a fresh repair
+   worker with its reply.
+
+   **When your prompt carries the senior agent's reply** (the lead agent started you with
+   `/work-issue HIR-n repair` and a block headed `Senior agent's reply:`): do steps 2 and
+   3 as usual, then treat that reply as the answer step 4 would have got, file by file
+   (DECISION → that edit; ON CHANDLER'S LIST → abort and post it, as above). A file under
+   `for_senior` that the reply does not cover (main moved on since the question) →
+   `git merge --abort` and reply `FAILED`: never ask a second time in the same run.
 5. If the branch added an entry to `DECISIONS.md`, leave it where it is: moving it to
    `decisions/` is not a repair.
 6. `uv run pytest -q`, and `cd web && npm run build` when `web/` is in the merge. Green →
@@ -431,7 +447,8 @@ say so and stop.
 7. Comment on the pull request, headed `**Repair: main brought in**`: each file that
    collided and how it was settled (kept both, or the senior agent's decision in one
    sentence). Then reply with one word first, `REPAIRED`, `WAITING` or `FAILED`, and one
-   line of what happened. You start no reviewer: whoever started you does. If the pull
+   line of what happened (an `ASK SENIOR` reply, step 4, pushes nothing and posts no
+   comment). You start no reviewer: whoever started you does. If the pull
    request is your own and you are here from step 5c, carry on there.
 
 ## 6. Finish

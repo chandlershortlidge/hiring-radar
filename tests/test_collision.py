@@ -187,3 +187,83 @@ def test_a_file_one_side_deleted_is_left_alone(tmp_path):
     assert answer["kept_both"] == []
     assert answer["for_senior"][0]["path"] == "notes.md"
     assert (repo / "notes.md").read_text() == "one\ntwo\n"
+
+
+# --- the senior agent's question, for a repair worker that cannot ask it (HIR-401) --------
+
+
+def test_a_hunk_names_whose_lines_are_whose_and_keeps_its_context():
+    merged = "a\nb\n" + block("x = 2\n", "x = 1\n", "x = 3\n") + "c\n"
+    [hunk] = co.hunks(merged, context=1)
+    assert hunk == (
+        "b\n<<< the branch\nx = 2\n||| the common ancestor\nx = 1\n=== main\nx = 3\n>>> end\nc\n"
+    )
+
+
+def test_text_without_a_collision_has_no_hunks():
+    assert co.hunks("a\nb\n") == []
+
+
+@pytest.fixture
+def import_line(tmp_path):
+    """The collision of pull request 245 (HIR-401): both sides added a different module to
+    the same import line of a run file."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "user.email", "t@example.com")
+    git(repo, "config", "user.name", "t")
+    git(repo, "config", "commit.gpgsign", "false")
+    (repo / "run.py").write_text("from app import geo, misses, poll\n\n\ndef run():\n    pass\n")
+    (repo / "log.md").write_text("# Log\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "base")
+    git(repo, "switch", "-q", "-c", "ticket")
+    (repo / "run.py").write_text(
+        "from app import fixes_only, geo, misses, poll\n\n\ndef run():\n    pass\n"
+    )
+    (repo / "log.md").write_text("# Log\nbranch\n")
+    git(repo, "commit", "-q", "-am", "fixes only mode")
+    git(repo, "switch", "-q", "main")
+    (repo / "run.py").write_text(
+        "from app import boards_to_add, geo, misses, poll\n\n\ndef run():\n    pass\n"
+    )
+    (repo / "log.md").write_text("# Log\nmain\n")
+    git(repo, "commit", "-q", "-am", "boards to add")
+    git(repo, "switch", "-q", "ticket")
+    assert subprocess.run(["git", "merge", "main"], cwd=repo, capture_output=True).returncode
+    return repo
+
+
+def test_the_question_carries_all_three_versions_of_a_code_collision_and_writes_nothing(
+    import_line,
+):
+    before = (import_line / "run.py").read_text()
+    text = co.for_senior(cwd=import_line)
+
+    assert "Branch `ticket` collided with main" in text and "1 file(s)" in text
+    assert "### run.py" in text and "### log.md" not in text  # prose is the script's own
+    assert "both sides changed the same lines" in text
+    assert "boards to add" in text  # the commit on main that changed it
+    assert "from app import geo, misses, poll" in text  # the ancestor
+    assert "from app import fixes_only, geo, misses, poll" in text  # the branch
+    assert "from app import boards_to_add, geo, misses, poll" in text  # main
+    assert (import_line / "run.py").read_text() == before
+    assert git(import_line, "diff", "--name-only", "--diff-filter=U").split() == [
+        "log.md",
+        "run.py",
+    ]
+
+
+def test_the_command_prints_the_question_and_fails_while_something_is_left(
+    import_line, monkeypatch, capsys
+):
+    monkeypatch.chdir(import_line)
+    assert co.main(["--for-senior"]) == 1
+    assert "### run.py" in capsys.readouterr().out
+
+
+def test_a_question_for_a_deleted_file_says_there_is_no_line_by_line_merge():
+    text = co.question({"path": "notes.md", "why": "one side deleted this file"}, None, "")
+    assert "one side deleted this file" in text and "(none found)" in text
+    assert "No line-by-line merge exists" in text
