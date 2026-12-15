@@ -1744,19 +1744,30 @@ _GERMANY_REMOTE_STRONG = re.compile(
     re.I,
 )
 
+# Part-remote wording beside the Germany phrase: a share under 100 % or a hybrid job ("Berlin,
+# Munich, or Frankfurt (Hybrid / Up to 80% Remote within Germany)", Xcede, 2136) keeps the job in
+# its own cities. "Dresden (hybrid) oder remote deutschlandweit" (accompio, 714) offers full
+# remote as the other choice, so a hybrid followed by "or remote" is not one.
+_PART_REMOTE = re.compile(
+    r"(?<![\d.,])\d{1,2}\s?%\s*(?:remote|mobil\w*|home\s?office)"
+    r"|\bhybrid\w*\b(?!\W{0,3}(?:or|oder)\s+(?:(?:100\s?%|fully|full|voll\w*)\s+)?remote\b)",
+    re.I,
+)
+
 _GERMANY_WORDS = frozenset({"germany", "deutschland", "deutschlandweit", "bundesweit"})
 
 
 def _germany_sentences(text: str | None) -> list[str]:
     """The sentences of the text that say the job is open only to people living in Germany:
-    a Germany-only phrase with no other country, wider region or travel from just before it
-    to the end of its sentence. Earlier in the sentence is the company, not the hire ("A
+    a Germany-only phrase with no other country, wider region, travel or part-remote wording
+    (`_PART_REMOTE`) from just before it to the end of its sentence. Earlier in the sentence is the company, not the hire ("A
     leading European consultancy is hiring …, working fully remotely from anywhere in
     Germany", Findr, 4162)."""
     out = []
     for s in re.split(r"(?<=[.!?])\s+|\n|[|•]", text or ""):
         m = _GERMANY_ONLY.search(s)
-        if m and not _OTHER_PLACE.search(s[max(0, m.start() - 30) :]):
+        near = s[max(0, m.start() - 30) :] if m else ""
+        if m and not _OTHER_PLACE.search(near) and not _PART_REMOTE.search(near):
             out.append(s)
     return out
 

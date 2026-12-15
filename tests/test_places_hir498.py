@@ -193,6 +193,43 @@ def test_office_job_under_a_german_city_keeps_its_city(text):
     assert geo.places_of("Munich", "ML Engineer", text) == ["Munich"]
 
 
+XCEDE_2136 = (
+    "• Location: Berlin, Munich, or Frankfurt (Hybrid / Up to 80% Remote within Germany)\n"
+    "• Flexible Hybrid Culture: Modern office hubs in Germany's top tech cities."
+)
+
+
+def test_2136_hybrid_in_its_named_cities_keeps_exactly_those():
+    title = "Forward Deployed Engineer | AI & Enterprise Solutions"
+    named = ["Berlin", "Frankfurt", "Munich"]
+    assert geo.places_of("Berlin; Frankfurt; Munich", title, XCEDE_2136) == named
+    assert geo.places_of("Berlin", title, XCEDE_2136) == named
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Up to 80% remote within Germany.",
+        "Bis zu 60 % remote innerhalb Deutschlands.",
+        "Hybrid, remote within Germany.",
+    ],
+)
+def test_part_remote_within_germany_is_not_germany_only_remote(phrase):
+    assert not geo.germany_only_remote("AI Engineer", phrase)
+    assert geo.places_of("Hamburg", "AI Engineer", phrase) == ["Hamburg"]
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Bis zu 100 % remote innerhalb Deutschlands.",
+        "Dresden (hybrid) oder remote deutschlandweit.",  # 714
+    ],
+)
+def test_full_remote_within_germany_beside_another_choice_still_counts(phrase):
+    assert geo.germany_only_remote("AI Engineer", phrase)
+
+
 def test_strong_remote_under_a_german_city_with_set_office_time_keeps_its_city():
     text = "100% remote within Germany. 2 days per week in the office."
     assert geo.places_of("Munich", "ML Engineer", text) == ["Munich"]
