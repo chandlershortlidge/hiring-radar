@@ -12,8 +12,8 @@ Invariants:
   - Seniority is one of junior/mid/senior with a basis, or absent; never a guess without a
     basis, and a "stated" level always carries its quoted signal.
   - German, degree and production experience follow the same rule: a value needs its quoted
-    signal from the text ("inferred" German — a posting written in German — is the one
-    exception, and carries no signal; production has no inferred case at all). Anything
+    signal from the text. The posting's own language is never a signal (HIR-535: German
+    once had an "inferred" case for postings written in German; it is gone). Anything
     inconsistent collapses to "not mentioned", never to a guess.
   - Every returned mention has a skill_id that exists in the taxonomy it was run with.
   - Each skill_id appears at most once per job; if any mention is required, it is required.
@@ -142,11 +142,11 @@ Also report the seniority the posting targets:
 Also report whether the posting asks for German:
 - german is "required" when German is asked for and not marked optional, "nice_to_have"
   when it is marked optional (plus, preferred, ideally, advantage), or null when the
-  posting does not mention German at all. English or other languages do not count.
-- german_basis is "stated" when the text asks for German outright; "inferred" when the
-  posting itself is written in German and says nothing about language (treat that as
-  "required"). Otherwise null.
-- german_signal is the verbatim phrase, or null when inferred or not mentioned.
+  posting does not ask for German at all. English or other languages do not count.
+- The language the posting is written in is never evidence: a posting written in German
+  that asks for no language, or only for English, is null.
+- german_basis is "stated" when german has a value, otherwise null.
+- german_signal is the verbatim phrase that asks for German, or null.
 
 Also report the degree the posting asks for:
 - degree is the lowest level named: "bachelor", "master", or "phd" — the least a
@@ -264,9 +264,7 @@ TOOL = {
             "german": {
                 "anyOf": [{"type": "string", "enum": list(REQUIREMENT_LEVELS)}, {"type": "null"}]
             },
-            "german_basis": {
-                "anyOf": [{"type": "string", "enum": ["stated", "inferred"]}, {"type": "null"}]
-            },
+            "german_basis": {"anyOf": [{"type": "string", "enum": ["stated"]}, {"type": "null"}]},
             "german_signal": {"type": ["string", "null"]},
             "degree": {
                 "anyOf": [{"type": "string", "enum": list(DEGREE_LEVELS)}, {"type": "null"}]
@@ -352,7 +350,7 @@ NO_SENIORITY = Seniority(None, None, None)
 @dataclass(frozen=True)
 class German:
     requirement: str | None  # required | nice_to_have | None (not mentioned)
-    basis: str | None  # stated | inferred (posting written in German) | None
+    basis: str | None  # stated | None ('inferred' only on rows read before HIR-535)
     signal: str | None  # verbatim phrase when stated, else None
 
 
@@ -375,7 +373,7 @@ class Production:
     """A demand to ship or operate software real users depend on (HIR-69)."""
 
     requirement: str | None  # required | nice_to_have | None (not asked for)
-    basis: str | None  # 'stated' or None: there is no inferred case, unlike German
+    basis: str | None  # 'stated' or None: there is no inferred case
     signal: str | None  # verbatim phrase; always present when requirement is set
 
 
@@ -563,14 +561,13 @@ def _quoted(signal, jd_text: str) -> str | None:
 
 
 def parse_german(data: dict, jd_text: str) -> German:
-    """Validate the German fields. "stated" needs a quoted signal; "inferred" means the
-    posting is written in German and carries no signal. Anything else is NO_GERMAN."""
+    """Validate the German fields. A value needs basis "stated" and a quoted signal.
+    "inferred" (the posting is written in German) is no longer evidence (HIR-535), so it
+    collapses to NO_GERMAN like anything else without a quote."""
     req = data.get("german")
     basis = data.get("german_basis")
-    if req not in REQUIREMENT_LEVELS or basis not in ("stated", "inferred"):
+    if req not in REQUIREMENT_LEVELS or basis != "stated":
         return NO_GERMAN
-    if basis == "inferred":
-        return German(req, basis, None)
     signal = _quoted(data.get("german_signal"), jd_text)
     return German(req, basis, signal) if signal else NO_GERMAN
 
