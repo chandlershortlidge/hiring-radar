@@ -20,6 +20,13 @@ dashboard and the city's jobs are collected but nobody can pick it; miss the col
 the home grid shows a card that never fills; miss the phrases and the weekly search for
 new boards never looks there. The checks below fail on each, naming the city.
 
+Two more lists need every city, and are checked here too (HIR-794), so a launch touches
+five lists, not three: the pay rules' map of places to countries (app/pay_text.py
+`_PARENT`), without which the city's pay is kept in any currency, so a US band or another
+office's band can show as its salary; and the city list in the description our MCP server
+gives to assistants (app/mcp_server.py `instructions`), which is now built from the live
+places, so the check is only that it still is.
+
 Does NOT run the dashboard or parse JavaScript properly — it reads the literal
 declarations out of the source with a regex, and fails loudly if a declaration it expects
 is missing or stops being a flat literal.
@@ -31,7 +38,7 @@ from pathlib import Path
 
 import pytest
 
-from app import discover, geo, queries, scope
+from app import discover, geo, mcp_server, pay_text, queries, scope
 
 WEB = Path(__file__).resolve().parent.parent / "web" / "src"
 
@@ -225,3 +232,70 @@ def test_eu_remote_needs_no_search_phrase_and_a_longer_name_does_not_count():
 def test_the_place_reader_notices_a_declaration_that_is_gone():
     with pytest.raises(AssertionError, match="no `const NOT_A_LIST"):
         js_names("format.js", "NOT_A_LIST")
+
+
+# --- places: the pay rules and the MCP description (HIR-794) ------------------------------
+
+
+def check_pay_places(places) -> None:
+    """Every place has an entry in the pay rules' place map, and that entry leads up to a
+    country whose money the pay rules know. A place missing from the map is "money unknown",
+    so its jobs keep a stated pay in any currency."""
+    missing = sorted(p for p in places if p not in pay_text._PARENT)
+    assert not missing, (
+        f"{missing} are collected but app/pay_text.py's _PARENT has no entry for them, so "
+        f"their jobs keep pay in any currency (a US band, another office's band) — add each "
+        f"one with its state or country"
+    )
+    no_money = sorted(p for p in places if not pay_text._lineage(p) & set(pay_text._HOME_CURRENCY))
+    assert not no_money, (
+        f"{no_money} are in app/pay_text.py's _PARENT but lead to no country in "
+        f"_HOME_CURRENCY, so their jobs keep pay in any currency — fix the entry, or add the "
+        f"country's currency"
+    )
+
+
+def _pay_places() -> tuple[str, ...]:
+    """The places collected (live or incubating), and every place the collector recognises."""
+    return tuple(dict.fromkeys((*scope.places(), *geo.CITIES, geo.REMOTE_EU)))
+
+
+def test_every_collected_place_has_a_currency_in_the_pay_rules():
+    check_pay_places(_pay_places())
+
+
+@pytest.mark.parametrize("city", scope.live_places())
+def test_a_live_city_missing_from_the_pay_rules_fails_by_name(monkeypatch, city):
+    monkeypatch.delitem(pay_text._PARENT, city)
+    with pytest.raises(AssertionError, match=rf"^\['{re.escape(city)}'\] are collected"):
+        check_pay_places(_pay_places())
+
+
+def test_a_made_up_collected_place_fails_the_pay_check_by_name(monkeypatch):
+    monkeypatch.setitem(scope.PLACE_STATE, "Atlantis", scope.LIVE)
+    with pytest.raises(AssertionError, match=r"^\['Atlantis'\] are collected"):
+        check_pay_places(_pay_places())
+
+
+def test_a_place_that_leads_to_no_known_money_fails_by_name(monkeypatch):
+    monkeypatch.setitem(pay_text._PARENT, "Atlantis", "Oceania")
+    with pytest.raises(AssertionError, match=r"\['Atlantis'\] are in .* lead to no country"):
+        check_pay_places(("Atlantis",))
+
+
+def _instruction_places(text: str) -> list[str]:
+    m = re.search(r"job postings \((.*)\) and reads", text, re.S)
+    assert m, "the MCP description no longer lists its cities in brackets; update this reader"
+    return [p.strip() for p in m.group(1).replace("\n", " ").split(",")]
+
+
+def test_the_mcp_description_names_exactly_the_live_places_in_order():
+    assert _instruction_places(mcp_server.INSTRUCTIONS) == list(scope.live_places())
+    assert _instruction_places(mcp_server.instructions()) == list(scope.live_places())
+
+
+def test_an_incubating_place_drops_out_of_the_mcp_description(monkeypatch):
+    monkeypatch.setitem(scope.PLACE_STATE, "Chicago", scope.INCUBATING)
+    named = _instruction_places(mcp_server.instructions())
+    assert "Chicago" not in named
+    assert named == list(scope.live_places())
