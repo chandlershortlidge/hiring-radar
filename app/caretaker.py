@@ -214,7 +214,21 @@ def judge_board(
             if gone
             else f"has returned nothing we keep since {last_seen[:10]}"
         )
-        move = find_move()
+        try:
+            move = find_move()
+        except Exception as e:  # HIR-859: one failed search must not stop the morning
+            err = f"{type(e).__name__}: {str(e)[:120]}"
+            out.append(
+                Finding(
+                    label,
+                    "search_failed",
+                    "report",
+                    f"{label} {why}; the search for its new board failed ({err}), "
+                    "so it is looked at again tomorrow.",
+                    {"error": err},
+                )
+            )
+            return out
         if move:
             new = f"{move.board[0]}:{move.board[1]}"
             out.append(
