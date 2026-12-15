@@ -5,7 +5,8 @@
 //
 // Does: say which filter values a profile sets, keep the visitor's changes for this visit
 // (sessionStorage: it survives a move to another city or tab and a reload, and is gone in
-// a new tab or the next time the site is opened), and word the chips.
+// a new tab), and word the chips. The next time the site's main address is opened, the
+// last search brings them back (lastSearch.js, HIR-793); a link to a page never does.
 // Does NOT: put filters in the page address (it carries city, role and tab only), or
 // touch city, job family, the selected skills, the company/title search or "Required
 // only", which are not menus of the query row.
@@ -40,9 +41,21 @@ export function profileFilters(profile, defaults) {
 export const sameList = (a = [], b = []) => a.length === b.length && a.every((x) => b.includes(x));
 export const sameMenus = (a, b) => MENU_KEYS.every((k) => (k === "seniorities" ? sameList(a[k], b[k]) : a[k] === b[k]));
 
+// Which menus follow a profile that changed from `before` to `after` (both from
+// profileFilters), and to what (HIR-790). A menu still on the old profile's value follows
+// the new one; a menu the visitor set by hand stays as they set it, so adding a profile
+// never turns "No German required" back off or widens "Junior". Returns the patch to
+// apply: only the menus that move, empty when none does.
+export function followProfile(current, before, after) {
+  const same = (k, a, b) => (k === "seniorities" ? sameList(a, b) : a === b);
+  return Object.fromEntries(MENU_KEYS
+    .filter((k) => same(k, current[k], before[k]) && !same(k, after[k], before[k]))
+    .map((k) => [k, after[k]]));
+}
+
 // A stored value the server would refuse is dropped for the profile's own (`base`), so a
 // changed option list can never leave the page asking for jobs it cannot have.
-function clean(menus, base, windowKeys) {
+export function cleanMenus(menus, base, windowKeys) {
   const out = { ...base };
   if (Array.isArray(menus.seniorities)) out.seniorities = menus.seniorities.filter((s) => SENIORITIES.includes(s) || s === SENIORITY_UNSTATED);
   if (menus.german in GERMAN_FILTERS) out.german = menus.german;
@@ -59,7 +72,7 @@ function clean(menus, base, windowKeys) {
 export function readVisit(base, windowKeys = []) {
   try {
     const v = JSON.parse(sessionStorage.getItem(VISIT_KEY));
-    if (v && v.from && v.menus && sameMenus(v.from, base)) return clean(v.menus, base, windowKeys);
+    if (v && v.from && v.menus && sameMenus(v.from, base)) return cleanMenus(v.menus, base, windowKeys);
   } catch {}
   return null;
 }

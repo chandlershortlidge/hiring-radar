@@ -23,7 +23,8 @@ Invariants:
     after it, calls the figure OTE or says it includes commission (HIR-722), or labels it
     "total (cash) compensation" (HIR-771), is dropped. So is a single figure its quote
     gives as a floor ("$110,000 + depending on qualifications", HIR-689, job 3735): where
-    pay starts is not a fixed salary.
+    pay starts is not a fixed salary. So is a yearly salary below 10,000 ("USD 121, per
+    year", a figure the job board cut off; HIR-822, job 4209).
   - When the model's answer carries no usable salary, the rule-based pay reader
     (app/pay_text.py, HIR-689) fills it if the posting's money says one thing; the model's
     salary, when it passes the checks, is never replaced.
@@ -42,8 +43,9 @@ import time
 from dataclasses import dataclass, field
 
 from app.extract import DEFAULT_MODEL, _norm, extraction_input, make_client
+from app.html_text import clean_posting_text
 from app.ingest import now_iso
-from app.pay_text import read_pay, states_floor, states_total_pay
+from app.pay_text import read_pay, states_floor, states_total_pay, too_small_for_a_year
 from app.pay_text_v1 import read_pay as read_pay_v1
 from app.queries import MIN_TEXT_CHARS, open_clause, public_clause
 from app.reread_cost import Tokens, price_eur
@@ -267,9 +269,11 @@ def parse_facts(data: dict, text: str, places=None) -> Facts:
         or states_total_pay(text, ssig)
         # a floor with no top, not a fixed salary: "$110,000 + depending on ..." (HIR-689)
         or (smin == smax and states_floor(ssig, smax))
+        # a figure too small to be a year's pay: "USD 121, per year" (HIR-822)
+        or too_small_for_a_year(smin, smax, period)
     ):
         smin = smax = cur = period = ssig = None
-    if smax is None and (pay := read_pay(text, places)) is not None:
+    if smax is None and (pay := read_pay(clean_posting_text(text), places)) is not None:
         # The model left pay empty, or gave one this check dropped (a period it did not
         # name, HIR-689): the rule-based reader fills it when the posting's money says one
         # thing, quoted from the posting like every other fact.
@@ -396,6 +400,13 @@ SALARY_ONLY_VERSION = "salary-only"
 SALARY_ONLY_MODEL = "rules"
 
 
+def _shown_text(title: str | None, description: str) -> str:
+    """The posting as the site shows it (queries.job_detail), title on top. Postings stored
+    before ingest cleaned markup still hold tags, and "<span>€74.000</span><span>&mdash;
+    </span><span>€100.100 EUR</span>" reads as two figures, not a range (HIR-822, job 1587)."""
+    return extraction_input(title, clean_posting_text(description))
+
+
 @dataclass(frozen=True)
 class SalaryFill:
     job_id: int
@@ -420,7 +431,8 @@ def fill_stated_salaries(conn: sqlite3.Connection) -> list[SalaryFill]:
     pay reader reads it (app/pay_text.py). Only jobs the public site serves (open or closed;
     `queries.public_clause`): a hidden job cannot be checked against its posting through
     the public tools, so it is left as it is (HIR-689 round 2). Retired duplicates are
-    never public. Writes only the five salary columns of `job_facts`, or, for a job with
+    never public. Reads, and quotes, the posting as the site shows it (_shown_text).
+    Writes only the five salary columns of `job_facts`, or, for a job with
     no row, a row holding only those (SALARY_ONLY_VERSION). Never touches a salary that is
     there, any other column, or any other table. Does not commit: the caller decides."""
     public_rule, public_params = public_clause()
@@ -437,7 +449,7 @@ def fill_stated_salaries(conn: sqlite3.Connection) -> list[SalaryFill]:
             p["place"]
             for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
         ] or ([r["city"]] if r["city"] else [])
-        pay = read_pay(extraction_input(r["title"], r["description_text"]), places)
+        pay = read_pay(_shown_text(r["title"], r["description_text"]), places)
         if pay is None:
             continue
         values = (pay.min, pay.max, pay.currency, pay.period, pay.quote)
@@ -485,7 +497,8 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
     or labels it "total (cash) compensation" (HIR-771, job 3842):
     such a figure is never base pay. And any stored single figure, whoever read it, whose
     quote gives it as a floor with no top ("$110,000 + depending on qualifications",
-    HIR-689, job 3735): it was stored as a fixed salary the posting never states. Writes only
+    HIR-689, job 3735): it was stored as a fixed salary the posting never states. And any stored yearly
+    salary too small to be one ("USD 121, per year", HIR-822, job 4209). Writes only
     the five salary columns of `job_facts`, to NULL; no row and no job is ever deleted.
     Does not commit: the caller decides."""
     public_rule, public_params = public_clause()
@@ -499,11 +512,16 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
     ).fetchall()
     out = []
     for r in rows:
-        text = extraction_input(r["title"], r["description_text"])
+        raw = extraction_input(r["title"], r["description_text"])
+        shown = _shown_text(r["title"], r["description_text"])
+        quote = r["salary_signal"]
+        # A quote taken from the markup itself is not in the shown text: judge it where it is.
+        text = shown if quote and quote in shown else raw
         stored = (r["salary_min"], r["salary_max"], r["salary_currency"], r["salary_period"])
         floor = stored[0] == stored[1] and states_floor(r["salary_signal"], stored[1])
-        if not floor and not states_total_pay(text, r["salary_signal"]):
-            first = read_pay_v1(text)
+        small = too_small_for_a_year(stored[0], stored[1], stored[3])
+        if not floor and not small and not states_total_pay(text, r["salary_signal"]):
+            first = read_pay_v1(raw)  # what the first reader was given
             if first is None or (first.min, first.max, first.currency, first.period) != stored:
                 continue
             if not r["salary_signal"] or r["salary_signal"] not in first.quote:
@@ -512,7 +530,7 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
                 p["place"]
                 for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
             ] or ([r["city"]] if r["city"] else [])
-            if read_pay(text, places) is not None:
+            if read_pay(shown, places) is not None:
                 continue
         conn.execute(
             "UPDATE job_facts SET salary_min = NULL, salary_max = NULL, salary_currency = NULL,"

@@ -205,7 +205,8 @@ Then, in one commit of its own:
 - the table, pasted verbatim into the PR body under `## Eval (dev)`.
 
 `eval_table.py` exits non-zero when a metric fell past a stop line against the baseline
-(the two ranking scores never stop it, HIR-184). **That is a refusal, not a question**
+(the two ranking scores' drop never stops it, HIR-184; a skill lost from the top ten in 2
+or more readings does, HIR-135). **That is a refusal, not a question**
 (HIR-610): commit the result directory anyway so the number is on the record, put the
 table in the PR body with the flagged metric, and say in plain words what got worse ("the
 model got worse at X by Y against the last measured run"). The PR cannot merge as it is:
@@ -215,8 +216,7 @@ Chandler, because changing a stop line is one of the two path stops (step 5). Do
 re-run the eval hoping for a kinder number — three repeats is already the average, and
 picking the best of several runs is tuning.
 
-The eval needs an API key from `.env` at the repo root, and **a worktree has no `.env`** —
-symlink it in before the run or the first call fails (see the session's memory on this).
+The eval finds the API key in the main checkout's `.env` on its own, from any worktree (HIR-299).
 **A session with no key at all** (a cloud run) runs nothing here (HIR-696): open the PR, and
 the "Eval run" workflow runs the eval on GitHub, commits the result directory to the branch
 and writes the `## Eval (dev)` section into the PR body. Wait for it before step 5c; a
@@ -421,6 +421,22 @@ say so and stop.
      its three lines, unchanged, on the Linear issue under the heading **To approve**,
      with an @mention; label the pull request `needs-chandler`; reply `WAITING` and
      stop.
+
+   **When you cannot start the senior agent** (HIR-401): a worker a lead agent run started
+   has no tool for starting agents. Do not settle the file yourself. Run
+   `uv run python scripts/collision.py --for-senior` (it writes nothing and prints the
+   senior agent's question: why each file was left, main's commits on it, and each
+   collision's ancestor, branch and main lines), then `git merge --abort` and push
+   nothing. Reply `ASK SENIOR`, then the ticket id on a line of its own, then that
+   printed text unchanged. The lead agent asks the senior agent and starts a fresh repair
+   worker with its reply.
+
+   **When your prompt carries the senior agent's reply** (the lead agent started you with
+   `/work-issue HIR-n repair` and a block headed `Senior agent's reply:`): do steps 2 and
+   3 as usual, then treat that reply as the answer step 4 would have got, file by file
+   (DECISION → that edit; ON CHANDLER'S LIST → abort and post it, as above). A file under
+   `for_senior` that the reply does not cover (main moved on since the question) →
+   `git merge --abort` and reply `FAILED`: never ask a second time in the same run.
 5. If the branch added an entry to `DECISIONS.md`, leave it where it is: moving it to
    `decisions/` is not a repair.
 6. `uv run pytest -q`, and `cd web && npm run build` when `web/` is in the merge. Green →
@@ -431,7 +447,8 @@ say so and stop.
 7. Comment on the pull request, headed `**Repair: main brought in**`: each file that
    collided and how it was settled (kept both, or the senior agent's decision in one
    sentence). Then reply with one word first, `REPAIRED`, `WAITING` or `FAILED`, and one
-   line of what happened. You start no reviewer: whoever started you does. If the pull
+   line of what happened (an `ASK SENIOR` reply, step 4, pushes nothing and posts no
+   comment). You start no reviewer: whoever started you does. If the pull
    request is your own and you are here from step 5c, carry on there.
 
 ## 6. Finish

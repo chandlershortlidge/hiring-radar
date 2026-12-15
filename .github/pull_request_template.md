@@ -80,7 +80,9 @@ say the run was skipped because the committed baseline already scored this extra
 
 Either stop line is a refusal, not a question (HIR-610) - a per-Golden attribute score
 (seniority, German, degree, production) that lost more than 2 Goldens, or a skill score
-down more than 0.02 (the two ranking scores are shown but never stop it, HIR-184). Run the
+down more than 0.02 (the two ranking scores' drop is shown but never stops it, HIR-184), or
+a skill from the answer keys' top ten that the model's top ten holds in at least 2 fewer
+readings than the baseline (a fall of one reading is not a stop, HIR-135). Run the
 eval once, at the end; don't re-run it because another such PR merged first. Say so here
 and don't merge: the reviewer sends the PR back with the table, and the fix is yours (a
 change that keeps the score, or a ticket if you think the stop line itself is wrong). The

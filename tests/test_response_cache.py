@@ -152,3 +152,71 @@ def test_file_fingerprint_moves_on_a_write_and_ignores_an_empty_log(tmp_path):
     assert file_fingerprint(path) == before  # SQLite opening a connection is not a write
     (tmp_path / "t.db-wal").write_bytes(b"frame")
     assert file_fingerprint(path) != before
+
+
+# --- exact answers with a memory cap (HIR-801) -----------------------------------------
+
+
+def test_exact_mode_never_hands_back_an_answer_from_before_a_write():
+    box = Box()
+    cache, later = make(box, stale_ok=False)
+    assert cache.get("k") == "k@1"
+    box.version = 2
+    assert cache.get("k") == "k@2"  # worked out again in the request, not later
+    assert box.calls == 2 and later == []
+    assert cache.get("k") == "k@2" and box.calls == 2
+
+
+def test_exact_mode_works_an_old_answer_out_again_even_with_no_write():
+    box, now = Box(), [0.0]
+    cache, later = make(box, stale_ok=False, max_age=60, clock=lambda: now[0])
+    cache.get("k")
+    now[0] = 61
+    cache.get("k")
+    assert box.calls == 2 and later == []
+
+
+def test_exact_mode_a_second_visitor_after_a_write_waits_for_the_first_recompute():
+    version, started, release, calls = [1], threading.Event(), threading.Event(), []
+
+    def compute(key):
+        calls.append(version[0])
+        if version[0] == 2:
+            started.set()
+            release.wait(5)
+        return f"v{version[0]}"
+
+    cache = ResponseCache(compute, lambda: version[0], stale_ok=False)
+    assert cache.get("k") == "v1"
+    version[0] = 2
+    out = []
+    first = threading.Thread(target=lambda: out.append(cache.get("k")))
+    first.start()
+    started.wait(5)
+    second = threading.Thread(target=lambda: out.append(cache.get("k")))
+    second.start()
+    release.set()
+    first.join(5)
+    second.join(5)
+    assert out == ["v2", "v2"] and calls == [1, 2]
+
+
+def test_past_the_memory_cap_the_answer_asked_for_least_recently_goes_first():
+    cache = ResponseCache(lambda key: key * 10, lambda: 1, stale_ok=False, max_bytes=25)
+    cache.get("a")  # 10 bytes
+    cache.get("b")  # 20
+    cache.get("a")  # asked again: now the most recent
+    cache.get("c")  # 30 > 25: b goes, a stays
+    calls = []
+    cache._compute = lambda key: calls.append(key) or key * 10
+    cache.get("a")
+    cache.get("c")
+    assert calls == []
+    cache.get("b")
+    assert calls == ["b"]
+
+
+def test_one_answer_bigger_than_the_cap_is_still_kept():
+    cache = ResponseCache(lambda key: "x" * 100, lambda: 1, max_bytes=10)
+    assert cache.get("k") == "x" * 100
+    assert "k" in cache._entries

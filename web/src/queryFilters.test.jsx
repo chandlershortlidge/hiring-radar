@@ -71,13 +71,13 @@ describe("the chips, set from a Junior + Mid, English-only profile", () => {
     expect(chip("Seniority").textContent).toBe("Any level▾");
   });
 
-  it("say the change is for this visit and put the profile's values back on Reset", async () => {
+  it("say the change leaves the profile alone and put the profile's values back on Reset", async () => {
     await open("Language");
     await act(async () => option("Show jobs that require German").click());
     expect(page.filters.german).toBe("any");
     expect(chip("Language").textContent).toBe("Any language▾");
     const foot = host.querySelector(".qmenu-foot");
-    expect(foot.textContent).toBe("This visit only · Reset to my profile");
+    expect(foot.textContent).toBe("Not saved to your profile · Reset to my profile");
     await act(async () => foot.querySelector("button").click());
     expect(page.filters.german).toBe("not_required");
     expect(chip("Language").textContent).toBe("English▾");
@@ -122,7 +122,7 @@ describe("without a profile", () => {
     expect(chip("Seniority").className).toBe("qchip");
     expect(page.filters.german).toBe("any");
     await open("Seniority");
-    expect(host.querySelector(".qmenu-foot").textContent).toBe("This visit only");
+    expect(host.querySelector(".qmenu-foot").textContent).toBe("Not saved to your profile");
   });
 });
 

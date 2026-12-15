@@ -10,7 +10,7 @@
 // posting shows as the characters it is. Every piece of text goes to React as a string,
 // which escapes it, so nothing from the posting is ever parsed as HTML.
 //
-// The work is per paragraph, so "Read the rest" still counts paragraphs as before. A
+// The work is per paragraph, so "Read more" still counts paragraphs as before. A
 // posting with none of the marks is not drawn here at all: Posting keeps its old plain
 // block for it, so it looks exactly as it did.
 

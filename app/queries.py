@@ -31,6 +31,7 @@ whole table; with `include_incubating` left off, nothing returned names an incub
 place or belongs to an incubating track.
 """
 
+import json
 import re
 import sqlite3
 import statistics
@@ -48,7 +49,8 @@ from app.sources import registry
 
 # Complete feeds list every live posting on every poll, so not seeing a job for
 # FEED_OPEN_DAYS means it closed. Search sources are queried with a published-since limit
-# (JSearch: the last week; Arbeitsagentur: the last 30 days), so a job stops being re-seen
+# (JSearch: the last week; Arbeitsagentur: the last 30 days; Arbeitnow's list holds only
+# about the last week, HIR-787), so a job stops being re-seen
 # at a fixed age whether or not it is still live, and absence there proves nothing; a hand
 # add is seen once. A job known only from them is assumed open for MANUAL_OPEN_DAYS after
 # its last sighting: 30 days, after which it is probably filled (HIR-533; it was 60, which
@@ -1025,6 +1027,48 @@ def _job_list_clause(
     return " AND ".join(where), params
 
 
+def matching_job_ids(
+    conn: sqlite3.Connection, filters: Filters, now: str, job_ids: list[int]
+) -> list[int]:
+    """Which of `job_ids` the job list would show under these filters, smallest id first.
+    The same clause as list_jobs, so a signed-in person's list can take their archived
+    jobs out of list_jobs's total exactly (HIR-740)."""
+    if not job_ids:
+        return []
+    _register_words(conn)
+    where_sql, params = _job_list_clause(filters, now)
+    return [
+        r[0]
+        for r in conn.execute(
+            f"SELECT j.id FROM job j WHERE {where_sql}"
+            " AND j.id IN (SELECT value FROM json_each(?)) ORDER BY j.id",
+            params + [json.dumps(list(job_ids))],
+        )
+    ]
+
+
+def matching_job_ids_by_city(
+    conn: sqlite3.Connection, filters: Filters, now: str, job_ids: list[int]
+) -> dict[str, list[int]]:
+    """matching_job_ids split over the cities in the filter, as city_split counts them: a
+    job posted for two of the chosen cities is under both. In compare mode the list takes
+    these off each city's number beside its count (HIR-766). Empty without a city filter."""
+    if not job_ids or not filters.cities:
+        return {}
+    _register_words(conn)
+    where_sql, params = _job_list_clause(filters, now)
+    place_clause, place_params = _public_place("jpl.place")
+    by_city: dict[str, list[int]] = {}
+    for row in conn.execute(
+        f"SELECT DISTINCT j.id, jpl.place FROM job j JOIN job_place jpl ON jpl.job_id = j.id"
+        f" WHERE {where_sql} AND {place_clause} AND jpl.place IN ({_marks(filters.cities)})"
+        " AND j.id IN (SELECT value FROM json_each(?)) ORDER BY jpl.place, j.id",
+        params + place_params + list(filters.cities) + [json.dumps(list(job_ids))],
+    ):
+        by_city.setdefault(row["place"], []).append(row["id"])
+    return by_city
+
+
 def text_counts(
     conn: sqlite3.Connection, filters: Filters, now: str, min_salary: int | None = None
 ) -> dict:
@@ -1077,9 +1121,10 @@ OPTION_DIMENSIONS = {
     "window": list(WINDOWS),
 }
 # "Show all": every filter the menus set back to its default; city, job family, the
-# selected skills, the company/title search and "Required only" are left as they are.
+# selected skills, the company/title search and "Required only" are left as they are. The
+# window goes to "all": at its default the job list holds every job, open or not (HIR-788).
 _SHOW_ALL = dict(
-    seniorities=(), german="any", degree="any", production="any", window="open", text=""
+    seniorities=(), german="any", degree="any", production="any", window="all", text=""
 )
 
 
@@ -1094,6 +1139,8 @@ def option_counts(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
 
     Returns {"total": n, "all": n, "options": {menu: {option: n}}}.
     """
+
+    _register_words(conn)
 
     def count(f: Filters) -> int:
         where_sql, params = _job_list_clause(f, now)
@@ -1265,6 +1312,7 @@ def city_split(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
     """
     if not filters.cities:
         return {"by_city": {}, "in_several": 0}
+    _register_words(conn)
     where_sql, params = _job_list_clause(filters, now)
     place_clause, place_params = _public_place("jpl.place")
     rows = conn.execute(

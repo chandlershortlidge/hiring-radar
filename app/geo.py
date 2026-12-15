@@ -67,6 +67,21 @@ to the US; remote work offered only as a benefit ("100% remote work option durin
 pregnancy") does not make a job remote; "Hamburg or remote" in the text is Hamburg; and
 Amazon's per-city pay lines ("Boston, MA, USA - 129,000.00 USD Annually") add their cities.
 
+HIR-779: office time written "in-office 3–4 days a week" is set office time, and a metro
+area the hire must live in ("based in the NYC metro area") is the job's city; a city posting
+whose text says "fully remote … candidates based in the UK or Europe" is Remote (EU) too.
+
+HIR-498 (Chandler, 2026-12-14): a remote job open only to people living in Germany ("remote
+within Germany", "100 % remote innerhalb von Deutschland", "residency in Germany") is listed
+under Berlin, Hamburg, Frankfurt and Munich, and not under Remote (EU). A sentence that names
+another country or a wider region beside Germany ("Germany or the UK", "remote (DACH)") is not
+Germany-only and is read as before.
+
+HIR-820: more wordings of a remote US job ("Remote, United States", "this remote US role"),
+whose Vaia or Jooble town is the search's; a New York in a list of US states is the state; a
+role "based at our headquarters in McLean, Virginia" is there, whatever town the board gives;
+and "based in one of several offices including …" lists the cities of the job.
+
 A city a job board gave that the posting itself never names (`unnamed_cities`, HIR-700) is
 taken off by the JSearch adapter before this module sees the location; `places_of` itself
 still trusts a location that comes from the employer's own board.
@@ -411,7 +426,10 @@ _ONLY = re.compile(r"\bonly\b", re.I)
 # EU") is not evidence: the job is open to the EU too.
 _NON_EU_NAME = _TITLE_NON_EU_COUNTRY.pattern
 _UK = r"(?:(?-i:UK|U\.K\.)|United Kingdom|Great Britain|Britain|England|Scotland|London)"
-_DAYS = r"(?:\d|one|two|three|four|five)(?:\s*(?:-|to|or)\s*(?:\d|two|three|four|five))?\s+days?\b"
+# HIR-779: "3–4 days" is written with an en dash as often as a hyphen.
+_DAYS = (
+    r"(?:\d|one|two|three|four|five)(?:\s*(?:-|–|—|to|or)\s*(?:\d|two|three|four|five))?\s+days?\b"
+)
 # HIR-700: Tekfortune's "remote or hybrid work in the PST zone … requires USC status", job
 # 3302. Work done in a US time zone (not an overlap with one, which EU teams ask for too),
 # US citizen status ("USC"), and US work authorisation.
@@ -461,6 +479,15 @@ _NON_EU_EVIDENCE = re.compile(
     # HIR-769: a pay range "for new hires of this position across all U.S. locations" (LRS,
     # jobs 3882 and 3878): the range covers every place the job may be done, all in the US.
     + r"|\bacross\s+all\s+(?-i:US|U\.S\.)\s+locations\b"
+    # HIR-805: "We are currently looking for a Senior AI Engineer to join us remotely in the
+    # UK" (Datapao, job 4149): remote work in one country outside the EU. A sentence that
+    # offers Europe beside it ("remotely in the UK or the EU") is not evidence, as above.
+    + r"|\bremotely\s+(?:with)?in\s+(?:the\s+)?"
+    + _NON_EU_COUNTRY
+    # HIR-820: "In this remote US role" (Twilio, job 4017), and "U.S. employees may live in any
+    # of the 50 United States" (Zillow, job 4174).
+    + r"|\bremote\s+(?-i:US|U\.S\.)\s+(?:position|role|job|opportunity)\b"
+    + r"|\blive\s+in\s+any\s+of\s+the\s+(?:50|fifty)\s+(?:United\s+|(?-i:US|U\.S\.)\s+)?states\b"
     # HIR-743: "We offer relocation assistance to San Francisco" (fal, job 1588): the job is
     # done where the hire moves to.
     + r"|\brelocat\w*\s+(?:assistance\s+|support\s+|package\s+|help\s+)?to\s+(?:"
@@ -473,6 +500,8 @@ _NON_EU_EVIDENCE = re.compile(
 
 # The HIR-700 branches on their own, so the stored-job repair can tell what is new.
 US_ZONE_OR_STATUS = re.compile(_US_ZONE_OR_STATUS, re.I)
+# The HIR-805 branch on its own, for the same reason.
+REMOTELY_IN_NON_EU = re.compile(r"\bremotely\s+(?:with)?in\s+(?:the\s+)?" + _NON_EU_COUNTRY, re.I)
 
 # Pay in pounds or Swiss francs (HIR-534). Weaker than the evidence above — a UK company can
 # hire across Europe and quote pounds — so it counts only when neither the title nor the
@@ -511,7 +540,9 @@ _WORLDWIDE_REMOTE = re.compile(
     r"|\bremotely\s+from\s+(?:every\s+corner\s+of\s+the\s+world|anywhere\s+in\s+the\s+world)\b"
     r"|\b(?:work|working)\s+from\s+anywhere\s+in\s+the\s+world\b"
     r"|\bhires?\s+(?:new\s+)?team\s+members\s+in\s+countries\s+around\s+the\s+world\b"
-    r"|\bfully\s+remote,?\s+(?:and\s+)?global\s+team\b",
+    r"|\bfully\s+remote,?\s+(?:and\s+)?global\s+team\b"
+    # HIR-806: Will Werk's "100% remote werken, wereldwijd" (job 4112).
+    r"|\bremote\s+werken,?\s+(?:vanuit\s+)?wereldwijd\b",
     re.I,
 )
 
@@ -592,7 +623,9 @@ _OFFICE_SHARE = re.compile(
     r"(?:week|woche)\b[^.\n]{0,40}?\b(?:in|at|from|on|im|vor|in\s+der|in\s+unserem)\s+"
     r"(?:the\s+|our\s+|an?\s+|dem\s+|der\s+|unserem\s+)?(?:\w+\s+)?" + _OFFICE_WORD + r"(?!\w)"
     r"|\b(?:in|at)\s+(?:the|our)\s+(?:\w+\s+)?office\s+" + _DAYS + r"\s+(?:a|per|each)\s+week\b"
-    r"|\b" + _DAYS + r"\s+(?:in[- ]office|on[- ]?site|in\s+the\s+office)\b",
+    r"|\b" + _DAYS + r"\s+(?:in[- ]office|on[- ]?site|in\s+the\s+office)\b"
+    # HIR-779: Sonder Health's "work together in-office 3–4 days a week" (job 4096).
+    r"|\bin[- ]office\s+" + _DAYS + r"\s+(?:a|per|each|every)\s+week\b",
     re.I,
 )
 # What makes office time a choice rather than a rule, in the sentence that names it.
@@ -892,14 +925,18 @@ def search_town_link(url: str | None) -> bool:
 # learn4good writes the town of the search into its link ("/jobs/frankfurt-am-main/
 # deutschland/…" for GP Triage's Birmingham role, job 3581, HIR-700), so its path is not the
 # listing's own place; nor is arbeitnow's slug, which HIR-650 found carrying a search's
-# town ("-berlin-").
-_LEARN4GOOD = re.compile(r"^https?://(?:[a-z]+\.)?(?:learn4good\.com|arbeitnow\.[a-z.]+)/", re.I)
+# town ("-berlin-"); nor XING's, which starts with the board's location field
+# ("xing.com/jobs/hamburg-…" for a posting whose text says "Ort: Bundesweit", job 3906,
+# HIR-700 round 2).
+_LEARN4GOOD = re.compile(
+    r"^https?://(?:[a-z]+\.)?(?:learn4good\.com|arbeitnow\.[a-z.]+|xing\.com)/", re.I
+)
 
 
 def listing_link_text(url: str | None) -> str:
     """The words of a posting's link that are the listing's own, not a search's (HIR-700):
-    Jooble's and JobLeads' copy of the title (`link_title`); nothing for learn4good and
-    arbeitnow; else the
+    Jooble's and JobLeads' copy of the title (`link_title`); nothing for learn4good,
+    arbeitnow and XING; else the
     link's path with its separators as spaces ("talents.vaia.com/companies/tekfortune-inc/
     san-jose/genai-engineer-…" names San Jose). The query string is never read."""
     url = url or ""
@@ -1040,6 +1077,31 @@ def search_town_cities(
     return [c for c in gone if REGION_OF.get(c) == EUROPE or (uk and REGION_OF.get(c) == US)]
 
 
+# The one office a role is done at, named with its state, where we track no city (HIR-820:
+# Appian's "This role is based at our headquarters in McLean, Virginia", job 4193, filed under
+# Austin, the town in its Monster link). "This role", so a sentence about the company ("we are
+# based at our headquarters in …") is not one.
+_ROLE_OFFICE = re.compile(
+    r"\b(?:this|the)\s+(?:role|position|job)\s+is\s+(?:based|located)\s+(?:at|in|out\s+of)\s+"
+    r"(?:our|the)\s+(?:\w+\s+)?(?:headquarters|hq|office)\s+in\s+"
+    r"((?-i:[A-Z])[\w.' -]{1,30},\s*(?-i:[A-Z])[^.;\n]{1,40})",
+    re.I,
+)
+
+
+def based_elsewhere(cities: list[str], title: str | None, text: str | None) -> bool:
+    """Does the posting place the role at an office in a town we do not track, and never name
+    any of `cities` in its title or text (HIR-820)? The town in the board's link is not read:
+    the role's own sentence outranks it."""
+    m = _ROLE_OFFICE.search(text or "")
+    return bool(
+        m
+        and cities
+        and not _cities_in(m.group(1))
+        and not any(posting_names_city(c, title, text) for c in cities)
+    )
+
+
 def own_location(
     cities: list[str], title: str | None, text: str | None, url: str | None = None
 ) -> str | None:
@@ -1064,9 +1126,14 @@ def own_location(
     remote or tracked-city "Location:" lines are read instead, else "" (the title and text
     alone decide, usually no place). Not when the listing's own title in the board's link
     names the city (`link_title`); and a tracked city the text names as the job's own
-    office is read instead (`own_office_cities`)."""
+    office is read instead (`own_office_cities`).
+
+    A role based at an office in a town we do not track (`based_elsewhere`, HIR-820) is there:
+    ""."""
     if not text or not cities:
         return None
+    if based_elsewhere(cities, title, text):
+        return ""
     if any(_PATTERNS[c].search(title or "") or _PATTERNS[c].search(text) for c in cities):
         return None
     # HIR-700: the listing's own words in its link name the city (Tekfortune's
@@ -1122,6 +1189,17 @@ _MUST_LIVE_IN = re.compile(
     re.I,
 )
 
+# A posting asking the hire to live in a tracked city's metro area (HIR-779: Sonder Health's
+# "Are based in the NYC metro area and excited to work together in-office 3–4 days a week",
+# job 4096, came in from arbeitnow as remote). "Metro" keeps it narrow: the area around one
+# city, not a company's list of offices.
+_BASED_IN_METRO = re.compile(
+    r"\b(?:based|located|living|live|resid\w*)\s+(?:in|near|within)\s+(?:the\s+)?("
+    + "|".join(re.escape(a) for al in CITIES.values() for a in al)
+    + r")\s+metro(?:politan)?\b",
+    re.I,
+)
+
 # JobLeads' links carry the country site and the listing's town (HIR-647):
 # jobleads.com/us/job/<slug>--seattle--e582…, …-remote--chicago--e015…. The US site lists
 # US jobs, and its town is the one the listing is for. The town is read on the US site only:
@@ -1172,7 +1250,8 @@ def named_cities(title: str | None, text: str | None, url: str | None = None) ->
     (HIR-647), in CITIES order: its "Location: …" line, the part of its title after the role,
     an office sentence ("based in our New York office"), a rule on where the hire must live
     ("must be living in Austin TX", HIR-718), a city offered beside remote work ("Hamburg or
-    remote within Germany", HIR-769), or the town in a link on JobLeads' US site. []
+    remote within Germany", HIR-769), a metro area the hire must live in ("based in the NYC
+    metro area", HIR-779), or the town in a link on JobLeads' US site. []
     when none does. A remote posting with no city in its location counts under these."""
     found: list[str] = []
     for m in _LOCATION_LINE.finditer(text or ""):
@@ -1182,6 +1261,8 @@ def named_cities(title: str | None, text: str | None, url: str | None = None) ->
     for m in _MUST_LIVE_IN.finditer(text or ""):
         found += _cities_in(m.group(1))
     for m in _CITY_OR_REMOTE.finditer(text or ""):
+        found += _cities_in(m.group(1))
+    for m in _BASED_IN_METRO.finditer(text or ""):
         found += _cities_in(m.group(1))
     for m in _BASED_AT.finditer(text or ""):
         for city, pat in _PATTERNS.items():
@@ -1215,7 +1296,11 @@ _WORK_PHRASE = re.compile(
     r"|\bfor\s+our\s+(?:team|labs?)\s+(in\s+[^\n]{1,150})"  # labs: Microsoft, job 812 (HIR-718)
     # HIR-743: "This role requires 2 days per week in the office and is based in Munich,
     # Berlin, or Dublin" (Medwing, job 1028). Only the list right after "based in" is read.
-    r"|\b(?:role|position|job|stelle)\b[^.;\n]{0,80}?\bbased\s+in\s+([^\n]{1,150})",
+    r"|\b(?:role|position|job|stelle)\b[^.;\n]{0,80}?\bbased\s+in\s+([^\n]{1,150})"
+    # HIR-820: "based in one of several offices including San Francisco, New York, Los Angeles,
+    # Austin, Seattle, or London" (Nominal, job 4207): the hire picks one of the offices.
+    r"|\bbased\s+in\s+(?:any\s+)?one\s+of\s+(?:our\s+|the\s+)?(?:several\s+|many\s+)?offices"
+    r"(?:\s+(?:including|in)|\s*:)\s+([^\n]{1,150})",
     re.I,
 )
 _LIST_SPLIT = re.compile(r"\s*(?:[,;/|•]|\s(?:und|oder|or|and)\s)\s*", re.I)
@@ -1336,7 +1421,8 @@ def pay_line_cities(text: str | None) -> list[str]:
 def work_cities(text: str | None) -> list[str]:
     """The tracked cities a posting's text lists as where the hire may work (HIR-652), in
     CITIES order: a "Standorte:" / "Location:" line (with the place lines right under it),
-    "am Standort X oder Y", "für unser Team in X, Y oder remote", or a line that is only a
+    "am Standort X oder Y", "für unser Team in X, Y oder remote", "based in one of several
+    offices including X, Y or Z" (HIR-820), or a line that is only a
     list of two or more of our cities. [] when none does. Never a city the text names only
     as one of the company's offices, and nothing inside a section about the company
     ("About us", "Über uns", "Who we are"), which runs to the next heading."""
@@ -1357,7 +1443,7 @@ def work_cities(text: str | None) -> list[str]:
             continue
         for p in _WORK_PHRASE.finditer(line):
             clause = _clause(next(g for g in p.groups() if g is not None))
-            if p.lastindex == 4:
+            if p.lastindex in (4, 5):
                 clause = _leading_list(clause)
             if not _NOT_WORKPLACE.search(clause):
                 found += _cities_in(clause)
@@ -1377,11 +1463,59 @@ def work_cities(text: str | None) -> list[str]:
     return [c for c in CITIES if c in found]
 
 
+# A fully remote job open to people living in Europe (HIR-779: Mimica's "This is a fully
+# remote position. To make sure we work well together, we're only considering candidates
+# based in the UK or Europe", job 4103, filed under London only). The residence sentence must
+# name Europe, the EU or the EEA, and sit in the same paragraph as the fully-remote phrase.
+_LIVING_IN_EUROPE = re.compile(
+    r"\b(?:candidates?|applicants?|people|anyone|you)\s+(?:who\s+(?:are|is)\s+)?"
+    r"(?:based|located|living|residing|resident)\s+(?:in|within|across)\s+(?:the\s+)?"
+    r"(?:[^.\n]{1,30}?\s(?:or|and)\s+(?:the\s+|anywhere\s+in\s+)?)?"
+    r"(?:Europe|European\s+Union|(?-i:EU|EEA))(?!\w)",
+    re.I,
+)
+
+
+def remote_open_to_europe(text: str | None) -> bool:
+    """Does one paragraph of the posting say the job is fully remote and open to people
+    living in Europe (HIR-779)? A posting stored under a city then counts as Remote (EU) too."""
+    return any(
+        _STRONG_REMOTE_TEXT.search(para) and _LIVING_IN_EUROPE.search(para)
+        for para in (text or "").split("\n")
+    )
+
+
+# A hybrid job offered with relocation to one place (HIR-805: Celonis's "a relocation
+# opportunity to Germany. Right to work in the region and fluent German will be required" and
+# "a flexible hybrid work model", job 1680, came in from arbeitnow as remote). The hire moves
+# to that place and works from its office part of the week: not remote work. The place must
+# be a name (a capital letter), so "willing to relocate to work with us" is not one.
+_RELOCATION_TO = re.compile(
+    r"\brelocat\w*\s+(?:(?:opportunity|assistance|support|package|help|offered)\s+)?to\s+"
+    r"(?:the\s+)?(?-i:[A-Z])",
+    re.I,
+)
+_HYBRID = re.compile(r"\bhybrid\b", re.I)
+
+
+def relocation_hybrid(text: str | None) -> bool:
+    """Does the posting offer relocation to a named place and a hybrid way of working, with
+    no strong remote phrase ("fully remote", "remote-first") anywhere (HIR-805)?"""
+    return bool(
+        text
+        and _RELOCATION_TO.search(text)
+        and _HYBRID.search(text)
+        and not _STRONG_REMOTE_TEXT.search(text)
+    )
+
+
 def is_remote_eu(
     location_raw: str | None, title: str | None = None, text: str | None = None
 ) -> bool:
     if title_restricts_to_non_eu(title) or text_ties_to_non_eu(title, text):
         return False
+    if relocation_hybrid(text):
+        return False  # HIR-805: relocation to one place and a hybrid model is not remote
     if text and _ONSITE_ONLY.search(text):
         return False  # HIR-718: the posting says the job is done in the office only
     if text and _ONSITE_LOCATION.search(text):
@@ -1404,6 +1538,277 @@ def place_of(
 ) -> str | None:
     """A tracked city, else REMOTE_EU, else None: the first of `places_of`."""
     return (places_of(location_raw, title, text, url) or [None])[0]
+
+
+# Vaia's talents site writes a town between the company and the listing's slug
+# (talents.vaia.com/companies/nubeero-limited/new-york/…-remote-usa-…, job 4117; …/mcgraw-hill/
+# chicago/remote-…, job 4144, HIR-806). For a remote job it is the town of the search that found
+# it, the way JobLeads' European sites write theirs (HIR-686).
+_VAIA_TOWN = re.compile(r"^https?://(?:www\.)?talents\.vaia\.com/companies/[^/]+/([^/?#]+)/", re.I)
+
+# A posting that says, in its own words, that the job is remote (HIR-806): a strong phrase
+# ("fully remote"), a worldwide phrase, a location line that is remote ("Location: Remote",
+# "Location Type: Remote", inline in a one-line posting), "this remote position", or a remote
+# title. Hybrid and on-site wording, or set office time, takes it back (Tekfortune's "remote or
+# hybrid work in the PST zone", job 3302, keeps its San Jose).
+_REMOTE_LOCATION_WORDS = re.compile(
+    r"\blocation(?:\s+type)?\s*:\s*(?:100\s?%\s+|fully\s+)?remote\b"
+    r"|\b(?:this|the|a)\s+(?:\w+\s+)?remote\s+(?:(?-i:US|U\.S\.)\s+)?"
+    r"(?:position|role|job|opportunity)\b"
+    # HIR-820: Netflix's "… - Machine Learning Remote, United States" (job 4218).
+    r"|\bremote\s*[-–—,]\s*United\s+States\b",
+    re.I,
+)
+
+# "This role is not eligible for 100% remote work" (Slalom, job 2703, HIR-820).
+_NOT_REMOTE = re.compile(r"\bnot\s+(?:\w+\s+){0,3}(?:(?:100\s?%|fully)\s+)?remote\b", re.I)
+
+
+def says_remote_job(title: str | None, text: str | None) -> bool:
+    """Does the posting say the job is remote, with no hybrid or on-site wording (HIR-806)?"""
+    text = text or ""
+    remote = (
+        _STRONG_REMOTE_TEXT.search(text)
+        or _WORLDWIDE_REMOTE.search(text)
+        or _REMOTE_LOCATION_WORDS.search(text)
+        or _REMOTE.search(title or "")
+    )
+    return bool(
+        remote
+        and not _NOT_REMOTE.search(text)
+        and not _HYBRID.search(text)
+        and not _HYBRID.search(title or "")
+        and not _ONSITE_ONLY.search(text)
+        and not required_office_time(text)
+    )
+
+
+def link_search_town_cities(url: str | None) -> list[str]:
+    """The tracked cities in the town part of a Vaia talents link (HIR-806), or []."""
+    m = _VAIA_TOWN.match(url or "")
+    return _cities_in(urllib.parse.unquote(m.group(1)).replace("-", " ")) if m else []
+
+
+# New York in a list of US states is the state (HIR-820: Zillow's "In California, Connecticut,
+# Maryland, Massachusetts, New Jersey, New York, Washington state, and Washington DC the
+# standard base pay range", job 4174): at least two other states right before or after it.
+_US_STATE = (
+    r"(?:Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida"
+    r"|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland"
+    r"|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada"
+    r"|New\s+Hampshire|New\s+Jersey|New\s+Mexico|North\s+Carolina|North\s+Dakota|Ohio|Oklahoma"
+    r"|Oregon|Pennsylvania|Rhode\s+Island|South\s+Carolina|South\s+Dakota|Tennessee|Texas|Utah"
+    r"|Vermont|Virginia|Washington(?:\s+state)?|West\s+Virginia|Wisconsin|Wyoming)"
+)
+_AND = r"(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+)"
+_STATE_NEW_YORK = re.compile(
+    rf"(\b{_US_STATE}{_AND}{_US_STATE}{_AND})New\s+York\b"
+    rf"|(\b{_US_STATE}{_AND})New\s+York(?={_AND}{_US_STATE}\b)"
+    rf"|\bNew\s+York(?={_AND}{_US_STATE}{_AND}{_US_STATE}\b)"
+)
+
+# Reposting boards that end a listing's title with the town of their search ("AI Research
+# Engineer (Agentic Post-training) in Amsterdam", via Will Werk on Jooble, job 4260, HIR-820).
+_TOWN_IN_TITLE = re.compile(
+    r"^https?://(?:(?:[a-z]{2}\.)?jooble\.org|(?:www\.)?willwerk\.nl)/", re.I
+)
+_TITLE_IN_TOWN = re.compile(r"\s+in\s+([^\s,()|]+(?:\s[^\s,()|]+)?)\s*$")
+
+
+def _without_search_town(title: str | None, text: str | None, url: str | None) -> str | None:
+    """The title without the "in <tracked city>" such a board puts at its end, for a
+    worldwide-remote posting whose text never names that city (HIR-820)."""
+    m = _TITLE_IN_TOWN.search(title or "") if _TOWN_IN_TITLE.match(url or "") else None
+    towns = _cities_in(m.group(1)) if m else []
+    if not towns or not worldwide_remote(title, text) or not says_remote_job(title, text):
+        return title
+    if any(posting_names_city(c, None, text) for c in towns):
+        return title
+    return title[: m.start()]
+
+
+# Jooble files a listing under the town of the search (HIR-686). A remote job there loses a
+# town it never names only on the plainest wording, "This is a remote position." (Maximus, job
+# 4199, filed under Boston, HIR-820).
+_THIS_IS_REMOTE = re.compile(
+    r"\bthis\s+is\s+an?\s+(?:(?:100\s?%|fully|full-time)\s+)?remote\s+(?:position|role|job)\b", re.I
+)
+
+
+def unnamed_remote_cities(
+    cities: list[str], title: str | None, text: str | None, url: str | None
+) -> list[str]:
+    """The cities among `cities` that are not the job's place, for a remote posting that never
+    names them in its title or text (HIR-806): the town in a Vaia talents link; every city of a
+    posting on Jooble that says "This is a remote position", unless the listing's title in its
+    link names it (HIR-820); and, for a
+    worldwide-remote posting ("100% remote werken, wereldwijd"), every city. A worldwide job
+    then counts as Remote (EU), the rule of HIR-575.
+
+    Not a naming (HIR-820): New York in a list of US states, and, for a worldwide-remote
+    posting, the "in Amsterdam" a reposting board puts at the end of the title."""
+    if not cities or not says_remote_job(title, text):
+        return []
+    text = _STATE_NEW_YORK.sub(lambda m: m.group(1) or m.group(2) or "", text or "")
+    urls: tuple = ()
+    if worldwide_remote(title, text):
+        pool = cities
+        title = _without_search_town(title, text, url)
+    elif _JOOBLE.match(url or "") and _THIS_IS_REMOTE.search(text):
+        pool, urls = cities, (url,)
+    else:
+        pool = link_search_town_cities(url)
+    return [c for c in cities if c in pool and not posting_names_city(c, title, text, urls)]
+
+
+def _us_search(gone: list[str], title: str | None, text: str | None) -> bool:
+    """Was a remote job found by a search in a US city (`gone`), with nothing in it that opens
+    it to Europe (HIR-820: Aretiforce's "This fully remote role", job 4029, under New York)?
+    Then it is no Remote (EU) job: "fully remote" alone is remote within the US there."""
+    return (
+        all(REGION_OF.get(c) == US for c in gone)
+        and not worldwide_remote(title, text)
+        and not text_names_eu_for_hire(text)
+        and not _EU_WIDE.search(title or "")
+    )
+
+
+# HIR-498. Chandler, 14 Dec 2026: a remote job open only to people living in Germany is
+# listed under every German city we cover, and under no other place (not Remote (EU)).
+GERMAN_CITIES: tuple[str, ...] = ("Berlin", "Hamburg", "Frankfurt", "Munich")
+
+# What says a remote job is open only to people living in Germany, in the posting's own text.
+# The location is never read for it: adapters fill in "Remote (Germany)" from the board's
+# country (arbeitnow, JSearch's German search), so it says where the board is, not the job.
+# Every branch names Germany beside remote work or residence; "within Germany" alone ("our
+# customers within Germany") is not one.
+_GERMANY_ONLY = re.compile(
+    # "remote within Germany" (DeepRec, 2628), "100% mobile work within Germany" (Sport
+    # Alliance, 2202), "working fully remotely from anywhere in Germany" (Findr, 4162)
+    r"\b(?:remote|remotely|mobile\s+work\w*|work(?:ing)?\s+from\s+home)\b[^.\n]{0,40}?"
+    r"\b(?:with)?in\s+germany\b"
+    r"|\banywhere\s+in\s+germany\b"
+    # "as long as you have a residency in Germany" (Synera, 1064 / 1910)
+    r"|\bresiden(?:cy|ce|t)\s+in\s+germany\b"
+    r"|\b(?:must|need\s+to|needs\s+to|required\s+to|should)\s+(?:be\s+)?"
+    r"(?:located|based|resid\w*|living|live)\s+in\s+germany\b"
+    # "we would be interested in applicants from Germany" (Grafana Labs, 3036)
+    r"|\b(?:applicants?|candidates?|people|anyone)\s+(?:who\s+(?:are|is)\s+)?"
+    r"(?:from|in|based\s+in|located\s+in|living\s+in|residing\s+in)\s+germany\b"
+    # "Remote (Germany-based)" (Alignerr, 1101)
+    r"|\bremote\W{0,4}germany[- ]based\b"
+    # "100 % remote innerhalb von Deutschland" (Projekt 3T, 2806), "remote deutschlandweit"
+    r"|\b(?:remote|mobil\w*|home\s?office)\b[^.\n]{0,40}?"
+    r"\b(?:innerhalb\s+(?:von\s+)?deutschlands?|(?:überall\s+)?in\s+ganz\s+deutschland"
+    r"|deutschlandweit|bundesweit)\b"
+    r"|\b(?:deutschlandweit|bundesweit)\b[^.\n]{0,20}?\bremote\b"
+    # "Innerhalb Deutschlands kannst du überall wohnen" (Trust In SODA, 2241), "flexible
+    # Arbeitsorte (innerhalb Deutschlands)" (anacision, 951)
+    r"|\binnerhalb\s+(?:von\s+)?deutschlands?\b[^.\n]{0,40}?\b(?:wohnen|wohnsitz|leben|arbeiten)\b"
+    r"|\barbeitsort\w*\W{0,4}innerhalb\s+(?:von\s+)?deutschlands?\b"
+    # "dein Wohnsitz muss in Deutschland liegen" (MAIA, 367)
+    r"|\bwohnsitz\b[^.\n]{0,30}?\bin\s+deutschland\b"
+    r"|\büberall\s+in\s+deutschland\b",
+    re.I,
+)
+
+# A sentence that names another country or a wider region beside Germany ("Germany or the
+# UK", "remote within Germany or anywhere in the EU", "remote (DACH)") is not Germany-only,
+# nor one about travel ("Reisebereitschaft innerhalb Deutschlands").
+_EU_COUNTRIES = (
+    "austria österreich netherlands niederlande nederland belgium belgien france frankreich "
+    "spain spanien portugal italy italien poland polen ireland irland denmark dänemark sweden "
+    "schweden finland finnland czechia tschechien luxembourg luxemburg greece griechenland "
+    "romania rumänien bulgaria bulgarien croatia kroatien hungary ungarn slovakia slowakei "
+    "slovenia slowenien estonia estland latvia lettland lithuania litauen cyprus zypern malta "
+    "schweiz"
+).split()
+_OTHER_REGION = re.compile(
+    r"\b(?:europe|european|europa|eu|eea|emea|dach|eu-ausland|ausland|abroad|worldwide|weltweit|"
+    + "|".join(_EU_COUNTRIES)
+    + r")s?\b|"
+    + _TITLE_NON_EU_COUNTRY.pattern,
+    re.I,
+)
+_OTHER_PLACE = re.compile(_OTHER_REGION.pattern + r"|\b(?:travel\w*|reise\w*)\b", re.I)
+
+# A Germany-only phrase that is itself about remote work, strong enough to make a job filed
+# under a German city a remote one ("Hamburg or remote within Germany", "100 % remote
+# innerhalb von Deutschland"). "Mobiles Arbeiten innerhalb Deutschlands möglich" in an office
+# job is a benefit of that office job, not this.
+_GERMANY_REMOTE_STRONG = re.compile(
+    r"\bremote(?:ly)?\b[^.\n]{0,30}?\b(?:with)?in\s+germany\b"
+    r"|\bremote\b[^.\n]{0,20}?\b(?:innerhalb|deutschlandweit|bundesweit)\b"
+    r"|\b(?:deutschlandweit|bundesweit)\b[^.\n]{0,20}?\bremote\b"
+    r"|\b(?:100\s?%|fully|voll\w*|komplett\w*)\s+mobil\w*",
+    re.I,
+)
+
+# Part-remote wording beside the Germany phrase: a share under 100 % or a hybrid job ("Berlin,
+# Munich, or Frankfurt (Hybrid / Up to 80% Remote within Germany)", Xcede, 2136) keeps the job in
+# its own cities. "Dresden (hybrid) oder remote deutschlandweit" (accompio, 714) offers full
+# remote as the other choice, so a hybrid followed by "or remote" is not one.
+_PART_REMOTE = re.compile(
+    r"(?<![\d.,])\d{1,2}\s?%\s*(?:remote|mobil\w*|home\s?office)"
+    r"|\bhybrid\w*\b(?!\W{0,3}(?:or|oder)\s+(?:(?:100\s?%|fully|full|voll\w*)\s+)?remote\b)",
+    re.I,
+)
+
+_GERMANY_WORDS = frozenset({"germany", "deutschland", "deutschlandweit", "bundesweit"})
+
+
+def _germany_sentences(text: str | None) -> list[str]:
+    """The sentences of the text that say the job is open only to people living in Germany:
+    a Germany-only phrase with no other country, wider region, travel or part-remote wording
+    (`_PART_REMOTE`) from just before it to the end of its sentence. Earlier in the sentence is the company, not the hire ("A
+    leading European consultancy is hiring …, working fully remotely from anywhere in
+    Germany", Findr, 4162)."""
+    out = []
+    for s in re.split(r"(?<=[.!?])\s+|\n|[|•]", text or ""):
+        m = _GERMANY_ONLY.search(s)
+        near = s[max(0, m.start() - 30) :] if m else ""
+        if m and not _OTHER_PLACE.search(near) and not _PART_REMOTE.search(near):
+            out.append(s)
+    return out
+
+
+def _germany_title(title: str | None, need_remote: bool) -> bool:
+    """Does a part of the title tie the job to Germany alone ("Remote (Germany)", "Remote
+    Deutschland", "deutschlandweit")? With `need_remote`, the part must also say remote."""
+    for piece in re.split(r"[()\[\]|–—·]|\s-\s|\s/\s", title or ""):
+        words = set(re.findall(r"[a-zäöüß0-9]+", piece.lower())) - _FILLER
+        if words and words <= _GERMANY_WORDS and (not need_remote or _REMOTE.search(piece)):
+            return True
+    return False
+
+
+def germany_only_remote(title: str | None, text: str | None, strong: bool = False) -> bool:
+    """Does the posting say the job is open only to people living in Germany (HIR-498)? Its
+    title ("Remote (Germany)") or a sentence of its text (`_GERMANY_ONLY`) that names no
+    other country or wider region. A title naming another place ("Remote (EU)") rules it out.
+
+    `strong` is for a job filed under a German city: then the job must also be a remote one,
+    not an office job with home-office days. Its text or title says remote with no hybrid or
+    office-time wording (`says_remote_job`), or the Germany phrase is itself remote work
+    ("Hamburg or remote within Germany"); set office time always rules it out."""
+    if title and _OTHER_REGION.search(title) and not _germany_title(title, False):
+        return False
+    sentences = _germany_sentences(text)
+    if not strong:
+        return bool(sentences) or _germany_title(title, False)
+    if required_office_time(text):
+        return False
+    if says_remote_job(title, text) and (sentences or _germany_title(title, False)):
+        return True
+    return any(_GERMANY_REMOTE_STRONG.search(s) for s in sentences) or _germany_title(title, True)
+
+
+def _without_cities(location_raw: str, gone: list[str]) -> str | None:
+    """The location with every part that names only cities in `gone` left out; None if
+    nothing is left."""
+    parts = [s.strip() for s in re.split(r"[;|]", location_raw) if s.strip()]
+    keep = [s for s in parts if not (_cities_in(s) and set(_cities_in(s)) <= set(gone))]
+    return "; ".join(keep) or None
 
 
 def places_of(
@@ -1431,22 +1836,53 @@ def places_of(
     remote or elsewhere, is the aggregator's search town, not the job's place (HIR-650,
     `own_location`): the posting's own location is read instead. On JobLeads' European
     sites and Jooble the town may be the search's, so a city the posting never names is
-    dropped there when the posting places itself in the whole country or elsewhere (HIR-686)."""
+    dropped there when the posting places itself in the whole country or elsewhere (HIR-686).
+
+    A posting under a city whose text says it is fully remote and open to people living in
+    Europe (`remote_open_to_europe`, HIR-779) counts as Remote (EU) too, after its cities.
+
+    A remote posting loses a city its title and text never name when the city is the town in
+    its Vaia talents link, when the posting is on Jooble (HIR-820), or when it is remote
+    worldwide (`unnamed_remote_cities`, HIR-806); the rest of its location is read instead. A
+    US city taken off this way never leaves Remote (EU) behind unless the posting names
+    Europe (`_us_search`, HIR-820).
+
+    A remote job open only to people living in Germany (`germany_only_remote`, HIR-498) is
+    every German city we cover (`GERMAN_CITIES`) and nothing else: never Remote (EU), and
+    never a city outside Germany. Filed under a German city, it must be plainly remote."""
     if text_location_non_eu(text):
         return []
+    title = _without_search_town(title, text, url)
     cities = _cities_in(location_raw)
+    # HIR-806: a remote posting's Vaia search town, or any city of a worldwide-remote posting,
+    # that its title and text never name is not the job's place.
+    gone = unnamed_remote_cities(cities, title, text, url)
+    if gone:
+        rest = _without_cities(location_raw, gone)
+        places = places_of(rest, title, text, url)
+        if _us_search(gone, title, text) and not names_eu_region(rest):
+            places = [p for p in places if p != REMOTE_EU]
+        return places
     own = own_location(cities, title, text, url)
     if own is not None:
         return places_of(own or None, title, text, url)
     if cities:
+        # HIR-498: a remote job filed under a German city that is open only to people living
+        # in Germany is listed under every German city, and nowhere else.
+        if set(cities) <= set(GERMAN_CITIES) and germany_only_remote(title, text, strong=True):
+            return list(GERMAN_CITIES)
         extra = work_cities(text) + pay_line_cities(text)
-        return [c for c in CITIES if c in cities or c in extra] if extra else cities
+        found = [c for c in CITIES if c in cities or c in extra] if extra else cities
+        # HIR-779: "fully remote … candidates based in the UK or Europe" beside a city.
+        return found + [REMOTE_EU] if remote_open_to_europe(text) else found
     remote = bool(_REMOTE.search(location_raw or "")) or (
         _remote_kind(location_raw, title, text) is not None
     )
     named = named_cities(title, text, url) if remote else []
     if not is_remote_eu(location_raw, title, text) or link_us(url):
         return named
+    if germany_only_remote(title, text):
+        return list(GERMAN_CITIES)  # HIR-498: not Remote (EU), and no city outside Germany
     office = office_city(text)
     return [office] if office else (named or [REMOTE_EU])
 

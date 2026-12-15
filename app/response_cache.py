@@ -12,14 +12,26 @@ database has changed since it was worked out (`fingerprint`), or it is older tha
 background. A visitor who arrives while the first answer is still being worked out waits
 for that one rather than starting a second.
 
+Two ways of keeping (HIR-801). The one above (`stale_ok=True`, the default) is for the
+few answers worked out at startup. With `stale_ok=False` an answer from before the last
+database change is never handed back: the first visitor after the change works it out
+again, and visitors asking the same while it is being worked out wait for that one. That is
+the way every other filtered answer is kept (counts, skills, stats, job lists), so a
+visitor never sees a number the uncached site would not show. `max_bytes` caps the memory
+those answers take: past it, the answers asked for least recently are dropped first.
+
 Does NOT: decide which requests are worth keeping (app/api.py names them), write
 anything, or keep more than one answer per key. A background recompute that fails
 leaves the stored answer in place; the next request after it tries again.
 """
 
+import os
+import sqlite3
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Hashable
+from pathlib import Path
 from typing import Any
 
 # How old a stored answer may get before it is worked out again, even with no change to
@@ -40,14 +52,22 @@ class ResponseCache:
         max_age: float = MAX_AGE_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         spawn: Callable[[Callable[[], None]], None] = _start_thread,
+        stale_ok: bool = True,
+        max_bytes: int | None = None,
+        size: Callable[[Any], int] = len,
     ):
         self._compute = compute
         self._fingerprint = fingerprint
         self._max_age = max_age
         self._clock = clock
         self._spawn = spawn
+        self._stale_ok = stale_ok
+        self._max_bytes = max_bytes
+        self._size = size
+        self._bytes = 0
         self._lock = threading.Lock()
-        self._entries: dict[Hashable, tuple[Any, Hashable, float]] = {}
+        # In the order last asked for, oldest first: what `max_bytes` drops first.
+        self._entries: OrderedDict[Hashable, tuple[Any, Hashable, float]] = OrderedDict()
         self._inflight: dict[Hashable, threading.Event] = {}
 
     def get(self, key: Hashable) -> Any:
@@ -58,8 +78,17 @@ class ResponseCache:
                 entry = self._entries.get(key)
                 if entry is not None:
                     value, made_with, made_at = entry
-                    if made_with != self._fingerprint() or self._clock() - made_at > self._max_age:
+                    stale = (
+                        made_with != self._fingerprint() or self._clock() - made_at > self._max_age
+                    )
+                    if stale and not self._stale_ok:
+                        self._drop(key)
+                        entry = None
+                    elif stale:
                         refresh = self._claim(key)
+                    if entry is not None:
+                        self._entries.move_to_end(key)
+                if entry is not None:
                     waiting = None
                 else:
                     waiting = self._inflight.get(key)
@@ -89,6 +118,12 @@ class ResponseCache:
         if queued:
             self._spawn(lambda: [self._fill_quietly(key, done) for key, done in queued])
 
+    def _drop(self, key: Hashable) -> None:
+        # Called with the lock held.
+        entry = self._entries.pop(key, None)
+        if entry is not None and self._max_bytes is not None:
+            self._bytes -= self._size(entry[0])
+
     def _claim(self, key: Hashable) -> threading.Event | None:
         # Called with the lock held: one recompute per key at a time. None when one is
         # already running.
@@ -104,7 +139,12 @@ class ResponseCache:
         try:
             value = self._compute(key)
             with self._lock:
+                self._drop(key)
                 self._entries[key] = (value, made_with, self._clock())
+                if self._max_bytes is not None:
+                    self._bytes += self._size(value)
+                    while self._bytes > self._max_bytes and len(self._entries) > 1:
+                        self._drop(next(iter(self._entries)))
             return value
         finally:
             with self._lock:
@@ -135,3 +175,40 @@ def file_fingerprint(db_path) -> Hashable:
             continue
         out.append((st.st_mtime_ns, st.st_size) if st.st_size else None)
     return tuple(out)
+
+
+_local = threading.local()
+
+
+def data_version(db_path) -> Hashable:
+    """The count the database itself moves on every write to the job data the kept answers
+    are worked out from (migration 047, HIR-801): a visitor saving a job, a sign-in or a
+    logged AI-assistant call leaves it alone, so they no longer empty the kept answers.
+
+    Read on one read-only connection per thread, kept open: asked on every request, a new
+    connection each time would cost more than the answer it guards. The file's identity is
+    part of the key, so a database put back from a backup is read afresh. On a database
+    without the counter (not migrated yet) it falls back to `file_fingerprint`."""
+    path = os.fspath(db_path)
+    try:
+        ident = (path, os.stat(path).st_ino)
+    except FileNotFoundError:
+        return file_fingerprint(db_path)
+    conns = getattr(_local, "conns", None)
+    if conns is None:
+        conns = _local.conns = {}
+    try:
+        conn = conns.get(ident)
+        if conn is None:
+            for key in [k for k in conns if k[0] == path]:
+                conns.pop(key).close()
+            uri = f"{Path(path).resolve().as_uri()}?mode=ro"
+            conn = conns[ident] = sqlite3.connect(uri, uri=True)
+        # fetchall, not fetchone: the statement must finish, or it would hold the connection
+        # on one moment of the database and the count would stop moving.
+        return ("v", conn.execute("SELECT n FROM data_version WHERE id = 1").fetchall()[0][0])
+    except (sqlite3.Error, IndexError):
+        bad = conns.pop(ident, None)
+        if bad is not None:
+            bad.close()
+        return file_fingerprint(db_path)

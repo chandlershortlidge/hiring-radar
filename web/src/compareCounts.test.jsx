@@ -69,7 +69,7 @@ describe("the job list never shows the last filters' rows under new chips", () =
   it("says how many jobs are in both compared cities, and each city's number", async () => {
     await act(async () => root.render(<Page />));
     await answer({ jobs: [job(1, "A")], total: 25, city_split: { by_city: { Berlin: 20, Munich: 7 }, in_several: 2 } });
-    expect(heading()).toBe("25 open jobs (2 listed in both cities) · Berlin 20 + Munich 7");
+    expect(heading()).toBe("25 jobs (2 listed in both cities) · Berlin 20 + Munich 7");
   });
 });
 

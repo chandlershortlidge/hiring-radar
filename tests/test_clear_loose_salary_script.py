@@ -164,12 +164,12 @@ def test_a_salary_with_other_figures_than_the_first_reader_is_not_touched(path):
     # Other figures than the first reader reads, on a posting it would have emptied: the
     # salary did not come from that reader, so it stays.
     c = db.connect(path)
-    c.execute("UPDATE job_facts SET salary_min = 1, salary_max = 2 WHERE job_id = 1260")
+    c.execute("UPDATE job_facts SET salary_min = 41000, salary_max = 42000 WHERE job_id = 1260")
     c.commit()
     c.close()
     out = run(path, "--apply")
     assert 1260 not in listed(out)
-    assert snapshot(path)[1][1260]["salary_max"] == 2
+    assert snapshot(path)[1][1260]["salary_max"] == 42000
 
 
 def test_only_jobs_the_public_site_serves_are_touched(path):
@@ -332,3 +332,67 @@ def test_a_model_read_floor_stored_as_one_figure_is_emptied_3735(path):
     assert after[3735]["summary"] == before[3735]["summary"]
     assert after[3736] == before[3736]
     assert listed(run(path)) == set()  # safe to run twice
+
+
+# HIR-822: "USD 121, per year" (job 4209), a figure the job board cut off, is emptied; an
+# internship at EUR 350 a month (job 2206) is real pay and is kept.
+def test_a_yearly_salary_too_small_to_be_one_is_emptied_4209(path):
+    c = db.connect(path)
+    posts = {
+        4209: ("Base salary range: USD 121, per year (Seattle, WA onsite).", "Seattle", 121, "USD", "year"),
+        2206: ("Een stagevergoeding van € 350 per maand", "Amsterdam", 350, "EUR", "month"),
+    }  # fmt: skip
+    for job_id, (text, city, n, cur, period) in posts.items():
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw,"
+            " description_text, family, first_seen, last_seen) VALUES (?, 'Acme',"
+            " 'AI Engineer', 'x', ?, ?, ?, 'ai-engineer',"
+            " '2026-12-14T00:00:00Z', '2026-12-14T00:00:00Z')",
+            (job_id, city, city, text),
+        )
+        facts = job_facts.Facts(summary="Builds AI.", salary_min=n, salary_max=n,
+                                salary_currency=cur, salary_period=period,
+                                salary_signal=text)  # fmt: skip
+        job_facts.store(c, job_id, facts, "f1", "model")
+    c.commit()
+    c.close()
+    _, before = snapshot(path)
+    assert listed(run(path)) == EMPTIED | {4209}
+    run(path, "--apply")
+    _, after = snapshot(path)
+    assert all(after[4209][k] is None for k in SALARY)
+    assert after[4209]["summary"] == before[4209]["summary"]
+    assert after[2206] == before[2206]
+    assert listed(run(path)) == set()  # safe to run twice
+
+
+# HIR-822 follow-up: a base range with extras on top (job 4091) is kept, and a posting stored
+# as markup is judged on the text the site shows, whichever text its quote came from.
+def test_a_base_range_with_incentives_on_top_is_kept_4091(path):
+    plain = "The annual salary range is $250,800–$286,200, with performance-based incentives."
+    markup = (
+        "<p>The annual salary range is $250,800&ndash;$286,200, with performance-based "
+        "incentives.</p><p>Apply</p>"
+    )
+    total = "<p>Salary range:</p><p>$185,000 - $235,000 OTE</p>"
+    posts = {
+        4091: (plain, "The annual salary range is $250,800–$286,200", 250800, 286200),
+        5001: (markup, "The annual salary range is $250,800–$286,200", 250800, 286200),
+        5002: (total, "$185,000 - $235,000", 185000, 235000),
+    }
+    c = db.connect(path)
+    for job_id, (text, quote, lo, hi) in posts.items():
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw,"
+            " description_text, family, first_seen, last_seen) VALUES (?, 'Acme',"
+            " 'AI Engineer', 'x', 'San Jose', 'San Jose', ?, 'ai-engineer',"
+            " '2026-12-14T00:00:00Z', '2026-12-14T00:00:00Z')",
+            (job_id, text),
+        )
+        facts = job_facts.Facts(summary="Builds AI.", salary_min=lo, salary_max=hi,
+                                salary_currency="USD", salary_period="year",
+                                salary_signal=quote)  # fmt: skip
+        job_facts.store(c, job_id, facts, "f1", "model")
+    c.commit()
+    c.close()
+    assert listed(run(path)) == EMPTIED | {5002}

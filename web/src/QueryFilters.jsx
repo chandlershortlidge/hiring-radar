@@ -8,9 +8,10 @@ import { languageLabel, moreOn, profileFilters, sameList, sameMenus, seniorityLa
 // the pill row over the chart and the job list's "Advanced filters" button.
 //
 // A chip is filled plum while it holds what the profile set, outlined plum when the
-// visitor changed it this visit, plain when it filters nothing. Each menu applies a pick
-// at once, shows how many jobs each option keeps (`counts`, from /api/jobs/counts, null
-// while it loads), and ends with "This visit only · Reset to my profile".
+// visitor changed it, plain when it filters nothing. Each menu applies a pick at once,
+// shows how many jobs each option keeps (`counts`, from /api/jobs/counts, null while it
+// loads), and ends with "Not saved to your profile · Reset to my profile". A change is
+// remembered with the last search (HIR-793), so "This visit only" no longer held.
 
 // One chip and its menu. Closes on a click elsewhere and on Escape, as the city picker does.
 function Menu({ label, name, state, children, footer }) {
@@ -76,7 +77,7 @@ export default function QueryFilters({ filters, set, defaults, windows, profile,
   const reset = () => set(mine);
   const footer = (
     <div className="qmenu-foot">
-      <span className="dim">This visit only</span>
+      <span className="dim">Not saved to your profile</span>
       {profile
         ? <> · <button type="button" className="link" onClick={reset} disabled={sameMenus(filters, mine)}>Reset to my profile</button></>
         : null}

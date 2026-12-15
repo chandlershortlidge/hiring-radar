@@ -1383,3 +1383,637 @@ def test_a_client_cue_with_the_client_named_does_not_hide_a_named_reposters_clie
     # A known reposter still has its named client read off the posting first.
     text = "Our client Acme Robotics is hiring an ML Engineer. Our client is seeking a lead."
     assert employer.employer_of("Pragmatike", text) == "Acme Robotics"
+
+
+def test_1000_a_stored_via_mark_is_never_turned_back_into_the_recruiter():
+    """HIR-775 follow-up: "via Futuri GmbH" (job 1000), whose posting has no client cue and
+    names no other employer, stays marked rather than becoming "Futuri GmbH"."""
+    text = "Data Engineer / KI-Entwickler (m/w/d) – Geodaten & GIS. Du entwickelst Datenpipelines."
+    assert employer.employer_of("via Futuri GmbH", text) == "via Futuri GmbH"
+    assert employer.employer_of("via Futuri GmbH", None) == "via Futuri GmbH"
+    # Another employer the posting names still wins over the mark.
+    assert employer.employer_of("via Kimchi", "Made by Cast AI.") == "Cast AI"
+    assert employer.employer_of("via Jobot", "Flo Health is looking for an ML Engineer.") == (
+        "Flo Health"
+    )
+
+
+# The data-quality audit of 2026-12-13 (HIR-780): board codes, recruiters and a cut number,
+# each a stored job with the sentence of its posting that names the employer.
+@pytest.mark.parametrize(
+    "job, company, text, want",
+    [
+        (
+            2055,
+            "gleanwork",
+            "About Glean:\n\nGlean is the Work AI platform that helps everyone work smarter.",
+            "Glean",
+        ),
+        (
+            1333,
+            "bjakcareer",
+            "ABOUT BJAK\n\nThe original mission of BJAK is we believe people deserve smarter "
+            "ways to plan, save and grow their money.",
+            "BJAK",
+        ),
+        (
+            1509,
+            "q2ebanking",
+            "Q2 is seeking a Machine Learning Engineer to design, implement, and scale AI "
+            "solutions.",
+            "Q2",
+        ),
+        (
+            4092,
+            "Skdse",
+            "At Stark, we forge the future of European and national security.",
+            "Stark",
+        ),
+    ],
+)
+def test_a_board_code_becomes_the_name_its_posting_uses(job, company, text, want):
+    assert employer.employer_of(company, text) == want
+
+
+def test_a_slug_the_posting_does_not_name_by_its_start_keeps_its_own_name():
+    # "gleanwork" is not read as an employer the posting names that the code does not start
+    # with, nor as a one-letter one.
+    assert employer.employer_of("gleanwork", "Acme is seeking an engineer.") == "gleanwork"
+    assert employer.employer_of("zalando", "Zalando is seeking an engineer.") == "Zalando"
+
+
+@pytest.mark.parametrize(
+    "job, company, text, want",
+    [
+        # "Working @ <Company>" and "As a … at <Company>, you'll": the client is named.
+        (
+            4096,
+            "Eleve Talent",
+            "As a Founding Engineer at Sonder Health, you'll work directly with our Head of "
+            "Engineering.\n\nWorking @ Sonder Health\n\nCompensation",
+            "Sonder Health",
+        ),
+        # "My client is": the client is not named.
+        (
+            4035,
+            "Stabile Search",
+            "My client is a well-funded ($100M Series A) AI research lab building self-improving "
+            "multi-agent systems, and they are looking for exceptional researchers.",
+            "via Stabile Search",
+        ),
+        # No client wording at all: a recruiter seen on the stored job.
+        (
+            4045,
+            "Saragossa",
+            "It's a growing, well-funded company with equity on offer, and it's expanding fast "
+            "in the US.",
+            "via Saragossa",
+        ),
+        # "Our client is an established …", the role joining the client's team; the emoji in
+        # the stored name goes from the mark.
+        (
+            2635,
+            "Code Compass 🧭",
+            "Our client is an established technology-driven organisation specialising in the "
+            "development of intelligent software solutions.\n\nOperating at the intersection "
+            "of software engineering and generative AI, they are investing heavily and "
+            "expanding their engineering team.",
+            "via Code Compass",
+        ),
+    ],
+)
+def test_the_recruiter_wordings_of_the_2026_12_13_audit(job, company, text, want):
+    assert employer.employer_of(company, text) == want
+
+
+def test_a_consultancy_saying_our_client_is_keeps_its_name():
+    """HIR-780: "Our client is a …" from a company that serves the client itself, with the
+    role joining its own team, is not read as a recruiter's."""
+    text = (
+        "Our client is a leading European bank modernising its data platform. You will join "
+        "our team of consultants and work on site with their engineers."
+    )
+    assert not employer.recruits_for_unnamed_client(text)
+    assert employer.employer_of("Capgemini Invent", text) == "Capgemini Invent"
+
+
+def test_4108_a_number_the_posting_writes_in_front_of_the_name_is_kept():
+    text = "Job-ID: 1346858Company: 360 Treasury Systems AGDepartment: Software Development"
+    assert employer.employer_of("Treasury Systems", text) == "360 Treasury Systems"
+    assert employer.employer_of("360 Treasury Systems AG", text) == "360 Treasury Systems AG"
+    # At the start of a line, or after "at" with punctuation behind the name.
+    assert employer.employer_of("Treasury Systems", "360 Treasury Systems\nFrankfurt") == (
+        "360 Treasury Systems"
+    )
+    assert employer.employer_of("Treasury Systems", "Work at 360 Treasury Systems, the FX") == (
+        "360 Treasury Systems"
+    )
+
+
+@pytest.mark.parametrize(
+    "company, text, want",
+    [
+        # A feed's code in front still goes: the posting never writes it so.
+        ("020 Cisco Systems, Inc.", "Cisco Systems, Inc. is hiring.", "Cisco Systems, Inc."),
+        ("020 Cisco Systems, Inc.", None, "Cisco Systems, Inc."),
+        # A date, a year or a phone number in front of the name is not part of it (248, 777).
+        ("Melotech", "arbeitnow Melotech 10/20/2026 Melotech is revolutionizing media", "Melotech"),
+        ("Acme", "Since 2015 Acme has built robots.", "Acme"),
+        ("KPMG", "Rückfragen unter 0800 5764 562 (0800 KPMG JOB).", "KPMG"),
+        # A head-count is not part of the name (the reviewer's cases on HIR-780).
+        ("Zalando", "Join over 500 Zalando engineers building fashion tech.", "Zalando"),
+        ("SAP", "You will join 100 SAP consultants in Walldorf.", "SAP"),
+        ("Zalando", "About 500 Zalando engineers work in Berlin.", "Zalando"),
+    ],
+)
+def test_a_number_that_is_not_part_of_the_name_is_not_added(company, text, want):
+    assert employer.employer_of(company, text) == want
+
+
+# The data-quality audit of 2026-12-14 (HIR-804): recruiters hiding their client under new
+# wordings, each a stored job with the sentences of its posting that say so.
+_4132 = (
+    "Founding Machine Learning Engineer | Frontier AI x Healthcare We're partnering with an "
+    "early-stage AI-for-Science company developing foundation models across large-scale "
+    "biological and multimodal datasets, with the goal of translating frontier machine "
+    "learning into real-world healthcare applications. Built by leaders with backgrounds "
+    "across frontier AI research and biotechnology, the team brings together serious "
+    "compute, unique datasets, and deep expertise across foundation models, scientific ML, "
+    "and research engineering. They're now looking for a Founding Machine Learning Engineer "
+    "to join at an early stage."
+)
+
+
+@pytest.mark.parametrize(
+    "job, company, text, want",
+    [
+        (
+            4170,
+            "Searchability",
+            "A Senior Machine Learning Engineer is sought for a growing engineering team "
+            "delivering advanced AI and machine learning solutions in the National Security "
+            "space.\n\nYou will lead architecture and engineering decisions, build scalable "
+            "production-grade ML systems, advise clients and mentor junior engineers.",
+            "via Searchability",
+        ),
+        (
+            4159,
+            "Ai Futures",
+            "AI Futures are engaged on the search for a Senior AI Engineer to work at a top "
+            "financial services organisation based in central Frankfurt.",
+            "via Ai Futures",
+        ),
+        (
+            4126,
+            "Primis",
+            "Train the policy. Run it on an industrial robot.\n\nAbout the company:\n\nOur "
+            "client is a venture backed Physical AI company in Columbus, Ohio, working to close "
+            "the skilled labor gap.\n\nAbout the team:\n\nYou will join the Sensing and "
+            "Embodied Intelligence team.",
+            "via Primis",
+        ),
+        (4132, "EPM Scientific", _4132, "via EPM Scientific"),
+        (
+            4158,
+            "APRIORI - business solutions",
+            "Unser Klient ist ein etabliertes Technologie- und Softwareunternehmen im Großraum "
+            "Hamburg.\n## **Das bietet unser Klient**\n• Unbefristete Festanstellung",
+            "via APRIORI - business solutions",
+        ),
+    ],
+)
+def test_the_recruiter_wordings_of_the_2026_12_14_audit(job, company, text, want):
+    assert employer.recruits_for_unnamed_client(text)
+    assert employer.employer_of(company, text) == want
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # "Our client is …" without an "About the company" heading over it: a consultancy's
+        # customer, as before.
+        "About us:\n\nWe are a data consultancy. Our client is a bank modernising its platform.",
+        "Our client is a venture backed bank; you will join our consulting team.",
+        # A heading about the role, not the company.
+        "About the role:\n\nOur clients are insurers across Europe.",
+        # An employer's own team: "sought for our team", "we".
+        "A Data Scientist is sought for our growing team in Munich.",
+        "A Data Scientist is sought for a new team we are building in Munich.",
+        # "sought" for a contract, not for a company or team.
+        "An engineer is sought for a 12-month contract.",
+        # A German consultancy's customers ("Kunde"), not a recruiter's client.
+        "Unser Kunde ist ein führender Versicherer. Wir unterstützen unsere Kunden bei der KI.",
+        "Das bieten wir: Ein Team, das unsere Kunden begeistert.",
+        # "engaged" in another sense.
+        "Our engineers are engaged in the search for better ranking models.",
+    ],
+)
+def test_the_2026_12_14_wordings_do_not_catch_an_employers_own_posting(text):
+    assert not employer.recruits_for_unnamed_client(text)
+    assert employer.employer_of("Acme Consulting", text) == "Acme Consulting"
+
+
+# The same audit: a repost site's name stored as the company, on a posting that names the
+# employer.
+@pytest.mark.parametrize(
+    "job, company, text, url, want",
+    [
+        (
+            4117,
+            "Nubeero Limited",
+            "Senior Staff Machine Learning Engineer, Post Training via Greenhouse | Location: "
+            "Remote About the role Airbnb was born in 2007 when two hosts welcomed three guests "
+            "to their San Francisco home. Machine Learning and Artificial Intelligence are at the "
+            "heart of the Airbnb product. You will optimize models for deployment on Airbnb’s ML "
+            "Infrastructure. Airbnb is committed to working with the broadest talent pool.",
+            "https://talents.vaia.com/companies/nubeero-limited/new-york/a-senior-staff/",
+            "Airbnb",
+        ),
+        (
+            4118,
+            "Praxis, Inc.",
+            "Paylocity is seeking a Manager of Machine Learning Engineering to lead a talented "
+            "team. This remote position offers strong compensation within the Paylocity "
+            "ecosystem.",
+            "https://talents.vaia.com/companies/praxis-inc/new-york/remote-ml-engineering/",
+            "Paylocity",
+        ),
+        (
+            4124,
+            "Bay Area Chronicle",
+            "Reddit seeks an experienced machine-learning infrastructure professional to "
+            "architect, implement, and maintain foundational systems for feeds ranking.",
+            "https://www.jobleads.com/us/job/machine-learning-platform-engineer--san-francisco",
+            "Reddit",
+        ),
+    ],
+)
+def test_a_repost_sites_name_gives_way_to_the_employer_its_posting_names(
+    job, company, text, url, want
+):
+    assert employer.employer_of(company, text, url) == want
+
+
+def test_a_repost_naming_no_employer_is_shown_via_the_repost_site():
+    assert employer.employer_of("Bay Area Chronicle", "An ML engineer is needed.") == (
+        "via Bay Area Chronicle"
+    )
+
+
+def test_a_recruiter_a_repost_names_as_the_hirer_is_marked_not_shown_as_the_employer():
+    """HIR-804: the repost's posting names a recruiter that fills the role for a client it
+    does not name; the recruiter is marked, never shown as the employer."""
+    text = (
+        "Searchability is a specialist AI recruiter. Searchability is working with a growing "
+        "defence AI company. They are looking for a Senior ML Engineer."
+    )
+    assert employer.employer_of("Bay Area Chronicle", text) == "via Searchability"
+    # A client the posting names is still the employer.
+    assert employer.employer_of("Bay Area Chronicle", "Reddit is seeking an engineer.") == "Reddit"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # "seeks" with no person after it, and a year that is not a founding.
+        "The team seeks to improve ranking.",
+        "Acme seeks funding for its next round.",
+        "Our product was born in the cloud.",
+    ],
+)
+def test_the_new_employer_phrases_need_a_hire_or_a_founding_year(text):
+    assert employer.employer_in_text(text) is None
+
+
+def test_other_stored_jobs_the_2026_12_14_wordings_move_are_moved_as_their_postings_say():
+    """HIR-804: two stored jobs outside the ticket's list that the new wordings reach, each
+    supported by its own posting: a recruiter whose client is "Unser Mandant ist …" (389),
+    and a repost marked "via Energy Jobline ZR" whose posting opens "Strella seeks" (2770)."""
+    text_389 = (
+        "Job-Nr: 2684753GS\nEinsatzort: Berlin\n\nUnser Mandant ist die Management-, Fach- und "
+        "Technologieberatung für Deutschlands führende Banken und Fondsgesellschaften."
+    )
+    assert employer.employer_of("Passion for People GmbH", text_389) == "via Passion for People"
+    text_2770 = (
+        "Strella seeks an ambitious data scientist with 5+ years of experience to help build "
+        "the next generation of modeling and prediction engines for shelf life."
+    )
+    assert employer.employer_of("via Energy Jobline ZR", text_2770) == "Strella"
+
+
+# The data-quality audit of 2026-12-15 (HIR-811): each a stored job with its posting's own
+# words.
+@pytest.mark.parametrize(
+    "job, company, text, want",
+    [
+        (
+            4111,
+            "Oakwell Hampton Group",
+            "I’m currently partnering with an ambitious, VC-backed European FinTech scale-up that "
+            "is building an AI-first financial services platform for SMEs!\n\nThey're now looking "
+            "to appoint a Head of AI to take ownership of their AI strategy.",
+            "via Oakwell Hampton Group",
+        ),
+        (
+            3396,
+            "Big Wave Digital - USA",
+            "Big Wave Digital is partnering with a fast-growing, venture-backed legal AI startup "
+            "that is building the largest dataset of US case law. They're actively hiring Senior "
+            "Software Engineers to join a small team.",
+            "via Big Wave Digital",
+        ),
+        (
+            4043,
+            "Evolve Group",
+            "We’ve partnered with one of the most ambitious and technically rigorous AI research "
+            "labs in the world.\n\nThey are now hiring ML Infrastructure Engineers to design and "
+            "scale the systems.",
+            "via Evolve Group",
+        ),
+        (
+            3613,
+            "Inventure",
+            "I've partnered with a New York startup building a consumer AI assistant that plans "
+            "and books hotels.",
+            "via Inventure",
+        ),
+        (
+            4177,
+            "Russell Tobin",
+            "Russell Tobin is partnering with an innovative, fast-growing fintech startup in New "
+            "York City to identify an AI / ML Engineer.",
+            "via Russell Tobin",
+        ),
+        (
+            2589,
+            "Fuel Talent",
+            "Fuel Talent is partnering with a well-funded AI startup in Seattle to recruit a "
+            "Software Engineer who will own full-stack projects end-to-end.",
+            "via Fuel Talent",
+        ),
+        (
+            1497,
+            "Fintal Partners",
+            "We’re partnering with a leading global trading firm to hire a Machine Learning "
+            "Engineer to make ML models run as fast as possible.",
+            "via Fintal Partners",
+        ),
+        (
+            3261,
+            "Shields Group Search",
+            "Shields Group Search is partnering with an early-stage AI startup seeking a Founding "
+            "Engineer in San Francisco or New York.",
+            "via Shields Group Search",
+        ),
+        (
+            2001,
+            "Nigel Frank International",
+            "We are working with an established, forward-thinking organisation looking to appoint "
+            "a Senior AI Engineer into its growing AI Engineering function.",
+            "via Nigel Frank International",
+        ),
+        (
+            1694,
+            "Oxford Knight",
+            "I'm working with several of the world's leading quantitative trading firms and "
+            "systematic investment managers looking for exceptional engineers.",
+            "via Oxford Knight",
+        ),
+        (
+            3161,
+            "Henderson Scott",
+            "We’re partnering with a global tech powerhouse on a high-impact Applied Scientist "
+            "hire, developing intelligent machine learning systems.",
+            "via Henderson Scott",
+        ),
+        (
+            1710,
+            "Stelvio Inc.",
+            "Immediate Start\n\nI’m partnering with an Austin-based AI company expanding its "
+            "engineering team to build domain-specialized models.",
+            "via Stelvio",
+        ),
+        (
+            2265,
+            "Dex",
+            "Dex is partnering with a Series A startup building native agentic infrastructure for "
+            "private equity funds. You will join as a Senior AI Engineer.",
+            "via Dex",
+        ),
+        (
+            1913,
+            "Dex",
+            "Dex is partnering with a well-funded London startup building multimodal AI. You will "
+            "be the first engineering hire.",
+            "via Dex",
+        ),
+        (3458, "Dex", "This role is with one of Dex's trusted partner companies.", "via Dex"),
+        (
+            4185,
+            "Skyrocket Ventures",
+            "This opportunity is with one of our client companies for a full-time hire.",
+            "via Skyrocket Ventures",
+        ),
+        (
+            2881,
+            "Calyptus",
+            "This role is being recruited by Calyptus on behalf of one of our clients.",
+            "via Calyptus",
+        ),
+        (
+            2875,
+            "CoffeeSpace",
+            "This role is being recruited by CoffeeSpace on behalf of an anonymous seed-stage "
+            "startup.",
+            "via CoffeeSpace",
+        ),
+        (
+            1702,
+            "Salt",
+            "pSalt is currently hiring for one of our clients in the Amsterdam area.",
+            "via Salt",
+        ),
+        (
+            4070,
+            "Signify Technology",
+            "Signify Technology is recruiting a forward deployed engineering leader for an "
+            "early-stage AI company that helps enterprises become AI-native.",
+            "via Signify Technology",
+        ),
+        (
+            1184,
+            "Selby Jennings",
+            "Our client, a leading global hedge fund, is looking for an Applied AI Engineer in "
+            "London.",
+            "via Selby Jennings",
+        ),
+        (
+            3804,
+            "Scot Lewis Associates",
+            "My client, a global Hedge Fund & Asset Management firm are looking for a permanent "
+            "Full Stack AI Engineer to join the team.",
+            "via Scot Lewis Associates",
+        ),
+        (
+            2863,
+            "Hunter Bond",
+            "My client are seeking a senior Engineer with extensive experience.",
+            "via Hunter Bond",
+        ),
+        (
+            3423,
+            "Lorven Technologies, Inc.",
+            "Our client is looking for ML Engineer position in Mountain View, CA location.",
+            "via Lorven Technologies",
+        ),
+        (
+            2968,
+            "DCV Technologies",
+            "If so, our client is looking for someone like you!",
+            "via DCV Technologies",
+        ),
+        (
+            2267,
+            "Picture More Ltd",
+            "Our client is an equal opportunity employer. They celebrate diversity.",
+            "via Picture More",
+        ),
+        (
+            1911,
+            "Ryder Reid Legal",
+            "London | International Law Firm\n\nRyder Reid Legal is a recruitment specialist.",
+            "via Ryder Reid Legal",
+        ),
+        (
+            3501,
+            "Storm2",
+            "Storm2 is a specialist FinTech recruitment firm with clients across Europe.",
+            "via Storm2",
+        ),
+        (
+            2718,
+            "Projekt 3T GmbH",
+            "Für unseren Mandanten, einen namhaften deutschen Konzern mit starker Marke, suchen "
+            "wir eine erfahrene Persönlichkeit.",
+            "via Projekt 3T",
+        ),
+        (
+            2955,
+            "Projekt 3T GmbH",
+            "Gesprächskultur gibt.\n\nÜber unseren Mandanten\n\nEin modernes Unternehmen.",
+            "via Projekt 3T",
+        ),
+        (
+            2812,
+            "Projekt 3T GmbH",
+            "conversational culture.\nAbout our client\nA modern service company.",
+            "via Projekt 3T",
+        ),
+        (
+            863,
+            "TechMinds GmbH",
+            "Wir besetzen Fach-\nund Führungspositionen exklusiv im Auftrag unserer Mandanten.",
+            "via TechMinds",
+        ),
+        (
+            2625,
+            "SThree",
+            "Über das Unternehmen\nUnser Mandant zählt zu den führenden IT-Beratungen.",
+            "via SThree",
+        ),
+        # Nothing in the posting says so: the list of known recruiters.
+        (
+            4187,
+            "Cross Border Talents",
+            "A high-growth AI startup in San Francisco is seeking a Senior Full Stack Engineer.",
+            "via Cross Border Talents",
+        ),
+        (
+            2628,
+            "DeepRec.ai",
+            "DeepRec.ai is partnering with one of Europe's leading software companies for the "
+            "fitness industry.",
+            "via DeepRec.ai",
+        ),
+        (
+            1832,
+            "Hackajob Ltd",
+            "Our client is a global legal and business information company.",
+            "via Hackajob",
+        ),
+        # The wrong name, or none.
+        (
+            4221,
+            "Sigma Gamma Rho Sorority, Inc",
+            "Capital One is hiring an AI Engineer 5 for its Intelligent Foundations team.",
+            "Capital One",
+        ),
+        (
+            4190,
+            "ATOMS Careers page",
+            "Atoms is building the machines that power the next era of progress.",
+            "Atoms",
+        ),
+        (
+            4259,
+            "Data & AI consultancy",
+            "A boutique Data AI consultancy in Amsterdam is seeking an AI Engineer.",
+            "Unnamed client",
+        ),
+        (
+            3821,
+            "Empresa Confidencial",
+            "Empresa Confidencial is seeking a skilled Senior AI Engineer.",
+            "Unnamed client",
+        ),
+        (
+            3906,
+            "IT / SAP Consulting Unternehmen, 1001 bis 5000 Mitarbeiter",
+            "Der Arbeitgeber\nUnser Mandant gehört zu den 5 größten IT-Dienstleistern.",
+            "Unnamed client",
+        ),
+        (0, "mistral.ai", "About Mistral", "Mistral AI"),
+        (3471, "Mistral", "Mistral is hiring.", "Mistral AI"),
+    ],
+)
+def test_the_2026_12_15_audit_recruiters_and_wrong_names(job, company, text, want):
+    got = employer.employer_of(company, text, "https://www.deeprec.ai/jobs/x")
+    assert got == want
+    assert employer.employer_of(got, text, "https://www.deeprec.ai/jobs/x") == want
+
+
+@pytest.mark.parametrize(
+    "company, text",
+    [
+        # Stored jobs whose poster hires the person itself (1745, 3878, 2203, 3431, 3572, 3805).
+        (
+            "GlobalLogic",
+            "Our Client is leading private bank based out of Las Vegas which provides credit "
+            "card products.",
+        ),
+        (
+            "Levi, Ray & Shoup",
+            "LRS is seeking (2) AI Developers for a 6-month contract to hire opportunity with "
+            "our client in Central Illinois!",
+        ),
+        (
+            "advanced engineering GmbH",
+            "You will be employed by advanced engineering GmbH and work directly with our "
+            "client's project team.",
+        ),
+        ("Project A", "We are looking for support in the Berlin office of our client company."),
+        (
+            "Fieldfisher",
+            "Gemeinsam beraten wir unsere Mandant:innen klar. Für unsere Mandanten entwickeln "
+            "wir Lösungen, dafür suchen wir dich.",
+        ),
+        ("Deloitte", "An opportunity to join Deloitte for an engagement with one of our clients."),
+        # A company's partners and customers, with no hire for them.
+        ("Acme", "We are partnering with a hospital to identify new ways for engineers to help."),
+        ("Acme", "We are working with a leading bank looking for a way to help its analysts."),
+        ("Acme", "Our client, a leading bank, is looking for a partner to modernise."),
+        ("Acme", "Acme sells software. Every customer is a recruitment agency."),
+    ],
+)
+def test_a_company_hiring_for_itself_keeps_its_name_beside_its_clients(company, text):
+    assert employer.employer_of(company, text) == company

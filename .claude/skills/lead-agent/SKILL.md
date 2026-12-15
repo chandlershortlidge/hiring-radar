@@ -43,6 +43,8 @@ under "Needs you" in the log (step 7) as one plain question with a recommendatio
   list under `repairs`. Its answer is not advice.
 - Resolve a collision yourself, or tell a repair worker how to. Its rules are in
   `/work-issue` "Repairing a collided pull request"; you only start it (step 5).
+  Carrying a worker's `ASK SENIOR` question to the `senior` agent and its reply back,
+  both unchanged, is not telling it (step 5, HIR-401).
 - Run a merge command. A pull request merges through a reviewer (step 3).
 - Try a ticket a third time. The script counts; you do not overrule it.
 - Start a ticket by hand because the script's answer looks too cautious, or leave a field
@@ -525,6 +527,15 @@ For each entry in the script's `repairs` `start`, before or alongside the batch 
      under **To approve** and undone the merge. Add the label `attended` to the ticket
      (as for any ticket that ends on a question) and list it under "Needs you". Result:
      `waiting`.
+   - **`ASK SENIOR`** → the collision is in code or otherwise needs the senior agent,
+     and the worker could not start one (HIR-401); it has undone its merge and pushed
+     nothing. Start the `senior` subagent with everything after the words `ASK SENIOR`
+     in the worker's reply, unchanged, and nothing added. Then start a fresh worker
+     with the prompt `/work-issue HIR-n repair`, a blank line, `Senior agent's reply:`,
+     and the senior agent's reply unchanged — whatever it says, ON CHANDLER'S LIST
+     included: the worker posts that, not you. Handle that worker's reply as above. A
+     second `ASK SENIOR` for the same pull request in one run → result `failed`; never
+     a third agent. You judge neither the question nor the answer.
    - **`FAILED`**, or the worker died → result `failed`. The next run tries once more;
      after two the script lists it for Monday.
 

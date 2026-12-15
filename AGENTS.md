@@ -441,8 +441,10 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
 - `scripts/eval_table.py` — the eval gate's table: finds the newest *committed* dev run,
   compares every aggregate metric with it, and exits non-zero on either stop line — a
   per-Golden attribute score that lost more than 2 Goldens, or a skill score down more than
-  0.02 (HIR-164); the two ranking scores are shown but never stop it, and the table says
-  when the two runs measured different skill lists (HIR-184). Flips come from rescoring both runs' `predictions.jsonl` through
+  0.02 (HIR-164), or a skill from the answer keys' top ten that the model's top ten holds
+  in at least 2 fewer readings than the baseline (HIR-135); the two ranking scores'
+  own drop never stops it, and the table says when the two runs measured different skill
+  lists (HIR-184). Flips come from rescoring both runs' `predictions.jsonl` through
   `app.evaluation.attribute_hits`, the function the runs scored with; when rescoring no
   longer reproduces what a run recorded, the Goldens were relabelled since and it says so
   instead of reporting a count. `--version-check` answers whether the baseline already
@@ -466,6 +468,8 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   judgment (HIR-305): run mid-merge, it keeps both sides where both only added text at one
   place in a prose file, and lists every other collided file for the senior agent,
   untouched. Reads git's three versions, not the conflict markers. Commits nothing.
+  `--for-senior` prints the senior agent's question for those files instead, with all
+  three versions of each collision, for a worker that must hand it on (HIR-401).
 - `decisions/` — the decisions log since 16 Nov 2026, one file per decision (HIR-305;
   "What this project is", above). `tests/test_decisions.py` checks the names and headings.
 - `scripts/new_goldens.py` — draft unlabeled held-out Goldens from DB jobs
@@ -605,11 +609,17 @@ so this is not a judgment call:
   hundreds of mentions a run, so they keep the **0.02** drop rule. A smaller move is noise;
   note it in the PR and carry on.
 - **The two ranking scores** — top-ten agreement (`top10_overlap`) and rank correlation
-  (`rank_spearman`) — are **reported, never a stop** (DECISIONS 2026-12-01, HIR-184). Each
-  is one number per run over the whole set: one skill swapping places in the top ten is
-  0.033 by itself, and on 5 Nov the top-ten score ranged 0.700–0.833 across four runs of
-  the same extractor. Chandler cleared a stop on it that day by merging; this is that
-  clearance written down. The table shows their drop unflagged.
+  (`rank_spearman`) — are **never a stop on their drop** (DECISIONS 2026-12-01, HIR-184).
+  Each is one number per run over the whole set: one skill swapping places in the top ten
+  is 0.033 by itself, and on 5 Nov the top-ten score ranged 0.700–0.833 across four runs
+  of the same extractor. The table shows their drop unflagged.
+- **The top ten is gated on skills lost instead** (DECISIONS 2026-12-15, HIR-135). For
+  each skill in the answer keys' top ten, the table counts the readings (repeats) whose
+  model top ten holds it, in both runs, cut to the readings both runs have. A skill whose
+  count fell by **2 or more** — in 3 of 3 baseline readings, in 1 of 3 now — stops the
+  merge. A fall of one reading, usually a tie at tenth place, is listed and is not a
+  stop. With fewer than two readings on either side the check cannot stop anything, and
+  the table says so.
 
 **Either kind of stop is a refusal, not a question** (HIR-610): the PR does not merge as it
 is, and the reviewer sends it back to its author with the table. It never reaches Chandler.
@@ -1313,7 +1323,12 @@ them is code: `scripts/collision.py` keeps both sides only where both merely add
 at the same place in a prose file (a log, a list). Every other collision (the same lines
 changed on both sides, a deleted file, anything in code or data) is not guessed at: it
 goes to the senior agent, and if the senior agent cannot settle it without deciding
-something on Chandler's list, to him as three lines to approve. A pull request that is
+something on Chandler's list, to him as three lines to approve. A repair worker a lead
+agent run started cannot start the senior agent itself, so it undoes its merge and hands
+its question back (`ASK SENIOR`, printed by `scripts/collision.py --for-senior`); the
+lead agent carries it to the senior agent and the reply to a fresh repair worker, both
+unchanged, once per pull request per run (HIR-401, decisions/2026-12-15-hir-401). The
+lead agent still decides nothing about the collision. A pull request that is
 waiting for him is repaired too, with its labels untouched, because he cannot merge a
 conflicted one.
 

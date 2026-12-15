@@ -2,6 +2,7 @@
 reading missed get that pay, through the repair workflow. Dry run by default, --apply
 writes only the salary, no job is ever removed."""
 
+import html
 import os
 import subprocess
 import sys
@@ -10,16 +11,26 @@ from pathlib import Path
 import pytest
 
 from app import db, job_facts
+from app.html_text import clean_posting_text
 from tests.test_pay_text import (
     ABN_AMRO,
+    ALMEDIA,
+    ALMETRA,
     ASSEMBLYAI,
     BAFIN,
+    CASPAR,
+    CITI,
+    CLERA,
     CONDUCTOR,
     CONSTRUCTOR,
+    DATAPAO,
     DUCKDUCKGO,
     EXPEDIA,
     FEW_AND_FAR,
     GRAFANA,
+    PADDY,
+    RYDER,
+    SARAGOSSA,
     ZYPP,
 )
 
@@ -221,3 +232,108 @@ def test_base_pay_with_equity_on_top_is_filled_and_the_settled_cases_are_not_379
     assert facts[3791]["salary_signal"] == "💰€80k - €120k base + meaningful equity"
     assert tuple(facts[3716][k] for k in salary) == (5000, 5500, "USD", "month")
     assert 3806 not in facts and 3731 not in facts
+
+
+# HIR-781: pay with cents on the line under its label (4010), separate minimum and maximum
+# lines (4074), a range in brackets under the job title (71) and "up to" with no bottom
+# figure (4045) are all filled by the repair.
+def test_labelled_lines_bracketed_ranges_and_up_to_are_filled_4010_4074_71_4045(path):
+    c = db.connect(path)
+    for job_id, title, text, city in (
+        (4010, "AI Engineer", CITI, "New York"),
+        (4074, "AI Engineer", RYDER, "Chicago"),
+        (71, "AI Full Stack Engineer", ALMEDIA, "Berlin"),
+        (4045, "Lead Python Engineer", SARAGOSSA, "Austin"),
+    ):
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+            " family, first_seen, last_seen) VALUES (?, 'Acme', ?, 'x', ?, ?, ?, 'ai-engineer',"
+            " '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (job_id, title, city, city, text),
+        )
+    c.commit()
+    c.close()
+    out = run(path)
+    listed = {int(line.split(" · ")[0]) for line in out.splitlines() if " · " in line}
+    assert listed == set(FILLED) | {4010, 4074, 71, 4045}
+    run(path, "--apply")
+    facts = snapshot(path)[1]
+    salary = ("salary_min", "salary_max", "salary_currency", "salary_period")
+    assert tuple(facts[4010][k] for k in salary) == (95770, 133630, "USD", "year")
+    assert tuple(facts[4074][k] for k in salary) == (140000, 150000, "USD", "year")
+    assert tuple(facts[71][k] for k in salary) == (60000, 130000, "EUR", "year")
+    assert tuple(facts[4045][k] for k in salary) == (None, 200000, "USD", "year")
+    for job_id, text in ((4010, CITI), (4074, RYDER), (71, ALMEDIA), (4045, SARAGOSSA)):
+        assert facts[job_id]["salary_signal"] in text
+
+
+# HIR-808: "€X to €Y annually, plus equity" under its label (1688), a money emoji and
+# "/ Jahr" (293), a bare repeat of the salary (279), a sign-up bonus beside the salary (4149,
+# once filed under the UK) and gross annual pay beside a perk in kind (297) are filled.
+def test_plainly_stated_pay_is_filled_1688_293_279_4149_297(path):
+    c = db.connect(path)
+    for job_id, text, city in (
+        (1688, CLERA, "Berlin"),
+        (293, CASPAR, "Remote (EU)"),
+        (279, ALMETRA, "Berlin"),
+        (4149, DATAPAO, "London"),
+        (297, PADDY, "Berlin"),
+    ):
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+            " family, first_seen, last_seen) VALUES (?, 'Acme', 'AI Engineer', 'x', ?, ?, ?,"
+            " 'ai-engineer', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            (job_id, city, city, text),
+        )
+    c.commit()
+    c.close()
+    out = run(path)
+    listed = {int(line.split(" · ")[0]) for line in out.splitlines() if " · " in line}
+    assert listed == set(FILLED) | {1688, 293, 279, 4149, 297}
+    run(path, "--apply")
+    facts = snapshot(path)[1]
+    salary = ("salary_min", "salary_max", "salary_currency", "salary_period")
+    assert tuple(facts[1688][k] for k in salary) == (85000, 160000, "EUR", "year")
+    assert tuple(facts[293][k] for k in salary) == (78000, 88000, "EUR", "year")
+    assert tuple(facts[279][k] for k in salary) == (45000, 58000, "EUR", "year")
+    assert tuple(facts[4149][k] for k in salary) == (80000, 100000, "GBP", "year")
+    assert tuple(facts[297][k] for k in salary) == (70000, 100000, "EUR", "year")
+    for job_id, text in ((1688, CLERA), (293, CASPAR), (279, ALMETRA), (4149, DATAPAO),
+                         (297, PADDY)):  # fmt: skip
+        assert facts[job_id]["salary_signal"] in text
+
+
+# HIR-822 follow-up: jobs stored before ingest cleaned markup hold the posting's tags (job
+# 1587, Vinted through Arbeitnow). The site shows the cleaned text, and so does the fill read.
+VINTED_MARKUP = (
+    "<p>Home office support: a personal budget of up to &euro;540 for home workplace "
+    'furniture</p><div class="content-pay-transparency"><div class="pay-input">'
+    '<div class="title">The annual gross salary range for this position is:</div>'
+    '<div class="pay-range"><span>€74.000</span><span class="divider">&mdash;</span>'
+    "<span>€100.100 EUR</span></div></div></div>"
+)
+
+
+@pytest.mark.parametrize("escaped", [False, True])
+def test_a_posting_stored_as_markup_is_read_as_the_site_shows_it_1587(path, escaped):
+    stored = html.escape(VINTED_MARKUP) if escaped else VINTED_MARKUP
+    c = db.connect(path)
+    c.execute(
+        "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+        " family, first_seen, last_seen) VALUES (1587, 'Vinted', 'Senior Data Scientist', 'x',"
+        " 'Berlin', 'Berlin', ?, 'data-scientist', '2026-11-21T00:00:00Z',"
+        " '2026-11-21T00:00:00Z')",
+        (stored,),
+    )
+    c.commit()
+    c.close()
+    run(path, "--apply")
+    jobs, facts = snapshot(path)
+    got = facts[1587]
+    assert (got["salary_min"], got["salary_max"]) == (74000, 100100)
+    assert (got["salary_currency"], got["salary_period"]) == ("EUR", "year")
+    # The quote is the posting's words as the site shows them, with no tag in it, and the
+    # stored posting is left as it was.
+    assert got["salary_signal"] in clean_posting_text(stored)
+    assert "<" not in got["salary_signal"] and "&" not in got["salary_signal"]
+    assert stored in [x for row in jobs for x in row]

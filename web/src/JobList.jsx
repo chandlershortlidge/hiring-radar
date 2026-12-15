@@ -15,17 +15,33 @@
 // Two region views, same layout: the pane's fourth fact box is Salary on a US job and
 // Language on an EU one. Which one a job gets is read from its city (jobFacts.isUS).
 //
+// The list never leaves a job out as closed (HIR-788, Chandler 13 Dec: "I'd rather let the
+// user discover that the job is no longer open than hide it"): at the "Currently open"
+// window it asks for every job (listAsk), with no "Closed" word on its rows; the charts
+// keep counting open jobs only. The visitor clears jobs out by archiving them instead.
+//
+// Archive (HIR-740, HIR-788): any visitor can archive a job from its row or from the opened
+// job, next to Save. It leaves their list in every city and sort, and the count above the
+// list drops with it. From the row a short message offers Undo; in the opened job the
+// button turns into "Archived" and the job stays open until another is picked, so tapping
+// it again brings the job back. "Archived · N" beside "Saved · N" lists the archived jobs
+// with a way to restore each. Like saved jobs they live in this browser, and in the account
+// when signed in. The server still sends every job: the list hides the archived ones itself
+// and asks the server which of them its filters cover, so the count stays exact on pages
+// not loaded yet.
+//
 // Does NOT: fetch the profile from anywhere but this browser (profile.js), or rank on the
 // server; Best match asks for the newest FIT_MAX jobs and orders them here (HIR-51).
-import { useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, withRetry } from "./api.js";
+import { listAsk } from "./format.js";
 import { startTiming } from "./errorReports.js";
-import { Search, Star, X } from "./icons.jsx";
+import { Archive, Down, Search, Star, Up, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
-import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, seenLately, skillSides, speaksGerman } from "./profile.js";
-import { copyLines, sortJobs, useSaved } from "./saved.js";
+import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, skillSides, skillsGiving, speaksGerman } from "./profile.js";
+import { copyLines, sortJobs, useArchived, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip, textChip as postingTextChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
 import { FlagNote, FlagToggle, useFlag } from "./FlagButton.jsx";
@@ -44,6 +60,8 @@ const PAGE = 20;
 // the foot says so rather than quietly ordering a slice.
 const FIT_MAX = 200;
 const EMPTY_PAGE = { jobs: [], total: 0 };
+// How long the "Archived … Undo" message stays (HIR-740).
+const UNDO_MS = 8000;
 
 // The list's count. With several cities (compare) a job posted for two of them is one row
 // but counts in each city's column, so the count says how many such jobs there are, and
@@ -61,8 +79,32 @@ export function countLine(total, window, cities, split, filtered = false) {
   return { count: several ? `${count} (${several} ${both})` : count, scope };
 }
 
+// The city split without this visitor's archived jobs (HIR-766), so in compare mode
+// "Berlin 20 + Munich 7" drops with the count above it. Per city, an archived job is in the
+// split when the server named it for that city (`byCity`, from /api/jobs/matching) or it is
+// a row in hand posted there (archived since the server answered). One in two or more of the
+// cities also comes off "N listed in both cities".
+export function withoutArchived(split, cities, archivedIds, byCity, rows) {
+  if (!split || !archivedIds.length || !cities.length) return split;
+  const archived = new Set(archivedIds);
+  const seen = new Map();   // archived job id -> how many of the cities it is counted in
+  const by_city = { ...split.by_city };
+  for (const c of cities) {
+    const here = new Set([...(byCity?.[c] || []), ...rows.filter((j) => (j.places || [j.city]).includes(c)).map((j) => j.id)]);
+    let n = 0;
+    for (const id of here) {
+      if (!archived.has(id)) continue;
+      n += 1;
+      seen.set(id, (seen.get(id) || 0) + 1);
+    }
+    if (n && c in by_city) by_city[c] = Math.max(0, by_city[c] - n);
+  }
+  const several = [...seen.values()].filter((n) => n > 1).length;
+  return { ...split, by_city, in_several: Math.max(0, (split.in_several || 0) - several) };
+}
+
 export default function JobList({ filters, setFilters, profile, taxonomy, demand = null, refreshKey, onOpenPage,
-  taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onOpenProfile, market = null, cityHead = null,
+  taxonomyRows = [], aliases = {}, suggestions = [], onAddSkill, onAddToProfile, onRemoveFromProfile, onOpenProfile, market = null, cityHead = null,
   defaults = {}, windows = {}, requirements = {}, openId = null, onOpen, onClose, skillChips = true, sortPick = null, onSortPick, filtered = false }) {
   // Best match is where the list opens with a profile, Newest without one (spec §8). A sort
   // the visitor picked is kept; only the default follows the profile.
@@ -90,8 +132,25 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // job by its id — the one request no filter touches — so a job that has since closed, or
   // left the current window, still shows with its status instead of silently vanishing.
   const [savedIds, toggleSaved] = useSaved();
-  const [savedOn, setSavedOn] = useState(false);
+  // Archived jobs (HIR-740, HIR-788): hidden from the list, listed in their own view.
+  const [archivedIds, archive, restore] = useArchived();
+  // Which list of kept jobs is showing instead of the feed: "saved", "archived" or none.
+  const [pinView, setPinView] = useState(null);
+  const savedOn = pinView === "saved";
+  const archivedOn = pinView === "archived";
+  const pinned = savedOn || archivedOn;
+  const pinIds = archivedOn ? archivedIds : savedIds;
   const [savedJobs, setSavedJobs] = useState(null);   // null until the first fetch answers
+  // The archived jobs inside this list's filters, from the server: the count leaves them out.
+  const [archivedIn, setArchivedIn] = useState([]);
+  // The same, per compared city (HIR-766): each city's number beside the count leaves them out.
+  const [archivedByCity, setArchivedByCity] = useState({});
+  const [undo, setUndo] = useState(null);   // the last archive, while Undo is offered
+  // A job archived from the opened job's own button: it stays in the pane, its button
+  // reading "Archived", until another job is opened (HIR-788). { job, wasSaved }.
+  const [held, setHeld] = useState(null);
+  // What the list asks the server for: every job at "Currently open" (HIR-788).
+  const ask = useMemo(() => listAsk(filters), [filters]);
   const [copied, setCopied] = useState(false);
   // The job the pane shows when the address names none: the row the visitor last clicked
   // in this view, else the first row. Only an address (openId) is "open" on a phone.
@@ -116,48 +175,70 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     setShown(PAGE);
     setPage(EMPTY_PAGE);
     const done = startTiming("jobs.load");
-    withRetry(() => api.jobs(filters, { sort: byMatch ? "newest" : sort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 }))
+    withRetry(() => api.jobs(ask, { sort: byMatch ? "newest" : sort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 }))
       .then((r) => { if (live) { setPage(r); setLoading(false); done(); } })
       .catch(() => { if (live) { setLoading(false); setFailed(true); done(false); } });
     return () => { live = false; };
-  }, [filters, sort, byMatch, refreshKey, attempt]);
+  }, [ask, sort, byMatch, refreshKey, attempt]);
 
   // A saved id whose job the server no longer has (deleted by hand) is dropped from the
   // view rather than crashing it; un-starring filters below without waiting for a refetch.
   useEffect(() => {
-    if (!savedOn) return;
+    if (!pinned) return;
     let live = true;
-    Promise.all(savedIds.map((id) => api.job(id).catch(() => null)))
+    Promise.all(pinIds.map((id) => api.job(id).catch(() => null)))
       .then((js) => { if (live) setSavedJobs(js.filter(Boolean)); });
     return () => { live = false; };
-  }, [savedOn, savedIds, refreshKey]);
+  }, [pinned, pinIds, refreshKey]);
+
+  // Which archived jobs these filters cover, so the count can leave them out even before
+  // their page is loaded. Asked again when the filters or the archived list change (an
+  // account's list can arrive after the page). Nothing archived, nothing asked.
+  useEffect(() => { setArchivedIn([]); setArchivedByCity({}); }, [ask]);
+  useEffect(() => {
+    if (!archivedIds.length) return undefined;
+    let live = true;
+    api.jobsMatching(ask, archivedIds).then((r) => {
+      if (live) { setArchivedIn(r.job_ids || []); setArchivedByCity(r.by_city || {}); }
+    }, () => {});
+    return () => { live = false; };
+  }, [ask, archivedIds, refreshKey]);
+  useEffect(() => {
+    if (!undo) return undefined;
+    const t = setTimeout(() => setUndo(null), UNDO_MS);
+    return () => clearTimeout(t);
+  }, [undo]);
+
+  // The feed without this visitor's archived jobs.
+  const hidden = useMemo(() => new Set(archivedIds), [archivedIds]);
+  const feed = useMemo(() => (hidden.size ? page.jobs.filter((j) => !hidden.has(j.id)) : page.jobs), [hidden, page.jobs]);
 
   // Ordered once per fetch, not once per row: every row's pill reads its own match, but the
   // order is one pass over the set.
-  const matchSet = useMemo(() => (byMatch ? bestMatchList(profile, page.jobs, demand) : null), [byMatch, profile, page.jobs, demand]);
-  const ordered = matchSet ? matchSet.ranked : page.jobs;
+  const matchSet = useMemo(() => (byMatch ? bestMatchList(profile, feed, demand) : null), [byMatch, profile, feed, demand]);
+  const ordered = matchSet ? matchSet.ranked : feed;
   // True when the server had more jobs than one request can carry: there may be more it
   // did not send, so the foot names the cap.
   const matchCapped = byMatch && page.total > FIT_MAX;
   // The Saved view sorts locally (saved.js mirrors the server's sorts) because the ids
   // never leave the browser; the whole set is in hand, so there is nothing to page.
   const savedRows = useMemo(
-    () => sortJobs((savedJobs || []).filter((j) => savedIds.includes(j.id)), byMatch ? "fit" : sort, profile, demand),
-    [savedJobs, savedIds, sort, byMatch, profile, demand],
+    () => sortJobs((savedJobs || []).filter((j) => pinIds.includes(j.id)), byMatch ? "fit" : sort, profile, demand),
+    [savedJobs, pinIds, sort, byMatch, profile, demand],
   );
   // Best match and Newest split the list into This week · This month · Older (HIR-741,
   // spec §8a), each section in the sort's own order. Older starts open and folds only when the
   // visitor clicks Hide (HIR-756); a Show / Hide click is kept while the list stays on screen.
-  const sectioned = !savedOn && (byMatch || sort === "newest");
+  const sectioned = !pinned && (byMatch || sort === "newest");
   const sections = useMemo(() => (sectioned ? splitByAge(ordered) : []), [sectioned, ordered]);
   const [olderPick, setOlderPick] = useState(null);
   const olderOpen = olderPick ?? OLDER_STARTS_OPEN;
   const olderHidden = sectioned && !olderOpen && sections.some((x) => x.key === "older");
   const listed = sectioned ? sections.flatMap((x) => (x.key === "older" && !olderOpen ? [] : x.jobs)) : ordered;
-  const rows = savedOn ? savedRows : byMatch ? listed.slice(0, shown) : listed;
+  const rows = pinned ? savedRows : byMatch ? listed.slice(0, shown) : listed;
   const more = byMatch
     ? () => setShown((n) => n + PAGE)
-    : () => withRetry(() => api.jobs(filters, { sort, limit: PAGE, offset: page.jobs.length }))
+    : () => withRetry(() => api.jobs(ask, { sort, limit: PAGE, offset: page.jobs.length }))
       .then((r) => setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })), () => {});
   // Newest pages from the server, so a folded Older stops the paging: what it would load
   // lands under the fold. Show opens it and "Load more" comes back.
@@ -168,22 +249,59 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // compare mode are left out of the key: the address owns those, and a new address brings
   // its own job (or none), so landing on /berlin/jobs/42 keeps job 42.
   const { cities: _c, compare: _m, families: _f, ...own } = filters;
-  const viewKey = JSON.stringify([own, sort, savedOn]);
+  const viewKey = JSON.stringify([own, sort, pinView]);
   const lastView = useRef(viewKey);
   useEffect(() => {
     if (lastView.current === viewKey) return;
     lastView.current = viewKey;
     setPicked(null);
+    setHeld(null);
     if (openId) onClose?.();
   }, [viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const shownId = paneJobId(rows, openId, picked);
+  // A job held in the pane after its own Archive button stays there, out of the rows, until
+  // it is restored (it is a row again) or another job is opened.
+  const holding = held && !rows.some((j) => j.id === held.job.id) ? held.job : null;
+  const shownId = holding ? holding.id : paneJobId(rows, openId, picked);
   const rowIds = new Set(rows.map((j) => j.id));
-  const shownJob = rows.find((j) => j.id === shownId) || null;
-  const open = (id) => { setPicked(id); setCursor(id); onOpen?.(id); };
+  const shownJob = holding || rows.find((j) => j.id === shownId) || null;
+  const open = (id) => { setHeld(null); setPicked(id); setCursor(id); onOpen?.(id); };
+  // Archive a job, or restore one in the Archived view: it leaves the rows on screen, so
+  // when it was the opened job the next row opens (the one before it at the end).
+  const leaveRows = (id) => {
+    if (shownId !== id) return;
+    const at = rows.findIndex((j) => j.id === id);
+    const next = rows[at + 1] || rows[at - 1];
+    if (next) open(next.id);
+    else if (openId) onClose?.();
+  };
+  const archiveJob = (j) => {
+    leaveRows(j.id);
+    const wasSaved = archive(j.id);
+    setUndo({ id: j.id, wasSaved, name: `${j.company} — ${j.title}` });
+  };
+  const restoreJob = (j) => { leaveRows(j.id); restore(j.id); };
+  const undoArchive = () => { if (undo) restore(undo.id, undo.wasSaved); setUndo(null); };
+  const onArchive = archivedOn ? restoreJob : archiveJob;
+  // The opened job's button (HIR-788): Archive turns into Archived and the job stays in the
+  // pane; tapping Archived brings it back, with its save if archiving had taken one. In the
+  // Archived view it restores the job, as the row's button does.
+  const paneArchived = shownJob ? archivedIds.includes(shownJob.id) : false;
+  const paneArchive = (j) => {
+    if (archivedOn) { restoreJob(j); return; }
+    if (archivedIds.includes(j.id)) {
+      restore(j.id, held?.job.id === j.id && held.wasSaved);
+      setHeld(null);
+      return;
+    }
+    const wasSaved = archive(j.id);
+    setPicked(j.id);
+    setHeld({ job: j, wasSaved });
+  };
   const rowFor = (j) => (
     <Row key={j.id} job={j} open={shownId === j.id} atCursor={cursor === j.id} onOpen={() => open(j.id)}
-      profile={profile} taxonomy={taxonomy} demand={demand} />
+      profile={profile} taxonomy={taxonomy} demand={demand}
+      onArchive={() => onArchive(j)} archived={archivedOn} closedMark={pinned} />
   );
 
   // j / k walk the list, Enter opens the cursor's row (spec §1). Typing in a box is not
@@ -215,7 +333,13 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
 
   // The cities in the filter name the list's scope in every mode — compare mode passes the
   // compared cities in (HIR-196), so there is no compare special case here.
-  const line = countLine(page.total, filters.window, filters.cities, page.city_split, filtered);
+  // The count leaves out this visitor's archived jobs in the list's set: those the account
+  // named for these filters and those among the rows in hand (archived since it answered).
+  const inSet = new Set([...archivedIn, ...page.jobs.map((j) => j.id)]);
+  const archivedHere = archivedIds.filter((id) => inSet.has(id)).length;
+  const split = useMemo(() => withoutArchived(page.city_split, filters.cities, archivedIds, archivedByCity, page.jobs),
+    [page.city_split, filters.cities, archivedIds, archivedByCity, page.jobs]);
+  const line = countLine(Math.max(0, page.total - archivedHere), ask.window, filters.cities, split, filtered);
   const scope = line.scope;
   // What a "doesn't belong here" flag records about this screen (HIR-226): read at the
   // click, so it is the state the row was showing under, not the state at first render.
@@ -239,10 +363,18 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const anyFilter = filtered || allChips.length > 0 || filters.skillIds.length > 0;
   const savedButton = (
     <button type="button" className={`pill saved-toggle${savedOn ? " on" : ""}`} aria-pressed={savedOn}
-      onClick={() => setSavedOn((v) => !v)} title="Only the jobs you starred. Saved jobs live in this browser; the server never sees them.">
+      onClick={() => setPinView((v) => (v === "saved" ? null : "saved"))} title="Only the jobs you starred. Saved jobs live in this browser; the server never sees them.">
       <Star />Saved · {savedIds.length}
     </button>
   );
+  const archivedButton = (
+    <button type="button" className={`pill saved-toggle archived-toggle${archivedOn ? " on" : ""}`} aria-pressed={archivedOn}
+      onClick={() => setPinView((v) => (v === "archived" ? null : "archived"))} title="The jobs you archived. Restore one to put it back in your list.">
+      <Archive />Archived · {archivedIds.length}
+    </button>
+  );
+  const archivedNote = <span className="muted" style={{ fontSize: 13 }}>hidden from your list in every city · restore one to put it back</span>;
+  const pinTitle = savedOn ? "Saved jobs" : "Archived jobs";
   const savedNote = <span className="muted" style={{ fontSize: 13 }}>in the current sort · a saved job that closed stays listed</span>;
   const copyButton = (
     <button type="button" className="btn" disabled={!rows.length}
@@ -286,18 +418,18 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // the list's own head is one row — the count with the sort beside it as one phrase
   // ("21 open jobs · Best match"), and on the right the skills line (`cityHead.fit`), the
   // filter chips and Add skill. The Saved view puts Copy as list there instead.
-  const tools = <div className="list-tools">{!savedOn && searchBox}{savedButton}</div>;
+  const tools = <div className="list-tools">{!pinned && searchBox}{savedButton}{archivedButton}</div>;
   const cityTop = cityHead && (<>
     {cityHead.tools ? createPortal(tools, cityHead.tools) : tools}
     <div className="jobs-head city">
       <div className="l">
-        <h2 id="jobs-title">{savedOn ? "Saved jobs" : countText}</h2>
+        <h2 id="jobs-title">{pinned ? pinTitle : countText}</h2>
         <label htmlFor="sort" className="sr">Sort</label>
         {sortSelect}
-        {!savedOn && anyFilter && <span className="based-on">based on your filters</span>}
+        {!pinned && anyFilter && <span className="based-on">based on your filters</span>}
       </div>
       <div className="r">
-        {savedOn ? <>{savedNote}{copyButton}</> : <>{cityHead.fit}{filterLine}</>}
+        {savedOn ? <>{savedNote}{copyButton}</> : archivedOn ? archivedNote : <>{cityHead.fit}{filterLine}</>}
       </div>
     </div>
   </>);
@@ -306,15 +438,17 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       {cityHead ? cityTop : (
       <div className="jobs-head">
         <div className="l">
-          <h2 id="jobs-title">{savedOn ? "Saved jobs" : <>{countText} <span>· {scope}</span></>}</h2>
+          <h2 id="jobs-title">{pinned ? pinTitle : <>{countText} <span>· {scope}</span></>}</h2>
           {savedButton}
+          {archivedButton}
           {savedOn && savedNote}
+          {archivedOn && archivedNote}
         </div>
         {/* The filter chips get a line of their own under the heading (HIR-80): three or four
             of them beside the count and the search box crowded both. */}
-        {!savedOn && <div className="jobs-chips">{filterLine}</div>}
+        {!pinned && <div className="jobs-chips">{filterLine}</div>}
         <div className="r">
-          {savedOn ? copyButton : searchBox}
+          {savedOn ? copyButton : archivedOn ? null : searchBox}
           <label htmlFor="sort" className="muted" style={{ fontSize: 12.5 }}>Sort</label>
           {sortSelect}
         </div>
@@ -340,27 +474,36 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
                 </div>
               );
             }) : rows.map(rowFor)}
-            {savedOn && !savedJobs && savedIds.length > 0 && <div className="empty">Loading your saved jobs…</div>}
+            {pinned && !savedJobs && pinIds.length > 0 && <div className="empty">{savedOn ? "Loading your saved jobs…" : "Loading your archived jobs…"}</div>}
             {savedOn && !rows.length && (savedJobs || !savedIds.length) && <div className="empty">Nothing saved yet. Star a job to keep it here.</div>}
-            {!savedOn && failed && (
+            {archivedOn && !rows.length && (savedJobs || !archivedIds.length) && <div className="empty">Nothing archived. Archive a job to clear it out of your list.</div>}
+            {!pinned && failed && (
               <div className="empty" role="alert">
                 Couldn&apos;t load the jobs.{" "}
                 <button type="button" className="link" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
               </div>
             )}
-            {!savedOn && !loading && !failed && !rows.length && <div className="empty">{emptyMessage(filters.text, emptyHints(filters, chips.length + (reqChip ? 1 : 0)))}</div>}
+            {!pinned && !loading && !failed && !rows.length && !(left > 0) && <div className="empty">{emptyMessage(filters.text, emptyHints(ask, chips.length + (reqChip ? 1 : 0)))}</div>}
           </div>
           <div className="jobs-foot">
-            {!savedOn && left > 0 && <button type="button" className="btn" onClick={more}>Load {Math.min(PAGE, left)} more</button>}
-            {savedOn ? <span>{`Showing all ${rows.length} saved`}</span>
+            {!pinned && left > 0 && <button type="button" className="btn" onClick={more}>Load {Math.min(PAGE, left)} more</button>}
+            {pinned ? <span>{`Showing all ${rows.length} ${savedOn ? "saved" : "archived"}`}</span>
               : !sectioned ? <span>{`Showing ${rows.length} of ${page.total}`}</span> : null}
-            {!savedOn && matchCapped && <span className="dim">{`Best match covers the ${FIT_MAX} newest jobs.`}</span>}
+            {!pinned && matchCapped && <span className="dim">{`Best match covers the ${FIT_MAX} newest jobs.`}</span>}
           </div>
         </div>
         <JobPane job={shownJob} profile={profile} taxonomy={taxonomy} demand={demand} onOpenPage={onOpenPage}
           saved={shownJob ? savedIds.includes(shownJob.id) : false} onSave={() => shownJob && toggleSaved(shownJob.id)}
-          onAddToProfile={onAddToProfile} onOpenProfile={onOpenProfile} getView={getView} onBack={openId ? onClose : null} refreshKey={refreshKey} />
+          archived={paneArchived} onArchive={shownJob ? () => paneArchive(shownJob) : null}
+          onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} getView={getView} onBack={openId ? onClose : null} refreshKey={refreshKey} />
       </div>
+      {undo && (
+        <div className="undo-bar" role="status">
+          <span>Archived {undo.name}.</span>
+          <button type="button" className="link" onClick={undoArchive}>Undo</button>
+          <button type="button" className="x" aria-label="Dismiss" onClick={() => setUndo(null)}><X size={14} /></button>
+        </div>
+      )}
     </section>
   );
 }
@@ -401,16 +544,15 @@ export function paneJobId(rows, openId, picked) {
   return inRows(openId) ? openId : inRows(picked) ? picked : rows[0]?.id ?? null;
 }
 
-// What the list shows under Best match: the jobs we still saw listed in the last SEEN_DAYS
-// days (HIR-569), in the spec's order (profile.js orderByMatch): match descending, ties
-// newest, the jobs with no pill last. A posting the model has not read yet has no pill,
-// so it sits at the end with its "not read yet" mark rather than being left out (spec
-// §8a). The 30-day age rule of HIR-391 is gone with the window in the label (spec §8a:
-// with a daily poll the feed is the window). `recent` is how many jobs passed the
-// listed-lately rule.
-export function bestMatchList(profile, jobs, demand = null, now = Date.now()) {
-  const recent = seenLately(jobs, now);
-  return { ranked: orderByMatch(profile, recent, demand), recent: recent.length };
+// What the list shows under Best match: every job in the list, in the spec's order
+// (profile.js orderByMatch): match descending, ties newest, the jobs with no pill last. A
+// posting the model has not read yet has no pill, so it sits at the end with its "not read
+// yet" mark rather than being left out (spec §8a). The 30-day age rule of HIR-391 went with
+// the window in the label (spec §8a), and the rule that left out a job not seen listed for a
+// week (HIR-569) went with HIR-788: the list hides no job as closed, and the age sections
+// already put the newest first. `recent` is how many jobs were ranked.
+export function bestMatchList(profile, jobs, demand = null) {
+  return { ranked: orderByMatch(profile, jobs, demand), recent: jobs.length };
 }
 
 // The match pill (spec §2, HIR-738): a tiny ring filled in near-black to the share of
@@ -481,17 +623,28 @@ export function placeLabel(j) {
 // placeholder. No tags: seniority, work mode and German are in the opened job's fact
 // boxes, where "Not specified" sits under a heading. A US job whose posting states pay
 // shows it between company and age, as the Salary box words it (HIR-695); no pay, or an
-// EU job, shows nothing there. "Closed" and "Not read yet" follow the age, as before.
+// EU job, shows nothing there. "Not read yet" follows the age, and "Closed" too, but only
+// where `closedMark` asks for it: the Saved and Archived views. The main list says nothing
+// about a job that may have closed (HIR-788).
 // On a narrow line only the company name shortens ("…"); pay, age and the pill stay whole.
-export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy, demand }) {
+// The row carries an Archive button (Restore in the Archived view, HIR-740) in its top right
+// corner; the title stops short of it.
+export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy, demand, onArchive = null, archived = false, closedMark = true }) {
   const cov = profile ? fit(profile, j, demand) : null;
   const pill = matchPill(cov, j);
-  const extra = [j.status && j.status !== "open" ? cap(j.status) : null, notRead(j) ? NOT_READ : null].filter(Boolean);
+  const extra = [closedMark && j.status && j.status !== "open" ? cap(j.status) : null, notRead(j) ? NOT_READ : null].filter(Boolean);
   const after = [rowSalary(j), timeAgo(j.first_seen), ...extra].filter(Boolean);
   const summary = (j.summary || "").trim();
   return (
-    <div className={`row${open ? " open" : ""}${atCursor ? " cursor" : ""}`} data-job={j.id} onClick={onOpen} role="button" tabIndex={0} aria-pressed={open}
+    <div className={`row${open ? " open" : ""}${atCursor ? " cursor" : ""}${onArchive ? " can-archive" : ""}`} data-job={j.id} onClick={onOpen} role="button" tabIndex={0} aria-pressed={open}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
+      {onArchive && (
+        <button type="button" className="row-archive" aria-label={`${archived ? "Restore" : "Archive"} ${j.company} — ${j.title}`}
+          title={archived ? "Put this job back in your list" : "Hide this job from your list"}
+          onClick={(e) => { e.stopPropagation(); onArchive(); }} onKeyDown={(e) => e.stopPropagation()}>
+          <Archive size={13} />{archived ? "Restore" : "Archive"}
+        </button>
+      )}
       <span className="ti">
         {isNew(j.first_seen) && <span className="new-tag" title="Arrived on the board in the last 24 hours">New</span>}{j.title}
       </span>
@@ -508,7 +661,7 @@ export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy,
 // A failed request (the API was briefly down and answered 502, HIR-542) must not leave
 // the pane on "Loading…" for good: the failure is kept so the pane can say so and offer a
 // retry. `onBack` is the phone's way back to the list; null on a wide screen.
-export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onSave, onAddToProfile, onOpenProfile, getView, onBack, refreshKey }) {
+export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onSave, archived = false, onArchive = null, onAddToProfile, onRemoveFromProfile, onOpenProfile, getView, onBack, refreshKey }) {
   const [d, setD] = useState(null);
   const [failed, setFailed] = useState(false);
   const id = job?.id ?? null;
@@ -528,14 +681,15 @@ export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onS
       {/* Keyed on the job, so a newly opened job starts with its description, its extra
           nice-to-haves and any skill quote closed (HIR-628). */}
       {job && <Detail key={job.id} job={job} d={d} failed={failed} onRetry={() => setFailed(false)} profile={profile} taxonomy={taxonomy}
-        cov={cov} onOpenPage={onOpenPage} saved={saved} onSave={onSave} onAddToProfile={onAddToProfile} onOpenProfile={onOpenProfile} flag={flag} />}
+        cov={cov} onOpenPage={onOpenPage} saved={saved} onSave={onSave} archived={archived} onArchive={onArchive}
+        onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} flag={flag} />}
     </aside>
   );
 }
 
 // How many nice-to-have skills show before "+N more".
 const NICE_SHOWN = 6;
-// How many paragraphs of the posting show before "Read the rest".
+// How many paragraphs of the posting show before "Read more".
 const PARAS_SHOWN = 2;
 // The posting as paragraphs: blank-line separated, blank ones dropped.
 export const paragraphs = (text) => (text || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
@@ -544,7 +698,7 @@ export const paragraphs = (text) => (text || "").split(/\n\s*\n/).map((p) => p.t
 // onOpenPage: it is already the page, so the "Saved copy" link is not repeated there.
 // Nothing here tells the visitor what they lack (Chandler's rule: copy never goes
 // negative); a hard ask is a plain fact in its box.
-export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpenPage, saved = false, onSave, onAddToProfile, onOpenProfile, flag = null }) {
+export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpenPage, saved = false, onSave, archived = false, onArchive = null, onAddToProfile, onRemoveFromProfile, onOpenProfile, flag = null }) {
   const [quote, setQuote] = useState(null);
   const [allNice, setAllNice] = useState(false);
   const [allText, setAllText] = useState(false);
@@ -566,7 +720,14 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
           <button type="button" className={`btn save${saved ? " on" : ""}`} aria-pressed={saved}
             aria-label={saved ? `Remove ${name} from saved` : `Save ${name}`}
             title={saved ? "Saved — click to remove" : "Save this job (stays in this browser)"} onClick={onSave}>
-            <Star />{saved ? "Saved" : "Save"}
+            <Star /><SaveWord saved={saved} />
+          </button>
+        )}
+        {onArchive && (
+          <button type="button" className={`btn save archive${archived ? " on" : ""}`} aria-pressed={archived}
+            aria-label={archived ? `Put ${name} back in your list` : `Archive ${name}`}
+            title={archived ? "Archived — click to put it back in your list" : "Hide this job from your list in every city"} onClick={onArchive}>
+            <Archive /><SaveWord saved={archived} words={["Archive", "Archived"]} />
           </button>
         )}
         {flag && <FlagToggle flag={flag} name={name} />}
@@ -631,16 +792,21 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
     return one(ms[0]);
   };
   // One skill: plum with a tick when it is in the profile, white with a trailing "+" when it
-  // is not (one click adds it to the profile), plain white with no profile. A ticked or plain
-  // chip shows the posting's own words for the skill.
+  // is not, plain white with no profile. With a profile a tap only adds or removes the skill
+  // (HIR-784); with none it shows the posting's own words for the skill.
   const one = (m) => {
     const had = Boolean(profile) && have.has(m.skill_id);
     const on = quote?.skill_id === m.skill_id;
     const addable = Boolean(profile) && !had && Boolean(onAddToProfile);
+    const removable = had && Boolean(onRemoveFromProfile);
+    const gives = removable ? skillsGiving(profile, m.skill_id).filter((s) => s !== m.skill_id) : [];
+    const title = addable ? `Add ${m.display} to your profile`
+      : removable ? `Remove ${[m.display, ...gives.map((s) => taxonomy?.[s] || s)].join(", ")} from your profile`
+      : "Show the quote";
     return (
       <button key={m.skill_id} type="button" className={`chip${had ? " have" : ""}${on ? " on" : ""}`}
-        title={addable ? `Add ${m.display} to your profile` : "Show the quote"}
-        onClick={() => (addable ? onAddToProfile(m.skill_id) : setQuote(on ? null : m))}>
+        title={title}
+        onClick={() => (addable ? onAddToProfile(m.skill_id) : removable ? onRemoveFromProfile(m.skill_id) : setQuote(on ? null : m))}>
         {had && <span className="tick">✓</span>}{m.display}{addable && <span className="plus">+</span>}
       </button>
     );
@@ -711,6 +877,19 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
       <Posting d={d} all={allText} onAll={setAllText} />
       <DetailMeta d={d} onOpenPage={onOpenPage} />
     </div>
+  );
+}
+
+// "Save" or "Saved" in a box as wide as "Saved" (HIR-783): both words are laid in the same
+// grid cell and the one not shown is hidden, so tapping Save never widens the button and
+// never squeezes Apply beside it. The button's aria-label already says which it is.
+// Archive / Archived use it the same way (HIR-788).
+function SaveWord({ saved, words = ["Save", "Saved"] }) {
+  return (
+    <span className="save-word">
+      <span className={saved ? "off" : undefined}>{words[0]}</span>
+      <span className={saved ? undefined : "off"}>{words[1]}</span>
+    </span>
   );
 }
 
@@ -793,31 +972,53 @@ function MatchSide({ line }) {
   return <span className="match-side"><span className="l">Match</span><span className="b">{line}</span></span>;
 }
 
-// The posting text as scraped (spec §5): two paragraphs, then "Read the rest". Expanded,
-// it ends in "Show less", which collapses it and, if the visitor had scrolled past the
-// heading, brings the heading back into view rather than leaving them lower down (HIR-628).
-// `onAll(open)` sets the state, which `Detail` keeps.
+// The posting text as scraped (spec §5): two paragraphs, then a "Read more" button
+// (HIR-785). Opened, that button stays where it was and reads "Read less", the rest of the
+// text opens below it, and a second "Read less" ends the text, so folding never needs a
+// long scroll. Either "Read less" folds the text and brings the first button back into
+// view (HIR-628 kept the visitor from being left lower down). `onAll(open)` sets the
+// state, which `Detail` keeps.
 function Posting({ d, all, onAll }) {
-  const heading = useRef(null);
+  const top = useRef(null);
+  // Set by "Read less"; the scroll waits until the text has folded, so it is measured on
+  // the page the visitor will see, not on the long one that is about to go.
+  const folding = useRef(false);
+  useLayoutEffect(() => {
+    if (all || !folding.current) return;
+    folding.current = false;
+    top.current?.scrollIntoView?.({ block: "nearest" });
+  }, [all]);
   const paras = paragraphs(d.description_text);
   if (!paras.length) return null;
   const long = paras.length > PARAS_SHOWN;
-  const shown = all ? paras : paras.slice(0, PARAS_SHOWN);
-  // Judged on the whole posting, so opening "Read the rest" never switches how it is drawn.
+  // Judged on the whole posting, so opening "Read more" never switches how it is drawn.
   const marked = hasMarks(paras);
+  const block = (ps) => marked ? <MarkedPosting paras={ps} /> : <pre className="posting">{ps.join("\n\n")}</pre>;
   const less = () => {
+    folding.current = true;
     onAll(false);
-    heading.current?.scrollIntoView?.({ block: "nearest" });
   };
   return (
     <div className="sec posting-wrap">
-      <h4 ref={heading}>Description</h4>
-      {marked ? <MarkedPosting paras={shown} /> : <pre className="posting">{shown.join("\n\n")}</pre>}
-      {long && !all && <button type="button" className="link more" onClick={() => onAll(true)}>Read the rest ▾</button>}
-      {long && all && <button type="button" className="link more" onClick={less}>Show less ▴</button>}
+      <h4>Description</h4>
+      {block(long ? paras.slice(0, PARAS_SHOWN) : paras)}
+      {long && <ReadMore ref={top} open={all} onClick={all ? less : () => onAll(true)} />}
+      {long && all && block(paras.slice(PARAS_SHOWN))}
+      {long && all && <ReadMore open onClick={less} />}
     </div>
   );
 }
+
+// The posting's "Read more" / "Read less": a secondary button (white, plum text and edge)
+// with a chevron pointing the way the text will move. Wording is Chandler's (HIR-785).
+const ReadMore = forwardRef(function ReadMore({ open, onClick }, ref) {
+  return (
+    <button type="button" ref={ref} className="btn read-more" aria-expanded={open} onClick={onClick}>
+      {open ? "Read less" : "Read more"}
+      {open ? <Up /> : <Down />}
+    </button>
+  );
+});
 
 // Said wherever a posting is not read yet (HIR-486): what the mark means, in one sentence.
 const UNREAD_TITLE = "The model has not read this posting yet, so its skills and its German, degree and production asks are unknown, not missing. New postings are read a little after they are stored.";
