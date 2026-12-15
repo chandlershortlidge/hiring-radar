@@ -154,6 +154,17 @@ def test_a_search_or_hand_added_job_unseen_for_40_days_is_closed(conn):
     assert not {"Kappa", "Lambda"} & open_now and "Delta" in open_now
 
 
+def test_a_board_job_its_board_stopped_listing_over_2_days_ago_is_closed(conn):
+    """HIR-739: a job its board no longer lists closes after 2 days, not 3, so a taken-down
+    posting leaves the list a day sooner. One missed daily poll still keeps it open."""
+    add(conn, "Mu", "AI Engineer", "Berlin", "greenhouse", _hours_ago(60), [("python", "required")])
+    add(conn, "Nu", "AI Engineer", "Berlin", "greenhouse", _hours_ago(40), [("python", "required")])
+    s = {j["company"]: j["status"] for j in q.list_jobs(conn, q.Filters(window="all"), NOW)["jobs"]}
+    assert (s["Mu"], s["Nu"]) == ("closed", "open")
+    open_now = {j["company"] for j in q.list_jobs(conn, q.Filters(), NOW)["jobs"]}
+    assert "Mu" not in open_now and "Nu" in open_now
+
+
 # --- the open rule is written twice (HIR-200) -------------------------------------------
 
 # `open_clause` (SQL: the job list, the chart and the re-read queue) and `_status` (Python:
@@ -164,10 +175,10 @@ def test_a_search_or_hand_added_job_unseen_for_40_days_is_closed(conn):
 # One case per branch of the rule, each just inside and just outside its window:
 # (name, ((source, hours since that source last saw the job), ...), expected status)
 OPEN_AGREEMENT_CASES = [
-    # Complete feed: open while a feed listed it within FEED_OPEN_DAYS (3 days = 72h).
-    ("feed-71h", (("startup_jobs", 71),), "open"),
-    ("feed-72h", (("startup_jobs", 72),), "open"),  # exactly on the edge counts as open
-    ("feed-73h", (("startup_jobs", 73),), "closed"),
+    # Complete feed: open while a feed listed it within FEED_OPEN_DAYS (2 days = 48h, HIR-739).
+    ("feed-47h", (("startup_jobs", 47),), "open"),
+    ("feed-48h", (("startup_jobs", 48),), "open"),  # exactly on the edge counts as open
+    ("feed-49h", (("startup_jobs", 49),), "closed"),
     # Manual add: assumed open for MANUAL_OPEN_DAYS (30 days = 720h).
     ("manual-719h", (("paste", 719),), "open"),
     ("manual-720h", (("paste", 720),), "open"),
@@ -180,11 +191,11 @@ OPEN_AGREEMENT_CASES = [
     ("arbeitnow-721h", (("arbeitnow", 721),), "closed"),
     ("board-120h", (("greenhouse", 120),), "closed"),
     # Mixed: once a complete feed knows the job, only that feed's last sighting counts.
-    ("mixed-feed-fresh-manual-stale", (("startup_jobs", 71), ("paste", 721)), "open"),
-    ("mixed-feed-stale-manual-fresh", (("startup_jobs", 73), ("paste", 1)), "closed"),
-    ("mixed-feed-stale-search-fresh", (("startup_jobs", 73), ("jsearch", 1)), "closed"),
-    ("mixed-both-feeds-stale", (("startup_jobs", 73), ("greenhouse", 100)), "closed"),
-    ("mixed-one-feed-fresh", (("startup_jobs", 100), ("greenhouse", 71)), "open"),
+    ("mixed-feed-fresh-manual-stale", (("startup_jobs", 47), ("paste", 721)), "open"),
+    ("mixed-feed-stale-manual-fresh", (("startup_jobs", 49), ("paste", 1)), "closed"),
+    ("mixed-feed-stale-search-fresh", (("startup_jobs", 49), ("jsearch", 1)), "closed"),
+    ("mixed-both-feeds-stale", (("startup_jobs", 49), ("greenhouse", 100)), "closed"),
+    ("mixed-one-feed-fresh", (("startup_jobs", 100), ("greenhouse", 47)), "open"),
 ]
 
 
@@ -195,7 +206,7 @@ def _hours_ago(hours: int) -> str:
 
 def test_open_clause_and_status_agree_on_every_case(tmp_path):
     """The SQL rule and its Python twin must call the same jobs open, and call them right."""
-    assert (q.FEED_OPEN_DAYS, q.MANUAL_OPEN_DAYS) == (3, 30), (
+    assert (q.FEED_OPEN_DAYS, q.MANUAL_OPEN_DAYS) == (2, 30), (
         "the offsets in OPEN_AGREEMENT_CASES are absolute hours; update them with the window"
     )
     c = db.connect(tmp_path / "open.db")

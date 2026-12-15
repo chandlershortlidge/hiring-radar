@@ -1,0 +1,281 @@
+"""The daily posting-link check closes jobs whose posting is gone (HIR-739)."""
+
+import pytest
+
+from app import db, posting_check as pc, queries as q
+from app.posting_check import Page
+
+NOW = "2026-12-12T08:00:00Z"
+STEPSTONE = (
+    "https://www.stepstone.de/stellenangebote--AI-Engineer-Agentic-Autonomous-Operations"
+    "-m-f-x-Berlin-xHeron-Solutions-GmbH--14508323-inline.html"
+)
+
+
+def ago(days: float) -> str:
+    return pc._hours_ago(NOW, days * 24)
+
+
+def job(conn, company, source, url, first_days, last_days, sid=None):
+    """A job with one sighting: first seen `first_days` ago, last seen `last_days` ago."""
+    cur = conn.execute(
+        "INSERT INTO job (company, title, description_text, first_seen, last_seen)"
+        " VALUES (?, 'AI Engineer', 'jd', ?, ?)",
+        (company, ago(first_days), ago(last_days)),
+    )
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (cur.lastrowid, source, sid or f"{company}-{source}", url, ago(first_days), ago(last_days)),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = db.connect(tmp_path / "t.db")
+    db.migrate(c)
+    return c
+
+
+def status(conn, job_id, now=NOW):
+    return q.job_detail(conn, job_id, now, include_incubating=True)["status"]
+
+
+def open_ids(conn, now=NOW):
+    rule, params = q.open_clause(now)
+    return {r[0] for r in conn.execute(f"SELECT j.id FROM job j WHERE {rule}", params)}
+
+
+class Pages:
+    """A fake web: link -> Page (or an exception to raise). Records every visit."""
+
+    def __init__(self, pages):
+        self.pages, self.visits = pages, []
+
+    def __call__(self, url):
+        self.visits.append(url)
+        page = self.pages[url]
+        if isinstance(page, Exception):
+            raise page
+        return page
+
+
+def check(conn, pages, now=NOW):
+    return pc.run(
+        conn, now, fetcher=Pages(pages) if isinstance(pages, dict) else pages, pause=lambda s: None
+    )
+
+
+# --- the ticket's four cases ------------------------------------------------------------
+
+
+def test_a_job_whose_link_returns_a_missing_page_is_closed(conn):
+    j = job(conn, "Gone", "jsearch", "https://jobs.example.com/1", 20, 3)
+    assert status(conn, j) == "open"
+    result = check(conn, {"https://jobs.example.com/1": Page(404)})
+    assert status(conn, j) == "closed" and j not in open_ids(conn)
+    assert result.closed() == 1
+
+
+def test_a_job_whose_stepstone_page_says_no_longer_available_is_closed(conn):
+    """Job 912: StepStone answers 200 with a normal page that says the posting is over."""
+    j = job(conn, "xHeron Solutions", "jsearch", STEPSTONE, 32, 7)
+    page = "<html><h1>Oops!</h1><p>This job posting is no longer available.</p></html>"
+    result = check(conn, {STEPSTONE: Page(200, page)})
+    assert status(conn, j) == "closed" and j not in open_ids(conn)
+    row = conn.execute(
+        "SELECT outcome, detail, dead_at FROM posting_check WHERE job_id=?", (j,)
+    ).fetchone()
+    assert (row["outcome"], row["dead_at"]) == ("ended", NOW)
+    assert result.by_site["stepstone.de"]["ended"] == 1
+
+
+def test_a_job_whose_page_loads_normally_stays_open(conn):
+    j = job(conn, "Alive", "jsearch", STEPSTONE, 20, 3)
+    check(conn, {STEPSTONE: Page(200, "<h1>AI Engineer</h1><p>Apply now</p>")})
+    assert status(conn, j) == "open" and j in open_ids(conn)
+    assert (
+        conn.execute("SELECT outcome FROM posting_check WHERE job_id=?", (j,)).fetchone()[0]
+        == "live"
+    )
+
+
+def test_a_job_its_board_stopped_listing_over_the_limit_is_closed_without_a_visit(conn):
+    """Check 1: a company-board job not listed for more than FEED_OPEN_DAYS is closed by the
+    open rule itself, and the link check does not visit closed jobs."""
+    stale = job(
+        conn,
+        "Stale",
+        "greenhouse",
+        "https://boards.greenhouse.io/x/jobs/1",
+        20,
+        q.FEED_OPEN_DAYS + 0.1,
+    )
+    fresh = job(
+        conn,
+        "Fresh",
+        "greenhouse",
+        "https://boards.greenhouse.io/x/jobs/2",
+        20,
+        q.FEED_OPEN_DAYS - 0.1,
+    )
+    assert (status(conn, stale), status(conn, fresh)) == ("closed", "open")
+    pages = Pages({"https://boards.greenhouse.io/x/jobs/2": Page(200, "ok")})
+    check(conn, pages)
+    assert pages.visits == ["https://boards.greenhouse.io/x/jobs/2"]
+
+
+# --- which jobs are visited -------------------------------------------------------------
+
+
+def test_only_open_jobs_first_seen_over_7_days_ago_are_visited_once_a_day(conn):
+    young = job(conn, "Young", "jsearch", "https://a.example/1", 6, 1)
+    old = job(conn, "Old", "jsearch", "https://a.example/2", 8, 1)
+    closed = job(conn, "Closed", "jsearch", "https://a.example/3", 60, 40)
+    pages = Pages({"https://a.example/2": Page(200, "ok")})
+    check(conn, pages)
+    assert pages.visits == ["https://a.example/2"]
+    # Again an hour later: checked within the day, so not visited again.
+    check(conn, pages, now=pc._hours_ago(NOW, -1))
+    assert pages.visits == ["https://a.example/2"]
+    # The next morning it is due again.
+    check(conn, pages, now=pc._hours_ago(NOW, -24))
+    assert pages.visits == ["https://a.example/2"] * 2
+    assert {young, closed}.isdisjoint(
+        {r[0] for r in conn.execute("SELECT job_id FROM posting_check")}
+    ) and old
+
+
+def test_the_link_visited_is_the_one_the_apply_button_uses(conn):
+    """The job list's Apply button goes to the job's earliest sighting with a link."""
+    j = job(conn, "Two", "jsearch", "https://first.example/1", 20, 1)
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+        " VALUES (?, 'arbeitsagentur', 'aa-1', 'https://later.example/1', ?, ?)",
+        (j, ago(10), ago(1)),
+    )
+    conn.commit()
+    pages = Pages({"https://first.example/1": Page(200, "ok")})
+    check(conn, pages)
+    assert pages.visits == ["https://first.example/1"]
+
+
+# --- what never closes a job ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "answer, outcome",
+    [
+        (Page(403), "refused"),
+        (Page(429), "refused"),
+        (Page(500), "unclear"),
+        (TimeoutError("slow"), "unclear"),
+    ],
+)
+def test_a_refusal_an_error_or_a_timeout_never_closes_a_job(conn, answer, outcome):
+    j = job(conn, "Maybe", "jsearch", "https://a.example/1", 20, 1)
+    check(conn, {"https://a.example/1": answer})
+    assert status(conn, j) == "open"
+    assert (
+        conn.execute("SELECT outcome FROM posting_check WHERE job_id=?", (j,)).fetchone()[0]
+        == outcome
+    )
+
+
+def test_a_refusal_keeps_an_earlier_dead_verdict(conn):
+    j = job(conn, "Dead", "jsearch", "https://a.example/1", 20, 1)
+    check(conn, {"https://a.example/1": Page(410)})
+    # Seen again by its source after the check: open again, and due the next morning.
+    tomorrow = pc._hours_ago(NOW, -24)
+    conn.execute("UPDATE job SET last_seen=? WHERE id=?", (pc._hours_ago(NOW, -1), j))
+    conn.commit()
+    assert status(conn, j, tomorrow) == "open"
+    check(conn, {"https://a.example/1": Page(403)}, now=tomorrow)
+    dead_at = conn.execute("SELECT dead_at FROM posting_check WHERE job_id=?", (j,)).fetchone()[0]
+    assert dead_at == NOW  # the refusal did not clear it, nor set a new one
+
+
+def test_a_site_that_refuses_three_visits_in_a_row_is_left_alone(conn):
+    pages = {f"https://wall.example/{i}": Page(403) for i in range(5)}
+    pages["https://open.example/1"] = Page(200, "ok")
+    for i in range(5):
+        job(conn, f"W{i}", "jsearch", f"https://wall.example/{i}", 20, 1)
+    job(conn, "O", "jsearch", "https://open.example/1", 20, 1)
+    fake = Pages(pages)
+    result = check(conn, fake)
+    assert [u for u in fake.visits if "wall" in u] == [
+        f"https://wall.example/{i}" for i in range(3)
+    ]
+    assert "https://open.example/1" in fake.visits
+    assert result.stopped == ["wall.example"] and result.by_site["wall.example"]["skipped"] == 2
+    assert any("stopped visiting wall.example" in line for line in pc.report_lines(result))
+
+
+def test_the_check_pauses_between_visits(conn):
+    for i in range(3):
+        job(conn, f"P{i}", "jsearch", f"https://a.example/{i}", 20, 1)
+    pauses = []
+    pc.run(
+        conn,
+        NOW,
+        fetcher=Pages({f"https://a.example/{i}": Page(200) for i in range(3)}),
+        pause=pauses.append,
+    )
+    assert pauses == [pc.PAUSE_S] * 2
+
+
+# --- reopening --------------------------------------------------------------------------
+
+
+def test_a_dead_job_its_source_lists_again_reopens_and_a_live_check_clears_it(conn):
+    j = job(conn, "Back", "jsearch", "https://a.example/1", 20, 1)
+    check(conn, {"https://a.example/1": Page(404)})
+    assert status(conn, j) == "closed"
+    later = pc._hours_ago(NOW, -24)
+    conn.execute("UPDATE job SET last_seen=? WHERE id=?", (pc._hours_ago(NOW, -2), j))
+    conn.commit()
+    assert status(conn, j, later) == "open" and j in open_ids(conn, later)
+    check(conn, {"https://a.example/1": Page(200, "ok")}, now=later)
+    assert (
+        conn.execute("SELECT dead_at FROM posting_check WHERE job_id=?", (j,)).fetchone()[0] is None
+    )
+
+
+# --- the open rule and its Python twin agree on dead links --------------------------------
+
+
+def test_open_clause_and_status_agree_on_dead_links(conn):
+    cases = {
+        # name: (source, days since last seen, dead_at as days ago or None, expected)
+        "never-checked": ("jsearch", 1, None, "open"),
+        "dead-since-seen": ("jsearch", 1, 0.5, "closed"),
+        "dead-at-last-sighting": ("jsearch", 1, 1, "closed"),
+        "seen-after-dead": ("jsearch", 1, 1.5, "open"),
+        "feed-fresh-but-dead": ("arbeitnow", 1, 0.5, "closed"),
+    }
+    ids = {}
+    for name, (source, seen, dead, _) in cases.items():
+        ids[name] = job(conn, name, source, f"https://a.example/{name}", 20, seen)
+        if dead is not None:
+            conn.execute(
+                "INSERT INTO posting_check (job_id, url, checked_at, outcome, dead_at) VALUES (?, 'u', ?, 'gone', ?)",
+                (ids[name], ago(dead), ago(dead)),
+            )
+    conn.commit()
+    sql_open = open_ids(conn)
+    for name, (_, _, _, expected) in cases.items():
+        assert status(conn, ids[name]) == expected, name
+        assert (ids[name] in sql_open) == (expected == "open"), name
+
+
+# --- the verdict alone ------------------------------------------------------------------
+
+
+def test_the_ended_wording_counts_only_on_its_own_site():
+    words = "<p>This job posting is no longer available.</p>"
+    assert pc.verdict(STEPSTONE, Page(200, words))[0] == "ended"
+    assert pc.verdict("https://www.stepstone.at/x", Page(200, words.upper()))[0] == "ended"
+    assert pc.verdict("https://blog.example.com/x", Page(200, words))[0] == "live"
+    assert pc.verdict("https://x.example/1", Page(410))[0] == "gone"

@@ -128,7 +128,15 @@ import sqlite3  # noqa: E402
 
 from app.response_cache import data_version  # noqa: E402
 
-KEPT_READ_TABLES = {"job", "skill_mention", "job_place", "job_source", "job_facts", "job_flag"}
+KEPT_READ_TABLES = {
+    "job",
+    "skill_mention",
+    "job_place",
+    "job_source",
+    "job_facts",
+    "job_flag",
+    "posting_check",
+}
 
 
 def _triggered_tables(conn) -> set[str]:
@@ -206,7 +214,9 @@ def test_every_kept_read_reads_only_tables_that_move_the_count(api, tmp_path, mo
     c = db.connect(tmp_path / "t.db")
     fts = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE name LIKE 'job_fts%'")}
     others = read - KEPT_READ_TABLES - fts - {"sqlite_master", "json_each"}
-    assert others == set(), f"kept answers read {others}, which no trigger in 047 watches"
+    assert others == set(), (
+        f"kept answers read {others}, which no data_version trigger (047, 048) watches"
+    )
     assert _triggered_tables(c) >= read - fts - {"sqlite_master", "json_each"}
 
 
