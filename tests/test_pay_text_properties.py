@@ -260,3 +260,37 @@ def test_a_sign_inside_a_web_address_is_not_money(stated, n, sign):
     pay = read_pay(text)
     assert pay is not None, text
     assert (pay.min, pay.max, pay.currency, pay.period) == want, text
+
+
+# HIR-822: company money and a perk budget, before or after the salary, leave it as it is; and
+# a yearly figure too small to be a year's pay is never returned.
+OTHER_MONEY = st.one_of(
+    st.builds(
+        lambda sign, n, scale, what: f"We have {sign}{n}{scale} in {what}.",
+        st.sampled_from(("$", "€", "£")),
+        st.integers(1, 999),
+        st.sampled_from((" million", " billion", "M", "B", "bn")),
+        st.sampled_from(("funding", "capital", "customer savings")),
+    ),
+    st.builds(
+        lambda what, sign, n: f"A {what} budget of up to {sign}{n:,}.",
+        st.sampled_from(("home office", "learning", "mobile phone", "wellbeing")),
+        st.sampled_from(("$", "€", "£")),
+        st.integers(10, 9_999),
+    ),
+)
+
+
+@given(stated_range(), OTHER_MONEY, st.booleans())
+def test_other_money_neither_blocks_nor_gives_a_salary(stated, other, first):
+    line, want = stated
+    assert read_pay(other) is None, other
+    text = f"{other}\n{line}" if first else f"{line}\n{other}"
+    pay = read_pay(text)
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == want, text
+
+
+@given(st.integers(1, 9_999), st.sampled_from(("USD ", "$", "€", "£")))
+def test_a_yearly_figure_too_small_for_a_year_gives_nothing(n, sign):
+    assert read_pay(f"Base salary: {sign}{n}, per year") is None
