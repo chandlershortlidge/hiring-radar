@@ -482,3 +482,9 @@ def test_the_script_holds_back_the_wrong_folds_of_12_december():
 
     assert {3001, 3169, 957, 3931} <= LEAVE_ALONE
     assert set(range(3920, 3928)) <= LEAVE_ALONE
+
+
+def test_the_script_holds_back_the_wrong_folds_of_14_december():
+    from scripts.merge_duplicates import LEAVE_ALONE
+
+    assert {1246, 1247, 1353, 1593, 1680, 2033, 2075, 2742, 4009} <= LEAVE_ALONE

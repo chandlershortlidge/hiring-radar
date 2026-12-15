@@ -244,9 +244,10 @@ English, "multiple languages" and other languages are none.
   a requirement. An unmarked entry in a requirements list is required (same as skills).
 - `nice_to_have`: marked optional — plus, preferred, beneficial, advantage, "not a hard
   requirement".
-- **Basis `stated`** quotes the phrase in `german_signal`. **Basis `inferred`** is only
-  for a posting written in German that says nothing about language: label `required`,
-  `german_signal` null. Do not infer from the company's country or office location.
+- **Basis `stated`** quotes the phrase in `german_signal`; it is the only basis. The
+  language the posting is written in is never evidence (HIR-535): a posting written in
+  German that asks for no language, or only for English, is none. Do not infer from the
+  company's country or office location either.
 
 
 ## Degree

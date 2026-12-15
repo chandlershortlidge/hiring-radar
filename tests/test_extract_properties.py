@@ -76,11 +76,10 @@ def test_german_is_never_half_an_answer(req, basis, signal):
     if g.requirement is None:
         assert g == extract.NO_GERMAN
         return
-    assert g.basis in ("stated", "inferred")
-    if g.basis == "stated":
-        assert g.signal and extract._norm(g.signal) in extract._norm(JD)
-    else:
-        assert g.signal is None
+    # HIR-535: the posting's language is never evidence, so "stated" with a quote is the
+    # only way German gets a value.
+    assert g.basis == "stated"
+    assert g.signal and extract._norm(g.signal) in extract._norm(JD)
 
 
 @given(

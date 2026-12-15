@@ -4,7 +4,7 @@ ticket (job ids in each test's name)."""
 
 import pytest
 
-from app.pay_text import Pay, read_pay, states_floor, states_total_pay
+from app.pay_text import Pay, read_pay, states_floor, states_total_pay, too_small_for_a_year
 
 BAFIN = (
     "AI Engineer (w/m/d) – Künstliche Intelligenz\n"
@@ -118,8 +118,6 @@ def test_german_with_cents():
 @pytest.mark.parametrize(
     "text",
     [
-        "Salary: €70,000 - €80,000. We also give a €1,000 learning budget.",
-        "We raised $20M. Salary: €70,000 - €80,000.",
         "Salary: €70,000 - €80,000 plus a €10,000 bonus.",
         "Salary: €12,000 - €15,000.",  # a month? a year? not said, and not clear by size
         "Salary: CA$120,000 - CA$140,000 a year.",
@@ -965,3 +963,143 @@ def test_a_one_off_bonus_alone_is_no_salary():
     assert (
         read_pay("A sign-up bonus of 500 GBP gross to set up your home office.", ["London"]) is None
     )
+
+
+# HIR-822: other money in the posting (company funding, customers' savings, perk budgets)
+# neither gives a salary nor blocks the one stated. Each is the live posting's own wording.
+VINTED_PERKS = (
+    "- Home office support: we provide IT workstation equipment and a personal budget of up to "
+    "€540 for home workplace furniture\n"
+    "Each year, you’ll be given a learning budget (starting at €3,000), and a total of up to 10 "
+    "working days over a 2-year period to support your personal and professional development.\n"
+)
+HIR_822 = {
+    1587: (VINTED_PERKS + "The annual gross salary range for this position is:\n\n€74.000—€100.100 EUR",
+           ["Berlin", "Amsterdam"], (74000, 100100, "EUR")),
+    1157: (VINTED_PERKS + "The annual gross salary range for this position excluding 8% holiday pay "
+           "is:\n\n€53.900—€72.900 EUR", ["Amsterdam"], (53900, 72900, "EUR")),
+    3187: ("Global leaders trust Forward, realizing an average of $14.2 million in annual benefits, "
+           "according to IDC.\nThe base pay range for this role is between $180,000 and $230,000.",
+           ["San Jose"], (180000, 230000, "USD")),
+    2587: ("With nearly $500 million in funding to date, Armada is backed by leading investors.\n"
+           "Compensation: $183,632 USD - $229,540 USD", ["Seattle"], (183632, 229540, "USD")),
+    1296: ("Flagship has deployed over $3 billion in capital toward the development of "
+           "transformative life science businesses.\nThe salary range for this role is $136,000 - "
+           "$211,750.", ["Boston"], (136000, 211750, "USD")),
+    1219: ("Remote work reimbursement: Up to $85/month for mobile and internet.\nBase Compensation "
+           "Range\n\n$195,200—$262,200 USD", ["San Jose"], (195200, 262200, "USD")),
+    3314: ("We're growing quickly and recently raised our $3B Series G, led by Sands Capital.\n"
+           "Compensation: £155,250 – £222,250\n£155,250 – £222,250", ["London"],
+           (155250, 222250, "GBP")),
+    4200: ("The firm’s expected hiring range for this position is $129,808 - $206,399 depending on "
+           "the candidate’s geographic market location.", ["Boston"], (129808, 206399, "USD")),
+    2090: ("Expected Hiring Range:\n$76,335.00 - $107,823.75", ["Boston"], (76335, 107824, "USD")),
+    4259: ("The position offers a hybrid work schedule, wellbeing budget, and various perks, along "
+           "with competitive salary ranges from €50,000 to €110,000 based on experience.",
+           ["Amsterdam"], (50000, 110000, "EUR")),
+    2126: ("Compensation: £99,000–£165,000 + Bonus + Equity", ["London"], (99000, 165000, "GBP")),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("job_id", sorted(HIR_822))
+def test_the_one_stated_salary_is_read_beside_other_money_hir_822(job_id):
+    text, places, want = HIR_822[job_id]
+    pay = read_pay(text, places)
+    assert pay is not None
+    assert (pay.min, pay.max, pay.currency, pay.period) == (*want, "year")
+    assert pay.quote in text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # a cut-off yearly figure (job 4209)
+        "Base salary range: USD 121, per year (Seattle, WA onsite).",
+        # other money alone is never a salary
+        "With nearly $500 million in funding to date, we are growing.",
+        "Remote work reimbursement: Up to $85/month for mobile and internet.",
+        "Home office budget of €1,500.",
+        # a budget that may be the pay, a perk with a bonus in it, a perk too large to be one
+        "Salary: €70,000 - €80,000.\nBudget: €90,000 - €100,000",
+        "Salary: €70,000 - €80,000.\nA €5,000 bonus and a learning budget.",
+        "Salary: €70,000 - €80,000.\nTraining budget and €90,000 a year.",
+        # a full-time figure before "M/W/D" is not in millions
+        "Salary: €70,000 - €80,000.\nAI Engineer, €60.000 M/W/D",
+        # the perk's own figure in the salary's sentence
+        "We offer a competitive salary and a €1,500 learning budget.",
+        "A learning budget of €1,500, and a competitive salary.",
+        # pay in a package is still a total
+        "Compensation package of up to $1 million.\nSalary: $200,000 - $250,000",
+    ],
+)
+def test_what_hir_822_still_does_not_read(text):
+    assert read_pay(text) is None
+
+
+def test_a_small_monthly_figure_is_not_too_small_2206():
+    assert too_small_for_a_year(121, 121, "year")
+    assert too_small_for_a_year(None, 9_999, "year")
+    assert not too_small_for_a_year(350, 350, "month")
+    assert not too_small_for_a_year(25, 30, "hour")
+    assert not too_small_for_a_year(10_000, 12_000, "year")
+
+
+# These two gave nothing until HIR-822 ("Company funding ... and perk budgets ... neither give a
+# salary nor block one").
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Salary: €70,000 - €80,000. We also give a €1,000 learning budget.",
+        "We raised $20M. Salary: €70,000 - €80,000.",
+    ],
+)
+def test_funding_or_a_perk_budget_in_its_own_sentence_does_not_block_the_salary(text):
+    pay = read_pay(text)
+    assert (pay.min, pay.max, pay.currency, pay.period) == (70000, 80000, "EUR", "year")
+
+
+# HIR-822 follow-up: extras with no figure after ", with" come on top of the stated base range.
+WITH_EXTRAS = {
+    4091: ("The annual salary range is $250,800–$286,200, with performance-based incentives.",
+           ["San Jose"], (250800, 286200)),
+    3532: ("Southern California base pay is $234,834–$375,734, with performance and profitability "
+           "bonuses and a retirement plan funded by Capital.", ["Los Angeles"], (234834, 375734)),
+    3522: ("Seattle base salary is $234,834–$375,734, with performance and profitability bonuses "
+           "and a retirement plan.", ["Seattle"], (234834, 375734)),
+    3973: ("For Illinois, the target salary range is $98,300–$135,250, with bonus eligibility and "
+           "comprehensive benefits.", ["Chicago"], (98300, 135250)),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("job_id", sorted(WITH_EXTRAS))
+def test_extras_after_with_leave_the_base_range_hir_822(job_id):
+    text, places, want = WITH_EXTRAS[job_id]
+    pay = read_pay(text, places)
+    assert pay is not None
+    assert (pay.min, pay.max, pay.currency, pay.period) == (*want, "USD", "year")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Salary: $100,000 - $150,000, with commission.",
+        "Salary: $100,000 - $150,000, with bonus and commission.",
+        "Salary: $100,000 - $150,000, with bonus included.",
+        "Salary: $100,000 - $150,000, with incentives making up a third.",
+        "Salary: $100,000 - $150,000, with a bonus of $10,000.",
+        "Salary: $100,000 - $150,000 OTE, with equity.",
+        "Salary: $100,000 - $150,000 including incentives, with equity.",
+        "Total compensation: $100,000 - $150,000, with equity.",
+        # job 2573 (Visa): the range itself may hold the incentive
+        "The estimated salary range for this position is $123,400.00 to $ 191,100.00 USD per "
+        "year, which may include potential sales incentive payments (if applicable).",
+    ],
+)
+def test_a_tail_that_says_more_than_extras_still_gives_nothing(text):
+    assert read_pay(text, ["Austin"]) is None
+
+
+def test_extras_after_a_range_whose_top_has_no_sign_of_its_own():
+    for tail in (", with annual bonus", " + equity"):
+        pay = read_pay(f"Salary: CHF 80,000 - 95,000{tail}")
+        assert (pay.min, pay.max, pay.currency, pay.period) == (80000, 95000, "CHF", "year")

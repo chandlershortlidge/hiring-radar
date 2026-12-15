@@ -379,3 +379,21 @@ def test_a_later_sighting_does_not_add_remote_eu_back(repaired):
     )
     assert R not in _places_of_job(conn, 4162)
     assert "Berlin" in _places_of_job(conn, 4162)
+
+
+def test_repair_reads_the_text_as_the_job_page_shows_it(repaired):
+    # Some stored texts still hold web markup, which hides the wording (HIR-830).
+    fix, conn = repaired
+    title = "Senior Data Scientist"
+    markup = (
+        "<p>We offer:</p><ul><li>100% mobile work within&nbsp;<strong>Germany</strong></li>"
+        "<li>30 days of vacation</li></ul>"
+    )
+    assert geo.places_of("Remote", title, markup) == [R]
+    _add_job(conn, 2202, title, markup, "https://x.io/2202", "Remote", [R])
+    conn.commit()
+    fix.fix(conn, commit=True)
+    assert _places_of_job(conn, 2202) == set(DE)
+    # The stored text itself is left as it was.
+    stored = conn.execute("SELECT description_text FROM job WHERE id = 2202").fetchone()[0]
+    assert stored == markup

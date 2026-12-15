@@ -525,3 +525,46 @@ def test_a_range_whose_quote_holds_a_floor_word_is_kept():
         salary_signal="from $90,000 to $110,000 per year",
     )
     assert _salary(answer, text) == (90000, 110000, "USD", "year")
+
+
+# HIR-822 (job 4209): a figure the job board cut off is not a year's pay, so it is not stored
+# again; a small monthly figure (an internship, job 2206) is.
+def test_a_yearly_salary_too_small_to_be_one_is_dropped_4209():
+    text = "Base salary range: USD 121, per year (Seattle, WA onsite)."
+    answer = dict(
+        salary_min=121,
+        salary_max=121,
+        salary_currency="USD",
+        salary_period="year",
+        salary_signal="USD 121, per year",
+    )
+    assert _salary(answer, text) == (None, None, None, None)
+
+
+def test_an_internship_paid_by_the_month_is_kept_2206():
+    text = "Een stagevergoeding van € 350 per maand"
+    answer = dict(
+        salary_min=350,
+        salary_max=350,
+        salary_currency="EUR",
+        salary_period="month",
+        salary_signal="€ 350 per maand",
+    )
+    assert _salary(answer, text) == (350, 350, "EUR", "month")
+
+
+# HIR-822 follow-up: when the model gives no pay for a posting stored as markup, the fallback
+# reads it as the site shows it, so a later full reading keeps the filled salary (job 1587).
+def test_the_fallback_reads_a_posting_stored_as_markup_as_shown_1587():
+    text = (
+        "<div>The annual gross salary range for this position is:</div><div><span>€74.000</span>"
+        "<span>&mdash;</span><span>€100.100 EUR</span></div>"
+    )
+    answer = dict(
+        salary_min=None,
+        salary_max=None,
+        salary_currency=None,
+        salary_period=None,
+        salary_signal=None,
+    )
+    assert _salary(answer, text) == (74000, 100100, "EUR", "year")

@@ -466,6 +466,8 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   judgment (HIR-305): run mid-merge, it keeps both sides where both only added text at one
   place in a prose file, and lists every other collided file for the senior agent,
   untouched. Reads git's three versions, not the conflict markers. Commits nothing.
+  `--for-senior` prints the senior agent's question for those files instead, with all
+  three versions of each collision, for a worker that must hand it on (HIR-401).
 - `decisions/` — the decisions log since 16 Nov 2026, one file per decision (HIR-305;
   "What this project is", above). `tests/test_decisions.py` checks the names and headings.
 - `scripts/new_goldens.py` — draft unlabeled held-out Goldens from DB jobs
@@ -1313,7 +1315,12 @@ them is code: `scripts/collision.py` keeps both sides only where both merely add
 at the same place in a prose file (a log, a list). Every other collision (the same lines
 changed on both sides, a deleted file, anything in code or data) is not guessed at: it
 goes to the senior agent, and if the senior agent cannot settle it without deciding
-something on Chandler's list, to him as three lines to approve. A pull request that is
+something on Chandler's list, to him as three lines to approve. A repair worker a lead
+agent run started cannot start the senior agent itself, so it undoes its merge and hands
+its question back (`ASK SENIOR`, printed by `scripts/collision.py --for-senior`); the
+lead agent carries it to the senior agent and the reply to a fresh repair worker, both
+unchanged, once per pull request per run (HIR-401, decisions/2026-12-15-hir-401). The
+lead agent still decides nothing about the collision. A pull request that is
 waiting for him is repaired too, with its labels untouched, because he cannot merge a
 conflicted one.
 

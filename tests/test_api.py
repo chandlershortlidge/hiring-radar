@@ -109,7 +109,16 @@ def test_jobs_matching_names_the_given_jobs_the_list_holds(api):
     assert ask({"window": "all"}, [gamma, acme, 999999]).json() == {
         "job_ids": sorted([acme, gamma])
     }
-    assert ask({"window": "all", "city": "Berlin"}, [acme, gamma]).json() == {"job_ids": [acme]}
+    # With a city filter the answer names them per city too (HIR-766: compare mode's
+    # per-city numbers leave them out).
+    assert ask({"window": "all", "city": "Berlin"}, [acme, gamma]).json() == {
+        "job_ids": [acme],
+        "by_city": {"Berlin": [acme]},
+    }
+    assert ask({"window": "all", "city": ["Berlin", "San Francisco"]}, [acme, gamma]).json() == {
+        "job_ids": sorted([acme, gamma]),
+        "by_city": {"Berlin": [acme], "San Francisco": [gamma]},
+    }
     assert ask({"window": "all", "q": "nosuchword"}, [acme]).json() == {"job_ids": []}
     assert ask({"window": "all"}, []).json() == {"job_ids": []}
     assert ask({"seniority": "astronaut"}, [acme]).status_code == 422

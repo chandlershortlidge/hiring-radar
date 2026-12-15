@@ -6,5 +6,5 @@
   "monday_questions_max": 10,
   "monday_yours_max": 3,
   "monday_think_max": 3,
-  "fixes_only": {"from": "2026-12-16", "until": null}
+  "fixes_only": null
 }

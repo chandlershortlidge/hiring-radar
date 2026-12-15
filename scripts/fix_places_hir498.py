@@ -7,7 +7,8 @@ stored jobs right.
 
 Which jobs: every stored job, open or closed, that today's place reader gives exactly the
 four German cities for, read with its stored location, title and text once per stored link
-(every link must agree). The 14 Dec audit's cases are among them: 4162 Findr ("working fully
+(every link must agree). The text is read as the job page shows it, without the web markup some
+stored texts still hold (`html_text.clean_posting_text`, HIR-830). The 14 Dec audit's cases are among them: 4162 Findr ("working fully
 remotely from anywhere in Germany"), 2806 Projekt 3T ("100 % remote innerhalb von
 Deutschland"), 2202 Sport Alliance ("100% mobile work within Germany"), 3036 Grafana Labs
 ("interested in applicants from Germany"), 1064 / 1910 Synera ("residency in Germany"), 951
@@ -46,6 +47,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import db, geo  # noqa: E402
+from app.html_text import clean_posting_text  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location(
     "fix_places_2026_12_06", Path(__file__).resolve().parent / "fix_places_2026_12_06.py"
@@ -66,9 +68,11 @@ def _urls(conn, job_id: int) -> list[str]:
 
 def germany_only(conn, r) -> bool:
     """Does today's reader give exactly the four German cities for the stored job, for every
-    one of its stored links?"""
+    one of its stored links? The text is read as the job page shows it: some stored texts still
+    hold web markup, which hides the wording from the reader (HIR-830)."""
+    text = clean_posting_text(r["description_text"] or "")
     return all(
-        geo.places_of(r["location_raw"], r["title"], r["description_text"] or "", u) == GERMAN
+        geo.places_of(r["location_raw"], r["title"], text, u) == GERMAN
         for u in _urls(conn, r["id"]) or [None]
     )
 
