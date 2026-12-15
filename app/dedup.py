@@ -41,8 +41,13 @@ MIN_CONTAINED = 60  # ...which must itself be at least this many shingles (~60 w
 TITLE_CONTAINED = 1.0  # every word of the shorter title must appear in the longer one.
 #    Without this last guard two different pplwise roles sharing a
 #    recruiter's boilerplate reach containment 0.93 and would merge.
+# The tag without slashes, "(fmd)" or "(mwd)" (HIR-829), counts only in brackets and only as
+# m and f/w in either order, then d or x. Other orders and letters name a subject: "(MDX)" is
+# a file format, "(DFM)" design for manufacturing, "(FDM)" a 3D-printing method.
 _GENDER_TAG = re.compile(
-    r"\(\s*[mfwdx]\s*(/\s*[mfwdx]\s*){1,2}\)|\(all genders\)|\ball genders\b", re.I
+    r"\(\s*[mfwdx]\s*(/\s*[mfwdx]\s*){1,2}\)|\(\s*(?:m[fw]|[fw]m)[dx]\s*\)"
+    r"|\(all genders\)|\ball genders\b",
+    re.I,
 )
 _SUFFIX = re.compile(r"\b(gmbh|ag|se|inc\.?|ltd\.?|llc|co\.?|kg|ug|b\.?v\.?|s\.?a\.?)\b\.?", re.I)
 _NONWORD = re.compile(r"[^a-z0-9]+")

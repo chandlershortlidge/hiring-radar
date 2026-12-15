@@ -81,6 +81,24 @@ def test_letter_case_does_not_stop_a_posting_matching_itself(p, recase_title, re
     assert dedup.is_same_posting(title, body, recase_title(title), recase_body(body))
 
 
+@given(
+    posting,
+    text,
+    st.sampled_from(("mf", "fm", "mw", "wm")),
+    st.sampled_from("dx"),
+    st.sampled_from(RECASE),
+)
+def test_a_gender_tag_reads_the_same_with_and_without_slashes(p, other_body, pair, last, recase):
+    """HIR-829: "(fmd)" is "(f/m/d)", for every title, letter order and capitalization."""
+    title, body = p
+    assume(not is_blank(title))
+    letters = pair + last
+    bare = f"{title} {recase(f'({letters})')}"
+    slashed = f"{title} ({'/'.join(letters)})"
+    assert dedup.title_key(bare) == dedup.title_key(slashed) == dedup.title_key(title)
+    assert dedup.is_same_posting(bare, body, slashed, other_body)
+
+
 @given(text, text)
 def test_similarity_is_between_0_and_1(a, b):
     assert 0.0 <= dedup.similarity(a, b) <= 1.0
