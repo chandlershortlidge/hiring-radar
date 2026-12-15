@@ -9,7 +9,8 @@ cents ("€43,000.00"), a currency code on both ends ("EUR 113,000 - EUR 141,251
 amounts, the word "euro" after the figures ("120,000 - 130,000 euro", HIR-722), base pay
 with extras on top ("€80k - €120k base + meaningful equity", HIR-746; "€85,000 to €160,000
 annually, plus equity", a money emoji label, a bare repeat of the salary, a sign-up bonus
-beside it, HIR-808); figures on the line under
+beside it, HIR-808), a "hiring range", a posting that also mentions company funding or a perk
+budget (HIR-822); figures on the line under
 their label, separate minimum and maximum lines, a range in brackets under the job title,
 HIR-781). When the posting's money says one thing, its salary is stored with the sentence
 that states it (`job_facts.fill_stated_salaries`). One line per job, then the count.
