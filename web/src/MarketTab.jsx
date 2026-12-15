@@ -95,7 +95,7 @@ export function FitLine({ place, profile, data, requirement, selected, names, on
 export function marketHeading({ place, role, profile, data }) {
   const head = `${place} · ${role}`;
   if (!data) return head;
-  if (!hasSkills(profile) || !data.total) return `${head} · ${data.total} jobs`;
+  if (!hasSkills(profile) || !data.total) return `${head} · ${data.total} ${data.total === 1 ? "job" : "jobs"}`;
   const f = cityFit(profile, data.skills, data.total);
   return `${head} · you have ${f.have} of the top ${f.of} skills`;
 }
