@@ -34,6 +34,8 @@ Invariants (tests/test_pay_text_properties.py):
     stock, options, bonus, benefits: "€80k - €120k base + meaningful equity") come on top
     of base pay and do not count as money of another kind (HIR-746, job 3791). Commission,
     OTE, variable or incentive pay, a total or "including" in that tail still give None.
+    The same holds for extras after ", with", incentives included ("$250,800–$286,200, with
+    performance-based incentives", HIR-822, job 4091).
   - A figure called OTE / on-target earnings, or said to include commission, in its own
     sentence or the one right after ("listed above (including base salary and
     commission)"), gives None (HIR-722, job 3680). So does one labelled "total (cash)
@@ -503,12 +505,33 @@ _ADD_ON_EXTRA = re.compile(
 _ADD_ON_BLOCK = re.compile(
     r"commission|\bote\b|on[- ]target|variable|incentive|total|includ|inkl|incl", re.I
 )
+# The same extras after ", with": "$250,800–$286,200, with performance-based incentives" (job
+# 4091), ", with performance and profitability bonuses and a retirement plan funded by
+# Capital" (job 3532), ", with bonus eligibility and comprehensive benefits" (job 3973,
+# HIR-822). Only these words may stand in the tail, so "with commission", "with bonus
+# included" or "with equity making up a third" is not one and gives None as before.
+_WITH_TAIL = re.compile(
+    r"(?P<lead>[^\d$€£+]{0,60}?),\s*with\s+"
+    r"(?P<extras>(?:(?:an?|and|or|performance|profitability|based|annual|discretionary"
+    r"|comprehensive|competitive|generous|additional|long|short|term|eligibility|potential"
+    r"|bonus(?:es)?|incentives?|equity|stock|options|shares|rsus?|grants?|benefits"
+    r"|retirement\s+plan(?:\s+funded\s+by\s+\w+)?)\b[\s,&/-]*)+)[.!)]?\s*",
+    re.I,
+)
+_WITH_EXTRA = re.compile(_ADD_ON_EXTRA.pattern + r"|incentive", re.I)
 
 
 def _without_add_on(sentence: str, money: list) -> str:
     """The sentence without the extras listed after its last pay figure, when they are only
-    extras on top of base pay (_ADD_ON_TAIL); otherwise the sentence as it is."""
+    extras on top of base pay (_ADD_ON_TAIL, _WITH_TAIL); otherwise the sentence as it is."""
     last = max(a.end for a in money)
+    # the top of a range may carry no sign of its own ("CHF 80,000 - 95,000, with bonus")
+    top = next((a for a in _amounts(sentence) if a.start >= last), None)
+    if top is not None and _BETWEEN.fullmatch(sentence[last : top.start]):
+        last = top.end
+    m = _WITH_TAIL.fullmatch(sentence, last)
+    if m and _WITH_EXTRA.search(m.group("extras")) and not _ADD_ON_BLOCK.search(m.group("lead")):
+        return sentence[: last + len(m.group("lead"))]
     m = _ADD_ON_TAIL.fullmatch(sentence, last)
     if (
         m
