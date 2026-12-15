@@ -406,8 +406,11 @@ def test_the_next_listing_neither_overwrites_the_text_nor_adds_a_job(conn, rarit
     j = thin(4197)
     again = Posting("jsearch", "board-4197", j.url, j.company, j.title, "Austin, TX", j.text)
     assert ingest_one(conn, again).kind == "still_listed"
-    # The board lists its summary again under a new id and a new headline.
-    renamed = replace(again, source_job_id="new", title="Machine Learning Scientist: Growth Models")
+    # The board lists its summary again under a new id and a new headline. (The level stays:
+    # a headline that drops or changes it names another role, HIR-776.)
+    renamed = replace(
+        again, source_job_id="new", title="Principal Machine Learning Scientist: Growth Models"
+    )
     assert ingest_one(conn, renamed).kind == "merged"
     # Another publisher's full copy arrives.
     other = posting("self", source_job_id="full-copy")
