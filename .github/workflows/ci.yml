@@ -53,6 +53,28 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+  # The web code's own tests (vitest: fit score, ranking, CV reader, job list), HIR-373.
+  # Until then they ran only by hand, so a PR breaking the fit score passed every check.
+  # A job of its own, not a step of "Frontend build": that job is on the required-checks
+  # list, and whether this one is required too is Chandler's call, not this file's.
+  # HYPOTHESIS_PROFILE stays unset here so the property tests keep their fixed seed.
+  test-web:
+    name: Web tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+
   # The CI half of AGENTS.md "The eval gate" (HIR-134). A PR that changes the extractor or
   # the skill list must add a dev eval result, unless the committed baseline already
   # measured this exact extractor. No key and no model call: it reads the PR's file list
