@@ -205,7 +205,8 @@ Then, in one commit of its own:
 - the table, pasted verbatim into the PR body under `## Eval (dev)`.
 
 `eval_table.py` exits non-zero when a metric fell past a stop line against the baseline
-(the two ranking scores never stop it, HIR-184). **That is a refusal, not a question**
+(the two ranking scores' drop never stops it, HIR-184; a skill lost from the top ten in 2
+or more readings does, HIR-135). **That is a refusal, not a question**
 (HIR-610): commit the result directory anyway so the number is on the record, put the
 table in the PR body with the flagged metric, and say in plain words what got worse ("the
 model got worse at X by Y against the last measured run"). The PR cannot merge as it is:

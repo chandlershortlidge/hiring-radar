@@ -323,7 +323,8 @@ For the PR you are given:
      could have moved: the trigger is the file list.
 
      **A metric past its stop line** against the baseline — what `eval_table.py` flags;
-     the two ranking scores are shown but never flagged (HIR-184) — → **SENT BACK, never
+     the two ranking scores' drop is shown but never flagged (HIR-184); a skill **lost**
+     from the top ten (fell by 2 or more readings, HIR-135) is flagged — → **SENT BACK, never
      CHANDLER** (HIR-610): a result over the line is a refusal, not a question. Paste the
      table in the send-back comment and say it without jargon: which metric, how far it
      fell, and what that means for the dashboard ("the model now misses about one skill
