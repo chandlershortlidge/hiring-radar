@@ -56,6 +56,18 @@ def test_a_seniority_word_or_gender_tag_never_changes_the_family(title, prefix, 
     assert ingest.family_of(prefix + title + suffix) == ingest.family_of(title)
 
 
+@given(title_words, title_words, st.sampled_from(("Engineer", "Engineering", "engineer")))
+@example("Staff", "", "Engineer")  # HIR-823: was ai-engineer
+def test_an_ai_deployment_engineer_is_forward_deployed_unless_on_the_edge(before, after, role):
+    title = f"{before} AI Deployment {role} {after}"
+    assert ingest.family_of(title) == "forward-deployed-engineer"
+    # "edge" anywhere switches the deployment rule off: the title is filed by its other words
+    plain = f"{before} Edge AI Rollout {role} {after}"
+    assert ingest.family_of(f"{before} Edge AI Deployment {role} {after}") == ingest.family_of(
+        plain
+    )
+
+
 @given(
     st.sampled_from(ingest.SALES_TITLE_PHRASES),
     st.sampled_from((str.lower, str.upper, str.title)),
