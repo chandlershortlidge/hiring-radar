@@ -428,6 +428,26 @@ def test_without_a_search_key_it_says_so_and_does_not_search(conn):
     assert not any(f.action == "switch" for f in found)
 
 
+def test_one_failed_search_is_logged_and_the_rest_of_the_morning_goes_on(conn):
+    """HIR-859: a search that raises (a 429 from Brave) used to crash the whole morning,
+    so nothing was logged and no note, summary, ticket or re-run followed."""
+    poll_today(conn, feeds_doc()["feeds"])
+
+    def rate_limited(q):
+        raise RuntimeError("HTTP Error 429: Too Many Requests")
+
+    found = morning(conn, search=rate_limited)
+    by_board = {f.subject: (f.finding, f.action) for f in found if ":" in f.subject}
+    # Both dead boards are reported, not paused or switched: their new home was not looked for.
+    assert by_board["greenhouse:doctolib"] == ("search_failed", "report")
+    assert by_board["lever:pipedrive"] == ("search_failed", "report")
+    assert "429" in next(f.detail for f in found if f.subject == "lever:pipedrive")
+    # The rest of the morning ran: the log holds the day, the money spent is recorded.
+    logged = {(r["subject"], r["finding"]) for r in run.log_rows(conn, DAY, DAY)}
+    assert ("lever:pipedrive", "search_failed") in logged
+    assert run.spent_on(conn, DAY) > 0
+
+
 def test_spend_is_counted_across_runs_on_the_same_day(conn):
     poll_today(conn, feeds_doc()["feeds"])
     morning(conn)

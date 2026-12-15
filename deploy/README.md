@@ -263,11 +263,13 @@ The deploy job (`.github/workflows/deploy.yml`):
    fetched (and the commit itself, when it is a rollback target or a drill commit not on
    `main`) and `git reset --hard` to it, then
    `sudo bash deploy/remote-deploy.sh /tmp/web-dist.tgz`. `remote-deploy.sh` takes a
-   backup first, then `uv sync --frozen --no-dev`, unpacks `web/dist`, installs any unit file
+   backup first, then `uv sync --frozen --no-dev`, unpacks the new `web/dist` next to the
+   live one and swaps it in at once (`install-dist.sh`: the site never goes without its
+   page files mid-deploy, HIR-758), installs any unit file
    that differs from the VM's (`install-units.sh`, below), restarts the API, and
    polls `/api/stats` for up to 60 s. If the app does not answer it exits non-zero and
    prints the last 30 journal lines, so the workflow goes red. A tarball that arrives
-   truncated fails `tar -xzf` in the same script, so that is loud too.
+   truncated fails `tar -xzf` in the same script, so that is loud too, and the old build keeps serving.
 
    The connection is made by `deploy/vm-ssh.sh` (HIR-317), the one way a workflow logs in
    to the VM. Each job registers a new throwaway key with OS Login and connects seconds
