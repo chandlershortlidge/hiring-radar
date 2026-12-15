@@ -55,7 +55,11 @@ Does: `employer_of(company, text, url)` gives the name to store.
   wordings "is sought for a growing team", "are engaged on the search for a", "Our client is"
   under an "About the company" heading, and the German "Unser Klient / Mandant ist"; and a
   reposter's posting that names a recruiter hiring for an unnamed client is marked "via" that
-  recruiter, never shown with it as the employer.
+  recruiter, never shown with it as the employer. HIR-811 added the wordings of about 45 more
+  recruiters: the hire beside the partner ("is partnering with a … startup to recruit a"), the
+  client described between commas ("Our client, a leading global hedge fund, is looking for
+  an"), "This role is with one of our client companies", and the German "Für unseren Mandanten
+  … suchen wir" and "Über unseren Mandanten".
 
 Does NOT: call a model, fetch anything, or touch the database. Nor does it decide whether a
 posting is stored: the agency screen in app/ingest.py does that, on the name as the
@@ -176,6 +180,18 @@ REPOSTERS = frozenset(
         "Nubeero Limited",
         "Praxis, Inc.",
         "Bay Area Chronicle",
+        # The data-quality audit of 2026-12-15 (HIR-811), each checked against its stored job:
+        # recruiters on postings that never say they hire for a client ("A high-growth AI
+        # startup in San Francisco is seeking", 4187; 1180 beside 2628; 2558 and 4011; 1918
+        # beside 2833), a hiring platform reposting a client's role (1832), and a sorority's
+        # name a board put on "Capital One is hiring" (4221).
+        "Cross Border Talents",
+        "DeepRec.ai",
+        "DeepRec",  # as its own site's name spells it
+        "Big Wave Digital",
+        "Staffworx",
+        "Hackajob",
+        "Sigma Gamma Rho Sorority",
     )
 )
 
@@ -195,8 +211,15 @@ CONFIDENTIAL = frozenset(
         "Anonymous",
         "Anonymous Company",
         "Unnamed client",
+        # HIR-811: "Empresa Confidencial" (3821), and a description a board put where the
+        # name goes, "Data & AI consultancy" (4259).
+        "Empresa Confidencial",
+        "Data & AI consultancy",
     )
 )
+# A description with a head-count where the name goes ("IT / SAP Consulting Unternehmen, 1001
+# bis 5000 Mitarbeiter", 3906, HIR-811): the employer is not named.
+_HEADCOUNT_NAME = re.compile(r",\s*\d+\s+bis\s+\d+\s+Mitarbeiter$", re.IGNORECASE)
 
 # What such a job is stored as when its posting names no employer either (HIR-601): it is
 # shown as a client nobody named, not as a company called "Confidential".
@@ -224,6 +247,25 @@ _CLIENT_HIRES = (
     r"(?:\bthey(?:'re|’re| are)\s+(?:now\s+)?(?:looking|searching)\s+for\s+(?:an?|the)\b"
     r"|\bto\s+(?:identify|find|hire|recruit|appoint)\s+(?:an?|the)\s+[^.\n]{1,60}?\bto\s+join\s+(?:their|its)\b)"
 )
+# The parts of the HIR-811 wordings. Who works with the client, with "I've partnered" beside
+# "I'm partnering"; a company described, never named; and the job the hire is for.
+_POSTER = r"[A-Z][\w&.'’-]*(?:[ \t]+[A-Z][\w&.'’-]*){0,4}"
+_PARTNERED = (
+    r"(?:\b(?i:I'?m|I’m|I am|I['’]ve|I have|we['’]?re|we are|we['’]ve|we have)"
+    rf"|(?<![\w$€£])(?P<poster>{_POSTER})[ \t]+(?:is|has))"
+    r"\s+(?i:(?:currently|now)\s+)?(?i:working|partnering|partnered)\s+(?i:(?:closely|exclusively)\s+)?"
+    r"(?i:with)\s+(?i:an?|one\s+of|several(?:\s+of)?)\s+"
+)
+_A_COMPANY = (
+    r"(?:company|companies|start-?up|scale-?up|firms?|business|organi[sz]ation|labs?|powerhouse)"
+)
+_A_JOB = (
+    r"(?:engineers?|scientists?|developers?|architects?|researchers?|managers?|directors?|"
+    r"leads?|leader|head|specialists?|consultants?|analysts?)"
+)
+# The job wanted, close after its verb: no "to", "for" or "that" between them, so "looking for
+# a way for analysts to" and "seeking to help engineers" name no hire.
+_THE_JOB = r"(?:(?!(?:to|for|that|which|of|how|with|by|in)\b)[\w/&+-]+,?\s+){0,7}?" + _A_JOB + r"\b"
 _CLIENT_CUES = tuple(
     re.compile(p)
     for p in (
@@ -282,6 +324,72 @@ _CLIENT_CUES = tuple(
         # recruiter's words; "Kunde" (a consultancy's customer) is not caught.
         r"(?i:\bunser(?:e)?\s+(?:Klient|Mandant)(?:in)?\s+(?:ist|sucht)\b)",
         r"(?i:\b(?:bietet|bieten)\s+(?:unser|unsere)\s+(?:Klient|Mandant)(?:in)?\b)",
+        # The data-quality audit of 2026-12-15 (HIR-811), each from a stored job.
+        # The hire in the same sentence as the partner: "is partnering with a well-funded AI
+        # startup in Seattle to recruit a Software Engineer" (2589), "to identify an AI / ML
+        # Engineer" (4177), "an early-stage AI startup seeking a Founding Engineer" (3261),
+        # "an established, forward-thinking organisation looking to appoint a Senior AI
+        # Engineer" (2001), "several of the world's leading quantitative trading firms …
+        # looking for exceptional engineers" (1694).
+        rf"{_PARTNERED}[^.\n]{{1,200}}?\b(?i:(?:(?:to|looking\s+to)\s+(?:hire|recruit|identify|find|appoint)"
+        rf"|seeking|looking\s+for)\s+{_THE_JOB})",
+        # "on a high-impact Applied Scientist hire" (3161).
+        rf"{_PARTNERED}[^.\n]{{1,120}}?\s(?i:on\s+an?)\s[^.\n]{{0,60}}?\b(?i:hire)\b",
+        # "an Austin-based AI company expanding its engineering team" (1710), "a leading
+        # quantitative trading firm that is expanding its AI engineering capability" (3249).
+        rf"{_PARTNERED}[^.\n]{{0,120}}?\b(?i:{_A_COMPANY}\s+(?:that\s+is\s+|that['’]s\s+)?"
+        r"(?:expanding|growing|building\s+out)\s+(?:its|their)\s+(?:[\w-]+\s+){0,3}(?:teams?|capability))\b",
+        # The hire in a later sentence: "They're now looking to appoint a Head of AI" (4111),
+        # "They're actively hiring Senior Software Engineers" (3396), "They are now hiring ML
+        # Infrastructure Engineers" (4043).
+        rf"{_PARTNERED}(?s:.){{0,600}}?\b(?i:they(?:['’]re|\s+are)\s+(?:(?:now|currently|actively)\s+)*"
+        rf"(?:looking\s+to\s+(?:appoint|hire|recruit)|hiring)\s+{_THE_JOB})",
+        # One person who opens the posting with the company they hire for: "I've partnered with
+        # a New York startup building a consumer AI assistant" (3613).
+        rf"\A\W*(?i:I['’](?:ve|m)\s+(?:partnered|partnering)\s+with\s+an?\s+[^.\n]{{0,80}}?\b{_A_COMPANY}\b)",
+        # A recruiter by name, then the candidate's place at the partner: "Dex is partnering
+        # with a Series A startup … You will join as a Senior AI Engineer" (2265), "You will
+        # be the first engineering hire" (1913).
+        rf"(?<![\w$€£])(?P<poster>{_POSTER})[ \t]+is\s+partnering\s+with\s+an?\s+"
+        rf"[^.\n]{{0,60}}?\b{_A_COMPANY}\b[^.\n]{{0,200}}\.\s+"
+        r"(?i:you(?:['’]ll|\s+will)\s+(?:join\s+as\s+an?|be\s+the\s+first)\s)",
+        # "This role is with one of Dex's trusted partner companies" (3458, 3997), "This
+        # opportunity is with one of our client companies" (4185).
+        r"(?i:\bthis\s+(?:role|position|opportunity|job)\s+is\s+with\s+one\s+of\s+(?:our|[\w.]+['’]s)"
+        r"\s+(?:[\w-]+\s+){0,2}(?:clients?|partners?)\b)",
+        # "This role is being recruited by Calyptus on behalf of one of our clients" (2881), "on
+        # behalf of an anonymous seed-stage startup" (2875); "Salt is currently hiring for one
+        # of our clients" (1702).
+        r"(?i:\bbeing\s+recruited\s+by\s+[^.\n]{1,60}?\s+on\s+behalf\s+of\s+(?:an?|one\s+of\s+our)\s)",
+        r"(?i:\b(?:hiring|recruiting)\s+for\s+one\s+of\s+our\s+clients\b)",
+        # "Signify Technology is recruiting a forward deployed engineering leader for an
+        # early-stage AI company" (4070).
+        rf"(?<![\w$€£])(?P<poster>{_POSTER})[ \t]+is\s+recruiting\s+an?\s+"
+        rf"(?i:{_THE_JOB}\s+for\s+an?)\s+[^.,\n]{{0,50}}?\b(?:company|start-?up|scale-?up|firm)\b",
+        # The client described between commas, then its hire: "Our client, a leading global
+        # hedge fund, is looking for an Applied AI Engineer" (1184, 3226, 2732, 2735, 2990,
+        # 3858), "My client, a global … firm are looking for a" (3804). A named client ("Our
+        # client, Acme,") has no "a" there and is read by the employer cues.
+        rf"(?i:\b(?:our|my)\s+client,\s+an?\s+[^.\n]{{1,160}}?\s(?:is|are)\s+(?:currently\s+)?"
+        rf"(?:seeking|looking\s+for|hiring|recruiting)\s+{_THE_JOB})",
+        # "My client are seeking a senior Engineer" (2863), "our client is looking for someone
+        # like you" (2968), "Our client is looking for ML Engineer position" (3423).
+        r"(?i:\bmy\s+client\s+are\s+(?:seeking|looking\s+for|hiring|recruiting)\b)",
+        rf"(?i:\bour\s+client\s+is\s+looking\s+for\s+(?:someone\s+like\s+you|(?:[\w/-]+\s+){{0,4}}{_A_JOB}\s+position)\b)",
+        # "Our client is an equal opportunity employer" (2267): only said of the one hiring.
+        r"(?i:\bour\s+client\s+is\s+an\s+equal\s+opportunit(?:y|ies)\s+employer\b)",
+        # German: "Für unseren Mandanten, einen der großen Finanzdienstleister …, suchen wir"
+        # (2806, 2718); the heading "Über unseren Mandanten" (2955), in a translated posting
+        # "About our client" (2812); "Wir besetzen Fach- und Führungspositionen exklusiv im
+        # Auftrag unserer Mandanten" (863, 959). A law firm's own clients ("beraten wir unsere
+        # Mandant:innen", 3572) match none of them.
+        r"(?i:\bfür\s+(?:unseren\s+(?:Mandanten|Klienten)|unsere\s+(?:Mandantin|Klientin))\b[^.\n]{0,200}?\bsuchen\s+wir\b)",
+        r"(?i:(?:^|\n)[ \t#*]*(?:über\s+unseren\s+(?:Mandanten|Klienten)|about\s+our\s+client)[ \t*:]*(?=\n|$))",
+        r"(?i:\bbesetzen\b[^.]{0,120}?\bim\s+Auftrag\s+unserer\s+(?:Mandanten|Klienten)\b)",
+        # "Über das Unternehmen / Unser Mandant zählt zu den führenden" (2625), "Der
+        # Arbeitgeber / Unser Mandant gehört zu den 5 größten IT-Dienstleistern" (3906).
+        r"(?i:(?:^|\n)[ \t#*]*(?:über\s+das\s+|das\s+|der\s+)?(?:Unternehmen|Arbeitgeber)[ \t*:]*\n\s*"
+        r"unser\s+(?:Mandant|Klient)\b)",
     )
 )
 # Marks and symbols around a recruiter's name: "®", "™", and an emoji ("Code Compass 🧭",
@@ -329,6 +437,16 @@ DISPLAY_ALIASES = {
     # The data-quality audit of 2026-12-13 (HIR-780): "Skdse" (4092, 4093, 1679) is the
     # board's code for Stark, whose postings open "At Stark, we forge the future".
     "skdse": "Stark",
+    # The data-quality audit of 2026-12-15 (HIR-811): the board's code "mistral.ai" (34 jobs)
+    # and "Mistral" (one) are Mistral AI; "ATOMS Careers page" (4190), whose posting opens
+    # "Atoms is building the machines"; and a recruiter stored with its branch, "Big Wave
+    # Digital - USA" (3396, 2558, 4011), or with its legal form (1832, 2833).
+    "mistral": "Mistral AI",
+    "mistralai": "Mistral AI",
+    "atoms": "Atoms",
+    "bigwavedigital": "Big Wave Digital",
+    "hackajob": "Hackajob",
+    "staffworx": "Staffworx",
 }
 
 # A product a company posts under, and the company (HIR-703): "Kimchi" (3436) is Cast AI's
@@ -376,7 +494,9 @@ _NAME_TAILS = frozenset(("systems", "global"))
 
 _SPACES = re.compile(r"\s+")
 _LEADING_NUMBER = re.compile(r"^\d{2,}\s+(?=[^\d\s])")
-_CAREERS_SUFFIX = re.compile(r"(?<=\S)(?:\s+(?:careers|jobs|karriere))+$", re.IGNORECASE)
+_CAREERS_SUFFIX = re.compile(
+    r"(?<=\S)(?:\s+(?:careers(?:\s+page)?|jobs|karriere))+$", re.IGNORECASE
+)
 # A feed's mark on an employer it renamed ("Adobe (old)", HIR-721).
 _OLD_SUFFIX = re.compile(r"(?<=\S)\s*\(old\)$", re.IGNORECASE)
 # A head-office address after the name ("aconium GmbH Hauptsitz Berlin", HIR-721).
@@ -635,6 +755,22 @@ def recruits_for_unnamed_client(text: str | None) -> bool:
     return _client_cue(text) is not None
 
 
+def _calls_itself_a_recruiter(name: str, text: str | None) -> bool:
+    """Whether the posting says the poster, by its stored name, is a recruiting firm (HIR-811):
+    "Ryder Reid Legal is a recruitment specialist" (1911), "Skyrocket Ventures is a recruiting
+    firm" (4185), "Storm2 is a specialist FinTech recruitment firm" (3501). Only right after
+    the stored name, so a company that sells to recruiting firms is not caught. Pure."""
+    short = without_legal_form(name)
+    return bool(
+        short
+        and re.search(
+            rf"(?<!\w){re.escape(short)}\s+(?i:is\s+an?\s+(?:[\w-]+\s+){{0,6}}?"
+            r"(?:recruitment|recruiting|staffing)\s+(?:firm|agency|specialist|consultancy|partner)\b)",
+            text or "",
+        )
+    )
+
+
 def _via_name(name: str, text: str | None) -> str:
     """The recruiter's name as the "via" mark shows it (HIR-775): without "®", "™" or an emoji, and its
     legal form ("Aldenvere®" → "Aldenvere"), and the shorter name the cue itself calls it by
@@ -661,7 +797,7 @@ def _is_named_recruiter(name: str, text: str | None) -> bool:
 def is_confidential(name: str | None) -> bool:
     """Whether this name says the employer is not named ("Confidential", "Vertraulich", and
     the stored "Unnamed client" mark itself, so a later run can still find the employer)."""
-    return dedup.company_key(name) in CONFIDENTIAL
+    return dedup.company_key(name) in CONFIDENTIAL or bool(_HEADCOUNT_NAME.search(name or ""))
 
 
 def _looks_like_slug(name: str) -> bool:
@@ -816,8 +952,8 @@ def employer_in_text(
             key = dedup.company_key(name)
             if name.lower() in _NOT_NAMES or key in skip | {""} or key in _not_employers():
                 continue
-            if _names_reposter(name, skip):
-                continue
+            if _names_reposter(name, skip) or is_confidential(name):
+                continue  # "Empresa Confidencial is seeking" names nobody (3821, HIR-811)
             votes[name] += 1
     if not votes:
         return None
@@ -868,7 +1004,7 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
     site, parent = DEPARTMENT_OF.get(dedup.company_key(name), (None, None))
     if site and _site_label(url) == site:
         return parent
-    if recruits_for_unnamed_client(text):
+    if recruits_for_unnamed_client(text) or _calls_itself_a_recruiter(name, text):
         return VIA + _via_name(name, text)
     found = fix_case(name, text)
     if found == name:
