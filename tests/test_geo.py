@@ -481,7 +481,7 @@ def test_a_title_restricted_to_a_non_eu_country_is_never_remote_eu(title):
         "AI Engineer",
         "Senior AI Engineer (m/f/d) - Remote",
         "AI Engineer - Remote (US or Europe)",  # names an EU-wide region too
-        "AI Engineer (Remote, Germany) - UK market",
+        "AI Engineer (Remote, Europe) - UK market",
         "AI Engineer, US Market",  # customers, not where you may live
         "Join us as AI Engineer - Remote",  # "us" is not the US
         "AI Engineer - Remote - Indiana Jones Team",  # "India" only as a whole word

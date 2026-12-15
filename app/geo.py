@@ -71,6 +71,12 @@ HIR-779: office time written "in-office 3–4 days a week" is set office time, a
 area the hire must live in ("based in the NYC metro area") is the job's city; a city posting
 whose text says "fully remote … candidates based in the UK or Europe" is Remote (EU) too.
 
+HIR-498 (Chandler, 2026-12-14): a remote job open only to people living in Germany ("remote
+within Germany", "100 % remote innerhalb von Deutschland", "residency in Germany") is listed
+under Berlin, Hamburg, Frankfurt and Munich, and not under Remote (EU). A sentence that names
+another country or a wider region beside Germany ("Germany or the UK", "remote (DACH)") is not
+Germany-only and is read as before.
+
 HIR-820: more wordings of a remote US job ("Remote, United States", "this remote US role"),
 whose Vaia or Jooble town is the search's; a New York in a list of US states is the state; a
 role "based at our headquarters in McLean, Virginia" is there, whatever town the board gives;
@@ -1667,6 +1673,136 @@ def _us_search(gone: list[str], title: str | None, text: str | None) -> bool:
     )
 
 
+# HIR-498. Chandler, 14 Dec 2026: a remote job open only to people living in Germany is
+# listed under every German city we cover, and under no other place (not Remote (EU)).
+GERMAN_CITIES: tuple[str, ...] = ("Berlin", "Hamburg", "Frankfurt", "Munich")
+
+# What says a remote job is open only to people living in Germany, in the posting's own text.
+# The location is never read for it: adapters fill in "Remote (Germany)" from the board's
+# country (arbeitnow, JSearch's German search), so it says where the board is, not the job.
+# Every branch names Germany beside remote work or residence; "within Germany" alone ("our
+# customers within Germany") is not one.
+_GERMANY_ONLY = re.compile(
+    # "remote within Germany" (DeepRec, 2628), "100% mobile work within Germany" (Sport
+    # Alliance, 2202), "working fully remotely from anywhere in Germany" (Findr, 4162)
+    r"\b(?:remote|remotely|mobile\s+work\w*|work(?:ing)?\s+from\s+home)\b[^.\n]{0,40}?"
+    r"\b(?:with)?in\s+germany\b"
+    r"|\banywhere\s+in\s+germany\b"
+    # "as long as you have a residency in Germany" (Synera, 1064 / 1910)
+    r"|\bresiden(?:cy|ce|t)\s+in\s+germany\b"
+    r"|\b(?:must|need\s+to|needs\s+to|required\s+to|should)\s+(?:be\s+)?"
+    r"(?:located|based|resid\w*|living|live)\s+in\s+germany\b"
+    # "we would be interested in applicants from Germany" (Grafana Labs, 3036)
+    r"|\b(?:applicants?|candidates?|people|anyone)\s+(?:who\s+(?:are|is)\s+)?"
+    r"(?:from|in|based\s+in|located\s+in|living\s+in|residing\s+in)\s+germany\b"
+    # "Remote (Germany-based)" (Alignerr, 1101)
+    r"|\bremote\W{0,4}germany[- ]based\b"
+    # "100 % remote innerhalb von Deutschland" (Projekt 3T, 2806), "remote deutschlandweit"
+    r"|\b(?:remote|mobil\w*|home\s?office)\b[^.\n]{0,40}?"
+    r"\b(?:innerhalb\s+(?:von\s+)?deutschlands?|(?:überall\s+)?in\s+ganz\s+deutschland"
+    r"|deutschlandweit|bundesweit)\b"
+    r"|\b(?:deutschlandweit|bundesweit)\b[^.\n]{0,20}?\bremote\b"
+    # "Innerhalb Deutschlands kannst du überall wohnen" (Trust In SODA, 2241), "flexible
+    # Arbeitsorte (innerhalb Deutschlands)" (anacision, 951)
+    r"|\binnerhalb\s+(?:von\s+)?deutschlands?\b[^.\n]{0,40}?\b(?:wohnen|wohnsitz|leben|arbeiten)\b"
+    r"|\barbeitsort\w*\W{0,4}innerhalb\s+(?:von\s+)?deutschlands?\b"
+    # "dein Wohnsitz muss in Deutschland liegen" (MAIA, 367)
+    r"|\bwohnsitz\b[^.\n]{0,30}?\bin\s+deutschland\b"
+    r"|\büberall\s+in\s+deutschland\b",
+    re.I,
+)
+
+# A sentence that names another country or a wider region beside Germany ("Germany or the
+# UK", "remote within Germany or anywhere in the EU", "remote (DACH)") is not Germany-only,
+# nor one about travel ("Reisebereitschaft innerhalb Deutschlands").
+_EU_COUNTRIES = (
+    "austria österreich netherlands niederlande nederland belgium belgien france frankreich "
+    "spain spanien portugal italy italien poland polen ireland irland denmark dänemark sweden "
+    "schweden finland finnland czechia tschechien luxembourg luxemburg greece griechenland "
+    "romania rumänien bulgaria bulgarien croatia kroatien hungary ungarn slovakia slowakei "
+    "slovenia slowenien estonia estland latvia lettland lithuania litauen cyprus zypern malta "
+    "schweiz"
+).split()
+_OTHER_REGION = re.compile(
+    r"\b(?:europe|european|europa|eu|eea|emea|dach|eu-ausland|ausland|abroad|worldwide|weltweit|"
+    + "|".join(_EU_COUNTRIES)
+    + r")s?\b|"
+    + _TITLE_NON_EU_COUNTRY.pattern,
+    re.I,
+)
+_OTHER_PLACE = re.compile(_OTHER_REGION.pattern + r"|\b(?:travel\w*|reise\w*)\b", re.I)
+
+# A Germany-only phrase that is itself about remote work, strong enough to make a job filed
+# under a German city a remote one ("Hamburg or remote within Germany", "100 % remote
+# innerhalb von Deutschland"). "Mobiles Arbeiten innerhalb Deutschlands möglich" in an office
+# job is a benefit of that office job, not this.
+_GERMANY_REMOTE_STRONG = re.compile(
+    r"\bremote(?:ly)?\b[^.\n]{0,30}?\b(?:with)?in\s+germany\b"
+    r"|\bremote\b[^.\n]{0,20}?\b(?:innerhalb|deutschlandweit|bundesweit)\b"
+    r"|\b(?:deutschlandweit|bundesweit)\b[^.\n]{0,20}?\bremote\b"
+    r"|\b(?:100\s?%|fully|voll\w*|komplett\w*)\s+mobil\w*",
+    re.I,
+)
+
+# Part-remote wording beside the Germany phrase: a share under 100 % or a hybrid job ("Berlin,
+# Munich, or Frankfurt (Hybrid / Up to 80% Remote within Germany)", Xcede, 2136) keeps the job in
+# its own cities. "Dresden (hybrid) oder remote deutschlandweit" (accompio, 714) offers full
+# remote as the other choice, so a hybrid followed by "or remote" is not one.
+_PART_REMOTE = re.compile(
+    r"(?<![\d.,])\d{1,2}\s?%\s*(?:remote|mobil\w*|home\s?office)"
+    r"|\bhybrid\w*\b(?!\W{0,3}(?:or|oder)\s+(?:(?:100\s?%|fully|full|voll\w*)\s+)?remote\b)",
+    re.I,
+)
+
+_GERMANY_WORDS = frozenset({"germany", "deutschland", "deutschlandweit", "bundesweit"})
+
+
+def _germany_sentences(text: str | None) -> list[str]:
+    """The sentences of the text that say the job is open only to people living in Germany:
+    a Germany-only phrase with no other country, wider region, travel or part-remote wording
+    (`_PART_REMOTE`) from just before it to the end of its sentence. Earlier in the sentence is the company, not the hire ("A
+    leading European consultancy is hiring …, working fully remotely from anywhere in
+    Germany", Findr, 4162)."""
+    out = []
+    for s in re.split(r"(?<=[.!?])\s+|\n|[|•]", text or ""):
+        m = _GERMANY_ONLY.search(s)
+        near = s[max(0, m.start() - 30) :] if m else ""
+        if m and not _OTHER_PLACE.search(near) and not _PART_REMOTE.search(near):
+            out.append(s)
+    return out
+
+
+def _germany_title(title: str | None, need_remote: bool) -> bool:
+    """Does a part of the title tie the job to Germany alone ("Remote (Germany)", "Remote
+    Deutschland", "deutschlandweit")? With `need_remote`, the part must also say remote."""
+    for piece in re.split(r"[()\[\]|–—·]|\s-\s|\s/\s", title or ""):
+        words = set(re.findall(r"[a-zäöüß0-9]+", piece.lower())) - _FILLER
+        if words and words <= _GERMANY_WORDS and (not need_remote or _REMOTE.search(piece)):
+            return True
+    return False
+
+
+def germany_only_remote(title: str | None, text: str | None, strong: bool = False) -> bool:
+    """Does the posting say the job is open only to people living in Germany (HIR-498)? Its
+    title ("Remote (Germany)") or a sentence of its text (`_GERMANY_ONLY`) that names no
+    other country or wider region. A title naming another place ("Remote (EU)") rules it out.
+
+    `strong` is for a job filed under a German city: then the job must also be a remote one,
+    not an office job with home-office days. Its text or title says remote with no hybrid or
+    office-time wording (`says_remote_job`), or the Germany phrase is itself remote work
+    ("Hamburg or remote within Germany"); set office time always rules it out."""
+    if title and _OTHER_REGION.search(title) and not _germany_title(title, False):
+        return False
+    sentences = _germany_sentences(text)
+    if not strong:
+        return bool(sentences) or _germany_title(title, False)
+    if required_office_time(text):
+        return False
+    if says_remote_job(title, text) and (sentences or _germany_title(title, False)):
+        return True
+    return any(_GERMANY_REMOTE_STRONG.search(s) for s in sentences) or _germany_title(title, True)
+
+
 def _without_cities(location_raw: str, gone: list[str]) -> str | None:
     """The location with every part that names only cities in `gone` left out; None if
     nothing is left."""
@@ -1709,7 +1845,11 @@ def places_of(
     its Vaia talents link, when the posting is on Jooble (HIR-820), or when it is remote
     worldwide (`unnamed_remote_cities`, HIR-806); the rest of its location is read instead. A
     US city taken off this way never leaves Remote (EU) behind unless the posting names
-    Europe (`_us_search`, HIR-820)."""
+    Europe (`_us_search`, HIR-820).
+
+    A remote job open only to people living in Germany (`germany_only_remote`, HIR-498) is
+    every German city we cover (`GERMAN_CITIES`) and nothing else: never Remote (EU), and
+    never a city outside Germany. Filed under a German city, it must be plainly remote."""
     if text_location_non_eu(text):
         return []
     title = _without_search_town(title, text, url)
@@ -1727,6 +1867,10 @@ def places_of(
     if own is not None:
         return places_of(own or None, title, text, url)
     if cities:
+        # HIR-498: a remote job filed under a German city that is open only to people living
+        # in Germany is listed under every German city, and nowhere else.
+        if set(cities) <= set(GERMAN_CITIES) and germany_only_remote(title, text, strong=True):
+            return list(GERMAN_CITIES)
         extra = work_cities(text) + pay_line_cities(text)
         found = [c for c in CITIES if c in cities or c in extra] if extra else cities
         # HIR-779: "fully remote … candidates based in the UK or Europe" beside a city.
@@ -1737,6 +1881,8 @@ def places_of(
     named = named_cities(title, text, url) if remote else []
     if not is_remote_eu(location_raw, title, text) or link_us(url):
         return named
+    if germany_only_remote(title, text):
+        return list(GERMAN_CITIES)  # HIR-498: not Remote (EU), and no city outside Germany
     office = office_city(text)
     return [office] if office else (named or [REMOTE_EU])
 

@@ -110,8 +110,10 @@ def test_3905_helsing_remote_only_during_pregnancy_is_not_remote_eu(loc):
     assert geo.remote_only_as_benefit(HELSING_3905) is True
 
 
-def test_2628_hamburg_or_remote_within_germany_is_hamburg():
-    assert geo.places_of("Remote", "AI Ops Engineer", DEEPREC_2628) == ["Hamburg"]
+def test_2628_hamburg_or_remote_within_germany_is_every_german_city():
+    # HIR-769 put it under Hamburg; HIR-498 lists a Germany-only remote job under every
+    # German city, Hamburg among them.
+    assert geo.places_of("Remote", "AI Ops Engineer", DEEPREC_2628) == list(geo.GERMAN_CITIES)
 
 
 def test_3827_amazon_pay_lines_add_boston_and_seattle():
@@ -168,10 +170,10 @@ def test_us_wording_that_does_not_tie_the_job_keeps_remote_eu(text):
     assert geo.places_of("Remote", "AI Engineer", text) == [R]
 
 
-def test_germany_only_remote_without_a_city_is_unchanged():
-    # Germany-only remote stays as today (a separate decision); only a named city wins.
+def test_germany_only_remote_without_a_city_is_every_german_city():
+    # The separate decision this test waited for (HIR-498): every German city, not Remote (EU).
     text = "100% remote within Germany."
-    assert geo.places_of("Remote", "AI Engineer", text) == [R]
+    assert geo.places_of("Remote", "AI Engineer", text) == list(geo.GERMAN_CITIES)
 
 
 def test_east_palo_alto_pay_line_is_not_san_jose():
