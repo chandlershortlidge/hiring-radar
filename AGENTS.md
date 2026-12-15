@@ -315,6 +315,12 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
 - `app/ingest.py` — the still-listed / merge / repost / new decision and the title+city
   filters. `app/pipeline.py` — extract skills for jobs not yet at the current
   `extractor_version`. `app/poll.py` — run all feeds in `config/feeds.json`.
+- `app/full_text.py` — the full posting text for an open job stored with only a job board's
+  summary (HIR-667): one Google-for-Jobs search per job, a strict match, the old text kept in
+  the table `full_text` so it can be put back. Run by `scripts/fill_full_texts.py` through
+  the repair workflow (its dry run sends the searches, `--apply` only stores), and by the
+  daily poll once `config/full_text.json` says `"daily": true`. Its requests count against
+  `jsearch.MONTHLY_CAP` with the polls'.
 - `app/discover.py` + `app/sources/brave.py` — `discover-boards`: Brave `site:` searches
   (config/discover.json: domains × queries) → boards we don't poll → each fetched live and
   judged by ingest's filters → report. `--add`/`--reject` are the only writes (feeds.json,

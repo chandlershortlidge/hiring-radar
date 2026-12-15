@@ -1,0 +1,516 @@
+"""Full posting texts for jobs stored with only a board's summary (HIR-667). Every search is
+mocked. The summaries, postings and word counts in full_text_cases.json are real: ten thin
+jobs of 2026-12-15, nine full postings, and how many of that day's 2,466 stored full texts
+use each word of the summaries."""
+
+import base64
+import json
+import sqlite3
+import sys
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from app import db, full_text as ft, geo, poll
+from app.ingest import ingest_one
+from app.sources import Posting, jsearch
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import fill_full_texts  # noqa: E402
+import repair_guard  # noqa: E402
+
+CASES = json.loads((ROOT / "tests" / "fixtures" / "full_text_cases.json").read_text())
+NOW = datetime(2026, 12, 15, 12, tzinfo=timezone.utc)
+STAMP = "2026-12-15T12:00:00Z"
+
+
+def case_rarity() -> ft.Rarity:
+    r = ft.Rarity([])
+    r.n = CASES["postings"]
+    r.df.update(CASES["df"])
+    return r
+
+
+RARITY = case_rarity()
+
+
+def thin(job_id: int, **changes) -> ft.Thin:
+    c = CASES["thin"][str(job_id)]
+    job = ft.Thin(
+        job_id,
+        c["company"],
+        c["title"],
+        c["text"],
+        tuple(c["places"]),
+        c["url"],
+        "us",
+        c["first_seen"],
+    )
+    return replace(job, **changes)
+
+
+def posting(key: str, **changes) -> Posting:
+    c = CASES["posting"][key]
+    p = Posting("jsearch", key, c["url"], c["company"], c["title"], c["location"], c["text"])
+    return replace(p, **changes)
+
+
+def judge(job_id: int, p: Posting, **changes) -> ft.Verdict:
+    return ft.judge(thin(job_id, **changes), p, RARITY)
+
+
+# --- the matcher on real jobs ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("job_id", "key"),
+    [(4064, "safeguards"), (4197, "self"), (2672, "everlaw"), (2578, "samba_ml")],
+)
+def test_the_employers_own_posting_matches_the_rewritten_summary(job_id, key):
+    v = judge(job_id, posting(key))
+    assert v.ok, v.reason
+    assert v.coverage >= ft.COVERAGE and len(v.details) >= ft.MIN_DETAILS
+
+
+def test_the_employer_comes_from_the_summary_when_the_stored_company_is_wrong():
+    assert ft.employers(thin(4064)) == ["Anthropic", "URise"]
+    assert ft.employers(thin(1786))[0] == "Kanu AI"  # stored as a16z
+    assert ft.employers(thin(3399))[0] == "Interfaze"  # stored as Adam AI Labs, Inc
+
+
+def test_another_employers_posting_never_matches():
+    v = judge(4064, posting("safeguards", company="OpenAI"))
+    assert v.reason == "another employer"
+
+
+def test_a_level_the_summary_does_not_state_is_refused():
+    """Snap posts this role as Level 4 and Level 5 with almost the same text."""
+    v = judge(1656, posting("snap4"))
+    assert v.coverage > 0.85 and "level 4" in v.reason
+
+
+def test_the_level_the_summary_states_is_accepted():
+    title = "Senior Generative ML Engineer, Level 4"
+    assert judge(1656, posting("snap4"), title=title).ok
+    assert not judge(1656, posting("snap4", title=f"{title[:-1]}5"), title=title).ok
+
+
+@pytest.mark.parametrize("key", ["samba_compiler", "samba_perf"])
+def test_a_sibling_internship_with_the_same_boilerplate_is_refused(key):
+    assert judge(2578, posting(key)).reason == "another role"
+
+
+def test_the_same_title_with_other_pay_is_refused():
+    """Sidley's older ad: same title and office, another salary range."""
+    text = "The role builds machine learning solutions for the firm. " * 40
+    ad = posting(
+        "self",
+        company="Sidley Austin LLP",
+        title="Senior Data Scientist",
+        location_raw="Chicago, IL",
+        description_text=text + "The salary range is $140,000 - $175,000.",
+    )
+    assert judge(3973, ad).reason == "other pay"
+
+
+def test_the_same_pay_for_another_job_is_refused():
+    """Upstart pays several principal roles $238,400 to $330,200."""
+    text = posting("self").description_text + "\nBase salary: $238,400 - $330,200 USD"
+    other = posting(
+        "self",
+        company="Upstart",
+        title="Principal Machine Learning Scientist",
+        description_text=text,
+    )
+    assert not judge(2086, other).ok
+
+
+def test_an_older_ad_with_the_same_title_is_refused():
+    assert "older ad" in judge(4197, posting("self", posted_at="2026-05-02T00:00:00.000Z")).reason
+    assert judge(4197, posting("self", posted_at="2026-11-20T00:00:00.000Z")).ok
+
+
+def test_another_rank_place_or_team_is_refused():
+    title = posting("safeguards").title
+    assert judge(4064, posting("safeguards", title=title.replace("Staff+", "Senior"))).reason == (
+        "another rank"
+    )
+    assert judge(4064, posting("safeguards", location_raw="Chicago, IL")).reason == "another place"
+    team = posting("safeguards", title="Staff+ Software Engineer, Billing Ledger")
+    assert "its title names" in judge(4064, team).reason
+
+
+def test_another_summary_or_a_cut_off_text_is_no_full_text():
+    full = posting("self")
+    short = replace(full, description_text=thin(4197).text)
+    cut = replace(full, description_text=full.description_text + " Apply on the site ...")
+    assert judge(4197, short).reason == judge(4197, cut).reason == "only a summary too"
+
+
+def test_two_different_jobs_that_both_fit_are_both_refused():
+    a = judge(1656, posting("snap4", title="Senior ML Engineer, Generative ML"))
+    other_text = "\n".join(reversed(a.posting.description_text.split("\n")))
+    b = judge(
+        1656, posting("snap4", title="Senior ML Engineer, Video", description_text=other_text)
+    )
+    assert a.ok and b.ok
+    best, why = ft.choose([a, b])
+    assert best is None and "two different jobs fit" in why
+
+
+def test_copies_of_one_posting_from_two_publishers_are_one_job():
+    a, b = judge(4197, posting("self")), judge(4197, posting("self", source_job_id="other"))
+    assert ft.choose([a, b])[0] is not None
+
+
+def test_pay_figures_skip_company_money():
+    assert ft.pay_figures("$98,300–$135,250, 80k, $2 billion raised, $88 per hour, £70k") == {
+        98300,
+        135250,
+        88,
+        70000,
+    }
+
+
+# --- the search ------------------------------------------------------------------------
+
+
+def test_the_query_uses_the_role_and_employer_the_summary_names():
+    assert ft.query_for(thin(4197)) == (
+        "Principal Data Scientist, Machine Learning Self Financial in Austin"
+    )
+    # "a software engineer" says less than the board's title, without its slogan.
+    assert ft.query_for(thin(4064)) == (
+        "Staff+ Engineer, AI Safety Release Infrastructure Anthropic in Seattle"
+    )
+    assert ft.plain_title("Staff ML Engineer – Histopathology & AI") == "Staff ML Engineer"
+
+
+def test_the_country_is_the_jobs():
+    assert ft.country_of(["Austin"], None, "") == "us"
+    assert ft.country_of(["London"], None, "") == "gb"
+    assert ft.country_of(["Berlin"], None, "") == "de"
+    assert ft.country_of([], thin(4197).url, "") == "us"
+    assert ft.country_of([geo.REMOTE_EU], "https://uk.jobrapido.com/x", "") == "gb"
+
+
+# --- the database ----------------------------------------------------------------------
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = db.connect(tmp_path / "t.db")
+    db.migrate(c)
+    return c
+
+
+def add(conn, job_id: int, **changes) -> int:
+    job = thin(job_id, **changes)
+    with conn:
+        conn.execute(
+            "INSERT INTO job (id, company, title, title_key, city, description_text, first_seen,"
+            " last_seen, extracted_version, read_version, blank_extractions)"
+            " VALUES (?,?,?,?,?,?,?,?,'v1','v1',1)",
+            (
+                job.id,
+                job.company,
+                job.title,
+                ft.dedup.title_key(job.title),
+                job.places[0],
+                job.text,
+                f"{job.first_seen}T00:00:00Z",
+                STAMP,
+            ),
+        )
+        conn.execute(
+            "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+            " VALUES (?,'jsearch',?,?,?,?)",
+            (job.id, f"board-{job.id}", job.url, STAMP, STAMP),
+        )
+    return job.id
+
+
+def payload(*keys: str, **changes) -> dict:
+    """As RapidAPI answers: the list one level deeper."""
+    jobs = []
+    for key in keys:
+        p = posting(key, **changes)
+        jobs.append(
+            {
+                "job_id": base64.b64encode(f"{key}:token".encode()).decode(),
+                "job_title": p.title,
+                "employer_name": p.company,
+                "job_description": p.description_text,
+                "job_apply_link": p.url,
+                "job_location": p.location_raw,
+                "job_publisher": "LinkedIn",
+                "job_highlights": {"unused": True},
+            }
+        )
+    return {"data": {"jobs": jobs}}
+
+
+class Searches:
+    def __init__(self, *answers):
+        self.answers, self.sent = list(answers), []
+
+    def __call__(self, query, country):
+        self.sent.append((query, country))
+        answer = self.answers.pop(0) if self.answers else {"data": []}
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+@pytest.fixture
+def rarity(monkeypatch):
+    """The real word counts: a test database has too few postings to tell a rare word."""
+    monkeypatch.setattr(ft, "Rarity", lambda texts: RARITY)
+
+
+def go(conn, search, **options):
+    options = {"max_requests": 10, "write": False, "log": lambda line: None, "now": NOW} | options
+    return ft.run(conn, fetch=search, **options)
+
+
+def job_row(conn, job_id):
+    return conn.execute("SELECT * FROM job WHERE id=?", (job_id,)).fetchone()
+
+
+def test_dry_run_then_apply_costs_one_request_and_can_be_undone(conn, rarity):
+    add(conn, 4197)
+    search, lines = Searches(payload("self")), []
+    dry = go(conn, search, log=lines.append)
+    assert (dry.count("match"), dry.requests, dry.stored) == (1, 1, 0)
+    assert "from LinkedIn" in lines[0] and "acquisition" in lines[0]
+    before = job_row(conn, 4197)
+    assert before["description_text"] == thin(4197).text
+
+    applied = go(conn, search, max_requests=0, write=True)
+    assert (applied.requests, applied.stored, len(search.sent)) == (0, 1, 1)
+    after = job_row(conn, 4197)
+    assert after["description_text"] == posting("self").description_text
+    assert (after["extracted_version"], after["blank_extractions"]) == (None, 0)
+    for same in ("company", "title", "city", "first_seen", "last_seen"):
+        assert after[same] == before[same]
+    kept = conn.execute("SELECT * FROM full_text").fetchone()
+    assert (kept["summary"], kept["publisher"]) == (thin(4197).text, "LinkedIn")
+    assert go(conn, search, write=True).decisions == []
+
+    assert ft.restore(conn, 4197, STAMP) and not ft.restore(conn, 4197, STAMP)
+    assert job_row(conn, 4197)["description_text"] == thin(4197).text
+    assert go(conn, search, write=True).decisions == []  # never looked up again
+    assert len(search.sent) == 1
+
+
+def test_the_plain_facts_are_read_again_too(conn, rarity):
+    add(conn, 4197)
+    with conn:
+        conn.execute(
+            "INSERT INTO job_facts (job_id, facts_version, model, read_at, duties, usage)"
+            " VALUES (4197, 'current', 'm', ?, '[]', '{}')",
+            (STAMP,),
+        )
+    go(conn, Searches(payload("self")), write=True)
+    version = conn.execute("SELECT facts_version FROM job_facts").fetchone()[0]
+    assert version == ft.STALE_FACTS
+
+
+def test_a_result_already_stored_as_another_job_is_reported_not_copied(conn, rarity):
+    add(conn, 4197)
+    full = posting("self")
+    add(
+        conn,
+        4064,
+        company=full.company,
+        title=full.title,
+        text=full.description_text,
+        places=("Austin",),
+    )
+    search = Searches(payload("self"))
+    out = go(conn, search, write=True)
+    assert [(d.kind, d.duplicate_of) for d in out.decisions] == [("duplicate", 4064)]
+    assert search.sent == []  # seen from the stored jobs, no request spent
+    assert job_row(conn, 4197)["description_text"] == thin(4197).text
+
+
+def test_two_thin_copies_of_one_job_do_not_both_get_the_text(conn, rarity):
+    add(conn, 4197)
+    add(
+        conn,
+        4064,
+        company="Self Financial",
+        title=thin(4197).title,
+        text=thin(4197).text,
+        places=("Austin",),
+    )
+    out = go(conn, Searches(payload("self"), payload("self")), write=True)
+    assert sorted(d.kind for d in out.decisions) == ["duplicate", "match"]
+    assert out.stored == 1
+
+
+def test_only_thin_open_jobs_are_looked_up(conn, rarity):
+    add(conn, 4197)
+    add(conn, 2672)
+    add(conn, 1656)
+    with conn:
+        conn.executemany(
+            "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text, taxonomy_version,"
+            " extractor_version) VALUES (2672, ?, 'required', 'x', 1, 'v1')",
+            [("python",), ("rag",), ("sql",)],
+        )
+        conn.execute("UPDATE job_source SET last_seen='2026-06-01T00:00:00Z' WHERE job_id=1656")
+        conn.execute("UPDATE job SET last_seen='2026-06-01T00:00:00Z' WHERE id=1656")
+    assert [j.id for j in ft.thin_jobs(conn, STAMP)] == [4197]
+
+
+def test_a_text_changed_since_the_lookup_is_left_alone(conn, rarity):
+    add(conn, 4197)
+    d = go(conn, Searches(payload("self"))).decisions[0]
+    with conn:
+        conn.execute("UPDATE job SET description_text='changed by hand' WHERE id=4197")
+    assert ft.store(conn, d, STAMP) is False
+    assert conn.execute("SELECT count(*) FROM full_text").fetchone()[0] == 0
+
+
+def test_the_next_listing_neither_overwrites_the_text_nor_adds_a_job(conn, rarity):
+    add(conn, 4197)
+    go(conn, Searches(payload("self")), write=True)
+    full = job_row(conn, 4197)["description_text"]
+    j = thin(4197)
+    again = Posting("jsearch", "board-4197", j.url, j.company, j.title, "Austin, TX", j.text)
+    assert ingest_one(conn, again).kind == "still_listed"
+    # The board lists its summary again under a new id and a new headline.
+    renamed = replace(again, source_job_id="new", title="Machine Learning Scientist: Growth Models")
+    assert ingest_one(conn, renamed).kind == "merged"
+    # Another publisher's full copy arrives.
+    other = posting("self", source_job_id="full-copy")
+    assert ingest_one(conn, other).kind == "merged"
+    assert job_row(conn, 4197)["description_text"] == full
+    assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 1
+
+
+# --- requests --------------------------------------------------------------------------
+
+
+def test_failed_requests_count_and_three_in_a_row_stop_the_asking(conn, rarity):
+    for i in (4197, 4064, 2672, 1656, 2086):
+        add(conn, i)
+    search = Searches(*[OSError("429")] * 5)
+    out = go(conn, search)
+    assert len(search.sent) == ft.requests_made("2026-12-15") == ft.MAX_FAILURES
+    assert (out.count("failed"), out.count("unasked")) == (3, 2)
+
+
+def test_the_run_keeps_to_its_request_and_time_limits(conn, rarity):
+    for i in (4197, 4064, 2672):
+        add(conn, i)
+    search = Searches()
+    assert go(conn, search, max_requests=1).count("unasked") == 2
+    ticks = iter([0, 0, 600, 600])
+    out = go(conn, search, minutes=8, clock=lambda: next(ticks))
+    assert out.requests == 1 and "stopped asking after 8 minutes" in out.stopped
+
+
+def test_a_kept_answer_expires(conn, rarity):
+    add(conn, 4197)
+    search = Searches(payload("self"), payload("self"))
+    go(conn, search)
+    go(conn, search, now=NOW + timedelta(days=ft.CACHE_DAYS - 1))
+    assert len(search.sent) == 1
+    job = thin(4197)
+    assert ft.cached(job, NOW + timedelta(days=ft.CACHE_DAYS + 1)) is None
+
+
+def test_lookups_and_polls_share_one_monthly_cap(conn, rarity):
+    month = "2026-12"
+    feeds = sum(f["type"] == "jsearch" for f in poll.load_feeds())
+    free = jsearch.MONTHLY_CAP - feeds * 31
+    assert poll.full_text_allowance(conn, month) == free > 2000
+    add(conn, 4197)
+    go(conn, Searches())
+    assert poll.jsearch_requests(conn, month) == 1
+    assert poll.full_text_allowance(conn, month) == free - 1
+    assert ft.allowance(jsearch.MONTHLY_CAP, feeds, month) == 0
+
+
+def test_the_daily_limit_fits_beside_the_polls():
+    feeds = sum(f["type"] == "jsearch" for f in poll.load_feeds())
+    daily = ft.config()["daily_requests"]
+    assert (feeds + daily) * 31 <= jsearch.MONTHLY_CAP * 0.8
+
+
+# --- the two ways to run ---------------------------------------------------------------
+
+
+def test_the_daily_step_is_off_until_switched_on(conn, rarity):
+    assert ft.config()["daily"] is False
+    add(conn, 4197)
+    search = Searches(payload("self"))
+    assert ft.daily(conn, 100, fetch=search, now=NOW) is None and search.sent == []
+
+
+def test_the_daily_step_stores_and_keeps_to_its_day(conn, rarity):
+    add(conn, 4197)
+    add(conn, 4064)
+    on = {"daily": True, "daily_requests": 1}
+    search, lines = Searches(payload("safeguards")), []
+    first = ft.daily(conn, 100, log=lines.append, settings=on, fetch=search, now=NOW)
+    assert first.requests == 1
+    second = ft.daily(conn, 100, settings=on, fetch=search, now=NOW, log=lines.append)
+    assert second.requests == 0 and len(search.sent) == 1
+    third = ft.daily(
+        conn, 0, settings=on, fetch=search, now=NOW + timedelta(days=1), log=lines.append
+    )
+    assert third.requests == 0  # the month's allowance is spent
+
+
+def test_the_repair_script_asks_in_the_dry_run_and_stores_in_the_apply(
+    tmp_path, monkeypatch, capsys, rarity
+):
+    path = tmp_path / "live.db"
+    c = db.connect(path)
+    db.migrate(c)
+    add(c, 4197)
+    fresh = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with c:
+        c.execute("UPDATE job SET last_seen=?", (fresh,))
+        c.execute("UPDATE job_source SET last_seen=?", (fresh,))
+    monkeypatch.setenv("HIRING_RADAR_DB", str(path))
+    monkeypatch.delenv("JSEARCH_API_KEY", raising=False)
+    assert repair_guard.check("fill_full_texts.py") is None
+    assert fill_full_texts.main([]) == 1
+    assert "JSEARCH_API_KEY is not set" in capsys.readouterr().out
+
+    monkeypatch.setenv("JSEARCH_API_KEY", "k")
+    sent = []
+    monkeypatch.setattr(
+        jsearch, "fetch_json", lambda url, **kw: sent.append(url) or payload("self")
+    )
+    monkeypatch.setattr(jsearch, "_pace", lambda: None)
+    assert fill_full_texts.main([]) == 0
+    assert "1 with a full text found (100%" in capsys.readouterr().out
+    assert job_row(c, 4197)["description_text"] == thin(4197).text
+    assert len(sent) == 1 and "date_posted=all" in sent[0]
+    assert fill_full_texts.main(["--apply"]) == 0
+    assert job_row(c, 4197)["description_text"] == posting("self").description_text
+    assert fill_full_texts.main(["--undo", "4197"]) == 0
+    assert job_row(c, 4197)["description_text"] != thin(4197).text
+    assert fill_full_texts.main(["--undo", "4197", "--apply"]) == 0
+    assert job_row(c, 4197)["description_text"] == thin(4197).text
+    assert len(sent) == 1
+
+
+def test_a_failure_in_the_daily_step_does_not_stop_the_poll(conn, monkeypatch, capsys):
+    from app import __main__ as cli
+
+    def broken(*a, **kw):
+        raise sqlite3.OperationalError("disk full")
+
+    monkeypatch.setattr(ft, "daily", broken)
+    cli.fill_full_texts(conn)
+    assert "full texts: FAILED OperationalError" in capsys.readouterr().out
