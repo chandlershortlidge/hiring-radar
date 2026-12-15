@@ -171,10 +171,10 @@ def test_auto_check_passes_a_clean_answer():
             {
                 "german": "required",
                 "german_basis": "inferred",
-                "german_signal": "Fluent German (C1)",
+                "german_signal": None,
             },
             "field:german",
-            "german_signal must be null",
+            "never evidence",
         ),
         (
             {
