@@ -136,6 +136,10 @@ export const compareListCities = (cities) => cities.flatMap((n) => {
 export const listFilters = (filters, compareCities) => (filters.compare
   ? { ...filters, cities: compareListCities(compareCities) }
   : filters);
+// What the job list asks the server for (HIR-788): at "Currently open" every job, open or
+// not, because the list never hides a job as closed (Chandler, 13 Dec); the other windows
+// already hold closed jobs. Only the list and its counts read this; the charts keep "open".
+export const listAsk = (f) => (f.window === "open" ? { ...f, window: "all" } : f);
 // "A", "A and B", "A, B and C" — for the sentences that name the selected skills.
 export const listAnd = (xs) => (xs.length < 2 ? xs[0] || "" : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 

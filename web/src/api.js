@@ -1,8 +1,21 @@
 // Thin fetch layer over the FastAPI routes. Every function returns parsed JSON or throws
 // an Error whose message is the server's `detail` when there is one.
 
-async function call(path, init) {
-  const r = await fetch(path, init);
+// A read the server answered "busy, try again" (503 with Retry-After, HIR-801) is asked once
+// more after that wait, at most BUSY_WAIT_MAX_MS, so a spike costs a visitor a second rather
+// than an error. Writes are never refused as busy, so never repeated here.
+export const BUSY_WAIT_MAX_MS = 2000;
+const busyWait = (r) => {
+  const s = Number(r.headers?.get?.("retry-after"));
+  return Math.min(BUSY_WAIT_MAX_MS, Number.isFinite(s) && s >= 0 ? s * 1000 : 1000) * (0.5 + Math.random() / 2);
+};
+
+export async function call(path, init, sleep = (ms) => new Promise((res) => setTimeout(res, ms))) {
+  let r = await fetch(path, init);
+  if (r.status === 503 && (!init || !init.method || init.method === "GET")) {
+    await sleep(busyWait(r));
+    r = await fetch(path, init);
+  }
   const body = await r.json().catch(() => null);
   if (!r.ok) {
     const err = new Error((body && body.detail) || `${r.status} ${r.statusText}`);
@@ -49,6 +62,10 @@ export const filterParams = (f) => ({
   degree: f.degree,
 });
 
+// The job list's own filters as a query string: what /api/jobs reads besides the page, and
+// what the list's archived-jobs question reads (jobsMatching, HIR-788).
+export const listQuery = (f) => qs({ ...filterParams(f), skill: f.skillIds, q: f.query, text: f.text });
+
 export const api = {
   stats: () => call("/api/stats"),
   taxonomy: () => call("/api/taxonomy"),
@@ -68,6 +85,9 @@ export const api = {
   jobs: (f, { sort, limit, offset }) =>
     call(`/api/jobs${qs({ ...filterParams(f), skill: f.skillIds, q: f.query, text: f.text, sort, limit, offset })}`),
   job: (id) => call(`/api/jobs/${id}`),
+  // Which of these jobs (the visitor's archived ones, HIR-788) the list holds under these
+  // filters, so its count can leave them out. Sent in the body: the list can be long.
+  jobsMatching: (f, ids) => call(`/api/jobs/matching${listQuery(f)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ job_ids: ids }) }),
   // "Doesn't belong here" (HIR-226). `view` is the whole screen state (flagView.js), stored
   // as sent; un-flagging closes the flag on the server, it does not delete it.
   flag: (id, view) => call(`/api/jobs/${id}/flag`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ view }) }),

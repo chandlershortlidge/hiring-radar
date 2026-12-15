@@ -1,7 +1,9 @@
-// HIR-595: the main address always opens the home page. Before, a returning visitor who
-// had last looked at a city was sent straight to it (/ became /san-francisco/ai-engineer);
-// Chandler found that confusing. The way back to a recent city is the picker's "Recent"
-// group, which must still fill.
+// HIR-595, revised by HIR-793. Until 13 Dec the main address always opened the home page:
+// a returning visitor who had last looked at a city used to be sent straight to it, and
+// Chandler found that confusing. On 13 Dec he reversed it: "/" opens the visitor's last
+// search (lastSearch.js; the whole flow is in lastSearch.page.test.jsx). What stays: the
+// city remembered for the picker's "Recent" group is not a search, so on its own it still
+// opens the home page and leaves the address at "/".
 //
 // Renders the page the way the browser's first paint does, as App.test.jsx does: the
 // stand-in window has the address bar, a history to catch a rewrite of it, and storage
@@ -10,6 +12,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import App from "./App.jsx";
 import { pushRecent, readRecent, writeLast } from "./lastPlace.js";
+import { searchOf } from "./lastSearch.js";
+import { HOME } from "./routes.js";
 
 let store;
 let history;
@@ -29,7 +33,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("the main address with a city remembered in the browser", () => {
+describe("the main address with only a Recent city remembered, no last search", () => {
   beforeEach(() => {
     writeLast("san-francisco", "ai-engineer");
     pushRecent("san-francisco");
@@ -44,6 +48,16 @@ describe("the main address with a city remembered in the browser", () => {
     renderToStaticMarkup(<App />);
     expect(history.replaceState).not.toHaveBeenCalled();
     expect(history.pushState).not.toHaveBeenCalled();
+  });
+});
+
+describe("the main address with a last search remembered (HIR-793)", () => {
+  it("draws that search's city page, not the home page", () => {
+    const menus = { seniorities: [], german: "any", degree: "any", production: "any", window: "open", text: "" };
+    store["hiring-radar.lastSearch.v1"] = JSON.stringify(searchOf({ ...HOME, view: "city", place: "munich", family: null }, menus, menus, null, 1));
+    const html = renderToStaticMarkup(<App />);
+    expect(html).not.toContain('class="hero"');
+    expect(html).toContain("Munich");
   });
 });
 

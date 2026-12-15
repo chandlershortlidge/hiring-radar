@@ -22,7 +22,12 @@ Does: `employer_of(company, text, url)` gives the name to store.
   3. Otherwise, if the name looks like a slug (one word, all lower case or only its first
      letter capital), take its spelling from the posting text ("Tomtom" → "TomTom",
      "Vinteden" → "Vinted"), also when a board glued a word onto it ("doordashusa" →
-     "DoorDash", "Artefactlinkedin" → "Artefact", HIR-721).
+     "DoorDash", "Artefactlinkedin" → "Artefact", HIR-721). A board's code that is the
+     employer's name with a word glued on, which the posting's employer phrases name, becomes
+     that name ("gleanwork" → "Glean", "q2ebanking" → "Q2", HIR-780).
+  4. A number the posting writes in front of the name is kept, though step 1 drops a feed's
+     ("Treasury Systems" in a posting saying "Company: 360 Treasury Systems AG" → "360
+     Treasury Systems", HIR-780).
 
   A department a company posts under on its own careers site (DEPARTMENT_OF: "Ent Digital
   Experience" on careers.unitedhealthgroup.com) becomes the company's name, HIR-721.
@@ -46,7 +51,11 @@ Does: `employer_of(company, text, url)` gives the name to store.
   A poster not on that list whose own posting says it fills the role for a client it does
   not name ("I'm working with a … integrator … They're looking for", "Our client is seeking
   a …", _CLIENT_CUES) is marked the same way, under the name its posting calls it by
-  ("People Hive HR Consultancies LLC" → "via People Hive"), HIR-775.
+  ("People Hive HR Consultancies LLC" → "via People Hive"), HIR-775. HIR-804 added the
+  wordings "is sought for a growing team", "are engaged on the search for a", "Our client is"
+  under an "About the company" heading, and the German "Unser Klient / Mandant ist"; and a
+  reposter's posting that names a recruiter hiring for an unnamed client is marked "via" that
+  recruiter, never shown with it as the employer.
 
 Does NOT: call a model, fetch anything, or touch the database. Nor does it decide whether a
 posting is stored: the agency screen in app/ingest.py does that, on the name as the
@@ -154,6 +163,19 @@ REPOSTERS = frozenset(
         "TEKsystems c/o Allegis Group",
         "TEKsystems Global Services",
         "Pragmatike",
+        # The data-quality audit of 2026-12-13 (HIR-780), each checked against its stored
+        # job: a recruiter whose posting names its client, "Working @ Sonder Health" (4096),
+        # and one whose posting never names it, "It's a growing, well-funded company" (4045).
+        "Eleve Talent",
+        "Saragossa",
+        # The data-quality audit of 2026-12-14 (HIR-804): names a repost site stored as the
+        # company on another employer's posting, each checked against its stored job:
+        # "Nubeero Limited" on Airbnb's posting (4117) and "Praxis, Inc." on "Paylocity is
+        # seeking" (4118), both on talents.vaia.com; "Bay Area Chronicle" on "Reddit seeks"
+        # (4124), on jobleads.com.
+        "Nubeero Limited",
+        "Praxis, Inc.",
+        "Bay Area Chronicle",
     )
 )
 
@@ -209,9 +231,11 @@ _CLIENT_CUES = tuple(
         # looking for" (3971); "We are working with a leading AI and technology consultancy
         # … They are looking for" (1194); "James Search Group is working closely with a
         # top-tier global … carrier to identify an AI/ML Engineer to join their" (2561).
-        # The client's hire must follow within the next sentence or two.
+        # The client's hire must follow within the next sentence or two; "We're partnering
+        # with an early-stage AI-for-Science company …" puts two long sentences before
+        # "They're now looking for" (4132, HIR-804), so the reach is 600 characters.
         rf"{_SUBJECT}\s+(?:currently\s+)?(?i:working|partnering|partnered)\s+(?i:(?:closely|exclusively)\s+)?"
-        rf"(?i:with)\s+(?i:an?)\s+(?s:.){{0,300}}?(?i:{_CLIENT_HIRES})",
+        rf"(?i:with)\s+(?i:an?)\s+(?s:.){{0,600}}?(?i:{_CLIENT_HIRES})",
         # "People Hive is supporting a client in the search for" (2814).
         rf"{_SUBJECT}\s+(?i:supporting|assisting)\s+(?i:an?|our)\s+(?i:client)\s+(?i:in\s+(?:the|their)\s+search|to\s+(?:find|hire|recruit|identify))\b",
         # "Our client is seeking a senior, hands-on engineer" (1748); "Our client in Berlin
@@ -227,9 +251,42 @@ _CLIENT_CUES = tuple(
         # have said yes".
         r"(?is:\bour\s+clients\s+are\b.*\b(?:nothing|your\s+(?:cv|details|profile|application|resume))"
         r"\s+(?:is|are|will\s+be|gets?)\s+(?:\w+\s+)?(?:shared\s+with|sent\s+to|forwarded\s+to|passed\s+(?:on\s+)?to|presented\s+to)\s+(?:a|the|our|any)\s+client)",
+        # "My client is a well-funded ($100M Series A) AI research lab" (4035, HIR-780): a
+        # company never calls an employer "my client", so the wording alone is enough. A
+        # lower-case word after it, so a named client ("My client, Acme,") is not caught.
+        r"(?i:\bmy\s+client)\s+(?i:is|has)\s+[a-z(]",
+        # "Our client is an established technology-driven organisation … expanding their
+        # engineering team" (2635, HIR-780): the client described, then the role joining the
+        # client's team. A consultancy describing its own client ("Our client is a bank …
+        # you will join our team") is not caught: the team is never "their" team.
+        r"(?i:\bour\s+client)\s+(?i:is|has)\s+[a-z][^.\n]{0,200}(?s:.){0,400}?"
+        r"(?i:\b(?:join|joining|expanding|expand|growing|grow|building|build)\s+their\s+(?:[\w-]+\s+){0,2}teams?\b)",
+        # The data-quality audit of 2026-12-14 (HIR-804), each from a stored job:
+        # "Our client is a venture backed Physical AI company" right under the heading "About
+        # the company:" (4126): the company the posting is about is the client, so the client
+        # is the one hiring. Without the heading, "Our client is a …" alone stays a
+        # consultancy's customer.
+        r"(?i:(?:^|\n)[ \t]*(?:#+[ \t]*)?(?:\*\*)?(?:about[ \t]+(?:the[ \t]+)?)?"
+        r"(?:company|client|employer|organi[sz]ation)(?:\*\*)?[ \t]*:?[ \t]*(?:\*\*)?[ \t]*\n\s*"
+        r"our\s+client\s+(?:is|has)\b)",
+        # "AI Futures are engaged on the search for a Senior AI Engineer to work at a top
+        # financial services organisation" (4159): a search firm's own words.
+        r"(?i:\b(?:is|are|we'?re|we’re)\s+(?:currently\s+|exclusively\s+)*(?:engaged|retained)"
+        r"\s+(?:on|in|for)\s+(?:the|a|this)\s+search\s+for\s+(?:an?|two|three|several|\d+)\b)",
+        # "A Senior Machine Learning Engineer is sought for a growing engineering team" (4170):
+        # the hire wanted for a team or company described, never "our" one.
+        r"(?i:\bis\s+(?:being\s+)?sought\s+(?:for|by)\s+an?\s+(?![^.\n]{0,80}\b(?:our|we)\b)[^.\n]{0,60}?"
+        r"\b(?:team|company|business|firm|organi[sz]ation|start-?up|scale-?up|client|employer)\b)",
+        # German: "Unser Klient ist ein etabliertes Technologie- und Softwareunternehmen"
+        # (4158), and its heading "Das bietet unser Klient". "Klient" and "Mandant" are a
+        # recruiter's words; "Kunde" (a consultancy's customer) is not caught.
+        r"(?i:\bunser(?:e)?\s+(?:Klient|Mandant)(?:in)?\s+(?:ist|sucht)\b)",
+        r"(?i:\b(?:bietet|bieten)\s+(?:unser|unsere)\s+(?:Klient|Mandant)(?:in)?\b)",
     )
 )
-_MARKS = re.compile(r"[®™©]")
+# Marks and symbols around a recruiter's name: "®", "™", and an emoji ("Code Compass 🧭",
+# HIR-780).
+_MARKS = re.compile(r"[®™©\u2190-\u2bff\U0001f000-\U0001faff\ufe0f]")
 
 # Employers known under several names, written the one way they are shown. Keyed by
 # dedup.company_key, so its own aliases ("Ernst & Young" and "EY"; "AWS EMEA SARL" and
@@ -269,6 +326,9 @@ DISPLAY_ALIASES = {
     # 2748, 2746, 2681, each posting opening "Meta …") is the Meta ten other jobs show.
     # dedup.company_key already folds "Facebook" and "Meta Platforms" into "meta".
     "meta": "Meta",
+    # The data-quality audit of 2026-12-13 (HIR-780): "Skdse" (4092, 4093, 1679) is the
+    # board's code for Stark, whose postings open "At Stark, we forge the future".
+    "skdse": "Stark",
 }
 
 # A product a company posts under, and the company (HIR-703): "Kimchi" (3436) is Cast AI's
@@ -343,6 +403,11 @@ _CUES = tuple(
         # HIR-623): the same cue, after a lower-case letter instead of a word boundary.
         rf"(?<=[a-z])(?:Company|Employer):\s+{_NAME}",
         rf"{_NAME}\s+(?i:is|are)\s+(?i:seeking|hiring|looking for|searching for|recruiting)\b",
+        # "Reddit seeks an experienced machine-learning infrastructure professional" (4124,
+        # HIR-804).
+        rf"{_NAME}\s+(?i:seeks)\s+(?i:an?|the|two|three|several)\b",
+        # "Airbnb was born in 2007 when two hosts welcomed three guests" (4117, HIR-804).
+        rf"{_NAME}\s+(?i:was)\s+(?i:born|founded|established)\s+(?i:in)\s+(?:19|20)\d\d\b",
         # Not "X is a plus / bonus / must": that names a requirement, not the employer
         # ("German is a bonus", HIR-600).
         rf"{_NAME}\s+(?i:is)\s+(?i:a|an|the)\s+(?!(?i:(?:big|huge|strong|definite|great)\s+)?(?:plus|bonus|must|advantage|requirement|prerequisite|benefit|nice)\b)",
@@ -369,6 +434,8 @@ _CUES = tuple(
         rf"(?i:\bkarriere bei)\s+{_NAME}",
         # a board's heading "Plaid# Staff Machine Learning Engineer" on its own line (2185).
         rf"(?:^|\n){_NAME}#[ \t]",
+        # A recruiter's heading over the client's name: "Working @ Sonder Health" (4096, HIR-780).
+        rf"(?i:\bworking)[ \t]+@[ \t]+{_NAME}",
     )
 )
 # Words that start a cue match without being a company.
@@ -569,7 +636,7 @@ def recruits_for_unnamed_client(text: str | None) -> bool:
 
 
 def _via_name(name: str, text: str | None) -> str:
-    """The recruiter's name as the "via" mark shows it (HIR-775): without "®" or "™" and its
+    """The recruiter's name as the "via" mark shows it (HIR-775): without "®", "™" or an emoji, and its
     legal form ("Aldenvere®" → "Aldenvere"), and the shorter name the cue itself calls it by
     when that is the start of the stored name ("People Hive HR Consultancies LLC", whose
     posting says "People Hive is supporting a client" → "People Hive"). Pure."""
@@ -581,6 +648,14 @@ def _via_name(name: str, text: str | None) -> str:
         if poster != short and (short + " ").startswith(poster + " "):
             return poster
     return short
+
+
+def _is_named_recruiter(name: str, text: str | None) -> bool:
+    """Whether the posting's client cue names `name` as the one filling the role for a client
+    it does not name ("Searchability is working with a …", HIR-804). Pure."""
+    m = _client_cue(text)
+    poster = m.groupdict().get("poster") if m else None
+    return bool(poster) and dedup.company_key(_trim(poster)) == dedup.company_key(name)
 
 
 def is_confidential(name: str | None) -> bool:
@@ -648,6 +723,49 @@ def fix_case(name: str, text: str | None) -> str:
             if found:
                 return found
     return name
+
+
+def _board_code(name: str, text: str | None) -> str | None:
+    """The employer a board's code stands for, when the code is the posting's employer name
+    with a word glued on ("gleanwork" → Glean, "bjakcareer" → BJAK, "q2ebanking" → Q2,
+    HIR-780): the name the posting's employer cues agree on, when the code starts with it
+    and goes on. None for any other name. Pure."""
+    if not _looks_like_slug(name):
+        return None
+    found = employer_in_text(text)
+    squashed, short = _squash(name), _squash(found or "")
+    if found and len(short) >= 2 and len(squashed) > len(short) and squashed.startswith(short):
+        return clean_name(found)
+    return None
+
+
+# A number in front of the name in the posting ("Company: 360 Treasury Systems AG", 4108,
+# HIR-780): the number is part of the name, though clean_name drops a feed's leading number
+# ("020 Cisco Systems, Inc."). Only where the posting gives the number as part of the name:
+# after an employer label ("Company:", "Employer:", "About", "at", "bei") or at the start of
+# a line, and with the name ending in a legal form, punctuation, the end of the line or a
+# scrape's glued next field ("AGDepartment"), never in a plain lower-case word. So a
+# head-count is not read as a name ("Join over 500 Zalando engineers"). Not a year
+# ("Since 2015 Acme"), and not a number starting with 0 as phone numbers and feed codes
+# do ("(0800 KPMG JOB)", 777).
+_NUMBER_BEFORE = (
+    r"(?:(?:^|\n)[ \t]*|(?i:company|employer|unternehmen|arbeitgeber):[ \t]*"
+    r"|(?<![\w])(?i:about|at|bei)[ \t]+)"
+    r"(?!(?:19|20)\d\d\b)([1-9]\d+)[ \t]+"
+)
+_NAME_END = (
+    r"(?:[ \t,]+(?i:" + "|".join(re.escape(f) for f in _LEGAL_FORMS) + r")\.?(?![a-z\d])"
+    r"|(?=[ \t]*(?:[.,;:!?)]|\n|$))|(?=[A-Z]))"
+)
+
+
+def _with_number(name: str, text: str | None) -> str:
+    """The name with the number the posting writes in front of it as part of the name
+    ("Treasury Systems" → "360 Treasury Systems"); any other name unchanged. Pure."""
+    if not text or not name or name[0].isdigit():
+        return name
+    m = re.search(_NUMBER_BEFORE + re.escape(name) + _NAME_END, text)
+    return f"{m.group(1)} {name}" if m else name
 
 
 def _site_label(url: str | None) -> str | None:
@@ -733,6 +851,11 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
         name = name[len(VIA) :]
     if is_reposter(name):
         found = employer_in_text(text, url, not_this=name)
+        if found and _is_named_recruiter(found, text):
+            # The name the posting gives is a recruiter's own, hiring for a client it does not
+            # name ("Searchability is working with a … They're looking for"), HIR-804: it is
+            # marked, never shown as the employer.
+            return VIA + _via_name(clean_name(found), text)
         if found:
             return clean_name(found)
         return VIA + name
@@ -748,6 +871,8 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
     if recruits_for_unnamed_client(text):
         return VIA + _via_name(name, text)
     found = fix_case(name, text)
+    if found == name:
+        found = _board_code(name, text) or _with_number(name, text)
     # A stored "via X" stays a mark when nothing names another employer: the same recruiter
     # without its mark is never the answer (HIR-775 follow-up, job 1000 "via Futuri GmbH").
     if marked and dedup.company_key(found) == dedup.company_key(name):

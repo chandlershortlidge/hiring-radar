@@ -993,7 +993,7 @@ def ingest_one(
     # The title as stored, without the board's junk around it (HIR-540). After the screen
     # and the place, which read the title as the feed sent it; `stored_title` never changes
     # where a job is placed, so a later re-read of the stored row agrees with this one.
-    title = titles.stored_title(p.location_raw, p.title, p.description_text, p.company)
+    title = titles.stored_title(p.location_raw, p.title, p.description_text, p.company, [p.url])
 
     with conn:
         if p.source_job_id:

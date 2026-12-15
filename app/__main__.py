@@ -1003,8 +1003,18 @@ def cmd_serve(args):
     import uvicorn
 
     open_db().close()  # apply migrations before the first request
-    print(f"hiring-radar on http://{args.host}:{args.port}  (db: {DB_PATH})")
-    uvicorn.run("app.api:factory", factory=True, host=args.host, port=args.port, reload=args.reload)
+    # Several processes (HIR-801): one slow request no longer holds up every other visitor.
+    # Each keeps its own answers in memory. --reload is for a developer and needs one.
+    workers = 1 if args.reload else max(1, args.workers)
+    print(f"hiring-radar on http://{args.host}:{args.port}  (db: {DB_PATH}, {workers} process(es))")
+    uvicorn.run(
+        "app.api:factory",
+        factory=True,
+        host=args.host,
+        port=args.port,
+        reload=args.reload,
+        workers=workers,
+    )
 
 
 def main(argv=None):
@@ -1281,6 +1291,12 @@ def main(argv=None):
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))
     p.add_argument("--reload", action="store_true")
+    p.add_argument(
+        "--workers",
+        type=int,
+        default=int(os.environ.get("HIRING_RADAR_WORKERS", 1)),
+        help="server processes (default 1; the live server runs 2, deploy/hiring-radar.service)",
+    )
     p.set_defaults(fn=cmd_serve)
     args = ap.parse_args(argv)
     # A command that crashes on the server (a poll, the catch-up) reports itself to Sentry,

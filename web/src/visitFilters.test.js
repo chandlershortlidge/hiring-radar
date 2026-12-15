@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // HIR-671 (spec §7): what the profile sets, and how long a change on the page lasts.
 import { beforeEach, describe, expect, it } from "vitest";
-import { languageLabel, profileFilters, readVisit, seniorityLabel, toggleLevel, writeVisit } from "./visitFilters.js";
+import { followProfile, languageLabel, profileFilters, readVisit, seniorityLabel, toggleLevel, writeVisit } from "./visitFilters.js";
 import { EMPTY, roleFamily } from "./profile.js";
 
 const DEFAULT = { seniorities: [], requirement: "required", window: "open", german: "any", degree: "any", production: "any", text: "", cities: [] };
@@ -85,5 +85,28 @@ describe("the chip words", () => {
     expect(languageLabel("any", p, true)).toBe("English, German");
     expect(languageLabel("not_required", p, false)).toBe("No German required");
     expect(languageLabel("any", null, false)).toBe("Any language");
+  });
+});
+
+// HIR-790: a profile saved during the visit moves only the menus the visitor left alone.
+describe("followProfile", () => {
+  const none = profileFilters(null, DEFAULT);
+  const juniorMid = profileFilters(profile({ seniority: ["junior", "mid"], languages: ["English", "German"] }), DEFAULT);
+
+  it("moves every untouched menu the new profile sets differently", () => {
+    expect(followProfile({ ...DEFAULT, ...none }, none, juniorMid)).toEqual({ seniorities: ["junior", "mid", "unstated"] });
+    const english = profileFilters(profile({ languages: ["English"] }), DEFAULT);
+    expect(followProfile({ ...DEFAULT, ...none }, none, english)).toEqual({ german: "not_required" });
+  });
+
+  it("never moves a menu the visitor set by hand", () => {
+    const hand = { ...DEFAULT, ...none, seniorities: ["junior"], german: "not_required" };
+    expect(followProfile(hand, none, juniorMid)).toEqual({});
+  });
+
+  it("compares the levels as a set, so their order is not a change by hand", () => {
+    const current = { ...DEFAULT, ...juniorMid, seniorities: ["unstated", "mid", "junior"] };
+    const senior = profileFilters(profile({ seniority: ["senior"], languages: ["English", "German"] }), DEFAULT);
+    expect(followProfile(current, juniorMid, senior)).toEqual({ seniorities: ["senior", "unstated"] });
   });
 });

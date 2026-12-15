@@ -92,6 +92,8 @@ line and an `extracted=` line; a feed line with `FAILED` or `WARNING seen=0` nee
 the board changed its page format, as JOIN did in October 2026). A `grounding:` line means
 the model quoted evidence that is not in the posting — see [Tracing the poll](#tracing-the-poll).
 
+**How many visitors at once it holds** (HIR-801): from the Mac, `uv run python tools/loadtest.py out/ --steps 20,50,100` replays recorded visitor clicks against the live site and prints, per step, the slowest 5% of clicks and the error share. The API runs two processes (`--workers 2` in `hiring-radar.service`). Each keeps answers in memory up to `HIRING_RADAR_ANSWERS_MB` (default 32), and past `HIRING_RADAR_MAX_IN_FLIGHT` reads under way (default 24) it answers "busy, try again" at once; either can be set in `/etc/hiring-radar.env`.
+
 ## Error reports (Sentry)
 
 Errors from the dashboard server and from visitors' browsers go to Sentry, one entry per
@@ -742,8 +744,11 @@ condition is the security boundary: only `main` of this repo can assume the acco
 
 ## Changing the server's size
 
-The deploy robot may not stop or resize the server, so this is run from a laptop where
-`gcloud` is logged in as the project owner:
+The deploy robot may not stop or resize the server. Either run this from a laptop where
+`gcloud` is logged in as the project owner, or grant `github-deployer` two roles for the day
+(Compute Instance Admin (v1) and Service Account User, in IAM & Admin → IAM), run the
+"Resize server" workflow with the same three modes, and remove the two roles afterwards.
+`--check` lists any right still missing.
 
 ```
 bash deploy/resize-server.sh --check      # changes nothing; says whether it is safe to go

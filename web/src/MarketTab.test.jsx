@@ -166,7 +166,7 @@ describe("the tabs, driven as a visitor would", () => {
     expect(tools.querySelector("#q")).not.toBeNull();
     expect(tools.querySelector(".saved-toggle")).not.toBeNull();
     const head = host.querySelector(".jobs-head.city");
-    expect(head.querySelector(".l").textContent).toBe("0 open jobsSortNewestOldestMost repostedCompany A–Z");
+    expect(head.querySelector(".l").textContent).toBe("0 jobsSortNewestOldestMost repostedCompany A–Z");
     expect(head.querySelector("label[for=sort]").className).toBe("sr");
     // HIR-710: no profile, so no skills line and no "Add a profile to see how you match"
     expect(head.querySelector(".r .fit-line")).toBeNull();

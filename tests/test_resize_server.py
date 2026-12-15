@@ -34,6 +34,7 @@ def run(tmp_path, mode, status="RUNNING", size="e2-micro", **faults):
 def test_check_changes_nothing(tmp_path):
     rc, state, out, calls = run(tmp_path, "--check")
     assert rc == 0 and "CHECK PASSED" in out and state == ("RUNNING", "e2-micro")
+    assert "rights present" in out
     assert "instances stop" not in calls and "set-machine-type" not in calls
 
 
@@ -64,6 +65,7 @@ def test_go_backs_up_snapshots_resizes_and_checks(tmp_path):
         {"FAKE_SITE_DOWN": 1},
         {"FAKE_ACCOUNT": ""},
         {"FAKE_RELEASES_RUNNING": 1},
+        {"FAKE_NO_PERMS": 1},
     ],
 )
 def test_a_failed_check_stops_before_the_server_is_touched(tmp_path, fault):
