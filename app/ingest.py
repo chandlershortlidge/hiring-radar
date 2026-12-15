@@ -527,7 +527,10 @@ _FDE_ROLE = re.compile(
     r"|\bcustomer\s+ai\s+engineer"
     r"|(?=.*\b(?:client|customer)[\s-]facing\b).*\bengineer"
     # HIR-649: "forward deployed" with no engineer word ("Forward Deployed Data Scientist").
-    r"|\bforward[\s-]deploy(?:ed|ment)\b",
+    r"|\bforward[\s-]deploy(?:ed|ment)\b"
+    # HIR-823: an AI deployment engineer puts the product to work at customers. Not when the
+    # title says "edge": that role puts models onto devices ("Edge AI Deployment Engineer").
+    r"|^(?!.*\bedge\b).*\bai\s+deployment\s+engineer",
     re.I,
 )
 # 2. A title whose job is not AI/ML work, with an AI word beside it, leaves the AI families
@@ -617,7 +620,11 @@ _NOT_AI_ROLE = re.compile(
     r"|^\W*product\s+engineer\s*[-–—]+\s*ai\s+finance\b"
     r"|\bdata\s+(?:and|&)\s+cloud\s+engineer"
     r"|\bqualit(?:ä|ae|a)ts?ingenieur"
-    r"|\bon[\s-]?prem\w*\s+infrastru[ck]tur",
+    r"|\bon[\s-]?prem\w*\s+infrastru[ck]tur"
+    # HIR-823: a full-stack internship whose AI words only name a programme ("Full-Stack
+    # Engineering Intern, AI for Social Impact"). "AI for" a product or field stays.
+    r"|\bfull[\s-]?stack\s+(?:software\s+)?(?:engineer(?:ing)?|developer|development)\s+"
+    r"intern(?:ship)?\W+ai\s+for\s+(?:social\s+)?(?:impact|good)\b",
     re.I,
 )
 # HIR-649: a role that is not engineering at all, even when its title names an AI role as
