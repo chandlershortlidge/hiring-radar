@@ -434,3 +434,55 @@ def test_repair_reads_the_text_as_the_job_page_shows_it(repaired):
     # The stored text itself is left as it was.
     stored = conn.execute("SELECT description_text FROM job WHERE id = 2202").fetchone()[0]
     assert stored == markup
+
+
+# Office jobs that name all four cities: the reader gives the four German cities, but nothing
+# says the job is open only to people living in Germany. (id, title, text, url, location, places)
+FOUR_CITY_OFFICE_JOBS = [
+    (
+        268,
+        "AI Engineer AI-Driven Software QA and Test Automation",
+        "Stellenbezeichnung: AI Engineer for AI-Driven Software QA and Test Automation "
+        "Einstiegsmöglichkeiten ab Q2 2026 an einem unserer Standorte: Bonn, Frankfurt, Hamburg, "
+        "München (hybrid)Hast Du Lust, die Schnittstelle zwischen Künstlicher Intelligenz und "
+        "Softwarequalität zu erkunden?",
+        "https://www.learn4good.com/jobs/berlin/deutschland/software_entwicklung/5560881020/g/",
+        "Berlin",
+        ["Hamburg", "Frankfurt", "Munich"],
+    ),
+    (
+        1058,
+        "Senior AI Engineer & Consultant – Agentic Product Development (w|m|d)",
+        "Standort(e): Berlin, Frankfurt a.M., Hamburg, Karlsruhe, Köln, Mannheim, München, "
+        "Nürnberg, Stuttgart\nArt: Festanstellung, Vollzeit, Teilzeit und mobiles Arbeiten\n"
+        "An einem unserer 9 kundennahen Standorte in Deutschland bist du Teil einer "
+        "herstellerunabhängigen Technologie- und Unternehmensberatung.\n- Mobiles Arbeiten",
+        "https://www.arbeitsagentur.de/jobsuche/jobdetail/15835-00090300614001-S",
+        "Berlin",
+        [*DE, R],
+    ),
+]
+
+
+@pytest.mark.parametrize("job", FOUR_CITY_OFFICE_JOBS, ids=["268", "1058"])
+def test_repair_leaves_an_office_job_that_names_all_four_cities(repaired, job):
+    fix, conn = repaired
+    job_id, title, text, url, location, places = job
+    assert geo.places_of(location, title, text, url) == DE  # what the repair used to go by alone
+    _add_job(conn, *job)
+    if job_id == 268:  # Berlin, the board's search town, was taken off before
+        conn.execute(
+            "INSERT INTO job_place_removed (job_id, place, removed_at, reason)"
+            " VALUES (268, 'Berlin', '2026-12-05', 'search town')"
+        )
+    conn.commit()
+    removed = conn.execute("SELECT job_id, place FROM job_place_removed").fetchall()
+    city = _city(conn, job_id)
+    lines = fix.fix(conn, commit=True)
+    assert not any(f"job {job_id}" in line for line in lines)
+    assert _places_of_job(conn, job_id) == set(places)
+    assert _city(conn, job_id) == city
+    after = conn.execute(
+        "SELECT job_id, place FROM job_place_removed WHERE job_id = ?", (job_id,)
+    ).fetchall()
+    assert [tuple(r) for r in after] == [tuple(r) for r in removed if r[0] == job_id]

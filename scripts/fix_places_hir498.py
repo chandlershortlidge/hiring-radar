@@ -5,11 +5,14 @@ Berlin, Hamburg, Frankfurt and Munich, and under no other place (not Remote (EU)
 postings are read that way by `geo.places_of` from this change on; this script puts the
 stored jobs right.
 
-Which jobs: every stored job, open or closed, that today's place reader gives exactly the
-four German cities for, read with its stored location, title and text once per stored link
-(every link must agree). The text is read as the job page shows it, without the web markup some
-stored texts still hold (`html_text.clean_posting_text`, HIR-830). The 14 Dec audit's cases are among them: 4162 Findr ("working fully
-remotely from anywhere in Germany"), 2806 Projekt 3T ("100 % remote innerhalb von
+Which jobs: every stored job, open or closed, whose title or text says it is open only to
+people living in Germany (`geo.germany_only_remote`) and that today's place reader gives exactly
+the four German cities for, read with its stored location, title and text once per stored link
+(every link must agree). The four cities alone are not enough: an office job can name all four
+(268 System Verification, 1058 BridgingIT), and is left as it is. The text is read as the job
+page shows it, without the web markup some stored texts still hold
+(`html_text.clean_posting_text`, HIR-830). The 14 Dec audit's cases are among them: 4162 Findr
+("working fully remotely from anywhere in Germany"), 2806 Projekt 3T ("100 % remote innerhalb von
 Deutschland"), 2202 Sport Alliance ("100% mobile work within Germany"), 3036 Grafana Labs
 ("interested in applicants from Germany"), 1064 / 1910 Synera ("residency in Germany"), 951
 anacision ("flexible Arbeitsorte (innerhalb Deutschlands)"), 367 MAIA ("Wohnsitz … in
@@ -67,11 +70,12 @@ def _urls(conn, job_id: int) -> list[str]:
 
 
 def germany_only(conn, r) -> bool:
-    """Does today's reader give exactly the four German cities for the stored job, for every
-    one of its stored links? The text is read as the job page shows it: some stored texts still
+    """Does the posting say it is open only to people living in Germany, and does today's reader
+    give exactly the four German cities for every one of its stored links? An office job that
+    names all four cities passes only the second check, and is not one. The text is read as the job page shows it: some stored texts still
     hold web markup, which hides the wording from the reader (HIR-830)."""
     text = clean_posting_text(r["description_text"] or "")
-    return all(
+    return geo.germany_only_remote(r["title"], text) and all(
         geo.places_of(r["location_raw"], r["title"], text, u) == GERMAN
         for u in _urls(conn, r["id"]) or [None]
     )
