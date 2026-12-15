@@ -77,7 +77,20 @@ def pending_migrations(
     return [(v, paths[0]) for v, paths in sorted(by_version.items()) if v not in applied]
 
 
+def _is_applied(conn: sqlite3.Connection, version: int) -> bool:
+    return (
+        conn.execute("SELECT 1 FROM schema_migrations WHERE version = ?", (version,)).fetchone()
+        is not None
+    )
+
+
 def migrate(conn: sqlite3.Connection, migrations_dir: Path = MIGRATIONS_DIR) -> list[int]:
+    """Apply the pending migrations; return the versions this call applied.
+
+    Safe when two connections run it at once (HIR-757): both may read a version as pending,
+    but only one commits it. The other's transaction always fails — on the migration itself
+    ("duplicate column") or, failing that, on the bookkeeping row's primary key — and is
+    rolled back whole; it then sees the version recorded and carries on."""
     conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)")
     applied = {r[0] for r in conn.execute("SELECT version FROM schema_migrations")}
     done = []
@@ -89,6 +102,8 @@ def migrate(conn: sqlite3.Connection, migrations_dir: Path = MIGRATIONS_DIR) -> 
         except Exception:
             if conn.in_transaction:
                 conn.execute("ROLLBACK")
+            if _is_applied(conn, version):
+                continue  # another connection applied it first
             raise
         done.append(version)
     return done
