@@ -307,10 +307,14 @@ EIGHTBIT_1177 = (
 LOOPFORGE_998 = "Founding engineer: AI that reads mechanical designs (Berlin / remote EU):\n"
 
 
-def test_2806_projekt3t_jobleads_germany_town_is_not_berlin():
+def test_2806_projekt3t_jobleads_germany_town_is_not_berlin_alone():
+    # JobLeads' Berlin is the search's town (HIR-647); the posting is "100 % remote innerhalb
+    # von Deutschland", so since HIR-498 it is every German city, not Remote (EU).
     title = "Senior Conversational AI Engineer (gn) - Voice & Chat Agents"
     location = "Beliebiger Ort   •  über JobLeads; Remote (Germany)"
-    assert geo.places_of(location, title, PROJEKT3T_2806, PROJEKT3T_2806_URL) == [REMOTE_EU]
+    assert geo.places_of(location, title, PROJEKT3T_2806, PROJEKT3T_2806_URL) == list(
+        geo.GERMAN_CITIES
+    )
 
 
 def test_322_sap_fioneer_jobleads_germany_town_is_not_berlin():

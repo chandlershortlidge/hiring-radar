@@ -1277,7 +1277,11 @@ def test_hir821_a_stack_a_place_and_a_trade_go_when_the_job_stays_in_its_city():
     text = "Remote-first mit Büro in Berlin: Innerhalb Deutschlands kannst du überall wohnen."
     want = "Senior Backend Engineer (AI / LLM)"
     assert stored_title("Berlin, Germany", raw, text, "Trust In SODA") == want
-    # With no location, the title is what places it in Berlin, so the place stays.
+    # With no location, the text alone places it under every German city (HIR-498), so the
+    # title's Berlin decides nothing and goes.
+    assert stored_title(None, raw, text, "Trust In SODA") == want
+    # Where nothing but the title places it in Berlin, the place stays.
+    text = "Remote-first mit Büro in Berlin."
     assert stored_title(None, raw, text, "Trust In SODA") == (
         "Senior Backend Engineer (AI / LLM) · TypeScript / Node.js · Berlin / Remote"
     )
