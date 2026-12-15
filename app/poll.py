@@ -20,7 +20,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app import geo
+from app import full_text, geo
 from app.ingest import Report, ingest
 from app.sources import jsearch, registry
 
@@ -154,7 +154,19 @@ def _known_postings(conn: sqlite3.Connection, feed: dict) -> int:
 
 
 def jsearch_requests(conn: sqlite3.Connection, month: str) -> int:
-    """JSearch requests spent in `month` (YYYY-MM, UTC): one per recorded JSearch feed run,
+    """JSearch requests spent in `month` (YYYY-MM, UTC): the polls' own and the searches for
+    full posting texts (HIR-667), which share one cap."""
+    return jsearch_polls(conn, month) + full_text.requests_made(month)
+
+
+def full_text_allowance(conn: sqlite3.Connection, month: str) -> int:
+    """How many full-text searches `month` still allows, a month of polls set aside."""
+    feeds = sum(f["type"] == jsearch.SOURCE for f in load_feeds())
+    return full_text.allowance(jsearch_polls(conn, month), feeds, month)
+
+
+def jsearch_polls(conn: sqlite3.Connection, month: str) -> int:
+    """The polls' JSearch requests in `month`: one per recorded JSearch feed run,
     failed runs included since a failed call may still have been billed. Every JSearch feed
     asks for one page; a feed with `num_pages` above 1 would be undercounted (HIR-352)."""
     row = conn.execute(

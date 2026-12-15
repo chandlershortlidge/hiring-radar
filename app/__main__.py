@@ -247,6 +247,8 @@ def cmd_poll(args):
     if args.launch:  # a launch's first collection reads only the city's new jobs (HIR-380)
         launch_first_reading(conn, r.new_job_ids, args.launch)
         return
+    if not args.only:
+        fill_full_texts(conn)
     # New jobs first, as a small batch of their own: on 9 Dec the day's 40 new postings sat
     # in one batch with 2,800 re-reads and showed "not read yet" until all of it ended.
     read_new_jobs(conn)
@@ -268,6 +270,21 @@ def cmd_poll(args):
             cost_kind=run_cost.POLL,
             first_reads_only=False,
         )
+
+
+def fill_full_texts(conn):
+    """Look for the full text of new jobs stored with a board's summary, before they are read
+    (HIR-667). Off until config/full_text.json turns it on. A failure here must not keep the
+    day's jobs from being read."""
+    from datetime import datetime, timezone
+
+    from app import full_text, poll
+
+    try:
+        month = datetime.now(timezone.utc).strftime("%Y-%m")
+        full_text.daily(conn, poll.full_text_allowance(conn, month))
+    except Exception as e:
+        print(f"full texts: FAILED {type(e).__name__}: {str(e)[:200]}")
 
 
 def read_new_jobs(conn, wait_open_batches=True):
