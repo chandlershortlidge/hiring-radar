@@ -103,13 +103,14 @@ def test_a_new_job_with_its_own_link_is_marked_checked(conn):
 
 def test_a_merged_sighting_is_judged_against_the_stored_title(conn):
     # Same company, same text, so dedup merges it; its own title fits its link, but the
-    # stored job is the AI role, so the link is marked.
+    # stored job is the AI role, so the link is marked. (No bracket: "(Plastics)" added to the
+    # stored title would name another role, and dedup would keep it apart, HIR-776.)
     first = ingest_one(
         conn, posting("j1", "https://acme.com/careers/remote-ai-engineer-berlin"), when=WHEN
     )
     second = ingest_one(
         conn,
-        posting("s9", PLASTICS, title="Remote AI Engineer (Plastics)", source="arbeitnow"),
+        posting("s9", PLASTICS, title="Remote AI Engineer Plastics", source="arbeitnow"),
         when=WHEN,
     )
     assert second.job_id == first.job_id

@@ -19,8 +19,9 @@ It does not decide whether it may run: through the repair workflow
 asked", item 4).
 
 Leaves alone the jobs in LEAVE_ALONE: the dry runs of 12 and 14 Dec would have folded
-them into a job with a different role (another specialism, level or team), so they stay
-open and are reported on the ticket instead.
+them into a job with a different role that the duplicate rules cannot tell apart by title
+(same title, another office or team), so they stay open and are reported on the ticket
+instead.
 
 Safe to run twice: the second run finds nothing, because a retired copy is no longer open.
 
@@ -45,32 +46,20 @@ from app.ingest import now_iso
 from app.repair import merge_open_duplicates
 
 # Jobs the dry runs of 12 and 14 Dec would fold into a different role (HIR-591). Holding one back
-# costs at most a duplicate that stays listed; folding a real role hides it.
+# costs at most a duplicate that stays listed; folding a real role hides it. Only the pairs the
+# duplicate rules cannot tell apart stay here: since HIR-776 the rules themselves refuse a pair
+# whose titles differ in level, kind of role, or an added specialism, team or place (OpenAI's
+# eight life-science specialisms, DoorDash, Celonis, Roku, Hudson River Trading, Cohere).
 LEAVE_ALONE = frozenset(
     {
-        957,  # Celonis Senior Value Engineer -> the "(Pharma)" one
-        3001,  # DoorDash Senior ML Engineer, Drive -> Senior ML Scientist, Causal Inference
-        3169,  # DoorDash Staff ML Scientist -> Staff ML Engineer, Causal Inference
-        # OpenAI Applied Scientist, Life Sciences: eight specialisms -> the general posting
-        3920,
-        3921,
-        3922,
-        3923,
-        3924,
-        3925,
-        3926,
-        3927,
-        3931,  # Roku AI Software Engineer, Early Careers -> Software Engineer, Early Careers AI/UI
-        # Dry run of 14 Dec: nine more folds into a different role (HIR-591 comment)
+        # Dry run of 14 Dec: folds into a different role (HIR-591 comment)
         1246,  # Distyl London office posting -> the US (SF/NY) posting
         1247,  # Figma "The Code Area", design to code (London) -> AI Research team (US)
         1353,  # Mistral Europe Applied AI, customer-facing -> US Applied AI Engineering
-        1593,  # Hudson River Trading model training -> AI Research Engineer (Inference)
         1680,  # Celonis AI & Cloud Integrations (remote) -> AI & SAP Integrations (Berlin etc.)
         2033,  # OpenAI FDE Life Sciences, New York requisition -> the London requisition
         2075,  # Applied London defence/government -> Munich automotive team
         2742,  # KPN call-centre routing team -> TDO team (thin text on 1703; held to be safe)
-        4009,  # Cohere San Francisco -> the "(Europe)" posting
     }
 )
 

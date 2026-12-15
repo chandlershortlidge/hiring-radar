@@ -138,7 +138,8 @@ def test_find_match_honors_a_custom_similarity_threshold():
     # threshold set at their measured similarity must -- proving the argument actually
     # reaches the comparison instead of being ignored in favor of the module default.
     sim = dedup.similarity(JD, JD_OTHER)
-    cands = [dedup.Candidate(1, "Acme", "Senior Data Engineer", JD_OTHER)]
+    # (Same level in both titles: another level would be refused on the title, HIR-776.)
+    cands = [dedup.Candidate(1, "Acme", "Data Engineer", JD_OTHER)]
     assert dedup.find_match("Acme", "AI Engineer", JD, cands) is None
     assert dedup.find_match("Acme", "AI Engineer", JD, cands, threshold=sim) is not None
 
@@ -426,6 +427,114 @@ def test_a_blank_stored_company_never_matches_across_names():
     _, title, full = _case("cloover_full")
     cands = [dedup.Candidate(1, "  ", title, full)]
     assert dedup.find_match("Cloover", title, full, cands) is None
+
+
+# --- titles that name different roles at one employer (HIR-776) ---------------------------
+# Real pairs the 12 and 14 Dec clean-up trials would have folded together. The text given to
+# both is identical, the employer's shared boilerplate at its worst: only the title decides.
+
+
+def _stays_two_jobs(company, copy_title, kept_title, kept_id=1):
+    cands = [dedup.Candidate(kept_id, company, kept_title, JD)]
+    assert not dedup.is_same_posting(copy_title, JD, kept_title, JD)
+    assert not dedup.is_same_posting(kept_title, JD, copy_title, JD)
+    assert dedup.find_match(company, copy_title, JD, cands) is None
+
+
+def test_an_openai_life_sciences_specialism_is_not_the_general_posting():
+    for specialism in (
+        "Protein Design",
+        "Small Molecular Design",
+        "Genomics",
+        "Medicinal Chemistry",
+        "Microbiology",
+        "Molecular Biology",
+        "Computational Chemistry",
+        "Computational Biology",
+    ):
+        _stays_two_jobs(
+            "OpenAI",
+            f"Applied Scientist, Life Sciences - {specialism}",
+            "Applied Scientist, Life Sciences",
+            3193,
+        )
+
+
+def test_a_doordash_engineer_on_another_team_is_not_the_scientist():
+    _stays_two_jobs(
+        "DoorDash",
+        "Senior Machine Learning Engineer, Drive",
+        "Senior Machine Learning Scientist, Applied Causal Inference",
+        1139,
+    )
+
+
+def test_a_doordash_scientist_is_not_the_engineer_on_the_same_team():
+    _stays_two_jobs(
+        "DoorDash",
+        "Staff Machine Learning Scientist, Applied Causal Inference",
+        "Staff Machine Learning Engineer, Causal Inference",
+        610,
+    )
+
+
+def test_a_celonis_industry_bracket_is_a_different_role():
+    _stays_two_jobs(
+        "Celonis",
+        "Senior Value Engineer - AI & Process Optimization",
+        "Senior Value Engineer (Pharma) - AI & Process Optimization",
+        938,
+    )
+
+
+def test_a_roku_title_with_an_extra_specialism_after_a_slash_is_a_different_role():
+    _stays_two_jobs(
+        "Roku",
+        "AI Software Engineer, Early Careers",
+        "Software Engineer, Early Careers AI/UI",
+        1409,
+    )
+
+
+def test_a_team_or_region_piece_one_title_adds_is_a_different_role():
+    # 14 Dec trial: Hudson River Trading 1593 -> 750, Cohere 4009 -> 323.
+    _stays_two_jobs(
+        "Hudson River Trading", "AI Research Engineer", "AI Research Engineer, Inference", 750
+    )
+    _stays_two_jobs(
+        "Cohere",
+        "Forward Deployed Engineer, Agentic Platform",
+        "Forward Deployed Engineer, Agentic Platform (Europe)",
+        323,
+    )
+
+
+def test_another_level_is_a_different_role():
+    _stays_two_jobs(
+        "Nebius", "Senior ML Engineer, LLM Inference", "Staff ML Engineer, LLM Inference"
+    )
+    _stays_two_jobs("Acme", "Sr. AI Engineer", "Junior AI Engineer")
+    _stays_two_jobs("Acme", "AI Engineer", "Senior AI Engineer")
+
+
+def test_titles_a_feed_rewrites_still_merge_on_the_text():
+    """What the conflict check must leave alone: same level and role word spelled another
+    way, gender and work-mode tags, a title each side reworded (14 Dec trial: Acadian 3276
+    -> 2896, United Media 2128 -> 2127, both checked as one role), and extra words inside a
+    shared piece (the Cloover pair, pinned above)."""
+    for a, b in (
+        ("Sr. AI Engineer", "Senior AI Engineer"),
+        ("AI Engineer (m/w/d)", "AI Engineer"),
+        ("AI Engineer (on-site)", "AI Engineer"),
+        (
+            "Senior AI Engineer Acadian Asset Management",
+            "Senior AI Engineer: Architect & Deliver Production-Grade AI",
+        ),
+        ("AI Engineer", "AI Engineering, Growth"),
+        ("AI Engineering & Automation Specialist (on-site)", "AI Engineering"),
+    ):
+        assert not dedup.titles_conflict(a, b), (a, b)
+        assert dedup.is_same_posting(a, JD, b, JD_REPOST), (a, b)
 
 
 def test_city_of():
