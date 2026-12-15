@@ -155,16 +155,24 @@ export default function App() {
   // button, a shared link and a picker click all land in exactly the same place. Keyed on
   // the market's own parts, not the whole route, so opening a job refetches nothing.
   const marketKey = [market.view, market.place, market.family, (market.cities || []).join("+")].join("|");
-  useEffect(() => {
-    if (market.view === "job") return;
-    setSkills(null); // the last market's numbers are not this one's
-    setFilters((f) => ({
-      ...f,
-      cities: market.view === "city" ? placeCities(market.place) : [],
-      compare: market.view === "compare",
-      families: market.family ? [market.family] : [],
-    }));
-  }, [marketKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Set while rendering, not in an effect (HIR-856): an effect runs after the job list's,
+  // the chart's and the counts' own requests have gone out, so a city page opened (or
+  // reached with "View jobs") first asked for every city's jobs and threw the answers
+  // away. Setting state here makes React draw again before anything is committed, so the
+  // first requests already carry the city and family.
+  const [marketAt, setMarketAt] = useState(null);
+  if (marketAt !== marketKey) {
+    setMarketAt(marketKey);
+    if (market.view !== "job") {
+      setSkills(null); // the last market's numbers are not this one's
+      setFilters((f) => ({
+        ...f,
+        cities: market.view === "city" ? placeCities(market.place) : [],
+        compare: market.view === "compare",
+        families: market.family ? [market.family] : [],
+      }));
+    }
+  }
   // A profile saved or cleared during the visit (the drawer, another tab) moves the menus
   // the visitor has not set by hand to what it sets: adding German to the profile shows the
   // German-required jobs. A menu set by hand stays (HIR-790), and when the profile does move
@@ -254,8 +262,12 @@ export default function App() {
   // Every request here is retried through a deploy's restart and never left unhandled
   // (Sentry, 8 Dec: "Failed to fetch" on the skill list request, unhandled). If the skill
   // list or the counts cannot be had, the page keeps its empty defaults.
-  const reload = useCallback(() => { withRetry(() => api.stats()).then(setStats, () => {}); setRefresh((n) => n + 1); }, []);
-  useEffect(() => { withRetry(() => api.taxonomy()).then(setTax, () => {}); reload(); }, [reload]);
+  const loadStats = useCallback(() => { withRetry(() => api.stats()).then(setStats, () => {}); }, []);
+  const reload = useCallback(() => { loadStats(); setRefresh((n) => n + 1); }, [loadStats]);
+  // On opening, only the counts and the skill list: the chart, the job list and the counts
+  // ask for themselves when they first draw. Bumping `refresh` here as well sent each of
+  // them twice (HIR-856).
+  useEffect(() => { withRetry(() => api.taxonomy()).then(setTax, () => {}); loadStats(); }, [loadStats]);
   // The answer is tagged with the family it was asked for, so the market cards never show a
   // new family's order over the previous family's numbers while a request is in flight.
   // A request that fails clears the old numbers and is remembered (HIR-318), so the chart
