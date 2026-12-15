@@ -5,14 +5,17 @@ titles fell through to ai-engineer (HIR-452), and a gender tag or a seniority wo
 never move a title from one family to another. The sales screen drops titles that sell
 rather than build (HIR-246). And every stored timestamp has one shape, because they are
 compared as text (HIR-209): a value in another shape sorts wrong without an error.
+Markup around a posting's words never changes where it is placed, once cleaned (HIR-830).
 """
 
+import html
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from hypothesis import example, given, strategies as st
 
-from app import ingest, scope
+from app import geo, ingest, scope
+from app.html_text import clean_posting_text
 
 ROLE_WORDS = (
     "AI",
@@ -149,3 +152,36 @@ def test_whatever_is_accepted_is_in_the_one_shape(s):
     except ValueError:
         return
     assert datetime.strptime(s, ingest.TIMESTAMP_FORMAT).strftime(ingest.TIMESTAMP_FORMAT) == s
+
+
+PLACE_LINES = (
+    "a relocation opportunity to Germany",
+    "a flexible hybrid work model",
+    "Join us remotely in the UK",
+    "Work remotely from anywhere in Europe",
+    "Our office is in Berlin",
+    "We build agents",
+)
+
+
+@given(
+    st.lists(st.sampled_from(PLACE_LINES), min_size=1, max_size=4),
+    st.sampled_from(("strong", "span", "em", "a")),
+    st.integers(0, 6),
+    st.booleans(),
+)
+@example(list(PLACE_LINES[:2]), "strong", 0, False)  # HIR-830, job 1680: "to <strong>Germany"
+def test_markup_around_the_words_never_changes_the_place(lines, tag, nth, escaped):
+    """`nth` picks the word of each line, counted from its end, that sits inside the tag."""
+    paras = []
+    for line in lines:
+        words = line.split()
+        i = len(words) - 1 - nth % len(words)
+        words[i] = f"<{tag}>{words[i]}</{tag}>"
+        paras.append(f"<p>{' '.join(words)}</p>")
+    markup = "".join(paras)
+    text = clean_posting_text(html.escape(markup) if escaped else markup)
+    plain = "\n\n".join(lines)
+    assert geo.places_of("Remote", "AI Engineer", text) == geo.places_of(
+        "Remote", "AI Engineer", plain
+    )
