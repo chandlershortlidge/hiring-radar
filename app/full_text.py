@@ -8,9 +8,12 @@ returns it as text, so no web page is opened.
 Does:
   - `thin_jobs`: the open jobs whose text is under THIN_CHARS and that hold at most
     THIN_SKILLS skills, newest first. A job not read yet counts as holding none.
-  - `query_for`: the one search asked per job: the role and employer the summary's opening
-    names (the board rewrites the title: "Senior ML Engineer: Real-World AI at Scale"),
-    and the job's city.
+  - `queries`: at most two searches per job. First the employer, the role the summary's
+    opening names and the city, not the board's rewritten title, which finds the board's own
+    summary again. When that finds no full text of this employer, once more with the other
+    wording: the team the summary names, else the board's title without its slogan. Both
+    leave out the publishers known to carry summaries (SUMMARY_PUBLISHERS, and those
+    `summary_publishers` sees in the answers kept so far).
   - `judge`: is this search result the same job? All of these must hold:
       employer   the stored company or the employer the summary's opening names
                  (app/employer.py); the stored one can be wrong (URise for Anthropic);
@@ -33,8 +36,8 @@ Does:
 Does NOT: fetch a web page, call a model, delete or merge a job, or change a job's title,
 company or place. A wrong full text is far worse than a blank one, so every doubt is a "no".
 
-Requests: one per job. Each answer is kept as a file in `cache_dir()` for CACHE_DAYS, so a
-dry run, the trial on a copy and the live run of one repair share one request, and each
+Requests: at most two per job. Each answer is kept as a file in `cache_dir()` for CACHE_DAYS, so a
+dry run, the trial on a copy and the live run of one repair share them, and each
 request is written to a ledger there. The ledger cannot live in the database: a dry run
 works on a copy that is thrown away, and its requests were spent all the same.
 `app.poll.jsearch_requests` adds the ledger to the polls' own count, so both share
@@ -46,10 +49,12 @@ import math
 import os
 import re
 import sqlite3
+import threading
 import time
 import urllib.parse
 from collections import Counter
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -74,6 +79,7 @@ TELLING = 1.0  # a word in more than about 37% of postings says nothing about wh
 WEIGHT_CAP = 5.0
 MAX_OLDER_DAYS = 60
 CACHE_DAYS = 30
+WORKERS = 4  # searches at once: each takes about 3.5 s, and the plan allows 5 a second
 MAX_FAILURES = 3  # stop asking after this many failed requests in a row
 
 
@@ -299,6 +305,9 @@ def pay_figures(text: str) -> set[int]:
     return out
 
 
+SUMMARY_TOO = "only a summary too"
+
+
 # --- one result against one job ------------------------------------------------------
 
 
@@ -424,7 +433,7 @@ def judge(job: Thin, p: Posting, rarity: Rarity) -> Verdict:
         return Verdict(p, reason, coverage, details, same_employer=True, near=True)
 
     if len(text) < FULL_CHARS or len(text) < GROWTH * len(summary) or _CUT_OFF.search(text):
-        return no("only a summary too")
+        return no(SUMMARY_TOO)
     if problem := title_problem(job.title, role, p.title, summary, skip):
         return no(problem)
     if not _place_fits(job, p):
@@ -469,7 +478,8 @@ def choose(verdicts: list[Verdict]) -> tuple[Verdict | None, str]:
         near = [v for v in verdicts if v.same_employer]
         if not near:
             return None, f"none of {len(verdicts)} results is from this employer"
-        best = max(near, key=lambda v: v.coverage)
+        # The closest full text says more than another copy of the summary, always 100% alike.
+        best = max(near, key=lambda v: (v.reason != SUMMARY_TOO, v.coverage))
         return None, f"closest, {best.posting.title!r}: {best.reason} ({best.coverage:.0%})"
     best = passed[0]
     for v in verdicts:
@@ -508,15 +518,34 @@ def country_of(places: Iterable[str], url: str | None, text: str) -> str:
     return next((_COUNTRY_HOST[p] for p in (host[0], host[-1]) if p in _COUNTRY_HOST), "de")
 
 
-def query_for(job: Thin) -> str:
-    """The one search for this job, in the shape of our daily ones ("... in Austin")."""
+_TEAM = re.compile(
+    r"\b(?:for|join|joining|on|in|of)\s+(?:its|our|the)\s+"
+    r"((?:[A-Z][\w&+/-]*\s+){1,5})(?:[Tt]eam|[Oo]rganization|[Gg]roup)\b"
+)
+_ML = re.compile(r"(?<!/)\bML\b(?!/)")  # not the one in "AI/ML"
+_PRAISE = re.compile(r"^(?:(?:experienced|seasoned|hands-on|motivated|skilled|talented)\s+)+", re.I)
+
+
+def queries(job: Thin) -> tuple[str, str]:
+    """The search for this job, and the other wording for when the first finds no full text.
+    Plain words: the employer, the role, the city."""
     names = employers(job)
-    role = opening_role(job.summary)
-    if not role or role == role.lower() or ")" in role:
-        role = plain_title(job.title)  # "a software engineer" says less than the title
-    city = next((p for p in job.places if p != geo.REMOTE_EU), None)
-    where = f"in {city}" if city else "remote"
-    return " ".join(x for x in (role, names[0] if names else "", where) if x)
+    name = employer.without_legal_form(names[0]) if names else ""
+    city = next((p for p in job.places if p != geo.REMOTE_EU), "remote")
+    title = _ML.sub("Machine Learning", plain_title(job.title))
+    found = _TEAM.search(job.summary)
+    team = found.group(1).strip() if found else ""
+    role = _PRAISE.sub("", opening_role(job.summary) or "")
+    if ")" in role or " " not in role:
+        role = title.split(",")[0]  # "an engineer" says less than the title
+    role = _ML.sub("Machine Learning", role)
+    if role == role.lower() and team:
+        role, team = f"{role} {team}", ""  # "a software engineer" for a team it names
+    first = f"{name} {role} {city}"
+    for other in (f"{name} {role} {team}" if team else "", f"{name} {title}"):
+        if other and not set(_title(other).split()) <= set(_title(first).split()):
+            return first, f"{other} {city}"
+    return first, f"{name} {role}"  # nothing else to say: the same without the city
 
 
 def cache_dir() -> Path:
@@ -553,32 +582,73 @@ _KEPT_FIELDS = (
 ).split()
 
 
-def cached(job: Thin, now: datetime) -> dict | None:
-    """The kept answer to this job's search, or None when there is none, or it is older than
-    CACHE_DAYS, or the search has changed since."""
-    path = cache_dir() / f"{job.id}.json"
+def _answer_path(job: Thin, n: int) -> Path:
+    return cache_dir() / f"{job.id}-{n + 1}.json"
+
+
+def cached(job: Thin, n: int, now: datetime) -> dict | None:
+    """The kept answer to this job's search `n` (0 or 1), or None when there is none, or it is
+    older than CACHE_DAYS, or the search is worded differently today."""
     try:
-        kept = json.loads(path.read_text())
+        kept = json.loads(_answer_path(job, n).read_text())
         age = now - datetime.fromisoformat(kept["asked_at"])
     except (OSError, ValueError, KeyError):
         return None
-    same = (kept.get("query"), kept.get("country")) == (query_for(job), job.country)
+    same = (kept.get("query"), kept.get("country")) == (queries(job)[n], job.country)
     return kept if same and age < timedelta(days=CACHE_DAYS) else None
 
 
-def search(query: str, country: str) -> dict:
-    """One JSearch request, any posting date."""
-    return jsearch.fetch_raw(query, country=country, date_posted="all", num_pages=1)
+# Publishers whose copies are the board's own summary, by the name Google for Jobs gives them
+# (tests/fixtures/feeds). A board not listed here is found by `summary_publishers`.
+SUMMARY_PUBLISHERS = ("JobLeads", "Trabajo.org", "learn4good")
+MIN_SEEN, SHORT_SHARE, MAX_EXCLUDED = 5, 0.8, 20
 
 
-def ask(job: Thin, now: datetime, fetch: Callable[[str, str], dict] = search) -> dict:
-    """Send this job's one request and keep the answer. Written to the ledger before it is
+def summary_publishers() -> tuple[str, ...]:
+    """SUMMARY_PUBLISHERS, and every publisher that sent at least MIN_SEEN postings in the
+    answers kept so far, SHORT_SHARE of them too short to be a full text. Read from the
+    answers because the boards' names there are not their web addresses."""
+    short: Counter[str] = Counter()
+    seen: Counter[str] = Counter()
+    for path in sorted(cache_dir().glob("*.json")):
+        try:
+            items = json.loads(path.read_text())["payload"]["data"]
+        except (OSError, ValueError, KeyError):
+            continue
+        for i in items:
+            name = (i.get("job_publisher") or "").strip()
+            if name and "," not in name:  # the list is comma-separated
+                seen[name] += 1
+                short[name] += len(i.get("job_description") or "") < FULL_CHARS
+    learned = [
+        name
+        for name, n in seen.most_common()
+        if n >= MIN_SEEN and short[name] >= SHORT_SHARE * n and name not in SUMMARY_PUBLISHERS
+    ]
+    return (*SUMMARY_PUBLISHERS, *learned)[:MAX_EXCLUDED]
+
+
+Fetch = Callable[[str, str, tuple[str, ...]], dict]
+
+
+def search(query: str, country: str, exclude: tuple[str, ...] = ()) -> dict:
+    """One JSearch request, any posting date, without the publishers in `exclude`."""
+    return jsearch.fetch_raw(
+        query, country=country, date_posted="all", num_pages=1, exclude_publishers=exclude
+    )
+
+
+_ledger_lock = threading.Lock()
+
+
+def ask(job: Thin, n: int, now: datetime, fetch: Fetch, exclude: tuple[str, ...] = ()) -> dict:
+    """Send this job's search `n` and keep the answer. Written to the ledger before it is
     sent, so a run that is stopped half-way has still counted it."""
     cache_dir().mkdir(parents=True, exist_ok=True)
-    with _ledger(now.strftime("%Y-%m")).open("a") as f:
+    with _ledger_lock, _ledger(now.strftime("%Y-%m")).open("a") as f:
         f.write(f"{now:%Y-%m-%dT%H:%M:%SZ} job {job.id}\n")
-    query = query_for(job)
-    payload = fetch(query, job.country)
+    query = queries(job)[n]
+    payload = fetch(query, job.country, exclude)
     items = payload.get("data") if isinstance(payload, dict) else None
     if isinstance(items, dict):  # RapidAPI's shape, see jsearch.parse
         items = items.get("jobs")
@@ -588,7 +658,7 @@ def ask(job: Thin, now: datetime, fetch: Callable[[str, str], dict] = search) ->
         "country": job.country,
         "payload": {"data": [{k: i.get(k) for k in _KEPT_FIELDS} for i in items or []]},
     }
-    path = cache_dir() / f"{job.id}.json"
+    path = _answer_path(job, n)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(kept))
     tmp.replace(path)
@@ -661,9 +731,21 @@ def _duplicate(job: Thin, p: Posting, v: Verdict) -> Decision:
     )
 
 
-def find(job: Thin, payload: dict, stored: Stored, rarity: Rarity) -> Decision:
-    """The decision for one job from the answer to its search. Pure."""
-    verdicts = [judge(job, p, rarity) for p in jsearch.parse(payload, job.country)]
+def verdicts_on(job: Thin, payloads: Iterable[dict], rarity: Rarity) -> list[Verdict]:
+    """Every result of the job's searches judged, one found by both only once."""
+    found = {p.source_job_id: p for a in payloads for p in jsearch.parse(a, job.country)}
+    return [judge(job, p, rarity) for p in found.values()]
+
+
+def needs_second(job: Thin, payload: dict, rarity: Rarity) -> bool:
+    """The first search found no full text of this employer: only summaries, or nothing."""
+    found = verdicts_on(job, [payload], rarity)
+    return not any(v.same_employer and v.reason != SUMMARY_TOO for v in found)
+
+
+def find(job: Thin, payloads: list[dict], stored: Stored, rarity: Rarity) -> Decision:
+    """The decision for one job from the answers to its searches. Pure."""
+    verdicts = verdicts_on(job, payloads, rarity)
     best, why = choose(verdicts)
     if best is None:
         return Decision(job, "none", why)
@@ -675,7 +757,8 @@ def find(job: Thin, payload: dict, stored: Stored, rarity: Rarity) -> Decision:
     publisher = next(
         (
             i.get("job_publisher") or ""
-            for i in payload["data"]
+            for a in payloads
+            for i in a["data"]
             if jsearch.stable_id(str(i.get("job_id"))) == p.source_job_id
         ),
         "",
@@ -810,15 +893,44 @@ def restore(conn: sqlite3.Connection, job_id: int, now: str) -> bool:
 # --- a run ---------------------------------------------------------------------------
 
 
+_TALLY = (
+    (SUMMARY_TOO, "only summaries found"),
+    ("none of 0 results", "no results at all"),
+    ("is from this employer", "nothing from this employer"),
+    ("names an employer", "no employer named"),
+    ("two different jobs fit", "two different jobs fit"),
+    ("another rank", "another rank"),
+    ("its title", "the title names another level or team"),
+    ("another role", "another role"),
+    ("another place", "another place"),
+    ("other pay", "other pay"),
+    ("an older ad", "an older ad"),
+    ("shared", "too few details shared"),
+    ("names missing", "too few details shared"),
+)
+
+
 @dataclass
 class Run:
     decisions: list[Decision] = field(default_factory=list)
     requests: int = 0
     stored: int = 0
     stopped: str = ""
+    excluded: tuple[str, ...] = ()
+    summaries_from: Counter[str] = field(default_factory=Counter)
 
     def count(self, kind: str) -> int:
         return sum(d.kind == kind for d in self.decisions)
+
+    def reasons(self) -> str:
+        """Why the jobs without a match have none, counted, the most common first."""
+        tally: Counter[str] = Counter()
+        for d in self.decisions:
+            if d.kind == "none":
+                # After the result's title, which may hold any of these words itself.
+                why = d.reason.rsplit("': ", 1)[-1].rsplit('": ', 1)[-1]
+                tally[next((name for text, name in _TALLY if text in why), "other")] += 1
+        return ", ".join(f"{name} {n}" for name, n in tally.most_common()) or "none"
 
     def line(self) -> str:
         matches, duplicates = self.count("match"), self.count("duplicate")
@@ -833,60 +945,122 @@ class Run:
         )
 
 
+class _Asking:
+    """The searches of one run, several at a time, inside its limits."""
+
+    def __init__(self, out, max_requests, minutes, now, fetch, clock, rarity):
+        self.out, self.left, self.minutes = out, max_requests, minutes
+        self.now, self.fetch, self.clock, self.rarity = now, fetch, clock, rarity
+        self.end = clock() + minutes * 60
+        self.failures = 0
+        self.failed: dict[int, str] = {}
+        self.lock = threading.Lock()
+
+    def _may_ask(self) -> bool:
+        with self.lock:
+            if self.left <= 0 or self.out.stopped:
+                return False
+            if self.clock() >= self.end:
+                self.out.stopped = (
+                    f"stopped asking after {self.minutes:g} minutes, run again for the rest"
+                )
+                return False
+            self.left -= 1
+            self.out.requests += 1
+            return True
+
+    def job(self, job: Thin) -> None:
+        """Send what this job still needs: the first search, and the second when that one
+        found no full text of its employer."""
+        for n in (0, 1):
+            kept = cached(job, n, self.now)
+            if kept is None:
+                if not self._may_ask():
+                    return
+                try:
+                    kept = ask(job, n, self.now, self.fetch, self.out.excluded)
+                except Exception as e:  # one failed search must not end the run
+                    with self.lock:
+                        self.failed[job.id] = f"{type(e).__name__}: {str(e)[:120]}"
+                        self.failures += 1
+                        if self.failures >= MAX_FAILURES and not self.out.stopped:
+                            self.out.stopped = (
+                                f"stopped asking after {self.failures} failed requests in a row"
+                            )
+                    return
+                with self.lock:
+                    self.failures = 0
+            if not needs_second(job, kept["payload"], self.rarity):
+                return
+
+
+def _decide(job: Thin, asking: _Asking, stored: Stored, rarity: Rarity) -> Decision:
+    """The decision from the answers kept for this job."""
+    if job.id in asking.failed:
+        return Decision(job, "failed", asking.failed[job.id])
+    first = cached(job, 0, asking.now)
+    if first is None:
+        return Decision(job, "unasked", "no search sent yet")
+    payloads = [first["payload"]]
+    if needs_second(job, payloads[0], rarity):
+        second = cached(job, 1, asking.now)
+        if second is None:
+            return Decision(job, "unasked", "no full text in the first search, second not sent yet")
+        payloads.append(second["payload"])
+    for a in payloads:
+        for i in a["data"]:
+            if len(i.get("job_description") or "") < FULL_CHARS:
+                asking.out.summaries_from[i.get("job_publisher") or "unknown"] += 1
+    return find(job, payloads, stored, rarity)
+
+
 def run(
     conn: sqlite3.Connection,
     *,
     max_requests: int,
     write: bool,
-    minutes: float = 8,
+    minutes: float = 9,
     log: Callable[[str], None] = print,
-    fetch: Callable[[str, str], dict] = search,
+    fetch: Fetch = search,
     now: datetime | None = None,
     clock: Callable[[], float] = time.monotonic,
+    workers: int = WORKERS,
 ) -> Run:
     """Look up the thin jobs, newest first, and with `write` store each match.
 
     At most `max_requests` new requests (0: only answers already kept), for at most `minutes`,
-    and none after MAX_FAILURES failures in a row. A job with no answer yet is "unasked"."""
+    and none after MAX_FAILURES failures in a row. A job with an answer still missing is
+    "unasked". The searches run first, `workers` at a time; then every job is decided in order,
+    so the decisions do not depend on which answer came first."""
     now = now or datetime.now(timezone.utc)
     stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    out, failures, end = Run(), 0, clock() + minutes * 60
     postings = stored_postings(conn)
     rarity, stored = Rarity(p.description_text for p in postings), Stored(postings)
-    for job in thin_jobs(conn, stamp):
-        d = stored_match(job, stored, rarity)
+    jobs = thin_jobs(conn, stamp)
+    known = {job.id: stored_match(job, stored, rarity) for job in jobs}
+    out = Run(excluded=summary_publishers() if max_requests > 0 else ())
+    asking = _Asking(out, max_requests, minutes, now, fetch, clock, rarity)
+    if max_requests > 0:
+        todo = [job for job in jobs if known[job.id] is None and employers(job)]
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(asking.job, todo))
+    added = Stored([])  # texts found in this run: the next thin copy of the same job sees them
+    for job in jobs:
+        d = known[job.id] or stored_match(job, added, rarity)
         if d is None and not employers(job):
             d = Decision(job, "none", "neither the job nor its summary names an employer")
         if d is None:
-            kept = cached(job, now)
-            if kept is None and out.requests < max_requests and not out.stopped:
-                if clock() >= end:
-                    out.stopped = (
-                        f"stopped asking after {minutes:g} minutes, run again for the rest"
-                    )
-                else:
-                    out.requests += 1
-                    try:
-                        kept = ask(job, now, fetch)
-                        failures = 0
-                    except Exception as e:  # one failed search must not end the run
-                        failures += 1
-                        d = Decision(job, "failed", f"{type(e).__name__}: {str(e)[:120]}")
-                        if failures >= MAX_FAILURES:
-                            out.stopped = (
-                                f"stopped asking after {failures} failed requests in a row"
-                            )
-            if kept is not None:
-                d = find(job, kept["payload"], stored, rarity)
-            d = d or Decision(job, "unasked", "no search sent yet")
+            d = _decide(job, asking, stored, rarity)
         if d.kind == "match" and d.verdict:
-            # The next thin copy of the same job must see this text as already stored.
             p = d.verdict.posting
             text = clean_posting_text(p.description_text)
             where = "; ".join(job.places) or p.location_raw
-            stored.add(Posting("stored", str(job.id), "", job.company, p.title, where, text))
+            names = [job.company]
             if employer.name_key(p.company) != employer.name_key(job.company):
-                stored.add(Posting("stored", str(job.id), "", p.company, p.title, where, text))
+                names.append(p.company)
+            for name in names:
+                for index in (stored, added):
+                    index.add(Posting("stored", str(job.id), "", name, p.title, where, text))
             if write:
                 out.stored += store(conn, d, stamp)
         out.decisions.append(d)
@@ -910,7 +1084,7 @@ def daily(
     allowed: int,
     log: Callable[[str], None] = print,
     settings: dict | None = None,
-    fetch: Callable[[str, str], dict] = search,
+    fetch: Fetch = search,
     now: datetime | None = None,
 ) -> Run | None:
     """The poll's step for new thin jobs, before they are read. Off unless config/full_text.json

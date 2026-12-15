@@ -7,6 +7,7 @@ import base64
 import json
 import sqlite3
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -180,15 +181,31 @@ def test_pay_figures_skip_company_money():
 # --- the search ------------------------------------------------------------------------
 
 
-def test_the_query_uses_the_role_and_employer_the_summary_names():
-    assert ft.query_for(thin(4197)) == (
-        "Principal Data Scientist, Machine Learning Self Financial in Austin"
+def test_the_searches_use_the_employer_and_the_role_the_summary_names():
+    assert ft.queries(thin(4197)) == (
+        "Self Financial Principal Data Scientist, Machine Learning Austin",
+        "Self Financial Principal Data Scientist, Machine Learning Analytics Austin",
     )
-    # "a software engineer" says less than the board's title, without its slogan.
-    assert ft.query_for(thin(4064)) == (
-        "Staff+ Engineer, AI Safety Release Infrastructure Anthropic in Seattle"
+    # "a software engineer for its Safeguards Model Release team": the team says which one.
+    assert ft.queries(thin(4064)) == (
+        "Anthropic software engineer Safeguards Model Release Seattle",
+        "Anthropic Staff+ Engineer, AI Safety Release Infrastructure Seattle",
+    )
+    assert ft.queries(thin(3635)) == (
+        "NVIDIA software engineer Austin",
+        "NVIDIA Senior AI Infrastructure Engineer, Agents & LLMs Austin",
     )
     assert ft.plain_title("Staff ML Engineer – Histopathology & AI") == "Staff ML Engineer"
+
+
+def test_the_board_s_slogan_is_in_neither_search_and_the_two_differ():
+    job = thin(2578, title="ML Engineer Intern: Power AI at Scale")
+    first, second = ft.queries(job)
+    assert first == "SambaNova Machine Learning Engineer Intern Austin"
+    assert second == "SambaNova Machine Learning Engineer Intern"
+    for i in CASES["thin"]:
+        first, second = ft.queries(thin(int(i)))
+        assert first != second
 
 
 def test_the_country_is_the_jobs():
@@ -256,11 +273,14 @@ def payload(*keys: str, **changes) -> dict:
 
 
 class Searches:
-    def __init__(self, *answers):
-        self.answers, self.sent = list(answers), []
+    """Answers in turn. With no answers left: no results."""
 
-    def __call__(self, query, country):
+    def __init__(self, *answers):
+        self.answers, self.sent, self.excluded = list(answers), [], []
+
+    def __call__(self, query, country, exclude=()):
         self.sent.append((query, country))
+        self.excluded.append(exclude)
         answer = self.answers.pop(0) if self.answers else {"data": []}
         if isinstance(answer, Exception):
             raise answer
@@ -275,6 +295,7 @@ def rarity(monkeypatch):
 
 def go(conn, search, **options):
     options = {"max_requests": 10, "write": False, "log": lambda line: None, "now": NOW} | options
+    options.setdefault("workers", 1)  # in order, so a list of answers fits
     return ft.run(conn, fetch=search, **options)
 
 
@@ -411,10 +432,129 @@ def test_the_run_keeps_to_its_request_and_time_limits(conn, rarity):
     for i in (4197, 4064, 2672):
         add(conn, i)
     search = Searches()
-    assert go(conn, search, max_requests=1).count("unasked") == 2
-    ticks = iter([0, 0, 600, 600])
+    # One request: the first job still needs its second search, the others their first.
+    assert go(conn, search, max_requests=1).count("unasked") == 3
+    ticks = iter([0, 0, 600])
     out = go(conn, search, minutes=8, clock=lambda: next(ticks))
     assert out.requests == 1 and "stopped asking after 8 minutes" in out.stopped
+    assert (out.count("none"), out.count("unasked")) == (1, 2)
+
+
+def summary_copy(job_id: int, publisher: str = "JobLeads") -> dict:
+    """The board's own summary, reposted: what the first live dry run mostly got back."""
+    answer = payload("self", company=thin(job_id).company, description_text=thin(job_id).text)
+    answer["data"]["jobs"][0]["job_publisher"] = publisher
+    return answer
+
+
+def test_only_summaries_in_the_first_search_bring_one_second_search(conn, rarity):
+    add(conn, 4197)
+    search = Searches(summary_copy(4197), payload("self"))
+    out = go(conn, search)
+    assert [d.kind for d in out.decisions] == ["match"]
+    assert [q for q, _ in search.sent] == list(ft.queries(thin(4197)))
+    assert out.summaries_from == {"JobLeads": 1}
+    assert go(conn, search, max_requests=0, write=True).stored == 1
+
+
+def test_never_a_third_search(conn, rarity):
+    add(conn, 4197)
+    search = Searches(summary_copy(4197), summary_copy(4197), payload("self"))
+    for _ in range(3):
+        out = go(conn, search)
+    assert len(search.sent) == 2 and out.requests == 0
+    assert out.reasons() == "only summaries found 1"
+
+
+def test_a_full_text_of_this_employer_ends_the_asking(conn, rarity):
+    add(conn, 2578)
+    search = Searches(payload("samba_compiler"), payload("samba_ml"))
+    out = go(conn, search)
+    assert len(search.sent) == 1 and out.reasons() == "another role 1"
+
+
+def test_answers_of_the_first_version_do_not_count_as_looked_up(conn, rarity):
+    add(conn, 4197)
+    old = {"asked_at": NOW.isoformat(), "query": "x", "country": "us", "payload": {"data": []}}
+    (ft.cache_dir() / "4197.json").write_text(json.dumps(old))
+    assert go(conn, Searches(), max_requests=0).count("unasked") == 1
+    (ft.cache_dir() / "4197-1.json").write_text(json.dumps(old))  # another wording
+    assert go(conn, Searches(), max_requests=0).count("unasked") == 1
+
+
+def test_boards_that_only_send_summaries_are_left_out_of_the_searches(conn, rarity):
+    def results(publisher, *lengths):
+        return [{"job_publisher": publisher, "job_description": "x" * n} for n in lengths]
+
+    data = (
+        results("Talents By Vaia", *[480] * 6)
+        + results("LinkedIn", *[5000] * 6, 400)
+        + results("Two Seen", 400, 400)
+        + results("Jobs, Inc", *[400] * 6)
+    )
+    (ft.cache_dir() / "4197.json").write_text(json.dumps({"payload": {"data": data}}))
+    assert ft.summary_publishers() == (*ft.SUMMARY_PUBLISHERS, "Talents By Vaia")
+    add(conn, 4197)
+    search = Searches(payload("self"))
+    assert go(conn, search).excluded == search.excluded[0] == ft.summary_publishers()
+
+
+def test_the_excluded_publishers_reach_the_request(monkeypatch):
+    sent = []
+    monkeypatch.setenv("JSEARCH_API_KEY", "k")
+    monkeypatch.setattr(jsearch, "_pace", lambda: None)
+    monkeypatch.setattr(jsearch, "fetch_json", lambda url, **kw: sent.append(url) or {})
+    ft.search("Acme AI Engineer Boston", "us", ("JobLeads", "Trabajo.org"))
+    assert "exclude_job_publishers=JobLeads%2CTrabajo.org" in sent[0]
+    jsearch.fetch("AI engineer in Berlin")  # the daily polls are unchanged
+    assert "exclude_job_publishers" not in sent[1]
+
+
+def test_searches_sent_side_by_side_keep_the_limit_and_the_order(conn, rarity):
+    ids = (4197, 4064, 2672, 1656, 2086, 3973)
+    for i in ids:
+        add(conn, i)
+    out = go(conn, Searches(), max_requests=7, workers=4)
+    assert out.requests == ft.requests_made("2026-12") == 7
+    everything = go(conn, Searches(), max_requests=100, workers=4)
+    assert everything.requests == 2 * len(ids) - 7
+    assert [d.job.id for d in everything.decisions] == [j.id for j in ft.thin_jobs(conn, STAMP)]
+    assert everything.reasons() == f"no results at all {len(ids)}"
+
+
+def test_calls_from_several_threads_keep_their_distance(monkeypatch):
+    now = [100.0]
+    starts = []
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    def call(_):
+        jsearch._pace(clock=lambda: now[0], sleep=sleep)
+        starts.append(now[0])
+
+    monkeypatch.setattr(jsearch, "_last_call", 0.0)
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(call, range(8)))
+    assert now[0] - 100.0 >= 7 * jsearch.MIN_INTERVAL_S
+
+
+def test_the_reasons_are_counted_by_kind():
+    job = thin(4197)
+    reasons = (
+        "none of 0 results is from this employer",
+        "none of 7 results is from this employer",
+        "neither the job nor its summary names an employer",
+        "closest, 'Another role: shared': only a summary too (100%)",
+        "closest, 'X': only a summary too (90%)",
+        "closest, 'X': another rank (83%)",
+        'closest, "Don\'t": only 2 telling details shared (70%)',
+    )
+    r = ft.Run([ft.Decision(job, "none", reason) for reason in reasons])
+    assert r.reasons() == (
+        "only summaries found 2, no results at all 1, nothing from this employer 1,"
+        " no employer named 1, another rank 1, too few details shared 1"
+    )
 
 
 def test_a_kept_answer_expires(conn, rarity):
@@ -424,7 +564,7 @@ def test_a_kept_answer_expires(conn, rarity):
     go(conn, search, now=NOW + timedelta(days=ft.CACHE_DAYS - 1))
     assert len(search.sent) == 1
     job = thin(4197)
-    assert ft.cached(job, NOW + timedelta(days=ft.CACHE_DAYS + 1)) is None
+    assert ft.cached(job, 0, NOW + timedelta(days=ft.CACHE_DAYS + 1)) is None
 
 
 def test_lookups_and_polls_share_one_monthly_cap(conn, rarity):
@@ -434,8 +574,8 @@ def test_lookups_and_polls_share_one_monthly_cap(conn, rarity):
     assert poll.full_text_allowance(conn, month) == free > 2000
     add(conn, 4197)
     go(conn, Searches())
-    assert poll.jsearch_requests(conn, month) == 1
-    assert poll.full_text_allowance(conn, month) == free - 1
+    assert poll.jsearch_requests(conn, month) == 2  # no results: asked once more
+    assert poll.full_text_allowance(conn, month) == free - 2
     assert ft.allowance(jsearch.MONTHLY_CAP, feeds, month) == 0
 
 

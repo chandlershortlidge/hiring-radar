@@ -20,7 +20,10 @@ month. `fetch` waits so two calls are never closer than `MIN_INTERVAL_S` apart.
 The searches for full posting texts (app/full_text.py, HIR-667) count against the same cap.
 
 Query: `query` is free text ("AI engineer in Berlin"); `country` (ISO code), `date_posted`
-(`all`, `today`, `3days`, `week`, `month`), `page`, `num_pages`.
+(`all`, `today`, `3days`, `week`, `month`), `page`, `num_pages`, and
+`exclude_job_publishers`, a comma-separated list of publisher names (documented for
+`search-v2`, 2026-12-15; how strictly a name must match is not said). One page of results is
+one request, whatever the parameters.
 
 Response: `{"status": "OK", "request_id": ..., "parameters": {...}, "data": [...]}`. A job
 carries `job_id`, `job_title`, `employer_name`, `job_description` (plain text),
@@ -84,6 +87,7 @@ import base64
 import binascii
 import os
 import re
+import threading
 import time
 import urllib.parse
 
@@ -240,6 +244,7 @@ def request(
     num_pages: int,
     host: str,
     key: str,
+    exclude_publishers: tuple[str, ...] = (),
 ) -> tuple[str, dict]:
     """The URL and headers for one search call. Pure."""
     if host not in HOSTS:
@@ -250,21 +255,26 @@ def request(
         params["country"] = country
     if date_posted:
         params["date_posted"] = date_posted
+    if exclude_publishers:
+        params["exclude_job_publishers"] = ",".join(exclude_publishers)
     return f"{base}?{urllib.parse.urlencode(params)}", {key_header: key, **extra}
 
 
 MONTHLY_CAP = 5000  # our ceiling, well under the plan's 10,000 (HIR-352)
 MIN_INTERVAL_S = 0.25  # the plan allows 5 requests a second; stay under it
 _last_call = 0.0
+_pace_lock = threading.Lock()
 
 
 def _pace(clock=time.monotonic, sleep=time.sleep) -> None:
-    """Wait until MIN_INTERVAL_S has passed since the previous call in this process."""
+    """Wait until MIN_INTERVAL_S has passed since the previous call in this process. The lock
+    is held while waiting, so calls from several threads keep the distance too."""
     global _last_call
-    wait = _last_call + MIN_INTERVAL_S - clock()
-    if wait > 0:
-        sleep(wait)
-    _last_call = clock()
+    with _pace_lock:
+        wait = _last_call + MIN_INTERVAL_S - clock()
+        if wait > 0:
+            sleep(wait)
+        _last_call = clock()
 
 
 def fetch_raw(
@@ -274,6 +284,7 @@ def fetch_raw(
     num_pages: int = 1,
     api_key: str | None = None,
     host: str | None = None,
+    exclude_publishers: tuple[str, ...] = (),
 ) -> dict:
     """One search, as JSearch answers it."""
     key = api_key or os.environ.get("JSEARCH_API_KEY")
@@ -287,6 +298,7 @@ def fetch_raw(
         num_pages,
         host or os.environ.get("JSEARCH_HOST", "openwebninja"),
         key,
+        exclude_publishers,
     )
     _pace()
     return fetch_json(url, headers=headers, timeout=60)
