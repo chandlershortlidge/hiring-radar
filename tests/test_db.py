@@ -357,3 +357,62 @@ def test_a_write_waits_for_another_process_lock_instead_of_failing(tmp_path):
     assert time.monotonic() - start >= 0.5
     assert db.LOCK_WAIT_S >= 60
     assert writer.execute("SELECT count(*) FROM t").fetchone()[0] == 2
+
+
+@pytest.mark.parametrize(
+    "migration",
+    [
+        "ALTER TABLE t ADD COLUMN outcome TEXT;",  # 10 Dec: "duplicate column name: outcome"
+        "INSERT INTO t (x) VALUES (1);",  # runs cleanly twice: only the bookkeeping row clashes
+    ],
+)
+def test_two_connections_applying_the_same_migration_at_once_both_succeed(
+    tmp_path, monkeypatch, migration
+):
+    """HIR-757: two requests both read a migration as pending, both tried it, and the loser
+    failed. Now the loser's attempt is undone whole and it carries on."""
+    import threading
+
+    mdir = tmp_path / "m"
+    mdir.mkdir()
+    (mdir / "001_t.sql").write_text("CREATE TABLE t (x INTEGER);")
+    path = tmp_path / "race.db"
+    setup = db.connect(path)
+    db.migrate(setup, mdir)
+    setup.close()
+    (mdir / "002_change.sql").write_text(migration)  # the deploy puts a new change on disk
+    # Both connections have read "002 is pending" before either applies it.
+    both_read = threading.Barrier(2, timeout=10)
+    real_pending = db.pending_migrations
+
+    def pending_then_wait(applied, migrations_dir=db.MIGRATIONS_DIR):
+        out = real_pending(applied, migrations_dir)
+        both_read.wait()
+        return out
+
+    monkeypatch.setattr(db, "pending_migrations", pending_then_wait)
+    results, errors = [], []
+
+    def run():
+        c = db.connect(path, same_thread=False)
+        try:
+            results.append(db.migrate(c, mdir))
+        except Exception as e:  # noqa: BLE001 — the test asserts there were none
+            errors.append(e)
+        finally:
+            c.close()
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert errors == []
+    assert sorted(results) == [[], [2]]
+    check = db.connect(path)
+    assert [r[0] for r in check.execute("SELECT version FROM schema_migrations ORDER BY 1")] == [
+        1,
+        2,
+    ]
+    if migration.startswith("INSERT"):
+        assert check.execute("SELECT count(*) FROM t").fetchone()[0] == 1

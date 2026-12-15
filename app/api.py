@@ -92,16 +92,26 @@ def _legal_page(name: str):
 FoundVia = Literal["linkedin", "indeed", "company_site", "referral", "other"]
 
 
+def _migrate_at_start(db_path: Path) -> None:
+    """Bring the database up to date once, before the first request (HIR-757). Requests no
+    longer migrate. A failure here stops the server from starting, loudly, rather than
+    letting every request fail against a half-updated schema."""
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    c = db.connect(db_path)
+    try:
+        db.migrate(c)
+    finally:
+        c.close()
+
+
 def _record_snapshot(db_path: Path, tax: Taxonomy) -> None:
     """Remember the skill list this version runs under (HIR-224). Every deploy restarts this
     process, so the version that was live before a skill-list merge is always on record and
     the next poll can re-read only the postings the added skills could change. Never stops
     the dashboard from starting: without a record the next change simply re-reads in full."""
     try:
-        db_path.parent.mkdir(parents=True, exist_ok=True)
         c = db.connect(db_path)
         try:
-            db.migrate(c)
             record_snapshot(c, tax, EXTRACT_MODEL)
         finally:
             c.close()
@@ -210,12 +220,14 @@ def create_app(
     # Past this many public reads under way, "busy, try again" at once (app/busy.py, HIR-801).
     app.add_middleware(busy.InFlightLimit, limit=max_in_flight)
     app.add_route(mcp_server.PATH, mcp_server.endpoint(mcp), include_in_schema=False)
+    _migrate_at_start(db_path)
     _record_snapshot(db_path, tax)
 
     def conn_dep():
         db_path.parent.mkdir(parents=True, exist_ok=True)
+        # No migrating here (HIR-757): the start did it. On a deploy the new code reaches the
+        # disk minutes before the restart, and the old app must not apply its changes.
         c = db.connect(db_path, same_thread=False)
-        db.migrate(c)
         try:
             yield c
         finally:
