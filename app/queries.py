@@ -1047,6 +1047,28 @@ def matching_job_ids(
     ]
 
 
+def matching_job_ids_by_city(
+    conn: sqlite3.Connection, filters: Filters, now: str, job_ids: list[int]
+) -> dict[str, list[int]]:
+    """matching_job_ids split over the cities in the filter, as city_split counts them: a
+    job posted for two of the chosen cities is under both. In compare mode the list takes
+    these off each city's number beside its count (HIR-766). Empty without a city filter."""
+    if not job_ids or not filters.cities:
+        return {}
+    _register_words(conn)
+    where_sql, params = _job_list_clause(filters, now)
+    place_clause, place_params = _public_place("jpl.place")
+    by_city: dict[str, list[int]] = {}
+    for row in conn.execute(
+        f"SELECT DISTINCT j.id, jpl.place FROM job j JOIN job_place jpl ON jpl.job_id = j.id"
+        f" WHERE {where_sql} AND {place_clause} AND jpl.place IN ({_marks(filters.cities)})"
+        " AND j.id IN (SELECT value FROM json_each(?)) ORDER BY jpl.place, j.id",
+        params + place_params + list(filters.cities) + [json.dumps(list(job_ids))],
+    ):
+        by_city.setdefault(row["place"], []).append(row["id"])
+    return by_city
+
+
 def text_counts(
     conn: sqlite3.Connection, filters: Filters, now: str, min_salary: int | None = None
 ) -> dict:
