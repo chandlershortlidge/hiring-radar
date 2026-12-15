@@ -54,6 +54,16 @@ describe("the header's buttons", () => {
   it("leaves no header button whose only name is words a phone hides", () => {
     for (const b of buttons) expect(b).toMatch(/aria-label="[^"]+"/);
   });
+
+  // HIR-669 (spec §7a): the profile is opened from a city page; the home page header has
+  // no profile button, only Connect MCP.
+  it("has no profile button on the home page", () => {
+    vi.stubGlobal("window", { location: { pathname: "/", search: "", hash: "" } });
+    const home = renderToStaticMarkup(<App />).match(/<div class="hdr-actions">(.*?)<\/div>/s)[1];
+    expect(home).not.toContain('aria-label="Your profile"');
+    expect(home).not.toContain("Add your profile");
+    expect(home).toContain("Connect MCP");
+  });
 });
 
 // HIR-284: the run-on line of statistics above the chart ("944 jobs · 739 currently open

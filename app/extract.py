@@ -12,13 +12,15 @@ Invariants:
   - Seniority is one of junior/mid/senior with a basis, or absent; never a guess without a
     basis, and a "stated" level always carries its quoted signal.
   - German, degree and production experience follow the same rule: a value needs its quoted
-    signal from the text ("inferred" German — a posting written in German — is the one
-    exception, and carries no signal; production has no inferred case at all). Anything
+    signal from the text. The posting's own language is never a signal (HIR-535: German
+    once had an "inferred" case for postings written in German; it is gone). Anything
     inconsistent collapses to "not mentioned", never to a guess.
   - Every returned mention has a skill_id that exists in the taxonomy it was run with.
   - Each skill_id appears at most once per job; if any mention is required, it is required.
   - Alternative groups (HIR-251) are numbered 1..n per job and have at least two members;
-    a skill asked for on its own as well as in a group is kept on its own.
+    a skill asked for on its own as well as in a group is kept on its own. A group whose
+    other options are all off the skill list leaves its one listed member nice-to-have,
+    never required by itself (HIR-507).
   - Every mention's raw_text is found in the job text (whitespace/case-insensitive);
     unsupported items are reported in `rejected`, not silently kept.
   - A call that does not produce exactly one record_skills tool call raises
@@ -47,6 +49,9 @@ DEFAULT_MODEL = os.environ.get("HIRING_RADAR_MODEL", "claude-haiku-5-5")
 # Haiku writes longer answers than Sonnet and a reading cut off at the cap returns nothing,
 # so it was measured at 8192 (HIR-223, HIR-368) and runs live at 8192.
 MAX_TOKENS = 8192
+# A reading cut off at MAX_TOKENS is tried once more with this much room (9 Dec: postings
+# with very long requirement lists were cut off on every run and stayed "not read yet").
+LONG_MAX_TOKENS = 16384
 NEW_PREFIX = "new:"
 # What the model is sent, beyond the prompt. Part of extractor_version, so changing how the
 # input is built re-extracts every job, the same as a prompt or taxonomy change.
@@ -66,7 +71,7 @@ You extract the technical skills a job description asks candidates to have.
    If the text names both a broad skill and specific ones, include each. Do not add a broad
    skill the text does not ask for.
 4. Concrete technologies given as examples ("e.g.", "such as", in parentheses) count as
-   skills in their own right.
+   skills in their own right. Rule 9 says how required each one is.
 5. If no taxonomy entry fits, use "new:<Label>" with a short, conventional name for the skill.
 6. requirement is "nice_to_have" only when the wording marks it optional (preferred, plus,
    bonus, nice to have, ideally, is an advantage). Otherwise "required". A section heading
@@ -108,6 +113,19 @@ You extract the technical skills a job description asks candidates to have.
    "or similar" and "or comparable" add no skill of their own, but every skill the text
    does name is still reported. Skills asked for together ("X and Y", "X, Y and Z") are
    not alternatives: null. A set needs at least two skills; any skill not in one is null.
+   Example markers include "e.g.", "such as", "like", "for example", "including but not
+   limited to", German "wie", "z. B.", "beispielsweise", "etwa", and a list ending "or
+   similar", "or comparable", "o. Ä." or "oder vergleichbar". An example is never
+   required by itself: the posting can be met without it.
+   - Every option the posting names keeps the set's number, including one that needs
+     "new:<Label>" because it is not in the taxonomy. "AI coding agents (e.g., Claude
+     Code, OpenCode, or similar)" is claude-code and new:OpenCode, both in one set.
+   - When only one option has a taxonomy id — the ask names a single example ("a
+     gateway such as LiteLLM", "cloud data warehouses (like Snowflake)", "X or a
+     comparable library"), or the other options all need "new:" — that skill is
+     "nice_to_have", whatever the heading says. The broad skill the ask names, if any,
+     keeps the ask's label.
+   - A skill the posting also asks for on its own elsewhere keeps that ask's label.
 
 Also report the seniority the posting targets:
 - "junior", "mid", or "senior". Intern, working student, graduate, entry-level, and "(Junior)"
@@ -124,11 +142,11 @@ Also report the seniority the posting targets:
 Also report whether the posting asks for German:
 - german is "required" when German is asked for and not marked optional, "nice_to_have"
   when it is marked optional (plus, preferred, ideally, advantage), or null when the
-  posting does not mention German at all. English or other languages do not count.
-- german_basis is "stated" when the text asks for German outright; "inferred" when the
-  posting itself is written in German and says nothing about language (treat that as
-  "required"). Otherwise null.
-- german_signal is the verbatim phrase, or null when inferred or not mentioned.
+  posting does not ask for German at all. English or other languages do not count.
+- The language the posting is written in is never evidence: a posting written in German
+  that asks for no language, or only for English, is null.
+- german_basis is "stated" when german has a value, otherwise null.
+- german_signal is the verbatim phrase that asks for German, or null.
 
 Also report the degree the posting asks for:
 - degree is the lowest level named: "bachelor", "master", or "phd" — the least a
@@ -246,9 +264,7 @@ TOOL = {
             "german": {
                 "anyOf": [{"type": "string", "enum": list(REQUIREMENT_LEVELS)}, {"type": "null"}]
             },
-            "german_basis": {
-                "anyOf": [{"type": "string", "enum": ["stated", "inferred"]}, {"type": "null"}]
-            },
+            "german_basis": {"anyOf": [{"type": "string", "enum": ["stated"]}, {"type": "null"}]},
             "german_signal": {"type": ["string", "null"]},
             "degree": {
                 "anyOf": [{"type": "string", "enum": list(DEGREE_LEVELS)}, {"type": "null"}]
@@ -291,6 +307,10 @@ class ExtractionError(RuntimeError):
     pass
 
 
+class CutOffError(ExtractionError):
+    """The answer hit the output cap before it finished. Worth one try with more room."""
+
+
 class EmptyExtractionError(ExtractionError):
     """The call completed but carried nothing at all — a failed read, not a blank posting.
 
@@ -330,7 +350,7 @@ NO_SENIORITY = Seniority(None, None, None)
 @dataclass(frozen=True)
 class German:
     requirement: str | None  # required | nice_to_have | None (not mentioned)
-    basis: str | None  # stated | inferred (posting written in German) | None
+    basis: str | None  # stated | None ('inferred' only on rows read before HIR-535)
     signal: str | None  # verbatim phrase when stated, else None
 
 
@@ -353,7 +373,7 @@ class Production:
     """A demand to ship or operate software real users depend on (HIR-69)."""
 
     requirement: str | None  # required | nice_to_have | None (not asked for)
-    basis: str | None  # 'stated' or None: there is no inferred case, unlike German
+    basis: str | None  # 'stated' or None: there is no inferred case
     signal: str | None  # verbatim phrase; always present when requirement is set
 
 
@@ -427,6 +447,9 @@ def parse_skills(
     by_id: dict[str, Mention] = {}
     proposed: dict[str, Proposed] = {}
     rejected: list[dict] = []
+    # Groups that had a real option the skill list does not know (HIR-507): "Claude Code,
+    # OpenCode, or similar" stays a choice even though only Claude Code has an id.
+    off_list: set[int] = set()
 
     for item in items:
         if not isinstance(item, dict):
@@ -442,6 +465,10 @@ def parse_skills(
             rejected.append({"item": item, "reason": UNGROUNDED_REASON})
             continue
 
+        group = item.get("alternative_group")
+        group = (
+            group if isinstance(group, int) and not isinstance(group, bool) and group >= 1 else None
+        )
         if sid.lower().startswith(NEW_PREFIX):
             label = sid[len(NEW_PREFIX) :].strip()
             known = tax.resolve(label)
@@ -449,24 +476,24 @@ def parse_skills(
                 key = label.lower()
                 if key and (key not in proposed or req == "required"):
                     proposed[key] = Proposed(label, req, raw)
+                if key and group is not None:
+                    off_list.add(group)
                 continue
             sid = known
         elif sid not in tax.skills:
             known = tax.resolve(sid)  # model sometimes emits the display name
             if known is None:
                 rejected.append({"item": item, "reason": "unknown skill_id"})
+                if group is not None:
+                    off_list.add(group)
                 continue
             sid = known
 
-        group = item.get("alternative_group")
-        group = (
-            group if isinstance(group, int) and not isinstance(group, bool) and group >= 1 else None
-        )
         prev = by_id.get(sid)
         if prev is None or _stronger(req, group, prev):
             by_id[sid] = Mention(sid, req, raw, group)
 
-    mentions = sorted(_settle_groups(by_id.values()), key=lambda m: m.skill_id)
+    mentions = sorted(_settle_groups(by_id.values(), off_list), key=lambda m: m.skill_id)
     return mentions, sorted(proposed.values(), key=lambda p: p.label.lower()), rejected
 
 
@@ -479,20 +506,28 @@ def _stronger(req: str, group: int | None, prev: Mention) -> bool:
     return group is None and prev.alternative_group is not None
 
 
-def _settle_groups(mentions) -> list[Mention]:
+def _settle_groups(mentions, off_list: set[int] = frozenset()) -> list[Mention]:
     """Renumber groups 1..n in order of the model's numbers, and drop the number from a
     group left with one member (its partners were rejected, unknown, or kept standalone):
-    an alternative to nothing is a plain mention."""
+    an alternative to nothing is a plain mention.
+
+    Except when the partners it lost were real options the skill list does not know
+    (`off_list`, HIR-507): the posting still accepts any one of them, so the one on the
+    list is not required by itself. It is kept as nice-to-have, the same label the prompt
+    gives a lone example ("a gateway such as LiteLLM")."""
     mentions = list(mentions)
     sizes: dict[int, int] = {}
     for m in mentions:
         if m.alternative_group is not None:
             sizes[m.alternative_group] = sizes.get(m.alternative_group, 0) + 1
     renumber = {g: i for i, g in enumerate(sorted(g for g, n in sizes.items() if n > 1), start=1)}
-    return [
-        Mention(m.skill_id, m.requirement, m.raw_text, renumber.get(m.alternative_group))
-        for m in mentions
-    ]
+    out = []
+    for m in mentions:
+        g = m.alternative_group
+        lone_option = g is not None and sizes.get(g) == 1 and g in off_list
+        req = "nice_to_have" if lone_option else m.requirement
+        out.append(Mention(m.skill_id, req, m.raw_text, renumber.get(g)))
+    return out
 
 
 def parse_seniority(data: dict, jd_text: str) -> Seniority:
@@ -526,14 +561,13 @@ def _quoted(signal, jd_text: str) -> str | None:
 
 
 def parse_german(data: dict, jd_text: str) -> German:
-    """Validate the German fields. "stated" needs a quoted signal; "inferred" means the
-    posting is written in German and carries no signal. Anything else is NO_GERMAN."""
+    """Validate the German fields. A value needs basis "stated" and a quoted signal.
+    "inferred" (the posting is written in German) is no longer evidence (HIR-535), so it
+    collapses to NO_GERMAN like anything else without a quote."""
     req = data.get("german")
     basis = data.get("german_basis")
-    if req not in REQUIREMENT_LEVELS or basis not in ("stated", "inferred"):
+    if req not in REQUIREMENT_LEVELS or basis != "stated":
         return NO_GERMAN
-    if basis == "inferred":
-        return German(req, basis, None)
     signal = _quoted(data.get("german_signal"), jd_text)
     return German(req, basis, signal) if signal else NO_GERMAN
 
@@ -561,10 +595,10 @@ def parse_production(data: dict, jd_text: str) -> Production:
     return Production(req, "stated", signal) if signal else NO_PRODUCTION
 
 
-def build_request(tax: Taxonomy, jd_text: str, model: str) -> dict:
+def build_request(tax: Taxonomy, jd_text: str, model: str, max_tokens: int = MAX_TOKENS) -> dict:
     return {
         "model": model,
-        "max_tokens": MAX_TOKENS,
+        "max_tokens": max_tokens,
         "system": [
             {"type": "text", "text": system_prompt(tax), "cache_control": {"type": "ephemeral"}}
         ],
@@ -590,7 +624,9 @@ def extraction_from_message(response, tax: Taxonomy, jd_text: str, model: str) -
     whichever call produced it: `client.messages.create`'s return value, or one item's
     `result.message` from the Batch API (app/pipeline.py, HIR-222) — both carry the same
     shape, so a batched reading is validated exactly like a direct one."""
-    if response.stop_reason in ("max_tokens", "refusal"):
+    if response.stop_reason == "max_tokens":
+        raise CutOffError("call did not complete: stop_reason='max_tokens'")
+    if response.stop_reason == "refusal":
         raise ExtractionError(f"call did not complete: stop_reason={response.stop_reason!r}")
     blocks = [
         b
@@ -643,6 +679,20 @@ def extraction_from_message(response, tax: Taxonomy, jd_text: str, model: str) -
     )
 
 
-def extract(jd_text: str, tax: Taxonomy, client, model: str = DEFAULT_MODEL) -> Extraction:
-    response = client.messages.create(**build_request(tax, jd_text, model))
+def extract(
+    jd_text: str,
+    tax: Taxonomy,
+    client,
+    model: str = DEFAULT_MODEL,
+    max_tokens: int = MAX_TOKENS,
+) -> Extraction:
+    """One reading. An answer cut off at the normal cap is asked for once more with
+    LONG_MAX_TOKENS; `max_tokens=LONG_MAX_TOKENS` goes straight to the long call."""
+    try:
+        response = client.messages.create(**build_request(tax, jd_text, model, max_tokens))
+        return extraction_from_message(response, tax, jd_text, model)
+    except CutOffError:
+        if max_tokens >= LONG_MAX_TOKENS:
+            raise
+    response = client.messages.create(**build_request(tax, jd_text, model, LONG_MAX_TOKENS))
     return extraction_from_message(response, tax, jd_text, model)

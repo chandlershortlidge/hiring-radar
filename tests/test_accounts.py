@@ -562,6 +562,58 @@ def test_with_github_keys_the_button_is_reported_on(env):
     assert parse_qs(urlparse(r.headers["location"]).query)["client_id"] == ["gid"]
 
 
+# --- what the site asks before drawing the header (HIR-563) -------------------------------
+
+
+def test_switched_off_the_state_says_so_and_nothing_else(env):
+    """The one account address that answers when off: 200, so a visitor's page has no failed
+    request, and nothing about providers or users."""
+    c = env.client(Settings())
+    r = c.get("/api/auth/state")
+    assert r.status_code == 200 and r.json() == {"enabled": False}
+    assert r.headers["cache-control"] == "no-store"
+    assert c.post("/api/auth/state", headers={"Origin": SITE}).status_code in (404, 405)
+
+
+def test_signed_out_the_state_is_200_with_the_ways_in_and_no_user(env):
+    c = env.client()
+    r = c.get("/api/auth/state")
+    assert r.status_code == 200
+    assert r.json() == {
+        "enabled": True,
+        "providers": {"email": True, "google": True, "github": True},
+        "user": None,
+    }
+    assert r.headers["cache-control"] == "no-store"
+    # A made-up or expired cookie is signed out, not an error.
+    c.cookies.set(SESSION_COOKIE, "made-up")
+    assert c.get("/api/auth/state").json()["user"] is None
+
+
+def test_signed_in_the_state_names_the_email_and_each_way_in_once(env):
+    c = env.client()
+    sign_in_by_email(env, c)
+    assert c.get("/api/auth/state").json()["user"] == {
+        "email": "ada@example.com",
+        "methods": ["email"],
+    }
+    env.clock.move(minutes=1)
+    _, q = start_google(c)
+    c.get(f"/api/auth/google/callback?code=abc&state={q['state']}")
+    sign_in_by_email(env, c)  # a second link adds no second "email"
+    assert c.get("/api/auth/state").json()["user"]["methods"] == ["email", "google"]
+    env.clock.move(days=31)  # the session has run out
+    assert c.get("/api/auth/state").json()["user"] is None
+
+
+def test_the_state_never_shows_another_accounts_email(env):
+    ada, bob = env.client(), env.client()
+    sign_in_by_email(env, ada)
+    sign_in_by_email(env, bob, "bob@example.com")
+    assert ada.get("/api/auth/state").json()["user"]["email"] == "ada@example.com"
+    assert bob.get("/api/auth/state").json()["user"]["email"] == "bob@example.com"
+
+
 def test_the_stored_rows_pass_the_account_checks(env):
     from app import invariants
 

@@ -353,22 +353,29 @@ def test_the_page_shows_the_incubating_city_and_track_and_the_public_site_and_mc
     )
 
 
-def test_the_page_is_read_only_and_tells_search_engines_to_stay_away(api, conn):
+@pytest.mark.parametrize("address", ["/admin", "/admin/mcp"])
+def test_the_page_is_read_only_and_tells_search_engines_to_stay_away(api, conn, address):
     before = conn.execute("SELECT count(*), max(last_seen) FROM job").fetchone()[:]
-    r = api.get("/admin")
+    r = api.get(address)
     # The one script allowed only marks this browser as Chandler's, for the flag button
-    # (HIR-519); it changes nothing on the server.
-    assert r.text.count(admin._FLAGGER_SCRIPT) == 1
-    assert not re.search(
-        r"<(form|button|input|script|a)\b", r.text.replace(admin._FLAGGER_SCRIPT, "")
+    # (HIR-519); it changes nothing on the server. It sits on /admin only.
+    assert r.text.count(admin._FLAGGER_SCRIPT) == (1 if address == "/admin" else 0)
+    # The only links allowed are reads of admin pages (HIR-750, HIR-762): /admin and the
+    # MCP calls page link to each other, and the MCP page switches between 7 and 30 days.
+    # The Sentry link appears only when its address is set.
+    text = re.sub(
+        r'<a href="(/admin|/admin/mcp|\?days=(7|30))"( class=btn)?>',
+        "",
+        r.text.replace(admin._FLAGGER_SCRIPT, ""),
     )
+    assert not re.search(r"<(form|button|input|script|a)\b", text)
     assert (
         r.headers["x-robots-tag"] == "noindex, nofollow"
         and r.headers["cache-control"] == "no-store"
     )
     assert 'name="robots" content="noindex, nofollow"' in r.text
     for method in ("post", "put", "patch", "delete"):
-        assert getattr(api, method)("/admin").status_code == 405
+        assert getattr(api, method)(address).status_code == 405
     assert conn.execute("SELECT count(*), max(last_seen) FROM job").fetchone()[:] == before
 
 
@@ -495,7 +502,7 @@ ADMIN_BLOCK = """@admin path /admin /admin/*
 	}"""
 
 
-@pytest.mark.parametrize("address", ["/admin", "/admin/"])
+@pytest.mark.parametrize("address", ["/admin", "/admin/", "/admin/mcp"])
 def test_the_page_needs_the_admin_login(address):
     """The login is the web server's (decisions/2026-11-23-hir-398-…). When the dashboard
     is opened to the public (HIR-82) this fails until /admin keeps a password block."""

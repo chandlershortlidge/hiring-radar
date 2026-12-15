@@ -56,7 +56,7 @@ Return one JSON object and nothing else:
   "expected": [{"skill_id": "...", "requirement": "required|nice_to_have", "raw_text": "...", "uncertain": true}],
   "unmapped": [{"label": "...", "raw_text": "..."}],
   "seniority": "junior|mid|senior|null", "seniority_basis": "stated|inferred|null", "seniority_signal": "...|null",
-  "german": "required|nice_to_have|null", "german_basis": "stated|inferred|null", "german_signal": "...|null",
+  "german": "required|nice_to_have|null", "german_basis": "stated|null", "german_signal": "...|null",
   "degree": "bachelor|master|phd|null", "degree_requirement": "required|nice_to_have|null",
   "degree_or_equivalent": false, "degree_signal": "...|null",
   "uncertain": ["seniority", "german"],

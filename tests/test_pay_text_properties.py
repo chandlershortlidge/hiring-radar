@@ -9,7 +9,7 @@ gives nothing; whatever is returned is quoted from the posting and is a sane sal
 
 from hypothesis import given, strategies as st
 
-from app.pay_text import read_pay
+from app.pay_text import read_pay, states_total_pay
 
 SIGNS = {"EUR": ("€", "EUR"), "USD": ("$", "USD"), "GBP": ("£", "GBP"), "CHF": ("CHF",)}
 
@@ -109,3 +109,154 @@ def test_what_is_returned_is_quoted_and_sane(lines):
     assert pay.min is None or 0 < pay.min <= pay.max
     assert pay.currency in ("EUR", "USD", "GBP", "CHF")
     assert pay.period in ("year", "month", "hour")
+
+
+# HIR-689 round 1: pay tied to another place, pay that is more than base, and a range cut
+# after its first figure are never stored, however the figures are written.
+JOB_PLACES = st.sampled_from((["Berlin"], ["London"], ["Chicago"], ["Remote (EU)"], ["San Jose"]))
+ELSEWHERE = st.sampled_from(("In Switzerland,", "Canada:", "Las Vegas, NV:", "India:", "Toronto:"))
+
+
+@given(stated_range(), JOB_PLACES, ELSEWHERE)
+def test_pay_named_for_another_place_gives_nothing(stated, places, where):
+    assert read_pay(f"{where} {stated[0]}", places) is None
+
+
+@given(
+    stated_range(), st.sampled_from(("including variable pay", "plus incentive", "(total cash)"))
+)
+def test_pay_that_says_it_is_more_than_base_gives_nothing(stated, more):
+    assert read_pay(f"{stated[0]} {more}", ["Berlin"]) is None
+
+
+@given(stated_range())
+def test_a_range_cut_after_its_first_figure_gives_nothing(stated):
+    line = stated[0]
+    for sep in (" - ", "-", " – ", " to ", " bis "):
+        if sep in line:
+            cut = line[: line.index(sep) + len(sep)]
+            assert read_pay(cut, ["Berlin"]) is None, cut
+            return
+
+
+# HIR-689 round 2: a word with a capital inside ("DevOps") never cuts the qualifier off.
+CAMEL = st.sampled_from(("DevOps", "PyTorch", "JavaScript", "TypeScript", "GitHub", "TensorFlow"))
+
+
+@given(stated_range(), JOB_PLACES, ELSEWHERE, CAMEL)
+def test_a_camel_case_word_never_separates_a_place_from_the_pay(stated, places, where, word):
+    assert read_pay(f"{where} our {word} team {stated[0]}", places) is None
+
+
+@given(stated_range(), CAMEL)
+def test_a_camel_case_word_never_separates_a_qualifier_from_the_pay(stated, word):
+    assert read_pay(f"Total compensation for our {word} team: {stated[0]}", ["Berlin"]) is None
+
+
+# HIR-771 (job 3842): a figure labelled "total (cash) compensation" is a total, never base
+# pay, wherever the label sits; a base figure the next sentence calls part of total
+# compensation is still read as itself.
+TOTAL_LABELS = st.sampled_from(
+    ("Total Cash Compensation Range:", "Total compensation:", "total target cash compensation")
+)
+
+
+@given(stated_range(), TOTAL_LABELS, st.booleans())
+def test_pay_labelled_total_compensation_gives_nothing(stated, label, label_first):
+    # A line that calls its own figure base pay is the base figure, not the total: the
+    # next property.
+    quote = stated[0].replace("Base pay:", "Salary:")
+    text = f"{label} {quote}" if label_first else f"{quote}\nThis is {label}"
+    assert states_total_pay(text, quote), text
+    assert read_pay(text) is None, text
+
+
+@given(
+    stated_range(),
+    st.sampled_from(
+        (
+            "Base salary is one part of total compensation.",
+            "Base pay is part of our total cash compensation.",
+            "We offer a total compensation package with equity.",
+        )
+    ),
+)
+def test_a_base_figure_inside_total_compensation_reads_as_itself(stated, after):
+    line, want = stated
+    text = f"{line}\n{after}"
+    assert not states_total_pay(text, line), text
+    pay = read_pay(text)
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == want, text
+
+
+# HIR-771 follow-up: a range for the job's own state beats a countrywide one; a benefits
+# package beside the salary, and a next sentence about other roles' total compensation,
+# leave the salary as it is.
+@given(stated_range(), stated_range())
+def test_the_range_for_the_jobs_state_beats_the_countrywide_one(country, state):
+    def usd(stated):
+        line = stated[0]
+        for other, dollars in (("€", "$"), ("£", "$"), ("EUR", "USD"), ("GBP", "USD")):
+            line = line.replace(other, dollars)
+        return line
+
+    general, local = usd(country), usd(state)
+    if "CHF" in general or "CHF" in local:
+        return
+    text = f"US: {general}\nIn California: {local}"
+    pay = read_pay(text, ["San Jose"])
+    want = read_pay(local)
+    assert pay is not None and want is not None, text
+    assert (pay.min, pay.max, pay.period) == (want.min, want.max, want.period), text
+
+
+@given(
+    stated_range(),
+    st.sampled_from(
+        (
+            ", along with a comprehensive benefits package",
+            " and a benefits package",
+        )
+    ),
+)
+def test_a_benefits_package_beside_the_salary_reads_as_itself(stated, tail):
+    line, want = stated
+    pay = read_pay(line + tail)
+    assert pay is not None, line + tail
+    assert (pay.min, pay.max, pay.currency, pay.period) == want
+
+
+@given(stated_range())
+def test_other_roles_total_compensation_in_the_next_sentence_keeps_the_salary(stated):
+    line, want = stated
+    after = "For sales roles, starting salaries are expressed as total target compensation."
+    text = f"{line}\n{after}"
+    assert not states_total_pay(text, line), text
+    pay = read_pay(text)
+    assert pay is not None and (pay.min, pay.max, pay.currency, pay.period) == want, text
+
+
+# HIR-781: a salary written on the line under its label reads as the same salary written on
+# one line, and a "$" or a number inside a web address is never money.
+LINE_BREAKS = st.sampled_from(("\n", "\n\n", "\r\n", "\r\n\r\n"))
+
+
+@given(stated_range(), LINE_BREAKS, FILLER)
+def test_a_salary_on_the_line_under_its_label_reads_as_itself(stated, brk, other):
+    line, want = stated
+    label, figures = line.split(": ", 1)
+    text = "\n".join(x for x in (other, f"{label}:{brk}{figures}") if x)
+    pay = read_pay(text)
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == want, text
+    assert pay.quote in text
+
+
+@given(stated_range(), st.integers(1, 10**6), st.sampled_from(("$", "€", "£", "EUR ")))
+def test_a_sign_inside_a_web_address_is_not_money(stated, n, sign):
+    line, want = stated
+    text = f"{line}\nApply here (https://example.com/task/2998{sign}{n}.htmld) today."
+    pay = read_pay(text)
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == want, text

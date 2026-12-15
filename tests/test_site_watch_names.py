@@ -119,9 +119,10 @@ def test_the_readers_still_find_the_locators_and_the_labels():
     """A silent zero on either side would make the check above pass on nothing."""
     locators = named_locators(_spec())
     assert len(locators) >= 5, locators
-    # The two steps HIR-430 broke, each matching the one control it means.
+    # The two steps HIR-430 broke, each matching the one control it means. The drawer's
+    # "Save" became "Show my jobs" (HIR-669).
     assert ("button", "Your profile", True) in locators
-    assert ("button", "Save", True) in locators
+    assert ("button", "Show my jobs", True) in locators
     assert any(label.strip() == "Your profile" for _, label in _labels())
 
 

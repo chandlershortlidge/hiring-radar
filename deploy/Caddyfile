@@ -25,6 +25,15 @@ hiringradar.app {
 			lb_try_interval 250ms
 		}
 	}
+	# Sentry's webhook (HIR-764) is open: Sentry cannot send Chandler's password. The app
+	# acts only on a post signed with the integration's secret (app/sentry_hook.py).
+	@sentry_hook path /hooks/sentry
+	handle @sentry_hook {
+		reverse_proxy 127.0.0.1:8000 {
+			lb_try_duration 30s
+			lb_try_interval 250ms
+		}
+	}
 	# Reading the dashboard is open to anyone (HIR-519): every GET or HEAD except the
 	# admin page. Lines in one matcher must all hold.
 	@public {

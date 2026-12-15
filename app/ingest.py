@@ -6,7 +6,8 @@ Does: for each posting decide, in order —
      it's a repost (repost_count+1) only when that source had a *different* id for this job
      and none of those ids is in the current fetch — the earlier listing went away. Only
      board feeds (REPOST_SOURCES) can say that; a second id listed at the same time is a
-     concurrent duplicate and just merges;
+     concurrent duplicate and just merges — unless its title differs, which on an
+     employer's own board makes it a different role and a new job (HIR-718);
   3. otherwise insert a new job.
 Every place a sighting names is recorded against its job in `job_place`, on all three
 paths, so a posting for Berlin and Munich — or a Munich copy merged into a Berlin job —
@@ -15,7 +16,8 @@ job on purpose (`job_place_removed`, HIR-589) is never added back by a later sig
 Also applies the title/city filters so feeds' unrelated postings never become rows:
 a title needs both an AI/ML domain term and a technical role term, or to match the title
 pattern of a career track added in app/scope.py (HIR-395), and must not name a
-sales role (sales_title, HIR-246). A track limited to some places takes only a posting
+sales role (sales_title, HIR-246); a feed posting whose text says the role carries a sales
+quota is dropped too (sales_text, HIR-319). A track limited to some places takes only a posting
 that names one of them (outside_track_places, HIR-397). Live and incubating places and tracks are stored
 alike: what the public may see is decided when it is read (app/queries.py). A posting with no
 company is dropped here too (HIR-207): dedup matches on company first, so a blank-company
@@ -58,6 +60,7 @@ the title, city and company counts mean what they always did); no row in `job` i
 import re
 import sqlite3
 import urllib.parse
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
@@ -140,6 +143,22 @@ def sales_title(title: str | None) -> bool:
     """True when the title names a sales role. Pure."""
     low = (title or "").lower()
     return any(p in low for p in SALES_TITLE_PHRASES)
+
+
+# Wordings by which a posting's own text says the role carries a sales quota (DECISIONS
+# 2026-12-10, HIR-319): a seller with an engineering-looking title ("AI Solutions
+# Engineer") that the title list cannot catch. Kept short on purpose: a wrong match
+# silently drops a real engineering job, so pay boilerplate ("OTE", "commission"), "sales
+# cycle", "pre-sales" and a bare "quota" are left out. Same rules as SALES_TITLE_PHRASES:
+# plain lowercase substrings, read here and by app/queries.py's SQL, ASCII only, no `%`,
+# `_` or quote characters.
+SALES_TEXT_PHRASES = ("quota-carrying", "quota carrying", "carry a quota", "carry a revenue quota")
+
+
+def sales_text(text: str | None) -> bool:
+    """True when the posting's text says the role carries a sales quota. Pure."""
+    low = (text or "").lower()
+    return any(p in low for p in SALES_TEXT_PHRASES)
 
 
 def _ai_ml_title(title: str) -> bool:
@@ -244,6 +263,32 @@ def blocked_site(url: str | None, text: str | None = None) -> str | None:
     """The blocked site this link or posting text names, or None. Pure."""
     low = f"{url or ''}\n{text or ''}".lower()
     return next((site for site in BLOCKED_SITES if site in low), None)
+
+
+# Postings that hire someone to sit another person's job interview (HIR-748: job 3716,
+# "Skillstand In" on talents.vaia.com, "a 1099 contractor role representing a candidate in
+# a final onsite interview"). Not a job, and its link is an ordinary job board, so the
+# site list above cannot catch it: the employer's name, or the posting's own wording, does.
+# Same rule as the sites: every source, no hand-added escape, and only names and wording
+# actually seen, never a guess at a class ("interview coaching" is a real job).
+# BLOCKED_EMPLOYERS is matched on the whole name squashed to letters and digits
+# (squashed_name), so spacing and case make no difference; app/queries.py hides
+# already-stored jobs by it.
+BLOCKED_EMPLOYERS = ("skillstandin",)
+STAND_IN_WORDING = re.compile(
+    r"skill\s*stand[\s-]*in\b"
+    r"|represent(?:s|ing)? a candidate in (?:a|an|the|their) [\w\s-]{0,30}?interview",
+    re.IGNORECASE,
+)
+
+
+def interview_stand_in(company: str | None, text: str | None = None) -> str | None:
+    """What marks this posting as hiring a stand-in for someone's interview, or None. Pure."""
+    if squashed_name(company) in BLOCKED_EMPLOYERS:
+        return f"the employer {company!r}"
+    if m := STAND_IN_WORDING.search(text or ""):
+        return f"the wording {m.group(0)!r}"
+    return None
 
 
 # A link that names a different job than the one stored (HIR-527). Job 1577, an AI
@@ -537,7 +582,42 @@ _NOT_AI_ROLE = re.compile(
     r"|\bdev\s+ops\b"
     r"|(?-i:\bSoC\b)"
     r"|\bquality\s+(?:systems?|management)\s+engineer"
-    r"|\bsecurity\s+engineer\W+identity\b",
+    r"|\bsecurity\s+engineer\W+identity\b"
+    # HIR-701: a title that opens with "Security Engineer" (after seniority words) is a
+    # security role ("Security Engineer, GRC Frameworks & AI Governance"), unless the title
+    # names an AI-security focus: securing agents, models, LLMs or an AI platform, AI red
+    # teaming, AI safety, "AI & Application Security". Those roles secure AI systems and
+    # stay in the AI track (HIR-701 follow-up, every one read on its posting text), as do
+    # "AI Security Engineer" titles and "Applied AI" security titles (HIR-688).
+    r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s*(?:/\s*)?)*security\s+engineer\b"
+    r"(?!.*\b(?:applied\s+ai|agent\w*|agentic|ai\s+platform|ai\s+safety|ai\s+red\s+team"
+    r"|red\s+team\w*|model\s+security|llms?|genai|ai\s+security"
+    r"|ai\s*(?:&|and)\s*(?:\w+\s+)?security)\b)"
+    # HIR-701: embedded Linux and device work; SAP/ABAP development; a full-stack title
+    # whose subject is a web stack ("Full Stack Software Engineer – React, Node.js …"), and
+    # UI engineering. A full-stack title naming AI first ("Full Stack Engineer - AI") or an
+    # AI engineer ("Full Stack AI Engineer") keeps its family.
+    r"|\blinux\s+(?:device|kernel|driver)|\bdevice[\s-]drivers?\b|\byocto\b|\bfirmware\b"
+    r"|\bembedded\s+(?:linux|software|firmware)\b"
+    r"|\babap\b|\bsap\s+(?:sd|mm|fico?|basis)\b"
+    r"|\bfull[\s-]?stack\s+(?:software\s+)?(?:engineer|developer)\W+"
+    r"(?:react|angular|vue|node|next|typescript|javascript|java|php)\b"
+    r"|\bui\s+engineer"
+    # HIR-719 (audit of 2026-12-09), each checked on its posting text and against every
+    # stored title sharing its words: an AI-trainer gig titled "Software Engineer — Agentic
+    # Coding" (the whole title; "Full Stack Software Engineer - AI-Driven Development &
+    # Agentic Coding" is a real job and stays); a funded training course titled "Prompt
+    # Engineer/AI Consultant"; the product role "Product Engineer - AI Finance" (other
+    # "Product Engineer, AI" titles build AI products and stay); "Data and Cloud
+    # Engineer" (data pipelines); "Qualitätsingenieur" (QA); and AI infrastructure on
+    # on-prem VMware/Citrix/Windows ("für on-prem Infrastruktur", IT operations).
+    r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*software\s+engineer\s*[-–—]+\s*"
+    r"agentic\s+coding\W*$"
+    r"|\bprompt\s+engineer\s*/\s*ai\s+consultant\b"
+    r"|^\W*product\s+engineer\s*[-–—]+\s*ai\s+finance\b"
+    r"|\bdata\s+(?:and|&)\s+cloud\s+engineer"
+    r"|\bqualit(?:ä|ae|a)ts?ingenieur"
+    r"|\bon[\s-]?prem\w*\s+infrastru[ck]tur",
     re.I,
 )
 # HIR-649: a role that is not engineering at all, even when its title names an AI role as
@@ -546,15 +626,30 @@ _NOT_AI_ROLE = re.compile(
 # HIR-688: an AI-engineer title whose team is a mobile app, named after a comma ("Helix AI
 # Engineer, Android" builds the consumer Android app), is the app role. An AI engineer
 # who builds on-device AI on Android ("Android Full-stack AI Engineer") keeps the AI title.
+# HIR-701: a data-lakehouse title is data engineering even when it says "Data AI Engineer";
+# a paid expert or survey panel is a gig, not a job, even when it names an AI engineer.
 _NOT_AI_EVEN_IF_NAMED = re.compile(
-    r"\bgrowth\s+lead\b|\bdeveloper\s+growth\b|\bengineer\s*,\s*(?:android|ios)\s*(?:\([^)]*\)\s*)*$",
+    r"\bgrowth\s+lead\b|\bdeveloper\s+growth\b|\bengineer\s*,\s*(?:android|ios)\s*(?:\([^)]*\)\s*)*$"
+    r"|\blakehouse\b|\b(?:expert|survey|paid)\s+panel\b"
+    # HIR-744: a systems administrator is IT work, even when the title names the AI
+    # engineering team it looks after ("AI Engineering Ecosystem & Systems Administrator").
+    r"|\bsystems?\s+administrator\b"
+    # HIR-719: AI-trainer gigs that name a research role: an expert wanted for a framework
+    # ("ML Research Engineer PyTorch Expert") or a title that ends in "- PhD" ("ML Research
+    # Scientist - PhD"). PhD internships ("(Internship, Masters or PhD)", "2027 Start
+    # (PhD)") end in a bracket and stay.
+    r"|\b(?:pytorch|jax|tensorflow)\s+expert\b|\s[-–—]+\s*ph\.?d\.?\s*$",
     re.I,
 )
 # HIR-688: MLOps written apart ("ML Ops Engineer") and AI infrastructure reliability roles
 # are ML platform work. Tried last, only on a title no other rule placed, so a DevOps or
 # SRE title stays where HIR-536 put it and "ML Engineer (Computer Vision & ML Ops)" or
 # "Data Scientist/ML Ops Engineer" keep their family. Python only, like the rules above.
-_ML_PLATFORM_EXTRA = re.compile(r"\bml[\s-]ops\b|\binfrastructure\s+reliability\b", re.I)
+# HIR-744: "Machine Learning Infrastructure" written out is the same work as "ML infra",
+# which the rows below already file as ML platform.
+_ML_PLATFORM_EXTRA = re.compile(
+    r"\bml[\s-]ops\b|\binfrastructure\s+reliability\b|\bmachine[\s-]learning\s+infra", re.I
+)
 # HIR-649: a misspelt "research" ("AI Reasearch Engineer"). Python only, like the rules
 # above: the SQL copy of the rows below is the rule as it stood before HIR-536.
 _RESEARCH_MISSPELT = re.compile(r"\breasearch\b", re.I)
@@ -566,7 +661,60 @@ _AI_ROLE_NAMED = re.compile(
 NOT_AI_FAMILY = "software-engineer"
 
 
-def family_of(title: str) -> str:
+# HIR-744 (audit of 2026-12-10): AI-training gig platforms. They pay people by the hour to
+# write and grade AI training data and post those gigs with engineer titles ("Backend
+# Engineer For AI Systems", "Principal Python Engineer — ML Infrastructure"), so the title
+# cannot catch them; the employer can. Their postings leave the AI families for the
+# software engineer track, whatever the title. Names are compared lowercased with every
+# separator removed, with an optional company-form ending ("Alignerr Corp",
+# "DataAnnotation Tech").
+_GIG_PLATFORMS = ("dataannotation", "alignerr", "outlier", "mercor")
+_COMPANY_FORM = ("", "tech", "ai", "corp", "inc", "llc", "com")
+# A gig platform that also hires its own staff, and the careers board where it posts them:
+# a job with a link on that board is a real job and keeps its title's family. Mercor's
+# staff roles are on its Ashby board; its gigs come through job boards and work.mercor.com.
+_GIG_PLATFORM_STAFF_BOARD = {"mercor": "jobs.ashbyhq.com/mercor"}
+
+
+def _gig_platform(company: str | None) -> str | None:
+    """The gig platform this employer name is, or None. Pure."""
+    key = re.sub(r"[^a-z0-9]", "", (company or "").lower())
+    for name in _GIG_PLATFORMS:
+        if key.startswith(name) and key[len(name) :] in _COMPANY_FORM:
+            return name
+    return None
+
+
+def gig_platform_posting(company: str | None, urls: Iterable[str | None] = ()) -> bool:
+    """True when this is an AI-training gig: the employer is a gig platform, and none of
+    the job's links is on that platform's own careers board. Pure."""
+    platform = _gig_platform(company)
+    if platform is None:
+        return False
+    board = _GIG_PLATFORM_STAFF_BOARD.get(platform)
+    return not (board and any(board in (u or "").lower() for u in urls))
+
+
+def stored_family(conn: sqlite3.Connection, job_id: int, title: str, company: str | None) -> str:
+    """The family today's rule gives a stored job: `family_of` with the job's employer and,
+    for a gig platform with a staff board, every link the job was seen at. Reads only."""
+    urls: list[str] = []
+    if _gig_platform(company) in _GIG_PLATFORM_STAFF_BOARD:
+        urls = [
+            r[0]
+            for r in conn.execute(
+                "SELECT url FROM job_source WHERE job_id=? AND url IS NOT NULL", (job_id,)
+            )
+        ]
+    return family_of(title, company, urls)
+
+
+def family_of(title: str, company: str | None = None, urls: Iterable[str | None] = ()) -> str:
+    """The job family (career track) of a posting. The title decides, except that an
+    AI-training gig platform's posting is software engineer whatever its title (HIR-744).
+    Without a company it is the title rule alone, as the collector's place screen uses it."""
+    if gig_platform_posting(company, urls):
+        return NOT_AI_FAMILY
     added = added_track(title)
     if added and (scope.TRACKS[added].outranks_built_in or not _ai_ml_title(title or "")):
         return added
@@ -605,10 +753,13 @@ SKIPPED_AGENCY = "skipped_agency"  # a country-wide source published an agency's
 SKIPPED_UNREADABLE = (
     "skipped_unreadable"  # a feed re-listed a posting dropped for reading blank twice
 )
-SKIPPED_BLOCKED = "skipped_blocked"  # the posting links to a site known for fake postings (HIR-441)
+# a known fake posting: it links to a site known for them (HIR-441), or it hires a stand-in
+# for someone's job interview (HIR-748)
+SKIPPED_BLOCKED = "skipped_blocked"
 SKIPPED_TRACK_PLACE = (
     "skipped_track_place"  # its track is limited to places it does not name (HIR-397)
 )
+SKIPPED_SALES = "skipped_sales"  # its text says the role carries a sales quota (HIR-319)
 
 
 @dataclass(frozen=True)
@@ -624,8 +775,8 @@ class Screenshot:
 class Stored:
     """What storing one posting did, so no caller has to read it out of a string.
 
-    `kind` is one of the eleven constants above. `job_id` is the job the posting ended up
-    on, and is None only for the seven skipped kinds, where no job was touched.
+    `kind` is one of the twelve constants above. `job_id` is the job the posting ended up
+    on, and is None only for the eight skipped kinds, where no job was touched.
     """
 
     kind: str
@@ -654,6 +805,7 @@ class Report:
     skipped_unreadable: int = 0
     skipped_blocked: int = 0
     skipped_track_place: int = 0
+    skipped_sales: int = 0
     new_job_ids: list[int] = field(default_factory=list)
 
     def line(self) -> str:
@@ -662,7 +814,7 @@ class Report:
             f"reposts={self.reposts} skipped_title={self.skipped_title} skipped_city={self.skipped_city} "
             f"skipped_company={self.skipped_company} skipped_agency={self.skipped_agency} "
             f"skipped_unreadable={self.skipped_unreadable} skipped_blocked={self.skipped_blocked} "
-            f"skipped_track_place={self.skipped_track_place}"
+            f"skipped_track_place={self.skipped_track_place} skipped_sales={self.skipped_sales}"
         )
 
 
@@ -697,13 +849,18 @@ def stops(p: Posting, *, require_city: bool = True, trust_title: bool = False):
     # postings are left out. HIR-220.
     if p.source in SCREENED_SOURCES and agency_name_word(p.company):
         yield SKIPPED_AGENCY
-    # Every source, and no hand-added escape: see BLOCKED_SITES. HIR-441.
-    if blocked_site(p.url, p.description_text):
+    # Every source, and no hand-added escape: see BLOCKED_SITES (HIR-441) and
+    # BLOCKED_EMPLOYERS (HIR-748).
+    if blocked_site(p.url, p.description_text) or interview_stand_in(p.company, p.description_text):
         yield SKIPPED_BLOCKED
     # A track limited to some places takes a posting only when it names one of them
     # (HIR-397). Not for a hand-added posting stored without a city, which was chosen.
     if require_city and outside_track_places(p):
         yield SKIPPED_TRACK_PLACE
+    # A seller's posting under a title that names no sales role (HIR-319). Skipped for a
+    # hand-added posting, as the title check is.
+    if not trust_title and sales_text(p.description_text):
+        yield SKIPPED_SALES
 
 
 def outside_track_places(p: Posting) -> bool:
@@ -763,6 +920,32 @@ def _candidates(conn: sqlite3.Connection, company: str | None, title: str) -> li
     ]
 
 
+def _shown_company(
+    conn: sqlite3.Connection, company: str | None, text: str | None = None
+) -> str | None:
+    """The name this employer is shown under when stored jobs already carry it under
+    another spelling employer.name_key counts as the same ("Databricks, Inc." arriving where
+    "Databricks" is stored; "Adobe Systems" where "Adobe" is, HIR-721), picked by
+    employer.shown_names over the stored spellings and this one, and their postings
+    (HIR-703). Marks ("via <reposter>", "Unnamed client")
+    stay as they are."""
+    if not company or employer.is_via(company) or company == employer.UNNAMED:
+        return company
+    ck = employer.name_key(company)
+    if not ck:
+        return company
+    spellings = {company: 1}
+    texts = [text or ""]
+    for r in conn.execute(
+        "SELECT company, description_text FROM job WHERE company IS NOT NULL"
+        " AND duplicate_of IS NULL"
+    ):
+        if employer.name_key(r[0]) == ck and not employer.is_via(r[0]):
+            spellings[r[0]] = spellings.get(r[0], 0) + 1
+            texts.append(r[1] or "")
+    return employer.shown_names(spellings, texts)[company]
+
+
 def ingest_one(
     conn: sqlite3.Connection,
     p: Posting,
@@ -798,7 +981,9 @@ def ingest_one(
         p = replace(p, description_text=text)
     # The employer, not the board or recruiter that reposted it, tidied (HIR-539). Before
     # the screen, so dedup and the stored row both see the employer's name.
-    company = employer.employer_of(p.company, p.description_text, p.url)
+    company = _shown_company(
+        conn, employer.employer_of(p.company, p.description_text, p.url), p.description_text
+    )
     if company != p.company:
         p = replace(p, company=company)
     stopped_by = screen(p, require_city=require_city, trust_title=trust_title)
@@ -808,7 +993,7 @@ def ingest_one(
     # The title as stored, without the board's junk around it (HIR-540). After the screen
     # and the place, which read the title as the feed sent it; `stored_title` never changes
     # where a job is placed, so a later re-read of the stored row agrees with this one.
-    title = titles.stored_title(p.location_raw, p.title, p.description_text, p.company)
+    title = titles.stored_title(p.location_raw, p.title, p.description_text, p.company, [p.url])
 
     with conn:
         if p.source_job_id:
@@ -828,9 +1013,15 @@ def ingest_one(
             if skip_dropped and was_dropped(conn, p.source, p.source_job_id):
                 return Stored(SKIPPED_UNREADABLE)
 
-        match = dedup.find_match(
-            p.company, title, p.description_text, _candidates(conn, p.company, title)
-        )
+        candidates = _candidates(conn, p.company, title)
+        match = dedup.find_match(p.company, title, p.description_text, candidates)
+        # HIR-718: the employer lists this and the matched job side by side under different
+        # titles, so they are two roles, however alike their text (Databricks' "Sr. Forward
+        # Deployed Engineer (FDE) - Healthcare" in Boston and "… - Emerging Enterprise &
+        # DNB" in London; Cohere's "ML Ops" and "GPU Infrastructure"). Try the next best.
+        while match and _listed_beside(conn, match.job_id, p, title, fetched_ids):
+            candidates = [c for c in candidates if c.job_id != match.job_id]
+            match = dedup.find_match(p.company, title, p.description_text, candidates)
         if match:
             job_id = match.job_id
             other_ids = {
@@ -886,7 +1077,7 @@ def ingest_one(
                 city,
                 p.location_raw,
                 p.description_text,
-                family_of(title),
+                family_of(title, p.company, [p.url]),
                 when,
                 when,
             ),
@@ -911,6 +1102,35 @@ def ingest_one(
         if screenshot is not None:
             _insert_screenshot(conn, job_id, screenshot)
         return Stored(NEW, job_id)
+
+
+def _listed_beside(
+    conn: sqlite3.Connection,
+    job_id: int,
+    p: Posting,
+    title: str,
+    fetched_ids: frozenset[str] | None,
+) -> bool:
+    """Is this board posting a different role from stored job `job_id` (HIR-718)? True when
+    the posting comes from an employer's own board (REPOST_SOURCES), the job has another
+    sighting on that board that is in this same fetch (the employer lists both at once), and
+    the two titles differ. An employer posting one role once per city uses one title, so
+    those copies still merge and the job counts under each city (HIR-289); a listing that
+    replaced an earlier one is not in the fetch beside it, so a renamed repost still merges.
+    Without `fetched_ids` (a posting added by hand) nothing is known to be listed beside it."""
+    if p.source not in REPOST_SOURCES or fetched_ids is None:
+        return False
+    stored = conn.execute("SELECT title FROM job WHERE id=?", (job_id,)).fetchone()
+    if stored is None or dedup.title_key(stored["title"] or "") == dedup.title_key(title):
+        return False
+    return any(
+        r[0] in fetched_ids
+        for r in conn.execute(
+            "SELECT source_job_id FROM job_source WHERE job_id=? AND source=?"
+            " AND source_job_id IS NOT ?",
+            (job_id, p.source, p.source_job_id),
+        )
+    )
 
 
 def _add_places(conn: sqlite3.Connection, job_id: int, p: Posting) -> None:

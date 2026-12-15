@@ -18,6 +18,10 @@ It does not decide whether it may run: through the repair workflow
 (`.github/workflows/repair.yml`) it may run at any count (AGENTS.md "What Chandler is
 asked", item 4).
 
+Leaves alone the jobs in LEAVE_ALONE: the dry runs of 12 and 14 Dec would have folded
+them into a job with a different role (another specialism, level or team), so they stay
+open and are reported on the ticket instead.
+
 Safe to run twice: the second run finds nothing, because a retired copy is no longer open.
 
 To undo one copy: `UPDATE job SET duplicate_of = NULL WHERE id = <id>` puts its row back
@@ -40,6 +44,36 @@ from app import db
 from app.ingest import now_iso
 from app.repair import merge_open_duplicates
 
+# Jobs the dry runs of 12 and 14 Dec would fold into a different role (HIR-591). Holding one back
+# costs at most a duplicate that stays listed; folding a real role hides it.
+LEAVE_ALONE = frozenset(
+    {
+        957,  # Celonis Senior Value Engineer -> the "(Pharma)" one
+        3001,  # DoorDash Senior ML Engineer, Drive -> Senior ML Scientist, Causal Inference
+        3169,  # DoorDash Staff ML Scientist -> Staff ML Engineer, Causal Inference
+        # OpenAI Applied Scientist, Life Sciences: eight specialisms -> the general posting
+        3920,
+        3921,
+        3922,
+        3923,
+        3924,
+        3925,
+        3926,
+        3927,
+        3931,  # Roku AI Software Engineer, Early Careers -> Software Engineer, Early Careers AI/UI
+        # Dry run of 14 Dec: nine more folds into a different role (HIR-591 comment)
+        1246,  # Distyl London office posting -> the US (SF/NY) posting
+        1247,  # Figma "The Code Area", design to code (London) -> AI Research team (US)
+        1353,  # Mistral Europe Applied AI, customer-facing -> US Applied AI Engineering
+        1593,  # Hudson River Trading model training -> AI Research Engineer (Inference)
+        1680,  # Celonis AI & Cloud Integrations (remote) -> AI & SAP Integrations (Berlin etc.)
+        2033,  # OpenAI FDE Life Sciences, New York requisition -> the London requisition
+        2075,  # Applied London defence/government -> Munich automotive team
+        2742,  # KPN call-centre routing team -> TDO team (thin text on 1703; held to be safe)
+        4009,  # Cohere San Francisco -> the "(Europe)" posting
+    }
+)
+
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -47,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     conn = db.connect(os.environ.get("HIRING_RADAR_DB", "data/hiring-radar.db"))
     db.migrate(conn)
-    lines = merge_open_duplicates(conn, now_iso())
+    lines = merge_open_duplicates(conn, now_iso(), LEAVE_ALONE)
     for line in lines:
         print(line.line())
     if args.apply:

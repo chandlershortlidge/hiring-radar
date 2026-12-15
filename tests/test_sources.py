@@ -704,7 +704,11 @@ def test_jsearch_parse_maps_fields_and_skips_empty():
     (full,) = jsearch.parse({"data": [{**real, "job_title": real["job_title"] + " "}]})
     assert full.source == "jsearch" and full.source_job_id == "sIN54BNcqB79FH2dAAAAAA=="
     assert full.title == "Machine Learning-Engineer (m/w/d)" and full.company == "VRG GmbH"
-    assert full.url.startswith("https://www.simplyhired.de/job/") and full.location_raw == "Berlin"
+    # HIR-700: this posting (MICOS, VRG's ERP arm) never names Berlin, the town of the search
+    # that found it, so the city is not kept; the same posting naming Berlin keeps it.
+    assert full.url.startswith("https://www.simplyhired.de/job/") and full.location_raw is None
+    real = {**real, "job_description": real["job_description"] + "\nStandort: Berlin"}
+    assert jsearch.parse({"data": [real]})[0].location_raw == "Berlin"
     assert full.posted_at == "2026-10-28T00:00:00.000Z"
     assert "Machine-Learning-Funktionen" in full.description_text
     # No apply link → Google link; no city → location string; no date → None.
@@ -1001,7 +1005,13 @@ def test_jsearch_uk_and_dutch_remote_anywhere_is_not_eu_remote():
     for country in ("gb", "nl"):
         loc = jsearch.parse({"data": [item]}, country=country)[0].location_raw
         assert loc == f"Remote ({country.upper()})" and active_place(loc) is None
-    kept = _js(job_city="London", job_location="London, UK", job_country="GB", job_is_remote=True)
+    kept = _js(
+        job_city="London",
+        job_location="London, UK",
+        job_country="GB",
+        job_is_remote=True,
+        job_description="Remote, or from our London office.",  # HIR-700: the text names it
+    )
     loc = jsearch.parse({"data": [kept]}, country="gb")[0].location_raw
     assert loc == "London; Remote (GB)" and active_place(loc) == "London"
 

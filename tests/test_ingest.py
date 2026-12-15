@@ -16,6 +16,7 @@ from app.ingest import (
     ingest,
     ingest_one,
     now_iso,
+    sales_text,
     sales_title,
 )
 from app.sources import Posting, registry
@@ -224,6 +225,65 @@ def test_a_feed_posting_with_a_sales_title_is_counted_not_stored(conn):
     r = ingest(conn, [posting(sid="s1", title="PreSales Engineer Data & AI"), posting(sid="s2")])
     assert (r.skipped_title, r.new) == (1, 1)
     assert [row["title"] for row in conn.execute("SELECT title FROM job")] == [posting().title]
+
+
+# Seller wording in a posting's own text (HIR-319). Reused by tests/test_queries.py to check
+# that the chart's SQL hides exactly the texts ingest refuses.
+SALES_TEXTS = [
+    # Ramp's "AI Solutions Engineer", dev answer key 063: the ticket's posting.
+    "This is a product-focused, quota-carrying technical sales role",
+    "- Direct quota-carrying or deal-closing ownership of the pre-sale cycle",
+    "- Carry a revenue quota and own the progression of AI product opportunities",
+    "You will carry a quota for the EMEA region.",
+    "A QUOTA CARRYING role.",
+]
+# Sales words in postings for people who build: these stay in.
+NOT_SALES_TEXTS = [
+    "You will work closely with the sales team to understand what customers need.",
+    "Build forecasting models that help our sales team close deals faster.",
+    # Pay boilerplate on research and engineering postings (answer keys 083, 087).
+    'For sales roles, the range provided is the role\u2019s On Target Earnings ("OTE") range,'
+    " meaning that the range includes both the sales commissions/sales bonuses target",
+    "Familiarity with B2B enterprise sales cycle metrics and processes",  # answer key 053
+    "Experience in solutions architecture or pre-sales engineering",  # answer key 051
+    "Design rate limits and API quota enforcement for the inference gateway.",
+]
+
+
+@pytest.mark.parametrize("text", SALES_TEXTS)
+def test_seller_wording_in_the_text_is_a_sales_posting(text):
+    assert sales_text(text) is True
+
+
+@pytest.mark.parametrize("text", NOT_SALES_TEXTS + ["", None])
+def test_sales_words_in_a_builders_text_are_not_a_sales_posting(text):
+    assert sales_text(text) is False
+
+
+def test_the_ticket_posting_is_caught_by_its_text_not_its_title():
+    """Ramp's posting as stored in the answer keys: its title passes, its text does not."""
+    golden = json.loads(
+        (pathlib.Path(__file__).parent.parent / "evals/goldens/golden_063.json").read_text()
+    )
+    text = golden["job_description"]
+    assert text.startswith("AI Solutions Engineer")
+    assert in_scope_title("AI Solutions Engineer") and sales_text(text)
+
+
+def test_a_feed_posting_whose_text_carries_a_quota_is_counted_not_stored(conn):
+    seller = posting(sid="s1", title="AI Solutions Engineer", text=JD + " " + SALES_TEXTS[0])
+    builder = posting(sid="s2", text=JD + " " + NOT_SALES_TEXTS[0])
+    r = ingest(conn, [seller, builder])
+    assert (r.skipped_sales, r.skipped_title, r.new) == (1, 0, 1)
+    assert "skipped_sales=1" in r.line()
+    assert [row["title"] for row in conn.execute("SELECT title FROM job")] == [builder.title]
+
+
+def test_a_hand_added_posting_skips_the_text_check_as_it_skips_the_title_check(conn):
+    p = posting(
+        source="paste", sid="", title="AI Solutions Engineer", text=JD + " " + SALES_TEXTS[0]
+    )
+    assert ingest_one(conn, p, now_iso(), require_city=False, trust_title=True).is_new
 
 
 @pytest.mark.parametrize(
@@ -612,6 +672,170 @@ HIR_688_CASES = [
 ]
 _HIR_688_TITLES = {p.values[0] for p in HIR_688_CASES}
 
+# HIR-701: security, embedded, data-lakehouse, web full-stack, SAP and paid-panel titles the
+# 2026-12-08 audit found in the AI families. Stored titles, each checked on its posting
+# text; the test id is the job id.
+HIR_701_CASES = [
+    # the jobs that leave, as corrected after the repair dry run (HIR-701 follow-up)
+    pytest.param("Lead IoT, Edge AI & Linux Device Engineer", SWE, id="3550"),
+    pytest.param("DATA AI ENGINEER (M/F/D) || AZURE DATABRICKS / LAKEHOUSE", SWE, id="3216"),
+    pytest.param(
+        "Senior Full Stack Software Engineer – React, Node.js, TypeScript + AI", SWE, id="3450"
+    ),
+    pytest.param("SAP SD Developer (ABAP) – AI Integration (f/m/d)", SWE, id="997"),
+    pytest.param("AI-Native Software Engineer, Paid Expert Panel", SWE, id="3495"),
+    pytest.param("Senior Full-stack Engineer (React/Python) | AI-native Scale-up", SWE, id="2928"),
+    pytest.param("Security Engineer, GRC Frameworks & AI Governance", SWE, id="1436"),
+    # security titles whose posting's main work is securing AI systems: they stay (HIR-701
+    # follow-up, each read on its posting text)
+    pytest.param(
+        "AI Security Engineer – Azure & GCP (Relocation Provided)", "ai-engineer", id="3560"
+    ),
+    pytest.param(
+        "Staff / Principal Security Engineer, AI Safety and Security", "ai-engineer", id="3566"
+    ),
+    pytest.param("Security Engineer, AI Platform", "ai-engineer", id="936"),
+    pytest.param("Senior Security Engineer, AI & Application Security", "ai-engineer", id="2207"),
+    pytest.param("Security Engineer (AI Red Team)", "ai-engineer", id="3053"),
+    pytest.param("Security Engineer, Agent Security", "ai-engineer", id="448"),
+    # stored titles near the new words, which must not move
+    pytest.param("AI Security Engineer", "ai-engineer", id="989"),
+    pytest.param(
+        "(Junior) AI Security Engineer (m/w/d) - Sichere GenAI- & Agentic-AI-Systeme",
+        "ai-engineer",
+        id="290",
+    ),
+    pytest.param(
+        "AI Security Engineer: Secure Agents, Platforms & Infrastructure", "ai-engineer", id="3387"
+    ),
+    pytest.param("Founding AI Engineer — RL Security, Equity, Hybrid", "ai-engineer", id="1915"),
+    pytest.param("Security Engineer, Applied AI", "ai-engineer", id="1917"),
+    pytest.param(
+        "Privacy Security Engineer, Privacy and Data Protection - Applied AI",
+        "ai-engineer",
+        id="1693",
+    ),
+    pytest.param("Security Engineer / Research Engineer, RL Security", "research", id="551"),
+    pytest.param("Machine Learning Engineer | Fraud, Risk & AI Security", "ml-engineer", id="3501"),
+    pytest.param("Production AI Engineer, Customer-Embedded Systems", "ai-engineer", id="3496"),
+    pytest.param("Senior Machine Learning Engineer - Embedded Insights", "ml-engineer", id="732"),
+    pytest.param("SAP Senior Consultant / Data & AI Engineer (w/m/d)", "ai-engineer", id="1090"),
+    pytest.param(
+        "Freelance - SAP Cloud AI Developer - 100% Remote (India preferred)",
+        "ai-engineer",
+        id="1181",
+    ),
+    pytest.param("AI Full Stack Engineer (m/w/d)", "ai-engineer", id="3434"),
+    pytest.param(
+        "Senior Full Stack AI Engineer (TypeScript and Agentic AI)", "ai-engineer", id="2833"
+    ),
+    pytest.param(
+        "Senior Full Stack Developer – Python, Angular & AI/LLM", "ai-engineer", id="2860"
+    ),
+    pytest.param(
+        "Senior Full Stack Engineer - AI- (TypeScript/Next.js) in Los Angeles",
+        "ai-engineer",
+        id="2697",
+    ),
+    pytest.param("Founding Full Stack Engineer, AI", "ai-engineer", id="1075"),
+]
+_HIR_701_TITLES = {p.values[0] for p in HIR_701_CASES}
+
+# HIR-719: AI-trainer gigs, a training course, a product role, data-engineering, QA and IT
+# titles the 2026-12-09 audit found in the AI families. Stored titles, each checked on its
+# posting text; the test id is the job id.
+HIR_719_CASES = [
+    # the jobs that leave
+    pytest.param("ML Research Engineer PyTorch Expert", SWE, id="247"),  # Mercor trainer gig
+    pytest.param("ML Research Scientist - PhD", SWE, id="2618"),  # Mercor: rates AI output
+    pytest.param("Senior Software Engineer — Agentic Coding", SWE, id="346"),  # Alignerr gig
+    pytest.param(
+        "KI Prompt Engineer/AI Consultant (m/w/d) - 100% remote", SWE, id="352"
+    ),  # a funded training course
+    pytest.param("Product Engineer - AI Finance", SWE, id="2071"),  # a product-owner role
+    pytest.param(
+        "Senior Data and Cloud Engineer, AI for Science", SWE, id="812"
+    ),  # cloud data pipelines
+    pytest.param(
+        "Qualitätsingenieur KI-Fokus / Quality Engineer (AI-augmented) (m/w/d) IT-Consulting",
+        SWE,
+        id="124",
+    ),  # QA test automation
+    pytest.param(
+        "70% remote: AI Infrastructure Engineer (w/m/d) für on-prem Infrastruktur",
+        SWE,
+        id="969",
+    ),  # VMware, Citrix, Windows/AD
+    # Known limit: data engineering on its posting, but the title names an ML role outright;
+    # the title alone cannot tell it from a real ML software engineer.
+    pytest.param(
+        "Senior Software Engineer (Machine Learning)", "ai-engineer", id="1689-title-hides-role"
+    ),
+    # real AI roles the ticket names: they stay
+    pytest.param("AI Native Engineer – Quality & Testing", "ai-engineer", id="1996"),
+    pytest.param("Staff Software Engineer, Applied AI", "ai-engineer", id="1824"),
+    pytest.param("ML Scientist - Adversarial Robustness", "ml-engineer", id="3217"),
+    # stored titles near the new words, which must not move
+    pytest.param(
+        "Full Stack Software Engineer - AI-Driven Development & Agentic Coding (m/w/d)",
+        "ai-engineer",
+        id="3212",
+    ),
+    pytest.param(
+        "Software Engineer AI-driven Development / Agentic Coding (m/w/d)",
+        "ai-engineer",
+        id="204",
+    ),
+    pytest.param("AI Prompt Engineer — Remote-Friendly with Equity", "ai-engineer", id="2840"),
+    pytest.param("Full Stack Software Engineer - AI Finance Agent", "ai-engineer", id="1329"),
+    pytest.param("Product Engineer, AI", "ai-engineer", id="233"),
+    pytest.param("Staff Product Engineer - AI Core - remote friendly", "ai-engineer", id="2157"),
+    pytest.param(
+        "AI Scientist - (Internship, Masters or Phd)", "research", id="1350"
+    ),  # PhD internship ends in a bracket
+    pytest.param(
+        "Machine Learning Engineer Graduate (Tech and Product, USDS) - 2027 Start (PhD)",
+        "ml-engineer",
+        id="3653",
+    ),
+    pytest.param("Senior ML Engineer: AI/ML Systems & GCP Expert", "ml-engineer", id="1941"),
+    pytest.param("AI Scientist - Domain Expert Crashworthiness", "research", id="1351"),
+    pytest.param(
+        "Quality Engineer mit Schwerpunkt AI & Risk Assessment (m/w/d)", "ai-engineer", id="962"
+    ),
+    pytest.param("Cloud Engineer (Generative AI & LLM) (m/w/d)", "ai-engineer", id="1057"),
+    # spelling variants of the new words
+    pytest.param("Qualitaetsingenieur Testautomatisierung KI", SWE, id="qualitaet-ae"),
+    pytest.param("AI Platform Specialist – On-Premise Infrastruktur", SWE, id="on-premise"),
+    pytest.param("Machine Learning Expert - Ph.D.", SWE, id="phd-dotted"),
+]
+_HIR_719_TITLES = {p.values[0] for p in HIR_719_CASES}
+
+# HIR-744: the two title words the 2026-12-10 audit adds, on every stored title that has
+# them (search by title over all jobs); the test id is the job id.
+HIR_744_CASES = [
+    pytest.param("AI Engineering Ecosystem & Systems Administrator", SWE, id="3760"),  # IT
+    pytest.param(
+        "Machine Learning Infrastructure Engineer, Recommendations and Search",
+        "ml-platform",
+        id="3750",
+    ),
+    pytest.param("Machine Learning Infrastructure Engineer, Technology", "ml-platform", id="1109"),
+    pytest.param(
+        "S Senior Machine Learning Infrastructure Engineer Schrödinger · New York, NY, US Python"
+        " Kubernetes LLM",
+        "ml-platform",
+        id="1042",
+    ),
+    # a research title keeps its family: the research row is tried first
+    pytest.param(
+        "Machine Learning Infrastructure Engineer, Safeguards Research", "research", id="528"
+    ),
+    pytest.param("Senior Machine Learning Engineer", "ml-engineer", id="mle-stays"),
+    pytest.param("Linux System Administrator (AI Cluster)", SWE, id="system-singular"),
+]
+_HIR_744_TITLES = {p.values[0] for p in HIR_744_CASES}
+
 # The titles whose family HIR-536 and HIR-649 changed, which the SQL in the migrations still
 # files the old way.
 _HIR_536_MOVED = (
@@ -619,11 +843,22 @@ _HIR_536_MOVED = (
     | {t for t, _ in HIR_536_CASES}
     | _HIR_649_TITLES
     | _HIR_688_TITLES
+    | _HIR_701_TITLES
+    | _HIR_719_TITLES
+    | _HIR_744_TITLES
 )
 
 
 @pytest.mark.parametrize(
-    "title,family", FAMILY_CASES + FDE_CASES + HIR_536_CASES + HIR_649_CASES + HIR_688_CASES
+    "title,family",
+    FAMILY_CASES
+    + FDE_CASES
+    + HIR_536_CASES
+    + HIR_649_CASES
+    + HIR_688_CASES
+    + HIR_701_CASES
+    + HIR_719_CASES
+    + HIR_744_CASES,
 )
 def test_family_of_buckets_the_title(title, family):
     assert family_of(title) == family
@@ -631,7 +866,10 @@ def test_family_of_buckets_the_title(title, family):
 
 def test_family_of_only_returns_known_families():
     assert all(f in FAMILIES for _, f in FAMILY_CASES + FDE_CASES + HIR_536_CASES)
-    assert all(p.values[1] in FAMILIES for p in HIR_649_CASES + HIR_688_CASES)
+    assert all(
+        p.values[1] in FAMILIES
+        for p in HIR_649_CASES + HIR_688_CASES + HIR_701_CASES + HIR_719_CASES + HIR_744_CASES
+    )
     assert family_of("") == "ai-engineer"
 
 
@@ -789,6 +1027,101 @@ def test_new_job_gets_a_family_on_insert(conn):
         conn, posting(title="Senior Machine Learning Engineer"), when="2026-10-16T00:00:00Z"
     ) == Stored("new", 1)
     assert conn.execute("SELECT family FROM job").fetchone()["family"] == "ml-engineer"
+
+
+# HIR-744: an AI-training gig platform's posting is software engineer whatever its title;
+# the same title from any other employer keeps its family. Stored jobs of the 2026-12-10
+# audit: (company, title, link) → family; the test id is the job id.
+HIR_744_GIG_CASES = [
+    pytest.param(
+        "DataAnnotation",
+        "Remote Backend Engineer For Ai Systems & Impact - $50 - $100 An Hour - Remote",
+        "https://nl.jooble.org/jdp/8710824516464982273",
+        SWE,
+        id="3806",
+    ),
+    pytest.param(
+        "Mercor",
+        "ML Scientist - Adversarial Robustness",
+        "https://de.talent.com/view?id=648648618463854835",
+        SWE,
+        id="3217",
+    ),
+    pytest.param(
+        "Mercor",
+        "ML Engineer - Model Evaluation",
+        "https://trabajos.univision.com/job/23-16275_117c50a42",
+        SWE,
+        id="1040",
+    ),
+    pytest.param(
+        "Alignerr",
+        "Principal Python Engineer — ML Infrastructure",
+        "https://nl.linkedin.com/jobs/view/principal-python-engineer-ml-infrastructure-at-alignerr",
+        SWE,
+        id="1207",
+    ),
+    pytest.param(
+        "Alignerr",
+        "Senior Software Engineer: Agentic AI Coding (Remote)",
+        "https://www.jobleads.com/nl/job/senior-software-engineer-agentic-ai-coding-remote",
+        SWE,
+        id="1835",
+    ),
+    pytest.param("Alignerr Corp.", "AI Engineer", "https://x/1", SWE, id="alignerr-corp"),
+    pytest.param("DataAnnotation Tech", "AI Engineer", "https://x/1", SWE, id="da-tech"),
+    pytest.param("Outlier", "AI Engineer", "https://x/1", SWE, id="outlier"),
+    # Mercor's own staff jobs, on its careers board, are real jobs: the title decides
+    pytest.param(
+        "Mercor",
+        "Research Engineer - Environments, Data and Post-Training",
+        "https://jobs.ashbyhq.com/mercor/97b8c17e-e438-4b61-bab1-9ae18e2c3f34",
+        "research",
+        id="626",
+    ),
+    pytest.param(
+        "Mercor",
+        "AI Infrastructure Engineer",
+        "https://jobs.ashbyhq.com/mercor/799ecfcc-4258-4075-8b11-12fc64fb2868",
+        "ai-engineer",
+        id="635",
+    ),
+    # the same titles at a normal employer keep their family
+    pytest.param(
+        "Acme", "ML Scientist - Adversarial Robustness", "https://x/1", "ml-engineer", id="acme-mls"
+    ),
+    pytest.param(
+        "Acme",
+        "Principal Python Engineer — ML Infrastructure",
+        "https://x/1",
+        "ml-platform",
+        id="acme-mlinfra",
+    ),
+    pytest.param(
+        "Outlier Ventures", "AI Engineer", "https://x/1", "ai-engineer", id="name-not-prefix"
+    ),
+    pytest.param(
+        "Scale AI", "Research Scientist, Agent Robustness", "https://x/1", "research", id="618"
+    ),
+]
+
+
+@pytest.mark.parametrize("company,title,url,family", HIR_744_GIG_CASES)
+def test_family_of_sends_gig_platform_postings_to_software_engineer(company, title, url, family):
+    assert family_of(title, company, [url]) == family
+
+
+@pytest.mark.parametrize("company,title,url,family", HIR_744_GIG_CASES)
+def test_a_new_gig_platform_job_is_stored_as_software_engineer(conn, company, title, url, family):
+    """Ingest stores the employer rule's family, not the title's alone."""
+    stored = ingest_one(
+        conn,
+        posting(company=company, title=title, url=url),
+        when="2026-12-10T00:00:00Z",
+        trust_title=True,
+    )
+    assert stored.is_new
+    assert conn.execute("SELECT family FROM job").fetchone()["family"] == family
 
 
 def test_a_hand_added_job_gets_a_family_too(conn):

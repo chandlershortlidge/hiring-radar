@@ -8,14 +8,15 @@ days, say who is signed in (/api/me) and which ways in are set up (/api/auth/pro
 and sign them out. One email is one account however the person signs in
 (decisions/2026-12-06-hir-560-optional-accounts.md).
 
-Does NOT: store a profile or saved jobs (HIR-562), draw any button (HIR-563), keep any
-Google or GitHub token (each is used once during the sign-in, then dropped), or touch the
-admin page's password, which is the web server's and stays apart from these sessions
-(deploy/Caddyfile).
+Does NOT: store a profile or saved jobs (app/account_data.py, HIR-562), draw any button
+(HIR-563), keep any Google or GitHub token (each is used once during the sign-in, then
+dropped), or touch the admin page's password, which is the web server's and stays apart
+from these sessions (deploy/Caddyfile).
 
 Off unless `HIRING_RADAR_ACCOUNTS=on` (the server's settings file, /etc/hiring-radar.env):
 switched off, none of these routes exists and every one answers 404, like any unknown /api
-address. The keys it needs on, in the same file: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
+address, except `GET /api/auth/state`, which always exists so the site can ask without an error
+whether to draw a Sign in button: off, it answers only `{"enabled": false}` (HIR-563). The keys it needs on, in the same file: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
 RESEND_API_KEY, and GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET for GitHub. A way in whose keys
 are missing answers 503 and /api/auth/providers reports it off, so the site hides its button.
 
@@ -301,6 +302,16 @@ def user_for(conn, provider: str, subject: str, email: str, now: str) -> int:
     return user_id
 
 
+def sign_in_methods(conn, user_id: int) -> list[str]:
+    """The ways this account has signed in ("email", "google", "github"), first used first."""
+    rows = conn.execute(
+        "SELECT provider FROM user_identity WHERE user_id = ? GROUP BY provider"
+        " ORDER BY min(created_at), provider",
+        (user_id,),
+    )
+    return [r[0] for r in rows]
+
+
 def start_session(conn, user_id: int, now: str) -> str:
     """A new session; returns the token for the cookie (only its hash is stored)."""
     conn.execute("DELETE FROM session WHERE expires_at <= ?", (now,))
@@ -359,6 +370,17 @@ def use_login_link(conn, token: str, now: str) -> str | None:
 # --- the routes -----------------------------------------------------------------------------
 
 
+def site_check(settings: Settings):
+    """CSRF: a request that changes something must come from the site's own pages, so its
+    Origin header is the site's address. A FastAPI dependency; refuses with 403."""
+
+    def same_site(request: Request) -> None:
+        if request.headers.get("origin", "") != settings.site:
+            raise HTTPException(403, "request from another site")
+
+    return same_site
+
+
 def _failed(message: str) -> HTMLResponse:
     """A sign-in that did not work: a plain page that says so, with the way back."""
     return HTMLResponse(
@@ -367,6 +389,15 @@ def _failed(message: str) -> HTMLResponse:
         status_code=400,
         headers={"Cache-Control": "no-store"},
     )
+
+
+def add_off_route(r: FastAPI) -> None:
+    """Accounts switched off: the one address that still answers, so the site's question
+    "are accounts on?" is never a failed request (the robot visitor fails on any 4xx)."""
+
+    @r.get("/api/auth/state")
+    def state_off():
+        return JSONResponse({"enabled": False}, headers={"Cache-Control": "no-store"})
 
 
 def add_routes(
@@ -391,10 +422,7 @@ def add_routes(
     google_redirect = f"{settings.site}/api/auth/google/callback"
     github_redirect = f"{settings.site}/api/auth/github/callback"
 
-    def same_site(request: Request) -> None:
-        """CSRF: a request that changes something must come from the site's own pages."""
-        if request.headers.get("origin", "") != settings.site:
-            raise HTTPException(403, "request from another site")
+    same_site = site_check(settings)
 
     def signed_in(response: Response, conn, user_id: int) -> Response:
         token = start_session(conn, user_id, now())
@@ -559,15 +587,17 @@ def add_routes(
         resp.delete_cookie(GITHUB_COOKIE, path="/api/auth/github", secure=secure, httponly=True)
         return resp
 
-    @r.get("/api/auth/providers")
-    def providers():
-        """Which ways in are set up, so the site shows only those buttons."""
-        on = {
+    def providers_on() -> dict:
+        return {
             "email": mailer is not None,
             "google": google is not None,
             "github": github is not None,
         }
-        return JSONResponse(on, headers={"Cache-Control": "no-store"})
+
+    @r.get("/api/auth/providers")
+    def providers():
+        """Which ways in are set up, so the site shows only those buttons."""
+        return JSONResponse(providers_on(), headers={"Cache-Control": "no-store"})
 
     @r.post("/api/auth/logout", dependencies=[Depends(same_site)])
     def logout(request: Request, conn=Depends(conn_dep)):
@@ -578,6 +608,17 @@ def add_routes(
         resp = JSONResponse({"signed_in": False}, headers={"Cache-Control": "no-store"})
         resp.delete_cookie(SESSION_COOKIE, path="/", secure=secure, httponly=True, samesite="lax")
         return resp
+
+    @r.get("/api/auth/state")
+    def state(request: Request, conn=Depends(conn_dep)):
+        """Everything the site needs to draw the header in one answer, always 200 (so a
+        signed-out visitor's page has no failed request): accounts on, which ways in are set
+        up, and who is signed in with which sign-in methods, or null."""
+        user = session_user(conn, request.cookies.get(SESSION_COOKIE), now())
+        body = {"enabled": True, "providers": providers_on(), "user": None}
+        if user is not None:
+            body["user"] = {"email": user["email"], "methods": sign_in_methods(conn, user["id"])}
+        return JSONResponse(body, headers={"Cache-Control": "no-store"})
 
     @r.get("/api/me")
     def me(request: Request, conn=Depends(conn_dep)):

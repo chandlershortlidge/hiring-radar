@@ -31,12 +31,16 @@ async function connect() {
     httpCredentials: username ? { username, password: rest.join(":"), send: "always" } : undefined,
   });
   let id = 0;
+  // The connection id the server hands out on initialize, sent back on every later request
+  // as a client must: it is how the admin page knows these calls are the robot's (HIR-750).
+  let session = null;
   async function rpc(method, params, notify = false) {
     const res = await http.post("/mcp", {
       headers: { accept: "application/json, text/event-stream", "content-type": "application/json",
-                 "mcp-protocol-version": PROTOCOL },
+                 "mcp-protocol-version": PROTOCOL, ...(session ? { "mcp-session-id": session } : {}) },
       data: notify ? { jsonrpc: "2.0", method, params } : { jsonrpc: "2.0", id: ++id, method, params },
     });
+    session = session || res.headers()["mcp-session-id"] || null;
     const body = await res.text();
     if (!res.ok()) throw new Error(`${method}: HTTP ${res.status()} from /mcp: ${body.slice(0, SHOW) || "(empty)"}`);
     if (notify) return null;

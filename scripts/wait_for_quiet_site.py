@@ -24,6 +24,12 @@ live site (its own wait step done, its checks running), or while a rollback is b
 deployed between two robot runs. A robot still in its wait step does not count, so the two
 sides never wait for each other.
 
+The pull-request robot (HIR-754): every pull request that changes the site runs the robot
+visitor on its own build, with the live site's data behind it, so it loads the live server
+like a robot run does. It waits here with `--for robot` (job "Robot visitor (this build)",
+in ci.yml), so it never runs beside a release's robot or a rollback. And a release's robot,
+waiting here for screenshot jobs, also waits while a pull-request robot is on the site.
+
 Does NOT: fail. A GitHub API error is a warning in the log and the waiting side goes ahead,
 as it did before this script existed. It does not cancel or delay the other side's runs, and
 it does not lengthen the robot's own time limits, which would hide a site that is really slow.
@@ -52,6 +58,10 @@ ROBOT_WORKFLOWS = ("ci.yml", "site-watch.yml")
 ROBOT_JOB = "Robot visitor"
 ROLLBACK_JOB = "Roll back"
 ROBOT_WAIT_STEP = "Wait for the screenshot jobs to leave the live site"
+# The pull-request robot's own wait step (HIR-754): while it is in it, it is not on the site.
+PR_ROBOT_JOB = "Robot visitor (this build)"
+PR_ROBOT_WAIT_STEP = "Wait for the release robot to leave the live site"
+WAIT_STEPS = (ROBOT_WAIT_STEP, PR_ROBOT_WAIT_STEP)
 
 # For each side: what it waits for, and what goes ahead when it stops waiting.
 WAITS = {
@@ -87,7 +97,7 @@ def on_site(job):
     if ROBOT_JOB not in name:
         return False
     for step in job.get("steps") or []:
-        if step.get("name") == ROBOT_WAIT_STEP:
+        if step.get("name") in WAIT_STEPS:
             return step.get("status") == "completed"
     return True  # a version of the robot without the wait step is on the site from the start
 
@@ -109,6 +119,26 @@ def busy_robots(repo, run=subprocess.run):
                 "jobs", []
             )
             busy += [j["name"] for j in jobs if on_site(j)]
+    return busy
+
+
+def busy_pr_robots(repo, run=subprocess.run):
+    """Pull-request robots (HIR-754) on the live site right now, by branch. Raises on an API error."""
+
+    def api(path):
+        return json.loads(
+            run(["gh", "api", path], capture_output=True, text=True, check=True).stdout
+        )
+
+    busy = []
+    for r in api(
+        f"repos/{repo}/actions/workflows/ci.yml/runs?status=in_progress&event=pull_request&per_page=20"
+    ).get("workflow_runs", []):
+        jobs = api(f"repos/{repo}/actions/runs/{r['id']}/jobs?filter=latest&per_page=100").get(
+            "jobs", []
+        )
+        if any(j.get("name") == PR_ROBOT_JOB and on_site(j) for j in jobs):
+            busy.append(f"{PR_ROBOT_JOB}: {r.get('head_branch') or 'run ' + str(r.get('id'))}")
     return busy
 
 
@@ -156,7 +186,10 @@ def main(argv=None):
         help="screenshots: the robot waits for screenshot jobs; robot: a screenshot job waits for the robot",
     )
     a = ap.parse_args(argv)
-    lister = busy_robots if a.kind == "robot" else busy_runs
+    if a.kind == "robot":
+        lister = busy_robots
+    else:  # a release's robot: screenshot jobs and pull-request robots (HIR-754)
+        lister = lambda repo: busy_runs(repo) + busy_pr_robots(repo)  # noqa: E731
     wait(lambda: lister(a.repo), max_wait=a.max_wait, kind=a.kind)
     return 0
 

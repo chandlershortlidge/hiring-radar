@@ -14,8 +14,8 @@ const rule = (sel) => (css.match(new RegExp(`^\\${sel} \\{([^}]*)\\}`, "m")) || 
 
 describe("the city list", () => {
   it("sets its own text colour, so it reads the same over the photo as anywhere else", () => {
-    expect(rule(".pop")).toContain("background: var(--paper)");
-    expect(rule(".pop")).toContain("color: var(--ink)");
+    expect(rule(".pop")).toContain("background: var(--card)");
+    expect(rule(".pop")).toContain("color: var(--text)");
   });
 
   it("hides the keyboard hints on a touch screen and shows Close in place of esc", () => {

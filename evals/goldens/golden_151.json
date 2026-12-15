@@ -1,0 +1,140 @@
+{
+  "id": "golden_151",
+  "split": "dev",
+  "seniority": "junior",
+  "seniority_basis": "stated",
+  "seniority_signal": "Junior Software & AI Engineer",
+  "seniority_reviewed": true,
+  "groups_reviewed": true,
+  "source_sha256": "c90af3ff57e56e9ede8fa403ee5b34b32f7c7b99ab9dbc1b9d1e81197d7d017b",
+  "source_job_id": 2639,
+  "labeled_by": [
+    "claude-opus-5-5"
+  ],
+  "label_note": "HIR-507: skills, groups and seniority labelled; German, degree and production left unlabelled, so they are not scored on this Golden.",
+  "job_description": "Junior Software & AI Engineer (m/f/d) - NTT Global Data Centers EMEA GmbH - Frankfurt am Main - ID: 8668621\n\nJoin NTT Global Data Centers and be part of a team that drives innovation and sustainability in the digital world. With over 150 data centers across more than 20 countries globally, we offer unparalleled opportunities to work on cutting-edge technology and transformative projects. Experience a collaborative, innovative and inclusive workplace where your ideas are valued and your growth is supported.\nWho we are\nAs the third largest data center provider, we operate over 150 data centers in more than 20 countries and regions. We understand that every business – large and small – has its own unique needs and goals. We offer local-to-global data center expertise, aligned with our connected platform of AI-ready data centers, to create solutions that enable our clients to seamlessly scale their digital businesses, anywhere and anytime.\nJunior Software & AI Engineer (m/f/d)\nYour role at a glance\nAs a Junior Software & AI Engineer, you will join our international AI & Solution Engineering team and help turn operational and business challenges into working software and AI prototypes.\nWith guidance from experienced engineers, you will develop prototypes and test practical applications of large language models, retrieval-augmented generation and automation – and, along the way, read, understand and assess existing Python code. It's a role where you'll grow quickly, working alongside senior engineers on real problems in an international environment. This role is well suited to someone who already has some hands-on experience through employment, internships, apprenticeships, university projects or personal development work and is keen to deepen their technical expertise.\n\nThe role may be based at one of our locations in either Germany or the United Kingdom. You must already have valid and unrestricted permission to work in the country where you will be employed.\n• Build and test AI prototypes and applications in Python.\n• Work with and extend existing Python code, learning how it fits together and helping to improve it.\n• Contribute to RAG and knowledge-assistant solutions, including document ingestion, chunking, embedding, vector databases and semantic search.\n• Configure and compare language models, both cloud-hosted (such as OpenAI or Mistral) and run locally with Ollama, considering quality, performance and cost.\n• Develop API integrations, refine prompts and support existing automation tools while following security, privacy and responsible AI requirements.\n• Work with international engineering, platform and DevOps teams, documenting results and sharing your findings through demonstrations and clear documentation.\n• Solid, hands-on Python skills, writing your own code and working confidently with existing code.\n• Initial hands-on experience in software development, automation or AI, gained through employment, internships, apprenticeships, academic work or practical projects.\n• A curious, experimental approach, able to test ideas pragmatically, learn from experiments that don't work and explain technical findings clearly.\n• Basic knowledge of Linux and Git/GitLab and some exposure to FastAPI, CI/CD, or a cloud platform such as Microsoft Azure, AWS or Google Cloud.\n• Exposure to LLMs, prompt engineering, RAG, APIs or structured and unstructured data and vector databases.\n• Professional English communication skills and experience collaborating with international or interdisciplinary teams.\n• You must already have valid and unrestricted permission to work in the country where you will be employed.\nUseful additional experience (all a bonus – none of it is essential)\n• Experience with workflow automation tools such as n8n, Power Automate or Node-RED.\n• Familiarity with additional languages and technologies – JavaScript, TypeScript, HTML, Java or C#.\n• Relevant certifications or training in AI, machine learning or data analytics.\n",
+  "expected": [
+    {
+      "skill_id": "apis",
+      "requirement": "required",
+      "raw_text": "Exposure to LLMs, prompt engineering, RAG, APIs or structured and unstructured data and vector databases",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "aws",
+      "requirement": "required",
+      "raw_text": "a cloud platform such as Microsoft Azure, AWS or Google Cloud",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "azure",
+      "requirement": "required",
+      "raw_text": "a cloud platform such as Microsoft Azure, AWS or Google Cloud",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "ci-cd",
+      "requirement": "required",
+      "raw_text": "some exposure to FastAPI, CI/CD, or a cloud platform",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "cloud",
+      "requirement": "required",
+      "raw_text": "some exposure to FastAPI, CI/CD, or a cloud platform",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "csharp",
+      "requirement": "nice_to_have",
+      "raw_text": "JavaScript, TypeScript, HTML, Java or C#",
+      "alternative_group": 5
+    },
+    {
+      "skill_id": "fastapi",
+      "requirement": "required",
+      "raw_text": "some exposure to FastAPI, CI/CD, or a cloud platform",
+      "alternative_group": 1
+    },
+    {
+      "skill_id": "gcp",
+      "requirement": "required",
+      "raw_text": "a cloud platform such as Microsoft Azure, AWS or Google Cloud",
+      "alternative_group": 2
+    },
+    {
+      "skill_id": "git",
+      "requirement": "required",
+      "raw_text": "Basic knowledge of Linux and Git/GitLab"
+    },
+    {
+      "skill_id": "java",
+      "requirement": "nice_to_have",
+      "raw_text": "JavaScript, TypeScript, HTML, Java or C#",
+      "alternative_group": 5
+    },
+    {
+      "skill_id": "javascript",
+      "requirement": "nice_to_have",
+      "raw_text": "JavaScript, TypeScript, HTML, Java or C#",
+      "alternative_group": 5
+    },
+    {
+      "skill_id": "linux",
+      "requirement": "required",
+      "raw_text": "Basic knowledge of Linux"
+    },
+    {
+      "skill_id": "llms",
+      "requirement": "required",
+      "raw_text": "Exposure to LLMs, prompt engineering, RAG, APIs or structured and unstructured data and vector databases",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "n8n",
+      "requirement": "nice_to_have",
+      "raw_text": "workflow automation tools such as n8n, Power Automate or Node-RED",
+      "alternative_group": 4
+    },
+    {
+      "skill_id": "power-automate",
+      "requirement": "nice_to_have",
+      "raw_text": "workflow automation tools such as n8n, Power Automate or Node-RED",
+      "alternative_group": 4
+    },
+    {
+      "skill_id": "prompt-engineering",
+      "requirement": "required",
+      "raw_text": "Exposure to LLMs, prompt engineering, RAG, APIs or structured and unstructured data and vector databases",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "python",
+      "requirement": "required",
+      "raw_text": "Solid, hands-on Python skills"
+    },
+    {
+      "skill_id": "rag",
+      "requirement": "required",
+      "raw_text": "Exposure to LLMs, prompt engineering, RAG, APIs or structured and unstructured data and vector databases",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "typescript",
+      "requirement": "nice_to_have",
+      "raw_text": "JavaScript, TypeScript, HTML, Java or C#",
+      "alternative_group": 5
+    },
+    {
+      "skill_id": "vector-databases",
+      "requirement": "required",
+      "raw_text": "Exposure to LLMs, prompt engineering, RAG, APIs or structured and unstructured data and vector databases",
+      "alternative_group": 3
+    },
+    {
+      "skill_id": "workflow-automation",
+      "requirement": "nice_to_have",
+      "raw_text": "Experience with workflow automation tools such as n8n, Power Automate or Node-RED"
+    }
+  ]
+}

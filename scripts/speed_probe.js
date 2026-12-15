@@ -1,0 +1,96 @@
+// Synthetic speed probe for hiringradar.app (HIR-731).
+//
+// Does: visit city pages the way a first-time visitor does and time them. Each visit opens a
+// fresh browser context (empty cache), loads /{city}, times how long until the first job row
+// is on screen, reads the browser's own page and /api/jobs timings, then opens 3 jobs and
+// times click -> details shown. Prints every measurement as one JSON array on stdout and a
+// summary table (median, slowest 10%, max) on stderr.
+//
+// Does NOT: log in, change anything on the site, or decide pass/fail. Compare a run with the
+// baseline below, from the same machine: the machine's own network is part of every number.
+//
+// Run:  VISITS=6 node scripts/speed_probe.js > run.json
+// Env:  BASE (default https://hiringradar.app), CITIES (comma-separated slugs), VISITS.
+// Needs Playwright with Chromium (`npx playwright install chromium`).
+// Its user agent ends in HiringRadarSpeedProbe/1, so its visits can be told apart in Sentry.
+//
+// Baseline, 9 Dec 2026, before HIR-731, 30 visits from a cloud machine (~0.7 s per request
+// of its own network):
+//   City page: first job on screen   median 10.1 s   slowest 10% 14.8 s   max 30.8 s   n 29
+//   City page: HTML+JS ready         median  3.0 s   slowest 10%  3.7 s   max 25.9 s   n 29
+//   Job list request (/api/jobs)     median  4.4 s   slowest 10%  7.7 s   max 13.5 s   n 29
+//   Click a job -> details shown     median  0.7 s   slowest 10%  2.6 s   max  4.6 s   n 87
+//   1 of 30 visits timed out.
+// Target (HIR-731): first job on screen under 3 s at the median, from the same machine.
+//
+// That baseline was taken while a deploy, its rollback and two robot-visitor runs were all
+// hitting the server (13:11-13:37 UTC, CI run 48309114326): even /api/taxonomy, which reads
+// no database, took 1.7 s then. The same probe on a quiet site, 9 Dec 2026 ~14:45 UTC,
+// 30 visits from a cloud machine (~0.5 s per request of its own network):
+//   City page: first job on screen   median  2.4 s   slowest 10%  2.5 s   max  3.9 s   n 30
+//   City page: HTML+JS ready         median  1.1 s   slowest 10%  1.2 s   max  2.0 s   n 30
+//   Job list request (/api/jobs)     median  0.5 s   slowest 10%  0.7 s   max  1.0 s   n 30
+//   Click a job -> details shown     median  0.3 s   slowest 10%  0.4 s   max  0.5 s   n 90
+//   0 of 30 visits failed.
+// So: check no deploy is running before you measure (GitHub Actions, "CI" on main), or the
+// run measures the deploy, not the site.
+
+const { chromium } = require('playwright');
+const BASE = process.env.BASE || 'https://hiringradar.app';
+const CITIES = (process.env.CITIES || 'berlin,new-york,london,san-francisco,munich').split(',');
+const VISITS = +(process.env.VISITS || 6);
+const OPENS = 3;
+
+function summarise(rows) {
+  const pick = (kind, key) => rows.filter((r) => r.kind === kind && r[key] != null).map((r) => r[key]).sort((a, b) => a - b);
+  const at = (xs, p) => xs[Math.min(xs.length - 1, Math.floor(p * xs.length))];
+  const s = (ms) => (ms / 1000).toFixed(1).padStart(5) + ' s';
+  const line = (label, xs) =>
+    xs.length ? `${label.padEnd(34)} median ${s(at(xs, 0.5))}   slowest 10% ${s(at(xs, 0.9))}   max ${s(xs[xs.length - 1])}   n ${xs.length}` : `${label.padEnd(34)} no data`;
+  return [
+    line('City page: first job on screen', pick('page', 'firstRow')),
+    line('City page: HTML+JS ready', pick('page', 'dcl')),
+    line('Job list request (/api/jobs)', pick('page', 'jobsApi')),
+    line('Click a job -> details shown', pick('open', 'openMs')),
+    `${rows.filter((r) => r.kind === 'error').length} visits failed.`,
+  ].join('\n');
+}
+
+(async () => {
+  const b = await chromium.launch();
+  const rows = [];
+  for (let v = 0; v < VISITS; v++) for (const city of CITIES) {
+    const ctx = await b.newContext({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/131 HiringRadarSpeedProbe/1' });
+    const p = await ctx.newPage();
+    try {
+      const t0 = Date.now();
+      await p.goto(`${BASE}/${city}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.waitForSelector('.rows .row', { timeout: 30000 });
+      const firstRow = Date.now() - t0;
+      await p.waitForLoadState('load');
+      const nav = await p.evaluate(() => {
+        const n = performance.getEntriesByType('navigation')[0];
+        const r = performance.getEntriesByType('resource').filter((e) => /\/api\/jobs\?/.test(e.name));
+        const fcp = performance.getEntriesByName('first-contentful-paint')[0];
+        return { ttfb: n.responseStart, dcl: n.domContentLoadedEventEnd, load: n.loadEventEnd, fcp: fcp ? fcp.startTime : null, jobsApi: r.length ? r[0].duration : null };
+      });
+      rows.push({ city, kind: 'page', firstRow, ...nav });
+      const n = await p.locator('.rows .row').count();
+      for (let i = 1; i <= Math.min(OPENS, n - 1); i++) {
+        const row = p.locator('.rows .row').nth(i);
+        const id = await row.getAttribute('data-job');
+        const respP = p.waitForResponse((r) => r.url().endsWith(`/api/jobs/${id}`), { timeout: 30000 });
+        const c0 = Date.now();
+        await row.click();
+        const resp = await respP;
+        const apiMs = Date.now() - c0;
+        await p.waitForFunction(() => { const a = document.querySelector('aside.pane'); return a && !/Loading/.test(a.innerText) && a.innerText.length > 300; }, null, { timeout: 30000 });
+        rows.push({ city, kind: 'open', id, openMs: Date.now() - c0, apiMs, status: resp.status() });
+      }
+    } catch (e) { rows.push({ city, kind: 'error', error: String(e).slice(0, 200) }); }
+    await ctx.close();
+  }
+  await b.close();
+  console.log(JSON.stringify(rows));
+  console.error(summarise(rows));
+})();

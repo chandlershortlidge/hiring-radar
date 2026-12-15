@@ -77,6 +77,10 @@ export function placeMatches(place, q) {
 
 export const COMPARE_DEFAULT = ["Berlin", "San Francisco"];
 export const SENIORITIES = ["junior", "mid", "senior"];
+// The seniority menu's "Not stated": jobs whose posting names no level. A filter value only,
+// never a level a profile or the model holds; the server's name for it is the same
+// (app/queries.py SENIORITY_UNSTATED, checked by tests/test_frontend_lists.py).
+export const SENIORITY_UNSTATED = "unstated";
 
 // The option lists below — FAMILIES, FAMILY_LABELS, SENIORITIES and the three attribute
 // filters — are the dashboard's copy of keys the server validates against. They hold the
@@ -132,6 +136,10 @@ export const compareListCities = (cities) => cities.flatMap((n) => {
 export const listFilters = (filters, compareCities) => (filters.compare
   ? { ...filters, cities: compareListCities(compareCities) }
   : filters);
+// What the job list asks the server for (HIR-788): at "Currently open" every job, open or
+// not, because the list never hides a job as closed (Chandler, 13 Dec); the other windows
+// already hold closed jobs. Only the list and its counts read this; the charts keep "open".
+export const listAsk = (f) => (f.window === "open" ? { ...f, window: "all" } : f);
 // "A", "A and B", "A, B and C" — for the sentences that name the selected skills.
 export const listAnd = (xs) => (xs.length < 2 ? xs[0] || "" : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 

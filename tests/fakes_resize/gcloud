@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# A pretend gcloud for tests. State lives in $FAKE_STATE (status, size); $FAKE_* switch faults on.
+S=$FAKE_STATE; a="$*"; echo "$a" >> "$S/calls"
+get() { cat "$S/$1"; }
+case "$a" in
+  "config get-value account") echo "${FAKE_ACCOUNT-chandler@example.com}";;
+  *"instances describe"*"value(status)"*) get status;;
+  *"instances describe"*"value(machineType)"*) echo "https://x/zones/z/machineTypes/$(get size)";;
+  *"instances describe"*natIP*) [ "${FAKE_IP_CHANGES:-0}" = 1 ] && [ "$(get size)" = e2-small ] && echo 9.9.9.9 || echo 34.1.2.3;;
+  *"instances describe"*"disks[0].source"*) echo "https://x/disks/hiring-radar";;
+  *"addresses list"*) [ "${FAKE_NO_STATIC:-0}" = 1 ] || echo hiring-radar-ip;;
+  *"machine-types describe"*) echo "e2-small 2048";;
+  "auth print-access-token") echo tok;;
+  *"instances create"*) [ "${FAKE_CREATE_FAILS:-0}" = 1 ] && exit 1; echo copy > "$S/copy";;
+  *"instances delete"*) rm -f "$S/copy";;
+  *"snapshots delete"*) echo deleted >> "$S/snapdel";;
+  *"get-serial-port-output"*)
+     # a real boot log is hundreds of KB; enough here to break a pipe into `grep -q`
+     echo "[    0.000000] Linux version 6.1.0-58-cloud-amd64 (debian-kernel@lists.debian.org)"
+     echo "[    0.100000] Memory: 900000K/${FAKE_COPY_MEMK:-2096616}K available (14342K kernel code)"
+     if [ "${FAKE_COPY_PANICS:-0}" = 1 ]; then echo "Kernel panic - not syncing"; else
+       echo "[  OK  ] Activated swap /swapfile."; echo "[  OK  ] Started caddy.service - Caddy."
+       echo "[  OK  ] Started hiring-radar.service - hiring-radar dashboard."; echo "hiring-radar login: "; fi
+     # a real boot log goes on long after the lines searched for; enough to break a pipe
+     yes "[    9.000000] later boot noise for the pipe test ......................................" | head -n 4000;;
+  *"instances stop"*) echo TERMINATED > "$S/status";;
+  *"disks snapshot"*) [ "${FAKE_SNAP_FAILS:-0}" = 1 ] && exit 1; echo snap >> "$S/snaps";;
+  *"set-machine-type"*) echo "$a" | sed 's/.*--machine-type \([a-z0-9-]*\).*/\1/' > "$S/size";;
+  *"instances start"*) if [ "${FAKE_START_FAILS:-0}" = 1 ] && [ "$(get size)" = e2-small ]; then exit 1; fi; echo RUNNING > "$S/status";;
+  *"compute ssh"*)
+     [ "$(get status)" = RUNNING ] || exit 255
+     case "$a" in
+       *"systemctl start hiring-radar-backup"*) [ "${FAKE_BACKUP_FAILS:-0}" = 1 ] && exit 1; [ "${FAKE_NO_BACKUP:-0}" = 1 ] || echo "backup ok: gs://b/db/hiring-radar-today.db.gz"; exit 0;;
+       *"is-active \$u.service"*) [ -n "${FAKE_BUSY:-}" ] && echo "$FAKE_BUSY"; exit 0;;
+       *"is-enabled"*) [ -n "${FAKE_NOT_READY:-}" ] && echo "$FAKE_NOT_READY"; exit 0;;
+       *memory_mb*) echo kernel=6.1.0-58-cloud-amd64; m=969; [ "$(get size)" = e2-small ] && m=1975; printf 'memory_mb=%s\nswap_mb=1023\napp=active\nproxy=active\nfailed_units=0\n' $m;;
+       *) exit 0;;
+     esac;;
+  *) echo "fake gcloud: unhandled: $a" >&2; exit 3;;
+esac

@@ -35,5 +35,11 @@
   "037_extraction_batch.sql": "360a59911121ee19c0e625f523bf955ad4e4a373f74cbbdffcd45dd72208468c",
   "038_job_duplicate_of.sql": "331cd90052f99fcd59869258e700b1abca23a6216adb99c2d6072f850f8c6914",
   "039_accounts.sql": "c6103cb7eb46bb20b337de4ce255b2a177562d4fb2947f3d89903fa8bd976f13",
-  "040_github_sign_in.sql": "4b54d00ed9c2248978d4c5fd70f4323eae8ccabe95672339c4dccf1d07816686"
+  "040_github_sign_in.sql": "4b54d00ed9c2248978d4c5fd70f4323eae8ccabe95672339c4dccf1d07816686",
+  "041_job_filter_index.sql": "a78a840a9588943c9f5b3d658fecd717160ed7a86c1aacf02bd66d6b7a7aa301",
+  "042_mcp_telemetry.sql": "5362e34138e6b2fafb8b7106277cdce5f5f4473abdde2d070cb0f2f8a48b065b",
+  "043_job_filter_sales_text.sql": "e68d4e9b62e27a44e389924456402d96a86b333dfb2e85fc0ee1781ffdb86a08",
+  "044_user_archived_job.sql": "0513519bac00d0006b0a4cd1a683199f0e98d05578054f4de720f181dd468cbf",
+  "046_user_last_search.sql": "d8019ba31786993cf0c07cd7d02f1fa362a1dcfa66068fa3e66d3e0f9ab80737",
+  "047_data_version.sql": "100cfc650400089ed01c293803bfe9075504ac4150fadeba38a96c85d539c96b"
 }

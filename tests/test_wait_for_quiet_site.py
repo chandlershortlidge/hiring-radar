@@ -218,3 +218,64 @@ def test_pr_demo_waits_for_the_robot_before_its_screenshots():
     assert "--for robot" in demo[call:].splitlines()[0]
     assert call < demo.index("- name: Take the screenshots")
     assert "actions: read" in demo
+
+
+# HIR-754: the pull-request robot runs the robot visitor on a PR's own build with the live
+# site's data behind it, so it loads the live server like a robot run.
+def pr_robot(wait_step, status="in_progress"):
+    return {
+        "name": wq.PR_ROBOT_JOB,
+        "status": status,
+        "steps": [{"name": wq.PR_ROBOT_WAIT_STEP, "status": wait_step}],
+    }
+
+
+def test_a_pr_robot_in_its_wait_step_is_not_on_the_site():
+    assert not wq.on_site(pr_robot("in_progress"))
+    assert wq.on_site(pr_robot("completed"))
+    assert not wq.on_site(pr_robot("completed", status="completed"))
+
+
+def test_busy_pr_robots_names_the_branch_of_a_pr_robot_on_the_site():
+    seen = []
+    runs = (
+        "repos/o/r/actions/workflows/ci.yml/runs?status=in_progress&event=pull_request&per_page=20"
+    )
+    by_path = {
+        runs: {
+            "workflow_runs": [
+                {"id": 1, "head_branch": "hir-1-on-site"},
+                {"id": 2, "head_branch": "hir-2-waiting"},
+                {"id": 3, "head_branch": "hir-3-no-robot"},
+            ]
+        },
+        "repos/o/r/actions/runs/1/jobs?filter=latest&per_page=100": {
+            "jobs": [{"name": "Python tests", "status": "in_progress"}, pr_robot("completed")]
+        },
+        "repos/o/r/actions/runs/2/jobs?filter=latest&per_page=100": {
+            "jobs": [pr_robot("in_progress")]
+        },
+        "repos/o/r/actions/runs/3/jobs?filter=latest&per_page=100": {
+            "jobs": [{"name": "Frontend build", "status": "in_progress"}]
+        },
+    }
+    assert wq.busy_pr_robots("o/r", run=fake_gh_paths(by_path, seen)) == [
+        f"{wq.PR_ROBOT_JOB}: hir-1-on-site"
+    ]
+    assert seen[0] == runs
+
+
+def test_a_release_robot_also_waits_for_pr_robots(monkeypatch):
+    calls = []
+    monkeypatch.setattr(wq, "busy_runs", lambda repo: calls.append("shots") or [])
+    monkeypatch.setattr(wq, "busy_pr_robots", lambda repo: calls.append("pr") or ["PR robot"])
+    monkeypatch.setattr(wq, "wait", lambda lister, **kw: calls.append(lister()))
+    wq.main(["--repo", "o/r"])
+    assert calls == ["shots", "pr", ["PR robot"]]
+
+
+def test_the_pr_robot_waits_for_release_robots_before_it_runs():
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    assert f"name: {wq.PR_ROBOT_JOB}" in ci
+    assert f"- name: {wq.PR_ROBOT_WAIT_STEP}" in ci
+    assert "--for robot" in ci

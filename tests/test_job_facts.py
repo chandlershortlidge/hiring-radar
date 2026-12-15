@@ -464,3 +464,64 @@ def test_raising_the_cap_re_reads_no_stored_job(monkeypatch):
     before = job_facts.facts_version()
     monkeypatch.setattr(job_facts, "MAX_TOKENS", 1024)
     assert job_facts.facts_version() == before
+
+
+# HIR-722: a model salary that is a total with commission (OTE) is not base pay.
+@pytest.mark.parametrize(
+    "signal", ["Salary range: £80,000 - 125,000 OTE", "Salary range: £80,000 - 125,000"]
+)
+def test_a_model_salary_that_includes_commission_is_dropped_3680(signal):
+    from tests.test_pay_text import ASSEMBLYAI
+
+    text = ASSEMBLYAI if "OTE" in signal else ASSEMBLYAI.replace(" OTE", "")
+    answer = {"salary_min": 80000, "salary_max": 125000, "salary_currency": "GBP",
+              "salary_signal": signal}  # fmt: skip
+    assert _salary(answer, text) == (None, None, None, None)
+
+
+# HIR-771: a model salary labelled "total cash compensation" is not base pay (job 3842); a
+# base figure the next sentence calls part of total compensation is kept.
+def test_a_model_salary_labelled_total_cash_compensation_is_dropped_3842():
+    from tests.test_pay_text import RED_VENTURES, RED_VENTURES_QUOTE
+
+    answer = {"salary_min": 185000, "salary_max": 235000, "salary_currency": "USD",
+              "salary_period": "year", "salary_signal": RED_VENTURES_QUOTE}  # fmt: skip
+    assert _salary(answer, RED_VENTURES) == (None, None, None, None)
+
+
+def test_a_model_base_salary_that_is_part_of_total_compensation_is_kept():
+    from tests.test_pay_text import BASE_IN_TOTAL, BASE_IN_TOTAL_QUOTE
+
+    answer = {"salary_min": 150000, "salary_max": 200000, "salary_currency": "USD",
+              "salary_period": "year", "salary_signal": BASE_IN_TOTAL_QUOTE}  # fmt: skip
+    assert _salary(answer, BASE_IN_TOTAL) == (150000, 200000, "USD", "year")
+
+
+# HIR-689 (2026-12-10 audit, job 3735): "$110,000 + depending on qualifications" is where
+# pay starts, not a fixed salary. Stored as 110,000-110,000 it showed a pay the posting
+# never states; a model reading of a floor is dropped, and a real range is kept.
+UT_FLOOR = "Salary: $110,000 + depending on qualifications. Benefits include health insurance."
+
+
+@pytest.mark.parametrize("lo, hi", [(110000, 110000), (110000, None)])
+def test_a_floor_the_model_read_as_one_figure_is_dropped_3735(lo, hi):
+    answer = dict(
+        salary_min=lo,
+        salary_max=hi,
+        salary_currency="USD",
+        salary_period="year",
+        salary_signal="$110,000 + depending on qualifications",
+    )
+    assert _salary(answer, UT_FLOOR) == (None, None, None, None)
+
+
+def test_a_range_whose_quote_holds_a_floor_word_is_kept():
+    text = "Salary: from $90,000 to $110,000 per year, depending on experience."
+    answer = dict(
+        salary_min=90000,
+        salary_max=110000,
+        salary_currency="USD",
+        salary_period="year",
+        salary_signal="from $90,000 to $110,000 per year",
+    )
+    assert _salary(answer, text) == (90000, 110000, "USD", "year")

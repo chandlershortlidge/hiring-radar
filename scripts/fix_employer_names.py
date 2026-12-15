@@ -3,7 +3,9 @@
 Jobs stored before app/employer.py existed carry the reposting board or recruiter as their
 company ("SportsTechJobs", "Loomans & Matz AG", "wehrtyou"), a feed's slug ("Vinteden",
 "gitlab"), a leading number ("020 Cisco Systems, Inc.") or a trailing space ("Deliveroo ").
-A reposter whose posting names no employer becomes "via <reposter>" (HIR-590).
+A reposter whose posting names no employer becomes "via <reposter>" (HIR-590). One employer
+stored under several spellings ("REPLY", "Reply", "Reply Group"; "Databricks, Inc." beside
+"Databricks") gets one name on all its jobs (HIR-703).
 
 Does: for every stored job, work out the name `employer.employer_of` gives today, from the
 stored company, the stored text and each sighting's link; list every job whose name would
@@ -36,7 +38,38 @@ from app import db, dedup, employer
 
 
 def renames(conn: sqlite3.Connection) -> list[dict]:
-    """Pure read: {"id", "old", "new", "title"} for every job whose name would change."""
+    """Pure read: {"id", "old", "new", "title"} for every job whose name would change.
+
+    First each job's name as employer_of gives it; then, where one employer ends up under
+    several spellings employer.name_key counts as one ("REPLY", "Reply", "Reply Group";
+    "Adobe Systems" and "Adobe", HIR-721), every job of it gets the name
+    employer.shown_names picks from how its postings write it (HIR-703)."""
+    named = _employer_names(conn)
+    groups: dict[str, dict[str, int]] = {}
+    texts: dict[str, list[str]] = {}
+    for r in named:
+        if _is_mark(r["new"]):
+            continue
+        key = employer.name_key(r["new"])
+        g = groups.setdefault(key, {})
+        g[r["new"]] = g.get(r["new"], 0) + 1
+        texts.setdefault(key, []).append(r["text"] or "")
+    shown = {key: employer.shown_names(g, texts[key]) for key, g in groups.items()}
+    out = []
+    for r in named:
+        new = r["new"] if _is_mark(r["new"]) else shown[employer.name_key(r["new"])][r["new"]]
+        if new and new != r["old"] and dedup.company_key(new):
+            out.append({"id": r["id"], "old": r["old"], "new": new, "title": r["title"]})
+    return out
+
+
+def _is_mark(name: str | None) -> bool:
+    return not name or employer.is_via(name) or name == employer.UNNAMED
+
+
+def _employer_names(conn: sqlite3.Connection) -> list[dict]:
+    """{"id", "old", "new", "title", "text"} for every stored job, "new" as employer_of
+    gives it."""
     out = []
     for r in conn.execute(
         "SELECT id, company, title, description_text FROM job WHERE company IS NOT NULL ORDER BY id"
@@ -53,8 +86,15 @@ def renames(conn: sqlite3.Connection) -> list[dict]:
             new = employer.employer_of(r["company"], r["description_text"], url)
             if not employer.is_via(new) and new != employer.UNNAMED:  # read off this link's posting
                 break
-        if new and new != r["company"] and dedup.company_key(new):
-            out.append({"id": r["id"], "old": r["company"], "new": new, "title": r["title"]})
+        out.append(
+            {
+                "id": r["id"],
+                "old": r["company"],
+                "new": new,
+                "title": r["title"],
+                "text": r["description_text"],
+            }
+        )
     return out
 
 

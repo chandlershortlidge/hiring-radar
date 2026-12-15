@@ -7,13 +7,14 @@
 
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
+import { startTiming } from "./errorReports.js";
 import { fit } from "./profile.js";
 import { useSaved } from "./saved.js";
 import { Detail } from "./JobList.jsx";
 import { useFlag } from "./FlagButton.jsx";
 import { jobPageView } from "./flagView.js";
 
-export default function JobPage({ id, onBack, profile, taxonomy, demand = null, onAddToProfile, onOpenProfile }) {
+export default function JobPage({ id, onBack, profile, taxonomy, demand = null, onAddToProfile, onRemoveFromProfile, onOpenProfile }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState(null);
   const [savedIds, toggleSaved] = useSaved();
@@ -24,7 +25,8 @@ export default function JobPage({ id, onBack, profile, taxonomy, demand = null, 
   useEffect(() => {
     let live = true;
     setD(null); setError(null);
-    api.job(id).then((r) => { if (live) setD(r); }).catch((e) => { if (live) setError(e.message); });
+    const done = startTiming("job.open");
+    api.job(id).then((r) => { if (live) { setD(r); done(); } }).catch((e) => { if (live) { setError(e.message); done(false); } });
     return () => { live = false; };
   }, [id]);
 
@@ -52,7 +54,7 @@ export default function JobPage({ id, onBack, profile, taxonomy, demand = null, 
       <a href="/" onClick={back}>← All jobs</a>
       <section className="card" aria-labelledby="job-title">
         <Detail job={d} d={d} profile={profile} taxonomy={taxonomy} cov={cov} flag={flag}
-          saved={savedIds.includes(d.id)} onSave={() => toggleSaved(d.id)} onAddToProfile={onAddToProfile} onOpenProfile={onOpenProfile} />
+          saved={savedIds.includes(d.id)} onSave={() => toggleSaved(d.id)} onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} />
       </section>
     </main>
   );

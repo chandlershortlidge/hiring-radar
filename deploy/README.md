@@ -19,6 +19,7 @@ the setup in the 2026-11-01 entry.
 | `hiring-radar-poll-us.service` / `.timer` | The US poll, 07:00 America/New_York (`poll --region us`, HIR-369). |
 | `hiring-radar-backup.service` / `.timer` | The 03:30 Europe/Berlin backup. |
 | `hiring-radar-caretaker.service` / `.timer` | The 10:00 Europe/Berlin caretaker. |
+| `hiring-radar-catch-up.service` / `.timer` | Every hour at half past, unless a poll is running: `python -m app catch-up` reads any job a poll stored but did not read, and fails (reported to Sentry) if a job has been unread for over 6 hours. |
 | `install-units.sh` | Makes the unit files in `/etc/systemd/system` match the ones here. Run by every deploy and by `provision.sh`. |
 | `Caddyfile` | HTTPS in front of the API. Reading (any GET or HEAD) is open, and so are `/mcp`, the pages that tell an agent where it is, and sign-in (`/api/auth/*`, `/api/me`, HIR-561); the admin page and every write (flagging, unflagging, flag notes) ask for the password (HIR-519). The bcrypt hash is a placeholder. |
 | `mcp-registry/server.json` | The MCP server's entry in the public MCP Registry, published by hand ("List the MCP server in the MCP Registry", below). |
@@ -90,6 +91,8 @@ line and an `extracted=` line; a feed line with `FAILED` or `WARNING seen=0` nee
 the board changed its page format, as JOIN did in October 2026). A `grounding:` line means
 the model quoted evidence that is not in the posting — see [Tracing the poll](#tracing-the-poll).
 
+**How many visitors at once it holds** (HIR-801): from the Mac, `uv run python tools/loadtest.py out/ --steps 20,50,100` replays recorded visitor clicks against the live site and prints, per step, the slowest 5% of clicks and the error share. The API runs two processes (`--workers 2` in `hiring-radar.service`). Each keeps answers in memory up to `HIRING_RADAR_ANSWERS_MB` (default 32), and past `HIRING_RADAR_MAX_IN_FLIGHT` reads under way (default 24) it answers "busy, try again" at once; either can be set in `/etc/hiring-radar.env`.
+
 ## Error reports (Sentry)
 
 Errors from the dashboard server and from visitors' browsers go to Sentry, one entry per
@@ -101,8 +104,25 @@ Each side has its own key, and each is off until its key is set:
 | Server | `SENTRY_DSN` | `/etc/hiring-radar.env`, then `sudo systemctl restart hiring-radar` |
 | Browser | `VITE_SENTRY_DSN` | GitHub → repository settings → Actions → **Variables** (not secrets: the key ships in the page). Read by the deploy's frontend build, so it takes effect on the next deploy |
 
-Only the dashboard server reports; the polls and the caretaker do not. A new error group
+The dashboard server reports, and so does any `python -m app` command run on the server (a crashed poll, the hourly catch-up). A new error group
 reaches Chandler as Sentry's own email alert. To switch either side off, remove its key.
+
+### Real-time alert verdicts (HIR-764)
+
+Sentry files a Linear ticket for a high-priority error as it happens. Its internal
+integration also posts to `https://hiringradar.app/hooks/sentry`, and the server starts the
+scheduled task that judges error alerts at once through that task's API
+trigger, instead of waiting for its hourly run (`app/sentry_hook.py`). One run per burst,
+never two for one Sentry issue; the hourly run stays as the safety net. Off until these are
+in `/etc/hiring-radar.env` (then `sudo systemctl restart hiring-radar`):
+
+| Key | Where it comes from |
+|---|---|
+| `SENTRY_HOOK_SECRET` | Sentry → Settings → Developer Settings → the internal integration → Client Secret |
+| `ALERT_ROUTINE_FIRE_URL` | claude.ai/code/routines → the verdict task → its API trigger's URL |
+| `ALERT_ROUTINE_TOKEN` | the same API trigger → Generate token (shown once) |
+
+Without the secret every post is refused; without the URL or token posts are accepted and start nothing.
 
 ## Accounts (sign-in)
 
@@ -720,3 +740,32 @@ gcloud compute instances add-iam-policy-binding hiring-radar --zone "$ZONE" \
 `workload_identity_provider` and `service_account` in `.github/workflows/deploy.yml` must match
 what this creates — the provider is named by project **number**, not id. The attribute
 condition is the security boundary: only `main` of this repo can assume the account.
+
+## Changing the server's size
+
+The deploy robot may not stop or resize the server. Either run this from a laptop where
+`gcloud` is logged in as the project owner, or grant `github-deployer` two roles for the day
+(Compute Instance Admin (v1) and Service Account User, in IAM & Admin → IAM), run the
+"Resize server" workflow with the same three modes, and remove the two roles afterwards.
+`--check` lists any right still missing.
+
+```
+bash deploy/resize-server.sh --check      # changes nothing; says whether it is safe to go
+bash deploy/resize-server.sh --rehearse   # boots a throwaway copy at the new size; no downtime
+bash deploy/resize-server.sh --go         # about 5 minutes with the site offline
+```
+
+`--rehearse` copies the disk, starts the copy at the new size with no internet address, reads
+its boot log (kernel, memory, app and proxy started) and deletes the copy. A restart of the
+real server also starts whatever kernel an update installed since the last boot, so this is
+what proves the disk boots before the real server is touched. `--go` refuses without a
+rehearsal that passed on the same laptop in the last 24 hours.
+
+`--go` takes a fresh database backup, stops the server, snapshots the whole disk, changes the
+size (default `e2-small`, 2 GB; `NEW=e2-medium` for 4 GB), starts it and checks memory, swap,
+the app, the proxy, the public site and that the address is the same. It refuses to start
+while a collection, backup, deploy or repair is running. If the server will not start at the
+new size it is put back to the old size and started. If the laptop loses its connection
+while the server is stopped, `--go` again picks up from there. Run it outside collection
+hours (07:00–09:00 and 13:00–15:15 Berlin) and when no pull request is about to merge.
+The read-only "Server health" workflow shows the server's size and whether it is ready.

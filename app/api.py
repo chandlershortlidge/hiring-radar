@@ -5,7 +5,8 @@ the pages that tell an agent where that server is (app/discovery.py: /llms.txt, 
 Card and the AI Catalog), the privacy notice and the Impressum (/datenschutz, /impressum),
 and the "doesn't belong here" flag on a job (app/flags.py: flag, note, un-flag), which is
 the only thing a visitor can write without an account. Sign-in, when accounts are switched
-on, is app/accounts.py. Serves web/dist/ at / when it exists.
+on, is app/accounts.py; a signed-in person's profile and saved jobs, app/account_data.py.
+Serves web/dist/ at / when it exists.
 
 Does NOT: add a job or settle a proposed skill (HIR-346 removed both from the site: jobs
 are added from the command line through app/add.py, proposed skills are settled in
@@ -23,18 +24,22 @@ Invariants: every filter is validated against the allowed values and rejected wi
 otherwise; DB connections are per request; the API boots without model credentials.
 """
 
+import asyncio
 import json
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app import accounts, admin, db, discovery, flags, mcp_server, queries as q
+from app import account_data, accounts, admin, busy, db, discovery, flags, mcp_server, queries as q
+from app import sentry_hook
+from app.response_cache import ResponseCache, data_version
 from app.extract import DEFAULT_MODEL as EXTRACT_MODEL, extractor_version
 from app.ingest import now_iso
 from app.skill_tree import skill_tree
@@ -46,6 +51,35 @@ DB_PATH = Path(os.environ.get("HIRING_RADAR_DB", ROOT / "data" / "hiring-radar.d
 WEB_DIST = ROOT / "web" / "dist"
 LEGAL_DIR = ROOT / "app" / "legal"
 LEGAL_PAGES = ("datenschutz", "impressum")  # the privacy notice and the Impressum (HIR-476)
+# The profile drawer's skill counts (web/src/ProfileDrawer.jsx): the whole market, every
+# city, every job ever collected, asked for the same way on every visit. Kept in memory and
+# worked out at startup (app/response_cache.py, HIR-705): worked out afresh it took 7 to 20
+# seconds on the live server.
+DRAWER_SKILLS = q.Filters(requirement="all", window="all")
+# The every-city skill counts at the default filters (HIR-707): what the home page and the
+# Compare cities chart ask for (compare mode keeps the cities empty so one request covers
+# them all, HIR-196), for all roles and for each job family. Worked out afresh about 14 s
+# live, and the robot visitor's compare check, which waits 15, flaked on it. A level,
+# language or other filter picked on the page is still worked out fresh.
+EVERY_CITY_SKILLS = (q.Filters(), *(q.Filters(families=(f,)) for f in q.FAMILIES))
+# Worked out at startup in this order: all roles first (the home page and the robot's
+# compare check), then the drawer, then each family.
+KEPT_SKILLS = (EVERY_CITY_SKILLS[0], DRAWER_SKILLS, *EVERY_CITY_SKILLS[1:])
+# Every other read a click makes (HIR-801): counts, skills, related, together, rising,
+# stats and job lists, kept per exact question until the database changes, so a click
+# someone already made costs almost nothing. At 20 visitors at once the live server, which
+# worked each one out afresh, took 19 s on the slowest clicks. The memory they may take, per
+# server process: past it the answers asked for least recently are dropped first.
+ANSWERS_MAX_BYTES = int(os.environ.get("HIRING_RADAR_ANSWERS_MB", "32")) * 1024 * 1024
+
+
+def _json_bytes(body) -> bytes:
+    """The bytes FastAPI would send for `body` returned from a route, worked out once."""
+    return JSONResponse(jsonable_encoder(body)).body
+
+
+def _json(body: bytes) -> Response:
+    return Response(content=body, media_type="application/json")
 
 
 def _legal_page(name: str):
@@ -83,6 +117,8 @@ def create_app(
     mailer: accounts.Mailer | None = None,
     google: accounts.Google | None = None,
     github: accounts.GitHub | None = None,
+    alert_dispatcher: sentry_hook.Dispatcher | None = None,
+    max_in_flight: int = busy.DEFAULT_LIMIT,
 ) -> FastAPI:
     tax = taxonomy or Taxonomy.load()
     # The day each skill joined the list; only "what's rising" (here and in the MCP) reads it.
@@ -90,12 +126,89 @@ def create_app(
     # The MCP server (app/mcp_server.py): the same reads as tools for anyone's Claude, at /mcp.
     mcp = mcp_server.build_server(db_path, tax, lambda: now_iso(), added)
 
+    def skills_answer(f: q.Filters) -> bytes:
+        return answer(("skills", f, ()))
+
+    def skills_response(conn, f: q.Filters) -> dict:
+        r = q.skill_frequency(conn, f, now_iso())
+        r["skills"] = with_display(r["skills"])
+        r["city_totals"] = q.city_totals(conn, f, now_iso())
+        return r
+
+    def related_response(conn, f: q.Filters) -> dict:
+        r = q.related_skills(conn, f, now_iso())
+        r["skills"] = with_display(r["skills"])
+        return r
+
+    def together_response(conn, f: q.Filters) -> dict:
+        r = q.skills_together(conn, f, now_iso())
+        r["skills"] = with_display(r["skills"])
+        return r
+
+    def rising_response(conn, f: q.Filters) -> dict:
+        r = q.rising_skills(conn, f, now_iso(), added)
+        r["risers"], r["fallers"] = with_display(r["risers"]), with_display(r["fallers"])
+        return r
+
+    def stats_response(conn, _f) -> dict:
+        return q.stats(conn, now_iso(), skills_tracked=len(tax.skills))
+
+    def jobs_response(conn, f: q.Filters, sort: str, limit: int, offset: int) -> dict:
+        r = q.list_jobs(conn, f, now_iso(), sort, limit, offset)
+        # Several cities (compare): how the list splits over them, so its count can say how
+        # many jobs are listed in more than one and the numbers add up (HIR-663).
+        if len(f.cities) > 1:
+            r["city_split"] = q.city_split(conn, f, now_iso())
+        flagged = flags.flagged_job_ids(conn, [j["id"] for j in r["jobs"]])
+        for j in r["jobs"]:
+            j["flagged"] = j["id"] in flagged
+        return r
+
+    def counts_response(conn, f: q.Filters) -> dict:
+        return q.option_counts(conn, f, now_iso())
+
+    readers = {
+        "skills": skills_response,
+        "related": related_response,
+        "together": together_response,
+        "rising": rising_response,
+        "stats": stats_response,
+        "jobs": jobs_response,
+        "counts": counts_response,
+    }
+
+    def answer(key) -> bytes:
+        """Work one kept answer out: `key` is (which read, its filters, its other arguments)."""
+        kind, f, extra = key
+        c = db.connect_readonly(db_path, same_thread=False)
+        try:
+            return _json_bytes(readers[kind](c, f, *extra))
+        finally:
+            c.close()
+
+    # Moves only when the job data changes (migration 047), not on every write to the file.
+    fingerprint = lambda: data_version(db_path)  # noqa: E731
+    kept = ResponseCache(skills_answer, fingerprint)
+    answers = ResponseCache(answer, fingerprint, stale_ok=False, max_bytes=ANSWERS_MAX_BYTES)
+
     @asynccontextmanager
     async def lifespan(_app):
+        # Before the first visitor: the kept counts are ready when the site is.
+        # An async task nobody awaited, or a callback that raised, reaches Sentry (HIR-750).
+        from app import error_reports
+
+        error_reports.install_loop_hook(asyncio.get_running_loop())
+        kept.warm(*KEPT_SKILLS)
         async with mcp.session_manager.run():
             yield
+        # The MCP usage log is written in the background (HIR-750): on shutdown, write what
+        # is still waiting, so a deploy loses no calls.
+        if mcp.usage_log is not None:
+            await asyncio.to_thread(mcp.usage_log.flush, 5.0)
 
     app = FastAPI(title="Hiring Radar", version="0.1.0", lifespan=lifespan)
+    # Past this many public reads under way, "busy, try again" at once (app/busy.py, HIR-801).
+    app.add_middleware(busy.InFlightLimit, limit=max_in_flight)
     app.add_route(mcp_server.PATH, mcp_server.endpoint(mcp), include_in_schema=False)
     _record_snapshot(db_path, tax)
 
@@ -149,39 +262,38 @@ def create_app(
     # --- reads ----------------------------------------------------------------------
 
     @app.get("/api/stats")
-    def get_stats(conn=Depends(conn_dep)):
-        return q.stats(conn, now_iso(), skills_tracked=len(tax.skills))
+    def get_stats():
+        return _json(answers.get(("stats", None, ())))
 
     @app.get("/api/skills")
-    def get_skills(f: q.Filters = Depends(filters), conn=Depends(conn_dep)):
-        r = q.skill_frequency(conn, f, now_iso())
-        r["skills"] = with_display(r["skills"])
-        r["city_totals"] = q.city_totals(conn, f, now_iso())
-        return r
+    def get_skills(f: q.Filters = Depends(filters)):
+        if f in KEPT_SKILLS:
+            return _json(kept.get(f))
+        return _json(answers.get(("skills", f, ())))
 
     @app.get("/api/skills/related")
-    def get_related_skills(f: q.Filters = Depends(filters), conn=Depends(conn_dep)):
+    def get_related_skills(f: q.Filters = Depends(filters)):
         """What the jobs listing every `skill` also list. Same filters as /api/skills;
         at least one `skill` is required, and several mean AND."""
         if not f.skill_ids:
             raise HTTPException(422, "skill is required")
-        r = q.related_skills(conn, f, now_iso())
-        r["skills"] = with_display(r["skills"])
-        return r
+        return _json(answers.get(("related", f, ())))
+
+    @app.get("/api/skills/together")
+    def get_skills_together(f: q.Filters = Depends(filters)):
+        """The profile drawer's suggestions (HIR-672): the most-asked skills under these
+        filters and how often each is asked beside every other skill. Unranked: the
+        browser ranks them against the profile, which is never sent. `skill` is ignored:
+        the job set behind the chart never narrows by it either."""
+        return _json(answers.get(("together", f, ())))
 
     @app.get("/api/skills/rising")
-    def get_rising_skills(f: q.Filters = Depends(filters), conn=Depends(conn_dep)):
+    def get_rising_skills(f: q.Filters = Depends(filters)):
         """What's rising (HIR-232): skills whose share of open jobs moved between the last
         4 weeks and the 4 before. Reads `city`, `family` and `requirement` only; the other
         filters are ignored, so the two periods always have the most jobs behind them."""
-        r = q.rising_skills(
-            conn,
-            q.Filters(cities=f.cities, families=f.families, requirement=f.requirement),
-            now_iso(),
-            added,
-        )
-        r["risers"], r["fallers"] = with_display(r["risers"]), with_display(r["fallers"])
-        return r
+        only = q.Filters(cities=f.cities, families=f.families, requirement=f.requirement)
+        return _json(answers.get(("rising", only, ())))
 
     @app.get("/api/skills/tree")
     def get_skill_tree(f: q.Filters = Depends(filters), conn=Depends(conn_dep)):
@@ -198,19 +310,27 @@ def create_app(
         sort: str = "newest",
         limit: int = Query(20, ge=1, le=200),
         offset: int = Query(0, ge=0),
-        conn=Depends(conn_dep),
     ):
         if sort not in q.SORTS:
             raise HTTPException(422, f"bad sort {sort!r}")
-        r = q.list_jobs(conn, f, now_iso(), sort, limit, offset)
-        # Several cities (compare): how the list splits over them, so its count can say how
-        # many jobs are listed in more than one and the numbers add up (HIR-663).
-        if len(f.cities) > 1:
-            r["city_split"] = q.city_split(conn, f, now_iso())
-        flagged = flags.flagged_job_ids(conn, [j["id"] for j in r["jobs"]])
-        for j in r["jobs"]:
-            j["flagged"] = j["id"] in flagged
-        return r
+        return _json(answers.get(("jobs", f, (sort, limit, offset))))
+
+    @app.post("/api/jobs/matching")
+    def post_jobs_matching(
+        f: q.Filters = Depends(filters),
+        job_ids: list[int] = Body(..., embed=True, max_length=account_data.ARCHIVED_MAX),
+        conn=Depends(conn_dep),
+    ):
+        """Which of these jobs the job list holds under these filters (HIR-788): the list
+        hides a visitor's archived jobs and takes them off its count. Stores nothing and
+        is the same for anyone, so it needs no account; the ids come from the browser."""
+        return {"job_ids": q.matching_job_ids(conn, f, now_iso(), job_ids)}
+
+    @app.get("/api/jobs/counts")
+    def get_job_counts(f: q.Filters = Depends(filters)):
+        """The city page's filter menus (HIR-671): the list's count, its count with the
+        menus cleared, and the count under each option of each menu."""
+        return _json(answers.get(("counts", f, ())))
 
     @app.get("/api/jobs/{job_id}")
     def get_job(job_id: int, conn=Depends(conn_dep)):
@@ -288,6 +408,11 @@ def create_app(
     acc = account_settings if account_settings is not None else accounts.Settings.from_env()
     if acc.enabled:
         accounts.add_routes(app, acc, conn_dep, lambda: now_iso(), mailer, google, github=github)
+        # The profile and saved jobs kept per account (HIR-562, app/account_data.py).
+        account_data.add_routes(app, acc, conn_dep, lambda: now_iso(), tax.skills, filters)
+    else:
+        # Off, the site still asks whether to draw a Sign in button (HIR-563).
+        accounts.add_off_route(app)
 
     # Nothing else lives under /api: an unknown path there is 404 for every method, so it
     # never falls through to the pages below (which would answer a POST with 405 and a GET
@@ -316,6 +441,27 @@ def create_app(
                 now,
                 admin.costs(conn, now),
                 admin.mcp_use(conn, now),
+            ),
+            headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"},
+        )
+
+    # The MCP calls section on its own page (HIR-762), behind the same password: the web
+    # server asks for it on /admin and everything under it (deploy/Caddyfile).
+    @app.get(admin.MCP_PAGE, include_in_schema=False, response_class=HTMLResponse)
+    def get_admin_mcp(conn=Depends(conn_dep), days: int = 7):
+        now = now_iso()
+        log = mcp.usage_log
+        return HTMLResponse(
+            admin.mcp_page(
+                admin.mcp_telemetry(
+                    conn,
+                    now,
+                    days,
+                    dropped=log.dropped if log is not None else 0,
+                    failed=log.failed if log is not None else 0,
+                    sentry_url=os.environ.get("SENTRY_ISSUES_URL", "").strip() or None,
+                ),
+                now,
             ),
             headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"},
         )
@@ -358,6 +504,38 @@ def create_app(
             response_class=HTMLResponse,
         )
 
+    # --- Sentry's webhook (HIR-764) ----------------------------------------------------
+    # Open at the web server (deploy/Caddyfile); only a post signed with the integration's
+    # secret is acted on. It starts the alert-verdict agent at once (app/sentry_hook.py).
+
+    dispatcher = alert_dispatcher or sentry_hook.Dispatcher()
+    app.state.alert_dispatcher = dispatcher
+    background: set[asyncio.Task] = set()
+
+    @app.post(sentry_hook.PATH, include_in_schema=False)
+    async def sentry_webhook(request: Request):
+        body = await request.body()
+        secret = os.environ.get("SENTRY_HOOK_SECRET", "").strip()
+        if not sentry_hook.signature_ok(secret, body, request.headers.get("sentry-hook-signature")):
+            raise HTTPException(401, "bad signature")
+        resource = request.headers.get("sentry-hook-resource", "")
+        try:
+            payload = json.loads(body or b"{}")
+        except ValueError:
+            raise HTTPException(400, "not JSON") from None
+        if (
+            not isinstance(payload, dict)
+            or resource != "issue"
+            or payload.get("action") not in sentry_hook.ACTIONS
+        ):
+            return Response(status_code=204)
+        issue = sentry_hook.describe(payload)
+        if issue and dispatcher.add(issue):
+            task = asyncio.create_task(dispatcher.schedule())
+            background.add(task)
+            task.add_done_callback(background.discard)
+        return Response(status_code=204)
+
     # --- frontend -------------------------------------------------------------------
 
     if WEB_DIST.exists():
@@ -381,4 +559,5 @@ def factory() -> FastAPI:
     from app import error_reports
 
     error_reports.start()
+    error_reports.install_hooks()  # errors outside a request, in threads too (HIR-750)
     return create_app()

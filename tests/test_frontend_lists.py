@@ -118,6 +118,14 @@ def test_dashboard_offers_exactly_the_choices_the_server_accepts(name, file, rea
     )
 
 
+def test_the_not_stated_seniority_value_is_the_servers():
+    """HIR-671: the seniority menu's "Not stated" sends a value the server reads as "names no
+    level"; spelt differently on one side, the server would refuse every request with it."""
+    m = re.search(r'export const SENIORITY_UNSTATED = "([^"]+)";', _source("format.js"))
+    assert m, "SENIORITY_UNSTATED is gone from format.js"
+    assert m.group(1) == queries.SENIORITY_UNSTATED
+
+
 def test_the_three_attribute_filters_share_one_set_of_keys():
     """German and production deliberately use the same four keys, so "not required" means
     the same thing for both (HIR-69). Degree swaps one key — "open", a person without a

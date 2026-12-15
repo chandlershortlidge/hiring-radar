@@ -71,7 +71,7 @@
     },
     {
       "skill_id": "langchain",
-      "requirement": "required",
+      "requirement": "nice_to_have",
       "raw_text": "mit LangChain oder einer vergleichbaren Bibliothek"
     },
     {

@@ -21,10 +21,13 @@ The four kinds, and why the difference matters:
   - `board`: one company's own job board (Greenhouse, Lever, Ashby, JOIN). Complete, and
     reachable from a job URL alone, so these are the ones discovery can add, the link
     check can fetch by token, and dedup can read a vanished id as a repost.
-  - `feed`: a complete feed across many companies (Arbeitnow, Startup Jobs). Complete, so
-    not seeing a job again means it closed, but not tied to one company.
-  - `search`: a ranked or windowed sample (JSearch, Arbeitsagentur). Absence proves
-    nothing, so these never close a job.
+  - `feed`: a complete feed across many companies (Startup Jobs). Complete, so not seeing
+    a job again means it closed, but not tied to one company.
+  - `search`: a ranked or windowed sample (JSearch, Arbeitsagentur, Arbeitnow). Absence
+    proves nothing, so these never close a job. Arbeitnow is here although it is not
+    searched: its public list holds only about the last week of postings, newest first,
+    so a posting still live on the site drops out of it at a fixed age (HIR-787; as a
+    complete feed it closed live jobs three days after we first saw them).
   - `manual`: a person brought the posting (a link, pasted text, a screenshot). No fetch.
 
 Invariant: `NAMES` must match the `job_source.source` CHECK constraint in the newest
@@ -128,7 +131,8 @@ SOURCES: tuple[Source, ...] = (
     Source("ashby", "board", _ashby, "ashbyhq.com", ("jobs.ashbyhq.com",)),
     Source("join", "board", _join, "join.com", ("join.com/companies",)),
     Source("startup_jobs", "feed", _startup_jobs),
-    Source("arbeitnow", "feed", _arbeitnow),
+    # Windowed, not complete: its list ends about a week back (HIR-787, docstring above).
+    Source("arbeitnow", "search", _arbeitnow),
     Source("arbeitsagentur", "search", _arbeitsagentur),
     Source("jsearch", "search", _jsearch),
     Source("url", "manual"),

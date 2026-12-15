@@ -53,6 +53,9 @@ STOPPED = {
     ingest.SKIPPED_BLOCKED: posting(
         source="jsearch", company="Northwind Intelligence", url=SCAM_LINK
     ),
+    ingest.SKIPPED_SALES: posting(
+        title="AI Solutions Engineer", text=JD + " A quota-carrying technical sales role."
+    ),
 }
 
 
@@ -117,6 +120,81 @@ def test_a_posting_that_names_a_fake_posting_site_is_stopped_from_any_source(con
     assert ingest.blocked_site("https://lowongan.web.id/jobs/1", JD) is None
     assert ingest.blocked_site(None, None) is None and ingest.blocked_site("", "") is None
     assert ingest.screen(posting(source="jsearch", url="https://lowongan.web.id/jobs/1")) is None
+
+
+# Job 3716 (HIR-748), as the audit read it: a board link, the employer's name, and its words.
+STAND_IN_LINK = "https://talents.vaia.com/companies/skillstand-in/new-york/ai-software-engineer-1/"
+STAND_IN_TEXT = (
+    "1099 contractor role representing a candidate in a final onsite interview for a founding"
+    " AI Software Engineer position. This is not a full-time job. Skill Stand In is looking"
+    " for an experienced AI Software Engineer to support a candidate through the final stage."
+)
+CONTRACTOR_TEXT = (
+    "1099 contractor role: build LLM agents in Python for our platform. You will run technical"
+    " interviews for candidates and represent the team at conferences. Not a full-time job."
+)
+
+
+def test_a_posting_that_hires_a_stand_in_for_someones_interview_is_stopped_from_any_source():
+    """HIR-748: the employer's name, or the wording, is enough on its own, from any source,
+    hand-added ones included; a normal contractor posting is kept."""
+    for source in ("jsearch", "greenhouse", "url", "paste"):
+        assert (
+            ingest.screen(
+                posting(
+                    source=source, company="Skillstand In", url=STAND_IN_LINK, text=STAND_IN_TEXT
+                )
+            )
+            == ingest.SKIPPED_BLOCKED
+        )
+        assert (
+            ingest.screen(posting(source=source, company="Skillstand In")) == ingest.SKIPPED_BLOCKED
+        )
+        assert (
+            ingest.screen(
+                posting(source=source, company="Acme", text=STAND_IN_TEXT), trust_title=True
+            )
+            == ingest.SKIPPED_BLOCKED
+        )
+    assert ingest.interview_stand_in("SKILL STAND-IN") == "the employer 'SKILL STAND-IN'"
+    assert (
+        ingest.interview_stand_in("Acme", "We are Skill Stand In.")
+        == "the wording 'Skill Stand In'"
+    )
+    assert ingest.interview_stand_in(
+        "Acme", "Represents a candidate in their technical interview"
+    ) == ("the wording 'Represents a candidate in their technical interview'")
+    # A normal contractor posting, interview work for a real employer, and a name that only
+    # contains the words, are all kept.
+    assert ingest.screen(posting(company="Contract Co", text=CONTRACTOR_TEXT)) is None
+    assert (
+        ingest.interview_stand_in("Acme", "Interview coaching for candidates; we stand in line.")
+        is None
+    )
+    assert ingest.interview_stand_in("Skillstand Inc Labs", JD) is None
+    assert ingest.interview_stand_in(None, None) is None
+
+
+def test_a_stand_in_posting_is_counted_as_blocked_and_explained_by_the_link_checker(conn):
+    r = ingest.ingest(
+        conn,
+        [
+            posting(
+                source="jsearch",
+                sid="s1",
+                company="Skillstand In",
+                url=STAND_IN_LINK,
+                text=STAND_IN_TEXT,
+            ),
+            posting(source="jsearch", sid="s2", company="Contract Co", text=CONTRACTOR_TEXT),
+        ],
+        WHEN,
+    )
+    assert (r.seen, r.new, r.skipped_blocked) == (2, 1, 1)
+    assert [row["company"] for row in conn.execute("SELECT company FROM job")] == ["Contract Co"]
+    assert check._why_stopped(ingest.SKIPPED_BLOCKED, posting(company="Skillstand In")) == (
+        "it hires a stand-in for someone's job interview (the employer 'Skillstand In'), not a job"
+    )
 
 
 def test_a_blocked_posting_is_counted_in_the_collectors_report_and_explained_by_the_link_checker(
@@ -214,7 +292,9 @@ def test_on_the_fixture_feeds_the_skip_counts_are_what_they_were_and_screen_agre
             counts[kind] += 1
     assert counts == {
         ingest.SKIPPED_TITLE: 9,
-        ingest.SKIPPED_CITY: 9,
+        # HIR-700: 9 -> 12. Three postings from the recorded Berlin search never name
+        # Berlin (VRG's MICOS role, AVIV Group's, Cs2 ITEC's), so JSearch's town is not kept.
+        ingest.SKIPPED_CITY: 12,
         ingest.SKIPPED_COMPANY: 1,
         ingest.SKIPPED_AGENCY: 1,
     }
@@ -367,3 +447,10 @@ def test_a_sixth_check_added_to_the_function_changes_all_three_answers(conn, mon
     assert run().candidates[0].relevant == []  # the board search
     # A posting the new check does not touch is answered as before by all three.
     assert ingest.ingest_one(conn, posting(sid="2"), WHEN).kind == ingest.NEW
+
+
+def test_a_quota_carrying_posting_is_explained_by_the_link_checker():
+    """HIR-319: the miss names the text, not the title, as the reason."""
+    p = STOPPED[ingest.SKIPPED_SALES]
+    assert ingest.screen(p, trust_title=True) is None  # a hand-added posting skips it
+    assert "sales quota" in check._why_stopped(ingest.SKIPPED_SALES, p)

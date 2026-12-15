@@ -1,5 +1,6 @@
-// The "what does this mean for me" profile. Lives only in this browser (localStorage);
-// the server never sees it. Shape (HIR-668, spec §7a):
+// The "what does this mean for me" profile. Lives in this browser (localStorage); the
+// server never sees it, unless the visitor signs in: then each save is also sent to their
+// account and the account's copy is written back here (HIR-563, accountSync.js, account.js). Shape (HIR-668, spec §7a):
 //   { role, seniority: [junior | mid | senior] (any that fit; empty = any level),
 //     languages: [language name] (as on a CV: "English", "German"; no levels),
 //     degree: '' | bachelor | master | phd, degree_field: free text ("Journalism"),
@@ -20,6 +21,7 @@
 // SKILL_FLOOR required skills, so both thin evidence and a thin posting sort lower.
 import { useCallback, useEffect, useState } from "react";
 import { DEGREE_RANK } from "./format.js";
+import { SYNCED, pushProfile } from "./accountSync.js";
 
 // The profile is stored under KEY. OLD_KEY is where a profile saved before HIR-668 sits:
 // the first read converts it and stores the result under KEY, and leaves OLD_KEY as it
@@ -79,14 +81,24 @@ export function useProfile() {
   const save = useCallback((p) => {
     setProfile(p);
     storeProfile(p);
+    pushProfile(p); // signed in: the account keeps it too (HIR-563); otherwise nothing is sent
   }, []);
   useEffect(() => {
     const onStorage = (e) => { if (e.key === KEY || e.key === OLD_KEY) setProfile(loadProfile()); };
+    const onSynced = () => setProfile(loadProfile()); // the account's copy was written here
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    window.addEventListener(SYNCED, onSynced);
+    return () => { window.removeEventListener("storage", onStorage); window.removeEventListener(SYNCED, onSynced); };
   }, []);
   return [profile, save];
 }
+
+// The job family the page opens on for a profile's role (HIR-671, spec §7: "AI Engineer in
+// Berlin" starts on the profile's role). Postings with "scientist" in the title other than
+// data scientists are filed under Research, so an applied scientist starts there. "Other"
+// and an empty role have no family: the page keeps its own default.
+const ROLE_FAMILY = { "ai engineer": "ai-engineer", "ml engineer": "ml-engineer", "data scientist": "data-scientist", "llm / applied scientist": "research" };
+export const roleFamily = (role) => ROLE_FAMILY[(role || "").trim().toLowerCase()] || null;
 
 // --- fit --------------------------------------------------------------------------------
 
@@ -197,6 +209,20 @@ export function haveSkills(profile) {
     for (const p of parents[stack.pop()] || []) if (!have.has(p)) { have.add(p); stack.push(p); }
   }
   return have;
+}
+
+// The profile's own skills that make it count as having `id`: `id` itself if it is listed, and
+// every listed skill that falls under it (AWS for Cloud). Taking these off is what un-ticks a
+// chip; a chip ticked only through AWS would otherwise stay ticked after a tap (HIR-784).
+export function skillsGiving(profile, id) {
+  return (profile?.skills || []).filter((s) => haveSkills({ skills: [s], parents: profile.parents }).has(id));
+}
+
+// The saved profile with `id` taken off, together with the skills that give it (above), so the
+// chip it came from goes back to "+". `profile` is the one the match reads, with parents.
+export function dropSkill(saved, profile, id) {
+  const off = new Set(skillsGiving(profile, id));
+  return off.size ? { ...saved, skills: saved.skills.filter((s) => !off.has(s)) } : saved;
 }
 
 // What the match counts as one requirement each: a skill asked for on its own (an id), or a
@@ -377,17 +403,9 @@ export function matchShare(cov) {
   return cov.covered / cov.total;
 }
 
-// The pill's four plum bands (spec §6), stepped not continuous: the class name of the band
-// a score falls in. Null for no score.
-export const MATCH_BANDS = [[0.8, "m80"], [0.6, "m60"], [0.45, "m45"], [0, "m0"]];
-export function matchBand(key) {
-  if (key === null || key === undefined) return null;
-  return MATCH_BANDS.find(([floor]) => key >= floor)[1];
-}
-
 // Below this the pill says "Low match" and the match box "Low" instead of a number
 // (HIR-626, spec §2, §3): a weak overlap reads as weak, not as a precise small percentage.
-// Chandler set 30% "for now"; it sits in the palest band, so the colour does not change.
+// Chandler set 30% "for now". Under it the row's pill also turns its words quiet grey (HIR-738).
 export const LOW_MATCH = 0.3;
 
 // The whole-number percentage the pill and the match box print for a key, or null when
@@ -399,16 +417,24 @@ export function matchPct(key) {
   return pct < Math.round(LOW_MATCH * 100) ? null : pct;
 }
 
-// Best match, as the spec orders it: match descending, ties newest first, and the jobs
-// with no pill (nothing covered, no required skills, or not read yet) last, newest first.
+// Best match, as the spec orders it: by the number printed on the pill, descending, ties
+// newest first, and the jobs with no pill (nothing covered, no required skills, or not
+// read yet) last, newest first. Since HIR-741 the pill's number is the whole rule: a
+// thinly listed posting is no longer pushed down (Chandler, 10 Dec: people expect the
+// numbers to go down the page), so "100%" from 2 of 2 sits with the other 100s.
 // No exception for a hard ask the profile fails (German, degree, production, level): a
 // flagged 93% sits above an unflagged 73%, and the row's tag does the marking. Stable:
 // jobs that still tie keep the order they came in. Returns a new array; without a
 // profile the jobs are returned as they are.
+// The whole-number percentage a match share prints as, Low match included (the pill hides
+// numbers under 30% but they still order the rows). Never 0.
+export const pillNumber = (share) => Math.max(1, Math.round(share * 100));
+
 export function orderByMatch(profile, jobs, demand = null, read = (job) => job?.read !== false) {
   if (!profile) return jobs;
   const keyed = jobs.map((job, i) => {
-    const key = read(job) ? matchKey(fit(profile, job, demand)) : null;
+    const share = read(job) ? matchShare(fit(profile, job, demand)) : null;
+    const key = share === null ? null : pillNumber(share);
     return { job, i, pill: key === null ? 1 : 0, key: key || 0, seen: Date.parse(job.first_seen) || 0 };
   });
   keyed.sort((a, b) => a.pill - b.pill || b.key - a.key || b.seen - a.seen || a.i - b.i);

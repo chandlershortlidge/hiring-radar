@@ -777,9 +777,11 @@ def _why_stopped(stop: str, posting: Posting) -> str:
     if stop == ingest.SKIPPED_UNREADABLE:
         return DROPPED_UNREADABLE
     if stop == ingest.SKIPPED_BLOCKED:
+        if site := ingest.blocked_site(posting.url, posting.description_text):
+            return f"it links to {site}, a site known to publish fake postings"
         return (
-            f"it links to {ingest.blocked_site(posting.url, posting.description_text)}, "
-            f"a site known to publish fake postings"
+            f"it hires a stand-in for someone's job interview "
+            f"({ingest.interview_stand_in(posting.company, posting.description_text)}), not a job"
         )
     if stop == ingest.SKIPPED_TRACK_PLACE:
         track = ingest.family_of(posting.title)
@@ -787,6 +789,8 @@ def _why_stopped(stop: str, posting: Posting) -> str:
             f"title {posting.title!r} is the {track} track, which is collected only in "
             f"{', '.join(scope.track_places(track) or ())}"
         )
+    if stop == ingest.SKIPPED_SALES:
+        return "its text says the role carries a sales quota: a sales job, outside what the charts measure"
     # A check added to the collector since: reported under its own name until it gets a
     # sentence here, never passed over in silence (HIR-427).
     return f"the collector's check {stop!r} stops it"

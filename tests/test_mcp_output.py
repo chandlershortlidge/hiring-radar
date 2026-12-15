@@ -43,6 +43,7 @@ def set_text(path, job_id: int, text: str, **cols):
 
 
 def logged(path) -> list:
+    mcp_usage.flush_all()  # the log is written by a background writer (HIR-750)
     c = db.connect(path)
     try:
         return [r[0] for r in c.execute("SELECT output_checks FROM mcp_call ORDER BY id")]
@@ -263,6 +264,7 @@ def test_the_monday_summary_counts_the_answers_the_checks_changed(db_path):  # n
     server = server_with(db_path)
     call(server, "get_job", job_id=1)
     call(server, "get_job", job_id=2)
+    mcp_usage.flush_all()
     c = db.connect(db_path)
     text = mcp_usage.week_text(c, NOW[:10], NOW[:10])
     c.close()

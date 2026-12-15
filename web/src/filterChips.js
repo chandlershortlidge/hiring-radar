@@ -9,7 +9,7 @@
 // Does NOT: make chips for city or job family (the sentence at the top of the page owns
 // those), for the search box, or for the selected skills (the list draws those itself).
 import { DEGREE_FILTERS, EXTRA_FILTER_NAMES, PRODUCTION_FILTERS, SENIORITIES, cap } from "./format.js";
-import { germanLabel } from "./FilterPills.jsx";
+import { germanLabel } from "./visitFilters.js";
 
 // "Degree: open without one", but "Degree required" rather than "Degree: degree required".
 const named = (name, option) => (option.toLowerCase().startsWith(name.toLowerCase()) ? option : `${name}: ${option.toLowerCase()}`);
@@ -52,6 +52,15 @@ export function requirementChip(filters, defaults = {}, requirements = {}) {
   if (!(filters.skillIds || []).length) return null;
   return { key: "requirement", label: requirements[filters.requirement] || filters.requirement,
     reset: (f) => ({ ...f, requirement: defaults.requirement }) };
+}
+
+// Words still in the posting-text search get a chip of their own (HIR-664): the box that
+// holds them sits in a menu, and the list alone did not say which word was still
+// filtering. Returns the chip, or null when the box is empty or only spaces.
+export function textChip(filters) {
+  const words = (filters.text || "").trim();
+  if (!words) return null;
+  return { key: "text", label: `Posting text: “${words}”`, reset: (f) => ({ ...f, text: "" }) };
 }
 
 // "Clear filters": every chip showing goes back to its default, and the selected skills

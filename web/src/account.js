@@ -1,0 +1,152 @@
+// Accounts on the site (HIR-563): who is signed in, and keeping the browser's profile and
+// saved jobs in step with the account.
+//
+// Does: ask the server once per page load whether accounts are on and who is signed in
+// (/api/auth/state, which always answers 200, so a signed-out page has no failed request).
+// Signed in, it brings this browser into step with the account: the first time this browser
+// sees the account, the browser's profile and saved jobs are sent to it (the server keeps
+// its own profile if it has one, and joins the saved lists) and a short note says what moved;
+// on every later load the account's copy is read and written into the browser. From then on
+// every save in the drawer and every star click is also sent to the account (accountSync.js).
+// Archived jobs (HIR-740, HIR-788) work the same way: archived in this browser while
+// signed out, they join the account's list at the first sign-in, and from then on each
+// Archive or restore is sent like a star click.
+// The last search (HIR-793) is kept in step after that, the newer copy winning: a search made
+// on the phone opens on the laptop, and one made here while signed out reaches the account.
+// Signing out, or deleting the account, also clears the profile, saved and archived jobs
+// and the last search from this browser, so a shared computer does not keep them.
+// Does NOT: draw anything (Account.jsx), work out fit (profile.js, unchanged: it reads the
+// browser's copy as before), or store anything the server did not send. With accounts
+// switched off it sends the one question and nothing else, and changes nothing on the page.
+//
+// Invariants: the browser's copy stays the one every part of the page reads; the account is
+// only ever written into it here, followed by the SYNCED event. A sync that fails leaves the
+// browser's copy as it was and sends nothing on.
+import { useCallback, useEffect, useState } from "react";
+import { withRetry } from "./api.js";
+import { SYNCED, accountApi, setSynced } from "./accountSync.js";
+import { loadProfile, storeProfile } from "./profile.js";
+import { loadArchived, loadSaved, saveArchived, saveSaved } from "./saved.js";
+import { LAST_SEARCH, readSearch, writeSearch } from "./lastSearch.js";
+
+// The email of the account this browser has already sent its copy to. Removed when the
+// visitor is seen signed out, so the next sign-in sends the browser's copy again (the
+// server's rules make sending it twice harmless).
+const MARK = "hiring-radar.account.v1";
+
+export const METHOD_NAMES = { google: "Google", github: "GitHub", email: "Emailed link" };
+
+const browser = {
+  profile: loadProfile,
+  saved: loadSaved,
+  archived: loadArchived,
+  mark: () => { try { return localStorage.getItem(MARK); } catch { return null; } },
+  setMark: (email) => { try { if (email) localStorage.setItem(MARK, email); else localStorage.removeItem(MARK); } catch {} },
+  write: (profile, saved, archived = []) => { storeProfile(profile); saveSaved(saved); saveArchived(archived); window.dispatchEvent(new Event(SYNCED)); },
+  search: readSearch,
+  writeSearch: (search) => { writeSearch(search); if (search) window.dispatchEvent(new Event(LAST_SEARCH)); },
+};
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// The note after the browser's copy went into the account, or null when nothing moved and
+// nothing was kept back. Pure.
+export function importNote({ hadProfile, profileFrom, moved }) {
+  const parts = [];
+  if (profileFrom === "browser") parts.push("your profile");
+  if (moved > 0) parts.push(plural(moved, "saved job", "saved jobs"));
+  const kept = hadProfile && profileFrom === "server" ? "Your account already had a profile, so that one is kept." : "";
+  if (!parts.length) return kept || null;
+  const what = parts.join(" and ");
+  const verb = parts.length > 1 || moved > 1 ? "are" : "is";
+  return [`${what[0].toUpperCase()}${what.slice(1)} from this browser ${verb} now in your account.`, kept].filter(Boolean).join(" ");
+}
+
+// Brings this browser into step with the signed-in account; returns the note to show, or
+// null. `api` and `local` are passed in so the rules can be tested without a server.
+export async function syncAccount(user, api = accountApi, local = browser) {
+  if (local.mark() === user.email) {
+    const [p, s, a] = await Promise.all([api.profile(), api.saved(), api.archived()]);
+    local.write(p.profile, s.job_ids, a.job_ids);
+    return null;
+  }
+  const profile = local.profile();
+  const saved = local.saved();
+  const archived = local.archived();
+  let r;
+  let refused = false;
+  try {
+    r = await api.importBrowser(profile, saved, archived);
+  } catch (e) {
+    // A profile the server will not take (a skill since taken off the list, say) must not
+    // keep the saved jobs out: send them alone.
+    if (e.status !== 422 || !profile) throw e;
+    refused = true;
+    r = await api.importBrowser(null, saved, archived);
+  }
+  const moved = saved.length - (r.skipped || []).length;
+  if (refused && !r.profile) {
+    // The account has no profile and could not take this one: it stays in this browser, and
+    // the browser is not marked, so the next load offers it again instead of reading the
+    // account's empty profile over it. A save in the drawer still goes to the account.
+    local.write(profile, r.job_ids, r.archived);
+    const kept = "Your profile could not be added to your account, so it stays in this browser for now.";
+    return [importNote({ hadProfile: false, profileFrom: null, moved }), kept].filter(Boolean).join(" ");
+  }
+  local.write(r.profile, r.job_ids, r.archived);
+  local.setMark(user.email);
+  return importNote({ hadProfile: Boolean(profile), profileFrom: r.profile_from, moved });
+}
+
+// The last search, kept in step with the account (HIR-793): the newer of the two wins, by the
+// time the browser made it. The account's is written into this browser (and the page told);
+// this browser's is sent to the account. Same time, or neither has one: nothing moves.
+export async function syncLastSearch(api = accountApi, local = browser) {
+  const { search: theirs } = await api.lastSearch();
+  const mine = local.search();
+  if (theirs && (!mine || theirs.at > mine.at)) local.writeSearch(theirs);
+  else if (mine && (!theirs || mine.at > theirs.at)) await api.putLastSearch(mine);
+}
+
+// Everything the header, the sign-in panel and the Account page need. `state` is null until
+// the server has answered, then { enabled, providers, user }; a server that cannot be asked
+// reads as accounts off, so the page looks exactly as it did before accounts.
+export function useAccount() {
+  const [state, setState] = useState(null);
+  const [note, setNote] = useState(null);
+  const load = useCallback(() => withRetry(() => accountApi.state()).then(setState, () => setState({ enabled: false })), []);
+  useEffect(() => { load(); }, [load]);
+
+  const email = state?.enabled ? state.user?.email || null : null;
+  useEffect(() => {
+    if (!state?.enabled) return undefined;
+    if (!email) { setSynced(null); browser.setMark(null); return undefined; }
+    let live = true;
+    syncAccount(state.user).then(
+      (n) => { if (!live) return; setSynced(email); if (n) setNote(n); syncLastSearch().catch(() => {}); },
+      () => {},
+    );
+    return () => { live = false; };
+  }, [state?.enabled, email]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Signed out (or deleted): the account's copy leaves this browser with the session.
+  const forget = useCallback(() => {
+    setSynced(null);
+    browser.setMark(null);
+    browser.write(null, [], []);
+    browser.writeSearch(null);
+    setNote(null);
+  }, []);
+  const signOut = useCallback(async () => {
+    await accountApi.signOut();
+    forget();
+    await load();
+  }, [forget, load]);
+  const deleteAccount = useCallback(async () => {
+    await accountApi.deleteAccount();
+    forget();
+    await load();
+  }, [forget, load]);
+
+  return { state, enabled: Boolean(state?.enabled), user: state?.enabled ? state.user : null, note, dismissNote: () => setNote(null), signOut, deleteAccount };
+}

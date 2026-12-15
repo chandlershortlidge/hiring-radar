@@ -181,26 +181,29 @@ def test_the_undo_in_the_migration_header_puts_the_schema_back(tmp_path):
     """The undo statements quoted at the top of 039 leave the schema exactly as 038 left it,
     so the migration can be applied again afterwards."""
     before = db.connect(tmp_path / "before.db")
-    db.migrate(before, _dir_up_to(tmp_path, 38))
+    db.migrate(before, _dir_up_to(tmp_path / "to38", 38))
+    # Up to 039 only: a later migration's own schema (041's index, HIR-712) is not 039's
+    # to undo.
+    up_to_39 = _dir_up_to(tmp_path / "to39", 39)
     c = db.connect(tmp_path / "t.db")
-    db.migrate(c)
+    db.migrate(c, up_to_39)
     account(c, "ada@example.com")
     header = (db.MIGRATIONS_DIR / "039_accounts.sql").read_text()
     assert " ".join(UNDO.split()) in " ".join(l.lstrip("- ") for l in header.splitlines())
     c.executescript(UNDO)
     assert _schema(c) == _schema(before)
-    assert db.migrate(c) == [39]
+    assert db.migrate(c, up_to_39) == [39]
 
 
 def test_040_lets_github_in_and_keeps_every_identity_and_the_cascade(tmp_path):
     """Migration 040 (HIR-657) rebuilds user_identity to allow 'github': the rows written
     before it survive, and deleting the account still deletes its identities."""
     c = db.connect(tmp_path / "t.db")
-    db.migrate(c, _dir_up_to(tmp_path, 39))
+    db.migrate(c, _dir_up_to(tmp_path / "to39", 39))
     uid = account(c, "ada@example.com")  # an emailed-link and a Google identity
     before = sorted(tuple(r) for r in c.execute("SELECT * FROM user_identity"))
     assert len(before) == 2
-    assert db.migrate(c) == [40]
+    assert db.migrate(c, _dir_up_to(tmp_path / "to40", 40)) == [40]
     assert sorted(tuple(r) for r in c.execute("SELECT * FROM user_identity")) == before
     c.execute("INSERT INTO user_identity VALUES (?, 'github', '4242', ?)", (uid, T0))
     with pytest.raises(sqlite3.IntegrityError):  # one GitHub account, one user
@@ -210,9 +213,96 @@ def test_040_lets_github_in_and_keeps_every_identity_and_the_cascade(tmp_path):
     assert c.execute("SELECT count(*) FROM user_identity").fetchone()[0] == 0
 
 
+# --- 044: archived jobs (HIR-740) ----------------------------------------------------------
+
+UNDO_44 = "DROP TABLE user_archived_job; DELETE FROM schema_migrations WHERE version = 44;"
+
+
+def archive(conn, uid, job_id):
+    conn.execute("INSERT INTO user_archived_job VALUES (?, ?, ?)", (uid, job_id, T0))
+
+
+def test_an_archived_job_goes_with_its_account_and_with_its_job(conn):
+    gone = account(conn, "ada@example.com", 1)
+    kept = account(conn, "bob@example.com", 2)
+    j1, j2 = job(conn, 5), job(conn, 6)
+    for uid in (gone, kept):
+        archive(conn, uid, j1)
+        archive(conn, uid, j2)
+    conn.execute("DELETE FROM user WHERE id = ?", (gone,))
+    assert {r[0] for r in conn.execute("SELECT user_id FROM user_archived_job")} == {kept}
+    conn.execute("DELETE FROM job WHERE id = ?", (j1,))
+    assert [tuple(r) for r in conn.execute("SELECT user_id, job_id FROM user_archived_job")] == [
+        (kept, j2)
+    ]
+
+
+def test_an_archived_job_follows_its_copy_into_the_kept_job(conn):
+    from app.repair import merge_jobs
+
+    uid = account(conn, "ada@example.com")
+    copy = job(conn, 5)
+    archive(conn, uid, copy)
+    kept = job(conn, 9)
+    merge_jobs(conn, kept, copy, retire=True)
+    assert [tuple(r) for r in conn.execute("SELECT user_id, job_id FROM user_archived_job")] == [
+        (uid, kept)
+    ]
+
+
+def test_the_undo_in_044s_header_puts_the_schema_back(tmp_path):
+    before = db.connect(tmp_path / "before.db")
+    db.migrate(before, _dir_up_to(tmp_path / "to43", 43))
+    up_to_44 = _dir_up_to(tmp_path / "to44", 44)
+    c = db.connect(tmp_path / "t.db")
+    db.migrate(c, up_to_44)
+    archive(c, account(c, "ada@example.com"), job(c, 5))
+    header = (db.MIGRATIONS_DIR / "044_user_archived_job.sql").read_text()
+    assert UNDO_44 in " ".join(l.lstrip("- ") for l in header.splitlines())
+    c.executescript(UNDO_44)
+    assert _schema(c) == _schema(before)
+    assert db.migrate(c, up_to_44) == [44]
+
+
+# --- 046: the last search (HIR-793) ----------------------------------------------------------
+
+UNDO_46 = "DROP TABLE user_last_search; DELETE FROM schema_migrations WHERE version = 46;"
+
+
+def remember(conn, uid):
+    conn.execute("INSERT INTO user_last_search VALUES (?, ?, ?)", (uid, '{"path": "/berlin"}', T0))
+
+
+def test_a_last_search_goes_with_its_account_and_is_one_per_account(conn):
+    gone = account(conn, "ada@example.com", 1)
+    kept = account(conn, "bob@example.com", 2)
+    remember(conn, gone)
+    remember(conn, kept)
+    with pytest.raises(sqlite3.IntegrityError):
+        remember(conn, kept)
+    with pytest.raises(sqlite3.IntegrityError):  # stored as JSON, or not at all
+        conn.execute("INSERT INTO user_last_search VALUES (?, 'not json', ?)", (gone, T0))
+    conn.execute("DELETE FROM user WHERE id = ?", (gone,))
+    assert [r[0] for r in conn.execute("SELECT user_id FROM user_last_search")] == [kept]
+
+
+def test_the_undo_in_046s_header_puts_the_schema_back(tmp_path):
+    before = db.connect(tmp_path / "before.db")
+    db.migrate(before, _dir_up_to(tmp_path / "to45", 45))
+    up_to_46 = _dir_up_to(tmp_path / "to46", 46)
+    c = db.connect(tmp_path / "t.db")
+    db.migrate(c, up_to_46)
+    remember(c, account(c, "ada@example.com"))
+    header = (db.MIGRATIONS_DIR / "046_user_last_search.sql").read_text()
+    assert UNDO_46 in " ".join(l.lstrip("- ") for l in header.splitlines())
+    c.executescript(UNDO_46)
+    assert _schema(c) == _schema(before)
+    assert db.migrate(c, up_to_46) == [46]
+
+
 def _dir_up_to(tmp_path, last):
     d = tmp_path / "migrations"
-    d.mkdir()
+    d.mkdir(parents=True)
     for p in sorted(db.MIGRATIONS_DIR.glob("*.sql")):
         if int(p.name[:3]) <= last:
             (d / p.name).write_text(p.read_text())

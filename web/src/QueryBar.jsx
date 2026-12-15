@@ -6,12 +6,10 @@ import CityPicker from "./CityPicker.jsx";
 // "[AI Engineer ▾] in [Berlin ▾]". It replaced the row of city tabs, which only worked
 // while there were four places and one kind of job.
 //
-// In compare mode the city picker becomes two or three removable tokens plus an "add"
-// picker, and the whole bar gains a way back out.
-//
-// Both ways into compare are the same city list as the picker itself (HIR-191): "+ Compare
-// with…" and compare mode's "+ add" are a CityPicker with nothing chosen, so entering a
-// comparison is one click and one pick, not a mode switch followed by a pick.
+// Since HIR-671 the row also holds the filters, set from the profile ("· Junior + Mid ·
+// English · More", passed in as `filters`), and the count on the right. A comparison is
+// entered from the Compare cities tab, whose own top row picks the cities; "+ Compare
+// with…" is gone from this row.
 //
 // `landing` is the first screen, before any city is chosen (HIR-474): the pickers sit in one
 // search box with a "View jobs" button, which is the page's main action; a city pick there
@@ -23,9 +21,8 @@ import CityPicker from "./CityPicker.jsx";
 // a custom listbox because it needs search, country groups and job counts.
 export default function QueryBar({
   place, family, counts, countsLabel, recent, compare, compareCities, landing,
-  onPlace, onFamily, onViewJobs, onStartCompare, onAddCity, onRemoveCity, onExitCompare, onRequestCity, right,
+  onPlace, onFamily, onViewJobs, onRequestCity, filters = null, right,
 }) {
-  const left = PLACES.filter((p) => !compareCities.includes(p.name));
   const familyPick = (
     <>
       <label className="sr" htmlFor="qb-family">Job family</label>
@@ -67,38 +64,43 @@ export default function QueryBar({
     );
   }
 
+  // A city page or a comparison: "[family] in [city] · [filters]", the count on the right.
+  // The cities of a comparison are picked inside the Compare cities tab (HIR-671,
+  // CompareCities below); here they are only named.
   return (
     <div className={`qbar${landing ? " landing" : ""}`}>
       <div className="qbar-in">
         <div className="qb">
           {familyPick}
-
-          {compare ? (
-            <>
-              {compareCities.map((c, i) => (
-                <span key={c} className={`token col-${i}`}>
-                  {c}
-                  <button type="button" onClick={() => onRemoveCity(c)} aria-label={`Remove ${c} from the comparison`}><X size={12} /></button>
-                </span>
-              ))}
-              {compareCities.length < COMPARE_MAX
-                ? <CityPicker value={null} counts={counts} countsLabel={countsLabel} recent={recent} exclude={compareCities}
-                    placeholder="+ add" variant="add" disabled={!left.length}
-                    onPick={onAddCity} onRequestCity={onRequestCity} />
-                : <button type="button" className="qb-add" disabled>+ add (max {COMPARE_MAX})</button>}
-              <button type="button" className="btn ghost qb-exit" onClick={onExitCompare}>Exit compare</button>
-            </>
-          ) : (
-            <>
-              <CityPicker value={place} counts={counts} countsLabel={countsLabel} recent={recent} onPick={onPlace} onRequestCity={onRequestCity} />
-              <CityPicker value={null} counts={counts} countsLabel={countsLabel} recent={recent} exclude={[place]}
-                placeholder="+ Compare with…" variant="add" disabled={!place}
-                onPick={onStartCompare} onRequestCity={onRequestCity} />
-            </>
-          )}
+          {compare
+            ? <span className="qb-cities">{compareCities.join(" + ")}</span>
+            : <CityPicker value={place} counts={counts} countsLabel={countsLabel} recent={recent} onPick={onPlace} onRequestCity={onRequestCity} />}
+          {filters}
         </div>
         {right && <div className="qb-right">{right}</div>}
       </div>
+    </div>
+  );
+}
+
+// The top of the Compare cities tab (HIR-671): the compared cities in their series colours,
+// each removable, and "+ add" for a third. Removing the second-to-last city ends the
+// comparison (App.jsx removeCompare).
+export function CompareCities({ cities, counts, countsLabel, recent, onAddCity, onRemoveCity, onRequestCity }) {
+  const left = PLACES.filter((p) => !cities.includes(p.name));
+  return (
+    <div className="cmp-cities" role="group" aria-label="Comparison">
+      {cities.map((c, i) => (
+        <span key={c} className={`token col-${i}`}>
+          {c}
+          <button type="button" onClick={() => onRemoveCity(c)} aria-label={`Remove ${c} from the comparison`}><X size={12} /></button>
+        </span>
+      ))}
+      {cities.length < COMPARE_MAX
+        ? <CityPicker value={null} counts={counts} countsLabel={countsLabel} recent={recent} exclude={cities}
+            placeholder="+ add a city" variant="add" disabled={!left.length}
+            onPick={onAddCity} onRequestCity={onRequestCity} />
+        : <button type="button" className="qb-add" disabled>+ add (max {COMPARE_MAX})</button>}
     </div>
   );
 }

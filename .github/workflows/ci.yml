@@ -88,6 +88,71 @@ jobs:
       - name: Did this PR bring a dev eval result?
         run: uv run python scripts/eval_gate.py --changes-file changes.txt
 
+  # The robot visitor on this pull request's own build, before merge (HIR-754). Until 10 Dec
+  # it ran only after a release, so a PR that changed a page's shape passed every check,
+  # merged, failed the robot on the live site and was rolled back (four times that week). Now
+  # the same robot runs here: this build's pages, the live site's data behind them, read-only
+  # (web/e2e/serve-build.mjs refuses every write but /mcp, whose tools only read). A PR that
+  # changes nothing under web/ passes at once. A failure here is the author's to fix in the
+  # same PR: the page, or the robot's check when the page's shape changed on purpose.
+  #
+  # It loads the live server like a robot run, so it waits while a release's robot or a
+  # rollback is on the site, and a release's robot waits for it (scripts/wait_for_quiet_site.py).
+  # Required for merge once "Robot visitor (this build)" is on the required-checks list,
+  # which is Chandler's to change.
+  robot-pr:
+    name: Robot visitor (this build)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read # see whether a release's robot is on the live site
+    steps:
+      - uses: actions/checkout@v4
+      - name: Does this PR change the site?
+        id: web
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          n=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)' | grep -c '^web/' || true)
+          echo "changed=$([ "$n" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "$n file(s) under web/ changed"
+      - name: Build this PR's site
+        if: steps.web.outputs.changed == 'true'
+        working-directory: web
+        run: npm ci && npm run build
+      - name: Wait for the release robot to leave the live site
+        if: steps.web.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/wait_for_quiet_site.py --repo "${{ github.repository }}" --for robot
+      - name: Serve this build with the live site's data
+        if: steps.web.outputs.changed == 'true'
+        working-directory: web
+        run: |
+          node e2e/serve-build.mjs > serve.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://localhost:8000/ && exit 0; sleep 1; done
+          cat serve.log; exit 1
+      - id: robot
+        if: steps.web.outputs.changed == 'true'
+        uses: ./.github/actions/robot-visitor
+        with:
+          site: http://localhost:8000
+          login: ${{ secrets.SITE_LOGIN }}
+          artifact: robot-this-build
+      - name: The robot's verdict
+        if: steps.web.outputs.changed == 'true'
+        env:
+          OK: ${{ steps.robot.outputs.ok }}
+        run: |
+          if [ "$OK" = true ]; then echo "every path passed on this build"; exit 0; fi
+          echo "::error::the robot visitor failed on this PR's build (ok=$OK): fix the page, or update the robot's check in web/e2e/ if the page's shape changed on purpose. Screenshots: the robot-this-build artifact."
+          exit 1
+
   # Deploy, then the robot visitor on the live site; a failure rolls back and files a
   # ticket (HIR-258). The deploy steps themselves are in deploy.yml, unchanged.
   #

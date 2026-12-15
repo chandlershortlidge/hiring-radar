@@ -258,6 +258,14 @@ HIRING_RADAR_DB=/tmp/demo.db uv run python scripts/seed_demo.py   # fake data to
 uv run python scripts/import_legacy.py --screenshots ~/Downloads/screenshots --city Berlin --dry-run
 ```
 
+**A change to the site's pages runs the robot visitor before it merges** (HIR-754). The check
+"Robot visitor (this build)" builds the PR's site, serves it with the live site's data behind it
+(read-only, `web/e2e/serve-build.mjs`) and runs the same robot a release runs. When your change
+alters a page's shape on purpose (a new section, a renamed class, a moved button), update the
+robot's check in `web/e2e/` in the same PR; a release is no longer where that is found out. By
+hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
+`WATCH_URL=http://localhost:8000 npm run watch`.
+
 ### Stack
 
 - Python 3.13, `uv`. FastAPI; Anthropic SDK called in-process from the add endpoints.
@@ -419,6 +427,13 @@ uv run python scripts/import_legacy.py --screenshots ~/Downloads/screenshots --c
   search-result headline before HIR-96 stopped the feed writing them. Selects with
   `jsearch.is_headline`, deletes only jobs with a jsearch source row, cascades their skill
   mentions. `--dry-run` first. See DECISIONS 2026-11-02 (HIR-104).
+- `scripts/remove_pre_hir98_remote_jobs.py` — one-off: delete jobs stored as `Remote (EU)`
+  only because the arbeitnow feed stamped "(remote, Germany)" on every remote posting before
+  HIR-98 (HIR-110). Selects arbeitnow-sourced jobs whose stored location ends in that stamp
+  and that today's intake, given the location without it, would place differently. Deletes
+  only the candidates named with `--confirm <job id>` (refuses any other id), with
+  everything stored against them (skill mentions, rejects, source rows, screenshot).
+  `--dry-run` first; backup first.
 - `scripts/reextract_blank_jobs.py` — one-off: clears the extractor stamp on jobs stored
   entirely blank (no skills, rejects, proposals or attributes; 1000+ characters of text;
   not `legacy`) so the next poll reads them again (HIR-172). Deletes nothing and calls no

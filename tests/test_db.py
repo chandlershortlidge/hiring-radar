@@ -332,3 +332,28 @@ def test_no_script_opens_the_database_file_itself():
     assert scripts
     found = {f"{p.name}:{line}" for p in scripts for line in _direct_opens(p.read_text())}
     assert not found, f"open the database with app.db.connect, not sqlite3.connect: {sorted(found)}"
+
+
+def test_a_write_waits_for_another_process_lock_instead_of_failing(tmp_path):
+    """8 Dec: a deploy held the database for over 5 s and the US poll died with
+    "database is locked" before reading its postings. A write now waits for the lock."""
+    import threading
+    import time
+
+    from app import db
+
+    path = tmp_path / "w.db"
+    holder = db.connect(path, same_thread=False)
+    holder.execute("CREATE TABLE t (x INTEGER)")
+    holder.commit()
+    holder.execute("BEGIN IMMEDIATE")
+    holder.execute("INSERT INTO t VALUES (1)")
+
+    threading.Timer(1.0, holder.commit).start()  # the other process finishes after 1 s
+    writer = db.connect(path, same_thread=False)
+    start = time.monotonic()
+    writer.execute("INSERT INTO t VALUES (2)")
+    writer.commit()
+    assert time.monotonic() - start >= 0.5
+    assert db.LOCK_WAIT_S >= 60
+    assert writer.execute("SELECT count(*) FROM t").fetchone()[0] == 2

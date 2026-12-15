@@ -596,11 +596,88 @@ def test_the_workflow_hands_the_second_report_to_the_ticket_script():
     steps = wf["jobs"]["report"]["steps"]
     [get] = [s for s in steps if s.get("with", {}).get("name") == "watch-recheck"]
     # The robot's composite action uploads web/watch-out/ under this name from the recheck job.
-    assert wf["jobs"]["recheck"]["steps"][-1]["with"]["artifact"] == "watch-recheck"
+    [robot] = [s for s in wf["jobs"]["recheck"]["steps"] if s.get("id") == "robot"]
+    assert robot["with"]["artifact"] == "watch-recheck"
     assert get["continue-on-error"] is True  # a missing artifact must not stop the ticket
     [file] = [s for s in steps if s.get("name") == "File the ticket"]
     assert steps.index(get) < steps.index(file)
     assert f"--recheck-report {get['with']['path']}/report.json" in file["run"]
+
+
+def test_a_failing_rolled_back_site_turns_its_job_red_and_still_posts_the_alert(tmp_path):
+    """HIR-713, the 8 Dec run: after the rollback the robot failed the Skill demand check on
+    the old version too, on desktop and phone, but its job showed green, so the run read
+    "bad release, old version fine". Replays that run's workflow logic as written."""
+    import subprocess
+
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())["jobs"]
+    recheck = jobs["recheck"]
+
+    # 1. The job goes red when the robot found a failure there, and only then.
+    [red] = [
+        s for s in recheck["steps"] if s.get("name") == "Red when the rolled-back site fails too"
+    ]
+    assert recheck["steps"][-1] is red  # after the robot, so its report is uploaded first
+    assert red["env"]["OK"] == "${{ steps.robot.outputs.ok }}"
+    assert "continue-on-error" not in red and "continue-on-error" not in recheck
+
+    def step_exit(ok):
+        return subprocess.run(
+            ["bash", "-ec", red["run"]],
+            capture_output=True,
+            text=True,
+            env={"PATH": "/usr/bin:/bin", "OK": ok},
+        )
+
+    failed = step_exit("false")
+    assert failed.returncode == 1
+    assert "failed on the rolled-back site too" in failed.stdout
+    assert step_exit("true").returncode == 0
+    assert step_exit("").returncode == 1  # no answer from the robot is not a pass
+
+    # 2. A red job here blocks nothing else and rolls back nothing twice: the ticket job
+    # runs whatever this job's colour, and the rollback waits only for the first robot run.
+    assert recheck["outputs"]["ok"] == "${{ steps.robot.outputs.ok }}"
+    assert "recheck" in jobs["report"]["needs"]
+    assert jobs["report"]["if"] == "always() && needs.robot.result == 'success'"
+    assert "recheck" not in jobs["rollback"]["needs"]
+    assert "recheck" not in jobs["rollback"]["if"]
+
+    # 3. The alert: the ticket job picks the rolled-back kind from this job's `ok`...
+    [file] = [s for s in jobs["report"]["steps"] if s.get("name") == "File the ticket"]
+    assert file["env"]["RECHECK"] == "${{ needs.recheck.outputs.ok }}"
+    script = file["run"]
+    picker = script[script.index('if [ "$MODE" = morning ]') : script.index('echo "Filing')]
+    kind = subprocess.run(
+        ["bash", "-ec", picker + '\necho "$kind"'],
+        capture_output=True,
+        text=True,
+        env={"PATH": "/usr/bin:/bin", "MODE": "deploy", "ROLLBACK": "success", "RECHECK": "false"},
+        check=True,
+    ).stdout.strip()
+    assert kind == "rollback-failed"
+
+    # ...and posts that the rolled-back version fails too: on 8 Dec the path's ticket was
+    # already open, so it went in as a comment there.
+    path = "each filter reaches the server and the page redraws"
+    first = report(spec(path, ("desktop", "unexpected"), ("phone", "unexpected")))
+    after = report(
+        spec("home loads", ("desktop", "expected")),
+        spec(path, ("desktop", "unexpected"), ("phone", "unexpected")),
+    )
+    for open_title in (None, f'Site watch: "{path}" fails'):
+        fake = FakeLinear(open_title=open_title)
+        assert run(two_reports(tmp_path, first, after), fake) == 0
+        posted = [
+            p["variables"].get("input", {}).get("description") or p["variables"].get("body")
+            for p in fake.sent
+            if "issueCreate" in p["query"] or "commentCreate" in p["query"]
+        ]
+        assert len(posted) == 1, open_title
+        assert "failed on that version too" in posted[0]
+        assert "**The deploy was rolled back**" in posted[0]
 
 
 # --- each version is checked with its own paths (HIR-523) ----------------------------------

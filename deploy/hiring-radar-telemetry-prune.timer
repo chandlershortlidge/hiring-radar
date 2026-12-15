@@ -1,0 +1,9 @@
+[Unit]
+Description=Prune the MCP usage log daily at 04:20 Berlin, clear of the 07:00 poll
+
+[Timer]
+OnCalendar=*-*-* 04:20:00 Europe/Berlin
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -409,10 +409,9 @@ def test_the_committed_batch_renders_without_an_unlocated_quote():
             else sc.attribute_item(goldens[gid], key)
         )
         # Nothing to locate is not the same as failing to locate something. An
-        # attribute is quoteless either when its value is null, or when the guide
-        # itself prescribes a null signal: German `basis: inferred` is defined as a
-        # German-language posting that says nothing about language (golden_043), so
-        # there is no phrase in the text for the renderer to find.
+        # attribute is quoteless when its value is null, or when its signal is null
+        # (German `basis: inferred` once meant a German-language posting with no
+        # language ask; HIR-535 relabelled those, golden_043 among them, to null).
         nothing_to_quote = kind == "attribute" and (
             item["value"][key] is None or item["value"].get(f"{key}_signal") is None
         )

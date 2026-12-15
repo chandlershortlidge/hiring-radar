@@ -69,17 +69,30 @@ else
   echo "   installed"
 fi
 
+# The server's Sentry key, if the deploy passed one and the server has none (see deploy.yml).
+# Before the restart, so the app starts with it; the polls and the catch-up read the same file.
+SENTRY_KEY=${2:-}
+ENV_FILE=${ENV_FILE:-/etc/hiring-radar.env}
+if [ -n "$SENTRY_KEY" ] && [ -f "$ENV_FILE" ] && ! grep -q '^SENTRY_DSN=.' "$ENV_FILE"; then
+  sed -i '/^SENTRY_DSN=$/d' "$ENV_FILE"
+  printf 'SENTRY_DSN=%s\n' "$SENTRY_KEY" >> "$ENV_FILE"
+  echo "→ error reports: key added to $ENV_FILE"
+fi
+
 echo "→ restart"
 systemctl restart hiring-radar
 
 echo "→ smoke check"
-for i in $(seq 1 60); do
+# Up to 4 minutes. While a collection is running the 1 GB server is short of memory and its
+# disk is slow, and the app has taken 37 to 150 s to start (8 to 10 Dec); with a 60 s wait
+# those deploys were marked failed although the app came up, and the robot visitor never ran.
+for i in $(seq 1 240); do
   if curl -fsS -o /dev/null http://127.0.0.1:8000/api/stats; then
     echo "✓ deployed $(as_app git -C "$APP" rev-parse --short HEAD)"
     exit 0
   fi
   sleep 1
 done
-echo "✗ app did not answer /api/stats within 60s" >&2
+echo "✗ app did not answer /api/stats within 240s" >&2
 journalctl -u hiring-radar -n 30 --no-pager >&2
 exit 1

@@ -77,6 +77,24 @@ describe("a list row", () => {
     expect(box.querySelector(".by .fit").textContent).toBe("Low match");
   });
 
+  // HIR-738: the pill is a tiny ring filled to the match, with the words beside it; no
+  // plum band classes. "Low match" is greyed, and its ring still shows the real share.
+  const arcOf = (pill) => Number(pill.querySelector(".mini-ring .arc").getAttribute("stroke-dasharray").split(" ")[0]);
+  it("draws a tiny ring filled to the match, with no colour band", () => {
+    draw(<Row job={job()} profile={me} taxonomy={{}} />);
+    const pill = box.querySelector(".by .fit");
+    expect(pill.className).toBe("fit");
+    expect(pill.querySelector("svg.mini-ring").getAttribute("aria-hidden")).toBe("true");
+    expect(arcOf(pill)).toBeCloseTo(0.5 * 2 * Math.PI * 7, 1);
+  });
+
+  it("greys 'Low match' and keeps its ring at the real share", () => {
+    draw(<Row job={job({ required_skills: ["python", "a", "b", "c"] })} profile={me} taxonomy={{}} />);
+    const pill = box.querySelector(".by .fit");
+    expect(pill.className).toBe("fit low");
+    expect(arcOf(pill)).toBeCloseTo(0.25 * 2 * Math.PI * 7, 1);
+  });
+
   // HIR-695: a US row shows the pay its posting states, between company and age, in the
   // Salary box's words; no pay or an EU job shows nothing there.
   const PAY = { min: 180000, max: 220000, currency: "USD", period: "year" };
@@ -116,7 +134,7 @@ describe("a list row", () => {
   });
 });
 
-describe("the list's CV card", () => {
+describe("the job list's top", () => {
   const FILTERS = { cities: ["Berlin"], compare: false, seniorities: [], families: [], requirement: "required", window: "open",
     german: "any", degree: "any", production: "any", skillIds: [], query: "", text: "" };
   const list = async (profile) => {
@@ -124,18 +142,17 @@ describe("the list's CV card", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   };
 
-  it("sits once, above the first row, without a profile", async () => {
-    await list(null);
+  // HIR-698: the card over the list is gone, with or without a profile; the opened job's
+  // match box is the one invitation. The list holds rows and nothing else.
+  it.each([["without", null], ["with", me]])("is absent %s a profile: the list is rows only", async (_, profile) => {
+    await list(profile);
     const rows = box.querySelector(".rows");
-    expect(rows.querySelectorAll(".cv-nudge")).toHaveLength(1);
-    expect(rows.firstElementChild.className).toBe("cv-nudge");
-    expect(rows.querySelectorAll(".row")).toHaveLength(2);
-    expect(rows.textContent).not.toContain("Add profile to see match");
-  });
-
-  it("is absent with a profile", async () => {
-    await list(me);
-    expect(box.querySelector(".cv-nudge")).toBeNull();
-    expect(box.querySelectorAll(".row")).toHaveLength(2);
+    expect(rows.querySelectorAll(".cv-nudge")).toHaveLength(0);
+    // HIR-741: the rows sit in age sections; besides the section headers there is nothing.
+    expect([...rows.children].every((c) => c.className === "age-section")).toBe(true);
+    expect([...rows.querySelectorAll(".age-section > *")].map((c) => c.className.split(" ")[0])
+      .filter((c) => c !== "age-head")).toEqual(["row", "row"]);
+    expect(rows.textContent).not.toContain("Find your best match");
+    expect(rows.textContent).not.toContain("Upload your CV");
   });
 });

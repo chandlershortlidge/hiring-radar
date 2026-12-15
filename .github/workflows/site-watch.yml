@@ -189,6 +189,21 @@ jobs:
           site: ${{ env.SITE }}
           login: ${{ secrets.SITE_LOGIN }}
           artifact: watch-recheck
+      # The robot's action never fails a job by itself, so until HIR-713 this job was green
+      # even when the rolled-back version failed too: on 8 Dec the run read "bad release,
+      # old version fine" when the old version failed the same check. Red here changes
+      # nothing else: the report job still runs (it needs only the first robot run to have
+      # finished), reads this job's `ok`, and files the ticket that says the rolled-back
+      # version fails too; nothing rolls back twice.
+      - name: Red when the rolled-back site fails too
+        env:
+          OK: ${{ steps.robot.outputs.ok }}
+        run: |
+          if [ "$OK" != true ]; then
+            echo "::error::The robot visitor failed on the rolled-back site too (ok=${OK:-none}): the old version is broken as well. The ticket is filed by \"Record the result\"."
+            exit 1
+          fi
+          echo "The robot visitor passed every path on the rolled-back site."
 
   report:
     name: Record the result

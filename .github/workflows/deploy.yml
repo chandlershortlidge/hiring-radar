@@ -80,9 +80,15 @@ jobs:
         id: vm
         env:
           SHA: ${{ inputs.sha }}
+          # The same public Sentry key the page uses. The server gets it too, so a crashed
+          # collection or the hourly catch-up's alarm reports itself (9 Dec: the server had
+          # no key, so its errors were printed to a log nobody reads).
+          DSN: ${{ vars.VITE_SENTRY_DSN }}
         run: |
           # The sha goes into a command run as root on the VM: a full hex sha and nothing else.
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::not a full commit sha: $SHA"; exit 1; }
+          # Same for the key: a Sentry address and nothing else, or it is not passed at all.
+          [[ "$DSN" =~ ^https://[0-9a-f]+@[a-z0-9.-]+/[0-9]+$ ]] || DSN=""
           # The backup's name is read back for the merge log (HIR-597). The file is removed
           # first so an older commit's backup script, which does not write it, cannot leave
           # last night's name behind; the deploy then reports "unknown".
@@ -94,7 +100,7 @@ jobs:
             sudo -u hiring-radar -H git -C /opt/hiring-radar/app cat-file -e $SHA^{commit} 2>/dev/null \
               || sudo -u hiring-radar -H git -C /opt/hiring-radar/app fetch origin $SHA
             sudo -u hiring-radar -H git -C /opt/hiring-radar/app reset --hard $SHA
-            sudo bash /opt/hiring-radar/app/deploy/remote-deploy.sh /tmp/web-dist.tgz
+            sudo bash /opt/hiring-radar/app/deploy/remote-deploy.sh /tmp/web-dist.tgz '$DSN'
             echo BACKUP=\$(sudo cat /var/lib/hiring-radar/last-backup-name 2>/dev/null || echo unknown)
           " web-dist.tgz | tee deploy-out.txt
           rc=${PIPESTATUS[0]}

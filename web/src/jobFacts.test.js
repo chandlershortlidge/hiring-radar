@@ -72,13 +72,50 @@ describe("education", () => {
   });
 });
 
+// HIR-673, spec §7 "In the job": the Education box shows the visitor's own degree under the
+// job's ask, so they judge whether it counts. The four cases on the "Profile sets the
+// filters" board, section 5. Never a colour or a warning: the box stays a plain fact.
+describe("your degree under the job's ask", () => {
+  const me = { ...EMPTY, degree: "bachelor", degree_field: "Journalism" };
+  it("degree and field asked: the ask, then You with level and field", () => {
+    const b = educationBox(job(), me);
+    expect(b).toEqual({ label: "Education", value: "Bachelor's", sub: "Computer Science or related", you: "You: Bachelor's, Journalism" });
+    expect(b.warn).toBeUndefined();
+  });
+  it("or equivalent experience: the ask keeps its words, You under it", () => {
+    const b = educationBox(job({ degree: "master", degree_or_equivalent: true }), me);
+    expect([b.value, b.sub, b.you]).toEqual(["Master's", "Computer Science or related · or equivalent", "You: Bachelor's, Journalism"]);
+  });
+  it("no degree asked: no You line", () => {
+    expect(educationBox(job({ degree: null }), me)).toEqual({ label: "Education", value: "No degree asked", sub: null });
+  });
+  it("a higher degree asked than the profile has: You shown plainly, no warning", () => {
+    const b = educationBox(job({ degree: "phd" }), me);
+    expect([b.value, b.you, b.warn]).toEqual(["PhD", "You: Bachelor's, Journalism", undefined]);
+  });
+  it("level alone when the profile has no field", () => {
+    expect(educationBox(job(), { ...me, degree_field: "  " }).you).toBe("You: Bachelor's");
+  });
+  it("no You line without a profile, or when the profile has no degree", () => {
+    expect(educationBox(job()).you).toBeUndefined();
+    expect(educationBox(job(), { ...me, degree: "" }).you).toBeUndefined();
+  });
+  it("the opened job draws it inside the Education box, after the ask", () => {
+    const d = job();
+    const html = renderToStaticMarkup(createElement(Detail, { job: d, d, profile: me, taxonomy: {}, cov: fit(me, d) }));
+    const box = html.slice(html.indexOf(">Education<"), html.indexOf(">On-site · Hybrid · Remote<"));
+    expect(box).toContain('<span class="s">Computer Science or related</span><span class="you">You: Bachelor&#x27;s, Journalism</span>');
+    expect(html.match(/class="you"/g)).toHaveLength(1);
+  });
+});
+
 describe("work mode, language and salary", () => {
   it("names the work mode or says Not specified", () => {
     expect(workModeBox(job()).value).toBe("Hybrid");
     expect(workModeBox(job({ facts: { ...facts, work_mode: null } })).value).toBe(NOT_SPECIFIED);
   });
   it.each([[null, null, "English", null], ["nice_to_have", "stated", "English", "German a plus"],
-    ["required", "stated", "English + German", null], ["required", "inferred", "German", null]])(
+    ["required", "stated", "German required", null], ["required", "inferred", "German required", null]])(
     "German %s (%s)", (german, basis, value, sub) => {
       expect(languageBox(job({ german, german_basis: basis }))).toMatchObject({ value, sub });
     });
@@ -124,17 +161,17 @@ describe("the opened job", () => {
   it("leads with the match box and the actions, then the boxes, the summary, what you'll do, then the skills", () => {
     const html = page(me);
     const at = (s) => html.indexOf(s);
-    for (const s of ["match-box", "Apply on company site", ">Save<", facts.summary, "Seniority", "What you&#x27;ll do", ">Required<", ">Nice to have<", "Saved copy"]) {
+    for (const s of ["match-box", "Apply ↗", ">Save<", facts.summary, "Seniority", "What you&#x27;ll do", ">Required<", ">Nice to have<", "Saved copy"]) {
       expect(at(s), s).toBeGreaterThan(-1);
     }
-    expect(at("match-box")).toBeLessThan(at("Apply on company site"));
-    expect(at("Apply on company site")).toBeLessThan(at("Seniority"));
+    expect(at("match-box")).toBeLessThan(at("Apply ↗"));
+    expect(at("Apply ↗")).toBeLessThan(at("Seniority"));
     expect(at("Seniority")).toBeLessThan(at(facts.summary));
     expect(at(facts.summary)).toBeLessThan(at("What you&#x27;ll do"));
     expect(at("What you&#x27;ll do")).toBeLessThan(at(">Required<"));
     expect(at(">Required<")).toBeLessThan(at(">Nice to have<"));
     // the match box carries the fraction; the headings carry no counts
-    expect(html).toContain("1 of 2 required");
+    expect(html).toContain("1 of 2 skills");
     expect(html).not.toMatch(/Required[ ·(]+\d|Nice to have[ ·(]+\d/);
   });
 
@@ -151,12 +188,15 @@ describe("the opened job", () => {
     expect(html).toContain(">Required<");
     expect(html).not.toContain("Your skills");
     // HIR-606: the match box is the invitation to add a profile, never a score
-    expect(html).toContain('<span class="n sm">Your match</span><span class="b">Add profile to see match</span></button>');
+    // HIR-737: the ring greyed out, the job's real count, and "See how you match"
+    expect(html).toContain('<div class="match-box add">');
+    expect(html).toContain('<span class="b">This job asks for 2 skills</span>');
+    expect(html).toContain('<button type="button" class="btn primary match-go">See how you match</button>');
     expect(html).not.toContain("2 required");
     expect(html).toContain("Have these skills? Add your profile and every job gets a match score.");
     expect(html).toMatch(/Nice to have.*<button[^>]*>Add your profile<\/button>/s);
     expect(page(me)).not.toContain("Have these skills?");
-    expect(page(me)).not.toContain("Add profile to see match");
+    expect(page(me)).not.toContain("Upload your CV");
     // every chip plain: no tick, no "+"
     expect(html).not.toContain('class="chip have"');
     expect(html).not.toContain('class="plus"');
@@ -164,6 +204,8 @@ describe("the opened job", () => {
 
   it("marks the German-required box with its edge, and puts German a plus under Nice to have", () => {
     expect(page(me)).toContain('class="fact warn"');
+    // the coloured box says what it means (spec §4, HIR-698), never "German" alone
+    expect(page(me)).toMatch(/class="fact warn".*German required/s);
     const plus = job({ skills, german: "nice_to_have", german_basis: "stated" });
     const html = renderToStaticMarkup(createElement(Detail, { job: plus, d: plus, profile: { ...me, languages: ["English", "German"] }, taxonomy: {}, cov: fit(me, plus) }));
     expect(html).not.toContain('class="fact warn"');
@@ -173,10 +215,10 @@ describe("the opened job", () => {
     expect(renderToStaticMarkup(createElement(Detail, { job: us, d: us, profile: me, taxonomy: {}, cov: fit(me, us) }))).not.toContain(">German<");
   });
 
-  it("shows two paragraphs of the posting, then Read the rest", () => {
+  it("shows two paragraphs of the posting, then Read more", () => {
     const html = page(null);
     expect(html).toContain('<pre class="posting">First paragraph.\n\nSecond.</pre>');
-    expect(html).toContain(">Read the rest ▾</button>");
+    expect(html).toMatch(/<button type="button" class="btn read-more" aria-expanded="false">Read more<svg/);
     expect(html).toContain("Saved 30 Nov 2026 · via JSearch (Google for Jobs)");
   });
 

@@ -20,7 +20,8 @@ Public rule (HIR-395): every read here answers for the public, so it leaves out 
 still incubating (app/scope.py): a job on an incubating career track, and a job posted
 only for incubating places. A job posted for a live place as well is shown, as a job in
 its live places only. A job whose link goes to a site known to publish fake postings is
-left out as well (HIR-441, `ingest.BLOCKED_SITES`). `public_clause` is that rule; the reads that take
+left out as well (HIR-441, `ingest.BLOCKED_SITES`), and so is a job from an employer that hires
+stand-ins for other people's job interviews (HIR-748, `ingest.BLOCKED_EMPLOYERS`). `public_clause` is that rule; the reads that take
 `include_incubating` exist for the tools that work behind the site (labelling, the add
 paths, evals), and no public route or MCP tool passes it.
 
@@ -30,8 +31,11 @@ whole table; with `include_incubating` left off, nothing returned names an incub
 place or belongs to an incubating track.
 """
 
+import json
+import re
 import sqlite3
 import statistics
+from functools import lru_cache
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 
@@ -39,13 +43,14 @@ from app import scope
 from app.extract import SENIORITY_LEVELS
 from app.geo import CITIES, COLLECTING_SINCE, REMOTE_EU
 from app.html_text import clean_posting_text
-from app.ingest import BLOCKED_SITES, SALES_TITLE_PHRASES
+from app.ingest import BLOCKED_EMPLOYERS, BLOCKED_SITES, SALES_TEXT_PHRASES, SALES_TITLE_PHRASES
 from app.rising import skill_change_calculation
 from app.sources import registry
 
 # Complete feeds list every live posting on every poll, so not seeing a job for
 # FEED_OPEN_DAYS means it closed. Search sources are queried with a published-since limit
-# (JSearch: the last week; Arbeitsagentur: the last 30 days), so a job stops being re-seen
+# (JSearch: the last week; Arbeitsagentur: the last 30 days; Arbeitnow's list holds only
+# about the last week, HIR-787), so a job stops being re-seen
 # at a fixed age whether or not it is still live, and absence there proves nothing; a hand
 # add is seen once. A job known only from them is assumed open for MANUAL_OPEN_DAYS after
 # its last sighting: 30 days, after which it is probably filled (HIR-533; it was 60, which
@@ -62,6 +67,10 @@ REQUIREMENTS = ("required", "all")
 # The seniority levels are the ones the model's form allows (HIR-311): one list, so a new
 # level cannot reach the model and be refused by the filter.
 SENIORITIES = SENIORITY_LEVELS
+# A filter-only value: the jobs whose posting names no level (HIR-671, the city page's
+# "Not stated" option). Never a level the model may answer, so it is not in SENIORITIES;
+# the MCP tools do not offer it.
+SENIORITY_UNSTATED = "unstated"
 # The job families a visitor may filter by (HIR-186): the live career tracks of
 # app/scope.py, as they stood when the process started. Ingest assigns one to every new job
 # from its title. `make_filters` asks scope again on every request, so a track that is
@@ -97,14 +106,23 @@ _NOT_LEGACY = "(j.extracted_version IS NULL OR j.extracted_version != 'legacy')"
 # the job would only shrink every share on the chart. DECISIONS 2026-10-21.
 MIN_TEXT_CHARS = 400
 _LONG_ENOUGH = f"length(j.description_text) >= {MIN_TEXT_CHARS}"
-# Stored postings whose title names a sales role are out of the chart, like the two kinds
-# above; ingest no longer stores them, and nothing is deleted (DECISIONS 2026-11-16,
-# HIR-246). Built from ingest's own tuple so the two cannot drift; tests/test_queries.py
-# checks this SQL and ingest.sales_title agree title by title.
+# Stored postings whose title names a sales role, or whose text says the role carries a
+# sales quota, are out of the chart, like the two kinds above; ingest no longer stores
+# them, and nothing is deleted (DECISIONS 2026-11-16, HIR-246; 2026-12-10, HIR-319). Built
+# from ingest's own tuples so the two cannot drift; tests/test_queries.py checks this SQL
+# agrees with ingest.sales_title and ingest.sales_text posting by posting.
+# The text half is one sum of `instr`s, written exactly as migration 043 indexes it, so the
+# chart reads the answer from the job_filter index and never a posting's text (HIR-712):
+# zero when no phrase is in the text. A change to SALES_TEXT_PHRASES needs a migration
+# that rebuilds that index; the query-plan tests in tests/test_queries.py fail without one.
+_SALES_TEXT_HITS = " + ".join(
+    f"instr(lower(j.description_text), '{phrase}')" for phrase in SALES_TEXT_PHRASES
+)
 _NOT_SALES = (
     "("
     + " AND ".join(
-        f"lower(coalesce(j.title, '')) NOT LIKE '%{phrase}%'" for phrase in SALES_TITLE_PHRASES
+        [f"lower(coalesce(j.title, '')) NOT LIKE '%{phrase}%'" for phrase in SALES_TITLE_PHRASES]
+        + [f"({_SALES_TEXT_HITS}) = 0"]
     )
     + ")"
 )
@@ -117,6 +135,10 @@ RELATED_LIMIT = 10
 # panel (HIR-80). Its row can be at most a third more common among the selected jobs than
 # overall, and reads "100% · vs 80% of all jobs" whatever is selected, so it carries no signal.
 BASELINE_CEILING = 0.75
+# skills_together (HIR-672): how many of the most-asked skills the profile drawer may
+# suggest from. Six are shown at a time and the row refills as skills are added, so the
+# pool is a few rows' worth; past it a skill is too rarely asked to be a likely next one.
+SUGGEST_POOL = 30
 # rising_skills (HIR-232): the length of each of the two periods compared, how many risers
 # and how many fallers the panel gets, and the smallest move, in percentage points, worth
 # calling a rise or a fall (below 1 point the two shares can print as the same whole
@@ -144,7 +166,7 @@ class Filters:
     # Job list and related panel only, never the chart. Several ids mean AND: the jobs
     # that list every one of them. () = no skill filter.
     skill_ids: tuple[str, ...] = ()
-    query: str = ""  # job list only: company/title substring
+    query: str = ""  # job list only: whole words in the company or title (HIR-664)
     text: str = ""  # job list only: words that must appear in the posting text
 
 
@@ -171,7 +193,7 @@ def make_filters(
     Cities are not checked: a place we don't collect matches no jobs. Several skill ids
     mean AND; deduplicated, order kept, so a skill sent twice adds no redundant clause."""
     for seniority in seniorities:
-        if seniority not in SENIORITIES:
+        if seniority not in SENIORITIES and seniority != SENIORITY_UNSTATED:
             raise ValueError(f"bad seniority {seniority!r}")
     for family in families:
         if family not in scope.live_tracks():
@@ -233,6 +255,13 @@ def _marks(values) -> str:
     return ",".join("?" * len(values))
 
 
+# The company name lowercased with the usual separators taken out: SQL's near-twin of
+# `ingest.squashed_name`, which BLOCKED_EMPLOYERS is written in.
+_SQUASHED_COMPANY = "lower(j.company)"
+for _sep in (" ", "-", ".", "_", ",", "''"):
+    _SQUASHED_COMPANY = f"replace({_SQUASHED_COMPANY}, '{_sep}', '')"
+
+
 def public_clause() -> tuple[str, list]:
     """SQL (over alias j) true for the jobs the public may see (HIR-395): not on an
     incubating track, and not posted only for incubating places. A job with no place at
@@ -240,14 +269,17 @@ def public_clause() -> tuple[str, list]:
     site known to publish fake postings (HIR-441): ingest no longer stores those, and this
     keeps the ones stored before out of every public read, with nothing deleted. Built
     from ingest's own tuple, so the two cannot drift. Nor a copy retired into another job
-    (HIR-591), in any window."""
+    (HIR-591), in any window. Nor a job from an employer that hires stand-ins for other
+    people's job interviews (HIR-748, `ingest.BLOCKED_EMPLOYERS`), for the same reason as
+    the fake-posting sites."""
     parts = [
         _NOT_RETIRED,
         "NOT EXISTS (SELECT 1 FROM job_source bs WHERE bs.job_id = j.id AND ("
         + " OR ".join("instr(lower(bs.url), ?) > 0" for _ in BLOCKED_SITES)
         + "))",
+        f"coalesce({_SQUASHED_COMPANY}, '') NOT IN ({_marks(BLOCKED_EMPLOYERS)})",
     ]
-    params = list(BLOCKED_SITES)
+    params = list(BLOCKED_SITES) + list(BLOCKED_EMPLOYERS)
     tracks, places = list(scope.incubating_tracks()), list(scope.incubating_places())
     if tracks:
         parts.append(f"(j.family IS NULL OR j.family NOT IN ({_marks(tracks)}))")
@@ -292,7 +324,8 @@ def job_set_clause(
     Unless include_legacy, three kinds of job are out of the chart (the job list shows them):
     legacy imports, whose skills never came from the evaluated extractor, jobs whose
     text is shorter than MIN_TEXT_CHARS, a fragment rather than a posting, and jobs whose
-    title names a sales role, which are outside the market the chart measures (HIR-246).
+    title names a sales role or whose text says it carries a sales quota, which are outside
+    the market the chart measures (HIR-246, HIR-319).
 
     Returns (job_clause, job_params): the SQL text, and the values for its ? slots, in
     order. Callers name them that way and pass the params to the query beside the clause.
@@ -317,8 +350,15 @@ def job_set_clause(
         )
         params += list(cities)
     if filters.seniorities:
-        parts.append(f"j.seniority IN ({','.join('?' * len(filters.seniorities))})")
-        params += list(filters.seniorities)
+        levels = [s for s in filters.seniorities if s != SENIORITY_UNSTATED]
+        # `+` keeps SQLite off the level's own index: through it, every job at that level
+        # (a third of them) is read whole, posting text included. The job_filter index
+        # (migration 041) holds the level and answers the filter without the rows (HIR-712).
+        either = [f"+j.seniority IN ({_marks(levels)})"] if levels else []
+        if SENIORITY_UNSTATED in filters.seniorities:
+            either.append("+j.seniority IS NULL")
+        parts.append(f"({' OR '.join(either)})")
+        params += levels
     if filters.families:
         parts.append(f"j.family IN ({','.join('?' * len(filters.families))})")
         params += list(filters.families)
@@ -385,6 +425,35 @@ def fts_query(text: str) -> str:
 _FTS_CLAUSE = "j.id IN (SELECT rowid FROM job_fts WHERE job_fts MATCH ?)"
 
 
+# --- company/title search -----------------------------------------------------------------
+
+# The company-and-title box matches whole words (HIR-664): "intern" finds "Intern (m/w/d)"
+# and "Data Intern", not "Internationaler Versicherungsmakler". What was typed is one
+# phrase, as before; only its two ends must sit on a word edge (no letter, digit or "_"
+# on the far side). SQLite's LIKE cannot see word edges, so the clause calls a small
+# Python function registered on the connection just before the query runs.
+_WORDS_FN = "hr_has_words"
+
+
+@lru_cache(maxsize=64)
+def _word_pattern(typed: str) -> re.Pattern:
+    words = [re.escape(word) for word in typed.split()]
+    return re.compile(r"(?<!\w)" + r"\s+".join(words) + r"(?!\w)", re.IGNORECASE)
+
+
+def has_words(haystack: str | None, typed: str) -> bool:
+    """True when `typed` appears in `haystack` as whole words, case ignored."""
+    if not haystack or not typed.split():
+        return False
+    return bool(_word_pattern(typed).search(haystack))
+
+
+def _register_words(conn: sqlite3.Connection) -> None:
+    conn.create_function(
+        _WORDS_FN, 2, lambda haystack, typed: int(has_words(haystack, typed)), deterministic=True
+    )
+
+
 # --- stats ------------------------------------------------------------------------------
 
 
@@ -392,6 +461,9 @@ def stats(conn: sqlite3.Connection, now: str, skills_tracked: int) -> dict:
     """The header's counts. Every one is over the jobs the public may see (HIR-395): an
     incubating place or track adds to none of them, and is no key of the two breakdowns."""
     # The public rule rides inside the open clause and stands alone for the all-time counts.
+    # Every per-city count below is `job CROSS JOIN job_place`, jobs first, as in
+    # city_totals (HIR-712): joined the other way SQLite fetches each job's row by id, and
+    # a row holds the posting text.
     public_rule, public_params = public_clause()
     open_rule, open_params = open_clause(now)
     open_rule, open_params = f"{public_rule} AND {open_rule}", public_params + open_params
@@ -405,8 +477,8 @@ def stats(conn: sqlite3.Connection, now: str, skills_tracked: int) -> dict:
     by_city = {
         row["place"]: row["n"]
         for row in conn.execute(
-            f"SELECT jpl.place, count(*) n FROM job j JOIN job_place jpl ON jpl.job_id = j.id WHERE {open_rule} AND {place_clause}"
-            f" GROUP BY jpl.place",
+            f"SELECT jpl.place, count(*) n FROM job j CROSS JOIN job_place jpl ON jpl.job_id = j.id"
+            f" WHERE {open_rule} AND {place_clause} GROUP BY jpl.place",
             open_params + place_params,
         )
     }
@@ -601,6 +673,45 @@ def related_skills(conn: sqlite3.Connection, filters: Filters, now: str) -> dict
     return {"selected_count": selected_count, "total": total, "skills": top}
 
 
+def skills_together(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
+    """The profile drawer's suggested skills (HIR-672, spec §7a item 6), unranked.
+
+    Returns {'total', 'skills': [{skill_id, count, pct}...], 'together': {id: {other: n}}}:
+    `skills` is the SUGGEST_POOL most-asked skills of the filter set (count desc, then id),
+    and `together[a][b]` the jobs in the set that list both pool skill `a` and skill `b`,
+    for every `b` seen beside it (never `a` itself). The requirement filter applies to both
+    sides, so with "required" a pair counts only jobs that require both.
+
+    The ranking happens in the browser, against the profile there: the server is never
+    told the profile (DECISIONS 2026-11-01). That is why `b` ranges over every skill rather
+    than the visitor's: whatever they add, the row refills without another request.
+    """
+    base = skill_frequency(conn, filters, now)
+    pool = [
+        {"skill_id": s["skill_id"], "count": s["count"], "pct": s["pct"]}
+        for s in base["skills"][:SUGGEST_POOL]
+    ]
+    together: dict[str, dict[str, int]] = {s["skill_id"]: {} for s in pool}
+    if not pool:
+        return {"total": base["total"], "skills": [], "together": together}
+    job_clause, job_params = job_set_clause(filters, now)
+    a_clause, a_params = _mention_clause(filters, "a")
+    b_clause, b_params = _mention_clause(filters, "b")
+    ids = [s["skill_id"] for s in pool]
+    # Jobs first, then only their mentions, as skill_frequency does (HIR-372).
+    for row in conn.execute(
+        f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {job_clause})"
+        f" SELECT a.skill_id a, b.skill_id b, count(DISTINCT js.id) n FROM js"
+        f" CROSS JOIN skill_mention a ON a.job_id = js.id"
+        f" CROSS JOIN skill_mention b ON b.job_id = js.id"
+        f" WHERE {a_clause} AND {b_clause} AND a.skill_id IN ({_marks(ids)})"
+        f" AND b.skill_id != a.skill_id GROUP BY a.skill_id, b.skill_id",
+        job_params + a_params + b_params + ids,
+    ):
+        together[row["a"]][row["b"]] = row["n"]
+    return {"total": base["total"], "skills": pool, "together": together}
+
+
 def skill_salaries(
     conn: sqlite3.Connection, filters: Filters, now: str, skill_ids: list[str]
 ) -> dict[str, dict]:
@@ -652,11 +763,14 @@ def city_totals(conn: sqlite3.Connection, filters: Filters, now: str) -> dict[st
     """Jobs per city in the filtered set — the denominators for compare mode."""
     job_clause, job_params = job_set_clause(filters, now)
     place_clause, place_params = _public_place("jpl.place")
+    # Jobs first (CROSS JOIN fixes the order as written, HIR-712): their filter is answered
+    # from the job_filter index. Places first, SQLite fetched every job's row by id, and a
+    # row holds the whole posting text: ~40 MB read per request on a copy of the live data.
     return {
         row["place"]: row["n"]
         for row in conn.execute(
-            f"SELECT jpl.place, count(*) n FROM job j JOIN job_place jpl ON jpl.job_id = j.id WHERE {job_clause} AND {place_clause}"
-            f" GROUP BY jpl.place",
+            f"SELECT jpl.place, count(*) n FROM job j CROSS JOIN job_place jpl ON jpl.job_id = j.id"
+            f" WHERE {job_clause} AND {place_clause} GROUP BY jpl.place",
             job_params + place_params,
         )
     }
@@ -900,9 +1014,9 @@ def _job_list_clause(
         where.append(skill_clause)
         params += skill_params
     if filters.query.strip():
-        like_pattern = f"%{filters.query.strip().lower()}%"
-        where.append("(lower(j.company) LIKE ? OR lower(j.title) LIKE ?)")
-        params += [like_pattern, like_pattern]
+        typed = filters.query.strip()
+        where.append(f"({_WORDS_FN}(j.company, ?) OR {_WORDS_FN}(j.title, ?))")
+        params += [typed, typed]
     match = fts_query(filters.text)
     if match:
         where.append(_FTS_CLAUSE)
@@ -911,6 +1025,26 @@ def _job_list_clause(
         where.append(f"{_SALARY_MAX} >= ?")
         params.append(min_salary)
     return " AND ".join(where), params
+
+
+def matching_job_ids(
+    conn: sqlite3.Connection, filters: Filters, now: str, job_ids: list[int]
+) -> list[int]:
+    """Which of `job_ids` the job list would show under these filters, smallest id first.
+    The same clause as list_jobs, so a signed-in person's list can take their archived
+    jobs out of list_jobs's total exactly (HIR-740)."""
+    if not job_ids:
+        return []
+    _register_words(conn)
+    where_sql, params = _job_list_clause(filters, now)
+    return [
+        r[0]
+        for r in conn.execute(
+            f"SELECT j.id FROM job j WHERE {where_sql}"
+            " AND j.id IN (SELECT value FROM json_each(?)) ORDER BY j.id",
+            params + [json.dumps(list(job_ids))],
+        )
+    ]
 
 
 def text_counts(
@@ -928,6 +1062,7 @@ def text_counts(
     largest first, ties in the dashboard's place order or by name; places and tracks with
     no matching job are left out.
     """
+    _register_words(conn)
     where_sql, params = _job_list_clause(filters, now, min_salary=min_salary)
     total = conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
     place_clause, place_params = _public_place("jpl.place")
@@ -951,6 +1086,56 @@ def text_counts(
         "total": total,
         "by_city": {r["place"]: r["n"] for r in by_city},
         "by_family": {r["family"]: r["n"] for r in by_family},
+    }
+
+
+# The city page's filter menus (HIR-671): each option of each menu, and what the visitor
+# sees when they press "show all". Keys are the dashboard's own filter values.
+OPTION_DIMENSIONS = {
+    "seniorities": [(level,) for level in SENIORITIES] + [(SENIORITY_UNSTATED,)],
+    "german": ["any", "not_required"],
+    "degree": list(DEGREE_FILTERS),
+    "production": list(PRODUCTION_FILTERS),
+    "window": list(WINDOWS),
+}
+# "Show all": every filter the menus set back to its default; city, job family, the
+# selected skills, the company/title search and "Required only" are left as they are. The
+# window goes to "all": at its default the job list holds every job, open or not (HIR-788).
+_SHOW_ALL = dict(
+    seniorities=(), german="any", degree="any", production="any", window="all", text=""
+)
+
+
+def option_counts(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
+    """How many jobs the job list holds now, with its menus cleared, and under each option of
+    each menu (HIR-671: "98 of 143 jobs", and the number beside every choice).
+
+    An option's number is the list's count with that one menu set to that option and every
+    other filter as it is, so it says what picking it alone would leave. For seniority each
+    level is counted on its own ("junior", ..., "unstated" for jobs that name no level).
+    The same jobs as list_jobs for the same filters, so `total` equals its total.
+
+    Returns {"total": n, "all": n, "options": {menu: {option: n}}}.
+    """
+
+    _register_words(conn)
+
+    def count(f: Filters) -> int:
+        where_sql, params = _job_list_clause(f, now)
+        return conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
+
+    options = {}
+    for menu, values in OPTION_DIMENSIONS.items():
+        options[menu] = {
+            (value[0] if isinstance(value, tuple) else value): count(
+                replace(filters, **{menu: value})
+            )
+            for value in values
+        }
+    return {
+        "total": count(filters),
+        "all": count(replace(filters, **_SHOW_ALL)),
+        "options": options,
     }
 
 
@@ -1003,6 +1188,7 @@ def list_jobs(
             limit, offset: as passed in.
         When nothing matches, total is 0 and jobs is an empty list.
     """
+    _register_words(conn)
     where_sql, params = _job_list_clause(filters, now, include_incubating, min_salary)
     total = conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
     order = SORTS.get(sort, SORTS["newest"])
@@ -1104,6 +1290,7 @@ def city_split(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
     """
     if not filters.cities:
         return {"by_city": {}, "in_several": 0}
+    _register_words(conn)
     where_sql, params = _job_list_clause(filters, now)
     place_clause, place_params = _public_place("jpl.place")
     rows = conn.execute(
