@@ -19,6 +19,9 @@ const JOBS = [
 }));
 // The server's answer to "which archived jobs do these filters cover": set per test.
 let matching = [];
+// Its per-city half, and the list's city split, for compare mode (HIR-766).
+let matchingByCity = {};
+let citySplit;
 // What the list asked the server for, newest last.
 let asked = [];
 
@@ -28,9 +31,9 @@ vi.mock("./api.js", async (orig) => {
     ...real,
     api: {
       ...real.api,
-      jobs: (f) => { asked.push(f); return Promise.resolve({ jobs: JOBS, total: JOBS.length + 2 }); },   // two more on a later page
+      jobs: (f) => { asked.push(f); return Promise.resolve({ jobs: JOBS, total: JOBS.length + 2, city_split: citySplit }); },   // two more on a later page
       job: (id) => Promise.resolve(JOBS.find((j) => j.id === id)),
-      jobsMatching: () => Promise.resolve({ job_ids: matching }),
+      jobsMatching: () => Promise.resolve({ job_ids: matching, by_city: matchingByCity }),
     },
   };
 });
@@ -43,14 +46,14 @@ const FILTERS = { cities: ["Berlin"], compare: false, seniorities: [], families:
   german: "any", degree: "any", production: "any", skillIds: [], query: "", text: "" };
 
 let host, root;
-function Page() {
+function Page({ start = FILTERS }) {
   const [openId, setOpenId] = useState(null);
-  const [filters, setFilters] = useState(FILTERS);
+  const [filters, setFilters] = useState(start);
   return <JobList filters={filters} setFilters={setFilters} profile={null} taxonomy={{}}
     openId={openId} onOpen={setOpenId} onClose={() => setOpenId(null)} />;
 }
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-const land = async () => { await act(async () => root.render(<Page />)); await flush(); };
+const land = async (start) => { await act(async () => root.render(<Page start={start} />)); await flush(); };
 const titles = () => [...host.querySelectorAll(".row .ti")].map((t) => t.textContent);
 const count = () => host.querySelector("#jobs-title").textContent;
 const paneTitle = () => host.querySelector(".pane #job-title")?.textContent ?? null;
@@ -64,6 +67,8 @@ const paneButton = (text) => [...host.querySelectorAll(".pane button")].find((b)
 beforeEach(() => {
   localStorage.clear();
   matching = [];
+  matchingByCity = {};
+  citySplit = undefined;
   asked = [];
   host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
 });
@@ -197,5 +202,39 @@ describe("the list hides no job as closed (HIR-788)", () => {
       await press(button("Archived · 1"));
       expect(row().textContent).toContain("Closed");
     } finally { closed.status = "open"; }
+  });
+});
+
+describe("compare mode: each city's number leaves out archived jobs (HIR-766)", () => {
+  const COMPARE = { ...FILTERS, cities: ["Berlin", "Munich"], compare: true };
+  // Five jobs: four in Berlin, two in Munich, one of them in both. Job A is in Berlin only.
+  beforeEach(() => { citySplit = { by_city: { Berlin: 4, Munich: 2 }, in_several: 1 }; });
+
+  it("archiving a Berlin job takes one off the count and off Berlin, not off Munich", async () => {
+    await land(COMPARE);
+    expect(count()).toContain("5 jobs (1 listed in both cities)");
+    expect(count()).toContain("Berlin 4 + Munich 2");
+    await press(rowButton("Job A"));
+    expect(count()).toContain("4 jobs (1 listed in both cities)");
+    expect(count()).toContain("Berlin 3 + Munich 2");
+  });
+
+  it("a job archived earlier, not on this page, comes off the city the server names", async () => {
+    localStorage.setItem("hiring-radar.archived.v1", JSON.stringify([77]));
+    matching = [77];
+    matchingByCity = { Munich: [77] };
+    await land(COMPARE);
+    expect(count()).toContain("4 jobs (1 listed in both cities)");
+    expect(count()).toContain("Berlin 4 + Munich 1");
+  });
+
+  it("an archived job in both cities comes off each city and off the both-cities note", async () => {
+    localStorage.setItem("hiring-radar.archived.v1", JSON.stringify([77]));
+    matching = [77];
+    matchingByCity = { Berlin: [77], Munich: [77] };
+    await land(COMPARE);
+    expect(count()).toContain("4 jobs ·");
+    expect(count()).not.toContain("listed in both");
+    expect(count()).toContain("Berlin 3 + Munich 1");
   });
 });
