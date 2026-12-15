@@ -364,3 +364,35 @@ def test_a_yearly_salary_too_small_to_be_one_is_emptied_4209(path):
     assert after[4209]["summary"] == before[4209]["summary"]
     assert after[2206] == before[2206]
     assert listed(run(path)) == set()  # safe to run twice
+
+
+# HIR-822 follow-up: a base range with extras on top (job 4091) is kept, and a posting stored
+# as markup is judged on the text the site shows, whichever text its quote came from.
+def test_a_base_range_with_incentives_on_top_is_kept_4091(path):
+    plain = "The annual salary range is $250,800–$286,200, with performance-based incentives."
+    markup = (
+        "<p>The annual salary range is $250,800&ndash;$286,200, with performance-based "
+        "incentives.</p><p>Apply</p>"
+    )
+    total = "<p>Salary range:</p><p>$185,000 - $235,000 OTE</p>"
+    posts = {
+        4091: (plain, "The annual salary range is $250,800–$286,200", 250800, 286200),
+        5001: (markup, "The annual salary range is $250,800–$286,200", 250800, 286200),
+        5002: (total, "$185,000 - $235,000", 185000, 235000),
+    }
+    c = db.connect(path)
+    for job_id, (text, quote, lo, hi) in posts.items():
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw,"
+            " description_text, family, first_seen, last_seen) VALUES (?, 'Acme',"
+            " 'AI Engineer', 'x', 'San Jose', 'San Jose', ?, 'ai-engineer',"
+            " '2026-12-14T00:00:00Z', '2026-12-14T00:00:00Z')",
+            (job_id, text),
+        )
+        facts = job_facts.Facts(summary="Builds AI.", salary_min=lo, salary_max=hi,
+                                salary_currency="USD", salary_period="year",
+                                salary_signal=quote)  # fmt: skip
+        job_facts.store(c, job_id, facts, "f1", "model")
+    c.commit()
+    c.close()
+    assert listed(run(path)) == EMPTIED | {5002}

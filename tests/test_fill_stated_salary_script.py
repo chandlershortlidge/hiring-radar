@@ -2,6 +2,7 @@
 reading missed get that pay, through the repair workflow. Dry run by default, --apply
 writes only the salary, no job is ever removed."""
 
+import html
 import os
 import subprocess
 import sys
@@ -10,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from app import db, job_facts
+from app.html_text import clean_posting_text
 from tests.test_pay_text import (
     ABN_AMRO,
     ALMEDIA,
@@ -299,3 +301,39 @@ def test_plainly_stated_pay_is_filled_1688_293_279_4149_297(path):
     for job_id, text in ((1688, CLERA), (293, CASPAR), (279, ALMETRA), (4149, DATAPAO),
                          (297, PADDY)):  # fmt: skip
         assert facts[job_id]["salary_signal"] in text
+
+
+# HIR-822 follow-up: jobs stored before ingest cleaned markup hold the posting's tags (job
+# 1587, Vinted through Arbeitnow). The site shows the cleaned text, and so does the fill read.
+VINTED_MARKUP = (
+    "<p>Home office support: a personal budget of up to &euro;540 for home workplace "
+    'furniture</p><div class="content-pay-transparency"><div class="pay-input">'
+    '<div class="title">The annual gross salary range for this position is:</div>'
+    '<div class="pay-range"><span>€74.000</span><span class="divider">&mdash;</span>'
+    "<span>€100.100 EUR</span></div></div></div>"
+)
+
+
+@pytest.mark.parametrize("escaped", [False, True])
+def test_a_posting_stored_as_markup_is_read_as_the_site_shows_it_1587(path, escaped):
+    stored = html.escape(VINTED_MARKUP) if escaped else VINTED_MARKUP
+    c = db.connect(path)
+    c.execute(
+        "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+        " family, first_seen, last_seen) VALUES (1587, 'Vinted', 'Senior Data Scientist', 'x',"
+        " 'Berlin', 'Berlin', ?, 'data-scientist', '2026-11-21T00:00:00Z',"
+        " '2026-11-21T00:00:00Z')",
+        (stored,),
+    )
+    c.commit()
+    c.close()
+    run(path, "--apply")
+    jobs, facts = snapshot(path)
+    got = facts[1587]
+    assert (got["salary_min"], got["salary_max"]) == (74000, 100100)
+    assert (got["salary_currency"], got["salary_period"]) == ("EUR", "year")
+    # The quote is the posting's words as the site shows them, with no tag in it, and the
+    # stored posting is left as it was.
+    assert got["salary_signal"] in clean_posting_text(stored)
+    assert "<" not in got["salary_signal"] and "&" not in got["salary_signal"]
+    assert stored in [x for row in jobs for x in row]
