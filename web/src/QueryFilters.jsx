@@ -143,13 +143,13 @@ export function JobCount({ counts, filtered, profile, onShowAll, onAddProfile })
   if (filtered) {
     return (
       <span className="qcount">
-        <b>{counts.total} of {counts.all} jobs</b> · <button type="button" className="link" onClick={onShowAll}>show all</button>
+        <b>{counts.total} of {counts.all} {counts.all === 1 ? "job" : "jobs"}</b> · <button type="button" className="link" onClick={onShowAll}>show all</button>
       </span>
     );
   }
   return (
     <span className="qcount">
-      <b>{counts.all} jobs</b>
+      <b>{counts.all} {counts.all === 1 ? "job" : "jobs"}</b>
       {!profile && <> · <button type="button" className="link" onClick={onAddProfile}>Add your profile to see only jobs that fit</button></>}
     </span>
   );
