@@ -16,9 +16,11 @@ systemctl start hiring-radar-backup.service
 echo "→ python deps"
 as_app uv --directory "$APP" sync --frozen --no-dev
 
+# Unpacked next to the live build and swapped in at once, so a page load during the
+# deploy never finds the files missing (HIR-758). A bad unpack stops the deploy here,
+# with the old build still serving.
 echo "→ frontend"
-as_app rm -rf "$APP/web/dist"
-as_app tar -xzf "$DIST_TARBALL" -C "$APP/web"
+as_app bash "$APP/deploy/install-dist.sh" "$APP/web" "$DIST_TARBALL"
 rm -f "$DIST_TARBALL"
 
 # The units in /etc are made to match the commit being deployed, one line per file in
