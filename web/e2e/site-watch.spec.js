@@ -109,6 +109,8 @@ test("home loads; pick a city and a job type; chart and job list have data", asy
   await page.locator("#qb-family").selectOption(fam);
   await page.locator(".hero .picker").first().getByRole("button").first().click();
   const options = page.getByRole("listbox", { name: "Cities" }).getByRole("option");
+  // Until the counts arrive every row shows "…" and none reads as 0 (HIR-876).
+  await expect(page.getByRole("listbox", { name: "Cities" }).locator(".n", { hasText: "…" }), "the city counts arrive").toHaveCount(0, { timeout: 15_000 });
   const other = options.filter({ hasNotText: shown }).filter({ hasNot: page.locator(".n", { hasText: /^0$/ }) }).first();
   const name = (await other.locator(".nm").innerText()).replace("✓", "").trim();
   await other.click();
@@ -225,6 +227,10 @@ test.describe("touch screen only", () => {
     await page.locator(".hero .picker .qb-btn").first().tap();
     const list = page.getByRole("listbox", { name: "Cities" });
     await expect(list.getByRole("option").first()).toBeVisible();
+    // HIR-876: the counts are asked for when the page opens and show "…" until the answer
+    // arrives (HIR-833, never a number from another selection). A tap that beats the answer
+    // is not a fault; counts that never come are, so wait for them, then read every row.
+    await expect(list.locator(".n", { hasText: "…" }), "the city counts arrive").toHaveCount(0, { timeout: 15_000 });
     const rows = await list.getByRole("option").evaluateAll((os) => os.map((o) => {
       const nm = o.querySelector(".nm");
       let el = o, bg = "rgba(0, 0, 0, 0)";
