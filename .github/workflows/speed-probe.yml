@@ -21,10 +21,10 @@ on:
   workflow_dispatch:
     inputs:
       visits:
-        description: Visits per city (each opens 3 jobs)
+        description: Visits per city, each opening 3 jobs (empty = 3, or 20 when waiting for a deploy)
         required: false
         type: string
-        default: "3"
+        default: ""
       cities:
         description: City slugs, comma-separated (empty = the probe's five)
         required: false
@@ -82,10 +82,14 @@ jobs:
       - name: Measure
         env:
           NODE_PATH: ${{ github.workspace }}/web/node_modules
-          VISITS: ${{ inputs.visits || '3' }}
+          VISITS_IN: ${{ inputs.visits }}
           CITIES_IN: ${{ inputs.cities }}
           DURING: ${{ steps.wait.outputs.during || 'not waiting for a deploy' }}
         run: |
+          # A visit takes about 3 s from GitHub; a deploy and its robot visitor about 4 minutes,
+          # so 20 per city (100 visits) spans the backup, the restart and the robot.
+          VISITS=${VISITS_IN:-$([ "$DURING" = "not waiting for a deploy" ] && echo 3 || echo 20)}
+          export VISITS
           [[ "$VISITS" =~ ^[0-9]{1,2}$ ]] || { echo "::error::visits must be a number: $VISITS"; exit 2; }
           [[ "$CITIES_IN" =~ ^[a-z0-9,-]*$ ]] || { echo "::error::bad cities: $CITIES_IN"; exit 2; }
           if [ -n "$CITIES_IN" ]; then export CITIES="$CITIES_IN"; fi
