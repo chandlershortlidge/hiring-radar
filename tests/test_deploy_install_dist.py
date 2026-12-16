@@ -12,9 +12,12 @@ in the same shape the deploy job sends (a top folder `dist/`).
 import io
 import os
 import subprocess
+import sys
 import tarfile
 import threading
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "deploy" / "install-dist.sh"
@@ -55,6 +58,25 @@ def run(web, tgz, env=None):
         timeout=30,
         env=env,
     )
+
+
+def shims(tmp_path, **scripts):
+    """A PATH whose first folder holds stand-in commands, e.g. python3 that always fails."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    for name, body in scripts.items():
+        fake = bin_dir / name
+        fake.write_text("#!/usr/bin/env bash\n" + body)
+        fake.chmod(0o755)
+    return {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+
+
+NO_PYTHON = "exit 1\n"
+REAL_MV = subprocess.run(
+    ["bash", "-c", "command -v mv"], capture_output=True, text=True
+).stdout.strip()
+# macOS's mv has no -T (HIR-903): this one refuses it, as the Mac's would.
+BSD_MV = f'for a in "$@"; do [ "$a" = -T ] && {{ echo "mv: illegal option -- T" >&2; exit 64; }}; done\nexec {REAL_MV} "$@"\n'
 
 
 def test_first_install_puts_the_build_in_place(tmp_path):
@@ -106,12 +128,7 @@ def test_leftovers_from_a_killed_run_are_cleaned_up(tmp_path):
 def test_without_python_the_two_rename_fallback_still_swaps(tmp_path):
     web = web_folder(tmp_path)
     assert run(web, build(tmp_path, "v1")).returncode == 0
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    fake = bin_dir / "python3"
-    fake.write_text("#!/usr/bin/env bash\nexit 1\n")
-    fake.chmod(0o755)
-    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    env = shims(tmp_path, python3=NO_PYTHON)
     p = run(web, build(tmp_path, "v2"), env=env)
     assert p.returncode == 0, p.stderr
     assert "two renames" in p.stdout
@@ -119,6 +136,53 @@ def test_without_python_the_two_rename_fallback_still_swaps(tmp_path):
     assert sorted(x.name for x in web.iterdir()) == ["dist", "package.json"]
 
 
+def test_with_a_mac_style_mv_and_no_exchange_installs_and_swaps(tmp_path):
+    """On macOS mv has no -T and the kernel has no renameat2 (HIR-903): the script still works."""
+    web = web_folder(tmp_path)
+    env = shims(tmp_path, python3=NO_PYTHON, mv=BSD_MV)
+    for v in ("v1", "v2"):
+        p = run(web, build(tmp_path, v), env=env)
+        assert p.returncode == 0, p.stderr
+    assert "two renames" in p.stdout
+    assert (web / "dist" / "index.html").read_text() == "<html>v2</html>"
+    assert sorted(x.name for x in web.iterdir()) == ["dist", "package.json"]
+
+
+def test_if_the_second_rename_fails_the_old_build_is_put_back(tmp_path):
+    """Before HIR-903 the clean-up deleted the set-aside old build too, leaving no dist at all."""
+    web = web_folder(tmp_path)
+    assert run(web, build(tmp_path, "v1")).returncode == 0
+    # mv that fails when its source (first non-option argument) is the new build.
+    fail_new = (
+        'for a in "$@"; do case "$a" in -*) continue;; *.dist-new.*) echo "mv: failed" >&2; '
+        f'exit 1;; *) break;; esac; done\nexec {REAL_MV} "$@"\n'
+    )
+    env = shims(tmp_path, python3=NO_PYTHON, mv=fail_new)
+    p = run(web, build(tmp_path, "v2"), env=env)
+    assert p.returncode != 0
+    assert (web / "dist" / "index.html").read_text() == "<html>v1</html>"
+    assert sorted(x.name for x in web.iterdir()) == ["dist", "package.json"]
+
+
+def test_a_run_killed_between_the_two_renames_is_repaired_by_the_next(tmp_path):
+    """Killed after setting the old build aside: the next run puts it back, even if that run fails."""
+    web = web_folder(tmp_path)
+    assert run(web, build(tmp_path, "v1")).returncode == 0
+    (web / "dist").rename(web / ".dist-old")
+    (web / ".dist-new.abc123" / "dist").mkdir(parents=True)
+    bad = tmp_path / "truncated.tgz"
+    bad.write_bytes(build(tmp_path, "v2").read_bytes()[:40])
+    assert run(web, bad).returncode != 0
+    assert (web / "dist" / "index.html").read_text() == "<html>v1</html>"
+    assert sorted(x.name for x in web.iterdir()) == ["dist", "package.json"]
+
+
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux"),
+    reason="the one-step swap needs Linux's renameat2; elsewhere (macOS) the script falls "
+    "back to two renames, covered by the tests above. The server and the pull-request "
+    "checks run Linux, so this still runs there.",
+)
 def test_the_main_page_is_there_at_every_moment_of_a_deploy(tmp_path):
     """A reader opens index.html as fast as it can while ten deploys run: it never misses."""
     web = web_folder(tmp_path)

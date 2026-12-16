@@ -12,7 +12,10 @@
 # What it does not do: keep the old build's hashed asset files for pages opened before it.
 # Invariants: a failed unpack or a build without index.html leaves the live folder
 # untouched and exits non-zero; no staging or old folder is left behind, also after an
-# earlier run was killed half-way.
+# earlier run was killed half-way; if the two-rename route stops between its renames, the
+# old build is put back (now, or at the start of the next run) rather than deleted (HIR-903).
+# Portable to macOS (HIR-903): no GNU-only `mv -T`; there the exchange is unavailable and
+# the two-rename route is used.
 # Usage: install-dist.sh <web folder> <web-dist.tgz, whose top folder is dist/>
 set -euo pipefail
 
@@ -21,11 +24,32 @@ TARBALL=${2:?usage: install-dist.sh <web folder> <web-dist.tgz>}
 LIVE="$WEB/dist"
 OLD="$WEB/.dist-old"
 
+# Rename $1 to $2, refusing if $2 exists (plain `mv` would move $1 inside it). Stands in
+# for GNU `mv -T`, which macOS lacks.
+rename_to() {
+  if [ -e "$2" ]; then
+    echo "✗ $2 already exists; not moving $1" >&2
+    return 1
+  fi
+  mv "$1" "$2"
+}
+
+# If the live folder is missing but the old build is set aside, the two-rename route
+# stopped half-way: put the old build back. Otherwise the old build is no longer needed.
+restore_or_drop_old() {
+  if [ ! -e "$LIVE" ] && [ -d "$OLD" ]; then
+    mv "$OLD" "$LIVE" && echo "   old build put back" >&2
+  else
+    rm -rf "$OLD"
+  fi
+}
+
 # Leftovers from a run that was killed half-way.
-rm -rf "$WEB"/.dist-new.* "$OLD"
+restore_or_drop_old
+rm -rf "$WEB"/.dist-new.*
 
 stage=$(mktemp -d "$WEB/.dist-new.XXXXXX")
-trap 'rm -rf "$stage" "$OLD"' EXIT
+trap 'restore_or_drop_old; rm -rf "$stage"' EXIT
 
 tar -xzf "$TARBALL" -C "$stage"
 if [ ! -f "$stage/dist/index.html" ]; then
@@ -35,7 +59,7 @@ fi
 NEW="$stage/dist"
 
 if [ ! -d "$LIVE" ]; then
-  mv -T "$NEW" "$LIVE"
+  rename_to "$NEW" "$LIVE"
   echo "   installed (no previous build)"
   exit 0
 fi
@@ -53,8 +77,11 @@ PY
 then
   echo "   swapped in one step"
 else
-  mv -T "$LIVE" "$OLD"
-  mv -T "$NEW" "$LIVE"
+  rename_to "$LIVE" "$OLD"
+  if ! rename_to "$NEW" "$LIVE"; then
+    echo "✗ could not move the new build in; putting the old build back" >&2
+    exit 1   # the EXIT trap moves $OLD back to $LIVE
+  fi
   echo "   swapped in two renames"
 fi
 # The old build is now inside $stage (or in $OLD); the EXIT trap removes it.
