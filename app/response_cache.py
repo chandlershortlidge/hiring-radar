@@ -15,7 +15,9 @@ for that one rather than starting a second.
 Two ways of keeping (HIR-801). The one above (`stale_ok=True`, the default) is for the
 few answers worked out at startup. With `stale_ok=False` an answer from before the last
 database change is never handed back: the first visitor after the change works it out
-again, and visitors asking the same while it is being worked out wait for that one. That is
+again, and visitors asking the same while it is being worked out wait for that one and are
+handed it, unless the database changed before they arrived: then they share one recompute
+between them, never one each in turn (HIR-915). That is
 the way every other filtered answer is kept (counts, skills, stats, job lists), so a
 visitor never sees a number the uncached site would not show. `max_bytes` caps the memory
 those answers take: past it, the answers asked for least recently are dropped first. What
@@ -81,6 +83,18 @@ def _start_thread(fn: Callable[[], None]) -> None:
     threading.Thread(target=fn, daemon=True).start()
 
 
+class _Inflight:
+    """One answer being worked out: visitors asking for it meanwhile wait on `done`, then
+    take `value` when the work finished (`ok`) and was fresh enough for them (HIR-915)."""
+
+    def __init__(self, seq: int):
+        self.done = threading.Event()
+        self.seq = seq  # in the order claimed: a later number started after an earlier arrival
+        self.made_with: Hashable = None
+        self.ok = False
+        self.value: Any = None
+
+
 class ResponseCache:
     def __init__(
         self,
@@ -107,10 +121,12 @@ class ResponseCache:
         # In the order last asked for, oldest first: what `max_bytes` drops first. Each entry
         # is (answer, database version, time made, the bytes it counts against `max_bytes`).
         self._entries: OrderedDict[Hashable, tuple[Any, Hashable, float, int]] = OrderedDict()
-        self._inflight: dict[Hashable, threading.Event] = {}
+        self._inflight: dict[Hashable, _Inflight] = {}
+        self._seq = 0
 
     def get(self, key: Hashable) -> Any:
         """The answer for `key`: the stored one when there is one, else worked out now."""
+        arrived = None  # (claims made so far, database version) when this visitor first waited
         while True:
             refresh = None
             with self._lock:
@@ -132,15 +148,22 @@ class ResponseCache:
                 else:
                     waiting = self._inflight.get(key)
                     if waiting is None:
-                        waiting = self._inflight[key] = threading.Event()
+                        waiting = self._new_inflight(key)
                         break
+                    if arrived is None:
+                        arrived = (self._seq, self._fingerprint())
             if entry is not None:
                 if refresh is not None:
                     self._spawn(lambda: self._fill_quietly(key, refresh))
                 return value
-            # Someone is already working it out: wait for theirs. If theirs failed there is
-            # still no entry, and the loop works it out here instead.
-            waiting.wait()
+            # Someone is already working it out: wait for theirs, and take it when it is as
+            # new as the database was on arrival, so waiters share one answer rather than
+            # each dropping it and working out their own in turn (HIR-915). If theirs failed,
+            # or the database had moved on before this visitor came, the loop goes round:
+            # the first waiter back claims a recompute and the rest wait for that one.
+            waiting.done.wait()
+            if waiting.ok and (waiting.seq > arrived[0] or waiting.made_with == arrived[1]):
+                return waiting.value
         return self._fill(key, waiting)
 
     def warm(self, *keys: Hashable) -> None:
@@ -163,20 +186,26 @@ class ResponseCache:
         if entry is not None:
             self._bytes -= entry[3]
 
-    def _claim(self, key: Hashable) -> threading.Event | None:
+    def _new_inflight(self, key: Hashable) -> _Inflight:
+        # Called with the lock held.
+        self._seq += 1
+        work = self._inflight[key] = _Inflight(self._seq)
+        return work
+
+    def _claim(self, key: Hashable) -> _Inflight | None:
         # Called with the lock held: one recompute per key at a time. None when one is
         # already running.
         if key in self._inflight:
             return None
-        done = self._inflight[key] = threading.Event()
-        return done
+        return self._new_inflight(key)
 
-    def _fill(self, key: Hashable, done: threading.Event) -> Any:
+    def _fill(self, key: Hashable, done: _Inflight) -> Any:
         # The fingerprint is read before the work starts: a write that lands during it
         # leaves the stored answer marked stale, never wrongly fresh.
-        made_with = self._fingerprint()
+        made_with = done.made_with = self._fingerprint()
         try:
             value = self._compute(key)
+            done.value, done.ok = value, True
             with self._lock:
                 self._drop(key)
                 cost = self._footprint(key, value) if self._max_bytes is not None else 0
@@ -189,9 +218,9 @@ class ResponseCache:
         finally:
             with self._lock:
                 self._inflight.pop(key, None)
-            done.set()
+            done.done.set()
 
-    def _fill_quietly(self, key: Hashable, done: threading.Event) -> None:
+    def _fill_quietly(self, key: Hashable, done: _Inflight) -> None:
         try:
             self._fill(key, done)
         except Exception as e:  # noqa: BLE001 — the stored answer stays; the next request retries

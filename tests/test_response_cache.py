@@ -3,6 +3,7 @@ visitor, handed back at once, and worked out again in the background, never in a
 visitor's request, once the database or the clock has moved on."""
 
 import threading
+import time
 
 from app.response_cache import ResponseCache, file_fingerprint
 
@@ -199,6 +200,61 @@ def test_exact_mode_a_second_visitor_after_a_write_waits_for_the_first_recompute
     first.join(5)
     second.join(5)
     assert out == ["v2", "v2"] and calls == [1, 2]
+
+
+def test_exact_mode_visitors_waiting_through_a_write_share_the_answer_not_one_recompute_each():
+    # HIR-915: each takes 0.3 s in the bug report and the data changes once during it; five
+    # visitors 10 ms apart then cost five recomputes one after another, the last waiting 1.5 s.
+    version, calls, lock = [1], [], threading.Lock()
+
+    def compute(key):
+        with lock:
+            calls.append(version[0])
+        time.sleep(0.1)
+        version[0] += 1  # a collection writes while the answer is being worked out
+        time.sleep(0.1)
+        return "v"
+
+    cache = ResponseCache(compute, lambda: version[0], stale_ok=False)
+    out, threads = [], []
+    for _ in range(5):
+        t = threading.Thread(target=lambda: out.append(cache.get("k")))
+        t.start()
+        threads.append(t)
+        time.sleep(0.01)
+    for t in threads:
+        t.join(5)
+    assert out == ["v"] * 5
+    assert len(calls) <= 2
+
+
+def test_exact_mode_a_visitor_who_came_after_a_write_is_not_handed_the_answer_from_before_it():
+    version, started, release, second_waits = [1], threading.Event(), threading.Event(), []
+
+    def compute(key):
+        seen = version[0]
+        if seen == 1:
+            started.set()
+            release.wait(5)
+        return f"v{seen}"
+
+    def fingerprint():
+        if threading.current_thread().name == "second":
+            second_waits.append(version[0])
+            release.set()  # the second visitor is now waiting: let the first finish
+        return version[0]
+
+    cache = ResponseCache(compute, fingerprint, stale_ok=False)
+    out = {}
+    first = threading.Thread(target=lambda: out.update(first=cache.get("k")))
+    first.start()
+    started.wait(5)
+    version[0] = 2  # written before the second visitor arrives
+    second = threading.Thread(target=lambda: out.update(second=cache.get("k")), name="second")
+    second.start()
+    first.join(5)
+    second.join(5)
+    assert second_waits and out == {"first": "v1", "second": "v2"}
 
 
 def test_past_the_memory_cap_the_answer_asked_for_least_recently_goes_first():
