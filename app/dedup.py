@@ -18,7 +18,8 @@ is still never enough on its own — only an exact normalized match skips the te
 one narrow extension of it (HIR-117): the same posting in German and in English, whose
 titles differ only by a bracketed work-mode tag such as "(on-site)" / "(vor Ort)". And the
 two text tests never run for titles that name different roles (HIR-776, `titles_conflict`):
-another level, another kind of role, or one title plus a specialism, team or place.
+another level, another kind of role, one title plus a specialism, team or place, or two
+titles alike but for one later piece (sibling specialisms or teams, HIR-877).
 Under a name that posts for many employers (a recruiter's own board such as Clera's, a "via
 <recruiter>" mark, "Unnamed client"; HIR-817) neither title-only path applies: one title
 there can be several employers' jobs, so the texts must agree.
@@ -145,6 +146,9 @@ _ROLE_NOUNS = frozenset(
 # Where a title's pieces split: brackets, a comma, a dash or bar with spaces around it, a
 # slash, a colon. "Production-Grade" keeps its hyphen; "AI/UI" splits.
 _PIECE_SPLIT = re.compile(r"[()\[\],/|:;]|\s[-–—]\s")
+# A numbered level closing a piece of the title: "AI Engineer II", "Software Engineer 3"
+# (HIR-877). Only at a piece's end, so "3D Artist" or "I/O" never count.
+_NUMBERED_LEVELS = frozenset("i ii iii iv v 1 2 3 4 5".split())
 
 
 def _fold(s: str) -> str:
@@ -274,21 +278,40 @@ def is_translated_twin(title_a: str, text_a: str, title_b: str, text_b: str) -> 
     return la is not None and lb is not None and la != lb
 
 
+def _title_piece_words(title: str) -> list[list[str]]:
+    """The title's pieces as word lists, in order, gender tags and bracketed work-mode tags
+    removed."""
+    s = _GENDER_TAG.sub(" ", _BRACKET.sub(_drop_mode_tag, title))
+    pieces = (_NONWORD.sub(" ", _fold(p)).split() for p in _PIECE_SPLIT.split(s))
+    return [p for p in pieces if p]
+
+
 def _title_pieces(title: str) -> list[frozenset[str]]:
     """The title's pieces as word sets, gender tags and bracketed work-mode tags removed:
     "Applied Scientist, Life Sciences - Genomics" -> {applied, scientist}, {life, sciences},
     {genomics}."""
-    s = _GENDER_TAG.sub(" ", _BRACKET.sub(_drop_mode_tag, title))
-    pieces = (frozenset(_NONWORD.sub(" ", _fold(p)).split()) for p in _PIECE_SPLIT.split(s))
-    return [p for p in pieces if p]
+    return [frozenset(p) for p in _title_piece_words(title)]
+
+
+def _numbered_level(title: str) -> frozenset[str]:
+    """The numbered levels closing a piece of the title: "AI Engineer II" -> {ii}."""
+    return frozenset(p[-1] for p in _title_piece_words(title) if p[-1] in _NUMBERED_LEVELS)
 
 
 def titles_conflict(title_a: str, title_b: str) -> bool:
     """Do two non-identical titles at one company name different roles (HIR-776)? True when
     - their level words differ ("Senior" vs "Staff", or "Senior" vs none);
     - each names a kind of role the other lacks ("Engineer" vs "Scientist"); or
+    - their numbered levels differ ("AI Engineer II" vs "III", or "II" vs none; HIR-877);
     - one title's words are all in the other, and the other has a whole piece none of whose
-      words the first has: "- Genomics", "(Pharma)", ", Inference", "/UI", "(Europe)".
+      words the first has: "- Genomics", "(Pharma)", ", Inference", "/UI", "(Europe)"; or
+    - both have the same number of pieces and the same first piece, and the pieces that
+      differ either share no word ("…, Drive" vs "…, Ads") or sit beside at least two
+      shared pieces ("…, Life Sciences - Computational Chemistry" vs "… - Computational
+      Biology") (HIR-877). Sibling postings share their text, so only the title tells them
+      apart. A two-piece title whose second piece was reworded but keeps a word ("…,
+      Growth & Customer Impact" / "…: Growth Models", a board's new headline) is left to
+      the text.
     A pair where each title has words the other lacks ("Senior Software Engineer, Berlin" /
     "Senior Software Engineer (Remote, AI SaaS)") is left to the text, as before: a board
     or feed rewriting a title is common, and the text decides. So is a longer title whose
@@ -298,6 +321,8 @@ def titles_conflict(title_a: str, title_b: str) -> bool:
         return False
     if {_LEVELS[w] for w in wa if w in _LEVELS} != {_LEVELS[w] for w in wb if w in _LEVELS}:
         return True
+    if _numbered_level(title_a) != _numbered_level(title_b):
+        return True
     ra, rb = wa & _ROLE_NOUNS, wb & _ROLE_NOUNS
     if ra - rb and rb - ra:
         return True
@@ -305,7 +330,12 @@ def titles_conflict(title_a: str, title_b: str) -> bool:
         if short and short < _title_words(long_title):
             if any(not (piece & short) for piece in _title_pieces(long_title)):
                 return True
-    return False
+    pa, pb = _title_pieces(title_a), _title_pieces(title_b)
+    if len(pa) != len(pb) or len(pa) < 2 or pa[0] != pb[0]:
+        return False
+    differ = [i for i in range(len(pa)) if pa[i] != pb[i]]
+    shared = len(pa) - len(differ)
+    return shared >= 2 or all(not (pa[i] & pb[i]) for i in differ)
 
 
 def is_same_posting(
