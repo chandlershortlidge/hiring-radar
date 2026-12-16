@@ -10,6 +10,8 @@
 // baseline below, from the same machine: the machine's own network is part of every number.
 //
 // Run:  VISITS=6 node scripts/speed_probe.js > run.json
+// From GitHub (no access to the site needed, HIR-732): gh workflow run speed-probe.yml,
+// with -f wait_for_deploy=true to measure during the next deploy.
 // Env:  BASE (default https://hiringradar.app), CITIES (comma-separated slugs), VISITS.
 // Needs Playwright with Chromium (`npx playwright install chromium`).
 // Its user agent ends in HiringRadarSpeedProbe/1, so its visits can be told apart in Sentry.
