@@ -23,4 +23,4 @@ its reading, and its record still names the version that made it.
 before this rule. It is left as it is here; its skills now count as extras in the eval.
 
 **Undo.** Revert the pull request. That changes the version stamp back, and the next run
-re-reads the jobs whose stamp differs.
+re-reads every open job once.
