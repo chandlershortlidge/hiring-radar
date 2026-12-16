@@ -247,19 +247,22 @@ _NOT_RETIRED = "j.duplicate_of IS NULL"
 
 # A job whose posting link the daily check found dead (HIR-739, migration 045) is closed
 # until a source lists it again: the dead link must be no older than the last sighting.
+# Closed only from the moment it was found dead (HIR-881): asked as of an earlier moment
+# (the "What's rising" periods), the job was still open then and counts.
 _LINK_NOT_DEAD = (
-    "NOT EXISTS (SELECT 1 FROM posting_check c WHERE c.job_id = j.id AND c.dead_at >= j.last_seen)"
+    "NOT EXISTS (SELECT 1 FROM posting_check c WHERE c.job_id = j.id"
+    " AND c.dead_at >= j.last_seen AND c.dead_at <= ?)"
 )
 
 
 def open_clause(now: str) -> tuple[str, list]:
     """SQL (over alias j) that is true when the job counts as open (rule above FEED_SOURCES).
     A retired copy (`duplicate_of` set) is never open, nor is a job whose link was found
-    dead since it was last seen (`posting_check`)."""
+    dead since it was last seen and by `now` (`posting_check`)."""
     return (
         f"({_NOT_RETIRED} AND {_LINK_NOT_DEAD}"
         f" AND ({_FEED_SEEN} OR (NOT {_HAS_FEED} AND j.last_seen >= ?)))",
-        [_days_ago(now, FEED_OPEN_DAYS), _days_ago(now, MANUAL_OPEN_DAYS)],
+        [now, _days_ago(now, FEED_OPEN_DAYS), _days_ago(now, MANUAL_OPEN_DAYS)],
     )
 
 
@@ -1001,7 +1004,7 @@ def _status(row, now: str, sources: list[dict], dead_at: str | None = None) -> s
     """Python twin of open_clause, over a job row and its job_source rows (need last_seen)
     and the time its posting link was last found dead (`posting_check.dead_at`), if ever.
     A retired copy never reaches here: the reads that call it leave those out."""
-    if dead_at is not None and dead_at >= row["last_seen"]:
+    if dead_at is not None and row["last_seen"] <= dead_at <= now:
         return "closed"
     feed_seen = [source["last_seen"] for source in sources if source["source"] in FEED_SOURCES]
     if feed_seen:
