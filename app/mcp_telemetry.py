@@ -46,8 +46,15 @@ def _outcome(table: str = "") -> str:
 
 
 _OUTCOME = _outcome()
-_HUMAN = "COALESCE(client_name, '') != :robot"  # every number but the benchmark
-_ROBOT = "client_name = :robot"
+# Who made a call: its own client name, else the one its connection gave when it opened. A
+# call written a moment before the other process wrote down its connection has no name of
+# its own (HIR-847); this still knows it, so the robot is never counted as a person.
+_NAME = (
+    "COALESCE(mcp_call.client_name,"
+    " (SELECT s.client_name FROM mcp_session s WHERE s.id = mcp_call.session_id))"
+)
+_HUMAN = f"COALESCE({_NAME}, '') != :robot"  # every number but the benchmark
+_ROBOT = f"{_NAME} = :robot"
 
 
 def _calls(where: str) -> str:
@@ -324,7 +331,7 @@ def _raw_groups(conn: sqlite3.Connection, where: str, params: dict) -> list[Grou
     """The kept calls matching `where`, grouped by day, tool, client and release."""
     groups: dict[tuple, Group] = {}
     for r in conn.execute(
-        "SELECT substr(called_at, 1, 10), tool, COALESCE(client_name, client),"
+        f"SELECT substr(called_at, 1, 10), tool, COALESCE({_NAME}, client),"
         f" COALESCE(release, 'unknown'), {_OUTCOME}, duration_ms, result_count"
         f" FROM mcp_call WHERE {where}",
         params,
@@ -496,7 +503,7 @@ def robot_benchmark(conn: sqlite3.Connection, n: int = BENCHMARK_RELEASES) -> Be
 def _edge(conn, tool: str, before: str, after: str):
     """(last robot call on `before`, first on `after`) for `tool`: (called_at, result_count)."""
     q = (
-        "SELECT called_at, result_count FROM mcp_call WHERE client_name = ? AND tool = ?"
+        f"SELECT called_at, result_count FROM mcp_call WHERE {_NAME} = ? AND tool = ?"
         " AND release = ? AND result_count IS NOT NULL ORDER BY called_at {} LIMIT 1"
     )
     a = conn.execute(q.format("DESC"), (mcp_usage.ROBOT, tool, before)).fetchone()
