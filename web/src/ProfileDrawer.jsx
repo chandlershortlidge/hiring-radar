@@ -75,6 +75,10 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
   const [cvMarks, setCvMarks] = useState({ languages: false, degree: false });
   const fileRef = useRef(null);
   const cvButton = useRef(null);
+  // The profile as it stands now. Reading a CV takes a few seconds and the visitor can keep
+  // picking meanwhile; its results go on top of this, not the profile from before (HIR-854).
+  const latest = useRef(p);
+  useEffect(() => { latest.current = p; }, [p]);
   useEffect(() => {
     if (!startAtCv || !cvButton.current) return;
     cvButton.current.scrollIntoView?.({ block: "center" });
@@ -134,8 +138,10 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
       const text = await readCvFile(file);
       const { ids } = matchCvSkills(text, taxonomyList);
       const { role, languages, degree } = readCvProfile(text);
-      const { profile: next, marks } = fillFromCv(p, { role, skills: ids, languages, degree });
-      const added = next.skills.filter((id) => !p.skills.includes(id));
+      const now = latest.current;
+      const { profile: next, marks } = fillFromCv(now, { role, skills: ids, languages, degree });
+      const added = next.skills.filter((id) => !now.skills.includes(id));
+      latest.current = next;
       setP(next);
       setFromCv((s) => new Set([...s, ...added]));
       setCvMarks((m) => ({ languages: m.languages || marks.languages, degree: m.degree || marks.degree }));
