@@ -1,6 +1,7 @@
-// The job list in three age sections (HIR-741, docs/city-page-ux-spec.md §8a): This week,
-// This month, Older, by when the job was first posted. The rows keep the order they were
-// given (Best match or Newest) inside each section, so a section is the sort, split by age.
+// The job list under Newest in three age sections (HIR-741, docs/city-page-ux-spec.md §8a):
+// This week, This month, Older, by when the job was first posted. The rows keep the order
+// they were given inside each section, so a section is the sort, split by age. Best match
+// has no sections since HIR-662: it is one list in match order.
 //
 // Does: say which section a job is in, split a sorted list into its non-empty sections,
 // and say whether Older starts open. Pure: `now` is a parameter so a test can pin the day.
