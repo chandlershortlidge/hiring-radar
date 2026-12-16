@@ -263,6 +263,81 @@ describe("signed in", () => {
   });
 });
 
+// HIR-850: a change made while the account is still loading, or whose send failed, is not
+// undone by the account's copy arriving.
+describe("signed in, a change the account has not taken yet", () => {
+  beforeEach(() => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    localStorage.setItem(MARK, "ada@example.com");
+  });
+  // The page's fetch, with the account's saved list held until `open()` is called.
+  const holdSaved = () => {
+    let open;
+    const gate = new Promise((r) => { open = r; });
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/me/saved" && (init.method || "GET") === "GET") await gate;
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    return () => open();
+  };
+
+  it("a star clicked while the account is loading is kept, and sent once it has loaded", async () => {
+    const open = holdSaved();
+    let toggle;
+    function Star() { const [, t] = useSaved(); toggle = t; return null; }
+    await mount("/berlin", <><App /><Star /></>);
+    act(() => toggle(42));
+    await settle();
+    expect(stored(SAVED_KEY)).toEqual([42]);
+    expect(writes()).toEqual([]);            // nothing goes out before the account is in
+    open();
+    await settle();
+    expect(stored(SAVED_KEY)).toEqual([42]); // not overwritten by the account's empty list
+    expect(writes()).toEqual([["PUT", "/api/me/saved/42", undefined]]);
+  });
+
+  it("a star whose send failed is kept on the next load, and sent again", async () => {
+    let toggle;
+    function Star() { const [, t] = useSaved(); toggle = t; return null; }
+    const down = (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname.startsWith("/api/me/saved/")) return { ok: false, status: 503, json: async () => null };
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    };
+    vi.stubGlobal("fetch", async (url, init) => down(url, init));
+    await mount("/berlin", <><App /><Star /></>);
+    act(() => toggle(42));
+    await settle();
+    act(() => root.unmount()); host.remove(); setSynced(null);
+    // The next load: the account never got the star, and the server is back.
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    sent = [];
+    await mount("/berlin");
+    expect(stored(SAVED_KEY)).toEqual([42]);
+    expect(writes()).toEqual([["PUT", "/api/me/saved/42", undefined]]);
+  });
+
+  it("signing out clears what was kept, so the next account is not sent it", async () => {
+    const open = holdSaved();
+    let toggle;
+    function Star() { const [, t] = useSaved(); toggle = t; return null; }
+    await mount("/berlin", <><App /><Star /></>);
+    act(() => toggle(42));
+    open();
+    await settle();
+    await click(host.querySelector(".avatar"));
+    await click(byText('.acct-menu [role="menuitem"]', "Sign out"));
+    expect(localStorage.getItem("hiring-radar.account-pending.v1")).toBeNull();
+  });
+});
+
 describe("the Account page signed out", () => {
   it("says so and offers Sign in", async () => {
     server.state = { enabled: true, providers: ALL_WAYS, user: null };

@@ -8,14 +8,20 @@
 // (HIR-793) to that account while it is set. The last search changes with every filter
 // click, so it goes once the visitor has stopped for a moment, never once per click. Saves and archives go out one at a time, in the order they were made, so
 // an Archive and its Undo cannot reach the server the other way round.
+// Keeps the changes the account has not yet taken (HIR-850): a profile save, star, Archive
+// or restore made while the account is still loading (or before the page knows who is
+// signed in, while the browser holds an account's copy), and one whose send failed for a
+// reason worth trying again (no connection, a server error). They wait in this browser;
+// account.js lays them over the account's copy when it arrives, and they are sent once it
+// has. A send the server refuses for the change itself (a job it does not know) is dropped.
 // Does NOT: decide who is signed in (the server's /api/auth/state does), draw anything
 // (Account.jsx), or read and write the browser's own copy (profile.js and saved.js keep
 // doing that exactly as before; the server's copy is written into it by account.js).
 // Imports nothing from profile.js or saved.js, which import this file.
 //
 // Invariants: signed out, or with accounts switched off, nothing here sends a request: the
-// pushes return at once while `synced` is null. A failed push is dropped quietly; the
-// browser's copy keeps the change.
+// pushes return at once while `synced` is null. A change is kept until the account has
+// taken it or refused it; signing out clears what is kept with the rest of the copy.
 
 // Fired on window after account.js wrote the account's copy into this browser, so every
 // useProfile and useSaved on the page reads it again ("storage" only reaches other tabs).
@@ -59,38 +65,133 @@ export const accountApi = {
   deleteAccount: () => send("DELETE", "/api/me"),
 };
 
+// The email of the account this browser has already sent its copy to (account.js sets it).
+export const MARK = "hiring-radar.account.v1";
+
 let synced = null;
 export const syncedWith = () => synced;
 export function setSynced(email) { synced = email || null; }
 
-// A profile saved (or cleared, with null) in the drawer, sent on to the account.
-export function pushProfile(p, api = accountApi) {
-  if (!synced) return;
-  (p ? api.putProfile(p) : api.clearProfile()).catch(() => {});
+// The email of the account whose copy is being loaded into this browser right now (account.js
+// sets it before the import or pull, and clears it on sign-out). Changes made meanwhile are kept.
+let loading = null;
+export function setLoading(email) { loading = email || null; }
+
+// --- changes the account has not taken yet (HIR-850) ---------------------------------------
+// Stored as { profile: { value, n } | null, ops: [{ kind: "saved" | "archived", id, on, n }] }:
+// the latest profile not yet taken, and the list changes in the order made. `n` tells one
+// change from another, so a change sent is removed and not a newer one made meanwhile.
+const PENDING = "hiring-radar.account-pending.v1";
+const PENDING_MAX = 500;
+const NONE = { profile: null, ops: [] };
+let counter = 0;
+const nextN = () => `${Date.now().toString(36)}-${(counter += 1)}-${Math.random().toString(36).slice(2, 7)}`;
+
+const validOp = (o) => o && (o.kind === "saved" || o.kind === "archived") && Number.isInteger(o.id) && typeof o.on === "boolean";
+export function readPending() {
+  try {
+    const v = JSON.parse(localStorage.getItem(PENDING) || "null");
+    if (!v || typeof v !== "object") return NONE;
+    const profile = v.profile && typeof v.profile === "object" && "value" in v.profile ? v.profile : null;
+    return { profile, ops: Array.isArray(v.ops) ? v.ops.filter(validOp) : [] };
+  } catch { return NONE; }
+}
+function writePending(p) {
+  try {
+    if (!p.profile && !p.ops.length) localStorage.removeItem(PENDING);
+    else localStorage.setItem(PENDING, JSON.stringify({ profile: p.profile, ops: p.ops.slice(-PENDING_MAX) }));
+  } catch {}
+}
+export const clearPending = () => writePending(NONE);
+
+// Whether a change made now belongs to an account: one is in step, one is loading, or this
+// browser holds an account's copy and the page has not yet heard who is signed in.
+function forAccount() {
+  if (synced || loading) return true;
+  try { return Boolean(localStorage.getItem(MARK)); } catch { return false; }
 }
 
-// The saved and archived lists' changes, one request at a time in the order made. The first
-// goes out at once when nothing is waiting.
-let tail = null;
-function inOrder(request) {
-  const run = () => request().catch(() => {});
-  const mine = tail ? tail.then(run) : run();
-  tail = mine;
-  mine.then(() => { if (tail === mine) tail = null; });
+// Worth sending again later: no answer at all, a server error, or a session problem. Anything
+// else (the job is unknown, the profile is refused) would fail the same way every time.
+const retryable = (e) => !e?.status || e.status >= 500 || [401, 403, 408, 429].includes(e.status);
+
+// An account's copy with the kept changes laid over it, in the order made. Pure. Saving a job
+// takes it out of Archived and archiving takes it out of Saved, as saved.js does.
+export function applyPending({ profile, saved, archived }, pending = NONE) {
+  let p = profile;
+  let s = [...(saved || [])];
+  let a = [...(archived || [])];
+  if (pending.profile) p = pending.profile.value;
+  for (const op of pending.ops) {
+    const [mine, other] = op.kind === "saved" ? [s, a] : [a, s];
+    let m = mine;
+    let o = other;
+    if (op.on) { if (!m.includes(op.id)) m = [...m, op.id]; o = o.filter((x) => x !== op.id); }
+    else m = m.filter((x) => x !== op.id);
+    if (op.kind === "saved") { s = m; a = o; } else { a = m; s = o; }
+  }
+  return { profile: p, saved: s, archived: a };
+}
+
+const sendOp = (op, api) => (op.kind === "saved"
+  ? (op.on ? api.save(op.id) : api.unsave(op.id))
+  : (op.on ? api.archive(op.id) : api.unarchive(op.id)));
+
+// The kept profile, sent; taken off the list once answered, unless a newer one replaced it.
+function sendProfile(entry, api) {
+  const done = () => { const now = readPending(); if (now.profile?.n === entry.n) writePending({ ...now, profile: null }); };
+  return (entry.value ? api.putProfile(entry.value) : api.clearProfile()).then(done, (e) => { if (!retryable(e)) done(); });
+}
+
+// The kept list changes, sent one at a time in the order made. Each is taken off the list as it
+// goes out (so another tab does not send it too) and put back first if it fails worth retrying;
+// sending then stops until the next change or the next load.
+let draining = false;
+async function drain(api) {
+  if (draining) return;
+  draining = true;
+  try {
+    while (synced) {
+      const now = readPending();
+      const op = now.ops[0];
+      if (!op) break;
+      writePending({ ...now, ops: now.ops.slice(1) });
+      try { await sendOp(op, api); }
+      catch (e) {
+        if (retryable(e)) { const later = readPending(); writePending({ ...later, ops: [op, ...later.ops] }); break; }
+      }
+    }
+  } finally { draining = false; }
+}
+
+// Everything kept, sent to the account now in step. account.js calls it once the load is done.
+export function sendPending(api = accountApi) {
+  if (!synced) return Promise.resolve();
+  const { profile } = readPending();
+  return Promise.all([profile ? sendProfile(profile, api) : null, drain(api)]).then(() => {});
+}
+
+// A profile saved (or cleared, with null) in the drawer, sent on to the account.
+export function pushProfile(p, api = accountApi) {
+  if (!forAccount()) return;
+  const entry = { value: p || null, n: nextN() };
+  writePending({ ...readPending(), profile: entry });
+  if (synced) sendProfile(entry, api);
+}
+
+function pushOp(kind, id, on, api) {
+  if (!forAccount()) return;
+  const now = readPending();
+  writePending({ ...now, ops: [...now.ops, { kind, id, on, n: nextN() }] });
+  if (synced) drain(api);
 }
 
 // One star click, sent on to the account.
-export function pushSaved(id, saved, api = accountApi) {
-  if (!synced) return;
-  inOrder(() => (saved ? api.save(id) : api.unsave(id)));
-}
+export function pushSaved(id, saved, api = accountApi) { pushOp("saved", id, Boolean(saved), api); }
 
 // One Archive or restore, sent on to the account (HIR-740). The account drops the save of a
 // job it archives, as the browser does.
-export function pushArchived(id, archived, api = accountApi) {
-  if (!synced) return;
-  inOrder(() => (archived ? api.archive(id) : api.unarchive(id)));
-}
+export function pushArchived(id, archived, api = accountApi) { pushOp("archived", id, Boolean(archived), api); }
 
 // The last search (HIR-793), sent on to the account once nothing has changed for `wait` ms:
 // only the latest is sent. Signing out in between sends nothing.

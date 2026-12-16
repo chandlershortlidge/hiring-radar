@@ -3,14 +3,16 @@
 // without a server. The page itself, driven as a visitor would, is in Account.page.test.jsx.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { importNote, syncAccount } from "./account.js";
-import { FIELDS, pushArchived, pushProfile, pushSaved, setSynced, toServerProfile } from "./accountSync.js";
+import { FIELDS, applyPending, clearPending, pushArchived, pushProfile, pushSaved, readPending, sendPending, setLoading, setSynced, toServerProfile } from "./accountSync.js";
 
 const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "", degree_field: "", production: true, skills: ["python"] };
 const ADA = { email: "ada@example.com", methods: ["google"] };
 
 // A stand-in for the browser's storage, recording what account.js writes into it.
-function local({ profile = null, saved = [], archived = [], mark = null } = {}) {
-  const l = { stored: { profile, saved, archived, mark }, writes: [] };
+function local({ profile = null, saved = [], archived = [], mark = null, pending = { profile: null, ops: [] } } = {}) {
+  const l = { stored: { profile, saved, archived, mark }, writes: [], kept: pending };
+  l.pending = () => l.kept;
+  l.clearPending = () => { l.kept = { profile: null, ops: [] }; };
   l.profile = () => l.stored.profile;
   l.saved = () => l.stored.saved;
   l.archived = () => l.stored.archived;
@@ -117,7 +119,7 @@ describe("bringing the browser into step with the account", () => {
 });
 
 describe("sending each change on to the account", () => {
-  afterEach(() => setSynced(null));
+  afterEach(() => { setSynced(null); setLoading(null); localStorage.clear(); });
   const spy = () => ({ putProfile: vi.fn(async () => ({})), clearProfile: vi.fn(async () => ({})), save: vi.fn(async () => ({})), unsave: vi.fn(async () => ({})) });
 
   it("sends nothing while no account is in step with this browser", () => {
@@ -164,16 +166,75 @@ describe("sending each change on to the account", () => {
     expect(seen).toEqual(["archive", "unarchive"]);
   });
 
-  it("a failed send is dropped quietly", async () => {
+  it("a failed send throws nothing, and is kept to send again (HIR-850)", async () => {
     setSynced("ada@example.com");
     const api = { ...spy(), save: vi.fn(async () => { throw new Error("offline"); }) };
     expect(() => pushSaved(3, true, api)).not.toThrow();
     await new Promise((r) => setTimeout(r, 0)); // no unhandled rejection
+    expect(readPending().ops.map(({ kind, id, on }) => [kind, id, on])).toEqual([["saved", 3, true]]);
+  });
+
+  it("a send the account refuses for the change itself is dropped, and the next still goes (HIR-850)", async () => {
+    setSynced("ada@example.com");
+    const api = { ...spy(), save: vi.fn(async () => { throw Object.assign(new Error("no such job"), { status: 404 }); }) };
+    pushSaved(3, true, api); pushSaved(4, false, api);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.unsave).toHaveBeenCalledWith(4);
+    expect(readPending().ops).toEqual([]);
+  });
+
+  it("a change made while the account loads is kept, not sent, and goes once it is in step (HIR-850)", async () => {
+    setLoading("ada@example.com");
+    const api = { ...spy(), archive: vi.fn(async () => ({})) };
+    pushSaved(42, true, api); pushArchived(9, true, api); pushProfile(PROFILE, api);
+    for (const f of Object.values(api)) expect(f).not.toHaveBeenCalled();
+    setLoading(null); setSynced("ada@example.com");
+    await sendPending(api);
+    expect(api.save).toHaveBeenCalledWith(42);
+    expect(api.archive).toHaveBeenCalledWith(9);
+    expect(api.putProfile).toHaveBeenCalledWith(PROFILE);
+    expect(readPending()).toEqual({ profile: null, ops: [] });
+  });
+
+  it("a signed-out visitor's changes are not kept for any account", () => {
+    pushSaved(42, true, spy());
+    expect(readPending().ops).toEqual([]);
   });
 
   it("sends only the fields the account stores", () => {
     expect(toServerProfile({ ...PROFILE, german: true, extra: 1 })).toEqual(PROFILE);
     expect(Object.keys(toServerProfile(PROFILE))).toEqual(FIELDS);
     expect(toServerProfile(null)).toBeNull();
+  });
+});
+
+describe("changes the account has not taken yet, laid over its copy (HIR-850)", () => {
+  afterEach(() => { clearPending(); });
+  const op = (kind, id, on) => ({ kind, id, on, n: `${kind}${id}${on}` });
+
+  it("a star clicked while the account loaded survives its copy arriving", async () => {
+    const l = local({ saved: [], mark: "ada@example.com", pending: { profile: null, ops: [op("saved", 42, true)] } });
+    const api = { profile: async () => ({ profile: null }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }) };
+    await syncAccount(ADA, api, l);
+    expect(l.stored.saved).toEqual([42]);
+  });
+
+  it("replays stars, archives and the profile in the order made", () => {
+    const pending = { profile: { value: PROFILE, n: "p" }, ops: [op("saved", 1, true), op("archived", 1, true), op("saved", 2, false), op("archived", 5, false)] };
+    expect(applyPending({ profile: null, saved: [2, 3], archived: [5] }, pending)).toEqual({ profile: PROFILE, saved: [3], archived: [1] });
+    expect(applyPending({ profile: PROFILE, saved: [], archived: [7] }, { profile: { value: null, n: "q" }, ops: [op("saved", 7, true)] }))
+      .toEqual({ profile: null, saved: [7], archived: [] });
+  });
+
+  it("on a first sign-in, a change made during the import is kept over the import's answer", async () => {
+    const l = local({ saved: [7], pending: { profile: null, ops: [op("saved", 99, true)] } });
+    const api = { importBrowser: vi.fn(async () => {
+      l.kept = { profile: null, ops: [...l.kept.ops, op("archived", 7, true)] };   // clicked while the import was out
+      return { profile: null, profile_from: null, job_ids: [7], skipped: [], archived: [] };
+    }) };
+    await syncAccount(ADA, api, l);
+    expect(l.stored.saved).toEqual([]);
+    expect(l.stored.archived).toEqual([7]);
+    expect(l.kept.ops.map((o) => o.id)).toEqual([7]);   // what was kept before went in with the import
   });
 });
