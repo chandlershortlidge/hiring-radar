@@ -952,7 +952,7 @@ def cmd_caretaker(args):
         )
     )
     from functools import partial
-    from app import lead_log_week, merged_work, site_watch_week
+    from app import launch_blockers, lead_log_week, merged_work, site_watch_week
 
     team = os.environ.get("LINEAR_TEAM_ID", caretaker_run.LINEAR_TEAM_ID)
     # The lead agent's week (HIR-274), read with the same key, after the pull requests.
@@ -975,6 +975,10 @@ def cmd_caretaker(args):
         history=history,
         site_watch=lambda start, end: site_watch_week.week_text(
             start, end, linear_key, team, caretaker_run.post_json
+        ),
+        # The Monday post's first section: how many launch blockers are left (HIR-921).
+        launch_blockers=lambda: launch_blockers.week_text(
+            linear_key, team, caretaker_run.post_json
         ),
     )
 

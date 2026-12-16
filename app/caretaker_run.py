@@ -381,6 +381,7 @@ def report(
     mode: dict | None | bool = False,
     rerun=None,
     history=None,
+    launch_blockers=None,
 ) -> None:
     """Send the urgent note and, on Mondays, the weekly summary; then file the day's
     job-source fixes as one ticket and, last, re-run a failed collection once (`rerun()`,
@@ -396,7 +397,10 @@ def report(
     Chandler, which goes above everything else, and the week's report, which goes after the
     pull requests; injected so tests never reach Linear, and None leaves both out.
     `mode` is the fixes-only setting (app/fixes_only.py, HIR-341): while it is on, the
-    summary's first line says so. False reads config/lead_agent.json; None is "no mode"."""
+    summary's first line says so. False reads config/lead_agent.json; None is "no mode".
+    `launch_blockers()` returns the launch-blocker section (app/launch_blockers.week_text,
+    HIR-921), the post's first section, right after that one line; injected so tests never
+    reach Linear, and None leaves it out."""
     if items := urgent_now(conn, day):
         body = (
             "The caretaker found something that cannot wait for Monday:\n\n"
@@ -424,6 +428,7 @@ def report(
         frozen = fixes_only.sentence(fixes_only.load() if mode is False else mode, day)
         body = (
             (frozen + "\n\n" if frozen else "")
+            + (launch_blockers() + "\n" if launch_blockers else "")
             + (robot_first + "\n" if robot_first else "")
             + (changes(start, end) + "\n" if changes else "")
             + (robot_week + "\n" if robot_week else "")
