@@ -211,13 +211,103 @@ def test_a_made_up_token_is_refused(env):
     assert c.get("/api/auth/email/callback").status_code == 400
 
 
+# --- a link opened in a browser that did not ask for it (HIR-932) ------------------------
+
+
+def links_asked_for_by_stranger(env, email="mallory@example.com"):
+    """The stranger asks for a link to their own address in their own browser."""
+    stranger = env.client()
+    assert ask(stranger, email, "/berlin").status_code == 200
+    return env.mail.last_link().removeprefix(SITE)
+
+
+def test_a_link_opened_in_another_browser_does_not_sign_it_in(env):
+    path = links_asked_for_by_stranger(env)
+    visitor = env.client()
+    r = visitor.get(path)
+    assert r.status_code == 200 and "mallory@example.com" in r.text and "Sign in" in r.text
+    assert SESSION_COOKIE not in visitor.cookies
+    assert visitor.get("/api/me").status_code == 401
+    assert visitor.get("/api/auth/state").json()["user"] is None
+    # The page cannot be put inside another site's frame to trick the press out of anyone.
+    assert r.headers["x-frame-options"] == "DENY"
+    assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    # Showing the page does not use the link up.
+    conn = env.conn()
+    assert conn.execute("SELECT used_at FROM login_token").fetchone()[0] is None
+
+
+def test_nothing_from_the_browser_reaches_an_account_it_did_not_confirm(env):
+    path = links_asked_for_by_stranger(env)
+    visitor = env.client()
+    visitor.get(path)
+    body = {"profile": {"role": "AI engineer", "skills": ["python"]}, "saved": [1]}
+    sent = visitor.post("/api/me/import", json=body, headers={"Origin": SITE})
+    assert sent.status_code == 401
+    conn = env.conn()
+    for table in ("user_profile", "user_saved_job"):
+        assert conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
+
+
+def test_another_browser_signs_in_after_the_person_presses_sign_in(env):
+    ask(env.client(), "ada@example.com", "/berlin")  # asked for on the laptop
+    token = parse_qs(urlparse(env.mail.last_link()).query)["token"][0]
+    phone = env.client()
+    assert phone.get(env.mail.last_link().removeprefix(SITE)).status_code == 200
+    r = phone.post(
+        "/api/auth/email/callback",
+        data={"token": token, "next": "/berlin"},
+        headers={"Origin": SITE},
+    )
+    assert r.status_code == 303 and r.headers["location"] == "/berlin"
+    assert phone.get("/api/me").json() == {"email": "ada@example.com"}
+
+
+def test_the_sign_in_button_cannot_be_pressed_from_another_site(env):
+    ask(env.client(), "mallory@example.com")
+    token = parse_qs(urlparse(env.mail.last_link()).query)["token"][0]
+    visitor = env.client()
+    for origin in ("https://evil.example", None):
+        r = visitor.post(
+            "/api/auth/email/callback",
+            data={"token": token},
+            headers={"Origin": origin} if origin else {},
+        )
+        assert r.status_code == 403
+    assert SESSION_COOKIE not in visitor.cookies
+
+
+def test_the_asking_browser_signs_in_with_any_of_its_recent_links(env):
+    c = env.client()
+    ask(c, "ada@example.com")
+    first = env.mail.last_link().removeprefix(SITE)
+    ask(c, "ada@example.com")
+    assert c.get(first).status_code == 303
+    assert c.get("/api/me").json() == {"email": "ada@example.com"}
+
+
+def test_a_forged_asked_for_cookie_signs_nothing_in(env):
+    path = links_asked_for_by_stranger(env)
+    visitor = env.client()
+    for junk in ("not-base64!", base64.urlsafe_b64encode(b'{"a": 1}').decode(), "W10="):
+        visitor.cookies.set(
+            accounts.EMAIL_COOKIE, junk, domain="testserver", path="/api/auth/email"
+        )
+        assert visitor.get(path).status_code == 200
+        assert SESSION_COOKIE not in visitor.cookies
+
+
 def test_an_unknown_email_gets_the_same_answer_as_a_known_one(env):
     c = env.client()
     sign_in_by_email(env, c, "known@example.com")
     known = ask(env.client(), "known@example.com")
     unknown = ask(env.client(), "nobody@example.com")
     assert (known.status_code, known.json()) == (unknown.status_code, unknown.json())
-    assert known.headers.get("set-cookie") == unknown.headers.get("set-cookie") is None
+    # Both set only the cookie that ties the link to this browser, alike but for the value.
+    shape = [
+        c.split(";", 1)[1] for c in (known.headers["set-cookie"], unknown.headers["set-cookie"])
+    ]
+    assert shape[0] == shape[1] and "hr_email=" in known.headers["set-cookie"]
     conn = env.conn()
     assert [r[0] for r in conn.execute("SELECT email FROM user")] == ["known@example.com"]
 
@@ -631,6 +721,7 @@ def test_the_stored_rows_pass_the_account_checks(env):
     [
         ("POST", "/api/auth/email"),
         ("GET", "/api/auth/email/callback"),
+        ("POST", "/api/auth/email/callback"),
         ("GET", "/api/auth/google"),
         ("GET", "/api/auth/google/callback"),
         ("GET", "/api/auth/github"),
