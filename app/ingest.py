@@ -624,8 +624,22 @@ _NOT_AI_ROLE = re.compile(
     # HIR-823: a full-stack internship whose AI words only name a programme ("Full-Stack
     # Engineering Intern, AI for Social Impact"). "AI for" a product or field stays.
     r"|\bfull[\s-]?stack\s+(?:software\s+)?(?:engineer(?:ing)?|developer|development)\s+"
-    r"intern(?:ship)?\W+ai\s+for\s+(?:social\s+)?(?:impact|good)\b",
+    r"intern(?:ship)?\W+ai\s+for\s+(?:social\s+)?(?:impact|good)\b"
+    # HIR-938: "Test Automation Engineer AI" automates manual test cases, and "Linux Compute
+    # Engineer" runs IT's compute servers. "AI Test Automation Engineer" builds AI agents
+    # that write and run tests and stays, like "AI Test Engineer" (HIR-688).
+    r"|(?<!\bai\s)\btest\s+automation\s+engineer"
+    r"|\blinux\s+compute\s+engineer",
     re.I,
+)
+# HIR-938: two titles where forward-deployed (or applied AI) engineering is the team, not the
+# role, so they are tried before the FDE words. A title that opens with "(Technical) Program
+# Manager" is not an engineering job; "Data Scientist, Forward Deployed Engineering" is a data
+# scientist ("Forward Deployed Data Scientist" and "... Engineer" name the role and stay FDE).
+_SENIORITY = r"^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*"
+_PROGRAM_MANAGER = re.compile(_SENIORITY + r"(?:technical\s+)?program(?:me)?\s+manager\b", re.I)
+_FDE_TEAM_DATA_SCIENTIST = re.compile(
+    _SENIORITY + r"data\s+scientist\s*[,|–—-]\s*forward[\s-]deployed\s+engineering\b", re.I
 )
 # HIR-649: a role that is not engineering at all, even when its title names an AI role as
 # the audience ("Developer Growth Lead — AI Engineer Acquisition" is marketing). Tried
@@ -657,6 +671,8 @@ _NOT_AI_EVEN_IF_NAMED = re.compile(
 _ML_PLATFORM_EXTRA = re.compile(
     r"\bml[\s-]ops\b|\binfrastructure\s+reliability\b|\bmachine[\s-]learning\s+infra", re.I
 )
+# HIR-938: "ML & Optimization Engineer" is a machine learning engineer. Tried last too.
+_ML_ENGINEER_EXTRA = re.compile(r"\bml\s*(?:&|and)\s*optimi[sz]ation\s+engineer", re.I)
 # HIR-649: a misspelt "research" ("AI Reasearch Engineer"). Python only, like the rules
 # above: the SQL copy of the rows below is the rule as it stood before HIR-536.
 _RESEARCH_MISSPELT = re.compile(r"\breasearch\b", re.I)
@@ -675,12 +691,18 @@ NOT_AI_FAMILY = "software-engineer"
 # software engineer track, whatever the title. Names are compared lowercased with every
 # separator removed, with an optional company-form ending ("Alignerr Corp",
 # "DataAnnotation Tech").
-_GIG_PLATFORMS = ("dataannotation", "alignerr", "outlier", "mercor")
+# HIR-938: Begun recruits paid contributors (opinions on AI tools, AI training by the hour);
+# no careers board of its own was found.
+_GIG_PLATFORMS = ("dataannotation", "alignerr", "outlier", "mercor", "begun", "prolific")
 _COMPANY_FORM = ("", "tech", "ai", "corp", "inc", "llc", "com")
 # A gig platform that also hires its own staff, and the careers board where it posts them:
 # a job with a link on that board is a real job and keeps its title's family. Mercor's
 # staff roles are on its Ashby board; its gigs come through job boards and work.mercor.com.
 _GIG_PLATFORM_STAFF_BOARD = {"mercor": "jobs.ashbyhq.com/mercor"}
+# A gig platform whose staff jobs also reach us through job boards, where no link tells them
+# from a gig: only a title with these words is a gig. Prolific (HIR-938) hires its own AI
+# Research Engineer; its gigs are titled "... - AI Training".
+_GIG_PLATFORM_TITLE = {"prolific": re.compile(r"\bai[\s-]+train(?:ing|er)\b", re.I)}
 
 
 def _gig_platform(company: str | None) -> str | None:
@@ -692,11 +714,17 @@ def _gig_platform(company: str | None) -> str | None:
     return None
 
 
-def gig_platform_posting(company: str | None, urls: Iterable[str | None] = ()) -> bool:
-    """True when this is an AI-training gig: the employer is a gig platform, and none of
-    the job's links is on that platform's own careers board. Pure."""
+def gig_platform_posting(
+    company: str | None, urls: Iterable[str | None] = (), title: str | None = None
+) -> bool:
+    """True when this is an AI-training gig: the employer is a gig platform, none of the
+    job's links is on that platform's own careers board, and the title says it is a gig
+    where the platform needs that (_GIG_PLATFORM_TITLE). Pure."""
     platform = _gig_platform(company)
     if platform is None:
+        return False
+    wording = _GIG_PLATFORM_TITLE.get(platform)
+    if wording and not wording.search(title or ""):
         return False
     board = _GIG_PLATFORM_STAFF_BOARD.get(platform)
     return not (board and any(board in (u or "").lower() for u in urls))
@@ -720,8 +748,12 @@ def family_of(title: str, company: str | None = None, urls: Iterable[str | None]
     """The job family (career track) of a posting. The title decides, except that an
     AI-training gig platform's posting is software engineer whatever its title (HIR-744).
     Without a company it is the title rule alone, as the collector's place screen uses it."""
-    if gig_platform_posting(company, urls):
+    if gig_platform_posting(company, urls, title):
         return NOT_AI_FAMILY
+    if _PROGRAM_MANAGER.search(title or ""):
+        return NOT_AI_FAMILY
+    if _FDE_TEAM_DATA_SCIENTIST.search(title or ""):
+        return "data-scientist"
     added = added_track(title)
     if added and (scope.TRACKS[added].outranks_built_in or not _ai_ml_title(title or "")):
         return added
@@ -745,6 +777,8 @@ def family_of(title: str, company: str | None = None, urls: Iterable[str | None]
             return family
     if _ML_PLATFORM_EXTRA.search(title or ""):
         return "ml-platform"
+    if _ML_ENGINEER_EXTRA.search(title or ""):
+        return "ml-engineer"
     return "ai-engineer"
 
 
@@ -877,8 +911,11 @@ def outside_track_places(p: Posting) -> bool:
     The limit holds only for titles the track's own pattern takes. A title the built-in
     AI/ML rule passes is collected everywhere, as it was before HIR-536, even when the
     HIR-536 non-AI rule files it under the software engineer track: that rule changes
-    which track a job is on, not whether it is collected."""
-    if _ai_ml_title(p.title or ""):
+    which track a job is on, not whether it is collected. Nor for a title the
+    forward-deployed words take ("Technical Program Manager, Forward Deployed Engineering",
+    HIR-938): filed as software engineer, still collected everywhere."""
+    added = added_track(p.title)
+    if _ai_ml_title(p.title or "") or (added and scope.TRACKS[added].outranks_built_in):
         return False
     allowed = scope.track_places(family_of(p.title))
     return allowed is not None and not set(

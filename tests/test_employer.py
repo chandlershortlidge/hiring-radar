@@ -2017,3 +2017,172 @@ def test_the_2026_12_15_audit_recruiters_and_wrong_names(job, company, text, wan
 )
 def test_a_company_hiring_for_itself_keeps_its_name_beside_its_clients(company, text):
     assert employer.employer_of(company, text) == company
+
+
+# The data-quality audit of 2026-12-16 (HIR-936): each text is cut from the stored job's posting.
+TEMPLETON = "Templeton & Partners - Innovative & Inclusive Hiring Solutions"
+
+
+@pytest.mark.parametrize(
+    "job, company, text, want",
+    [
+        (
+            4289,
+            "Colossus Technologies Group",
+            "We're partnering with a well-funded, high-growth AI startup that is building "
+            "intelligent agents capable of automating complex enterprise workflows.",
+            "via Colossus Technologies Group",
+        ),
+        (
+            4343,
+            "Code Compass 🧭",
+            "Join our client, a deeptech company developing next-generation technology using AI.",
+            "via Code Compass",
+        ),
+        (
+            4349,
+            "Morgan Hunt",
+            "Morgan Hunt is a multi-award-winning recruitment business for interim, contract and "
+            "temporary recruitment and acts as an Employment Agency in relation to permanent "
+            "vacancies. Morgan Hunt is an equal opportunities employer.",
+            "via Morgan Hunt",
+        ),
+        (
+            4350,
+            "Searchability Ltd",
+            "London | National Security and Defence | Machine Learning\n\nAnonymised job "
+            "description\n\nWe are looking for an experienced Senior Machine Learning Engineer.",
+            "via Searchability",
+        ),
+        (
+            2957,
+            "SThree",
+            "I am currently looking for a Senior AI Test Automation Engineer (m/f/d).\n\n"
+            "SThree_Germany is acting as an Employment Business in relation to this vacancy.",
+            "via SThree",
+        ),
+        (
+            2831,
+            "Oscar Technology",
+            "Oscar Associates (UK) Limited is acting as an Employment Agency in relation to "
+            "this vacancy.",
+            "via Oscar Technology",
+        ),
+        (
+            1007,
+            "Red Commerce Schweiz GmbH",
+            "Für unseren Kunden suchen wir derzeit einen AI Engineer / Agentic AI Entwickler.",
+            "via Red Commerce Schweiz",
+        ),
+        (
+            1111,
+            "Right Search",
+            "Unser Kunde\n\nEin mittelständisches Unternehmen im Immobilien‑ und PropTech‑Sektor "
+            "mit rund 30 Mitarbeitenden, Hauptsitz in Berlin.",
+            "via Right Search",
+        ),
+        (
+            3337,
+            "Amadeus Fire AG",
+            "Für unseren Kunden mit Sitz in Frankfurt am Main suchen wir derzeit einen erfahrenen "
+            "Technical AI Lead.\nAmadeus Fire ist Ihr spezialisierter Personaldienstleister.",
+            "via Amadeus Fire",
+        ),
+        (
+            3484,
+            "Edison Smart®",
+            "Edison Smart® is recruiting an ML Engineer for a well-funded AI and robotics startup "
+            "in New York City.",
+            "via Edison Smart",
+        ),
+        (
+            1120,
+            "wynwood tech LLC",
+            "The position is for a big client in the automotive industry, 100% remote.\n\n"
+            "Your wynwood tech Recruiting Team ;-)",
+            "via wynwood tech",
+        ),
+        (
+            2740,
+            TEMPLETON,
+            "You will be the primary AI specialist shaping a fast-growing peer-to-peer second-hand "
+            "marketplace.\nMarina, Executive Solutions Consultant",
+            "via Templeton & Partners",
+        ),
+        (
+            2979,
+            "Durlston Partners",
+            "A Machine Learning Researcher role for a Prop Trading Firm. They trade every asset "
+            "class and some crypto.",
+            "via Durlston Partners",
+        ),
+        (
+            427,
+            "Clera",
+            "Our client is a well-funded AI startup building production-grade ML infrastructure.\n"
+            "This role is presented by a recruiting partner. Company name shared after an initial "
+            "conversation.",
+            "via Clera",
+        ),
+        # The posting names the employer.
+        (
+            4291,
+            "AItoolnavio",
+            "Clay is building a self-learning revenue engine powered by data, ML, and AI. We seek "
+            "a Machine Learning Engineer, work that makes Clay smarter with every iteration.",
+            "Clay",
+        ),
+        (
+            4323,
+            "TikTok Economic Impact",
+            "TikTok USDS Joint Venture LLC is seeking a Senior Software Engineer for its Ads ML "
+            "Infrastructure team in San Jose.",
+            "TikTok USDS Joint Venture",
+        ),
+        (
+            2116,
+            "TikTok Economic Impact",
+            "The Data Platform team at the TikTok USDS Joint Venture runs the large-scale data "
+            "processing systems that support TikTok in the United States.",
+            "TikTok USDS Joint Venture",
+        ),
+        (
+            3961,
+            "TEST BOARD",
+            "Expedia Group is hiring a Machine Learning Engineer III for its Optimization team.",
+            "Expedia Group",
+        ),
+        # Names no employer.
+        (0, "TEST BOARD", "We are hiring a Machine Learning Engineer.", "Unnamed client"),
+    ],
+)
+def test_the_2026_12_16_audit_recruiters_and_wrong_names(job, company, text, want):
+    got = employer.employer_of(company, text, "https://www.jobleads.com/us/job/x")
+    assert got == want
+    assert employer.employer_of(got, text, "https://www.jobleads.com/us/job/x") == want
+
+
+@pytest.mark.parametrize(
+    "company, text",
+    [
+        # 2247: AItoolnavio hires for itself here.
+        (
+            "AItoolnavio",
+            "AItoolnavio, mit Sitz in der Schweiz, sucht einen praktischen Senior AI Engineer.",
+        ),
+        # 430: Clera's own team, on the board that also lists its clients' roles.
+        ("Clera", "Clera is a fast-growing AI start-up reimagining how top talent finds jobs."),
+        ("Acme", "We're working with a modern tech stack. Join our team as an AI Engineer."),
+        ("Acme", "We're partnering with a well-funded, high-growth AI startup on research."),
+        ("Acme", "Gemeinsam mit unseren Kunden entwickeln wir KI. Dafür suchen wir dich."),
+        ("Acme", "Für unseren Kunden aus der Industrie bauen wir Agenten."),
+        ("Acme", "Unser Kunde steht im Mittelpunkt. Wir suchen einen AI Engineer."),
+        ("Acme", "Our data is anonymised; the job description is below."),
+        ("Acme", "Acme is not acting as an employment agency in relation to this vacancy."),
+        ("Acme", "Acme Labs is building a model."),
+        ("TikTok Economic Impact", "TikTok is the leading destination for short-form video."),
+        ("SThree", "SThree is looking for an AI Engineer for its own platform team."),
+    ],
+)
+def test_the_2026_12_16_wordings_leave_a_direct_employer_its_name(company, text):
+    assert employer.employer_of(company, text) == company

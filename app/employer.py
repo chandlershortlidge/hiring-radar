@@ -60,6 +60,10 @@ Does: `employer_of(company, text, url)` gives the name to store.
   client described between commas ("Our client, a leading global hedge fund, is looking for
   an"), "This role is with one of our client companies", and the German "Für unseren Mandanten
   … suchen wir" and "Über unseren Mandanten".
+  HIR-936 added the sentence UK law has a recruiter write ("is acting as an Employment Agency
+  in relation to this vacancy"), "presented by a recruiting partner" and the heading
+  "Anonymised job description". A site that also hires for itself (ALSO_HIRES) is read as a
+  reposter only on a posting that never writes its name.
 
 Does NOT: call a model, fetch anything, or touch the database. Nor does it decide whether a
 posting is stored: the agency screen in app/ingest.py does that, on the name as the
@@ -192,8 +196,32 @@ REPOSTERS = frozenset(
         "Staffworx",
         "Hackajob",
         "Sigma Gamma Rho Sorority",
+        # The data-quality audit of 2026-12-16 (HIR-936), each checked against its stored job:
+        # recruiters on postings for a client they do not name (4289 "We're partnering with a
+        # well-funded, high-growth AI startup"; 4343 "Join our client, a deeptech company";
+        # 1007 and 3337 "Für unseren Kunden"; 1111 "Unser Kunde"; 3484 "is recruiting an ML
+        # Engineer for a well-funded AI and robotics startup"; 1120 "for a big client", signed
+        # by its "Recruiting Team"; 2740, signed by its "Executive Solutions Consultant"; 2979
+        # "a Prop Trading Firm … They trade").
+        # Named here rather than caught by those wordings, which a consultancy writes too.
+        "Colossus Technologies Group",
+        "Code Compass",
+        "Red Commerce Schweiz",
+        "Right Search",
+        "Amadeus Fire",
+        "Edison Smart",
+        "wynwood tech",
+        "Templeton & Partners",
+        "Durlston Partners",
+        # A site whose name a board put on Clay's posting (4291); see ALSO_HIRES.
+        "AItoolnavio",
     )
 )
+
+# Reposters that also hire for themselves (HIR-936): AItoolnavio's name stands on Clay's
+# posting (4291), and on its own, which says "AItoolnavio … sucht" (2247). A posting that
+# writes such a name keeps it as the employer.
+ALSO_HIRES = frozenset(("aitoolnavio",))
 
 # Names a recruiter puts where the employer goes when the client is not named (HIR-601):
 # "Confidential" (3076, 2143, 1613), "confidential" (1549). As dedup.company_key gives them.
@@ -215,6 +243,8 @@ CONFIDENTIAL = frozenset(
         # name goes, "Data & AI consultancy" (4259).
         "Empresa Confidencial",
         "Data & AI consultancy",
+        # HIR-936: a careers system's test name, on "Expedia Group is hiring" (3961).
+        "TEST BOARD",
     )
 )
 # A description with a head-count where the name goes ("IT / SAP Consulting Unternehmen, 1001
@@ -390,6 +420,16 @@ _CLIENT_CUES = tuple(
         # Arbeitgeber / Unser Mandant gehört zu den 5 größten IT-Dienstleistern" (3906).
         r"(?i:(?:^|\n)[ \t#*]*(?:über\s+das\s+|das\s+|der\s+)?(?:Unternehmen|Arbeitgeber)[ \t*:]*\n\s*"
         r"unser\s+(?:Mandant|Klient)\b)",
+        # The data-quality audit of 2026-12-16 (HIR-936). The sentence UK law has a recruiter
+        # write: "is acting as an Employment Agency in relation to this vacancy" (2831, 2957),
+        # "acts as an Employment Agency in relation to permanent vacancies" (4349).
+        r"(?i:\b(?:is\s+acting|acts)\s+as\s+an\s+employment\s+(?:agency|business)\s+in\s+relation\s+to\b)",
+        # "This role is presented by a recruiting partner. Company name shared after an initial
+        # conversation" (427). Clera's other postings, some for its own team, do not say it.
+        r"(?i:\bthis\s+(?:role|position|job)\s+is\s+presented\s+by\s+a\s+recruiting\s+partner\b)",
+        # The heading "Anonymised job description" on a line of its own (4350): the recruiter
+        # took the employer's name out.
+        r"(?i:(?:^|\n)[ \t#*]*anonymi[sz]ed\s+job\s+description[ \t*:]*(?=\n|$))",
     )
 )
 # Marks and symbols around a recruiter's name: "®", "™", and an emoji ("Code Compass 🧭",
@@ -447,6 +487,9 @@ DISPLAY_ALIASES = {
     "bigwavedigital": "Big Wave Digital",
     "hackajob": "Hackajob",
     "staffworx": "Staffworx",
+    # The data-quality audit of 2026-12-16 (HIR-936): a recruiter stored with its slogan,
+    # "Templeton & Partners - Innovative & Inclusive Hiring Solutions" (2740).
+    "templetonpartnersinnovativeinclusivehiringsolutions": "Templeton & Partners",
 }
 
 # A product a company posts under, and the company (HIR-703): "Kimchi" (3436) is Cast AI's
@@ -458,6 +501,9 @@ PRODUCT_OF = {
     # HIR-745: "Builders" (3809) posts the AI Engineer role of the platform it builds, and
     # the posting names it as the employer: "an AI Engineer at Superpower Hub".
     "builders": "Superpower Hub",
+    # HIR-936: a TikTok page's name a board put on "TikTok USDS Joint Venture LLC is seeking"
+    # (4323) and "The Data Platform team at the TikTok USDS Joint Venture" (2116).
+    "tiktokeconomicimpact": "TikTok USDS Joint Venture",
 }
 
 # A department a company posts under, the company's own careers-site name (as _site_label
@@ -547,6 +593,8 @@ _CUES = tuple(
         # "via <reposter>" although its posting names the employer:
         # "Plaid is proud to be an equal opportunity employer" (3263);
         rf"{_NAME}\s+(?i:is)\s+(?i:proud to be\s+)?(?i:an?)\s+(?i:equal opportunity employer)\b",
+        # "Clay is building a self-learning revenue engine" (4291, HIR-936);
+        rf"{_NAME}\s+(?i:is building)\s+(?i:an?|the)\b",
         # "Melotech has raised more than $16M", "Melotech is revolutionizing media" (2246);
         rf"{_NAME}\s+(?i:has|have)\s+(?i:raised)\b",
         rf"{_NAME}\s+(?i:is)\s+(?i:revolutioni[sz]ing|transforming|redefining|reinventing)\b",
@@ -1007,7 +1055,10 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
     marked = is_via(name)
     if marked:
         name = name[len(VIA) :]
-    if is_reposter(name):
+    also_hires = dedup.company_key(name) in ALSO_HIRES and bool(
+        _spellings(_squash(name), text or "")
+    )
+    if is_reposter(name) and not also_hires:
         found = employer_in_text(text, url, not_this=name)
         if found and _is_named_recruiter(found, text):
             # The name the posting gives is a recruiter's own, hiring for a client it does not
@@ -1016,7 +1067,7 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
             return VIA + _via_name(clean_name(found), text)
         if found:
             return clean_name(found)
-        return VIA + name
+        return VIA + _via_name(name, text)
     if is_confidential(name):
         found = employer_in_text(text, url, not_this=name)
         return clean_name(found) if found else UNNAMED

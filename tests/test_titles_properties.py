@@ -29,6 +29,9 @@ TAILS = (
     "Deploy Models at Scale",
     "LLMs, RAG & Fintech",
     "Production GenAI, Data Pipelines",
+    "Global Impact",
+    "Mission Impact",
+    "Power AI at Scale",
 )
 SEPARATORS = (" - ", " – ", " — ", " | ", " · ", ": ")
 
