@@ -430,7 +430,9 @@ def fts_query(text: str) -> str:
     makes it a literal string token, and the quoted words are ANDed. Returns "" when
     nothing is left to search for, which the caller reads as "no text filter".
     """
-    words = [word.replace('"', "") for word in text.split()]
+    # A null character ends the string inside SQLite's full-text parser, which then fails
+    # with "unterminated string" (16 Dec); it is never part of a word anyone types.
+    words = [word.replace('"', "") for word in text.replace("\x00", " ").split()]
     return " AND ".join(f'"{word}"' for word in words if word)
 
 
