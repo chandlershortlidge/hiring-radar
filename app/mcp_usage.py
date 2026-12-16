@@ -38,7 +38,7 @@ import time
 import weakref
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -193,44 +193,73 @@ def _open_rw(db_path: Path) -> sqlite3.Connection:
 
 
 def _write(conn: sqlite3.Connection, items: list) -> None:
-    """Write a batch of calls and connections seen, in one transaction."""
+    """Write a batch of calls and connections seen, in one transaction.
+
+    Connections first, then calls: a call on the handshake protocol versions whose process
+    did not see its connection open carries no client name (the site runs two processes,
+    HIR-847), and takes it here from the connection's row, which whichever process saw the
+    `initialize` wrote."""
     with conn:
+        sessions = _has_session_table(conn)
+        if sessions:
+            for i in items:
+                if isinstance(i, SessionSeen):
+                    conn.execute(
+                        _UPSERT_SESSION,
+                        (
+                            i.session_id,
+                            i.seen_at,
+                            i.seen_at,
+                            i.client_name,
+                            i.client_version,
+                            i.protocol_version,
+                            0,
+                        ),
+                    )
         calls = [i for i in items if isinstance(i, Call)]
+        if sessions:
+            calls = [_named(conn, c) for c in calls]
         if calls:
             new = _has_telemetry_columns(conn)
             conn.executemany(
                 _INSERT_CALL if new else _INSERT_CALL_OLD,
                 [_values(c) if new else _old_values(c) for c in calls],
             )
-        if not _has_session_table(conn):
+        if not sessions:
             return
-        for i in items:
-            if isinstance(i, SessionSeen):
+        for c in calls:
+            if c.session_id:
                 conn.execute(
                     _UPSERT_SESSION,
                     (
-                        i.session_id,
-                        i.seen_at,
-                        i.seen_at,
-                        i.client_name,
-                        i.client_version,
-                        i.protocol_version,
-                        0,
-                    ),
-                )
-            elif isinstance(i, Call) and i.session_id:
-                conn.execute(
-                    _UPSERT_SESSION,
-                    (
-                        i.session_id,
-                        i.called_at,
-                        i.called_at,
-                        i.client_name,
-                        i.client_version,
-                        i.protocol_version,
+                        c.session_id,
+                        c.called_at,
+                        c.called_at,
+                        c.client_name,
+                        c.client_version,
+                        c.protocol_version,
                         1,
                     ),
                 )
+
+
+def _named(conn: sqlite3.Connection, call: Call) -> Call:
+    """The call with its client's name, version and protocol from its connection's row, when
+    the call itself has no name and the row has one."""
+    if not call.session_id or call.client_name:
+        return call
+    row = conn.execute(
+        "SELECT client_name, client_version, protocol_version FROM mcp_session WHERE id = ?",
+        (call.session_id,),
+    ).fetchone()
+    if not row or not row[0]:
+        return call
+    return replace(
+        call,
+        client_name=row[0],
+        client_version=call.client_version or row[1],
+        protocol_version=call.protocol_version or row[2],
+    )
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
@@ -530,8 +559,9 @@ class Sessions:
 
     On the protocol versions with a handshake the client says who it is once, in its
     `initialize` request, and later calls on the connection carry only its id. This keeps
-    that, in memory, so each call's row can name its client. A deploy forgets it: a call on
-    a connection from before then is stored with no client name."""
+    that, in memory, so each call's row can name its client. A call this process has no
+    memory of (the other process saw the connection open, or a deploy came between) is
+    named when it is written, from the connection's row in the log (`_named`, HIR-847)."""
 
     def __init__(self):
         self._seen: dict[str, tuple[str | None, str | None, str | None]] = {}
