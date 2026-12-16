@@ -165,6 +165,15 @@ describe("gates", () => {
     const demanding = job({ seniority: "senior", german: "required", production: "required" });
     expect(fails(me(), demanding, "not-a-real-gate")).toBe(false);
   });
+
+  it("counts German however the visitor typed it (HIR-841)", () => {
+    for (const typed of ["Deutsch", "German (C1)", "Deutsch (Muttersprache)", "deutsch", "Alemán", "Allemand", "Tedesco", "German: native"]) {
+      expect(gates(me({ languages: ["English", typed] }), job({ german: "required" }))).toEqual([]);
+    }
+    for (const other of ["English", "Dutch", "Germanic studies", "Deutschland"]) {
+      expect(gates(me({ languages: [other] }), job({ german: "required" }))).toEqual(["german"]);
+    }
+  });
 });
 
 // HIR-113: the order is the Wilson lower bound of covered/total, not the raw ratio, so a
