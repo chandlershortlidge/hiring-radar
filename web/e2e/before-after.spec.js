@@ -10,9 +10,9 @@
 // clicking the chart's own controls on both builds.
 // Fails when a drawer does not open on the branch's build: no drawer, a blank page, or the
 // "couldn't load" box a part of the page shows when it crashed (Panel.jsx). Those views
-// are saved whether or not they differ, and the failure message names the drawer and what
-// went wrong. The workflow posts no comment on a failed run: the red check and its log are
-// the report. HIR-227 (Add a job blanked the page) reached the live site because nothing
+// are saved whether or not they differ, the failure message names the drawer and what
+// went wrong, and broken.json ([{view, panel, problem}], next to changed.json) lists them so the
+// workflow's comment can name them at its top on a red run too (HIR-301). HIR-227 (Add a job blanked the page) reached the live site because nothing
 // before a merge ever opened that drawer.
 // Does NOT: write anything to the live site — only GET /api requests are passed through,
 // everything else is refused, and no drawer is ever submitted. Does not judge the plain
@@ -285,7 +285,7 @@ test("before and after", async ({ page, request }, info) => {
       }
       if (!problem && Buffer.compare(png.before, png.after) === 0) break;
     }
-    if (problem) broken.push({ view: name, problem });
+    if (problem) broken.push({ view: name, panel: button, problem });
     if (problem || Buffer.compare(png.before, png.after) !== 0) {
       writeFileSync(`${dir}/${name}-before.png`, png.before);
       writeFileSync(`${dir}/${name}-after.png`, png.after);
@@ -293,5 +293,6 @@ test("before and after", async ({ page, request }, info) => {
     }
   }
   writeFileSync(`${dir}/changed.json`, JSON.stringify(changed));
+  writeFileSync(`${dir}/broken.json`, JSON.stringify(broken));
   expect(broken, broken.map((b) => `${b.view}: ${b.problem}`).join("\n")).toEqual([]);
 });
