@@ -19,8 +19,8 @@ seconds when another is already working. There is no number of tickets per day o
 round: each round starts every ticket that can run without Chandler. Only these slow you
 down, and `scripts/lead_pick.py` enforces each one (step 4): two tickets changing the same
 part of the code, the pile of decisions waiting for him to think about, the day's spending cap, one
-re-read of the stored jobs a day, a red main branch or robot visitor, and a ticket that
-has failed twice.
+re-read of the stored jobs a day, a red main branch or robot visitor, a ticket that
+has failed twice, and a ticket that failed earlier today (it is tried again tomorrow).
 
 You start with no memory. Everything you know is in Linear, GitHub and this repo. Read
 `AGENTS.md` ("What Chandler is asked", "Who merges", "The lead agent") before step 1.
@@ -778,11 +778,23 @@ Write for someone who has not read the code: no file names, no function names.
 ## 8. Go round again, or end (HIR-934)
 
 The round is over when every worker, repair worker and reviewer it started has reported
-and step 7's comment holds no `running`. Write a JSON file in the scratch folder:
+and step 7's comment holds no `running`.
 
-- `round`: this round's number in this run, from 1.
-- `results`: the result word of every ticket line in this round's comment (`[]` when
-  nothing was picked).
+**First wait for the pull requests that passed review and have not merged yet.** A ticket
+logged `merging` is still In Review until GitHub merges it, and holds its area until
+then; read too early, the next round finds every area taken and ends the run with work
+left. For each pull request logged `merging`, ask
+`gh api repos/:owner/:repo/pulls/<n> --jq .merged` every two minutes. Stop asking about
+one when it has merged, when one of its checks has failed, or when 20 minutes have
+passed since its review. Write `merged` in the log line of each that merged, and leave
+the others `merging`.
+
+Then write a JSON file in the scratch folder:
+
+- `round`: this round's number in this run, from 1, as a number.
+- `results`: a list holding the result word of every ticket line in this round's comment
+  (`[]` when nothing was picked). The script refuses `running` and any word that is not
+  one of step 7's.
 - `repairs` and `rereviews`: how many repair workers, and how many second reviewers,
   this round started (step 5).
 - `unstuck`: how many fresh reviewers and workers this round started on stuck pull
@@ -801,7 +813,12 @@ uv run python scripts/lead_round.py next <file>
   1. Post the next round's log comment, with only its heading (the time now) and
      `Status: working`. Keep its id.
   2. Edit this round's comment: `Status: finished`.
-  3. Go to step 0.1 (is the pause on, do the tools still answer), skip 0.5 and 0.6, and
+  3. Bring your checkout up to main, so the next round runs the picker script, the limits
+     in `config/lead_agent.json` and these instructions' scripts as they are now, and its
+     workers start from today's code: `git fetch origin main`, then
+     `git switch main && git merge --ff-only origin/main`. If either fails, end the run as
+     for a failed step 0.3 (below): the next hourly start begins from a fresh clone.
+  4. Go to step 0.1 (is the pause on, do the tools still answer), skip 0.5 and 0.6, and
      do steps 1 to 7 from the beginning. Read everything again: Linear and GitHub, not
      what you remember from the last round. Merges have freed areas, new tickets have
      arrived, and a pull request may have collided.

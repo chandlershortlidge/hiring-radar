@@ -18,6 +18,10 @@ It answers no to:
 - a ticket labelled `attended`, `hands-on` or `parked`;
 - a ticket that has already failed twice (two failures go to Monday's summary, never a
   third try);
+- a ticket that failed earlier today (HIR-934): since a run goes round after round, its
+  second try would otherwise come minutes after its first, against the same red check or
+  the same overloaded machine, and two failures park a ticket. It is tried again
+  tomorrow;
 - a ticket whose spend is unknown, or would pass what is left of the day's cap;
 - a ticket in an area where another ticket is already under way (In Progress or In
   Review) or was picked earlier in this run: two changes to the same part of the code
@@ -266,6 +270,13 @@ def failures(log):
         if result == FAILED:
             counts[ticket] = counts.get(ticket, 0) + 1
     return counts
+
+
+def failed_on(log, today):
+    """The tickets a run of `today` ended `failed` on (HIR-934)."""
+    return {
+        ticket for date, ticket, result, _ in read_log(log) if date == today and result == FAILED
+    }
 
 
 def repair_failures(log):
@@ -664,6 +675,7 @@ def pick(
     frozen = fixes.sentence(fixes_only, today)
     spent = spent_on(log, today)
     failed = failures(log)
+    failed_today = failed_on(log, today)
     alone = [t for t in tickets if t.get("state") == "Todo" and runs_alone(t, failed)]
     result = {
         "stop": None,
@@ -751,6 +763,8 @@ def pick(
             skip(ticket, "blocked by an open ticket")
         elif failed.get(ticket["id"], 0) >= MAX_FAILURES:
             skip(ticket, "failed twice already; it goes to Monday's summary, not a third try")
+        elif ticket["id"] in failed_today:
+            skip(ticket, "failed earlier today; it is tried again tomorrow, not minutes later")
         elif frozen and not fixes.is_fix(labels, ticket.get("repair")):
             skip(
                 ticket,

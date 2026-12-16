@@ -22,16 +22,20 @@ Two commands, each reading one JSON object (a file path, or stdin) and printing 
 A run is alive when its log comment says it is still working and was updated less than
 `run_alive_minutes` ago (config/lead_agent.json). "Still working" is the line
 `Status: working`, which a run writes when it starts and replaces with
-`Status: finished` when it ends (bold marks around the word or the line are read too:
-a model writing a comment adds them unasked); a comment with no Status line (one written before
+`Status: finished` when it ends; a comment with no Status line (one written before
 HIR-934) counts as working while any of its lines says `result: running`. The run
 edits its comment each time a worker or a reviewer reports, so a live run's comment is
 never old. A run that died leaves `Status: working` behind; once the comment is older
 than `run_alive_minutes` the next start takes over, so a dead run cannot hold the work
-for longer than that. `updated` is the comment's last edit as Linear gives it
-(`updatedAt`; `at`, its creation, is read when there is none).
+for longer than that. `updated` is the comment's last edit as Linear gives it; the
+field may also be named `updatedAt`, and `at` or `createdAt`, its creation, is read when
+there is no edit time. The first `Status:` line of a comment is the one that counts, and
+list, quote, bold and code marks around it are ignored: a model writing a comment adds
+them unasked.
 
-A comment whose time cannot be read does not count as alive. Two runs at once are
+`log` must be a list of comments, and a comment that says working must carry one of the
+four time fields: a state that was put together wrongly is refused, not read as "no
+other run". A time that is there but cannot be read does not count as alive. Two runs at once are
 wasteful but safe: a ticket's Linear state is the claim, and the picker never starts a
 ticket that is under way. A run that waits for a comment nobody will ever finish is not.
 
@@ -46,7 +50,11 @@ ticket that is under way. A run that waits for a comment nobody will ever finish
 `repairs` and `rereviews` how many repair workers and second reviewers it started,
 `unstuck` how many fresh reviewers and workers it started on stuck pull requests (a
 stuck pull request that merges frees its area like any other).
-`stop` is scripts/lead_pick.py's `stop` for the round. The run goes round again unless:
+`stop` is scripts/lead_pick.py's `stop` for the round. `results` must be a list of the
+result words a finished round can hold (merged, merging, failed, waiting, held,
+not-started); `running`, any other word, and a `round` or a count that is not a whole
+number are refused: a round that was not counted properly is not a reason to go on. The
+run goes round again unless:
 
 - the Claude plan's usage limit was reached (the next hourly start tries again);
 - the picker said stop (the spending cap);
@@ -74,8 +82,13 @@ CONFIG = Path(__file__).resolve().parent.parent / "config" / "lead_agent.json"
 # The line a run's log comment carries while the run is alive, and after it ended.
 WORKING = "Status: working"
 FINISHED = "Status: finished"
-# `Status: working`, `**Status:** working` and `**Status: working**` all read the same.
-STATUS = re.compile(r"^[\s*_]*Status:[\s*_]*([a-z]+)", re.MULTILINE | re.IGNORECASE)
+# `Status: working`, `**Status:** working`, `- Status: working`, `> Status: working` and
+# ``Status: `working` `` all read the same.
+STATUS = re.compile(r"^[ \t*_>`-]*Status:[ \t*_`]*([a-z]+)", re.MULTILINE | re.IGNORECASE)
+# Where a comment's time may be: its last edit first, then its creation.
+TIME_FIELDS = ("updated", "updatedAt", "at", "createdAt")
+# The result words a finished round's ticket lines can hold (the lead agent's step 7).
+RESULT_WORDS = ("merged", "merging", "failed", "waiting", "held", "not-started")
 # A ticket or repair line that is still under way, in a comment written before HIR-934.
 RUNNING = re.compile(r"\|\s*result:\s*running\b")
 # A ticket line with this result was held back before any work began.
@@ -94,9 +107,9 @@ def _when(text):
 
 def says_working(body):
     """Does this log comment say its run is still going?"""
-    status = STATUS.findall(body or "")
+    status = STATUS.search(body or "")
     if status:
-        return status[-1].lower() == "working"
+        return status.group(1).lower() == "working"
     return bool(RUNNING.search(body or ""))
 
 
@@ -106,13 +119,21 @@ def start(log, now, alive_minutes):
     moment = _when(now)
     if moment is None:
         raise ValueError(f"`now` cannot be read as a time: {now!r}")
+    if not isinstance(log, list) or not all(isinstance(entry, dict) for entry in log):
+        raise ValueError("`log` must be a list of comments, each an object with a body")
     youngest = None
-    for entry in log or []:
+    for entry in log:
         if not says_working(entry.get("body")):
             continue
-        updated = _when(entry.get("updated") or entry.get("at"))
+        times = [entry[name] for name in TIME_FIELDS if entry.get(name)]
+        if not times:
+            raise ValueError(
+                "a log comment says a run is working and carries no time "
+                f"({', '.join(TIME_FIELDS)}); it cannot be told whether that run is alive"
+            )
+        updated = _when(times[0])
         if updated is None:
-            continue  # in doubt it is not alive: see the module's note
+            continue  # there but unreadable: in doubt it is not alive (the module's note)
         age = (moment - updated).total_seconds() / 60
         if age < alive_minutes and (youngest is None or age < youngest):
             youngest = age
@@ -130,8 +151,28 @@ def start(log, now, alive_minutes):
 
 def next_round(round_number, results, repairs, rereviews, unstuck, stop, usage_limit, rounds_max):
     """Does the run start another round, and why or why not."""
-    ran = sum(1 for word in results or [] if str(word).strip().lower() != NOT_STARTED)
-    moved = ran + int(repairs or 0) + int(rereviews or 0) + int(unstuck or 0)
+
+    def whole(value, name, least):
+        if isinstance(value, bool) or not isinstance(value, int) or value < least:
+            raise ValueError(f"`{name}` must be a whole number of {least} or more: {value!r}")
+        return value
+
+    whole(round_number, "round", 1)
+    if not isinstance(results, list) or not all(isinstance(word, str) for word in results):
+        raise ValueError("`results` must be a list of result words")
+    words = [word.strip().lower() for word in results]
+    unknown = [word for word in words if word not in RESULT_WORDS]
+    if unknown:
+        raise ValueError(
+            f"`results` holds {unknown[0]!r}; a finished round holds only {', '.join(RESULT_WORDS)}"
+        )
+    ran = sum(1 for word in words if word != NOT_STARTED)
+    moved = (
+        ran
+        + whole(repairs, "repairs", 0)
+        + whole(rereviews, "rereviews", 0)
+        + whole(unstuck, "unstuck", 0)
+    )
     if usage_limit:
         why = "the usage limit was reached; the next hourly start tries again"
     elif stop:
@@ -171,7 +212,10 @@ def main(argv=None):
                 f"the state has no {' or '.join(missing)}; a run that did not read the "
                 "log must not be read as no other run working"
             )
-        answer = start(state["log"], state["now"], config["run_alive_minutes"])
+        try:
+            answer = start(state["log"], state["now"], config["run_alive_minutes"])
+        except ValueError as problem:
+            parser.error(str(problem))
     else:
         missing = [
             key
@@ -191,16 +235,19 @@ def main(argv=None):
                 f"the round has no {' or '.join(missing)}; a round that was not counted "
                 "must not be read as a reason to go on"
             )
-        answer = next_round(
-            state["round"],
-            state["results"],
-            state["repairs"],
-            state["rereviews"],
-            state["unstuck"],
-            state["stop"],
-            state["usage_limit"],
-            config["rounds_max"],
-        )
+        try:
+            answer = next_round(
+                state["round"],
+                state["results"],
+                state["repairs"],
+                state["rereviews"],
+                state["unstuck"],
+                state["stop"],
+                state["usage_limit"],
+                config["rounds_max"],
+            )
+        except ValueError as problem:
+            parser.error(str(problem))
     print(json.dumps(answer, indent=2, ensure_ascii=False))
     return 0
 

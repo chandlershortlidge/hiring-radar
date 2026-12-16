@@ -92,6 +92,22 @@ def test_one_failure_is_retried_two_are_not():
     assert "Monday" in out["skipped"][0]["why"]
 
 
+def test_a_ticket_that_failed_today_waits_for_tomorrow():
+    """Rounds follow each other in minutes (HIR-934); a second try that soon would meet
+    the same cause, and two failures park a ticket until Monday."""
+    today = [{"date": TODAY, "body": line("HIR-1", "failed")}]
+    out = run([ticket(1), ticket(2)], today)
+    assert ids(out["picked"]) == ["HIR-2"]
+    assert "tried again tomorrow" in out["skipped"][0]["why"]
+    yesterday = [{"date": "2026-11-11", "body": line("HIR-1", "failed")}]
+    assert ids(run([ticket(1)], yesterday)["picked"]) == ["HIR-1"]
+    # A repair of a pull request is not a try of its ticket.
+    repair = [
+        {"date": TODAY, "body": "- repair #9 (HIR-1) | collided | result: failed | spend: €0.00"}
+    ]
+    assert ids(run([ticket(1)], repair)["picked"]) == ["HIR-1"]
+
+
 def test_only_failed_results_count_as_failures():
     log = [
         {

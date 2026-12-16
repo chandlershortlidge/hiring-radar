@@ -1382,8 +1382,11 @@ running on any kind of a timer. If we have open tickets, the agent should be wor
 clear that backlog as quickly as possible"). One round is: read the state, sort, pick,
 run the batch, log. When the batch has finished, the run reads the state again and
 starts the next round at once, so a ticket that waited for its area starts as soon as
-the ticket ahead of it has merged, not at the next clock time. Two rules are code
-(`scripts/lead_round.py`), for the same reason the picking rules are:
+the ticket ahead of it has merged, not at the next clock time. A round waits up to 20
+minutes for its passed pull requests to merge before the next one reads the state, and
+brings its checkout up to main. The first and the third of these rules are code
+(`scripts/lead_round.py`), for the same reason the picking rules are; the second is a
+number in the lead agent's instructions:
 
 - **One lead agent at a time.** A run's log comment says `Status: working` from its first
   minute, and the run edits the comment whenever a worker or reviewer reports. A start
@@ -1391,8 +1394,9 @@ the ticket ahead of it has merged, not at the next clock time. Two rules are cod
   `config/lead_agent.json`) writes nothing and ends. A run that died stops being in the
   way once its comment is 90 minutes old.
 - **How many at once.** The lead agent hands each batch to the orchestrator with
-  `max 6`: six workers at a time (the orchestrator's own default is three). One ticket
-  per area still holds, so a batch is at most 13.
+  `max 6`: six workers at a time (the orchestrator's own default is three; HIR-945
+  measures whether it can go higher). One ticket per area still holds, so a batch is at
+  most 13.
 - **When a run ends.** It goes round again unless the round moved nothing, the spending
   cap or the Claude plan's usage limit was reached, or it was the run's sixth round
   (`rounds_max`; a session's working memory fills up).
@@ -1422,7 +1426,9 @@ decisions that I need to make"). What slows it down, and nothing else:
 5. **A red main branch or robot visitor.** Only the repair is started until it is green,
    unless the only open robot-visitor tickets are waiting for Chandler; then other work
    continues (HIR-304).
-6. **Two failures.** A ticket that failed twice waits for Monday.
+6. **Two failures.** A ticket that failed twice waits for Monday. One that failed today
+   waits for tomorrow (HIR-934): rounds follow each other in minutes, and a second try
+   that soon would meet the same cause.
 
 **Its hard limits are code**, not instructions: `scripts/lead_pick.py` decides which
 tickets may start, and the lead agent starts nothing else. Besides the six above: never a

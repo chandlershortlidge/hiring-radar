@@ -106,7 +106,7 @@ def test_any_live_comment_stops_the_start_not_only_the_newest():
 
 def test_a_comment_whose_time_cannot_be_read_does_not_count_as_alive():
     """In doubt the run works: two runs are wasteful, a run waiting forever is worse."""
-    log = [{"updated": "yesterday", "body": "Status: working"}, {"body": "Status: working"}]
+    log = [{"updated": "yesterday", "body": "Status: working"}]
     assert lr.start(log, NOW, ALIVE)["go"] is True
 
 
@@ -118,6 +118,48 @@ def test_the_creation_time_is_read_when_there_is_no_edit_time():
 def test_times_with_and_without_a_zone_compare():
     log = [{"updated": "2026-12-16T11:20:00+01:00", "body": "Status: working"}]  # 10:20 UTC
     assert lr.start(log, "2026-12-16T10:31:00", ALIVE)["go"] is False
+
+
+@pytest.mark.parametrize("line", ["- Status: working", "> Status: working", "Status: `working`"])
+def test_a_status_line_behind_a_list_quote_or_code_mark_still_counts(line):
+    log = [{"updated": "2026-12-16T10:25:00Z", "body": "**Lead agent log**\n\n" + line}]
+    assert lr.start(log, NOW, ALIVE)["go"] is False
+
+
+def test_the_first_status_line_is_the_one_that_counts():
+    """A later line that happens to start with Status: does not end a run's mark."""
+    body = "Status: working\n\nNeeds you: nothing\nStatus: finished is written when the run ends\n"
+    assert lr.start([{"updated": "2026-12-16T10:25:00Z", "body": body}], NOW, ALIVE)["go"] is False
+
+
+@pytest.mark.parametrize("field", ["updated", "updatedAt", "at", "createdAt"])
+def test_the_time_is_read_under_each_name_linear_or_the_agent_may_give_it(field):
+    log = [{field: "2026-12-16T10:25:00Z", "body": "Status: working"}]
+    assert lr.start(log, NOW, ALIVE)["go"] is False
+
+
+def test_the_edit_time_wins_over_the_creation_time():
+    log = [
+        {
+            "createdAt": "2026-12-16T08:00:00Z",
+            "updatedAt": "2026-12-16T10:25:00Z",
+            "body": "Status: working",
+        }
+    ]
+    assert lr.start(log, NOW, ALIVE)["go"] is False
+
+
+def test_a_working_comment_with_no_time_at_all_is_refused_not_read_as_no_run():
+    with pytest.raises(ValueError):
+        lr.start([{"body": "Status: working"}], NOW, ALIVE)
+    # A finished one needs no time: it stops nothing either way.
+    assert lr.start([{"body": "Status: finished"}], NOW, ALIVE)["go"] is True
+
+
+@pytest.mark.parametrize("log", [None, "Status: working", ["Status: working"], {"body": "x"}])
+def test_a_log_that_is_not_a_list_of_comments_is_refused(log):
+    with pytest.raises(ValueError):
+        lr.start(log, NOW, ALIVE)
 
 
 def test_a_now_that_cannot_be_read_is_an_error_not_a_go():
@@ -183,6 +225,26 @@ def test_the_pickers_stop_ends_the_run():
     assert out["again"] is False and "spending cap" in out["why"]
 
 
+@pytest.mark.parametrize("results", ["not-started", None, [None], ["running"], ["done"], [3]])
+def test_results_that_are_not_a_list_of_finished_result_words_are_refused(results):
+    """A string was once read letter by letter as eleven tickets that ran."""
+    with pytest.raises(ValueError):
+        nxt(results=results)
+
+
+@pytest.mark.parametrize("number", ["6", 0, -1, 1.5, True, None])
+def test_a_round_number_that_is_not_a_whole_number_from_one_is_refused(number):
+    with pytest.raises(ValueError):
+        nxt(round_number=number)
+
+
+@pytest.mark.parametrize("name", ["repairs", "rereviews", "unstuck"])
+@pytest.mark.parametrize("count", ["1", -1, None, True])
+def test_a_count_that_is_not_a_whole_number_is_refused(name, count):
+    with pytest.raises(ValueError):
+        nxt(**{name: count})
+
+
 def test_the_last_round_is_the_last():
     assert nxt(round_number=5)["again"] is True
     out = nxt(round_number=6)
@@ -190,6 +252,13 @@ def test_the_last_round_is_the_last():
 
 
 # --- the command line and the procedure ------------------------------------------------
+
+
+def test_cli_start_refuses_a_broken_log_with_a_message(tmp_path):
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"now": NOW, "log": None}))
+    with pytest.raises(SystemExit):
+        lr.main(["start", str(state)])
 
 
 def test_cli_start_reads_the_limit_from_the_config(tmp_path, capsys):
@@ -223,6 +292,9 @@ def test_cli_next_answers_and_refuses_a_round_that_was_not_counted(tmp_path, cap
     state.write_text(json.dumps(whole))
     assert lr.main(["next", str(state)]) == 0
     assert json.loads(capsys.readouterr().out)["again"] is True
+    state.write_text(json.dumps({**whole, "round": "6"}))
+    with pytest.raises(SystemExit):  # refused with a message, not a traceback
+        lr.main(["next", str(state)])
     for left_out in ("results", "unstuck"):
         partial = {key: value for key, value in whole.items() if key != left_out}
         state.write_text(json.dumps(partial))
@@ -253,6 +325,10 @@ def test_the_lead_agents_procedure_uses_both_rules_and_writes_the_status_line():
         "usage_limit",
     ):
         assert f"`{field}`" in skill, field
+    # A passed pull request still waiting on its checks holds its area: the round waits.
+    assert "every two minutes" in skill and "logged `merging`" in skill
+    # The next round reads the picker and the config as main has them now.
+    assert "git merge --ff-only origin/main" in skill
     # A dry run must not leave a working mark behind: nothing would ever clear it.
     assert "A dry run does step 0.5 and skips step 0.6" in skill
     # The batch runs six at a time, not the orchestrator's default of three.

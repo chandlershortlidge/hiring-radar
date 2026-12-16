@@ -27,6 +27,17 @@ number on a machine seen with 2 processor cores, where a worker mostly waits for
 model and the tests are the heavy part. HIR-945 measures the rounds and moves the number
 up or down. Undo: remove `max 6` from step 5 of the lead agent's instructions.
 
+**A ticket that failed today is tried again tomorrow.** With runs four hours apart a
+failed ticket's second try came hours later. With rounds it would come minutes later,
+against the same red check or overloaded machine, and two failures park a ticket until
+Monday. The picker now leaves it for the next day. A repair of a pull request is counted
+apart, as before.
+
+**A round waits for its passed pull requests to merge**, up to 20 minutes each, before
+the next round reads the state, and brings its checkout up to main. A passed pull
+request holds its area until GitHub has merged it; read too early, the next round would
+find every area taken and end the run with work left.
+
 **How long work can stand still.** After a run ends cleanly, up to an hour, until the
 next hourly start. After a run dies, 90 minutes to two and a half hours: its comment must
 first be 90 minutes old, then the next hourly start takes over. The 90 minutes is longer
