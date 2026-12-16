@@ -273,7 +273,7 @@ How to operate, rebuild and restore it: [deploy/README.md](deploy/README.md).
 written down in the repo:
 
 1. Work starts as a ticket in Linear, with what "done" means and what is out of scope.
-2. A lead agent runs several times a day. It picks the tickets that can run without a
+2. A lead agent works round after round while any ticket can start. It picks the tickets that can run without a
    person, in the agreed order, and starts one coding agent per ticket, each on its own
    branch.
 3. Each pull request goes to a separate reviewer agent that did not write it. It checks

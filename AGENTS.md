@@ -470,6 +470,10 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   Mondays, the week's three numbers. Pure; talks to nothing and starts nothing.
   Also says which pull requests that collide with main may be given a repair worker
   (`repairs`, HIR-305): never after two failed repairs, never Chandler's own tickets.
+- `scripts/lead_round.py` — one lead agent at a time, and round after round (HIR-934): given
+  the log comments and the time, says whether another lead agent run is working; given a
+  finished round's results, says whether the run starts another round. Does NOT pick
+  tickets (`scripts/lead_pick.py` does), talk to Linear or GitHub, or start anything.
 - `scripts/collision.py` — what a repair of a collided pull request may settle without
   judgment (HIR-305): run mid-merge, it keeps both sides where both only added text at one
   place in a prose file, and lists every other collided file for the senior agent,
@@ -1364,14 +1368,37 @@ changing a description it did not write in this session uses `save_issue` with `
 
 ### The lead agent
 
-**Several times a day, every day, a scheduled cloud run decides what is worked on and
-starts it** (HIR-266, DECISIONS 2026-11-12; full speed since HIR-280, DECISIONS
-2026-11-14). `/lead-agent` (`.claude/skills/lead-agent/`) reads the checks and the open
+**A scheduled cloud run decides what is worked on and starts it, and keeps going while
+anything can start** (HIR-266, DECISIONS 2026-11-12; full speed since HIR-280, DECISIONS
+2026-11-14; without a pause since HIR-934, decisions/2026-12-16-hir-934). `/lead-agent` (`.claude/skills/lead-agent/`) reads the checks and the open
 pull requests, labels tickets nobody labelled, unsticks pull requests whose run died,
 starts every ticket in Todo that can run without Chandler, in the approved launch order
 (the Linear document "Autopilot: launch order to 16 Dec"), hands them to
 `/work-issue-orchestrator`, keeps 5 such tickets waiting in Todo, and writes one comment
-per run on the Linear issue "Lead agent log". It writes no code and runs no merge command.
+per round on the Linear issue "Lead agent log". It writes no code and runs no merge command.
+
+**It works in rounds, not by the clock** (HIR-934; Chandler, 16 Dec: "This should not be
+running on any kind of a timer. If we have open tickets, the agent should be working to
+clear that backlog as quickly as possible"). One round is: read the state, sort, pick,
+run the batch, log. When the batch has finished, the run reads the state again and
+starts the next round at once, so a ticket that waited for its area starts as soon as
+the ticket ahead of it has merged, not at the next clock time. Two rules are code
+(`scripts/lead_round.py`), for the same reason the picking rules are:
+
+- **One lead agent at a time.** A run's log comment says `Status: working` from its first
+  minute, and the run edits the comment whenever a worker or reviewer reports. A start
+  that finds such a comment updated in the last 90 minutes (`run_alive_minutes`,
+  `config/lead_agent.json`) writes nothing and ends. A run that died stops being in the
+  way once its comment is 90 minutes old.
+- **When a run ends.** It goes round again unless the round moved nothing, the spending
+  cap or the Claude plan's usage limit was reached, or it was the run's sixth round
+  (`rounds_max`; a session's working memory fills up).
+
+**A clock starts a run every hour, as a safety net only**, so work begins again within
+the hour after a run ended or died. Most starts end in seconds, at the first rule. The
+lead agent has no tool that starts or reschedules a run, on purpose: the schedule is
+Chandler's off switch (below), and an agent that could start itself could also undo a
+pause.
 
 **There is no number of tickets per day** (Chandler, 2026-11-12: "Run as many tickets as
 we can, as long as we're not creating conflicts or creating a pile-up of really big

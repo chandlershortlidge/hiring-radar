@@ -452,8 +452,10 @@ def test_the_config_holds_the_starting_limits():
         "monday_questions_max",
         "monday_yours_max",
         "monday_think_max",
-        "fixes_only",
-    }  # HIR-341, tests/test_fixes_only.py
+        "fixes_only",  # HIR-341, tests/test_fixes_only.py
+        "run_alive_minutes",  # HIR-934, tests/test_lead_round.py
+        "rounds_max",
+    }
 
 
 @pytest.mark.parametrize("left_out", ["decisions_waiting", "red"])
