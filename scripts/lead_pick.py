@@ -18,6 +18,11 @@ It answers no to:
 - a ticket labelled `attended`, `hands-on` or `parked`;
 - a ticket that has already failed twice (two failures go to Monday's summary, never a
   third try);
+- a ticket that failed earlier today (HIR-934): since a run goes round after round, its
+  second try would otherwise come minutes after its first, against the same red check or
+  the same overloaded machine, and two failures park a ticket. It is tried again
+  tomorrow. The repair for a red check is the exception: while the main branch or the
+  robot visitor is red nothing else may start, so its second try is not put off;
 - a ticket whose spend is unknown, or would pass what is left of the day's cap;
 - a ticket in an area where another ticket is already under way (In Progress or In
   Review) or was picked earlier in this run: two changes to the same part of the code
@@ -38,8 +43,16 @@ It answers no to:
 A run that hit the Claude plan's usage limit does not stop later runs: the limit resets
 within hours, so the next run simply tries again (Chandler, 26 Nov).
 
-Order among the rest is the launch order's rule: milestone, then bugs a visitor would
-notice, then priority, then oldest.
+Order among the rest: a ticket labelled `launch-blocker` first (HIR-921: Chandler, 16 Dec,
+"launch when that list is empty"), then the launch order's rule among each group:
+milestone, then bugs a visitor would notice, then priority, then oldest. A launch blocker
+labelled `attended` is still Chandler's and is never picked; it is only counted.
+
+Every answer has `launch_blockers` (HIR-921): the open tickets labelled `launch-blocker`
+among `tickets`, as `open`, `in_progress` (In Progress or In Review), `waiting` (labelled
+`attended`: his), `ids`, and `line`, the sentence the run's log carries near its top:
+"Launch blockers: N open (N in progress, N waiting for you)". The agent hands over every
+open launch blocker, whatever its state, so the count is whole.
 
 Input, one JSON object (a file path, or stdin):
 
@@ -229,6 +242,12 @@ REPAIR_LINE = re.compile(
 # A pull request with one of these is waiting for Chandler, not for an agent.
 NEEDS_CHANDLER = "needs-chandler"
 PRIORITY_NAME = {1: "Urgent", 2: "High", 3: "Medium", 4: "Low"}
+# A ticket with this label is started before every other (HIR-921). The pick reason starts
+# with LAUNCH_REASON so the log shows why a Low ticket went first.
+LAUNCH_BLOCKER = "launch-blocker"
+LAUNCH_REASON = "a launch blocker"
+# States a ticket handed over may be in that are no longer open.
+CLOSED = ("Done", "Canceled", "Cancelled", "Duplicate")
 
 
 def _lines(log):
@@ -252,6 +271,13 @@ def failures(log):
         if result == FAILED:
             counts[ticket] = counts.get(ticket, 0) + 1
     return counts
+
+
+def failed_on(log, today):
+    """The tickets a run of `today` ended `failed` on (HIR-934)."""
+    return {
+        ticket for date, ticket, result, _ in read_log(log) if date == today and result == FAILED
+    }
 
 
 def repair_failures(log):
@@ -575,9 +601,36 @@ def monday_decisions(decisions, max_questions=10, max_yours=3, max_think=3):
     }
 
 
+def _labels(ticket):
+    return {str(name).lower() for name in ticket.get("labels") or []}
+
+
+def is_launch_blocker(ticket):
+    return LAUNCH_BLOCKER in _labels(ticket)
+
+
+def launch_blockers(tickets):
+    """The count the run's log carries near its top (HIR-921): every open ticket labelled
+    `launch-blocker`, how many are under way and how many wait for Chandler (`attended`)."""
+    open_ = [t for t in tickets if is_launch_blocker(t) and t.get("state") not in CLOSED]
+    under_way = sum(1 for t in open_ if t.get("state") in UNDER_WAY)
+    waiting = sum(1 for t in open_ if "attended" in _labels(t))
+    return {
+        "open": len(open_),
+        "in_progress": under_way,
+        "waiting": waiting,
+        "ids": list(dict.fromkeys(t["id"] for t in open_)),
+        "line": (
+            f"Launch blockers: {len(open_)} open ({under_way} in progress, "
+            f"{waiting} waiting for you)"
+        ),
+    }
+
+
 def _order(ticket):
     priority = ticket.get("priority") or 0
     return (
+        0 if is_launch_blocker(ticket) else 1,  # before every other rule (HIR-921)
         ticket.get("milestone_rank", 99),
         0 if ticket.get("visitor_bug") else 1,
         priority if priority else 5,  # "no priority" sorts after Low
@@ -588,7 +641,8 @@ def _order(ticket):
 
 def _why(ticket):
     rank = ticket.get("milestone_rank", 99)
-    parts = ["always on" if rank == 0 else f"milestone {rank}"]
+    parts = [LAUNCH_REASON] if is_launch_blocker(ticket) else []
+    parts.append("always on" if rank == 0 else f"milestone {rank}")
     if ticket.get("visitor_bug"):
         parts.append("a bug a visitor would notice")
     parts.append(f"priority {PRIORITY_NAME.get(ticket.get('priority') or 0, 'none')}")
@@ -622,6 +676,7 @@ def pick(
     frozen = fixes.sentence(fixes_only, today)
     spent = spent_on(log, today)
     failed = failures(log)
+    failed_today = failed_on(log, today)
     alone = [t for t in tickets if t.get("state") == "Todo" and runs_alone(t, failed)]
     result = {
         "stop": None,
@@ -630,6 +685,7 @@ def pick(
         "spent_eur": spent,
         "cap_eur": cap_eur,
         "decisions_waiting": decisions_waiting,
+        "launch_blockers": launch_blockers(tickets),
         "fixes_only": frozen,
         "queue": {
             "run_alone_in_todo": len(alone),
@@ -708,6 +764,8 @@ def pick(
             skip(ticket, "blocked by an open ticket")
         elif failed.get(ticket["id"], 0) >= MAX_FAILURES:
             skip(ticket, "failed twice already; it goes to Monday's summary, not a third try")
+        elif ticket["id"] in failed_today and not ticket.get("repair"):
+            skip(ticket, "failed earlier today; it is tried again tomorrow, not minutes later")
         elif frozen and not fixes.is_fix(labels, ticket.get("repair")):
             skip(
                 ticket,

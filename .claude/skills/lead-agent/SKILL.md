@@ -1,27 +1,33 @@
 ---
 name: lead-agent
-description: The run, several times a day and every day, that decides what gets worked on and gets it built, reviewed and merged with no session started by Chandler — reads the checks and open pull requests, labels new tickets, unsticks stuck pull requests, starts every Todo ticket that can run without him in the approved launch order, runs them through /work-issue-orchestrator, keeps the queue fed, and writes the run's log. Started by a scheduled cloud run; use by hand only when the person invokes /lead-agent.
+description: The run, started every hour and working round after round until nothing can start, that decides what gets worked on and gets it built, reviewed and merged with no session started by Chandler — reads the checks and open pull requests, labels new tickets, unsticks stuck pull requests, starts every Todo ticket that can run without him in the approved launch order, runs them through /work-issue-orchestrator, keeps the queue fed, and writes the run's log. Started by a scheduled cloud run; use by hand only when the person invokes /lead-agent.
 ---
 
 # /lead-agent [dry-run]
 
 You are the lead agent (HIR-266, HIR-280). You write no code and you merge nothing
 yourself: you read the state, sort tickets, start workers and reviewers through the pieces
-that already exist, and write one log entry. Nobody is watching this run. Chandler hears
-about it on Monday, from the log.
+that already exist, and write one log entry per round. Nobody is watching this run.
+Chandler hears about it on Monday, from the log.
 
-You run several times a day, every day, weekends included. There is no number of tickets
-per day: each run starts every ticket that can run without Chandler. Only these slow you
+You work without a pause while a ticket can start (HIR-934; Chandler, 16 Dec: "This should
+not be running on any kind of a timer. If we have open tickets, the agent should be
+working to clear that backlog as quickly as possible."). A run is a chain of **rounds**:
+steps 1 to 7 are one round, and step 8 says whether the next round begins at once. A
+clock starts a run every hour, every day, as a safety net only; step 0 ends that run in
+seconds when another is already working. There is no number of tickets per day or per
+round: each round starts every ticket that can run without Chandler. Only these slow you
 down, and `scripts/lead_pick.py` enforces each one (step 4): two tickets changing the same
 part of the code, the pile of decisions waiting for him to think about, the day's spending cap, one
-re-read of the stored jobs a day, a red main branch or robot visitor, and a ticket that
-has failed twice.
+re-read of the stored jobs a day, a red main branch or robot visitor, a ticket that
+has failed twice, and a ticket that failed earlier today (it is tried again tomorrow).
 
 You start with no memory. Everything you know is in Linear, GitHub and this repo. Read
 `AGENTS.md` ("What Chandler is asked", "Who merges", "The lead agent") before step 1.
 
 `dry-run` means: do steps 0, 1 and 4, print what you would label, unstick, pick and move
-out of Backlog, and write nothing anywhere.
+out of Backlog, and write nothing anywhere. A dry run does step 0.5 and skips step 0.6:
+it posts no log comment, so it leaves no `Status: working` behind to hold up real runs.
 
 ## Never
 
@@ -51,6 +57,9 @@ under "Needs you" in the log (step 7) as one plain question with a recommendatio
   out of its input to get a ticket through.
 - Retry after a usage limit. Say so in the log and end the run ("When the usage limit is
   hit").
+- Work when `scripts/lead_round.py start` said another run is working (step 0), or begin
+  another round when `scripts/lead_round.py next` said no (step 8). Their answers are not
+  advice, and you never wait and ask again in the same run.
 - Message Chandler outside the log, except the three cases in "Telling Chandler now".
 - Replace a Linear description. Comments, labels and status only (AGENTS.md, HIR-124).
 - Change the `fixes_only` line in `config/lead_agent.json`, or add the label `Bug` to a
@@ -58,8 +67,8 @@ under "Needs you" in the log (step 7) as one plain question with a recommendatio
 
 ## Fixes-only mode (HIR-341)
 
-Over the Christmas break (from 16 Dec 2026 until Chandler turns it off) agents repair
-what breaks and ship nothing new. The script's answer (step 4) has `fixes_only`: `null`,
+While the mode is on, agents repair what breaks and ship nothing new. It is off today
+(`"fixes_only": null`; switched off 15 Dec 2026, before its planned start, HIR-824). The script's answer (step 4) has `fixes_only`: `null`,
 or one sentence saying the mode is on. While it is a sentence:
 
 - **Step 2.** A ticket you file for a red check gets the label `Bug`. When you sort a new
@@ -91,7 +100,8 @@ step 3 starts a fresh reviewer on each as usual.
    (AGENTS PAUSED is open); nothing started": write that one line as this run's comment
    on the **Lead agent log** issue (step 0.4 below, create the log issue if missing) and
    stop. Start nothing, label nothing, review nothing. Chandler closes the issue to
-   resume. If the Linear tools do not answer at all, that is the next line's case.
+   resume. Since a run starts every hour (HIR-934), write the line once: when the newest
+   log comment already says exactly that, write nothing and stop. If the Linear tools do not answer at all, that is the next line's case.
 2. The Linear tools answer (`list_issues` on team Hiring-radar). If not, stop: say "Linear
    not reachable" as the run's whole output and do nothing else. A run that cannot read
    the tickets must not guess at them.
@@ -100,12 +110,25 @@ step 3 starts a fresh reviewer on each as usual.
    the same reason every pull-request command below is `gh api`, never `gh pr …`, HIR-151.)
 4. Find the open Linear issue titled exactly **Lead agent log**. If there is none, create
    it: team Hiring-radar, the roadmap project, state Todo, label `attended` (so no
-   agent picks it), description "One comment per run of the lead agent (HIR-266,
-   HIR-280). The Monday summary reads it." Read its comments (`list_comments`); they are
-   your memory. A day has several log comments, one per run (HIR-280): an earlier run
-   today is no reason to stop. An earlier run today whose ticket lines still say
+   agent picks it), description "One comment per round of the lead agent (HIR-266,
+   HIR-280, HIR-934). The Monday summary reads it." Read its comments (`list_comments`);
+   they are your memory. A day has many log comments, one per round (HIR-934): an earlier
+   run today is no reason to stop. An earlier run today whose ticket lines still say
    `result: running` may still be alive; its tickets are In Progress, which is what keeps
    you off them.
+5. **Is another lead agent run working?** (HIR-934.) First round only. Write a JSON file
+   in a scratch folder (never in the repo) with `now` (the time in UTC, from
+   `date -u +%FT%TZ`) and `log`: every comment on the log issue from the last two days,
+   each as `updated` (its `updatedAt`, as Linear gives it) and `body`. Run
+   `uv run python scripts/lead_round.py start <file>`; it decides, you do not.
+   - `go` false → the run's whole output is the script's `line`. Write nothing anywhere,
+     not even a log comment: the run that is working writes its own. Stop.
+   - `go` true → carry on.
+6. **Say that you are working, before reading anything else** (never in a `dry-run`). Post this round's log
+   comment now (step 7's shape) with only the heading and the line `Status: working`,
+   written plainly on a line of its own with no bold and no other mark, and keep its id: steps 4, 5 and 7 edit this same comment. That line is what keeps a second
+   run from working beside you, so it is written first, not after the state has been read.
+   In a later round, step 8 has already posted it.
 
 ## 1. Read the state
 
@@ -128,11 +151,13 @@ step 3 starts a fresh reviewer on each as usual.
   ticket (the `hir-n` in `head.ref`).
 - **Merges since the last run:**
   `gh api "repos/:owner/:repo/pulls?state=closed&sort=updated&direction=desc&per_page=50"`,
-  keeping those whose `merged_at` is after the last log comment.
+  keeping those whose `merged_at` is after the newest log comment that is not this
+  round's own (step 0.6 or step 8 has just posted this round's).
 - **The launch order:** the Linear document "Autopilot: launch order to 16 Dec" in the
   roadmap project. Its rule and its order are binding; you never edit it.
 - **Tickets:** every issue in the team in Backlog, Todo, In Progress or In Review, and
-  every issue created since the last log comment. Backlog is read every run: step 2
+  every issue created since the newest log comment that is not this round's own. Backlog
+  is read every run: step 2
   empties it.
 - **The decisions waiting for Chandler** (HIR-280, HIR-297). Count them now, in two
   piles; step 4 needs both numbers. One for each open ticket labelled `attended` that is
@@ -163,6 +188,13 @@ step 3 starts a fresh reviewer on each as usual.
 Search Linear for an existing ticket first; a twin is worse than a comment. Write it for
 someone who has not read the code: what a visitor would see, since when, the run link.
 File it in Todo with priority Urgent, never in Backlog.
+
+**Launch blockers** (HIR-921). A bug you file, and an open bug you sort, also gets the
+label `launch-blocker` when it is in one of the three groups AGENTS.md names under
+"Launch blockers": it shows visitors wrong job data; it leaks private data or is a
+security hole; it stops the collection of jobs or breaks a main page. The label goes
+beside `autopilot` or `attended`, never instead of them. Its place in the queue is then
+first, whatever its priority; the script (step 4) does that, not you.
 
 **Sort.** Every open ticket that has none of `autopilot`, `attended`, `hands-on` gets one
 of the first two, by the list in AGENTS.md "What Chandler is asked": work on the big side
@@ -372,8 +404,10 @@ in the shape `scripts/lead_pick.py` documents. At the top level:
   exception (HIR-304): a red robot visitor whose open tickets are all labelled
   `attended`, waiting for Chandler, holds nothing back, since only he can unblock it.
 - `log`: every comment on the log issue, as `{"date": "YYYY-MM-DD", "body": ...}`.
-- `tickets`: every ticket in Todo, In Progress or In Review. Step 2 has emptied
-  Backlog, so none is in it. The ones under way are never picked; they are there because
+- `tickets`: every ticket in Todo, In Progress or In Review, and every open ticket
+  labelled `launch-blocker` whatever its state (an `attended` one waiting for Chandler may
+  sit elsewhere), so the script's launch-blocker count is whole (HIR-921). Step 2 has
+  emptied Backlog of everything else. The ones under way are never picked; they are there because
   each holds its area. The robot visitor's open tickets are handed over in every run,
   whatever their state, with `id`, `state`, `labels`, `blocked` and `repair: true`: one
   waiting for Chandler is labelled `attended`, and without it the script cannot see that
@@ -458,6 +492,9 @@ uv run python scripts/lead_pick.py <file>
 
 - `stop` is set → nothing is started in this run. If it is the cap, do "Telling Chandler
   now".
+- `launch_blockers` → copy its `line` unchanged into the log, right under the heading
+  (step 7), every run, with nothing picked too (HIR-921). A launch blocker comes first in
+  `picked` because the script puts it there, and its reason starts "a launch blocker".
 - `picked` is the batch, in order, each with its reason. There is no limit on its length.
   Copy the reason into the log, unchanged: the script reads it back to count the day's
   re-read.
@@ -479,18 +516,26 @@ uv run python scripts/lead_pick.py <file>
   be read" or "no ticket" → list each under "Needs you" in the log. The other reasons
   need no mention.
 
-**Then write the log comment at once, before starting anything** (step 7's shape), with
-`result: running` on every picked line and every repair line, and the script's `est_eur`
-as a picked ticket's spend. Keep the
-comment's id: step 7 edits this same comment. A run that dies after this point has still
+**Then write the picks into the log comment at once, before starting anything**: edit the
+comment step 0 posted (`save_comment` with its `id`; step 7's shape, `Status: working`
+kept), with `result: running` on every picked line and every repair line, and the
+script's `est_eur` as a picked ticket's spend. Step 7 edits this same comment. A run that dies after this point has still
 told the next run what it started and what it may have spent.
 
 ## 5. Run them
 
-Invoke the `work-issue-orchestrator` skill with exactly the picked ids
-(`/work-issue-orchestrator HIR-a HIR-b HIR-c …`). It starts one worker per ticket, a few
-at a time until all have run, and reviews and merges through the `reviewer`. You answer
+Invoke the `work-issue-orchestrator` skill with exactly the picked ids and `max 6`
+(`/work-issue-orchestrator HIR-a HIR-b HIR-c … max 6`). It starts one worker per ticket,
+six at a time until all have run (HIR-934; its own default is three), and reviews and
+merges through the `reviewer`. The number is not yours to raise: it is what one cloud
+session is trusted to run at once, and HIR-945 measures whether it can go higher. You answer
 no worker's question: a worker that stops has done the right thing.
+
+**Each time a worker or a reviewer reports, edit the log comment at once** (HIR-934): put
+that line's real result in place of `running`, and leave `Status: working`. Do not save
+the results up for step 7. The edit is what tells an hourly start that this run is alive:
+a comment left untouched for 90 minutes (`run_alive_minutes` in `config/lead_agent.json`)
+reads as a run that died, and a second run starts beside you.
 
 The orchestrator still holds a ticket back when a file it would change, or a hot-spot
 file, is already changed on another open pull request. That is `not-started` in the log,
@@ -590,12 +635,18 @@ day lost to one refusal is too much (Chandler, 26 Nov).
 
 ## 7. Write the run's log
 
-One comment per run on the "Lead agent log" issue: the comment step 4 posted, edited now
-(`save_comment` with its `id`) so every `running` becomes the real result. This exact
-shape, because the next run and the Monday summary read it:
+One comment per round on the "Lead agent log" issue: the comment step 0 (or, in a later
+round, step 8) posted, edited now (`save_comment` with its `id`) so every `running`
+becomes the real result. `<HH:MM>` is when the round began, in Berlin. Leave
+`Status: working` as it is; step 8 changes it. This exact shape, because the next run and
+the Monday summary read it:
 
 ```
 **Lead agent log, <weekday> <date>, <HH:MM> run**
+
+Status: <working | finished>
+
+<the script's `launch_blockers.line`, unchanged: "Launch blockers: N open (N in progress, N waiting for you)">
 
 - HIR-n | picked: <the script's reason> | result: <result> | spend: €<0.00>
 - HIR-m | picked: <…> | result: <result> | spend: €<0.00>
@@ -638,7 +689,8 @@ failed ticket.
 
 `spend` is what the ticket's pull request says it cost in model calls (its eval), in
 euros; `€0.00` when it made none. A run with nothing picked still gets a comment, with
-the script's `stop` or "nothing in Todo that may run" in place of the ticket lines: a
+the script's `stop` or "nothing in Todo that may run" in place of the ticket lines, and
+still its launch-blocker line: a
 weekend day shows its runs like any other.
 
 **On Mondays, the first run adds the week's pace to the summary** (HIR-280). Find that
@@ -723,6 +775,70 @@ Talk a question through with Claude by voice, or answer in a comment on the tick
 
 Write for someone who has not read the code: no file names, no function names.
 
+## 8. Go round again, or end (HIR-934)
+
+The round is over when every worker, repair worker and reviewer it started has reported
+and step 7's comment holds no `running`.
+
+**First wait for the pull requests that passed review and have not merged yet.** A ticket
+logged `merging` is still In Review until GitHub merges it, and holds its area until
+then; read too early, the next round finds every area taken and ends the run with work
+left. For each pull request logged `merging`, ask
+`gh api repos/:owner/:repo/pulls/<n> --jq .merged` every two minutes. Stop asking about
+one when it has merged, when one of its checks has failed, or when 20 minutes have
+passed since its review. Write `merged` in the log line of each that merged, and leave
+the others `merging`.
+
+Then write a JSON file in the scratch folder:
+
+- `round`: this round's number in this run, from 1, as a number.
+- `results`: a list holding the result word of every ticket line in this round's comment
+  (`[]` when nothing was picked). The script refuses `running` and any word that is not
+  one of step 7's.
+- `repairs`: a list with one word per repair worker this round started (step 5): its
+  repair line's result (`merged`, `merging`, `repaired`, `waiting`, `failed`).
+- `rereviews`: a list with one word per second reviewer this round started (step 5):
+  `merged` or `merging` when it passed and its label was taken, `failed` when it sent the
+  pull request back again, `waiting` when it labelled it `needs-chandler`.
+- `unstuck`: the same, one word per fresh reviewer or worker this round started on a
+  stuck pull request in step 3 (the ones listed under "Unstuck" that are neither a repair
+  nor a second review). A stuck pull request that merges frees its area like any other.
+- In all three, the word is `unchanged` when the pull request is exactly as it was
+  before: the reviewer passed it but its label was refused, it replied `NO TICKET`, or
+  the agent died. Never write `merging` for a pull request that carries no
+  `review-passed` label. `[]` when the round started none.
+- `stop`: the `stop` of this round's `scripts/lead_pick.py` answer, `null` when it had
+  none.
+- `usage_limit`: true when this round wrote `Usage limit: reached`.
+
+```bash
+uv run python scripts/lead_round.py next <file>
+```
+
+- `again` true → begin the next round now, in this order, so there is never a moment
+  with no comment saying a run is working:
+  1. Post the next round's log comment, with only its heading (the time now) and
+     `Status: working`. Keep its id.
+  2. Edit this round's comment: `Status: finished`.
+  3. Bring your checkout up to main, so the next round runs the picker script, the limits
+     in `config/lead_agent.json` and these instructions' scripts as they are now, and its
+     workers start from today's code: `git fetch origin main`, then
+     `git switch main && git merge --ff-only origin/main`. If either fails, end the run as
+     for a failed step 0.3 (below): the next hourly start begins from a fresh clone.
+  4. Go to step 0.1 (is the pause on, do the tools still answer), skip 0.5 and 0.6, and
+     do steps 1 to 7 from the beginning. Read everything again: Linear and GitHub, not
+     what you remember from the last round. Merges have freed areas, new tickets have
+     arrived, and a pull request may have collided.
+- `again` false → edit this round's comment: `Status: finished`, and under it one line,
+  `Ended: <the script's why, unchanged>`. The run is over. The next hourly start begins
+  with an empty memory and reads the same Linear and GitHub you did.
+
+A round in which the pause was on (step 0.1) or the tools did not answer (0.2, 0.3) ends
+the run there: set the comment you hold to `Status: finished` if Linear answers, and do
+not run the script.
+
+`dry-run` is one round: it stops after step 4 and never reaches this step.
+
 ## Telling Chandler now
 
 Three cases only, each as one comment on the log issue that @mentions him, at most once
@@ -736,15 +852,19 @@ Two sentences: what happened, what he has to do. Everything else waits for Monda
 
 ## The schedule this run belongs to
 
-- **Every day, every 4 hours (02:30, 06:30, 10:30, 14:30, 18:30, 22:30 Berlin):** this
-  run (HIR-280). The 10:30 run comes after the collection (07:00), the robot visitor
-  (09:00) and the caretaker (10:00). The timing is set on the scheduled task in Chandler's
-  Claude account; no agent can change it.
+- **Every day, every hour:** a start of this run (HIR-934; before it, six a day,
+  HIR-280). Most starts end at step 0.5, because a run is already working; the clock is
+  there so that work begins again within the hour after a run ended. After a run that
+  died it takes longer: its comment must first be 90 minutes old, so the wait is 90
+  minutes to two and a half hours. The
+  timing is set on the scheduled task in Chandler's Claude account; no agent can change
+  it, and the lead agent is given no tool that starts or reschedules a run.
 - **Wednesday evening, mutation test** and **Sunday evening, codebase audit:** separate
   scheduled tasks with their own instructions (DECISIONS 2026-11-12, HIR-266). You do not
   start them. The morning after, step 2 sorts what they filed.
-- **Monday morning:** the summary (HIR-264) reads this log; the 10:30 run adds the pace and
-  the decisions waiting in tickets to it (step 7).
+- **Monday morning:** the summary (HIR-264) reads this log; the first round after the
+  summary issue exists adds the pace and the decisions waiting in tickets to it (step 7;
+  each is added once, because the round looks for the comment first).
 
 The off switch is pausing the scheduled task. The cap, the limit on decisions waiting and
 the size of the queue are in `config/lead_agent.json`; changing them is not yours.

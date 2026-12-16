@@ -94,6 +94,8 @@ the model quoted evidence that is not in the posting — see [Tracing the poll](
 
 **How many visitors at once it holds** (HIR-801): from the Mac, `uv run python tools/loadtest.py out/ --steps 20,50,100` replays recorded visitor clicks against the live site and prints, per step, the slowest 5% of clicks and the error share. The API runs two processes (`--workers 2` in `hiring-radar.service`). Each keeps answers in memory up to `HIRING_RADAR_ANSWERS_MB` (default 32), and past `HIRING_RADAR_MAX_IN_FLIGHT` reads under way (default 24) it answers "busy, try again" at once; either can be set in `/etc/hiring-radar.env`.
 
+**How long the filter-menu counts take, and whether they still say the same** (HIR-949): `uv run python tools/bench_counts.py --compare tools/bench_counts_numbers.json`, on any machine, no database needed. It prints a time per kind of page and exits 1 naming any number that changed. Compare times only between two runs on the same machine. A ticket that means to change which jobs count saves the numbers again with `--save`.
+
 ## Error reports (Sentry)
 
 Errors from the dashboard server and from visitors' browsers go to Sentry, one entry per
@@ -237,7 +239,13 @@ commit the same way, and a Linear ticket is filed. If the rolled-back site fails
 robot's second report picks the ticket (HIR-359): when no path passed on it, the ticket is
 "Site down and rollback failed", Urgent and assigned to Chandler; when some path passed,
 the site is up and the deploy is probably not the cause, so each path that still fails
-gets an ordinary autopilot ticket that says so. The whole release is serialized
+gets an ordinary autopilot ticket that says so. If the deploy itself fails (say, the new
+version's server does not answer within the start check's wait), the robot does not run on
+it, but the site is rolled back and the rolled-back site checked all the same, and the
+ticket says the deploy failed (HIR-760): "a deploy failed and was rolled back" for an agent
+when the rolled-back site passes, the same Chandler tickets as above when it does not. A
+deploy the server refused the login for changed nothing, so it is only a red run. The
+rollback target is read before the deploy starts. The whole release is serialized
 (`concurrency: release`, no cancel-in-progress), so a second merge waits until the first
 is deployed and watched.
 
@@ -267,7 +275,7 @@ The deploy job (`.github/workflows/deploy.yml`):
    live one and swaps it in at once (`install-dist.sh`: the site never goes without its
    page files mid-deploy, HIR-758), installs any unit file
    that differs from the VM's (`install-units.sh`, below), restarts the API, and
-   polls `/api/stats` for up to 60 s. If the app does not answer it exits non-zero and
+   polls `/api/stats` for up to 240 s. If the app does not answer it exits non-zero and
    prints the last 30 journal lines, so the workflow goes red. A tarball that arrives
    truncated fails `tar -xzf` in the same script, so that is loud too, and the old build keeps serving.
 
@@ -295,9 +303,10 @@ Most of a deploy's wall clock is the IAP/OS Login connection, which provisions a
 throwaway key. Until HIR-106 there were two of them (an `scp`, then the `ssh`) and a deploy
 took ~5 minutes; there is now one.
 
-Migrations need no step here: the API opens the database per request and applies any
-pending migration first (`app/api.py` → `db.migrate`), so step 3's smoke check against
-`/api/stats` is what migrates.
+Migrations need no step here: the API applies any pending migration once when it starts,
+before it serves a request (`app/api.py` → `_migrate_at_start`, HIR-757), so the restart is
+what migrates. Requests no longer migrate. A migration that fails stops the server from
+starting, and step 3's smoke check against `/api/stats` is what catches that.
 
 **A deploy installs the unit files and touches nothing else in `/etc`, and never the
 database.** Just before the restart, `install-units.sh` makes the units in
@@ -692,8 +701,8 @@ sudo systemctl enable --now hiring-radar
 curl -fsS localhost:8000/api/stats >/dev/null && echo "api up"
 ```
 
-The `curl` is not just a check: the first request creates the database file and applies
-every migration.
+Starting the service creates the database file and applies every migration (HIR-757);
+the `curl` checks that it started, which it does not if a migration failed.
 
 ### 7. Caddy
 

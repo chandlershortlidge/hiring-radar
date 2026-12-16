@@ -18,7 +18,10 @@ Coding"), a training course, "Product Engineer - AI Finance", "Data and Cloud En
 AI-training gig platform's posting (DataAnnotation, Alignerr, Outlier, and Mercor unless the
 job is on Mercor's own careers board) is software engineer whatever its title; "Systems
 Administrator" titles leave the AI families and "Machine Learning Infrastructure" titles are
-ML platform. New jobs get the rule
+ML platform. HIR-938 added Begun's postings and Prolific's "AI Training" gigs, "Test Automation
+Engineer", "Linux Compute Engineer" and programme-manager titles (software engineer), "Data
+Scientist, Forward Deployed Engineering" (data scientist) and "ML & Optimization Engineer" (ML
+engineer). New jobs get the rule
 when they are stored; this moves the jobs stored before it.
 
 Does: for every stored job whose stored family differs from `app.ingest.stored_family` (its

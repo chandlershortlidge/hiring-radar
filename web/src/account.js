@@ -8,13 +8,18 @@
 // its own profile if it has one, and joins the saved lists) and a short note says what moved;
 // on every later load the account's copy is read and written into the browser. From then on
 // every save in the drawer and every star click is also sent to the account (accountSync.js).
+// A change made while the account is loading, or one whose send failed, is not lost to the
+// account's copy (HIR-850): it is laid over that copy when it arrives, then sent.
 // Archived jobs (HIR-740, HIR-788) work the same way: archived in this browser while
 // signed out, they join the account's list at the first sign-in, and from then on each
 // Archive or restore is sent like a star click.
 // The last search (HIR-793) is kept in step after that, the newer copy winning: a search made
 // on the phone opens on the laptop, and one made here while signed out reaches the account.
 // Signing out, or deleting the account, also clears the profile, saved and archived jobs
-// and the last search from this browser, so a shared computer does not keep them.
+// and the last search from this browser, so a shared computer does not keep them. So does a
+// session that ended any other way (expired, the account deleted from another device, the
+// cookie cleared): seen signed out while the browser still holds an account's copy, the page
+// clears that copy, so the next person to sign in here is not sent the last one's (HIR-837).
 // Does NOT: draw anything (Account.jsx), work out fit (profile.js, unchanged: it reads the
 // browser's copy as before), or store anything the server did not send. With accounts
 // switched off it sends the one question and nothing else, and changes nothing on the page.
@@ -24,15 +29,15 @@
 // browser's copy as it was and sends nothing on.
 import { useCallback, useEffect, useState } from "react";
 import { withRetry } from "./api.js";
-import { SYNCED, accountApi, setSynced } from "./accountSync.js";
+import { MARK, SYNCED, accountApi, applyPending, clearPending, readPending, sendPending, setLoading, setSynced } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 import { loadArchived, loadSaved, saveArchived, saveSaved } from "./saved.js";
 import { LAST_SEARCH, readSearch, writeSearch } from "./lastSearch.js";
 
-// The email of the account this browser has already sent its copy to. Removed when the
-// visitor is seen signed out, so the next sign-in sends the browser's copy again (the
-// server's rules make sending it twice harmless).
-const MARK = "hiring-radar.account.v1";
+// MARK (accountSync.js) is the email of the account this browser has already sent its copy
+// to. While it is set, the browser's profile and saved jobs are that account's copy, not a
+// signed-out visitor's own: seen signed out with it set, the page clears the copy along with
+// it (HIR-837).
 
 export const METHOD_NAMES = { google: "Google", github: "GitHub", email: "Emailed link" };
 
@@ -42,6 +47,8 @@ const browser = {
   archived: loadArchived,
   mark: () => { try { return localStorage.getItem(MARK); } catch { return null; } },
   setMark: (email) => { try { if (email) localStorage.setItem(MARK, email); else localStorage.removeItem(MARK); } catch {} },
+  pending: readPending,
+  clearPending,
   write: (profile, saved, archived = []) => { storeProfile(profile); saveSaved(saved); saveArchived(archived); window.dispatchEvent(new Event(SYNCED)); },
   search: readSearch,
   writeSearch: (search) => { writeSearch(search); if (search) window.dispatchEvent(new Event(LAST_SEARCH)); },
@@ -67,9 +74,15 @@ export function importNote({ hadProfile, profileFrom, moved }) {
 export async function syncAccount(user, api = accountApi, local = browser) {
   if (local.mark() === user.email) {
     const [p, s, a] = await Promise.all([api.profile(), api.saved(), api.archived()]);
-    local.write(p.profile, s.job_ids, a.job_ids);
+    // Changes not yet in the account (made while this loaded, or whose send failed) are laid
+    // over its copy rather than lost; account.js's caller sends them once this is done.
+    const mine = applyPending({ profile: p.profile, saved: s.job_ids, archived: a.job_ids }, local.pending());
+    local.write(mine.profile, mine.saved, mine.archived);
     return null;
   }
+  // Anything kept so far is already in the browser's copy that is about to be sent whole
+  // (or belonged to another account's copy): only changes made from here on are kept.
+  local.clearPending();
   const profile = local.profile();
   const saved = local.saved();
   const archived = local.archived();
@@ -89,11 +102,13 @@ export async function syncAccount(user, api = accountApi, local = browser) {
     // The account has no profile and could not take this one: it stays in this browser, and
     // the browser is not marked, so the next load offers it again instead of reading the
     // account's empty profile over it. A save in the drawer still goes to the account.
-    local.write(profile, r.job_ids, r.archived);
+    const mine = applyPending({ profile, saved: r.job_ids, archived: r.archived }, local.pending());
+    local.write(mine.profile, mine.saved, mine.archived);
     const kept = "Your profile could not be added to your account, so it stays in this browser for now.";
     return [importNote({ hadProfile: false, profileFrom: null, moved }), kept].filter(Boolean).join(" ");
   }
-  local.write(r.profile, r.job_ids, r.archived);
+  const mine = applyPending({ profile: r.profile, saved: r.job_ids, archived: r.archived }, local.pending());
+  local.write(mine.profile, mine.saved, mine.archived);
   local.setMark(user.email);
   return importNote({ hadProfile: Boolean(profile), profileFrom: r.profile_from, moved });
 }
@@ -108,6 +123,17 @@ export async function syncLastSearch(api = accountApi, local = browser) {
   else if (mine && (!theirs || mine.at > theirs.at)) await api.putLastSearch(mine);
 }
 
+// Clears the account's copy from this browser: profile, saved and archived jobs, last search,
+// and the mark that said whose copy it was.
+function forgetBrowser() {
+  setSynced(null);
+  setLoading(null);
+  clearPending();
+  browser.setMark(null);
+  browser.write(null, [], []);
+  browser.writeSearch(null);
+}
+
 // Everything the header, the sign-in panel and the Account page need. `state` is null until
 // the server has answered, then { enabled, providers, user }; a server that cannot be asked
 // reads as accounts off, so the page looks exactly as it did before accounts.
@@ -120,10 +146,19 @@ export function useAccount() {
   const email = state?.enabled ? state.user?.email || null : null;
   useEffect(() => {
     if (!state?.enabled) return undefined;
-    if (!email) { setSynced(null); browser.setMark(null); return undefined; }
+    if (!email) {
+      // A copy still marked as an account's, with nobody signed in: that session ended
+      // without Sign out (expired, deleted elsewhere). Clear it, as Sign out would have.
+      if (browser.mark()) forgetBrowser();
+      setSynced(null);
+      setLoading(null);
+      return undefined;
+    }
     let live = true;
+    // Changes made from now until the account's copy is in are kept and sent after (HIR-850).
+    setLoading(email);
     syncAccount(state.user).then(
-      (n) => { if (!live) return; setSynced(email); if (n) setNote(n); syncLastSearch().catch(() => {}); },
+      (n) => { if (!live) return; setSynced(email); setLoading(null); sendPending(); if (n) setNote(n); syncLastSearch().catch(() => {}); },
       () => {},
     );
     return () => { live = false; };
@@ -131,10 +166,7 @@ export function useAccount() {
 
   // Signed out (or deleted): the account's copy leaves this browser with the session.
   const forget = useCallback(() => {
-    setSynced(null);
-    browser.setMark(null);
-    browser.write(null, [], []);
-    browser.writeSearch(null);
+    forgetBrowser();
     setNote(null);
   }, []);
   const signOut = useCallback(async () => {

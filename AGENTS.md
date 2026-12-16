@@ -470,6 +470,10 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   Mondays, the week's three numbers. Pure; talks to nothing and starts nothing.
   Also says which pull requests that collide with main may be given a repair worker
   (`repairs`, HIR-305): never after two failed repairs, never Chandler's own tickets.
+- `scripts/lead_round.py` — one lead agent at a time, and round after round (HIR-934): given
+  the log comments and the time, says whether another lead agent run is working; given a
+  finished round's results, says whether the run starts another round. Does NOT pick
+  tickets (`scripts/lead_pick.py` does), talk to Linear or GitHub, or start anything.
 - `scripts/collision.py` — what a repair of a collided pull request may settle without
   judgment (HIR-305): run mid-merge, it keeps both sides where both only added text at one
   place in a prose file, and lists every other collided file for the senior agent,
@@ -1364,14 +1368,46 @@ changing a description it did not write in this session uses `save_issue` with `
 
 ### The lead agent
 
-**Several times a day, every day, a scheduled cloud run decides what is worked on and
-starts it** (HIR-266, DECISIONS 2026-11-12; full speed since HIR-280, DECISIONS
-2026-11-14). `/lead-agent` (`.claude/skills/lead-agent/`) reads the checks and the open
+**A scheduled cloud run decides what is worked on and starts it, and keeps going while
+anything can start** (HIR-266, DECISIONS 2026-11-12; full speed since HIR-280, DECISIONS
+2026-11-14; without a pause since HIR-934, decisions/2026-12-16-hir-934). `/lead-agent` (`.claude/skills/lead-agent/`) reads the checks and the open
 pull requests, labels tickets nobody labelled, unsticks pull requests whose run died,
 starts every ticket in Todo that can run without Chandler, in the approved launch order
 (the Linear document "Autopilot: launch order to 16 Dec"), hands them to
 `/work-issue-orchestrator`, keeps 5 such tickets waiting in Todo, and writes one comment
-per run on the Linear issue "Lead agent log". It writes no code and runs no merge command.
+per round on the Linear issue "Lead agent log". It writes no code and runs no merge command.
+
+**It works in rounds, not by the clock** (HIR-934; Chandler, 16 Dec: "This should not be
+running on any kind of a timer. If we have open tickets, the agent should be working to
+clear that backlog as quickly as possible"). One round is: read the state, sort, pick,
+run the batch, log. When the batch has finished, the run reads the state again and
+starts the next round at once, so a ticket that waited for its area starts as soon as
+the ticket ahead of it has merged, not at the next clock time. A round waits up to 20
+minutes for its passed pull requests to merge before the next one reads the state, and
+brings its checkout up to main. The first and the third of these rules are code
+(`scripts/lead_round.py`), for the same reason the picking rules are; the second is a
+number in the lead agent's instructions:
+
+- **One lead agent at a time.** A run's log comment says `Status: working` from its first
+  minute, and the run edits the comment whenever a worker or reviewer reports. A start
+  that finds such a comment updated in the last 90 minutes (`run_alive_minutes`,
+  `config/lead_agent.json`) writes nothing and ends. A run that died stops being in the
+  way once its comment is 90 minutes old.
+- **How many at once.** The lead agent hands each batch to the orchestrator with
+  `max 6`: six workers at a time (the orchestrator's own default is three; HIR-945
+  measures whether it can go higher). One ticket per area still holds, so a batch is at
+  most 13.
+- **When a run ends.** It goes round again unless the round moved nothing (a pull
+  request a reviewer left exactly as it was, and a repair that failed, do not count), the spending
+  cap or the Claude plan's usage limit was reached, or it was the run's sixth round
+  (`rounds_max`; a session's working memory fills up).
+
+**A clock starts a run every hour, as a safety net only**, so work begins again within
+the hour after a run ended. After a run that died it is 90 minutes to two and a half
+hours: the dead run's comment must first be 90 minutes old. Most starts end in seconds, at the first rule. The
+lead agent has no tool that starts or reschedules a run, on purpose: the schedule is
+Chandler's off switch (below), and an agent that could start itself could also undo a
+pause.
 
 **There is no number of tickets per day** (Chandler, 2026-11-12: "Run as many tickets as
 we can, as long as we're not creating conflicts or creating a pile-up of really big
@@ -1391,7 +1427,10 @@ decisions that I need to make"). What slows it down, and nothing else:
 5. **A red main branch or robot visitor.** Only the repair is started until it is green,
    unless the only open robot-visitor tickets are waiting for Chandler; then other work
    continues (HIR-304).
-6. **Two failures.** A ticket that failed twice waits for Monday.
+6. **Two failures.** A ticket that failed twice waits for Monday. One that failed today
+   waits for tomorrow (HIR-934): rounds follow each other in minutes, and a second try
+   that soon would meet the same cause. The repair for a red check is not put off, since
+   nothing else may start while it is red.
 
 **Its hard limits are code**, not instructions: `scripts/lead_pick.py` decides which
 tickets may start, and the lead agent starts nothing else. Besides the six above: never a
@@ -1443,6 +1482,18 @@ him about keeps its label whatever is written on it.
 agent touches it. `parked` is no longer used (HIR-554); the code still refuses a ticket that
 carries it.
 
+**Launch blockers** (HIR-921, Chandler 16 Dec: "launch when that list is empty"). Every
+agent that files a bug adds the label `launch-blocker` when the bug is in one of three
+groups: **(1)** it shows visitors wrong job data; **(2)** it leaks private data or is a
+security hole; **(3)** it stops the collection of jobs or breaks a main page. That
+includes the nightly second look, the data-quality audit and the error-alert task, which
+label as they file. The label goes with the usual `Bug`, `autopilot` or `attended`, never
+instead of them. The lead agent starts a launch blocker before every other ticket,
+whatever its milestone or priority (the usual order holds among launch blockers); one
+labelled `attended` is still Chandler's and is only counted. Every lead-agent log carries
+"Launch blockers: N open (N in progress, N waiting for you)" near its top, and the Monday
+summary opens with the same count and the titles. The site launches when the count is 0.
+
 **No backlog** (HIR-554, Chandler 1 Dec: "unless it's just an idea with no shape, it's todo
 or urgent. no more backlog."). Agents are not short of hours, so no ticket waits. Every
 agent that files a ticket files it in Todo, with priority Urgent when it is urgent, and
@@ -1459,10 +1510,12 @@ lead agent run moves them.
 everything the lead agent does. Adding the label `attended` to a ticket takes that one
 ticket away from agents.
 
-**Fixes-only mode: over the Christmas break agents repair and ship nothing new**
-(HIR-341, Chandler 2026-11-17; `decisions/2026-11-20-hir-341-fixes-only-over-the-christmas-break.md`). One line in
-`config/lead_agent.json`, `"fixes_only": {"from": "2026-12-16", "until": null}`, read by
-everything through `app/fixes_only.py`. While it is on: `scripts/lead_pick.py` picks only a
+**Fixes-only mode: while it is on, agents repair and ship nothing new**
+(HIR-341, Chandler 2026-11-17; `decisions/2026-11-20-hir-341-fixes-only-over-the-christmas-break.md`).
+**It is off:** Chandler switched it off on 15 Dec, before its planned start on 16 Dec
+(HIR-824), and the line today is `"fixes_only": null`. One line in
+`config/lead_agent.json` (on, it reads `"fixes_only": {"from": "YYYY-MM-DD", "until": null}`),
+read by everything through `app/fixes_only.py`. While it is on: `scripts/lead_pick.py` picks only a
 ticket labelled `Bug` or the repair for a red check; the reviewer leaves a passed pull
 request open, with no label and the reply `HELD`, unless its ticket is labelled `Bug`,
 and labels that one `fix`; `scripts/merge_reviewed.py` merges nothing without the `fix`

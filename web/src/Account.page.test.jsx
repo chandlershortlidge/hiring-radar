@@ -17,6 +17,7 @@ const PROFILE_KEY = "hiring-radar.profile.v2";
 const SEARCH_KEY = "hiring-radar.lastSearch.v1";
 const SAVED_KEY = "hiring-radar.saved.v1";
 const MARK = "hiring-radar.account.v1";
+const ARCHIVED_KEY = "hiring-radar.archived.v1";
 const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "", degree_field: "", production: true, skills: ["python"] };
 const ALL_WAYS = { email: true, google: true, github: true };
 const ADA = { email: "ada@example.com", methods: ["google", "email"] };
@@ -130,10 +131,48 @@ describe("signed out", () => {
     expect([...host.querySelectorAll("a.signin-way")].map((a) => a.textContent)).toEqual(["Continue with GitHub"]);
   });
 
-  it("forgets which account this browser was in step with, so the next sign-in brings its copy again", async () => {
+  it("forgets which account this browser was in step with", async () => {
     localStorage.setItem(MARK, "ada@example.com");
     await mount("/berlin");
     expect(localStorage.getItem(MARK)).toBeNull();
+  });
+
+  // HIR-837: a session that ended without Sign out (expired, account deleted on the phone,
+  // cookie cleared) left the last account's copy here, and the next sign-in sent it on.
+  it("clears a copy left by an account whose session ended without Sign out", async () => {
+    localStorage.setItem(MARK, "ada@example.com");
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    localStorage.setItem(SAVED_KEY, "[4,9]");
+    localStorage.setItem(ARCHIVED_KEY, "[12]");
+    localStorage.setItem(SEARCH_KEY, JSON.stringify({ city: "berlin", at: 1 }));
+    await mount("/berlin");
+    expect(localStorage.getItem(MARK)).toBeNull();
+    expect(stored(PROFILE_KEY)).toBeNull();
+    expect(stored(SAVED_KEY) || []).toEqual([]);
+    expect(stored(ARCHIVED_KEY) || []).toEqual([]);
+    expect(stored(SEARCH_KEY)).toBeNull();
+    expect(writes().filter(([, p]) => p.startsWith("/api/me"))).toEqual([]); // nothing sent to any account
+  });
+
+  it("sends the next person to sign in nothing of the last one's", async () => {
+    localStorage.setItem(MARK, "ada@example.com");
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    localStorage.setItem(SAVED_KEY, "[4,9]");
+    await mount("/berlin");                        // Ada's session has ended: nobody signed in
+    act(() => root.unmount()); host.remove();
+    server.state = { ...server.state, user: { email: "bob@example.com", methods: ["github"] } };
+    server.importAnswer = (body) => ({ profile: body.profile, profile_from: body.profile ? "browser" : null, job_ids: body.saved, skipped: [], archived: body.archived });
+    await mount("/berlin");                        // Bob signs in on the same browser
+    expect(writes()).toEqual([["POST", "/api/me/import", { profile: null, saved: [], archived: [] }]]);
+    expect(localStorage.getItem(MARK)).toBe("bob@example.com");
+  });
+
+  it("leaves a visitor who never signed in here their own profile and saved jobs", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    localStorage.setItem(SAVED_KEY, "[4,9]");
+    await mount("/berlin");
+    expect(stored(PROFILE_KEY)).toEqual(PROFILE);
+    expect(stored(SAVED_KEY)).toEqual([4, 9]);
   });
 });
 
@@ -221,6 +260,81 @@ describe("signed in", () => {
     act(() => toggle(12)); act(() => toggle(12));
     await settle();
     expect(writes()).toEqual([["PUT", "/api/me/saved/12", undefined], ["DELETE", "/api/me/saved/12", undefined]]);
+  });
+});
+
+// HIR-850: a change made while the account is still loading, or whose send failed, is not
+// undone by the account's copy arriving.
+describe("signed in, a change the account has not taken yet", () => {
+  beforeEach(() => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    localStorage.setItem(MARK, "ada@example.com");
+  });
+  // The page's fetch, with the account's saved list held until `open()` is called.
+  const holdSaved = () => {
+    let open;
+    const gate = new Promise((r) => { open = r; });
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/api/me/saved" && (init.method || "GET") === "GET") await gate;
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    return () => open();
+  };
+
+  it("a star clicked while the account is loading is kept, and sent once it has loaded", async () => {
+    const open = holdSaved();
+    let toggle;
+    function Star() { const [, t] = useSaved(); toggle = t; return null; }
+    await mount("/berlin", <><App /><Star /></>);
+    act(() => toggle(42));
+    await settle();
+    expect(stored(SAVED_KEY)).toEqual([42]);
+    expect(writes()).toEqual([]);            // nothing goes out before the account is in
+    open();
+    await settle();
+    expect(stored(SAVED_KEY)).toEqual([42]); // not overwritten by the account's empty list
+    expect(writes()).toEqual([["PUT", "/api/me/saved/42", undefined]]);
+  });
+
+  it("a star whose send failed is kept on the next load, and sent again", async () => {
+    let toggle;
+    function Star() { const [, t] = useSaved(); toggle = t; return null; }
+    const down = (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname.startsWith("/api/me/saved/")) return { ok: false, status: 503, json: async () => null };
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    };
+    vi.stubGlobal("fetch", async (url, init) => down(url, init));
+    await mount("/berlin", <><App /><Star /></>);
+    act(() => toggle(42));
+    await settle();
+    act(() => root.unmount()); host.remove(); setSynced(null);
+    // The next load: the account never got the star, and the server is back.
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+    sent = [];
+    await mount("/berlin");
+    expect(stored(SAVED_KEY)).toEqual([42]);
+    expect(writes()).toEqual([["PUT", "/api/me/saved/42", undefined]]);
+  });
+
+  it("signing out clears what was kept, so the next account is not sent it", async () => {
+    const open = holdSaved();
+    let toggle;
+    function Star() { const [, t] = useSaved(); toggle = t; return null; }
+    await mount("/berlin", <><App /><Star /></>);
+    act(() => toggle(42));
+    open();
+    await settle();
+    await click(host.querySelector(".avatar"));
+    await click(byText('.acct-menu [role="menuitem"]', "Sign out"));
+    expect(localStorage.getItem("hiring-radar.account-pending.v1")).toBeNull();
   });
 });
 

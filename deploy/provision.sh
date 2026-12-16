@@ -117,8 +117,8 @@ cmp -s "$HERE/hiring-radar.service" /etc/systemd/system/hiring-radar.service || 
 bash "$HERE/install-units.sh"
 systemctl enable --now hiring-radar
 if [ "$api_unit_changed" -eq 1 ]; then systemctl restart hiring-radar; fi
-# The first request creates the database and applies every migration, so this is setup,
-# not only a check.
+# Starting the service creates the database and applies every migration (HIR-757); this
+# waits for it to answer, and fails if a migration stopped it from starting.
 for i in $(seq 1 60); do
   curl -fsS -o /dev/null http://127.0.0.1:8000/api/stats && break
   [ "$i" -eq 60 ] && { echo "api did not answer /api/stats in 60s" >&2

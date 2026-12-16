@@ -365,6 +365,31 @@ def test_open_copies_under_other_names_fold_into_the_oldest(conn):
     assert f"merged into #{aws}" in lines[0].line()
 
 
+def test_openai_life_sciences_siblings_are_never_folded(conn):
+    # HIR-877: the nine OpenAI life-science postings (3193 and 3920-3927) share one text.
+    # The clean-up folded 3921-3927 into 3920; none of the nine may appear in either place.
+    add_job(conn, "OpenAI", "Applied Scientist, Life Sciences", "2026-11-20T10:00:00Z")
+    for i, s in enumerate(
+        (
+            "Protein Design",
+            "Small Molecular Design",
+            "Genomics",
+            "Medicinal Chemistry",
+            "Microbiology",
+            "Molecular Biology",
+            "Computational Chemistry",
+            "Computational Biology",
+        )
+    ):
+        add_job(
+            conn,
+            "OpenAI",
+            f"Applied Scientist, Life Sciences - {s}",
+            f"2026-11-2{1 + i // 4}T1{i % 4}:00:00Z",
+        )
+    assert merge_open_duplicates(conn, NOW) == []
+
+
 def test_a_closed_copy_is_left_alone(conn):
     old = add_job(
         conn, "Acme", "AI Engineer", "2026-08-01T10:00:00Z", last_seen="2026-08-02T10:00:00Z"

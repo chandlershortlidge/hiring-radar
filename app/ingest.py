@@ -624,8 +624,22 @@ _NOT_AI_ROLE = re.compile(
     # HIR-823: a full-stack internship whose AI words only name a programme ("Full-Stack
     # Engineering Intern, AI for Social Impact"). "AI for" a product or field stays.
     r"|\bfull[\s-]?stack\s+(?:software\s+)?(?:engineer(?:ing)?|developer|development)\s+"
-    r"intern(?:ship)?\W+ai\s+for\s+(?:social\s+)?(?:impact|good)\b",
+    r"intern(?:ship)?\W+ai\s+for\s+(?:social\s+)?(?:impact|good)\b"
+    # HIR-938: "Test Automation Engineer AI" automates manual test cases, and "Linux Compute
+    # Engineer" runs IT's compute servers. "AI Test Automation Engineer" builds AI agents
+    # that write and run tests and stays, like "AI Test Engineer" (HIR-688).
+    r"|(?<!\bai\s)\btest\s+automation\s+engineer"
+    r"|\blinux\s+compute\s+engineer",
     re.I,
+)
+# HIR-938: two titles where forward-deployed (or applied AI) engineering is the team, not the
+# role, so they are tried before the FDE words. A title that opens with "(Technical) Program
+# Manager" is not an engineering job; "Data Scientist, Forward Deployed Engineering" is a data
+# scientist ("Forward Deployed Data Scientist" and "... Engineer" name the role and stay FDE).
+_SENIORITY = r"^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*"
+_PROGRAM_MANAGER = re.compile(_SENIORITY + r"(?:technical\s+)?program(?:me)?\s+manager\b", re.I)
+_FDE_TEAM_DATA_SCIENTIST = re.compile(
+    _SENIORITY + r"data\s+scientist\s*[,|–—-]\s*forward[\s-]deployed\s+engineering\b", re.I
 )
 # HIR-649: a role that is not engineering at all, even when its title names an AI role as
 # the audience ("Developer Growth Lead — AI Engineer Acquisition" is marketing). Tried
@@ -657,6 +671,8 @@ _NOT_AI_EVEN_IF_NAMED = re.compile(
 _ML_PLATFORM_EXTRA = re.compile(
     r"\bml[\s-]ops\b|\binfrastructure\s+reliability\b|\bmachine[\s-]learning\s+infra", re.I
 )
+# HIR-938: "ML & Optimization Engineer" is a machine learning engineer. Tried last too.
+_ML_ENGINEER_EXTRA = re.compile(r"\bml\s*(?:&|and)\s*optimi[sz]ation\s+engineer", re.I)
 # HIR-649: a misspelt "research" ("AI Reasearch Engineer"). Python only, like the rules
 # above: the SQL copy of the rows below is the rule as it stood before HIR-536.
 _RESEARCH_MISSPELT = re.compile(r"\breasearch\b", re.I)
@@ -675,12 +691,18 @@ NOT_AI_FAMILY = "software-engineer"
 # software engineer track, whatever the title. Names are compared lowercased with every
 # separator removed, with an optional company-form ending ("Alignerr Corp",
 # "DataAnnotation Tech").
-_GIG_PLATFORMS = ("dataannotation", "alignerr", "outlier", "mercor")
+# HIR-938: Begun recruits paid contributors (opinions on AI tools, AI training by the hour);
+# no careers board of its own was found.
+_GIG_PLATFORMS = ("dataannotation", "alignerr", "outlier", "mercor", "begun", "prolific")
 _COMPANY_FORM = ("", "tech", "ai", "corp", "inc", "llc", "com")
 # A gig platform that also hires its own staff, and the careers board where it posts them:
 # a job with a link on that board is a real job and keeps its title's family. Mercor's
 # staff roles are on its Ashby board; its gigs come through job boards and work.mercor.com.
 _GIG_PLATFORM_STAFF_BOARD = {"mercor": "jobs.ashbyhq.com/mercor"}
+# A gig platform whose staff jobs also reach us through job boards, where no link tells them
+# from a gig: only a title with these words is a gig. Prolific (HIR-938) hires its own AI
+# Research Engineer; its gigs are titled "... - AI Training".
+_GIG_PLATFORM_TITLE = {"prolific": re.compile(r"\bai[\s-]+train(?:ing|er)\b", re.I)}
 
 
 def _gig_platform(company: str | None) -> str | None:
@@ -692,11 +714,17 @@ def _gig_platform(company: str | None) -> str | None:
     return None
 
 
-def gig_platform_posting(company: str | None, urls: Iterable[str | None] = ()) -> bool:
-    """True when this is an AI-training gig: the employer is a gig platform, and none of
-    the job's links is on that platform's own careers board. Pure."""
+def gig_platform_posting(
+    company: str | None, urls: Iterable[str | None] = (), title: str | None = None
+) -> bool:
+    """True when this is an AI-training gig: the employer is a gig platform, none of the
+    job's links is on that platform's own careers board, and the title says it is a gig
+    where the platform needs that (_GIG_PLATFORM_TITLE). Pure."""
     platform = _gig_platform(company)
     if platform is None:
+        return False
+    wording = _GIG_PLATFORM_TITLE.get(platform)
+    if wording and not wording.search(title or ""):
         return False
     board = _GIG_PLATFORM_STAFF_BOARD.get(platform)
     return not (board and any(board in (u or "").lower() for u in urls))
@@ -720,8 +748,12 @@ def family_of(title: str, company: str | None = None, urls: Iterable[str | None]
     """The job family (career track) of a posting. The title decides, except that an
     AI-training gig platform's posting is software engineer whatever its title (HIR-744).
     Without a company it is the title rule alone, as the collector's place screen uses it."""
-    if gig_platform_posting(company, urls):
+    if gig_platform_posting(company, urls, title):
         return NOT_AI_FAMILY
+    if _PROGRAM_MANAGER.search(title or ""):
+        return NOT_AI_FAMILY
+    if _FDE_TEAM_DATA_SCIENTIST.search(title or ""):
+        return "data-scientist"
     added = added_track(title)
     if added and (scope.TRACKS[added].outranks_built_in or not _ai_ml_title(title or "")):
         return added
@@ -745,6 +777,8 @@ def family_of(title: str, company: str | None = None, urls: Iterable[str | None]
             return family
     if _ML_PLATFORM_EXTRA.search(title or ""):
         return "ml-platform"
+    if _ML_ENGINEER_EXTRA.search(title or ""):
+        return "ml-engineer"
     return "ai-engineer"
 
 
@@ -877,8 +911,11 @@ def outside_track_places(p: Posting) -> bool:
     The limit holds only for titles the track's own pattern takes. A title the built-in
     AI/ML rule passes is collected everywhere, as it was before HIR-536, even when the
     HIR-536 non-AI rule files it under the software engineer track: that rule changes
-    which track a job is on, not whether it is collected."""
-    if _ai_ml_title(p.title or ""):
+    which track a job is on, not whether it is collected. Nor for a title the
+    forward-deployed words take ("Technical Program Manager, Forward Deployed Engineering",
+    HIR-938): filed as software engineer, still collected everywhere."""
+    added = added_track(p.title)
+    if _ai_ml_title(p.title or "") or (added and scope.TRACKS[added].outranks_built_in):
         return False
     allowed = scope.track_places(family_of(p.title))
     return allowed is not None and not set(
@@ -975,6 +1012,8 @@ def ingest_one(
     fetched_ids: frozenset[str] | None = None,
     screenshot: Screenshot | None = None,
     skip_dropped: bool = False,
+    move_from: int | None = None,
+    same_title_only: bool = False,
 ) -> Stored:
     """Store one posting; see `Stored` for what comes back.
 
@@ -988,6 +1027,17 @@ def ingest_one(
     skip_dropped passes over a posting whose (source, source_job_id) was dropped for
     reading blank twice (HIR-176). Only a feed's fetch sets it (`ingest`): a posting a
     person adds by hand was chosen, and is stored and read whatever happened to it before.
+
+    move_from is a repair's (HIR-817): this posting's sighting is stored on that job, and
+    is to be taken off it and stored as if it were new. The sighting row is moved, not
+    copied, so it keeps its first_seen; the job it leaves is never a candidate. A posting
+    today's rules would not store stays where it is.
+
+    same_title_only is a repair's (HIR-878): the posting joins a stored job only when the
+    two titles are the same (`dedup.title_key`); otherwise it becomes a job of its own. A
+    repair splitting a role out of the wrong job must not put it straight into another
+    wrong one, which the side-by-side test below cannot prevent when that job is closed or
+    known only from a search service.
 
     Raises ValueError if `when` is not of the form 2026-11-07T15:42:00Z — a caller's bug,
     not a posting this function can report on (check_timestamp).
@@ -1014,13 +1064,16 @@ def ingest_one(
     # where a job is placed, so a later re-read of the stored row agrees with this one.
     title = titles.stored_title(p.location_raw, p.title, p.description_text, p.company, [p.url])
 
+    moving: int | None = None  # the sighting row a repair moves (move_from)
     with conn:
         if p.source_job_id:
             row = conn.execute(
                 "SELECT id, job_id FROM job_source WHERE source=? AND source_job_id=?",
                 (p.source, p.source_job_id),
             ).fetchone()
-            if row:
+            if row and move_from is not None and row["job_id"] == move_from:
+                moving = row["id"]
+            elif row:
                 conn.execute("UPDATE job_source SET last_seen=? WHERE id=?", (when, row["id"]))
                 conn.execute(
                     "UPDATE job SET last_seen=max(last_seen, ?) WHERE id=?", (when, row["job_id"])
@@ -1032,7 +1085,10 @@ def ingest_one(
             if skip_dropped and was_dropped(conn, p.source, p.source_job_id):
                 return Stored(SKIPPED_UNREADABLE)
 
-        candidates = _candidates(conn, p.company, title)
+        candidates = [c for c in _candidates(conn, p.company, title) if c.job_id != move_from]
+        if same_title_only:
+            key = dedup.title_key(title or "")
+            candidates = [c for c in candidates if dedup.title_key(c.title or "") == key]
         match = dedup.find_match(p.company, title, p.description_text, candidates)
         # HIR-718: the employer lists this and the matched job side by side under different
         # titles, so they are two roles, however alike their text (Databricks' "Sr. Forward
@@ -1061,21 +1117,7 @@ def ingest_one(
             stored_title = conn.execute("SELECT title FROM job WHERE id=?", (job_id,)).fetchone()[
                 "title"
             ]
-            conn.execute(
-                "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen,"
-                " posted_at, link_mismatch) VALUES (?,?,?,?,?,?,?,?,?)",
-                (
-                    job_id,
-                    p.source,
-                    p.source_job_id or None,
-                    p.url or None,
-                    found_via,
-                    when,
-                    when,
-                    p.posted_at,
-                    int(link_mismatch(p.url, stored_title)),
-                ),
-            )
+            _put_sighting(conn, moving, job_id, p, found_via, when, stored_title)
             conn.execute(
                 "UPDATE job SET last_seen=max(last_seen, ?), first_seen=min(first_seen, ?) WHERE id=?",
                 (when, when, job_id),
@@ -1102,25 +1144,47 @@ def ingest_one(
             ),
         )
         job_id = cur.lastrowid
-        conn.execute(
-            "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen,"
-            " posted_at, link_mismatch) VALUES (?,?,?,?,?,?,?,?,?)",
-            (
-                job_id,
-                p.source,
-                p.source_job_id or None,
-                p.url or None,
-                found_via,
-                when,
-                when,
-                p.posted_at,
-                int(link_mismatch(p.url, title)),
-            ),
-        )
+        _put_sighting(conn, moving, job_id, p, found_via, when, title)
         _add_places(conn, job_id, p)
         if screenshot is not None:
             _insert_screenshot(conn, job_id, screenshot)
         return Stored(NEW, job_id)
+
+
+def _put_sighting(
+    conn: sqlite3.Connection,
+    moving: int | None,
+    job_id: int,
+    p: Posting,
+    found_via: str | None,
+    when: str,
+    job_title: str | None,
+) -> None:
+    """Store this sighting of `p` on job `job_id`; `moving` is the id of its existing row
+    when a repair moves it there (`ingest_one`'s move_from), which keeps that row's
+    first_seen. The link mismatch is judged against the job's title (HIR-527)."""
+    mismatch = int(link_mismatch(p.url, job_title))
+    if moving is not None:
+        conn.execute(
+            "UPDATE job_source SET job_id=?, last_seen=?, link_mismatch=? WHERE id=?",
+            (job_id, when, mismatch, moving),
+        )
+        return
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen,"
+        " posted_at, link_mismatch) VALUES (?,?,?,?,?,?,?,?,?)",
+        (
+            job_id,
+            p.source,
+            p.source_job_id or None,
+            p.url or None,
+            found_via,
+            when,
+            when,
+            p.posted_at,
+            mismatch,
+        ),
+    )
 
 
 def _listed_beside(

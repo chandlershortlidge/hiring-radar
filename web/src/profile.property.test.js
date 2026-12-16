@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import { matchPill } from "./JobList.jsx";
-import { EMPTY, fit, rankJobs, skillSides, wilsonLower, toCurrent } from "./profile.js";
+import { EMPTY, fit, orderByMatch, rankJobs, skillSides, wilsonLower, toCurrent } from "./profile.js";
 
 const SWEEP = process.env.HYPOTHESIS_PROFILE === "sweep";
 const RUNS = SWEEP ? { numRuns: 2000 } : { numRuns: 200, seed: 333 };
@@ -166,6 +166,21 @@ describe("ranking, for any profile and list of jobs", () => {
   it("returns the jobs untouched when there is no profile", () => {
     check(fc.property(jobList, (jobs) => {
       expect(rankJobs(null, jobs)).toBe(jobs);
+    }));
+  });
+
+  // Best match is one list across all ages (HIR-662): read down it, the number a visitor
+  // sees on the pill never goes up, and every job with no pill comes after every job with one.
+  it("Best match: the pill's number never rises down the list, no-pill jobs last", () => {
+    check(fc.property(profile, jobList, demand, (me, jobs, d) => {
+      const shown = orderByMatch(me, jobs, d).map((j) => {
+        const pill = matchPill(fit(me, j, d), j);
+        return pill === null ? null : Math.max(1, Math.round(pill.share * 100));
+      });
+      const firstNone = shown.indexOf(null);
+      if (firstNone >= 0) expect(shown.slice(firstNone).every((n) => n === null)).toBe(true);
+      const numbers = firstNone >= 0 ? shown.slice(0, firstNone) : shown;
+      numbers.forEach((n, i) => { if (i > 0) expect(n).toBeLessThanOrEqual(numbers[i - 1]); });
     }));
   });
 });

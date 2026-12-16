@@ -273,7 +273,7 @@ How to operate, rebuild and restore it: [deploy/README.md](deploy/README.md).
 written down in the repo:
 
 1. Work starts as a ticket in Linear, with what "done" means and what is out of scope.
-2. A lead agent runs several times a day. It picks the tickets that can run without a
+2. A lead agent works round after round while any ticket can start. It picks the tickets that can run without a
    person, in the agreed order, and starts one coding agent per ticket, each on its own
    branch.
 3. Each pull request goes to a separate reviewer agent that did not write it. It checks
@@ -337,8 +337,11 @@ model on 25 Nov.
 - "What's rising" per city, which needs two four-week periods of data and fills in from
   about 13 December.
 
-**From 16 December:** agents only fix what breaks and ship no new features
-([decisions/2026-11-20-hir-341-fixes-only-over-the-christmas-break.md](decisions/2026-11-20-hir-341-fixes-only-over-the-christmas-break.md)).
+**Fixes-only mode is off.** It was planned for the break from 16 December, with agents
+fixing only what breaks
+([decisions/2026-11-20-hir-341-fixes-only-over-the-christmas-break.md](decisions/2026-11-20-hir-341-fixes-only-over-the-christmas-break.md)),
+and was switched off on 15 December before it began (HIR-824): feature work goes on as
+usual.
 
 **New year:** the public push, starting with the Berlin tech community.
 
@@ -426,17 +429,20 @@ gate's baseline.
 
 ## Fixes-only mode
 
-From 16 December 2026 the lead agent only works on repairs (tickets labelled `Bug`, and
-fixes for a failing check). Feature tickets wait. The switch is one line in
-`config/lead_agent.json`:
+**The mode is off** (switched off on 15 December, before its planned start on
+16 December; HIR-824). The switch is one line in `config/lead_agent.json`, and today it
+reads:
 
 ```json
-"fixes_only": {"from": "2026-12-16", "until": null}
+"fixes_only": null
 ```
 
-`until: null` keeps it on until it is turned off. To turn it off, set the line to
-`"fixes_only": null` and merge the change yourself; agents will not merge it while the
-mode is on. To end it on a set day, put that day in `until` as the last day in the mode.
+While the mode is on, the lead agent only works on repairs (tickets labelled `Bug`, and
+fixes for a failing check) and feature tickets wait. To turn it on, set the line to
+`"fixes_only": {"from": "YYYY-MM-DD", "until": null}`; `until: null` keeps it on until it
+is turned off, and a day in `until` is the last day in the mode. To turn it off, set the
+line back to `"fixes_only": null` and merge the change yourself; agents will not merge it
+while the mode is on.
 `uv run python -m app.fixes_only` says whether it is on today.
 
 ## Layout

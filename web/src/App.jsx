@@ -594,7 +594,7 @@ export default function App() {
       {/* "cv": the opened job's "Upload your CV" button opens the drawer at its CV upload (HIR-698) */}
       {drawer === "signin" && <Panel label="The sign-in panel"><SignInDrawer providers={account.state?.providers} onClose={() => setDrawer(null)} /></Panel>}
       {drawer && drawer !== "signin" && <Panel label="The profile drawer"><ProfileDrawer onClose={() => setDrawer(null)} profile={savedProfile} save={saveProfile} taxonomyList={tax.skills} startAtCv={drawer === "cv"} onShowJobs={showMyJobs}
-        cities={market.view === "city" ? placeCities(market.place) : []} /></Panel>}
+        cities={market.view === "city" ? placeCities(market.place) : []} account={account} /></Panel>}
     </>
   );
 }
