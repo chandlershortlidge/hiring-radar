@@ -89,6 +89,10 @@ def scrub(event: dict, _hint: dict | None = None) -> dict | None:
     values = (event.get("exception") or {}).get("values") or []
     if values and values[-1].get("type") in _NOT_OURS:
         return None
+    # An MCP client asked for a resource that doesn't exist: the server answered correctly
+    # with "unknown resource", so nothing of ours failed (HIR-952, a QA probe).
+    if any(v.get("type") == "ResourceNotFoundError" for v in values):
+        return None
     event.pop("user", None)
     req = event.get("request")
     if isinstance(req, dict):

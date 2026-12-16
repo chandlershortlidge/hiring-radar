@@ -212,6 +212,21 @@ def test_a_client_that_hung_up_is_not_reported():
     assert error_reports.scrub(ours) is not None
 
 
+def test_an_mcp_request_for_an_unknown_resource_is_not_reported():
+    """HIR-952: a probe asked for a resource that doesn't exist; the answer was correct."""
+    from app import error_reports
+
+    probe = {
+        "exception": {
+            "values": [
+                {"type": "ResourceNotFoundError", "value": "Unknown resource: x"},
+                {"type": "MCPError", "value": "Unknown resource: x"},
+            ]
+        }
+    }
+    assert error_reports.scrub(probe) is None
+
+
 # --- HIR-750 -----------------------------------------------------------------------------------
 
 
