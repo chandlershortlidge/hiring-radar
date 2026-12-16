@@ -18,15 +18,21 @@ database change is never handed back: the first visitor after the change works i
 again, and visitors asking the same while it is being worked out wait for that one. That is
 the way every other filtered answer is kept (counts, skills, stats, job lists), so a
 visitor never sees a number the uncached site would not show. `max_bytes` caps the memory
-those answers take: past it, the answers asked for least recently are dropped first.
+those answers take: past it, the answers asked for least recently are dropped first. What
+counts against it is the memory an answer really holds (`footprint`): the answer, its key
+(the filters it was asked with) and the cache's own bookkeeping, not the answer's length
+alone. Counting the length alone let a process keep about 12 times the cap in small
+answers, each a few dozen bytes long and holding some 450 (HIR-917).
 
 Does NOT: decide which requests are worth keeping (app/api.py names them), write
 anything, or keep more than one answer per key. A background recompute that fails
 leaves the stored answer in place; the next request after it tries again.
 """
 
+import dataclasses
 import os
 import sqlite3
+import sys
 import threading
 import time
 from collections import OrderedDict
@@ -37,6 +43,38 @@ from typing import Any
 # How old a stored answer may get before it is worked out again, even with no change to
 # the database: "open" jobs are counted against the clock, so the clock alone moves them.
 MAX_AGE_SECONDS = 15 * 60
+
+# What one kept answer costs beyond its key and its value (HIR-917): the entry's tuple, the
+# time it was made, the database version it was made with, and its place in the ordered
+# dict. Measured at about 200 bytes on CPython 3.12; rounded up, so the cap errs low.
+ENTRY_OVERHEAD = 256
+
+
+def _deep_size(obj: Any, seen: set[int]) -> int:
+    """Bytes held by `obj` and what it contains, each object once. A dataclass field left
+    at its default is not counted: that value is one shared object, not this key's own."""
+    if id(obj) in seen:
+        return 0
+    seen.add(id(obj))
+    n = sys.getsizeof(obj)
+    if isinstance(obj, (tuple, list, set, frozenset)):
+        n += sum(_deep_size(x, seen) for x in obj)
+    elif isinstance(obj, dict):
+        n += sum(_deep_size(k, seen) + _deep_size(v, seen) for k, v in obj.items())
+    elif dataclasses.is_dataclass(obj) and not isinstance(obj, type):
+        if hasattr(obj, "__dict__"):
+            n += sys.getsizeof(obj.__dict__)
+        for field in dataclasses.fields(obj):
+            value = getattr(obj, field.name)
+            if value is not field.default:
+                n += _deep_size(value, seen)
+    return n
+
+
+def footprint(key: Hashable, value: Any) -> int:
+    """The memory one kept answer holds: its value, its key and the entry around them."""
+    seen: set[int] = set()
+    return _deep_size(key, seen) + _deep_size(value, seen) + ENTRY_OVERHEAD
 
 
 def _start_thread(fn: Callable[[], None]) -> None:
@@ -54,7 +92,7 @@ class ResponseCache:
         spawn: Callable[[Callable[[], None]], None] = _start_thread,
         stale_ok: bool = True,
         max_bytes: int | None = None,
-        size: Callable[[Any], int] = len,
+        footprint: Callable[[Hashable, Any], int] = footprint,
     ):
         self._compute = compute
         self._fingerprint = fingerprint
@@ -63,11 +101,12 @@ class ResponseCache:
         self._spawn = spawn
         self._stale_ok = stale_ok
         self._max_bytes = max_bytes
-        self._size = size
+        self._footprint = footprint
         self._bytes = 0
         self._lock = threading.Lock()
-        # In the order last asked for, oldest first: what `max_bytes` drops first.
-        self._entries: OrderedDict[Hashable, tuple[Any, Hashable, float]] = OrderedDict()
+        # In the order last asked for, oldest first: what `max_bytes` drops first. Each entry
+        # is (answer, database version, time made, the bytes it counts against `max_bytes`).
+        self._entries: OrderedDict[Hashable, tuple[Any, Hashable, float, int]] = OrderedDict()
         self._inflight: dict[Hashable, threading.Event] = {}
 
     def get(self, key: Hashable) -> Any:
@@ -77,7 +116,7 @@ class ResponseCache:
             with self._lock:
                 entry = self._entries.get(key)
                 if entry is not None:
-                    value, made_with, made_at = entry
+                    value, made_with, made_at, _cost = entry
                     stale = (
                         made_with != self._fingerprint() or self._clock() - made_at > self._max_age
                     )
@@ -121,8 +160,8 @@ class ResponseCache:
     def _drop(self, key: Hashable) -> None:
         # Called with the lock held.
         entry = self._entries.pop(key, None)
-        if entry is not None and self._max_bytes is not None:
-            self._bytes -= self._size(entry[0])
+        if entry is not None:
+            self._bytes -= entry[3]
 
     def _claim(self, key: Hashable) -> threading.Event | None:
         # Called with the lock held: one recompute per key at a time. None when one is
@@ -140,9 +179,10 @@ class ResponseCache:
             value = self._compute(key)
             with self._lock:
                 self._drop(key)
-                self._entries[key] = (value, made_with, self._clock())
+                cost = self._footprint(key, value) if self._max_bytes is not None else 0
+                self._entries[key] = (value, made_with, self._clock(), cost)
                 if self._max_bytes is not None:
-                    self._bytes += self._size(value)
+                    self._bytes += cost
                     while self._bytes > self._max_bytes and len(self._entries) > 1:
                         self._drop(next(iter(self._entries)))
             return value
