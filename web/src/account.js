@@ -14,7 +14,10 @@
 // The last search (HIR-793) is kept in step after that, the newer copy winning: a search made
 // on the phone opens on the laptop, and one made here while signed out reaches the account.
 // Signing out, or deleting the account, also clears the profile, saved and archived jobs
-// and the last search from this browser, so a shared computer does not keep them.
+// and the last search from this browser, so a shared computer does not keep them. So does a
+// session that ended any other way (expired, the account deleted from another device, the
+// cookie cleared): seen signed out while the browser still holds an account's copy, the page
+// clears that copy, so the next person to sign in here is not sent the last one's (HIR-837).
 // Does NOT: draw anything (Account.jsx), work out fit (profile.js, unchanged: it reads the
 // browser's copy as before), or store anything the server did not send. With accounts
 // switched off it sends the one question and nothing else, and changes nothing on the page.
@@ -29,9 +32,9 @@ import { loadProfile, storeProfile } from "./profile.js";
 import { loadArchived, loadSaved, saveArchived, saveSaved } from "./saved.js";
 import { LAST_SEARCH, readSearch, writeSearch } from "./lastSearch.js";
 
-// The email of the account this browser has already sent its copy to. Removed when the
-// visitor is seen signed out, so the next sign-in sends the browser's copy again (the
-// server's rules make sending it twice harmless).
+// The email of the account this browser has already sent its copy to. While it is set, the
+// browser's profile and saved jobs are that account's copy, not a signed-out visitor's own:
+// seen signed out with it set, the page clears the copy along with it (HIR-837).
 const MARK = "hiring-radar.account.v1";
 
 export const METHOD_NAMES = { google: "Google", github: "GitHub", email: "Emailed link" };
@@ -108,6 +111,15 @@ export async function syncLastSearch(api = accountApi, local = browser) {
   else if (mine && (!theirs || mine.at > theirs.at)) await api.putLastSearch(mine);
 }
 
+// Clears the account's copy from this browser: profile, saved and archived jobs, last search,
+// and the mark that said whose copy it was.
+function forgetBrowser() {
+  setSynced(null);
+  browser.setMark(null);
+  browser.write(null, [], []);
+  browser.writeSearch(null);
+}
+
 // Everything the header, the sign-in panel and the Account page need. `state` is null until
 // the server has answered, then { enabled, providers, user }; a server that cannot be asked
 // reads as accounts off, so the page looks exactly as it did before accounts.
@@ -120,7 +132,13 @@ export function useAccount() {
   const email = state?.enabled ? state.user?.email || null : null;
   useEffect(() => {
     if (!state?.enabled) return undefined;
-    if (!email) { setSynced(null); browser.setMark(null); return undefined; }
+    if (!email) {
+      // A copy still marked as an account's, with nobody signed in: that session ended
+      // without Sign out (expired, deleted elsewhere). Clear it, as Sign out would have.
+      if (browser.mark()) forgetBrowser();
+      setSynced(null);
+      return undefined;
+    }
     let live = true;
     syncAccount(state.user).then(
       (n) => { if (!live) return; setSynced(email); if (n) setNote(n); syncLastSearch().catch(() => {}); },
@@ -131,10 +149,7 @@ export function useAccount() {
 
   // Signed out (or deleted): the account's copy leaves this browser with the session.
   const forget = useCallback(() => {
-    setSynced(null);
-    browser.setMark(null);
-    browser.write(null, [], []);
-    browser.writeSearch(null);
+    forgetBrowser();
     setNote(null);
   }, []);
   const signOut = useCallback(async () => {
