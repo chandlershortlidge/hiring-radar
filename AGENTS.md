@@ -1459,10 +1459,12 @@ lead agent run moves them.
 everything the lead agent does. Adding the label `attended` to a ticket takes that one
 ticket away from agents.
 
-**Fixes-only mode: over the Christmas break agents repair and ship nothing new**
-(HIR-341, Chandler 2026-11-17; `decisions/2026-11-20-hir-341-fixes-only-over-the-christmas-break.md`). One line in
-`config/lead_agent.json`, `"fixes_only": {"from": "2026-12-16", "until": null}`, read by
-everything through `app/fixes_only.py`. While it is on: `scripts/lead_pick.py` picks only a
+**Fixes-only mode: while it is on, agents repair and ship nothing new**
+(HIR-341, Chandler 2026-11-17; `decisions/2026-11-20-hir-341-fixes-only-over-the-christmas-break.md`).
+**It is off:** Chandler switched it off on 15 Dec, before its planned start on 16 Dec
+(HIR-824), and the line today is `"fixes_only": null`. One line in
+`config/lead_agent.json` (on, it reads `"fixes_only": {"from": "YYYY-MM-DD", "until": null}`),
+read by everything through `app/fixes_only.py`. While it is on: `scripts/lead_pick.py` picks only a
 ticket labelled `Bug` or the repair for a red check; the reviewer leaves a passed pull
 request open, with no label and the reply `HELD`, unless its ticket is labelled `Bug`,
 and labels that one `fix`; `scripts/merge_reviewed.py` merges nothing without the `fix`

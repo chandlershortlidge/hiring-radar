@@ -58,8 +58,8 @@ under "Needs you" in the log (step 7) as one plain question with a recommendatio
 
 ## Fixes-only mode (HIR-341)
 
-Over the Christmas break (from 16 Dec 2026 until Chandler turns it off) agents repair
-what breaks and ship nothing new. The script's answer (step 4) has `fixes_only`: `null`,
+While the mode is on, agents repair what breaks and ship nothing new. It is off today
+(`"fixes_only": null`; switched off 15 Dec 2026, before its planned start, HIR-824). The script's answer (step 4) has `fixes_only`: `null`,
 or one sentence saying the mode is on. While it is a sentence:
 
 - **Step 2.** A ticket you file for a red check gets the label `Bug`. When you sort a new
