@@ -375,13 +375,18 @@ def test_a_copy_retired_into_another_job_breaks_no_rule(conn):
 
 
 def _remote_only(conn, location, text, url=None, title="AI Engineer"):
-    """A job stored under Remote (EU) alone, with its location, text and link as given."""
-    j = new_job(conn, location=location, title=title)
-    raw(conn, "DELETE FROM job_place WHERE job_id=?", (j,))
-    raw(conn, "INSERT INTO job_place (job_id, place) VALUES (?, 'Remote (EU)')", (j,))
-    raw(conn, "UPDATE job SET city=NULL, description_text=? WHERE id=?", (text, j))
+    """A job stored under Remote (EU) alone, with its location, text and link as given.
+    Ingested as "Remote" so it is filed under Remote (EU) only, then rewritten."""
+    j = new_job(conn, location="Remote")
+    raw(
+        conn,
+        "UPDATE job SET location_raw=?, city=NULL, title=?, description_text=? WHERE id=?",
+        (location, title, text, j),
+    )
     if url:
         raw(conn, "UPDATE job_source SET url=? WHERE job_id=?", (url, j))
+    places = {r[0] for r in conn.execute("SELECT place FROM job_place WHERE job_id=?", (j,))}
+    assert places == {"Remote (EU)"}
     return j
 
 
