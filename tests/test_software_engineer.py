@@ -309,3 +309,13 @@ def test_a_plain_software_engineer_in_london_is_still_skipped(conn):
     assert ingest.screen(p) == ingest.SKIPPED_TRACK_PLACE
     assert not ingest_one(conn, p, WHEN).is_new
     assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 0
+
+
+def test_a_program_manager_in_forward_deployed_engineering_is_hidden_but_still_collected():
+    """HIR-938 changes which track the job is on, not whether it is stored: the software
+    engineer track's two places do not apply to a title the forward-deployed words take."""
+    p = posting(
+        title="Senior Technical Program Manager, Forward Deployed Engineering", location="London"
+    )
+    assert ingest.family_of(p.title) == "software-engineer"
+    assert ingest.screen(p) is None
