@@ -865,6 +865,32 @@ HIR_823_CASES = [
 ]
 _HIR_823_TITLES = {p.values[0] for p in HIR_823_CASES}
 
+# HIR-938: the titles of the 2026-12-16 audit, and the open jobs nearest to them, each read
+# on its posting text; the test id is the job id. The gig platforms are tested by employer
+# below (HIR_938_GIG_CASES).
+HIR_938_CASES = [
+    pytest.param("Linux Compute Engineer: AI Workload Automation", SWE, id="4296"),  # IT
+    pytest.param("Test Automation Engineer AI (m/w/d)", SWE, id="4344"),
+    pytest.param("Senior Technical Program Manager, Forward Deployed Engineering", SWE, id="4357"),
+    pytest.param(
+        "Technical Program Manager, Global Programs — Applied AI Engineering", SWE, id="495"
+    ),
+    pytest.param("Data Scientist, Forward Deployed Engineering", "data-scientist", id="4355"),
+    pytest.param("Senior ML & Optimization Engineer", "ml-engineer", id="4319"),
+    # must not move: the posting builds AI agents that write and run the tests
+    pytest.param("AI Test Automation Engineer", "ai-engineer", id="2957-bare"),
+    pytest.param("AI Native Engineer – Quality & Testing", "ai-engineer", id="1996"),
+    # the role is forward-deployed, not only the team
+    pytest.param("Data Scientist, Forward Deployed Engineer", FDE, id="data-scientist-fde-role"),
+    pytest.param("Manager, Forward Deployed Engineering", FDE, id="2024"),
+    pytest.param("Senior Engagement Manager, Forward Deployed Engineering", FDE, id="2042"),
+    pytest.param("Applied AI Engineer, Programs", FDE, id="3478"),
+    # near the optimization, compute and Linux words
+    pytest.param("ML Runtime Optimization Engineer", "ai-engineer", id="1445"),
+    pytest.param("Senior Software Engineer - AI Compute, Together Cloud", "ai-engineer", id="670"),
+]
+_HIR_938_TITLES = {p.values[0] for p in HIR_938_CASES}
+
 # The titles whose family HIR-536 and HIR-649 changed, which the SQL in the migrations still
 # files the old way.
 _HIR_536_MOVED = (
@@ -876,6 +902,7 @@ _HIR_536_MOVED = (
     | _HIR_719_TITLES
     | _HIR_744_TITLES
     | _HIR_823_TITLES
+    | _HIR_938_TITLES
 )
 
 
@@ -889,7 +916,8 @@ _HIR_536_MOVED = (
     + HIR_701_CASES
     + HIR_719_CASES
     + HIR_744_CASES
-    + HIR_823_CASES,
+    + HIR_823_CASES
+    + HIR_938_CASES,
 )
 def test_family_of_buckets_the_title(title, family):
     assert family_of(title) == family
@@ -905,6 +933,7 @@ def test_family_of_only_returns_known_families():
         + HIR_719_CASES
         + HIR_744_CASES
         + HIR_823_CASES
+        + HIR_938_CASES
     )
     assert family_of("") == "ai-engineer"
 
@@ -1142,12 +1171,57 @@ HIR_744_GIG_CASES = [
 ]
 
 
-@pytest.mark.parametrize("company,title,url,family", HIR_744_GIG_CASES)
+# HIR-938: Begun's postings are paid contributor gigs, whatever the title. Prolific also hires
+# its own staff and we cannot tell those by link, so there only an "AI Training" title is a gig.
+HIR_938_GIG_CASES = [
+    pytest.param(
+        "Prolific",
+        "AI Engineer/ML Engineer - Senior Developers - AI Training",
+        "https://talents.vaia.com/companies/prolific/seattle/ai-engineer-ml-engineer-senior-developers-ai-training-seattle-us-279774312/",
+        SWE,
+        id="4308",
+    ),
+    pytest.param(
+        "Begun", "AI Tools & Models Engineer", "https://www.jobleads.com/us/job/x", SWE, id="4305"
+    ),
+    pytest.param(
+        "Begun",
+        "Remote Part-Time Head of AI Engineering & Documentation",
+        "https://www.jobleads.com/nl/job/x",
+        SWE,
+        id="2838",
+    ),
+    # Prolific's own staff job, on its careers board and on a job board, stays
+    pytest.param(
+        "Prolific",
+        "AI Research Engineer",
+        "https://job-boards.eu.greenhouse.io/prolific/jobs/4580702101",
+        "research",
+        id="prolific-staff",
+    ),
+    pytest.param(
+        "Prolific", "AI Research Engineer", "https://x/1", "research", id="prolific-staff-reposted"
+    ),
+    # the same titles, and longer names, at another employer keep their family
+    pytest.param(
+        "Acme",
+        "AI Engineer/ML Engineer - Senior Developers - AI Training",
+        "https://x/1",
+        "ml-engineer",
+        id="acme-ai-training",
+    ),
+    pytest.param("Acme", "AI Tools & Models Engineer", "https://x/1", "ai-engineer", id="acme"),
+    pytest.param("Begun Studios", "AI Engineer", "https://x/1", "ai-engineer", id="longer-name"),
+]
+GIG_CASES = HIR_744_GIG_CASES + HIR_938_GIG_CASES
+
+
+@pytest.mark.parametrize("company,title,url,family", GIG_CASES)
 def test_family_of_sends_gig_platform_postings_to_software_engineer(company, title, url, family):
     assert family_of(title, company, [url]) == family
 
 
-@pytest.mark.parametrize("company,title,url,family", HIR_744_GIG_CASES)
+@pytest.mark.parametrize("company,title,url,family", GIG_CASES)
 def test_a_new_gig_platform_job_is_stored_as_software_engineer(conn, company, title, url, family):
     """Ingest stores the employer rule's family, not the title's alone."""
     stored = ingest_one(
