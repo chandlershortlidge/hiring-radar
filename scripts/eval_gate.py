@@ -42,7 +42,7 @@ RULE = (
 )
 
 COMMANDS = (
-    "    uv run python scripts/run_eval.py --repeats 1\n"
+    "    uv run python scripts/run_eval.py                # 3 readings\n"
     "    uv run python scripts/eval_table.py <run_id>"
 )
 

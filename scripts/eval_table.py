@@ -444,11 +444,32 @@ def render(
     elif baseline is not None:
         out += [
             f"Nothing over the stop line: no attribute score lost more than {flip_limit} "
-            f"Goldens, no gated skill score is down more than {threshold}, and no skill "
-            "dropped out of the model's top ten.",
+            f"Goldens, no gated skill score is down more than {threshold}, and "
+            f"{_top_ten_closing(rows)}.",
             "",
         ]
     return "\n".join(out)
+
+
+def _top_ten_closing(rows: list[dict]) -> str:
+    """The top-ten clause of the closing line: what the check found, not what it hoped
+    (HIR-904). None lost, some slipped by one reading, or not checked at all."""
+    top_row = next((r for r in rows if r["metric"] == TOP_TEN_METRIC), None)
+    top_ten = (top_row or {}).get("top_ten")
+    if top_ten is None:
+        return "the top ten was not checked: a run has no per-reading top ten"
+    if top_ten["repeats"] < 2:
+        return (
+            "the top ten was not checked: too few readings for a skill to fall by 2 "
+            "(run 3 readings)"
+        )
+    if top_ten["slipped"]:
+        n = len(top_ten["slipped"])
+        return (
+            f"no skill was lost from the model's top ten, though {n} "
+            f"slipped by one reading (listed above)"
+        )
+    return "no skill dropped out of the model's top ten"
 
 
 def _stop_name(r: dict) -> str:

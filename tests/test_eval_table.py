@@ -633,3 +633,45 @@ def test_the_rule_is_the_shared_function_not_a_copy(monkeypatch):
         {"skill": "python", "baseline": 3, "current": 3}
     ]
     assert calls == [(GOLD, [GOLD] * 3, [GOLD] * 3)]
+
+
+# ---------------------------------------------------------------- the closing line (HIR-904)
+
+
+def closing(out):
+    return next(line for line in out.splitlines() if line.startswith("Nothing over the stop line"))
+
+
+def test_closing_line_says_none_lost_when_the_top_ten_held():
+    base = with_tops(summary(top10_overlap=1.0), GOLD, GOLD, GOLD, GOLD)
+    cur = with_tops(summary(top10_overlap=1.0), GOLD, GOLD, GOLD, GOLD)
+    line = closing(eval_table.render(judged(cur, base), cur, base))
+    assert line.endswith("no skill dropped out of the model's top ten.")
+
+
+def test_closing_line_says_a_skill_slipped_when_one_did():
+    without_apis = [g for g in GOLD if g != "apis"]
+    base = with_tops(summary(top10_overlap=0.833), GOLD, without_apis, without_apis, GOLD)
+    cur = with_tops(summary(top10_overlap=0.800), GOLD, without_apis, without_apis, without_apis)
+    line = closing(eval_table.render(judged(cur, base), cur, base))
+    assert "1 slipped by one reading" in line
+    assert "no skill dropped out" not in line
+
+
+def test_closing_line_says_not_checked_on_one_reading_even_with_all_ten_gone():
+    """The ticket's case: one reading, every skill gone, and the line used to say none lost."""
+    other = [f"other-{i}" for i in range(10)]
+    base = with_tops(summary(top10_overlap=1.0), GOLD, GOLD)
+    cur = with_tops(summary(top10_overlap=0.0), GOLD, other)
+    rows = judged(cur, base)
+    assert eval_table.regressions(rows) == []
+    line = closing(eval_table.render(rows, cur, base))
+    assert "the top ten was not checked: too few readings" in line
+    assert "no skill dropped out" not in line
+
+
+def test_closing_line_says_not_checked_without_per_reading_top_tens():
+    base = summary(top10_overlap=1.0)
+    cur = with_tops(summary(top10_overlap=1.0), GOLD, [], [], [])
+    line = closing(eval_table.render(judged(cur, base), cur, base))
+    assert "the top ten was not checked: a run has no per-reading top ten" in line

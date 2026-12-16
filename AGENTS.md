@@ -211,8 +211,8 @@ cd web && HYPOTHESIS_PROFILE=sweep npm test -- property && cd ..      # the same
 
 # Live eval (~20 model calls per repeat). Key comes from the environment or .env:
 cp .env.example .env         # then put the key in .env — it is gitignored; never commit it
-uv run python scripts/run_eval.py --repeats 1     # a routine change → evals/results/<run_id>/
-uv run python scripts/run_eval.py                 # 3 repeats: a release, or 1 repeat tripped the gate
+uv run python scripts/run_eval.py                 # 3 repeats, every gated change → evals/results/<run_id>/
+uv run python scripts/run_eval.py --repeats 1     # a quick look only: too short for the gate (HIR-904)
 # Three optional flags on run_eval.py (HIR-78):
 #   --no-langsmith     do not report this run to LangSmith, even with LANGSMITH_API_KEY set
 #   --extras-judge     after the runs, ask a model whether each extra skill (one the extractor
@@ -566,15 +566,14 @@ The trigger is mechanical, so nobody has to judge it: **the diff touches
 `app/extract.py` or `taxonomy/skills.json`** — the two inputs to `extractor_version`.
 Then, before the PR is reviewable:
 
-1. `uv run python scripts/run_eval.py --repeats 1` on the branch. Dev split, about 20 model
-   calls per repeat — cents, not the many euros that re-reading every job costs on merge
-   (`uv run python -m app reread-cost` says how many today).
-   **One repeat for a routine change, 3 before a release or when 1 repeat trips the gate**
-   (DECISIONS 2026-11-04): a single repeat is the cheap read, and when it stops the merge
-   you re-run at `--repeats 3` before believing the number, because one repeat is exactly
-   the noise the gate exists to tame. 100 Goldens × 3 repeats is 300 traces, about 16 runs
-   a month inside the free LangSmith plan — enough for releases, not for every PR.
-   The held-out release gate always runs 3.
+1. `uv run python scripts/run_eval.py` on the branch: dev split, **3 repeats**, about 20
+   model calls per repeat — cents, not the many euros that re-reading every job costs on
+   merge (`uv run python -m app reread-cost` says how many today).
+   **Three repeats for every gated change** (HIR-904, replacing the one-repeat default of
+   DECISIONS 2026-11-04): the top-ten check stops a merge only when a skill falls by 2
+   readings, so a one-repeat run can never trip it — and a one-repeat run committed as the
+   baseline switches the check off for the next change too. `--repeats 1` stays for a quick
+   look; never commit it as the PR's run. The held-out release gate always runs 3.
 2. `uv run python scripts/eval_table.py <run_id>` and paste its output into the PR body
    under a `## Eval (dev)` heading. It compares every metric with the last committed dev
    run and shows the deltas.
