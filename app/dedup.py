@@ -334,6 +334,8 @@ def titles_conflict(title_a: str, title_b: str) -> bool:
     if len(pa) != len(pb) or len(pa) < 2 or pa[0] != pb[0]:
         return False
     differ = [i for i in range(len(pa)) if pa[i] != pb[i]]
+    if not differ:  # the same pieces once a work-mode tag is dropped: one posting
+        return False
     shared = len(pa) - len(differ)
     return shared >= 2 or all(not (pa[i] & pb[i]) for i in differ)
 

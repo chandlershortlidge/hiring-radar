@@ -561,6 +561,21 @@ def test_a_job_board_copy_of_a_specialism_goes_to_its_own_job():
     assert m is not None and m.job_id == 3924
 
 
+def test_a_work_mode_tag_on_a_title_of_several_pieces_still_merges():
+    # HIR-877 review: the sibling rule must not refuse titles whose pieces are the same once
+    # the work-mode tag is dropped.
+    cands = [dedup.Candidate(1, "Acme", "Senior ML Engineer, Search (Hybrid)", JD)]
+    m = dedup.find_match("Acme", "Senior ML Engineer, Search (Remote)", JD_REPOST, cands)
+    assert m is not None and m.job_id == 1
+    cands = [dedup.Candidate(2, "Acme", "Data Scientist - Pricing", JD)]
+    m = dedup.find_match("Acme", "Data Scientist - Pricing (Remote)", JD_REPOST, cands)
+    assert m is not None and m.job_id == 2
+    assert not dedup.titles_conflict(
+        "Applied Scientist, Life Sciences - Genomics",
+        "Applied Scientist, Life Sciences - Genomics (Remote)",
+    )
+
+
 def test_titles_a_feed_rewrites_still_merge_on_the_text():
     """What the conflict check must leave alone: same level and role word spelled another
     way, gender and work-mode tags, a title each side reworded (14 Dec trial: Acadian 3276
