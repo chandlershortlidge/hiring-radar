@@ -22,6 +22,8 @@ describe("the filters a profile sets", () => {
     expect(profileFilters(profile({ languages: ["English"] }), DEFAULT).german).toBe("not_required");
     expect(profileFilters(profile({ languages: ["English", "german "] }), DEFAULT).german).toBe("any");
     expect(profileFilters(profile({ languages: [] }), DEFAULT).german).toBe("not_required");
+    expect(profileFilters(profile({ languages: ["English", "Deutsch"] }), DEFAULT).german).toBe("any");   // HIR-841
+    expect(profileFilters(profile({ languages: ["German (C1)"] }), DEFAULT).german).toBe("any");
   });
 
   it("never narrow by degree or production experience, whatever the profile says", () => {
