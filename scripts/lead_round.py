@@ -41,25 +41,32 @@ ticket that is under way. A run that waits for a comment nobody will ever finish
 
 `next`: the round is over; does this run start another?
 
-    {"round": 2, "results": ["merged", "waiting", "not-started"], "repairs": 0,
-     "rereviews": 0, "unstuck": 0, "stop": null, "usage_limit": false}
+    {"round": 2, "results": ["merged", "waiting", "not-started"], "repairs": [],
+     "rereviews": ["unchanged"], "unstuck": [], "stop": null, "usage_limit": false}
 
     -> {"again": true, "why": "round 2 moved 2 tickets; reading the state again"}
 
-`results` holds the result word of every ticket line the round wrote in its log,
-`repairs` and `rereviews` how many repair workers and second reviewers it started,
-`unstuck` how many fresh reviewers and workers it started on stuck pull requests (a
-stuck pull request that merges frees its area like any other).
+`results` holds the result word of every ticket line the round wrote in its log.
+`repairs`, `rereviews` and `unstuck` each hold one word per repair worker, second
+reviewer, and fresh reviewer or worker on a stuck pull request the round started: what
+came of it. A pull request that merges frees its area like any other, so these can be a
+reason to look again, but only when something changed. `unchanged` is the word for a
+pull request left exactly as it was (a reviewer whose label was refused, one that could
+not open the ticket): the picker would list it again at once, and a run must not spin
+on it. A repair that `failed` does not count either: its next try belongs to the next
+hourly start, not to a round minutes later, because two failed repairs park a pull
+request until Monday.
 `stop` is scripts/lead_pick.py's `stop` for the round. `results` must be a list of the
 result words a finished round can hold (merged, merging, failed, waiting, held,
-not-started); `running`, any other word, and a `round` or a count that is not a whole
+not-started), and the other three lists may also hold `repaired` and `unchanged`;
+`running`, any other word, a list that is not a list, and a `round` that is not a whole
 number are refused: a round that was not counted properly is not a reason to go on. The
 run goes round again unless:
 
 - the Claude plan's usage limit was reached (the next hourly start tries again);
 - the picker said stop (the spending cap);
-- the round moved nothing: no ticket ran (`not-started` is not a run), no repair, no
-  second review, nothing unstuck. Reading the same state again would pick the same nothing;
+- the round moved nothing: no ticket ran (`not-started` is not a run), and no repair,
+  second review or unstuck pull request changed anything. Reading the same state again would pick the same nothing;
 - it was round `rounds_max` (config/lead_agent.json). A session's working memory fills
   up; the next hourly start begins with an empty one and carries on.
 
@@ -82,13 +89,17 @@ CONFIG = Path(__file__).resolve().parent.parent / "config" / "lead_agent.json"
 # The line a run's log comment carries while the run is alive, and after it ended.
 WORKING = "Status: working"
 FINISHED = "Status: finished"
-# `Status: working`, `**Status:** working`, `- Status: working`, `> Status: working` and
-# ``Status: `working` `` all read the same.
-STATUS = re.compile(r"^[ \t*_>`-]*Status:[ \t*_`]*([a-z]+)", re.MULTILINE | re.IGNORECASE)
+# `Status: working`, `**Status:** working`, `**Status**: working`, `## Status: working`,
+# `- Status: working`, `> Status: working`, `Status : working` and ``Status: `working` ``
+# all read the same.
+STATUS = re.compile(r"^[ \t*_>`#-]*Status[ \t*_`]*:[ \t*_`]*([a-z]+)", re.MULTILINE | re.IGNORECASE)
 # Where a comment's time may be: its last edit first, then its creation.
 TIME_FIELDS = ("updated", "updatedAt", "at", "createdAt")
 # The result words a finished round's ticket lines can hold (the lead agent's step 7).
 RESULT_WORDS = ("merged", "merging", "failed", "waiting", "held", "not-started")
+# What may come of a repair, a second review or an unstuck pull request, besides those.
+REPAIRED, UNCHANGED = "repaired", "unchanged"
+OTHER_WORDS = RESULT_WORDS + (REPAIRED, UNCHANGED)
 # A ticket or repair line that is still under way, in a comment written before HIR-934.
 RUNNING = re.compile(r"\|\s*result:\s*running\b")
 # A ticket line with this result was held back before any work began.
@@ -157,21 +168,26 @@ def next_round(round_number, results, repairs, rereviews, unstuck, stop, usage_l
             raise ValueError(f"`{name}` must be a whole number of {least} or more: {value!r}")
         return value
 
+    def words(value, name, allowed):
+        if not isinstance(value, list) or not all(isinstance(word, str) for word in value):
+            raise ValueError(f"`{name}` must be a list of result words")
+        found = [word.strip().lower() for word in value]
+        unknown = [word for word in found if word not in allowed]
+        if unknown:
+            raise ValueError(
+                f"`{name}` holds {unknown[0]!r}; a finished round holds only {', '.join(allowed)}"
+            )
+        return found
+
     whole(round_number, "round", 1)
-    if not isinstance(results, list) or not all(isinstance(word, str) for word in results):
-        raise ValueError("`results` must be a list of result words")
-    words = [word.strip().lower() for word in results]
-    unknown = [word for word in words if word not in RESULT_WORDS]
-    if unknown:
-        raise ValueError(
-            f"`results` holds {unknown[0]!r}; a finished round holds only {', '.join(RESULT_WORDS)}"
-        )
-    ran = sum(1 for word in words if word != NOT_STARTED)
+    still = (NOT_STARTED, UNCHANGED)
+    ran = sum(1 for word in words(results, "results", RESULT_WORDS) if word != NOT_STARTED)
     moved = (
         ran
-        + whole(repairs, "repairs", 0)
-        + whole(rereviews, "rereviews", 0)
-        + whole(unstuck, "unstuck", 0)
+        # A failed repair is retried by the next hourly start, not minutes later.
+        + sum(1 for w in words(repairs, "repairs", OTHER_WORDS) if w not in (*still, "failed"))
+        + sum(1 for w in words(rereviews, "rereviews", OTHER_WORDS) if w not in still)
+        + sum(1 for w in words(unstuck, "unstuck", OTHER_WORDS) if w not in still)
     )
     if usage_limit:
         why = "the usage limit was reached; the next hourly start tries again"

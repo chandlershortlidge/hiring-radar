@@ -108,6 +108,18 @@ def test_a_ticket_that_failed_today_waits_for_tomorrow():
     assert ids(run([ticket(1)], repair)["picked"]) == ["HIR-1"]
 
 
+def test_the_repair_for_a_red_check_is_tried_again_the_same_day():
+    """While main is red nothing else starts; putting the repair off would stop all
+    agent work until tomorrow after one failed try."""
+    today = [{"date": TODAY, "body": line("HIR-1", "failed")}]
+    tickets = [ticket(1, repair=True), ticket(2), ticket(3)]
+    out = run(tickets, today, red=["the main branch's checks"])
+    assert ids(out["picked"]) == ["HIR-1"]
+    # Its two-failures limit still holds.
+    twice = today + [{"date": TODAY, "body": line("HIR-1", "failed")}]
+    assert run(tickets, twice, red=["the main branch's checks"])["picked"] == []
+
+
 def test_only_failed_results_count_as_failures():
     log = [
         {

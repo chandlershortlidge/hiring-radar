@@ -21,7 +21,8 @@ It answers no to:
 - a ticket that failed earlier today (HIR-934): since a run goes round after round, its
   second try would otherwise come minutes after its first, against the same red check or
   the same overloaded machine, and two failures park a ticket. It is tried again
-  tomorrow;
+  tomorrow. The repair for a red check is the exception: while the main branch or the
+  robot visitor is red nothing else may start, so its second try is not put off;
 - a ticket whose spend is unknown, or would pass what is left of the day's cap;
 - a ticket in an area where another ticket is already under way (In Progress or In
   Review) or was picked earlier in this run: two changes to the same part of the code
@@ -763,7 +764,7 @@ def pick(
             skip(ticket, "blocked by an open ticket")
         elif failed.get(ticket["id"], 0) >= MAX_FAILURES:
             skip(ticket, "failed twice already; it goes to Monday's summary, not a third try")
-        elif ticket["id"] in failed_today:
+        elif ticket["id"] in failed_today and not ticket.get("repair"):
             skip(ticket, "failed earlier today; it is tried again tomorrow, not minutes later")
         elif frozen and not fixes.is_fix(labels, ticket.get("repair")):
             skip(

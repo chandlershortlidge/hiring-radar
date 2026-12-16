@@ -120,7 +120,18 @@ def test_times_with_and_without_a_zone_compare():
     assert lr.start(log, "2026-12-16T10:31:00", ALIVE)["go"] is False
 
 
-@pytest.mark.parametrize("line", ["- Status: working", "> Status: working", "Status: `working`"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "- Status: working",
+        "> Status: working",
+        "Status: `working`",
+        "**Status**: working",
+        "## Status: working",
+        "Status : working",
+        "status: Working",
+    ],
+)
 def test_a_status_line_behind_a_list_quote_or_code_mark_still_counts(line):
     log = [{"updated": "2026-12-16T10:25:00Z", "body": "**Lead agent log**\n\n" + line}]
     assert lr.start(log, NOW, ALIVE)["go"] is False
@@ -174,9 +185,9 @@ def nxt(**over):
     state = {
         "round_number": 1,
         "results": ["merged"],
-        "repairs": 0,
-        "rereviews": 0,
-        "unstuck": 0,
+        "repairs": [],
+        "rereviews": [],
+        "unstuck": [],
         "stop": None,
         "usage_limit": False,
         "rounds_max": 6,
@@ -206,13 +217,29 @@ def test_a_round_whose_tickets_were_all_held_back_ends_the_run():
 
 
 def test_a_repair_or_a_second_review_alone_is_a_reason_to_look_again():
-    assert nxt(results=[], repairs=1)["again"] is True
-    assert nxt(results=[], rereviews=1)["again"] is True
+    assert nxt(results=[], repairs=["repaired"])["again"] is True
+    assert nxt(results=[], repairs=["merging"])["again"] is True
+    assert nxt(results=[], rereviews=["merged"])["again"] is True
+    assert nxt(results=[], rereviews=["failed"])["again"] is True  # sent back again: changed
+
+
+def test_a_pull_request_left_exactly_as_it_was_is_no_reason_to_look_again():
+    """A reviewer whose label was refused changed nothing; the picker lists the pull
+    request again at once, and the run would spin on it for six rounds."""
+    for name in ("repairs", "rereviews", "unstuck"):
+        out = nxt(results=[], **{name: ["unchanged"]})
+        assert out["again"] is False and "moved nothing" in out["why"], name
+    assert nxt(results=[], rereviews=["unchanged", "merged"])["again"] is True
+
+
+def test_a_failed_repair_is_left_for_the_next_hourly_start():
+    """Two failed repairs park a pull request until Monday; not minutes apart."""
+    assert nxt(results=[], repairs=["failed"])["again"] is False
 
 
 def test_a_stuck_pull_request_given_a_fresh_reviewer_is_a_reason_to_look_again():
     """It may merge and free its area, though no ticket was picked in the round."""
-    assert nxt(results=[], unstuck=1)["again"] is True
+    assert nxt(results=[], unstuck=["merging"])["again"] is True
 
 
 def test_the_usage_limit_ends_the_run_whatever_ran():
@@ -239,10 +266,10 @@ def test_a_round_number_that_is_not_a_whole_number_from_one_is_refused(number):
 
 
 @pytest.mark.parametrize("name", ["repairs", "rereviews", "unstuck"])
-@pytest.mark.parametrize("count", ["1", -1, None, True])
-def test_a_count_that_is_not_a_whole_number_is_refused(name, count):
+@pytest.mark.parametrize("value", [1, "merged", None, ["running"], ["passed"], [1]])
+def test_what_came_of_a_repair_or_review_must_be_a_list_of_known_words(name, value):
     with pytest.raises(ValueError):
-        nxt(**{name: count})
+        nxt(**{name: value})
 
 
 def test_the_last_round_is_the_last():
@@ -282,9 +309,9 @@ def test_cli_next_answers_and_refuses_a_round_that_was_not_counted(tmp_path, cap
     whole = {
         "round": 1,
         "results": ["merged"],
-        "repairs": 0,
-        "rereviews": 0,
-        "unstuck": 0,
+        "repairs": [],
+        "rereviews": [],
+        "unstuck": [],
         "stop": None,
         "usage_limit": False,
     }
@@ -331,6 +358,8 @@ def test_the_lead_agents_procedure_uses_both_rules_and_writes_the_status_line():
     assert "git merge --ff-only origin/main" in skill
     # A dry run must not leave a working mark behind: nothing would ever clear it.
     assert "A dry run does step 0.5 and skips step 0.6" in skill
+    # A pull request nothing changed on must be handed over as such, or the run spins.
+    assert "`unchanged`" in skill
     # The batch runs six at a time, not the orchestrator's default of three.
     assert "… max 6`" in skill
     # The run no longer waits for a clock while tickets can start.

@@ -1397,7 +1397,8 @@ number in the lead agent's instructions:
   `max 6`: six workers at a time (the orchestrator's own default is three; HIR-945
   measures whether it can go higher). One ticket per area still holds, so a batch is at
   most 13.
-- **When a run ends.** It goes round again unless the round moved nothing, the spending
+- **When a run ends.** It goes round again unless the round moved nothing (a pull
+  request a reviewer left exactly as it was, and a repair that failed, do not count), the spending
   cap or the Claude plan's usage limit was reached, or it was the run's sixth round
   (`rounds_max`; a session's working memory fills up).
 
@@ -1428,7 +1429,8 @@ decisions that I need to make"). What slows it down, and nothing else:
    continues (HIR-304).
 6. **Two failures.** A ticket that failed twice waits for Monday. One that failed today
    waits for tomorrow (HIR-934): rounds follow each other in minutes, and a second try
-   that soon would meet the same cause.
+   that soon would meet the same cause. The repair for a red check is not put off, since
+   nothing else may start while it is red.
 
 **Its hard limits are code**, not instructions: `scripts/lead_pick.py` decides which
 tickets may start, and the lead agent starts nothing else. Besides the six above: never a

@@ -795,11 +795,18 @@ Then write a JSON file in the scratch folder:
 - `results`: a list holding the result word of every ticket line in this round's comment
   (`[]` when nothing was picked). The script refuses `running` and any word that is not
   one of step 7's.
-- `repairs` and `rereviews`: how many repair workers, and how many second reviewers,
-  this round started (step 5).
-- `unstuck`: how many fresh reviewers and workers this round started on stuck pull
-  requests in step 3, the ones listed under "Unstuck" that are neither a repair nor a
-  second review. A stuck pull request that merges frees its area like any other.
+- `repairs`: a list with one word per repair worker this round started (step 5): its
+  repair line's result (`merged`, `merging`, `repaired`, `waiting`, `failed`).
+- `rereviews`: a list with one word per second reviewer this round started (step 5):
+  `merged` or `merging` when it passed and its label was taken, `failed` when it sent the
+  pull request back again, `waiting` when it labelled it `needs-chandler`.
+- `unstuck`: the same, one word per fresh reviewer or worker this round started on a
+  stuck pull request in step 3 (the ones listed under "Unstuck" that are neither a repair
+  nor a second review). A stuck pull request that merges frees its area like any other.
+- In all three, the word is `unchanged` when the pull request is exactly as it was
+  before: the reviewer passed it but its label was refused, it replied `NO TICKET`, or
+  the agent died. Never write `merging` for a pull request that carries no
+  `review-passed` label. `[]` when the round started none.
 - `stop`: the `stop` of this round's `scripts/lead_pick.py` answer, `null` when it had
   none.
 - `usage_limit`: true when this round wrote `Usage limit: reached`.

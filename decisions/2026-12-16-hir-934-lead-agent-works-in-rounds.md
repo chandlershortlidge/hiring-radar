@@ -31,7 +31,16 @@ up or down. Undo: remove `max 6` from step 5 of the lead agent's instructions.
 failed ticket's second try came hours later. With rounds it would come minutes later,
 against the same red check or overloaded machine, and two failures park a ticket until
 Monday. The picker now leaves it for the next day. A repair of a pull request is counted
-apart, as before.
+apart, as before. The repair for a red check is the exception and is tried again the
+same day: while main is red nothing else may start, so putting it off would stop all
+agent work until tomorrow.
+
+**A round that changed nothing ends the run.** A reviewer whose label was refused, or
+that could not open its ticket, leaves a pull request exactly as it was, and the picker
+lists it again at once; counted as progress, one such pull request would keep a run
+going for six rounds. The lead agent hands the script what came of each repair and
+review, and `unchanged` moves nothing. A repair that failed moves nothing either: its
+second try is the next hourly start's.
 
 **A round waits for its passed pull requests to merge**, up to 20 minutes each, before
 the next round reads the state, and brings its checkout up to main. A passed pull
@@ -51,8 +60,8 @@ What was considered and not taken:
   schedule is Chandler's off switch: an agent that can start itself can undo a pause.
 - *Refilling one place the moment its worker finishes*, instead of waiting for the whole
   batch. Faster, but it means rewriting how the orchestrator runs a batch; a round waits
-  for its slowest ticket instead. Worth its own ticket once the rounds have run for a few
-  days and the log shows how long a round waits.
+  for its slowest ticket instead. HIR-943, which first reads from the log how long rounds
+  wait.
 - *A lock that never expires without a clean end.* A run that dies would hold all work
   until someone noticed. Two runs at once are wasteful but safe, since a ticket's Linear
   state is the claim; a run waiting forever is not. So the lock expires, and a comment
@@ -60,8 +69,9 @@ What was considered and not taken:
 - *Smaller areas, so more tickets run at once.* The 13 areas cap a round at 13 tickets.
   Splitting them trades speed for collisions between pull requests; not decided here.
 
-Not changed: which tickets may start (`scripts/lead_pick.py`), what waits for Chandler,
-the spending cap, review and merging. Releases already queue one at a time, with one
+Changed in the picker (`scripts/lead_pick.py`): only the failed-today rule above. Not
+changed: every other rule on which tickets may start, what waits for Chandler, the
+spending cap, review and merging. Releases already queue one at a time, with one
 waiting that carries every merge since (`redeploy-if-cancelled.yml`), so merging without
 a pause does not mean releasing without one.
 
