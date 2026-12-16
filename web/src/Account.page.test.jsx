@@ -17,6 +17,7 @@ const PROFILE_KEY = "hiring-radar.profile.v2";
 const SEARCH_KEY = "hiring-radar.lastSearch.v1";
 const SAVED_KEY = "hiring-radar.saved.v1";
 const MARK = "hiring-radar.account.v1";
+const ARCHIVED_KEY = "hiring-radar.archived.v1";
 const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "", degree_field: "", production: true, skills: ["python"] };
 const ALL_WAYS = { email: true, google: true, github: true };
 const ADA = { email: "ada@example.com", methods: ["google", "email"] };
@@ -130,10 +131,48 @@ describe("signed out", () => {
     expect([...host.querySelectorAll("a.signin-way")].map((a) => a.textContent)).toEqual(["Continue with GitHub"]);
   });
 
-  it("forgets which account this browser was in step with, so the next sign-in brings its copy again", async () => {
+  it("forgets which account this browser was in step with", async () => {
     localStorage.setItem(MARK, "ada@example.com");
     await mount("/berlin");
     expect(localStorage.getItem(MARK)).toBeNull();
+  });
+
+  // HIR-837: a session that ended without Sign out (expired, account deleted on the phone,
+  // cookie cleared) left the last account's copy here, and the next sign-in sent it on.
+  it("clears a copy left by an account whose session ended without Sign out", async () => {
+    localStorage.setItem(MARK, "ada@example.com");
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    localStorage.setItem(SAVED_KEY, "[4,9]");
+    localStorage.setItem(ARCHIVED_KEY, "[12]");
+    localStorage.setItem(SEARCH_KEY, JSON.stringify({ city: "berlin", at: 1 }));
+    await mount("/berlin");
+    expect(localStorage.getItem(MARK)).toBeNull();
+    expect(stored(PROFILE_KEY)).toBeNull();
+    expect(stored(SAVED_KEY) || []).toEqual([]);
+    expect(stored(ARCHIVED_KEY) || []).toEqual([]);
+    expect(stored(SEARCH_KEY)).toBeNull();
+    expect(writes().filter(([, p]) => p.startsWith("/api/me"))).toEqual([]); // nothing sent to any account
+  });
+
+  it("sends the next person to sign in nothing of the last one's", async () => {
+    localStorage.setItem(MARK, "ada@example.com");
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    localStorage.setItem(SAVED_KEY, "[4,9]");
+    await mount("/berlin");                        // Ada's session has ended: nobody signed in
+    act(() => root.unmount()); host.remove();
+    server.state = { ...server.state, user: { email: "bob@example.com", methods: ["github"] } };
+    server.importAnswer = (body) => ({ profile: body.profile, profile_from: body.profile ? "browser" : null, job_ids: body.saved, skipped: [], archived: body.archived });
+    await mount("/berlin");                        // Bob signs in on the same browser
+    expect(writes()).toEqual([["POST", "/api/me/import", { profile: null, saved: [], archived: [] }]]);
+    expect(localStorage.getItem(MARK)).toBe("bob@example.com");
+  });
+
+  it("leaves a visitor who never signed in here their own profile and saved jobs", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    localStorage.setItem(SAVED_KEY, "[4,9]");
+    await mount("/berlin");
+    expect(stored(PROFILE_KEY)).toEqual(PROFILE);
+    expect(stored(SAVED_KEY)).toEqual([4, 9]);
   });
 });
 
