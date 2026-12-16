@@ -14,7 +14,8 @@ Lever, Ashby, JOIN):
      differs from the job's, while the job's own posting (the job's title) is listed beside
      it: the same test ingest applies to a new posting since HIR-718. The sighting row is
      taken off the job and the posting is stored again through `ingest.ingest_one`, so it
-     becomes its own job (or joins another split-out copy of the same role, one per city),
+     becomes its own job (or joins a stored job with the same title: another split-out
+     copy of the same role, one per city; never a job with another title, HIR-878),
      or is passed over when today's title and place rules would not take it. The new job
      keeps the date the sighting was first seen;
   3. takes off the job the places that only split-out sightings named, never `job.city`
@@ -129,7 +130,6 @@ def split(conn: sqlite3.Connection, feeds: list[dict], fetch=registry.fetch) -> 
             out.append(f"{label}: fetch failed ({type(e).__name__}), {len(jobs)} jobs left alone")
             continue
         listed = {p.source_job_id: p for p in postings if p.source_job_id}
-        fetched_ids = frozenset(listed)
         for g in jobs:
             own = dedup.title_key(g["title"] or "")
             sightings = conn.execute(
@@ -157,7 +157,12 @@ def split(conn: sqlite3.Connection, feeds: list[dict], fetch=registry.fetch) -> 
                         "DELETE FROM job_source WHERE source = ? AND source_job_id = ?",
                         (s["source"], s["source_job_id"]),
                     )
-                res = ingest.ingest_one(conn, p, when, fetched_ids=fetched_ids)
+                # Only into a job of the same title (HIR-878): a closed job, or one known
+                # only from a search service, is not protected by the side-by-side test,
+                # and a similar one took the split-out role as a "repost". No fetched_ids,
+                # so joining a same-titled job is not counted as a repost: the role was
+                # listed all along, folded into the wrong job.
+                res = ingest.ingest_one(conn, p, when, same_title_only=True)
                 if res.job_id is not None and res.job_id != g["id"]:
                     with conn:
                         conn.execute(
@@ -169,7 +174,8 @@ def split(conn: sqlite3.Connection, feeds: list[dict], fetch=registry.fetch) -> 
                             "UPDATE job SET first_seen = min(first_seen, ?) WHERE id = ?",
                             (s["first_seen"], res.job_id),
                         )
-                    where = f"job {res.job_id} ({res.kind})"
+                    to = conn.execute("SELECT title FROM job WHERE id = ?", (res.job_id,))
+                    where = f"job {res.job_id} {to.fetchone()['title']!r} ({res.kind})"
                 elif res.job_id == g["id"]:
                     where = "back on this job (today's rules keep it here)"
                 else:

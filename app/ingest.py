@@ -1013,6 +1013,7 @@ def ingest_one(
     screenshot: Screenshot | None = None,
     skip_dropped: bool = False,
     move_from: int | None = None,
+    same_title_only: bool = False,
 ) -> Stored:
     """Store one posting; see `Stored` for what comes back.
 
@@ -1031,6 +1032,12 @@ def ingest_one(
     is to be taken off it and stored as if it were new. The sighting row is moved, not
     copied, so it keeps its first_seen; the job it leaves is never a candidate. A posting
     today's rules would not store stays where it is.
+
+    same_title_only is a repair's (HIR-878): the posting joins a stored job only when the
+    two titles are the same (`dedup.title_key`); otherwise it becomes a job of its own. A
+    repair splitting a role out of the wrong job must not put it straight into another
+    wrong one, which the side-by-side test below cannot prevent when that job is closed or
+    known only from a search service.
 
     Raises ValueError if `when` is not of the form 2026-11-07T15:42:00Z — a caller's bug,
     not a posting this function can report on (check_timestamp).
@@ -1079,6 +1086,9 @@ def ingest_one(
                 return Stored(SKIPPED_UNREADABLE)
 
         candidates = [c for c in _candidates(conn, p.company, title) if c.job_id != move_from]
+        if same_title_only:
+            key = dedup.title_key(title or "")
+            candidates = [c for c in candidates if dedup.title_key(c.title or "") == key]
         match = dedup.find_match(p.company, title, p.description_text, candidates)
         # HIR-718: the employer lists this and the matched job side by side under different
         # titles, so they are two roles, however alike their text (Databricks' "Sr. Forward
