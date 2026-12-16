@@ -164,6 +164,13 @@ Search Linear for an existing ticket first; a twin is worse than a comment. Writ
 someone who has not read the code: what a visitor would see, since when, the run link.
 File it in Todo with priority Urgent, never in Backlog.
 
+**Launch blockers** (HIR-921). A bug you file, and an open bug you sort, also gets the
+label `launch-blocker` when it is in one of the three groups AGENTS.md names under
+"Launch blockers": it shows visitors wrong job data; it leaks private data or is a
+security hole; it stops the collection of jobs or breaks a main page. The label goes
+beside `autopilot` or `attended`, never instead of them. Its place in the queue is then
+first, whatever its priority; the script (step 4) does that, not you.
+
 **Sort.** Every open ticket that has none of `autopilot`, `attended`, `hands-on` gets one
 of the first two, by the list in AGENTS.md "What Chandler is asked": work on the big side
 of that list → `attended`; everything else, small calls included → `autopilot`. When in
@@ -372,8 +379,10 @@ in the shape `scripts/lead_pick.py` documents. At the top level:
   exception (HIR-304): a red robot visitor whose open tickets are all labelled
   `attended`, waiting for Chandler, holds nothing back, since only he can unblock it.
 - `log`: every comment on the log issue, as `{"date": "YYYY-MM-DD", "body": ...}`.
-- `tickets`: every ticket in Todo, In Progress or In Review. Step 2 has emptied
-  Backlog, so none is in it. The ones under way are never picked; they are there because
+- `tickets`: every ticket in Todo, In Progress or In Review, and every open ticket
+  labelled `launch-blocker` whatever its state (an `attended` one waiting for Chandler may
+  sit elsewhere), so the script's launch-blocker count is whole (HIR-921). Step 2 has
+  emptied Backlog of everything else. The ones under way are never picked; they are there because
   each holds its area. The robot visitor's open tickets are handed over in every run,
   whatever their state, with `id`, `state`, `labels`, `blocked` and `repair: true`: one
   waiting for Chandler is labelled `attended`, and without it the script cannot see that
@@ -458,6 +467,9 @@ uv run python scripts/lead_pick.py <file>
 
 - `stop` is set → nothing is started in this run. If it is the cap, do "Telling Chandler
   now".
+- `launch_blockers` → copy its `line` unchanged into the log, right under the heading
+  (step 7), every run, with nothing picked too (HIR-921). A launch blocker comes first in
+  `picked` because the script puts it there, and its reason starts "a launch blocker".
 - `picked` is the batch, in order, each with its reason. There is no limit on its length.
   Copy the reason into the log, unchanged: the script reads it back to count the day's
   re-read.
@@ -597,6 +609,8 @@ shape, because the next run and the Monday summary read it:
 ```
 **Lead agent log, <weekday> <date>, <HH:MM> run**
 
+<the script's `launch_blockers.line`, unchanged: "Launch blockers: N open (N in progress, N waiting for you)">
+
 - HIR-n | picked: <the script's reason> | result: <result> | spend: €<0.00>
 - HIR-m | picked: <…> | result: <result> | spend: €<0.00>
 - repair #<n> (HIR-n) | <the script's reason> | result: <result> | spend: €0.00
@@ -638,7 +652,8 @@ failed ticket.
 
 `spend` is what the ticket's pull request says it cost in model calls (its eval), in
 euros; `€0.00` when it made none. A run with nothing picked still gets a comment, with
-the script's `stop` or "nothing in Todo that may run" in place of the ticket lines: a
+the script's `stop` or "nothing in Todo that may run" in place of the ticket lines, and
+still its launch-blocker line: a
 weekend day shows its runs like any other.
 
 **On Mondays, the first run adds the week's pace to the summary** (HIR-280). Find that
