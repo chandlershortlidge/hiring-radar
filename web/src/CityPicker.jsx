@@ -12,7 +12,10 @@ import { Search } from "./icons.jsx";
 // matching your filters"; HIR-663).
 //
 // Places inside a group are ordered by job count, biggest first, so the busiest market in
-// a country is the first one offered however long the list grows.
+// a country is the first one offered however long the list grows. The order is taken when
+// the list opens and held while it is open (HIR-884): counts that arrive after it opened
+// fill in beside their places without moving a row, and the highlight follows the place,
+// not the row number, so Enter picks the city the visitor sees highlighted.
 //
 // Keyboard: the button opens the list and focus goes to the search box; up and down move
 // the highlight, Enter picks it, Escape closes. Clicking outside closes it too.
@@ -34,7 +37,10 @@ export default function CityPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const [at, setAt] = useState(0);
+  // The highlighted row, as "group/slug"; null is the first row.
+  const [atKey, setAtKey] = useState(null);
+  // The counts the rows are ordered by: the ones in hand when the list opened.
+  const [orderBy, setOrderBy] = useState(counts);
   const box = useRef(null);
   const input = useRef(null);
 
@@ -43,6 +49,7 @@ export default function CityPicker({
   // "All of Germany" is its own number, never the German cities added up: a job posted for
   // two of them is one job (HIR-833).
   const count = (p) => (counts ? counts[p.name] || 0 : null);
+  const rank = (p) => (orderBy ? orderBy[p.name] || 0 : 0);
 
   // A caller may exclude by slug or by city name — compare mode holds names, the single
   // query bar holds the slug it is already on — so both count as a match.
@@ -57,18 +64,20 @@ export default function CityPicker({
     const recentPlaces = recent.map(placeBySlug).filter(Boolean).filter(match);
     if (!q.trim() && recentPlaces.length) out.push({ name: "Recent", places: recentPlaces });
     for (const g of PLACE_GROUPS) {
-      const places = PLACES.filter((p) => p.group === g && match(p)).sort((a, b) => (count(b) || 0) - (count(a) || 0));
+      const places = PLACES.filter((p) => p.group === g && match(p)).sort((a, b) => rank(b) - rank(a));
       // "All of Germany" sits at the end of its group whenever that group has anything in
       // it, so it is offered even when the typed text only matched a city under it.
       if (g === "Germany" && shown(ALL_GERMANY) && (places.length || placeMatches(ALL_GERMANY, q))) places.push(ALL_GERMANY);
       if (places.length) out.push({ name: g, places });
     }
     return out;
-  }, [q, recent, counts, hidden]);
+  }, [q, recent, orderBy, hidden]);
 
   // One flat list in drawn order, so the arrow keys walk the list the eye sees.
-  const flat = useMemo(() => groups.flatMap((g) => g.places.map((p) => ({ group: g.name, place: p }))), [groups]);
-  useEffect(() => { setAt(0); }, [q]);
+  const flat = useMemo(() => groups.flatMap((g) => g.places.map((p) => ({ group: g.name, place: p, key: `${g.name}/${p.slug}` }))), [groups]);
+  const at = Math.max(0, flat.findIndex((f) => f.key === atKey));
+  const setAt = (i) => setAtKey(flat[i]?.key ?? null);
+  useEffect(() => { setAtKey(null); }, [q]);
   useEffect(() => { if (open) input.current?.focus(); }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -77,13 +86,14 @@ export default function CityPicker({
     return () => document.removeEventListener("mousedown", away);
   }, [open]);
 
+  const openList = () => { setOrderBy(counts); setAtKey(null); setOpen(true); };
   const close = () => { setOpen(false); setQ(""); };
   const pick = (p) => { close(); onPick(p.slug); };
 
   const onKey = (e) => {
     if (e.key === "Escape") { e.preventDefault(); close(); return; }
-    if (e.key === "ArrowDown") { e.preventDefault(); setAt((i) => Math.min(flat.length - 1, i + 1)); return; }
-    if (e.key === "ArrowUp") { e.preventDefault(); setAt((i) => Math.max(0, i - 1)); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); setAt(Math.min(flat.length - 1, at + 1)); return; }
+    if (e.key === "ArrowUp") { e.preventDefault(); setAt(Math.max(0, at - 1)); return; }
     if (e.key === "Enter" && flat[at]) { e.preventDefault(); pick(flat[at].place); }
   };
 
@@ -91,7 +101,7 @@ export default function CityPicker({
     <div className="picker" ref={box}>
       <button type="button" className={`qb-btn${variant ? ` ${variant}` : ""}`} disabled={disabled}
         aria-haspopup="listbox" aria-expanded={open}
-        onClick={() => (open ? close() : setOpen(true))}>
+        onClick={() => (open ? close() : openList())}>
         {steady ? (
           <span className="qb-steady">
             <span>{chosen ? chosen.name : placeholder}</span>
