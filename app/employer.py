@@ -800,6 +800,28 @@ def is_confidential(name: str | None) -> bool:
     return dedup.company_key(name) in CONFIDENTIAL or bool(_HEADCOUNT_NAME.search(name or ""))
 
 
+# Recruiters that post jobs for many employers on a board of their own, under their own name,
+# often under one title (HIR-817): Clera's board listed three different "Founding AI
+# Engineer" jobs at once (construction documents in San Francisco, software for tradespeople
+# in Berlin, B2B pricing). Kept as the employer shown (the name stays as it is); only dedup
+# reads this list. As dedup.company_key gives them.
+MANY_EMPLOYERS = frozenset(dedup.company_key(n) for n in ("Clera",))
+
+
+@lru_cache(maxsize=65536)
+def posts_for_many(name: str | None) -> bool:
+    """Whether postings stored under this name can be for many different employers (HIR-817):
+    a recruiter's own board (MANY_EMPLOYERS), a known reposter, a "via <recruiter>" mark, or
+    a name that says the employer is not named ("Confidential", "Unnamed client"). Under such
+    a name the same title is not evidence of the same job. Pure."""
+    return (
+        dedup.company_key(name) in MANY_EMPLOYERS
+        or is_via(name)
+        or is_reposter(name)
+        or is_confidential(name)
+    )
+
+
 def _looks_like_slug(name: str) -> bool:
     return (
         bool(name) and " " not in name and name.isalnum() and (name.islower() or name[1:].islower())
