@@ -276,9 +276,9 @@ test("job list rows carry no tags; without a profile the opened job's match ring
   // the corner (every visitor can archive since HIR-788), nothing else.
   await expect(list.locator(".row > :not(.ti):not(.by):not(.sum):not(.row-archive)")).toHaveCount(0);
   await expect(list).not.toContainText("Not specified");
-  // No card over the rows: the list holds rows and nothing else. Under Best match and Newest
-  // the rows sit in age sections (HIR-741): the list then holds sections, and a section its
-  // header and rows, nothing else (HIR-753).
+  // No card over the rows: the list holds rows and nothing else. Under Newest the rows sit
+  // in age sections (HIR-741): the list then holds sections, and a section its header and
+  // rows, nothing else (HIR-753). Best match is one list with no sections (HIR-662).
   await expect(list.locator(":scope > :not(.row):not(.age-section)")).toHaveCount(0);
   await expect(list.locator(".age-section > :not(.row):not(.age-head)")).toHaveCount(0);
   await list.locator(".row").first().click();
@@ -397,8 +397,8 @@ test("the profile drawer opens, a skill can be added, fit numbers show", async (
   await expect(page.getByRole("button", { name: "Your profile", exact: true })).toContainText(`${fromCv + 1} skills in your profile`);
   await expect(page.locator(".jobs .row .fit").first()).toBeVisible();
   // With a profile the list is rows only, no CV card (HIR-694, HIR-698), and the pill sits on
-  // the company line. Best match puts the rows in age sections (HIR-741): a section holds its
-  // header and rows only (HIR-753).
+  // the company line. Best match is one list of rows with no age sections (HIR-662); under
+  // Newest a section holds its header and rows only (HIR-741, HIR-753).
   await expect(page.locator(".jobs .list .rows > :not(.row):not(.age-section)")).toHaveCount(0);
   await expect(page.locator(".jobs .list .rows .age-section > :not(.row):not(.age-head)")).toHaveCount(0);
   await expect(page.locator(".jobs .row .by .fit").first()).toBeVisible();
