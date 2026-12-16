@@ -26,6 +26,12 @@ Kinds:
                      straight to Chandler like rollback-failed: a version the robot failed
                      is live.
 
+`--deploy-failed` (HIR-760): the deploy itself failed, so the robot never ran on the new
+version; the workflow rolled back anyway. With `--kind deploy` (the rolled-back site passed)
+the ticket is "Deploy failed and was rolled back", for an agent. With rollback-failed or
+rollback-not-done the same tickets as above go to Chandler, saying the deploy failed where
+they would list what the robot found on the new version.
+
 Every other ticket is labelled `autopilot`, so an agent picks it up without him — until
 the same break comes back after two fixes (HIR-260). When REPEAT_FIXES tickets with the
 same title were closed as done in the last REPEAT_DAYS days, the next one is labelled
@@ -226,6 +232,40 @@ def _paths(fails: list[dict]) -> str:
     )
 
 
+# What stands in for the robot's findings on the new version when the deploy itself failed.
+DEPLOY_FAILED = {
+    "test": "the deploy itself",
+    "projects": ["no robot run"],
+    "screenshots": [],
+    "error": "the new version did not finish deploying, so the robot visitor never ran on it; "
+    'the "Deploy" job in the run below says where it stopped (on 10 Dec: the server did not '
+    "answer within the deploy's wait).",
+}
+
+
+def deploy_failed_ticket(args) -> dict:
+    body = (
+        "A deploy failed before the robot visitor could check it, and **it was rolled back** "
+        "to the last version that passed. The robot visitor passed every path on the "
+        "rolled-back site, so the site is working; this fix is not urgent.\n\n"
+        f"**Deploy that failed:** {args.change or 'unknown'}\n"
+        f"**Rolled back to:** {args.rolled_back_to or 'unknown'}\n\n"
+        f"Run: {args.run_url or 'unknown'}\n\n"
+        'The "Deploy" job in the run says where it stopped. If it is "app did not answer '
+        '/api/stats", find why the new version starts slowly or not at all (its journal is '
+        "printed under that line); then merge again, or re-run the run to deploy the same "
+        "version again."
+    )
+    return {
+        "title": "Site watch: a deploy failed and was rolled back",
+        "body": body,
+        "autopilot": True,
+        "priority": 2,
+        "assignee": None,
+        "stop_after_two_fixes": True,
+    }
+
+
 def rollback_failed_ticket(args, fails: list[dict], still: list[dict] | None = None) -> dict:
     """`fails` is the first run, on the new version; `still` the second, on the rolled-back
     site. The ticket says which is which: before HIR-359 it printed the first run's failures
@@ -267,13 +307,26 @@ def rollback_not_done_ticket(args, fails: list[dict]) -> dict:
     """The robot failed after a deploy and the rollback never completed. Not "the site is
     down": the site is on the new version, with whatever the robot found on it."""
     paths = _paths(fails)
+    if args.deploy_failed:
+        opening = "A deploy failed and the automatic rollback did not run."
+        found = (
+            "The deploy did not finish, so the robot visitor never checked the new version; "
+            'the "Deploy" job in the run below says where it stopped.'
+        )
+        live = "**The site may still be on the new version, or half on it:**"
+    else:
+        opening = "A deploy failed the robot visitor and the automatic rollback did not run."
+        found = (
+            "What the robot visitor found on the new version (it was not run a second time):"
+            f"\n\n{paths}"
+        )
+        live = "**The site is still on the new version:**"
     body = (
-        "A deploy failed the robot visitor and the automatic rollback did not run.\n\n"
+        f"{opening}\n\n"
         f"{ROLLBACK_PROBLEM[args.rollback_problem]}\n\n"
-        f"**The site is still on the new version:** {args.change or 'unknown'}\n"
+        f"{live} {args.change or 'unknown'}\n"
         f"**The rollback would have put back:** {args.rolled_back_to or 'unknown'}\n\n"
-        f"What the robot visitor found on the new version (it was not run a second time):\n\n"
-        f"{paths}\n\nRun: {args.run_url or 'unknown'}\n\n"
+        f"{found}\n\nRun: {args.run_url or 'unknown'}\n\n"
         "Re-running the failed run deploys the same version again and repeats the checks."
     )
     return {
@@ -404,6 +457,11 @@ def _read(path: str | None) -> dict:
 
 def tickets(args) -> list[dict]:
     fails = failures(_read(args.report))
+    if args.deploy_failed:
+        # The robot never ran on the new version: its report, if any, is not this deploy's.
+        fails = [DEPLOY_FAILED]
+        if args.kind == "deploy":
+            return [deploy_failed_ticket(args)]
     if args.kind == "uptime":
         return [uptime_ticket(args)]
     if args.kind == "rollback-failed":
@@ -453,6 +511,11 @@ def main(argv=None, linear=None) -> int:
         choices=sorted(ROLLBACK_PROBLEM),
         default="other",
         help="rollback-not-done: why the rollback did not run",
+    )
+    ap.add_argument(
+        "--deploy-failed",
+        action="store_true",
+        help="the deploy itself failed, so the robot never ran on the new version (HIR-760)",
     )
     args = ap.parse_args(argv)
 

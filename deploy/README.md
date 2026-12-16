@@ -237,7 +237,13 @@ commit the same way, and a Linear ticket is filed. If the rolled-back site fails
 robot's second report picks the ticket (HIR-359): when no path passed on it, the ticket is
 "Site down and rollback failed", Urgent and assigned to Chandler; when some path passed,
 the site is up and the deploy is probably not the cause, so each path that still fails
-gets an ordinary autopilot ticket that says so. The whole release is serialized
+gets an ordinary autopilot ticket that says so. If the deploy itself fails (say, the new
+version's server does not answer within the start check's wait), the robot does not run on
+it, but the site is rolled back and the rolled-back site checked all the same, and the
+ticket says the deploy failed (HIR-760): "a deploy failed and was rolled back" for an agent
+when the rolled-back site passes, the same Chandler tickets as above when it does not. A
+deploy the server refused the login for changed nothing, so it is only a red run. The
+rollback target is read before the deploy starts. The whole release is serialized
 (`concurrency: release`, no cancel-in-progress), so a second merge waits until the first
 is deployed and watched.
 
@@ -267,7 +273,7 @@ The deploy job (`.github/workflows/deploy.yml`):
    live one and swaps it in at once (`install-dist.sh`: the site never goes without its
    page files mid-deploy, HIR-758), installs any unit file
    that differs from the VM's (`install-units.sh`, below), restarts the API, and
-   polls `/api/stats` for up to 60 s. If the app does not answer it exits non-zero and
+   polls `/api/stats` for up to 240 s. If the app does not answer it exits non-zero and
    prints the last 30 journal lines, so the workflow goes red. A tarball that arrives
    truncated fails `tar -xzf` in the same script, so that is loud too, and the old build keeps serving.
 

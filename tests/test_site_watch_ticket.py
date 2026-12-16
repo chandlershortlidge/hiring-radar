@@ -641,7 +641,7 @@ def test_a_failing_rolled_back_site_turns_its_job_red_and_still_posts_the_alert(
     # runs whatever this job's colour, and the rollback waits only for the first robot run.
     assert recheck["outputs"]["ok"] == "${{ steps.robot.outputs.ok }}"
     assert "recheck" in jobs["report"]["needs"]
-    assert jobs["report"]["if"] == "always() && needs.robot.result == 'success'"
+    assert jobs["report"]["if"].startswith("always() && (needs.robot.result == 'success' ||")
     assert "recheck" not in jobs["rollback"]["needs"]
     assert "recheck" not in jobs["rollback"]["if"]
 
@@ -701,9 +701,9 @@ def test_each_robot_run_checks_out_the_version_it_is_checking():
         return step.get("with", {}).get("ref")
 
     assert checkout("robot") == "${{ needs.plan.outputs.sha }}"  # the deployed or live commit
-    assert checkout("recheck") == "${{ needs.robot.outputs.good }}"  # the rollback target
-    assert "robot" in jobs["recheck"]["needs"]  # without it that output is empty
-    assert jobs["rollback"]["with"]["sha"] == "${{ needs.robot.outputs.good }}"  # the same commit
+    assert checkout("recheck") == "${{ needs.plan.outputs.good }}"  # the rollback target
+    assert "plan" in jobs["recheck"]["needs"]  # without it that output is empty
+    assert jobs["rollback"]["with"]["sha"] == "${{ needs.plan.outputs.good }}"  # the same commit
 
 
 def test_the_morning_run_checks_the_live_version_not_the_newest_commit(tmp_path):
@@ -747,8 +747,142 @@ def test_the_morning_run_checks_the_live_version_not_the_newest_commit(tmp_path)
         )
         return dict(line.split("=", 1) for line in out.read_text().split())
 
-    assert plan("schedule") == {"mode": "morning", "sha": good}
-    assert plan("workflow_dispatch") == {"mode": "morning", "sha": good}
-    assert plan("schedule", tag=False) == {"mode": "morning", "sha": main}  # before the tag exists
-    assert plan("push", call_mode="deploy", call_sha=main) == {"mode": "deploy", "sha": main}
-    assert plan("workflow_dispatch", drill_sha=drill) == {"mode": "deploy", "sha": drill}
+    assert plan("schedule") == {"mode": "morning", "sha": good, "good": good}
+    assert plan("workflow_dispatch") == {"mode": "morning", "sha": good, "good": good}
+    # before the tag exists; no rollback target either (morning runs never roll back)
+    assert plan("schedule", tag=False) == {"mode": "morning", "sha": main, "good": ""}
+    assert plan("push", call_mode="deploy", call_sha=main) == {
+        "mode": "deploy",
+        "sha": main,
+        "good": good,
+    }
+    assert plan("workflow_dispatch", drill_sha=drill) == {
+        "mode": "deploy",
+        "sha": drill,
+        "good": good,
+    }
+
+
+# --- a deploy that fails is rolled back and recorded too (HIR-760) -------------------------
+
+
+def test_a_deploy_that_never_came_up_is_rolled_back_checked_and_recorded():
+    """10 Dec: the new version's server did not answer within the deploy's wait, the
+    deploy job went red, and the robot visitor and the rollback were both skipped, so an
+    unchecked version stayed live. The workflow's conditions, read as written."""
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())["jobs"]
+
+    # The rollback target is known before the deploy, not only after a robot run.
+    assert jobs["plan"]["outputs"]["good"] == "${{ steps.p.outputs.good }}"
+    assert "good" not in jobs["robot"]["outputs"]
+
+    # The rollback runs when the deploy failed, unless the server refused the login.
+    rb = jobs["rollback"]
+    assert {"plan", "deploy", "robot"} <= set(rb["needs"])
+    assert rb["if"].startswith("always() && ")  # or a failed deploy skips it, as on 10 Dec
+    assert "needs.robot.outputs.ok == 'false'" in rb["if"]
+    assert "needs.deploy.result == 'failure'" in rb["if"]
+    assert "needs.deploy.outputs.login != 'refused'" in rb["if"]
+    # The robot still waits for a deploy that succeeded: it never checks a half-deployed site.
+    assert "needs.deploy.result == 'success'" in jobs["robot"]["if"]
+
+    # The rolled-back site is checked, and the result is recorded.
+    assert jobs["recheck"]["if"] == "always() && needs.rollback.result == 'success'"
+    rep = jobs["report"]
+    assert "needs.deploy.result == 'failure'" in rep["if"]
+    assert "needs.deploy.outputs.login != 'refused'" in rep["if"]
+    steps = {s.get("name"): s for s in rep["steps"]}
+    file = steps["File the ticket"]
+    assert "needs.deploy.result == 'failure'" in file["if"]
+    assert file["env"]["DEPLOY"] == "${{ needs.deploy.result }}"
+    assert "$failed" in file["run"]
+    # The rolled-back site's report is fetched after a failed deploy too.
+    [get] = [s for s in rep["steps"] if s.get("with", {}).get("name") == "watch-recheck"]
+    assert "needs.deploy.result == 'failure'" in get["if"]
+    # The site-good tag only moves on a robot pass, never after a failed deploy.
+    assert steps["Passed — remember this commit as the rollback target"]["if"] == (
+        "needs.robot.outputs.ok == 'true'"
+    )
+
+
+def test_the_workflow_passes_deploy_failed_only_when_the_deploy_failed():
+    import subprocess
+
+    import yaml
+
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())
+    [step] = [s for s in wf["jobs"]["report"]["steps"] if s.get("name") == "File the ticket"]
+    script = step["run"]
+    picker = script[script.index('if [ "$MODE" = morning ]') : script.index('echo "Filing')]
+
+    def pick(deploy, rollback, recheck):
+        return subprocess.run(
+            ["bash", "-ec", picker + '\necho "$kind|$failed"'],
+            capture_output=True,
+            text=True,
+            env={
+                "PATH": "/usr/bin:/bin",
+                "MODE": "deploy",
+                "DEPLOY": deploy,
+                "ROLLBACK": rollback,
+                "RECHECK": recheck,
+            },
+            check=True,
+        ).stdout.strip()
+
+    assert pick("failure", "success", "true") == "deploy|--deploy-failed"
+    assert pick("failure", "success", "false") == "rollback-failed|--deploy-failed"
+    assert pick("failure", "failure", "") == "rollback-not-done|--deploy-failed"
+    assert pick("success", "success", "true") == "deploy|"
+
+
+def deploy_failed_args(kind, *extra):
+    return [
+        "--kind",
+        kind,
+        "--deploy-failed",
+        "--report",
+        "/nonexistent/report.json",
+        "--change",
+        "79a4cdb Merge pull request #547",
+        "--rolled-back-to",
+        "b5370ce",
+        "--run-url",
+        "https://gh/run/9",
+        *extra,
+    ]
+
+
+def test_a_failed_deploy_that_was_rolled_back_goes_to_an_agent(tmp_path):
+    fake = FakeLinear()
+    assert run(deploy_failed_args("deploy"), fake) == 0
+    [issue] = fake.created()
+    assert issue["title"] == "Site watch: a deploy failed and was rolled back"
+    assert issue["labelIds"] == ["label-autopilot"]
+    assert "assigneeId" not in issue
+    d = issue["description"]
+    for needle in ("**it was rolled back**", "79a4cdb", "b5370ce", "https://gh/run/9"):
+        assert needle in d
+    assert "the robot visitor itself" not in d  # not "the robot crashed"
+
+
+def test_a_failed_deploy_whose_rollback_fails_too_goes_to_chandler(tmp_path):
+    fake = FakeLinear()
+    assert run(deploy_failed_args("rollback-failed"), fake) == 0
+    [issue] = fake.created()
+    assert issue["title"] == "Site down and rollback failed"
+    assert issue["assigneeId"] == swt.CHANDLER_ID
+    assert "the deploy itself (no robot run)" in issue["description"]
+
+
+def test_a_failed_deploy_whose_rollback_did_not_run_says_the_deploy_failed(tmp_path):
+    fake = FakeLinear()
+    assert run(deploy_failed_args("rollback-not-done"), fake) == 0
+    [issue] = fake.created()
+    d = issue["description"]
+    assert issue["assigneeId"] == swt.CHANDLER_ID
+    assert d.startswith("A deploy failed and the automatic rollback did not run.")
+    assert "failed the robot visitor" not in d
+    assert "never checked the new version" in d
