@@ -224,6 +224,13 @@ def create_app(
     # Past this many public reads under way, "busy, try again" at once (app/busy.py, HIR-801).
     app.add_middleware(busy.InFlightLimit, limit=max_in_flight)
     app.add_route(mcp_server.PATH, mcp_server.endpoint(mcp), include_in_schema=False)
+
+    @app.exception_handler(OverflowError)
+    def _number_too_large(request: Request, exc: OverflowError):
+        # A job number or offset past SQLite's 64-bit range (16 Dec, a scanner sent
+        # /api/jobs/99999999999999999999). No job has such a number: "not found", not a 500.
+        return Response('{"detail":"Not found"}', status_code=404, media_type="application/json")
+
     _migrate_at_start(db_path)
     _record_snapshot(db_path, tax)
 

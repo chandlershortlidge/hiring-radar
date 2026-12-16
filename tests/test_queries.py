@@ -1120,6 +1120,11 @@ def test_related_skills_empty_list_distinguishes_pruned_from_no_such_jobs(wide):
 # --- posting-text search (HIR-67) -------------------------------------------------------
 
 
+def test_fts_query_drops_null_characters():
+    assert q.fts_query("a\x00b") == '"a" AND "b"'
+    assert q.fts_query("\x00") == ""
+
+
 def test_fts_query_sanitizes_what_a_person_typed():
     assert q.fts_query("langfuse") == '"langfuse"'
     assert q.fts_query("  on-call   rotation ") == '"on-call" AND "rotation"'

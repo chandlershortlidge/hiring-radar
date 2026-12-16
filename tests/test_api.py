@@ -540,3 +540,13 @@ def test_a_migration_that_fails_at_start_stops_the_server(tmp_path, monkeypatch)
     monkeypatch.setattr(db, "migrate", broken)
     with pytest.raises(RuntimeError, match="migration 999"):
         create_app(tmp_path / "t.db", TAX)
+
+
+def test_bad_input_from_a_scanner_answers_without_a_server_error(api):
+    """16 Dec: a 20-digit job number, a huge offset and a null character in a search each
+    gave a 500 (Sentry HIRING-RADAR-WEB-E and -G)."""
+    huge = "99999999999999999999"
+    assert api.get(f"/api/jobs/{huge}").status_code == 404
+    assert api.get(f"/api/jobs?offset={huge}").status_code in (404, 422)
+    assert api.get("/api/jobs?text=a%00b&window=all").status_code == 200
+    assert api.get("/api/jobs/counts?text=a%00b").status_code == 200
