@@ -19,6 +19,9 @@ one narrow extension of it (HIR-117): the same posting in German and in English,
 titles differ only by a bracketed work-mode tag such as "(on-site)" / "(vor Ort)". And the
 two text tests never run for titles that name different roles (HIR-776, `titles_conflict`):
 another level, another kind of role, or one title plus a specialism, team or place.
+Under a name that posts for many employers (a recruiter's own board such as Clera's, a "via
+<recruiter>" mark, "Unnamed client"; HIR-817) neither title-only path applies: one title
+there can be several employers' jobs, so the texts must agree.
 
 Across two different company names (HIR-538) a match needs much more: both names non-blank,
 the shorter title's words all in the longer one, enough text to mean something, and the texts
@@ -306,7 +309,12 @@ def titles_conflict(title_a: str, title_b: str) -> bool:
 
 
 def is_same_posting(
-    title_a: str, text_a: str, title_b: str, text_b: str, threshold: float = THRESHOLD
+    title_a: str,
+    text_a: str,
+    title_b: str,
+    text_b: str,
+    threshold: float = THRESHOLD,
+    title_alone: bool = True,
 ) -> bool:
     """Do these two postings (already known to be at the same company) say the same thing?
 
@@ -326,11 +334,17 @@ def is_same_posting(
     posting in German and in English, titles identical but for a bracketed work-mode tag
     (`is_translated_twin`). Before either text path, titles that name different roles
     (`titles_conflict`, HIR-776) refuse the pair, however alike the texts.
+
+    `title_alone=False` turns off the two paths that rest on the title alone (the exact
+    title and the translated twin), so only the text paths remain. `find_match` passes it
+    for a name that posts for many employers (HIR-817, `employer.posts_for_many`): a
+    recruiter's board lists different employers' jobs under one title.
     """
-    if title_key(title_a) and title_key(title_a) == title_key(title_b):
-        return True
-    if is_translated_twin(title_a, text_a, title_b, text_b):
-        return True
+    if title_alone:
+        if title_key(title_a) and title_key(title_a) == title_key(title_b):
+            return True
+        if is_translated_twin(title_a, text_a, title_b, text_b):
+            return True
     if titles_conflict(title_a, title_b):
         return False
     if similarity(text_a, text_b) >= threshold:
@@ -392,17 +406,28 @@ def find_match(
     At the same normalized company, `is_same_posting`; at a different non-blank one, the
     stricter `is_repost_elsewhere` (HIR-538). A blank company never matches. Among several
     matches the highest Jaccard wins, so an exact repost is preferred to a contained snippet.
+
+    Under a name that posts for many employers (a recruiter's own board, a "via" mark,
+    "Unnamed client"; `employer.posts_for_many`, HIR-817) the same title is not enough: the
+    texts have to agree too.
     """
     ck = company_key(company)
     if not ck:
         return None
+    # employer imports this module, so it is imported here, when first needed.
+    from app.employer import posts_for_many
+
+    many = posts_for_many(company)
     best: Match | None = None
     for c in candidates:
         other = company_key(c.company)
         if not other:
             continue
         if other == ck:
-            if not is_same_posting(title, description_text, c.title, c.description_text, threshold):
+            title_alone = not (many or posts_for_many(c.company))
+            if not is_same_posting(
+                title, description_text, c.title, c.description_text, threshold, title_alone
+            ):
                 continue
         elif not is_repost_elsewhere(title, description_text, c.title, c.description_text):
             continue
