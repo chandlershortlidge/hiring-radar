@@ -90,13 +90,19 @@ def migrate(conn: sqlite3.Connection, migrations_dir: Path = MIGRATIONS_DIR) -> 
     Safe when two connections run it at once (HIR-757): both may read a version as pending,
     but only one commits it. The other's transaction always fails — on the migration itself
     ("duplicate column") or, failing that, on the bookkeeping row's primary key — and is
-    rolled back whole; it then sees the version recorded and carries on."""
+    rolled back whole; it then sees the version recorded and carries on.
+
+    Each migration takes the write lock before its first statement (`BEGIN IMMEDIATE`), so
+    it waits up to LOCK_WAIT_S for any other writer. With a plain `BEGIN`, a migration that
+    opened by updating `job` failed at once with "database is locked" (HIR-900): the
+    full-text index's triggers made SQLite read first and then refuse to upgrade that read
+    to a write once another writer had committed, without waiting."""
     conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)")
     applied = {r[0] for r in conn.execute("SELECT version FROM schema_migrations")}
     done = []
     for version, path in pending_migrations(applied, migrations_dir):
         # One script so the schema change and its bookkeeping row commit together or not at all.
-        script = f"BEGIN;\n{path.read_text()}\nINSERT INTO schema_migrations (version) VALUES ({version});\nCOMMIT;"
+        script = f"BEGIN IMMEDIATE;\n{path.read_text()}\nINSERT INTO schema_migrations (version) VALUES ({version});\nCOMMIT;"
         try:
             conn.executescript(script)
         except Exception:
