@@ -1,0 +1,285 @@
+"""Benchmark for the filter-menu counts: how long `queries.option_counts` takes, and
+whether it still returns the same numbers (HIR-949).
+
+Does: run `option_counts` directly, so no answer the site keeps in memory gets in the way,
+for the named CASES (timed) and for CHECKED more filter combinations (numbers only, picked
+by a fixed seed). Prints each case's median and fastest time. `--save` writes every number
+to a file; `--compare` checks them against such a file, names each case and number that
+differ, and exits 1 if any does.
+
+With no `--db` it builds its own made-up database, the same every time, and counts "now" as
+NOW. So a run next month on another machine asks the same questions of the same jobs, and
+the numbers in tools/bench_counts_numbers.json stay comparable. With `--db` it reads a real
+copy (opened read-only) at the `--now` you give it; keep that save file out of the repo.
+
+Times are only comparable between two runs on the same machine, one after the other. The
+median is the number to quote: one slow run (the machine was busy) does not move it.
+
+Does NOT: decide whether a time is good enough, measure the live site (tools/loadtest.py),
+or cover a rule change. When a ticket means to change which jobs count, the saved numbers
+are out of date and that ticket saves them again.
+
+    uv run python tools/bench_counts.py --compare tools/bench_counts_numbers.json
+    uv run python tools/bench_counts.py --save tools/bench_counts_numbers.json
+    uv run python tools/bench_counts.py --db data/hiring-radar.db --now 2026-12-16T12:00:00Z \\
+        --save data/counts.json
+"""
+
+import argparse
+import json
+import random
+import sqlite3
+import statistics
+import sys
+import tempfile
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from app import db  # noqa: E402
+from app import queries as q  # noqa: E402
+
+NOW = "2026-12-16T12:00:00Z"
+JOBS = 3250  # about what the live site held in mid-December 2026
+SEED = 949
+REPEATS = 7
+CHECKED = 150  # filter combinations compared but not timed
+
+# Spelled out, not read from app/: a city or track that goes live later must not change
+# which jobs the made-up database holds or which questions the saved numbers answer.
+CITIES = ("Berlin", "Munich", "Hamburg", "London", "New York", "San Francisco", "Remote (EU)")
+FAMILIES = ("ai-engineer", "ml-engineer", "data-scientist", "ml-platform", "research")
+SKILLS = ("python", "llms", "rag", "aws", "pytorch", "sql", "docker", "agents")
+LEVELS = ("junior", "mid", "senior", "unstated")
+
+# The pages visitors really open, from one filter to many.
+CASES = {
+    "one city": q.Filters(cities=("Berlin",), window="all"),
+    "every city": q.Filters(window="all"),
+    "one city and track": q.Filters(cities=("Berlin",), families=("ai-engineer",), window="all"),
+    "city, level, skill": q.Filters(
+        cities=("Berlin",), seniorities=("junior",), skill_ids=("python",), window="all"
+    ),
+    "default profile": q.Filters(
+        cities=("Berlin",),
+        families=("ai-engineer",),
+        seniorities=("junior", "mid", "unstated"),
+        german="not_required",
+        window="all",
+    ),
+    "open jobs only": q.Filters(cities=("London",), window="open"),
+    "company search": q.Filters(cities=("Berlin",), query="Acme", window="all"),
+    "posting words": q.Filters(cities=("Berlin",), text="kubernetes", window="all"),
+}
+
+
+def build_database(path: Path, jobs: int = JOBS) -> None:
+    """A made-up job database at `path`, identical on every run: same seed, same jobs."""
+    rng = random.Random(SEED)
+    now = datetime.strptime(NOW, "%Y-%m-%dT%H:%M:%SZ")
+
+    def ago(days: float) -> str:
+        return (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    words = "team build ship models data product customers platform research evaluate".split()
+    conn = db.connect(path)
+    db.migrate(conn)
+    for job_id in range(1, jobs + 1):
+        family = rng.choice(FAMILIES)
+        places = rng.sample(CITIES, rng.choices((1, 2, 3), (85, 12, 3))[0])
+        last_seen = rng.choice((0.2, 1, 3, 5, 10, 20, 45, 80, 120))
+        # A posting's length matters to the time: SQLite reads past the text to later columns.
+        body = " ".join(rng.choices(words, k=rng.randint(300, 900)))
+        if rng.random() < 0.2:
+            body += " kubernetes"
+        degree = rng.choice((None, None, "bachelor", "master", "phd"))
+        conn.execute(
+            "INSERT INTO job (id, company, title, title_key, city, description_text, first_seen,"
+            " last_seen, created_at, extracted_version, seniority, german, degree,"
+            " degree_requirement, degree_or_equivalent, production, family, duplicate_of)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'bench', ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                job_id,
+                rng.choice(("Acme", "Beta Labs", "Gamma", "Delta AI", "Epsilon")) + f" {job_id}",
+                family.replace("-", " ").title(),
+                family,
+                places[0],
+                body,
+                ago(last_seen + rng.randint(1, 60)),
+                ago(last_seen),
+                ago(last_seen),
+                rng.choice((None, "junior", "mid", "mid", "senior", "senior")),
+                rng.choice((None, None, None, "required", "nice_to_have")),
+                degree,
+                rng.choice(("required", "nice_to_have")) if degree else None,
+                rng.randint(0, 1) if degree else 0,
+                rng.choice((None, None, "required", "nice_to_have")),
+                family,
+                rng.randint(1, job_id - 1) if job_id > 1 and rng.random() < 0.03 else None,
+            ),
+        )
+        conn.executemany(
+            "INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)",
+            [(job_id, place) for place in places],
+        )
+        conn.executemany(
+            "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text,"
+            " taxonomy_version, extractor_version) VALUES (?, ?, ?, ?, 1, 'bench')",
+            [
+                (job_id, skill, rng.choice(("required", "required", "nice_to_have")), skill)
+                for skill in rng.sample(SKILLS, rng.randint(0, 6))
+            ],
+        )
+        source = rng.choice(("greenhouse", "ashby", "jsearch", "url"))
+        conn.execute(
+            "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                job_id,
+                source,
+                f"{source}-{job_id}",
+                f"https://example.com/{job_id}",
+                ago(last_seen),
+                ago(last_seen),
+            ),
+        )
+        if rng.random() < 0.05:
+            conn.execute(
+                "INSERT INTO posting_check (job_id, url, checked_at, outcome, dead_at)"
+                " VALUES (?, ?, ?, 'gone', ?)",
+                (job_id, f"https://example.com/{job_id}", NOW, NOW),
+            )
+    conn.commit()
+    conn.execute("ANALYZE")
+    conn.commit()
+    conn.close()
+
+
+def checked_filters(n: int = CHECKED) -> dict[str, q.Filters]:
+    """`n` filter combinations, the same on every run. Every menu at every setting."""
+    rng = random.Random(SEED)
+
+    def some(values, most):
+        return tuple(sorted(rng.sample(values, rng.randint(0, most))))
+
+    return {
+        f"combination {i}": q.Filters(
+            cities=some(CITIES, 3),
+            seniorities=some(LEVELS, 3),
+            families=some(FAMILIES, 2),
+            german=rng.choice(("any", "none", "not_required", "required")),
+            degree=rng.choice(("any", "none", "open", "required")),
+            production=rng.choice(("any", "none", "not_required", "required")),
+            requirement=rng.choice(("required", "all")),
+            window=rng.choice(("open", "30d", "90d", "all")),
+            skill_ids=some(SKILLS, 2),
+            query=rng.choice(("", "", "", "acme")),
+            text=rng.choice(("", "", "", "kubernetes")),
+        )
+        for i in range(1, n + 1)
+    }
+
+
+def flatten(answer: dict, prefix: str = "") -> dict[str, int]:
+    """{"options": {"german": {"any": 3}}} as {"options.german.any": 3}."""
+    flat = {}
+    for key, value in answer.items():
+        if isinstance(value, dict):
+            flat.update(flatten(value, f"{prefix}{key}."))
+        else:
+            flat[f"{prefix}{key}"] = value
+    return flat
+
+
+def numbers(conn: sqlite3.Connection, now: str, cases: dict[str, q.Filters]) -> dict:
+    return {name: flatten(q.option_counts(conn, f, now)) for name, f in cases.items()}
+
+
+def differences(saved: dict, found: dict) -> list[str]:
+    """One line per number that differs, is missing or is new."""
+    lines = []
+    for case in sorted(saved.keys() | found.keys()):
+        if case not in found or case not in saved:
+            lines.append(f"{case}: only in the {'saved numbers' if case in saved else 'new run'}")
+            continue
+        before, after = saved[case], found[case]
+        lines += [
+            f"{case}: {key} was {before.get(key)}, is now {after.get(key)}"
+            for key in sorted(before.keys() | after.keys())
+            if before.get(key) != after.get(key)
+        ]
+    return lines
+
+
+def times(
+    conn: sqlite3.Connection, now: str, cases: dict[str, q.Filters], repeats: int
+) -> dict[str, list[float]]:
+    """Milliseconds per run and case. One run first that is not counted: it fills the
+    database's own page cache, which a busy site always has filled."""
+    out = {}
+    for name, f in cases.items():
+        q.option_counts(conn, f, now)
+        out[name] = []
+        for _ in range(repeats):
+            start = time.perf_counter()
+            q.option_counts(conn, f, now)
+            out[name].append((time.perf_counter() - start) * 1000)
+    return out
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--db", type=Path, help="a copy of the real database (default: made-up)")
+    ap.add_argument("--now", help="the moment to count at; needed with --db")
+    ap.add_argument("--repeats", type=int, default=REPEATS)
+    ap.add_argument("--save", type=Path, help="write the numbers here")
+    ap.add_argument("--compare", type=Path, help="check the numbers against this file")
+    args = ap.parse_args(argv)
+    if args.db and not args.now:
+        ap.error("--db needs --now: which jobs are open depends on the moment you count at")
+    if args.repeats < 1:
+        ap.error("--repeats must be at least 1")
+    now = args.now or NOW
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = args.db or Path(tmp) / "bench.db"
+        if not args.db:
+            build_database(path)
+        conn = db.connect_readonly(path)
+        try:
+            found = numbers(conn, now, {**CASES, **checked_filters()})
+            taken = times(conn, now, CASES, args.repeats)
+        finally:
+            conn.close()
+
+    print(f"{'case':<20} {'median':>9} {'fastest':>9}")
+    for name, ms in taken.items():
+        print(f"{name:<20} {statistics.median(ms):>6.1f} ms {min(ms):>6.1f} ms")
+
+    status = 0
+    if args.compare:
+        saved = json.loads(args.compare.read_text())
+        # Never call two different questions a difference in the answer.
+        asked = {"db": args.db.name if args.db else "made-up", "now": now}
+        if saved["asked"] != asked:
+            print(f"cannot compare: saved from {saved['asked']}, this run is {asked}")
+            return 2
+        wrong = differences(saved["numbers"], found)
+        checked = sum(len(v) for v in found.values())
+        for line in wrong[:40]:
+            print(f"DIFFERENT  {line}")
+        if len(wrong) > 40:
+            print(f"... and {len(wrong) - 40} more")
+        print(f"{len(wrong)} of {checked} numbers differ, over {len(found)} filter combinations")
+        status = 1 if wrong else 0
+    if args.save:
+        asked = {"db": args.db.name if args.db else "made-up", "now": now}
+        args.save.write_text(json.dumps({"asked": asked, "numbers": found}, indent=1) + "\n")
+        print(f"saved to {args.save}")
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())
