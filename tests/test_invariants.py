@@ -372,3 +372,53 @@ def test_a_copy_retired_into_another_job_breaks_no_rule(conn):
     assert conn.execute("SELECT duplicate_of FROM job WHERE id = ?", (copy,)).fetchone()[0] == kept
     broken = {r["key"]: r["examples"] for r in invariants.run(conn) if r["broken"]}
     assert broken == {}
+
+
+def _remote_only(conn, location, text, url=None, title="AI Engineer"):
+    """A job stored under Remote (EU) alone, with its location, text and link as given.
+    Ingested as "Remote" so it is filed under Remote (EU) only, then rewritten."""
+    j = new_job(conn, location="Remote")
+    raw(
+        conn,
+        "UPDATE job SET location_raw=?, city=NULL, title=?, description_text=? WHERE id=?",
+        (location, title, text, j),
+    )
+    if url:
+        raw(conn, "UPDATE job_source SET url=? WHERE job_id=?", (url, j))
+    places = {r[0] for r in conn.execute("SELECT place FROM job_place WHERE job_id=?", (j,))}
+    assert places == {"Remote (EU)"}
+    return j
+
+
+WORLDWIDE = "Join our fully remote global team. You can work from anywhere in the world." + BODY
+
+
+@pytest.mark.parametrize(
+    "location, url",
+    [
+        # Job 3116 (HIR-825): BairesDev, found by a New York search on Vaia.
+        (
+            "New York, NY",
+            "https://talents.vaia.com/companies/bairesdev/new-york/ai-engineer-remote-1",
+        ),
+        # The search's own "Remote (US)" beside the town hides the worldwide text.
+        ("New York; Remote (US)", None),
+        # A worldwide-remote job found by an Amsterdam search (HIR-806).
+        ("Amsterdam, Netherlands", None),
+    ],
+)
+def test_a_worldwide_remote_job_under_a_search_town_is_not_flagged(conn, location, url):
+    """HIR-906: the check reads the job with the place rules collection uses, every stored
+    link, with and without its stored location, so the search's town does not count."""
+    j = _remote_only(conn, location, WORLDWIDE, url)
+    assert j not in invariants.remote_not_eu(conn)
+
+
+def test_a_us_only_job_under_remote_eu_is_still_flagged(conn):
+    j = _remote_only(
+        conn,
+        "Remote (US)",
+        "This is a fully remote role open only to candidates in the United States." + BODY,
+        title="AI Engineer - Remote - USA",
+    )
+    assert j in invariants.remote_not_eu(conn)
