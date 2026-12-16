@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // HIR-741 (docs/city-page-ux-spec.md §8a): what the city page's job list draws with the age
-// sections — the section headers and their counts, Older open until Hide, the opened job on
-// the first row, "based on your filters" beside the sort, and no note under the list.
+// sections under Newest — the section headers and their counts, Older open until Hide —
+// and, since HIR-662, Best match as one list in match order with no sections; the opened job
+// on the first row, "based on your filters" beside the sort, and no note under the list.
 //
 // The server is stubbed with the Berlin list Chandler looked at on 10 Dec: three jobs this
 // week, two this month, five older. Dates are relative to the moment the test runs.
@@ -58,12 +59,13 @@ const list = async (props = {}) => {
 const heads = () => [...box.querySelectorAll(".age-head")].map((h) => h.textContent);
 const companies = () => [...box.querySelectorAll(".rows .row")].map((r) => r.textContent.match(/(Qorelo|Merantix|Stealth|Melodic|Doctolib|PharmaHera|Tesla|Clera|eGroup|Almedia)/)[1]);
 
-describe("the job list in age sections, under Best match", () => {
-  it("draws This week, This month and an open Older, each with its count (HIR-756)", async () => {
+describe("Best match, one list in match order across all ages (HIR-662)", () => {
+  it("draws no age sections and orders every job by its match", async () => {
     await list();
-    expect(heads()).toEqual(["This week · 3 jobs", "This month · 2 jobs", "Older · 5 jobsHide ▴"]);
-    expect(companies()).toEqual(["Stealth", "Merantix", "Qorelo", "Doctolib", "Melodic",
-      "PharmaHera", "Clera", "Tesla", "eGroup", "Almedia"]);
+    expect(heads()).toEqual([]);
+    // 100, 100, 75, 75, 67, 67, 50, 33, 25, then the job with no pill.
+    expect(companies()).toEqual(["Stealth", "Doctolib", "Merantix", "PharmaHera", "Qorelo",
+      "Clera", "Tesla", "eGroup", "Almedia", "Melodic"]);
   });
 
   it("opens the first row of the list in the pane", async () => {
@@ -73,27 +75,34 @@ describe("the job list in age sections, under Best match", () => {
     expect(first.textContent).toContain("Stealth");
   });
 
-  it("Hide folds Older, Show opens it again in match order", async () => {
+  it("has no note under the list about which jobs Best match orders", async () => {
     await list();
+    expect(box.querySelector(".jobs-foot").textContent).not.toContain("Best match orders");
+    expect(box.querySelector(".jobs-foot").textContent).not.toContain("Showing");
+  });
+});
+
+describe("the job list in age sections, under Newest", () => {
+  it("draws This week, This month and an open Older, each with its count (HIR-756)", async () => {
+    await list({ profile: null });
+    expect(heads()).toEqual(["This week · 3 jobs", "This month · 2 jobs", "Older · 5 jobsHide ▴"]);
+  });
+
+  it("Hide folds Older, Show opens it again", async () => {
+    await list({ profile: null });
     const older = box.querySelector("button.age-head");
     expect(older.getAttribute("aria-expanded")).toBe("true");
     await act(async () => older.click());
     expect(box.querySelector("button.age-head").textContent).toContain("Show ▾");
     expect(companies()).toHaveLength(5);
     await act(async () => box.querySelector("button.age-head").click());
-    expect(companies().slice(5)).toEqual(["PharmaHera", "Clera", "Tesla", "eGroup", "Almedia"]);
+    expect(companies().slice(5)).toEqual(["PharmaHera", "Tesla", "Clera", "eGroup", "Almedia"]);
   });
 
   it("leaves out a section with no jobs", async () => {
     JOBS = BERLIN.filter((j) => j.id >= 5);
-    await list();
+    await list({ profile: null });
     expect(heads().map((h) => h.split(" ·")[0])).toEqual(["This month", "Older"]);
-  });
-
-  it("has no note under the list about which jobs Best match orders", async () => {
-    await list();
-    expect(box.querySelector(".jobs-foot").textContent).not.toContain("Best match orders");
-    expect(box.querySelector(".jobs-foot").textContent).not.toContain("Showing");
   });
 });
 

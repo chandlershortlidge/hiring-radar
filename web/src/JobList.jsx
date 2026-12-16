@@ -227,10 +227,12 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     () => sortJobs((savedJobs || []).filter((j) => pinIds.includes(j.id)), byMatch ? "fit" : sort, profile, demand),
     [savedJobs, pinIds, sort, byMatch, profile, demand],
   );
-  // Best match and Newest split the list into This week · This month · Older (HIR-741,
-  // spec §8a), each section in the sort's own order. Older starts open and folds only when the
-  // visitor clicks Hide (HIR-756); a Show / Hide click is kept while the list stays on screen.
-  const sectioned = !pinned && (byMatch || sort === "newest");
+  // Newest splits the list into This week · This month · Older (HIR-741, spec §8a), newest
+  // first inside each. Best match is one list in match order across all ages (HIR-662): the
+  // sections split the ranking in three and visitors read the numbers as unsorted. Older
+  // starts open and folds only when the visitor clicks Hide (HIR-756); a Show / Hide click
+  // is kept while the list stays on screen.
+  const sectioned = !pinned && sort === "newest";
   const sections = useMemo(() => (sectioned ? splitByAge(ordered) : []), [sectioned, ordered]);
   const [olderPick, setOlderPick] = useState(null);
   const olderOpen = olderPick ?? OLDER_STARTS_OPEN;
@@ -491,7 +493,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
           <div className="jobs-foot">
             {!pinned && left > 0 && <button type="button" className="btn" onClick={more}>Load {Math.min(PAGE, left)} more</button>}
             {pinned ? <span>{`Showing all ${rows.length} ${savedOn ? "saved" : "archived"}`}</span>
-              : !sectioned ? <span>{`Showing ${rows.length} of ${page.total}`}</span> : null}
+              : !sectioned && !byMatch ? <span>{`Showing ${rows.length} of ${page.total}`}</span> : null}
             {!pinned && matchCapped && <span className="dim">{`Best match covers the ${FIT_MAX} newest jobs.`}</span>}
           </div>
         </div>
@@ -552,8 +554,8 @@ export function paneJobId(rows, openId, picked) {
 // posting the model has not read yet has no pill, so it sits at the end with its "not read
 // yet" mark rather than being left out (spec §8a). The 30-day age rule of HIR-391 went with
 // the window in the label (spec §8a), and the rule that left out a job not seen listed for a
-// week (HIR-569) went with HIR-788: the list hides no job as closed, and the age sections
-// already put the newest first. `recent` is how many jobs were ranked.
+// week (HIR-569) went with HIR-788: the list hides no job as closed. One list across all
+// ages, no age sections (HIR-662): ties go newest first. `recent` is how many jobs were ranked.
 export function bestMatchList(profile, jobs, demand = null) {
   return { ranked: orderByMatch(profile, jobs, demand), recent: jobs.length };
 }
