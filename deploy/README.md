@@ -301,9 +301,10 @@ Most of a deploy's wall clock is the IAP/OS Login connection, which provisions a
 throwaway key. Until HIR-106 there were two of them (an `scp`, then the `ssh`) and a deploy
 took ~5 minutes; there is now one.
 
-Migrations need no step here: the API opens the database per request and applies any
-pending migration first (`app/api.py` → `db.migrate`), so step 3's smoke check against
-`/api/stats` is what migrates.
+Migrations need no step here: the API applies any pending migration once when it starts,
+before it serves a request (`app/api.py` → `_migrate_at_start`, HIR-757), so the restart is
+what migrates. Requests no longer migrate. A migration that fails stops the server from
+starting, and step 3's smoke check against `/api/stats` is what catches that.
 
 **A deploy installs the unit files and touches nothing else in `/etc`, and never the
 database.** Just before the restart, `install-units.sh` makes the units in
@@ -698,8 +699,8 @@ sudo systemctl enable --now hiring-radar
 curl -fsS localhost:8000/api/stats >/dev/null && echo "api up"
 ```
 
-The `curl` is not just a check: the first request creates the database file and applies
-every migration.
+Starting the service creates the database file and applies every migration (HIR-757);
+the `curl` checks that it started, which it does not if a migration failed.
 
 ### 7. Caddy
 
