@@ -202,7 +202,13 @@ def test_exact_mode_a_second_visitor_after_a_write_waits_for_the_first_recompute
 
 
 def test_past_the_memory_cap_the_answer_asked_for_least_recently_goes_first():
-    cache = ResponseCache(lambda key: key * 10, lambda: 1, stale_ok=False, max_bytes=25)
+    cache = ResponseCache(
+        lambda key: key * 10,
+        lambda: 1,
+        stale_ok=False,
+        max_bytes=25,
+        footprint=lambda key, value: len(value),
+    )
     cache.get("a")  # 10 bytes
     cache.get("b")  # 20
     cache.get("a")  # asked again: now the most recent
@@ -220,3 +226,34 @@ def test_one_answer_bigger_than_the_cap_is_still_kept():
     cache = ResponseCache(lambda key: "x" * 100, lambda: 1, max_bytes=10)
     assert cache.get("k") == "x" * 100
     assert "k" in cache._entries
+
+
+def test_a_full_cache_of_small_answers_holds_about_the_cap_in_memory_not_12_times_it():
+    # HIR-917: the cap counted only each answer's length. A job search for words nobody
+    # uses answers in a few dozen bytes, yet the kept entry (its filters, the bookkeeping)
+    # holds some 450, so a cache "full" at 2 MB really held about 28 MB.
+    import gc
+    import tracemalloc
+
+    from app import queries as q
+
+    cap = 2 * 1024 * 1024
+    body = b'{"jobs":[],"total":0,"offset":0}'
+    cache = ResponseCache(
+        lambda key: bytes(bytearray(body)),  # a fresh object per answer, as the server's are
+        lambda: ("v", int("1000000")),  # a fresh version per read, as the database's is
+        stale_ok=False,
+        max_bytes=cap,
+    )
+    gc.collect()
+    tracemalloc.start()
+    try:
+        for i in range(60_000):
+            cache.get(("jobs", q.Filters(text=f"zzword{i:06d}"), ("newest", 50, 0)))
+        gc.collect()
+        held, _ = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert len(cache._entries) < 60_000  # the cap was reached and older answers dropped
+    assert held <= cap * 1.1
+    assert held >= cap * 0.5  # and the cap is not so cautious it keeps far fewer
