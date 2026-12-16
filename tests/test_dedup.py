@@ -517,6 +517,65 @@ def test_another_level_is_a_different_role():
     _stays_two_jobs("Acme", "AI Engineer", "Senior AI Engineer")
 
 
+LIFE_SCIENCES = (
+    "Protein Design",
+    "Small Molecular Design",
+    "Genomics",
+    "Medicinal Chemistry",
+    "Microbiology",
+    "Molecular Biology",
+    "Computational Chemistry",
+    "Computational Biology",
+)
+
+
+def test_openai_life_sciences_specialisms_are_not_each_other():
+    # HIR-877: HIR-776 told each specialism apart from the general posting, not from the
+    # other specialisms, so the clean-up folded 3921-3927 into 3920.
+    titles = [f"Applied Scientist, Life Sciences - {s}" for s in LIFE_SCIENCES]
+    for i, a in enumerate(titles):
+        for b in titles[i + 1 :]:
+            _stays_two_jobs("OpenAI", a, b, 3920)
+
+
+def test_siblings_differing_only_in_team_or_numbered_level_are_different_roles():
+    # HIR-877: same first part, another team; or another numbered level.
+    _stays_two_jobs(
+        "DoorDash",
+        "Senior Machine Learning Engineer, Drive",
+        "Senior Machine Learning Engineer, Ads",
+    )
+    _stays_two_jobs("Acme", "AI Engineer II", "AI Engineer III")
+    _stays_two_jobs("Acme", "AI Engineer 2", "AI Engineer 3")
+    _stays_two_jobs("Acme", "AI Engineer", "AI Engineer II")
+
+
+def test_a_job_board_copy_of_a_specialism_goes_to_its_own_job():
+    # HIR-877: find_match ranks by text alone, so a copy of "Microbiology" went to whichever
+    # sibling came first. Only the job with its own title may take it.
+    stored = [
+        dedup.Candidate(3920 + i, "OpenAI", f"Applied Scientist, Life Sciences - {s}", JD)
+        for i, s in enumerate(LIFE_SCIENCES)
+    ]
+    m = dedup.find_match("OpenAI", "Applied Scientist, Life Sciences - Microbiology", JD, stored)
+    assert m is not None and m.job_id == 3924
+
+
+def test_a_work_mode_tag_on_a_title_of_several_pieces_still_merges():
+    # HIR-877 review: the sibling rule must not refuse titles whose pieces are the same once
+    # the work-mode tag is dropped.
+    cands = [dedup.Candidate(1, "Acme", "Senior ML Engineer, Search (Hybrid)", JD)]
+    m = dedup.find_match("Acme", "Senior ML Engineer, Search (Remote)", JD_REPOST, cands)
+    assert m is not None and m.job_id == 1
+    cands = [dedup.Candidate(2, "Acme", "Data Scientist - Pricing", JD)]
+    m = dedup.find_match("Acme", "Data Scientist - Pricing (Remote)", JD_REPOST, cands)
+    assert m is not None and m.job_id == 2
+    assert not dedup.titles_conflict(
+        "Applied Scientist, Life Sciences - Genomics",
+        "Applied Scientist, Life Sciences - Genomics (Remote)",
+    )
+
+
 def test_titles_a_feed_rewrites_still_merge_on_the_text():
     """What the conflict check must leave alone: same level and role word spelled another
     way, gender and work-mode tags, a title each side reworded (14 Dec trial: Acadian 3276
