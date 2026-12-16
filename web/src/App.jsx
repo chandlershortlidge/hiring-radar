@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, fetchSkills, relatedUrl, skillsUrl, withRetry } from "./api.js";
-import { ALL_FAMILIES_LABEL, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, listAsk, placeByName, placeBySlug, placeCities, pctInt, timeAgo } from "./format.js";
+import { ALL_FAMILIES_LABEL, ALL_GERMANY, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, listAsk, placeByName, placeBySlug, placeCities, pctInt, timeAgo } from "./format.js";
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
 import { dropSkill, loadProfile, roleFamily, useProfile, withParents } from "./profile.js";
@@ -34,6 +34,8 @@ const SORT_KEYS = [...Object.keys(SORTS), MATCH];
 export const SKILL_DEMAND = "Skill demand";
 // Every key here is recorded by a "doesn't belong here" flag and must be known to its
 // diagnosis (app/flags.py VIEW_FILTERS); tests/test_flags.py fails when one is not (HIR-226).
+// Said under the chart while words are typed in "Words in the posting" (HIR-833).
+export const TEXT_NOT_IN_CHART = "The “Words in the posting” search narrows the job list, not this chart.";
 export const DEFAULT = { cities: [], compare: false, seniorities: [], families: [], requirement: "required", window: "open", german: "any", degree: "any", production: "any", skillIds: [], query: "", text: "" };
 
 // What the one /api/skills request asks for (HIR-271). The home page always shows every
@@ -155,16 +157,24 @@ export default function App() {
   // button, a shared link and a picker click all land in exactly the same place. Keyed on
   // the market's own parts, not the whole route, so opening a job refetches nothing.
   const marketKey = [market.view, market.place, market.family, (market.cities || []).join("+")].join("|");
-  useEffect(() => {
-    if (market.view === "job") return;
-    setSkills(null); // the last market's numbers are not this one's
-    setFilters((f) => ({
-      ...f,
-      cities: market.view === "city" ? placeCities(market.place) : [],
-      compare: market.view === "compare",
-      families: market.family ? [market.family] : [],
-    }));
-  }, [marketKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Set while rendering, not in an effect (HIR-856): an effect runs after the job list's,
+  // the chart's and the counts' own requests have gone out, so a city page opened (or
+  // reached with "View jobs") first asked for every city's jobs and threw the answers
+  // away. Setting state here makes React draw again before anything is committed, so the
+  // first requests already carry the city and family.
+  const [marketAt, setMarketAt] = useState(null);
+  if (marketAt !== marketKey) {
+    setMarketAt(marketKey);
+    if (market.view !== "job") {
+      setSkills(null); // the last market's numbers are not this one's
+      setFilters((f) => ({
+        ...f,
+        cities: market.view === "city" ? placeCities(market.place) : [],
+        compare: market.view === "compare",
+        families: market.family ? [market.family] : [],
+      }));
+    }
+  }
   // A profile saved or cleared during the visit (the drawer, another tab) moves the menus
   // the visitor has not set by hand to what it sets: adding German to the profile shows the
   // German-required jobs. A menu set by hand stays (HIR-790), and when the profile does move
@@ -236,12 +246,9 @@ export default function App() {
   // compare mode the compared cities, otherwise `filters` untouched. `filters` itself keeps
   // cities empty in compare so the chart still covers every city in one request (HIR-196).
   const listFilters = useMemo(() => deriveListFilters(filters, compareCities), [filters, compareCities]);
-  // Open jobs per city, for the picker's counts and the market cards. From /api/stats, so
-  // it stays the whole picture even while the page is filtered down to one city.
-  // With a family chosen they are that family's (HIR-663): "Munich 156" beside a page of
-  // one family's 16 Munich jobs read as a mismatch.
+  // Open jobs per city, from /api/stats: which city a new comparison starts beside. With a
+  // family chosen they are that family's (HIR-663).
   const cityCounts = (market.family ? stats?.open_by_family_city?.[market.family] : stats?.open_by_city) || {};
-  const countsLabel = market.family ? `${familyLabel(market.family)} jobs` : "all jobs";
   // The home page leads with one market: its chart and the city its pickers start on
   // (HomeHero.jsx). Fixed while the page is open, so visiting a city and coming back does
   // not change the chart under the reader.
@@ -254,8 +261,12 @@ export default function App() {
   // Every request here is retried through a deploy's restart and never left unhandled
   // (Sentry, 8 Dec: "Failed to fetch" on the skill list request, unhandled). If the skill
   // list or the counts cannot be had, the page keeps its empty defaults.
-  const reload = useCallback(() => { withRetry(() => api.stats()).then(setStats, () => {}); setRefresh((n) => n + 1); }, []);
-  useEffect(() => { withRetry(() => api.taxonomy()).then(setTax, () => {}); reload(); }, [reload]);
+  const loadStats = useCallback(() => { withRetry(() => api.stats()).then(setStats, () => {}); }, []);
+  const reload = useCallback(() => { loadStats(); setRefresh((n) => n + 1); }, [loadStats]);
+  // On opening, only the counts and the skill list: the chart, the job list and the counts
+  // ask for themselves when they first draw. Bumping `refresh` here as well sent each of
+  // them twice (HIR-856).
+  useEffect(() => { withRetry(() => api.taxonomy()).then(setTax, () => {}); loadStats(); }, [loadStats]);
   // The answer is tagged with the family it was asked for, so the market cards never show a
   // new family's order over the previous family's numbers while a request is in flight.
   // A request that fails clears the old numbers and is remembered (HIR-318), so the chart
@@ -310,6 +321,25 @@ export default function App() {
   }, [listFilters, countsWanted, refresh]);
   const countsNow = jobCounts?.asked === listFilters ? jobCounts : null;
   const filtered = !sameMenus(filters, DEFAULT);
+  // The city picker's numbers (HIR-833): what the job list holds in each place if picked
+  // now, with every filter on the page, closed-or-not jobs and all, as the list asks.
+  // "Frankfurt 72" over a list of 82 jobs counted only jobs still open, before any filter. Asked
+  // with every German city, so "All of Germany" is the list's own count, each job once:
+  // adding the cities up counted a job posted for Berlin and Munich twice.
+  const placeAsk = useMemo(() => listAsk({ ...listFilters, cities: placeCities(ALL_GERMANY.slug) }), [listFilters]);
+  const [placeAnswer, setPlaceAnswer] = useState(null);
+  useEffect(() => {
+    let live = true;
+    withRetry(() => api.placeCounts(placeAsk)).then((r) => {
+      if (live && r?.by_place) setPlaceAnswer({ counts: { ...r.by_place, [ALL_GERMANY.name]: r.total }, asked: placeAsk });
+    }, () => {});
+    return () => { live = false; };
+  }, [placeAsk, refresh]);
+  const pickerCounts = placeAnswer?.asked === placeAsk ? placeAnswer.counts : null;
+  // Above the picker's numbers, what they count: the family's jobs, and "matching your
+  // filters" while anything on the page narrows the list.
+  const narrowed = filtered || listFilters.skillIds.length > 0 || Boolean(listFilters.query?.trim()) || Boolean(listFilters.text?.trim());
+  const countsLabel = `${market.family ? `${familyLabel(market.family)} jobs` : narrowed ? "jobs" : "all jobs"}${narrowed ? " matching your filters" : ""}`;
   const relatedAnswer = related?.asked === relatedFilters ? related : null;
   const relatedNow = relatedAnswer && !relatedAnswer.failed ? relatedAnswer : null;
 
@@ -424,7 +454,10 @@ export default function App() {
   const chartNote = (filters.compare
     ? `Share of each city's ${winLabel || "tracked"} jobs listing the skill ${reqLabel}`
     : ["Share of the", skills?.total ?? "…", winLabel, `jobs in ${cityLabel} that list each skill ${reqLabel}`].filter(Boolean).join(" "))
-    + `${famLabel}${senLabel}.`;
+    + `${famLabel}${senLabel}.`
+    // The chart never reads the posting text (HIR-833): typed words narrow the job count in
+    // the query row and not the chart, which read as a mismatch while nothing said so.
+    + (filters.text?.trim() ? ` ${TEXT_NOT_IN_CHART}` : "");
 
   // The "[job family] in [city]" pickers. On the home page they sit under the headline in a
   // search box, start on the market the page leads with, and open nothing until "View jobs".
@@ -432,7 +465,7 @@ export default function App() {
     <QueryBar
       place={market.view === "city" ? market.place : market.view === "home" ? heroSlug : null}
       family={market.family}
-      counts={cityCounts}
+      counts={pickerCounts}
       countsLabel={countsLabel}
       recent={recent}
       compare={market.view === "compare"}
@@ -503,7 +536,7 @@ export default function App() {
             <div className="market-filters">{requiredToggle}</div>
           </div>
           <SelectionBand selected={filters.skillIds} names={taxName} requirement={filters.requirement}
-            count={relatedNow?.selected_count} total={relatedNow?.total} onRemove={removeSkill}
+            count={countsNow?.total} onRemove={removeSkill}
             onShow={() => goMarket(cityTab(null))} />
           <div className="market-grid">
             <Panel label="The chart"><section className="card chart" aria-label={chartName}>
@@ -524,7 +557,7 @@ export default function App() {
         </>}
 
         {market.view === "compare" && <>
-          <CompareCities cities={market.cities} counts={cityCounts} countsLabel={countsLabel} recent={recent}
+          <CompareCities cities={market.cities} counts={pickerCounts} countsLabel={countsLabel} recent={recent}
             onAddCity={addCompare} onRemoveCity={removeCompare} onRequestCity={requestCity} />
           <Panel label="The chart"><section className="card chart" aria-label={chartName}>
             <h1 id="chart-title" className="chart-h">{chartHeading}</h1>

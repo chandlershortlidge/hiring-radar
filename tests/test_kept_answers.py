@@ -22,6 +22,7 @@ READS = [
     ("/api/jobs", {"city": "Berlin"}),
     ("/api/jobs", {"city": ["Berlin", "San Francisco"], "sort": "newest", "limit": 5}),
     ("/api/jobs/counts", {"city": "Berlin"}),
+    ("/api/jobs/places", {"city": ["Berlin", "Munich"]}),
 ]
 
 

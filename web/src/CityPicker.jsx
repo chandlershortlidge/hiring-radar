@@ -7,8 +7,9 @@ import { Search } from "./icons.jsx";
 // Remote and the United States — with each place's job count on the right, "All of
 // Germany" at the end of the Germany group and a way to ask for a city we don't have.
 //
-// The counts are the family on screen's, and `countsLabel` says so above them ("ML
-// Engineer jobs", or "all jobs" with no family chosen), HIR-663.
+// The counts are what the job list would hold in each place, with every filter on the page
+// (HIR-833), and `countsLabel` says so above them ("ML Engineer jobs", "all jobs", "...
+// matching your filters"; HIR-663).
 //
 // Places inside a group are ordered by job count, biggest first, so the busiest market in
 // a country is the first one offered however long the list grows.
@@ -38,9 +39,10 @@ export default function CityPicker({
   const input = useRef(null);
 
   const chosen = placeBySlug(value);
-  const count = (p) => (p.slug === ALL_GERMANY.slug
-    ? PLACES.filter((x) => x.group === "Germany").reduce((n, x) => n + (counts[x.name] || 0), 0)
-    : counts[p.name] || 0);
+  // `counts` is null until they arrive: "…" then, never a number from another question.
+  // "All of Germany" is its own number, never the German cities added up: a job posted for
+  // two of them is one job (HIR-833).
+  const count = (p) => (counts ? counts[p.name] || 0 : null);
 
   // A caller may exclude by slug or by city name — compare mode holds names, the single
   // query bar holds the slug it is already on — so both count as a match.
@@ -55,7 +57,7 @@ export default function CityPicker({
     const recentPlaces = recent.map(placeBySlug).filter(Boolean).filter(match);
     if (!q.trim() && recentPlaces.length) out.push({ name: "Recent", places: recentPlaces });
     for (const g of PLACE_GROUPS) {
-      const places = PLACES.filter((p) => p.group === g && match(p)).sort((a, b) => count(b) - count(a));
+      const places = PLACES.filter((p) => p.group === g && match(p)).sort((a, b) => (count(b) || 0) - (count(a) || 0));
       // "All of Germany" sits at the end of its group whenever that group has anything in
       // it, so it is offered even when the typed text only matched a city under it.
       if (g === "Germany" && shown(ALL_GERMANY) && (places.length || placeMatches(ALL_GERMANY, q))) places.push(ALL_GERMANY);
@@ -120,7 +122,7 @@ export default function CityPicker({
                       className={`pop-opt${i === at ? " at" : ""}${p.slug === value ? " on" : ""}`}
                       onMouseEnter={() => setAt(i)} onClick={() => pick(p)}>
                       <span className="nm">{p.name}{p.slug === value && <b aria-hidden="true"> ✓</b>}</span>
-                      <span className="n">{count(p)}</span>
+                      <span className="n">{count(p) ?? "…"}</span>
                     </div>
                   );
                 })}
