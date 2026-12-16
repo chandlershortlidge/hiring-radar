@@ -81,6 +81,20 @@ def test_the_status_line_wins_over_a_line_left_running():
     assert lr.start(log, NOW, ALIVE)["go"] is True
 
 
+@pytest.mark.parametrize(
+    "line", ["**Status:** working", "**Status: working**", "Status: **working**"]
+)
+def test_a_status_line_in_bold_still_counts(line):
+    """A model writing a comment adds bold unasked; that must not switch the rule off."""
+    heading = "**Lead agent log, Wednesday 2026-12-16, 10:30 run**\n\n"
+    log = [{"updated": "2026-12-16T10:25:00Z", "body": heading + line + "\n"}]
+    assert lr.start(log, NOW, ALIVE)["go"] is False
+    done = [
+        {"updated": "2026-12-16T10:25:00Z", "body": heading + line.replace("working", "finished")}
+    ]
+    assert lr.start(done, NOW, ALIVE)["go"] is True
+
+
 def test_any_live_comment_stops_the_start_not_only_the_newest():
     log = [
         comment("2026-12-16T10:25:00Z", "finished", [merged()]),
@@ -120,6 +134,7 @@ def nxt(**over):
         "results": ["merged"],
         "repairs": 0,
         "rereviews": 0,
+        "unstuck": 0,
         "stop": None,
         "usage_limit": False,
         "rounds_max": 6,
@@ -151,6 +166,11 @@ def test_a_round_whose_tickets_were_all_held_back_ends_the_run():
 def test_a_repair_or_a_second_review_alone_is_a_reason_to_look_again():
     assert nxt(results=[], repairs=1)["again"] is True
     assert nxt(results=[], rereviews=1)["again"] is True
+
+
+def test_a_stuck_pull_request_given_a_fresh_reviewer_is_a_reason_to_look_again():
+    """It may merge and free its area, though no ticket was picked in the round."""
+    assert nxt(results=[], unstuck=1)["again"] is True
 
 
 def test_the_usage_limit_ends_the_run_whatever_ran():
@@ -195,6 +215,7 @@ def test_cli_next_answers_and_refuses_a_round_that_was_not_counted(tmp_path, cap
         "results": ["merged"],
         "repairs": 0,
         "rereviews": 0,
+        "unstuck": 0,
         "stop": None,
         "usage_limit": False,
     }
@@ -202,10 +223,11 @@ def test_cli_next_answers_and_refuses_a_round_that_was_not_counted(tmp_path, cap
     state.write_text(json.dumps(whole))
     assert lr.main(["next", str(state)]) == 0
     assert json.loads(capsys.readouterr().out)["again"] is True
-    del whole["results"]
-    state.write_text(json.dumps(whole))
-    with pytest.raises(SystemExit):
-        lr.main(["next", str(state)])
+    for left_out in ("results", "unstuck"):
+        partial = {key: value for key, value in whole.items() if key != left_out}
+        state.write_text(json.dumps(partial))
+        with pytest.raises(SystemExit):
+            lr.main(["next", str(state)])
 
 
 def test_the_config_holds_the_two_limits():
@@ -220,7 +242,20 @@ def test_the_lead_agents_procedure_uses_both_rules_and_writes_the_status_line():
     assert "scripts/lead_round.py start" in skill
     assert "scripts/lead_round.py next" in skill
     assert lr.WORKING in skill and lr.FINISHED in skill
-    for field in ("now", "updated", "round", "results", "repairs", "rereviews", "usage_limit"):
+    for field in (
+        "now",
+        "updated",
+        "round",
+        "results",
+        "repairs",
+        "rereviews",
+        "unstuck",
+        "usage_limit",
+    ):
         assert f"`{field}`" in skill, field
+    # A dry run must not leave a working mark behind: nothing would ever clear it.
+    assert "A dry run does step 0.5 and skips step 0.6" in skill
+    # The batch runs six at a time, not the orchestrator's default of three.
+    assert "… max 6`" in skill
     # The run no longer waits for a clock while tickets can start.
     assert "every 4 hours" not in skill

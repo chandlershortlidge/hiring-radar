@@ -26,7 +26,8 @@ You start with no memory. Everything you know is in Linear, GitHub and this repo
 `AGENTS.md` ("What Chandler is asked", "Who merges", "The lead agent") before step 1.
 
 `dry-run` means: do steps 0, 1 and 4, print what you would label, unstick, pick and move
-out of Backlog, and write nothing anywhere.
+out of Backlog, and write nothing anywhere. A dry run does step 0.5 and skips step 0.6:
+it posts no log comment, so it leaves no `Status: working` behind to hold up real runs.
 
 ## Never
 
@@ -109,10 +110,10 @@ step 3 starts a fresh reviewer on each as usual.
    the same reason every pull-request command below is `gh api`, never `gh pr …`, HIR-151.)
 4. Find the open Linear issue titled exactly **Lead agent log**. If there is none, create
    it: team Hiring-radar, the roadmap project, state Todo, label `attended` (so no
-   agent picks it), description "One comment per run of the lead agent (HIR-266,
-   HIR-280). The Monday summary reads it." Read its comments (`list_comments`); they are
-   your memory. A day has several log comments, one per run (HIR-280): an earlier run
-   today is no reason to stop. An earlier run today whose ticket lines still say
+   agent picks it), description "One comment per round of the lead agent (HIR-266,
+   HIR-280, HIR-934). The Monday summary reads it." Read its comments (`list_comments`);
+   they are your memory. A day has many log comments, one per round (HIR-934): an earlier
+   run today is no reason to stop. An earlier run today whose ticket lines still say
    `result: running` may still be alive; its tickets are In Progress, which is what keeps
    you off them.
 5. **Is another lead agent run working?** (HIR-934.) First round only. Write a JSON file
@@ -123,9 +124,9 @@ step 3 starts a fresh reviewer on each as usual.
    - `go` false → the run's whole output is the script's `line`. Write nothing anywhere,
      not even a log comment: the run that is working writes its own. Stop.
    - `go` true → carry on.
-6. **Say that you are working, before reading anything else.** Post this round's log
-   comment now (step 7's shape) with only the heading and the line `Status: working`, and
-   keep its id: steps 4, 5 and 7 edit this same comment. That line is what keeps a second
+6. **Say that you are working, before reading anything else** (never in a `dry-run`). Post this round's log
+   comment now (step 7's shape) with only the heading and the line `Status: working`,
+   written plainly on a line of its own with no bold and no other mark, and keep its id: steps 4, 5 and 7 edit this same comment. That line is what keeps a second
    run from working beside you, so it is written first, not after the state has been read.
    In a later round, step 8 has already posted it.
 
@@ -150,11 +151,13 @@ step 3 starts a fresh reviewer on each as usual.
   ticket (the `hir-n` in `head.ref`).
 - **Merges since the last run:**
   `gh api "repos/:owner/:repo/pulls?state=closed&sort=updated&direction=desc&per_page=50"`,
-  keeping those whose `merged_at` is after the last log comment.
+  keeping those whose `merged_at` is after the newest log comment that is not this
+  round's own (step 0.6 or step 8 has just posted this round's).
 - **The launch order:** the Linear document "Autopilot: launch order to 16 Dec" in the
   roadmap project. Its rule and its order are binding; you never edit it.
 - **Tickets:** every issue in the team in Backlog, Todo, In Progress or In Review, and
-  every issue created since the last log comment. Backlog is read every run: step 2
+  every issue created since the newest log comment that is not this round's own. Backlog
+  is read every run: step 2
   empties it.
 - **The decisions waiting for Chandler** (HIR-280, HIR-297). Count them now, in two
   piles; step 4 needs both numbers. One for each open ticket labelled `attended` that is
@@ -521,9 +524,11 @@ told the next run what it started and what it may have spent.
 
 ## 5. Run them
 
-Invoke the `work-issue-orchestrator` skill with exactly the picked ids
-(`/work-issue-orchestrator HIR-a HIR-b HIR-c …`). It starts one worker per ticket, a few
-at a time until all have run, and reviews and merges through the `reviewer`. You answer
+Invoke the `work-issue-orchestrator` skill with exactly the picked ids and `max 6`
+(`/work-issue-orchestrator HIR-a HIR-b HIR-c … max 6`). It starts one worker per ticket,
+six at a time until all have run (HIR-934; its own default is three), and reviews and
+merges through the `reviewer`. The number is not yours to raise: it is what one cloud
+session is trusted to run at once, and HIR-945 measures whether it can go higher. You answer
 no worker's question: a worker that stops has done the right thing.
 
 **Each time a worker or a reviewer reports, edit the log comment at once** (HIR-934): put
@@ -780,6 +785,9 @@ and step 7's comment holds no `running`. Write a JSON file in the scratch folder
   nothing was picked).
 - `repairs` and `rereviews`: how many repair workers, and how many second reviewers,
   this round started (step 5).
+- `unstuck`: how many fresh reviewers and workers this round started on stuck pull
+  requests in step 3, the ones listed under "Unstuck" that are neither a repair nor a
+  second review. A stuck pull request that merges frees its area like any other.
 - `stop`: the `stop` of this round's `scripts/lead_pick.py` answer, `null` when it had
   none.
 - `usage_limit`: true when this round wrote `Usage limit: reached`.
@@ -822,7 +830,9 @@ Two sentences: what happened, what he has to do. Everything else waits for Monda
 
 - **Every day, every hour:** a start of this run (HIR-934; before it, six a day,
   HIR-280). Most starts end at step 0.5, because a run is already working; the clock is
-  there so that work begins again within the hour after a run ended or died. The
+  there so that work begins again within the hour after a run ended. After a run that
+  died it takes longer: its comment must first be 90 minutes old, so the wait is 90
+  minutes to two and a half hours. The
   timing is set on the scheduled task in Chandler's Claude account; no agent can change
   it, and the lead agent is given no tool that starts or reschedules a run.
 - **Wednesday evening, mutation test** and **Sunday evening, codebase audit:** separate

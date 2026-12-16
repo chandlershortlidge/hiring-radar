@@ -22,7 +22,8 @@ Two commands, each reading one JSON object (a file path, or stdin) and printing 
 A run is alive when its log comment says it is still working and was updated less than
 `run_alive_minutes` ago (config/lead_agent.json). "Still working" is the line
 `Status: working`, which a run writes when it starts and replaces with
-`Status: finished` when it ends; a comment with no Status line (one written before
+`Status: finished` when it ends (bold marks around the word or the line are read too:
+a model writing a comment adds them unasked); a comment with no Status line (one written before
 HIR-934) counts as working while any of its lines says `result: running`. The run
 edits its comment each time a worker or a reviewer reports, so a live run's comment is
 never old. A run that died leaves `Status: working` behind; once the comment is older
@@ -37,18 +38,20 @@ ticket that is under way. A run that waits for a comment nobody will ever finish
 `next`: the round is over; does this run start another?
 
     {"round": 2, "results": ["merged", "waiting", "not-started"], "repairs": 0,
-     "rereviews": 0, "stop": null, "usage_limit": false}
+     "rereviews": 0, "unstuck": 0, "stop": null, "usage_limit": false}
 
     -> {"again": true, "why": "round 2 moved 2 tickets; reading the state again"}
 
 `results` holds the result word of every ticket line the round wrote in its log,
-`repairs` and `rereviews` how many repair workers and second reviewers it started.
+`repairs` and `rereviews` how many repair workers and second reviewers it started,
+`unstuck` how many fresh reviewers and workers it started on stuck pull requests (a
+stuck pull request that merges frees its area like any other).
 `stop` is scripts/lead_pick.py's `stop` for the round. The run goes round again unless:
 
 - the Claude plan's usage limit was reached (the next hourly start tries again);
 - the picker said stop (the spending cap);
 - the round moved nothing: no ticket ran (`not-started` is not a run), no repair, no
-  second review. Reading the same state again would pick the same nothing;
+  second review, nothing unstuck. Reading the same state again would pick the same nothing;
 - it was round `rounds_max` (config/lead_agent.json). A session's working memory fills
   up; the next hourly start begins with an empty one and carries on.
 
@@ -71,7 +74,8 @@ CONFIG = Path(__file__).resolve().parent.parent / "config" / "lead_agent.json"
 # The line a run's log comment carries while the run is alive, and after it ended.
 WORKING = "Status: working"
 FINISHED = "Status: finished"
-STATUS = re.compile(r"^\s*Status:\s*([a-z]+)", re.MULTILINE | re.IGNORECASE)
+# `Status: working`, `**Status:** working` and `**Status: working**` all read the same.
+STATUS = re.compile(r"^[\s*_]*Status:[\s*_]*([a-z]+)", re.MULTILINE | re.IGNORECASE)
 # A ticket or repair line that is still under way, in a comment written before HIR-934.
 RUNNING = re.compile(r"\|\s*result:\s*running\b")
 # A ticket line with this result was held back before any work began.
@@ -124,10 +128,10 @@ def start(log, now, alive_minutes):
     }
 
 
-def next_round(round_number, results, repairs, rereviews, stop, usage_limit, rounds_max):
+def next_round(round_number, results, repairs, rereviews, unstuck, stop, usage_limit, rounds_max):
     """Does the run start another round, and why or why not."""
     ran = sum(1 for word in results or [] if str(word).strip().lower() != NOT_STARTED)
-    moved = ran + int(repairs or 0) + int(rereviews or 0)
+    moved = ran + int(repairs or 0) + int(rereviews or 0) + int(unstuck or 0)
     if usage_limit:
         why = "the usage limit was reached; the next hourly start tries again"
     elif stop:
@@ -171,7 +175,15 @@ def main(argv=None):
     else:
         missing = [
             key
-            for key in ("round", "results", "repairs", "rereviews", "stop", "usage_limit")
+            for key in (
+                "round",
+                "results",
+                "repairs",
+                "rereviews",
+                "unstuck",
+                "stop",
+                "usage_limit",
+            )
             if key not in state
         ]
         if missing:
@@ -184,6 +196,7 @@ def main(argv=None):
             state["results"],
             state["repairs"],
             state["rereviews"],
+            state["unstuck"],
             state["stop"],
             state["usage_limit"],
             config["rounds_max"],

@@ -1390,12 +1390,16 @@ the ticket ahead of it has merged, not at the next clock time. Two rules are cod
   that finds such a comment updated in the last 90 minutes (`run_alive_minutes`,
   `config/lead_agent.json`) writes nothing and ends. A run that died stops being in the
   way once its comment is 90 minutes old.
+- **How many at once.** The lead agent hands each batch to the orchestrator with
+  `max 6`: six workers at a time (the orchestrator's own default is three). One ticket
+  per area still holds, so a batch is at most 13.
 - **When a run ends.** It goes round again unless the round moved nothing, the spending
   cap or the Claude plan's usage limit was reached, or it was the run's sixth round
   (`rounds_max`; a session's working memory fills up).
 
 **A clock starts a run every hour, as a safety net only**, so work begins again within
-the hour after a run ended or died. Most starts end in seconds, at the first rule. The
+the hour after a run ended. After a run that died it is 90 minutes to two and a half
+hours: the dead run's comment must first be 90 minutes old. Most starts end in seconds, at the first rule. The
 lead agent has no tool that starts or reschedules a run, on purpose: the schedule is
 Chandler's off switch (below), and an agent that could start itself could also undo a
 pause.

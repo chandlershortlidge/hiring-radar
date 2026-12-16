@@ -20,6 +20,19 @@ seconds when another run's log comment says `Status: working` and was edited in 
 90 minutes. Both rules are code with tests (`scripts/lead_round.py`), like the picking
 rules.
 
+**Six workers at a time, not three.** The lead agent handed its batch to the orchestrator
+with no number, so the orchestrator's default of three applied: a batch of nine ran as
+three groups of three. It now passes `max 6`. Six is not measured: it doubles the old
+number on a machine seen with 2 processor cores, where a worker mostly waits for the
+model and the tests are the heavy part. HIR-945 measures the rounds and moves the number
+up or down. Undo: remove `max 6` from step 5 of the lead agent's instructions.
+
+**How long work can stand still.** After a run ends cleanly, up to an hour, until the
+next hourly start. After a run dies, 90 minutes to two and a half hours: its comment must
+first be 90 minutes old, then the next hourly start takes over. The 90 minutes is longer
+than the longest batch seen (50 minutes), because a run that is merely slow must not be
+taken for dead.
+
 What was considered and not taken:
 
 - *The run starts its own successor.* It would close the gap of up to an hour after a
