@@ -578,8 +578,10 @@ def create_app(
 
         @app.get("/{path:path}", include_in_schema=False)
         def spa(path: str):
-            target = WEB_DIST / path
-            if path and target.is_file():
+            # Only serve files inside the built site; any other path gets the page.
+            root = WEB_DIST.resolve()
+            target = (root / path).resolve()
+            if path and target.is_relative_to(root) and target.is_file():
                 return FileResponse(target)
             return FileResponse(WEB_DIST / "index.html")
 

@@ -38,8 +38,16 @@ It answers no to:
 A run that hit the Claude plan's usage limit does not stop later runs: the limit resets
 within hours, so the next run simply tries again (Chandler, 26 Nov).
 
-Order among the rest is the launch order's rule: milestone, then bugs a visitor would
-notice, then priority, then oldest.
+Order among the rest: a ticket labelled `launch-blocker` first (HIR-921: Chandler, 16 Dec,
+"launch when that list is empty"), then the launch order's rule among each group:
+milestone, then bugs a visitor would notice, then priority, then oldest. A launch blocker
+labelled `attended` is still Chandler's and is never picked; it is only counted.
+
+Every answer has `launch_blockers` (HIR-921): the open tickets labelled `launch-blocker`
+among `tickets`, as `open`, `in_progress` (In Progress or In Review), `waiting` (labelled
+`attended`: his), `ids`, and `line`, the sentence the run's log carries near its top:
+"Launch blockers: N open (N in progress, N waiting for you)". The agent hands over every
+open launch blocker, whatever its state, so the count is whole.
 
 Input, one JSON object (a file path, or stdin):
 
@@ -229,6 +237,12 @@ REPAIR_LINE = re.compile(
 # A pull request with one of these is waiting for Chandler, not for an agent.
 NEEDS_CHANDLER = "needs-chandler"
 PRIORITY_NAME = {1: "Urgent", 2: "High", 3: "Medium", 4: "Low"}
+# A ticket with this label is started before every other (HIR-921). The pick reason starts
+# with LAUNCH_REASON so the log shows why a Low ticket went first.
+LAUNCH_BLOCKER = "launch-blocker"
+LAUNCH_REASON = "a launch blocker"
+# States a ticket handed over may be in that are no longer open.
+CLOSED = ("Done", "Canceled", "Cancelled", "Duplicate")
 
 
 def _lines(log):
@@ -575,9 +589,36 @@ def monday_decisions(decisions, max_questions=10, max_yours=3, max_think=3):
     }
 
 
+def _labels(ticket):
+    return {str(name).lower() for name in ticket.get("labels") or []}
+
+
+def is_launch_blocker(ticket):
+    return LAUNCH_BLOCKER in _labels(ticket)
+
+
+def launch_blockers(tickets):
+    """The count the run's log carries near its top (HIR-921): every open ticket labelled
+    `launch-blocker`, how many are under way and how many wait for Chandler (`attended`)."""
+    open_ = [t for t in tickets if is_launch_blocker(t) and t.get("state") not in CLOSED]
+    under_way = sum(1 for t in open_ if t.get("state") in UNDER_WAY)
+    waiting = sum(1 for t in open_ if "attended" in _labels(t))
+    return {
+        "open": len(open_),
+        "in_progress": under_way,
+        "waiting": waiting,
+        "ids": list(dict.fromkeys(t["id"] for t in open_)),
+        "line": (
+            f"Launch blockers: {len(open_)} open ({under_way} in progress, "
+            f"{waiting} waiting for you)"
+        ),
+    }
+
+
 def _order(ticket):
     priority = ticket.get("priority") or 0
     return (
+        0 if is_launch_blocker(ticket) else 1,  # before every other rule (HIR-921)
         ticket.get("milestone_rank", 99),
         0 if ticket.get("visitor_bug") else 1,
         priority if priority else 5,  # "no priority" sorts after Low
@@ -588,7 +629,8 @@ def _order(ticket):
 
 def _why(ticket):
     rank = ticket.get("milestone_rank", 99)
-    parts = ["always on" if rank == 0 else f"milestone {rank}"]
+    parts = [LAUNCH_REASON] if is_launch_blocker(ticket) else []
+    parts.append("always on" if rank == 0 else f"milestone {rank}")
     if ticket.get("visitor_bug"):
         parts.append("a bug a visitor would notice")
     parts.append(f"priority {PRIORITY_NAME.get(ticket.get('priority') or 0, 'none')}")
@@ -630,6 +672,7 @@ def pick(
         "spent_eur": spent,
         "cap_eur": cap_eur,
         "decisions_waiting": decisions_waiting,
+        "launch_blockers": launch_blockers(tickets),
         "fixes_only": frozen,
         "queue": {
             "run_alone_in_todo": len(alone),

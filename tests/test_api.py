@@ -388,6 +388,29 @@ def test_the_removed_write_routes_answer_404_when_the_built_site_is_served(tmp_p
     assert client.get("/berlin").text == "<html>home</html>"  # and so are the pages
 
 
+def test_the_page_route_serves_only_files_inside_the_built_site(tmp_path, monkeypatch):
+    """HIR-931: the catch-all page route must never hand out a file outside the built site."""
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<html>home</html>")
+    (dist / "robots.txt").write_text("robots")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("SECRET")
+    monkeypatch.setattr("app.api.WEB_DIST", dist)
+    client = TestClient(create_app(tmp_path / "t.db", TAX))
+    assert client.get("/robots.txt").text == "robots"  # real site files still load
+    for path in (
+        f"/{secret}",  # absolute path after the route's slash
+        "/" + str(secret).replace("/", "%2F"),
+        "/..%2Fsecret.txt",
+        "/../secret.txt",
+        "/assets/..%2F..%2Fsecret.txt",
+        "/%2E%2E/secret.txt",
+    ):
+        response = client.get(path)
+        assert "SECRET" not in response.text, path
+
+
 def test_stats_no_longer_carries_the_proposed_count(api):
     assert "proposed_pending" not in api.get("/api/stats").json()
 

@@ -1443,6 +1443,18 @@ him about keeps its label whatever is written on it.
 agent touches it. `parked` is no longer used (HIR-554); the code still refuses a ticket that
 carries it.
 
+**Launch blockers** (HIR-921, Chandler 16 Dec: "launch when that list is empty"). Every
+agent that files a bug adds the label `launch-blocker` when the bug is in one of three
+groups: **(1)** it shows visitors wrong job data; **(2)** it leaks private data or is a
+security hole; **(3)** it stops the collection of jobs or breaks a main page. That
+includes the nightly second look, the data-quality audit and the error-alert task, which
+label as they file. The label goes with the usual `Bug`, `autopilot` or `attended`, never
+instead of them. The lead agent starts a launch blocker before every other ticket,
+whatever its milestone or priority (the usual order holds among launch blockers); one
+labelled `attended` is still Chandler's and is only counted. Every lead-agent log carries
+"Launch blockers: N open (N in progress, N waiting for you)" near its top, and the Monday
+summary opens with the same count and the titles. The site launches when the count is 0.
+
 **No backlog** (HIR-554, Chandler 1 Dec: "unless it's just an idea with no shape, it's todo
 or urgent. no more backlog."). Agents are not short of hours, so no ticket waits. Every
 agent that files a ticket files it in Todo, with priority Urgent when it is urgent, and
