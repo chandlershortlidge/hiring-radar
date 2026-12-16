@@ -659,3 +659,24 @@ def test_jsearch_usage_line_says_when_the_cap_is_reached(conn, monkeypatch):
     monkeypatch.setattr(jsearch, "MONTHLY_CAP", 1)
     poll.record_run(conn, {"type": "jsearch", "search": "x"}, [], day="2026-11-03")
     assert "stopped until the month turns" in run.jsearch_usage_text(conn, "2026-11-15")
+
+
+def test_monday_summary_starts_with_the_launch_blockers(conn):
+    # HIR-921: the count of what still blocks the launch is the post's first section.
+    poll_today(conn, feeds_doc()["feeds"])
+    morning(conn)
+    posted = []
+    run.report(
+        conn,
+        DAY,
+        lambda t, b: posted.append(b) or "HIR-900",
+        log=lambda *_: None,
+        changes=lambda s, e: "# Needs you\n\nNothing.\n",
+        site_watch=lambda s, e: ("# The live site: needs you\n\n- x\n", ""),
+        launch_blockers=lambda: "# Launch blockers\n\nLaunch blockers: 1 open\n",
+    )
+    body = posted[0]
+    order = [
+        body.index(h) for h in ("# Launch blockers", "# The live site: needs you", "# Needs you")
+    ]
+    assert order == sorted(order) and order[0] == 0
