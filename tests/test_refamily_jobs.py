@@ -494,3 +494,75 @@ def test_hir_744_a_mercor_job_also_seen_on_its_careers_board_is_a_real_job(path_
     out = run(path_744)
     assert "3217 · " not in out
     assert f"dry run: {len(HIR_744_MOVES) - 1} job(s) would move" in out
+
+
+# HIR-938: the jobs the 2026-12-16 audit names, as stored (id → employer, title, stored
+# family, family after the repair), 495 (the other open programme manager), and the jobs
+# next to them that stay. 2957 is in the ticket's list but builds AI agents (HIR-688).
+FDE = "forward-deployed-engineer"
+HIR_938_MOVES = {
+    4308: (
+        "Prolific",
+        "AI Engineer/ML Engineer - Senior Developers - AI Training",
+        "ml-engineer",
+        SWE,
+    ),
+    4305: ("Begun", "AI Tools & Models Engineer", "ai-engineer", SWE),
+    2838: ("Begun", "Remote Part-Time Head of AI Engineering & Documentation", "ai-engineer", SWE),
+    4296: (
+        "Advanced Micro Devices",
+        "Linux Compute Engineer: AI Workload Automation",
+        "ai-engineer",
+        SWE,
+    ),
+    4344: ("Reply", "Test Automation Engineer AI (m/w/d)", "ai-engineer", SWE),
+    4357: (
+        "Databricks",
+        "Senior Technical Program Manager, Forward Deployed Engineering",
+        FDE,
+        SWE,
+    ),
+    495: (
+        "OpenAI",
+        "Technical Program Manager, Global Programs — Applied AI Engineering",
+        FDE,
+        SWE,
+    ),
+    4355: ("OpenAI", "Data Scientist, Forward Deployed Engineering", FDE, "data-scientist"),
+    4319: ("Grainger", "Senior ML & Optimization Engineer", "ai-engineer", "ml-engineer"),
+}
+HIR_938_KEPT = {
+    2957: ("SThree", "AI Test Automation Engineer (m/f/d)", "ai-engineer"),
+    1996: ("Accenture", "AI Native Engineer – Quality & Testing", "ai-engineer"),
+    1669: ("PaloAlto Networks", "Early in Career - AI Test Engineer", "ai-engineer"),
+    140: ("Intercom", "Forward Deployed Data Scientist", FDE),
+    9201: ("Prolific", "AI Research Engineer", "research"),
+}
+
+
+def test_hir_938_the_repair_moves_the_ticket_jobs_keeps_the_rest_and_leaves_no_drift(tmp_path):
+    from app import invariants
+
+    p = tmp_path / "copy938.db"
+    c = db.connect(p)
+    db.migrate(c)
+    rows = [(i, *v[:3]) for i, v in [*HIR_938_MOVES.items(), *HIR_938_KEPT.items()]]
+    for job_id, company, title, family in rows:
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, description_text, family,"
+            " first_seen, last_seen) VALUES (?, ?, ?, 'x', 'Berlin', 'jd', ?,"
+            " '2026-12-16T00:00:00Z', '2026-12-16T00:00:00Z')",
+            (job_id, company, title, family),
+        )
+    c.commit()
+    c.close()
+
+    out = run(p)
+    listed = {line.split(" · ")[0] for line in out.splitlines() if " · " in line}
+    assert listed == {str(i) for i in HIR_938_MOVES}
+
+    run(p, "--apply")
+    expected = {i: v[-1] for i, v in [*HIR_938_MOVES.items(), *HIR_938_KEPT.items()]}
+    assert families(p) == expected
+    assert "dry run: 0 job(s)" in run(p)
+    assert invariants.family_drift(db.connect(p)) == []
