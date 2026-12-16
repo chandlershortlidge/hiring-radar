@@ -975,6 +975,7 @@ def ingest_one(
     fetched_ids: frozenset[str] | None = None,
     screenshot: Screenshot | None = None,
     skip_dropped: bool = False,
+    move_from: int | None = None,
 ) -> Stored:
     """Store one posting; see `Stored` for what comes back.
 
@@ -988,6 +989,11 @@ def ingest_one(
     skip_dropped passes over a posting whose (source, source_job_id) was dropped for
     reading blank twice (HIR-176). Only a feed's fetch sets it (`ingest`): a posting a
     person adds by hand was chosen, and is stored and read whatever happened to it before.
+
+    move_from is a repair's (HIR-817): this posting's sighting is stored on that job, and
+    is to be taken off it and stored as if it were new. The sighting row is moved, not
+    copied, so it keeps its first_seen; the job it leaves is never a candidate. A posting
+    today's rules would not store stays where it is.
 
     Raises ValueError if `when` is not of the form 2026-11-07T15:42:00Z — a caller's bug,
     not a posting this function can report on (check_timestamp).
@@ -1014,13 +1020,16 @@ def ingest_one(
     # where a job is placed, so a later re-read of the stored row agrees with this one.
     title = titles.stored_title(p.location_raw, p.title, p.description_text, p.company, [p.url])
 
+    moving: int | None = None  # the sighting row a repair moves (move_from)
     with conn:
         if p.source_job_id:
             row = conn.execute(
                 "SELECT id, job_id FROM job_source WHERE source=? AND source_job_id=?",
                 (p.source, p.source_job_id),
             ).fetchone()
-            if row:
+            if row and move_from is not None and row["job_id"] == move_from:
+                moving = row["id"]
+            elif row:
                 conn.execute("UPDATE job_source SET last_seen=? WHERE id=?", (when, row["id"]))
                 conn.execute(
                     "UPDATE job SET last_seen=max(last_seen, ?) WHERE id=?", (when, row["job_id"])
@@ -1032,7 +1041,7 @@ def ingest_one(
             if skip_dropped and was_dropped(conn, p.source, p.source_job_id):
                 return Stored(SKIPPED_UNREADABLE)
 
-        candidates = _candidates(conn, p.company, title)
+        candidates = [c for c in _candidates(conn, p.company, title) if c.job_id != move_from]
         match = dedup.find_match(p.company, title, p.description_text, candidates)
         # HIR-718: the employer lists this and the matched job side by side under different
         # titles, so they are two roles, however alike their text (Databricks' "Sr. Forward
@@ -1061,21 +1070,7 @@ def ingest_one(
             stored_title = conn.execute("SELECT title FROM job WHERE id=?", (job_id,)).fetchone()[
                 "title"
             ]
-            conn.execute(
-                "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen,"
-                " posted_at, link_mismatch) VALUES (?,?,?,?,?,?,?,?,?)",
-                (
-                    job_id,
-                    p.source,
-                    p.source_job_id or None,
-                    p.url or None,
-                    found_via,
-                    when,
-                    when,
-                    p.posted_at,
-                    int(link_mismatch(p.url, stored_title)),
-                ),
-            )
+            _put_sighting(conn, moving, job_id, p, found_via, when, stored_title)
             conn.execute(
                 "UPDATE job SET last_seen=max(last_seen, ?), first_seen=min(first_seen, ?) WHERE id=?",
                 (when, when, job_id),
@@ -1102,25 +1097,47 @@ def ingest_one(
             ),
         )
         job_id = cur.lastrowid
-        conn.execute(
-            "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen,"
-            " posted_at, link_mismatch) VALUES (?,?,?,?,?,?,?,?,?)",
-            (
-                job_id,
-                p.source,
-                p.source_job_id or None,
-                p.url or None,
-                found_via,
-                when,
-                when,
-                p.posted_at,
-                int(link_mismatch(p.url, title)),
-            ),
-        )
+        _put_sighting(conn, moving, job_id, p, found_via, when, title)
         _add_places(conn, job_id, p)
         if screenshot is not None:
             _insert_screenshot(conn, job_id, screenshot)
         return Stored(NEW, job_id)
+
+
+def _put_sighting(
+    conn: sqlite3.Connection,
+    moving: int | None,
+    job_id: int,
+    p: Posting,
+    found_via: str | None,
+    when: str,
+    job_title: str | None,
+) -> None:
+    """Store this sighting of `p` on job `job_id`; `moving` is the id of its existing row
+    when a repair moves it there (`ingest_one`'s move_from), which keeps that row's
+    first_seen. The link mismatch is judged against the job's title (HIR-527)."""
+    mismatch = int(link_mismatch(p.url, job_title))
+    if moving is not None:
+        conn.execute(
+            "UPDATE job_source SET job_id=?, last_seen=?, link_mismatch=? WHERE id=?",
+            (job_id, when, mismatch, moving),
+        )
+        return
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen,"
+        " posted_at, link_mismatch) VALUES (?,?,?,?,?,?,?,?,?)",
+        (
+            job_id,
+            p.source,
+            p.source_job_id or None,
+            p.url or None,
+            found_via,
+            when,
+            when,
+            p.posted_at,
+            mismatch,
+        ),
+    )
 
 
 def _listed_beside(
