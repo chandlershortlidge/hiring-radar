@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, fetchSkills, withRetry } from "./api.js";
+import { api, fetchSkills, relatedUrl, skillsUrl, withRetry } from "./api.js";
 import { ALL_FAMILIES_LABEL, ALL_GERMANY, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, listAsk, placeByName, placeBySlug, placeCities, pctInt, timeAgo } from "./format.js";
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
@@ -271,7 +271,11 @@ export default function App() {
   // new family's order over the previous family's numbers while a request is in flight.
   // A request that fails clears the old numbers and is remembered (HIR-318), so the chart
   // says it could not load; before, a failure left "No jobs match" on screen for good.
-  const skillsAsk = useMemo(() => skillsQuery(market.view, filters), [market.view, filters]);
+  // Kept the same object until the request it makes changes (HIR-873): a keystroke in the
+  // job search or a skill picked changes `filters` but not this request, and re-asking
+  // risked a needless failure blanking a working chart.
+  const skillsWanted = skillsQuery(market.view, filters);
+  const skillsAsk = useMemo(() => skillsWanted, [skillsUrl(skillsWanted)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let live = true;
     setSkillsFailed(false);
@@ -283,7 +287,10 @@ export default function App() {
   // On the Market tab with nothing selected they are the top skill's, as an example (HIR-605).
   const onMarket = market.view === "city" && market.tab === "market";
   const exampleId = onMarket && !filters.skillIds.length ? skills?.skills[0]?.skill_id : null;
-  const relatedFilters = useMemo(() => (exampleId ? { ...listFilters, skillIds: [exampleId] } : listFilters), [listFilters, exampleId]);
+  // Likewise kept until its request changes (HIR-873): the job search and the posting words
+  // are the list's, not this panel's.
+  const relatedWanted = exampleId ? { ...listFilters, skillIds: [exampleId] } : listFilters;
+  const relatedFilters = useMemo(() => relatedWanted, [relatedUrl(relatedWanted)]); // eslint-disable-line react-hooks/exhaustive-deps
   // The answer carries the filters it was asked with, so a number is never shown beside
   // another selection's names. A request that fails says so on the Market tab.
   useEffect(() => {

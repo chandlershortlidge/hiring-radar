@@ -66,15 +66,21 @@ export const filterParams = (f) => ({
 // what the list's archived-jobs question reads (jobsMatching, HIR-788).
 export const listQuery = (f) => qs({ ...filterParams(f), skill: f.skillIds, q: f.query, text: f.text });
 
+// The exact addresses of the chart's and the related-skills panel's requests (HIR-873):
+// App.jsx re-asks only when one of these changes, so a filter they never send (the job
+// search, the posting words, and for the chart the selected skills) asks for nothing.
+export const skillsUrl = (f) => `/api/skills${qs(filterParams(f))}`;
+export const relatedUrl = (f) => `/api/skills/related${qs({ ...filterParams(f), skill: f.skillIds })}`;
+
 export const api = {
   stats: () => call("/api/stats"),
   taxonomy: () => call("/api/taxonomy"),
-  skills: (f) => call(`/api/skills${qs(filterParams(f))}`),
+  skills: (f) => call(skillsUrl(f)),
   // The tree reports both the required and the mentioned share of every skill and always
   // maps the whole market, so `requirement` and the skill selection are left off the
   // request rather than sent and ignored (app/skill_tree.py says the same).
   skillTree: (f) => call(`/api/skills/tree${qs({ ...filterParams(f), requirement: null })}`),
-  relatedSkills: (f) => call(`/api/skills/related${qs({ ...filterParams(f), skill: f.skillIds })}`),
+  relatedSkills: (f) => call(relatedUrl(f)),
   // The profile drawer's suggested skills (HIR-672): the pool and its pair counts, never the
   // profile; suggest.js ranks them in the browser.
   skillsTogether: (f) => call(`/api/skills/together${qs(filterParams(f))}`),
