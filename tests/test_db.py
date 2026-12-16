@@ -416,3 +416,86 @@ def test_two_connections_applying_the_same_migration_at_once_both_succeed(
     ]
     if migration.startswith("INSERT"):
         assert check.execute("SELECT count(*) FROM t").fetchone()[0] == 1
+
+
+# A jobs-like table with a full-text index kept in step by triggers, as the real `job`
+# table has: an UPDATE on it is the shape that failed at once in HIR-900.
+_JOB_WITH_FULL_TEXT = """
+CREATE TABLE t (x TEXT);
+INSERT INTO t VALUES ('a');
+CREATE VIRTUAL TABLE t_fts USING fts5(x, content='t');
+INSERT INTO t_fts (t_fts) VALUES ('rebuild');
+CREATE TRIGGER t_fts_update AFTER UPDATE ON t BEGIN
+  INSERT INTO t_fts (t_fts, rowid, x) VALUES ('delete', old.rowid, old.x);
+  INSERT INTO t_fts (rowid, x) VALUES (new.rowid, new.x);
+END;
+"""
+_UPDATE_EVERY_ROW = "UPDATE t SET x = x || 'b';"
+
+
+def _db_with_pending_update(tmp_path):
+    mdir = tmp_path / "m"
+    mdir.mkdir()
+    (mdir / "001_t.sql").write_text(_JOB_WITH_FULL_TEXT)
+    path = tmp_path / "fts.db"
+    setup = db.connect(path)
+    db.migrate(setup, mdir)
+    setup.close()
+    (mdir / "002_update.sql").write_text(_UPDATE_EVERY_ROW)
+    return path, mdir
+
+
+def test_a_migration_that_updates_an_indexed_table_waits_for_another_writer(tmp_path):
+    """HIR-900: with another program saving, a migration that began by updating the jobs
+    table failed at once with "database is locked" instead of waiting its turn."""
+    import threading
+
+    path, mdir = _db_with_pending_update(tmp_path)
+    holder = db.connect(path, same_thread=False)
+    holder.execute("BEGIN IMMEDIATE")
+    holder.execute("CREATE TABLE other (y INTEGER)")
+    threading.Timer(1.0, holder.commit).start()  # the other program finishes after 1 s
+
+    conn = db.connect(path)
+    assert db.migrate(conn, mdir) == [2]
+    assert conn.execute("SELECT x FROM t").fetchone()[0] == "ab"
+    assert conn.execute("SELECT count(*) FROM t_fts WHERE t_fts MATCH 'ab'").fetchone()[0] == 1
+
+
+def test_a_migration_that_updates_an_indexed_table_survives_a_rival_applying_it(
+    tmp_path, monkeypatch
+):
+    """HIR-900: two connections both read the update as pending; one applies it while the
+    other waits, and the other then carries on without an error or a second update."""
+    import threading
+
+    path, mdir = _db_with_pending_update(tmp_path)
+    both_read = threading.Barrier(2, timeout=10)
+    real_pending = db.pending_migrations
+
+    def pending_then_wait(applied, migrations_dir=db.MIGRATIONS_DIR):
+        out = real_pending(applied, migrations_dir)
+        both_read.wait()
+        return out
+
+    monkeypatch.setattr(db, "pending_migrations", pending_then_wait)
+    results, errors = [], []
+
+    def run():
+        c = db.connect(path, same_thread=False)
+        try:
+            results.append(db.migrate(c, mdir))
+        except Exception as e:  # noqa: BLE001 — the test asserts there were none
+            errors.append(e)
+        finally:
+            c.close()
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert errors == []
+    assert sorted(results) == [[], [2]]
+    check = db.connect(path)
+    assert check.execute("SELECT x FROM t").fetchone()[0] == "ab"  # updated once, not twice
