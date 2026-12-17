@@ -402,6 +402,7 @@ def test_the_command_line_reruns_with_the_morning_collections_own_command_and_on
     assert seen["rerun"] is None
     cli.cmd_caretaker(argparse.Namespace(day=None, no_post=True))  # a look that posts nothing
     assert seen["rerun"] is None
+    assert seen["dry_run"] is True  # and logs nothing as sent (HIR-874)
 
 
 def test_a_collection_in_which_every_source_failed_is_rerun_too(conn):
@@ -574,6 +575,35 @@ def test_no_summary_on_other_days_and_no_post_without_a_key(conn):
     run.report(conn, DAY, None, log=out.append)
     assert "not posted" in out[-1]
     assert run.weekly_due(conn, DAY) is None  # logged, so not made twice
+
+
+def test_a_look_that_posts_nothing_leaves_the_real_run_its_sends(conn, tmp_path):
+    """HIR-874: `caretaker --no-post` on a Monday morning printed everything but logged the
+    urgent note, the Monday summary and the fix ticket as sent, so the 10:00 run sent none."""
+    stamp = tmp_path / "last-backup-ok"
+    stamp.write_text("2026-11-15T02:31:07Z\n")  # a stale backup: an urgent note is due
+    poll_today(conn, feeds_doc()["feeds"])
+    run.morning(
+        conn,
+        DAY,
+        feeds_doc(),
+        set(),
+        only_the_dead_board,
+        fetch_board,
+        now=NOW,
+        backup_stamp=stamp,
+    )
+    out = []
+    run.report(conn, DAY, None, log=out.append, dry_run=True)
+    assert any("not posted: a look that posts nothing" in o for o in out)
+    assert not {"urgent_sent", "weekly_summary", "fix_ticket"} & {
+        r["finding"] for r in run.log_rows(conn, DAY, DAY)
+    }
+    posted = []
+    run.report(conn, DAY, lambda t, b: posted.append(t) or "HIR-904", log=lambda *_: None)
+    assert f"Caretaker: needs you now ({DAY})" in posted
+    assert "Monday summary: 2026-11-09 to 2026-11-15" in posted
+    assert f"Caretaker: job-source fixes for {DAY}" in posted
 
 
 def test_collection_down_two_days_is_sent_at_once_and_only_once(conn):

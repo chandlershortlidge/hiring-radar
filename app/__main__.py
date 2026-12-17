@@ -980,6 +980,7 @@ def cmd_caretaker(args):
         launch_blockers=lambda: launch_blockers.week_text(
             linear_key, team, caretaker_run.post_json
         ),
+        dry_run=args.no_post,  # a look that posts nothing logs nothing as sent (HIR-874)
     )
 
 
