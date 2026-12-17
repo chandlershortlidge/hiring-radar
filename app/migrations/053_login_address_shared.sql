@@ -1,4 +1,4 @@
--- 052: the sign-in emails asked for from one visitor address, shared by every server
+-- 053: the sign-in emails asked for from one visitor address, shared by every server
 -- process (HIR-866).
 --
 -- Why. At most 20 sign-in emails an hour may be asked for from one visitor address
@@ -13,7 +13,7 @@
 --
 -- No job data; the dashboard never reads this table. To undo (stop the app first):
 --   DROP TABLE login_address;
---   DELETE FROM schema_migrations WHERE version = 52;
+--   DELETE FROM schema_migrations WHERE version = 53;
 
 CREATE TABLE login_address (
     address_hash TEXT NOT NULL,
