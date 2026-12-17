@@ -13,7 +13,8 @@ a "via <recruiter>" mark, "Unnamed client") holding two or more sightings from o
   1. fetches that board once, now (found from config/feeds.json by the company's name, or by
      the board's token in a sighting's link, as scripts/split_folded_roles_hir621.py does);
   2. keeps on the job each sighting whose posting today reads as the job's own stored text
-     (`dedup.is_same_posting` with the title alone not counting), and moves every other
+     (`dedup.is_same_posting` with the title alone not counting, the posting's title tidied
+     as ingest stores it, HIR-964), and moves every other
      listed sighting off it: the posting is stored again through `ingest.ingest_one`
      (`move_from`), so it becomes its own job, or joins the job it really is a copy of (the
      Berlin posting may join handly's job 1002, its employer's own posting). The sighting
@@ -53,7 +54,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import db, dedup, employer, geo, ingest  # noqa: E402
+from app import db, dedup, employer, geo, ingest, titles  # noqa: E402
 from app.html_text import clean_posting_text  # noqa: E402
 from app.sources import registry  # noqa: E402
 
@@ -136,8 +137,14 @@ def split(
             def is_own(s):
                 p = listed[s["source_job_id"]]
                 text = clean_posting_text(p.description_text)
+                # Compare titles as stored: the board's "Founding AI Engineer - Munich" is
+                # stored as "Founding AI Engineer", so the raw one reads as another role
+                # (HIR-964).
+                title = titles.stored_title(
+                    p.location_raw, p.title, p.description_text, g["company"], [p.url]
+                )
                 return dedup.is_same_posting(
-                    g["title"] or "", own_text, p.title, text, title_alone=False
+                    g["title"] or "", own_text, title or "", text, title_alone=False
                 )
 
             mine = [s for s in here if is_own(s)]
