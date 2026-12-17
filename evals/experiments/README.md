@@ -30,6 +30,15 @@ A run also records the output cap it ran under (`meta.max_tokens`), because the 
 the extractor fingerprint do not encode it: two runs of one model under different caps
 would otherwise look identical afterwards.
 
+Noise runs (HIR-992) live here too: several readings of an *unchanged* reader, made by the
+"Eval noise" workflow (label `run-noise` on a pull request), to measure how much identical
+readings differ. They measure the live reader but are not a baseline either: the check
+compares 3 readings a side, and a noise run is a different shape. Read one with
+
+```bash
+uv run python scripts/eval_noise.py evals/experiments/<run_id>    # spread, flipping postings, postings needed
+```
+
 | run | what it measured | ticket |
 |---|---|---|
 | `20261119T150606Z_dev_x2-8425c19abb` | Claude Haiku 5.5 at the live 4096-token output cap. 34 of 213 readings were cut off at the cap and returned nothing, so this measures the cap, not the model. Kept as the record of that failure rate. | HIR-223 |
