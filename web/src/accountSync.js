@@ -24,7 +24,8 @@
 //
 // Invariants: signed out, or with accounts switched off, nothing here sends a request: the
 // pushes return at once while `synced` is null. A change is kept until the account has
-// taken it or refused it; signing out clears what is kept with the rest of the copy.
+// taken it or refused it (in this page's memory when the browser's storage will not take it);
+// signing out clears what is kept with the rest of the copy.
 
 // Fired on window after account.js wrote the account's copy into this browser, so every
 // useProfile and useSaved on the page reads it again ("storage" only reaches other tabs).
@@ -35,11 +36,16 @@ export const SYNCED = "hiring-radar:account-synced";
 export const FIELDS = ["role", "seniority", "languages", "degree", "degree_field", "production", "skills"];
 export const toServerProfile = (p) => (p ? Object.fromEntries(FIELDS.map((f) => [f, p[f]])) : null);
 
+// Fired on window when a change sent to the account is refused because the sign-in has run
+// out (HIR-958): account.js tells the visitor at once and asks again who is signed in.
+export const SESSION_ENDED = "hiring-radar:account-session-ended";
+
 async function send(method, path, body) {
   const init = { method, credentials: "same-origin" };
   if (body !== undefined) { init.headers = { "content-type": "application/json" }; init.body = JSON.stringify(body); }
   const r = await fetch(path, init);
   const answer = await r.json().catch(() => null);
+  if (r.status === 401 && method !== "GET" && path.startsWith("/api/me")) window.dispatchEvent(new Event(SESSION_ENDED));
   if (!r.ok) {
     const err = new Error((answer && typeof answer.detail === "string" && answer.detail) || `${r.status} ${r.statusText}`);
     err.status = r.status;
@@ -98,7 +104,11 @@ let counter = 0;
 const nextN = () => `${Date.now().toString(36)}-${(counter += 1)}-${Math.random().toString(36).slice(2, 7)}`;
 
 const validOp = (o) => o && (o.kind === "saved" || o.kind === "archived") && Number.isInteger(o.id) && typeof o.on === "boolean";
+// The kept changes this page could not write to the browser's storage (full or blocked), held
+// here instead so they are still sent (HIR-958); null while storage takes them. Lost with the page.
+let unstored = null;
 export function readPending() {
+  if (unstored) return unstored;
   try {
     const v = JSON.parse(localStorage.getItem(PENDING) || "null");
     if (!v || typeof v !== "object") return NONE;
@@ -107,12 +117,23 @@ export function readPending() {
   } catch { return NONE; }
 }
 function writePending(p) {
+  const next = { profile: p.profile, ops: p.ops.slice(-PENDING_MAX) };
   try {
-    if (!p.profile && !p.ops.length) localStorage.removeItem(PENDING);
-    else localStorage.setItem(PENDING, JSON.stringify({ profile: p.profile, ops: p.ops.slice(-PENDING_MAX) }));
-  } catch {}
+    if (!next.profile && !next.ops.length) localStorage.removeItem(PENDING);
+    else localStorage.setItem(PENDING, JSON.stringify(next));
+    unstored = null;
+  } catch { unstored = next; }
 }
 export const clearPending = () => { writePending(NONE); setProfileAt(null); };
+
+// Only the kept list changes stay: the kept profile is dropped. account.js calls it before a
+// sign-in that sends the browser's whole copy of this same account (one that refused the
+// profile, HIR-958): that copy already carries the kept profile, and an un-star or restore in
+// it must still be sent, since sending the whole copy can only add to the account.
+export function dropPendingProfile() {
+  const now = readPending();
+  if (now.profile) writePending({ ...now, profile: null });
+}
 
 // The account profile's time (`updated_at`) this browser's copy reflects, as last heard from
 // the server: on a load, an import, or this browser's own save. Null: no profile, or unknown.
@@ -194,25 +215,49 @@ function sendProfile(entry, api) {
   return (entry.value ? api.putProfile(entry.value) : api.clearProfile()).then(taken, (e) => { if (!retryable(e)) done(); });
 }
 
-// The kept list changes, sent one at a time in the order made. Each is taken off the list as it
-// goes out (so another tab does not send it too) and put back first if it fails worth retrying;
-// sending then stops until the next change or the next load.
+// Which tab is sending the kept list changes (HIR-958): { tab, at }. A tab that finds another
+// tab's claim younger than CLAIM_MS leaves the list to it, so the same change is not sent from
+// two tabs at once and an Archive and its Undo cannot cross. A tab's id lives in its
+// sessionStorage, so the same tab reloaded picks up its own sending at once.
+const SENDING = "hiring-radar.account-sending.v1";
+export const CLAIM_MS = 30000;
+const TAB = (() => {
+  try {
+    let t = sessionStorage.getItem(SENDING);
+    if (!t) { t = nextN(); sessionStorage.setItem(SENDING, t); }
+    return t;
+  } catch { return nextN(); }
+})();
+function claim() {
+  try {
+    const c = JSON.parse(localStorage.getItem(SENDING) || "null");
+    if (c && c.tab !== TAB && Date.now() - c.at < CLAIM_MS) return false;
+    localStorage.setItem(SENDING, JSON.stringify({ tab: TAB, at: Date.now() }));
+  } catch {}
+  return true;
+}
+function release() {
+  try { if (JSON.parse(localStorage.getItem(SENDING) || "null")?.tab === TAB) localStorage.removeItem(SENDING); } catch {}
+}
+
+// The kept list changes, sent one at a time in the order made. Each stays on the list until the
+// server has answered (HIR-958: a page closed mid-send sends it again on the next load), then
+// is taken off by its `n`, so a newer change made meanwhile stays. A failure worth retrying
+// leaves it first on the list and stops sending until the next change or the next load.
 let draining = false;
 async function drain(api) {
   if (draining) return;
   draining = true;
   try {
     while (synced) {
-      const now = readPending();
-      const op = now.ops[0];
-      if (!op) break;
-      writePending({ ...now, ops: now.ops.slice(1) });
+      const op = readPending().ops[0];
+      if (!op || !claim()) break;
       try { await sendOp(op, api); }
-      catch (e) {
-        if (retryable(e)) { const later = readPending(); writePending({ ...later, ops: [op, ...later.ops] }); break; }
-      }
+      catch (e) { if (retryable(e)) break; }
+      const now = readPending();
+      writePending({ ...now, ops: now.ops.filter((o) => o.n !== op.n) });
     }
-  } finally { draining = false; }
+  } finally { release(); draining = false; }
 }
 
 // Everything kept, sent to the account now in step. account.js calls it once the load is done.

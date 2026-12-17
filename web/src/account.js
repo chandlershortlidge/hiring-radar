@@ -15,6 +15,8 @@
 // Archive or restore is sent like a star click.
 // The last search (HIR-793) is kept in step after that, the newer copy winning: a search made
 // on the phone opens on the laptop, and one made here while signed out reaches the account.
+// A change the account refuses because the sign-in ran out in an open tab is not kept for a
+// later sign-in: the visitor is told at once, and the page clears the copy as below (HIR-958).
 // Signing out, or deleting the account, also clears the profile, saved and archived jobs
 // and the last search from this browser, so a shared computer does not keep them. So does a
 // session that ended any other way (expired, the account deleted from another device, the
@@ -29,7 +31,7 @@
 // browser's copy as it was and sends nothing on.
 import { useCallback, useEffect, useState } from "react";
 import { withRetry } from "./api.js";
-import { MARK, OWNER, SYNCED, accountApi, applyPending, clearPending, readPending, rebasePendingProfile, sendPending, setLoading, setSynced, settlePendingProfile } from "./accountSync.js";
+import { MARK, OWNER, SESSION_ENDED, SYNCED, accountApi, applyPending, clearPending, dropPendingProfile, readPending, rebasePendingProfile, sendPending, setLoading, setSynced, settlePendingProfile } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 import { loadArchived, loadSaved, saveArchived, saveSaved } from "./saved.js";
 import { LAST_SEARCH, SEARCH_CLEARED, readSearch, writeSearch } from "./lastSearch.js";
@@ -54,6 +56,7 @@ const browser = {
   setOwner: (email) => { try { if (email) localStorage.setItem(OWNER, email); else localStorage.removeItem(OWNER); } catch {} },
   pending: readPending,
   clearPending,
+  dropPendingProfile,
   settleProfile: settlePendingProfile,
   rebaseProfile: rebasePendingProfile,
   write: (profile, saved, archived = []) => { storeProfile(profile); saveSaved(saved); saveArchived(archived); window.dispatchEvent(new Event(SYNCED)); },
@@ -101,8 +104,11 @@ export async function syncAccount(user, api = accountApi, local = browser) {
     return null;
   }
   // Anything kept so far is already in the browser's copy that is about to be sent whole
-  // (or belonged to another account's copy): only changes made from here on are kept.
-  local.clearPending();
+  // (another account's copy was cleared above). The copy is sent whole, but the account only
+  // adds what it is sent, so an un-star or restore kept for this same account (one that
+  // refused the profile last time) stays kept and is sent after, not undone (HIR-958).
+  if (owner === user.email) local.dropPendingProfile();
+  else local.clearPending();
   const profile = local.profile();
   const saved = local.saved();
   const archived = local.archived();
@@ -147,6 +153,11 @@ export async function syncLastSearch(api = accountApi, local = browser) {
   else if (mine && (!theirs || mine.at > theirs.at)) await api.putLastSearch(mine);
 }
 
+// The note when a change could not reach the account because the sign-in ran out in an open
+// tab (HIR-958). The page then finds itself signed out and clears the account's copy, as any
+// ended session does (HIR-837), so the change is not kept for whoever signs in next.
+export const SESSION_ENDED_NOTE = "Your sign-in has run out, so your latest changes were not saved to your account. Sign in again to keep your changes.";
+
 // Clears the account's copy from this browser: profile, saved and archived jobs, last search,
 // and the marks that said whose copy it was.
 function forgetBrowser() {
@@ -188,6 +199,14 @@ export function useAccount() {
     );
     return () => { live = false; };
   }, [state?.enabled, email]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A change refused because the sign-in ran out: say so now, and ask again who is signed in.
+  useEffect(() => {
+    if (!email) return undefined;
+    const ended = () => { setNote(SESSION_ENDED_NOTE); load(); };
+    window.addEventListener(SESSION_ENDED, ended);
+    return () => window.removeEventListener(SESSION_ENDED, ended);
+  }, [email, load]);
 
   // Signed out (or deleted): the account's copy leaves this browser with the session.
   const forget = useCallback(() => {
