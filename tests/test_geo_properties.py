@@ -281,3 +281,22 @@ def test_an_arbeitnow_link_to_another_town_outranks_the_boards_place(city, shape
     its Arbeitnow link ends in (HIR-939), whatever location a board gave it."""
     url = f"https://www.arbeitnow.{host}/jobs/companies/acme/ai-engineer-{town}-135958"
     assert geo.places_of(shape.format(c=city), "AI Engineer", "Python and SQL.", url) == []
+
+
+@given(
+    city=st.sampled_from(sorted(geo.CITIES)),
+    subject=st.sampled_from(("The role is", "This position will be", "Location: {} or")),
+    remote=st.sampled_from(
+        ("fully remote within", "100% remote across", "remote in any location of choice in")
+    ),
+    region=st.sampled_from(("Europe", "the EU", "the European Union", "the European time zone")),
+    company=st.sampled_from(("We are a company", "Our team is", "Our customers are")),
+)
+def test_a_role_remote_across_europe_adds_remote_eu_beside_its_city(
+    city, subject, remote, region, company
+):
+    """HIR-1000: the same words about the role add Remote (EU) to a job filed under a city; about
+    the company, its team or its customers they add nothing."""
+    role, other = f"{subject.format(city)} {remote} {region}.", f"{company} {remote} {region}."
+    assert geo.places_of(city, "AI Engineer", role) == [city, geo.REMOTE_EU]
+    assert geo.places_of(city, "AI Engineer", other) == [city]

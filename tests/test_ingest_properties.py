@@ -71,6 +71,49 @@ def test_an_ai_deployment_engineer_is_forward_deployed_unless_on_the_edge(before
     )
 
 
+SEPARATORS = st.sampled_from((", ", ": ", " - ", " – ", " — ", " | "))
+TEAM_WORDS = st.lists(
+    st.sampled_from(("Lead", "Global", "Finance", "Risk", "EMEA", "Payments", "&")), max_size=4
+).map(" ".join)
+
+
+@given(
+    st.sampled_from(("",) + SENIORITY),
+    st.sampled_from(("ML Engineer", "Machine Learning Engineer", "ml engineer")),
+    SEPARATORS,
+    TEAM_WORDS,
+    TEAM_WORDS,
+)
+@example("Principal ", "ML Engineer", " — ", "Lead Global", "")  # HIR-999: was data-scientist
+def test_an_ml_engineer_on_a_data_science_team_is_an_ml_engineer(level, role, sep, before, after):
+    """The role is what the title opens with; a data science team after it never changes it,
+    and naming the data scientist role itself still does."""
+    title = f"{level}{role}{sep}{before} Data Science {after}"
+    assert ingest.family_of(title) == "ml-engineer"
+    assert ingest.family_of(f"{title} / Data Scientist") == "data-scientist"
+
+
+@given(st.sampled_from(("",) + SENIORITY), SEPARATORS, TEAM_WORDS, st.sampled_from(("",) + GENDER))
+@example("Senior ", ": ", "", "")  # HIR-999: was ai-engineer
+def test_the_job_after_the_words_ai_or_azure_decides_not_those_words(level, sep, team, gender):
+    """HIR-999: business cases, Azure accounts, release tooling and trusted execution are not
+    AI work, whatever stands around them; the same titles with an AI job in that place are."""
+    for title in (
+        f"{level}AI Value Engineer{sep}{team}{gender}",
+        f"{level}Azure Engineer{sep}AI Search {team}{gender}",
+        f"{level}Engineer, AI-Powered Release{gender}",
+        f"{level}AI Systems Engineer{sep}Trusted Execution{gender}",
+        f"{level}AI Systems Engineer{sep}Secure Execution{sep}{team}{gender}",
+    ):
+        assert ingest.family_of(title) == "software-engineer", title
+    for title in (
+        f"{level}Azure AI Engineer{sep}{team}{gender}",
+        f"{level}Engineer, AI-Powered Release Notes{gender}",
+        f"{level}AI Systems Engineer{sep}{team}{gender}",
+    ):
+        assert ingest.family_of(title) == "ai-engineer", title
+
+
 @given(
     st.sampled_from(ingest.SALES_TITLE_PHRASES),
     st.sampled_from((str.lower, str.upper, str.title)),
