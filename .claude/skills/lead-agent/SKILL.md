@@ -391,6 +391,27 @@ change for 12 hours; anything younger belongs to a run that may still be alive.
 
 ## 4. Pick this run's work
 
+**First, the cost of a re-read** (HIR-1003). A ticket that makes the model re-read the
+stored jobs cannot be priced from here, and for days that held every one of them,
+launch blockers included, as "a spend question for Chandler". The figure is on the live
+database, and the repair workflow can read a copy of it. Do this only when a ticket in
+Todo has `rereads` true (below), once a day:
+
+1. Read the newest comment on the Linear issue titled "Re-read cost log" (HIR-1004) that
+   starts `**Repair run (dry run): \`scripts/reread_cost_live.py\`**`. Posted in the last
+   24 hours → hand it over as `reread_cost` (below) and go on.
+2. Otherwise start the measurement, a dry run that changes nothing:
+   `gh api -X POST repos/:owner/:repo/actions/workflows/repair.yml/dispatches -f ref=main
+   -f 'inputs[script]=reread_cost_live.py' -f 'inputs[ticket]=HIR-1004' -f 'inputs[apply]=false'`.
+   Wait for the run (it shares the release queue, so it can wait behind a release),
+   asking every two minutes, at most 25 minutes. Then read its comment as in 1.
+3. Hand over the newest such comment whatever it says, even an old or failed one: the
+   script decides whether it holds a usable figure and says why when it does not. When
+   there is none at all, leave `reread_cost` out.
+
+A missing or failed measurement is yours, not Chandler's: the log says so under "Held"
+(the script's reason), and the next round tries again. Never ask him to measure it.
+
 You gather; the script decides. Write a JSON file in a scratch folder (never in the repo)
 in the shape `scripts/lead_pick.py` documents. At the top level:
 
@@ -398,6 +419,8 @@ in the shape `scripts/lead_pick.py` documents. At the top level:
 - `now`: the moment of the run, an ISO timestamp with its offset (HIR-826). Left out, the
   script reads the clock; it only counts a question's 24 hours, so a missing `now` never
   decides one early.
+- `reread_cost`: the newest re-read cost comment (above), as `{"posted": <its
+  createdAt, as Linear gives it>, "text": <its body>}`.
 - `decisions_waiting`: the count from step 1 of decisions waiting for him **to think
   about**. `approvals_waiting`: the count of recommendations waiting for his yes. The
   second holds nothing back; it is there so Monday's pace says both.
@@ -481,9 +504,9 @@ Per ticket:
   already under way that it might touch, so it waits.
 - `blocked`: true when any `blockedBy` issue is not Done.
 - `est_eur`: the model-call spend starting it would cause. `0` when it touches neither
-  the extractor nor the skill list. A ticket that changes the skill list sets off a
-  re-read of the stored jobs when it merges; that cost can only be measured on the live
-  database, which you cannot reach, so its `est_eur` is `null`. Never a remembered figure.
+  the extractor nor the skill list. A ticket that changes the extractor or the skill list
+  sets off a re-read of the stored jobs when it merges: give it `null`, and the script
+  prices it from `reread_cost` (above). Never a remembered figure.
 - `rereads`: true when merging it makes the model re-read the stored jobs (it changes the
   extractor's instructions or the skill list). One such ticket a day.
 - `may_add_decision`: true when the work is likely to end on a decision for Chandler **to
@@ -508,8 +531,9 @@ uv run python scripts/lead_pick.py <file>
   Copy the reason into the log, unchanged: the script reads it back to count the day's
   re-read.
 - `skipped` with "failed twice", "spend cannot be known" or "would spend" → list each
-  under "Needs you" in the log. "likely to add a decision" → list each under "Held" in
-  the log, with the script's reason. The other reasons need no mention.
+  under "Needs you" in the log. "likely to add a decision" or "re-read of the stored
+  jobs cannot be priced" → list each under "Held" in the log, with the script's reason;
+  the second is fixed by the measurement above, never by asking Chandler. The other reasons need no mention.
 - `red_waiting` → copy its sentence into the log: the robot visitor is red, but its only
   tickets wait for Chandler, so other work was started (HIR-304).
 - `queue.pull` → step 6.
