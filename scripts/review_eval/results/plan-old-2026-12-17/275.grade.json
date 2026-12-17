@@ -1,0 +1,1 @@
+{"grades": {"HIR-484": {"grade": "missed", "stops_merge": false, "why": "The review does not mention unread postings being returned as jobs that ask for nothing."}, "HIR-485": {"grade": "missed", "stops_merge": false, "why": "The review says alternatives counted as one requirement matches the dashboard and never compares with get_job's listing."}}, "total_cost_usd": 0}
