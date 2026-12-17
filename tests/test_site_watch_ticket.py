@@ -887,7 +887,11 @@ def test_a_failed_deploy_whose_rollback_fails_too_goes_to_chandler(tmp_path):
     [issue] = fake.created()
     assert issue["title"] == "Site down and rollback failed"
     assert issue["assigneeId"] == swt.CHANDLER_ID
-    assert "the deploy itself (no robot run)" in issue["description"]
+    d = issue["description"]
+    # HIR-970: it says the deploy failed, and lists nothing "found" on a version never checked.
+    assert "**Deploy that failed:** 79a4cdb" in d
+    assert "never checked it" in d
+    assert "What it found on the new version" not in d
 
 
 def test_a_failed_deploy_whose_rollback_did_not_run_says_the_deploy_failed(tmp_path):
@@ -936,3 +940,154 @@ def test_a_robot_cut_off_keeps_the_paths_it_had_already_found_failing(tmp_path):
         'Site watch: "compare mode" fails',
         'Site watch: "the robot visitor ran out of time" fails',
     ]
+
+
+# --- what is reported after a failed release (HIR-970) -------------------------------------
+
+
+def test_a_failed_deploy_whose_rolled_back_site_fails_some_paths_still_gets_its_own_ticket(
+    tmp_path,
+):
+    """The rolled-back site is up but one path fails there. Before HIR-970 the only tickets
+    said the robot failed right after the deploy, though it never ran on it."""
+    after = report(
+        spec("home loads", ("desktop", "expected")),
+        spec("compare mode", ("desktop", "unexpected")),
+    )
+    b = tmp_path / "recheck.json"
+    b.write_text(json.dumps(after))
+    fake = FakeLinear()
+    assert run(deploy_failed_args("rollback-failed", "--recheck-report", str(b)), fake) == 0
+    deploy, path = fake.created()
+    assert deploy["title"] == "Site watch: a deploy failed and was rolled back"
+    assert deploy["labelIds"] == ["label-autopilot"]
+    assert "compare mode" in deploy["description"]
+    assert "passed every path" not in deploy["description"]
+    assert path["title"] == 'Site watch: "compare mode" fails'
+    d = path["description"]
+    assert d.startswith("A deploy failed before the robot visitor could check it.")
+    assert "failed right after a deploy" not in d
+    assert "the deploy itself (no robot run)" not in d
+    assert "never checked it" in d
+    # Still counted as rolled back by the Monday summary.
+    from app import site_watch_week as sw
+
+    assert sw.ROLLED_BACK in d
+
+
+def test_a_failed_deploy_never_says_the_robot_ran_on_the_new_version(tmp_path):
+    """Every ticket a failed deploy can file, whatever the rollback did."""
+    after = report(
+        spec("home loads", ("desktop", "expected")),
+        spec("compare mode", ("desktop", "unexpected")),
+    )
+    b = tmp_path / "recheck.json"
+    b.write_text(json.dumps(after))
+    cases = [
+        deploy_failed_args("deploy"),
+        deploy_failed_args("rollback-failed"),
+        deploy_failed_args("rollback-failed", "--recheck-report", str(b)),
+        deploy_failed_args("rollback-not-done"),
+        deploy_failed_args("rollback-not-done", "--deploy-reached-server", "no"),
+        deploy_failed_args("rollback-not-done", "--deploy-reached-server", "yes"),
+    ]
+    for argv in cases:
+        fake = FakeLinear()
+        assert run(argv, fake) == 0
+        for issue in fake.created():
+            text = issue["title"] + "\n" + issue["description"]
+            for claim in (
+                "failed the robot visitor",
+                "failed right after a deploy",
+                "What it found on the new version",
+                "What the robot visitor found on the new version",
+            ):
+                assert claim not in text, (argv, claim)
+
+
+def test_a_failed_deploy_whose_rollback_did_not_run_is_titled_for_what_happened(tmp_path):
+    fake = FakeLinear()
+    assert run(deploy_failed_args("rollback-not-done"), fake) == 0
+    [issue] = fake.created()
+    assert issue["title"] == "Deploy failed and the rollback did not run"
+    # The robot did run and fail: the old title stays, so an open ticket is still found.
+    fake = FakeLinear()
+    assert run(["--kind", "rollback-not-done", "--report", "/nonexistent.json"], fake) == 0
+    [issue] = fake.created()
+    assert issue["title"] == "Deploy failed the robot visitor and the rollback did not run"
+
+
+def test_a_deploy_that_never_reached_the_server_says_nothing_there_changed(tmp_path):
+    fake = FakeLinear()
+    assert run(deploy_failed_args("rollback-not-done", "--deploy-reached-server", "no"), fake) == 0
+    d = fake.created()[0]["description"]
+    assert "Nothing on the server was changed" in d
+    assert "half on it" not in d
+    # Unknown or reached: the cautious wording stays.
+    for extra in ((), ("--deploy-reached-server", "yes")):
+        fake = FakeLinear()
+        assert run(deploy_failed_args("rollback-not-done", *extra), fake) == 0
+        assert "half on it" in fake.created()[0]["description"]
+
+
+def test_the_workflow_says_whether_the_failed_deploy_reached_the_server():
+    import subprocess
+
+    import yaml
+
+    dep = yaml.safe_load((ROOT / ".github" / "workflows" / "deploy.yml").read_text())
+    assert (
+        dep[True]["workflow_call"]["outputs"]["reached_server"]["value"]
+        == "${{ jobs.deploy.outputs.reached_server }}"
+    )
+    assert dep["jobs"]["deploy"]["outputs"]["reached_server"] == (
+        "${{ steps.vm.outputs.reached_server }}"
+    )
+    vm = dep["jobs"]["deploy"]["steps"][-1]["run"]
+    # Set before the server is contacted, never after.
+    assert vm.index('echo "reached_server=true"') < vm.index("vm-ssh.sh")
+
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())
+    [step] = [s for s in wf["jobs"]["report"]["steps"] if s.get("name") == "File the ticket"]
+    assert step["env"]["REACHED"] == "${{ needs.deploy.outputs.reached_server }}"
+    script = step["run"]
+    assert "$failed $cutoff $reached" in script
+    picker = script[script.index('if [ "$MODE" = morning ]') : script.index('echo "Filing')]
+
+    def pick(deploy, reached):
+        return subprocess.run(
+            ["bash", "-ec", picker + '\necho "$reached"'],
+            capture_output=True,
+            text=True,
+            env={
+                "PATH": "/usr/bin:/bin",
+                "MODE": "deploy",
+                "DEPLOY": deploy,
+                "ROLLBACK": "failure",
+                "REACHED": reached,
+            },
+            check=True,
+        ).stdout.strip()
+
+    assert pick("failure", "true") == "--deploy-reached-server yes"
+    assert pick("failure", "") == "--deploy-reached-server no"
+    assert pick("cancelled", "") == "--deploy-reached-server no"
+    assert pick("success", "true") == ""
+
+
+def test_the_ticket_is_filed_even_when_the_merge_log_or_the_screenshots_fail():
+    """Before HIR-970 a failed merge-log step skipped every step after it, the ticket too."""
+    import yaml
+
+    steps = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())["jobs"][
+        "report"
+    ]["steps"]
+    names = [s.get("name") for s in steps]
+    log = names.index("Log the merges this release covered")
+    for s in steps[log + 1 :]:
+        # Every step after the merge log runs after a failure above it.
+        assert s["if"].startswith("!cancelled() && "), s.get("name") or s["with"]
+    publish = steps[names.index("Publish the screenshots")]
+    assert publish["continue-on-error"] is True
+    [first] = [s for s in steps if s.get("with", {}).get("name") == "watch-first"]
+    assert first["continue-on-error"] is True

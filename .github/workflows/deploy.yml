@@ -28,6 +28,9 @@ on:
       started:
         description: '"true" once the job got a runner, so a "cancelled" result means GitHub cut it off for time, not that a newer deploy took its place in the queue before it began (HIR-969).'
         value: ${{ jobs.deploy.outputs.started }}
+      reached_server:
+        description: '"true" once the deploy began talking to the server; empty when it stopped before (a failed build, say), so nothing on the server was changed (HIR-970).'
+        value: ${{ jobs.deploy.outputs.reached_server }}
 
 jobs:
   deploy:
@@ -44,6 +47,7 @@ jobs:
       login: ${{ steps.vm.outputs.login }}
       backup: ${{ steps.vm.outputs.backup }}
       started: ${{ steps.started.outputs.started }}
+      reached_server: ${{ steps.vm.outputs.reached_server }}
     steps:
       # First, so it is set whenever this job ran at all. A job GitHub stops at its time
       # limit and one it drops from the queue both end "cancelled"; only the first one ran,
@@ -98,6 +102,8 @@ jobs:
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::not a full commit sha: $SHA"; exit 1; }
           # Same for the key: a Sentry address and nothing else, or it is not passed at all.
           [[ "$DSN" =~ ^https://[0-9a-f]+@[a-z0-9.-]+/[0-9]+$ ]] || DSN=""
+          # From here on the server may be changed; before this line nothing on it was (HIR-970).
+          echo "reached_server=true" >> "$GITHUB_OUTPUT"
           # The backup's name is read back for the merge log (HIR-597). The file is removed
           # first so an older commit's backup script, which does not write it, cannot leave
           # last night's name behind; the deploy then reports "unknown".
