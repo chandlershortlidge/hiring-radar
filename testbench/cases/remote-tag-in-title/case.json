@@ -1,0 +1,26 @@
+{
+  "board": "greenhouse:fernwehmobility",
+  "company": "Fernweh Mobility",
+  "title": "[Remote] AI Engineer",
+  "location": "Austin, TX",
+  "bug": "HIR-930",
+  "expected_to_fail": "HIR-930",
+  "wrong_today": [
+    "title"
+  ],
+  "visitor_sees": "An AI Engineer job at Fernweh Mobility in Austin. Its title is shown as \"AI Engineer\", without the leftover \"[Remote]\" tag.",
+  "expect": {
+    "listed": true,
+    "title": "AI Engineer",
+    "cities": [
+      "Austin"
+    ],
+    "track": "ai-engineer",
+    "company": "Fernweh Mobility",
+    "required": [
+      "Python",
+      "Computer Vision"
+    ],
+    "nice_to_have": []
+  }
+}

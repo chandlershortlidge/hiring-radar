@@ -1,0 +1,18 @@
+About Spreewald Systems
+Spreewald Systems writes planning software for canal and river freight. Our Hamburg and Frankfurt offices serve the Elbe and Main operators.
+
+The role
+You will analyse lock waiting times and water levels and build the forecasts that tell an operator whether a barge will arrive on time.
+
+What you'll do
+- Forecast lock waiting times on the Elbe and the Main
+- Analyse two years of voyage data for delays
+- Build dashboards operators check every morning
+
+What we're looking for
+- SQL
+- Python
+
+German is a plus; the team works in English.
+
+Our interview process is three conversations and a paid half-day working session with the team.

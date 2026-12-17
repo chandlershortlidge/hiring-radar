@@ -1,0 +1,57 @@
+{
+  "record_skills": {
+    "skills": [
+      {
+        "skill_id": "typescript",
+        "requirement": "required",
+        "raw_text": "TypeScript",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "python",
+        "requirement": "required",
+        "raw_text": "Python",
+        "alternative_group": null
+      },
+      {
+        "skill_id": "postgresql",
+        "requirement": "required",
+        "raw_text": "Postgres",
+        "alternative_group": null
+      }
+    ],
+    "seniority": null,
+    "seniority_basis": null,
+    "seniority_signal": null,
+    "german": null,
+    "german_basis": null,
+    "german_signal": null,
+    "degree": null,
+    "degree_requirement": null,
+    "degree_or_equivalent": false,
+    "degree_signal": null,
+    "production": null,
+    "production_basis": null,
+    "production_signal": null
+  },
+  "record_facts": {
+    "summary": "A founding AI engineer role at a Berlin company making software for tradespeople. You add voice, photo and phone features.",
+    "duties": [
+      "Turn voice notes into finished quotes",
+      "Build material lists from photos",
+      "Ship an after-hours phone assistant"
+    ],
+    "work_mode": "hybrid",
+    "work_mode_signal": "Hybrid in Berlin Kreuzberg",
+    "years_min": null,
+    "years_max": null,
+    "years_signal": null,
+    "salary_min": 80000,
+    "salary_max": 110000,
+    "salary_currency": "EUR",
+    "salary_period": "year",
+    "salary_signal": "€80,000 – €110,000 per year",
+    "education_field": null,
+    "education_signal": null
+  }
+}
