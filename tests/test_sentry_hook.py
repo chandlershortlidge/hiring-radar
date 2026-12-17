@@ -6,10 +6,13 @@ issues start nothing; browser issues wait for the hourly run, and titles reach t
 as untrusted data (HIR-848). The web server lets the post through without the password.
 """
 
+import asyncio
 import hashlib
 import hmac
 import json
 import re
+import sqlite3
+import threading
 import time
 
 import pytest
@@ -280,7 +283,10 @@ def test_one_issue_on_two_processes_is_queued_once(two_processes):
     a, b, fires, now, _ = two_processes
     issue = sentry_hook.describe(issue_post())
     assert a.add(issue) is True
-    assert b.add(issue) is False  # "unresolved" landing on the other process
+    # "unresolved" landing on the other process: still waiting, so that process schedules
+    # a wait too (HIR-974), but the issue is one row and starts one run.
+    assert b.add(issue) is True
+    assert [i["id"] for i in b.pending] == ["101"]
     a.flush()
     now[0] += 10_000
     assert b.add(issue) is False
@@ -306,3 +312,124 @@ def test_the_record_survives_a_restart(two_processes):
     now[0] += 10_000
     restarted = sentry_hook.Dispatcher(db_path=path, fire=fires, clock=lambda: now[0])
     assert restarted.add(sentry_hook.describe(issue_post())) is False
+
+
+# --- the quick start is not lost after a restart or a brief failure (HIR-974) ------------
+
+
+def test_an_issue_left_waiting_by_a_restart_starts_on_its_next_post(two_processes):
+    a, _, fires, now, path = two_processes
+    issue = sentry_hook.describe(issue_post())
+    assert a.add(issue) is True  # the process stops during the wait: nothing starts
+    restarted = sentry_hook.Dispatcher(
+        db_path=path, fire=fires, clock=lambda: now[0], delay=0.0, cooldown=300
+    )
+    assert restarted.add(issue) is True  # Sentry posts the same issue again
+    asyncio.run(restarted.schedule())
+    assert len(fires.calls) == 1 and "issues/101/" in fires.calls[0][2]
+
+
+def test_a_failed_database_read_during_the_wait_does_not_stop_later_runs(tmp_path, monkeypatch):
+    monkeypatch.setenv("ALERT_ROUTINE_FIRE_URL", "u")
+    monkeypatch.setenv("ALERT_ROUTINE_TOKEN", "t")
+    fires = Fires()
+    d = _dispatcher(tmp_path, fire=fires, clock=lambda: 0.0, delay=0.0)
+    d.add(sentry_hook.describe(issue_post(issue_id="1")))
+    real = d._flush
+    calls = [0]
+
+    def flaky():
+        calls[0] += 1
+        if calls[0] == 1:
+            raise sqlite3.OperationalError("database is locked")
+        return real()
+
+    d._flush = flaky
+    asyncio.run(d.schedule())  # the read fails: logged, no run
+    assert fires.calls == [] and d.scheduled is False and "database is locked" in d.log[-1]
+    assert d.add(sentry_hook.describe(issue_post(issue_id="1"))) is True  # the next alert
+    asyncio.run(d.schedule())
+    assert len(fires.calls) == 1
+
+
+def test_a_failed_read_of_the_last_run_still_waits_and_starts(tmp_path, monkeypatch):
+    monkeypatch.setenv("ALERT_ROUTINE_FIRE_URL", "u")
+    monkeypatch.setenv("ALERT_ROUTINE_TOKEN", "t")
+    fires = Fires()
+    d = _dispatcher(tmp_path, fire=fires, clock=lambda: 0.0, delay=0.0)
+    d.add(sentry_hook.describe(issue_post()))
+
+    def broken():
+        raise sqlite3.OperationalError("disk I/O error")
+
+    d.wait_seconds = broken
+    asyncio.run(d.schedule())
+    assert len(fires.calls) == 1 and d.scheduled is False
+
+
+def test_an_issue_whose_start_failed_starts_on_the_next_alert(two_processes):
+    a, _, fires, now, _ = two_processes
+    issue = sentry_hook.describe(issue_post())
+
+    def broken(*_):
+        raise OSError("network down")
+
+    a.fire = broken
+    a.add(issue)
+    now[0] += 20
+    assert a.flush() is None and "start failed" in a.log[-1]
+    assert [i["id"] for i in a.pending] == ["101"]  # back in the queue, not marked handled
+    a.fire = fires
+    assert a.add(issue) is True  # the same issue posted again
+    assert a.flush() is None  # the failed attempt still counts for the cooldown
+    now[0] += 300
+    assert a.flush() == 200 and "issues/101/" in fires.calls[0][2]
+
+
+def test_the_webhook_answers_at_once_even_when_the_database_is_locked(hook):
+    client, d, fires, _ = hook
+    gate = threading.Event()
+    real = d.add
+
+    def slow_add(issue):
+        assert gate.wait(5)  # the database is locked until the test lets go
+        return real(issue)
+
+    d.add = slow_add
+    body = json.dumps(issue_post()).encode()
+    sig = hmac.new(SECRET.encode(), body, hashlib.sha256).hexdigest()
+    r = client.post(
+        sentry_hook.PATH,
+        content=body,
+        headers={"Sentry-Hook-Signature": sig, "Sentry-Hook-Resource": "issue"},
+    )
+    assert r.status_code == 204 and fires.calls == []  # answered before the issue was queued
+    gate.set()
+    settle(client)
+    assert len(fires.calls) == 1
+
+
+def test_a_post_the_database_refuses_is_logged_not_lost_silently(hook):
+    client, d, fires, _ = hook
+
+    def locked(_):
+        raise sqlite3.OperationalError("database is locked")
+
+    d.add = locked
+    assert send(client, issue_post()).status_code == 204
+    assert fires.calls == [] and "could not queue issue 101" in d.log[-1]
+    assert "database is locked" in d.log[-1]
+
+
+def test_a_later_issue_after_a_burst_on_both_processes_gets_the_full_wait(two_processes):
+    a, b, fires, now, _ = two_processes
+    a.add(sentry_hook.describe(issue_post(issue_id="1")))
+    b.add(sentry_hook.describe(issue_post(issue_id="2")))
+    now[0] += 20
+    assert a.flush() == 200  # a started the burst
+    # b's wait ends a moment later and finds nothing left: it stops, rather than waiting
+    # out the cooldown and starting whatever arrives just before that ends.
+    assert b._flush() == (None, False)
+    now[0] += 295  # a new issue, 5 s before the cooldown ends
+    b.add(sentry_hook.describe(issue_post(issue_id="3")))
+    assert b.wait_seconds() == 20  # the normal wait, so its ticket exists first
