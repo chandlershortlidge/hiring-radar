@@ -172,6 +172,53 @@ def test_two_runs_on_one_day_both_stay(remote):
     assert [r["pr"] for r in rr.read_day(remote, "2026-12-17")] == [790, 791]
 
 
+def _racing_checkout(monkeypatch, remote, others):
+    """Each clone `append` makes is followed by another run pushing its own record first."""
+    real, pending = rr._checkout, list(others)
+
+    def checkout(url, tmp):
+        found = real(url, tmp)
+        if pending:
+            other = pending.pop(0)
+            monkeypatch.setattr(rr, "_checkout", real)
+            assert rr.append(remote, other) == "written"
+            monkeypatch.setattr(rr, "_checkout", checkout)
+        return found
+
+    monkeypatch.setattr(rr, "_checkout", checkout)
+
+
+def test_a_record_survives_another_run_pushing_first(remote, monkeypatch):
+    rr.append(remote, pass_record())  # the branch exists
+    mine = rr.from_github(
+        {**PR, "number": 791}, FILES, [], [], "review-passed", "2026-12-17T20:31:00Z"
+    )
+    other = rr.from_github(
+        {**PR, "number": 792}, FILES, [], [], "review-passed", "2026-12-17T20:31:00Z"
+    )
+    _racing_checkout(monkeypatch, remote, [other])
+    pauses = []
+    assert rr.append(remote, mine, sleep=pauses.append) == "written"
+    assert pauses == [1]
+    assert sorted(r["pr"] for r in rr.read_day(remote, "2026-12-17")) == [790, 791, 792]
+
+
+def test_a_record_survives_five_lost_races_in_a_row(remote, monkeypatch):
+    rr.append(remote, pass_record())
+    mine = rr.from_github(
+        {**PR, "number": 791}, FILES, [], [], "review-passed", "2026-12-17T20:31:00Z"
+    )
+    others = [
+        rr.from_github({**PR, "number": n}, FILES, [], [], "review-passed", "2026-12-17T20:31:00Z")
+        for n in range(800, 805)
+    ]
+    _racing_checkout(monkeypatch, remote, others)
+    pauses = []
+    assert rr.append(remote, mine, sleep=pauses.append) == "written"
+    assert pauses == [1] * 5
+    assert len(rr.read_day(remote, "2026-12-17")) == 7
+
+
 def test_a_second_role_needs_no_change():
     rec = rr.make_record(
         pr=790,

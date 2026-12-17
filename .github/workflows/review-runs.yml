@@ -31,9 +31,9 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: review-runs
-  cancel-in-progress: false
+# No workflow-level `concurrency`: GitHub keeps one waiting run per group and cancels the
+# older one, so a shared group would drop records when reviews finish close together.
+# Each job has its own group below; records of different pull requests never wait on each other.
 
 jobs:
   record:
@@ -45,6 +45,9 @@ jobs:
       contains(fromJSON('["review-passed","sent-back","needs-chandler"]'), github.event.label.name)
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: review-runs-record-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     permissions:
       contents: write        # push one file to the review-runs branch
       pull-requests: read
@@ -67,6 +70,9 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: review-runs-summary
+      cancel-in-progress: false
     permissions:
       contents: write        # push the summary files to the review-runs branch
     steps:

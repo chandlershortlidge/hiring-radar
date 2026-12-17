@@ -151,11 +151,17 @@ def _start_branch(remote: str, tmp: str) -> None:
     git("commit", "-qm", "Start the review-runs branch (HIR-1037)", cwd=tmp)
 
 
-def append(remote: str, rec: dict, tries: int = 3) -> str:
-    """Store one record. Returns `written` or `exists`; never overwrites a file."""
+def append(remote: str, rec: dict, tries: int = 6, sleep=time.sleep) -> str:
+    """Store one record. Returns `written` or `exists`; never overwrites a file.
+
+    Several pull requests can write at once. A push that loses that race is refused by git,
+    so nothing is overwritten: pause a second, clone the branch again and try once more.
+    """
     validate(rec)
     path = record_path(rec)
-    for _ in range(tries):
+    for attempt in range(tries):
+        if attempt:
+            sleep(1)
         with tempfile.TemporaryDirectory() as tmp:
             if not _checkout(remote, tmp):
                 _start_branch(remote, tmp)
