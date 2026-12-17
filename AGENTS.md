@@ -351,6 +351,14 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   only thing a visitor can write. It adds no job and calls no model (HIR-346: jobs are
   added from the CLI). Validates every filter value (422), one SQLite connection per
   request; an unknown path under `/api` is 404.
+- `app/admin.py` — the read-only admin page at `/admin` (HIR-398): every collected city
+  and career track with its state (live / incubating), postings stored, open and waiting
+  to be read, days collected and how ready an incubating one is to go live, plus the
+  month's spending against each limit, what model runs cost and how the MCP tools are
+  used. The one reader that shows background (incubating) cities and tracks, and the
+  source of the Monday summary's lines about them; nothing a visitor can reach may call
+  it. Writes nothing and checks no login itself: the web server's password keeps it
+  private (`tests/test_admin.py` fails when `deploy/Caddyfile` would answer it without).
 - `GET /api/skills/rising` (`app/api.py`) + `rising_skills` (`app/queries.py`) — "What's
   rising" (HIR-232): the skills required by a larger or smaller share of open jobs in the
   last 4 weeks than in the 4 before, per place and family. Reads only `city`, `family` and
