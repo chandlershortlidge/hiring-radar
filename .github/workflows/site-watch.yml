@@ -68,6 +68,12 @@ jobs:
       sha: ${{ steps.p.outputs.sha }}
       good: ${{ steps.p.outputs.good }}
     steps:
+      # From this workflow's own commit, like the robot's wait script below.
+      - uses: actions/checkout@v4
+        with:
+          path: .plan
+          sparse-checkout: scripts/rollback_target.py
+          sparse-checkout-cone-mode: false
       - id: p
         env:
           CALL_MODE: ${{ inputs.mode }}
@@ -90,10 +96,10 @@ jobs:
           echo "mode=$mode" >> "$GITHUB_OUTPUT"; echo "sha=$sha" >> "$GITHUB_OUTPUT"
           # The rollback target, decided before the deploy so a deploy that fails can be
           # rolled back too (HIR-760): the last commit the robot passed after a deploy, or,
-          # before that tag exists, the commit before this one. Empty if neither can be read;
-          # a rollback to "" then fails loudly and files the "rollback did not run" ticket.
-          good=$(gh api "repos/$REPO/commits/site-good" --jq .sha 2>/dev/null) \
-            || good=$(gh api "repos/$REPO/commits/$sha" --jq '.parents[0].sha' 2>/dev/null) || good=""
+          # only while that tag does not exist yet, the commit before this one. A GitHub
+          # error is tried again, never read as "no tag" (HIR-969). Empty if it cannot be
+          # read; a rollback to "" then fails loudly and files the "rollback did not run" ticket.
+          good=$(python3 .plan/scripts/rollback_target.py --repo "$REPO" --sha "$sha") || good=""
           [[ "$good" =~ ^[0-9a-f]{40}$ ]] || good=""
           echo "good=$good" >> "$GITHUB_OUTPUT"; echo "rollback target if needed: ${good:-unknown}"
 

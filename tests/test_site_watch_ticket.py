@@ -707,23 +707,35 @@ def test_each_robot_run_checks_out_the_version_it_is_checking():
 
 
 def test_the_morning_run_checks_the_live_version_not_the_newest_commit(tmp_path):
+    import shutil
     import subprocess
 
     import yaml
 
-    [step] = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())[
-        "jobs"
-    ]["plan"]["steps"]
+    [step] = [
+        s
+        for s in yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())[
+            "jobs"
+        ]["plan"]["steps"]
+        if s.get("id") == "p"
+    ]
     good, main, drill = "a" * 40, "b" * 40, "c" * 40
     bin_ = tmp_path / "bin"
     bin_.mkdir()
+    # The plan job's sparse checkout of the rollback-target script (HIR-969).
+    (tmp_path / ".plan" / "scripts").mkdir(parents=True)
+    shutil.copy(ROOT / "scripts" / "rollback_target.py", tmp_path / ".plan" / "scripts")
 
     def plan(event, call_mode="", call_sha="", drill_sha="", tag=True):
         gh = (
             bin_ / "gh"
         )  # stands in for GitHub: answers with the site-good commit, or "no such tag"
+        # The tag lookup by ref answers JSON; the morning run's lookup asks for .sha only.
+        ref = f'{{"object": {{"type": "commit", "sha": "{good}"}}}}'
         gh.write_text(
-            f"#!/bin/sh\necho {good}\n" if tag else "#!/bin/sh\necho 'Not Found' >&2\nexit 1\n"
+            f"#!/bin/sh\ncase \"$2\" in */git/ref/*) echo '{ref}';; *) echo {good};; esac\n"
+            if tag
+            else "#!/bin/sh\necho 'gh: Not Found (HTTP 404)' >&2\nexit 1\n"
         )
         gh.chmod(0o755)
         out = tmp_path / "out"
@@ -733,6 +745,7 @@ def test_the_morning_run_checks_the_live_version_not_the_newest_commit(tmp_path)
             check=True,
             capture_output=True,
             text=True,
+            cwd=tmp_path,
             env={
                 "PATH": f"{bin_}:/usr/bin:/bin",
                 "EVENT": event,
