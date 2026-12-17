@@ -39,6 +39,6 @@ golden_003 wobble (and golden_017, which today's run, `20261217T063716Z`, also r
 null) is the model missing "proven experience" as an inferred mid level. Changing that
 would be a change to the extractor's instructions, which needs Chandler's yes first, so it
 is out of this ticket's scope and recorded as a follow-up on its pull request. (Today's
-dev seniority, on the larger dev set of 37 keys, is 0.932.)
+dev seniority, on the larger dev set of 74 keys, is 0.932.)
 
 To undo: delete this file; nothing else changed.
