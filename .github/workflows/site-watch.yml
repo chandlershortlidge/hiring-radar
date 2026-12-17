@@ -282,23 +282,33 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ needs.plan.outputs.sha }}
           OK: ${{ needs.robot.outputs.ok }}
+          ROLLBACK: ${{ needs.rollback.result }}
           BACKUP: ${{ needs.deploy.outputs.backup }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          outcome=up; [ "$OK" = true ] || outcome=rolled-back
+          # A rollback that did not finish is not "rolled-back" (HIR-970).
+          if [ "$OK" = true ]; then outcome=up
+          elif [ "$ROLLBACK" = success ]; then outcome=rolled-back
+          else outcome=rollback-failed
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
           python3 scripts/merge_log.py --repo "$REPO" --sha "$SHA" --outcome "$outcome" \
             --backup "${BACKUP:-unknown}" --run-url "$RUN_URL"
 
       # Same folder as on the robot's runner, so the screenshot paths in report.json match.
+      # From here on `!cancelled()`: a failed merge log or screenshot upload above must not
+      # stop the ticket (HIR-970). A run cancelled by hand still stops here.
       - uses: actions/download-artifact@v4
-        if: needs.robot.outputs.ok == 'false'
+        if: "!cancelled() && needs.robot.outputs.ok == 'false'"
+        continue-on-error: true
         with:
           name: watch-first
           path: web/watch-out
       - name: Publish the screenshots
-        if: needs.robot.outputs.ok == 'false'
+        if: "!cancelled() && needs.robot.outputs.ok == 'false'"
+        # Screenshots are a nicety; their failure must not stop the ticket below.
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -327,20 +337,22 @@ jobs:
       # site that is down from one where some path still fails (HIR-359). A missing
       # artifact must not stop the ticket, so this step may fail.
       - uses: actions/download-artifact@v4
-        if: (needs.robot.outputs.ok == 'false' || needs.robot.result == 'cancelled' || needs.deploy.result == 'failure' || needs.deploy.result == 'cancelled') && needs.recheck.outputs.ok == 'false'
+        if: "!cancelled() && (needs.robot.outputs.ok == 'false' || needs.robot.result == 'cancelled' || needs.deploy.result == 'failure' || needs.deploy.result == 'cancelled') && needs.recheck.outputs.ok == 'false'"
         continue-on-error: true
         with:
           name: watch-recheck
           path: web/watch-recheck
       - name: File the ticket
         # A "cancelled" deploy that never started does not reach this job (its `if`).
-        if: needs.robot.outputs.ok == 'false' || needs.robot.result == 'cancelled' || needs.deploy.result == 'failure' || needs.deploy.result == 'cancelled'
+        # `!cancelled()`: filed even when the merge log or the screenshots failed (HIR-970).
+        if: "!cancelled() && (needs.robot.outputs.ok == 'false' || needs.robot.result == 'cancelled' || needs.deploy.result == 'failure' || needs.deploy.result == 'cancelled')"
         env:
           LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
           MODE: ${{ needs.plan.outputs.mode }}
           SHA: ${{ needs.plan.outputs.sha }}
           GOOD: ${{ needs.plan.outputs.good }}
           DEPLOY: ${{ needs.deploy.result }}
+          REACHED: ${{ needs.deploy.outputs.reached_server }}
           ROBOT: ${{ needs.robot.result }}
           ROLLBACK: ${{ needs.rollback.result }}
           ROLLBACK_LOGIN: ${{ needs.rollback.outputs.login }}
@@ -362,6 +374,8 @@ jobs:
           # The deploy itself failed (HIR-760), or was cut off for time (HIR-969): the robot
           # never ran on the new version.
           failed=""; { [ "$DEPLOY" = failure ] || [ "$DEPLOY" = cancelled ]; } && failed=--deploy-failed
+          # Whether that failed deploy got as far as the server (HIR-970).
+          reached=""; [ -n "$failed" ] && { [ "$REACHED" = true ] && reached="--deploy-reached-server yes" || reached="--deploy-reached-server no"; }
           # The robot was cut off for time (HIR-969).
           cutoff=""; [ "$ROBOT" = cancelled ] && cutoff=--robot-cut-off
           echo "Filing a '$kind' ticket${failed:+ for a failed deploy}${cutoff:+ for a robot cut off for time}."
@@ -369,6 +383,6 @@ jobs:
             --report web/watch-out/report.json --recheck-report web/watch-recheck/report.json --results-root web/watch-out/results \
             --evidence-base "https://raw.githubusercontent.com/$REPO/pr-evidence/site-watch/$RUN" \
             --run-url "$RUN_URL" --change "$change" --rolled-back-to "${GOOD:0:7}" \
-            --rollback-problem "$problem" $failed $cutoff
+            --rollback-problem "$problem" $failed $cutoff $reached
           # A broken site is a red run, whatever happened to the ticket.
           exit 1

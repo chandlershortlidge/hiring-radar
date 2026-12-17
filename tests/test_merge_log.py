@@ -430,3 +430,54 @@ def test_github_files_are_read_with_their_patches(monkeypatch):
     ]
     assert "patch" in seen[0][-1]
     assert ml.tests_fact(files) == "yes (test file deleted: tests/test_a.py)"
+
+
+# --- HIR-970: a rollback that failed is not logged as "rolled-back" ------------------------
+
+
+def test_a_failed_rollback_is_logged_as_such():
+    git = FakeGit([M3, M2], tagged={"merge/pr-11"})
+    done, linear = _run(git, outcome="rollback-failed")
+    assert done == ["merge/pr-12"]
+    assert "site: rollback-failed" in git.pushed[0][2]
+    assert "- site: rollback-failed" in linear.bodies[0]
+
+
+def test_main_accepts_a_failed_rollback_as_an_outcome(monkeypatch, capsys):
+    # It gets past the argument check to the key check, where it stops without a key.
+    monkeypatch.delenv("LINEAR_API_KEY", raising=False)
+    argv = ["--repo", REPO, "--sha", "c" * 40, "--outcome", "rollback-failed", "--run-url", RUN]
+    assert ml.main(argv) == 2
+    assert "LINEAR_API_KEY" in capsys.readouterr().err
+
+
+def test_the_workflow_logs_a_failed_rollback_as_rollback_failed():
+    """The outcome lines in site-watch.yml, run as they are."""
+    import subprocess
+
+    import yaml
+
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())
+    [step] = [
+        s
+        for s in wf["jobs"]["report"]["steps"]
+        if s.get("name") == "Log the merges this release covered"
+    ]
+    assert step["env"]["ROLLBACK"] == "${{ needs.rollback.result }}"
+    script = step["run"]
+    picker = script[script.index('if [ "$OK" = true ]') : script.index("git config")]
+
+    def outcome(ok, rollback):
+        return subprocess.run(
+            ["bash", "-ec", picker + '\necho "$outcome"'],
+            capture_output=True,
+            text=True,
+            env={"PATH": "/usr/bin:/bin", "OK": ok, "ROLLBACK": rollback},
+            check=True,
+        ).stdout.strip()
+
+    assert outcome("true", "skipped") == "up"
+    assert outcome("false", "success") == "rolled-back"
+    assert outcome("", "success") == "rolled-back"  # a failed deploy, rolled back
+    assert outcome("false", "failure") == "rollback-failed"
+    assert outcome("", "failure") == "rollback-failed"

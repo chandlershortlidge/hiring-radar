@@ -9,8 +9,9 @@ that already has a `merge/pr-N` tag, and for each merge commit on the way:
 
 - read the nine facts: when it merged, what changed (the pull request's title), the ticket
   and the pull request, whether it touched the agents' rules, whether it touched the
-  database layout (a migration), whether the site stayed up or was rolled back, the backup
-  taken just before the deploy, the exact command to undo it, and whether it touched what
+  database layout (a migration), whether the site stayed up, was rolled back, or the
+  rollback failed too (HIR-970), the backup taken just before the deploy, the exact command
+  to undo it, and whether it touched what
   the model is spent on (the extractor, the pipeline, the skill list, the feed list, a
   prompt or threshold under evals/);
 - create the annotated tag `merge/pr-N` on the merge commit with those facts as
@@ -389,7 +390,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--repo", required=True)
     ap.add_argument("--sha", required=True, help="the commit the release deployed (or tried to)")
-    ap.add_argument("--outcome", choices=["up", "rolled-back"], required=True)
+    # rollback-failed: the release failed and the rollback did not complete (HIR-970).
+    ap.add_argument("--outcome", choices=["up", "rolled-back", "rollback-failed"], required=True)
     ap.add_argument("--backup", default="unknown")
     ap.add_argument("--run-url", required=True)
     args = ap.parse_args(argv)
