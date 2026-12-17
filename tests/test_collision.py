@@ -263,7 +263,145 @@ def test_the_command_prints_the_question_and_fails_while_something_is_left(
     assert "### run.py" in capsys.readouterr().out
 
 
-def test_a_question_for_a_deleted_file_says_there_is_no_line_by_line_merge():
-    text = co.question({"path": "notes.md", "why": "one side deleted this file"}, None, "")
-    assert "one side deleted this file" in text and "(none found)" in text
-    assert "No line-by-line merge exists" in text
+def test_a_question_without_a_merge_shows_every_version_and_names_the_missing_one():
+    text = co.question(
+        {"path": "notes.md", "why": co.missing_side({1: "a", 3: "c"})},
+        None,
+        "",
+        {1: "one\n", 3: "one\nmain line\n"},
+    )
+    assert "the branch deleted this file and main changed it" in text
+    assert "(none found)" in text and "No line-by-line merge exists" in text
+    assert "The common ancestor:\n\n````\none\n````" in text
+    assert "The branch: no such file." in text
+    assert "Main:\n\n````\none\nmain line\n````" in text
+
+
+def test_a_version_that_is_not_text_is_named_not_shown():
+    text = co.question({"path": "logo.png", "why": "x"}, None, "", {1: None, 2: None, 3: None})
+    assert text.count("not text, not shown") == 3
+
+
+@pytest.mark.parametrize(
+    "stages, why",
+    [
+        ({1: "a", 3: "c"}, "the branch deleted this file and main changed it"),
+        ({1: "a", 2: "b"}, "main deleted this file and the branch changed it"),
+        ({2: "b", 3: "c"}, "both sides created this file"),
+    ],
+)
+def test_the_reason_says_which_side_deleted_or_created_the_file(stages, why):
+    assert why in co.verdict("notes.md", stages, None)[1]
+
+
+def test_context_stops_at_a_neighbouring_collision():
+    # two collisions one line apart: neither may show the other's lines as shared context
+    merged = (
+        "a\n"
+        + block("x = 2\n", "x = 1\n", "x = 3\n")
+        + "shared\n"
+        + block("y = 2\n", "y = 1\n", "y = 3\n")
+        + "z\n"
+    )
+    first, second = co.hunks(merged, context=3)
+    assert first.endswith(">>> end\nshared\n")
+    assert "y = " not in first
+    assert second.startswith("shared\n<<< the branch\n")
+    assert "x = " not in second
+    assert second.endswith(">>> end\nz\n")
+
+
+def test_adjacent_collisions_get_no_context_between_them():
+    merged = block("x = 2\n", "x = 1\n", "x = 3\n") + block("y = 2\n", "y = 1\n", "y = 3\n")
+    first, second = co.hunks(merged, context=3)
+    assert first.endswith(">>> end\n") and "y = " not in first
+    assert second.startswith("<<< the branch\n") and "x = " not in second
+
+
+def _repo(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "user.email", "t@example.com")
+    git(repo, "config", "user.name", "t")
+    git(repo, "config", "commit.gpgsign", "false")
+    (repo / "keep.txt").write_text("k\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "base")
+    return repo
+
+
+def _deleted_on_main(repo):
+    (repo / "notes.md").write_text("one\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "add notes")
+    git(repo, "switch", "-q", "-c", "ticket")
+    (repo / "notes.md").write_text("one\nbranch line\n")
+    git(repo, "commit", "-q", "-am", "branch edit")
+    git(repo, "switch", "-q", "main")
+    git(repo, "rm", "-q", "notes.md")
+    git(repo, "commit", "-q", "-m", "main deletes notes")
+
+
+def _deleted_on_branch(repo):
+    (repo / "notes.md").write_text("one\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "add notes")
+    git(repo, "switch", "-q", "-c", "ticket")
+    git(repo, "rm", "-q", "notes.md")
+    git(repo, "commit", "-q", "-m", "branch deletes notes")
+    git(repo, "switch", "-q", "main")
+    (repo / "notes.md").write_text("one\nmain line\n")
+    git(repo, "commit", "-q", "-am", "main edits notes")
+
+
+def _created_by_both(repo):
+    git(repo, "switch", "-q", "-c", "ticket")
+    (repo / "notes.md").write_text("branch line\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "branch creates notes")
+    git(repo, "switch", "-q", "main")
+    (repo / "notes.md").write_text("main line\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "main creates notes")
+
+
+@pytest.mark.parametrize(
+    "make, why, shown, absent",
+    [
+        (
+            _deleted_on_main,
+            "main deleted this file and the branch changed it",
+            ["The common ancestor:\n\n````\none\n````", "The branch:\n\n````\none\nbranch line"],
+            "Main: no such file.",
+        ),
+        (
+            _deleted_on_branch,
+            "the branch deleted this file and main changed it",
+            ["The common ancestor:\n\n````\none\n````", "Main:\n\n````\none\nmain line"],
+            "The branch: no such file.",
+        ),
+        (
+            _created_by_both,
+            "both sides created this file",
+            ["The branch:\n\n````\nbranch line\n````", "Main:\n\n````\nmain line\n````"],
+            "The common ancestor: no such file.",
+        ),
+    ],
+)
+def test_the_question_for_a_deleted_or_twice_created_file_shows_the_versions_that_exist(
+    tmp_path, make, why, shown, absent
+):
+    repo = _repo(tmp_path)
+    make(repo)
+    git(repo, "switch", "-q", "ticket")
+    assert subprocess.run(["git", "merge", "main"], cwd=repo, capture_output=True).returncode
+
+    text = co.for_senior(cwd=repo)
+
+    assert "### notes.md" in text
+    assert why in text
+    for version in shown:
+        assert version in text
+    assert absent in text
+    assert "notes" in text.split("Commits on main that changed it:")[1]  # main's commit named
