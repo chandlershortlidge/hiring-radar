@@ -16,6 +16,14 @@ on:
   # made with a workflow's token fires no `push`, so without this the deploy would not run.
   workflow_dispatch:
 
+# A newer push to a pull request cancels the runs still going for its older commits
+# (HIR-1032): only the newest commit's checks can let it merge, and on 17 Dec superseded
+# runs queued ahead of the ones that mattered. Main and hand-started runs never cancel:
+# each gets its own group, and the deploy below must always finish.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     name: Python tests
