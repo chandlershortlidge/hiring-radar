@@ -32,3 +32,31 @@ describe("the related panel's explanation", () => {
     expect(text(html())).toContain("Tool calling 42% · vs 7% of all jobs");
   });
 });
+
+// HIR-882: the line above the chart counts every job in the list (some may have closed);
+// this panel counts only the chart's jobs. With no rows to show, the panel's sentence must
+// still say which jobs it counts, so "4 jobs" above and "2 do" here read as two counts.
+describe("the related panel with no rows", () => {
+  const sentence = (props) => text(html({ market: true, ...props }).match(/<div class="related-head">.*?<p>(.*?)<\/p>/s)[1]);
+  const rare = { selected_count: 2, total: 102, skills: [] };
+  const none = { selected_count: 0, total: 102, skills: [] };
+
+  it("says too few of the chart's jobs require one skill, without 'together'", () => {
+    expect(sentence({ data: rare, skillNames: ["Git"] })).toBe(
+      "2 of the 102 jobs the chart counts require Git: too few to say what else they ask for,"
+      + " as no other skill appears in at least 5 of them.");
+  });
+
+  it("says too few of the chart's jobs require several skills together", () => {
+    expect(sentence({ data: rare, filters: { skillIds: ["s1", "s2"] }, skillNames: ["Git", "PyTorch"] })).toBe(
+      "2 of the 102 jobs the chart counts require Git and PyTorch together: too few to say what else they ask for,"
+      + " as no other skill appears in at least 5 of them.");
+  });
+
+  it("says none of the chart's jobs require the skills, naming which jobs", () => {
+    expect(sentence({ data: none, filters: { skillIds: ["s1", "s2"] }, skillNames: ["Git", "RAG"] })).toBe(
+      "None of the 102 jobs the chart counts require Git and RAG together, so there is nothing to compare.");
+    expect(sentence({ data: none, skillNames: ["Git"] })).toBe(
+      "None of the 102 jobs the chart counts require Git, so there is nothing to compare.");
+  });
+});
