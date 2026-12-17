@@ -41,7 +41,7 @@ here without a migration (HIR-202).
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.sources import (
     Posting,
@@ -182,4 +182,9 @@ def fetch(feed: dict) -> list[Posting]:
     source = BY_NAME.get(name)
     if source is None or source.fetch is None:
         raise ValueError(f"unknown feed type {name!r}")
-    return source.fetch(feed)
+    postings = source.fetch(feed)
+    token = feed.get("token")
+    if source.kind != "board" or not token:
+        return postings
+    # HIR-858: the sighting remembers its board, whatever its link points to.
+    return [replace(p, board=token) if isinstance(p, Posting) else p for p in postings]
