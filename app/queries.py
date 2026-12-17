@@ -108,8 +108,10 @@ _NOT_LEGACY = "(j.extracted_version IS NULL OR j.extracted_version != 'legacy')"
 # (HIR-914): a job the model has not reached yet has no skills because nobody looked, so
 # in the chart's denominator it pulled every share down after each collection. The job
 # list still shows it, marked unread (HIR-484). `extracted_version` is in the job_filter
-# index, so this keeps the chart's queries off the job rows (HIR-712).
-_READ_NOT_LEGACY = "(j.extracted_version IS NOT NULL AND j.extracted_version != 'legacy')"
+# index, so this keeps the chart's queries off the job rows (HIR-712). The `+` keeps SQLite
+# off that column's own index: nearly every job has been read, so through it nearly every
+# row is fetched whole, posting text included (HIR-1013).
+_READ_NOT_LEGACY = "(+j.extracted_version IS NOT NULL AND j.extracted_version != 'legacy')"
 # Below this many characters the stored text is a fragment (a cut-off screenshot
 # transcript, a teaser), not a posting: extraction finds little or nothing, and counting
 # the job would only shrink every share on the chart. DECISIONS 2026-10-21.

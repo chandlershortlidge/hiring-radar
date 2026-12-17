@@ -1738,6 +1738,9 @@ def _reads_job_rows(step: str) -> bool:
         return False
     if "USING COVERING INDEX" in step:
         return False
+    # Narrow only for one version: as a range it is every job the model has read (HIR-1013).
+    if "job_extracted_version (extracted_version>" in step:
+        return True
     return not any(step.startswith(f"SEARCH j USING INDEX {name} (") for name in NARROW_INDEXES)
 
 
