@@ -549,8 +549,11 @@ below.
   drops or mis-shows real postings.
 - `area`: the part of the code it changes, from this list and no other: `web-chart`,
   `web-job-list`, `web-cities`, `web-other`, `feeds`, `extractor`, `skill-list`, `dedup`,
-  `eval`, `ci`, `deploy`, `agents`, `docs`. Two tickets with the same area never run
-  together: the second waits for the first to merge. A ticket that changes two areas
+  `eval`, `ci`, `deploy`, `agents`, `docs`. Only three areas run one ticket at a time:
+  `extractor`, `skill-list` and `deploy` (a second one would set off a second paid
+  re-read, or change the live server twice at once). In every other area all ready
+  tickets start together, up to the six workers, and a clash with main is fixed
+  afterwards by the repair step (HIR-1021, Chandler 17 Dec: like his CLI sessions). A ticket that changes two areas
   gets the one where it changes more. Taken from the ticket's area label when it has
   one (above).
 - `blocked`: true when any `blockedBy` issue is not Done.

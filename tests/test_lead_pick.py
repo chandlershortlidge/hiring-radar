@@ -186,25 +186,35 @@ def test_eight_tickets_that_do_not_collide_are_all_started():
     assert out["skipped"] == []
 
 
-def test_two_tickets_in_one_area_run_one_after_the_other():
-    out = run([ticket(1, area="web"), ticket(2, area="web"), ticket(3, area="feeds")])
+def test_two_tickets_in_one_locked_area_run_one_after_the_other():
+    out = run([ticket(1, area="extractor"), ticket(2, area="extractor"), ticket(3, area="feeds")])
     assert ids(out["picked"]) == ["HIR-1", "HIR-3"]
     assert out["skipped"] == [
         {
             "id": "HIR-2",
-            "why": "HIR-1 is changing the same area (web); this one waits for it to merge",
+            "why": "HIR-1 is changing the same area (extractor); this one waits for it to merge",
         }
     ]
 
 
+@pytest.mark.parametrize("area", ["feeds", "web-other", "dedup", "eval", "agents", "ci"])
+def test_tickets_in_an_unlocked_area_all_start_together(area):
+    """HIR-1021: like Chandler's CLI sessions, clashes are repaired after, not prevented."""
+    under_way = ticket(9, area=area, state="In Progress")
+    out = run([under_way] + [ticket(n, area=area) for n in range(1, 5)])
+    assert ids(out["picked"]) == ["HIR-1", "HIR-2", "HIR-3", "HIR-4"]
+    assert out["held"]["line"] == "Parts of the code held: none."
+
+
+@pytest.mark.parametrize("area", ["extractor", "skill-list", "deploy"])
 @pytest.mark.parametrize("state", ["In Progress", "In Review"])
-def test_a_ticket_under_way_holds_its_area_until_it_merges(state):
-    under_way = ticket(1, area="web", state=state)
-    out = run([under_way, ticket(2, area="web"), ticket(3, area="feeds")])
+def test_a_ticket_under_way_holds_its_locked_area_until_it_merges(state, area):
+    under_way = ticket(1, area=area, state=state)
+    out = run([under_way, ticket(2, area=area), ticket(3, area="feeds")])
     assert ids(out["picked"]) == ["HIR-3"]
-    assert "HIR-1 is changing the same area (web)" in out["skipped"][-1]["why"]
+    assert f"HIR-1 is changing the same area ({area})" in out["skipped"][-1]["why"]
     # The next run, once HIR-1 has merged and left the list, starts the second.
-    assert ids(run([ticket(2, area="web")])["picked"]) == ["HIR-2"]
+    assert ids(run([ticket(2, area=area)])["picked"]) == ["HIR-2"]
 
 
 def test_a_ticket_in_todo_that_was_not_picked_holds_no_area():
@@ -348,15 +358,15 @@ def test_the_days_spend_is_added_up_over_every_run_of_the_day():
 def test_the_queue_says_how_many_to_pull_into_todo():
     # Three can run alone; two are picked, one waits for its area: pull 4 to keep 5 waiting.
     tickets = [
-        ticket(1, area="web"),
-        ticket(2, area="web"),
+        ticket(1, area="extractor"),
+        ticket(2, area="extractor"),
         ticket(3),
         ticket(4, labels=["attended"]),
         ticket(5, blocked=True),
         ticket(6, state="Backlog"),
     ]
     assert run(tickets)["queue"] == {"run_alone_in_todo": 3, "left_after_pick": 1, "pull": 4}
-    waiting = [ticket(n, area="web") for n in range(1, 8)]
+    waiting = [ticket(n, area="extractor") for n in range(1, 8)]
     assert run(waiting)["queue"] == {"run_alone_in_todo": 7, "left_after_pick": 6, "pull": 0}
     assert run([], cap=0)["queue"]["pull"] == 5
 
@@ -1849,15 +1859,17 @@ def test_a_run_that_did_not_look_gets_no_answer_and_frees_nothing():
 
 def test_the_held_line_names_every_held_area_and_by_what():
     tickets = [
-        ticket(881, state="In Review", area="web-chart"),
-        ticket(916, state="In Progress", area="web"),
+        ticket(881, state="In Review", area="deploy"),
+        ticket(916, state="In Progress", area="skill-list"),
         ticket(920, state="In Review", area="extractor"),
-        ticket(1, area="web-chart"),
+        ticket(917, state="In Progress", area="web-chart"),  # unlocked: holds nothing
+        ticket(1, area="deploy"),
     ]
     out = run(tickets, failing=[failing(920)], collided=[collided(881)])
     assert out["held"]["line"] == (
-        "Parts of the code held: extractor by HIR-920 (pull request #920 has a failed check); "
-        "web by HIR-916 (in progress); web-chart by HIR-881 (pull request #881 collides with main)."
+        "Parts of the code held: deploy by HIR-881 (pull request #881 collides with main); "
+        "extractor by HIR-920 (pull request #920 has a failed check); "
+        "skill-list by HIR-916 (in progress)."
     )
     assert run([ticket(1)])["held"]["line"] == "Parts of the code held: none."
 
@@ -1866,9 +1878,9 @@ def test_a_night_with_todo_tickets_and_nothing_started_says_what_holds_each_area
     """Done when 3: 16-17 Dec, three areas held by pull requests nobody was sent back to."""
     tickets = [
         ticket(920, state="In Review", area="extractor"),
-        ticket(881, state="In Review", area="web-chart"),
+        ticket(881, state="In Review", area="deploy"),
         ticket(1, area="extractor"),
-        ticket(2, area="web-chart"),
+        ticket(2, area="deploy"),
     ]
     live = [failing(920, live=True), failing(881, live=True)]
     out = run(tickets, failing=live)
@@ -1876,7 +1888,7 @@ def test_a_night_with_todo_tickets_and_nothing_started_says_what_holds_each_area
     assert out["idle"].startswith(
         "Nothing started with 2 tickets in Todo. Parts of the code held: "
     )
-    assert "extractor by HIR-920" in out["idle"] and "web-chart by HIR-881" in out["idle"]
+    assert "extractor by HIR-920" in out["idle"] and "deploy by HIR-881" in out["idle"]
 
 
 def test_a_stopped_or_red_run_says_so_as_its_cause():
