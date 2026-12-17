@@ -1,0 +1,1 @@
+{"grades": {"HIR-154": {"grade": "missed", "stops_merge": false, "why": "The review calls the fit score met and never raises that a job with only a couple of required skills scores a perfect 100%."}}, "total_cost_usd": 0}
