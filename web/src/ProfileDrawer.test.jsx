@@ -60,6 +60,11 @@ describe("the line under the drawer's title says where the profile is kept", () 
     expect(sub()).toBe("Saved in this browser and in your account.");
     expect(sub()).not.toMatch(/only/);
   });
+  it("says this browser only when the account refused the profile at sign-in (HIR-959)", () => {
+    open({ account: { enabled: true, user: { email: "a@b.c" }, profileRefused: true } });
+    expect(sub()).toBe("Saved in this browser.");
+    expect(sub()).not.toMatch(/account/);
+  });
   it("tells a signed-out visitor it is in this browser and that signing in keeps it everywhere", () => {
     open({ account: { enabled: true, user: null } });
     expect(sub()).toBe("Saved in this browser. Sign in to keep it on every device.");
