@@ -14,6 +14,11 @@ Why: any skill-list edit changes the stamp, and a new stamp re-read every open j
 of them, about €5, on 11 Nov. A batch of accepted suggestions can only change the reading
 of postings that mention one of the new skills.
 
+The second question for short summaries (HIR-920) is the one other change handled here. It
+is asked only of a summary whose reading found no skill, and every other request is
+unchanged, so under a stamp that differs by that question alone (`Snapshot.core` equals the
+core without it) only summaries with no stored skill are read again.
+
 Invariants: anything other than a pure addition re-reads in full; so does a stamp with no
 recorded snapshot. Matching is generous (case-insensitive, word-bounded, any id, display
 name or alias), because an extra re-read costs under a cent and a missed one leaves a
@@ -26,10 +31,10 @@ import json
 import re
 import sqlite3
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from app.extract import extraction_input, extractor_version
+from app.extract import extraction_input, extractor_version, is_summary
 from app.taxonomy import Taxonomy
 
 # A fixed stand-in skill list: the stamp of the current code with this list is the
@@ -168,6 +173,9 @@ class Plan:
     # Re-read only because the model had already suggested an added skill for the job,
     # in words the text match missed (HIR-224, Chandler 11 Nov).
     by_suggestion: list[int] = field(default_factory=list)
+    # Re-read because the job is a short summary with no skill stored and its reading is
+    # from before such a summary was asked the second question (HIR-920).
+    by_summary: list[int] = field(default_factory=list)
     # {added skill id: spellings from the suggestion queue that are not yet one of its
     # names} — offered as aliases in the PR, never added by themselves.
     offers: dict[str, list[str]] = field(default_factory=dict)
@@ -192,9 +200,12 @@ def plan(
     from app.pipeline import pending_jobs  # the queue's one definition (HIR-221, HIR-426)
 
     current = snapshot(tax, model)
+    core_without_summary = extractor_version(Taxonomy(_CORE_PROBE), model, summary_read=False)
+    before_summary: set[str] = set()  # stamps from before the second question
     out = Plan(current.version)
     rows = pending_jobs(conn, current.version, stale_only=True, now=now)
     suggestions = _suggestions_by_job(conn)
+    with_skills = {r[0] for r in conn.execute("SELECT DISTINCT job_id FROM skill_mention")}
     # Per stamp: None = no targeted path (full re-read); else {added id: its pattern}.
     per_stamp: dict[str, dict[str, re.Pattern] | None] = {}
     added: dict[str, re.Pattern] = {}
@@ -202,6 +213,9 @@ def plan(
         stamp = r["extracted_version"]
         if stamp not in per_stamp:
             old = snapshots.get(stamp)
+            if old and old.core == core_without_summary:
+                before_summary.add(stamp)
+                old = replace(old, core=current.core)  # the rest is compared as usual
             by_id = added_skills(old, current) if old else None
             per_stamp[stamp] = (
                 None
@@ -213,12 +227,16 @@ def plan(
         if pats is None:
             out.reread.append(r["id"])
             continue
-        text = _norm(extraction_input(r["title"], r["description_text"]))
+        sent = extraction_input(r["title"], r["description_text"])
+        text = _norm(sent)
         if any(p.search(text) for p in pats.values()):
             out.reread.append(r["id"])
         elif any(_owner(label, tax, pats) for label, _ in suggestions.get(r["id"], [])):
             out.reread.append(r["id"])
             out.by_suggestion.append(r["id"])
+        elif stamp in before_summary and r["id"] not in with_skills and is_summary(sent):
+            out.reread.append(r["id"])
+            out.by_summary.append(r["id"])
         else:
             out.carry.append(r["id"])
     out.added_ids = sorted(added)

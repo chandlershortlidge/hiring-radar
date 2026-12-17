@@ -108,6 +108,7 @@ class RereadCost:
     carried: int = 0
     added_ids: tuple[str, ...] = ()
     unchanged: bool = False  # the branch's extractor is the one the jobs were read with
+    by_summary: int = 0  # re-read as short summaries with no skill stored (HIR-920)
     by_suggestion: int = 0  # re-read because the model had suggested an added skill there
     offers: tuple[tuple[str, tuple[str, ...]], ...] = ()  # (skill id, spellings to offer)
     # HIR-303: every stored posting the model could read again, open or closed, for the
@@ -218,6 +219,7 @@ def reread_cost(
                 carried=len(p.carry),
                 added_ids=tuple(p.added_ids),
                 by_suggestion=len(p.by_suggestion),
+                by_summary=len(p.by_summary),
                 offers=tuple((sid, tuple(ws)) for sid, ws in p.offers.items()),
             )
         else:
@@ -294,9 +296,14 @@ def report_lines(cost: RereadCost) -> list[str]:
         )
     elif cost.carried:
         lines.append("")
+        if cost.by_summary:
+            lines.append(
+                f"{cost.by_summary} of the re-reads are short summaries with no skill "
+                f"stored, which are now asked what skills the work names (HIR-920)."
+            )
         lines.append(
-            f"Only added skills ({', '.join(cost.added_ids)}): the open jobs whose text "
-            f"names none of them keep their reading, {cost.carried} of them (HIR-224). "
+            f"Only added skills ({', '.join(cost.added_ids) or 'none'}): the open jobs whose "
+            f"text names none of them keep their reading, {cost.carried} of them (HIR-224). "
             f"A full re-read would be {cost.full_jobs} jobs, about "
             f"€{cost.eur_per_reading * cost.full_jobs:.2f}."
         )
