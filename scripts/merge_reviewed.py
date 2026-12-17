@@ -149,7 +149,10 @@ EXTRACTOR = "app/extract.py"
 # A hunk that removes a line inside one of these, or inserts a line between two of its
 # lines, is the stop; a change elsewhere in the file (the parsers, the client wrapper, a
 # comment between definitions) is not. The enum tuples are in because the tool schema is
-# built from them.
+# built from them. The second question asked of a short job-board summary (HIR-920) is an
+# instruction text too (HIR-995): its wording, the length and word lists that decide which
+# postings are asked it, and the code that decides and asks. A test keeps this list naming
+# everything the extractor's version stamp is built from.
 GUARDED_EXTRACTOR = (
     "DEFAULT_MODEL",
     "INPUT_FORMAT",
@@ -162,6 +165,15 @@ GUARDED_EXTRACTOR = (
     "system_prompt",
     "extraction_input",
     "build_request",
+    "SUMMARY_RULE",
+    "SUMMARY_MAX_CHARS",
+    "_ASK_WORDS",
+    "_ASK",
+    "_NOT_AN_ASK",
+    "_BULLET",
+    "is_summary",
+    "wants_summary_read",
+    "build_summary_request",
 )
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 # GitHub computes mergeability lazily; right after a check finishes it can say "unknown"
@@ -306,7 +318,8 @@ def path_stops(files, patches=None, extract_source=None):
             )
         elif touches_guarded(patch, guarded_ranges(extract_source)):
             stops.append(
-                "it changes the extractor's instructions (its principles, prompt, tool schema or model)"
+                "it changes the extractor's instructions (its principles, prompt, tool schema, model, "
+                "or the question asked of a short job-board summary)"
             )
     return stops
 

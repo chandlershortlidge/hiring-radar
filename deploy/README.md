@@ -26,6 +26,7 @@ the setup in the 2026-11-01 entry.
 | `mcp-registry/server.json` | The MCP server's entry in the public MCP Registry, published by hand ("List the MCP server in the MCP Registry", below). |
 | `backup.sh` | What the backup unit runs: snapshot → integrity check → gzip → bucket. |
 | `remote-deploy.sh` | What the GitHub deploy job runs on the VM. |
+| `install-caddyfile.sh` | Run by every deploy: installs `Caddyfile` with the server's password hash kept, after `caddy validate`; `--restore` is the undo (HIR-473). |
 | `repair-on-vm.sh` | What the repair workflow runs on the VM: backup check, trial on a copy, fresh backup, apply (HIR-574). |
 | `gcs-lifecycle.json` | Bucket rule: delete backups older than 30 days. |
 
@@ -38,8 +39,13 @@ VM has drifted from the repo.
 here with the one in `/etc/systemd/system`, installs those that differ or are missing, and
 prints one line per file in the deploy log (`same` or `installed`, with why). So a merged
 change to a schedule, or a new timer, is live after the deploy of that commit, with nothing
-to do by hand. The Caddyfile is the exception: no deploy touches it, because the VM's copy
-holds the real password hash; `provision.sh` writes it.
+to do by hand.
+
+**Every deploy applies the Caddyfile too** (HIR-473): `remote-deploy.sh` runs
+`install-caddyfile.sh`, which keeps the user name and password hash already in
+`/etc/caddy/Caddyfile` (the repo only has a placeholder), puts the rest of
+`deploy/Caddyfile` around them, and installs the result only if `caddy validate` accepts it.
+See "Caddy: what a deploy does, and the undo", below.
 
 ## SSH in
 
@@ -94,7 +100,7 @@ the model quoted evidence that is not in the posting — see [Tracing the poll](
 
 **How many visitors at once it holds** (HIR-801): from the Mac, `uv run python tools/loadtest.py out/ --steps 20,50,100` replays recorded visitor clicks against the live site and prints, per step, the slowest 5% of clicks and the error share. The API runs two processes (`--workers 2` in `hiring-radar.service`). Each keeps answers in memory up to `HIRING_RADAR_ANSWERS_MB` (default 32), and past `HIRING_RADAR_MAX_IN_FLIGHT` reads under way (default 24) it answers "busy, try again" at once; either can be set in `/etc/hiring-radar.env`.
 
-**How long the filter-menu counts take, and whether they still say the same** (HIR-949): `uv run python tools/bench_counts.py --compare tools/bench_counts_numbers.json`, on any machine, no database needed. It prints a time per kind of page and exits 1 naming any number that changed. Compare times only between two runs on the same machine. A ticket that means to change which jobs count saves the numbers again with `--save`.
+**How long the filter-menu counts and the skill answers take, and whether they still say the same** (HIR-949, HIR-988): `uv run python tools/bench_counts.py --compare tools/bench_counts_numbers.json`, on any machine, no database needed. The skill answers are the skill chart, the related-skills panel and the profile drawer's suggested skills. It prints a time per kind of page and exits 1 naming any number that changed. Compare times only between two runs on the same machine. A ticket that means to change which jobs count saves the numbers again with `--save`.
 
 ## Error reports (Sentry)
 
@@ -145,16 +151,16 @@ The keys it reads from the same file:
 | `HIRING_RADAR_SITE` | only to test elsewhere: the site's address, default `https://hiringradar.app` |
 
 Then `sudo systemctl restart hiring-radar`. The web server must let `/api/auth/*` and
-`/api/me` through without the password: apply `deploy/Caddyfile` ("Caddy: apply
-`deploy/Caddyfile` by hand", below) before switching sign-in on. Check from the Mac:
+`/api/me` through without the password; every deploy applies `deploy/Caddyfile`, which
+does ("Caddy: what a deploy does, and the undo", below). Check from the Mac:
 
 ```
 curl -s -o /dev/null -w '%{http_code}\n' https://hiringradar.app/api/me                 # 401 when on, 404 when off
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://hiringradar.app/api/auth/logout  # 403 when on (not sent from the site), 404 when off
 ```
 
-A `401` on the second line means the web server is still asking for the password: apply the
-Caddyfile.
+A `401` on the second line means the web server is still asking for the password: look for
+the `→ web server config` lines in the last deploy's log.
 
 ## The opened job's summary and facts
 
@@ -329,8 +335,9 @@ timer does not run its job. It never starts a job's service, and the API's resta
 deploy's own next step. If it fails, the deploy stops there, red, with the old API still
 running. Three limits: a unit deleted from the repo is not removed from the VM
 (`systemctl disable --now` it and delete the file by hand); a rollback to a commit from
-before HIR-310 leaves the units as the newer commit set them; and the Caddyfile and
-`/etc/hiring-radar.env` are still changed only by hand or by `provision.sh`.
+before HIR-310 leaves the units as the newer commit set them; and `/etc/hiring-radar.env`
+is still changed only by hand or by `provision.sh`. (The Caddyfile is applied by its own
+step since HIR-473, below.)
 
 **The VM installs wheels only — it has no compiler.** `.python-version` pins the Python
 every environment uses (3.13, the same one CI runs), and `requires-python` in
@@ -354,25 +361,38 @@ gcloud compute ssh hiring-radar --zone europe-west3-a --tunnel-through-iap --com
    sudo bash /opt/hiring-radar/app/deploy/remote-deploy.sh /tmp/web-dist.tgz'
 ```
 
-## Caddy: apply `deploy/Caddyfile` by hand
+## Caddy: what a deploy does, and the undo
 
-No deploy touches the web server's config (the server's copy holds the password hash; the
-repo's does not), so a change to `deploy/Caddyfile` is applied by hand, after the deploy
-of the merge that needs it. This keeps the VM's current password hash and takes the rest
-from `deploy/Caddyfile`. Back up first, under a name that says what the change was.
+Every deploy runs `install-caddyfile.sh` before it restarts the API (HIR-473). It reads the
+user name and bcrypt hash from the server's `/etc/caddy/Caddyfile`, puts them in place of
+`chandler REPLACE_WITH_BCRYPT_HASH` in `deploy/Caddyfile`, and prints one line in the deploy
+log:
 
 ```
-gcloud compute ssh hiring-radar --zone europe-west3-a --tunnel-through-iap
-sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before-<change>
-HASH=$(sudo awk '$1 == "chandler" {print $2}' /etc/caddy/Caddyfile)
-sudo sed "s|REPLACE_WITH_BCRYPT_HASH|$HASH|" /opt/hiring-radar/app/deploy/Caddyfile > /tmp/Caddyfile
-sudo caddy validate --config /tmp/Caddyfile --adapter caddyfile \
-  && sudo install -m 644 -o root -g root /tmp/Caddyfile /etc/caddy/Caddyfile \
-  && sudo systemctl reload caddy
-rm /tmp/Caddyfile
+→ web server config
+same       Caddyfile
 ```
 
-Check from the Mac: the admin page still asks for the password, and `/mcp` answers without it.
+or `installed  Caddyfile (differed from the server's copy)`. Before installing, `caddy
+validate` must accept the file, and the server's copy is saved as
+`/etc/caddy/Caddyfile.before-deploy` (one copy, overwritten by the next install). It stops
+the deploy, red, with the server's config untouched, when the server has no password line
+to keep, when Caddy rejects the file, or when Caddy will not reload (then the saved copy
+goes back first).
+
+After an install, once the app answers, the deploy asks Caddy itself on the VM
+(`→ web server check`): `/admin` must answer 401 and `/mcp` must answer with anything but
+401. If not, the saved copy goes back and the deploy is red.
+
+Undo by hand, on the VM: `sudo bash /opt/hiring-radar/app/deploy/install-caddyfile.sh --restore`
+(the same as `sudo cp /etc/caddy/Caddyfile.before-deploy /etc/caddy/Caddyfile && sudo systemctl reload caddy`).
+
+Two limits. A rollback to a commit from before HIR-473 leaves the config as the newer commit
+set it. And a change of address is two merges, not one: first add the new name next to the
+old one, then, after that deploy, remove or redirect the old one, so the uptime check (which
+reads one address) stays green across each.
+
+The same check from the Mac: the admin page still asks for the password, and `/mcp` answers without it.
 (Before HIR-519 the home page answered 401 too; since then it is 200.)
 
 ```
@@ -381,8 +401,6 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST https://hiringradar.app/mcp \
   -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
   -H 'mcp-protocol-version: 2025-06-18' -d '{"jsonrpc":"2.0","id":1,"method":"ping","params":{}}'   # 200
 ```
-
-Undo: `sudo cp /etc/caddy/Caddyfile.before-<change> /etc/caddy/Caddyfile && sudo systemctl reload caddy`.
 
 Add it to Claude: `claude mcp add --transport http hiring-radar https://hiringradar.app/mcp`,
 or in claude.ai, Settings → Connectors → Add custom connector, with that URL.
@@ -398,9 +416,9 @@ curl -sI https://hiringradar.app/ | grep -i '^link:'                            
 
 ## Open the dashboard for reading (HIR-519): once, after its deploy
 
-The site becomes public for reading; the admin page and flagging keep the password. The
+History: this was run once, before deploys applied the Caddyfile (HIR-473). The site becomes public for reading; the admin page and flagging keep the password. The
 web server's settings change, and no deploy applies them, so after the merge's "Deploy and
-watch" run is green, run this **one command from the Mac**. It does the recipe above in one
+watch" run is green, run this **one command from the Mac**. It did the by-hand recipe of the time in one
 go: refuses to run if the server's code is older than this change, backs up the current
 settings to `/etc/caddy/Caddyfile.before-public`, keeps the server's password hash, checks
 the new settings, installs them and reloads the web server.
@@ -490,8 +508,8 @@ new one after it. So the server answers at both names across the merge.
      && sudo systemctl reload caddy
    rm /tmp/Caddyfile
    ```
-2. **After the merge's "Deploy and watch" run is green**, apply `deploy/Caddyfile` with the
-   recipe above (`<change>` = `redirect`). The old address then forwards everything to
+2. **After the merge's "Deploy and watch" run is green**, `deploy/Caddyfile` was applied by
+   hand (`<change>` = `redirect`; since HIR-473 the deploy does this itself). The old address then forwards everything to
    `https://hiringradar.app` with the path kept, except `/mcp`, which it still serves so a
    Claude connected there keeps working.
 

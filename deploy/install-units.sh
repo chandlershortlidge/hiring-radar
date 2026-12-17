@@ -15,8 +15,8 @@
 # run its job. A .service is never started or restarted here: for poll, backup and
 # caretaker that would run the job, and the API is restarted by whoever called this.
 #
-# Called by remote-deploy.sh on every deploy and by provision.sh. Not the Caddyfile: the
-# server's copy holds a password hash the repo's does not.
+# Called by remote-deploy.sh on every deploy and by provision.sh. Not the Caddyfile:
+# install-caddyfile.sh does that, keeping the server's password hash (HIR-473).
 #
 # Usage, as root: bash deploy/install-units.sh [<source>] [<destination>]
 #   <source>       default: the folder this script is in

@@ -32,7 +32,7 @@ import { withRetry } from "./api.js";
 import { MARK, OWNER, SYNCED, accountApi, applyPending, clearPending, readPending, sendPending, setLoading, setSynced } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 import { loadArchived, loadSaved, saveArchived, saveSaved } from "./saved.js";
-import { LAST_SEARCH, readSearch, writeSearch } from "./lastSearch.js";
+import { LAST_SEARCH, SEARCH_CLEARED, readSearch, writeSearch } from "./lastSearch.js";
 
 // MARK (accountSync.js) is the email of the account this browser has already sent its copy
 // to. While it is set, the browser's profile and saved jobs are that account's copy, not a
@@ -56,7 +56,7 @@ const browser = {
   clearPending,
   write: (profile, saved, archived = []) => { storeProfile(profile); saveSaved(saved); saveArchived(archived); window.dispatchEvent(new Event(SYNCED)); },
   search: readSearch,
-  writeSearch: (search) => { writeSearch(search); if (search) window.dispatchEvent(new Event(LAST_SEARCH)); },
+  writeSearch: (search) => { writeSearch(search); window.dispatchEvent(new Event(search ? LAST_SEARCH : SEARCH_CLEARED)); },
 };
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;

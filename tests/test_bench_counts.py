@@ -1,6 +1,7 @@
 """The filter-count benchmark (tools/bench_counts.py, HIR-949): its made-up database is the
 same on every run, a changed number is named and fails the command, and the mistakes a
-faster version could make are each caught (HIR-978)."""
+faster version could make are each caught (HIR-978), in the filter-menu counts and in the
+skill chart, the related-skills panel and the drawer's suggested skills (HIR-988)."""
 
 import importlib.util
 import json
@@ -182,3 +183,172 @@ def test_the_benchmark_catches(mistake, made_up, monkeypatch):
     conn, right = made_up
     mistake(monkeypatch)
     assert bench.differences(right, bench.numbers(conn, bench.NOW, bench.CASES))
+
+
+# --- the skill chart, the related-skills panel and the drawer's suggestions (HIR-988) ------
+
+
+@pytest.fixture(scope="module")
+def made_up_skills(tmp_path_factory):
+    path = tmp_path_factory.mktemp("bench") / "bench.db"
+    bench.build_database(path, jobs=800)
+    conn = db.connect_readonly(path)
+    yield conn, bench.skill_numbers(conn, bench.NOW)
+    conn.close()
+
+
+def test_the_skill_spread_leaves_the_filter_menu_numbers_as_saved():
+    """The skills added for the skill answers are never ones the filter-menu cases pick."""
+    assert not {s for s, *_ in bench.SPREAD} & set(bench.SKILLS)
+    saved = json.loads((Path(bench.__file__).parent / "bench_counts_numbers.json").read_text())
+    assert saved["numbers"]["one city"]["total"] == 488  # saved before HIR-988, unchanged
+
+
+def test_every_skill_answer_has_named_cases_and_combinations(made_up_skills):
+    _, found = made_up_skills
+    for name, _, cases in bench.SKILL_ANSWERS:
+        for case in cases:
+            assert f"{name}: {case}" in found
+        assert f"{name}: combination 1" in found
+    assert all(found[f"related skills: {case}"]["selected_count"] for case in bench.RELATED_CASES)
+
+
+def test_one_wrong_skill_number_is_named_and_fails_the_command(
+    small, tmp_path, monkeypatch, capsys
+):
+    saved = str(tmp_path / "numbers.json")
+    bench.main(["--repeats", "1", "--save", saved])
+    right = q.skills_together
+
+    def one_off(conn, filters, now):
+        answer = right(conn, filters, now)
+        if "linux" in answer["together"].get("git", {}):
+            answer["together"]["git"]["linux"] += 1
+        return answer
+
+    monkeypatch.setattr(q, "skills_together", one_off)
+    assert bench.main(["--repeats", "1", "--compare", saved]) == 1
+    out = capsys.readouterr().out
+    assert "DIFFERENT  suggested skills: every city, open: together.git.linux was" in out
+
+
+right_frequency, right_related, right_together = (
+    q.skill_frequency,
+    q.related_skills,
+    q.skills_together,
+)
+
+
+def related_keeps_a_skill_too_few_jobs_share(mp):
+    mp.setattr(q, "MIN_CO_JOBS", q.MIN_CO_JOBS - 1)
+
+
+def related_drops_a_skill_enough_jobs_share(mp):
+    mp.setattr(q, "MIN_CO_JOBS", q.MIN_CO_JOBS + 1)
+
+
+def related_keeps_a_skill_in_nearly_every_job(mp):
+    mp.setattr(q, "BASELINE_CEILING", 1.0)
+
+
+def related_shows_one_row_too_many(mp):
+    mp.setattr(q, "RELATED_LIMIT", q.RELATED_LIMIT + 1)
+
+
+def related_shows_one_row_too_few(mp):
+    mp.setattr(q, "RELATED_LIMIT", q.RELATED_LIMIT - 1)
+
+
+def the_drawer_suggests_from_one_skill_too_many(mp):
+    mp.setattr(q, "SUGGEST_POOL", q.SUGGEST_POOL + 1)
+
+
+def the_drawer_suggests_from_one_skill_too_few(mp):
+    mp.setattr(q, "SUGGEST_POOL", q.SUGGEST_POOL - 1)
+
+
+def nice_to_have_mentions_count_as_required(mp):
+    mp.setattr(q, "_mention_clause", lambda filters, alias="m": ("1=1", []))
+
+
+def a_job_counts_in_one_of_its_places_only(mp):
+    mp.setattr(
+        q,
+        "_public_place",
+        lambda column: (
+            f"{column} = (SELECT min(x.place) FROM job_place x WHERE x.job_id = jpl.job_id)",
+            [],
+        ),
+    )
+
+
+def a_job_in_two_places_counts_twice(mp):
+    def summed(conn, filters, now):
+        answer = right_frequency(conn, filters, now)
+        for skill in answer["skills"]:
+            skill["count"] = sum(skill["by_city"].values()) or skill["count"]
+        return answer
+
+    mp.setattr(q, "skill_frequency", summed)
+
+
+def ties_are_broken_the_other_way(mp):
+    def reordered(conn, filters, now):
+        answer = right_frequency(conn, filters, now)
+        answer["skills"].sort(key=lambda s: s["skill_id"], reverse=True)
+        answer["skills"].sort(key=lambda s: -s["count"])
+        return answer
+
+    mp.setattr(q, "skill_frequency", reordered)
+
+
+def lift_is_worked_out_from_rounded_shares(mp):
+    def rounded(conn, filters, now):
+        answer = right_related(conn, filters, now)
+        for skill in answer["skills"]:
+            skill["lift"] = round(skill["pct"] / skill["base_pct"], 3)
+        return answer
+
+    mp.setattr(q, "related_skills", rounded)
+
+
+def a_skill_is_counted_beside_itself(mp):
+    def with_itself(conn, filters, now):
+        answer = right_together(conn, filters, now)
+        for skill in answer["skills"]:
+            answer["together"][skill["skill_id"]][skill["skill_id"]] = skill["count"]
+        return answer
+
+    mp.setattr(q, "skills_together", with_itself)
+
+
+# The filter-menu mistakes that change which jobs a skill answer reads. The searches are
+# left out: the skill answers never narrow by a company, a title or posting words.
+SEARCHES = {
+    the_search_skips_the_title,
+    the_search_matches_parts_of_words,
+    two_searched_words_mean_either,
+    two_posting_words_mean_either,
+}
+SKILL_MISTAKES = [m for m in MISTAKES if m not in SEARCHES] + [
+    related_keeps_a_skill_too_few_jobs_share,
+    related_drops_a_skill_enough_jobs_share,
+    related_keeps_a_skill_in_nearly_every_job,
+    related_shows_one_row_too_many,
+    related_shows_one_row_too_few,
+    the_drawer_suggests_from_one_skill_too_many,
+    the_drawer_suggests_from_one_skill_too_few,
+    nice_to_have_mentions_count_as_required,
+    a_job_counts_in_one_of_its_places_only,
+    a_job_in_two_places_counts_twice,
+    ties_are_broken_the_other_way,
+    lift_is_worked_out_from_rounded_shares,
+    a_skill_is_counted_beside_itself,
+]
+
+
+@pytest.mark.parametrize("mistake", SKILL_MISTAKES, ids=lambda m: m.__name__)
+def test_the_benchmark_catches_in_the_skill_answers(mistake, made_up_skills, monkeypatch):
+    conn, right = made_up_skills
+    mistake(monkeypatch)
+    assert bench.differences(right, bench.skill_numbers(conn, bench.NOW))
