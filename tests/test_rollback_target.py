@@ -161,3 +161,128 @@ def test_the_workflow_uses_the_script_and_no_longer_falls_back_on_any_error():
     assert "scripts/rollback_target.py --repo" in wf
     assert "sparse-checkout: scripts/rollback_target.py" in wf
     assert ".parents[0].sha" not in wf
+
+
+# --- HIR-1033: the tag is read through git first, which the API's rate limit does not hold
+# back. On 17 Dec every API try was refused with "rate limit exceeded" and a release the
+# robot failed stayed live.
+
+RATE_LIMITED = http(403, "API rate limit exceeded for installation")
+
+
+class FakeGitAndGh(FakeGh):
+    """FakeGh plus `git ls-remote` answers from their own queue."""
+
+    def __init__(self, git=(), **kw):
+        super().__init__(**kw)
+        self.q["git"] = list(git)
+
+    def __call__(self, argv, **kw):
+        if argv[0] == "git":
+            self.calls.append("git ls-remote")
+            return self.q["git"].pop(0)
+        return super().__call__(argv, **kw)
+
+
+def lsremote(*lines):
+    return subprocess.CompletedProcess([], 0, "".join(f"{s}\t{r}\n" for s, r in lines), "")
+
+
+def target_git(fake):
+    sleeps = []
+    good, why = rt.rollback_target(
+        REPO, DEPLOYING, run=fake, sleep=sleeps.append, log=lambda *a, **k: None, git_dir=".plan"
+    )
+    return good, why, sleeps
+
+
+def test_a_rate_limited_api_does_not_stop_the_rollback_finding_its_target():
+    fake = FakeGitAndGh(
+        git=[lsremote((TAGGED, "refs/tags/site-good"))], tag=[RATE_LIMITED] * rt.TRIES
+    )
+    good, _, sleeps = target_git(fake)
+    assert good == TAGGED
+    assert fake.calls == ["git ls-remote"], "the API is not asked when git answers"
+    assert sleeps == []
+
+
+def test_git_follows_an_annotated_tag_to_its_commit():
+    tagobj = "c" * 40
+    fake = FakeGitAndGh(
+        git=[lsremote((tagobj, "refs/tags/site-good"), (TAGGED, "refs/tags/site-good^{}"))]
+    )
+    good, _, _ = target_git(fake)
+    assert good == TAGGED
+
+
+def test_git_saying_no_tag_falls_back_to_the_previous_commit():
+    fake = FakeGitAndGh(git=[lsremote()], commit=[PARENT_OK])
+    good, why, _ = target_git(fake)
+    assert good == PARENT
+    assert "no version is marked" in why
+    assert not any("/git/ref/" in c for c in fake.calls), "git's 'no tag' is an answer"
+
+
+def test_when_git_fails_the_api_is_asked():
+    broken = subprocess.CompletedProcess([], 128, "", "fatal: could not read Username")
+    fake = FakeGitAndGh(git=[broken] * rt.TRIES, tag=[TAG_OK])
+    good, _, _ = target_git(fake)
+    assert good == TAGGED
+
+
+def test_when_both_fail_there_is_no_target_and_the_reason_names_the_api_error():
+    broken = subprocess.CompletedProcess([], 128, "", "fatal: unable to access")
+    fake = FakeGitAndGh(git=[broken] * rt.TRIES, tag=[RATE_LIMITED] * rt.TRIES, commit=[PARENT_OK])
+    good, why, _ = target_git(fake)
+    assert good == ""
+    assert "rate limit" in why
+    assert not any("/commits/" in c for c in fake.calls), "never the unchecked previous commit"
+
+
+def test_main_writes_the_reason_when_there_is_no_target(tmp_path):
+    import os
+    import sys
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name in ("gh", "git"):
+        f = bin_dir / name
+        f.write_text(
+            '#!/usr/bin/env bash\necho "gh: API rate limit exceeded (HTTP 403)" >&2\nexit 1\n'
+        )
+        f.chmod(0o755)
+    why = tmp_path / "why"
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    code = (
+        "import sys, importlib.util as u; s = u.spec_from_file_location('rt', sys.argv[1]); "
+        "m = u.module_from_spec(s); s.loader.exec_module(m); m.WAIT = 0; m.main(sys.argv[2:])"
+    )
+    p = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            code,
+            str(ROOT / "scripts" / "rollback_target.py"),
+            "--repo",
+            REPO,
+            "--sha",
+            DEPLOYING,
+            "--git",
+            str(tmp_path),
+            "--why-out",
+            str(why),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert p.returncode == 0
+    assert p.stdout == "\n"
+    assert "rate limit" in why.read_text()
+
+
+def test_the_workflow_reads_the_tag_through_git_and_passes_the_reason_on():
+    wf = (ROOT / ".github" / "workflows" / "site-watch.yml").read_text()
+    assert "--git .plan" in wf
+    assert "--why-out" in wf
