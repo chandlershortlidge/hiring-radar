@@ -76,7 +76,7 @@ describe("the chips, set from a Junior + Mid, English-only profile", () => {
     await act(async () => option("Show jobs that require German").click());
     expect(page.filters.german).toBe("any");
     expect(chip("Language").textContent).toBe("Any language▾");
-    const foot = host.querySelector(".qmenu-foot");
+    const foot = host.querySelector(".qmenu-note");
     expect(foot.textContent).toBe("Not saved to your profile · Reset to my profile");
     await act(async () => foot.querySelector("button").click());
     expect(page.filters.german).toBe("not_required");
@@ -172,7 +172,7 @@ describe("without a profile", () => {
     expect(chip("Seniority").className).toBe("qchip");
     expect(page.filters.german).toBe("any");
     await open("Seniority");
-    expect(host.querySelector(".qmenu-foot").textContent).toBe("Not saved to your profile");
+    expect(host.querySelector(".qmenu-note").textContent).toBe("Not saved to your profile");
   });
 });
 
@@ -209,5 +209,88 @@ describe("the empty list's message", () => {
   });
   it("several words: says no posting contains all of them", () => {
     expect(emptyMessage("rust  go")).toMatch(/^No posting contains all of those words\./);
+  });
+});
+
+// HIR-797: on a phone the level menu stayed open over the header after a pick, no menu had
+// a close button, and a tap outside the More menu also landed on the chart behind it.
+describe("on a phone", () => {
+  const realMatch = window.matchMedia;
+  const phone = (hoverNone) => {
+    window.matchMedia = (q) => ({ matches: hoverNone && q === "(hover: none)", media: q, addEventListener() {}, removeEventListener() {} });
+  };
+  afterEach(() => { window.matchMedia = realMatch; });
+  const pop = () => host.querySelector(".qmenu-pop");
+
+  it("closes the level menu after a pick, with the pick applied", async () => {
+    phone(true);
+    await draw(null);
+    await open("Seniority");
+    await act(async () => option("Junior").click());
+    expect(page.filters.seniorities).toEqual(["junior"]);
+    expect(pop()).toBeNull();
+  });
+
+  it("closes the language menu after a pick", async () => {
+    phone(true);
+    await draw(juniorMid);
+    await open("Language");
+    await act(async () => option("Show jobs that require German").click());
+    expect(page.filters.german).toBe("any");
+    expect(pop()).toBeNull();
+  });
+
+  it("keeps More open after a pick, since it holds several filters", async () => {
+    phone(true);
+    await draw(null);
+    await open("More filters");
+    await act(async () => option("Last 30 days").click());
+    expect(page.filters.window).toBe("30d");
+    expect(pop()).not.toBeNull();
+  });
+
+  it("keeps the level menu open after a pick on a screen that can hover, so two levels can be picked", async () => {
+    phone(false);
+    await draw(null);
+    await open("Seniority");
+    await act(async () => option("Junior").click());
+    await act(async () => option("Mid").click());
+    expect(page.filters.seniorities).toEqual(["junior", "mid"]);
+    expect(pop()).not.toBeNull();
+  });
+
+  it("gives every menu a Done button that closes it", async () => {
+    await draw(juniorMid);
+    for (const name of ["Seniority", "Language", "More filters"]) {
+      await open(name);
+      const done = [...pop().querySelectorAll("button")].find((b) => b.textContent === "Done");
+      expect(done).toBeTruthy();
+      await act(async () => done.click());
+      expect(pop()).toBeNull();
+      expect(chip(name).getAttribute("aria-expanded")).toBe("false");
+    }
+  });
+
+  it("closes More on a tap outside it, and that tap reaches nothing behind", async () => {
+    phone(true);
+    await draw(null);
+    let behind = 0;
+    const chart = document.createElement("button");
+    chart.addEventListener("click", () => { behind += 1; });
+    document.body.append(chart);
+    await open("More filters");
+    const before = { ...page.filters };
+    const back = host.querySelector(".qmenu-back");
+    expect(back).not.toBeNull();
+    // the layer under the menu is what a tap outside lands on
+    await act(async () => {
+      back.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      back.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    expect(pop()).toBeNull();
+    expect(host.querySelector(".qmenu-back")).toBeNull();
+    expect(page.filters).toEqual(before);
+    expect(behind).toBe(0);
+    chart.remove();
   });
 });
