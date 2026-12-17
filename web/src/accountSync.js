@@ -24,7 +24,8 @@
 //
 // Invariants: signed out, or with accounts switched off, nothing here sends a request: the
 // pushes return at once while `synced` is null. A change is kept until the account has
-// taken it or refused it; signing out clears what is kept with the rest of the copy.
+// taken it or refused it (in this page's memory when the browser's storage will not take it);
+// signing out clears what is kept with the rest of the copy.
 
 // Fired on window after account.js wrote the account's copy into this browser, so every
 // useProfile and useSaved on the page reads it again ("storage" only reaches other tabs).
@@ -98,7 +99,11 @@ let counter = 0;
 const nextN = () => `${Date.now().toString(36)}-${(counter += 1)}-${Math.random().toString(36).slice(2, 7)}`;
 
 const validOp = (o) => o && (o.kind === "saved" || o.kind === "archived") && Number.isInteger(o.id) && typeof o.on === "boolean";
+// The kept changes this page could not write to the browser's storage (full or blocked), held
+// here instead so they are still sent (HIR-958); null while storage takes them. Lost with the page.
+let unstored = null;
 export function readPending() {
+  if (unstored) return unstored;
   try {
     const v = JSON.parse(localStorage.getItem(PENDING) || "null");
     if (!v || typeof v !== "object") return NONE;
@@ -107,10 +112,12 @@ export function readPending() {
   } catch { return NONE; }
 }
 function writePending(p) {
+  const next = { profile: p.profile, ops: p.ops.slice(-PENDING_MAX) };
   try {
-    if (!p.profile && !p.ops.length) localStorage.removeItem(PENDING);
-    else localStorage.setItem(PENDING, JSON.stringify({ profile: p.profile, ops: p.ops.slice(-PENDING_MAX) }));
-  } catch {}
+    if (!next.profile && !next.ops.length) localStorage.removeItem(PENDING);
+    else localStorage.setItem(PENDING, JSON.stringify(next));
+    unstored = null;
+  } catch { unstored = next; }
 }
 export const clearPending = () => { writePending(NONE); setProfileAt(null); };
 

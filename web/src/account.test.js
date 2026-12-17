@@ -263,6 +263,34 @@ describe("sending each change on to the account", () => {
     expect(readPending().ops).toEqual([]);
   });
 
+  it("with the browser's storage full, a star and its undo are still sent, in order (HIR-958)", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    try {
+      setSynced("ada@example.com");
+      const api = spy();
+      pushSaved(3, true, api); pushSaved(3, false, api);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(api.save).toHaveBeenCalledWith(3);
+      expect(api.unsave).toHaveBeenCalledWith(3);
+      expect(api.save.mock.invocationCallOrder[0]).toBeLessThan(api.unsave.mock.invocationCallOrder[0]);
+      expect(readPending().ops).toEqual([]);
+    } finally { vi.restoreAllMocks(); clearPending(); }
+  });
+
+  it("with the browser's storage blocked, a star made while the account loads is still sent once it is in step (HIR-958)", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("blocked", "SecurityError"); });
+    try {
+      setLoading("ada@example.com");
+      const api = spy();
+      pushSaved(42, true, api);
+      expect(api.save).not.toHaveBeenCalled();
+      expect(readPending().ops.map((o) => o.id)).toEqual([42]);   // laid over the account's copy when it arrives
+      setLoading(null); setSynced("ada@example.com");
+      await sendPending(api);
+      expect(api.save).toHaveBeenCalledWith(42);
+    } finally { vi.restoreAllMocks(); clearPending(); }
+  });
+
   it("a signed-out visitor's changes are not kept for any account", () => {
     pushSaved(42, true, spy());
     expect(readPending().ops).toEqual([]);
