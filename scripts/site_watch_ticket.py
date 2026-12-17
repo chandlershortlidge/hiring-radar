@@ -26,6 +26,14 @@ Kinds:
                      straight to Chandler like rollback-failed: a version the robot failed
                      is live.
 
+`--deploy-reached-server yes|no` (HIR-970): whether the failed deploy got as far as the
+server. "no" lets a rollback-not-done ticket say nothing on the server was changed, instead
+of "the site may be half on the new version".
+
+When the deploy failed and the rolled-back site still fails some paths but not all, the
+ordinary per-path tickets are joined by "Site watch: a deploy failed and was rolled back"
+(HIR-970), so a failed release always has a ticket that says so.
+
 `--robot-cut-off` (HIR-969): GitHub stopped the robot visitor at its time limit. That
 counts as a failure: a ticket for it, alongside any path it had already found failing.
 A deploy cut off for time is passed as `--deploy-failed`.
@@ -82,7 +90,25 @@ WHAT_HAPPENED = {
     "caused by the deploy: look at the data (an empty city, an odd posting), a slow "
     "server just after its restart, the check itself, or a database change the deploy "
     "made that a rollback does not undo.",
+    # HIR-970: the deploy itself failed, so the robot never ran on the new version.
+    "still-failing-deploy": "A deploy failed before the robot visitor could check it. **The deploy "
+    "was rolled back** to the last version that had passed, and the robot visitor found this "
+    "path failing on that version. Other paths passed there, so **the site is up**. The "
+    'deploy\'s own failure has its ticket, "a deploy failed and was rolled back". This path '
+    "may not be the deploy's fault: look at the data (an empty city, an odd posting), a slow "
+    "server just after its restart, the check itself, or a database change the deploy made "
+    "that a rollback does not undo.",
 }
+
+# Titles the Monday summary (app/site_watch_week.py) recognises; tests tie the two together.
+DEPLOY_FAILED_TITLE = "Site watch: a deploy failed and was rolled back"
+DOWN_TITLE = "Site down and rollback failed"
+NOT_DONE_TITLE = "Deploy failed the robot visitor and the rollback did not run"
+NOT_DONE_DEPLOY_TITLE = "Deploy failed and the rollback did not run"
+NEVER_CHECKED = (
+    "The new version did not finish deploying, so the robot visitor never checked it; "
+    'the "Deploy" job in the run below says where it stopped.'
+)
 
 
 def failures(report: dict) -> list[dict]:
@@ -157,24 +183,29 @@ def robot_ticket(kind: str, f: dict, args, first: list[dict] | None = None) -> d
     """The ticket for one failing path. `first`, for "still-failing" only: what failed on the
     new version before the rollback, while `f` is from the rolled-back site."""
     widths = " and ".join(f["projects"])
+    opening = kind
+    if kind == "still-failing" and getattr(args, "deploy_failed", False):
+        opening = "still-failing-deploy"
     if f["projects"] == [MCP_PROJECT]:
         # Not a page: one of the tools a user's Claude calls (web/e2e/mcp-watch.spec.js, HIR-366).
         lines = [
-            WHAT_HAPPENED[kind],
+            WHAT_HAPPENED[opening],
             "",
             f"**Failing MCP tool:** {f['test']}. This is the "
             "connection people's Claude uses (/mcp), not a page of the dashboard; the error "
             "below says what the tool answered.",
         ]
     else:
-        lines = [WHAT_HAPPENED[kind], "", f"**Failing path:** {f['test']} — at {widths} width."]
+        lines = [WHAT_HAPPENED[opening], "", f"**Failing path:** {f['test']} — at {widths} width."]
     if kind == "still-failing":
         # The error and the widths are the second run's, on the version that was put back.
         lines += [
             f"**Deploy that was rolled back:** {args.change or 'unknown'}.",
             f"**Live version, put back by the rollback:** {args.rolled_back_to or 'unknown'}.",
         ]
-        if first:
+        if opening == "still-failing-deploy":
+            lines += ["", NEVER_CHECKED]
+        elif first:
             lines += [
                 "",
                 "On the new version, before the rollback, the robot visitor had failed:",
@@ -261,11 +292,23 @@ ROBOT_CUT_OFF = {
 }
 
 
-def deploy_failed_ticket(args) -> dict:
+def deploy_failed_ticket(args, still: list[dict] | None = None) -> dict:
+    """`still`: the paths that failed on the rolled-back site when others passed there
+    (HIR-970); each also has its own ticket. None when every path passed."""
+    if still:
+        after = (
+            "The robot visitor checked the rolled-back site: some paths passed, so the site is "
+            "up, but these failed there and each has its own ticket:\n\n"
+            f"{_paths(still)}\n\nThis ticket is about the deploy itself."
+        )
+    else:
+        after = (
+            "The robot visitor passed every path on the rolled-back site, so the site is "
+            "working; this fix is not urgent."
+        )
     body = (
         "A deploy failed before the robot visitor could check it, and **it was rolled back** "
-        "to the last version that passed. The robot visitor passed every path on the "
-        "rolled-back site, so the site is working; this fix is not urgent.\n\n"
+        f"to the last version that passed. {after}\n\n"
         f"**Deploy that failed:** {args.change or 'unknown'}\n"
         f"**Rolled back to:** {args.rolled_back_to or 'unknown'}\n\n"
         f"Run: {args.run_url or 'unknown'}\n\n"
@@ -275,7 +318,7 @@ def deploy_failed_ticket(args) -> dict:
         "version again."
     )
     return {
-        "title": "Site watch: a deploy failed and was rolled back",
+        "title": DEPLOY_FAILED_TITLE,
         "body": body,
         "autopilot": True,
         "priority": 2,
@@ -295,17 +338,23 @@ def rollback_failed_ticket(args, fails: list[dict], still: list[dict] | None = N
             "Its report from the rolled-back site could not be read or names no failing path; "
             'the "Robot visitor on the rolled-back site" job in the run below has the cause.'
         )
+    if getattr(args, "deploy_failed", False):
+        # The robot never ran on the new version (HIR-970): nothing to list from it.
+        deploy, before = "Deploy that failed", NEVER_CHECKED
+    else:
+        deploy = "Deploy that broke it"
+        before = f"What it found on the new version, before the rollback:\n\n{_paths(fails)}"
     # Assigning it to Chandler is what notifies him; an "@name" typed into an API body is
     # plain text, not a mention.
     body = (
         "The site is broken and the automatic rollback did not fix it.\n\n"
-        f"**Deploy that broke it:** {args.change or 'unknown'}\n"
+        f"**{deploy}:** {args.change or 'unknown'}\n"
         f"**Rolled back to:** {args.rolled_back_to or 'unknown'}, and the robot visitor still fails. {after}\n\n"
-        f"What it found on the new version, before the rollback:\n\n{_paths(fails)}\n\n"
+        f"{before}\n\n"
         f"Run: {args.run_url or 'unknown'}"
     )
     return {
-        "title": "Site down and rollback failed",
+        "title": DOWN_TITLE,
         "body": body,
         "autopilot": False,
         "priority": 1,
@@ -326,13 +375,23 @@ def rollback_not_done_ticket(args, fails: list[dict]) -> dict:
     down": the site is on the new version, with whatever the robot found on it."""
     paths = _paths(fails)
     if args.deploy_failed:
+        title = NOT_DONE_DEPLOY_TITLE
         opening = "A deploy failed and the automatic rollback did not run."
         found = (
             "The deploy did not finish, so the robot visitor never checked the new version; "
             'the "Deploy" job in the run below says where it stopped.'
         )
-        live = "**The site may still be on the new version, or half on it:**"
+        if args.deploy_reached_server == "no":
+            # It stopped before it logged in to the server (HIR-970): nothing there changed.
+            live = (
+                "**Nothing on the server was changed:** the deploy stopped before it reached "
+                "the server, so the site is still on the version that was live before. "
+                "**The deploy that failed:**"
+            )
+        else:
+            live = "**The site may still be on the new version, or half on it:**"
     else:
+        title = NOT_DONE_TITLE
         opening = "A deploy failed the robot visitor and the automatic rollback did not run."
         found = (
             "What the robot visitor found on the new version (it was not run a second time):"
@@ -348,7 +407,7 @@ def rollback_not_done_ticket(args, fails: list[dict]) -> dict:
         "Re-running the failed run deploys the same version again and repeats the checks."
     )
     return {
-        "title": "Deploy failed the robot visitor and the rollback did not run",
+        "title": title,
         "body": body,
         "autopilot": False,
         "priority": 1,
@@ -491,7 +550,12 @@ def tickets(args) -> list[dict]:
         # "Site down" only when nothing passed on the rolled-back site. Any doubt (no report,
         # no failing path named) stays on the urgent side.
         if still and anything_passed(after):
-            return [robot_ticket("still-failing", f, args, fails) for f in still]
+            out = [robot_ticket("still-failing", f, args, fails) for f in still]
+            if args.deploy_failed:
+                # The per-path tickets are about the rolled-back site; the failed deploy
+                # needs its own (HIR-970).
+                out.insert(0, deploy_failed_ticket(args, still))
+            return out
         return [rollback_failed_ticket(args, fails, still)]
     if args.kind == "rollback-not-done":
         return [rollback_not_done_ticket(args, fails)]
@@ -537,6 +601,12 @@ def main(argv=None, linear=None) -> int:
         "--deploy-failed",
         action="store_true",
         help="the deploy itself failed, so the robot never ran on the new version (HIR-760)",
+    )
+    ap.add_argument(
+        "--deploy-reached-server",
+        choices=["yes", "no", "unknown"],
+        default="unknown",
+        help="with --deploy-failed: whether the deploy got as far as the server (HIR-970)",
     )
     ap.add_argument(
         "--robot-cut-off",
