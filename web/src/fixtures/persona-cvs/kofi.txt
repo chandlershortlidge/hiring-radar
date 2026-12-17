@@ -1,0 +1,26 @@
+KOFI MENSAH
+Junior Data Scientist / ML Engineer
+Berlin-Marzahn · kofi.mensah@example.com · github.com/kofi-example
+Residence permit for job seekers (§ 20 AufenthG), valid until 09/2027 — no sponsorship needed to start
+
+PROFILE
+Recent MSc graduate in data science, focused on computer vision and NLP. Thesis on defect
+detection in industrial images with transfer learning.
+
+SKILLS
+Python, SQL, pandas, PyTorch, computer vision, OpenCV, Hugging Face, NLP basics,
+Docker, Git, Linux, statistics, LaTeX
+
+EXPERIENCE
+Student Research Assistant — TU Berlin, Computer Vision group        10/2023 – 03/2025
+  - Trained PyTorch models for defect detection; packaged them in Docker.
+Data Intern — Fintech startup, Accra                                 06/2022 – 09/2022
+  - SQL reporting and pandas data cleaning.
+
+EDUCATION
+MSc Data Science — Technische Universität Berlin                     10/2023 – 03/2025
+  Thesis: Few-shot defect detection with vision transformers
+BSc Computer Science — Kwame Nkrumah University of Science and Technology   2021
+
+LANGUAGES
+English (C2, fluent), German (A2), Twi (native)
