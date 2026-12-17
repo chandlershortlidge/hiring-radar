@@ -156,12 +156,21 @@ jobs:
   # wait, so the robot and the rollback were both skipped and an unchecked version stayed
   # live. Not when the server refused the login: nothing was changed there, and the
   # rollback's login would be refused too.
+  #
+  # Cut off for time counts as failed (HIR-969). GitHub reports a job stopped at its time
+  # limit as "cancelled", not "failed": on 4 Dec the robot ran past its 30 minutes and
+  # nothing was rolled back or filed. A deploy job is also "cancelled" when a newer deploy
+  # takes its place in the queue before it begins; `started` tells the two apart, since
+  # only a job that ran sets it. `!cancelled()` leaves out a run someone cancelled by hand.
   rollback:
     name: Roll back to the last good version
     needs: [plan, deploy, robot]
     if: >-
       always() && needs.plan.outputs.mode == 'deploy' && (needs.robot.outputs.ok == 'false'
-      || (needs.deploy.result == 'failure' && needs.deploy.outputs.login != 'refused'))
+      || (needs.robot.result == 'cancelled' && !cancelled())
+      || ((needs.deploy.result == 'failure' || (needs.deploy.result == 'cancelled'
+      && needs.deploy.outputs.started == 'true' && !cancelled()))
+      && needs.deploy.outputs.login != 'refused'))
     permissions:
       contents: read
       id-token: write
@@ -223,10 +232,14 @@ jobs:
     name: Record the result
     needs: [plan, deploy, robot, rollback, recheck]
     # Also after a failed deploy (HIR-760), so a release that never came up is recorded; not
-    # when the server refused the login, which changed nothing (a red run, as before).
+    # when the server refused the login, which changed nothing (a red run, as before). And
+    # after a deploy or robot cut off for time, as the rollback above (HIR-969).
     if: >-
-      always() && (needs.robot.result == 'success' || (needs.plan.outputs.mode == 'deploy'
-      && needs.deploy.result == 'failure' && needs.deploy.outputs.login != 'refused'))
+      always() && (needs.robot.result == 'success'
+      || (needs.robot.result == 'cancelled' && !cancelled())
+      || (needs.plan.outputs.mode == 'deploy' && (needs.deploy.result == 'failure'
+      || (needs.deploy.result == 'cancelled' && needs.deploy.outputs.started == 'true'
+      && !cancelled())) && needs.deploy.outputs.login != 'refused'))
     runs-on: ubuntu-latest
     permissions:
       contents: write # move the site-good tag; tag each merge for the merge log; publish screenshots to the pr-evidence branch
@@ -314,19 +327,21 @@ jobs:
       # site that is down from one where some path still fails (HIR-359). A missing
       # artifact must not stop the ticket, so this step may fail.
       - uses: actions/download-artifact@v4
-        if: (needs.robot.outputs.ok == 'false' || needs.deploy.result == 'failure') && needs.recheck.outputs.ok == 'false'
+        if: (needs.robot.outputs.ok == 'false' || needs.robot.result == 'cancelled' || needs.deploy.result == 'failure' || needs.deploy.result == 'cancelled') && needs.recheck.outputs.ok == 'false'
         continue-on-error: true
         with:
           name: watch-recheck
           path: web/watch-recheck
       - name: File the ticket
-        if: needs.robot.outputs.ok == 'false' || needs.deploy.result == 'failure'
+        # A "cancelled" deploy that never started does not reach this job (its `if`).
+        if: needs.robot.outputs.ok == 'false' || needs.robot.result == 'cancelled' || needs.deploy.result == 'failure' || needs.deploy.result == 'cancelled'
         env:
           LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
           MODE: ${{ needs.plan.outputs.mode }}
           SHA: ${{ needs.plan.outputs.sha }}
           GOOD: ${{ needs.plan.outputs.good }}
           DEPLOY: ${{ needs.deploy.result }}
+          ROBOT: ${{ needs.robot.result }}
           ROLLBACK: ${{ needs.rollback.result }}
           ROLLBACK_LOGIN: ${{ needs.rollback.outputs.login }}
           RECHECK: ${{ needs.recheck.outputs.ok }}
@@ -344,13 +359,16 @@ jobs:
           else kind=rollback-not-done
           fi
           problem=other; [ "$ROLLBACK_LOGIN" = refused ] && problem=login
-          # The deploy itself failed (HIR-760): the robot never ran on the new version.
-          failed=""; [ "$DEPLOY" = failure ] && failed=--deploy-failed
-          echo "Filing a '$kind' ticket${failed:+ for a failed deploy}."
+          # The deploy itself failed (HIR-760), or was cut off for time (HIR-969): the robot
+          # never ran on the new version.
+          failed=""; { [ "$DEPLOY" = failure ] || [ "$DEPLOY" = cancelled ]; } && failed=--deploy-failed
+          # The robot was cut off for time (HIR-969).
+          cutoff=""; [ "$ROBOT" = cancelled ] && cutoff=--robot-cut-off
+          echo "Filing a '$kind' ticket${failed:+ for a failed deploy}${cutoff:+ for a robot cut off for time}."
           python3 scripts/site_watch_ticket.py --kind "$kind" \
             --report web/watch-out/report.json --recheck-report web/watch-recheck/report.json --results-root web/watch-out/results \
             --evidence-base "https://raw.githubusercontent.com/$REPO/pr-evidence/site-watch/$RUN" \
             --run-url "$RUN_URL" --change "$change" --rolled-back-to "${GOOD:0:7}" \
-            --rollback-problem "$problem" $failed
+            --rollback-problem "$problem" $failed $cutoff
           # A broken site is a red run, whatever happened to the ticket.
           exit 1

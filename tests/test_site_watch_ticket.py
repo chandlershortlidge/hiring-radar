@@ -899,3 +899,40 @@ def test_a_failed_deploy_whose_rollback_did_not_run_says_the_deploy_failed(tmp_p
     assert d.startswith("A deploy failed and the automatic rollback did not run.")
     assert "failed the robot visitor" not in d
     assert "never checked the new version" in d
+
+
+# --- a robot visitor cut off for time is a failure, with its own ticket (HIR-969) ---------
+
+
+def test_a_robot_cut_off_for_time_gets_a_ticket_that_says_so(tmp_path):
+    fake = FakeLinear()
+    args = [
+        "--kind",
+        "deploy",
+        "--robot-cut-off",
+        "--report",
+        "/nonexistent/report.json",
+        "--change",
+        "79a4cdb Merge pull request #547",
+        "--rolled-back-to",
+        "b5370ce",
+    ]
+    assert run(args, fake) == 0
+    [issue] = fake.created()
+    assert issue["title"] == 'Site watch: "the robot visitor ran out of time" fails'
+    assert issue["labelIds"] == ["label-autopilot"]
+    d = issue["description"]
+    assert "time limit" in d and "b5370ce" in d
+    assert "the robot visitor itself" not in d  # not "no failing path in the report"
+
+
+def test_a_robot_cut_off_keeps_the_paths_it_had_already_found_failing(tmp_path):
+    rep = tmp_path / "report.json"
+    rep.write_text(json.dumps(report(spec("compare mode", ("desktop", "unexpected")))))
+    fake = FakeLinear()
+    assert run(["--kind", "morning", "--robot-cut-off", "--report", str(rep)], fake) == 0
+    titles = [i["title"] for i in fake.created()]
+    assert titles == [
+        'Site watch: "compare mode" fails',
+        'Site watch: "the robot visitor ran out of time" fails',
+    ]
