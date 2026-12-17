@@ -9,8 +9,8 @@ const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"
 const ADA = { email: "ada@example.com", methods: ["google"] };
 
 // A stand-in for the browser's storage, recording what account.js writes into it.
-function local({ profile = null, saved = [], archived = [], mark = null, pending = { profile: null, ops: [] } } = {}) {
-  const l = { stored: { profile, saved, archived, mark }, writes: [], kept: pending };
+function local({ profile = null, saved = [], archived = [], mark = null, owner = null, search = null, pending = { profile: null, ops: [] } } = {}) {
+  const l = { stored: { profile, saved, archived, mark }, owned: owner, search: search, writes: [], kept: pending };
   l.pending = () => l.kept;
   l.clearPending = () => { l.kept = { profile: null, ops: [] }; };
   l.profile = () => l.stored.profile;
@@ -18,6 +18,9 @@ function local({ profile = null, saved = [], archived = [], mark = null, pending
   l.archived = () => l.stored.archived;
   l.mark = () => l.stored.mark;
   l.setMark = (m) => { l.stored.mark = m; };
+  l.owner = () => l.owned || l.stored.mark;
+  l.setOwner = (o) => { l.owned = o; };
+  l.writeSearch = (x) => { l.search = x; };
   l.write = (p, s, a = []) => { l.stored.profile = p; l.stored.saved = s; l.stored.archived = a; l.writes.push([p, s]); };
   return l;
 }
@@ -82,12 +85,31 @@ describe("bringing the browser into step with the account", () => {
     expect(l.stored.saved).toEqual([]);
   });
 
-  it("another account signed in on this browser is a first sign-in for that account", async () => {
-    const l = local({ profile: null, saved: [2], mark: "bob@example.com" });
-    const api = { importBrowser: vi.fn(async () => ({ profile: null, profile_from: null, job_ids: [2], skipped: [] })) };
+  // HIR-955: Bob's copy, with Ada signed in straight after (no signed-out load between).
+  it("another account signed in on this browser is a first sign-in for that account, sent none of the last one's copy", async () => {
+    const l = local({ profile: PROFILE, saved: [2], archived: [12], mark: "bob@example.com", search: { city: "berlin", at: 1 }, pending: { profile: null, ops: [{ kind: "saved", id: 3, on: true, n: "x" }] } });
+    const api = { importBrowser: vi.fn(async () => ({ profile: null, profile_from: null, job_ids: [], skipped: [], archived: [] })) };
+    expect(await syncAccount(ADA, api, l)).toBeNull();
+    expect(api.importBrowser).toHaveBeenCalledWith(null, [], []);
+    expect(l.search).toBeNull();
+    expect(l.stored).toEqual({ profile: null, saved: [], archived: [], mark: "ada@example.com" });
+    expect(l.owner()).toBe("ada@example.com");
+  });
+
+  it("another account's copy left by a refused profile is not sent to the next account (HIR-955)", async () => {
+    const l = local({ profile: PROFILE, saved: [70, 71], owner: "bob@example.com" });
+    const api = { importBrowser: vi.fn(async () => ({ profile: null, profile_from: null, job_ids: [], skipped: [], archived: [] })) };
     await syncAccount(ADA, api, l);
-    expect(api.importBrowser).toHaveBeenCalledWith(null, [2], []);
-    expect(l.stored.mark).toBe("ada@example.com");
+    expect(api.importBrowser.mock.calls).toEqual([[null, [], []]]);
+    expect(l.stored.saved).toEqual([]);
+  });
+
+  it("the same account signing in again after a refused profile offers its own copy again", async () => {
+    const l = local({ profile: PROFILE, saved: [5], owner: "ada@example.com" });
+    const api = { importBrowser: vi.fn(async (p) => { if (p) throw refused(); return { profile: null, profile_from: null, job_ids: [5], skipped: [] }; }) };
+    await syncAccount(ADA, api, l);
+    expect(api.importBrowser.mock.calls).toEqual([[PROFILE, [5], []], [null, [5], []]]);
+    expect(l.stored.profile).toEqual(PROFILE);
   });
 
   it("a profile the account refuses does not keep the saved jobs out, and is not lost", async () => {
@@ -98,6 +120,7 @@ describe("bringing the browser into step with the account", () => {
     expect(l.stored.profile).toEqual(PROFILE); // kept in this browser
     expect(l.stored.saved).toEqual([5]);
     expect(l.stored.mark).toBeNull(); // so the next load does not read the empty profile over it
+    expect(l.owner()).toBe("ada@example.com"); // but the copy is known to be Ada's (HIR-955)
     expect(note).toBe("1 saved job from this browser is now in your account. Your profile could not be added to your account, so it stays in this browser for now.");
   });
 

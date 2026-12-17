@@ -250,9 +250,10 @@ cd web && npm test && cd ..                       # the frontend's own tests (vi
 uv run python -m app serve                        # http://127.0.0.1:8000 (API + built frontend)
 cd web && npm run dev                             # frontend with hot reload on :5173, proxies /api to :8000
 HIRING_RADAR_DB=/tmp/demo.db uv run python scripts/seed_demo.py   # fake data to look at the UI without model calls
-# PR screenshots: on a PR that changes the frontend, .github/workflows/pr-demo.yml builds main and the branch,
-# opens both against the live site's data, and comments with before/after shots of only the views that changed.
-# Locally: cd web && SHOT_BEFORE=<dist> SHOT_AFTER=<dist> SHOT_LIVE=<site> SHOT_AUTH=user:pass npm run shots
+# PR screenshots: the "PR screenshots" workflow (.github/workflows/pr-demo.yml) has been switched off since
+# 4 Dec 2026 and posts nothing. When a ticket asks for before/after screenshots, take and post them yourself:
+scripts/pr_shots.sh --post <PR number>   # builds main and this branch, shoots the views that changed, comments
+# Live data when SHOT_LIVE and SHOT_AUTH=user:pass are set and the site answers; otherwise made-up demo jobs.
 
 # One-off: import the legacy corpus (needs the screenshot folder from the old Supabase bucket)
 uv run python scripts/import_legacy.py --screenshots ~/Downloads/screenshots --city Berlin --dry-run
@@ -351,6 +352,14 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   only thing a visitor can write. It adds no job and calls no model (HIR-346: jobs are
   added from the CLI). Validates every filter value (422), one SQLite connection per
   request; an unknown path under `/api` is 404.
+- `app/admin.py` — the read-only admin page at `/admin` (HIR-398): every collected city
+  and career track with its state (live / incubating), postings stored, open and waiting
+  to be read, days collected and how ready an incubating one is to go live, plus the
+  month's spending against each limit, what model runs cost and how the MCP tools are
+  used. The one reader that shows background (incubating) cities and tracks, and the
+  source of the Monday summary's lines about them; nothing a visitor can reach may call
+  it. Writes nothing and checks no login itself: the web server's password keeps it
+  private (`tests/test_admin.py` fails when `deploy/Caddyfile` would answer it without).
 - `GET /api/skills/rising` (`app/api.py`) + `rising_skills` (`app/queries.py`) — "What's
   rising" (HIR-232): the skills required by a larger or smaller share of open jobs in the
   last 4 weeks than in the 4 before, per place and family. Reads only `city`, `family` and
