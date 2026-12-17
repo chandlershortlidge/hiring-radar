@@ -1,0 +1,25 @@
+SOPHIE WAGNER
+Data Scientist
+München · sophie.wagner@example.com
+
+PROFILE
+Data scientist with four years in insurance pricing and claims analytics. Bayesian
+modelling, time series and causal inference for business decisions.
+
+KENNTNISSE / SKILLS
+Python, R, SQL, statistics, Bayesian modelling, time series, scikit-learn, XGBoost,
+causal inference, dbt, Snowflake, Looker, experiment design, forecasting
+
+BERUFSERFAHRUNG / EXPERIENCE
+Data Scientist — Insurance company, Munich                           09/2022 – present
+  - Claims forecasting for 12 product lines (time series, XGBoost).
+  - Causal inference on pricing changes; experiment design with the pricing team.
+  - dbt models on Snowflake; dashboards in Looker.
+Working Student, Analytics — Insurance company, Munich               03/2021 – 08/2022
+
+EDUCATION
+MSc Statistics — Universität Wien                                     2022
+BSc Statistics — Universität Wien                                     2020
+
+LANGUAGES
+German (native), English (C1)
