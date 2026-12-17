@@ -107,6 +107,11 @@ export const FAMILY_LABELS = {
 };
 export const familyLabel = (f) => FAMILY_LABELS[f] || f;
 
+// What the chart's tooltip and "What's rising" call a market's jobs: "AI Engineer jobs" for
+// one family, plain "jobs" for every role (HIR-665: "open AI-engineering jobs" under All
+// jobs read as one family's count).
+export const roleJobs = (family) => (family ? `${familyLabel(family)} jobs` : "jobs");
+
 // Compare mode holds two or three places as removable tokens (HIR-188). The same place is
 // never added twice — a place against itself is an empty column — and the third is the last:
 // four columns do not fit the row, and reading three markets at once is already the limit.
