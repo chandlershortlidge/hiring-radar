@@ -628,7 +628,7 @@ def _jobs_by_skill(
     # every page makes. CROSS JOIN is SQLite's way of fixing the join order as written.
     sql = (
         f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {job_clause})"
-        f" SELECT 'total' kind, NULL name, count(*) jobs FROM js"
+        f" SELECT 'total' kind, NULL name, count(js.id) jobs FROM js"
         f" UNION ALL SELECT 'skill', m.skill_id, group_concat(m.job_id) FROM js"
         f" CROSS JOIN skill_mention m ON m.job_id = js.id"
         f" WHERE {mention_clause} GROUP BY m.skill_id"
