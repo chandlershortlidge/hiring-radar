@@ -1,0 +1,25 @@
+DANIEL KOWALSKI
+Senior Backend Engineer → AI Engineer
+Frankfurt am Main · daniel.kowalski@example.com · github.com/daniel-example
+
+SUMMARY
+Backend engineer with six years in banking (Java, then Python). Built two RAG assistants on
+the bank's internal documents; one runs in production for ~40 analysts, about 300 queries
+per day.
+
+SKILLS
+Python, Java, FastAPI, Spring, PostgreSQL, Redis, Docker, Kubernetes, AWS, CI/CD,
+REST APIs, LangChain, RAG, vector databases, OpenAI API, system design
+
+EXPERIENCE
+Backend Engineer — Bank, Frankfurt                                   01/2020 – present
+  - Production RAG assistant (LangChain, pgvector, OpenAI API) for research analysts.
+  - Payment-status services in Python/FastAPI on Kubernetes (AWS); CI/CD in GitLab.
+  - System design for the move from a Spring monolith to services.
+Java Developer — Software house, Wrocław                             07/2018 – 12/2019
+
+EDUCATION
+B.Sc. Computer Science — Wrocław University of Science and Technology        2018
+
+LANGUAGES
+Polish (native), English (C1), German (B2)
