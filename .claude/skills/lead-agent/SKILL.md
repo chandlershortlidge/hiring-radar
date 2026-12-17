@@ -602,7 +602,9 @@ Invoke the `work-issue-orchestrator` skill with exactly the picked ids and `max 
 (`/work-issue-orchestrator HIR-a HIR-b HIR-c … max 6`). It starts one worker per ticket,
 six at a time until all have run (HIR-934; its own default is three), and reviews and
 merges through the `reviewer`. The number is not yours to raise: it is what one cloud
-session is trusted to run at once, and HIR-945 measures whether it can go higher. You answer
+session is trusted to run at once. HIR-945 measured it on 17 Dec: in 20 rounds no batch
+reached six (the most was five) and none failed, so six stays until rounds with six show no
+failure from the machine (a timeout or a killed process). You answer
 no worker's question: a worker that stops has done the right thing.
 
 **Each time a worker or a reviewer reports, edit the log comment at once** (HIR-934): put
