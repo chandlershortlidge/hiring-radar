@@ -8,7 +8,7 @@
 // converted profile gets exactly the answers the old one did.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { fit, gates, haveSkills, isMatch, jobSeniority, metSkills, rankJobs, recentJobs, skillParents, withParents, FIT_DAYS, toCurrent } from "./profile.js";
+import { fit, gates, haveSkills, isMatch, jobSeniority, metSkills, orderByMatch, recentJobs, skillParents, withParents, FIT_DAYS, toCurrent } from "./profile.js";
 
 const CASES = JSON.parse(readFileSync(new URL("../../tests/fixtures/fit_cases.json", import.meta.url), "utf8"));
 const byId = Object.fromEntries(CASES.jobs.map((j) => [String(j.id), j]));
@@ -49,9 +49,11 @@ describe("the shared fit cases", () => {
         }
       });
 
+      // The order is the site's Best match list, orderByMatch, not the older rankJobs it no
+      // longer uses: the Python side ranks the assistant tool's list with it (HIR-916).
       it("ranks in the same order and counts the same matches", () => {
-        expect(rankJobs(profile, CASES.jobs, CASES.demand).map((j) => j.id)).toEqual(want.order);
-        expect(rankJobs(profile, recentJobs(CASES.jobs, now), CASES.demand).map((j) => j.id)).toEqual(want.order_recent);
+        expect(orderByMatch(profile, CASES.jobs, CASES.demand).map((j) => j.id)).toEqual(want.order);
+        expect(orderByMatch(profile, recentJobs(CASES.jobs, now), CASES.demand).map((j) => j.id)).toEqual(want.order_recent);
         expect(CASES.jobs.filter((j) => isMatch(profile, j)).map((j) => j.id)).toEqual(want.matches);
       });
     });

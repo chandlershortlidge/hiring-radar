@@ -98,6 +98,49 @@ def test_hand_checked_cases():
     )  # 30 days in, 30 days + 1 hour out, no date out
 
 
+def test_the_assistant_orders_like_the_site_best_match_list():
+    """HIR-916: the site orders by the match percentage it prints, ties newest first, and
+    a failed hard ask does not push a job down. The assistant tool used the older order
+    (gated jobs last, then a cautious score) and gave D, B, C, A where the site gives
+    C, A, D, B."""
+    skills = [f"s{i}" for i in range(14)]
+    profile = {
+        "skills": skills,
+        "seniority": "",
+        "german": False,
+        "production": False,
+        "degree": "",
+    }
+
+    def job(jid, covered, total, german=None):
+        req = skills[:covered] + [f"x{jid}{i}" for i in range(total - covered)]
+        return {
+            "id": jid,
+            "title": "AI Engineer",
+            "first_seen": "2026-10-10T12:00:00Z",
+            "required_skills": req,
+            "german": german,
+        }
+
+    jobs = [job("A", 14, 15, german="required"), job("B", 11, 15), job("C", 2, 2), job("D", 10, 12)]
+    assert F.gates(profile, jobs[0]) == ["german"]
+    assert [j["id"] for j in F.rank_jobs(profile, jobs)] == ["C", "A", "D", "B"]
+
+
+def test_ties_go_newest_first_and_jobs_with_no_match_last():
+    profile = {"skills": ["python"]}
+    older = {"id": 1, "first_seen": "2026-10-01T00:00:00Z", "required_skills": ["python", "go"]}
+    newer = {"id": 2, "first_seen": "2026-10-02T00:00:00Z", "required_skills": ["python", "rust"]}
+    none = {"id": 3, "first_seen": "2026-10-09T00:00:00Z", "required_skills": ["go"]}
+    unread = {
+        "id": 4,
+        "first_seen": "2026-10-03T00:00:00Z",
+        "required_skills": ["python"],
+        "read": False,
+    }
+    assert [j["id"] for j in F.rank_jobs(profile, [older, none, unread, newer])] == [2, 1, 3, 4]
+
+
 def test_no_profile_means_no_fit_and_no_reordering():
     assert F.fit(None, JOBS[0]) is None
     assert F.rank_jobs(None, JOBS) is JOBS
