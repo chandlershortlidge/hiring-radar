@@ -204,7 +204,14 @@ def poll_feeds(
             record_run(conn, feed, None, f"{type(e).__name__}: {str(e)[:200]}")
             continue
         record_run(conn, feed, postings)
-        r = ingest(conn, postings)
+        try:
+            r = ingest(conn, postings)
+        except Exception as e:
+            # HIR-838: one posting the code cannot read costs this feed's run, not every
+            # feed after it. Each posting is stored in its own transaction, so the postings
+            # before it are kept.
+            log(f"{label}: INGEST FAILED {type(e).__name__}: {str(e)[:200]}")
+            continue
         log(f"{label}: {r.line()}")
         if r.seen == 0 and (known := _known_postings(conn, feed)):
             log(
