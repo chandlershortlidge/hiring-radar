@@ -54,3 +54,10 @@ def test_the_log_names_every_ticket_that_waited():
 def test_every_area_is_still_listed():
     for area in AREAS:
         assert f"`{area}`" in SKILL
+
+
+def test_sorting_records_likely_files_without_replacing_the_description():
+    """HIR-1027: the likely files are written once, at sorting, and handed to the script."""
+    assert "**Likely files (HIR-1027).**" in SKILL
+    assert "`patch` `append`" in SKILL
+    assert '- `files`: the paths on its "Likely files" line' in SKILL
