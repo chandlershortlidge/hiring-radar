@@ -23,7 +23,12 @@ It answers no to:
   the same overloaded machine, and two failures park a ticket. It is tried again
   tomorrow. The repair for a red check is the exception: while the main branch or the
   robot visitor is red nothing else may start, so its second try is not put off;
-- a ticket whose spend is unknown, or would pass what is left of the day's cap;
+- a ticket whose spend is unknown, or would pass what is left of the day's cap. A ticket
+  that makes the model re-read the stored jobs (`rereads`) and has no spend of its own is
+  priced at the measured cost of a full re-read (`reread_cost`, HIR-1003): the most any
+  one change can re-read. With no measurement from the last REREAD_COST_HOURS hours it is
+  held, and the reason says the measurement is missing, which is the lead agent's to
+  fix, not Chandler's;
 - a ticket in an area where another ticket is already under way (In Progress or In
   Review) or was picked earlier in this run: two changes to the same part of the code
   run one after the other, never together;
@@ -82,6 +87,10 @@ the ones under way are never picked, but each holds its area. `milestone_rank` i
 ticket's place in the launch-order document (0 = "always on", then 1, 2, ... by
 milestone). `priority` is Linear's (1 Urgent ... 4 Low, 0 none). `est_eur` is the
 model-call spend starting the ticket would cause; null when it cannot be known.
+`reread_cost`, optional, is the newest comment the repair workflow posted for
+scripts/reread_cost_live.py, as `{"posted": <its time, as Linear gives it>, "text": <its
+body>}` (HIR-1003). A ticket with `rereads` true and `est_eur` null is then priced at its
+figure. Left out, or older than REREAD_COST_HOURS, such a ticket is held as before.
 `may_add_decision` is whether the work is likely to end on a decision for Chandler to
 think about; left out, it counts as true. `rereads` is whether merging it makes the model re-read the
 stored jobs. `repair` marks every open ticket that fixes what `red` names (for the
@@ -97,16 +106,22 @@ an eval session, a cost session). Left out, or the older `question`, it is `appr
 unsure, his time for thinking is not spent (HIR-297). `answered` is true once he has answered and the lead agent has
 recorded it on the ticket. `blocks_milestone`: the ticket is in the launch order's current
 milestone, or blocks a ticket that is. `blocks_todo`: it blocks a ticket in Todo. `since`
-is the day the ticket was filed. `asked`, optional, is the day a Monday comment first
-listed the question for him; left out, it has not been listed yet. `needs_him`, optional,
-is true for the one recommendation that is never taken without his yes: a spend above his
-limit (AGENTS.md "What Chandler is asked", item 5). Left out altogether, the answer has no
+is the day the ticket was filed. `asked`, optional, is when the question was first put
+to him: the comment that @mentions him with it, or the Monday comment that listed it,
+whichever came first; a full Linear timestamp, or a bare day. Left out, it has not been
+put to him yet. `needs_him`, optional, is true for a recommendation that is never taken
+without his yes: a spend above his limit, or real money outside the daily cap (AGENTS.md
+"What Chandler is asked", item 5). Left out altogether, the answer has no
 `monday_decisions`: a run that did not look must not be read as "No decisions waiting".
 
 Not every waiting decision is asked (HIR-315). A recommendation to approve is decided by
-the senior agent on its own recommendation, unless it `needs_him`. A decision to think
-about is his for a week: once a Monday comment has listed it (`asked`) and seven days
-have passed with no answer, it is decided the same way. The script only says which; the
+the senior agent on its own recommendation, unless it `needs_him` or `deletes_jobs`. A
+decision to think about is his for 24 hours (HIR-826): once it has been listed for him
+(`asked`, a day or a full Linear timestamp) and 24 hours have passed with no answer, it is
+decided the same way. `deletes_jobs`, optional, is true for a question about deleting
+stored jobs: like a spend that `needs_him`, it is never decided for him. The state may
+carry `now`, the moment of the run; left out, the script reads the clock when `today` is
+today, and otherwise counts from the start of `today`. The script only says which; the
 senior agent does the deciding and may still say a call is his.
 
 `answers` is optional too: one entry per open `attended` ticket that carries a question
@@ -507,9 +522,60 @@ NOT_A_QUESTION = ("hands-on", "parked")
 # whether working a call out teaches a career skill, his thinking time is not spent on it.
 THINK, APPROVE, YOURS = "think", "approve", "yours"
 
-# How long a decision to think about stays his after a Monday comment first listed it
-# (HIR-315). After that the recommendation is taken, and reported.
-THINK_DAYS = 7
+# How long a decision to think about stays his after it was first listed for him
+# (HIR-315). After that the recommendation is taken, and reported. A week until HIR-826
+# (Chandler, 15 Dec 2026): while he is away a week stopped every ticket that asked him
+# something, so it is 24 hours.
+THINK_HOURS = 24
+# A re-read cost measured this long ago or less is used (HIR-1003): once a day, with room
+# for a measurement that started late.
+REREAD_COST_HOURS = 26
+# The line scripts/reread_cost_live.py prints last; the repair workflow posts it.
+MEASURED_LINE = re.compile(
+    r"^\s*REREAD-COST:\s*eur=(\d+(?:\.\d+)?)\s+jobs=(\d+)\s+measured=(yes|no)\s*$", re.M
+)
+
+
+def _moment(text):
+    """`text` as a moment in UTC: a full Linear timestamp, or a bare day read as the start
+    of that day. None when it cannot be read."""
+    try:
+        when = datetime.datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    return when
+
+
+def _now(today, now):
+    """The moment the waits are counted to: `now` when the caller gave it, else the start
+    of `today`, which never counts a wait as longer than it was."""
+    return _moment(now) if now else _moment(today)
+
+
+def measured_reread(reread_cost, moment):
+    """The euro figure for a full re-read of the stored jobs, and why there is none.
+
+    `reread_cost` is `{"posted": <when the comment was posted>, "text": <its body>}`, the
+    newest comment the repair workflow posted for scripts/reread_cost_live.py, or None.
+    Answers `(eur, None)` when it carries a measured figure posted in the last
+    REREAD_COST_HOURS hours before `moment`, and `(None, reason)` otherwise."""
+    if not reread_cost:
+        return None, "no re-read cost has been measured on the live database yet"
+    posted = _moment(reread_cost.get("posted"))
+    if posted is None or moment is None:
+        return None, "the re-read cost's date cannot be read"
+    hours = (moment - posted).total_seconds() / 3600
+    if hours > REREAD_COST_HOURS:
+        return None, f"the re-read cost was last measured {int(hours)} hours ago"
+    found = MEASURED_LINE.findall(str(reread_cost.get("text") or ""))
+    if not found:
+        return None, "the last re-read cost measurement printed no figure (it may have failed)"
+    eur, _jobs, measured = found[-1]
+    if measured != "yes":
+        return None, "the last re-read cost was a guess, not measured from paid readings"
+    return float(eur), None
 
 
 def _decision_order(item):
@@ -521,18 +587,20 @@ def _decision_order(item):
     )
 
 
-def to_decide(decisions, today):
+def to_decide(decisions, today, now=None):
     """Splits the waiting decisions into the ones decided for him and the ones still his
     (HIR-315). Answers `(decide, his)`: `decide` is the ticket ids, in Monday's order, that
     the senior agent decides on its own recommendation; `his` is every other item,
     unchanged, for `monday_decisions`.
 
     Decided for him: a recommendation to approve, unless it `needs_him` (a spend above his
-    limit); and a decision to think about that a Monday comment listed `THINK_DAYS` or
-    more days ago and he has not answered. Never decided: work that is his to do, a ticket
-    he answered, a `hands-on` or `parked` ticket, and a decision to think about that no
-    Monday comment has shown him yet or whose `asked` cannot be read as a date."""
-    day = datetime.date.fromisoformat(today)
+    limit, or one outside the daily cap) or `deletes_jobs`; and a decision to think about
+    that was listed for him (`asked`) `THINK_HOURS` or more before `now` and he has not
+    answered (HIR-826). Never decided, however long it waits: work that is his to do, a
+    ticket he answered, a `hands-on` or `parked` ticket, a spend that `needs_him`, a
+    deletion of stored jobs, and a decision to think about that was never listed for him
+    or whose `asked` cannot be read as a day or a moment."""
+    moment = _now(today, now)
     decide, his = [], []
     for item in decisions:
         labels = {str(name).lower() for name in item.get("labels") or []}
@@ -540,17 +608,18 @@ def to_decide(decisions, today):
         if (
             item.get("answered")
             or item.get("needs_him")
+            or item.get("deletes_jobs")
             or kind == YOURS
             or any(name in labels for name in NOT_A_QUESTION)
         ):
             his.append(item)
         elif kind == THINK:
-            try:
-                overdue = (
-                    day - datetime.date.fromisoformat(item.get("asked") or "")
-                ).days >= THINK_DAYS
-            except ValueError:
-                overdue = False  # in doubt, it is still his
+            asked = _moment(item.get("asked") or "")
+            overdue = (  # in doubt, it is still his
+                asked is not None
+                and moment is not None
+                and moment - asked >= datetime.timedelta(hours=THINK_HOURS)
+            )
             (decide if overdue else his).append(item)
         else:
             decide.append(item)
@@ -670,9 +739,13 @@ def pick(
     collided=None,
     fixes_only=None,
     sent_back=None,
+    now=None,
+    reread_cost=None,
 ):
     """The run's answer: what may start, what may not and why. `fixes_only` is the
-    setting from config/lead_agent.json (HIR-341); None means there is no such mode."""
+    setting from config/lead_agent.json (HIR-341); None means there is no such mode. `now`
+    is the moment of the run, as Linear writes it; left out, the start of `today`.
+    `reread_cost` is the newest re-read cost measurement (`measured_reread`)."""
     frozen = fixes.sentence(fixes_only, today)
     spent = spent_on(log, today)
     failed = failures(log)
@@ -698,7 +771,7 @@ def pick(
             log, today, tickets, decisions_waiting, queue_min, approvals_waiting
         )
     if decisions is not None:
-        decide, his = to_decide(decisions, today)
+        decide, his = to_decide(decisions, today, now)
         result["monday_decisions"] = monday_decisions(his, max_questions, max_yours, max_think)
         result["monday_decisions"]["decide"] = decide
     if answers is not None:
@@ -739,6 +812,7 @@ def pick(
             "Chandler; other work continues"
         )
     left = cap_eur - spent
+    reread_eur, reread_missing = measured_reread(reread_cost, _now(today, now))
     reread_today = reread_started_on(log, today)
     # Each area holds one ticket at a time: the one under way, or the first picked here.
     busy = {}
@@ -755,6 +829,8 @@ def pick(
         barred = [name for name in NEVER_LABELS if name in labels]
         area = ticket.get("area") or ticket["id"]  # no area given: it shares one with nothing
         est = ticket.get("est_eur")
+        if est is None and ticket.get("rereads") and reread_eur is not None:
+            est = reread_eur  # the most its re-read can cost (HIR-1003)
         may_decide = ticket.get("may_add_decision", True)  # in doubt, it may
         if ticket.get("state") != "Todo":
             skip(ticket, f"not in Todo ({ticket.get('state')})")
@@ -774,6 +850,12 @@ def pick(
             )
         elif holding and not ticket.get("repair"):
             skip(ticket, f"{' and '.join(holding)} must be green first; only the repair is started")
+        elif est is None and ticket.get("rereads"):
+            skip(
+                ticket,
+                f"its re-read of the stored jobs cannot be priced: {reread_missing}; "
+                "the lead agent measures it through the repair workflow",
+            )
         elif est is None:
             skip(
                 ticket,
@@ -807,6 +889,13 @@ def pick(
     result["queue"]["left_after_pick"] = still
     result["queue"]["pull"] = max(0, queue_min - still)
     return done()
+
+
+def _run_moment(today):
+    """The clock's moment, when the state is about today; None for a state about another
+    day, so a replayed state counts its waits from the start of its own day."""
+    clock = datetime.datetime.now(datetime.timezone.utc)
+    return clock.isoformat() if clock.date().isoformat() == today else None
 
 
 def main(argv=None):
@@ -855,6 +944,8 @@ def main(argv=None):
         collided=state.get("collided"),
         sent_back=state.get("sent_back"),
         fixes_only=config.get(fixes.KEY),
+        now=state.get("now") or _run_moment(state["today"]),
+        reread_cost=state.get("reread_cost"),
     )
     print(json.dumps(answer, indent=2, ensure_ascii=False))
     return 0

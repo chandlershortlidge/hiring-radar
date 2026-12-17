@@ -2,9 +2,10 @@
 // wait the server names, capped at BUSY_WAIT_MAX_MS; a write is never repeated.
 //
 // Covers: one retry on a busy read, the error after a second busy answer, the wait's cap,
-// and that a POST is not repeated. Does NOT cover: the server's limit (tests/test_busy.py).
+// that a POST is not repeated, and that the archived-jobs check (a read sent as a POST,
+// HIR-972) is. Does NOT cover: the server's limit (tests/test_busy.py).
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BUSY_WAIT_MAX_MS, call } from "./api.js";
+import { BUSY_WAIT_MAX_MS, api, call } from "./api.js";
 
 const answer = (status, body = {}, headers = {}) => ({
   status,
@@ -49,5 +50,17 @@ describe("a busy answer", () => {
     vi.stubGlobal("fetch", fetch);
     await expect(call("/api/jobs/1/flag", { method: "POST" }, async () => {})).rejects.toMatchObject({ status: 503 });
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("on the archived-jobs check is asked once more, so archived jobs still leave the count", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(answer(503, { detail: "busy" }, { "retry-after": "1" }))
+      .mockResolvedValueOnce(answer(200, { job_ids: [77] }));
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("setTimeout", (fn) => { fn(); return 0; });
+    expect(await api.jobsMatching({ cities: ["Berlin"] }, [77])).toEqual({ job_ids: [77] });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][0]).toMatch(/^\/api\/jobs\/matching\?/);
+    expect(fetch.mock.calls[1][1].method).toBe("POST");
   });
 });

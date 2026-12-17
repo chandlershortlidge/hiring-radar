@@ -57,9 +57,11 @@ from app.extract import (  # noqa: E402
     MAX_TOKENS,
     PRINCIPLES,
     TOOL,
+    EmptyExtractionError,
     build_request,
     extraction_from_message,
     extractor_version,
+    finish_reading,
     make_client,
     system_prompt,
 )
@@ -338,7 +340,13 @@ def main(argv=None):
             request["max_tokens"] = args.max_tokens
         if prompt:
             request["system"] = [{**request["system"][0], "text": prompt}]
-        return extraction_from_message(client.messages.create(**request), tax, text, args.model)
+        response = client.messages.create(**request)
+        try:
+            reading = extraction_from_message(response, tax, text, args.model)
+        except EmptyExtractionError as e:
+            reading = e
+        # The live reading's second step, for a short summary without skills (HIR-920).
+        return finish_reading(reading, text, tax, client, args.model)
 
     runs = []
     for i in range(args.repeats):

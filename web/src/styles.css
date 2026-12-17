@@ -229,6 +229,8 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--high
 .main.market .fill { background: var(--data); }
 .main.market .fill.gap { background: var(--data-gap); }
 .main.market .fill.dimmed { background: var(--data-dim); }
+.search-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 8px 0; font-size: 13.5px; color: var(--text-quiet); }
+.search-note .link-btn { align-self: baseline; }
 .link-btn { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--action); text-align: left; text-decoration: underline; }
 @media (max-width: 1099px) {
   .market-grid { grid-template-columns: minmax(0, 1fr); }

@@ -30,6 +30,11 @@ export default function RelatedSkills({ filters, skillNames, onAdd, data, market
   const several = filters.skillIds.length > 1;
   if (!filters.skillIds.length) return null;
   const names = listAnd(skillNames);
+  // Every count in this panel is over the chart's jobs, which can be fewer than the job list
+  // beside it counts (that one includes jobs that may have closed), so each sentence names
+  // which jobs it counts, the rare-skill ones too (HIR-882). "Together" only means something
+  // with two skills or more.
+  const together = several ? " together" : "";
   if (!data) {
     return market ? (
       <section className="card related" aria-labelledby="related-title">
@@ -53,9 +58,9 @@ export default function RelatedSkills({ filters, skillNames, onAdd, data, market
         ) : (
           <p>
             {data.selected_count === 0
-              ? `No job in view requires ${names} together, so there is nothing to compare.`
-              : `Too few jobs require ${names} together to say what else they ask for:`
-                + ` ${data.selected_count} do, and no other skill appears in at least ${MIN_CO_JOBS} of them.`}
+              ? `None of the ${data.total} jobs the chart counts require ${names}${together}, so there is nothing to compare.`
+              : `${data.selected_count} of the ${data.total} jobs the chart counts require ${names}${together}:`
+                + ` too few to say what else they ask for, as no other skill appears in at least ${MIN_CO_JOBS} of them.`}
           </p>
         )}
       </div>

@@ -52,3 +52,36 @@ def test_dropping_sales_tails_is_stable_and_never_changes_the_family(head, piece
     assert once.startswith(head)
     assert clean_title(once) == once
     assert family_of(once) == family_of(raw)
+
+
+# HIR-998: board text of kinds that say where, how or for whom, never what.
+BOARD_TEXT = (
+    " - Boston, MA, Hartford, CT, Newark",
+    ", UKI",
+    " – Vollzeit (40h)",
+    " - Freelance - Freelance",
+    " - Now Hiring",
+    " : Python : New York",
+    " : Python",
+    " | YC-Backed AI Startup",
+    " | a16z-Backed Startup",
+    " — Hybrid Remote for EdTech AI",
+    " | Python | Pytorch | Distributed Training | GPU",
+)
+
+
+@given(st.sampled_from(AI_HEADS), st.sampled_from(BOARD_TEXT))
+def test_board_text_after_an_ai_title_goes_and_the_family_stays(head, tail):
+    if head == "Forward Deployed Engineer" and ("EdTech" in tail or "Pytorch" in tail):
+        return  # the title does not name AI, so a tail that does stays
+    assert clean_title(head + tail) == head
+    assert family_of(head + tail) == family_of(head)
+
+
+@given(st.sampled_from(OTHER_HEADS), st.sampled_from(BOARD_TEXT))
+def test_board_text_never_changes_the_family_except_who_funds_the_employer(head, tail):
+    once = clean_title(head + tail)
+    assert once.startswith(head)
+    assert clean_title(once) == once
+    if "-Backed" not in tail:
+        assert family_of(once) == family_of(head + tail)

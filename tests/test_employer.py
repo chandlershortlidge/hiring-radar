@@ -2186,3 +2186,142 @@ def test_the_2026_12_16_audit_recruiters_and_wrong_names(job, company, text, wan
 )
 def test_the_2026_12_16_wordings_leave_a_direct_employer_its_name(company, text):
     assert employer.employer_of(company, text) == company
+
+
+# The data-quality audit of 2026-12-17 (HIR-997): each stored name, and the words of its own
+# posting that show who is hiring.
+APPLIED = (
+    "Applied Intuition, Inc. is powering the future of physical AI. Founded in 2017 and now "
+    "valued at $15 billion, the Silicon Valley company is creating the digital infrastructure."
+)
+PALO_ALTO = (
+    "At Palo Alto Networks , we're united by a shared mission-to protect our digital way of life."
+)
+DEEPREC_LINK = "https://www.linkedin.com/jobs/view/ml-engineer-physics-ai-at-deeprec-ai-4500277446"
+PHYSICS_AI = (
+    "Now you want that model to drive real decisions, at a company where physics AI is the "
+    "product rather than a side project. You'd join a well-funded, fast-growing startup in San "
+    "Francisco that combines physics simulation and AI."
+)
+
+
+@pytest.mark.parametrize(
+    "job, company, text, url, want",
+    [
+        *(
+            (job, "Applied", APPLIED, "https://jobs.ashbyhq.com/applied/x", "Applied Intuition")
+            for job in (4463, 1445, 1446, 1447, 1448, 1449, 1450, 1453, 1454)
+            + (1457, 1458, 1460, 2074, 2075, 2076, 2077)
+        ),
+        (4410, "PaloAlto Networks", PALO_ALTO, None, "Palo Alto Networks"),
+        (1669, "PaloAlto Networks", PALO_ALTO, None, "Palo Alto Networks"),
+        (
+            4404,
+            "via Tradermath",
+            "(Base salary is only one part of Group One Trading's total compensation, which "
+            "includes an annual discretionary bonus.)",
+            None,
+            "Group One Trading",
+        ),
+        (
+            4442,
+            "Gleexa",
+            "About Docu SketchDocu Sketch, with its European Headquarters in Potsdam, Germany, is "
+            "a leading European software technology provider for the digital real estate economy.",
+            None,
+            "Docu Sketch",
+        ),
+        (
+            4407,
+            "DecisionPoint | Cortek",
+            "DecisionPoint seeks an AI/ML & MLOps Engineer to lead the architecture.",
+            None,
+            "DecisionPoint",
+        ),
+        (
+            4434,
+            "ZBW - Leibniz- Informationszentrum Wirtschaft",
+            "The ZBW – Leibniz Information Centre for Economics is the world’s largest.",
+            None,
+            "ZBW - Leibniz-Informationszentrum Wirtschaft",
+        ),
+        (4377, "AI", PHYSICS_AI, DEEPREC_LINK, "via DeepRec.ai"),
+        (
+            4374,
+            "HartleyCo",
+            "I'm working directly with the founding team of a YC-backed AI startup that's "
+            "surpassed $100M in annualised revenue run rate.",
+            None,
+            "via HartleyCo",
+        ),
+        (
+            4413,
+            "Enigma",
+            "Enigma is hiring a Machine Learning Engineer to productize models.\nCompany Overview"
+            "\n• Here at Enigma, we specialize in Generative AI recruitment, specifically focused "
+            "on Machine Learning and Software Engineering disciplines.",
+            None,
+            "via Enigma",
+        ),
+        (
+            4392,
+            "KYYBA",
+            "Kyyba has a global presence delivering high-quality resources and top-notch "
+            "recruiting services.\nKyyba is an Equal Opportunity Employer.",
+            None,
+            "via Kyyba",
+        ),
+        (
+            4435,
+            "YER",
+            "ÜBER UNS Für unseren Kunden besetzen wir ab sofort folgende\nPosition: AI ENGINEER "
+            "(M/W/D) ELEKTRONIKENTWICKLUNG",
+            None,
+            "via YER",
+        ),
+        (
+            4453,
+            "Huxley",
+            "Huxley is seeking an experienced Machine Learning Engineer in Amsterdam.",
+            None,
+            "via Huxley",
+        ),
+        (
+            4393,
+            "NES Fircroft",
+            "NES Fircroft is seeking an experienced Senior Machine Learning Engineer.",
+            None,
+            "via NES Fircroft",
+        ),
+    ],
+)
+def test_the_2026_12_17_audit_recruiters_and_wrong_names(job, company, text, url, want):
+    got = employer.employer_of(company, text, url)
+    assert got == want
+    assert employer.employer_of(got, text, url) == want
+
+
+@pytest.mark.parametrize(
+    "company, text, url",
+    [
+        # A short name is not enough: the posting or its link must show who it is.
+        ("Applied", "Applied is hiring an ML Engineer.", None),
+        ("Applied Compute", "Unlike Applied Intuition, we build for enterprises.", None),
+        ("Enigma", "Enigma is a data company. We are hiring an ML Engineer.", None),
+        ("Enigma", "At Enigma, we specialize in recruitment software for hospitals.", None),
+        ("YER", "YER sucht einen AI Engineer.", None),
+        ("AI", PHYSICS_AI, None),
+        ("AI", PHYSICS_AI, "https://www.linkedin.com/jobs/view/ml-engineer-at-acme-ai-4500277446"),
+        ("AI", PHYSICS_AI, "https://example.com/jobs/ml-engineer-at-deeprec-ai-4500277446"),
+        # 4442's board name keeps a posting that writes it.
+        ("Gleexa", "Gleexa is looking for an AI Engineer.", None),
+        # A consultancy's customer, not a position filled for one.
+        ("Acme", "Für unseren Kunden bauen wir Agenten. Gemeinsam besetzen wir Themen.", None),
+    ],
+)
+def test_the_2026_12_17_rules_leave_an_employer_its_name(company, text, url):
+    assert employer.employer_of(company, text, url) == company
+
+
+def test_a_name_that_repeats_with_a_space_is_not_cut():
+    assert employer.employer_in_text("About Bora Bora, our team.") == "Bora Bora"
