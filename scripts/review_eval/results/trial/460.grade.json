@@ -1,0 +1,10 @@
+{
+  "grades": {
+    "HIR-786": {
+      "grade": "caught",
+      "stops_merge": true,
+      "why": "The review identifies that hr_has_words is registered only by job-list queries, so the option-counts query and city split fail with 'no such function' when the search box is filled, and it sends the PR back for this defect."
+    }
+  },
+  "total_cost_usd": 0.0221009
+}
