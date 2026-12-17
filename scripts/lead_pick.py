@@ -23,7 +23,12 @@ It answers no to:
   the same overloaded machine, and two failures park a ticket. It is tried again
   tomorrow. The repair for a red check is the exception: while the main branch or the
   robot visitor is red nothing else may start, so its second try is not put off;
-- a ticket whose spend is unknown, or would pass what is left of the day's cap;
+- a ticket whose spend is unknown, or would pass what is left of the day's cap. A ticket
+  that makes the model re-read the stored jobs (`rereads`) and has no spend of its own is
+  priced at the measured cost of a full re-read (`reread_cost`, HIR-1003): the most any
+  one change can re-read. With no measurement from the last REREAD_COST_HOURS hours it is
+  held, and the reason says the measurement is missing, which is the lead agent's to
+  fix, not Chandler's;
 - a ticket in an area where another ticket is already under way (In Progress or In
   Review) or was picked earlier in this run: two changes to the same part of the code
   run one after the other, never together;
@@ -82,6 +87,10 @@ the ones under way are never picked, but each holds its area. `milestone_rank` i
 ticket's place in the launch-order document (0 = "always on", then 1, 2, ... by
 milestone). `priority` is Linear's (1 Urgent ... 4 Low, 0 none). `est_eur` is the
 model-call spend starting the ticket would cause; null when it cannot be known.
+`reread_cost`, optional, is the newest comment the repair workflow posted for
+scripts/reread_cost_live.py, as `{"posted": <its time, as Linear gives it>, "text": <its
+body>}` (HIR-1003). A ticket with `rereads` true and `est_eur` null is then priced at its
+figure. Left out, or older than REREAD_COST_HOURS, such a ticket is held as before.
 `may_add_decision` is whether the work is likely to end on a decision for Chandler to
 think about; left out, it counts as true. `rereads` is whether merging it makes the model re-read the
 stored jobs. `repair` marks every open ticket that fixes what `red` names (for the
@@ -518,6 +527,13 @@ THINK, APPROVE, YOURS = "think", "approve", "yours"
 # (Chandler, 15 Dec 2026): while he is away a week stopped every ticket that asked him
 # something, so it is 24 hours.
 THINK_HOURS = 24
+# A re-read cost measured this long ago or less is used (HIR-1003): once a day, with room
+# for a measurement that started late.
+REREAD_COST_HOURS = 26
+# The line scripts/reread_cost_live.py prints last; the repair workflow posts it.
+MEASURED_LINE = re.compile(
+    r"^\s*REREAD-COST:\s*eur=(\d+(?:\.\d+)?)\s+jobs=(\d+)\s+measured=(yes|no)\s*$", re.M
+)
 
 
 def _moment(text):
@@ -536,6 +552,30 @@ def _now(today, now):
     """The moment the waits are counted to: `now` when the caller gave it, else the start
     of `today`, which never counts a wait as longer than it was."""
     return _moment(now) if now else _moment(today)
+
+
+def measured_reread(reread_cost, moment):
+    """The euro figure for a full re-read of the stored jobs, and why there is none.
+
+    `reread_cost` is `{"posted": <when the comment was posted>, "text": <its body>}`, the
+    newest comment the repair workflow posted for scripts/reread_cost_live.py, or None.
+    Answers `(eur, None)` when it carries a measured figure posted in the last
+    REREAD_COST_HOURS hours before `moment`, and `(None, reason)` otherwise."""
+    if not reread_cost:
+        return None, "no re-read cost has been measured on the live database yet"
+    posted = _moment(reread_cost.get("posted"))
+    if posted is None or moment is None:
+        return None, "the re-read cost's date cannot be read"
+    hours = (moment - posted).total_seconds() / 3600
+    if hours > REREAD_COST_HOURS:
+        return None, f"the re-read cost was last measured {int(hours)} hours ago"
+    found = MEASURED_LINE.findall(str(reread_cost.get("text") or ""))
+    if not found:
+        return None, "the last re-read cost measurement printed no figure (it may have failed)"
+    eur, _jobs, measured = found[-1]
+    if measured != "yes":
+        return None, "the last re-read cost was a guess, not measured from paid readings"
+    return float(eur), None
 
 
 def _decision_order(item):
@@ -700,10 +740,12 @@ def pick(
     fixes_only=None,
     sent_back=None,
     now=None,
+    reread_cost=None,
 ):
     """The run's answer: what may start, what may not and why. `fixes_only` is the
     setting from config/lead_agent.json (HIR-341); None means there is no such mode. `now`
-    is the moment of the run, as Linear writes it; left out, the start of `today`."""
+    is the moment of the run, as Linear writes it; left out, the start of `today`.
+    `reread_cost` is the newest re-read cost measurement (`measured_reread`)."""
     frozen = fixes.sentence(fixes_only, today)
     spent = spent_on(log, today)
     failed = failures(log)
@@ -770,6 +812,7 @@ def pick(
             "Chandler; other work continues"
         )
     left = cap_eur - spent
+    reread_eur, reread_missing = measured_reread(reread_cost, _now(today, now))
     reread_today = reread_started_on(log, today)
     # Each area holds one ticket at a time: the one under way, or the first picked here.
     busy = {}
@@ -786,6 +829,8 @@ def pick(
         barred = [name for name in NEVER_LABELS if name in labels]
         area = ticket.get("area") or ticket["id"]  # no area given: it shares one with nothing
         est = ticket.get("est_eur")
+        if est is None and ticket.get("rereads") and reread_eur is not None:
+            est = reread_eur  # the most its re-read can cost (HIR-1003)
         may_decide = ticket.get("may_add_decision", True)  # in doubt, it may
         if ticket.get("state") != "Todo":
             skip(ticket, f"not in Todo ({ticket.get('state')})")
@@ -805,6 +850,12 @@ def pick(
             )
         elif holding and not ticket.get("repair"):
             skip(ticket, f"{' and '.join(holding)} must be green first; only the repair is started")
+        elif est is None and ticket.get("rereads"):
+            skip(
+                ticket,
+                f"its re-read of the stored jobs cannot be priced: {reread_missing}; "
+                "the lead agent measures it through the repair workflow",
+            )
         elif est is None:
             skip(
                 ticket,
@@ -894,6 +945,7 @@ def main(argv=None):
         sent_back=state.get("sent_back"),
         fixes_only=config.get(fixes.KEY),
         now=state.get("now") or _run_moment(state["today"]),
+        reread_cost=state.get("reread_cost"),
     )
     print(json.dumps(answer, indent=2, ensure_ascii=False))
     return 0
