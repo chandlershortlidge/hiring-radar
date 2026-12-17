@@ -46,6 +46,19 @@ template first, then synced into projects while preserving the project-specific 
 
 <!-- BEGIN PROJECT -->
 
+## First rule: small changes, merged fast (HIR-1022)
+
+Chandler, 17 Dec 2026: "Tattoo it on our eyelids." Many tickets now run at once
+(HIR-1021), and pull requests clash more the bigger they are and the longer they stay
+open. So, for every worker, every time:
+
+- **One ticket, one small pull request.** If the work grows past a few hundred changed
+  lines outside tests, ship the first piece that works on its own and file the rest as
+  follow-up tickets.
+- **Open it as soon as that piece works.** Never hold a working change to add more.
+- **Update from main right before opening it.** Merge the latest main into the branch,
+  run the tests again, then open the pull request.
+
 ## Starting a session
 
 **This is the first action of every session that will commit, before reading any code,
