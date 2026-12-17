@@ -28,7 +28,7 @@ const reply = (method, path, body) => {
   if (path === "/api/auth/state") return [200, server.state];
   if (path === "/api/auth/email") return [200, { sent: true }];
   if (path === "/api/auth/logout") { server.state = { ...server.state, user: null }; return [200, { signed_in: false }]; }
-  if (path === "/api/me/import") return [200, server.importAnswer(body)];
+  if (path === "/api/me/import") { const a = server.importAnswer(body); return a?.__status ? [a.__status, { detail: "refused" }] : [200, a]; }
   if (path === "/api/me/profile") return [200, { profile: server.profile }];
   if (path === "/api/me/saved") return [200, { job_ids: server.saved }];
   if (path === "/api/me/last-search" && method === "GET") return [200, { search: server.lastSearch }];
@@ -167,6 +167,28 @@ describe("signed out", () => {
     expect(localStorage.getItem(MARK)).toBe("bob@example.com");
   });
 
+  // HIR-955: Ada's profile was refused, so her copy was never marked; her session then ended.
+  it("clears a copy left by an account that refused the browser's profile, so the next sign-in gets none of it", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    localStorage.setItem(SAVED_KEY, "[70,71]");
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    server.importAnswer = (body) => (body.profile ? { __status: 422 } : { profile: null, profile_from: null, job_ids: body.saved, skipped: [], archived: [] });
+    await mount("/berlin");                        // Ada signs in; her profile is refused
+    expect(localStorage.getItem(MARK)).toBeNull();
+    expect(stored(SAVED_KEY)).toEqual([70, 71]);
+    act(() => root.unmount()); host.remove();
+    server.state = { ...server.state, user: null };
+    await mount("/berlin");                        // her session ends: nobody signed in
+    expect(stored(SAVED_KEY) || []).toEqual([]);
+    expect(stored(PROFILE_KEY)).toBeNull();
+    act(() => root.unmount()); host.remove();
+    sent = [];
+    server.state = { ...server.state, user: { email: "bob@example.com", methods: ["github"] } };
+    server.importAnswer = (body) => ({ profile: body.profile, profile_from: null, job_ids: body.saved, skipped: [], archived: body.archived });
+    await mount("/berlin");                        // Bob signs in on the same browser
+    expect(writes()).toEqual([["POST", "/api/me/import", { profile: null, saved: [], archived: [] }]]);
+  });
+
   it("leaves a visitor who never signed in here their own profile and saved jobs", async () => {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
     localStorage.setItem(SAVED_KEY, "[4,9]");
@@ -189,6 +211,24 @@ describe("signed in", () => {
     expect(stored(SAVED_KEY)).toEqual([1, 4, 9]);
     expect(localStorage.getItem(MARK)).toBe("ada@example.com");
     await click(host.querySelector('.acct-note button[aria-label="Dismiss"]'));
+    expect(host.querySelector(".acct-note")).toBeNull();
+  });
+
+  // HIR-955: Bob was still signed in here when Ada opened her emailed link and confirmed it,
+  // so no signed-out page loaded between the two.
+  it("signing in straight over another account sends none of that account's copy", async () => {
+    localStorage.setItem(MARK, "bob@example.com");
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    localStorage.setItem(SAVED_KEY, "[4,9]");
+    localStorage.setItem(ARCHIVED_KEY, "[12]");
+    localStorage.setItem(SEARCH_KEY, JSON.stringify({ city: "berlin", at: 1 }));
+    server.importAnswer = (body) => ({ profile: body.profile, profile_from: null, job_ids: body.saved, skipped: [], archived: body.archived });
+    await mount("/berlin");
+    expect(writes().filter(([, p]) => p.startsWith("/api/me"))).toEqual([["POST", "/api/me/import", { profile: null, saved: [], archived: [] }]]);
+    expect(searchWrites()).toEqual([]);
+    expect(stored(PROFILE_KEY)).toBeNull();
+    expect(stored(SAVED_KEY) || []).toEqual([]);
+    expect(localStorage.getItem(MARK)).toBe("ada@example.com");
     expect(host.querySelector(".acct-note")).toBeNull();
   });
 
