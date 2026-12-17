@@ -406,6 +406,9 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   `JobList.jsx` (rows + expanded detail with quotes), the one drawer
   (`ProfileDrawer`), `profile.js` (localStorage profile +
   set-overlap coverage; the server never sees it), `api.js`, `format.js`.
+- `docs/style.md` — the style rules every frontend change under `web/` follows (colours,
+  layout, type; the values are the CSS variables at the top of `web/src/styles.css`).
+  Changing the look itself is Chandler's call (HIR-285, HIR-340).
 - `web/src/RisingSkills.jsx` — the "What's rising" panel on the market page: draws
   `/api/skills/rising` for the chosen place and family. Makes its own request and takes
   only those two, so the page's other controls never narrow it. Does no arithmetic and
