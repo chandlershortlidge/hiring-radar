@@ -231,6 +231,17 @@ cd web && npm run build          # when web/ changed
 
 Report numbers you saw, not numbers you expect.
 
+**Screenshots are yours to post** (HIR-711). The "PR screenshots" workflow has been
+switched off since 4 Dec 2026: nothing posts before/after pictures on a PR by itself, and
+a body that says "the workflow will post them" gets the PR sent back. When the ticket asks
+for screenshots, run `scripts/pr_shots.sh --post <PR number>` once the PR exists (about
+five minutes). It builds main and this branch, keeps only the views that changed, desktop
+and phone, and writes one comment with them; the PR body says the screenshots are in that
+comment. With no live site reachable it uses made-up demo jobs and the comment says so.
+A view the script does not take (a state only reached by clicks it does not make): render
+it from main and from the branch yourself and post the pictures as a comment, as PR #481
+did.
+
 ## 5. Pull request
 
 ```bash

@@ -250,9 +250,10 @@ cd web && npm test && cd ..                       # the frontend's own tests (vi
 uv run python -m app serve                        # http://127.0.0.1:8000 (API + built frontend)
 cd web && npm run dev                             # frontend with hot reload on :5173, proxies /api to :8000
 HIRING_RADAR_DB=/tmp/demo.db uv run python scripts/seed_demo.py   # fake data to look at the UI without model calls
-# PR screenshots: on a PR that changes the frontend, .github/workflows/pr-demo.yml builds main and the branch,
-# opens both against the live site's data, and comments with before/after shots of only the views that changed.
-# Locally: cd web && SHOT_BEFORE=<dist> SHOT_AFTER=<dist> SHOT_LIVE=<site> SHOT_AUTH=user:pass npm run shots
+# PR screenshots: the "PR screenshots" workflow (.github/workflows/pr-demo.yml) has been switched off since
+# 4 Dec 2026 and posts nothing. When a ticket asks for before/after screenshots, take and post them yourself:
+scripts/pr_shots.sh --post <PR number>   # builds main and this branch, shoots the views that changed, comments
+# Live data when SHOT_LIVE and SHOT_AUTH=user:pass are set and the site answers; otherwise made-up demo jobs.
 
 # One-off: import the legacy corpus (needs the screenshot folder from the old Supabase bucket)
 uv run python scripts/import_legacy.py --screenshots ~/Downloads/screenshots --city Berlin --dry-run
