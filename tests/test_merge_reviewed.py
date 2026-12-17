@@ -797,10 +797,14 @@ def test_required_green_ignores_checks_that_are_not_required():
 
 
 def test_a_reviewed_pr_behind_main_gets_its_branch_updated(monkeypatch):
+    # Alone in the line, so it is next (HIR-1032).
+    line(monkeypatch, prs=[], behind=())
+    monkeypatch.setattr(mr, "_behind_by", lambda repo, p: 1)
+    monkeypatch.setattr(mr, "_required_latest", lambda repo, sha, req: {})
+    calls = []
+    monkeypatch.setattr(mr, "_update_branch", lambda repo, n, head: calls.append((n, head)) or True)
     gh = FakeGh([pr(mergeable_state="behind")])
     monkeypatch.setattr(mr, "_gh", gh)
-    calls = []
-    monkeypatch.setattr(mr, "_update_branch", lambda repo, n, head: calls.append((n, head)))
     assert mr.run("o/r", 7, sleep=lambda s: None) is False
     assert calls == [(7, "abc123")]
 
@@ -814,14 +818,130 @@ def test_a_stopped_pr_behind_main_is_left_alone(monkeypatch):
     assert calls == []
 
 
-def test_after_a_merge_every_other_reviewed_pr_is_brought_up_to_date(monkeypatch):
-    gh = FakeGh([pr()])
-    monkeypatch.setattr(mr, "_gh", gh)
-    monkeypatch.setattr(mr, "_reviewed_open_prs", lambda repo: [7, 8, 9])
-    calls = []
-    monkeypatch.setattr(mr, "_update_branch", lambda repo, n, head: calls.append(n))
+# --- One reviewed PR brought up to date at a time (HIR-1032) ---------------------------
+# Updating every reviewed PR after each merge restarted all their checks each time; with
+# twenty waiting the check queue never drained. These drive the line with fakes.
+
+REQ = ("Python tests", "Rules gate")
+
+
+def line(monkeypatch, prs, behind=(), running=(), failed=(), refused=()):
+    """Fake GitHub for the line: `prs` reviewed and open, those in `behind` behind main,
+    `running` with a required check still going, `failed` with one failed, and GitHub
+    refusing the update of those in `refused`. Returns the list of PRs updated."""
+    monkeypatch.setattr(mr, "required_checks", lambda: REQ)
+    full = [
+        {"number": n, "head": {"sha": f"sha{n}"}, "base": {"ref": "main"}, "labels": []}
+        for n in prs
+    ]
+    monkeypatch.setattr(mr, "_reviewed_open_prs", lambda repo, **kw: full)
+    monkeypatch.setattr(mr, "_behind_by", lambda repo, pr: 3 if pr["number"] in behind else 0)
+
+    def latest(repo, sha, req):
+        n = int(sha[3:])
+        if n in running:
+            return {"Python tests": ("in_progress", ""), "Rules gate": ("completed", "success")}
+        if n in failed:
+            return {
+                "Python tests": ("completed", "failure"),
+                "Rules gate": ("completed", "success"),
+            }
+        return {name: ("completed", "success") for name in req}
+
+    monkeypatch.setattr(mr, "_required_latest", latest)
+    updated = []
+
+    def update(repo, n, head):
+        assert head == f"sha{n}"  # only the head the line looked at
+        updated.append(n)
+        return n not in refused
+
+    monkeypatch.setattr(mr, "_update_branch", update)
+    return updated
+
+
+def test_after_a_merge_only_the_oldest_reviewed_pr_behind_is_brought_up_to_date(monkeypatch):
+    updated = line(monkeypatch, prs=[9, 8, 12], behind=(8, 9, 12))
+    monkeypatch.setattr(mr, "_gh", FakeGh([pr()]))
     assert mr.run("o/r", 7, sleep=lambda s: None) is True
-    assert calls == [8, 9]
+    assert updated == [8]
+
+
+def test_the_merged_pr_is_never_in_the_line(monkeypatch):
+    updated = line(monkeypatch, prs=[7, 8], behind=(7, 8))
+    assert mr._advance_line("o/r", exclude=7) == 8
+    assert updated == [8]
+
+
+def test_nothing_is_updated_while_a_pr_level_with_main_has_checks_running(monkeypatch):
+    updated = line(monkeypatch, prs=[8, 9, 10], behind=(8, 10), running=(9,))
+    assert mr._advance_line("o/r") is None
+    assert updated == []
+
+
+def test_a_pr_behind_main_with_checks_running_does_not_hold_the_line(monkeypatch):
+    # Its running checks are on a commit main has already moved past: it cannot merge.
+    line(monkeypatch, prs=[8, 9], behind=(8, 9), running=(8,))
+    assert mr._advance_line("o/r") == 8
+
+
+def test_a_pr_whose_required_check_failed_leaves_the_line(monkeypatch):
+    updated = line(monkeypatch, prs=[8, 9], behind=(8, 9), failed=(8,))
+    assert mr._advance_line("o/r") == 9
+    assert updated == [9]
+
+
+def test_a_failed_pr_level_with_main_does_not_hold_the_line(monkeypatch):
+    line(monkeypatch, prs=[8, 9], behind=(9,), failed=(8,))
+    assert mr._advance_line("o/r") == 9
+
+
+def test_a_refused_update_passes_the_turn_to_the_next(monkeypatch):
+    updated = line(monkeypatch, prs=[8, 9, 10], behind=(8, 9, 10), refused=(8,))
+    assert mr._advance_line("o/r") == 9
+    assert updated == [8, 9]
+
+
+def test_in_fixes_only_mode_a_pr_without_the_fix_label_is_not_in_the_line(monkeypatch):
+    line(monkeypatch, prs=[8, 9], behind=(8, 9))
+    mr._reviewed_open_prs("o/r", full=True)[1]["labels"] = [{"name": mr.fixes.PR_LABEL}]
+    assert mr._advance_line("o/r", frozen=True) == 9
+
+
+def test_a_reviewed_pr_that_fails_moves_the_line_on(monkeypatch):
+    # The PR in flight just failed its checks: the next behind it gets its turn.
+    updated = line(monkeypatch, prs=[7, 8], behind=(8,), failed=(7,))
+    gh = FakeGh([pr(mergeable_state="blocked")])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert updated == [8]
+
+
+def test_a_pr_nobody_reviewed_does_not_touch_the_line(monkeypatch):
+    called = []
+    monkeypatch.setattr(mr, "_advance_line", lambda *a, **k: called.append(a))
+    monkeypatch.setattr(mr, "_gh", FakeGh([pr(labels=(), mergeable_state="behind")]))
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert called == []
+
+
+def test_a_behind_pr_that_would_otherwise_merge_is_named_in_the_line(monkeypatch):
+    # An undo PR has no `review-passed` label, so the list alone would miss it.
+    seen = []
+    monkeypatch.setattr(mr, "_advance_line", lambda repo, frozen, extra=None: seen.append(extra))
+    monkeypatch.setattr(mr, "_gh", FakeGh([pr(mergeable_state="behind")]))
+    mr.run("o/r", 7, sleep=lambda s: None)
+    assert seen == [7]
+
+
+def test_a_newer_push_cancels_superseded_check_runs_on_the_same_pr():
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    gate = (ROOT / ".github" / "workflows" / "rules-gate.yml").read_text()
+    # Per PR, cancelling, for pull requests only: a run on main (the deploy) never cancels.
+    assert "format('pr-{0}', github.event.pull_request.number) || github.run_id" in ci
+    assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in ci
+    assert "group: rules-gate-${{ github.event.pull_request.number || inputs.pr }}" in gate
+    assert "cancel-in-progress: true" in gate
 
 
 def test_the_merger_workflow_passes_a_persons_token_for_branch_updates():
