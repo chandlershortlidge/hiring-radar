@@ -18,7 +18,8 @@ Does:
       employer   the stored company or the employer the summary's opening names
                  (app/employer.py); the stored one can be wrong (URise for Anthropic);
       length     at least FULL_CHARS and GROWTH times the summary, and not cut off;
-      place      one of the job's places, or a place the summary itself names;
+      place      one of the job's places, or a place the summary itself names, or a
+                 remote job's ad whose own location says remote for the job's region;
       title      the same rank (senior, staff, ...), shared role words, and no level number
                  ("Level 4", "II") the summary does not state;
       date       not posted over MAX_OLDER_DAYS before we first saw the job: an older ad;
@@ -368,17 +369,31 @@ def _place_fits(job: Thin, p: Posting) -> bool:
         return True
     raw = re.sub(r"\s*•.*", "", p.location_raw or "")
     # A place the summary itself names ("based in Tokyo", "Scottsdale; Boston").
-    for part in re.split(r"[,;|/]", raw):
-        part = part.strip()
-        if len(part) > 3 and re.search(rf"\b{re.escape(part)}\b", job.summary):
-            return True
+    # The word "remote" is no place: "Remote, India" does not fit a summary saying "Remote."
     remote = re.compile(r"\bremote\b", re.I)
-    if remote.search(raw) and geo.US in {geo.REGION_OF.get(c) for c in job.places}:
+    for part in re.split(r"[,;|/()]", raw):
+        part = part.strip()
+        if (
+            len(part) > 3
+            and not remote.search(part)
+            and re.search(rf"\b{re.escape(part)}\b", job.summary)
+        ):
+            return True
+    # Elsewhere, only the ad's own location saying remote for our job's region will do
+    # (HIR-898): "remote" in its text was enough before, even in "This role is not remote",
+    # and let a Bangalore or Toronto ad of the same employer stand in for an Austin job.
+    if not remote.search(raw):
+        return False
+    regions = {geo.REGION_OF.get(c) for c in job.places}
+    if geo.US in regions:
         # Boards file a role open to the whole US under one city (Upstart's under Austin).
         return bool(re.search(r"\b(?:US|USA|United States)\b", raw))
+    # Europe: an EU-wide region or Germany ("Remote (Germany)"), or the job's own country
+    # as JSearch writes it ("Remote (GB)" for a London job); never another country's.
     return bool(
         remote.search(job.summary + " " + job.title)
-        and (remote.search(raw) or remote.search(p.description_text) or jsearch.is_anywhere(raw))
+        and geo.EUROPE in regions
+        and (geo.names_eu_region(raw) or re.search(rf"\b{re.escape(job.country.upper())}\b", raw))
     )
 
 
@@ -605,11 +620,12 @@ MIN_SEEN, SHORT_SHARE, MAX_EXCLUDED = 5, 0.8, 20
 
 
 def summary_publishers() -> tuple[str, ...]:
-    """SUMMARY_PUBLISHERS, and every publisher that sent at least MIN_SEEN postings in the
+    """SUMMARY_PUBLISHERS, and every publisher that sent at least MIN_SEEN different postings in the
     answers kept so far, SHORT_SHARE of them too short to be a full text. Read from the
     answers because the boards' names there are not their web addresses."""
     short: Counter[str] = Counter()
     seen: Counter[str] = Counter()
+    counted: set[tuple[str, str]] = set()
     for path in sorted(cache_dir().glob("*.json")):
         try:
             items = json.loads(path.read_text())["payload"]["data"]
@@ -617,7 +633,11 @@ def summary_publishers() -> tuple[str, ...]:
             continue
         for i in items:
             name = (i.get("job_publisher") or "").strip()
-            if name and "," not in name:  # the list is comma-separated
+            # Each posting once (HIR-898): one short ad that comes back for five searches
+            # is one posting, not five, and must not put an employer's own site on the list.
+            key = (name, str(i.get("job_id") or i.get("job_description") or ""))
+            if name and "," not in name and key not in counted:  # the list is comma-separated
+                counted.add(key)
                 seen[name] += 1
                 short[name] += len(i.get("job_description") or "") < FULL_CHARS
     learned = [
