@@ -20,13 +20,17 @@ jobs:
       - run: echo "RESULT=${{ needs.slow.result }} RAN=${{ needs.slow.outputs.ran }} CANCELLED=${{ cancelled() }}"
   hold:
     runs-on: ubuntu-latest
-    concurrency: { group: probe-g-${{ github.run_id }}, cancel-in-progress: false }
+    concurrency:
+      group: probe-g-${{ github.run_id }}
+      cancel-in-progress: false
     steps:
       - run: sleep 60
   p1:
     needs: wait10
     runs-on: ubuntu-latest
-    concurrency: { group: probe-g-${{ github.run_id }}, cancel-in-progress: false }
+    concurrency:
+      group: probe-g-${{ github.run_id }}
+      cancel-in-progress: false
     outputs:
       ran: ${{ steps.mark.outputs.ran }}
     steps:
@@ -43,7 +47,9 @@ jobs:
   p2:
     needs: wait25
     runs-on: ubuntu-latest
-    concurrency: { group: probe-g-${{ github.run_id }}, cancel-in-progress: false }
+    concurrency:
+      group: probe-g-${{ github.run_id }}
+      cancel-in-progress: false
     steps:
       - run: echo p2
   after-p1:
