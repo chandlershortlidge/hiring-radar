@@ -1348,7 +1348,9 @@ _WORK_PHRASE = re.compile(
     r"|\bfor\s+our\s+(?:team|labs?)\s+(in\s+[^\n]{1,150})"  # labs: Microsoft, job 812 (HIR-718)
     # HIR-743: "This role requires 2 days per week in the office and is based in Munich,
     # Berlin, or Dublin" (Medwing, job 1028). Only the list right after "based in" is read.
-    r"|\b(?:role|position|job|stelle)\b[^.;\n]{0,80}?\bbased\s+in\s+([^\n]{1,150})"
+    # HIR-891: not when the offices sentence below follows, so it reads every city.
+    r"|\b(?:role|position|job|stelle)\b[^.;\n]{0,80}?\bbased\s+in\s+"
+    r"(?!(?:any\s+)?one\s+of\s+(?:our\s+|the\s+)?(?:several\s+|many\s+)?offices)([^\n]{1,150})"
     # HIR-820: "based in one of several offices including San Francisco, New York, Los Angeles,
     # Austin, Seattle, or London" (Nominal, job 4207): the hire picks one of the offices.
     r"|\bbased\s+in\s+(?:any\s+)?one\s+of\s+(?:our\s+|the\s+)?(?:several\s+|many\s+)?offices"
@@ -1634,8 +1636,15 @@ _REMOTE_LOCATION_WORDS = re.compile(
     re.I,
 )
 
-# "This role is not eligible for 100% remote work" (Slalom, job 2703, HIR-820).
-_NOT_REMOTE = re.compile(r"\bnot\s+(?:\w+\s+){0,3}(?:(?:100\s?%|fully)\s+)?remote\b", re.I)
+# "This role is not eligible for 100% remote work" (Slalom, job 2703, HIR-820). Only a
+# sentence about the job itself (HIR-891): "We do not require remote employees to travel" or
+# "Whether or not you have worked remote before" leaves a remote job remote.
+_NOT_REMOTE = re.compile(
+    r"(?:\b(?:role|position|job|opportunity)\s+(?:(?:is|will\s+be)\s+not|isn['’]t)"
+    r"|\bthis\s+is\s+not)\s+(?:\w+\s+){0,3}(?:(?:100\s?%|fully)\s+)?remote\b"
+    r"|\bnot\s+an?\s+(?:(?:100\s?%|fully)\s+)?remote\s+(?:role|position|job|opportunity)\b",
+    re.I,
+)
 
 
 def says_remote_job(title: str | None, text: str | None) -> bool:
@@ -1676,7 +1685,7 @@ _US_STATE = (
 )
 _AND = r"(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+)"
 _STATE_NEW_YORK = re.compile(
-    rf"(\b{_US_STATE}{_AND}{_US_STATE}{_AND})New\s+York\b"
+    rf"(\b{_US_STATE}{_AND}{_US_STATE}{_AND})New\s+York\b(?!\s+City\b)"  # HIR-891: the city
     rf"|(\b{_US_STATE}{_AND})New\s+York(?={_AND}{_US_STATE}\b)"
     rf"|\bNew\s+York(?={_AND}{_US_STATE}{_AND}{_US_STATE}\b)"
 )
