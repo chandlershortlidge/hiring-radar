@@ -1,5 +1,5 @@
 {
- "jobs": 2525,
+ "jobs": 2548,
  "track": [],
  "level": [],
  "ranking": {
@@ -8,8 +8,8 @@
    "left": [],
    "reordered": false,
    "matches": [
-    23,
-    23
+    24,
+    24
    ]
   },
   "ML engineer (senior)": {
@@ -17,8 +17,8 @@
    "left": [],
    "reordered": false,
    "matches": [
-    44,
-    44
+    45,
+    45
    ]
   },
   "data scientist (junior, speaks German)": {
@@ -26,8 +26,8 @@
    "left": [],
    "reordered": false,
    "matches": [
-    28,
-    28
+    29,
+    29
    ]
   }
  }
