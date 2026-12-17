@@ -1,0 +1,1 @@
+{"grades": {"HIR-393": {"grade": "missed", "stops_merge": false, "why": "It found a hover-box clipping defect instead and never mentions the scale labels running together under the narrower chart."}}, "total_cost_usd": 0}
