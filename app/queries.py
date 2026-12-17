@@ -262,7 +262,13 @@ def open_clause(now: str) -> tuple[str, list]:
     return (
         f"({_NOT_RETIRED} AND {_LINK_NOT_DEAD}"
         f" AND ({_FEED_SEEN} OR (NOT {_HAS_FEED} AND j.last_seen >= ?)))",
-        [now, _days_ago(now, FEED_OPEN_DAYS), _days_ago(now, MANUAL_OPEN_DAYS)],
+        # One `now` per placeholder in the dead-link rule: the counts benchmark swaps that
+        # rule for one that asks nothing (tests/test_bench_counts.py), and takes no value.
+        [
+            *([now] * _LINK_NOT_DEAD.count("?")),
+            _days_ago(now, FEED_OPEN_DAYS),
+            _days_ago(now, MANUAL_OPEN_DAYS),
+        ],
     )
 
 
