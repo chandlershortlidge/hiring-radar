@@ -411,6 +411,25 @@ def test_the_page_route_serves_only_files_inside_the_built_site(tmp_path, monkey
         assert "SECRET" not in response.text, path
 
 
+@pytest.mark.parametrize("path", ["/a%00b", "/" + "a" * 300, "/assets/x/" + "a" * 300 + "/y"])
+def test_the_page_route_answers_odd_addresses_with_the_page_not_an_error(
+    tmp_path, monkeypatch, path
+):
+    """HIR-971: a null character or a part longer than the file system allows made the
+    page route's file check raise, and the server answered 500. Scanners send these."""
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<html>home</html>")
+    monkeypatch.setattr("app.api.WEB_DIST", dist)
+    client = TestClient(create_app(tmp_path / "t.db", TAX), raise_server_exceptions=False)
+    response = client.get(path)
+    if path.startswith("/assets/"):  # the asset folder has its own handler: a 404, not a 500
+        assert response.status_code == 404
+    else:
+        assert response.status_code == 200
+        assert response.text == "<html>home</html>"
+
+
 def test_stats_no_longer_carries_the_proposed_count(api):
     assert "proposed_pending" not in api.get("/api/stats").json()
 

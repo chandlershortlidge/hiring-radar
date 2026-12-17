@@ -1079,10 +1079,41 @@ def employer_in_text(
                 continue
             if _names_reposter(name, skip) or is_confidential(name):
                 continue  # "Empresa Confidencial is seeking" names nobody (3821, HIR-811)
+            if _is_generic(name) or _starts_name(name, not_this):
+                continue  # "Our AI Team is building", "Edison is hiring" (HIR-963)
             votes[name] += 1
     if not votes:
         return None
     return max(votes, key=lambda n: (votes[n], text.count(n), -len(n)))
+
+
+# A name that is a description, not a company (HIR-963): "Our AI Team is building a
+# platform", "The Startup is building a robot", "A Stealth Startup is hiring". "Company"
+# counts only after "a", "an", "our" or "your": "The Walt Disney Company" is a name.
+_GENERIC_TAILS = frozenset(("team", "teams", "startup", "client"))
+_GENERIC_LEADS = frozenset(("a", "an", "our", "your", "the"))
+
+
+def _is_generic(name: str) -> bool:
+    """Whether a cue match only describes the employer ("AI Team", "The Startup", "A
+    Stealth Startup", "A Leading Company"). Pure."""
+    words = name.lower().split()
+    if not words:
+        return False
+    if words[-1] in _GENERIC_TAILS:
+        return True
+    return words[-1] == "company" and words[0] in _GENERIC_LEADS - {"the"}
+
+
+def _starts_name(name: str, reposter: str | None) -> bool:
+    """Whether a cue match is only the first words of the reposter's own name ("Edison is
+    hiring" on Edison Smart's posting, "At Durlston, we" on Durlston Partners', HIR-963):
+    the recruiter calling itself by its short name. Pure."""
+    if not reposter:
+        return False
+    mine = [w for w in (_squash(w) for w in name.split()) if w]
+    theirs = [w for w in (_squash(w) for w in reposter.split()) if w]
+    return 0 < len(mine) < len(theirs) and theirs[: len(mine)] == mine
 
 
 # The words that join two names in one cue match ("TEKsystems and TEKsystems Global
