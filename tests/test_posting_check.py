@@ -279,3 +279,44 @@ def test_the_ended_wording_counts_only_on_its_own_site():
     assert pc.verdict("https://www.stepstone.at/x", Page(200, words.upper()))[0] == "ended"
     assert pc.verdict("https://blog.example.com/x", Page(200, words))[0] == "live"
     assert pc.verdict("https://x.example/1", Page(410))[0] == "gone"
+
+
+# --- a page whose site names a character set Python does not know (HIR-844) -------------
+
+
+class _Response:
+    """What urllib.request.urlopen hands back: a status, headers and a body."""
+
+    def __init__(self, status, content_type, body):
+        from email.message import Message
+
+        self.status, self.headers, self._body = status, Message(), body
+        self.headers["Content-Type"] = content_type
+
+    def read(self, n=-1):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_a_page_with_an_unknown_character_set_is_read_and_the_check_goes_on(conn, monkeypatch):
+    """A site that sends charset "utf8mb4" used to stop the whole run, every day, leaving
+    that job and every job after it unchecked. Now the page is read as UTF-8 and judged."""
+    ended = "<p>This job posting is no longer available. Bewerbung für Köln</p>"
+    j1 = job(conn, "Odd charset", "jsearch", STEPSTONE, 20, 3)
+    j2 = job(conn, "After it", "jsearch", "https://jobs.example.com/2", 20, 3, sid="b")
+    answers = {
+        STEPSTONE: _Response(200, "text/html; charset=utf8mb4", ended.encode("utf-8")),
+        "https://jobs.example.com/2": _Response(200, "text/html", b"<h1>Apply now</h1>"),
+    }
+    monkeypatch.setattr(pc.urllib.request, "urlopen", lambda req, timeout: answers[req.full_url])
+
+    assert "Köln" in pc.fetch(STEPSTONE).text
+
+    pc.run(conn, NOW, pause=lambda s: None)
+    outcomes = dict(conn.execute("SELECT job_id, outcome FROM posting_check").fetchall())
+    assert outcomes == {j1: "ended", j2: "live"}

@@ -22,6 +22,7 @@ Does NOT: close a job on a refusal, an error or a timeout (those are 'refused' /
 and leave the verdict as it was); change or remove a row of `job`; call a model.
 """
 
+import codecs
 import http.client
 import sqlite3
 import time
@@ -79,14 +80,24 @@ class Page:
 Fetcher = Callable[[str], Page]
 
 
+def _charset(headers) -> str:
+    """The character set the page names, or UTF-8 when it names none or one Python does not
+    know (a site sending "utf8mb4" stopped the whole run every day, HIR-844)."""
+    name = headers.get_content_charset() or "utf-8"
+    try:
+        codecs.lookup(name)
+    except LookupError:
+        return "utf-8"
+    return name
+
+
 def fetch(url: str) -> Page:
     """Open `url` as a browser would; an HTTP error status comes back as a Page."""
     req = urllib.request.Request(url, headers=BROWSER_HEADERS)
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
             body = r.read(MAX_BYTES)
-            charset = r.headers.get_content_charset() or "utf-8"
-            return Page(r.status, body.decode(charset, errors="replace"))
+            return Page(r.status, body.decode(_charset(r.headers), errors="replace"))
     except urllib.error.HTTPError as e:
         return Page(e.code)
 
