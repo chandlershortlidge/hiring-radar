@@ -1,5 +1,5 @@
 """HIR-1000: Berlin jobs open to all of Europe that were missing from Remote (EU), and the
-repair of four stored jobs. The wording is the stored postings' own."""
+repair of six stored jobs. The wording is the stored postings' own."""
 
 import importlib.util
 
@@ -41,6 +41,21 @@ SVA = (
     "zwischen mobilem Arbeiten und Präsenz vor Ort sinnvoll ist.",
     "https://de.trabajo.org/stellenangebot-3289-054cf04c932dc092aa01d5f8e1b0643a",
 )
+NTT_DATA = (
+    "Private AI Architect (w/m/x) - GenAI, LLM & AI Platform Engineering",
+    "Deine Benefits\n• Home-Office Möglichkeit sowie Vereinbarung mit Vergütungszuschuss\n"
+    "• Remote Work sowie mobiles Arbeiten im EU-Ausland möglich\n"
+    "Du verfügst über Deutschkenntnisse auf mindestens C1-Niveau.",
+    "https://www.xing.com/jobs/frankfurt-main-private-ai-architect-genai-llm-ai-platform-"
+    "engineering-159375509",
+)
+FAIRPHONE = (
+    "Android Full-stack AI Engineer",
+    "Location: Amsterdam-based (hybrid) or fully remote within Europe\n\n•\n\n"
+    "Hours: 32 to 40 hours per week\n\nHybrid working model: Remote-friendly (work up to 60% "
+    "remotely) plus up to €250 toward your home office set-up.",
+    "https://nl.indeed.com/viewjob?jk=89b31d0b6a036f35",
+)
 
 # (id, posting, places stored, places after, places taken off)
 JOBS = [
@@ -48,6 +63,8 @@ JOBS = [
     (4442, DOCUSKETCH, {"Berlin"}, {"Berlin", R}, set()),
     (4376, PRUDENTIA, {"San Francisco", "Boston"}, {"San Francisco", "Boston", "New York"}, set()),
     (2631, SVA, {R}, set(), {R}),
+    (2633, NTT_DATA, {R}, set(), {R}),  # Frankfurt is only in the XING link
+    (2274, FAIRPHONE, {"Amsterdam"}, {"Amsterdam", R}, set()),
 ]
 
 
@@ -57,8 +74,7 @@ def test_a_role_remote_across_europe_filed_under_berlin_is_remote_eu_too(posting
 
 
 def test_2274_a_location_line_offering_the_city_or_remote_in_europe_is_both():
-    text = "Location: Amsterdam-based (hybrid) or fully remote within Europe"
-    assert geo.places_of("Amsterdam", "AI Engineer", text) == ["Amsterdam", R]
+    assert geo.places_of("Amsterdam", *FAIRPHONE) == ["Amsterdam", R]
 
 
 @pytest.mark.parametrize(
@@ -114,7 +130,7 @@ def conn(tmp_path):
 
 def test_dry_run_changes_nothing(conn):
     lines = _load_script().fix(conn, commit=False)
-    assert lines[-1] == "3 places added, 1 places taken off"
+    assert lines[-1] == "4 places added, 2 places taken off"
     assert not any("skipped" in line for line in lines)
     assert all(_places(conn, j[0]) == j[2] for j in JOBS)
     assert conn.execute("SELECT count(*) FROM job_place_removed").fetchone()[0] == 0
@@ -127,8 +143,8 @@ def test_apply_gives_each_job_its_postings_places_and_leaves_the_rest(conn):
         assert _places(conn, job_id, "job_place_removed") == off, job_id
     assert _places(conn, 9000) == {R}
     assert conn.execute("SELECT city FROM job WHERE id=2631").fetchone()[0] is None
-    reason = conn.execute("SELECT reason FROM job_place_removed").fetchone()[0]
-    assert "HIR-1000" in reason and "HIR-939" not in reason
+    for (reason,) in conn.execute("SELECT reason FROM job_place_removed").fetchall():
+        assert "HIR-1000" in reason and "HIR-939" not in reason
     assert _load_script().fix(conn, commit=True)[-1] == "0 places added, 0 places taken off"
 
 

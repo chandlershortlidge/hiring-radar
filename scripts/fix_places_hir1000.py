@@ -1,4 +1,4 @@
-"""One-off (HIR-1000): put right the places of four stored jobs the ticket names.
+"""One-off (HIR-1000): put right the places of five stored jobs the ticket names, and of 2274.
 
 Each posting was read in full on 17 Dec 2026; the quote is the posting's own.
 
@@ -10,15 +10,19 @@ Each posting was read in full on 17 Dec 2026; the quote is the posting's own.
   added beside the other two.
 - 2631 SVA: the text never offers a remote job. Each team splits its time between mobile work
   and "Präsenz vor Ort", and no city is named. Remote (EU) comes off.
+- 2633 NTT DATA: "Remote Work sowie mobiles Arbeiten im EU-Ausland möglich" is one line of its
+  benefits, not how the job is done. Remote (EU) comes off. The ticket asks for Frankfurt too,
+  but only its XING link names it, which is the board's word and not the posting's (HIR-700
+  round 2), so no city is added and the job is listed nowhere until a posting names one.
+- 2274 Fairphone, not in the ticket: "Location: Amsterdam-based (hybrid) or fully remote within
+  Europe". Remote (EU) is added beside Amsterdam, as today's rules do at its next collection.
 
-Three jobs of the ticket's table are left out on purpose:
+Two jobs of the ticket's table are left out on purpose:
 
 - 582 Databricks: its "Location:" line says Germany, its requirements say "Based in the United
   Kingdom". The posting does not decide.
 - 4391 Intermountain: Boston is the town in its link on JobLeads' US site, which is the listing's
   own town by the recorded decision of 6 Dec (HIR-647).
-- 2633 NTT DATA: Frankfurt is named only in its XING link, which is the board's word and not the
-  posting's (HIR-700 round 2).
 
 The evidence is the posting, not today's place rules: a job is changed when its stored text (as
 the job page shows it) holds the quote. A job that is missing, is a retired copy, or no longer
@@ -32,8 +36,8 @@ add it back (HIR-589), and moves `job.city` to the job's next place, or empty.
 Does NOT remove a job, touch its skills or sightings, change any other job, or call a model.
 Safe to run twice.
 
-Undo: delete the added places; for 2631 take its row out of the removed-places table, put
-Remote (EU) back and set `job.city` back. The dry run lists every change.
+Undo: delete the added places; for 2631 and 2633 take their rows out of the removed-places
+table, put Remote (EU) back and set `job.city` back. The dry run lists every change.
 
     uv run python scripts/fix_places_hir1000.py            # dry run
     uv run python scripts/fix_places_hir1000.py --apply
@@ -63,6 +67,8 @@ FIXES = [
     (4442, [R], [], "The position will be remote in any location of choice in Europe"),
     (4376, ["New York"], [], "our Boston, San Francisco or New York City office"),
     (2631, [], [R], "welche Aufteilung zwischen mobilem Arbeiten und Präsenz vor Ort"),
+    (2633, [], [R], "Remote Work sowie mobiles Arbeiten im EU-Ausland möglich"),
+    (2274, [R], [], "Amsterdam-based (hybrid) or fully remote within Europe"),
 ]
 
 
