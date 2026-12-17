@@ -633,3 +633,111 @@ def test_the_rule_is_the_shared_function_not_a_copy(monkeypatch):
         {"skill": "python", "baseline": 3, "current": 3}
     ]
     assert calls == [(GOLD, [GOLD] * 3, [GOLD] * 3)]
+
+
+# ---------------------------------------------------------------- baseline is main's (HIR-987)
+
+
+def _git(cwd, *args):
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+@pytest.fixture
+def pr_repo(tmp_path):
+    """Main holds one dev run; a pull request's branch holds its own first run on top."""
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "config", "user.email", "t@t")
+    _git(tmp_path, "config", "user.name", "t")
+
+    def write(run_id, **kw):
+        d = tmp_path / "evals/results" / run_id
+        d.mkdir(parents=True)
+        (d / "summary.json").write_text(json.dumps(summary(run_id=run_id, **kw)))
+
+    write("20261215T090000Z_dev_x2-main", extractor="x2-main", f1=0.92)
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "main's run")
+    _git(tmp_path, "switch", "-q", "-c", "pr")
+    write("20261216T090000Z_dev_x2-pr", extractor="x2-pr", f1=0.80)
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "the pull request's first run")
+    return tmp_path
+
+
+def test_a_second_run_on_a_pull_request_is_compared_with_mains_newest_run(pr_repo):
+    """PR 641: the second run was compared with the same PR's first run and read "nothing
+    fell" although it was still worse than main. Two runs stored for one PR; the baseline
+    must be main's."""
+    path, source = eval_table.choose_baseline(
+        pr_repo, exclude_run_id="20261217T090000Z_dev_x2-pr", ref="main"
+    )
+    assert source == "main"
+    assert json.loads(path.read_text())["meta"]["run_id"] == "20261215T090000Z_dev_x2-main"
+
+
+def test_mains_copy_is_used_even_when_the_branch_lacks_the_run(pr_repo):
+    """A branch cut before main's newest run still gets main's run as baseline."""
+    _git(pr_repo, "switch", "-q", "main")
+    d = pr_repo / "evals/results/20261217T080000Z_dev_x2-newer"
+    d.mkdir(parents=True)
+    (d / "summary.json").write_text(json.dumps(summary(run_id=d.name, f1=0.95)))
+    (d / "predictions.jsonl").write_text("")
+    _git(pr_repo, "add", "-A")
+    _git(pr_repo, "commit", "-qm", "newer run on main")
+    _git(pr_repo, "switch", "-q", "pr")
+    assert not d.exists()
+
+    path, source = eval_table.choose_baseline(pr_repo, ref="main")
+    assert source == "main"
+    assert path.parent.name == "20261217T080000Z_dev_x2-newer"
+    assert (path.parent / "predictions.jsonl").is_file()
+
+
+def test_without_main_the_branchs_newest_run_stands_in_and_says_so(repo):
+    path, source = eval_table.choose_baseline(repo, ref="origin/main")
+    assert source == "branch"
+    assert path.parent.name == "20261101T100707Z_dev_x2-latest"
+
+
+def test_main_with_no_dev_run_gives_no_baseline(tmp_path):
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(
+        tmp_path,
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "user.name=t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "empty",
+    )
+    assert eval_table.choose_baseline(tmp_path, ref="main") == (None, "main")
+
+
+def test_the_table_says_in_words_whether_the_baseline_is_mains():
+    cur, base = summary(f1=0.9), summary(run_id="20261215T090000Z_dev_x2-main", f1=0.9)
+    rows = eval_table.compare(cur, base)
+    on_main = eval_table.render(rows, cur, base, baseline_source="main")
+    assert "the newest score run on main" in on_main
+    assert "20261215T090000Z_dev_x2-main" in on_main
+    stand_in = eval_table.render(rows, cur, base, baseline_source="branch")
+    assert "Main could not be read" in stand_in
+    assert "does not clear the change against main" in stand_in
+
+
+def test_the_cli_compares_with_main_not_the_prs_first_run(pr_repo, monkeypatch, capsys):
+    """End to end: a second run equal to the PR's first run (worse than main) must still
+    be stopped, because it is measured against main."""
+    monkeypatch.setattr(eval_table, "ROOT", pr_repo)
+    monkeypatch.setattr(eval_table, "MAIN_REF", "main")
+    second = pr_repo / "evals/results/20261217T090000Z_dev_x2-pr"
+    second.mkdir(parents=True)
+    (second / "summary.json").write_text(
+        json.dumps(summary(run_id=second.name, extractor="x2-pr", f1=0.80))
+    )
+    assert eval_table.main([str(second)]) == 1
+    out = capsys.readouterr().out
+    assert "20261215T090000Z_dev_x2-main" in out
+    assert "the newest score run on main" in out
