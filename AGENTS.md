@@ -274,7 +274,8 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
 - React 18 + Vite frontend in `web/`, no chart library (CSS bars), served from `web/dist`
   by the same process.
 - Hosting: one GCP Compute Engine e2-micro in europe-west3 (HIR-29): systemd service +
-  07:00 poll timer, Caddy for HTTPS + basic auth, nightly SQLite backup to a GCS bucket
+  two daily poll timers (Europe 07:00 Berlin; US 07:00 New York, 13:00 Berlin),
+  Caddy for HTTPS + basic auth, nightly SQLite backup to a GCS bucket
   with a 30-day lifecycle, deploy on merge to `main` via GitHub Actions. The deploy job
   authenticates by workload identity federation (no stored key; only `main` of this repo)
   and reaches the VM through IAP + OS Login. How to SSH in, operate it, rebuild it and
