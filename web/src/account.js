@@ -143,6 +143,13 @@ export async function syncAccount(user, api = accountApi, local = browser) {
   return importNote({ hadProfile: Boolean(profile), profileFrom: r.profile_from, moved });
 }
 
+// Whether `email`'s account refused this browser's profile at sign-in: it owns the browser's
+// copy but did not mark it, which syncAccount does only then. The profile drawer then says the
+// profile is in this browser only (HIR-959). Reads storage, writes nothing.
+export function profileRefused(email, local = browser) {
+  return Boolean(email) && local.owner() === email && local.mark() !== email;
+}
+
 // The last search, kept in step with the account (HIR-793): the newer of the two wins, by the
 // time the browser made it. The account's is written into this browser (and the page told);
 // this browser's is sent to the account. Same time, or neither has one: nothing moves.
@@ -176,6 +183,8 @@ function forgetBrowser() {
 export function useAccount() {
   const [state, setState] = useState(null);
   const [note, setNote] = useState(null);
+  // The account refused the profile at this sign-in (HIR-959); false until the sync is done.
+  const [refused, setRefused] = useState(false);
   const load = useCallback(() => withRetry(() => accountApi.state()).then(setState, () => setState({ enabled: false })), []);
   useEffect(() => { load(); }, [load]);
 
@@ -186,15 +195,17 @@ export function useAccount() {
       // A copy still marked as an account's, with nobody signed in: that session ended
       // without Sign out (expired, deleted elsewhere). Clear it, as Sign out would have.
       if (browser.owner()) forgetBrowser();
+      setRefused(false);
       setSynced(null);
       setLoading(null);
       return undefined;
     }
     let live = true;
+    setRefused(false);
     // Changes made from now until the account's copy is in are kept and sent after (HIR-850).
     setLoading(email);
     syncAccount(state.user).then(
-      (n) => { if (!live) return; setSynced(email); setLoading(null); sendPending(); if (n) setNote(n); syncLastSearch().catch(() => {}); },
+      (n) => { if (!live) return; setRefused(profileRefused(email)); setSynced(email); setLoading(null); sendPending(); if (n) setNote(n); syncLastSearch().catch(() => {}); },
       () => {},
     );
     return () => { live = false; };
@@ -224,5 +235,5 @@ export function useAccount() {
     await load();
   }, [forget, load]);
 
-  return { state, enabled: Boolean(state?.enabled), user: state?.enabled ? state.user : null, note, dismissNote: () => setNote(null), signOut, deleteAccount };
+  return { state, enabled: Boolean(state?.enabled), user: state?.enabled ? state.user : null, profileRefused: refused, note, dismissNote: () => setNote(null), signOut, deleteAccount };
 }
