@@ -29,6 +29,11 @@
 //     "Node.js" have to stay one token. This only ever adds matches — a hyphen was already
 //     a word boundary, so nothing that matched before stops matching.
 //   - Pure and deterministic: same text in, same ids out, sorted by id.
+//   - Bare "spring" is also the season (HIR-1025). For the phrases in SEASON_WORDS, a CV
+//     counts the word only when it starts with a capital and is not next to a season word:
+//     "Java, Spring, Docker" ticks Spring Boot, "from spring" and "Spring 2027" do not.
+//     "Spring Boot" and "Spring Framework" match through their own phrases as before.
+//     CV reading only: the skill list and the reading of job postings are unchanged.
 //
 // Four CV-only rules sit on top of the literal match (HIR-661, from the persona CVs). Each
 // fills a skill only when the skill list has it, and none of them touches the skill list
@@ -80,6 +85,30 @@ export function occursAsWord(text, phrase) {
     if (leftOk && rightOk) return true;
     from = at + 1;
   }
+}
+
+// Bare words a CV also uses for a season, and the neighbours that make them a season.
+// A neighbour is the word right before or right after, with only spaces between (after
+// hyphens and slashes became spaces, so "Spring/Summer 2027" reads as a season).
+const SEASON_BEFORE = new Set([
+  "in", "from", "by", "since", "until", "till", "this", "next", "last", "early", "late",
+  "mid", "during", "starting", "summer", "autumn", "fall", "winter",
+]);
+const SEASON_AFTER = /^(?:'?\d{2}|\d{4}|semester|term|break|season|intake|of|summer|autumn|fall|winter)$/u;
+export const SEASON_WORDS = new Set(["spring"]);
+
+// `word` occurs in `text` (flattened, original case) capitalised, and not as a season.
+export function occursAsNamedTool(text, word) {
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, "giu");
+  for (const m of text.matchAll(re)) {
+    if (m[0][0] === m[0][0].toLowerCase()) continue; // "spring", not "Spring"
+    const before = /([\p{L}\p{N}']+) $/u.exec(text.slice(0, m.index));
+    const after = /^ ([\p{L}\p{N}']+)/u.exec(text.slice(m.index + m[0].length));
+    if (before && SEASON_BEFORE.has(before[1].toLowerCase())) continue;
+    if (after && SEASON_AFTER.test(after[1].toLowerCase())) continue;
+    return true;
+  }
+  return false;
 }
 
 // The phrases that stand for a skill: its display name first, then its aliases.
@@ -139,9 +168,11 @@ export function matchCvSkills(cvText, skills) {
     for (const phrase of phrasesFor(skill)) {
       const exact = CASE_SENSITIVE.has(phrase);
       const needle = flatten(phrase);
-      const hit = exact
-        ? occursAsWord(text, needle)
-        : occursAsWord(masked, needle.toLowerCase());
+      const hit = SEASON_WORDS.has(needle.toLowerCase())
+        ? occursAsNamedTool(text, needle.toLowerCase())
+        : exact
+          ? occursAsWord(text, needle)
+          : occursAsWord(masked, needle.toLowerCase());
       if (hit) {
         found.push({ id: skill.id, display: skill.display, phrase });
         break; // one reason is enough; the display name is tried first

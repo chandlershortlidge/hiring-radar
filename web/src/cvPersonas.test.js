@@ -53,6 +53,12 @@ describe("the six persona CVs", () => {
     expect(skills("daniel")).toContain("software-architecture");
   });
 
+  // HIR-1025: Mia is looking for a role "from spring" (the season); Daniel lists "Spring".
+  it("Mia's spring is the season, Daniel's Spring is the framework", () => {
+    expect(skills("mia")).not.toContain("spring-boot");
+    expect(skills("daniel")).toContain("spring-boot");
+  });
+
   it("does not read a level from any CV", () => {
     for (const name of Object.keys(STATED)) expect(readCvProfile(cv(name))).not.toHaveProperty("seniority");
   });

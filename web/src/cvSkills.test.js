@@ -285,3 +285,32 @@ describe("CV-only rules (HIR-661)", () => {
     expect(matchCvSkills("sklearn, regression, Python, Go", TAX).ids).toEqual(["go", "python"]);
   });
 });
+
+describe("bare \"spring\" is the season unless written as the framework (HIR-1025)", () => {
+  const SPRING = [{ id: "spring-boot", display: "Spring Boot", aliases: ["spring", "springboot", "spring/springboot", "spring/spring boot"] }];
+  const spring = (text) => matchCvSkills(text, SPRING).ids.includes("spring-boot");
+
+  it("ticks Spring Boot for the framework written with a capital", () => {
+    expect(spring("Python, Java, FastAPI, Spring, PostgreSQL")).toBe(true);
+    expect(spring("the move from a Spring monolith to services")).toBe(true);
+    expect(spring("Spring Boot")).toBe(true);
+    expect(spring("spring boot microservices")).toBe(true);
+    expect(spring("Spring Framework 6")).toBe(true);
+    expect(spring("Spring 5 and Hibernate")).toBe(true);
+    expect(spring("SpringBoot")).toBe(true);
+  });
+
+  it("does not tick it for the season", () => {
+    expect(spring("Looking for an internship or entry-level role in AI from spring.")).toBe(false);
+    expect(spring("Available from Spring 2027")).toBe(false);
+    expect(spring("Available in Spring")).toBe(false);
+    expect(spring("Spring semester exchange in Lyon")).toBe(false);
+    expect(spring("Spring '27 intake")).toBe(false);
+    expect(spring("Spring/Summer 2026 internship")).toBe(false);
+    expect(spring("starting next Spring")).toBe(false);
+  });
+
+  it("does not tick it for lower-case spring on its own", () => {
+    expect(spring("a spring in my step")).toBe(false);
+  });
+});
