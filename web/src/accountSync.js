@@ -68,6 +68,11 @@ export const accountApi = {
 // The email of the account this browser has already sent its copy to (account.js sets it).
 export const MARK = "hiring-radar.account.v1";
 
+// The email of the account whose copy this browser holds (HIR-955). Kept apart from MARK:
+// an account that refused the browser's profile owns the copy but is not marked, so the next
+// load offers the profile again. Set while MARK is not, it still means "an account's copy".
+export const OWNER = "hiring-radar.account-owner.v1";
+
 let synced = null;
 export const syncedWith = () => synced;
 export function setSynced(email) { synced = email || null; }
@@ -108,7 +113,7 @@ export const clearPending = () => writePending(NONE);
 // browser holds an account's copy and the page has not yet heard who is signed in.
 function forAccount() {
   if (synced || loading) return true;
-  try { return Boolean(localStorage.getItem(MARK)); } catch { return false; }
+  try { return Boolean(localStorage.getItem(MARK) || localStorage.getItem(OWNER)); } catch { return false; }
 }
 
 // Worth sending again later: no answer at all, a server error, or a session problem. Anything
