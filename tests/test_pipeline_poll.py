@@ -338,9 +338,10 @@ def _last_seen_days_ago(conn, job_id, days):
 def test_a_version_bump_also_re_reads_jobs_closed_inside_the_rising_panels_periods(conn):
     # HIR-303: job 1 closed three weeks ago, inside the panel's last 8 weeks, so it is read
     # again with the open jobs; job 2 closed ten weeks ago and keeps its old reading.
-    # Sighted by a complete feed, so each closed 3 days after its last sighting (Arbeitnow,
-    # which the fixture uses, is a windowed source since HIR-787 and would stay open 30).
-    conn.execute("UPDATE job_source SET source='startup_jobs'")
+    # Sighted by a company board, a complete source, so each closed 2 days after its last
+    # sighting (Arbeitnow and Startup Jobs are sampled sources since HIR-787 and HIR-842,
+    # and would keep it open 30).
+    conn.execute("UPDATE job_source SET source='greenhouse'")
     conn.execute("UPDATE job SET extracted_version='x-old'")
     _last_seen_days_ago(conn, 1, 21)
     _last_seen_days_ago(conn, 2, 70)
