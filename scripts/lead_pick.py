@@ -38,6 +38,11 @@ It answers no to:
   run one after the other. Every other area runs as many tickets together as are ready;
   a clash with main is fixed afterwards by the repair step, as in Chandler's CLI sessions
   (HIR-1021);
+- a ticket that names a likely file (`files`) another ticket under way, or one picked
+  earlier in this run, also names (HIR-1027): two pull requests changing one file clash,
+  and every merge then sends the other back through its checks. It waits for the first to
+  merge; everything else starts. A ticket with no `files` shares none. The repair for a
+  red check is never held by this rule: nothing else may start until it is done;
 - a ticket likely to add a decision for Chandler to think about, while the decisions
   already waiting for him to think about, plus the likely ones picked in this run, are at
   the limit (10). Recommendations waiting for his yes do not count (HIR-297);
@@ -79,7 +84,7 @@ Input, one JSON object (a file path, or stdin):
                   "blocked": false, "milestone_rank": 0, "visitor_bug": true,
                   "priority": 2, "created": "2026-11-05", "area": "web-chart",
                   "est_eur": 0, "may_add_decision": false, "rereads": false,
-                  "repair": false}, ...]}
+                  "repair": false, "files": ["web/src/Chart.tsx"]}, ...]}
 
 `decisions_waiting` is how many decisions are waiting for Chandler to think about now
 (AGENTS.md "What Chandler is asked", "Big calls come in two kinds"); the agent counts them
@@ -97,6 +102,9 @@ model-call spend starting the ticket would cause; null when it cannot be known.
 scripts/reread_cost_live.py, as `{"posted": <its time, as Linear gives it>, "text": <its
 body>}` (HIR-1003). A ticket with `rereads` true and `est_eur` null is then priced at its
 figure. Left out, or older than REREAD_COST_HOURS, such a ticket is held as before.
+`files`, optional, is the two or three files the ticket will most likely change, as the
+lead agent wrote them on the ticket when it sorted it (HIR-1027), paths from the
+repository's root. Left out or empty, the ticket shares a file with nothing.
 `may_add_decision` is whether the work is likely to end on a decision for Chandler to
 think about; left out, it counts as true. `rereads` is whether merging it makes the model re-read the
 stored jobs. `repair` marks every open ticket that fixes what `red` names (for the
@@ -334,6 +342,19 @@ LAUNCH_BLOCKER = "launch-blocker"
 LAUNCH_REASON = "a launch blocker"
 # States a ticket handed over may be in that are no longer open.
 CLOSED = ("Done", "Canceled", "Cancelled", "Duplicate")
+
+
+def likely_files(ticket):
+    """The ticket's likely files (HIR-1027), as one spelling each: no backticks, no
+    leading "./" or "/", no blanks. A path written two ways is still one file."""
+    out = []
+    for name in ticket.get("files") or []:
+        path = str(name).strip().strip("`'\"").strip()
+        while path.startswith(("./", "/")):
+            path = path[2:] if path.startswith("./") else path[1:]
+        if path and path not in out:
+            out.append(path)
+    return out
 
 
 def _lines(log):
@@ -1109,6 +1130,13 @@ def pick(
             and ticket["id"] not in freed
         ):
             busy.setdefault(ticket["area"], ticket["id"])
+    # Each likely file holds one ticket at a time, in every area (HIR-1027): the one under
+    # way, or the first picked here.
+    claimed = {}
+    for ticket in tickets:
+        if ticket.get("state") in UNDER_WAY and ticket["id"] not in freed:
+            for path in likely_files(ticket):
+                claimed.setdefault(path, ticket["id"])
     likely = 0  # picked in this run and likely to add a decision for Chandler
 
     def skip(ticket, why):
@@ -1122,6 +1150,8 @@ def pick(
         if est is None and ticket.get("rereads") and reread_eur is not None:
             est = reread_eur  # the most its re-read can cost (HIR-1003)
         may_decide = ticket.get("may_add_decision", True)  # in doubt, it may
+        files = likely_files(ticket)
+        shared = [path for path in files if path in claimed]
         if ticket.get("state") != "Todo":
             skip(ticket, f"not in Todo ({ticket.get('state')})")
         elif barred:
@@ -1158,6 +1188,14 @@ def pick(
                 ticket,
                 f"{busy[area]} is changing the same area ({area}); this one waits for it to merge",
             )
+        elif shared and not ticket.get("repair"):
+            holder = claimed[shared[0]]
+            same = ", ".join(path for path in shared if claimed[path] == holder)
+            skip(
+                ticket,
+                f"{holder} is likely to change the same file ({same}); "
+                "this one waits for it to merge",
+            )
         elif may_decide and decisions_waiting + likely >= max_decisions:
             skip(
                 ticket,
@@ -1171,6 +1209,8 @@ def pick(
             left -= est
             if area in LOCKED_AREAS:
                 busy[area] = ticket["id"]
+            for path in files:
+                claimed.setdefault(path, ticket["id"])
             likely += 1 if may_decide else 0
             reread_today = reread_today or bool(ticket.get("rereads"))
             result["picked"].append({"id": ticket["id"], "why": _why(ticket), "est_eur": est})
