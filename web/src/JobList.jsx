@@ -173,9 +173,18 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // dropped (HIR-852): it was fetched under the old filters or sort, and added to the new
   // list it put the old search's jobs and totals under the new chips.
   const generation = useRef(0);
+  // One "Load more" request at a time (HIR-868): each asks for the page after the jobs in
+  // hand, so a second click before the answer asked for the same page again and both
+  // answers were added, every job of that page listed twice. The ref stops a click in the
+  // same tick, before the disabled button has rendered. A new first page frees the button at
+  // once: a request still on its way belongs to the old search and is dropped.
+  const fetchingMore = useRef(false);
+  const [moreBusy, setMoreBusy] = useState(false);
   useEffect(() => {
     let live = true;
     generation.current += 1;
+    fetchingMore.current = false;
+    setMoreBusy(false);
     setLoading(true);
     setFailed(false);
     setShown(PAGE);
@@ -252,9 +261,15 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const more = byMatch
     ? () => setShown((n) => n + PAGE)
     : () => {
+      if (fetchingMore.current) return;
+      fetchingMore.current = true;
+      setMoreBusy(true);
       const asked = generation.current;
-      return withRetry(() => api.jobs(ask, { sort, limit: PAGE, offset: page.jobs.length }))
-        .then((r) => { if (generation.current === asked) setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })); }, () => {});
+      // An answer from an older search is dropped whole (HIR-852): not added, and not
+      // allowed to free a button the newer search already owns.
+      const settle = () => { if (generation.current !== asked) return; fetchingMore.current = false; setMoreBusy(false); };
+      withRetry(() => api.jobs(ask, { sort, limit: PAGE, offset: page.jobs.length }))
+        .then((r) => { if (generation.current === asked) setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })); settle(); }, settle);
     };
   // Newest pages from the server, so a folded Older stops the paging: what it would load
   // lands under the fold. Show opens it and "Load more" comes back.
@@ -506,7 +521,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             {!pinned && !loading && !failed && !ordered.length && !(left > 0) && <div className="empty">{emptyMessage(filters.text, emptyHints(ask, chips.length + (reqChip ? 1 : 0)))}</div>}
           </div>
           <div className="jobs-foot">
-            {!pinned && left > 0 && <button type="button" className="btn" onClick={more}>Load {Math.min(PAGE, left)} more</button>}
+            {!pinned && left > 0 && <button type="button" className="btn" onClick={more} disabled={moreBusy && !byMatch}>Load {Math.min(PAGE, left)} more</button>}
             {pinned ? <span>{`Showing all ${rows.length} ${savedOn ? "saved" : "archived"}`}</span>
               : !sectioned && !byMatch ? <span>{`Showing ${rows.length} of ${shownTotal}`}</span> : null}
             {!pinned && matchCapped && <span className="dim">{`Best match covers the ${FIT_MAX} newest jobs.`}</span>}

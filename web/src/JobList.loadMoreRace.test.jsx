@@ -91,4 +91,29 @@ describe("a Load more answer for an old search", () => {
     await answer(pending.shift(), range(21, 20), 40, { Berlin: 30, Munich: 15 });
     expect(rows()).toHaveLength(40);
   });
+
+  // HIR-852 with HIR-868: the one-at-a-time guard is freed by the new search, so its own
+  // Load more works at once, and the old answer cannot free it again mid-flight.
+  it("frees the button for the new search and cannot free it again when it lands", async () => {
+    await act(async () => root.render(<Page sortPick="oldest" />));
+    await answer(pending.shift(), range(1, 20), 40, { Berlin: 30, Munich: 15 });
+    await act(async () => button("more").click());
+    const old = pending.shift();
+
+    await act(async () => root.render(<Page sortPick="company" />));
+    await answer(pending.shift(), range(101, 20), 40, { Berlin: 30, Munich: 15 });
+    expect(button("more").disabled).toBe(false);
+
+    await act(async () => button("more").click());
+    const fresh = pending.shift();
+    expect(fresh.opts.offset).toBe(20);
+
+    await answer(old, range(21, 20), 40, { Berlin: 30, Munich: 15 });
+    expect(rows()).toHaveLength(20);
+    expect(button("more").disabled).toBe(true);
+
+    await answer(fresh, range(121, 20), 40, { Berlin: 30, Munich: 15 });
+    expect(rows()).toHaveLength(40);
+    expect(button("more")?.disabled ?? false).toBe(false);
+  });
 });
