@@ -22,7 +22,7 @@ the setup in the 2026-11-01 entry.
 | `hiring-radar-posting-check.service` / `.timer` | 09:00 Europe/Berlin, after the poll: `python -m app posting-check` opens the posting link of every open job first seen over 7 days ago and closes the job when the page is missing or says the posting is over (HIR-739). The journal lists what it found per job site. |
 | `hiring-radar-catch-up.service` / `.timer` | Every hour at half past, unless a poll is running: `python -m app catch-up` reads any job a poll stored but did not read, and fails (reported to Sentry) if a job has been unread for over 6 hours. |
 | `install-units.sh` | Makes the unit files in `/etc/systemd/system` match the ones here. Run by every deploy and by `provision.sh`. |
-| `Caddyfile` | HTTPS in front of the API. Reading (any GET or HEAD) is open, and so are `/mcp`, the pages that tell an agent where it is, and sign-in (`/api/auth/*`, `/api/me`, HIR-561); the admin page and every write (flagging, unflagging, flag notes) ask for the password (HIR-519). The bcrypt hash is a placeholder. |
+| `Caddyfile` | HTTPS in front of the API. Reading (any GET or HEAD) is open, and so are `/mcp`, the pages that tell an agent where it is, sign-in (`/api/auth/*`, `/api/me`, HIR-561), the job list's archived-jobs check (`POST /api/jobs/matching`, HIR-911) and the address Sentry posts error alerts to (`/hooks/sentry`, HIR-764, which acts only on a signed post); the admin page and every write (flagging, unflagging, flag notes) ask for the password (HIR-519). The bcrypt hash is a placeholder. |
 | `mcp-registry/server.json` | The MCP server's entry in the public MCP Registry, published by hand ("List the MCP server in the MCP Registry", below). |
 | `backup.sh` | What the backup unit runs: snapshot → integrity check → gzip → bucket. |
 | `remote-deploy.sh` | What the GitHub deploy job runs on the VM. |
@@ -113,10 +113,13 @@ reaches Chandler as Sentry's own email alert. To switch either side off, remove 
 ### Real-time alert verdicts (HIR-764)
 
 Sentry files a Linear ticket for a high-priority error as it happens. Its internal
-integration also posts to `https://hiringradar.app/hooks/sentry`, and the server starts the
-scheduled task that judges error alerts at once through that task's API
-trigger, instead of waiting for its hourly run (`app/sentry_hook.py`). One run per burst,
-never two for one Sentry issue; the hourly run stays as the safety net. Off until these are
+integration also posts to `https://hiringradar.app/hooks/sentry`, and for an error the
+server itself reported, the server starts the scheduled task that judges error alerts at
+once through that task's API trigger, instead of waiting for its hourly run
+(`app/sentry_hook.py`). Errors from visitors' browsers never start it: the browser's
+Sentry key ships in the page, so anyone could send one with any title, and those wait for
+the hourly run (HIR-848). One run per burst, never two for one Sentry issue; the hourly
+run stays as the safety net. Off until these are
 in `/etc/hiring-radar.env` (then `sudo systemctl restart hiring-radar`):
 
 | Key | Where it comes from |
@@ -698,11 +701,13 @@ before HIR-160 and nothing is sent anywhere.
 ```
 sudo bash /opt/hiring-radar/app/deploy/install-units.sh   # copies the units, enables every timer
 sudo systemctl enable --now hiring-radar
-curl -fsS localhost:8000/api/stats >/dev/null && echo "api up"
+curl --retry 60 --retry-delay 1 --retry-connrefused -fsS localhost:8000/api/stats >/dev/null && echo "api up"
 ```
 
-Starting the service creates the database file and applies every migration (HIR-757);
-the `curl` checks that it started, which it does not if a migration failed.
+Starting the service creates the database file and applies every migration (HIR-757).
+A healthy server takes a few seconds before it answers, so the `curl` asks again once a
+second for up to a minute. If it still fails, the reason is in
+`journalctl -u hiring-radar -n 50 --no-pager` (a migration that failed is one cause).
 
 ### 7. Caddy
 
