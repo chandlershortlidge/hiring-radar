@@ -1,3 +1,4 @@
+import ThemeButton from "./ThemeButton.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, fetchSkills, relatedUrl, skillsUrl, withRetry } from "./api.js";
 import { ALL_FAMILIES_LABEL, ALL_GERMANY, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, listAsk, placeByName, placeBySlug, placeCities, pctInt, timeAgo } from "./format.js";
@@ -507,6 +508,7 @@ export default function App() {
           {route.view !== "home" && <button type="button" className={`pill${profile ? " on" : ""}`} onClick={() => setDrawer("profile")} aria-label="Your profile">
             <Person /><span className="lbl">{profile ? `${profile.skills.length} skills in your profile` : "Add your profile"}</span>
           </button>}
+          <ThemeButton />
           <ConnectPill onOpen={openConnect} />
           <AccountButton account={account} onSignIn={() => setDrawer("signin")} onOpenAccount={openAccount} />
         </div>

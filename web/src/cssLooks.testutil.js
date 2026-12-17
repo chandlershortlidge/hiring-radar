@@ -38,11 +38,15 @@ export function rootVars(css) {
   return Object.fromEntries(Object.entries(root.decls).filter(([k]) => k.startsWith("--")));
 }
 
-// The part of the sheet outside the :root colour list, comments removed.
+// The part of the sheet outside the colour list, comments removed. The list is the :root
+// block and, since dark mode (17 Dec), the dark block that gives the same names new values.
 export function outsideColourList(css) {
-  const src = stripComments(css);
-  const start = src.indexOf(":root {");
-  return src.slice(0, start) + src.slice(src.indexOf("}", start) + 1);
+  let src = stripComments(css);
+  for (const open of [":root {", ':root[data-theme="dark"] {']) {
+    const start = src.indexOf(open);
+    if (start >= 0) src = src.slice(0, start) + src.slice(src.indexOf("}", start) + 1);
+  }
+  return src;
 }
 
 const specificity = (sel) => {
