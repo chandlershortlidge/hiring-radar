@@ -265,3 +265,65 @@ def test_week_text_returns_both_pieces():
         },
     )
     assert "HIR-9" in top and "## What was fixed" in rest and "## Still open" in rest
+
+
+# --- failed releases (HIR-970) -------------------------------------------------------------
+
+
+class _Args:
+    change = rolled_back_to = run_url = results_root = evidence_base = detail = None
+    rollback_problem = "other"
+    deploy_reached_server = "unknown"
+    deploy_failed = True
+
+
+def test_every_failed_release_ticket_the_script_writes_is_recognised():
+    titles = [
+        swt.deploy_failed_ticket(_Args)["title"],
+        swt.rollback_not_done_ticket(_Args, [])["title"],
+    ]
+    robot = type("A", (_Args,), {"deploy_failed": False})
+    titles.append(swt.rollback_not_done_ticket(robot, [])["title"])
+    for t in titles:
+        assert sw.is_robot_ticket(t), t
+        assert sw.what(t)  # no crash on a title it now accepts
+    assert set(sw.NOT_DONE_TITLES) == {swt.NOT_DONE_TITLE, swt.NOT_DONE_DEPLOY_TITLE}
+    assert sw.DEPLOY_FAILED_TITLE == swt.DEPLOY_FAILED_TITLE
+    assert sw.DOWN_TITLE == swt.DOWN_TITLE
+
+
+def test_a_week_with_a_failed_release_does_not_say_nothing_broke():
+    t = swt.deploy_failed_ticket(_Args)
+    text = sw.report([issue("HIR-5", title=t["title"], description=t["body"])], START, END)
+    assert "Nothing broke" not in text
+    assert "A change failed to go live, it was rolled back" in text
+    assert "for an agent to fix" in text
+
+
+def test_a_failed_release_after_two_fixes_waits_for_chandler():
+    t = swt.after_two_fixes(swt.deploy_failed_ticket(_Args), ["HIR-1", "HIR-2"])
+    i = issue("HIR-9", title=t["title"], labels=(t["label"],), description=t["body"])
+    top = sw.needs_you([i])
+    assert "A change failed to go live again after two fixes" in top and "HIR-9" in top
+    assert "waiting for you" in sw.report([i], START, END)
+
+
+def test_a_rollback_that_did_not_run_waits_for_chandler():
+    for title in sw.NOT_DONE_TITLES:
+        i = issue("HIR-4", title=title, labels=())
+        top = sw.needs_you([i])
+        assert "the automatic rollback did not run. Open since" in top
+        rest = sw.report([i], START, END)
+        assert "this went to you at once" in rest and "waiting for you" in rest
+
+
+def test_fetch_also_asks_for_tickets_whose_title_starts_with_deploy_failed():
+    sent = []
+
+    def post_json(url, payload, headers):
+        sent.append(payload)
+        return {"data": {"issues": {"nodes": [node("HIR-3", sw.NOT_DONE_TITLES[1], labels=())]}}}
+
+    assert [i["id"] for i in sw.fetch(START, "key", "team-1", post_json)] == ["HIR-3"]
+    q = sent[0]["query"]
+    assert '{title: {startsWith: "Site "}}' in q and '{title: {startsWith: "Deploy failed"}}' in q

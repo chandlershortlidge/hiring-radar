@@ -163,19 +163,33 @@ def remote_and_city(conn):
 
 
 def remote_not_eu(conn):
-    """Jobs counted under Remote (EU) whose own location, title and text today's rule
-    says are not EU-remote (HIR-98, HIR-110, HIR-455). Only jobs with no city: a job that
-    also names a city is the rule above's business."""
+    """Jobs counted under Remote (EU) whose own location, title and text today's place
+    rules do not file under Remote (EU) (HIR-98, HIR-110, HIR-455). Only jobs with no city:
+    a job that also names a city is the rule above's business.
+
+    The job is read the way collection reads it (`geo.places_of`, HIR-906), once per stored
+    link, with its stored location and without it, as the place repairs read it
+    (scripts/fix_places_hir825.py): a worldwide-remote job found by a city search keeps the
+    search's town in its stored location ("New York, NY", "New York; Remote (US)"), which
+    the place rules set aside but the location alone would not. It breaks the rule only
+    when no reading gives Remote (EU)."""
     rows = conn.execute(
         "SELECT j.id, j.location_raw, j.title, j.description_text FROM job j"
         " JOIN job_place p ON p.job_id = j.id AND p.place = ?"
         " WHERE NOT EXISTS (SELECT 1 FROM job_place c WHERE c.job_id = j.id AND c.place != ?)",
         (geo.REMOTE_EU, geo.REMOTE_EU),
-    )
+    ).fetchall()
+    urls = defaultdict(list)
+    for s in conn.execute("SELECT job_id, url FROM job_source WHERE url IS NOT NULL"):
+        urls[s["job_id"]].append(s["url"])
     return sorted(
         r["id"]
         for r in rows
-        if not geo.is_remote_eu(r["location_raw"], r["title"], r["description_text"])
+        if not any(
+            geo.REMOTE_EU in geo.places_of(loc, r["title"], r["description_text"] or "", u)
+            for loc in {r["location_raw"], None}
+            for u in urls[r["id"]] or [None]
+        )
     )
 
 

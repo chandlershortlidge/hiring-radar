@@ -15,8 +15,11 @@ call a model.
 Invariants:
   - Only the robot's tickets are read: the fixed titles the ticket script writes. Any other
     ticket whose title happens to start with "Site watch" (HIR-258 itself) is ignored.
-  - "Needs you" is every *open* robot ticket labelled `attended`, plus an open "site down
-    and rollback failed". The label is the whole test; this module never recounts fixes.
+  - "Needs you" is every *open* robot ticket labelled `attended`, plus an open ticket that
+    went straight to Chandler: "site down and rollback failed", or a deploy whose rollback
+    did not run (HIR-970). The label is the whole test; this module never recounts fixes.
+  - A failed deploy that was rolled back has its own ticket (HIR-760); it is listed like
+    any other break, and after two fixes it is `attended` like any other (HIR-970).
   - "Rolled back" is read from the sentence the ticket script puts in a deploy ticket
     (ROLLED_BACK); tests/test_site_watch_week.py fails if that wording drifts.
   - If Linear cannot be read, or there is no key, `week_text` says so in one line instead
@@ -31,6 +34,14 @@ LINEAR_URL = "https://api.linear.app/graphql"
 PATH_TITLE = re.compile(r'^Site watch: "(.*)" fails$')
 UPTIME_TITLE = "Site watch: the site does not answer"
 DOWN_TITLE = "Site down and rollback failed"
+# scripts/site_watch_ticket.py's titles for a failed release (HIR-760, HIR-317, HIR-970).
+DEPLOY_FAILED_TITLE = "Site watch: a deploy failed and was rolled back"
+NOT_DONE_TITLES = (
+    "Deploy failed the robot visitor and the rollback did not run",
+    "Deploy failed and the rollback did not run",
+)
+# Filed straight to Chandler, Urgent: listed for him whatever their labels.
+TO_YOU_AT_ONCE = (DOWN_TITLE, *NOT_DONE_TITLES)
 ROLLED_BACK = "The deploy was rolled back"  # scripts/site_watch_ticket.py, WHAT_HAPPENED["deploy"]
 ATTENDED = "attended"
 HEADING = "# The robot visitor"
@@ -40,7 +51,11 @@ HEADING = "# The robot visitor"
 
 
 def is_robot_ticket(title: str) -> bool:
-    return bool(PATH_TITLE.match(title)) or title in (UPTIME_TITLE, DOWN_TITLE)
+    return bool(PATH_TITLE.match(title)) or title in (
+        UPTIME_TITLE,
+        DEPLOY_FAILED_TITLE,
+        *TO_YOU_AT_ONCE,
+    )
 
 
 def what(title: str) -> str:
@@ -49,6 +64,10 @@ def what(title: str) -> str:
         return "The site did not answer"
     if title == DOWN_TITLE:
         return "The site went down and the automatic rollback did not fix it"
+    if title == DEPLOY_FAILED_TITLE:
+        return "A change failed to go live"
+    if title in NOT_DONE_TITLES:
+        return "A change failed to go live and the automatic rollback did not run"
     name = PATH_TITLE.match(title).group(1)
     if name == "the robot visitor itself":
         return "The robot visitor itself could not finish its run"
@@ -67,10 +86,16 @@ def _day(stamp: str) -> str:
     return stamp[:10]
 
 
+def waits_for_you(i: dict) -> bool:
+    return ATTENDED in i["labels"] or i["title"] in TO_YOU_AT_ONCE
+
+
 def how(i: dict) -> str:
     """The second half of a "what broke" line: how it was found and what was done at once."""
-    if i["title"] == DOWN_TITLE:
+    if i["title"] in TO_YOU_AT_ONCE:
         return "this went to you at once"
+    if i["title"] == DEPLOY_FAILED_TITLE:
+        return "it was rolled back, so the site kept the version that worked"
     if i["title"] == UPTIME_TITLE:
         return "found by the outside check that runs every five minutes"
     if ROLLED_BACK in (i.get("description") or ""):
@@ -84,14 +109,12 @@ def how(i: dict) -> str:
 
 def needs_you(issues: list[dict]) -> str:
     """The block for the top of the Monday post, or "" when nothing waits for Chandler."""
-    waiting = [
-        i for i in issues if is_open(i) and (ATTENDED in i["labels"] or i["title"] == DOWN_TITLE)
-    ]
+    waiting = [i for i in issues if is_open(i) and waits_for_you(i)]
     if not waiting:
         return ""
     lines = ["# The live site: needs you", ""]
     for i in sorted(waiting, key=lambda i: i["created"]):
-        if i["title"] == DOWN_TITLE:
+        if i["title"] in TO_YOU_AT_ONCE:
             lines.append(f"- {what(i['title'])}. Open since {_day(i['created'])}: {_ref(i)}.")
         else:
             lines.append(
@@ -135,11 +158,7 @@ def report(issues: list[dict], start: str, end: str) -> str:
     if still:
         lines += ["## Still open", ""]
         for i in still:
-            who = (
-                "waiting for you"
-                if ATTENDED in i["labels"] or i["title"] == DOWN_TITLE
-                else "for an agent to fix"
-            )
+            who = "waiting for you" if waits_for_you(i) else "for an agent to fix"
             lines.append(
                 f"- {what(i['title'])}, open since {_day(i['created'])}, {who} ({_ref(i)})."
             )
@@ -152,10 +171,12 @@ def report(issues: list[dict], start: str, end: str) -> str:
 
 def fetch(start: str, key: str, team_id: str, post_json) -> list[dict]:
     """The robot's tickets touched since `start` (a date) or still open. One request.
-    post_json(url, payload, headers) is injected so tests never reach Linear."""
+    post_json(url, payload, headers) is injected so tests never reach Linear. Titles start
+    with "Site " or, for a deploy whose rollback did not run, "Deploy failed" (HIR-970)."""
     q = (
-        """query($team: ID!) { issues(first: 250, filter: {team: {id: {eq: $team}}, title: {startsWith: "Site "},
-             or: [{updatedAt: {gte: "%sT00:00:00.000Z"}}, {state: {type: {nin: ["completed", "canceled"]}}}]})
+        """query($team: ID!) { issues(first: 250, filter: {team: {id: {eq: $team}},
+             and: [{or: [{title: {startsWith: "Site "}}, {title: {startsWith: "Deploy failed"}}]},
+                   {or: [{updatedAt: {gte: "%sT00:00:00.000Z"}}, {state: {type: {nin: ["completed", "canceled"]}}}]}]})
              { nodes { identifier title description url createdAt completedAt canceledAt
                        labels { nodes { name } } } } }"""
         % start

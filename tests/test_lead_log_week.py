@@ -76,7 +76,7 @@ def test_the_week_counts_runs_and_the_last_result_of_each_ticket():
         "HIR-52": "waiting",
     }
     text = ll.section(LOG, START, END, WAITING)
-    assert "It ran 3 times and started 3 tickets: 1 failed, 1 merged, 1 waiting." in text
+    assert "It worked 3 rounds and started 3 tickets: 1 failed, 1 merged, 1 waiting." in text
 
 
 def test_needs_you_lines_drop_nothing_and_what_an_open_pull_request_already_carries():

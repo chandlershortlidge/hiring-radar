@@ -15,7 +15,7 @@ let answer;
 vi.mock("./api.js", () => ({ api: { skills: () => new Promise((resolve) => { answer = resolve; }), skillsTogether: () => new Promise(() => {}) }, withRetry: (fn) => fn() }));
 let cvText = "";
 vi.mock("./cvText.js", () => ({ CvReadError: class extends Error {}, readCvFile: () => Promise.resolve(cvText) }));
-const { default: ProfileDrawer, parseLanguages, cvLine } = await import("./ProfileDrawer.jsx");
+const { default: ProfileDrawer, parseLanguages, cvLine, savedWhere } = await import("./ProfileDrawer.jsx");
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -51,10 +51,29 @@ const uploadCv = async (text) => {
   await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
 };
 
+// HIR-855: signed in, a saved profile also goes to the account, so the line under the title
+// must not say it stays on this device. Signed out, the spec's line (§7a item 1).
+describe("the line under the drawer's title says where the profile is kept", () => {
+  const sub = () => box.querySelector(".drawer-head p").textContent;
+  it("tells a signed-in visitor the profile is in their account", () => {
+    open({ account: { enabled: true, user: { email: "a@b.c" } } });
+    expect(sub()).toBe("Saved in this browser and in your account.");
+    expect(sub()).not.toMatch(/only/);
+  });
+  it("tells a signed-out visitor it is in this browser and that signing in keeps it everywhere", () => {
+    open({ account: { enabled: true, user: null } });
+    expect(sub()).toBe("Saved in this browser. Sign in to keep it on every device.");
+  });
+  it("says this browser only when accounts are off or not yet known", () => {
+    expect(savedWhere({ enabled: false, user: null })).toBe("Saved in this browser.");
+    expect(savedWhere(null)).toBe("Saved in this browser.");
+  });
+});
+
 describe("the empty profile drawer", () => {
   it("opens on the CV upload, then 'or add manually' and the six fields in order, in Chandler's words", () => {
     open();
-    expect(box.querySelector(".drawer-head p").textContent).toBe("Saved only on this device.");
+    expect(box.querySelector(".drawer-head p").textContent).toBe("Saved in this browser.");
     const body = box.querySelector(".drawer-body");
     expect(body.firstElementChild.className).toBe("cv-box");
     expect(body.firstElementChild.querySelector("button").textContent).toBe("Upload your CV");

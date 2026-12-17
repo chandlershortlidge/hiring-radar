@@ -92,6 +92,34 @@ def test_one_failure_is_retried_two_are_not():
     assert "Monday" in out["skipped"][0]["why"]
 
 
+def test_a_ticket_that_failed_today_waits_for_tomorrow():
+    """Rounds follow each other in minutes (HIR-934); a second try that soon would meet
+    the same cause, and two failures park a ticket until Monday."""
+    today = [{"date": TODAY, "body": line("HIR-1", "failed")}]
+    out = run([ticket(1), ticket(2)], today)
+    assert ids(out["picked"]) == ["HIR-2"]
+    assert "tried again tomorrow" in out["skipped"][0]["why"]
+    yesterday = [{"date": "2026-11-11", "body": line("HIR-1", "failed")}]
+    assert ids(run([ticket(1)], yesterday)["picked"]) == ["HIR-1"]
+    # A repair of a pull request is not a try of its ticket.
+    repair = [
+        {"date": TODAY, "body": "- repair #9 (HIR-1) | collided | result: failed | spend: €0.00"}
+    ]
+    assert ids(run([ticket(1)], repair)["picked"]) == ["HIR-1"]
+
+
+def test_the_repair_for_a_red_check_is_tried_again_the_same_day():
+    """While main is red nothing else starts; putting the repair off would stop all
+    agent work until tomorrow after one failed try."""
+    today = [{"date": TODAY, "body": line("HIR-1", "failed")}]
+    tickets = [ticket(1, repair=True), ticket(2), ticket(3)]
+    out = run(tickets, today, red=["the main branch's checks"])
+    assert ids(out["picked"]) == ["HIR-1"]
+    # Its two-failures limit still holds.
+    twice = today + [{"date": TODAY, "body": line("HIR-1", "failed")}]
+    assert run(tickets, twice, red=["the main branch's checks"])["picked"] == []
+
+
 def test_only_failed_results_count_as_failures():
     log = [
         {
@@ -452,8 +480,10 @@ def test_the_config_holds_the_starting_limits():
         "monday_questions_max",
         "monday_yours_max",
         "monday_think_max",
-        "fixes_only",
-    }  # HIR-341, tests/test_fixes_only.py
+        "fixes_only",  # HIR-341, tests/test_fixes_only.py
+        "run_alive_minutes",  # HIR-934, tests/test_lead_round.py
+        "rounds_max",
+    }
 
 
 @pytest.mark.parametrize("left_out", ["decisions_waiting", "red"])
