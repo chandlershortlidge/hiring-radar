@@ -629,7 +629,18 @@ _NOT_AI_ROLE = re.compile(
     # Engineer" runs IT's compute servers. "AI Test Automation Engineer" builds AI agents
     # that write and run tests and stays, like "AI Test Engineer" (HIR-688).
     r"|(?<!\bai\s)\btest\s+automation\s+engineer"
-    r"|\blinux\s+compute\s+engineer",
+    r"|\blinux\s+compute\s+engineer"
+    # HIR-999 (audit of 2026-12-17): "AI Value Engineer" writes business cases for AI
+    # spending (other "Value Engineer" titles are not touched); a title that opens with
+    # "Azure Engineer" runs Azure accounts ("Azure AI Engineer" is AI work and stays); an
+    # engineer whose subject is the "AI-Powered Release" builds release tooling (only when
+    # nothing follows, so "AI-Powered Release Notes" stays); and an AI systems engineer for
+    # trusted or secure execution runs keys, identities and attestation (every other "AI
+    # Systems Engineer" stays).
+    r"|\bai\s+value\s+engineer"
+    r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*azure\s+engineer\b"
+    r"|\bengineer\s*,\s*ai[\s-]powered\s+release\b(?!\s+\w)"
+    r"|\bai\s+systems\s+engineer\s*[:,|–—-]\s*(?:trusted|secure)\s+execution\b",
     re.I,
 )
 # HIR-938: two titles where forward-deployed (or applied AI) engineering is the team, not the
@@ -640,6 +651,15 @@ _SENIORITY = r"^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*"
 _PROGRAM_MANAGER = re.compile(_SENIORITY + r"(?:technical\s+)?program(?:me)?\s+manager\b", re.I)
 _FDE_TEAM_DATA_SCIENTIST = re.compile(
     _SENIORITY + r"data\s+scientist\s*[,|–—-]\s*forward[\s-]deployed\s+engineering\b", re.I
+)
+# HIR-999: a title that opens with "ML Engineer" and names data science only after a dash,
+# comma or colon is an ML engineer; data science is the team ("Principal ML Engineer — Lead
+# Global Data Science"). A title that also says "Data Scientist" stays a data scientist.
+# Tried just before the rows above, whose first row would take it for the words "data scien".
+_ML_ENGINEER_DATA_SCIENCE_TEAM = re.compile(
+    _SENIORITY + r"(?:ml|machine[\s-]learning)\s+engineer\s*[:,|–—-]"
+    r"(?!.*\bdata\s+scientist).*\bdata\s+science\b",
+    re.I,
 )
 # HIR-649: a role that is not engineering at all, even when its title names an AI role as
 # the audience ("Developer Growth Lead — AI Engineer Acquisition" is marketing). Tried
@@ -765,6 +785,8 @@ def family_of(title: str, company: str | None = None, urls: Iterable[str | None]
         return NOT_AI_FAMILY
     if _RESEARCH_MISSPELT.search(title or ""):
         return "research"
+    if _ML_ENGINEER_DATA_SCIENCE_TEAM.search(title or ""):
+        return "ml-engineer"
     low = (title or "").lower()
     padded = low
     for ch in _FAMILY_PUNCT:
