@@ -1996,6 +1996,96 @@ def test_propose_and_judge_with_key_degree_settle_a_rule_change_item(tmp_path, m
     assert "degree" in golden["adjudicated_by_model"]
 
 
+def two_pass_run(tmp_path, monkeypatch):
+    """A run with two judgeable items: the docker disagreement, proposed B by hand, and the
+    degree rule-change item, proposed by a model. Neither is judged yet."""
+    run_dir, queue, docker = recheck_run(tmp_path, monkeypatch)
+    (degree,) = item_numbers(run_dir, reason="rule-change")
+    blocks = re.split(r"(?=^## \d+\.)", queue.read_text(), flags=re.M)
+    queue.write_text(
+        "".join(
+            b.replace("DECISION: ?", "PROPOSED: B\n\nDECISION: ?")
+            if b.startswith(f"## {docker}.")
+            else b
+            for b in blocks
+        )
+    )
+    judge_client(monkeypatch, {"decision": {**DEGREE_VALUE, "degree_signal": SIGNAL}, "why": "x"})
+    monkeypatch.setitem(al.PROVIDERS, "anthropic", al.call_anthropic)
+    al.main(["propose", "--run", run_dir.name, "--model", "proposer-model", "--key", "degree"])
+    return run_dir, queue, docker, degree
+
+
+SIGNAL = "Bachelor's or Master's degree in computer science or equivalent experience"
+DEGREE_VALUE = {
+    "degree": "bachelor",
+    "degree_requirement": "required",
+    "degree_or_equivalent": True,
+}
+
+
+def judge_pass(monkeypatch, run_dir, answer, *extra):
+    client = judge_client(monkeypatch, answer)
+    al.main(["judge", "--run", run_dir.name, "--model", "judge-model", *extra])
+    assert len(client.calls) == 1
+    return json.loads((run_dir / "adjudication.json").read_text())
+
+
+def test_a_second_judge_pass_keeps_the_first_pass_open_items_in_the_count(tmp_path, monkeypatch):
+    """HIR-416: re-asking only the new items must not drop the earlier pass's open items."""
+    run_dir, queue, docker, degree = two_pass_run(tmp_path, monkeypatch)
+    # pass 1, on the docker item only: the judge disagrees, so it stays open
+    client = judge_client(monkeypatch, {"decision": "A", "why": "nice-to-have"})
+    al.main(["judge", "--run", run_dir.name, "--model", "judge-model", "--items", str(docker)])
+    assert len(client.calls) == 1
+    assert dict(al.parse_queue(queue.read_text()))[docker] == "?"
+
+    # pass 2 asks only the degree item, and agrees
+    adj = judge_pass(
+        monkeypatch,
+        run_dir,
+        {"decision": {**DEGREE_VALUE, "degree_signal": SIGNAL}, "why": "y"},
+        "--key",
+        "degree",
+    )
+    assert dict(al.parse_queue(queue.read_text()))[degree] != "?"
+    assert (adj["judge"]["agreed"], adj["judge"]["open"], adj["judge"]["ruled"]) == (1, 1, 2)
+    assert [p["ruled"] for p in adj["judge_passes"]] == [1]
+
+
+def test_a_later_judge_pass_with_no_agreement_still_updates_the_count(tmp_path, monkeypatch):
+    run_dir, queue, docker, degree = two_pass_run(tmp_path, monkeypatch)
+    adj = judge_pass(
+        monkeypatch,
+        run_dir,
+        {"decision": {**DEGREE_VALUE, "degree_signal": SIGNAL}, "why": "y"},
+        "--key",
+        "degree",
+    )
+    assert (adj["judge"]["agreed"], adj["judge"]["open"], adj["judge"]["ruled"]) == (1, 0, 1)
+
+    adj = judge_pass(monkeypatch, run_dir, {"decision": "A", "why": "nice-to-have"})
+    assert (adj["judge"]["agreed"], adj["judge"]["open"], adj["judge"]["ruled"]) == (1, 1, 2)
+    assert [p["disagreed"] for p in adj["judge_passes"]] == [0, 1]
+
+    # a person deciding the open item takes it out of the count on the next pass
+    blocks = re.split(r"(?=^## \d+\.)", queue.read_text(), flags=re.M)
+    queue.write_text(
+        "".join(
+            b.replace("DECISION: ?", "DECISION: A") if b.startswith(f"## {docker}.") else b
+            for b in blocks
+        )
+    )
+    assert (
+        al.open_judged_items(
+            run_dir,
+            json.loads((run_dir / "items.json").read_text()),
+            dict(al.parse_queue(queue.read_text())),
+        )
+        == []
+    )
+
+
 def test_propose_refuses_a_second_proposer_on_a_run(tmp_path, monkeypatch):
     run_dir, queue, n = recheck_run(tmp_path, monkeypatch)
     judge_client(monkeypatch, {"decision": "B", "why": "rule 3"})

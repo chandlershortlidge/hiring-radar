@@ -1042,6 +1042,21 @@ def _status(row, now: str, sources: list[dict], dead_at: str | None = None) -> s
     return "open" if row["last_seen"] >= _days_ago(now, MANUAL_OPEN_DAYS) else "closed"
 
 
+def apply_url(sources: list[dict]) -> str | None:
+    """The link the job's Apply button goes to, and the one the daily link check opens
+    (HIR-843): the likeliest live one. A complete feed's or company board's link first
+    (that source lists every live posting, so a link it still lists is live), then the
+    most recently seen, then the earliest sighting. Never an old job-board copy over a
+    link a source listed since. None when no sighting has a link. Needs each source's
+    source, url, first_seen and last_seen. Pure."""
+    with_url = sorted((s for s in sources if s.get("url")), key=lambda s: s["first_seen"])
+    if not with_url:
+        return None
+    # Stable sort: ties on (feed, last_seen) keep the earliest sighting first.
+    with_url.sort(key=lambda s: (s["source"] in FEED_SOURCES, s["last_seen"]), reverse=True)
+    return with_url[0]["url"]
+
+
 def _job_list_clause(
     filters: Filters, now: str, include_incubating: bool = False, min_salary: int | None = None
 ) -> tuple[str, list]:
@@ -1304,6 +1319,7 @@ def list_jobs(
             jobs: this page's jobs, in the chosen order. Each has its id, company,
                 title, places, family, seniority, first_seen, last_seen, status
                 (open or closed), sources (where it was posted, with links),
+                apply_url (the link its Apply button goes to: `apply_url`, HIR-843),
                 required_skills and nice_skills (skill ids), skill_counts, and its
                 german, degree and production requirements, read (False while
                 the model has not read the posting yet: then those are unknown), and
@@ -1383,6 +1399,7 @@ def list_jobs(
         job["degree_or_equivalent"] = bool(job["degree_or_equivalent"])
         job["sources"] = sources_by_job[row["id"]]
         job["status"] = _status(row, now, job["sources"], job.pop("dead_at"))
+        job["apply_url"] = apply_url(job["sources"])
         job["skill_counts"] = skill_counts[row["id"]]
         # Ids only, both lists. The browser-side profile match scores a job on the required
         # ones and breaks ties on the nice-to-have ones (HIR-51); the profile itself never
@@ -1467,6 +1484,7 @@ def job_detail(
         )
     ]
     job["status"] = _status(row, now, job["sources"], job.pop("dead_at"))
+    job["apply_url"] = apply_url(job["sources"])
     job["read"] = job["extracted_version"] is not None  # as in list_jobs (HIR-484)
     job["legacy"] = job["extracted_version"] == LEGACY_VERSION
     job["too_short"] = not job["legacy"] and (job.pop("text_len") or 0) < MIN_TEXT_CHARS
