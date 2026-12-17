@@ -359,7 +359,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const archivedHere = archivedIds.filter((id) => inSet.has(id)).length;
   const split = useMemo(() => withoutArchived(page.city_split, filters.cities, archivedIds, archivedByCity, page.jobs),
     [page.city_split, filters.cities, archivedIds, archivedByCity, page.jobs]);
-  const line = countLine(Math.max(0, page.total - archivedHere), ask.window, filters.cities, split, filtered);
+  // One total for the heading and the "Showing X of Y" foot (HIR-886): both leave them out.
+  const shownTotal = Math.max(0, page.total - archivedHere);
+  const line = countLine(shownTotal, ask.window, filters.cities, split, filtered);
   const scope = line.scope;
   // What a "doesn't belong here" flag records about this screen (HIR-226): read at the
   // click, so it is the state the row was showing under, not the state at first render.
@@ -510,7 +512,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
           <div className="jobs-foot">
             {!pinned && left > 0 && <button type="button" className="btn" onClick={more} disabled={moreBusy && !byMatch}>Load {Math.min(PAGE, left)} more</button>}
             {pinned ? <span>{`Showing all ${rows.length} ${savedOn ? "saved" : "archived"}`}</span>
-              : !sectioned && !byMatch ? <span>{`Showing ${rows.length} of ${page.total}`}</span> : null}
+              : !sectioned && !byMatch ? <span>{`Showing ${rows.length} of ${shownTotal}`}</span> : null}
             {!pinned && matchCapped && <span className="dim">{`Best match covers the ${FIT_MAX} newest jobs.`}</span>}
           </div>
         </div>
