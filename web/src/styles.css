@@ -963,6 +963,11 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .btn.match-go { flex: 1 1 100%; }
   .page .detail { padding: 16px; }
   .drawer { width: 100%; }
+  /* HIR-867: iPhone Safari zooms the page in when a box with text under 16px gets focus,
+     and does not zoom back out. Every text box and dropdown is 16px on a phone; important
+     so the boxes with a size of their own (sign-in email, "Type DELETE", the pickers'
+     search) are raised too. Desktop keeps its sizes; pinch-zoom stays allowed. */
+  input, select, textarea { font-size: 16px !important; }
 }
 
 /* narrowest phones (HIR-282): below about 380px the middle marker touches "…% of jobs"
