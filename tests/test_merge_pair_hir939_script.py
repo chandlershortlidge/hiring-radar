@@ -116,6 +116,18 @@ def test_a_place_taken_off_the_copy_stays_free_on_the_kept_job(path):
     assert _sql(path, "SELECT job_id, place FROM job_place_removed") == [(1058, R)]
 
 
+@pytest.mark.parametrize("extra, folded", [(7, True), (12, False)])
+def test_how_alike_the_texts_must_be(path, extra, folded):
+    """A board's few added lines (0.89 alike, as the stored pair is) still fold; more do not."""
+    mod = _load_script()
+    text = TEXT + "".join(f" zusatz{i}" for i in range(extra))
+    _sql(path, "UPDATE job SET description_text=? WHERE id=4341", text)
+    same = mod.dedup.similarity(TEXT, text)
+    assert (0.85 <= same < 0.9) if folded else same < 0.85
+    mod.main(["--apply"])
+    assert _sql(path, "SELECT duplicate_of FROM job WHERE id=4341") == [(1058 if folded else None,)]
+
+
 @pytest.mark.parametrize(
     "change, reason",
     [
