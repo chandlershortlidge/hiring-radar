@@ -1134,6 +1134,16 @@ def test_fts_query_sanitizes_what_a_person_typed():
     assert q.fts_query("") == "" and q.fts_query('   "" ') == ""
 
 
+def test_fts_query_drops_words_that_are_only_symbols():
+    # HIR-840: a lone "&" or "/" has no letter or digit, so the index holds no token for
+    # it and the quoted phrase matched no posting, emptying the whole search.
+    assert q.fts_query("RAG & Python") == q.fts_query("RAG Python") == '"RAG" AND "Python"'
+    assert q.fts_query("LLM / agents - + —") == '"LLM" AND "agents"'
+    assert q.fts_query("&") == "" and q.fts_query(" / - _ ") == ""
+    # A word with a letter or digit in it stays whole.
+    assert q.fts_query("on-call c++ 3") == '"on-call" AND "c++" AND "3"'
+
+
 def body(words: str) -> str:
     """A posting long enough to count, whose distinctive words are `words`."""
     return words + " We are hiring an engineer for our team in Berlin." * 12
@@ -1159,6 +1169,9 @@ def test_text_search_finds_words_the_taxonomy_does_not_track(conn):
     # Diacritics are folded, so the index finds the city typed either way.
     assert companies(conn, text="munchen") == {"Theta"}
     assert companies(conn, text="München") == {"Theta"}
+    # A symbol standing alone between words is ignored, not searched for (HIR-840).
+    assert companies(conn, text="on-call & rotation") == {"Theta"}
+    assert companies(conn, text="on-call / founders") == {"Iota"}
 
 
 def test_company_title_search_matches_whole_words(conn):
