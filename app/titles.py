@@ -63,6 +63,9 @@ when it alone names AI, because it describes the employer; "- USDS" when the sto
 carries that name; a leading "NSL- "; and the stored employer glued on without its closing
 "Trading" ("AI Platform Engineer Group One"), right after a job noun and only for a name of two
 or more words.
+HIR-990 adds, in `stored_title` only, for a posting with a SmartRecruiters job link: the page
+headline's "| SmartRecruiters" and the employer in front, when that employer is the one the
+link names ("SAP IT Business Systeme Senior AI Scientist … | SmartRecruiters").
 HIR-927: a slogan, a keyword list or a ":" phrase stays when it is the only part of the title
 that names AI ("Software Engineer — Build AI That Ships"), as a sales tail does: the job's
 family is read from the stored title.
@@ -1247,6 +1250,38 @@ def _drop_glued_company(t: str, company: str | None) -> str:
     return t
 
 
+# HIR-990 ----------------------------------------------------------------------------------
+# A SmartRecruiters job page's headline: "<Employer> <title> | SmartRecruiters" (SAP's job
+# 1086: "SAP IT Business Systeme Senior AI Scientist (f/m/d) … | SmartRecruiters"). The
+# employer is the one the link names, written there without spaces (`SAPITBusinessSysteme`).
+_SMARTRECRUITERS_LINK = re.compile(
+    r"^https?://(?:jobs|careers)\.smartrecruiters\.com/(?P<employer>[^/?#]+)/", re.I
+)
+_SMARTRECRUITERS_TAIL = re.compile(r"\s*\|\s*SmartRecruiters\s*$", re.I)
+
+
+def _squashed(s: str) -> str:
+    return re.sub(r"[\W_]", "", s).casefold()
+
+
+def _drop_smartrecruiters_headline(title: str, urls: Sequence[str | None]) -> str:
+    """A SmartRecruiters link's page headline → the job title (HIR-990). Only a title ending
+    in "| SmartRecruiters", from a posting with a SmartRecruiters link, changes: the tail goes,
+    and so do the words in front that spell the employer the link names (spaces, punctuation
+    and case aside). Any other title is returned as it is."""
+    employers = [
+        _squashed(m["employer"]) for u in urls if u and (m := _SMARTRECRUITERS_LINK.match(u))
+    ]
+    tail = _SMARTRECRUITERS_TAIL.search(title)
+    if not employers or not tail:
+        return title
+    words = title[: tail.start()].split()
+    for k in range(1, len(words)):
+        if _squashed("".join(words[:k])) in employers:
+            return " ".join(words[k:])
+    return " ".join(words) or title
+
+
 def _placed(
     location_raw: str | None, title: str | None, text: str | None, urls: Sequence[str | None]
 ) -> tuple:
@@ -1281,7 +1316,7 @@ def stored_title(
         return title
     links = list(urls or []) or [None]
     # A repost board's row whose posting text gives the title it glued the employer onto.
-    source = _title_from_text(title, text)
+    source = _title_from_text(_drop_smartrecruiters_headline(title, links), text)
     before = None
     for keep_places in (False, True):
         candidate = clean_title(source, keep_places=keep_places, company=company)

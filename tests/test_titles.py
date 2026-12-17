@@ -1526,6 +1526,57 @@ def test_hir998_specialisms_teams_and_tracks_stay(title, company):
     assert clean_title(title, company=company) == title
 
 
+# --- HIR-990: a SmartRecruiters page's headline is not the job title -----------------------
+
+SR_URL = (
+    "https://jobs.smartrecruiters.com/SAPITBusinessSysteme/744000167218589-senior-ai-scientist"
+    "-f-m-d-for-the-genai4abap-emea-team"
+)
+SR_HEADLINE = (
+    "SAP IT Business Systeme Senior AI Scientist (f/m/d) for the GenAI4ABAP EMEA team"
+    " | SmartRecruiters"
+)
+SR_TITLE = "Senior AI Scientist (f/m/d) for the GenAI4ABAP EMEA team"
+
+
+@pytest.mark.parametrize(
+    "raw, url, clean",
+    [
+        (SR_HEADLINE, SR_URL, SR_TITLE),  # job 1086, as added on 17 Dec
+        (SR_TITLE, SR_URL, SR_TITLE),  # already clean: unchanged
+        # The link names another employer: only the tail goes, the words in front stay.
+        (
+            "Acme Senior AI Scientist | SmartRecruiters",
+            "https://jobs.smartrecruiters.com/OtherCo/1-x",
+            "Acme Senior AI Scientist",
+        ),
+        # No "| SmartRecruiters" tail: words that spell the employer are kept.
+        ("SAP AI Engineer", "https://jobs.smartrecruiters.com/SAP/1-x", "SAP AI Engineer"),
+        # Not a SmartRecruiters link: the headline rule does not apply.
+        (
+            "SAP IT Business Systeme Senior AI Scientist | SmartRecruiters",
+            "https://acme.com/SAPITBusinessSysteme/1",
+            "SAP IT Business Systeme Senior AI Scientist | SmartRecruiters",
+        ),
+    ],
+)
+def test_smartrecruiters_headline(raw, url, clean):
+    assert stored_title("Berlin, Germany", raw, JD, "SAP", [url]) == clean
+
+
+def test_smartrecruiters_job_is_stored_with_the_title_only_and_repair_fixes_a_stored_one(conn):
+    ingest_one(
+        conn,
+        Posting("url", "", SR_URL, "SAP", SR_HEADLINE, "Berlin, Germany", JD),
+        when="2026-12-17T00:00:00Z",
+    )
+    assert [r["title"] for r in conn.execute("SELECT title FROM job")] == [SR_TITLE]
+    # A job stored before this fix (job 1086 on the Mac) is corrected by the title repair.
+    conn.execute("UPDATE job SET title = ?", (SR_HEADLINE,))
+    assert [(l.old, l.new) for l in repair_titles(conn)] == [(SR_HEADLINE, SR_TITLE)]
+    assert [r["title"] for r in conn.execute("SELECT title FROM job")] == [SR_TITLE]
+
+
 # HIR-927: a slogan, keyword list or ":" phrase that is the only part naming AI stays ---------
 
 _HIR927 = [
