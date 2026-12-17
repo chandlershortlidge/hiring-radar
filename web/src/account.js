@@ -29,7 +29,7 @@
 // browser's copy as it was and sends nothing on.
 import { useCallback, useEffect, useState } from "react";
 import { withRetry } from "./api.js";
-import { MARK, SYNCED, accountApi, applyPending, clearPending, readPending, sendPending, setLoading, setSynced } from "./accountSync.js";
+import { MARK, OWNER, SYNCED, accountApi, applyPending, clearPending, readPending, sendPending, setLoading, setSynced } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 import { loadArchived, loadSaved, saveArchived, saveSaved } from "./saved.js";
 import { LAST_SEARCH, readSearch, writeSearch } from "./lastSearch.js";
@@ -37,7 +37,9 @@ import { LAST_SEARCH, readSearch, writeSearch } from "./lastSearch.js";
 // MARK (accountSync.js) is the email of the account this browser has already sent its copy
 // to. While it is set, the browser's profile and saved jobs are that account's copy, not a
 // signed-out visitor's own: seen signed out with it set, the page clears the copy along with
-// it (HIR-837).
+// it (HIR-837). OWNER (accountSync.js) is whose copy it is, set even when MARK is not (an
+// account that refused the profile): another account signing in clears that copy before its
+// first sign-in sends anything, and so does a signed-out load (HIR-955).
 
 export const METHOD_NAMES = { google: "Google", github: "GitHub", email: "Emailed link" };
 
@@ -47,6 +49,9 @@ const browser = {
   archived: loadArchived,
   mark: () => { try { return localStorage.getItem(MARK); } catch { return null; } },
   setMark: (email) => { try { if (email) localStorage.setItem(MARK, email); else localStorage.removeItem(MARK); } catch {} },
+  // A browser marked before OWNER existed is owned by its mark.
+  owner: () => { try { return localStorage.getItem(OWNER) || localStorage.getItem(MARK); } catch { return null; } },
+  setOwner: (email) => { try { if (email) localStorage.setItem(OWNER, email); else localStorage.removeItem(OWNER); } catch {} },
   pending: readPending,
   clearPending,
   write: (profile, saved, archived = []) => { storeProfile(profile); saveSaved(saved); saveArchived(archived); window.dispatchEvent(new Event(SYNCED)); },
@@ -72,6 +77,16 @@ export function importNote({ hadProfile, profileFrom, moved }) {
 // Brings this browser into step with the signed-in account; returns the note to show, or
 // null. `api` and `local` are passed in so the rules can be tested without a server.
 export async function syncAccount(user, api = accountApi, local = browser) {
+  const owner = local.owner();
+  if (owner && owner !== user.email) {
+    // Another account's copy (switched straight from one account to the next, with no
+    // signed-out load between): it is not this visitor's to send, so it goes first (HIR-955).
+    local.clearPending();
+    local.setMark(null);
+    local.setOwner(null);
+    local.write(null, [], []);
+    local.writeSearch(null);
+  }
   if (local.mark() === user.email) {
     const [p, s, a] = await Promise.all([api.profile(), api.saved(), api.archived()]);
     // Changes not yet in the account (made while this loaded, or whose send failed) are laid
@@ -104,12 +119,14 @@ export async function syncAccount(user, api = accountApi, local = browser) {
     // account's empty profile over it. A save in the drawer still goes to the account.
     const mine = applyPending({ profile, saved: r.job_ids, archived: r.archived }, local.pending());
     local.write(mine.profile, mine.saved, mine.archived);
+    local.setOwner(user.email); // the saved jobs written here are the account's (HIR-955)
     const kept = "Your profile could not be added to your account, so it stays in this browser for now.";
     return [importNote({ hadProfile: false, profileFrom: null, moved }), kept].filter(Boolean).join(" ");
   }
   const mine = applyPending({ profile: r.profile, saved: r.job_ids, archived: r.archived }, local.pending());
   local.write(mine.profile, mine.saved, mine.archived);
   local.setMark(user.email);
+  local.setOwner(user.email);
   return importNote({ hadProfile: Boolean(profile), profileFrom: r.profile_from, moved });
 }
 
@@ -124,12 +141,13 @@ export async function syncLastSearch(api = accountApi, local = browser) {
 }
 
 // Clears the account's copy from this browser: profile, saved and archived jobs, last search,
-// and the mark that said whose copy it was.
+// and the marks that said whose copy it was.
 function forgetBrowser() {
   setSynced(null);
   setLoading(null);
   clearPending();
   browser.setMark(null);
+  browser.setOwner(null);
   browser.write(null, [], []);
   browser.writeSearch(null);
 }
@@ -149,7 +167,7 @@ export function useAccount() {
     if (!email) {
       // A copy still marked as an account's, with nobody signed in: that session ended
       // without Sign out (expired, deleted elsewhere). Clear it, as Sign out would have.
-      if (browser.mark()) forgetBrowser();
+      if (browser.owner()) forgetBrowser();
       setSynced(null);
       setLoading(null);
       return undefined;
