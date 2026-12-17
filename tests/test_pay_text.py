@@ -1103,3 +1103,102 @@ def test_extras_after_a_range_whose_top_has_no_sign_of_its_own():
     for tail in (", with annual bonus", " + equity"):
         pay = read_pay(f"Salary: CHF 80,000 - 95,000{tail}")
         assert (pay.min, pay.max, pay.currency, pay.period) == (80000, 95000, "CHF", "year")
+
+
+# HIR-940: Google writes base pay first and the bonus after it, as a percentage on top. Each
+# text is the pay part of the live posting with that id.
+GOOGLE_LEAD = (
+    "Individual pay is determined by factors including job-related skills, experience, and "
+    "relevant education or training.\n\n"
+)
+GOOGLE = {
+    869: ("Germany: €100000 - €103000 (EUR) + 15%", "Munich", (100000, 103000, "EUR")),
+    1490: ("US: $147000 - $210000 (USD) + 15%", "New York", (147000, 210000, "USD")),
+    2900: ("US: $147000 - $210000 (USD) + 15%", "Seattle", (147000, 210000, "USD")),
+    2911: ("US: $174000 - $252000 (USD) + 15%", "Los Angeles", (174000, 252000, "USD")),
+    3031: ("US: $207000 - $300000 (USD) + 20%", "San Jose", (207000, 300000, "USD")),
+    3865: ("US: $262000 - $364000 (USD) + 25%", "Seattle", (262000, 364000, "USD")),
+    4298: ("US: $183000 - $265000 (USD) + 20%", "Austin", (183000, 265000, "USD")),
+}
+
+
+def google_posting(job_id):
+    line = f"{GOOGLE[job_id][0]} bonus target + equity + benefits"
+    return f"{GOOGLE_LEAD}{line}\n\nLearn more about benefits at Google.", line
+
+
+@pytest.mark.parametrize("job_id", sorted(GOOGLE))
+def test_base_pay_with_a_percentage_bonus_on_top_hir_940(job_id):
+    text, line = google_posting(job_id)
+    _, city, want = GOOGLE[job_id]
+    assert read_pay(text, [city]) == Pay(*want, "year", line)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # the range holds the bonus
+        "US: $183000 - $265000 (USD) including a 20% bonus",
+        "US: $183000 - $265000 (USD) including a 20% bonus target + equity",
+        "US: $183000 - $265000 (USD) + 20% bonus target included",
+        "US: $183000 - $265000 OTE",
+        "US: $183000 - $265000 OTE + 20% bonus target",
+        "US OTE: $183000 - $265000 (USD) + 20% bonus target",
+        "US: $183000 - $265000 TC + 20% bonus target",
+        "Total compensation: $183000 - $265000 (USD) + 20% bonus target",
+        "US: $183000 - $265000 (USD) + 20% bonus target\nThis range is total compensation.",
+        # other money on top, or no percentage
+        "US: $183000 - $265000 (USD) + $20000 bonus target",
+        "US: $183000 - $265000 (USD) + 20% bonus target + commission",
+        "US: $183000 - $265000 (USD) + bonus target",
+        # no range, or a floor
+        "US: $183000 (USD) + 20% bonus target",
+        "US: $183000+ (USD) + 20% bonus target",
+        "US: $183000 - $265000+ + 20% bonus target",
+        "US: $183000 - $265000+ 20% bonus target",
+        # another place, an unknown one, none, or another currency
+        "Germany: €100000 - €103000 (EUR) + 15% bonus target",
+        "Canada: $183000 - $265000 (USD) + 20% bonus target",
+        "Springfield: $183000 - $265000 (USD) + 20% bonus target",
+        "$183000 - $265000 (USD) + 20% bonus target",
+        "US: $183000 - $265000 (CAD) + 20% bonus target",
+        "US: $183000 - $265000 (EUR) + 20% bonus target",
+        # two different ranges
+        "US: $183000 - $265000 (USD) + 20% bonus target\n"
+        "US: $207000 - $300000 (USD) + 20% bonus target",
+    ],
+)
+def test_what_hir_940_still_does_not_read(text):
+    assert read_pay(text, ["Austin"]) is None
+
+
+def test_the_country_before_the_range_must_fit_every_place_of_the_job():
+    text, _ = google_posting(869)
+    assert read_pay(text, ["Munich", "Berlin"]) is not None
+    assert read_pay(text, ["Munich", "New York"]) is None
+    assert read_pay(text, []) is None
+
+
+# Job 2979, the top of the live posting: total compensation, and a ceiling with no top.
+DURLSTON = (
+    "AI - ML, Software Engineering\n\n£750k+ TC\n\nAmsterdam\n\n"
+    "ML Researcher (HFT) – Boutique Prop Trading firm – Amsterdam/London – Up to £750k+\n\n"
+    "A Machine Learning Researcher role for a Prop Trading Firm."
+)
+
+
+@pytest.mark.parametrize("places", [["Amsterdam"], ["London"], ["Amsterdam", "London"]])
+def test_tc_is_total_pay_2979(places):
+    assert read_pay(DURLSTON, places) is None
+    for quote in ("£750k+ TC", "Up to £750k+", "Amsterdam/London – Up to £750k+"):
+        assert states_total_pay(DURLSTON, quote)
+
+
+def test_tc_in_a_pay_sentence_gives_nothing_and_a_base_beside_it_is_not_a_total():
+    assert read_pay("Salary: £100,000 - £150,000 TC", ["London"]) is None
+    text = "Pay: £150k base, £250k TC"
+    assert read_pay(text, ["London"]) is None
+    assert not states_total_pay(text, "£150k base")
+    assert not states_total_pay(text, text)
+    # only those two capitals, right after the figure
+    assert not states_total_pay("Salary: £150,000. TC39 member.", "Salary: £150,000.")
