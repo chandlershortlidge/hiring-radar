@@ -166,6 +166,22 @@ describe("findLanguages", () => {
 });
 
 describe("findDegree", () => {
+  // HIR-661: the persona CVs. Arjun's M.Tech and Lena's Staatsexamen were read as no
+  // degree; Mia's unfinished Bachelor's was read as finished.
+  it("reads M.Tech, B.Tech and the Staatsexamen", () => {
+    expect(findDegree("M.Tech in Computer Science — IIT Bombay, 2017")).toEqual({ level: "master", field: "Computer Science" });
+    expect(findDegree("B.Tech Computer Science, NIT Trichy, 2015").level).toBe("bachelor");
+    expect(findDegree("Erstes Staatsexamen, Lehramt Chemie und Biologie — FU Berlin, 2018").level).toBe("master");
+    expect(findDegree("Zweites Staatsexamen (Jura), 2016").level).toBe("master");
+    expect(findDegree("Staatsexamen Pharmazie 2015").level).toBe("master");
+  });
+
+  it("treats a degree as unfinished when the CV is finishing it, or its date is flush right", () => {
+    expect(findDegree("Finishing my Bachelor's in Computer Science").level).toBe("");
+    expect(findDegree("BSc Computer Science — Universität Hamburg" + " ".repeat(40) + "10/2023 – expected 03/2027").level).toBe("");
+    expect(findDegree("BSc Computer Science — Universität Hamburg" + " ".repeat(40) + "2019 – 2022").level).toBe("bachelor");
+  });
+
   it("takes the highest degree, wherever it is written", () => {
     expect(findDegree("B.Sc. Physics, 2010. M.Sc. Data Science, 2012").level).toBe("master");
     expect(findDegree("Master's degree in Physics, 2012. Bachelor's degree in Physics, 2010")).toEqual({ level: "master", field: "Physics" });
