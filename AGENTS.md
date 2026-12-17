@@ -484,8 +484,8 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
 - `scripts/lead_pick.py` — the lead agent's hard limits (HIR-266, HIR-280): given the
   tickets, the lead agent's log, the count of decisions waiting for Chandler and which
   checks are red, answers which tickets may start in this run and why the rest may not
-  (labels, a third try, the daily cap in `config/lead_agent.json`, one ticket per area at
-  a time, 10 decisions waiting, one re-read a day, a red check).
+  (labels, a third try, the daily cap in `config/lead_agent.json`, one ticket at a time
+  only in the extractor, skill-list and deploy areas (HIR-1021), 10 decisions waiting, one re-read a day, a red check).
   No count of tickets per day. Also answers how many tickets to pull into Todo and, on
   Mondays, the week's three numbers. Pure; talks to nothing and starts nothing.
   Also says which pull requests that collide with main may be given a repair worker
