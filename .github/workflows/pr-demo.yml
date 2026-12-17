@@ -1,5 +1,10 @@
 name: PR screenshots
 
+# SWITCHED OFF since 4 Dec 2026 (in the repository's Actions settings, not here). Its last
+# 11 finished runs had all failed, stopping on a view whose controls the city page had lost;
+# on 17 Dec it still stopped halfway, on the filter pills HIR-671 moved (fixed in HIR-711).
+# Until it is switched back on, authors post their own with scripts/pr_shots.sh (HIR-711).
+
 # Before/after screenshots on PRs that change the frontend (HIR-231, replacing the
 # HIR-214 demo, which filmed fake data and looked the same on every PR).
 #

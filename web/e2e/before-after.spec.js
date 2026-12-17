@@ -151,10 +151,14 @@ async function shot(page, path, button, profile, setup, inDrawer) {
 }
 
 // Switches on two of the chart's filters: the Junior level, from the seniority pill's
-// menu, and German "not required", from the German pill's dropdown.
+// menu, and German "not required", from the German pill's dropdown. A build without those
+// pills (the profile's filters moved them into the query row, HIR-671) is left as it is:
+// the view is then taken unfiltered rather than stopping the whole run (HIR-711).
 async function pickFilters(page) {
   const filters = page.getByRole("group", { name: "Filters" });
-  await filters.getByRole("button", { name: "Any seniority" }).click({ timeout: 10_000 });
+  const seniority = filters.getByRole("button", { name: "Any seniority" });
+  if (!(await seniority.waitFor({ timeout: 5_000 }).then(() => true, () => false))) return;
+  await seniority.click({ timeout: 10_000 });
   await page.getByRole("group", { name: "Seniority" }).getByRole("button", { name: "Junior", exact: true }).click();
   await page.keyboard.press("Escape"); // closes the menu, so it is not in the picture
   await filters.getByRole("combobox").selectOption("not_required");
