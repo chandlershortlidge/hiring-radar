@@ -7,7 +7,7 @@ import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
 import { dropSkill, loadProfile, roleFamily, useProfile, withParents } from "./profile.js";
 import { followProfile, menusOf, profileFilters, readVisit, sameMenus, writeVisit } from "./visitFilters.js";
 import { LAST_SEARCH, bareHome, readSearch, rememberSearch, restore, sameSearch, searchOf, searchable } from "./lastSearch.js";
-import { CHART_LEAVES_OUT, FitLine, GapsPanel, SelectionBand, Tabs, marketHeading } from "./MarketTab.jsx";
+import { CHART_LEAVES_OUT, FitLine, GapsPanel, SearchNote, SelectionBand, Tabs, marketHeading } from "./MarketTab.jsx";
 import { Person, Radar } from "./icons.jsx";
 import QueryBar, { CompareCities } from "./QueryBar.jsx";
 import QueryFilters, { JobCount } from "./QueryFilters.jsx";
@@ -542,6 +542,7 @@ export default function App() {
             <h1 id="chart-title" className="chart-h">{marketHeading({ place: placeName, role: roleName, profile, data: skills })}</h1>
             <div className="market-filters">{requiredToggle}</div>
           </div>
+          <SearchNote query={filters.query} onClear={() => set({ query: "" })} />
           <SelectionBand selected={filters.skillIds} names={taxName} requirement={filters.requirement}
             count={countsNow?.total} onRemove={removeSkill}
             onShow={() => goMarket(cityTab(null))} />
