@@ -382,6 +382,7 @@ def report(
     rerun=None,
     history=None,
     launch_blockers=None,
+    dry_run: bool = False,
 ) -> None:
     """Send the urgent note and, on Mondays, the weekly summary; then file the day's
     job-source fixes as one ticket and, last, re-run a failed collection once (`rerun()`,
@@ -400,7 +401,12 @@ def report(
     summary's first line says so. False reads config/lead_agent.json; None is "no mode".
     `launch_blockers()` returns the launch-blocker section (app/launch_blockers.week_text,
     HIR-921), the post's first section, right after that one line; injected so tests never
-    reach Linear, and None leaves it out."""
+    reach Linear, and None leaves it out.
+    `dry_run` is the command line's look that posts nothing (`--no-post`, HIR-874): the
+    texts are printed, but nothing is logged as sent, so the real run later the same day
+    still sends the urgent note, the Monday summary, the fix ticket and the miss tickets.
+    Without a Linear key (post None, dry_run False) a send is logged as made, on purpose:
+    the journal is then the only place it goes."""
     if items := urgent_now(conn, day):
         body = (
             "The caretaker found something that cannot wait for Monday:\n\n"
@@ -408,8 +414,8 @@ def report(
             + "\n"
         )
         posted = post(f"Caretaker: needs you now ({day})", body) if post else None
-        log(body + (f"posted as {posted}" if posted else "(not posted: no Linear key)"))
-        write_log(
+        log(body + (f"posted as {posted}" if posted else _not_posted(dry_run)))
+        _record(
             conn,
             [
                 Finding(
@@ -421,6 +427,7 @@ def report(
                 )
             ],
             day,
+            dry_run,
         )
     if week := weekly_due(conn, day):
         start, end = week
@@ -452,8 +459,8 @@ def report(
             )
         )
         posted = post(f"Monday summary: {start} to {end}", body) if post else None
-        log(body + (f"\nposted as {posted}" if posted else "\n(not posted: no Linear key)"))
-        write_log(
+        log(body + (f"\nposted as {posted}" if posted else "\n" + _not_posted(dry_run)))
+        _record(
             conn,
             [
                 Finding(
@@ -465,11 +472,12 @@ def report(
                 )
             ],
             day,
+            dry_run,
         )
     hit_rate_issue(conn, day, post, log, feeds)
     hit_rate_history(conn, day, history, log)
-    fix_ticket(conn, day, post, log)
-    miss_tickets(conn, day, post, log)
+    fix_ticket(conn, day, post, log, dry_run)
+    miss_tickets(conn, day, post, log, dry_run)
     boards_to_add.file_ticket(
         conn,
         boards_to_add.load_config()[0],
@@ -487,7 +495,20 @@ def _fix_key(r: dict) -> list:
     return [r["subject"], r["action"], r["data"].get("to")]
 
 
-def fix_ticket(conn: sqlite3.Connection, day: str, post=None, log=print) -> str | None:
+def _not_posted(dry_run: bool) -> str:
+    return "(not posted: a look that posts nothing)" if dry_run else "(not posted: no Linear key)"
+
+
+def _record(conn: sqlite3.Connection, findings: list[Finding], day: str, dry_run: bool) -> None:
+    """Log a send as made, except on a look that posts nothing (HIR-874): that look must
+    not stop the real run the same day from sending it."""
+    if not dry_run:
+        write_log(conn, findings, day)
+
+
+def fix_ticket(
+    conn: sqlite3.Connection, day: str, post=None, log=print, dry_run: bool = False
+) -> str | None:
     """File `day`'s fixes to the list of job sources as one Linear ticket (HIR-261); the
     pull request that makes them is opened from that ticket, never from the server. Leaves
     out a fix a ticket of the last FIX_QUIET_DAYS days already carries, and files nothing
@@ -513,8 +534,8 @@ def fix_ticket(conn: sqlite3.Connection, day: str, post=None, log=print) -> str 
         return None
     title, body = ct.fix_ticket_text(list(fixes.values()), day)
     posted = post(title, body) if post else None
-    log(f"{title}\n{body}" + (f"posted as {posted}" if posted else "(not posted: no Linear key)"))
-    write_log(
+    log(f"{title}\n{body}" + (f"posted as {posted}" if posted else _not_posted(dry_run)))
+    _record(
         conn,
         [
             Finding(
@@ -526,6 +547,7 @@ def fix_ticket(conn: sqlite3.Connection, day: str, post=None, log=print) -> str 
             )
         ],
         day,
+        dry_run,
     )
     return title
 
@@ -553,7 +575,9 @@ def rerun_once(conn: sqlite3.Connection, day: str, rerun=None, log=print) -> boo
     return True
 
 
-def miss_tickets(conn: sqlite3.Connection, day: str, post=None, log=print) -> list[str]:
+def miss_tickets(
+    conn: sqlite3.Connection, day: str, post=None, log=print, dry_run: bool = False
+) -> list[str]:
     """File one Linear ticket for each miss reason that reached the weekly threshold in the
     7 days up to `day`, unless that reason was ticketed in the last TICKET_QUIET_DAYS days.
     Returns the reasons ticketed. Each is logged, so a second run the same day, or the
@@ -571,8 +595,8 @@ def miss_tickets(conn: sqlite3.Connection, day: str, post=None, log=print) -> li
             continue
         title, body = misses.ticket_text(reason, n, week, start, day)
         posted = post(title, body) if post else None
-        log(f"{title}\n" + (f"posted as {posted}" if posted else "(not posted: no Linear key)"))
-        write_log(
+        log(f"{title}\n" + (f"posted as {posted}" if posted else _not_posted(dry_run)))
+        _record(
             conn,
             [
                 Finding(
@@ -584,6 +608,7 @@ def miss_tickets(conn: sqlite3.Connection, day: str, post=None, log=print) -> li
                 )
             ],
             day,
+            dry_run,
         )
         filed.append(reason)
     return filed
