@@ -28,6 +28,7 @@ from tests.test_pay_text import (
     EXPEDIA,
     FEW_AND_FAR,
     GRAFANA,
+    HARTLEYCO,
     PADDY,
     RYDER,
     SARAGOSSA,
@@ -337,3 +338,29 @@ def test_a_posting_stored_as_markup_is_read_as_the_site_shows_it_1587(path, esca
     assert got["salary_signal"] in clean_posting_text(stored)
     assert "<" not in got["salary_signal"] and "&" not in got["salary_signal"]
     assert stored in [x for row in jobs for x in row]
+
+
+# HIR-1002: 4374's "200K–300K base" names no currency; on a job only in San Francisco it is
+# filled as dollars, and the same posting also open in London is left empty.
+def test_a_us_base_range_with_no_currency_is_filled_4374(path):
+    c = db.connect(path)
+    for job_id, places in ((4374, ["San Francisco"]), (9002, ["San Francisco", "London"])):
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw, description_text,"
+            " family, first_seen, last_seen) VALUES (?, 'Acme', 'Senior Backend Engineer', 'x',"
+            " 'San Francisco', 'San Francisco', ?, 'ai-engineer', '2026-12-16T00:00:00Z',"
+            " '2026-12-16T00:00:00Z')",
+            (job_id, HARTLEYCO),
+        )
+        for place in places:
+            c.execute(
+                "INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)", (job_id, place)
+            )
+    c.commit()
+    c.close()
+    run(path, "--apply")
+    facts = snapshot(path)[1]
+    salary = ("salary_min", "salary_max", "salary_currency", "salary_period")
+    assert tuple(facts[4374][k] for k in salary) == (200000, 300000, "USD", "year")
+    assert facts[4374]["salary_signal"] in HARTLEYCO
+    assert 9002 not in facts

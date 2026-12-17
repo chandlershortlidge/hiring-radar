@@ -12,7 +12,8 @@ annually, plus equity", a money emoji label, a bare repeat of the salary, a sign
 beside it, HIR-808), a "hiring range", a posting that also mentions company funding or a perk
 budget (HIR-822); figures on the line under
 their label, separate minimum and maximum lines, a range in brackets under the job title,
-HIR-781). The posting is read as the site shows it: one stored with its HTML tags is cleaned
+HIR-781), and a base range with no currency on a US-only job ("200K–300K base", HIR-1002).
+The posting is read as the site shows it: one stored with its HTML tags is cleaned
 first (HIR-822, jobs 1587, 1157). When the posting's money says one thing, its salary is
 stored with the sentence that states it (`job_facts.fill_stated_salaries`). One line per job, then the count.
 Without --apply everything is rolled back: the dry run writes nothing.

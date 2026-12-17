@@ -293,12 +293,12 @@ the ticket as answered (2 to 4 above). It is then reported, not asked. In doubt,
 big and it is his.
 
 **A recommendation he would only approve is not asked either, and a question to think
-about is his for one week** (AGENTS.md "What Chandler is asked", "A recommendation to
+about is his for 24 hours** (AGENTS.md "What Chandler is asked", "A recommendation to
 approve is decided, not asked", HIR-315). Every run, hand the script `decisions` (step 4;
 it may be run here first, with the same file). Its `monday_decisions.decide` lists the
 waiting tickets that are no longer his: each recommendation to approve that does not
-need his yes, and each question to think about that a Monday list showed him seven or
-more days ago and he has not answered. For each, in that order:
+need his yes, and each question to think about that was put to him 24 or
+more hours ago and he has not answered. For each, in that order:
 
 1. Hand the ticket to the `senior` agent: its id, the question as it was put to him, the
    recommendation written on the ticket (say so if there is none), and for stored data
@@ -391,10 +391,36 @@ change for 12 hours; anything younger belongs to a run that may still be alive.
 
 ## 4. Pick this run's work
 
+**First, the cost of a re-read** (HIR-1003). A ticket that makes the model re-read the
+stored jobs cannot be priced from here, and for days that held every one of them,
+launch blockers included, as "a spend question for Chandler". The figure is on the live
+database, and the repair workflow can read a copy of it. Do this only when a ticket in
+Todo has `rereads` true (below), once a day:
+
+1. Read the newest comment on the Linear issue titled "Re-read cost log" (HIR-1004) that
+   starts `**Repair run (dry run): \`scripts/reread_cost_live.py\`**`. Posted in the last
+   24 hours → hand it over as `reread_cost` (below) and go on.
+2. Otherwise start the measurement, a dry run that changes nothing:
+   `gh api -X POST repos/:owner/:repo/actions/workflows/repair.yml/dispatches -f ref=main
+   -f 'inputs[script]=reread_cost_live.py' -f 'inputs[ticket]=HIR-1004' -f 'inputs[apply]=false'`.
+   Wait for the run (it shares the release queue, so it can wait behind a release),
+   asking every two minutes, at most 25 minutes. Then read its comment as in 1.
+3. Hand over the newest such comment whatever it says, even an old or failed one: the
+   script decides whether it holds a usable figure and says why when it does not. When
+   there is none at all, leave `reread_cost` out.
+
+A missing or failed measurement is yours, not Chandler's: the log says so under "Held"
+(the script's reason), and the next round tries again. Never ask him to measure it.
+
 You gather; the script decides. Write a JSON file in a scratch folder (never in the repo)
 in the shape `scripts/lead_pick.py` documents. At the top level:
 
 - `today`: the date in Berlin, `YYYY-MM-DD`.
+- `now`: the moment of the run, an ISO timestamp with its offset (HIR-826). Left out, the
+  script reads the clock; it only counts a question's 24 hours, so a missing `now` never
+  decides one early.
+- `reread_cost`: the newest re-read cost comment (above), as `{"posted": <its
+  createdAt, as Linear gives it>, "text": <its body>}`.
 - `decisions_waiting`: the count from step 1 of decisions waiting for him **to think
   about**. `approvals_waiting`: the count of recommendations waiting for his yes. The
   second holds nothing back; it is there so Monday's pace says both.
@@ -419,9 +445,15 @@ in the shape `scripts/lead_pick.py` documents. At the top level:
   eval session, a cost session), `answered` (true when step 2a has recorded his
   answer), `blocks_milestone` (it is in the launch order's current milestone, or blocks a
   ticket that is), `blocks_todo` (it blocks a ticket in Todo), `since` (the day it was
-  filed), `asked` (the date of the first Monday **Decisions waiting for you** comment
-  that listed the ticket; leave it out when none has) and `needs_him` (true only for a
-  spend above his limit, or a ticket the senior agent has already said is his, step 2a).
+  filed), `asked` (when the question was first put to him: the time of the comment
+  that @mentions him with it, or of the first Monday **Decisions waiting for you**
+  comment that listed the ticket, whichever came first, as Linear gives it; leave it
+  out when neither exists; HIR-826), `needs_him` (true only for a spend above his
+  limit, any real money outside the day's model-call cap such as a bigger server or a
+  paid service, or a ticket the senior agent has already said is his, step 2a) and
+  `deletes_jobs` (true for a question about deleting stored jobs). The last two are
+  never decided for him, however long they wait. Give the state `now`, the run's
+  moment as an ISO timestamp, so the 24 hours are counted to the hour.
   `"yours"` also covers what only he can do: a yes one of the two path stops needs
   from him on a ticket not yet approved (work that deletes stored jobs or changes how
   the score is measured; HIR-656: he approves on the ticket, never by merging), an
@@ -472,9 +504,9 @@ Per ticket:
   already under way that it might touch, so it waits.
 - `blocked`: true when any `blockedBy` issue is not Done.
 - `est_eur`: the model-call spend starting it would cause. `0` when it touches neither
-  the extractor nor the skill list. A ticket that changes the skill list sets off a
-  re-read of the stored jobs when it merges; that cost can only be measured on the live
-  database, which you cannot reach, so its `est_eur` is `null`. Never a remembered figure.
+  the extractor nor the skill list. A ticket that changes the extractor or the skill list
+  sets off a re-read of the stored jobs when it merges: give it `null`, and the script
+  prices it from `reread_cost` (above). Never a remembered figure.
 - `rereads`: true when merging it makes the model re-read the stored jobs (it changes the
   extractor's instructions or the skill list). One such ticket a day.
 - `may_add_decision`: true when the work is likely to end on a decision for Chandler **to
@@ -499,8 +531,9 @@ uv run python scripts/lead_pick.py <file>
   Copy the reason into the log, unchanged: the script reads it back to count the day's
   re-read.
 - `skipped` with "failed twice", "spend cannot be known" or "would spend" → list each
-  under "Needs you" in the log. "likely to add a decision" → list each under "Held" in
-  the log, with the script's reason. The other reasons need no mention.
+  under "Needs you" in the log. "likely to add a decision" or "re-read of the stored
+  jobs cannot be priced" → list each under "Held" in the log, with the script's reason;
+  the second is fixed by the measurement above, never by asking Chandler. The other reasons need no mention.
 - `red_waiting` → copy its sentence into the log: the robot visitor is red, but its only
   tickets wait for Chandler, so other work was started (HIR-304).
 - `queue.pull` → step 6.

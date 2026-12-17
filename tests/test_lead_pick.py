@@ -466,7 +466,7 @@ def test_log_lines_are_read_from_a_real_looking_comment():
 
 def test_the_config_holds_the_starting_limits():
     config = json.loads((ROOT / "config" / "lead_agent.json").read_text())
-    assert config["daily_cap_eur"] == 2.0
+    assert config["daily_cap_eur"] == 10.0  # HIR-826: raised from €2 on Chandler's yes
     assert config["max_decisions_waiting"] == 10
     assert config["queue_min"] == 5
     # No count of tickets per day or per area (HIR-280).
@@ -798,15 +798,63 @@ def test_a_spend_above_his_limit_is_still_asked_and_never_decided():
     assert late["think"] == ["HIR-3"] and late["decide"] == []
 
 
-def test_a_decision_to_think_about_is_his_for_a_week_after_monday_listed_it():
+def test_a_decision_to_think_about_is_his_for_a_day_after_it_was_listed():
+    # Only the day is known: counted from the start of each day, to the start of today.
     out = monday(
         [
-            waiting(1, kind="think", asked="2026-11-16"),  # listed a week ago
-            waiting(2, kind="think", asked="2026-11-17"),  # six days ago
-            waiting(3, kind="think", asked=MONDAY),
+            waiting(1, kind="think", asked="2026-11-16"),  # a week ago
+            waiting(2, kind="think", asked="2026-11-22"),  # yesterday
+            waiting(3, kind="think", asked=MONDAY),  # today
         ]
-    )  # listed today
-    assert out["decide"] == ["HIR-1"] and out["think"] == ["HIR-2", "HIR-3"]
+    )
+    assert out["decide"] == ["HIR-1", "HIR-2"] and out["think"] == ["HIR-3"]
+
+
+NOW = "2026-11-23T12:00:00.000Z"
+
+
+def at_noon(decisions):
+    return lp.pick([], [], MONDAY, 10.0, decisions=decisions, now=NOW)["monday_decisions"]
+
+
+def test_a_question_listed_25_hours_ago_is_decided_and_one_listed_23_hours_ago_is_not():
+    # HIR-826 "Done when": 24 hours, not 7 days.
+    out = at_noon(
+        [
+            waiting(1, kind="think", asked="2026-11-22T11:00:00.000Z"),  # 25 hours ago
+            waiting(2, kind="think", asked="2026-11-22T13:00:00.000Z"),  # 23 hours ago
+        ]
+    )
+    assert out["decide"] == ["HIR-1"] and out["think"] == ["HIR-2"]
+    assert lp.THINK_HOURS == 24
+
+
+def test_a_question_about_money_or_deleting_stored_jobs_is_never_decided():
+    # HIR-826 "Done when": however long it has waited, under either heading.
+    long_ago = "2026-10-01T09:00:00.000Z"
+    out = at_noon(
+        [
+            waiting(1, kind="approve", needs_him=True),
+            waiting(2, kind="think", asked=long_ago, needs_him=True),
+            waiting(3, kind="approve", deletes_jobs=True),
+            waiting(4, kind="think", asked=long_ago, deletes_jobs=True),
+            waiting(5, kind="think", asked=long_ago, labels=["hands-on"]),
+            waiting(6, kind="think", asked=long_ago),
+        ]
+    )
+    assert out["decide"] == ["HIR-6"]
+    assert out["approve"] == ["HIR-1", "HIR-3"] and out["think"] == ["HIR-2", "HIR-4"]
+
+
+def test_the_script_reads_the_clock_for_todays_state_and_not_for_a_replayed_one(monkeypatch):
+    class Clock(lp.datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 23, 12, 0, tzinfo=tz)
+
+    monkeypatch.setattr(lp.datetime, "datetime", Clock)
+    assert lp._run_moment(MONDAY) == "2026-11-23T12:00:00+00:00"
+    assert lp._run_moment("2026-11-20") is None
 
 
 @pytest.mark.parametrize("asked", [None, "", "last Monday"])
@@ -985,6 +1033,7 @@ def test_the_lead_agents_procedure_writes_the_decisions_comment_and_applies_answ
         "decide",
         "asked",
         "needs_him",
+        "deletes_jobs",
         "answers",
         "question_at",
         "answer_candidates",
@@ -1407,3 +1456,90 @@ def test_the_launch_blocker_line_is_there_when_there_are_none():
         out["launch_blockers"]["line"]
         == "Launch blockers: 0 open (0 in progress, 0 waiting for you)"
     )
+
+
+# --- the measured cost of a re-read (HIR-1003) ----------------------------------------
+
+RUN_AT = "2026-11-12T10:00:00Z"
+
+
+def measured(eur="4.12", posted="2026-11-12T08:00:00Z", measured_word="yes"):
+    """The comment the repair workflow posts for scripts/reread_cost_live.py."""
+    text = (
+        "**Repair run (dry run): `scripts/reread_cost_live.py`**\n\nDry run: tried on a copy.\n\n"
+        "+++ Output\n\n```\nA change to the extractor or the skill list, merged now, would "
+        f"re-read 2861 jobs: about €{eur}.\n\nREREAD-COST: eur={eur} jobs=2861 "
+        f"measured={measured_word}\n```\n\n+++"
+    )
+    return {"posted": posted, "text": text}
+
+
+def rereader(n=1, **over):
+    return ticket(n, **{"est_eur": None, "rereads": True, **over})
+
+
+def test_a_reread_ticket_is_priced_at_the_measured_full_reread_and_picked():
+    out = run([rereader()], cap=10.0, now=RUN_AT, reread_cost=measured())
+    assert ids(out["picked"]) == ["HIR-1"]
+    assert out["picked"][0]["est_eur"] == 4.12
+
+
+def test_a_measured_reread_above_what_is_left_of_the_cap_is_held_as_a_spend():
+    out = run([rereader()], cap=10.0, now=RUN_AT, reread_cost=measured("12.50"))
+    assert out["picked"] == []
+    assert "would spend €12.50" in out["skipped"][0]["why"]
+
+
+@pytest.mark.parametrize(
+    "reread_cost, says",
+    [
+        (None, "no re-read cost has been measured"),
+        (measured(posted="2026-11-11T06:00:00Z"), "last measured 28 hours ago"),
+        ({"posted": "2026-11-12T08:00:00Z", "text": "STOPPED: no backup"}, "printed no figure"),
+        (measured(measured_word="no"), "a guess, not measured"),
+        ({"posted": "yesterday", "text": "x"}, "date cannot be read"),
+    ],
+)
+def test_without_a_fresh_measured_figure_a_reread_ticket_waits_for_the_measurement(
+    reread_cost, says
+):
+    out = run([rereader()], cap=10.0, now=RUN_AT, reread_cost=reread_cost)
+    assert out["picked"] == []
+    why = out["skipped"][0]["why"]
+    assert says in why and "measures it through the repair workflow" in why
+    # The fix is the lead agent's measurement, not a question for Chandler.
+    assert "Chandler" not in why and "Mac" not in why
+
+
+def test_the_measured_figure_prices_only_reread_tickets_with_no_spend_of_their_own():
+    other_unknown = ticket(2, est_eur=None, rereads=False)
+    own_figure = rereader(3, est_eur=0.15)
+    out = run([other_unknown, own_figure], cap=10.0, now=RUN_AT, reread_cost=measured())
+    assert ids(out["picked"]) == ["HIR-3"]
+    assert out["picked"][0]["est_eur"] == 0.15
+    assert "a spend question for Chandler" in out["skipped"][0]["why"]
+
+
+def test_the_one_reread_a_day_rule_still_holds_with_a_measured_figure():
+    out = run([rereader(1), rereader(2)], cap=10.0, now=RUN_AT, reread_cost=measured("1.00"))
+    assert ids(out["picked"]) == ["HIR-1"]
+    assert "one a day" in out["skipped"][0]["why"]
+
+
+def test_the_newest_figure_in_a_comment_is_the_one_read():
+    twice = measured("9.00")
+    twice["text"] += "\nREREAD-COST: eur=2.00 jobs=100 measured=yes\n"
+    out = run([rereader()], cap=10.0, now=RUN_AT, reread_cost=twice)
+    assert out["picked"][0]["est_eur"] == 2.0
+
+
+def test_the_measuring_script_prints_the_line_the_picker_reads():
+    path = ROOT / "scripts" / "reread_cost_live.py"
+    spec = importlib.util.spec_from_file_location("reread_cost_live", path)
+    live = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(live)
+
+    class Cost:
+        eur_total, jobs, measured = 4.1234, 2861, True
+
+    assert lp.MEASURED_LINE.findall(live.machine_line(Cost())) == [("4.12", "2861", "yes")]
