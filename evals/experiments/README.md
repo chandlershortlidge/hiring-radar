@@ -57,3 +57,4 @@ file's text is added after the extractor's rules for that run only; the live pro
 prompt it was actually sent, with the file's name and text in `summary.json` under
 `meta.prompt_trial`. Adopting a trial means copying it into `app/extract.py`, which goes
 through the eval gate like any prompt change.
+| `20261217T192704Z_dev_x2-8975b33d10` | Noise run: five same-day readings of the live reader (Claude Haiku 5.5, skill list v14), nothing changed. Skill F1 spread 0.2 points per reading; degree and seniority each disagree on 4–5 postings, so a 3-v-3 check can only see a 3–4 point drop on them. €0.66. | HIR-992 |
