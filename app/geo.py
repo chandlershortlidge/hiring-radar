@@ -1888,9 +1888,21 @@ def germany_only_remote(title: str | None, text: str | None, strong: bool = Fals
 
 def _without_cities(location_raw: str, gone: list[str]) -> str | None:
     """The location with every part that names only cities in `gone` left out; None if
-    nothing is left."""
+    nothing is left. A part that also names a city not in `gone` ("Berlin, Munich", "Berlin /
+    Munich") keeps that city and loses the names of the cities in `gone` (HIR-838: left
+    whole, it made `places_of` read the same location again without end)."""
     parts = [s.strip() for s in re.split(r"[;|]", location_raw) if s.strip()]
-    keep = [s for s in parts if not (_cities_in(s) and set(_cities_in(s)) <= set(gone))]
+    keep = []
+    for part in parts:
+        named = set(_cities_in(part))
+        if named and named <= set(gone):
+            continue
+        if named & set(gone):
+            for city in gone:
+                part = _PATTERNS[city].sub("", part)
+            part = re.sub(r"\s*([,/])(?:\s*[,/])+\s*", r"\1 ", part).strip(" ,/-")
+        if part:
+            keep.append(part)
     return "; ".join(keep) or None
 
 
@@ -1942,6 +1954,10 @@ def places_of(
     gone = unnamed_remote_cities(cities, title, text, url)
     if gone:
         rest = _without_cities(location_raw, gone)
+        if set(_cities_in(rest)) & set(gone):
+            # HIR-838: a city that could not be taken out of the location; reading it again
+            # would never end. Its other cities are the job's places.
+            return [c for c in cities if c not in gone]
         places = places_of(rest, title, text, url)
         if _us_search(gone, title, text) and not names_eu_region(rest):
             places = [p for p in places if p != REMOTE_EU]
