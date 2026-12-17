@@ -205,8 +205,9 @@ one phone message about; and `skipped`, each with why. A pull request is:
 - skipped when it carries `review-passed` after all (it waits to merge), or when no
   refusal is counted: the 12-hour rule for unreviewed pull requests is the lead agent's.
 
-`failing` is optional too: the open pull requests with no `review-passed` label whose
-head commit has at least one failed check (HIR-985), each as `{"pr": 641, "ticket":
+`failing` is optional too: the open pull requests whose head commit has at least one
+failed check, with or without a `review-passed` label (HIR-985): one that passed review
+and went red after it cannot merge either, each as `{"pr": 641, "ticket":
 "HIR-920", "labels": [the ticket's], "pr_labels": [the pull request's], "live": false,
 "checks": ["eval"], "told": false}`. `checks` names the failed checks; `told` is whether
 it carries a comment starting `**Lead agent: failed check, told Chandler**`. `live` is
