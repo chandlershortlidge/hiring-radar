@@ -9,6 +9,7 @@ from scripts.review_eval import run as ev
 
 ROOT = Path(__file__).resolve().parent.parent
 REVIEWER = ROOT / ".claude" / "agents" / "reviewer.md"
+BUG_HUNTER = ROOT / ".claude" / "agents" / "bug-hunter.md"
 
 
 def test_the_case_list_holds_18_bugs_in_14_pull_requests_and_6_controls():
@@ -152,24 +153,66 @@ def test_an_ungraded_case_is_counted_as_such_not_as_a_miss(tmp_path, monkeypatch
 
 
 def test_the_reviewer_looks_for_defects_before_the_process_checks():
+    # Since HIR-1036 the defect hunt is the bug hunter's, and the reviewer reviews nothing
+    # a hunt has not cleared, before any of its own checks.
     text = REVIEWER.read_text()
-    defect = text.index("Look for real defects first")
+    hunt = text.index("The bug hunter went first")
     checks = text.index("**Check, in order.**")
-    assert defect < checks
+    assert hunt < checks
+    assert "NO HUNT" in text[hunt:checks]
 
 
 def test_the_defect_pass_names_each_kind_of_case_and_sends_a_defect_back():
-    text = REVIEWER.read_text()
-    section = text[text.index("Look for real defects first") : text.index("**Check, in order.**")]
+    section = BUG_HUNTER.read_text()
     for case in (
         "Edge inputs",
         "Data not ready yet",
         "Phone and desktop",
         "Size and speed",
         "Other callers",
-        "The ticket's words",
+        "What the change says it does",
         "When in doubt, run it",
     ):
         assert case in section, case
-    assert "A defect found is SENT BACK" in section
+    assert "Defects found → SENT BACK" in section
+    assert "**Review: sent back**" in section  # counted with the reviewer's rounds
     assert "Not confirmed" in section  # an unconfirmed doubt does not stop the merge
+
+
+# --- the bug hunter (HIR-1036) ---------------------------------------------------------
+
+
+def test_the_bug_hunter_is_replayed_from_its_own_file_and_model():
+    text = ev.reviewer_instructions(None, "bug-hunter")
+    assert text.startswith("You have one job: find what this pull request breaks")
+    assert ev.reviewer_model(None, "bug-hunter").startswith("claude-")
+
+
+def test_a_bug_hunter_prompt_names_it_and_maps_clean_to_pass():
+    case = ev.load_cases([460])[0]
+    prompt = ev.review_prompt(case, "the body", "HUNT", "bug-hunter")
+    assert prompt.startswith("You are the bug hunter agent")
+    assert "write PASS where your instructions say CLEAN" in prompt
+    assert "Do not run `gh`" in prompt
+    reviewer = ev.review_prompt(case, "the body", "R")
+    assert reviewer.startswith("You are the reviewer agent") and "CLEAN" not in reviewer
+
+
+def test_prompts_are_written_as_files_without_calling_a_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(ev, "claude", lambda *a, **k: pytest.fail("no model call"))
+    monkeypatch.setattr(ev, "RESULTS", tmp_path / "results")
+    cases = ev.load_cases([460, 670])
+    for c in cases:
+        (tmp_path / f"pr-{c['pr']}.body.md").write_text(f"body of {c['pr']}")
+    files = ev.write_prompts("hunt", tmp_path, cases, None, "bug-hunter")
+    assert [f.name for f in files] == ["460.prompt.md", "670.prompt.md"]
+    text = files[0].read_text()
+    assert text.startswith(f"Working directory: {tmp_path / 'pr-460'}")
+    assert "body of 460" in text and "find what this pull request breaks" in text
+
+    run = tmp_path / "results" / "hunt"
+    run.mkdir(parents=True)
+    (run / "460.review.md").write_text("PASS\nnothing found")
+    graded = ev.write_grade_prompts("hunt", tmp_path, cases)
+    assert [f.name for f in graded] == ["460.HIR-786.grade-prompt.md"]  # 670 has no review yet
+    assert "nothing found" in graded[0].read_text()

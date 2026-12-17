@@ -320,6 +320,13 @@ a ticket the script did not list. List each under "Decided for you" in the log, 
 
 ## 3. Unstick what is stuck
 
+**A bug hunter goes before every reviewer you start** (HIR-1036), here and in step 5:
+start the `bug-hunter` subagent with the pull request number and nothing else; on its
+`CLEAN` start the reviewer; on `SENT BACK` or `NEEDS CHANDLER` start none and treat the
+reply as a reviewer's of the same name. A hunt already done on the newest commit replies
+`CLEAN` at once, so a pull request that only waits for its merge costs one short session.
+A reviewer that replies `NO HUNT` reviewed nothing: hunt, then a fresh reviewer.
+
 For each open pull request, by its labels. "Stuck" means no commit, comment or label
 change for 12 hours; anything younger belongs to a run that may still be alive.
 
