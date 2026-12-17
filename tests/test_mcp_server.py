@@ -106,6 +106,17 @@ def test_search_jobs_rejects_what_the_api_rejects(server):
         call(server, "search_jobs", seniority=["intern"])
 
 
+def test_search_jobs_refuses_a_text_of_only_symbols(server):
+    """HIR-840: "&" has no word to find; ignoring it would silently list every job."""
+    for text in ("&", " / - "):
+        with pytest.raises(ToolError, match="text must name at least one word"):
+            call(server, "search_jobs", text=text)
+    assert (
+        search(server, text="rag & python")["total"] == search(server, text="rag python")["total"]
+    )
+    assert search(server, text="")["total"] == search(server)["total"]  # blank: no text filter
+
+
 def test_search_jobs_pages(server):
     first, second = search(server, limit=2), search(server, limit=2, offset=2)
     assert first["total"] == second["total"] == 4
@@ -167,6 +178,9 @@ def test_search_postings_counts_matches_per_city_and_career_track(server):
     assert r["jobs"][0].keys() == search(server)["jobs"][0].keys()  # the same shape as search_jobs
     # Every word must appear; window "all" reaches closed jobs.
     assert postings(server, text="rag python")["total"] == 2
+    # A symbol on its own is not a word to find (HIR-840): "rag & python" found nothing.
+    assert postings(server, text="rag & python")["total"] == 2
+    assert postings(server, text="rag /")["total"] == 4
     assert postings(server, text="RAG", window="all")["total"] == 5
 
 
@@ -198,7 +212,7 @@ def test_search_postings_finds_nothing_for_a_word_no_posting_has(server):
 
 
 def test_search_postings_rejects_what_search_jobs_rejects_and_an_empty_text(server):
-    for text in ("", "   ", '""'):
+    for text in ("", "   ", '""', "&", " / - "):
         with pytest.raises(ToolError, match="text must name at least one word"):
             call(server, "search_postings", text=text)
     with pytest.raises(ToolError, match=r"unknown skill 'ragg'"):

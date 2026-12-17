@@ -494,6 +494,9 @@ def build_server(
             raise Refused("offset_range", "offset must be 0 or more")
         if min_salary is not None and min_salary < 0:
             raise Refused("salary_range", "min_salary must be 0 or more")
+        if text.strip() and not q.fts_query(text):
+            # Only symbols ("&"): searching for nothing would list every job (HIR-840).
+            raise Refused("missing_text", 'text must name at least one word to find, e.g. "Claude"')
         try:
             f = q.make_filters(
                 tax.skills,
