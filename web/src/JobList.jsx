@@ -169,8 +169,13 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // A failed request is retried twice (a deploy restarts the server for a few seconds),
   // then the list says so with a "Try again" button. It never stays on "Loading jobs…"
   // with nothing under it (7 Dec: the request failed and nothing caught it).
+  // Each new first page starts a new generation; a "Load more" answer from an older one is
+  // dropped (HIR-852): it was fetched under the old filters or sort, and added to the new
+  // list it put the old search's jobs and totals under the new chips.
+  const generation = useRef(0);
   useEffect(() => {
     let live = true;
+    generation.current += 1;
     setLoading(true);
     setFailed(false);
     setShown(PAGE);
@@ -241,8 +246,11 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const rows = pinned ? savedRows : byMatch ? listed.slice(0, shown) : listed;
   const more = byMatch
     ? () => setShown((n) => n + PAGE)
-    : () => withRetry(() => api.jobs(ask, { sort, limit: PAGE, offset: page.jobs.length }))
-      .then((r) => setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })), () => {});
+    : () => {
+      const asked = generation.current;
+      return withRetry(() => api.jobs(ask, { sort, limit: PAGE, offset: page.jobs.length }))
+        .then((r) => { if (generation.current === asked) setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })); }, () => {});
+    };
   // Newest pages from the server, so a folded Older stops the paging: what it would load
   // lands under the fold. Show opens it and "Load more" comes back.
   const left = byMatch ? listed.length - rows.length : olderHidden ? 0 : page.total - page.jobs.length;
