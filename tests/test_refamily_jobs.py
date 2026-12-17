@@ -566,3 +566,67 @@ def test_hir_938_the_repair_moves_the_ticket_jobs_keeps_the_rest_and_leaves_no_d
     assert families(p) == expected
     assert "dry run: 0 job(s)" in run(p)
     assert invariants.family_drift(db.connect(p)) == []
+
+
+# HIR-999: the jobs the 2026-12-17 audit names, as stored (id → employer, title, stored
+# family, family after the repair), 2584 (the same EY role as 4398, posted under another
+# title), and the jobs next to them that stay.
+HIR_999_MOVES = {
+    4401: ("Accenture", "AI Value Engineer Consultant/Manager/Senior Manager", "ai-engineer", SWE),
+    3963: (
+        "Accenture",
+        "AI Value Engineer Consultant/Manager/Senior Manager - Risk",
+        "ai-engineer",
+        SWE,
+    ),
+    4389: (
+        "InfoVision, Inc.",
+        "Senior Azure engineer, AI Search and security",
+        "ai-engineer",
+        SWE,
+    ),
+    4396: ("Sapience AI Corporation", "Senior Engineer, AI-Powered Release", "ai-engineer", SWE),
+    4398: ("EY", "Senior AI Systems Engineer: Trusted Execution", "ai-engineer", SWE),
+    2584: ("EY", "AI Systems Engineer - Secure Execution - Senior", "ai-engineer", SWE),
+    4402: (
+        "Xsolla",
+        "Principal ML Engineer — Lead Global Data Science",
+        "data-scientist",
+        "ml-engineer",
+    ),
+}
+HIR_999_KEPT = {
+    1732: ("EY", "AI Systems Engineer - Data & State Management - Senior", "ai-engineer"),
+    1829: ("Avanade", "Azure Agentic AI Engineer", "ai-engineer"),
+    4064: ("URise", "Staff+ Engineer, AI Safety Release Infrastructure", "ai-engineer"),
+    3839: ("Genentech", "Head of Data Science & ML Engineering", "data-scientist"),
+    4462: ("Figure", "AI Electrical Engineer", "ai-engineer"),
+}
+
+
+def test_hir_999_the_repair_moves_the_ticket_jobs_keeps_the_rest_and_leaves_no_drift(tmp_path):
+    from app import invariants
+
+    p = tmp_path / "copy999.db"
+    c = db.connect(p)
+    db.migrate(c)
+    rows = [(i, *v[:3]) for i, v in [*HIR_999_MOVES.items(), *HIR_999_KEPT.items()]]
+    for job_id, company, title, family in rows:
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, description_text, family,"
+            " first_seen, last_seen) VALUES (?, ?, ?, 'x', 'Berlin', 'jd', ?,"
+            " '2026-12-17T00:00:00Z', '2026-12-17T00:00:00Z')",
+            (job_id, company, title, family),
+        )
+    c.commit()
+    c.close()
+
+    out = run(p)
+    listed = {line.split(" · ")[0] for line in out.splitlines() if " · " in line}
+    assert listed == {str(i) for i in HIR_999_MOVES}
+
+    run(p, "--apply")
+    expected = {i: v[-1] for i, v in [*HIR_999_MOVES.items(), *HIR_999_KEPT.items()]}
+    assert families(p) == expected
+    assert "dry run: 0 job(s)" in run(p)
+    assert invariants.family_drift(db.connect(p)) == []
