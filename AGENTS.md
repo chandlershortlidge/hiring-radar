@@ -314,6 +314,12 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   title that is merely similar (not identical) still needs one of the text tests. The
   real postings the thresholds rest on are `tests/fixtures/dedup/real_cases.json`.
   `app/geo.py` — location → tracked city or EU-remote.
+- `app/scope.py` — the one list of collected places (cities and EU-remote) and career
+  tracks, each with its state: `live` (collected and shown) or `incubating` (collected the
+  same way, shown nowhere public: not the dashboard, the public API or any MCP tool)
+  (HIR-395). Switching a place or track to live is one line there (its state); the checks
+  `tests/test_frontend_lists.py` and, for a city, `scripts/launch_check.py` then name what
+  else it needs. It also says which ones have their postings read later (HIR-396).
 - `app/ingest.py` — the still-listed / merge / repost / new decision and the title+city
   filters. `app/pipeline.py` — extract skills for jobs not yet at the current
   `extractor_version`. `app/poll.py` — run all feeds in `config/feeds.json`.
@@ -854,10 +860,12 @@ the issue is opened finishes its own step; the merger is what keeps its result o
 - `scripts/seed_from_legacy.py` output no longer matches the committed taxonomy/Goldens
   (they were hand-edited after seeding). Never run it against the real files.
 - Feeds return everything; `app/ingest.py` filters by title regex and *active* city. A job
-  in an untracked or inactive city is dropped, not stored. `app/geo.py` has two lists:
-  `CITIES` (recognized) and `ACTIVE_CITIES` (collected: Berlin, `REMOTE_EU`, San Francisco
-  and New York). The scope is Germany, EU-remote, and the cities Chandler has turned on —
-  SF since 2026-11-03 (HIR-12), New York since 2026-11-03 (HIR-132). Launching a city is
+  in an untracked or inactive city is dropped, not stored. `app/geo.py`'s `CITIES` is the
+  places recognized; the places collected, and each one's state, live in `app/scope.py`
+  (`PLACE_STATE`; `geo.ACTIVE_CITIES` only reads it). "Collected" means live or
+  incubating: an incubating place is stored exactly like a live one, just not shown. The
+  scope is Germany, EU-remote, and the cities Chandler has turned on — SF since
+  2026-11-03 (HIR-12), New York since 2026-11-03 (HIR-132). Launching a city is
   automated: `discover-boards --launch <city>` applies the written board policy itself and
   reports afterwards, so neither the city nor its boards waits on approval (DECISIONS
   2026-11-03, HIR-132, which supersedes both the "SF is the single exception" line and the
