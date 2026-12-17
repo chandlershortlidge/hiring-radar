@@ -7,7 +7,7 @@
 // check is a read sent as a POST, and the server counts it as one (HIR-972), so it is asked
 // again too: otherwise a busy answer would leave archived jobs in the list's count.
 export const BUSY_WAIT_MAX_MS = 2000;
-const POST_READS = ["/api/jobs/matching"];
+const POST_READS = ["/api/jobs/matching", "/api/jobs/by-ids"];
 const isRead = (path, init) =>
   !init || !init.method || init.method === "GET" || POST_READS.includes(path.split("?")[0]);
 const busyWait = (r) => {
