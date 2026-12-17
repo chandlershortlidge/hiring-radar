@@ -639,3 +639,58 @@ def test_shingles_cannot_be_changed_by_a_caller():
     s = dedup.shingles("one two three four")
     assert isinstance(s, frozenset)
     assert s == {"one two three", "two three four"}
+
+
+def test_databricks_financial_services_engineer_is_not_the_public_sector_one():
+    # HIR-966: the clean-up folded 4358 into 2046 (text similarity 0.839), because one
+    # title has an extra "(FDE)" piece, so the sibling check never compared them.
+    _stays_two_jobs(
+        "Databricks",
+        "Sr. Forward Deployed Engineer (Financial Services)",
+        "Sr. Forward Deployed Engineer (FDE) - Public Sector",
+        2046,
+    )
+
+
+def test_sr_and_senior_are_one_level_word_for_the_sibling_check():
+    # HIR-966: "Senior …" was kept apart from "…", but "Sr. …" was not.
+    _stays_two_jobs(
+        "Databricks",
+        "Sr. Forward Deployed Engineer (Financial Services)",
+        "Senior Forward Deployed Engineer",
+    )
+    _stays_two_jobs(
+        "Databricks",
+        "Sr. Forward Deployed Engineer, Financial Services",
+        "Senior Forward Deployed Engineer, Public Sector",
+    )
+
+
+def test_specialisms_that_share_a_word_are_different_roles():
+    # HIR-966: one word swapped, beside only one shared piece.
+    _stays_two_jobs(
+        "OpenAI",
+        "Applied Scientist, Computational Chemistry",
+        "Applied Scientist, Computational Biology",
+    )
+
+
+def test_a_level_mid_title_or_written_as_l_number_is_a_level():
+    # HIR-966
+    _stays_two_jobs("Acme", "Software Engineer II Backend", "Software Engineer III Backend")
+    _stays_two_jobs("Acme", "Software Engineer L4", "Software Engineer L5")
+    _stays_two_jobs("Acme", "Software Engineer L4 - Backend", "Software Engineer L5 - Backend")
+
+
+def test_an_abbreviation_piece_alone_does_not_make_another_role():
+    # HIR-966: "(FDE)" only spells out the piece before it.
+    for a, b in (
+        ("Forward Deployed Engineer (FDE)", "Forward Deployed Engineer"),
+        (
+            "Sr. Forward Deployed Engineer (FDE) - Public Sector",
+            "Senior Forward Deployed Engineer, Public Sector",
+        ),
+        ("Site Reliability Engineer (SRE), Platform", "Site Reliability Engineer, Platform"),
+    ):
+        assert not dedup.titles_conflict(a, b), (a, b)
+        assert dedup.is_same_posting(a, JD, b, JD_REPOST), (a, b)
