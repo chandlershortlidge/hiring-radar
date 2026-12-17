@@ -109,6 +109,23 @@ def test_open_at_a_periods_start_follows_the_dashboards_open_rule(conn):
     assert q._open_during(conn, BERLIN_AI, ago(28), NOW)[0] == 1
 
 
+def test_a_link_found_dead_today_still_counts_in_the_periods_it_was_open_in(conn):
+    # HIR-881: 40 jobs open through both periods; the daily link check finds 10 dead now.
+    # They count in both past periods (40 each) but are no longer open now (30).
+    ids = [job(conn, 50, 0, ["python"]) for _ in range(40)]
+    for job_id in ids[:10]:
+        conn.execute(
+            "INSERT INTO posting_check (job_id, url, checked_at, outcome, dead_at)"
+            " VALUES (?, 'u', ?, 'gone', ?)",
+            (job_id, NOW, NOW),
+        )
+    conn.commit()
+    assert q._open_during(conn, BERLIN_AI, ago(56), ago(28)) == (40, {"python": 40})
+    assert q._open_during(conn, BERLIN_AI, ago(28), NOW) == (40, {"python": 40})
+    open_now, params = q.open_clause(NOW)
+    assert conn.execute(f"SELECT count(*) FROM job j WHERE {open_now}", params).fetchone()[0] == 30
+
+
 def test_only_the_chosen_city_and_family_are_counted(conn):
     job(conn, 50, 0, ["python"])
     job(conn, 50, 0, ["python"], city="San Francisco")

@@ -82,6 +82,11 @@ whose Vaia or Jooble town is the search's; a New York in a list of US states is 
 role "based at our headquarters in McLean, Virginia" is there, whatever town the board gives;
 and "based in one of several offices including …" lists the cities of the job.
 
+HIR-939: a town we do not track at the end of an Arbeitnow link, or "hybrid work from
+Leipzig" in the text, outranks a city the posting never names; us.trabajo.org is a US-only
+site; a "📍 Hamburg" or "Standort(e): Berlin, …" line names a remote posting's own cities; and
+"based in or near San Francisco, New York, or …" lists the cities of the job.
+
 A city a job board gave that the posting itself never names (`unnamed_cities`, HIR-700) is
 taken off by the JSearch adapter before this module sees the location; `places_of` itself
 still trusts a location that comes from the employer's own board.
@@ -1089,16 +1094,45 @@ _ROLE_OFFICE = re.compile(
 )
 
 
-def based_elsewhere(cities: list[str], title: str | None, text: str | None) -> bool:
-    """Does the posting place the role at an office in a town we do not track, and never name
-    any of `cities` in its title or text (HIR-820)? The town in the board's link is not read:
-    the role's own sentence outranks it."""
+# German cities we do not track and no suburb of one we do (HIR-939).
+_OTHER_GERMAN_CITY = (
+    r"(?:stuttgart|leipzig|k(?:ö|oe|o)ln|cologne|d(?:ü|ue|u)sseldorf|dortmund|bremen|dresden"
+    r"|hannover|hanover|n(?:ü|ue|u)rnberg|nuremberg|karlsruhe|mannheim|bonn)"
+)
+
+# An Arbeitnow link ends in the listing's own town and its number ("…-in-produktion-python-
+# stuttgart-135958", Rockstardevelopers, job 4334, HIR-939).
+_ARBEITNOW_OTHER_TOWN = re.compile(
+    r"^https?://(?:www\.)?arbeitnow\.[a-z.]+/[^?#]*-" + _OTHER_GERMAN_CITY + r"-\d+/?(?:[?#]|$)",
+    re.I,
+)
+
+# "hybrid work from Leipzig" (Cyber Insight, job 4326, filed under Berlin, HIR-939).
+_HYBRID_OTHER_TOWN = re.compile(
+    r"\bhybrid\s+work(?:ing)?\s+(?:from|in)\s+" + _OTHER_GERMAN_CITY + r"\b", re.I
+)
+
+
+def link_town_elsewhere(url: str | None) -> bool:
+    """Does an Arbeitnow link end in a German city we do not track (HIR-939)?"""
+    return bool(_ARBEITNOW_OTHER_TOWN.match(url or ""))
+
+
+def based_elsewhere(
+    cities: list[str], title: str | None, text: str | None, url: str | None = None
+) -> bool:
+    """Does the posting place the role in a town we do not track, and never name any of
+    `cities` in its title or text? By an office sentence (HIR-820), by "hybrid work from
+    Leipzig", or by the town at the end of its Arbeitnow link (HIR-939). Any other board's
+    link is not read: the role's own sentence outranks it."""
     m = _ROLE_OFFICE.search(text or "")
+    elsewhere = (
+        (m and not _cities_in(m.group(1)))
+        or _HYBRID_OTHER_TOWN.search(text or "")
+        or link_town_elsewhere(url)
+    )
     return bool(
-        m
-        and cities
-        and not _cities_in(m.group(1))
-        and not any(posting_names_city(c, title, text) for c in cities)
+        elsewhere and cities and not any(posting_names_city(c, title, text) for c in cities)
     )
 
 
@@ -1128,11 +1162,11 @@ def own_location(
     names the city (`link_title`); and a tracked city the text names as the job's own
     office is read instead (`own_office_cities`).
 
-    A role based at an office in a town we do not track (`based_elsewhere`, HIR-820) is there:
+    A role based in a town we do not track (`based_elsewhere`, HIR-820, HIR-939) is there:
     ""."""
     if not text or not cities:
         return None
-    if based_elsewhere(cities, title, text):
+    if based_elsewhere(cities, title, text, url):
         return ""
     if any(_PATTERNS[c].search(title or "") or _PATTERNS[c].search(text) for c in cities):
         return None
@@ -1222,14 +1256,18 @@ _JOBLEADS = re.compile(
 # own subdomains (de.indeed.com, uk.indeed.com), which never match.
 _US_BOARD = re.compile(
     r"^https?://(?:www\.)?(?:monster\.com/job-openings/|careerbuilder\.com/job-details?/"
-    r"|indeed\.com/)",
+    r"|indeed\.com/)"
+    # HIR-939: Trabajo's US site (Code Metal, job 4302); its other countries have their own
+    # subdomains (de.trabajo.org).
+    r"|^https?://us\.trabajo\.org/",
     re.I,
 )
 
 
 def link_us(url: str | None) -> bool:
     """Is the posting's link on a US-only job site (JobLeads' /us/ site, HIR-647; Monster's
-    and CareerBuilder's .com sites, HIR-769; Indeed's www.indeed.com, HIR-774)?"""
+    and CareerBuilder's .com sites, HIR-769; Indeed's www.indeed.com, HIR-774; us.trabajo.org,
+    HIR-939)?"""
     m = _JOBLEADS.match(url or "")
     return bool((m and m.group(1).lower() == "us") or _US_BOARD.match(url or ""))
 
@@ -1245,17 +1283,28 @@ _CITY_OR_REMOTE = re.compile(
 )
 
 
+# A recruiter's pin line, "📍 Hamburg | 💶 …" (Code Compass, job 4343, HIR-939): the pin's own
+# short part only, so a sentence after a pin is not one.
+_PIN = re.compile(r"📍[ \t]*([^|\n]{1,40})(?=\||\n|$)")
+
+# The German label for the job's places, "Standort(e): Berlin, Frankfurt a.M., …" (BridgingIT,
+# job 1058, HIR-939). Not the plain plural "Standorte:", which may be the company's offices.
+_STANDORT_LINE = re.compile(r"^[\s*•·-]*standort(?:\(e\))?\s*:[ \t]*([^\n]{1,200})$", re.I | re.M)
+
+
 def named_cities(title: str | None, text: str | None, url: str | None = None) -> list[str]:
     """The tracked cities a posting names as its own place outside the location field
     (HIR-647), in CITIES order: its "Location: …" line, the part of its title after the role,
     an office sentence ("based in our New York office"), a rule on where the hire must live
     ("must be living in Austin TX", HIR-718), a city offered beside remote work ("Hamburg or
     remote within Germany", HIR-769), a metro area the hire must live in ("based in the NYC
-    metro area", HIR-779), or the town in a link on JobLeads' US site. []
+    metro area", HIR-779), a "📍 Hamburg" or "Standort(e): …" line (HIR-939), or the town in a
+    link on JobLeads' US site. []
     when none does. A remote posting with no city in its location counts under these."""
     found: list[str] = []
-    for m in _LOCATION_LINE.finditer(text or ""):
-        found += _cities_in(m.group(1))
+    for pat in (_LOCATION_LINE, _PIN, _STANDORT_LINE):
+        for m in pat.finditer(text or ""):
+            found += _cities_in(m.group(1))
     for piece in _TITLE_TAIL.split(title or "")[1:]:
         found += _cities_in(piece)
     for m in _MUST_LIVE_IN.finditer(text or ""):
@@ -1300,7 +1349,10 @@ _WORK_PHRASE = re.compile(
     # HIR-820: "based in one of several offices including San Francisco, New York, Los Angeles,
     # Austin, Seattle, or London" (Nominal, job 4207): the hire picks one of the offices.
     r"|\bbased\s+in\s+(?:any\s+)?one\s+of\s+(?:our\s+|the\s+)?(?:several\s+|many\s+)?offices"
-    r"(?:\s+(?:including|in)|\s*:)\s+([^\n]{1,150})",
+    r"(?:\s+(?:including|in)|\s*:)\s+([^\n]{1,150})"
+    # HIR-939: "You're based in or near San Francisco, New York, or Washington, DC" (Peregrine,
+    # job 4276): where the hire must live, so each city is one of the job's.
+    r"|\byou(?:['’]re|\s+are)\s+based\s+in\s+or\s+near\s+([^\n]{1,150})",
     re.I,
 )
 _LIST_SPLIT = re.compile(r"\s*(?:[,;/|•]|\s(?:und|oder|or|and)\s)\s*", re.I)
@@ -1422,7 +1474,7 @@ def work_cities(text: str | None) -> list[str]:
     """The tracked cities a posting's text lists as where the hire may work (HIR-652), in
     CITIES order: a "Standorte:" / "Location:" line (with the place lines right under it),
     "am Standort X oder Y", "für unser Team in X, Y oder remote", "based in one of several
-    offices including X, Y or Z" (HIR-820), or a line that is only a
+    offices including X, Y or Z" (HIR-820), "you're based in or near X or Y" (HIR-939), or a line that is only a
     list of two or more of our cities. [] when none does. Never a city the text names only
     as one of the company's offices, and nothing inside a section about the company
     ("About us", "Über uns", "Who we are"), which runs to the next heading."""
@@ -1443,7 +1495,7 @@ def work_cities(text: str | None) -> list[str]:
             continue
         for p in _WORK_PHRASE.finditer(line):
             clause = _clause(next(g for g in p.groups() if g is not None))
-            if p.lastindex in (4, 5):
+            if p.lastindex in (4, 5, 6):
                 clause = _leading_list(clause)
             if not _NOT_WORKPLACE.search(clause):
                 found += _cities_in(clause)
@@ -1880,6 +1932,9 @@ def places_of(
     )
     named = named_cities(title, text, url) if remote else []
     if not is_remote_eu(location_raw, title, text) or link_us(url):
+        return named
+    # HIR-939: "remote" is then the board's word alone, beside a link to a job in Stuttgart.
+    if link_town_elsewhere(url) and not _REMOTE.search(f"{title or ''}\n{text or ''}"):
         return named
     if germany_only_remote(title, text):
         return list(GERMAN_CITIES)  # HIR-498: not Remote (EU), and no city outside Germany

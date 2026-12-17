@@ -247,19 +247,28 @@ _NOT_RETIRED = "j.duplicate_of IS NULL"
 
 # A job whose posting link the daily check found dead (HIR-739, migration 045) is closed
 # until a source lists it again: the dead link must be no older than the last sighting.
+# Closed only from the moment it was found dead (HIR-881): asked as of an earlier moment
+# (the "What's rising" periods), the job was still open then and counts.
 _LINK_NOT_DEAD = (
-    "NOT EXISTS (SELECT 1 FROM posting_check c WHERE c.job_id = j.id AND c.dead_at >= j.last_seen)"
+    "NOT EXISTS (SELECT 1 FROM posting_check c WHERE c.job_id = j.id"
+    " AND c.dead_at >= j.last_seen AND c.dead_at <= ?)"
 )
 
 
 def open_clause(now: str) -> tuple[str, list]:
     """SQL (over alias j) that is true when the job counts as open (rule above FEED_SOURCES).
     A retired copy (`duplicate_of` set) is never open, nor is a job whose link was found
-    dead since it was last seen (`posting_check`)."""
+    dead since it was last seen and by `now` (`posting_check`)."""
     return (
         f"({_NOT_RETIRED} AND {_LINK_NOT_DEAD}"
         f" AND ({_FEED_SEEN} OR (NOT {_HAS_FEED} AND j.last_seen >= ?)))",
-        [_days_ago(now, FEED_OPEN_DAYS), _days_ago(now, MANUAL_OPEN_DAYS)],
+        # One `now` per placeholder in the dead-link rule: the counts benchmark swaps that
+        # rule for one that asks nothing (tests/test_bench_counts.py), and takes no value.
+        [
+            *([now] * _LINK_NOT_DEAD.count("?")),
+            _days_ago(now, FEED_OPEN_DAYS),
+            _days_ago(now, MANUAL_OPEN_DAYS),
+        ],
     )
 
 
@@ -325,6 +334,32 @@ def is_public(conn: sqlite3.Connection, job_id: int) -> bool:
     )
 
 
+def _menu_clause(menu: str, value, now: str) -> tuple[str, list]:
+    """SQL (over alias j) true for the jobs one filter menu keeps at one setting, "" when
+    that setting keeps every job. `menu` is a key of OPTION_DIMENSIONS, `value` what that
+    field of Filters holds. The one place these rules are written: `job_set_clause` picks
+    jobs with it and `option_counts` counts with it, so the two cannot disagree."""
+    if menu == "seniorities":
+        if not value:
+            return "", []
+        levels = [s for s in value if s != SENIORITY_UNSTATED]
+        # `+` keeps SQLite off the level's own index: through it, every job at that level
+        # (a third of them) is read whole, posting text included. The job_filter index
+        # (migration 041) holds the level and answers the filter without the rows (HIR-712).
+        either = [f"+j.seniority IN ({_marks(levels)})"] if levels else []
+        if SENIORITY_UNSTATED in value:
+            either.append("+j.seniority IS NULL")
+        return f"({' OR '.join(either)})", levels
+    if menu == "window":
+        if value == "open":
+            return open_clause(now)
+        if value in ("30d", "90d"):
+            return "j.last_seen >= ?", [_days_ago(now, 30 if value == "30d" else 90)]
+        return "", []
+    rules = {"german": GERMAN_FILTERS, "degree": DEGREE_FILTERS, "production": PRODUCTION_FILTERS}
+    return rules[menu].get(value) or "", []
+
+
 def job_set_clause(
     filters: Filters, now: str, include_legacy: bool = False, include_incubating: bool = False
 ) -> tuple[str, list]:
@@ -361,32 +396,14 @@ def job_set_clause(
             f" AND jpl.place IN ({_marks(cities)}))"
         )
         params += list(cities)
-    if filters.seniorities:
-        levels = [s for s in filters.seniorities if s != SENIORITY_UNSTATED]
-        # `+` keeps SQLite off the level's own index: through it, every job at that level
-        # (a third of them) is read whole, posting text included. The job_filter index
-        # (migration 041) holds the level and answers the filter without the rows (HIR-712).
-        either = [f"+j.seniority IN ({_marks(levels)})"] if levels else []
-        if SENIORITY_UNSTATED in filters.seniorities:
-            either.append("+j.seniority IS NULL")
-        parts.append(f"({' OR '.join(either)})")
-        params += levels
     if filters.families:
         parts.append(f"j.family IN ({','.join('?' * len(filters.families))})")
         params += list(filters.families)
-    if GERMAN_FILTERS.get(filters.german):
-        parts.append(GERMAN_FILTERS[filters.german])
-    if DEGREE_FILTERS.get(filters.degree):
-        parts.append(DEGREE_FILTERS[filters.degree])
-    if PRODUCTION_FILTERS.get(filters.production):
-        parts.append(PRODUCTION_FILTERS[filters.production])
-    if filters.window == "open":
-        open_rule, open_params = open_clause(now)
-        parts.append(open_rule)
-        params += open_params
-    elif filters.window in ("30d", "90d"):
-        parts.append("j.last_seen >= ?")
-        params.append(_days_ago(now, 30 if filters.window == "30d" else 90))
+    for menu in OPTION_DIMENSIONS:
+        menu_rule, menu_params = _menu_clause(menu, getattr(filters, menu), now)
+        if menu_rule:
+            parts.append(menu_rule)
+            params += menu_params
     return (" AND ".join(parts) or "1=1"), params
 
 
@@ -427,13 +444,16 @@ def fts_query(text: str) -> str:
     FTS5 reads bare input as a query language (AND/OR/NOT, NEAR, column filters, "*"), so
     typing `AND` or an unbalanced quote would either change the meaning or raise a syntax
     error. Each whitespace-separated word is therefore wrapped in double quotes, which
-    makes it a literal string token, and the quoted words are ANDed. Returns "" when
-    nothing is left to search for, which the caller reads as "no text filter".
+    makes it a literal string token, and the quoted words are ANDed. A word with no letter
+    or digit ("&", "/", "-") is dropped (HIR-840): the index splits on punctuation, so it
+    holds no token for such a word, and the quoted word would match no posting at all,
+    emptying the whole search. Returns "" when nothing is left to search for, which the
+    caller reads as "no text filter".
     """
     # A null character ends the string inside SQLite's full-text parser, which then fails
     # with "unterminated string" (16 Dec); it is never part of a word anyone types.
     words = [word.replace('"', "") for word in text.replace("\x00", " ").split()]
-    return " AND ".join(f'"{word}"' for word in words if word)
+    return " AND ".join(f'"{word}"' for word in words if any(ch.isalnum() for ch in word))
 
 
 _FTS_CLAUSE = "j.id IN (SELECT rowid FROM job_fts WHERE job_fts MATCH ?)"
@@ -1003,7 +1023,7 @@ def _status(row, now: str, sources: list[dict], dead_at: str | None = None) -> s
     """Python twin of open_clause, over a job row and its job_source rows (need last_seen)
     and the time its posting link was last found dead (`posting_check.dead_at`), if ever.
     A retired copy never reaches here: the reads that call it leave those out."""
-    if dead_at is not None and dead_at >= row["last_seen"]:
+    if dead_at is not None and row["last_seen"] <= dead_at <= now:
         return "closed"
     feed_seen = [source["last_seen"] for source in sources if source["source"] in FEED_SOURCES]
     if feed_seen:
@@ -1155,28 +1175,56 @@ def option_counts(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
     level is counted on its own ("junior", ..., "unstated" for jobs that name no level).
     The same jobs as list_jobs for the same filters, so `total` equals its total.
 
+    One pass over the jobs, not one per option (HIR-950): the jobs the filters keep with
+    every menu cleared are each marked with which settings they fit, and an option's number
+    is how many fit it and the other menus' settings. `all` also clears the posting-text
+    search, so it takes a pass of its own when there is one.
+
     Returns {"total": n, "all": n, "options": {menu: {option: n}}}.
     """
 
     _register_words(conn)
+    marks: dict[tuple, str] = {}  # (menu, setting) -> its column in `marked`
+    columns, column_params = [], []
 
-    def count(f: Filters) -> int:
-        where_sql, params = _job_list_clause(f, now)
-        return conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
+    def mark(menu: str, value) -> list[str]:
+        """The column saying whether a job fits this setting; none if every job does."""
+        rule, params = _menu_clause(menu, value, now)
+        if not rule:
+            return []
+        if (menu, value) not in marks:
+            marks[menu, value] = f"fits{len(marks)}"
+            columns.append(f"{rule} AS {marks[menu, value]}")
+            column_params.extend(params)
+        return [marks[menu, value]]
 
-    options = {}
+    chosen = {menu: mark(menu, getattr(filters, menu)) for menu in OPTION_DIMENSIONS}
+    tallies = [[c for fits in chosen.values() for c in fits], []]  # `total`, then `all`
     for menu, values in OPTION_DIMENSIONS.items():
-        options[menu] = {
-            (value[0] if isinstance(value, tuple) else value): count(
-                replace(filters, **{menu: value})
-            )
-            for value in values
-        }
-    return {
-        "total": count(filters),
-        "all": count(replace(filters, **_SHOW_ALL)),
-        "options": options,
+        others = [c for other, fits in chosen.items() if other != menu for c in fits]
+        tallies += [others + mark(menu, value) for value in values]
+
+    cleared = replace(filters, **{**_SHOW_ALL, "text": filters.text})
+    where_sql, params = _job_list_clause(cleared, now)
+    counts = ", ".join(f"count(*) FILTER (WHERE {' AND '.join(fits) or '1=1'})" for fits in tallies)
+    # MATERIALIZED: each mark is worked out once per job, not again in every tally.
+    total, everything, *numbers = conn.execute(
+        f"WITH marked AS MATERIALIZED (SELECT {', '.join(columns)} FROM job j WHERE {where_sql})"
+        f" SELECT {counts} FROM marked",
+        column_params + params,
+    ).fetchone()
+    if fts_query(filters.text):
+        where_sql, params = _job_list_clause(replace(filters, **_SHOW_ALL), now)
+        everything = conn.execute(
+            f"SELECT count(*) FROM job j WHERE {where_sql}", params
+        ).fetchone()[0]
+
+    number = iter(numbers)
+    options = {
+        menu: {(value[0] if isinstance(value, tuple) else value): next(number) for value in values}
+        for menu, values in OPTION_DIMENSIONS.items()
     }
+    return {"total": total, "all": everything, "options": options}
 
 
 def place_counts(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:

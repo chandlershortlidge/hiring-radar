@@ -264,3 +264,20 @@ def test_one_of_several_offices_counts_in_each(cities, data):
     text = f"Engineer based in one of several offices including {', '.join(cities[:-1])}, or {cities[-1]}."
     location = data.draw(st.sampled_from(cities))
     assert set(geo.places_of(location, "AI Engineer", text)) == set(cities)
+
+
+OTHER_TOWNS = ("stuttgart", "leipzig", "koeln", "duesseldorf", "dresden", "hannover", "bonn")
+
+
+@given(
+    st.sampled_from(tuple(c for c in TRACKED if geo.REGION_OF[c] == geo.EUROPE)),
+    st.sampled_from(("{c}", "{c}; Remote", "Remote", "Remote (Germany)")),
+    st.sampled_from(OTHER_TOWNS),
+    st.sampled_from(("com", "nl", "co.uk")),
+)
+@example("Berlin", "{c}", "stuttgart", "com")  # HIR-939, job 4334
+def test_an_arbeitnow_link_to_another_town_outranks_the_boards_place(city, shape, town, host):
+    """A posting that names no tracked city and says nothing about remote work is in the town
+    its Arbeitnow link ends in (HIR-939), whatever location a board gave it."""
+    url = f"https://www.arbeitnow.{host}/jobs/companies/acme/ai-engineer-{town}-135958"
+    assert geo.places_of(shape.format(c=city), "AI Engineer", "Python and SQL.", url) == []

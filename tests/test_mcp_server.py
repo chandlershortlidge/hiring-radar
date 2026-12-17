@@ -106,6 +106,17 @@ def test_search_jobs_rejects_what_the_api_rejects(server):
         call(server, "search_jobs", seniority=["intern"])
 
 
+def test_search_jobs_refuses_a_text_of_only_symbols(server):
+    """HIR-840: "&" has no word to find; ignoring it would silently list every job."""
+    for text in ("&", " / - "):
+        with pytest.raises(ToolError, match="text must name at least one word"):
+            call(server, "search_jobs", text=text)
+    assert (
+        search(server, text="rag & python")["total"] == search(server, text="rag python")["total"]
+    )
+    assert search(server, text="")["total"] == search(server)["total"]  # blank: no text filter
+
+
 def test_search_jobs_pages(server):
     first, second = search(server, limit=2), search(server, limit=2, offset=2)
     assert first["total"] == second["total"] == 4
@@ -167,6 +178,9 @@ def test_search_postings_counts_matches_per_city_and_career_track(server):
     assert r["jobs"][0].keys() == search(server)["jobs"][0].keys()  # the same shape as search_jobs
     # Every word must appear; window "all" reaches closed jobs.
     assert postings(server, text="rag python")["total"] == 2
+    # A symbol on its own is not a word to find (HIR-840): "rag & python" found nothing.
+    assert postings(server, text="rag & python")["total"] == 2
+    assert postings(server, text="rag /")["total"] == 4
     assert postings(server, text="RAG", window="all")["total"] == 5
 
 
@@ -198,7 +212,7 @@ def test_search_postings_finds_nothing_for_a_word_no_posting_has(server):
 
 
 def test_search_postings_rejects_what_search_jobs_rejects_and_an_empty_text(server):
-    for text in ("", "   ", '""'):
+    for text in ("", "   ", '""', "&", " / - "):
         with pytest.raises(ToolError, match="text must name at least one word"):
             call(server, "search_postings", text=text)
     with pytest.raises(ToolError, match=r"unknown skill 'ragg'"):
@@ -1101,16 +1115,18 @@ def companies_of(r) -> list[str]:
     return [j["company"] for j in r["jobs"]]
 
 
-def test_match_profile_ranks_best_fit_first_and_gated_jobs_last(match_server):
+def test_match_profile_ranks_by_the_match_percentage_as_the_site_does(match_server):
     r = match(match_server, **MID)
-    # Alpha: 3 of 4. Nice and Plain: 2 of 2, scored as 2 of 4; Nice's covered nice-to-have
-    # breaks the tie. Munich: 2 of 5. Unknown lists no required skill. Then the gated jobs,
-    # newest first: German (German required) and Senior (the title names another level).
-    assert companies_of(r) == ["Alpha", "Nice", "Plain", "Munich", "Unknown", "German", "Senior"]
+    # The site's Best match order (HIR-916): by the percentage the badge prints, ties newest
+    # first, and a failed hard ask does not move a job. German, Nice and Plain: 2 of 2,
+    # 100%, newest first, German first although German is required. Alpha 3 of 4, 75%.
+    # Senior 2 of 4, 50%, though the title names another level. Munich 2 of 5, 40%.
+    # Unknown lists no required skill: last.
+    assert companies_of(r) == ["German", "Nice", "Plain", "Alpha", "Senior", "Munich", "Unknown"]
     assert r["ranked"] == 7
     # Stale is open, but first seen 31 days ago: left out, as Best fit leaves it out.
     assert "Stale" in [j["company"] for j in search(match_server)["jobs"]]
-    alpha = r["jobs"][0]
+    alpha = r["jobs"][3]
     assert (alpha["covered"], alpha["total"], alpha["score"]) == (3, 4, 0.75)
     assert alpha["missing_required"] == ["docker"] and alpha["gated_by"] == []
     assert (
@@ -1129,7 +1145,7 @@ def test_match_profile_ranks_best_fit_first_and_gated_jobs_last(match_server):
 def test_match_profile_profile_fields_lift_the_gates(match_server):
     r = match(match_server, skills=["python", "rag", "llms"], german=True)
     assert all(j["gated_by"] == [] for j in r["jobs"])  # no level given: no seniority gate
-    assert companies_of(r)[:3] == ["Alpha", "Nice", "German"]
+    assert companies_of(r)[:4] == ["German", "Nice", "Plain", "Alpha"]
 
 
 def test_match_profile_lists_missing_skills_most_asked_for_first(match_server):
@@ -1140,7 +1156,7 @@ def test_match_profile_lists_missing_skills_most_asked_for_first(match_server):
 
 
 def test_match_profile_since_and_filters_narrow_what_is_ranked(match_server):
-    assert companies_of(match(match_server, **MID, since=ts(2)[:10])) == ["Alpha", "German"]
+    assert companies_of(match(match_server, **MID, since=ts(2)[:10])) == ["German", "Alpha"]
     assert companies_of(match(match_server, **MID, city=["Munich"])) == ["Munich"]
     assert "Munich" not in companies_of(match(match_server, **MID, family=["ai-engineer"]))
     # A date further back than 30 days changes nothing: the stale job stays out.
@@ -1155,8 +1171,8 @@ def test_match_profile_reads_past_one_page_of_jobs(match_server, monkeypatch):
 
 
 def test_match_profile_order_matches_the_dashboard_best_fit(match_db, match_server):
-    """The dashboard's Best fit: /api/jobs newest first, the last 30 days, ranked by
-    web/src/profile.js. app/fit.py gives profile.js's answers (tests/test_fit_cases.py), so
+    """The dashboard's Best match: /api/jobs newest first, the last 30 days, ordered by
+    web/src/profile.js orderByMatch. app/fit.py gives profile.js's answers (tests/test_fit_cases.py), so
     running it over /api/jobs is the dashboard's ranking."""
     from app import fit
 

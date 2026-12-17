@@ -1,6 +1,6 @@
 import math
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 # 1.96 is the conventional choice for about 95% confidence. The exact number
 # matters less than using the same one everywhere jobs are ranked, so it is
@@ -91,7 +91,7 @@ def skills_rank_scorer(covered, total):
 # --- the rest of the browser's fit logic (HIR-435) -------------------------------------
 #
 # A line-for-line port of web/src/profile.js, so the match_profile MCP tool ranks jobs
-# exactly as the dashboard's "Best fit" sort does. tests/fixtures/fit_cases.json holds
+# exactly as the dashboard's "Best match" list does (orderByMatch, HIR-916). tests/fixtures/fit_cases.json holds
 # profiles, jobs and the answers both sides must give; web/src/fitCases.test.js and
 # tests/test_fit_cases.py both read it, so a change on one side fails the other's tests.
 #
@@ -111,9 +111,6 @@ DEGREE_RANK = {"": 0, "bachelor": 1, "master": 2, "phd": 3}
 # Level words a title can carry, whole words only (HIR-113): the browser's two lists.
 SENIOR_TITLE = re.compile(r"\b(senior|staff|principal|lead|head)\b", re.IGNORECASE)
 JUNIOR_TITLE = re.compile(r"\b(junior|werkstudent|working student|intern)\b", re.IGNORECASE)
-
-# A covered nice-to-have is worth a quarter of a covered required one, and only breaks ties.
-NICE_WEIGHT = 0.25
 
 # Best fit only ranks jobs first seen in the last FIT_DAYS days (HIR-391).
 FIT_DAYS = 30
@@ -295,21 +292,41 @@ def fit(profile, job, demand=None):
     }
 
 
-def _sort_key(profile, job, f):
-    # Lower sorts earlier: gated jobs last, then jobs with no required skill to judge, then
-    # rank_score, and nice-to-have coverage only to break what rank_score leaves equal.
-    have = have_skills(profile)
-    covered_nice = sum(1 for sid in skill_sides(job)["nice"] if sid in have)
-    bonus = NICE_WEIGHT * covered_nice / f["total"] if f["total"] else 0
-    return (1 if f["gated_by"] else 0, 0 if f["total"] else 1, -(f["rank_score"] or 0), -bonus)
+def _pill_number(share):
+    # The whole-number percentage the site's match pill prints: Math.round, so .5 rounds up
+    # (Python's round would round 92.5 to 92). Never 0.
+    return max(1, math.floor(share * 100 + 0.5))
+
+
+def _seen_ms(job):
+    # Date.parse(first_seen), or 0 when it has no readable date, as the browser falls back.
+    try:
+        t = datetime.fromisoformat(job.get("first_seen") or "")
+    except (TypeError, ValueError):
+        return 0
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    return t.timestamp() * 1000
 
 
 def rank_jobs(profile, jobs, demand=None):
-    """Best fit first. Stable, so ties keep the order given (newest first from list_jobs).
-    Returns a new list; without a profile, the jobs unchanged."""
+    """The site's Best match order (web/src/profile.js orderByMatch, HIR-741, HIR-916).
+
+    By the number the match pill prints, highest first, ties newest first; the jobs with no
+    pill (nothing covered, no required skill, or not read yet) last, newest first. A hard
+    ask the profile fails does not move a job: a flagged 93% sits above an unflagged 73%.
+    Stable. Returns a new list; without a profile, the jobs unchanged."""
     if not profile:
         return jobs
-    return sorted(jobs, key=lambda j: _sort_key(profile, j, fit(profile, j, demand)))
+
+    def key(j):
+        f = fit(profile, j, demand) if j.get("read") is not False else None
+        pill = (
+            _pill_number(f["covered"] / f["total"]) if f and f["total"] and f["covered"] else None
+        )
+        return (1 if pill is None else 0, -(pill or 0), -_seen_ms(j))
+
+    return sorted(jobs, key=key)
 
 
 def _instant(iso):

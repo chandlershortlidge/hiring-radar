@@ -49,6 +49,10 @@
   --photo-shade-mid: rgba(6, 6, 12, .62);
   --photo-shade-out: rgba(6, 6, 12, .45);
   --photo-text-shadow: rgba(0, 0, 0, .75);
+  --on-photo: #FFFFFF;          /* the home headline, on the shaded photo, in either theme */
+  --on-photo-quiet: #ECE9EC;    /* the home picker labels, on the shaded photo */
+  --on-highlight: #221E21;      /* text on butter, in either theme */
+  --hover-on-data: rgba(255, 255, 255, .3); /* a token's remove button under the pointer */
   /* the skill tree's three branch hues (DECISIONS 2026-10-30); the tree is not on the page */
   --branch-1: #2A78D6; --branch-1-tint: #D4E4F7;
   --branch-2: #EB6834; --branch-2-tint: #FADFD3;
@@ -59,6 +63,61 @@
   --brand-gradient: linear-gradient(90deg, #FCDEA6, #F89781 50%, #6B4769);
   --sans: "IBM Plex Sans", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+/* Dark mode (Chandler, 17 Dec). The same names, new values: every colour on the site comes
+   from the tokens above, so this block is the whole theme. "Strong" fills (plum, the bars,
+   the tooltip) turn light, so the text on them, --text-inverse, turns dark; the photo and
+   butter keep their own text tokens. Which theme shows: the visitor's choice from the
+   header button if they made one, else their system setting (set before first paint by
+   index.html). Contrast on --card: body 15:1, quiet text 7.6:1, plum links 8.3:1, dark
+   text on plum 8.3:1, on the bars 13:1. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #151215;
+  --card: #1E1A1E;
+  --fill-hover: #262126;
+  --fill-press: #302A30;
+  --grid: #2C262C;
+  --line: #342E34;
+  --line-strong: #4A424A;
+  --line-hover: #7A7079;
+  --line-press: #B3A9B1;
+
+  --text: #F2EEF1;
+  --text-quiet: #B3A9B1;
+  --text-inverse: #1E1A1E;
+  --text-inverse-quiet: #4A424A;
+
+  --action: #CDA8D5;
+  --action-hover: #DABBE0;
+  --action-press: #E6CEEA;
+  --action-soft: #2A2230;
+  --selected: #3A2C3E;
+  --action-muted: #6A5370;
+  --focus: #E2C6E8;
+
+  --data: #E6DFE4;
+  --data-2: #6F676D;
+  --data-3: #A69DA3;
+  --data-gap: #5C545A;
+  --data-dim: #342E34;
+
+  --warn: #EE8560;
+  --error: #F2877D;
+
+  --shadow-sm: rgba(0, 0, 0, .4);
+  --shadow-md: rgba(0, 0, 0, .45);
+  --shadow-lg: rgba(0, 0, 0, .55);
+  --scrim: rgba(0, 0, 0, .6);
+  --hairline-on-light: rgba(242, 238, 241, .2);
+  --hover-on-data: rgba(30, 26, 30, .15);
+
+  --branch-1: #5B9BE6; --branch-1-tint: #1C2C40;
+  --branch-2: #F08A60; --branch-2-tint: #40251B;
+  --branch-3: #3CCB95; --branch-3-tint: #15362A;
+  --branch-off-tint: #2A262A;
+  --branch-dim-tint: #221F22;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--page); color: var(--text); font: 14px/1.4 var(--sans); }
@@ -83,6 +142,8 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--high
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; }
 .brand b { font: 600 16px var(--mono); }
 .brand .home { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--text); text-decoration: none; }
+.theme-btn { width: 44px; height: 44px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--card); color: var(--text); display: inline-flex; align-items: center; justify-content: center; }
+.theme-btn:hover { border-color: var(--line-hover); background: var(--fill-hover); }
 .hdr-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; flex: 0 0 auto; }
 .pill { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 22px; background: var(--card); color: var(--text); font-size: 13px; text-decoration: none; white-space: nowrap; }
 .pill.on { border-color: var(--action); }
@@ -415,7 +476,7 @@ select.sel { padding-right: 28px; }
 .undo-bar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .undo-bar .link { border: 0; background: none; padding: 0; color: var(--action); text-decoration: underline; font: inherit; font-weight: 600; cursor: pointer; flex: none; }
 .undo-bar .x { color: var(--text-quiet); }
-.new-tag { display: inline-flex; align-items: center; height: 18px; margin-right: 6px; padding: 0 8px; border-radius: 9px; background: var(--highlight); color: var(--text); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; vertical-align: 2px; }
+.new-tag { display: inline-flex; align-items: center; height: 18px; margin-right: 6px; padding: 0 8px; border-radius: 9px; background: var(--highlight); color: var(--on-highlight); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; vertical-align: 2px; }
 /* The match pill (spec §2, HIR-738): an 18 px ring filled in near-black to the match, the
    opened job's ring in miniature, and the words beside it in near-black; "Low match" in
    quiet grey. No fill and no plum: it can't be clicked. Never a 0% pill. */
@@ -620,7 +681,7 @@ button.age-head:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .hero { position: relative; isolation: isolate; background: var(--text) url(/hero.webp) center 35% / cover no-repeat; color: var(--card); }
 .hero::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse 60% 70% at 50% 50%, var(--photo-shade-in) 0%, var(--photo-shade-mid) 55%, var(--photo-shade-out) 100%); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
 .hero-in { max-width: 1200px; min-height: max(480px, calc(100svh - 180px)); margin: 0 auto; padding: 56px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; text-align: center; }
-.hero h1 { margin: 0; font-size: 46px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; color: var(--card); text-shadow: 0 2px 12px var(--photo-text-shadow); }
+.hero h1 { margin: 0; font-size: 46px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; color: var(--on-photo); text-shadow: 0 2px 12px var(--photo-text-shadow); }
 .hero h1 mark { box-shadow: none; text-decoration: underline; text-decoration-color: var(--highlight); text-decoration-thickness: 3px; text-underline-offset: 8px; }
 
 /* the connect page (HIR-339) */
@@ -720,7 +781,7 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
 /* compare's cities, in their series colours: near-black, light grey, and a middle grey for a third */
 .token { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 10px 0 14px; border-radius: 8px; background: var(--data); color: var(--text-inverse); font-size: 15px; font-weight: 600; }
 .token button { display: inline-flex; align-items: center; padding: 4px; border: 0; border-radius: 4px; background: transparent; color: inherit; opacity: .75; }
-.token button:hover { opacity: 1; background: var(--hover-on-dark); }
+.token button:hover { opacity: 1; background: var(--hover-on-data); }
 .token.col-1 { background: var(--data-2); color: var(--text); } .token.col-2 { background: var(--data-3); color: var(--text-inverse); }
 /* on the home page the pickers sit inside the hero, under the headline, a size up */
 .qbar.landing { background: none; border: 0; }
@@ -730,7 +791,7 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
 .qbar.landing .qbar-in { max-width: none; margin: 0; padding: 0; flex-direction: column; align-items: center; gap: 10px; }
 .qbar.landing .qb { flex-wrap: nowrap; align-items: flex-end; justify-content: center; gap: 16px; }
 .qb-field { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-.qb-lbl { font-size: 15px; color: var(--text-inverse-quiet); text-shadow: 0 1px 8px var(--photo-text-shadow); }
+.qb-lbl { font-size: 15px; color: var(--on-photo-quiet); text-shadow: 0 1px 8px var(--photo-text-shadow); }
 .qbar.landing .qb-btn { height: 56px; padding: 0 16px; font-size: 17px; }
 .qbar.landing .qb-go { flex: none; box-shadow: 0 0 0 1px var(--ring-on-dark); }
 /* the caret is drawn with background gradients, so its offset is the button's height */
@@ -783,7 +844,7 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
 .mk-city h3 { margin: 0; font-size: 15px; font-weight: 600; }
 .market-tag { display: block; font: 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text-quiet); }
 /* an open-job count is a highlight: butter */
-.mk-open span { padding: 3px 8px; border-radius: 10px; background: var(--highlight); font: 500 12px var(--mono); white-space: nowrap; }
+.mk-open span { padding: 3px 8px; border-radius: 10px; background: var(--highlight); color: var(--on-highlight); font: 500 12px var(--mono); white-space: nowrap; }
 .mk-skill { display: grid; grid-template-columns: minmax(0, 1fr) 34px; align-items: center; column-gap: 8px; row-gap: 3px; font-size: 12.5px; }
 .mk-skill .nm { grid-column: 1 / 3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-skill .tr { height: 6px; border-radius: 3px; background: var(--grid); overflow: hidden; }

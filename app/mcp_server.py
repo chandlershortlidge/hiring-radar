@@ -494,6 +494,9 @@ def build_server(
             raise Refused("offset_range", "offset must be 0 or more")
         if min_salary is not None and min_salary < 0:
             raise Refused("salary_range", "min_salary must be 0 or more")
+        if text.strip() and not q.fts_query(text):
+            # Only symbols ("&"): searching for nothing would list every job (HIR-840).
+            raise Refused("missing_text", 'text must name at least one word to find, e.g. "Claude"')
         try:
             f = q.make_filters(
                 tax.skills,
@@ -889,7 +892,7 @@ def build_server(
         limit: int = 20,
     ) -> dict[str, Any]:
         """Rank open jobs by how well they fit one person, best fit first, in the same order
-        as the Hiring Radar dashboard's "Best fit" sort. Answers "I know Python, RAG and
+        as the Hiring Radar dashboard's "Best match" list. Answers "I know Python, RAG and
         LangChain, I'm mid-level, no German: which jobs fit me?", and with `since`, "what's
         new for me since yesterday?". Nothing about the person is stored; pass the profile
         on every call.
@@ -925,21 +928,24 @@ def build_server(
         parents get_taxonomy shows): AWS meets Cloud, PostgreSQL meets SQL. A job asking
         for Cloud and for "AWS or Azure" counts that as one requirement, not two.
         - covered / total: requirements the person meets, out of the job's requirements.
-        - score: covered / total, from 0 to 1, what the dashboard's badge shows; null when
-          the job lists no required skill (unknown, not a bad fit).
-        - rank_score: what jobs are ordered by. The same ratio made cautious about thin
-          evidence: a job listing fewer than 4 required skills is scored as if it listed 4,
-          so 2 of 2 (0.15) ranks below 10 of 14 (0.45). few_skills_listed is true for such
-          a job: its score says more about what we read than about the fit.
+        - score: covered / total, from 0 to 1, what the dashboard's match badge shows;
+          null when the job lists no required skill (unknown, not a bad fit). Jobs are
+          ordered by this score as the badge prints it, a whole percentage, highest first.
+        - rank_score: the same ratio made cautious about thin evidence: a job listing
+          fewer than 4 required skills is scored as if it listed 4, so 2 of 2 gives 0.15.
+          It no longer orders the list. few_skills_listed is true for such a job: its score says
+          more about what we read than about the fit.
         - missing_required: the requirements not met, most asked-for across jobs first; a
           group of alternatives appears as a list of ids.
         - gated_by: the hard asks the person fails, in this order: "german" (German is
           required), "production" (production experience is required), "degree" (a higher
           degree is required, with no "or equivalent experience"), "seniority" (the job
           names a different level, from the posting or its title). A nice-to-have never
-          gates, and a job that names no level never gates on seniority. A gate does not
-          change the score, but every gated job ranks below every job that is not.
-        Ties keep newest first; a covered nice-to-have skill only breaks ties.
+          gates, and a job that names no level never gates on seniority. A gate changes
+          neither the score nor the order: a gated 93% ranks above an ungated 73%, as on
+          the dashboard, so check gated_by before recommending a job.
+        Ties go newest first; jobs where the person covers no required skill, or that list
+        none, come last, newest first.
 
         Returns ranked (how many jobs were ranked, before limit), not_read_yet (how many
         jobs the filters kept that were left out because the model has not read them yet;
@@ -983,7 +989,7 @@ def build_server(
         with connect() as conn:
             # Skill demand only orders missing_required, as the dashboard's skill counts do.
             demand = {s["skill_id"]: s["count"] for s in q.skill_frequency(conn, f, at)["skills"]}
-            # Newest first, as the dashboard's Best fit asks for them, page by page until the
+            # Newest first, as the dashboard's Best match asks for them, page by page until the
             # pages reach jobs older than 30 days. Unlike the dashboard it never stops at 200.
             jobs, offset = [], 0
             while True:

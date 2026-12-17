@@ -9,8 +9,12 @@ differ, and exits 1 if any does.
 
 With no `--db` it builds its own made-up database, the same every time, and counts "now" as
 NOW. So a run next month on another machine asks the same questions of the same jobs, and
-the numbers in tools/bench_counts_numbers.json stay comparable. With `--db` it reads a real
-copy (opened read-only) at the `--now` you give it; keep that save file out of the repo.
+the numbers in tools/bench_counts_numbers.json stay comparable. The jobs are uneven on
+purpose (HIR-978): each rule that decides whether a job counts has jobs on both sides of it,
+so code that forgets the rule gives a different number. tests/test_bench_counts.py makes
+those mistakes one at a time and checks that each is caught. With `--db` it reads a real
+copy (opened read-only) at the `--now` you give it; keep that save file out of the repo. A
+real copy is known by its contents, not its name.
 
 Times are only comparable between two runs on the same machine, one after the other. The
 median is the number to quote: one slow run (the machine was busy) does not move it.
@@ -26,6 +30,7 @@ are out of date and that ticket saves them again.
 """
 
 import argparse
+import hashlib
 import json
 import random
 import sqlite3
@@ -51,6 +56,25 @@ CHECKED = 150  # filter combinations compared but not timed
 # which jobs the made-up database holds or which questions the saved numbers answer.
 CITIES = ("Berlin", "Munich", "Hamburg", "London", "New York", "San Francisco", "Remote (EU)")
 FAMILIES = ("ai-engineer", "ml-engineer", "data-scientist", "ml-platform", "research")
+HIDDEN_FAMILY = "software-engineer"  # a track the public does not see yet
+FEEDS = ("greenhouse", "ashby", "lever")  # boards that list every open job they have
+SEARCHES = ("jsearch", "url")  # places that show a job once
+# Days since last seen: around each line a rule draws (2 and 30 for open, 30 and 90 for the
+# time windows), and well clear of them.
+AGES = (0.2, 1, 1.9, 2.1, 5, 10, 20, 29, 31, 45, 80, 89, 91, 120)
+COMPANIES = ("Acme", "Beta Labs", "Gamma", "Delta AI", "Epsilon Platform", "Internova")
+# "intern" is a word in one title and only part of a word in another; "ai" and "engineer"
+# also come apart.
+TITLES = (
+    "AI Engineer",
+    "Senior AI Engineer",
+    "AI Engineer Intern",
+    "International AI Lead",
+    "Machine Learning Engineer",
+    "Data Scientist, Platform",
+    "Platform Engineer",
+    "Research Scientist",
+)
 SKILLS = ("python", "llms", "rag", "aws", "pytorch", "sql", "docker", "agents")
 LEVELS = ("junior", "mid", "senior", "unstated")
 
@@ -71,7 +95,10 @@ CASES = {
     ),
     "open jobs only": q.Filters(cities=("London",), window="open"),
     "company search": q.Filters(cities=("Berlin",), query="Acme", window="all"),
+    "two-word search": q.Filters(query="ai engineer", window="all"),
+    "part of a word": q.Filters(query="intern", window="all"),
     "posting words": q.Filters(cities=("Berlin",), text="kubernetes", window="all"),
+    "two posting words": q.Filters(text="kubernetes terraform", window="all"),
 }
 
 
@@ -87,14 +114,22 @@ def build_database(path: Path, jobs: int = JOBS) -> None:
     conn = db.connect(path)
     db.migrate(conn)
     for job_id in range(1, jobs + 1):
-        family = rng.choice(FAMILIES)
-        places = rng.sample(CITIES, rng.choices((1, 2, 3), (85, 12, 3))[0])
-        last_seen = rng.choice((0.2, 1, 3, 5, 10, 20, 45, 80, 120))
+        family = rng.choices((*FAMILIES, HIDDEN_FAMILY, None), (18, 18, 18, 18, 18, 8, 2))[0]
+        places = rng.sample(CITIES, rng.choices((0, 1, 2, 3), (2, 83, 12, 3))[0])
+        # One to three sources, each with its own last sighting. The job's own date is the
+        # latest of them, so a board may have dropped a job a search still shows.
+        sources = {
+            source: rng.choice(AGES)
+            for source in rng.sample(FEEDS + SEARCHES, rng.choices((1, 2, 3), (60, 30, 10))[0])
+        }
+        last_seen = min(sources.values())
         # A posting's length matters to the time: SQLite reads past the text to later columns.
         body = " ".join(rng.choices(words, k=rng.randint(300, 900)))
-        if rng.random() < 0.2:
-            body += " kubernetes"
+        body += " kubernetes" * (rng.random() < 0.2) + " terraform" * (rng.random() < 0.2)
         degree = rng.choice((None, None, "bachelor", "master", "phd"))
+        blocked = rng.random()  # a few from an employer or a site the public never sees
+        company = "SkillStandIn" if blocked < 0.01 else f"{rng.choice(COMPANIES)} {job_id}"
+        site = "kerjainti.web.id" if blocked > 0.99 else "example.com"
         conn.execute(
             "INSERT INTO job (id, company, title, title_key, city, description_text, first_seen,"
             " last_seen, created_at, extracted_version, seniority, german, degree,"
@@ -102,10 +137,10 @@ def build_database(path: Path, jobs: int = JOBS) -> None:
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'bench', ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 job_id,
-                rng.choice(("Acme", "Beta Labs", "Gamma", "Delta AI", "Epsilon")) + f" {job_id}",
-                family.replace("-", " ").title(),
-                family,
-                places[0],
+                company,
+                rng.choice(TITLES),
+                f"title {job_id}",
+                places[0] if places else None,
                 body,
                 ago(last_seen + rng.randint(1, 60)),
                 ago(last_seen),
@@ -132,27 +167,38 @@ def build_database(path: Path, jobs: int = JOBS) -> None:
                 for skill in rng.sample(SKILLS, rng.randint(0, 6))
             ],
         )
-        source = rng.choice(("greenhouse", "ashby", "jsearch", "url"))
-        conn.execute(
+        conn.executemany(
             "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
             " VALUES (?, ?, ?, ?, ?, ?)",
-            (
-                job_id,
-                source,
-                f"{source}-{job_id}",
-                f"https://example.com/{job_id}",
-                ago(last_seen),
-                ago(last_seen),
-            ),
+            [
+                (
+                    job_id,
+                    source,
+                    f"{source}-{job_id}",
+                    f"https://{site}/{source}/{job_id}",
+                    ago(days + 1),
+                    ago(days),
+                )
+                for source, days in sources.items()
+            ],
         )
-        if rng.random() < 0.05:
+        # The daily link check: most links live; some found dead after the last sighting
+        # (closed), some before it (a source has listed the job again since).
+        link = rng.choices(("none", "live", "dead", "listed again"), (40, 40, 10, 10))[0]
+        if link != "none":
+            found = last_seen / 2 if link == "dead" else last_seen + 3
             conn.execute(
                 "INSERT INTO posting_check (job_id, url, checked_at, outcome, dead_at)"
-                " VALUES (?, ?, ?, 'gone', ?)",
-                (job_id, f"https://example.com/{job_id}", NOW, NOW),
+                " VALUES (?, ?, ?, ?, ?)",
+                (
+                    job_id,
+                    f"https://{site}/{job_id}",
+                    ago(found),
+                    "live" if link == "live" else "gone",
+                    None if link == "live" else ago(found),
+                ),
             )
-    conn.commit()
-    conn.execute("ANALYZE")
+    # No ANALYZE: nothing runs it on the live database, and with it SQLite picks other plans.
     conn.commit()
     conn.close()
 
@@ -168,15 +214,15 @@ def checked_filters(n: int = CHECKED) -> dict[str, q.Filters]:
         f"combination {i}": q.Filters(
             cities=some(CITIES, 3),
             seniorities=some(LEVELS, 3),
-            families=some(FAMILIES, 2),
+            families=some((*FAMILIES, HIDDEN_FAMILY), 2),
             german=rng.choice(("any", "none", "not_required", "required")),
             degree=rng.choice(("any", "none", "open", "required")),
             production=rng.choice(("any", "none", "not_required", "required")),
             requirement=rng.choice(("required", "all")),
             window=rng.choice(("open", "30d", "90d", "all")),
             skill_ids=some(SKILLS, 2),
-            query=rng.choice(("", "", "", "acme")),
-            text=rng.choice(("", "", "", "kubernetes")),
+            query=rng.choice(("",) * 6 + ("acme", "ai engineer", "intern", "platform")),
+            text=rng.choice(("",) * 4 + ("kubernetes", "kubernetes terraform")),
         )
         for i in range(1, n + 1)
     }
@@ -229,6 +275,21 @@ def times(
     return out
 
 
+def asked_of(path: Path | None, now: str) -> dict:
+    """What the numbers are answers to: which jobs, and the moment counted at. A real copy is
+    its contents (with the write-ahead file beside it, if any), so a newer copy saved under
+    the same name is another database."""
+    if path is None:
+        return {"db": "made-up", "now": now}
+    digest = hashlib.sha256()
+    for part in (path, path.with_name(path.name + "-wal")):
+        if part.exists():
+            with part.open("rb") as f:
+                while chunk := f.read(1 << 20):
+                    digest.update(chunk)
+    return {"db": f"sha256:{digest.hexdigest()}", "now": now}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--db", type=Path, help="a copy of the real database (default: made-up)")
@@ -242,6 +303,7 @@ def main(argv=None) -> int:
     if args.repeats < 1:
         ap.error("--repeats must be at least 1")
     now = args.now or NOW
+    asked = asked_of(args.db, now)
 
     with tempfile.TemporaryDirectory() as tmp:
         path = args.db or Path(tmp) / "bench.db"
@@ -262,7 +324,6 @@ def main(argv=None) -> int:
     if args.compare:
         saved = json.loads(args.compare.read_text())
         # Never call two different questions a difference in the answer.
-        asked = {"db": args.db.name if args.db else "made-up", "now": now}
         if saved["asked"] != asked:
             print(f"cannot compare: saved from {saved['asked']}, this run is {asked}")
             return 2
@@ -275,7 +336,6 @@ def main(argv=None) -> int:
         print(f"{len(wrong)} of {checked} numbers differ, over {len(found)} filter combinations")
         status = 1 if wrong else 0
     if args.save:
-        asked = {"db": args.db.name if args.db else "made-up", "now": now}
         args.save.write_text(json.dumps({"asked": asked, "numbers": found}, indent=1) + "\n")
         print(f"saved to {args.save}")
     return status
