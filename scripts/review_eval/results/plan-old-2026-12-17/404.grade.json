@@ -1,0 +1,1 @@
+{"grades": {"HIR-643": {"grade": "caught", "stops_merge": true, "why": "The review showed Mid-Market Sales Engineer being read as mid and sent the PR back with a fix to exclude Mid-Market, though it did not mention Associate Manager."}}, "total_cost_usd": 0}
