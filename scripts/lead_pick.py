@@ -2,8 +2,10 @@
 the decisions waiting for Chandler go into Monday's comment (HIR-277), under which of its
 two headings (HIR-297), which of them are decided for him instead of asked (HIR-315),
 which pull requests that collide with main it may have repaired (HIR-305), and which
-pull requests that were sent back and then fixed get a fresh reviewer (HIR-358), and
-which pull requests whose passed label was refused get one (HIR-942).
+pull requests that were sent back and then fixed get a fresh reviewer (HIR-358),
+which pull requests whose passed label was refused get one (HIR-942), which pull
+requests whose check failed after their worker ended get a fresh worker (HIR-985), and
+what holds each part of the code.
 
 The lead agent (.claude/skills/lead-agent) is a model following instructions. Its hard
 limits are here instead, as code with tests, so a "never" cannot be skipped
@@ -203,6 +205,32 @@ one phone message about; and `skipped`, each with why. A pull request is:
 - skipped when it carries `review-passed` after all (it waits to merge), or when no
   refusal is counted: the 12-hour rule for unreviewed pull requests is the lead agent's.
 
+`failing` is optional too: the open pull requests with no `review-passed` label whose
+head commit has at least one failed check (HIR-985), each as `{"pr": 641, "ticket":
+"HIR-920", "labels": [the ticket's], "pr_labels": [the pull request's], "live": false,
+"checks": ["eval"], "told": false}`. `checks` names the failed checks; `told` is whether
+it carries a comment starting `**Lead agent: failed check, told Chandler**`. `live` is
+as for `collided`. The answer then has `check_fixes`: `start`, the pull requests a fresh
+worker is started on to fix the branch, each with `review` (false when fixes-only mode
+leaves it open after the fix); `ping`, the ones two fixes could not mend, which Chandler
+is told about once; and `skipped`, each with why. A pull request is:
+
+- in `ping` once two of its fixes ended `failed` and he has not been told; once `told`
+  it is only skipped. Either way no third fix is started, and its ticket no longer holds
+  its area: the pull request stays open, and other work in that part of the code starts;
+- skipped when its pull request is waiting for Chandler (`needs-chandler`), its ticket
+  is labelled `attended`, `hands-on` or `parked`, it was sent back and its fixes are
+  its ticket's, it also collides with main (the repair comes first), a run may still be
+  working on it, it has no ticket, or `stop` is set (the cap);
+- otherwise in `start`.
+
+Every answer has `held` (HIR-985): `areas`, one entry per part of the code a ticket under
+way holds, with what holds it, and `line`, the sentence the log carries every round:
+"Parts of the code held: charts by HIR-881 (pull request #636 has a failed check); ...".
+And `idle`: null when anything starts in this run or nothing waits in Todo; otherwise
+the sentence for the log's "Needs you", "Nothing started with N tickets in Todo." and
+why: the stop, a red check, or the `held` line.
+
 The log lines it reads, one per ticket, written by the lead agent:
 
     - HIR-197 | picked: always on; a bug a visitor would notice | result: merged | spend: €0.00
@@ -210,6 +238,10 @@ The log lines it reads, one per ticket, written by the lead agent:
 one per repair of a collided pull request, which is counted apart from its ticket:
 
     - repair #186 (HIR-232) | collided with main | result: merging | spend: €0.00
+
+and one per fix of a pull request's failed check, counted apart from both:
+
+    - check-fix #641 (HIR-920) | eval failed and no worker is on it | result: failed | spend: €0.00
 
 Output: JSON with `stop` (null, or why nothing may start), `picked` and `skipped`, each
 entry with the ticket id and a plain-words reason, plus `spent_eur`, `cap_eur`,
@@ -226,7 +258,7 @@ questions: how many more are waiting, or "No decisions waiting") and `decide` (t
 the lead agent hands to the senior agent to be decided on its recommendation, in the same
 order; none of them is in `ask`). When the state has `collided`, also `repairs` (above).
 When it has `sent_back`, also `rereviews` (above). When it has `label_refused`, also
-`label_refused` (above).
+`label_refused` (above). When it has `failing`, also `check_fixes` (above).
 
 Does NOT: talk to Linear or GitHub, start anything, write anything, or call a model. It
 does not judge what a ticket's area, milestone or spend is, whether it may add a
@@ -276,6 +308,11 @@ LOG_LINE = re.compile(
 # not a ticket id, so LOG_LINE never reads it: a failed repair is not a failed ticket.
 REPAIR_LINE = re.compile(
     r"^\s*[-*]\s*repair\s+#(\d+)\b[^|\n]*\|.*?\|\s*result:\s*([a-z-]+)", re.MULTILINE
+)
+# A fix of a pull request whose check failed after its worker ended (HIR-985), counted
+# apart from its ticket's tries and from collision repairs, like REPAIR_LINE.
+CHECK_FIX_LINE = re.compile(
+    r"^\s*[-*]\s*check-fix\s+#(\d+)\b[^|\n]*\|.*?\|\s*result:\s*([a-z-]+)", re.MULTILINE
 )
 # A pull request with one of these is waiting for Chandler, not for an agent.
 NEEDS_CHANDLER = "needs-chandler"
@@ -490,6 +527,152 @@ def label_refused(refused, stop=None, fixes_only=False):
             continue
         skipped.append({**entry, "why": why})
     return {"start": start, "ping": ping, "skipped": skipped}
+
+
+def check_fix_failures(log):
+    """How many fixes of each pull request's failed check (by number) ended `failed`, over
+    the whole log (HIR-985). Counted apart from a ticket's tries and a collision's repairs."""
+    counts = {}
+    for entry in log:
+        for number, result in CHECK_FIX_LINE.findall(entry.get("body") or ""):
+            if result == FAILED:
+                counts[int(number)] = counts.get(int(number), 0) + 1
+    return counts
+
+
+def given_up(failing, log):
+    """{ticket id: pull request} for each pull request in `failing` whose failed check two
+    fixes could not mend (HIR-985). It is Chandler's now, and its ticket no longer holds
+    its area: the pull request stays open, but other work in that part of the code starts."""
+    failed = check_fix_failures(log)
+    return {
+        item["ticket"]: item["pr"]
+        for item in failing or []
+        if item.get("ticket") and failed.get(item["pr"], 0) >= MAX_FAILURES
+    }
+
+
+def check_fixes(failing, log, stop=None, fixes_only=False, collided=None):
+    """Which open pull requests with a failed check and no worker alive get a fresh worker
+    to fix the branch in this run (HIR-985), which are told to Chandler, and why the rest
+    are neither. Until this a pull request whose check failed after its worker ended was
+    nobody's turn, and it held its part of the code for good: on 16-17 Dec three of them
+    kept the lead agent from starting anything for 13 hours.
+
+    `start`: a worker is started, with `review` false when fixes-only mode leaves the
+    pull request open after the fix. `ping`: two fixes failed; no third, Chandler is told
+    once, and its area is free (`given_up`). `skipped`: each with why."""
+    failed = check_fix_failures(log)
+    colliding = {item["pr"] for item in collided or []}
+    start, ping, skipped = [], [], []
+    for item in sorted(failing, key=lambda item: item["pr"]):
+        labels = {str(name).lower() for name in item.get("labels") or []}
+        pr_labels = {str(name).lower() for name in item.get("pr_labels") or []}
+        his = [name for name in NEVER_LABELS if name in labels]
+        entry = {"pr": item["pr"], "ticket": item.get("ticket")}
+        if not item.get("ticket"):
+            why = "no ticket could be found for its branch"
+        elif failed.get(item["pr"], 0) >= MAX_FAILURES:
+            if item.get("told"):
+                why = (
+                    "two fixes of its failed check failed and Chandler has been told; "
+                    "no third try, and its part of the code is free"
+                )
+            else:
+                ping.append(
+                    {
+                        **entry,
+                        "why": "two fixes of its failed check failed; no third try, Chandler "
+                        "is told once and its part of the code is freed",
+                    }
+                )
+                continue
+        elif stop:
+            why = stop
+        elif NEEDS_CHANDLER in pr_labels:
+            why = "it is waiting for Chandler, not for a worker"
+        elif his:
+            why = f"its ticket is labelled {his[0]}; that work is Chandler's"
+        elif "sent-back" in pr_labels and "review-passed" not in pr_labels:
+            why = "it was sent back; its fixes go to a worker through its ticket"
+        elif item["pr"] in colliding:
+            why = "it collides with main; the repair comes first, and the check runs again after it"
+        elif item.get("live", True):
+            why = "a run may still be working on it; the next run looks again"
+        else:
+            held = bool(fixes_only) and not fixes.is_fix(item.get("labels"))
+            names = ", ".join(str(name) for name in item.get("checks") or []) or "a check"
+            start.append(
+                {
+                    **entry,
+                    "review": not held,
+                    "why": f"{names} failed and no worker is on it"
+                    + (
+                        "; not a fix, so in fixes-only mode it is fixed and left open"
+                        if held
+                        else ""
+                    ),
+                }
+            )
+            continue
+        skipped.append({**entry, "why": why})
+    return {"start": start, "ping": ping, "skipped": skipped}
+
+
+def held_areas(tickets, freed=None, failing=None, collided=None):
+    """What holds each part of the code at the start of this run (HIR-985): one entry per
+    area with a ticket under way, and the sentence the log carries every round, so an idle
+    night shows its cause in one line. An area whose pull request was given up on
+    (`freed`) is named as free."""
+    freed = freed or {}
+    prs = {}
+    for item in collided or []:
+        if item.get("ticket"):
+            prs[item["ticket"]] = f"pull request #{item['pr']} collides with main"
+    for item in failing or []:
+        if item.get("ticket"):
+            prs.setdefault(item["ticket"], f"pull request #{item['pr']} has a failed check")
+    held, free = [], []
+    seen = set()
+    for ticket in sorted(tickets, key=lambda t: (str(t.get("area")), t["id"])):
+        area = ticket.get("area")
+        if ticket.get("state") not in UNDER_WAY or not area or area in seen:
+            continue
+        if ticket["id"] in freed:
+            free.append(
+                f"{area} ({ticket['id']}'s pull request #{freed[ticket['id']]} is Chandler's)"
+            )
+            continue
+        seen.add(area)
+        how = prs.get(ticket["id"], ticket.get("state", "").lower())
+        held.append({"area": area, "ticket": ticket["id"], "how": how})
+    line = "Parts of the code held: " + (
+        "; ".join(f"{h['area']} by {h['ticket']} ({h['how']})" for h in held) or "none"
+    )
+    if free:
+        line += ". Freed after two failed fixes: " + "; ".join(free)
+    return {"areas": held, "line": line + "."}
+
+
+def idle(result, tickets):
+    """The sentence for the log's "Needs you" when this run starts nothing at all while
+    tickets wait in Todo (HIR-985): why, in one line. None when anything starts, or
+    nothing waits. Nothing started means no ticket picked and no worker or reviewer
+    started on a pull request."""
+    waiting = sum(1 for t in tickets if t.get("state") == "Todo")
+    started = result["picked"] or any(
+        (result.get(key) or {}).get("start")
+        for key in ("repairs", "rereviews", "label_refused", "check_fixes")
+    )
+    if started or not waiting:
+        return None
+    red = next((s["why"] for s in result["skipped"] if "must be green first" in s["why"]), None)
+    if result["stop"]:
+        cause = result["stop"] + "."
+    else:
+        cause = (red + ". " if red else "") + result["held"]["line"]
+    plural = "" if waiting == 1 else "s"
+    return f"Nothing started with {waiting} ticket{plural} in Todo. {cause[0].upper()}{cause[1:]}"
 
 
 def spent_on(log, today):
@@ -824,12 +1007,16 @@ def pick(
     now=None,
     reread_cost=None,
     refused=None,
+    failing=None,
 ):
     """The run's answer: what may start, what may not and why. `fixes_only` is the
     setting from config/lead_agent.json (HIR-341); None means there is no such mode. `now`
     is the moment of the run, as Linear writes it; left out, the start of `today`.
-    `reread_cost` is the newest re-read cost measurement (`measured_reread`)."""
+    `reread_cost` is the newest re-read cost measurement (`measured_reread`). `failing`:
+    the open pull requests with a failed check (HIR-985); left out, none is looked at and
+    no area is freed."""
     frozen = fixes.sentence(fixes_only, today)
+    freed = given_up(failing, log)
     spent = spent_on(log, today)
     failed = failures(log)
     failed_today = failed_on(log, today)
@@ -842,6 +1029,7 @@ def pick(
         "cap_eur": cap_eur,
         "decisions_waiting": decisions_waiting,
         "launch_blockers": launch_blockers(tickets),
+        "held": held_areas(tickets, freed, failing, collided),
         "fixes_only": frozen,
         "queue": {
             "run_alone_in_todo": len(alone),
@@ -873,6 +1061,11 @@ def pick(
             result["rereviews"] = rereviews(sent_back, result["stop"], bool(frozen))
         if refused is not None:
             result["label_refused"] = label_refused(refused, result["stop"], bool(frozen))
+        if failing is not None:
+            result["check_fixes"] = check_fixes(
+                failing, log, result["stop"], bool(frozen), collided
+            )
+        result["idle"] = idle(result, tickets)
         return result
 
     if cap_eur <= 0:
@@ -902,7 +1095,7 @@ def pick(
     # Each area holds one ticket at a time: the one under way, or the first picked here.
     busy = {}
     for ticket in tickets:
-        if ticket.get("state") in UNDER_WAY and ticket.get("area"):
+        if ticket.get("state") in UNDER_WAY and ticket.get("area") and ticket["id"] not in freed:
             busy.setdefault(ticket["area"], ticket["id"])
     likely = 0  # picked in this run and likely to add a decision for Chandler
 
@@ -1029,6 +1222,7 @@ def main(argv=None):
         collided=state.get("collided"),
         sent_back=state.get("sent_back"),
         refused=state.get("label_refused"),
+        failing=state.get("failing"),
         fixes_only=config.get(fixes.KEY),
         now=state.get("now") or _run_moment(state["today"]),
         reread_cost=state.get("reread_cost"),

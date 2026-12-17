@@ -372,6 +372,14 @@ change for 12 hours; anything younger belongs to a run that may still be alive.
   and bringing main in decides nothing for him. A `sent-back` one that collides is
   repaired first; step 5 then starts a fresh reviewer on it, which says whether anything
   it was sent back for is still open (HIR-358).
+- **A failed check on its head commit, no `review-passed`, or `review-passed` that has not
+  merged** (HIR-985) → whatever its other labels, stuck or not, it goes into step 4's
+  `failing` list. Until 17 Dec no rule sent anyone back to such a pull request once its
+  worker had ended: three of them held their parts of the code and nothing started for
+  13 hours. The script says whether a fresh worker fixes it in this run (step 5), or,
+  after two failed fixes, whether Chandler is told and its part of the code is freed.
+  Never start a reviewer on it from the 12-hour rule above: a reviewer cannot pass a red
+  pull request.
 - **A ticket In Progress with no open pull request and no change for 24 hours** → its run
   died. Comment on the ticket "Lead agent: no run is live on this; returned to Todo",
   set it to Todo. It is then picked or not like any other.
@@ -504,6 +512,14 @@ in the shape `scripts/lead_pick.py` documents. At the top level:
   `gh api repos/:owner/:repo/issues/<n>/comments`) and `told` (true when one starts
   `**Lead agent: told Chandler**`).
 
+- `failing`: every run, the open pull requests whose head commit has at least one
+  check run with conclusion `failure`, `timed_out` or `cancelled` (step 1's check-runs
+  call), `[]` when there are none; never left out, because a run that did not look must
+  not be read as "nothing is red". A check another run of the same name has since passed
+  on that commit is not failed. Each as `pr`, `ticket`, `labels`, `pr_labels` and
+  `live`, exactly as for `collided`, plus `checks` (the failed checks' names) and `told`
+  (true when it carries a comment starting `**Lead agent: failed check, told Chandler**`).
+
 Per ticket:
 
 **Labels first (HIR-1006).** Every Todo ticket is sorted once and the result sits on it
@@ -589,6 +605,17 @@ uv run python scripts/lead_pick.py <file>
   fresh reviewer is started on each in step 5. `ping` is the ones refused twice: Chandler
   is told once, in step 5, and no reviewer is started. `skipped` with "has been told" →
   list each under "Needs you" in the log. The other reasons need no mention.
+- `check_fixes` (HIR-985) → `start` is the pull requests a fresh worker fixes in step 5,
+  each with `review` and its reason; copy the reason into the log. `ping` is the ones two
+  fixes could not mend: Chandler is told once, in step 5, and no worker is started; their
+  tickets no longer hold their parts of the code, which is why other work there may be
+  in `picked`. `skipped` with "has been told" or "no ticket" → list each under "Needs
+  you" in the log. The other reasons need no mention.
+- `held` → copy its `line` unchanged into the log, every round, right under "Needs
+  you" (step 7): what holds each part of the code, so an idle night shows its cause.
+- `idle` → when it is not null, nothing starts in this round while tickets wait in Todo.
+  Put its sentence, unchanged, first under "Needs you" in the log. A round that starts
+  nothing never ends with "Needs you: nothing".
 
 **Then write the picks into the log comment at once, before starting anything**: edit the
 comment step 0 posted (`save_comment` with its `id`; step 7's shape, `Status: working`
@@ -717,6 +744,42 @@ log word is `unchanged` (step 8): the pull request is as it was.
 No agent adds the label for the reviewer, merges the pull request any other way, or
 looks for a way round the safety check. Fixing the refusal itself is HIR-763.
 
+### A pull request whose check failed after its worker ended (HIR-985)
+
+For each entry in the script's `check_fixes` `start`, before or alongside the batch:
+
+1. Start one worker subagent with the prompt `/work-issue HIR-n fix-check` and nothing
+   else (HIR-n is the entry's `ticket`). It works on the pull request's own branch,
+   reads the failed check and fixes what made it fail. You give it no advice and answer
+   none of its questions.
+2. Its reply starts with one word:
+   - **`FIXED`** and `review` is true → wait for the checks on the new commit, then
+     start a fresh `reviewer` with the pull request number and nothing else, exactly as
+     in step 3. The fix's result is the reviewer's: `merged` or `merging`; `failed` when
+     it sends the pull request back. List it under "Unstuck".
+   - **`FIXED`** and `review` is false → fixes-only mode leaves it open. Start no
+     reviewer. Result: `fixed`.
+   - **`WAITING`** → the fix ended on a question for Chandler, posted on the ticket.
+     Add the label `attended` to the ticket and list it under "Needs you". Result:
+     `waiting`.
+   - **`GREEN`** → the check passes now with nothing changed (it was a passing fault, or
+     main's own fix reached it). Start a fresh `reviewer` as for `FIXED`. Result: the
+     reviewer's.
+   - **`FAILED`**, or the worker died → result `failed`. The next run tries once more;
+     after two the script names it under `ping`.
+
+For each entry in `ping`: no third worker, ever. Send Chandler one push notification
+with the run's push-notification tool, in plain words, no ticket or pull request numbers
+as shorthand, at most three short sentences: what the change is; that a check on it
+failed and two agents could not fix it, with the worker's last reason in plain words;
+the pull request's link. Without a push-notification tool, post the same text as a
+comment on the log issue with an @mention of him. Then post one comment on the pull
+request starting `**Lead agent: failed check, told Chandler**`: that keeps every later
+round from telling him again. Put it under "Needs you" in the log. The pull request stays
+open, and its part of the code is free from this round on.
+
+A fix is its own line in the log (step 7) and is never counted as a try of the ticket.
+
 ### When the usage limit is hit
 
 Every run uses Chandler's Claude plan. If a worker, a reviewer or this run is refused
@@ -762,8 +825,10 @@ Status: <working | finished>
 - HIR-n | picked: <the script's reason> | result: <result> | spend: €<0.00>
 - HIR-m | picked: <…> | result: <result> | spend: €<0.00>
 - repair #<n> (HIR-n) | <the script's reason> | result: <result> | spend: €0.00
+- check-fix #<n> (HIR-n) | <the script's reason> | result: <result> | spend: €0.00
 
-Needs you: <one plain sentence per item, or "nothing">
+Needs you: <the script's `idle` sentence first when it has one; then one plain sentence per item, or "nothing">
+<the script's `held.line`, unchanged, every round: "Parts of the code held: …">
 Held: <tickets held because 10 decisions are already waiting for Chandler to think about, or "nothing">
 Waited: <every other ticket `skipped` in this round, each as "HIR-n (<the script's reason, in a few words>)", e.g. "HIR-412 (area feeds busy with HIR-860)"; or "nothing">
 Decided for you: <each call the senior agent decided in this run, small calls and recommendations taken for him alike: what, why, how to undo, and "(PR #n)" or "(no PR)"; or "nothing">
@@ -800,6 +865,11 @@ when the usage limit cut it short. One more word is a repair's alone: `repaired`
 main was brought in and what comes next is not a review (it waits for Chandler as
 before, or fixes-only mode leaves it open). It must start with the word `repair`: that is how the script tells a failed repair from a
 failed ticket.
+
+A check-fix line (`- check-fix #<n> (HIR-n) | …`, one per pull request the script let
+you fix, HIR-985) takes the same words, with `fixed` in place of `repaired` (fixed, and
+fixes-only mode leaves it open). It must start with `check-fix`: that is how the script
+counts a fix's tries apart from a repair's and a ticket's.
 
 ### A pull request holding back picked work: tell Chandler (HIR-819)
 
