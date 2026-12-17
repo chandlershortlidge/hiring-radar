@@ -133,13 +133,18 @@ def record_run(
 
 def board_history(conn: sqlite3.Connection, feed: dict) -> tuple[int, str | None]:
     """How many job_source rows this company-board feed produced, and when any of them was
-    last seen. (0, None) for search feeds and boards that never gave us anything."""
+    last seen. (0, None) for search feeds and boards that never gave us anything.
+
+    A row counts when it carries this board (stored since HIR-858) or, for rows stored
+    before that and not seen since, when its link names the board. The link alone missed
+    every board whose links point to the company's own careers site (Databricks)."""
     token = feed.get("token")
     if not token:
         return 0, None
     row = conn.execute(
-        "SELECT count(*), max(last_seen) FROM job_source WHERE source=? AND url LIKE ?",
-        (feed["type"], f"%/{token}/%"),
+        "SELECT count(*), max(last_seen) FROM job_source"
+        " WHERE source=? AND (lower(board)=lower(?) OR url LIKE ?)",
+        (feed["type"], token, f"%/{token}/%"),
     ).fetchone()
     return (int(row[0]), row[1]) if row else (0, None)
 
@@ -199,7 +204,14 @@ def poll_feeds(
             record_run(conn, feed, None, f"{type(e).__name__}: {str(e)[:200]}")
             continue
         record_run(conn, feed, postings)
-        r = ingest(conn, postings)
+        try:
+            r = ingest(conn, postings)
+        except Exception as e:
+            # HIR-838: one posting the code cannot read costs this feed's run, not every
+            # feed after it. Each posting is stored in its own transaction, so the postings
+            # before it are kept.
+            log(f"{label}: INGEST FAILED {type(e).__name__}: {str(e)[:200]}")
+            continue
         log(f"{label}: {r.line()}")
         if r.seen == 0 and (known := _known_postings(conn, feed)):
             log(

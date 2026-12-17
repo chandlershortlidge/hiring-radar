@@ -188,6 +188,20 @@ def test_an_ordinary_employers_job_is_not_touched(conn):
     assert _sightings(conn, job) == {"a1", "a2"}
 
 
+def test_a_title_with_a_city_in_it_is_still_the_jobs_own_posting(conn):
+    # HIR-964: the board's title "Founding AI Engineer - Munich" is stored tidied, as
+    # "Founding AI Engineer". The same text under the two titles is one job, not two.
+    munich = _clera("3dc0a0f8", "Munich", SF_CONSTRUCTION, title=f"{TITLE} - Munich")
+    job = ingest_one(conn, SF, when="2026-11-20T06:00:00Z").job_id
+    _fold(conn, job, munich, places=["Munich"])
+    _fold(conn, job, BERLIN, places=["Berlin"])
+    lines = _run(conn, [SF, munich, BERLIN])
+    assert _sightings(conn, job) == {SF.source_job_id, munich.source_job_id}
+    assert "Munich" in _places(conn, job)
+    assert "Berlin" not in _places(conn, job)
+    assert lines[-1] == "1 sightings moved to their own job, 1 places taken off"
+
+
 def test_a_failed_fetch_leaves_the_board_alone(conn, folded):
     def boom(feed):
         raise OSError("down")

@@ -462,7 +462,7 @@ def test_sharp_city_drop_overnight_is_reported(conn):
     for i in range(25):
         ingest_one(
             conn,
-            posting("startup_jobs", "drop", i, f"Drop{i}", city="Hamburg"),
+            posting("greenhouse", "drop", i, f"Drop{i}", city="Hamburg"),
             when="2026-11-13T10:00:00Z",
         )
     found = morning(conn)
@@ -710,3 +710,69 @@ def test_monday_summary_starts_with_the_launch_blockers(conn):
         body.index(h) for h in ("# Launch blockers", "# The live site: needs you", "# Needs you")
     ]
     assert order == sorted(order) and order[0] == 0
+
+
+# --- a board whose links point to the company's own careers site (HIR-858) -----------------
+
+
+def careers_site_posting(n, board="databricks"):
+    """A Greenhouse posting whose link is on the company's own site, as Databricks' are."""
+    return Posting(
+        "greenhouse",
+        f"7{n}",
+        f"https://www.databricks.com/company/careers/engineering/ai-engineer-{n}?gh_jid=7{n}",
+        "Databricks",
+        "AI Engineer",
+        "Berlin",
+        "Build ML systems in Berlin with Python.",
+        board=board,
+    )
+
+
+def databricks_doc():
+    return {
+        "feeds": [
+            {"type": "greenhouse", "enabled": True, "token": "databricks", "company": "Databricks"}
+        ]
+    }
+
+
+def test_registry_fetch_stamps_the_board_on_every_posting(monkeypatch):
+    from app.sources import greenhouse, registry
+
+    monkeypatch.setattr(
+        greenhouse, "fetch", lambda token, company=None: [careers_site_posting(1, board=None)]
+    )
+    got = registry.fetch({"type": "greenhouse", "token": "databricks"})
+    assert [p.board for p in got] == ["databricks"]
+
+
+def test_a_board_whose_links_live_on_the_company_site_has_history(conn):
+    ingest_one(conn, careers_site_posting(1), when="2026-10-23T08:00:00Z")
+    feed = databricks_doc()["feeds"][0]
+    assert poll.board_history(conn, feed) == (1, "2026-10-23T08:00:00Z")
+
+
+def test_a_row_stored_before_the_board_was_recorded_gets_it_when_seen_again(conn):
+    ingest_one(conn, careers_site_posting(1, board=None), when="2026-10-22T08:00:00Z")
+    feed = databricks_doc()["feeds"][0]
+    assert poll.board_history(conn, feed) == (0, None)
+    ingest_one(conn, careers_site_posting(1), when="2026-10-23T08:00:00Z")
+    assert poll.board_history(conn, feed) == (1, "2026-10-23T08:00:00Z")
+
+
+def test_a_quiet_databricks_board_is_reported_by_the_morning_check(conn):
+    ingest_one(conn, careers_site_posting(1), when="2026-10-23T08:00:00Z")
+    doc = databricks_doc()
+    poll.record_run(conn, doc["feeds"][0], [], day=DAY)
+    found = morning(conn, search=lambda q: [], doc=doc)
+    assert ("greenhouse:databricks", "board_dead", "pause") in {
+        (f.subject, f.finding, f.action) for f in found
+    }
+
+
+def test_the_poll_warns_when_such_a_board_answers_empty(conn):
+    ingest_one(conn, careers_site_posting(1), when="2026-10-23T08:00:00Z")
+    lines = []
+    poll.poll_feeds(conn, databricks_doc()["feeds"], fetch=lambda f: [], log=lines.append)
+    assert any("WARNING seen=0 but 1 postings" in line for line in lines)

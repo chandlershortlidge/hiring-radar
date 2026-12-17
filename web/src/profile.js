@@ -22,7 +22,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { DEGREE_RANK } from "./format.js";
 import { SYNCED, pushProfile } from "./accountSync.js";
-import { LANGUAGES } from "./cvProfile.js";
+import { typedLanguages } from "./cvProfile.js";
 
 // The profile is stored under KEY. OLD_KEY is where a profile saved before HIR-668 sits:
 // the first read converts it and stores the result under KEY, and leaves OLD_KEY as it
@@ -133,10 +133,11 @@ export function jobSeniority(job) {
 // Does the profile list German among its languages? A language counts when any word of
 // it is a name the CV reader knows for German, in any case: "German", "Deutsch",
 // "German (C1)", "Deutsch (Muttersprache)", "Alemán". "+ Add a language" stores what the
-// visitor typed, so the check has to read it as typed (HIR-841).
-const GERMAN = new Set(["German", ...LANGUAGES.German].map((s) => s.toLowerCase()));
+// visitor typed, so the check has to read it as typed (HIR-841). An entry that says the
+// visitor doesn't speak it or is a beginner ("No German", "German (A2)", "basic German")
+// does not count, by the CV reader's own rule (HIR-960).
 export const speaksGerman = (profile) =>
-  strings(profile?.languages).some((l) => (l.toLowerCase().match(/\p{L}+/gu) || []).some((w) => GERMAN.has(w)));
+  strings(profile?.languages).some((l) => typedLanguages(l).includes("German"));
 
 // The levels the profile is after; empty means any level.
 const levels = (profile) => (Array.isArray(profile?.seniority) ? profile.seniority : []);

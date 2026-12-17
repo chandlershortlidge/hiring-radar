@@ -50,7 +50,8 @@ from app.sources import registry
 # Complete feeds list every live posting on every poll, so not seeing a job for
 # FEED_OPEN_DAYS means it closed. Search sources are queried with a published-since limit
 # (JSearch: the last week; Arbeitsagentur: the last 30 days; Arbeitnow's list holds only
-# about the last week, HIR-787), so a job stops being re-seen
+# about the last week, HIR-787; Startup Jobs is read only 3 pages deep into a ~2,000-result
+# search, HIR-842), so a job stops being re-seen
 # at a fixed age whether or not it is still live, and absence there proves nothing; a hand
 # add is seen once. A job known only from them is assumed open for MANUAL_OPEN_DAYS after
 # its last sighting: 30 days, after which it is probably filled (HIR-533; it was 60, which
@@ -108,8 +109,10 @@ _NOT_LEGACY = "(j.extracted_version IS NULL OR j.extracted_version != 'legacy')"
 # (HIR-914): a job the model has not reached yet has no skills because nobody looked, so
 # in the chart's denominator it pulled every share down after each collection. The job
 # list still shows it, marked unread (HIR-484). `extracted_version` is in the job_filter
-# index, so this keeps the chart's queries off the job rows (HIR-712).
-_READ_NOT_LEGACY = "(j.extracted_version IS NOT NULL AND j.extracted_version != 'legacy')"
+# index, so this keeps the chart's queries off the job rows (HIR-712). The `+` keeps SQLite
+# off that column's own index: nearly every job has been read, so through it nearly every
+# row is fetched whole, posting text included (HIR-1013).
+_READ_NOT_LEGACY = "(+j.extracted_version IS NOT NULL AND j.extracted_version != 'legacy')"
 # Below this many characters the stored text is a fragment (a cut-off screenshot
 # transcript, a teaser), not a posting: extraction finds little or nothing, and counting
 # the job would only shrink every share on the chart. DECISIONS 2026-10-21.
@@ -588,59 +591,81 @@ def stats(conn: sqlite3.Connection, now: str, skills_tracked: int) -> dict:
 # --- skill frequencies -----------------------------------------------------------------
 
 
-def _skill_rows(rows, total: int, with_cities: bool = True) -> list[dict]:
-    """One row per skill from (skill_id, city, n) rows: count, pct over `total`, by_city.
+def _skill_rows(counts: dict[str, int], total: int) -> list[dict]:
+    """One row per skill from {skill_id: n}: count and pct over `total`, the denominator
+    the caller chose. Sorted by count desc, then id. The shared tail of the chart, the
+    related-skills panel and the drawer's suggestions."""
+    return [
+        {"skill_id": skill_id, "count": n, "pct": round(100 * n / total, 1) if total else 0.0}
+        for skill_id, n in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    ]
 
-    The shared tail of skill_frequency and related_skills — group, sort by count desc then
-    id, divide by the denominator the caller chose. with_cities=False skips the per-city
-    breakdown (and the rows then need no city column).
+
+def _job_bits(ids: str | None) -> int:
+    """SQL's group_concat of job ids as one number with a bit set per job. The jobs two such
+    sets share are `a & b`, and `.bit_count()` is how many."""
+    bits = 0
+    for job_id in (ids or "").split(","):
+        if job_id:
+            bits |= 1 << int(job_id)
+    return bits
+
+
+def _jobs_by_skill(
+    conn: sqlite3.Connection, filters: Filters, now: str, with_places: bool = False
+) -> tuple[int, dict[str, int], dict[str, int]]:
+    """Which jobs of the filter set (`job_set_clause`; filters.skill_ids is not applied)
+    list each skill, read once, so every count over them needs no further query (HIR-1013).
+
+    Returns (total, skills, places): `total` jobs in the set, `skills` {skill_id: jobs} for
+    the mentions the requirement filter keeps, and, with_places, `places` {place: jobs} for
+    the places the public may see, in name order. Jobs are sets as `_job_bits` makes them.
     """
-    by_skill: dict[str, dict] = {}
-    for row in rows:
-        skill = by_skill.setdefault(
-            row["skill_id"],
-            {"skill_id": row["skill_id"], "count": 0} | ({"by_city": {}} if with_cities else {}),
-        )
-        skill["count"] += row["n"]
-        if with_cities and row["city"]:
-            skill["by_city"][row["city"]] = skill["by_city"].get(row["city"], 0) + row["n"]
-    skills = sorted(by_skill.values(), key=lambda skill: (-skill["count"], skill["skill_id"]))
-    for skill in skills:
-        skill["pct"] = round(100 * skill["count"] / total, 1) if total else 0.0
-    return skills
-
-
-def skill_frequency(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
-    """{'total': n_jobs, 'skills': [{skill_id, count, pct, by_city: {city: count}}...]} sorted by count desc."""
     job_clause, job_params = job_set_clause(filters, now)
     mention_clause, mention_params = _mention_clause(filters)
-    total = conn.execute(f"SELECT count(*) FROM job j WHERE {job_clause}", job_params).fetchone()[0]
     # The jobs are picked first, once, and only their mentions are read (HIR-372). Joined
     # the other way round, SQLite walked every stored mention and re-checked the whole job
     # filter for each one, posting text included: many times the work, on the request
     # every page makes. CROSS JOIN is SQLite's way of fixing the join order as written.
-    jobs_cte = f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {job_clause})"
-    rows = conn.execute(
-        f"{jobs_cte} SELECT m.skill_id, count(DISTINCT m.job_id) n FROM js"
+    sql = (
+        f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {job_clause})"
+        f" SELECT 'total' kind, NULL name, count(js.id) jobs FROM js"
+        f" UNION ALL SELECT 'skill', m.skill_id, group_concat(m.job_id) FROM js"
         f" CROSS JOIN skill_mention m ON m.job_id = js.id"
-        f" WHERE {mention_clause} GROUP BY m.skill_id",
-        job_params + mention_params,
-    ).fetchall()
-    # Per place on a query of its own: a job in two places counts once in `count` and once
-    # in each place's `by_city` (HIR-289), so the two cannot come from one grouping.
-    by_place: dict[str, dict] = {}
-    place_clause, place_params = _public_place("jpl.place")
-    for row in conn.execute(
-        f"{jobs_cte} SELECT m.skill_id, jpl.place, count(DISTINCT m.job_id) n FROM js"
-        f" CROSS JOIN skill_mention m ON m.job_id = js.id"
-        f" CROSS JOIN job_place jpl ON jpl.job_id = js.id"
-        f" WHERE {mention_clause} AND {place_clause} GROUP BY m.skill_id, jpl.place",
-        job_params + mention_params + place_params,
-    ):
-        by_place.setdefault(row["skill_id"], {})[row["place"]] = row["n"]
-    skills = _skill_rows(rows, total, with_cities=False)
+        f" WHERE {mention_clause} GROUP BY m.skill_id"
+    )
+    params = job_params + mention_params
+    if with_places:
+        place_clause, place_params = _public_place("jpl.place")
+        sql += (
+            f" UNION ALL SELECT 'place', jpl.place, group_concat(jpl.job_id) FROM js"
+            f" CROSS JOIN job_place jpl ON jpl.job_id = js.id"
+            f" WHERE {place_clause} GROUP BY jpl.place"
+        )
+        params += place_params
+    total, skills, places = 0, {}, {}
+    for kind, name, jobs in conn.execute(sql, params):
+        if kind == "total":
+            total = jobs
+        else:
+            (skills if kind == "skill" else places)[name] = _job_bits(jobs)
+    return total, skills, dict(sorted(places.items()))
+
+
+def _counts(jobs_by_skill: dict[str, int]) -> dict[str, int]:
+    return {skill_id: jobs.bit_count() for skill_id, jobs in jobs_by_skill.items()}
+
+
+def skill_frequency(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
+    """{'total': n_jobs, 'skills': [{skill_id, count, pct, by_city: {city: count}}...]} sorted by count desc."""
+    total, jobs, places = _jobs_by_skill(conn, filters, now, with_places=True)
+    skills = _skill_rows(_counts(jobs), total)
+    # A job in two places counts once in `count` and once in each place's `by_city` (HIR-289).
     for skill in skills:
-        skill["by_city"] = by_place.get(skill["skill_id"], {})
+        listing = jobs[skill["skill_id"]]
+        skill["by_city"] = {
+            place: n for place, there in places.items() if (n := (listing & there).bit_count())
+        }
     return {"total": total, "skills": skills}
 
 
@@ -670,41 +695,32 @@ def related_skills(conn: sqlite3.Connection, filters: Filters, now: str) -> dict
     A skill in more than BASELINE_CEILING of the whole set (Python, most days) is dropped
     too, judged from the counts: next to any selection it reads near 100% and says nothing.
     """
-    base = skill_frequency(conn, filters, now)  # the baseline, by construction the same filter set
-    total = base["total"]
-    base_count = {skill["skill_id"]: skill for skill in base["skills"]}
+    total, jobs, _ = _jobs_by_skill(conn, filters, now)
     empty = {"selected_count": 0, "total": total, "skills": []}
     if not filters.skill_ids or not total:
         return empty
-    job_clause, job_params = job_set_clause(filters, now)
-    mention_clause, mention_params = _mention_clause(filters)
-    # The same clause list_jobs uses to narrow to the jobs listing every selected skill.
-    selected_clause, selected_params = _skills_clause(filters)
-    selected_count = conn.execute(
-        f"SELECT count(*) FROM job j WHERE {job_clause} AND {selected_clause}",
-        job_params + selected_params,
-    ).fetchone()[0]
+    # The jobs listing every selected skill, under the same requirement filter as the
+    # mentions: what `_skills_clause` selects in the job list.
+    selected = jobs.get(filters.skill_ids[0], 0)
+    for skill_id in filters.skill_ids[1:]:
+        selected &= jobs.get(skill_id, 0)
+    selected_count = selected.bit_count()
     if not selected_count:
         return empty
-    exclude_clause = f"m.skill_id NOT IN ({','.join('?' * len(filters.skill_ids))})"
-    # Jobs first, then only their mentions, as skill_frequency does (HIR-372, HIR-378).
-    rows = conn.execute(
-        f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {job_clause} AND {selected_clause})"
-        f" SELECT m.skill_id, count(DISTINCT m.job_id) n FROM js"
-        f" CROSS JOIN skill_mention m ON m.job_id = js.id"
-        f" WHERE {mention_clause} AND {exclude_clause} GROUP BY m.skill_id",
-        job_params + selected_params + mention_params + list(filters.skill_ids),
-    ).fetchall()
+    base_count = _counts(jobs)  # the baseline, by construction the same filter set
+    beside = {
+        skill_id: (listing & selected).bit_count()
+        for skill_id, listing in jobs.items()
+        if skill_id not in filters.skill_ids
+    }
     skills = []
-    for skill in _skill_rows(rows, selected_count, with_cities=False):
+    for skill in _skill_rows(beside, selected_count):
         if skill["count"] < MIN_CO_JOBS:
             continue
-        base_job_count = base_count[skill["skill_id"]][
-            "count"
-        ]  # a subset's skill is always in the baseline
+        base_job_count = base_count[skill["skill_id"]]
         if base_job_count > BASELINE_CEILING * total:
             continue
-        skill["base_pct"] = base_count[skill["skill_id"]]["pct"]
+        skill["base_pct"] = round(100 * base_job_count / total, 1)
         skill["lift"] = round((skill["count"] / selected_count) / (base_job_count / total), 3)
         skills.append(skill)
     skills.sort(key=lambda skill: (-skill["lift"], -skill["count"], skill["skill_id"]))
@@ -728,30 +744,17 @@ def skills_together(conn: sqlite3.Connection, filters: Filters, now: str) -> dic
     told the profile (DECISIONS 2026-11-01). That is why `b` ranges over every skill rather
     than the visitor's: whatever they add, the row refills without another request.
     """
-    base = skill_frequency(conn, filters, now)
-    pool = [
-        {"skill_id": s["skill_id"], "count": s["count"], "pct": s["pct"]}
-        for s in base["skills"][:SUGGEST_POOL]
-    ]
-    together: dict[str, dict[str, int]] = {s["skill_id"]: {} for s in pool}
-    if not pool:
-        return {"total": base["total"], "skills": [], "together": together}
-    job_clause, job_params = job_set_clause(filters, now)
-    a_clause, a_params = _mention_clause(filters, "a")
-    b_clause, b_params = _mention_clause(filters, "b")
-    ids = [s["skill_id"] for s in pool]
-    # Jobs first, then only their mentions, as skill_frequency does (HIR-372).
-    for row in conn.execute(
-        f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {job_clause})"
-        f" SELECT a.skill_id a, b.skill_id b, count(DISTINCT js.id) n FROM js"
-        f" CROSS JOIN skill_mention a ON a.job_id = js.id"
-        f" CROSS JOIN skill_mention b ON b.job_id = js.id"
-        f" WHERE {a_clause} AND {b_clause} AND a.skill_id IN ({_marks(ids)})"
-        f" AND b.skill_id != a.skill_id GROUP BY a.skill_id, b.skill_id",
-        job_params + a_params + b_params + ids,
-    ):
-        together[row["a"]][row["b"]] = row["n"]
-    return {"total": base["total"], "skills": pool, "together": together}
+    total, jobs, _ = _jobs_by_skill(conn, filters, now)
+    pool = _skill_rows(_counts(jobs), total)[:SUGGEST_POOL]
+    together = {
+        a["skill_id"]: {
+            b: n
+            for b, listing in sorted(jobs.items())
+            if b != a["skill_id"] and (n := (listing & jobs[a["skill_id"]]).bit_count())
+        }
+        for a in pool
+    }
+    return {"total": total, "skills": pool, "together": together}
 
 
 def skill_salaries(

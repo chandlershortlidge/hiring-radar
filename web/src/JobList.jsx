@@ -47,7 +47,7 @@ import AddSkillChip from "./AddSkillChip.jsx";
 import { FlagNote, FlagToggle, useFlag } from "./FlagButton.jsx";
 import { flagView } from "./flagView.js";
 import { MarkedPosting, hasMarks } from "./postingText.jsx";
-import { OLDER_STARTS_OPEN, jobCount, splitByAge } from "./ageSections.js";
+import { OLDER_STARTS_OPEN, completeSections, jobCount, splitByAge } from "./ageSections.js";
 
 // The sorts the server does, with the plain names the spec gives them (§8a: no window in
 // a label). Best match is the one sort the server cannot do: it never learns the profile.
@@ -234,15 +234,32 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // is kept while the list stays on screen.
   const sectioned = !pinned && sort === "newest";
   const sections = useMemo(() => (sectioned ? splitByAge(ordered) : []), [sectioned, ordered]);
+  // A section's count shows only once all its jobs are loaded (HIR-885): before that it
+  // would count the first page, "This week · 20 jobs" over a week of 60.
+  const whole = useMemo(() => (sectioned ? completeSections(page.jobs, page.jobs.length >= page.total) : new Set()),
+    [sectioned, page.jobs, page.total]);
+  const sectionCount = (x) => (whole.has(x.key) ? <span className="age-count">· {jobCount(x.jobs.length)}</span> : null);
   const [olderPick, setOlderPick] = useState(null);
   const olderOpen = olderPick ?? OLDER_STARTS_OPEN;
   const olderHidden = sectioned && !olderOpen && sections.some((x) => x.key === "older");
   const listed = sectioned ? sections.flatMap((x) => (x.key === "older" && !olderOpen ? [] : x.jobs)) : ordered;
   const rows = pinned ? savedRows : byMatch ? listed.slice(0, shown) : listed;
+  // One "Load more" request at a time (HIR-868): each asks for the page after the jobs in
+  // hand, so a second click before the answer asked for the same page again and both
+  // answers were added, every job of that page listed twice. The ref stops a click in the
+  // same tick, before the disabled button has rendered.
+  const fetchingMore = useRef(false);
+  const [moreBusy, setMoreBusy] = useState(false);
   const more = byMatch
     ? () => setShown((n) => n + PAGE)
-    : () => withRetry(() => api.jobs(ask, { sort, limit: PAGE, offset: page.jobs.length }))
-      .then((r) => setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })), () => {});
+    : () => {
+      if (fetchingMore.current) return;
+      fetchingMore.current = true;
+      setMoreBusy(true);
+      const settle = () => { fetchingMore.current = false; setMoreBusy(false); };
+      withRetry(() => api.jobs(ask, { sort, limit: PAGE, offset: page.jobs.length }))
+        .then((r) => { setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })); settle(); }, settle);
+    };
   // Newest pages from the server, so a folded Older stops the paging: what it would load
   // lands under the fold. Show opens it and "Load more" comes back.
   const left = byMatch ? listed.length - rows.length : olderHidden ? 0 : page.total - page.jobs.length;
@@ -342,7 +359,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const archivedHere = archivedIds.filter((id) => inSet.has(id)).length;
   const split = useMemo(() => withoutArchived(page.city_split, filters.cities, archivedIds, archivedByCity, page.jobs),
     [page.city_split, filters.cities, archivedIds, archivedByCity, page.jobs]);
-  const line = countLine(Math.max(0, page.total - archivedHere), ask.window, filters.cities, split, filtered);
+  // One total for the heading and the "Showing X of Y" foot (HIR-886): both leave them out.
+  const shownTotal = Math.max(0, page.total - archivedHere);
+  const line = countLine(shownTotal, ask.window, filters.cities, split, filtered);
   const scope = line.scope;
   // What a "doesn't belong here" flag records about this screen (HIR-226): read at the
   // click, so it is the state the row was showing under, not the state at first render.
@@ -467,11 +486,11 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
                   {x.key === "older" ? (
                     <button type="button" className="age-head older" aria-expanded={olderOpen}
                       onClick={() => setOlderPick(!olderOpen)}>
-                      <span>{x.label} <span className="age-count">· {jobCount(x.jobs.length)}</span></span>
+                      <span>{x.label} {sectionCount(x)}</span>
                       <span className="age-toggle">{olderOpen ? "Hide ▴" : "Show ▾"}</span>
                     </button>
                   ) : (
-                    <div className="age-head"><span>{x.label} <span className="age-count">· {jobCount(x.jobs.length)}</span></span></div>
+                    <div className="age-head"><span>{x.label} {sectionCount(x)}</span></div>
                   )}
                   {shownHere.map(rowFor)}
                 </div>
@@ -491,9 +510,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             {!pinned && !loading && !failed && !ordered.length && !(left > 0) && <div className="empty">{emptyMessage(filters.text, emptyHints(ask, chips.length + (reqChip ? 1 : 0)))}</div>}
           </div>
           <div className="jobs-foot">
-            {!pinned && left > 0 && <button type="button" className="btn" onClick={more}>Load {Math.min(PAGE, left)} more</button>}
+            {!pinned && left > 0 && <button type="button" className="btn" onClick={more} disabled={moreBusy && !byMatch}>Load {Math.min(PAGE, left)} more</button>}
             {pinned ? <span>{`Showing all ${rows.length} ${savedOn ? "saved" : "archived"}`}</span>
-              : !sectioned && !byMatch ? <span>{`Showing ${rows.length} of ${page.total}`}</span> : null}
+              : !sectioned && !byMatch ? <span>{`Showing ${rows.length} of ${shownTotal}`}</span> : null}
             {!pinned && matchCapped && <span className="dim">{`Best match covers the ${FIT_MAX} newest jobs.`}</span>}
           </div>
         </div>
