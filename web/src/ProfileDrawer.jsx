@@ -44,8 +44,11 @@ export function cvLine({ skills, languages, degree }) {
 // The line under the drawer's title: where a saved profile is kept (spec §7a item 1, HIR-855).
 // Signed in, a save also goes to the account (profile.js), so the line must say so. Signed
 // out with accounts on, the spec's line; accounts off, or not yet known, the browser only.
-// `account` is what useAccount (account.js) reports: { enabled, user }. Pure.
+// An account that refused the profile at sign-in (a skill since taken off the list, say) does
+// not have it, so the line says this browser only, as the page's note does (HIR-959).
+// `account` is what useAccount (account.js) reports: { enabled, user, profileRefused }. Pure.
 export function savedWhere(account) {
+  if (account?.user && account.profileRefused) return "Saved in this browser.";
   if (account?.user) return "Saved in this browser and in your account.";
   if (account?.enabled) return "Saved in this browser. Sign in to keep it on every device.";
   return "Saved in this browser.";

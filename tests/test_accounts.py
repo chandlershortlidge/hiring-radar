@@ -232,6 +232,11 @@ def test_a_link_opened_in_another_browser_does_not_sign_it_in(env):
     # The page cannot be put inside another site's frame to trick the press out of anyone.
     assert r.headers["x-frame-options"] == "DENY"
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    # It says, above the button, that signing in copies this browser's data in (HIR-959).
+    warning = (
+        "Signing in adds the profile, saved jobs and archived jobs in this browser to that account."
+    )
+    assert warning in r.text and r.text.index(warning) < r.text.index("<button")
     # Showing the page does not use the link up.
     conn = env.conn()
     assert conn.execute("SELECT used_at FROM login_token").fetchone()[0] is None

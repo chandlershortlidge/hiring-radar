@@ -2,7 +2,7 @@
 // HIR-563: the rules that keep the browser's profile and saved jobs in step with an account,
 // without a server. The page itself, driven as a visitor would, is in Account.page.test.jsx.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { importNote, syncAccount } from "./account.js";
+import { importNote, profileRefused, syncAccount } from "./account.js";
 import { CLAIM_MS, FIELDS, MARK, applyPending, clearPending, profileAt, pushArchived, pushProfile, pushSaved, readPending, sendPending, setLoading, setSynced, toServerProfile, withoutStaleProfile } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 
@@ -146,6 +146,8 @@ describe("bringing the browser into step with the account", () => {
     expect(l.stored.mark).toBeNull(); // so the next load does not read the empty profile over it
     expect(l.owner()).toBe("ada@example.com"); // but the copy is known to be Ada's (HIR-955)
     expect(note).toBe("1 saved job from this browser is now in your account. Your profile could not be added to your account, so it stays in this browser for now.");
+    // The profile drawer reads this to say "Saved in this browser." only (HIR-959).
+    expect(profileRefused("ada@example.com", l)).toBe(true);
   });
 
   it("a refused profile gives way to the account's own, which is then the one kept", async () => {
@@ -154,6 +156,14 @@ describe("bringing the browser into step with the account", () => {
     const api = { importBrowser: vi.fn(async (p) => { if (p) throw refused(); return { profile: theirs, profile_from: "server", job_ids: [], skipped: [] }; }) };
     expect(await syncAccount(ADA, api, l)).toBe("Your account already had a profile, so that one is kept.");
     expect(l.stored).toEqual({ profile: theirs, saved: [], archived: [], mark: "ada@example.com" });
+    expect(profileRefused("ada@example.com", l)).toBe(false); // the account has a profile
+  });
+
+  it("a profile the account took is not reported as refused, nor is another account's copy (HIR-959)", () => {
+    expect(profileRefused("ada@example.com", local({ mark: "ada@example.com" }))).toBe(false);
+    expect(profileRefused("ada@example.com", local({ owner: "bob@example.com" }))).toBe(false);
+    expect(profileRefused("ada@example.com", local())).toBe(false);
+    expect(profileRefused(null, local({ owner: "ada@example.com" }))).toBe(false);
   });
 
   it("any other failure leaves the browser's copy as it was", async () => {
