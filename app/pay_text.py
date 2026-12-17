@@ -36,6 +36,12 @@ Invariants (tests/test_pay_text_properties.py):
     OTE, variable or incentive pay, a total or "including" in that tail still give None.
     The same holds for extras after ", with", incentives included ("$250,800–$286,200, with
     performance-based incentives", HIR-822, job 4091).
+  - A line that is only a place, one range and a bonus as a percentage on top ("US: $183000 -
+    $265000 (USD) + 20% bonus target + equity + benefits", HIR-940, Google's postings) gives
+    the range as base pay, with no pay word needed, when every one of the job's places fits
+    the place named. Any other wording of a bonus with a figure gives None as before.
+  - "TC" is total compensation: a figure called that, anywhere in the posting, is never
+    base pay (HIR-940, job 2979: "£750k+ TC", then "Up to £750k+").
   - A figure called OTE / on-target earnings, or said to include commission, in its own
     sentence or the one right after ("listed above (including base salary and
     commission)"), gives None (HIR-722, job 3680). So does one labelled "total (cash)
@@ -154,7 +160,7 @@ NOT_PAY = re.compile(
     r"|sign-on|relocation|revenue|funding|raised|valuation|million|billion|\bmio\b|zuschuss"
     r"|prämie|praemie|reimburs|discount|zuschlag|voucher|per employee"
     r"|variable|incentive|total\s+cash|total\s+(?:target\s+)?compensation|total\s+rewards?"
-    r"|\bTTC\b|\bOTE\b|profit[- ]shar"
+    r"|\bTTC\b|(?-i:\bTC\b)|\bOTE\b|profit[- ]shar"
     # round 2: target pay (on-target earnings), commission, all-in packages
     r"|zielgehalt|zieleinkommen|provision|total\s+package|all[- ]in\b"
     # round 3: total and target pay in German, more package wordings, Dutch holiday pay
@@ -193,6 +199,8 @@ TOTAL_COMP = re.compile(
     r"\btotal\s+(?:target\s+)?(?:cash\s+)?compensation\b(?!\s+packages?\b)",
     re.I,
 )
+# "TC" (total compensation) right after a figure: "£750k+ TC" (HIR-940, job 2979).
+_TC_AFTER = re.compile(r"[ \t]*TC\b")
 _POINTS_BACK = re.compile(
     r"\b(?:this|these|that|the|above)\s+(?:range|ranges|figures?|amounts?|salary|pay)\b"
     r"|\b(?:listed|stated|shown)\s+above\b|^\s*(?:this|that|it)\s+(?:is|reflects)\b",
@@ -542,6 +550,38 @@ def _without_add_on(sentence: str, money: list) -> str:
     return sentence
 
 
+# Google's pay line (HIR-940): a place, one range, then a bonus as a percentage on top of it,
+# "US: $183000 - $265000 (USD) + 20% bonus target + equity + benefits". The whole line must
+# have this shape, so "including a 20% bonus", "OTE" or a bonus in money is not one. The "+"
+# stands apart from the figure: one that touches it ("$265000+") is a floor.
+_BASE_THEN_BONUS = re.compile(
+    r"(?P<base>(?P<place>[^:\d$€£]{2,40}):\s*(?P<range>[^()%:]+?))"
+    r"(?:\s*\((?P<code>EUR|USD|GBP|CHF)\))?"
+    r"\s+\+\s*\d{1,3}(?:\.\d+)?\s?%\s+bonus\s+target"
+    r"(?:\s*\+\s*(?:equity|stock|benefits))*\s*\.?"
+)
+
+
+def _base_before_bonus(sentence: str, places) -> str | None:
+    """The part of a _BASE_THEN_BONUS line that states base pay ("US: $183000 - $265000"),
+    or None when the line has another shape, names no known place or one that does not fit
+    every place of the job, or gives the currency twice, differently."""
+    m = _BASE_THEN_BONUS.fullmatch(sentence)
+    if not m:
+        return None
+    place = m.group("place").strip()
+    named = {name for name, rx in _PLACE_RE if rx.fullmatch(place)}
+    if not named or not all(_fits(named, [p]) for p in places or ()):
+        return None
+    figures = _figures_only(m.group("range"))
+    if figures is None or len(figures) != 2:
+        return None
+    signs = {a.currency for a in figures if a.currency is not None}
+    if m.group("code") and signs != {CURRENCY[m.group("code")]}:
+        return None
+    return m.group("base")
+
+
 def _figures_only(line: str) -> list | None:
     """The amounts of a line that holds nothing but one figure or one range, with at least
     one currency sign, maybe in brackets, maybe with a period word after it
@@ -668,6 +708,9 @@ def _read_sentence(sentence: str, places, pay_named: bool = False, need_pay_word
     already says the figures are pay (_units), so no pay word is needed. `need_pay_word`
     False reads figures that name no pay, for read_pay's check that they only repeat a
     salary read elsewhere (HIR-808)."""
+    base = _base_before_bonus(sentence, places)
+    if base is not None:
+        sentence, pay_named = base, True  # a bonus in percent on top (HIR-940)
     found = _amounts(sentence)
     money = [a for a in found if a.currency is not None]
     if not money:
@@ -835,17 +878,32 @@ def states_floor(quote: str | None, value: int | None) -> bool:
     return False
 
 
+def _called_tc(text, quote: str) -> bool:
+    """True when a figure of the pay `quote` is called "TC" in the quote or elsewhere in the
+    posting (HIR-940, job 2979: the quote "Up to £750k+" under the line "£750k+ TC"). A quote
+    that names a base figure is not judged: "£150k base, £250k TC" states one."""
+    if re.search(r"\bbase\b", quote, re.I):
+        return False
+    values = {a.value for a in _amounts(quote) if a.currency is not None}
+    return any(
+        a.currency is not None and a.value in values and _TC_AFTER.match(words, a.end)
+        for words in (quote, text if isinstance(text, str) else "")
+        for a in _amounts(words)
+    )
+
+
 def states_total_pay(text: str, quote: str | None) -> bool:
     """True when the pay `quote` (from the posting `text`) says it is a total, not base
     pay: OTE, on-target earnings, or "including … commission" (HIR-722), or a figure
     labelled "total (cash) compensation" (HIR-771), in the quote itself, the sentence that
     holds it, or the sentence right after. The "total compensation" wording does not count
     when the pay sentence calls its figure base salary or base pay: that is a separate base
-    figure, and the total is what it is part of. A quote not found in the text as written
-    is judged on its own words."""
+    figure, and the total is what it is part of. A figure the posting calls "TC" anywhere
+    is a total too (_called_tc, HIR-940). A quote not found in the text as written is judged
+    on its own words."""
     if not isinstance(quote, str) or not quote:
         return False
-    if TOTAL_PAY.search(quote):
+    if TOTAL_PAY.search(quote) or _called_tc(text, quote):
         return True
     if not isinstance(text, str) or (at := text.find(quote)) < 0:
         return bool(TOTAL_COMP.search(quote)) and not BASE_NAMED.search(quote)
