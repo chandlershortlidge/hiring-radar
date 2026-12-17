@@ -32,12 +32,18 @@ Invariants:
     leaves the job unstamped and counts it as failed, instead of storing a blank job that
     looks processed, and drops the posting if a second read is blank too (Chandler's
     decision of 5 Nov). Zero skills *with* any attribute found stays a success.
+  - A job board's short summary that asks the candidate for nothing (`is_summary`, decided
+    in code) and whose reading found no skill is asked one more question: which skills does
+    the work name? (HIR-920.) Those are stored as nice-to-have whatever the model says, and
+    only when the quote writes the skill's name. The first request is the same for every
+    posting, so nothing else is read differently. If the second call fails, the whole
+    reading fails and the job stays unstamped.
 """
 
 import hashlib
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app.grounding import UNGROUNDED_REASON
 from app.taxonomy import Taxonomy
@@ -220,6 +226,68 @@ Always respond by calling the record_skills tool exactly once. Do not reply with
 # Rules 10 and 11 are HIR-368's round-3 trial (evals/experiments/trials/hir-368-round-3.md),
 # placed where the trial placed them, after the closing line, so the live prompt is the one
 # measured on the dev and sealed sets (HIR-383) rather than a rearrangement of it (HIR-409).
+
+# --- the second question for a short summary (HIR-920) -------------------------------
+
+# JobLeads and similar boards cut a posting to about 300-520 characters; the next shortest
+# real posting in the 15 Dec check was 750. Counted with the job title on top.
+SUMMARY_MAX_CHARS = 700
+
+# Wording that asks the candidate for something, in English, German and Dutch. One hit and
+# the text is not a summary in this sense. Wide on purpose: a miss leaves a job as it is
+# today, a false catch would mark an asked-for skill nice-to-have.
+_ASK_WORDS = r"""
+requir\w* | requisite\w* | prerequisite\w* | need | needs | needed | must | mandatory
+| years | yrs? | yoe | \d+\+?\s*-?\s*year
+| experienced?\s+(?:in|with|of|across|using|as|on|building|working|developing|designing|deploying|managing|leading)
+| (?:have|has|having|with|bring\w*|prior|previous|proven|strong|solid|hands-on|relevant|work|industry|professional|practical|of|and)\s+(?:[\w/+\#.,&-]+\s+){0,4}experience
+| proficien\w* | qualif\w* | you\s+(?:already\s+)?(?:have|bring|possess|know|are|hold) | you['’](?:ve|re)
+| you(?:['’]ll|\s+will)\s+(?:have|bring) | expertise | experts?\s+in | skills? | skilled | background
+| knowledge\s+(?:of|in|about) | knowledgeable | familiar\w* | fluen\w*
+| degrees? | bachelor\w* | master['’]?s | b\.?sc | m\.?sc | ph\.?\s?d\w* | ideal\w* | candidates? | applicants?
+| prefer\w* | an?\s+(?:(?:big|strong|huge|definite)\s+)?(?:plus|bonus|advantage|asset) | nice[\s-]to[\s-]have | desir\w*
+| calls?\s+for | demands? | comfort | should | ability | able\s+to | capab\w+\s+of | understanding\s+of | comfortable | track\s+record
+| demonstrated | mastery | well[\s-]versed | adept | competen\w*
+| (?:looking\s+for|seek\w*)\s+(?:someone|people|engineers|developers) | (?:who|that)\s+(?:has|have|can|is|are|knows?)
+| eager\w* | interest(?:ed)?\s+in | keen | curious | willing\w* | passion\w* | expect\w*
+| voraussetz\w* | vorausgesetzt | erforder\w* | benötig\w* | brauch\w* | anforderung\w* | kenntnis\w* | \w+kenntnisse\w*
+| erfahr\w* | \w+erfahrung\w* | jahre?n? | abschluss\w* | studium | studien\w* | ausbildung\w* | (?:du|sie)\s+(?:hast|haben|bist|sind|bring\w*|kannst|können|verfüg\w*|beherrsch\w*)
+| bringst | mitbring\w* | mit\s+bring\w* | fließend\w* | verhandlungssicher\w* | sicher\w*\s+umgang | verfüg\w* | beherrsch\w*
+| ideal\w* | idealerweise | wünschenswert | von\s+vorteil | qualifikation\w* | profil | fähigkeit\w* | vertraut\w*
+| solltest | sollten | musst | müssen | muss | interesse\s+an | lust\s+auf | versiert\w* | fundiert\w*
+| vereis\w* | eisen | ervar\w* | werkervaring | kennis | jaar | opleiding\w* | diploma\w* | beheers\w*
+| (?:je|jij|u)\s+(?:hebt|heeft|bent|beschikt|kunt|kan|brengt) | beschik\w* | vaardig\w* | moet | moeten | nodig
+| een\s+(?:pré|plus) | kandida\w* | vloeiend\w* | achtergrond | bekend\s+met | affiniteit
+"""
+_ASK = re.compile(
+    r"(?<!\w)(?:" + re.sub(r"\n\|?\s*|\s+\|\s+", "|", _ASK_WORDS.strip()) + r")(?!\w)", re.I
+)
+# The same words where they are the object of the work, not of the candidate: "translate
+# business requirements", "as needed". Taken out before looking for an ask.
+_NOT_AN_ASK = re.compile(
+    r"\b(?:business|user|customer|client|product|data|operational|regulatory|contract|evolving)"
+    r"\s+(?:needs|requirements)\b|\bas\s+needed\b",
+    re.I,
+)
+_BULLET = re.compile(r"^\s*(?:[•▪●·*–-]|\d+[.)])\s+\S", re.M)
+
+SUMMARY_RULE = """\
+This text is a job board's short summary of a posting, and it asks the candidate for
+nothing. For this text only, rule 1 is replaced: report the skills its description of the
+work names, the ones the person hired will use or work on.
+
+- requirement is "nice_to_have" for every one of them, and alternative_group is null.
+- raw_text must contain the skill's name as the text writes it.
+- Report a skill only when the text names that skill itself. A bare "AI", the employer's
+  product, its industry, a team's or department's name, and an everyday word that happens to
+  be spelled like a skill ("go", "make", or "testing" and "monitoring" as part of ordinary
+  duties) are not skills.
+- Nothing from the job title alone, and nothing from a description of the company.
+- If the work names no skill, return an empty list.
+- The other fields: null, or false for degree_or_equivalent.
+"""
+
+UNNAMED_REASON = "the quote does not name the skill"
 
 SENIORITY_LEVELS = ("junior", "mid", "senior")
 REQUIREMENT_LEVELS = ("required", "nice_to_have")
@@ -416,12 +484,16 @@ def system_prompt(tax: Taxonomy) -> str:
     return PRINCIPLES + "\n\n" + taxonomy_block(tax)
 
 
-def extractor_version(tax: Taxonomy, model: str) -> str:
-    """Changes whenever the prompt, tool schema, taxonomy, or model changes."""
-    h = hashlib.sha256(
-        (system_prompt(tax) + repr(TOOL) + model + INPUT_FORMAT).encode()
-    ).hexdigest()
-    return f"x2-{h[:10]}"
+def extractor_version(tax: Taxonomy, model: str, summary_read: bool = True) -> str:
+    """Changes whenever the prompt, tool schema, taxonomy, model, or the second question for
+    a short summary changes. `summary_read=False` is the stamp of the same extractor before
+    that question existed, which is how app/targeted_reread.py knows that only blank
+    summaries can read differently (HIR-920)."""
+    parts = system_prompt(tax) + repr(TOOL) + model + INPUT_FORMAT
+    if summary_read:
+        parts += SUMMARY_RULE + _ASK.pattern + _NOT_AN_ASK.pattern + _BULLET.pattern
+        parts += str(SUMMARY_MAX_CHARS)
+    return f"x2-{hashlib.sha256(parts.encode()).hexdigest()[:10]}"
 
 
 def _norm(s: str) -> str:
@@ -438,6 +510,30 @@ def extraction_input(title: str | None, text: str) -> str:
     if not t or _norm(t) in _norm(text[:300]):
         return text
     return f"{t}\n\n{text}"
+
+
+def is_summary(text: str) -> bool:
+    """Is this (the text the model sees, title on top) a short summary that asks the
+    candidate for nothing? Short, running prose, and no wording of an ask anywhere."""
+    if len(text.strip()) > SUMMARY_MAX_CHARS or _BULLET.search(text):
+        return False
+    return not _ASK.search(_NOT_AN_ASK.sub(" ", text))
+
+
+def wants_summary_read(reading, text: str) -> bool:
+    """Does this first reading (an Extraction, or the exception it ended in) call for the
+    second question? Only a summary whose reading worked and found no skill."""
+    blank = isinstance(reading, EmptyExtractionError) or (
+        isinstance(reading, Extraction) and not reading.mentions
+    )
+    return blank and is_summary(text)
+
+
+def _names(skill, quote: str) -> bool:
+    """Does the quote write one of the skill's names, as a word of its own?"""
+    names = {skill.id, skill.id.replace("-", " "), skill.display, *skill.aliases}
+    quote = _norm(quote)
+    return any(re.search(rf"(?<!\w){re.escape(_norm(n))}(?!\w)", quote) for n in names)
 
 
 def parse_skills(
@@ -595,6 +691,34 @@ def parse_production(data: dict, jd_text: str) -> Production:
     return Production(req, "stated", signal) if signal else NO_PRODUCTION
 
 
+def parse_summary_skills(
+    items: list, tax: Taxonomy, jd_text: str
+) -> tuple[list[Mention], list[Proposed], list[dict]]:
+    """The second question's answer: every skill nice-to-have and on its own, whatever the
+    model said, and only where the quote names the skill."""
+    items = [
+        {**i, "requirement": "nice_to_have", "alternative_group": None}
+        if isinstance(i, dict)
+        else i
+        for i in items
+    ]
+    mentions, proposed, rejected = parse_skills(items, tax, jd_text)
+    unnamed = [m for m in mentions if not _names(tax.skills[m.skill_id], m.raw_text)]
+    rejected += [
+        {
+            "item": {
+                "skill_id": m.skill_id,
+                "requirement": m.requirement,
+                "raw_text": m.raw_text,
+                "alternative_group": None,
+            },
+            "reason": UNNAMED_REASON,
+        }
+        for m in unnamed
+    ]
+    return [m for m in mentions if m not in unnamed], proposed, rejected
+
+
 def build_request(tax: Taxonomy, jd_text: str, model: str, max_tokens: int = MAX_TOKENS) -> dict:
     return {
         "model": model,
@@ -610,6 +734,13 @@ def build_request(tax: Taxonomy, jd_text: str, model: str, max_tokens: int = MAX
     }
 
 
+def build_summary_request(tax: Taxonomy, jd_text: str, model: str) -> dict:
+    """The normal request plus SUMMARY_RULE, after the cached prompt so the cache still hits."""
+    request = build_request(tax, jd_text, model)
+    request["system"] = [*request["system"], {"type": "text", "text": SUMMARY_RULE}]
+    return request
+
+
 # --- I/O wrapper ------------------------------------------------------------------
 
 
@@ -619,11 +750,8 @@ def make_client():
     return anthropic.Anthropic()
 
 
-def extraction_from_message(response, tax: Taxonomy, jd_text: str, model: str) -> Extraction:
-    """Turn one model response into a validated Extraction. `response` is a `Message`,
-    whichever call produced it: `client.messages.create`'s return value, or one item's
-    `result.message` from the Batch API (app/pipeline.py, HIR-222) — both carry the same
-    shape, so a batched reading is validated exactly like a direct one."""
+def _tool_input(response) -> dict:
+    """The one record_skills call's arguments, or the ExtractionError that says why not."""
     if response.stop_reason == "max_tokens":
         raise CutOffError("call did not complete: stop_reason='max_tokens'")
     if response.stop_reason == "refusal":
@@ -635,15 +763,33 @@ def extraction_from_message(response, tax: Taxonomy, jd_text: str, model: str) -
     ]
     if len(blocks) != 1:
         raise ExtractionError(f"expected one {TOOL['name']} call, got {len(blocks)}")
-    items = blocks[0].input.get("skills")
-    if not isinstance(items, list):
+    if not isinstance(blocks[0].input.get("skills"), list):
         raise ExtractionError("tool input has no 'skills' list")
+    return blocks[0].input
 
-    mentions, proposed, rejected = parse_skills(items, tax, jd_text)
-    seniority = parse_seniority(blocks[0].input, jd_text)
-    german = parse_german(blocks[0].input, jd_text)
-    degree = parse_degree(blocks[0].input, jd_text)
-    production = parse_production(blocks[0].input, jd_text)
+
+def _usage(response) -> dict:
+    usage = getattr(response, "usage", None)
+    keys = (
+        "input_tokens",
+        "output_tokens",
+        "cache_read_input_tokens",
+        "cache_creation_input_tokens",
+    )
+    return {k: getattr(usage, k, None) for k in keys} if usage else {}
+
+
+def extraction_from_message(response, tax: Taxonomy, jd_text: str, model: str) -> Extraction:
+    """Turn one model response into a validated Extraction. `response` is a `Message`,
+    whichever call produced it: `client.messages.create`'s return value, or one item's
+    `result.message` from the Batch API (app/pipeline.py, HIR-222) — both carry the same
+    shape, so a batched reading is validated exactly like a direct one."""
+    data = _tool_input(response)
+    mentions, proposed, rejected = parse_skills(data["skills"], tax, jd_text)
+    seniority = parse_seniority(data, jd_text)
+    german = parse_german(data, jd_text)
+    degree = parse_degree(data, jd_text)
+    production = parse_production(data, jd_text)
     if not (mentions or proposed or rejected) and (
         (seniority, german, degree, production)
         == (NO_SENIORITY, NO_GERMAN, NO_DEGREE, NO_PRODUCTION)
@@ -652,7 +798,6 @@ def extraction_from_message(response, tax: Taxonomy, jd_text: str, model: str) -
             "tool call carried nothing: no skills and no seniority/german/degree/production"
         )
 
-    usage = getattr(response, "usage", None)
     return Extraction(
         seniority=seniority,
         german=german,
@@ -663,18 +808,8 @@ def extraction_from_message(response, tax: Taxonomy, jd_text: str, model: str) -
         rejected=rejected,
         extractor_version=extractor_version(tax, model),
         taxonomy_version=tax.version,
-        usage={
-            k: getattr(usage, k, None)
-            for k in (
-                "input_tokens",
-                "output_tokens",
-                "cache_read_input_tokens",
-                "cache_creation_input_tokens",
-            )
-        }
-        if usage
-        else {},
-        raw_output=dict(blocks[0].input),
+        usage=_usage(response),
+        raw_output=dict(data),
         model=model,
     )
 
@@ -686,8 +821,55 @@ def extract(
     model: str = DEFAULT_MODEL,
     max_tokens: int = MAX_TOKENS,
 ) -> Extraction:
-    """One reading. An answer cut off at the normal cap is asked for once more with
-    LONG_MAX_TOKENS; `max_tokens=LONG_MAX_TOKENS` goes straight to the long call."""
+    """One reading: the normal call, and for a short summary that came back without skills
+    the second question (HIR-920)."""
+    try:
+        reading = _first_reading(jd_text, tax, client, model, max_tokens)
+    except EmptyExtractionError as e:
+        reading = e
+    return finish_reading(reading, jd_text, tax, client, model)
+
+
+def finish_reading(reading, jd_text: str, tax: Taxonomy, client, model: str) -> Extraction:
+    """The reading itself, or for a blank summary the reading plus the skills its work names.
+    `reading` is an Extraction or the EmptyExtractionError the first call ended in, which is
+    raised again when the second question finds nothing either (HIR-172's two-tries rule)."""
+    if wants_summary_read(reading, jd_text):
+        response = client.messages.create(**build_summary_request(tax, jd_text, model))
+        data = _tool_input(response)
+        mentions, proposed, rejected = parse_summary_skills(data["skills"], tax, jd_text)
+        first = reading
+        if isinstance(first, EmptyExtractionError):
+            if not mentions and not proposed:
+                raise first
+            first = Extraction(
+                extractor_version=extractor_version(tax, model),
+                taxonomy_version=tax.version,
+                raw_output={},
+                model=model,
+            )
+        second = _usage(response)
+        listed = {p.label.lower() for p in first.proposed}
+        return replace(
+            first,
+            mentions=mentions,
+            proposed=first.proposed + [p for p in proposed if p.label.lower() not in listed],
+            rejected=first.rejected + rejected,
+            usage={
+                k: (first.usage.get(k) or 0) + (second.get(k) or 0)
+                for k in {**first.usage, **second}
+            },
+            # Both answers as they arrived: the log keeps what each call returned.
+            raw_output={**(first.raw_output or {}), "summary_read": dict(data)},
+        )
+    if isinstance(reading, EmptyExtractionError):
+        raise reading
+    return reading
+
+
+def _first_reading(jd_text: str, tax: Taxonomy, client, model: str, max_tokens: int) -> Extraction:
+    """An answer cut off at the normal cap is asked for once more with LONG_MAX_TOKENS;
+    `max_tokens=LONG_MAX_TOKENS` goes straight to the long call."""
     try:
         response = client.messages.create(**build_request(tax, jd_text, model, max_tokens))
         return extraction_from_message(response, tax, jd_text, model)
