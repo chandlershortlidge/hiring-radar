@@ -59,3 +59,26 @@ def test_a_poster_hiring_for_an_unnamed_partner_is_always_marked(poster, client,
     got = employer.employer_of(poster, text)
     assert employer.is_via(got)
     assert employer.employer_of(got, text) == got
+
+
+@given(
+    st.sampled_from(("AI", "Applied", "Enigma", "YER")),
+    st.sampled_from(("", "We are hiring an ML Engineer. ", "Physics AI is the product. ")),
+    st.sampled_from(("Acme", "Northgate Labs", "Applied Compute", "DeepRec")),
+)
+def test_a_short_name_is_never_changed_without_proof(name, text, other):
+    # HIR-997: "AI", "Applied", "Enigma" and "YER" were a recruiter's or a longer name cut
+    # short, but another company may carry them. Only the posting or its link may say so; a
+    # link to another company never does.
+    slug = other.lower().replace(" ", "-")
+    url = f"https://www.linkedin.com/jobs/view/ml-engineer-at-{slug}-4500277446"
+    assert employer.employer_of(name, text + f"Our customers include {other}.", url) == name
+
+
+@given(
+    st.sampled_from(("Docu Sketch", "Acme", "Northgate Labs", "Group One Trading")),
+    st.sampled_from(sorted(employer.REPOSTERS - employer.ALSO_HIRES)),
+)
+def test_a_heading_glued_onto_the_name_never_doubles_it(name, reposter):
+    # HIR-997: "About Docu SketchDocu Sketch, with its …" names Docu Sketch once.
+    assert employer.employer_of(reposter, f"About {name}{name}, with its team.") == name
