@@ -18,9 +18,10 @@ own Linear ticket) is in place before the run starts. Both server processes shar
 record through the database (HIR-849), so a burst spread over them still starts one run.
 
 Does NOT: file Linear tickets (Sentry's alert rules do), judge or fix anything (the
-scheduled task does), or start issues left waiting by a process that stopped mid-wait
-until the next post arrives: the hourly run is the safety net for those and for a post lost
-while the app was down.
+scheduled task does), or start issues left waiting by a process that stopped mid-wait, or
+by a start that failed, until the next post arrives (any post, the same issue's included,
+HIR-974): the hourly run is the safety net for those and for a post lost while the app was
+down.
 
 Settings, from the server's environment file (`/etc/hiring-radar.env`, read when the app
 starts, so restart it after pasting):
@@ -181,19 +182,51 @@ class Dispatcher:
             return c.execute("SELECT last_fire FROM sentry_hook_state WHERE id = 1").fetchone()[0]
 
     def add(self, issue: dict) -> bool:
-        """Queue an issue. False when it was already queued or run once, by any process."""
+        """Queue an issue. True while it waits for a run, so the caller schedules a wait;
+        False once a run has taken it, by any process.
+
+        An issue already waiting is True too (HIR-974): after a restart in the middle of a
+        wait, or a start that failed, nothing else would schedule the wait for it."""
         with self._db() as c:
             with c:
-                cur = c.execute(
+                c.execute(
                     "INSERT OR IGNORE INTO sentry_hook_issue"
                     " (issue_id, title, project, link, seen_at) VALUES (?, ?, ?, ?, ?)",
                     (issue["id"], issue["title"], issue["project"], issue["link"], self.clock()),
                 )
-        return cur.rowcount == 1
+                row = c.execute(
+                    "SELECT fired_at FROM sentry_hook_issue WHERE issue_id = ?", (issue["id"],)
+                ).fetchone()
+        return row is not None and row[0] is None
+
+    async def accept(self, issue: dict) -> None:
+        """Queue an issue and schedule the run, after the webhook has already answered
+        (HIR-974): a locked database must not keep Sentry waiting until it gives up. A
+        failure is logged, never silent; the hourly run still picks the issue up."""
+        try:
+            if await asyncio.to_thread(self.add, issue):
+                await self.schedule()
+        except Exception as e:  # noqa: BLE001 — logged; the hourly run is the safety net
+            self._note(f"could not queue issue {issue.get('id')}: {type(e).__name__}: {e}")
+
+    def _note(self, line: str) -> None:
+        self.log.append(line)
+        print(f"sentry hook: {line}")
 
     def _too_early(self, last: float | None, now: float) -> bool:
         # A last run "in the future" means the wall clock was set back: don't wait on it.
         return last is not None and last <= now < last + self.cooldown
+
+    def _wait_or_delay(self) -> float:
+        """wait_seconds, or the plain delay when the database could not be read (HIR-974):
+        the flush that follows rechecks the cooldown in its own transaction."""
+        try:
+            return self.wait_seconds()
+        except Exception as e:  # noqa: BLE001
+            self._note(
+                f"could not read the last run, waiting {self.delay}s: {type(e).__name__}: {e}"
+            )
+            return self.delay
 
     def wait_seconds(self) -> float:
         """How long to wait before the next run may start."""
@@ -204,19 +237,22 @@ class Dispatcher:
 
     def _take(self, starting: bool) -> list[dict] | None:
         """Mark every waiting issue as handed to a run, in one transaction, and return them.
-        None when the cooldown since the last run (by any process) has not passed yet."""
+        None when issues wait but the cooldown since the last run (by any process) has not
+        passed yet. Nothing waiting is [] even inside the cooldown (HIR-974): a process whose
+        burst the other process already started stops waiting, so a later issue schedules
+        its own full delay instead of riding on that leftover wait."""
         with self._db() as c:
             c.execute("BEGIN IMMEDIATE")
             try:
                 now = self.clock()
-                last = c.execute("SELECT last_fire FROM sentry_hook_state WHERE id = 1").fetchone()
-                if starting and self._too_early(last[0], now):
-                    c.execute("ROLLBACK")
-                    return None
                 rows = c.execute(
                     "SELECT issue_id, title, project, link FROM sentry_hook_issue"
                     " WHERE fired_at IS NULL ORDER BY seen_at, issue_id"
                 ).fetchall()
+                last = c.execute("SELECT last_fire FROM sentry_hook_state WHERE id = 1").fetchone()
+                if rows and starting and self._too_early(last[0], now):
+                    c.execute("ROLLBACK")
+                    return None
                 if rows:
                     c.execute(
                         "UPDATE sentry_hook_issue SET fired_at = ? WHERE fired_at IS NULL", (now,)
@@ -232,6 +268,20 @@ class Dispatcher:
             {"id": r["issue_id"], "title": r["title"], "project": r["project"], "link": r["link"]}
             for r in rows
         ]
+
+    def _release(self, issues: list[dict]) -> None:
+        """Put issues whose run failed to start back in the queue (HIR-974), so the next
+        post starts them. The last run's time stays: a failing endpoint is retried at most
+        once per cooldown."""
+        try:
+            with self._db() as c:
+                with c:
+                    c.executemany(
+                        "UPDATE sentry_hook_issue SET fired_at = NULL WHERE issue_id = ?",
+                        [(i["id"],) for i in issues],
+                    )
+        except Exception as e:  # noqa: BLE001 — the hourly run still picks them up
+            self._note(f"could not put {len(issues)} issue(s) back: {type(e).__name__}: {e}")
 
     def flush(self) -> int | None:
         """Start one run for everything queued. Returns the status, or None if nothing ran
@@ -267,6 +317,7 @@ class Dispatcher:
         except Exception as e:  # noqa: BLE001 — the hourly run still picks them up
             self.log.append(f"start failed: {type(e).__name__}: {e}")
             print(f"sentry hook: could not start the verdict run: {type(e).__name__}: {e}")
+            self._release(issues)
             return None, False
         self.log.append(f"started ({status}) for {len(issues)} issue(s)")
         print(f"sentry hook: verdict run started ({status}) for {len(issues)} issue(s)")
@@ -277,13 +328,20 @@ class Dispatcher:
         started meanwhile and issues still wait, wait out its cooldown and try again."""
         if self.scheduled:
             return
-        self.scheduled = True
-        while True:
-            await asyncio.sleep(await asyncio.to_thread(self.wait_seconds))
-            # Cleared before the flush, as before: an issue added from here on schedules
-            # its own wait instead of being missed by a flush that has already read the queue.
-            self.scheduled = False
-            _, too_early = await asyncio.to_thread(self._flush)
-            if not too_early or self.scheduled:
-                return
-            self.scheduled = True
+        self.scheduled = holding = True
+        try:
+            while True:
+                await asyncio.sleep(await asyncio.to_thread(self._wait_or_delay))
+                # Cleared before the flush, as before: an issue added from here on schedules
+                # its own wait instead of being missed by a flush that has already read the queue.
+                self.scheduled = holding = False
+                _, too_early = await asyncio.to_thread(self._flush)
+                if not too_early or self.scheduled:
+                    return
+                self.scheduled = holding = True
+        except Exception as e:  # noqa: BLE001 — logged; the next post schedules again
+            self._note(f"run not started: {type(e).__name__}: {e}")
+        finally:
+            # Whatever went wrong, this process must be able to schedule again (HIR-974).
+            if holding:
+                self.scheduled = False
