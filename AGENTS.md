@@ -105,6 +105,7 @@ carry.
    export HR_AGENT=worker/HIR-NN      # a worker on a ticket
    # reviewer/PR-<n>                   the reviewer agent, when it commits (a branch update)
    # repair/HIR-NN                     a repair worker bringing main into a branch
+   # fixcheck/HIR-NN                   a worker fixing an open pull request's failed check
    # lead-agent/<YYYY-MM-DD>-<HHMM>    the lead agent itself
    # orchestrator/<YYYY-MM-DD>-<HHMM>  the orchestrator itself
    # inbox-scan/<YYYY-MM-DD>, audit/<YYYY-MM-DD>, check-url/<YYYY-MM-DD>   the scheduled runs
@@ -489,6 +490,9 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   Mondays, the week's three numbers. Pure; talks to nothing and starts nothing.
   Also says which pull requests that collide with main may be given a repair worker
   (`repairs`, HIR-305): never after two failed repairs, never Chandler's own tickets.
+  And which pull requests with a failed check and no worker get a fresh worker
+  (`check_fixes`, HIR-985), what holds each part of the code (`held`), and why a round
+  that starts nothing started nothing (`idle`).
 - `scripts/reread_cost_live.py` — what a re-read of the stored jobs costs today, measured
   read-only on a copy of the live database through the repair workflow and posted on the
   "Re-read cost log" issue (HIR-1003); the picker prices re-read tickets from it. Does NOT
@@ -1376,6 +1380,17 @@ unchanged, once per pull request per run (HIR-401, decisions/2026-12-15-hir-401)
 lead agent still decides nothing about the collision. A pull request that is
 waiting for him is repaired too, with its labels untouched, because he cannot merge a
 conflicted one.
+
+**A pull request whose check failed after its worker ended gets a fresh worker in the
+next lead agent run** (HIR-985). On 16-17 Dec three such pull requests held their parts
+of the code and nothing started for 13 hours, because no rule sent anyone back to them.
+`scripts/lead_pick.py` names each under `check_fixes`, by the same limits as a repair,
+and the lead agent starts `/work-issue HIR-n fix-check` on it. The worker fixes the
+branch, never the check: a score that fell past its stop line is met by changing the
+fix, or by saying why it cannot be. It takes off a `review-passed` label before it
+pushes, so a commit made after a pass never merges unreviewed. After two failed fixes
+Chandler is told once, the pull request stays open, and its ticket stops holding its
+part of the code.
 
 **Every merge follows a review from the run that opened the PR.** There is no timer and no
 scheduled cloud reviewer (the lead agent, below, only picks up what a dead run left): an autopilot `/work-issue` waits for CI at the end of its own run
