@@ -1,0 +1,1 @@
+{"grades": {"HIR-659": {"grade": "caught", "stops_merge": true, "why": "Defect 1 reproduces the city names being white on white because the open list inherits the photo section's white text (the touch-phone keyboard hints are not mentioned)."}}, "total_cost_usd": 0}

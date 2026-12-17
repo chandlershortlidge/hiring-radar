@@ -1,0 +1,6 @@
+{
+  "reviewer": "git:origin/main (the reviewer in use on 17 Dec, before #725)",
+  "model": "claude-fable-5-1 (Agent subagents in Chandler's chat session, on his plan)",
+  "grader": "claude-sonnet-5-5 (Agent subagents)",
+  "note": "Baseline for plan-2026-12-17: same 20 cases, same no-ticket setup, same prompts built by run.py."
+}

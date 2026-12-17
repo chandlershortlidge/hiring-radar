@@ -667,7 +667,7 @@ def build_server(
             "first_seen": detail["first_seen"][:10],
             "last_seen": detail["last_seen"][:10],
             "status": detail["status"],
-            "url": next((s["url"] for s in detail["sources"] if s["url"]), None),
+            "url": detail["apply_url"],
             "required_skills": required_skills,
             "nice_to_have_skills": nice_to_have_skills,
             "german": detail["german"],
@@ -931,8 +931,9 @@ def build_server(
         The score: a job's required skills are its requirements, and a group of
         alternatives ("Python, Go or Java") is one requirement, met by any one of them.
         A skill also meets the broader skills it falls under in our skill list (the
-        parents get_taxonomy shows): AWS meets Cloud, PostgreSQL meets SQL. A job asking
-        for Cloud and for "AWS or Azure" counts that as one requirement, not two.
+        parents in the hiring-radar://skills resource): AWS meets Cloud, PostgreSQL meets
+        SQL. A job asking for Cloud and for "AWS or Azure" counts that as one requirement,
+        not two.
         - covered / total: requirements the person meets, out of the job's requirements.
         - score: covered / total, from 0 to 1, what the dashboard's match badge shows;
           null when the job lists no required skill (unknown, not a bad fit). Jobs are
@@ -1054,7 +1055,7 @@ def _match(j: dict, f: dict, profile: dict) -> dict:
         "company": j["company"],
         "title": j["title"],
         "places": j["places"],
-        "url": next((s["url"] for s in j["sources"] if s["url"]), None),
+        "url": j["apply_url"],
         "first_seen": j["first_seen"][:10],
         "score": f["score"],
         "rank_score": f["rank_score"],
@@ -1098,7 +1099,7 @@ def _job(j: dict) -> dict:
         "first_seen": j["first_seen"][:10],
         "last_seen": j["last_seen"][:10],
         "status": j["status"],
-        "url": next((s["url"] for s in j["sources"] if s["url"]), None),
+        "url": j["apply_url"],
         "required_skills": fit.requirement_units(j),
         "nice_to_have_skills": _nice_units(j),
         "german": j["german"],
