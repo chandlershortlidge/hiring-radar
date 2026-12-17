@@ -391,9 +391,9 @@ _CLIENT_CUES = tuple(
         # "an established, forward-thinking organisation looking to appoint a Senior AI
         # Engineer" (2001), "several of the world's leading quantitative trading firms …
         # looking for exceptional engineers" (1694).
-        # The partner must be a company (HIR-893): "We're working with a modern tech stack and
-        # are looking for a Senior Backend Engineer" is an employer's own hire.
-        rf"{_PARTNERED}{_NOT_OUR_HIRE}{{0,120}}?\b(?i:{_A_COMPANY})\b{_NOT_OUR_HIRE}{{0,160}}?"
+        # The partner must be a company or a client (HIR-893): "We're working with a modern
+        # tech stack and are looking for a Senior Backend Engineer" is an employer's own hire.
+        rf"{_PARTNERED}{_NOT_OUR_HIRE}{{0,120}}?\b(?i:{_A_COMPANY}|clients?)\b{_NOT_OUR_HIRE}{{0,160}}?"
         r"\b(?i:(?:(?:to|looking\s+to)\s+(?:hire|recruit|identify|find|appoint)"
         rf"|seeking|looking\s+for)\s+{_THE_JOB}){_JOINS_US}",
         # "on a high-impact Applied Scientist hire" (3161).

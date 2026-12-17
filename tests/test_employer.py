@@ -2417,6 +2417,11 @@ def test_a_direct_employers_own_wording_keeps_its_name(text):
             "Senior Software Engineer.",
             "via Fuel Talent",
         ),
+        (
+            "Hunter Bond",
+            "I'm working with a client in London looking to hire a Senior ML Engineer.",
+            "via Hunter Bond",
+        ),
         # The Employment Agency sentence by a name that starts like the stored one, with a
         # stop inside the name ("Ltd.").
         (
