@@ -14,7 +14,8 @@ Does NOT: parse JSON-LD, pick the "main" part of a page, or handle non-HTML inpu
 Invariant: output has no tags, no runs of more than two newlines, no trailing whitespace.
 Text counts as markup only when it holds two or more formatting tags (`looks_like_markup`),
 so "experience < 3 years", `List<String>` or one mention of "<br>" in a plain posting is
-left alone.
+left alone. `html_to_text` parses only text that holds a real tag (`has_tag`), so a bare
+"<" in a plain posting ("Latenz <ca. 50 ms") no longer cuts the rest of it (HIR-839).
 """
 
 import html
@@ -99,8 +100,23 @@ def clean_posting_text(text: str) -> str:
     return text
 
 
+# Tags only a whole web page has: a page with none of the formatting tags above is still
+# a page when it has these.
+_PAGE_TAG = re.compile(
+    r"<(?:!--|!doctype|/?(?:html|head|body|script|style|noscript|svg|meta|link|title)\b)",
+    re.IGNORECASE,
+)
+
+
+def has_tag(text: str) -> bool:
+    """True when the text holds at least one real tag. A bare "<" is not one: plain text
+    says "Latenz <ca. 50 ms" or "Map<String, Object>", and parsing those as HTML threw
+    away everything after the "<" (HIR-839)."""
+    return bool(_TAG.search(text) or _PAGE_TAG.search(text))
+
+
 def html_to_text(markup: str) -> str:
-    parse = "<" in markup
+    parse = has_tag(markup)
     if not parse:
         markup = html.unescape(markup)  # plain text, or markup whose tags were escaped
         parse = looks_like_markup(markup)
