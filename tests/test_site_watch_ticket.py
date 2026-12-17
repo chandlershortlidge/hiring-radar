@@ -1091,3 +1091,26 @@ def test_the_ticket_is_filed_even_when_the_merge_log_or_the_screenshots_fail():
     assert publish["continue-on-error"] is True
     [first] = [s for s in steps if s.get("with", {}).get("name") == "watch-first"]
     assert first["continue-on-error"] is True
+
+
+def test_a_broken_sign_in_check_is_named_as_sign_in_not_a_screen_width(tmp_path):
+    """HIR-565: the account robot runs as its own project, "account", which is not a width."""
+    fake = FakeLinear()
+    title = "sign in, save a job, edit the profile, sign out"
+    rep = write_report(tmp_path, report(spec(title, ("account", "unexpected"))))
+    args = [
+        "--kind",
+        "deploy",
+        "--report",
+        rep,
+        "--change",
+        "abc1234",
+        "--rolled-back-to",
+        "def5678",
+    ]
+    assert run(args, fake) == 0
+    [issue] = fake.created()
+    assert issue["title"] == f'Site watch: "{title}" fails'
+    body = issue["description"]
+    assert f"**Failing sign-in check:** {title}." in body
+    assert "width" not in body and "The deploy was rolled back" in body
