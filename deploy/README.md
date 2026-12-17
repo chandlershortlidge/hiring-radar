@@ -94,7 +94,7 @@ the model quoted evidence that is not in the posting — see [Tracing the poll](
 
 **How many visitors at once it holds** (HIR-801): from the Mac, `uv run python tools/loadtest.py out/ --steps 20,50,100` replays recorded visitor clicks against the live site and prints, per step, the slowest 5% of clicks and the error share. The API runs two processes (`--workers 2` in `hiring-radar.service`). Each keeps answers in memory up to `HIRING_RADAR_ANSWERS_MB` (default 32), and past `HIRING_RADAR_MAX_IN_FLIGHT` reads under way (default 24) it answers "busy, try again" at once; either can be set in `/etc/hiring-radar.env`.
 
-**How long the filter-menu counts take, and whether they still say the same** (HIR-949): `uv run python tools/bench_counts.py --compare tools/bench_counts_numbers.json`, on any machine, no database needed. It prints a time per kind of page and exits 1 naming any number that changed. Compare times only between two runs on the same machine. A ticket that means to change which jobs count saves the numbers again with `--save`.
+**How long the filter-menu counts and the skill answers take, and whether they still say the same** (HIR-949, HIR-988): `uv run python tools/bench_counts.py --compare tools/bench_counts_numbers.json`, on any machine, no database needed. The skill answers are the skill chart, the related-skills panel and the profile drawer's suggested skills. It prints a time per kind of page and exits 1 naming any number that changed. Compare times only between two runs on the same machine. A ticket that means to change which jobs count saves the numbers again with `--save`.
 
 ## Error reports (Sentry)
 
