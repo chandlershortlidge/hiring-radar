@@ -925,8 +925,9 @@ def build_server(
         The score: a job's required skills are its requirements, and a group of
         alternatives ("Python, Go or Java") is one requirement, met by any one of them.
         A skill also meets the broader skills it falls under in our skill list (the
-        parents get_taxonomy shows): AWS meets Cloud, PostgreSQL meets SQL. A job asking
-        for Cloud and for "AWS or Azure" counts that as one requirement, not two.
+        parents in the hiring-radar://skills resource): AWS meets Cloud, PostgreSQL meets
+        SQL. A job asking for Cloud and for "AWS or Azure" counts that as one requirement,
+        not two.
         - covered / total: requirements the person meets, out of the job's requirements.
         - score: covered / total, from 0 to 1, what the dashboard's match badge shows;
           null when the job lists no required skill (unknown, not a bad fit). Jobs are
