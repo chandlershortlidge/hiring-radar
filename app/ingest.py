@@ -110,7 +110,9 @@ def now_iso() -> str:
 # Not applied to job_source.posted_at: that is kept as the feed gave it, in whatever format
 # that is (app/sources/__init__.py), and nothing compares it as text.
 TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+# [0-9], not \d: in Python \d matches any script's digits ("20٢6"), which sort after
+# every real timestamp. HIR-512.
+_TIMESTAMP = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 
 
 def check_timestamp(when: str) -> str:
