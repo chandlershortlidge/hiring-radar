@@ -768,3 +768,20 @@ def test_a_residence_sentence_that_also_names_europe_keeps_the_tag():
         "Remote, Europe", "AI Engineer", "Candidates must be based in the UK or the EU."
     )
     assert is_remote_eu("Remote (Europe)", text="US citizens and EU residents welcome")
+
+
+@pytest.mark.parametrize(
+    "location",
+    ["Berlin, Munich", "Berlin / Munich", "Munich, Berlin, Germany", "Berlin; Munich"],
+)
+def test_worldwide_remote_two_city_location_keeps_the_named_city(location):
+    """HIR-838: a worldwide-remote posting whose location lists two cities and whose text
+    names only one used to read the same location again without end (RecursionError)."""
+    text = "Fully remote, work from anywhere in the world. Our product team sits in Munich."
+    assert geo.places_of(location, "AI Engineer", text) == ["Munich"]
+
+
+def test_a_city_that_cannot_be_cut_from_the_location_still_returns():
+    """HIR-838: no separator between the two cities; the lookup still ends."""
+    text = "Fully remote, work from anywhere in the world. Our product team sits in Munich."
+    assert geo.places_of("Berlin Munich", "AI Engineer", text) == ["Munich"]
