@@ -50,7 +50,8 @@ from app.sources import registry
 # Complete feeds list every live posting on every poll, so not seeing a job for
 # FEED_OPEN_DAYS means it closed. Search sources are queried with a published-since limit
 # (JSearch: the last week; Arbeitsagentur: the last 30 days; Arbeitnow's list holds only
-# about the last week, HIR-787), so a job stops being re-seen
+# about the last week, HIR-787; Startup Jobs is read only 3 pages deep into a ~2,000-result
+# search, HIR-842), so a job stops being re-seen
 # at a fixed age whether or not it is still live, and absence there proves nothing; a hand
 # add is seen once. A job known only from them is assumed open for MANUAL_OPEN_DAYS after
 # its last sighting: 30 days, after which it is probably filled (HIR-533; it was 60, which
