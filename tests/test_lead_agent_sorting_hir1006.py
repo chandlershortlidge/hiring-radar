@@ -1,0 +1,56 @@
+"""The lead agent reads each ticket's sorting from its labels and names every ticket that waited (HIR-1006).
+
+Before this, a round re-read the whole queue, shortened it itself, and parked tickets it had
+not read under a busy area, so most of the queue was never started and never mentioned.
+These read the lead agent's instructions as text; no agent is started.
+"""
+
+from pathlib import Path
+
+SKILL = (
+    Path(__file__).resolve().parent.parent / ".claude" / "skills" / "lead-agent" / "SKILL.md"
+).read_text()
+AREAS = (
+    "web-chart",
+    "web-job-list",
+    "web-cities",
+    "web-other",
+    "feeds",
+    "extractor",
+    "skill-list",
+    "dedup",
+    "eval",
+    "ci",
+    "deploy",
+    "agents",
+    "docs",
+)
+
+
+def test_area_comes_from_the_label():
+    assert "Labels first (HIR-1006)" in SKILL
+    assert "is its `area`. Copy it" in SKILL
+
+
+def test_unlabelled_tickets_are_sorted_and_labelled_not_parked():
+    assert "**No `area` label**" in SKILL
+    assert "Never give an unsorted ticket a busy area" in SKILL
+    assert "give it the area of a ticket\n  already under way" not in SKILL
+
+
+def test_not_ready_tickets_are_left_out_with_their_reason_on_the_ticket():
+    assert "`not-ready` → leave the ticket out of `tickets`" in SKILL
+
+
+def test_the_whole_queue_goes_to_the_script():
+    assert "the whole queue, never a shortened list" in SKILL
+
+
+def test_the_log_names_every_ticket_that_waited():
+    assert "\nWaited: <every other ticket `skipped`" in SKILL
+    assert "a ready ticket that did not start is never left unnamed" in SKILL
+
+
+def test_every_area_is_still_listed():
+    for area in AREAS:
+        assert f"`{area}`" in SKILL
