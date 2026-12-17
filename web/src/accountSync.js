@@ -121,6 +121,15 @@ function writePending(p) {
 }
 export const clearPending = () => { writePending(NONE); setProfileAt(null); };
 
+// Only the kept list changes stay: the kept profile is dropped. account.js calls it before a
+// sign-in that sends the browser's whole copy of this same account (one that refused the
+// profile, HIR-958): that copy already carries the kept profile, and an un-star or restore in
+// it must still be sent, since sending the whole copy can only add to the account.
+export function dropPendingProfile() {
+  const now = readPending();
+  if (now.profile) writePending({ ...now, profile: null });
+}
+
 // The account profile's time (`updated_at`) this browser's copy reflects, as last heard from
 // the server: on a load, an import, or this browser's own save. Null: no profile, or unknown.
 const PROFILE_AT = "hiring-radar.account-profile-at.v1";

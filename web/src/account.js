@@ -29,7 +29,7 @@
 // browser's copy as it was and sends nothing on.
 import { useCallback, useEffect, useState } from "react";
 import { withRetry } from "./api.js";
-import { MARK, OWNER, SYNCED, accountApi, applyPending, clearPending, readPending, rebasePendingProfile, sendPending, setLoading, setSynced, settlePendingProfile } from "./accountSync.js";
+import { MARK, OWNER, SYNCED, accountApi, applyPending, clearPending, dropPendingProfile, readPending, rebasePendingProfile, sendPending, setLoading, setSynced, settlePendingProfile } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 import { loadArchived, loadSaved, saveArchived, saveSaved } from "./saved.js";
 import { LAST_SEARCH, SEARCH_CLEARED, readSearch, writeSearch } from "./lastSearch.js";
@@ -54,6 +54,7 @@ const browser = {
   setOwner: (email) => { try { if (email) localStorage.setItem(OWNER, email); else localStorage.removeItem(OWNER); } catch {} },
   pending: readPending,
   clearPending,
+  dropPendingProfile,
   settleProfile: settlePendingProfile,
   rebaseProfile: rebasePendingProfile,
   write: (profile, saved, archived = []) => { storeProfile(profile); saveSaved(saved); saveArchived(archived); window.dispatchEvent(new Event(SYNCED)); },
@@ -101,8 +102,11 @@ export async function syncAccount(user, api = accountApi, local = browser) {
     return null;
   }
   // Anything kept so far is already in the browser's copy that is about to be sent whole
-  // (or belonged to another account's copy): only changes made from here on are kept.
-  local.clearPending();
+  // (another account's copy was cleared above). The copy is sent whole, but the account only
+  // adds what it is sent, so an un-star or restore kept for this same account (one that
+  // refused the profile last time) stays kept and is sent after, not undone (HIR-958).
+  if (owner === user.email) local.dropPendingProfile();
+  else local.clearPending();
   const profile = local.profile();
   const saved = local.saved();
   const archived = local.archived();

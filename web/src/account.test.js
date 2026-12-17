@@ -14,6 +14,7 @@ function local({ profile = null, saved = [], archived = [], mark = null, owner =
   const l = { stored: { profile, saved, archived, mark }, owned: owner, search: search, writes: [], kept: pending };
   l.pending = () => l.kept;
   l.clearPending = () => { l.kept = { profile: null, ops: [] }; };
+  l.dropPendingProfile = () => { l.kept = { ...l.kept, profile: null }; };
   l.settleProfile = (at) => { l.kept = withoutStaleProfile(l.kept, at); l.at = at; };
   l.rebaseProfile = (at) => { if (l.kept.profile) l.kept = { ...l.kept, profile: { ...l.kept.profile, base: at } }; l.at = at; };
   l.profile = () => l.stored.profile;
@@ -113,6 +114,26 @@ describe("bringing the browser into step with the account", () => {
     await syncAccount(ADA, api, l);
     expect(api.importBrowser.mock.calls).toEqual([[PROFILE, [5], []], [null, [5], []]]);
     expect(l.stored.profile).toEqual(PROFILE);
+  });
+
+  it("after a refused profile, an un-star and a restore whose send failed are kept and sent, not undone (HIR-958)", async () => {
+    const op = (kind, id, on) => ({ kind, id, on, n: `${kind}${id}${on}` });
+    const l = local({ profile: PROFILE, saved: [5], archived: [], owner: "ada@example.com",
+      pending: { profile: { value: PROFILE, n: "p" }, ops: [op("saved", 6, false), op("archived", 8, false)] } });
+    // The account still has 6 saved and 8 archived: the import only adds, so it answers with both.
+    const api = { importBrowser: vi.fn(async (p) => { if (p) throw refused(); return { profile: null, profile_from: null, job_ids: [5, 6], archived: [8], skipped: [] }; }) };
+    await syncAccount(ADA, api, l);
+    expect(l.stored.saved).toEqual([5]);
+    expect(l.stored.archived).toEqual([]);
+    expect(l.kept.ops.map((o) => [o.kind, o.id, o.on])).toEqual([["saved", 6, false], ["archived", 8, false]]);   // sent once in step
+    expect(l.kept.profile).toBeNull();   // already in the copy that was offered
+  });
+
+  it("a first sign-in on a browser no account owns keeps nothing from before (HIR-958)", async () => {
+    const l = local({ saved: [5], pending: { profile: null, ops: [{ kind: "saved", id: 6, on: false, n: "x" }] } });
+    const api = { importBrowser: vi.fn(async () => ({ profile: null, profile_from: null, job_ids: [5], archived: [], skipped: [] })) };
+    await syncAccount(ADA, api, l);
+    expect(l.kept.ops).toEqual([]);
   });
 
   it("a profile the account refuses does not keep the saved jobs out, and is not lost", async () => {
