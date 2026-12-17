@@ -597,8 +597,12 @@ def create_app(
         def spa(path: str):
             # Only serve files inside the built site; any other path gets the page.
             root = WEB_DIST.resolve()
-            target = (root / path).resolve()
-            if path and target.is_relative_to(root) and target.is_file():
+            try:
+                target = (root / path).resolve()
+                is_site_file = bool(path) and target.is_relative_to(root) and target.is_file()
+            except (ValueError, OSError):  # a null character, or a part too long (HIR-971)
+                is_site_file = False
+            if is_site_file:
                 return FileResponse(target)
             return FileResponse(WEB_DIST / "index.html")
 
