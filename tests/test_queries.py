@@ -1738,6 +1738,9 @@ def _reads_job_rows(step: str) -> bool:
         return False
     if "USING COVERING INDEX" in step:
         return False
+    # Narrow only for one version: as a range it is every job the model has read (HIR-1013).
+    if "job_extracted_version (extracted_version>" in step:
+        return True
     return not any(step.startswith(f"SEARCH j USING INDEX {name} (") for name in NARROW_INDEXES)
 
 
@@ -1779,6 +1782,19 @@ def test_the_chart_and_the_counts_never_read_a_jobs_posting_text(conn, f):
         ),
     )
     assert reads == [], "\n".join(reads)
+
+
+@pytest.mark.parametrize("answer", [q.skill_frequency, q.related_skills, q.skills_together])
+def test_each_skill_answer_reads_the_jobs_and_their_skills_once(conn, answer):
+    """HIR-1013: the chart, the related-skills panel and the drawer's suggestions picked the
+    jobs three or four times each, and that was most of what a busy server spent on them."""
+    statements = []
+    conn.set_trace_callback(statements.append)
+    r = answer(conn, q.Filters(window="all", skill_ids=("python",)), NOW)
+    conn.set_trace_callback(None)
+    assert r["total"]
+    assert sum(sql.count("FROM job j") for sql in statements) == 1
+    assert sum(sql.count("JOIN skill_mention") for sql in statements) == 1
 
 
 def test_the_headers_counts_never_read_a_jobs_posting_text(conn):
