@@ -21,7 +21,9 @@ Administrator" titles leave the AI families and "Machine Learning Infrastructure
 ML platform. HIR-938 added Begun's postings and Prolific's "AI Training" gigs, "Test Automation
 Engineer", "Linux Compute Engineer" and programme-manager titles (software engineer), "Data
 Scientist, Forward Deployed Engineering" (data scientist) and "ML & Optimization Engineer" (ML
-engineer). New jobs get the rule
+engineer). HIR-999 added "AI Value Engineer", "Azure Engineer", "Engineer, AI-Powered Release" and
+"AI Systems Engineer: Trusted Execution" (software engineer), and "ML Engineer — ... Data
+Science" (ML engineer). New jobs get the rule
 when they are stored; this moves the jobs stored before it.
 
 Does: for every stored job whose stored family differs from `app.ingest.stored_family` (its
