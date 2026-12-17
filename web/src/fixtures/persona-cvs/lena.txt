@@ -1,0 +1,31 @@
+LENA HOFFMANN
+Junior Data Scientist
+Berlin-Neukölln · lena.hoffmann@example.com · +49 151 0000000 · github.com/lena-example
+
+PROFILE
+Former secondary-school chemistry teacher (6 years) moving into data science. Finished a
+9-week full-time data science bootcamp in October 2026. Used to explaining numbers to people
+who do not trust them, and to keeping 120 students' grades in order.
+
+SKILLS
+Python, pandas, NumPy, SQL, scikit-learn, Jupyter, matplotlib, Git
+Statistics (descriptive statistics, hypothesis tests), regression, classification
+Tableau, Excel (pivot tables, XLOOKUP), Streamlit (small apps)
+
+PROJECTS
+Berlin rent predictor — regression on 40,000 Berlin listings (pandas, scikit-learn),
+  mean absolute error of €1.90/m²; shown as a Streamlit app.
+Student drop-out early warning — classification of anonymised school records with logistic
+  regression and random forests; precision/recall reported to the school board in Tableau.
+
+EXPERIENCE
+Chemistry and Biology Teacher — Gymnasium in Berlin-Kreuzberg          08/2020 – 07/2026
+  Taught chemistry to grades 7–13; built the department's grade tracking in Excel.
+Trainee Teacher (Referendariat) — Berlin                                02/2019 – 07/2020
+
+EDUCATION
+Data Science Bootcamp — 9 weeks full-time, Berlin                       08/2026 – 10/2026
+Erstes Staatsexamen, Lehramt Chemie und Biologie — Freie Universität Berlin    2018
+
+LANGUAGES
+German (native), English (C1)
