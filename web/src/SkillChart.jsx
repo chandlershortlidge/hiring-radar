@@ -4,6 +4,7 @@ import { axisMax, pct, pctInt } from "./format.js";
 import { Search } from "./icons.jsx";
 import { filterSkills } from "./skillMatch.js";
 import { haveSkills } from "./profile.js";
+import { jobCount } from "./ageSections.js";
 
 const PAGE = 15;
 
@@ -133,7 +134,7 @@ export default function SkillChart({ data, selected, onSelect, profile, note, jo
         };
         return (
           <button key={s.skill_id} type="button" className={`bar-row${dim ? " dimmed" : ""}`} aria-pressed={sel}
-            aria-label={`${s.display}, ${s.count} jobs, ${pctInt(s.count, total)}%. ${sel ? "Remove from" : "Filter"} job list`}
+            aria-label={`${s.display}, ${jobCount(s.count)}, ${pctInt(s.count, total)}%. ${sel ? "Remove from" : "Filter"} job list`}
             onClick={(e) => onSelect(s.skill_id, e.shiftKey || e.metaKey)}
             onMouseEnter={atPointer} onMouseMove={atPointer} onMouseLeave={() => setHover(null)}
             onFocus={atBar} onBlur={() => setHover(null)}>
@@ -145,7 +146,7 @@ export default function SkillChart({ data, selected, onSelect, profile, note, jo
             {hover?.id === s.skill_id && (
               <Tip anchor={hover}>
                 <b>{s.display}{profile && (have.has(s.skill_id) ? " · you have this" : " · not in your profile")}</b>
-                <span>{s.count} jobs · {pctInt(s.count, total)}% of {total} {jobsLabel}</span>
+                <span>{jobCount(s.count)} · {pctInt(s.count, total)}% of {total} {jobsLabel}</span>
                 <span className="c">{sel ? "Click to remove this filter" : "Click to filter the jobs"}</span>
               </Tip>
             )}
