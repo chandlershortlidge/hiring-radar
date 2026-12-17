@@ -5,6 +5,7 @@ real MCP client over HTTP and covers every tool at once."""
 
 import asyncio
 import json
+import re
 import sqlite3
 import threading
 import types
@@ -397,6 +398,26 @@ def test_a_nice_to_have_group_is_one_item_in_every_job_tool(nice_grouped_server)
     # The score is untouched: a nice-to-have group never counts as a requirement.
     ranked = call(server, "match_profile", skills=["python"], limit=50).structured_content["jobs"]
     assert next(j for j in ranked if j["company"] == "Cobalt")["total"] == 1
+
+
+def test_descriptions_only_name_tools_the_server_offers(server):
+    # HIR-864: match_profile told assistants to call get_taxonomy, a dashboard route that
+    # is not a tool here, so following it earned an "unknown tool" refusal. Any
+    # tool-shaped name (verb_noun with a tool verb) in a tool or resource description
+    # must be a registered tool.
+    tools = asyncio.run(server.list_tools())
+    resources = asyncio.run(server.list_resources())
+    offered = {t.name for t in tools}
+    texts = [t.description or "" for t in tools] + [r.description or "" for r in resources]
+    named = {
+        m
+        for text in texts
+        for m in re.findall(r"\b(?:get|search|list|match|find|fetch|read)_[a-z_]+\b", text)
+    }
+    assert named, "the pattern should find tool names in the descriptions"
+    assert named <= offered, f"descriptions name tools the server lacks: {named - offered}"
+    match = next(t for t in tools if t.name == "match_profile").description
+    assert mcp_server.SKILLS_URI in match
 
 
 def test_the_job_tools_describe_nice_to_have_groups(server):
