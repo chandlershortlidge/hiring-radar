@@ -29,9 +29,11 @@ beforeAll(() => {
 afterAll(() => vi.unstubAllGlobals());
 
 describe("the header's buttons", () => {
-  it("is the profile button and nothing else", () => {
-    expect(buttons).toHaveLength(1);
+  // Dark mode (17 Dec) added the light/dark switch beside the profile.
+  it("is the profile button and the light/dark switch, nothing else", () => {
+    expect(buttons).toHaveLength(2);
     expect(buttons[0]).toContain('aria-label="Your profile"');
+    expect(buttons[1]).toContain('class="theme-btn"');
   });
 
   // HIR-477 took the "All markets" pill out: the logo already goes home.

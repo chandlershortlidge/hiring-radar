@@ -34,6 +34,19 @@ hiringradar.app {
 			lb_try_interval 250ms
 		}
 	}
+	# The job list's "which of my archived jobs are in this list" check (HIR-788, HIR-911)
+	# is open: it is a POST only because the list of ids can be long. It stores nothing and
+	# answers with job ids anyone can already read, so it is a read like the ones below.
+	@archived_check {
+		method POST
+		path /api/jobs/matching
+	}
+	handle @archived_check {
+		reverse_proxy 127.0.0.1:8000 {
+			lb_try_duration 30s
+			lb_try_interval 250ms
+		}
+	}
 	# Reading the dashboard is open to anyone (HIR-519): every GET or HEAD except the
 	# admin page. Lines in one matcher must all hold.
 	@public {

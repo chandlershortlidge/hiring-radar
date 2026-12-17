@@ -133,9 +133,11 @@ def test_apply_keeps_the_full_posting_and_retires_the_summary_copy(path, capsys)
 def test_a_fold_that_would_leave_the_job_closed_is_held_and_undone(path, capsys):
     with sqlite3.connect(path) as c:
         c.execute(
+            # Found dead now, at its last sighting: a link counts as dead only from the
+            # moment it was found dead (HIR-881), so a date in the future closes nothing.
             "INSERT INTO posting_check (job_id, url, checked_at, outcome, dead_at)"
-            " VALUES (22, 'https://x/22', ?, 'gone', '2999-01-01T00:00:00Z')",
-            (NOW,),
+            " VALUES (22, 'https://x/22', ?, 'gone', ?)",
+            (NOW, NOW),
         )
     out = run(capsys, "--apply")
     assert "#12 -> #22: HELD, the copy is open but the full job would stay closed" in out

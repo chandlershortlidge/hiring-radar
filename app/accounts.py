@@ -29,11 +29,16 @@ Invariants:
 - Every request here that changes something (asking for a link, signing out) must come from
   the site itself: its Origin header is the site's address, or it is refused (CSRF).
 - After signing in a person goes back to a page of this site, never to another address.
+- An emailed link signs in at once only in the browser that asked for it (a short-lived cookie
+  holds the hashes of the links it asked for). Opened anywhere else it signs no one in until
+  the person presses "Sign in" on a page naming the account, so a stranger cannot sign a
+  visitor into the stranger's account with a link of their own (HIR-932).
 """
 
 import base64
 import hashlib
 import hmac
+import html
 import json
 import os
 import re
@@ -46,7 +51,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable, Protocol
 from urllib.parse import urlencode
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
@@ -55,6 +60,7 @@ from app.invariants import LOGIN_LINK_MINUTES, SESSION_DAYS
 SESSION_COOKIE = "hr_session"
 OAUTH_COOKIE = "hr_google"  # the Google sign-in in progress: state, PKCE verifier, next page
 GITHUB_COOKIE = "hr_github"  # the same for a GitHub sign-in in progress
+EMAIL_COOKIE = "hr_email"  # the hashes of the sign-in links this browser asked for (HIR-932)
 OAUTH_MINUTES = 10
 EMAIL_LINKS_PER_HOUR = 5  # per email address
 IP_LINKS_PER_HOUR = 20  # per visitor address, counted in memory: addresses are never stored
@@ -391,6 +397,40 @@ def _failed(message: str) -> HTMLResponse:
     )
 
 
+def _confirm_page(email: str, token: str, next: str) -> HTMLResponse:
+    """A link opened in a browser that did not ask for it (HIR-932): sign in only on a press of
+    the button, which posts back from this page. It may not be shown inside another site's
+    frame, so the press cannot be tricked out of anyone."""
+    e = html.escape
+    return HTMLResponse(
+        "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+        "<title>Sign in to Hiring Radar?</title>"
+        f"<p>This sign-in link is for <strong>{e(email)}</strong>. It was asked for in another"
+        " browser or on another device.</p>"
+        "<p>If you asked for it, sign in here. If you did not, close this page: nothing happens"
+        " and nothing from this browser is sent anywhere.</p>"
+        "<form method=post action='/api/auth/email/callback'>"
+        f"<input type=hidden name=token value='{e(token, quote=True)}'>"
+        f"<input type=hidden name=next value='{e(safe_next(next), quote=True)}'>"
+        f"<button type=submit>Sign in as {e(email)}</button></form>"
+        "<p><a href='/'>Back to Hiring Radar without signing in</a></p>",
+        headers={
+            "Cache-Control": "no-store",
+            "X-Frame-Options": "DENY",
+            "Content-Security-Policy": "frame-ancestors 'none'",
+        },
+    )
+
+
+def link_email(conn, token: str, now: str) -> str | None:
+    """The email an unused, unexpired link was sent to, without using it up; else None."""
+    row = conn.execute(
+        "SELECT email FROM login_token WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+        (token_hash(token or ""), now),
+    ).fetchone()
+    return row[0] if row else None
+
+
 def add_off_route(r: FastAPI) -> None:
     """Accounts switched off: the one address that still answers, so the site's question
     "are accounts on?" is never a failed request (the robot visitor fails on any 4xx)."""
@@ -483,6 +523,7 @@ def add_routes(
             raise HTTPException(429, "too many sign-in links; try again in an hour")
         token = new_login_link(conn, email, stamp)
         conn.commit()
+        asked = [*asked_here(request), token_hash(token)][-EMAIL_LINKS_PER_HOUR:]
         link = f"{settings.site}/api/auth/email/callback?" + urlencode(
             {"token": token, "next": safe_next(body.next)}
         )
@@ -495,10 +536,27 @@ def add_routes(
             "If you did not ask for it, ignore this email: nothing happens.\n",
         )
         # The same answer for every address, with an account or without (no account discovery).
-        return {"sent": True}
+        resp = JSONResponse({"sent": True})
+        resp.set_cookie(
+            EMAIL_COOKIE,
+            base64.urlsafe_b64encode(json.dumps(asked).encode()).decode(),
+            max_age=LOGIN_LINK_MINUTES * 60,
+            path="/api/auth/email",
+            secure=secure,
+            httponly=True,
+            samesite="lax",
+        )
+        return resp
 
-    @r.get("/api/auth/email/callback", include_in_schema=False)
-    def email_callback(token: str = "", next: str = "/", conn=Depends(conn_dep)):
+    def asked_here(request: Request) -> list[str]:
+        """The hashes of the links this browser asked for in the last minutes; [] when none."""
+        try:
+            held = json.loads(base64.urlsafe_b64decode(request.cookies.get(EMAIL_COOKIE, "")))
+        except (ValueError, TypeError):
+            return []
+        return [h for h in held if isinstance(h, str)] if isinstance(held, list) else []
+
+    def email_sign_in(token: str, next: str, conn):
         stamp = now()
         email = use_login_link(conn, token, stamp)
         if email is None:
@@ -506,6 +564,22 @@ def add_routes(
             return _failed("This sign-in link has expired or was already used. Ask for a new one.")
         user_id = user_for(conn, "email", email, email, stamp)
         return signed_in(RedirectResponse(safe_next(next), 303), conn, user_id)
+
+    @r.get("/api/auth/email/callback", include_in_schema=False)
+    def email_callback(request: Request, token: str = "", next: str = "/", conn=Depends(conn_dep)):
+        """The link from the email. The browser that asked for it is signed in at once; any
+        other browser gets a page that asks first, and the link stays unused (HIR-932)."""
+        if token and any(hmac.compare_digest(h, token_hash(token)) for h in asked_here(request)):
+            return email_sign_in(token, next, conn)
+        email = link_email(conn, token, now())
+        if email is None:
+            return _failed("This sign-in link has expired or was already used. Ask for a new one.")
+        return _confirm_page(email, token, next)
+
+    @r.post("/api/auth/email/callback", include_in_schema=False, dependencies=[Depends(same_site)])
+    def email_confirm(token: str = Form(""), next: str = Form("/"), conn=Depends(conn_dep)):
+        """The "Sign in" button on the page above, pressed on this site's own page."""
+        return email_sign_in(token, next, conn)
 
     @r.get("/api/auth/google", include_in_schema=False)
     def google_start(next: str = "/"):

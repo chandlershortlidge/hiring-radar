@@ -15,18 +15,26 @@ for that one rather than starting a second.
 Two ways of keeping (HIR-801). The one above (`stale_ok=True`, the default) is for the
 few answers worked out at startup. With `stale_ok=False` an answer from before the last
 database change is never handed back: the first visitor after the change works it out
-again, and visitors asking the same while it is being worked out wait for that one. That is
+again, and visitors asking the same while it is being worked out wait for that one and are
+handed it, unless the database changed before they arrived: then they share one recompute
+between them, never one each in turn (HIR-915). That is
 the way every other filtered answer is kept (counts, skills, stats, job lists), so a
 visitor never sees a number the uncached site would not show. `max_bytes` caps the memory
-those answers take: past it, the answers asked for least recently are dropped first.
+those answers take: past it, the answers asked for least recently are dropped first. What
+counts against it is the memory an answer really holds (`footprint`): the answer, its key
+(the filters it was asked with) and the cache's own bookkeeping, not the answer's length
+alone. Counting the length alone let a process keep about 12 times the cap in small
+answers, each a few dozen bytes long and holding some 450 (HIR-917).
 
 Does NOT: decide which requests are worth keeping (app/api.py names them), write
 anything, or keep more than one answer per key. A background recompute that fails
 leaves the stored answer in place; the next request after it tries again.
 """
 
+import dataclasses
 import os
 import sqlite3
+import sys
 import threading
 import time
 from collections import OrderedDict
@@ -38,9 +46,53 @@ from typing import Any
 # the database: "open" jobs are counted against the clock, so the clock alone moves them.
 MAX_AGE_SECONDS = 15 * 60
 
+# What one kept answer costs beyond its key and its value (HIR-917): the entry's tuple, the
+# time it was made, the database version it was made with, and its place in the ordered
+# dict. Measured at about 200 bytes on CPython 3.12; rounded up, so the cap errs low.
+ENTRY_OVERHEAD = 256
+
+
+def _deep_size(obj: Any, seen: set[int]) -> int:
+    """Bytes held by `obj` and what it contains, each object once. A dataclass field left
+    at its default is not counted: that value is one shared object, not this key's own."""
+    if id(obj) in seen:
+        return 0
+    seen.add(id(obj))
+    n = sys.getsizeof(obj)
+    if isinstance(obj, (tuple, list, set, frozenset)):
+        n += sum(_deep_size(x, seen) for x in obj)
+    elif isinstance(obj, dict):
+        n += sum(_deep_size(k, seen) + _deep_size(v, seen) for k, v in obj.items())
+    elif dataclasses.is_dataclass(obj) and not isinstance(obj, type):
+        if hasattr(obj, "__dict__"):
+            n += sys.getsizeof(obj.__dict__)
+        for field in dataclasses.fields(obj):
+            value = getattr(obj, field.name)
+            if value is not field.default:
+                n += _deep_size(value, seen)
+    return n
+
+
+def footprint(key: Hashable, value: Any) -> int:
+    """The memory one kept answer holds: its value, its key and the entry around them."""
+    seen: set[int] = set()
+    return _deep_size(key, seen) + _deep_size(value, seen) + ENTRY_OVERHEAD
+
 
 def _start_thread(fn: Callable[[], None]) -> None:
     threading.Thread(target=fn, daemon=True).start()
+
+
+class _Inflight:
+    """One answer being worked out: visitors asking for it meanwhile wait on `done`, then
+    take `value` when the work finished (`ok`) and was fresh enough for them (HIR-915)."""
+
+    def __init__(self, seq: int):
+        self.done = threading.Event()
+        self.seq = seq  # in the order claimed: a later number started after an earlier arrival
+        self.made_with: Hashable = None
+        self.ok = False
+        self.value: Any = None
 
 
 class ResponseCache:
@@ -54,7 +106,7 @@ class ResponseCache:
         spawn: Callable[[Callable[[], None]], None] = _start_thread,
         stale_ok: bool = True,
         max_bytes: int | None = None,
-        size: Callable[[Any], int] = len,
+        footprint: Callable[[Hashable, Any], int] = footprint,
     ):
         self._compute = compute
         self._fingerprint = fingerprint
@@ -63,21 +115,24 @@ class ResponseCache:
         self._spawn = spawn
         self._stale_ok = stale_ok
         self._max_bytes = max_bytes
-        self._size = size
+        self._footprint = footprint
         self._bytes = 0
         self._lock = threading.Lock()
-        # In the order last asked for, oldest first: what `max_bytes` drops first.
-        self._entries: OrderedDict[Hashable, tuple[Any, Hashable, float]] = OrderedDict()
-        self._inflight: dict[Hashable, threading.Event] = {}
+        # In the order last asked for, oldest first: what `max_bytes` drops first. Each entry
+        # is (answer, database version, time made, the bytes it counts against `max_bytes`).
+        self._entries: OrderedDict[Hashable, tuple[Any, Hashable, float, int]] = OrderedDict()
+        self._inflight: dict[Hashable, _Inflight] = {}
+        self._seq = 0
 
     def get(self, key: Hashable) -> Any:
         """The answer for `key`: the stored one when there is one, else worked out now."""
+        arrived = None  # (claims made so far, database version) when this visitor first waited
         while True:
             refresh = None
             with self._lock:
                 entry = self._entries.get(key)
                 if entry is not None:
-                    value, made_with, made_at = entry
+                    value, made_with, made_at, _cost = entry
                     stale = (
                         made_with != self._fingerprint() or self._clock() - made_at > self._max_age
                     )
@@ -93,15 +148,22 @@ class ResponseCache:
                 else:
                     waiting = self._inflight.get(key)
                     if waiting is None:
-                        waiting = self._inflight[key] = threading.Event()
+                        waiting = self._new_inflight(key)
                         break
+                    if arrived is None:
+                        arrived = (self._seq, self._fingerprint())
             if entry is not None:
                 if refresh is not None:
                     self._spawn(lambda: self._fill_quietly(key, refresh))
                 return value
-            # Someone is already working it out: wait for theirs. If theirs failed there is
-            # still no entry, and the loop works it out here instead.
-            waiting.wait()
+            # Someone is already working it out: wait for theirs, and take it when it is as
+            # new as the database was on arrival, so waiters share one answer rather than
+            # each dropping it and working out their own in turn (HIR-915). If theirs failed,
+            # or the database had moved on before this visitor came, the loop goes round:
+            # the first waiter back claims a recompute and the rest wait for that one.
+            waiting.done.wait()
+            if waiting.ok and (waiting.seq > arrived[0] or waiting.made_with == arrived[1]):
+                return waiting.value
         return self._fill(key, waiting)
 
     def warm(self, *keys: Hashable) -> None:
@@ -121,37 +183,44 @@ class ResponseCache:
     def _drop(self, key: Hashable) -> None:
         # Called with the lock held.
         entry = self._entries.pop(key, None)
-        if entry is not None and self._max_bytes is not None:
-            self._bytes -= self._size(entry[0])
+        if entry is not None:
+            self._bytes -= entry[3]
 
-    def _claim(self, key: Hashable) -> threading.Event | None:
+    def _new_inflight(self, key: Hashable) -> _Inflight:
+        # Called with the lock held.
+        self._seq += 1
+        work = self._inflight[key] = _Inflight(self._seq)
+        return work
+
+    def _claim(self, key: Hashable) -> _Inflight | None:
         # Called with the lock held: one recompute per key at a time. None when one is
         # already running.
         if key in self._inflight:
             return None
-        done = self._inflight[key] = threading.Event()
-        return done
+        return self._new_inflight(key)
 
-    def _fill(self, key: Hashable, done: threading.Event) -> Any:
+    def _fill(self, key: Hashable, done: _Inflight) -> Any:
         # The fingerprint is read before the work starts: a write that lands during it
         # leaves the stored answer marked stale, never wrongly fresh.
-        made_with = self._fingerprint()
+        made_with = done.made_with = self._fingerprint()
         try:
             value = self._compute(key)
+            done.value, done.ok = value, True
             with self._lock:
                 self._drop(key)
-                self._entries[key] = (value, made_with, self._clock())
+                cost = self._footprint(key, value) if self._max_bytes is not None else 0
+                self._entries[key] = (value, made_with, self._clock(), cost)
                 if self._max_bytes is not None:
-                    self._bytes += self._size(value)
+                    self._bytes += cost
                     while self._bytes > self._max_bytes and len(self._entries) > 1:
                         self._drop(next(iter(self._entries)))
             return value
         finally:
             with self._lock:
                 self._inflight.pop(key, None)
-            done.set()
+            done.done.set()
 
-    def _fill_quietly(self, key: Hashable, done: threading.Event) -> None:
+    def _fill_quietly(self, key: Hashable, done: _Inflight) -> None:
         try:
             self._fill(key, done)
         except Exception as e:  # noqa: BLE001 — the stored answer stays; the next request retries

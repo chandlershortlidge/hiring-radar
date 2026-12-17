@@ -544,8 +544,11 @@ def create_app(
     # secret is acted on. It starts the alert-verdict agent at once (app/sentry_hook.py).
 
     dispatcher = alert_dispatcher or sentry_hook.Dispatcher()
+    if dispatcher.db_path is None:  # shared by the server's processes (HIR-849)
+        dispatcher.db_path = db_path
     app.state.alert_dispatcher = dispatcher
     background: set[asyncio.Task] = set()
+    app.state.alert_tasks = background  # the waits not yet over, for the tests
 
     @app.post(sentry_hook.PATH, include_in_schema=False)
     async def sentry_webhook(request: Request):
@@ -565,7 +568,7 @@ def create_app(
         ):
             return Response(status_code=204)
         issue = sentry_hook.describe(payload)
-        if issue and dispatcher.add(issue):
+        if issue and await asyncio.to_thread(dispatcher.add, issue):
             task = asyncio.create_task(dispatcher.schedule())
             background.add(task)
             task.add_done_callback(background.discard)

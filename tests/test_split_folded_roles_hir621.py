@@ -236,3 +236,65 @@ def test_the_dry_run_writes_nothing(tmp_path, monkeypatch, capsys):
 
 def test_the_repair_workflow_accepts_the_script():
     assert repair_guard.check("split_folded_roles_hir621.py") is None
+
+
+# --- HIR-878: a split-out role never lands in another wrong job ----------------------------
+
+FINSERV_MUNICH = _gh(
+    "8653264099", "Sr. Forward Deployed Engineer (FDE) - Financial Services", "Munich, Germany"
+)
+
+
+def _split_one_into_a_world_with(conn, folded, other):
+    """Store `other` (a similar Databricks job with another title, not on today's board),
+    fold the Financial Services role into the EMEA job, and run the repair."""
+    ingest(conn, [other], when="2026-11-20T06:00:00Z")
+    other_job = _jobs(conn)[other.title]
+    _fold(conn, folded, FINSERV_MUNICH, places=["Munich"])
+    lines = _run(conn, [EMEA, STAFF_BERLIN, STAFF_MUNICH, FINSERV_MUNICH])
+    return other_job, lines
+
+
+def _assert_own_job(conn, folded, other_job, lines):
+    own = _jobs(conn)[FINSERV_MUNICH.title]
+    assert own not in (folded, other_job)
+    assert _sightings(conn, own) == {FINSERV_MUNICH.source_job_id}
+    assert "Munich" not in _places(conn, other_job)
+    repost = conn.execute("SELECT repost_count FROM job WHERE id = ?", (other_job,)).fetchone()
+    assert repost[0] == 0
+    assert any(f"→ job {own} {FINSERV_MUNICH.title!r} (new)" in line for line in lines)
+
+
+def test_a_split_out_role_does_not_join_a_similar_closed_job(conn, folded):
+    closed = _gh(
+        "8000000777", "Senior Forward Deployed Engineer - Healthcare", "London, United Kingdom"
+    )
+    other_job, lines = _split_one_into_a_world_with(conn, folded, closed)
+    _assert_own_job(conn, folded, other_job, lines)
+
+
+def test_a_split_out_role_does_not_join_a_similar_job_known_only_from_search(conn, folded):
+    searched = Posting(
+        "jsearch",
+        "js-1",
+        "https://example.com/databricks-fde-healthcare",
+        "Databricks",
+        "Senior Forward Deployed Engineer - Healthcare",
+        "London, United Kingdom",
+        f"As a Forward Deployed Engineer (FDE) {BODY}",
+    )
+    other_job, lines = _split_one_into_a_world_with(conn, folded, searched)
+    _assert_own_job(conn, folded, other_job, lines)
+
+
+def test_a_split_out_role_joins_a_closed_job_with_the_same_title(conn, folded):
+    closed_staff = _gh("8000000888", "Staff Forward Deployed Engineer", "Amsterdam, Netherlands")
+    ingest(conn, [closed_staff], when="2026-11-20T06:00:00Z")
+    staff = _jobs(conn)[STAFF_BERLIN.title]
+    lines = _run(conn, [EMEA, STAFF_BERLIN, STAFF_MUNICH])
+    assert _sightings(conn, staff) == {
+        closed_staff.source_job_id,
+        STAFF_BERLIN.source_job_id,
+        STAFF_MUNICH.source_job_id,
+    }
+    assert any(f"→ job {staff} {STAFF_BERLIN.title!r} (merged)" in line for line in lines)

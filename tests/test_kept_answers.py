@@ -216,7 +216,7 @@ def test_every_kept_read_reads_only_tables_that_move_the_count(api, tmp_path, mo
     fts = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE name LIKE 'job_fts%'")}
     others = read - KEPT_READ_TABLES - fts - {"sqlite_master", "json_each"}
     assert others == set(), (
-        f"kept answers read {others}, which no data_version trigger (047, 048) watches"
+        f"kept answers read {others}, which no data_version trigger (047, 048, 050) watches"
     )
     assert _triggered_tables(c) >= read - fts - {"sqlite_master", "json_each"}
 
@@ -225,3 +225,86 @@ def test_a_database_without_the_count_falls_back_to_the_file(tmp_path):
     path = tmp_path / "old.db"
     sqlite3.connect(path).execute("CREATE TABLE x (a)").connection.commit()
     assert data_version(path)[0] != "v"
+
+
+# --- the daily link check moves the count only when a job opens or closes (HIR-880) ------
+
+from app import posting_check  # noqa: E402
+
+
+def test_a_link_check_that_changes_nothing_keeps_the_answers(api, tmp_path, monkeypatch):  # noqa: F811
+    """Re-checking a live link, or a refused or unclear visit, keeps every kept answer:
+    the daily check looks at about one job a second, and each write used to drop them all."""
+    path = tmp_path / "t.db"
+    c = db.connect(path)
+    job_id = c.execute("SELECT id FROM job ORDER BY id LIMIT 1").fetchone()[0]
+    posting_check.record(c, job_id, "https://x/1", "2026-12-15T09:00:00Z", "live", "200")
+    c.commit()
+    first = api.get("/api/skills", params={"city": "Berlin"}).content
+    opened = []
+    real = db.connect_readonly
+    monkeypatch.setattr(db, "connect_readonly", lambda *a, **k: opened.append(1) or real(*a, **k))
+    before = data_version(path)
+    for outcome in ("live", "refused", "unclear", "live"):
+        posting_check.record(c, job_id, "https://x/1", "2026-12-16T09:00:00Z", outcome, "")
+        c.commit()
+    assert data_version(path) == before
+    assert api.get("/api/skills", params={"city": "Berlin"}).content == first
+    assert opened == []
+    c.close()
+
+
+def test_a_link_found_dead_or_live_again_moves_the_count(tmp_path):
+    path = tmp_path / "v.db"
+    c = db.connect(path)
+    db.migrate(c)
+    add(c, "Acme", "AI Engineer", "Berlin", "arbeitnow", ts(0), [("python", "required")], "mid")
+    c.commit()
+    job_id = c.execute("SELECT id FROM job").fetchone()[0]
+
+    def check(outcome, now):
+        before = data_version(path)
+        posting_check.record(c, job_id, "https://x/1", now, outcome, "")
+        c.commit()
+        return data_version(path) != before
+
+    assert check("gone", "2026-12-15T09:00:00Z")  # first check finds it dead: closes it
+    assert not check("refused", "2026-12-16T09:00:00Z")  # dead_at kept as it was
+    assert check("ended", "2026-12-17T09:00:00Z")  # the date it was found dead moves
+    assert check("live", "2026-12-18T09:00:00Z")  # live again: reopens it
+    assert not check("live", "2026-12-19T09:00:00Z")
+    c.execute(f"DELETE FROM posting_check WHERE job_id = {job_id}")
+    c.commit()
+    before = data_version(path)
+    posting_check.record(c, job_id, "https://x/1", "2026-12-20T09:00:00Z", "live", "")
+    c.commit()
+    assert data_version(path) == before  # a first check that finds it live changes nothing
+    posting_check.record(c, job_id, "https://x/1", "2026-12-21T09:00:00Z", "gone", "")
+    c.commit()
+    before = data_version(path)
+    c.execute(f"DELETE FROM posting_check WHERE job_id = {job_id}")
+    c.commit()
+    assert data_version(path) != before  # forgetting a dead link reopens the job
+
+
+def test_kept_answers_read_only_the_dead_date_from_the_link_check(api, monkeypatch):  # noqa: F811
+    """The triggers on the link check (migration 050) fire only when dead_at changes. A kept
+    answer that read another of its columns would outlive a change to that column."""
+    read: set[str] = set()
+
+    def watch(action, table, column, *_):
+        if action == sqlite3.SQLITE_READ and table == "posting_check":
+            read.add(column)
+        return sqlite3.SQLITE_OK
+
+    real = db.connect_readonly
+
+    def watched(*a, **k):
+        conn = real(*a, **k)
+        conn.set_authorizer(watch)
+        return conn
+
+    monkeypatch.setattr(db, "connect_readonly", watched)
+    for route, params in READS:
+        assert api.get(route, params={**params, "window": "all"}).status_code == 200
+    assert read <= {"job_id", "dead_at"}

@@ -1569,6 +1569,36 @@ def test_option_counts_say_what_each_choice_would_leave(conn):
     )
 
 
+@pytest.mark.parametrize(
+    "f",
+    [
+        q.Filters(),
+        q.Filters(window="all", seniorities=("junior", "unstated"), german="not_required"),
+        q.Filters(window="30d", degree="open", production="none", families=("ai-engineer",)),
+        q.Filters(window="all", skill_ids=("python",), text="posting"),
+        q.Filters(window="open", query="Acme", text="no such words"),
+    ],
+    ids=["defaults", "level and German", "degree and production", "skill and text", "no match"],
+)
+def test_every_menu_number_is_the_lists_total_worked_out_in_at_most_two_passes(conn, f):
+    """HIR-950: 20 separate counts made the first visitor wait. One pass now gives them all
+    (a second when a posting-text search is on), and each is still what the list would hold."""
+    listed = lambda **menus: q.list_jobs(conn, q.replace(f, **menus), NOW)["total"]  # noqa: E731
+    statements = []
+    conn.set_trace_callback(statements.append)
+    r = q.option_counts(conn, f, NOW)
+    conn.set_trace_callback(None)
+    assert sum(sql.count("FROM job j") for sql in statements) == (2 if f.text else 1)
+    assert r["total"] == listed()
+    assert r["all"] == listed(
+        seniorities=(), german="any", degree="any", production="any", window="all", text=""
+    )
+    for menu, numbers in r["options"].items():
+        for option, n in numbers.items():
+            value = (option,) if menu == "seniorities" else option
+            assert n == listed(**{menu: value}), (menu, option)
+
+
 def test_the_city_pickers_numbers_are_what_the_list_holds_in_each_place(conn):
     """HIR-833: "Frankfurt 72" in the picker over a list of 82 jobs. The picker counted open
     jobs only and ignored the page's filters; the list holds every job, open or not, and
