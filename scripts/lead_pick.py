@@ -2,7 +2,8 @@
 the decisions waiting for Chandler go into Monday's comment (HIR-277), under which of its
 two headings (HIR-297), which of them are decided for him instead of asked (HIR-315),
 which pull requests that collide with main it may have repaired (HIR-305), and which
-pull requests that were sent back and then fixed get a fresh reviewer (HIR-358).
+pull requests that were sent back and then fixed get a fresh reviewer (HIR-358), and
+which pull requests whose passed label was refused get one (HIR-942).
 
 The lead agent (.claude/skills/lead-agent) is a model following instructions. Its hard
 limits are here instead, as code with tests, so a "never" cannot be skipped
@@ -23,7 +24,12 @@ It answers no to:
   the same overloaded machine, and two failures park a ticket. It is tried again
   tomorrow. The repair for a red check is the exception: while the main branch or the
   robot visitor is red nothing else may start, so its second try is not put off;
-- a ticket whose spend is unknown, or would pass what is left of the day's cap;
+- a ticket whose spend is unknown, or would pass what is left of the day's cap. A ticket
+  that makes the model re-read the stored jobs (`rereads`) and has no spend of its own is
+  priced at the measured cost of a full re-read (`reread_cost`, HIR-1003): the most any
+  one change can re-read. With no measurement from the last REREAD_COST_HOURS hours it is
+  held, and the reason says the measurement is missing, which is the lead agent's to
+  fix, not Chandler's;
 - a ticket in an area where another ticket is already under way (In Progress or In
   Review) or was picked earlier in this run: two changes to the same part of the code
   run one after the other, never together;
@@ -82,6 +88,10 @@ the ones under way are never picked, but each holds its area. `milestone_rank` i
 ticket's place in the launch-order document (0 = "always on", then 1, 2, ... by
 milestone). `priority` is Linear's (1 Urgent ... 4 Low, 0 none). `est_eur` is the
 model-call spend starting the ticket would cause; null when it cannot be known.
+`reread_cost`, optional, is the newest comment the repair workflow posted for
+scripts/reread_cost_live.py, as `{"posted": <its time, as Linear gives it>, "text": <its
+body>}` (HIR-1003). A ticket with `rereads` true and `est_eur` null is then priced at its
+figure. Left out, or older than REREAD_COST_HOURS, such a ticket is held as before.
 `may_add_decision` is whether the work is likely to end on a decision for Chandler to
 think about; left out, it counts as true. `rereads` is whether merging it makes the model re-read the
 stored jobs. `repair` marks every open ticket that fixes what `red` names (for the
@@ -172,6 +182,27 @@ after the send-back, and `skipped`, each with why. It says no to:
 
 A red check does not hold a second review back: it is not new work.
 
+`label_refused` is optional too: the open pull requests with no `review-passed` label
+that carry at least one comment starting `**Lead agent: label refused**` (HIR-942), each
+as `{"pr": 636, "ticket": "HIR-881", "labels": [the ticket's], "pr_labels": [the pull
+request's], "live": false, "refusals": 1, "told": false}`. Such a comment is the lead
+agent's record that a reviewer passed the pull request but the session's safety check
+refused its `review-passed` label. `refusals` is how many of those comments it carries;
+`told` is whether it carries one starting `**Lead agent: told Chandler**`. `live` is as
+for `collided`. The answer then has `label_refused`: `start`, the pull requests a fresh
+reviewer is started on now, with no 12-hour idle wait; `ping`, the ones Chandler gets
+one phone message about; and `skipped`, each with why. A pull request is:
+
+- in `ping` once its label was refused twice and he has not been told: no third reviewer
+  is ever started on it, by this or any later run, and once `told` it is only skipped;
+  neither the cap nor a live run holds the message back;
+- in `start` after one refusal, unless it is waiting for Chandler (labelled
+  `needs-chandler`), its ticket is labelled `attended`, `hands-on` or `parked`, it has no
+  ticket, a run may still be working on it, its ticket is not a fix while fixes-only mode
+  is on, or `stop` is set (the cap);
+- skipped when it carries `review-passed` after all (it waits to merge), or when no
+  refusal is counted: the 12-hour rule for unreviewed pull requests is the lead agent's.
+
 The log lines it reads, one per ticket, written by the lead agent:
 
     - HIR-197 | picked: always on; a bug a visitor would notice | result: merged | spend: €0.00
@@ -194,7 +225,8 @@ summary as plain sentences, after that sentence when the mode is on. When the st
 questions: how many more are waiting, or "No decisions waiting") and `decide` (the ids
 the lead agent hands to the senior agent to be decided on its recommendation, in the same
 order; none of them is in `ask`). When the state has `collided`, also `repairs` (above).
-When it has `sent_back`, also `rereviews` (above).
+When it has `sent_back`, also `rereviews` (above). When it has `label_refused`, also
+`label_refused` (above).
 
 Does NOT: talk to Linear or GitHub, start anything, write anything, or call a model. It
 does not judge what a ticket's area, milestone or spend is, whether it may add a
@@ -247,6 +279,9 @@ REPAIR_LINE = re.compile(
 )
 # A pull request with one of these is waiting for Chandler, not for an agent.
 NEEDS_CHANDLER = "needs-chandler"
+# After this many refused `review-passed` labels on one pull request, no reviewer is
+# started on it again; Chandler is told once instead (HIR-942).
+REFUSALS_MAX = 2
 PRIORITY_NAME = {1: "Urgent", 2: "High", 3: "Medium", 4: "Low"}
 # A ticket with this label is started before every other (HIR-921). The pick reason starts
 # with LAUNCH_REASON so the log shows why a Low ticket went first.
@@ -401,6 +436,62 @@ def rereviews(sent_back, stop=None, fixes_only=False):
     return {"start": start, "skipped": skipped}
 
 
+def label_refused(refused, stop=None, fixes_only=False):
+    """What happens to each pull request a reviewer passed but could not label (HIR-942):
+    the session's safety check refused its `review-passed` command. After one refusal it
+    gets one fresh reviewer now (`start`), with none of the 12 idle hours a pull request
+    with no review label otherwise waits. After two, nobody tries a third time: Chandler
+    is told once (`ping`), and after that it is only `skipped`."""
+    start, ping, skipped = [], [], []
+    for item in sorted(refused, key=lambda item: item["pr"]):
+        labels = {str(name).lower() for name in item.get("labels") or []}
+        pr_labels = {str(name).lower() for name in item.get("pr_labels") or []}
+        his = [name for name in NEVER_LABELS if name in labels]
+        count = item.get("refusals")
+        entry = {"pr": item["pr"], "ticket": item.get("ticket")}
+        if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+            why = "no refused label is recorded on it; the 12-hour rule for unreviewed pull requests applies"
+        elif "review-passed" in pr_labels:
+            why = "it carries review-passed now; it is waiting to merge, not for a review"
+        elif count >= REFUSALS_MAX:
+            if item.get("told"):
+                why = (
+                    f"its label was refused {count} times and Chandler has been told; "
+                    "no third reviewer"
+                )
+            else:
+                ping.append(
+                    {
+                        **entry,
+                        "why": f"its label was refused {count} times; no third reviewer, "
+                        "Chandler is told once",
+                    }
+                )
+                continue
+        elif stop:
+            why = stop
+        elif NEEDS_CHANDLER in pr_labels:
+            why = "it is waiting for Chandler, not for a reviewer"
+        elif not item.get("ticket"):
+            why = "no ticket could be found for its branch"
+        elif his:
+            why = f"its ticket is labelled {his[0]}; that work is Chandler's"
+        elif item.get("live", True):
+            why = "a run may still be working on it; the next run looks again"
+        elif fixes_only and not fixes.is_fix(item.get("labels")):
+            why = "not a fix, so in fixes-only mode it stays open and unreviewed"
+        else:
+            start.append(
+                {
+                    **entry,
+                    "why": "passed review but its label was refused once; one fresh reviewer, no idle wait",
+                }
+            )
+            continue
+        skipped.append({**entry, "why": why})
+    return {"start": start, "ping": ping, "skipped": skipped}
+
+
 def spent_on(log, today):
     """Model-call spend the log records for `today`, over every run of that day."""
     return round(sum(spend for date, _, _, spend in read_log(log) if date == today), 2)
@@ -518,6 +609,13 @@ THINK, APPROVE, YOURS = "think", "approve", "yours"
 # (Chandler, 15 Dec 2026): while he is away a week stopped every ticket that asked him
 # something, so it is 24 hours.
 THINK_HOURS = 24
+# A re-read cost measured this long ago or less is used (HIR-1003): once a day, with room
+# for a measurement that started late.
+REREAD_COST_HOURS = 26
+# The line scripts/reread_cost_live.py prints last; the repair workflow posts it.
+MEASURED_LINE = re.compile(
+    r"^\s*REREAD-COST:\s*eur=(\d+(?:\.\d+)?)\s+jobs=(\d+)\s+measured=(yes|no)\s*$", re.M
+)
 
 
 def _moment(text):
@@ -536,6 +634,30 @@ def _now(today, now):
     """The moment the waits are counted to: `now` when the caller gave it, else the start
     of `today`, which never counts a wait as longer than it was."""
     return _moment(now) if now else _moment(today)
+
+
+def measured_reread(reread_cost, moment):
+    """The euro figure for a full re-read of the stored jobs, and why there is none.
+
+    `reread_cost` is `{"posted": <when the comment was posted>, "text": <its body>}`, the
+    newest comment the repair workflow posted for scripts/reread_cost_live.py, or None.
+    Answers `(eur, None)` when it carries a measured figure posted in the last
+    REREAD_COST_HOURS hours before `moment`, and `(None, reason)` otherwise."""
+    if not reread_cost:
+        return None, "no re-read cost has been measured on the live database yet"
+    posted = _moment(reread_cost.get("posted"))
+    if posted is None or moment is None:
+        return None, "the re-read cost's date cannot be read"
+    hours = (moment - posted).total_seconds() / 3600
+    if hours > REREAD_COST_HOURS:
+        return None, f"the re-read cost was last measured {int(hours)} hours ago"
+    found = MEASURED_LINE.findall(str(reread_cost.get("text") or ""))
+    if not found:
+        return None, "the last re-read cost measurement printed no figure (it may have failed)"
+    eur, _jobs, measured = found[-1]
+    if measured != "yes":
+        return None, "the last re-read cost was a guess, not measured from paid readings"
+    return float(eur), None
 
 
 def _decision_order(item):
@@ -700,10 +822,13 @@ def pick(
     fixes_only=None,
     sent_back=None,
     now=None,
+    reread_cost=None,
+    refused=None,
 ):
     """The run's answer: what may start, what may not and why. `fixes_only` is the
     setting from config/lead_agent.json (HIR-341); None means there is no such mode. `now`
-    is the moment of the run, as Linear writes it; left out, the start of `today`."""
+    is the moment of the run, as Linear writes it; left out, the start of `today`.
+    `reread_cost` is the newest re-read cost measurement (`measured_reread`)."""
     frozen = fixes.sentence(fixes_only, today)
     spent = spent_on(log, today)
     failed = failures(log)
@@ -746,6 +871,8 @@ def pick(
             result["repairs"] = repairs(collided, log, result["stop"], bool(frozen))
         if sent_back is not None:
             result["rereviews"] = rereviews(sent_back, result["stop"], bool(frozen))
+        if refused is not None:
+            result["label_refused"] = label_refused(refused, result["stop"], bool(frozen))
         return result
 
     if cap_eur <= 0:
@@ -770,6 +897,7 @@ def pick(
             "Chandler; other work continues"
         )
     left = cap_eur - spent
+    reread_eur, reread_missing = measured_reread(reread_cost, _now(today, now))
     reread_today = reread_started_on(log, today)
     # Each area holds one ticket at a time: the one under way, or the first picked here.
     busy = {}
@@ -786,6 +914,8 @@ def pick(
         barred = [name for name in NEVER_LABELS if name in labels]
         area = ticket.get("area") or ticket["id"]  # no area given: it shares one with nothing
         est = ticket.get("est_eur")
+        if est is None and ticket.get("rereads") and reread_eur is not None:
+            est = reread_eur  # the most its re-read can cost (HIR-1003)
         may_decide = ticket.get("may_add_decision", True)  # in doubt, it may
         if ticket.get("state") != "Todo":
             skip(ticket, f"not in Todo ({ticket.get('state')})")
@@ -805,6 +935,12 @@ def pick(
             )
         elif holding and not ticket.get("repair"):
             skip(ticket, f"{' and '.join(holding)} must be green first; only the repair is started")
+        elif est is None and ticket.get("rereads"):
+            skip(
+                ticket,
+                f"its re-read of the stored jobs cannot be priced: {reread_missing}; "
+                "the lead agent measures it through the repair workflow",
+            )
         elif est is None:
             skip(
                 ticket,
@@ -892,8 +1028,10 @@ def main(argv=None):
         approvals_waiting=state.get("approvals_waiting"),
         collided=state.get("collided"),
         sent_back=state.get("sent_back"),
+        refused=state.get("label_refused"),
         fixes_only=config.get(fixes.KEY),
         now=state.get("now") or _run_moment(state["today"]),
+        reread_cost=state.get("reread_cost"),
     )
     print(json.dumps(answer, indent=2, ensure_ascii=False))
     return 0

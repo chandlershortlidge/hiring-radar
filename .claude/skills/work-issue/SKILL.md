@@ -359,7 +359,11 @@ does.
      same branch. Then the fresh reviewer. The reviewer counts
      the rounds; after the second send-back a third failure comes back as `NEEDS
      CHANDLER` with no @mention.
-   - **`NEEDS CHANDLER`** — leave the label alone and say so in your final reply.
+   - **`NEEDS CHANDLER`** — leave the label alone and say so in your final reply. If it
+     says "label refused by the session's safety check" (HIR-942), the review passed and
+     only its label was blocked: post one comment on the PR starting
+     `**Lead agent: label refused**` (the lead agent skill's step 5 has the line) and
+     start no second reviewer; the lead agent's next round does that.
    - **`HELD`** — fixes-only mode is on (HIR-341, AGENTS.md "The lead agent") and this
      ticket is not a bug. The PR passed review and stays open with no label until
      Chandler turns the mode off; the lead agent then starts a fresh reviewer. Add no

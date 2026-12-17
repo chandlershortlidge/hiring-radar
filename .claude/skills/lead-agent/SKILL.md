@@ -60,7 +60,7 @@ under "Needs you" in the log (step 7) as one plain question with a recommendatio
 - Work when `scripts/lead_round.py start` said another run is working (step 0), or begin
   another round when `scripts/lead_round.py next` said no (step 8). Their answers are not
   advice, and you never wait and ask again in the same run.
-- Message Chandler outside the log, except the four cases in "Telling Chandler now".
+- Message Chandler outside the log, except the five cases in "Telling Chandler now".
 - Replace a Linear description. Comments, labels and status only (AGENTS.md, HIR-124).
 - Change the `fixes_only` line in `config/lead_agent.json`, or add the label `Bug` to a
   ticket so that it runs during fixes-only mode ("Fixes-only mode", below).
@@ -337,8 +337,16 @@ change for 12 hours; anything younger belongs to a run that may still be alive.
 - **`review-passed`, not merged, stuck** → start a fresh `reviewer` subagent with the
   pull request number and nothing else. It brings the branch up to date and merges, or
   says why not.
-- **No review label at all, checks green, stuck, its ticket labelled `autopilot`** → its
-  run died before review. Start a fresh `reviewer` the same way.
+- **No review label at all, checks green, stuck, its ticket labelled `autopilot`, and
+  no `**Lead agent: label refused**` comment** → its run died before review. Start a
+  fresh `reviewer` the same way. Every other unreviewed pull request keeps this 12-hour
+  wait: a reviewer may still be at work on it, or died without a trace.
+- **A comment starting `**Lead agent: label refused**`, no `review-passed`** (HIR-942) →
+  a reviewer passed it, but the session's safety check refused its label, so it did not
+  merge. Stuck or not, it goes into step 4's `label_refused` list: the reviewer is known
+  to have finished, so there is no idle time to wait out. The script says whether it gets
+  one fresh reviewer now or Chandler is told (step 5). Never start a reviewer on it from
+  the 12-hour rule above, and never add the label yourself.
 - **Every review comment on it starts `**Review: could not reach the ticket**`, or it was
   labelled `needs-chandler` by a reviewer that said it could not open the ticket and has
   no other review comment** → it has had no review (HIR-306). Whatever its labels, and
@@ -391,6 +399,27 @@ change for 12 hours; anything younger belongs to a run that may still be alive.
 
 ## 4. Pick this run's work
 
+**First, the cost of a re-read** (HIR-1003). A ticket that makes the model re-read the
+stored jobs cannot be priced from here, and for days that held every one of them,
+launch blockers included, as "a spend question for Chandler". The figure is on the live
+database, and the repair workflow can read a copy of it. Do this only when a ticket in
+Todo has `rereads` true (below), once a day:
+
+1. Read the newest comment on the Linear issue titled "Re-read cost log" (HIR-1004) that
+   starts `**Repair run (dry run): \`scripts/reread_cost_live.py\`**`. Posted in the last
+   24 hours → hand it over as `reread_cost` (below) and go on.
+2. Otherwise start the measurement, a dry run that changes nothing:
+   `gh api -X POST repos/:owner/:repo/actions/workflows/repair.yml/dispatches -f ref=main
+   -f 'inputs[script]=reread_cost_live.py' -f 'inputs[ticket]=HIR-1004' -f 'inputs[apply]=false'`.
+   Wait for the run (it shares the release queue, so it can wait behind a release),
+   asking every two minutes, at most 25 minutes. Then read its comment as in 1.
+3. Hand over the newest such comment whatever it says, even an old or failed one: the
+   script decides whether it holds a usable figure and says why when it does not. When
+   there is none at all, leave `reread_cost` out.
+
+A missing or failed measurement is yours, not Chandler's: the log says so under "Held"
+(the script's reason), and the next round tries again. Never ask him to measure it.
+
 You gather; the script decides. Write a JSON file in a scratch folder (never in the repo)
 in the shape `scripts/lead_pick.py` documents. At the top level:
 
@@ -398,6 +427,8 @@ in the shape `scripts/lead_pick.py` documents. At the top level:
 - `now`: the moment of the run, an ISO timestamp with its offset (HIR-826). Left out, the
   script reads the clock; it only counts a question's 24 hours, so a missing `now` never
   decides one early.
+- `reread_cost`: the newest re-read cost comment (above), as `{"posted": <its
+  createdAt, as Linear gives it>, "text": <its body>}`.
 - `decisions_waiting`: the count from step 1 of decisions waiting for him **to think
   about**. `approvals_waiting`: the count of recommendations waiting for his yes. The
   second holds nothing back; it is there so Monday's pace says both.
@@ -465,6 +496,13 @@ in the shape `scripts/lead_pick.py` documents. At the top level:
     `commit.committer.date`).
   - `repair_at`: when its newest comment starting `**Repair:` was posted; `null` when it
     has none.
+- `label_refused`: every run, the open pull requests with no `review-passed` label that
+  carry a comment starting `**Lead agent: label refused**` (step 3, HIR-942), `[]` when
+  there are none; never left out. Each as `pr`, `ticket`, `labels`, `pr_labels` and
+  `live`, exactly as for `collided`, plus `refusals` (how many comments starting
+  `**Lead agent: label refused**` it carries, counted from
+  `gh api repos/:owner/:repo/issues/<n>/comments`) and `told` (true when one starts
+  `**Lead agent: told Chandler**`).
 
 Per ticket:
 
@@ -481,9 +519,9 @@ Per ticket:
   already under way that it might touch, so it waits.
 - `blocked`: true when any `blockedBy` issue is not Done.
 - `est_eur`: the model-call spend starting it would cause. `0` when it touches neither
-  the extractor nor the skill list. A ticket that changes the skill list sets off a
-  re-read of the stored jobs when it merges; that cost can only be measured on the live
-  database, which you cannot reach, so its `est_eur` is `null`. Never a remembered figure.
+  the extractor nor the skill list. A ticket that changes the extractor or the skill list
+  sets off a re-read of the stored jobs when it merges: give it `null`, and the script
+  prices it from `reread_cost` (above). Never a remembered figure.
 - `rereads`: true when merging it makes the model re-read the stored jobs (it changes the
   extractor's instructions or the skill list). One such ticket a day.
 - `may_add_decision`: true when the work is likely to end on a decision for Chandler **to
@@ -508,8 +546,9 @@ uv run python scripts/lead_pick.py <file>
   Copy the reason into the log, unchanged: the script reads it back to count the day's
   re-read.
 - `skipped` with "failed twice", "spend cannot be known" or "would spend" → list each
-  under "Needs you" in the log. "likely to add a decision" → list each under "Held" in
-  the log, with the script's reason. The other reasons need no mention.
+  under "Needs you" in the log. "likely to add a decision" or "re-read of the stored
+  jobs cannot be priced" → list each under "Held" in the log, with the script's reason;
+  the second is fixed by the measurement above, never by asking Chandler. The other reasons need no mention.
 - `red_waiting` → copy its sentence into the log: the robot visitor is red, but its only
   tickets wait for Chandler, so other work was started (HIR-304).
 - `queue.pull` → step 6.
@@ -524,6 +563,10 @@ uv run python scripts/lead_pick.py <file>
   step 3's stuck rule decides whether its ticket returns to Todo. `skipped` with "cannot
   be read" or "no ticket" → list each under "Needs you" in the log. The other reasons
   need no mention.
+- `label_refused` → `start` is the pull requests whose passed label was refused once: a
+  fresh reviewer is started on each in step 5. `ping` is the ones refused twice: Chandler
+  is told once, in step 5, and no reviewer is started. `skipped` with "has been told" →
+  list each under "Needs you" in the log. The other reasons need no mention.
 
 **Then write the picks into the log comment at once, before starting anything**: edit the
 comment step 0 posted (`save_comment` with its `id`; step 7's shape, `Status: working`
@@ -615,6 +658,41 @@ fresh reviewer: <its verdict>". It gets no ticket line and is not a try of the t
 If the reviewer sends it back again, that is a new send-back with nothing after it: a
 later run's step 3 returns the ticket to Todo once it is stuck.
 
+### A pull request whose passed label was refused (HIR-942)
+
+A reviewer passes a pull request by adding the label `review-passed`; GitHub then merges
+it. Sometimes the session's safety check refuses that command (HIR-763). The reviewer
+then replies `NEEDS CHANDLER` with the words "label refused by the session's safety
+check". That is not a question for him: the review is done and passed.
+
+**Record it, every time.** Whenever any reviewer you or the orchestrator started replies
+with those words, post one comment on the pull request, nothing more:
+`**Lead agent: label refused**`, then on the same line "the reviewer passed it; the
+session's safety check refused its review-passed label." The comment is what the next
+round counts (step 4's `refusals`); a refusal with no comment is invisible to it. Its
+log word is `unchanged` (step 8): the pull request is as it was.
+
+**Then act on the script's answer:**
+
+- `start` → wait for the checks on its last commit, then start a fresh `reviewer` with
+  the pull request number and nothing else, exactly as in step 3. Tell it nothing about
+  the earlier review. If its label goes through, the pull request merges as usual. If it
+  is refused again, record it as above: that is the second comment, and the next round's
+  script names it under `ping`. List it under "Unstuck" as "#n (HIR-n): label refused
+  before, fresh reviewer: <its verdict>".
+- `ping` → no third reviewer, ever. Send Chandler one push notification with the run's
+  push-notification tool, in plain words, no ticket or pull request numbers as
+  shorthand, at most three short sentences: what the change is and that two reviewers
+  passed it; that the session's safety check refused both times to mark it passed, so it
+  is not merged; the pull request's link. If the run has no push-notification tool, post
+  the same text as a comment on the log issue with an @mention of him. Once it has gone
+  out, post one comment on the pull request starting `**Lead agent: told Chandler**`:
+  that is what keeps every later round and run from telling him again. Put it under
+  "Needs you" in the log.
+
+No agent adds the label for the reviewer, merges the pull request any other way, or
+looks for a way round the safety check. Fixing the refusal itself is HIR-763.
+
 ### When the usage limit is hit
 
 Every run uses Chandler's Claude plan. If a worker, a reviewer or this run is refused
@@ -666,7 +744,7 @@ Held: <tickets held because 10 decisions are already waiting for Chandler to thi
 Decided for you: <each call the senior agent decided in this run, small calls and recommendations taken for him alike: what, why, how to undo, and "(PR #n)" or "(no PR)"; or "nothing">
 Sorted: <tickets labelled, moved to Todo, closed or canceled in this run, with the label or state and the one-line reason, or "nothing">
 Queue: <how many run-alone tickets are waiting in Todo after this run, and which were pulled in; or "nothing left to pull">
-Unstuck: <pull requests given a fresh worker or reviewer, among them each one fixed after it was sent back and reviewed again, or "nothing">
+Unstuck: <pull requests given a fresh worker or reviewer, among them each one fixed after it was sent back and reviewed again and each whose passed label was refused before, or "nothing">
 Held back by: <for each open pull request that held back a picked ticket in this round, "#n (HIR-a, HIR-b)"; or "nothing">
 Pinged Chandler: <only when a message went out in this round: the script's `line` after the colon, "#n">
 Usage limit: <only when it was reached: "reached", and what was cut short>
@@ -892,7 +970,7 @@ not run the script.
 
 ## Telling Chandler now
 
-Four cases only. The first three as one comment on the log issue that @mentions him, at
+Five cases only. The first three as one comment on the log issue that @mentions him, at
 most once a day each:
 
 - the site is down and the rollback failed (the robot visitor's ticket says so);
@@ -905,6 +983,11 @@ The fourth is a push notification to his phone, at most once a day for each pull
 request (HIR-819): an open pull request that has been in the log for a day or more and
 holds back a ticket this round picked. `scripts/lead_ping.py` decides it, and step 7,
 "A pull request holding back picked work", says how to send it and what it says.
+
+The fifth is also a push notification: a pull request whose passed label was refused
+twice (HIR-942). `scripts/lead_pick.py` names it under `label_refused` `ping`, and step 5,
+"A pull request whose passed label was refused", says how to send it. Once per pull
+request, ever.
 
 Everything else waits for Monday.
 

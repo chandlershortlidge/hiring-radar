@@ -274,7 +274,8 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
 - React 18 + Vite frontend in `web/`, no chart library (CSS bars), served from `web/dist`
   by the same process.
 - Hosting: one GCP Compute Engine e2-micro in europe-west3 (HIR-29): systemd service +
-  07:00 poll timer, Caddy for HTTPS + basic auth, nightly SQLite backup to a GCS bucket
+  two daily poll timers (Europe 07:00 Berlin; US 07:00 New York, 13:00 Berlin),
+  Caddy for HTTPS + basic auth, nightly SQLite backup to a GCS bucket
   with a 30-day lifecycle, deploy on merge to `main` via GitHub Actions. The deploy job
   authenticates by workload identity federation (no stored key; only `main` of this repo)
   and reaches the VM through IAP + OS Login. How to SSH in, operate it, rebuild it and
@@ -313,6 +314,12 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   title that is merely similar (not identical) still needs one of the text tests. The
   real postings the thresholds rest on are `tests/fixtures/dedup/real_cases.json`.
   `app/geo.py` — location → tracked city or EU-remote.
+- `app/scope.py` — the one list of collected places (cities and EU-remote) and career
+  tracks, each with its state: `live` (collected and shown) or `incubating` (collected the
+  same way, shown nowhere public: not the dashboard, the public API or any MCP tool)
+  (HIR-395). Switching a place or track to live is one line there (its state); the checks
+  `tests/test_frontend_lists.py` and, for a city, `scripts/launch_check.py` then name what
+  else it needs. It also says which ones have their postings read later (HIR-396).
 - `app/ingest.py` — the still-listed / merge / repost / new decision and the title+city
   filters. `app/pipeline.py` — extract skills for jobs not yet at the current
   `extractor_version`. `app/poll.py` — run all feeds in `config/feeds.json`.
@@ -482,6 +489,10 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   Mondays, the week's three numbers. Pure; talks to nothing and starts nothing.
   Also says which pull requests that collide with main may be given a repair worker
   (`repairs`, HIR-305): never after two failed repairs, never Chandler's own tickets.
+- `scripts/reread_cost_live.py` — what a re-read of the stored jobs costs today, measured
+  read-only on a copy of the live database through the repair workflow and posted on the
+  "Re-read cost log" issue (HIR-1003); the picker prices re-read tickets from it. Does NOT
+  write anything; its `--apply` exists only because the workflow requires one.
 - `scripts/lead_round.py` — one lead agent at a time, and round after round (HIR-934): given
   the log comments and the time, says whether another lead agent run is working; given a
   finished round's results, says whether the run starts another round. Does NOT pick
@@ -849,10 +860,12 @@ the issue is opened finishes its own step; the merger is what keeps its result o
 - `scripts/seed_from_legacy.py` output no longer matches the committed taxonomy/Goldens
   (they were hand-edited after seeding). Never run it against the real files.
 - Feeds return everything; `app/ingest.py` filters by title regex and *active* city. A job
-  in an untracked or inactive city is dropped, not stored. `app/geo.py` has two lists:
-  `CITIES` (recognized) and `ACTIVE_CITIES` (collected: Berlin, `REMOTE_EU`, San Francisco
-  and New York). The scope is Germany, EU-remote, and the cities Chandler has turned on —
-  SF since 2026-11-03 (HIR-12), New York since 2026-11-03 (HIR-132). Launching a city is
+  in an untracked or inactive city is dropped, not stored. `app/geo.py`'s `CITIES` is the
+  places recognized; the places collected, and each one's state, live in `app/scope.py`
+  (`PLACE_STATE`; `geo.ACTIVE_CITIES` only reads it). "Collected" means live or
+  incubating: an incubating place is stored exactly like a live one, just not shown. The
+  scope is Germany, EU-remote, and the cities Chandler has turned on — SF since
+  2026-11-03 (HIR-12), New York since 2026-11-03 (HIR-132). Launching a city is
   automated: `discover-boards --launch <city>` applies the written board policy itself and
   reports afterwards, so neither the city nor its boards waits on approval (DECISIONS
   2026-11-03, HIR-132, which supersedes both the "SF is the single exception" line and the
@@ -1441,6 +1454,9 @@ decisions that I need to make"). What slows it down, and nothing else:
    about keep running.
 3. **Money.** The day's model-call cap (`config/lead_agent.json`, €10 a day over all of
    that day's runs since HIR-826, up from €2; `0` stops every run). Raising it is Chandler's (his list, item 5).
+   A ticket that re-reads the stored jobs is priced at the full re-read's cost, measured
+   once a day on a copy of the live database (HIR-1003); without a fresh measurement it is
+   held until the lead agent has one, never put to Chandler.
 4. **One re-read a day** of the stored jobs.
 5. **A red main branch or robot visitor.** Only the repair is started until it is green,
    unless the only open robot-visitor tickets are waiting for Chandler; then other work
