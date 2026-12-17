@@ -428,6 +428,33 @@ def test_a_rollback_that_failed_for_another_reason_does_not_claim_a_login_proble
     assert "could not log in" not in issue["description"]
 
 
+def test_a_rollback_with_no_version_to_go_back_to_says_so_and_why(tmp_path):
+    # HIR-1033: on 17 Dec the lookup of the last good version was refused by GitHub's rate
+    # limit, and the ticket said only that the rollback "failed before it finished".
+    fake = FakeLinear()
+    run(
+        [
+            "--kind",
+            "rollback-not-done",
+            "--rollback-problem",
+            "no-target",
+            "--rollback-why",
+            "the site-good tag could not be read after 4 tries: API rate limit exceeded",
+            "--report",
+            str(tmp_path / "none.json"),
+        ],
+        fake,
+    )
+    [issue] = fake.created()
+    body = issue["description"]
+    assert "could not find which version to go back to" in body
+    assert "nothing there was changed" in body
+    assert (
+        "Why: the site-good tag could not be read after 4 tries: API rate limit exceeded." in body
+    )
+    assert "Whether the old version is back is not known" not in body
+
+
 def test_the_workflow_files_the_right_ticket_for_each_way_a_rollback_ends():
     """The shell lines in site-watch.yml that pick the ticket, run as they are."""
     import subprocess
@@ -441,7 +468,7 @@ def test_the_workflow_files_the_right_ticket_for_each_way_a_rollback_ends():
     picker = script[script.index('if [ "$MODE" = morning ]') : script.index('echo "Filing')]
     assert '--rollback-problem "$problem"' in script
 
-    def pick(mode, rollback, recheck, login=""):
+    def pick(mode, rollback, recheck, login="", good="a" * 40):
         out = subprocess.run(
             ["bash", "-ec", picker + '\necho "$kind $problem"'],
             capture_output=True,
@@ -452,11 +479,16 @@ def test_the_workflow_files_the_right_ticket_for_each_way_a_rollback_ends():
                 "ROLLBACK": rollback,
                 "RECHECK": recheck,
                 "ROLLBACK_LOGIN": login,
+                "GOOD": good,
             },
             check=True,
         )
         return out.stdout.strip()
 
+    # No version to go back to was found before the deploy (HIR-1033).
+    assert pick("deploy", "failure", "", good="") == "rollback-not-done no-target"
+    assert step["env"]["WHY"] == "${{ needs.plan.outputs.why }}"
+    assert '--rollback-why "$WHY"' in script
     assert pick("morning", "skipped", "") == "morning other"
     assert pick("deploy", "success", "true") == "deploy other"
     assert pick("deploy", "success", "false") == "rollback-failed other"
@@ -726,7 +758,7 @@ def test_the_morning_run_checks_the_live_version_not_the_newest_commit(tmp_path)
     (tmp_path / ".plan" / "scripts").mkdir(parents=True)
     shutil.copy(ROOT / "scripts" / "rollback_target.py", tmp_path / ".plan" / "scripts")
 
-    def plan(event, call_mode="", call_sha="", drill_sha="", tag=True):
+    def plan(event, call_mode="", call_sha="", drill_sha="", tag=True, api_limited=False):
         gh = (
             bin_ / "gh"
         )  # stands in for GitHub: answers with the site-good commit, or "no such tag"
@@ -737,7 +769,15 @@ def test_the_morning_run_checks_the_live_version_not_the_newest_commit(tmp_path)
             if tag
             else "#!/bin/sh\necho 'gh: Not Found (HTTP 404)' >&2\nexit 1\n"
         )
+        if api_limited:  # HIR-1033: the API refuses every call, as on 17 Dec
+            gh.write_text("#!/bin/sh\necho 'gh: API rate limit exceeded (HTTP 403)' >&2\nexit 1\n")
         gh.chmod(0o755)
+        # git ls-remote reads the tag without the API (HIR-1033): the tag's line, or nothing.
+        git = bin_ / "git"
+        git.write_text(
+            f"#!/bin/sh\nprintf '{good}\\trefs/tags/site-good\\n'\n" if tag else "#!/bin/sh\n"
+        )
+        git.chmod(0o755)
         out = tmp_path / "out"
         out.write_text("")
         subprocess.run(
@@ -756,14 +796,27 @@ def test_the_morning_run_checks_the_live_version_not_the_newest_commit(tmp_path)
                 "GITHUB_OUTPUT": str(out),
                 "REPO": "o/r",
                 "GH_TOKEN": "t",
+                "RUNNER_TEMP": str(tmp_path),
             },
         )
-        return dict(line.split("=", 1) for line in out.read_text().split())
+        return dict(line.split("=", 1) for line in out.read_text().splitlines())
 
     assert plan("schedule") == {"mode": "morning", "sha": good, "good": good}
     assert plan("workflow_dispatch") == {"mode": "morning", "sha": good, "good": good}
     # before the tag exists; no rollback target either (morning runs never roll back)
-    assert plan("schedule", tag=False) == {"mode": "morning", "sha": main, "good": ""}
+    no_tag = plan("schedule", tag=False)
+    assert {k: no_tag[k] for k in ("mode", "sha", "good")} == {
+        "mode": "morning",
+        "sha": main,
+        "good": "",
+    }
+    assert "commit before this one could not be read" in no_tag["why"]  # said, for the ticket
+    # HIR-1033: the API refusing every call no longer leaves a deploy without a target.
+    assert plan("push", call_mode="deploy", call_sha=main, api_limited=True) == {
+        "mode": "deploy",
+        "sha": main,
+        "good": good,
+    }
     assert plan("push", call_mode="deploy", call_sha=main) == {
         "mode": "deploy",
         "sha": main,
