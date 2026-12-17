@@ -2,7 +2,8 @@
 // profile's). Signed out, the server never learns which jobs are saved and stores nothing;
 // signed in, each star click is also sent to the account and the account's list is written
 // back here (HIR-563, accountSync.js, account.js). Either way the
-// Saved view fetches each saved job by its public id, the same request any visitor makes.
+// Saved view fetches the saved jobs by their public ids, in one request any visitor can
+// make (HIR-869).
 //
 // Also the pure logic the Saved view runs on: `sortJobs` reorders an already-fetched set
 // the way the server would (so the Saved view honours the current sort without sending
