@@ -1784,3 +1784,40 @@ def test_the_chart_and_the_counts_never_read_a_jobs_posting_text(conn, f):
 def test_the_headers_counts_never_read_a_jobs_posting_text(conn):
     reads = _job_row_reads(conn, lambda: q.stats(conn, NOW, skills_tracked=3))
     assert reads == [], "\n".join(reads)
+
+
+def test_jobs_the_model_has_not_read_yet_stay_out_of_the_chart_but_in_the_list(tmp_path):
+    """HIR-914: a posting stored but not yet read has no skills because nobody looked yet.
+    Counted in the chart's denominator, it pulled every skill's share down after each
+    collection (4 read Berlin jobs all asking for Python: 100%; plus 4 unread: 50%), and
+    being recent it pushed every skill toward "falling" in What's rising."""
+    from app import skill_tree
+
+    c = db.connect(tmp_path / "unread.db")
+    db.migrate(c)
+    for i in range(4):
+        add(c, f"Read{i}", "AI Engineer", "Berlin", "greenhouse", ts(1), [("python", "required")])
+    f = q.Filters(cities=("Berlin",), window="all")
+    assert q.skill_frequency(c, f, NOW)["skills"][0]["pct"] == 100.0
+    for i in range(4):
+        p = Posting(
+            "greenhouse",
+            f"gh-unread-{i}",
+            "",
+            f"Unread{i}",
+            "AI Engineer",
+            "Berlin",
+            "Fresh posting body. " * 40,
+        )
+        ingest_one(c, p, ts(0), require_city=False, trust_title=True)
+
+    freq = q.skill_frequency(c, f, NOW)
+    assert freq["total"] == 4 and freq["skills"][0]["pct"] == 100.0  # not 8 and 50%
+    assert q.city_totals(c, f, NOW) == {"Berlin": 4}
+    assert skill_tree.fetch_jobs(c, f, NOW)[0] == 4
+    total, counts = q._open_during(c, f, ts(14), NOW)
+    assert total == 4 and counts["python"] == 4
+    # The job list still shows them, marked unread (HIR-484).
+    listed = q.list_jobs(c, f, NOW)
+    assert listed["total"] == 8
+    assert sum(1 for j in listed["jobs"] if not j["read"]) == 4
