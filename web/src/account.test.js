@@ -3,7 +3,8 @@
 // without a server. The page itself, driven as a visitor would, is in Account.page.test.jsx.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { importNote, syncAccount } from "./account.js";
-import { FIELDS, applyPending, clearPending, pushArchived, pushProfile, pushSaved, readPending, sendPending, setLoading, setSynced, toServerProfile } from "./accountSync.js";
+import { FIELDS, MARK, applyPending, clearPending, profileAt, pushArchived, pushProfile, pushSaved, readPending, sendPending, setLoading, setSynced, toServerProfile, withoutStaleProfile } from "./accountSync.js";
+import { loadProfile, storeProfile } from "./profile.js";
 
 const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "", degree_field: "", production: true, skills: ["python"] };
 const ADA = { email: "ada@example.com", methods: ["google"] };
@@ -13,6 +14,8 @@ function local({ profile = null, saved = [], archived = [], mark = null, owner =
   const l = { stored: { profile, saved, archived, mark }, owned: owner, search: search, writes: [], kept: pending };
   l.pending = () => l.kept;
   l.clearPending = () => { l.kept = { profile: null, ops: [] }; };
+  l.settleProfile = (at) => { l.kept = withoutStaleProfile(l.kept, at); l.at = at; };
+  l.rebaseProfile = (at) => { if (l.kept.profile) l.kept = { ...l.kept, profile: { ...l.kept.profile, base: at } }; l.at = at; };
   l.profile = () => l.stored.profile;
   l.saved = () => l.stored.saved;
   l.archived = () => l.stored.archived;
@@ -259,5 +262,113 @@ describe("changes the account has not taken yet, laid over its copy (HIR-850)", 
     expect(l.stored.saved).toEqual([]);
     expect(l.stored.archived).toEqual([7]);
     expect(l.kept.ops.map((o) => o.id)).toEqual([7]);   // what was kept before went in with the import
+  });
+});
+
+// HIR-957: a profile kept on the laptop (its save failed, or landed but the tab closed before
+// the answer) must not be sent over a newer one saved on the phone. Driven through the real
+// browser storage, as a visitor's two visits would be.
+describe("a profile kept in this browser and a newer one saved on another device (HIR-957)", () => {
+  afterEach(() => { setSynced(null); setLoading(null); clearPending(); localStorage.clear(); });
+  const LAPTOP = { ...PROFILE, skills: ["python"] };
+  const PHONE = { ...PROFILE, skills: ["python", "rust", "go"] };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  // The laptop's first visit: signed in as Ada, account profile at `t0`, the profile saved
+  // in the drawer and sent with `put`; then the tab closes.
+  async function laptopVisit(put) {
+    localStorage.setItem(MARK, ADA.email);
+    await syncAccount(ADA, { profile: async () => ({ profile: PROFILE, updated_at: "t0" }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }) });
+    setSynced(ADA.email);
+    storeProfile(LAPTOP);
+    pushProfile(LAPTOP, { putProfile: put });
+    await tick();
+    setSynced(null);   // the tab is closed
+  }
+  // The laptop opened again: the account's profile is `profile`, saved at `at`.
+  async function laptopReturns(profile, at) {
+    const api = { profile: async () => ({ profile, updated_at: at }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }), putProfile: vi.fn(async (p) => ({ profile: p, updated_at: "t9" })) };
+    await syncAccount(ADA, api);
+    setSynced(ADA.email);
+    await sendPending(api);
+    return api;
+  }
+  const failed = async () => { throw new Error("offline"); };
+  const neverAnswered = () => new Promise(() => {});   // reached the server, answer never read
+
+  it("a failed save is dropped when the phone has saved since: the phone's profile stays", async () => {
+    await laptopVisit(failed);
+    expect(readPending().profile.value).toEqual(LAPTOP);
+    const api = await laptopReturns(PHONE, "t2");
+    expect(api.putProfile).not.toHaveBeenCalled();
+    expect(loadProfile()).toEqual(PHONE);
+    expect(readPending().profile).toBeNull();
+    expect(profileAt()).toBe("t2");
+  });
+
+  it("a failed save is still sent when the account has not changed since", async () => {
+    await laptopVisit(failed);
+    const api = await laptopReturns(PROFILE, "t0");
+    expect(api.putProfile).toHaveBeenCalledWith(LAPTOP);
+    expect(loadProfile()).toEqual(LAPTOP);
+    expect(readPending().profile).toBeNull();
+    expect(profileAt()).toBe("t9");   // the account's time for the save it took
+  });
+
+  it("a save that landed but whose tab closed first is not sent over the phone's newer profile", async () => {
+    await laptopVisit(neverAnswered);
+    const api = await laptopReturns(PHONE, "t2");
+    expect(api.putProfile).not.toHaveBeenCalled();
+    expect(loadProfile()).toEqual(PHONE);
+  });
+
+  it("a save that landed but whose tab closed first is not sent again: the account already has it", async () => {
+    await laptopVisit(neverAnswered);
+    const api = await laptopReturns(LAPTOP, "t1");
+    expect(api.putProfile).not.toHaveBeenCalled();
+    expect(loadProfile()).toEqual(LAPTOP);
+  });
+
+  it("a profile cleared on the phone since is not undone by the laptop's kept one", async () => {
+    await laptopVisit(failed);
+    const api = await laptopReturns(null, null);
+    expect(api.putProfile).not.toHaveBeenCalled();
+    expect(loadProfile()).toBeNull();
+  });
+
+  it("a second save made before the first was answered is based on the first, once it lands", async () => {
+    setSynced(ADA.email);
+    let answer;
+    const api = { putProfile: vi.fn().mockImplementationOnce(() => new Promise((r) => { answer = r; })).mockImplementation(() => new Promise(() => {})) };
+    pushProfile(PROFILE, api);
+    pushProfile(LAPTOP, api);
+    answer({ profile: PROFILE, updated_at: "t1" });
+    await tick();
+    expect(readPending().profile).toMatchObject({ value: LAPTOP, base: "t1" });
+    expect(profileAt()).toBe("t1");
+  });
+
+  it("a profile saved during the first sign-in's import is kept and sent, and stays kept on the next load", async () => {
+    setLoading(ADA.email);
+    const api = {
+      importBrowser: vi.fn(async () => { pushProfile(LAPTOP, api); return { profile: PROFILE, updated_at: "t1", profile_from: "server", job_ids: [], skipped: [], archived: [] }; }),
+      putProfile: vi.fn(async () => { throw new Error("offline"); }),
+    };
+    await syncAccount(ADA, api);
+    expect(loadProfile()).toEqual(LAPTOP);
+    expect(readPending().profile).toMatchObject({ value: LAPTOP, base: "t1" });
+    setLoading(null);
+    setSynced(null);   // its send failed and the tab closed; the account is unchanged
+    const again = await laptopReturns(PROFILE, "t1");
+    expect(again.putProfile).toHaveBeenCalledWith(LAPTOP);
+  });
+
+  it("drops only a kept profile made on another account profile than the one now there (pure)", () => {
+    const kept = { profile: { value: PROFILE, n: "p", base: "t0" }, ops: [] };
+    expect(withoutStaleProfile(kept, "t0")).toBe(kept);
+    expect(withoutStaleProfile(kept, "t2").profile).toBeNull();
+    expect(withoutStaleProfile(kept, null).profile).toBeNull();
+    expect(withoutStaleProfile({ profile: { value: PROFILE, n: "q" }, ops: [] }, null).profile).not.toBeNull();   // kept before times were kept, account still empty
+    expect(withoutStaleProfile({ profile: { value: PROFILE, n: "q" }, ops: [] }, "t0").profile).toBeNull();
   });
 });
