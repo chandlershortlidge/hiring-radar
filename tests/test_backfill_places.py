@@ -83,6 +83,8 @@ def test_a_closed_job_is_backfilled_and_counts_only_when_it_was_open(conn, monke
         last="2026-07-01T00:00:00Z",
         text="a full posting " * queries.MIN_TEXT_CHARS,
     )  # the chart skips fragments
+    # ... and jobs the model has not read yet (HIR-914)
+    conn.execute("UPDATE job SET extracted_version='t', read_version='t' WHERE id=?", (closed,))
     track(monkeypatch, "Paris")
     assert bp.backfill(conn).counts() == {"Paris": 1}
     assert places(conn, closed) == {"Berlin", "Paris"}

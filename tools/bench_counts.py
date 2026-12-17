@@ -1,17 +1,29 @@
-"""Benchmark for the filter-menu counts: how long `queries.option_counts` takes, and
-whether it still returns the same numbers (HIR-949).
+"""Benchmark for the filter-menu counts and the three skill answers: how long each takes,
+and whether it still returns the same numbers (HIR-949, HIR-988).
+
+The filter-menu counts are `queries.option_counts`. The skill answers are the city page's
+skill chart (`skill_frequency` with `city_totals`, as the site asks them together), the
+related-skills panel (`related_skills`) and the skills the profile drawer suggests
+(`skills_together`). Each is checked number by number, and so is the order of its rows.
 
 Does: run `option_counts` directly, so no answer the site keeps in memory gets in the way,
 for the named CASES (timed) and for CHECKED more filter combinations (numbers only, picked
-by a fixed seed). Prints each case's median and fastest time. `--save` writes every number
-to a file; `--compare` checks them against such a file, names each case and number that
-differ, and exits 1 if any does.
+by a fixed seed). The skill answers likewise, for their own named cases (timed) and for the
+first SKILL_CHECKED of those combinations (numbers only). Prints each case's median and
+fastest time. `--save` writes every number to a file; `--compare` checks them against such
+a file, names each case and number that differ, and exits 1 if any does.
 
 With no `--db` it builds its own made-up database, the same every time, and counts "now" as
 NOW. So a run next month on another machine asks the same questions of the same jobs, and
 the numbers in tools/bench_counts_numbers.json stay comparable. The jobs are uneven on
 purpose (HIR-978): each rule that decides whether a job counts has jobs on both sides of it,
-so code that forgets the rule gives a different number. tests/test_bench_counts.py makes
+so code that forgets the rule gives a different number. The skills are uneven too
+(HIR-988): one skill is in nearly every job and one in about seven in ten, around the line
+above which the related-skills panel leaves a skill out; some skills go with another
+(langchain mostly beside rag), and a long tail of rare ones runs past the drawer's pool
+and the panel's ten rows, down to skills a handful of jobs share. They are added after the
+jobs, from their own seed and under names the filter-menu cases never pick, so the
+filter-menu numbers saved before them are unchanged. tests/test_bench_counts.py makes
 those mistakes one at a time and checks that each is caught. With `--db` it reads a real
 copy (opened read-only) at the `--now` you give it; keep that save file out of the repo. A
 real copy is known by its contents, not its name.
@@ -38,6 +50,7 @@ import statistics
 import sys
 import tempfile
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -51,6 +64,7 @@ JOBS = 3250  # about what the live site held in mid-December 2026
 SEED = 949
 REPEATS = 7
 CHECKED = 150  # filter combinations compared but not timed
+SKILL_CHECKED = 20  # of those, how many the skill answers are compared over (HIR-988)
 
 # Spelled out, not read from app/: a city or track that goes live later must not change
 # which jobs the made-up database holds or which questions the saved numbers answer.
@@ -76,6 +90,22 @@ TITLES = (
     "Research Scientist",
 )
 SKILLS = ("python", "llms", "rag", "aws", "pytorch", "sql", "docker", "agents")
+# The skills added after the jobs (HIR-988), as (skill, share of jobs, the skill it goes
+# with or None, share of that skill's jobs, always required). Never in SKILLS: the
+# filter-menu cases pick from SKILLS, and their saved numbers must not move. The two
+# common ones are always required, so they stand where they are whether or not the
+# nice-to-have mentions count.
+SPREAD_SEED = 988
+SPREAD = (
+    ("git", 0.88, None, 0, True),  # above the panel's 75% line in every job set
+    ("linux", 0.75, None, 0, True),  # on it: above in some job sets, below in others
+    ("langchain", 0.04, "rag", 0.7, False),  # mostly beside rag: a high lift
+    ("vector-db", 0.03, "rag", 0.45, False),
+    ("cuda", 0.05, "pytorch", 0.5, False),
+    ("kubernetes", 0.12, "docker", 0.4, False),
+) + tuple(  # a long tail, past the drawer's 30 and the panel's 10, down to a few jobs
+    (f"tool-{k:02}", round(0.22 / k**0.9, 4), None, 0, False) for k in range(1, 31)
+)
 LEVELS = ("junior", "mid", "senior", "unstated")
 
 # The pages visitors really open, from one filter to many.
@@ -198,9 +228,39 @@ def build_database(path: Path, jobs: int = JOBS) -> None:
                     None if link == "live" else ago(found),
                 ),
             )
+    add_skill_spread(conn)
     # No ANALYZE: nothing runs it on the live database, and with it SQLite picks other plans.
     conn.commit()
     conn.close()
+
+
+def add_skill_spread(conn: sqlite3.Connection) -> None:
+    """The SPREAD skills, on the jobs already there (HIR-988). A random generator of its
+    own, so the jobs and their first skills are drawn exactly as before."""
+    rng = random.Random(SPREAD_SEED)
+    job_ids = [row[0] for row in conn.execute("SELECT id FROM job ORDER BY id")]
+    rows = []
+    for skill, share, beside, share_beside, always_required in SPREAD:
+        with_other = (
+            {
+                r[0]
+                for r in conn.execute(
+                    "SELECT job_id FROM skill_mention WHERE skill_id = ?", (beside,)
+                )
+            }
+            if beside
+            else set()
+        )
+        for job_id in job_ids:
+            if rng.random() < (share_beside if job_id in with_other else share):
+                requirement = rng.choice(("required", "required", "nice_to_have"))
+                requirement = "required" if always_required else requirement
+                rows.append((job_id, skill, requirement, skill))
+    conn.executemany(
+        "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text,"
+        " taxonomy_version, extractor_version) VALUES (?, ?, ?, ?, 1, 'bench')",
+        rows,
+    )
 
 
 def checked_filters(n: int = CHECKED) -> dict[str, q.Filters]:
@@ -226,6 +286,100 @@ def checked_filters(n: int = CHECKED) -> dict[str, q.Filters]:
         )
         for i in range(1, n + 1)
     }
+
+
+# The skill answers' own pages (HIR-988). The chart and the drawer never narrow by a skill,
+# a company or title search or posting words, so their cases differ only in the job set.
+SKILL_CASES = {
+    "every city, open": q.Filters(),
+    "one city, open": q.Filters(cities=("Berlin",)),
+    "one city, all time": q.Filters(cities=("Berlin",), window="all"),
+    "every city, all time": q.Filters(window="all"),
+    "two cities, 90 days": q.Filters(cities=("Berlin", "Munich"), window="90d"),
+    "one city and track": q.Filters(cities=("Berlin",), families=("ai-engineer",), window="all"),
+    "default profile": q.Filters(
+        cities=("Berlin",),
+        families=("ai-engineer",),
+        seniorities=("junior", "mid", "unstated"),
+        german="not_required",
+        window="all",
+    ),
+    "nice-to-have too": q.Filters(cities=("Berlin",), requirement="all", window="all"),
+}
+# The related-skills panel needs a skill picked; several mean jobs that list every one.
+RELATED_CASES = {
+    "rag, every city": q.Filters(skill_ids=("rag",), window="all"),
+    "rag, one city, open": q.Filters(cities=("Berlin",), skill_ids=("rag",)),
+    "pytorch, one city": q.Filters(cities=("London",), skill_ids=("pytorch",), window="all"),
+    "two skills": q.Filters(skill_ids=("rag", "python"), window="all"),
+    "two skills, one city": q.Filters(
+        cities=("Berlin",), skill_ids=("rag", "python"), window="all"
+    ),
+    "rare skill": q.Filters(skill_ids=("tool-12",), window="all"),
+    "one city and track": q.Filters(
+        cities=("Berlin",), families=("ai-engineer",), skill_ids=("docker",), window="all"
+    ),
+    "nice-to-have too": q.Filters(skill_ids=("pytorch",), requirement="all", window="all"),
+}
+
+
+def chart_answer(conn: sqlite3.Connection, f: q.Filters, now: str) -> dict:
+    """The skill chart's request: both answers the site works out for it (app/api.py)."""
+    return q.skill_frequency(conn, f, now) | {"city_totals": q.city_totals(conn, f, now)}
+
+
+def related_answer(conn: sqlite3.Connection, f: q.Filters, now: str) -> dict:
+    return q.related_skills(conn, f, now)
+
+
+def together_answer(conn: sqlite3.Connection, f: q.Filters, now: str) -> dict:
+    return q.skills_together(conn, f, now)
+
+
+# Name, how the site asks it, which named cases are timed.
+SKILL_ANSWERS = (
+    ("skill chart", chart_answer, SKILL_CASES),
+    ("related skills", related_answer, RELATED_CASES),
+    ("suggested skills", together_answer, SKILL_CASES),
+)
+
+
+def skill_flat(answer: dict) -> dict:
+    """A skill answer as one number per key, rows by skill id, plus each list's order: a
+    faster version must put the same skills in the same order, ties included."""
+    flat = {}
+    for key, value in answer.items():
+        if key == "skills":
+            flat["order"] = " ".join(row["skill_id"] for row in value)
+            for row in value:
+                flat.update(
+                    flatten(
+                        {k: v for k, v in row.items() if k != "skill_id"}, f"{row['skill_id']}."
+                    )
+                )
+        elif isinstance(value, dict):
+            flat.update(flatten(value, f"{key}."))
+        else:
+            flat[key] = value
+    return flat
+
+
+def skill_cases() -> dict[str, tuple]:
+    """Every skill question the numbers answer, as {name: (ask, filters)}: the named cases
+    and the first SKILL_CHECKED combinations. A combination with no skill picked gets rag
+    for the related-skills panel, which is never asked without one."""
+    combinations = dict(list(checked_filters().items())[:SKILL_CHECKED])
+    out = {}
+    for name, ask, cases in SKILL_ANSWERS:
+        for case, f in {**cases, **combinations}.items():
+            if ask is related_answer and not f.skill_ids:
+                f = replace(f, skill_ids=("rag",))
+            out[f"{name}: {case}"] = (ask, f)
+    return out
+
+
+def skill_numbers(conn: sqlite3.Connection, now: str) -> dict:
+    return {name: skill_flat(ask(conn, f, now)) for name, (ask, f) in skill_cases().items()}
 
 
 def flatten(answer: dict, prefix: str = "") -> dict[str, int]:
@@ -260,18 +414,32 @@ def differences(saved: dict, found: dict) -> list[str]:
 
 
 def times(
-    conn: sqlite3.Connection, now: str, cases: dict[str, q.Filters], repeats: int
+    conn: sqlite3.Connection,
+    now: str,
+    cases: dict[str, q.Filters],
+    repeats: int,
+    ask=None,
 ) -> dict[str, list[float]]:
-    """Milliseconds per run and case. One run first that is not counted: it fills the
-    database's own page cache, which a busy site always has filled."""
+    """Milliseconds per run and case, of `ask` (the filter-menu counts unless given). One
+    run first that is not counted: it fills the database's own page cache, which a busy
+    site always has filled."""
     out = {}
     for name, f in cases.items():
-        q.option_counts(conn, f, now)
+        run = ask or q.option_counts  # looked up now, so a test can swap it
+        run(conn, f, now)
         out[name] = []
         for _ in range(repeats):
             start = time.perf_counter()
-            q.option_counts(conn, f, now)
+            run(conn, f, now)
             out[name].append((time.perf_counter() - start) * 1000)
+    return out
+
+
+def skill_times(conn: sqlite3.Connection, now: str, repeats: int) -> dict[str, list[float]]:
+    out = {}
+    for name, ask, cases in SKILL_ANSWERS:
+        for case, ms in times(conn, now, cases, repeats, ask).items():
+            out[f"{name}: {case}"] = ms
     return out
 
 
@@ -312,13 +480,15 @@ def main(argv=None) -> int:
         conn = db.connect_readonly(path)
         try:
             found = numbers(conn, now, {**CASES, **checked_filters()})
+            found.update(skill_numbers(conn, now))
             taken = times(conn, now, CASES, args.repeats)
+            taken.update(skill_times(conn, now, args.repeats))
         finally:
             conn.close()
 
-    print(f"{'case':<20} {'median':>9} {'fastest':>9}")
+    print(f"{'case':<40} {'median':>9} {'fastest':>9}")
     for name, ms in taken.items():
-        print(f"{name:<20} {statistics.median(ms):>6.1f} ms {min(ms):>6.1f} ms")
+        print(f"{name:<40} {statistics.median(ms):>6.1f} ms {min(ms):>6.1f} ms")
 
     status = 0
     if args.compare:

@@ -29,10 +29,10 @@
 // browser's copy as it was and sends nothing on.
 import { useCallback, useEffect, useState } from "react";
 import { withRetry } from "./api.js";
-import { MARK, OWNER, SYNCED, accountApi, applyPending, clearPending, readPending, sendPending, setLoading, setSynced } from "./accountSync.js";
+import { MARK, OWNER, SYNCED, accountApi, applyPending, clearPending, readPending, rebasePendingProfile, sendPending, setLoading, setSynced, settlePendingProfile } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 import { loadArchived, loadSaved, saveArchived, saveSaved } from "./saved.js";
-import { LAST_SEARCH, readSearch, writeSearch } from "./lastSearch.js";
+import { LAST_SEARCH, SEARCH_CLEARED, readSearch, writeSearch } from "./lastSearch.js";
 
 // MARK (accountSync.js) is the email of the account this browser has already sent its copy
 // to. While it is set, the browser's profile and saved jobs are that account's copy, not a
@@ -54,9 +54,11 @@ const browser = {
   setOwner: (email) => { try { if (email) localStorage.setItem(OWNER, email); else localStorage.removeItem(OWNER); } catch {} },
   pending: readPending,
   clearPending,
+  settleProfile: settlePendingProfile,
+  rebaseProfile: rebasePendingProfile,
   write: (profile, saved, archived = []) => { storeProfile(profile); saveSaved(saved); saveArchived(archived); window.dispatchEvent(new Event(SYNCED)); },
   search: readSearch,
-  writeSearch: (search) => { writeSearch(search); if (search) window.dispatchEvent(new Event(LAST_SEARCH)); },
+  writeSearch: (search) => { writeSearch(search); window.dispatchEvent(new Event(search ? LAST_SEARCH : SEARCH_CLEARED)); },
 };
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -89,6 +91,9 @@ export async function syncAccount(user, api = accountApi, local = browser) {
   }
   if (local.mark() === user.email) {
     const [p, s, a] = await Promise.all([api.profile(), api.saved(), api.archived()]);
+    // A kept profile made on an older account profile than this one (changed on another
+    // device since, or this browser's own save that landed) is dropped, not sent over it (HIR-957).
+    local.settleProfile(p.updated_at ?? null);
     // Changes not yet in the account (made while this loaded, or whose send failed) are laid
     // over its copy rather than lost; account.js's caller sends them once this is done.
     const mine = applyPending({ profile: p.profile, saved: s.job_ids, archived: a.job_ids }, local.pending());
@@ -113,6 +118,8 @@ export async function syncAccount(user, api = accountApi, local = browser) {
     r = await api.importBrowser(null, saved, archived);
   }
   const moved = saved.length - (r.skipped || []).length;
+  // A profile saved while the import was out was made on top of what it brings (HIR-957).
+  local.rebaseProfile(r.updated_at ?? null);
   if (refused && !r.profile) {
     // The account has no profile and could not take this one: it stays in this browser, and
     // the browser is not marked, so the next load offers it again instead of reading the

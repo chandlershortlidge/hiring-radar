@@ -14,6 +14,9 @@
 // reason worth trying again (no connection, a server error). They wait in this browser;
 // account.js lays them over the account's copy when it arrives, and they are sent once it
 // has. A send the server refuses for the change itself (a job it does not know) is dropped.
+// A kept profile remembers which version of the account's profile it was made on top of
+// (HIR-957): if the account's profile has changed since (saved on another device, or this
+// browser's own save landed before the tab closed), the kept one is dropped, never sent over it.
 // Does NOT: decide who is signed in (the server's /api/auth/state does), draw anything
 // (Account.jsx), or read and write the browser's own copy (profile.js and saved.js keep
 // doing that exactly as before; the server's copy is written into it by account.js).
@@ -83,9 +86,11 @@ let loading = null;
 export function setLoading(email) { loading = email || null; }
 
 // --- changes the account has not taken yet (HIR-850) ---------------------------------------
-// Stored as { profile: { value, n } | null, ops: [{ kind: "saved" | "archived", id, on, n }] }:
+// Stored as { profile: { value, n, base } | null, ops: [{ kind: "saved" | "archived", id, on, n }] }:
 // the latest profile not yet taken, and the list changes in the order made. `n` tells one
 // change from another, so a change sent is removed and not a newer one made meanwhile.
+// `base` is the account profile's time (its `updated_at`, null for none) that this browser's
+// copy reflected when the profile was saved (HIR-957).
 const PENDING = "hiring-radar.account-pending.v1";
 const PENDING_MAX = 500;
 const NONE = { profile: null, ops: [] };
@@ -107,7 +112,39 @@ function writePending(p) {
     else localStorage.setItem(PENDING, JSON.stringify({ profile: p.profile, ops: p.ops.slice(-PENDING_MAX) }));
   } catch {}
 }
-export const clearPending = () => writePending(NONE);
+export const clearPending = () => { writePending(NONE); setProfileAt(null); };
+
+// The account profile's time (`updated_at`) this browser's copy reflects, as last heard from
+// the server: on a load, an import, or this browser's own save. Null: no profile, or unknown.
+const PROFILE_AT = "hiring-radar.account-profile-at.v1";
+export function profileAt() { try { return localStorage.getItem(PROFILE_AT); } catch { return null; } }
+function setProfileAt(at) { try { if (at) localStorage.setItem(PROFILE_AT, at); else localStorage.removeItem(PROFILE_AT); } catch {} }
+
+// The kept changes without a profile made on top of an older account profile than `at` (the
+// account's `updated_at` now). Pure. A profile kept before `base` existed counts as made on
+// "no profile", so it is dropped whenever the account has one (HIR-957).
+export function withoutStaleProfile(pending, at) {
+  if (!pending.profile || (pending.profile.base ?? null) === (at ?? null)) return pending;
+  return { ...pending, profile: null };
+}
+
+// The account's profile has just been read (a later load): a kept profile made on an older
+// one is dropped, and this browser now reflects `at`. account.js calls it before laying the
+// kept changes over the account's copy.
+export function settlePendingProfile(at) {
+  const now = readPending();
+  const kept = withoutStaleProfile(now, at);
+  if (kept !== now) writePending(kept);
+  setProfileAt(at ?? null);
+}
+
+// The first sign-in's import has answered with the account's profile time `at`: a profile
+// saved while it was out was made on top of what the import is putting in, so it is based on `at`.
+export function rebasePendingProfile(at) {
+  const now = readPending();
+  if (now.profile) writePending({ ...now, profile: { ...now.profile, base: at ?? null } });
+  setProfileAt(at ?? null);
+}
 
 // Whether a change made now belongs to an account: one is in step, one is loading, or this
 // browser holds an account's copy and the page has not yet heard who is signed in.
@@ -143,9 +180,18 @@ const sendOp = (op, api) => (op.kind === "saved"
   : (op.on ? api.archive(op.id) : api.unarchive(op.id)));
 
 // The kept profile, sent; taken off the list once answered, unless a newer one replaced it.
+// Taken, the account's new time is what this browser now reflects, and a newer kept profile
+// made on top of this one is based on it (HIR-957).
 function sendProfile(entry, api) {
   const done = () => { const now = readPending(); if (now.profile?.n === entry.n) writePending({ ...now, profile: null }); };
-  return (entry.value ? api.putProfile(entry.value) : api.clearProfile()).then(done, (e) => { if (!retryable(e)) done(); });
+  const taken = (answer) => {
+    const at = answer?.updated_at ?? null;
+    done();
+    const now = readPending();
+    if (now.profile && (now.profile.base ?? null) === (entry.base ?? null)) writePending({ ...now, profile: { ...now.profile, base: at } });
+    setProfileAt(at);
+  };
+  return (entry.value ? api.putProfile(entry.value) : api.clearProfile()).then(taken, (e) => { if (!retryable(e)) done(); });
 }
 
 // The kept list changes, sent one at a time in the order made. Each is taken off the list as it
@@ -179,7 +225,7 @@ export function sendPending(api = accountApi) {
 // A profile saved (or cleared, with null) in the drawer, sent on to the account.
 export function pushProfile(p, api = accountApi) {
   if (!forAccount()) return;
-  const entry = { value: p || null, n: nextN() };
+  const entry = { value: p || null, n: nextN(), base: profileAt() };
   writePending({ ...readPending(), profile: entry });
   if (synced) sendProfile(entry, api);
 }

@@ -104,6 +104,12 @@ DEGREE_FILTERS = {
 }
 LEGACY_VERSION = "legacy"  # jobs imported with the hackathon extractor's skills and no real JD text
 _NOT_LEGACY = "(j.extracted_version IS NULL OR j.extracted_version != 'legacy')"
+# Read by the current extractor's line, not a legacy import and not waiting to be read
+# (HIR-914): a job the model has not reached yet has no skills because nobody looked, so
+# in the chart's denominator it pulled every share down after each collection. The job
+# list still shows it, marked unread (HIR-484). `extracted_version` is in the job_filter
+# index, so this keeps the chart's queries off the job rows (HIR-712).
+_READ_NOT_LEGACY = "(j.extracted_version IS NOT NULL AND j.extracted_version != 'legacy')"
 # Below this many characters the stored text is a fragment (a cut-off screenshot
 # transcript, a teaser), not a posting: extraction finds little or nothing, and counting
 # the job would only shrink every share on the chart. DECISIONS 2026-10-21.
@@ -368,8 +374,10 @@ def job_set_clause(
     Unless include_incubating, only jobs the public may see (`public_clause`), and a city
     filter never matches through an incubating place.
 
-    Unless include_legacy, three kinds of job are out of the chart (the job list shows them):
-    legacy imports, whose skills never came from the evaluated extractor, jobs whose
+    Unless include_legacy, four kinds of job are out of the chart (the job list shows them):
+    jobs the model has not read yet, whose missing skills mean "not looked at" rather than
+    "asks for none" (HIR-914), legacy imports, whose skills never came from the evaluated
+    extractor, jobs whose
     text is shorter than MIN_TEXT_CHARS, a fragment rather than a posting, and jobs whose
     title names a sales role or whose text says it carries a sales quota, which are outside
     the market the chart measures (HIR-246, HIR-319).
@@ -377,7 +385,7 @@ def job_set_clause(
     Returns (job_clause, job_params): the SQL text, and the values for its ? slots, in
     order. Callers name them that way and pass the params to the query beside the clause.
     """
-    parts, params = ([] if include_legacy else [_NOT_LEGACY, _LONG_ENOUGH, _NOT_SALES]), []
+    parts, params = ([] if include_legacy else [_READ_NOT_LEGACY, _LONG_ENOUGH, _NOT_SALES]), []
     cities = filters.cities
     if not include_incubating:
         public_rule, public_params = public_clause()

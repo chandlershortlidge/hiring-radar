@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Deploy the code already checked out in /opt/hiring-radar/app:
-# backup → Python deps → frontend → systemd units → restart → smoke check.
+# backup → Python deps → frontend → systemd units → web server config → restart →
+# smoke check → web server check.
 # Run as root on the VM by the GitHub deploy workflow, after it has reset
 # the checkout to the commit being deployed.
 # Usage: sudo bash deploy/remote-deploy.sh /tmp/web-dist.tgz
@@ -29,34 +30,18 @@ rm -f "$DIST_TARBALL"
 echo "→ systemd units"
 bash "$APP/deploy/install-units.sh"
 
-# The Caddyfile in the repo is the one that serves, so a change to it ships with the
-# deploy. The live file holds the password hash, which the repo never sees: keep it, put
-# the rest of the committed file around it, and reload only if Caddy accepts the result.
-# Reloading is graceful: no request is dropped. Before the restart, so this deploy's own
-# restart already waits for the app instead of answering 502 (Sentry, 4 Dec).
-echo "→ caddy config"
-LIVE=/etc/caddy/Caddyfile
-auth_line=$(grep -E '^[[:space:]]+[^[:space:]#]+ \$2[aby]\$' "$LIVE" | head -1 || true)
-if [ -n "$auth_line" ]; then
-  user=$(echo "$auth_line" | awk '{print $1}'); hash=$(echo "$auth_line" | awk '{print $2}')
-  tmp=$(mktemp)
-  sed -e "s|^\([[:space:]]*\)chandler REPLACE_WITH_BCRYPT_HASH|\1$user $hash|" \
-      "$APP/deploy/Caddyfile" > "$tmp"
-  if grep -q REPLACE_WITH_BCRYPT_HASH "$tmp"; then
-    echo "   ! placeholder not filled; live Caddy config left as it is" >&2
-  elif cmp -s "$tmp" "$LIVE"; then
-    echo "   unchanged"
-  elif caddy validate --adapter caddyfile --config "$tmp" >/dev/null 2>&1; then
-    install -m 644 -o root -g root "$tmp" "$LIVE"
-    systemctl reload caddy
-    echo "   updated and reloaded"
-  else
-    echo "   ! new Caddyfile does not validate; live Caddy config left as it is" >&2
-  fi
-  rm -f "$tmp"
-else
-  echo "   ! no password line in the live Caddyfile; left as it is" >&2
-fi
+# The web server's config is made to match deploy/Caddyfile, keeping the password hash
+# already on the server, which the repo never sees (HIR-473). Caddy checks the file before
+# it is installed; the server's previous copy is kept as the undo. Reloading is graceful:
+# no request is dropped. Before the restart, so this deploy's own restart already waits for
+# the app instead of answering 502 (Sentry, 4 Dec). A failure here stops the deploy with the
+# old config and the old API still running.
+echo "→ web server config"
+caddy_log=$(mktemp)
+bash "$APP/deploy/install-caddyfile.sh" | tee "$caddy_log"
+caddy_installed=no
+if grep -q '^installed  Caddyfile' "$caddy_log"; then caddy_installed=yes; fi
+rm -f "$caddy_log"
 
 # The privacy notice promises the server's logs (which hold visitors' addresses) are gone
 # after 14 days (HIR-476). Installed only when it differs; then old files are removed now.
@@ -90,9 +75,27 @@ echo "→ smoke check"
 # those deploys were marked failed although the app came up, and the robot visitor never ran.
 # A clock, not a count of tries, and each try is cut off after 5 s (HIR-969): a server
 # that accepted and never answered held the first try open until GitHub cut the job off.
-if bash "$APP/deploy/wait-for-app.sh" http://127.0.0.1:8000/api/stats; then
-  echo "✓ deployed $(as_app git -C "$APP" rev-parse --short HEAD)"
-  exit 0
+if ! bash "$APP/deploy/wait-for-app.sh" http://127.0.0.1:8000/api/stats; then
+  journalctl -u hiring-radar -n 30 --no-pager >&2
+  exit 1
 fi
-journalctl -u hiring-radar -n 30 --no-pager >&2
-exit 1
+
+# A new web server config passed Caddy's own check, but that does not prove the password
+# still guards the admin page or that the MCP server is still open. Ask Caddy itself, on
+# this machine: the admin page must answer 401, /mcp must answer and not with 401. If
+# either fails, the previous config goes back and the deploy is red (HIR-473).
+if [ "$caddy_installed" = yes ]; then
+  echo "→ web server check"
+  SITE=hiringradar.app
+  via_caddy() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+                  --resolve "$SITE:443:127.0.0.1" "https://$SITE$1" || true; }
+  admin=$(via_caddy /admin); mcp=$(via_caddy /mcp)
+  echo "   /admin answers $admin (want 401), /mcp answers $mcp (want anything but 401)"
+  if [ "$admin" != 401 ] || [ "$mcp" = 401 ] || [ "$mcp" = 000 ]; then
+    echo "   ! the new web server config breaks the password or the MCP server; putting the previous one back" >&2
+    bash "$APP/deploy/install-caddyfile.sh" --restore
+    exit 1
+  fi
+fi
+
+echo "✓ deployed $(as_app git -C "$APP" rev-parse --short HEAD)"
