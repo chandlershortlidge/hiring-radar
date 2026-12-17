@@ -1580,3 +1580,30 @@ def test_job_coverage_leaves_out_legacy_screenshot_imports(conn):
     )
     assert legacy.is_new and new_shot.is_new
     assert job_coverage(conn) == (1, 3, 1)  # feed 1 of (feed, url, new screenshot); 1 legacy out
+
+
+def test_smartrecruiters_link_is_added_with_the_job_title_only(conn):
+    """HIR-990: SAP's SmartRecruiters page has no structured job data, so its headline
+    "<employer> <title> | SmartRecruiters" was stored as the title."""
+    url = (
+        "https://jobs.smartrecruiters.com/SAPITBusinessSysteme/744000167218589-senior-ai-"
+        "scientist-f-m-d-for-the-genai4abap-emea-team"
+    )
+    headline = (
+        "SAP IT Business Systeme Senior AI Scientist (f/m/d) for the GenAI4ABAP EMEA team"
+        " | SmartRecruiters"
+    )
+    r = check_url(
+        conn,
+        url,
+        FEEDS,
+        company="SAP",
+        location="Berlin, Germany",
+        fetch_page=lambda u: page(title=headline),
+        fetch_board=no_fetch,
+    )
+    assert "read posting from page-text" in r.notes
+    ingest_one(conn, r.posting)
+    assert [row["title"] for row in conn.execute("SELECT title FROM job")] == [
+        "Senior AI Scientist (f/m/d) for the GenAI4ABAP EMEA team"
+    ]
