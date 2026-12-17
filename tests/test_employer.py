@@ -2325,3 +2325,56 @@ def test_the_2026_12_17_rules_leave_an_employer_its_name(company, text, url):
 
 def test_a_name_that_repeats_with_a_space_is_not_cut():
     assert employer.employer_in_text("About Bora Bora, our team.") == "Bora Bora"
+
+
+# HIR-963: a reposted job's text described the employer ("Our AI Team", "The Startup") or the
+# recruiter called itself by its short name ("Edison is hiring"); neither is the employer.
+@pytest.mark.parametrize(
+    "company, text, want",
+    [
+        ("Jobgether", "Our AI Team is building a platform for hiring.", "via Jobgether"),
+        ("Jobgether", "The Startup is building a robot for warehouses.", "via Jobgether"),
+        ("Jobgether", "A Stealth Startup is hiring a Founding Engineer.", "via Jobgether"),
+        ("Jobgether", "Our AI Team is hiring an ML Engineer.", "via Jobgether"),
+        ("Jobgether", "A Leading Company is seeking an ML Engineer.", "via Jobgether"),
+        ("Edison Smart", "Edison is hiring a Founding AI Engineer.", "via Edison Smart"),
+        ("Edison Smart®", "Edison is hiring a Founding AI Engineer.", "via Edison Smart"),
+        ("Durlston Partners", "At Durlston, we work with the best funds.", "via Durlston Partners"),
+        (
+            "via Durlston Partners",
+            "At Durlston, we work with the best funds.",
+            "via Durlston Partners",
+        ),
+    ],
+)
+def test_a_description_or_the_recruiters_short_name_is_not_the_employer(company, text, want):
+    got = employer.employer_of(company, text)
+    assert got == want
+    assert employer.employer_of(got, text) == want
+
+
+@pytest.mark.parametrize(
+    "company, text, want",
+    [
+        # Real employers found by the same wordings still show.
+        ("Jobgether", "Clay is building a self-learning revenue engine.", "Clay"),
+        (
+            "Jobgether",
+            "The Walt Disney Company is seeking an ML Engineer.",
+            "The Walt Disney Company",
+        ),
+        (
+            "Jobgether",
+            "Our client Acme Robotics is hiring. Acme Robotics is building a robot.",
+            "Acme Robotics",
+        ),
+        ("Edison Smart", "Smart Eye is hiring an ML Engineer.", "Smart Eye"),
+        ("Durlston Partners", "At Jane Street, we trade every asset class.", "Jane Street"),
+    ],
+)
+def test_a_real_employer_beside_those_wordings_keeps_its_name(company, text, want):
+    assert employer.employer_of(company, text) == want
+
+
+def test_the_search_query_skips_a_description_too():
+    assert employer.employer_in_text("Our AI Team is building a platform.") is None
