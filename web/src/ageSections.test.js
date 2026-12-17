@@ -5,7 +5,7 @@
 // split keeping the order it was given, empty sections left out, and that Older starts open.
 // Does NOT cover: drawing the sections or the fold's click (jobListSections.test.jsx).
 import { describe, expect, it } from "vitest";
-import { MONTH_DAYS, OLDER_STARTS_OPEN, WEEK_DAYS, ageSection, jobCount, splitByAge } from "./ageSections.js";
+import { MONTH_DAYS, OLDER_STARTS_OPEN, WEEK_DAYS, ageSection, completeSections, jobCount, splitByAge } from "./ageSections.js";
 import { orderByMatch } from "./profile.js";
 import { EMPTY } from "./profile.js";
 
@@ -98,5 +98,25 @@ describe("Best match inside a section", () => {
     const pct = (j) => Math.round((j.required_skills.filter((s) => me.skills.includes(s)).length / j.required_skills.length) * 100);
     const week = splitByAge(orderByMatch(me, jobs), NOW)[0].jobs.map(pct);
     expect([...week].sort((a, b) => b - a)).toEqual(week);
+  });
+});
+
+// HIR-885: which sections are fully loaded, so their counts are whole.
+
+describe("which sections are fully loaded", () => {
+  it("is every section once the whole list is in hand", () => {
+    expect([...completeSections([ago(1)], true, NOW)]).toEqual(["week", "month", "older"]);
+    expect([...completeSections([], true, NOW)]).toEqual(["week", "month", "older"]);
+  });
+
+  it("is the sections before the one the last loaded job is in, while more are to come", () => {
+    expect([...completeSections([ago(1), ago(2)], false, NOW)]).toEqual([]);
+    expect([...completeSections([ago(1), ago(14)], false, NOW)]).toEqual(["week"]);
+    expect([...completeSections([ago(14), ago(60)], false, NOW)]).toEqual(["week", "month"]);
+    expect([...completeSections([], false, NOW)]).toEqual([]);
+  });
+
+  it("treats a job with no readable date as Older, as the sections do", () => {
+    expect([...completeSections([ago(1), { id: 2 }], false, NOW)]).toEqual(["week", "month"]);
   });
 });
