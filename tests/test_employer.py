@@ -2378,3 +2378,67 @@ def test_a_real_employer_beside_those_wordings_keeps_its_name(company, text, wan
 
 def test_the_search_query_skips_a_description_too():
     assert employer.employer_in_text("Our AI Team is building a platform.") is None
+
+
+# HIR-893: two wordings that also caught a direct employer. Each is an employer's own posting.
+@pytest.mark.parametrize(
+    "text",
+    [
+        # "working with a …" then the employer's own hire: no company after "with".
+        "We're working with a modern tech stack and are looking for a Senior Backend Engineer.",
+        "We are working with a small, senior team and looking for an AI Engineer to join us.",
+        "We're working with several Fortune 500 customers and are looking for a Machine "
+        "Learning Engineer.",
+        # A company after "with", but the hire is still "we"'s.
+        "We're working with several Fortune 500 companies and are looking for a Machine "
+        "Learning Engineer.",
+        "We're working with a fast-growing startup and we're hiring a Data Engineer.",
+        "We are working with a leading bank looking for a Senior AI Engineer to join our team.",
+        # The Employment Agency sentence said of any agency, of none, or of another firm.
+        "We take hiring seriously. Note: any agency that acts as an employment agency in "
+        "relation to our roles must hold a signed agreement.",
+        "No third party is acting as an employment agency in relation to this vacancy",
+        "Reed acts as an employment agency in relation to permanent roles. Acme is an equal "
+        "opportunity employer.",
+    ],
+)
+def test_a_direct_employers_own_wording_keeps_its_name(text):
+    assert employer.employer_of("Acme", text) == "Acme"
+
+
+@pytest.mark.parametrize(
+    "company, text, want",
+    [
+        # The recruiter's hire beside a company it works with, still marked (2589, 2001, 1694
+        # are in the HIR-811 table above).
+        (
+            "Fuel Talent",
+            "Fuel Talent is working with a well-funded AI startup and is looking to hire a "
+            "Senior Software Engineer.",
+            "via Fuel Talent",
+        ),
+        # The Employment Agency sentence by a name that starts like the stored one, with a
+        # stop inside the name ("Ltd.").
+        (
+            "Oscar Technology",
+            "Great team. Oscar Associates Ltd. is acting as an Employment Agency in relation to "
+            "this vacancy.",
+            "via Oscar Technology",
+        ),
+        (
+            "Oscar Technology",
+            "Please note: Oscar Associates is acting as an Employment Agency in relation to this "
+            "vacancy.",
+            "via Oscar Technology",
+        ),
+    ],
+)
+def test_a_recruiters_wording_is_still_marked_after_hir_893(company, text, want):
+    assert employer.employer_of(company, text) == want
+
+
+def test_a_stored_via_mark_stays_when_the_text_no_longer_matches_a_cue():
+    # The jobs already marked "via" by the HIR-811 repair keep their mark: nothing in the
+    # text names another employer.
+    text = "We're working with a modern tech stack and are looking for a Senior Backend Engineer."
+    assert employer.employer_of("via Fuel Talent", text) == "via Fuel Talent"
