@@ -1,0 +1,217 @@
+"""paperwork_check: the paperwork a reviewer used to send back by hand (HIR-1036).
+
+`problems` is pure, so none of this needs GitHub, Linear or a model.
+"""
+
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location(
+    "paperwork_check", ROOT / "scripts" / "paperwork_check.py"
+)
+pc = importlib.util.module_from_spec(spec)
+sys.modules["paperwork_check"] = pc
+spec.loader.exec_module(pc)
+
+BODY = """Autopilot run.
+
+## Decisions taken
+
+None.
+
+## Decided for you
+
+None.
+
+## Needs Chandler
+
+None.
+
+## Escalations
+
+None.
+
+## Follow-ups
+
+**Changes what you'd see** — None.
+
+**Internal** — the old helper stays for the admin page: HIR-900.
+
+## Testing
+
+`uv run pytest -q`: 812 passed.
+
+## Risk
+
+Small.
+
+## How to revert
+
+Revert the merge.
+"""
+
+AUTOPILOT = {"labels": {"nodes": [{"name": "autopilot"}]}, "description": "## Why\n"}
+CODE = [{"filename": "app/ingest.py", "patch": "@@ -1 +1 @@\n-a\n+b"}]
+
+
+def pr(body=BODY, ref="chandlershortlidge/hir-812-a-thing", mergeable=True, state="clean"):
+    return {"head": {"ref": ref}, "body": body, "mergeable": mergeable, "mergeable_state": state}
+
+
+def commit(sha, agent):
+    msg = "HIR-812 step 1: thing\n\nCo-Authored-By: x\n" + (f"Agent: {agent}\n" if agent else "")
+    return {"sha": sha, "commit": {"message": msg}}
+
+
+def run(p=None, commits=(), files=CODE, ticket=AUTOPILOT, **kw):
+    return pc.problems(p or pr(), list(commits), list(files), ticket, **kw)
+
+
+def test_a_tidy_pull_request_passes():
+    found, _ = run(commits=[commit("a" * 40, "worker/HIR-812")])
+    assert found == []
+
+
+# --- the description ------------------------------------------------------------------
+
+
+def test_a_missing_section_is_named():
+    body = BODY.replace("## Escalations\n\nNone.\n", "")
+    found, _ = run(pr(body))
+    assert len(found) == 1 and "'Escalations'" in found[0] and "Fix:" in found[0]
+
+
+def test_a_heading_only_inside_the_template_comment_does_not_count():
+    body = BODY.replace("## Risk\n\nSmall.\n", "<!--\n## Risk\n-->\n")
+    found, _ = run(pr(body))
+    assert any("'Risk'" in p for p in found)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "**Internal** — the old helper stays for the admin page.",
+        "**Internal:** the reviewer writes its own record later.",
+        "- the old helper stays for the admin page",
+        "1. the old helper stays for the admin page",
+    ],
+)
+def test_a_follow_up_with_no_ticket_fails(line):
+    body = BODY.replace("**Internal** — the old helper stays for the admin page: HIR-900.", line)
+    found, _ = run(pr(body))
+    assert len(found) == 1 and "names no ticket" in found[0]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "**Internal** — None.",
+        "**Internal** — None. (The rethink is already HIR-992.)",
+        "**Internal:** none.",
+        "**Internal** — the old helper stays, no ticket: it goes with the admin page anyway.",
+        "- the old helper stays: hir-900",
+        "**Internal**",
+    ],
+)
+def test_a_follow_up_with_a_ticket_or_none_passes(line):
+    body = BODY.replace("**Internal** — the old helper stays for the admin page: HIR-900.", line)
+    found, _ = run(pr(body))
+    assert found == []
+
+
+def test_text_outside_follow_ups_is_not_read_as_one():
+    body = BODY.replace("## Risk\n\nSmall.", "## Risk\n\n- a bullet with no ticket at all")
+    assert run(pr(body))[0] == []
+
+
+# --- commits --------------------------------------------------------------------------
+
+
+def test_an_unnamed_agent_commit_fails_and_says_how_to_fix():
+    found, _ = run(
+        commits=[commit("b" * 40, "worker/HIR-812"), commit("c" * 40, "unnamed-claude-session")]
+    )
+    assert len(found) == 1
+    assert "ccccccc" in found[0] and "bbbbbbb" not in found[0]
+    assert "HR_AGENT=worker/HIR-812" in found[0]
+
+
+def test_a_commit_with_no_agent_line_passes():
+    # Chandler's own commits, and GitHub's branch updates, carry none.
+    assert run(commits=[commit("d" * 40, None)])[0] == []
+
+
+# --- the ticket -----------------------------------------------------------------------
+
+
+def test_a_ticket_with_neither_label_fails():
+    found, _ = run(ticket={"labels": {"nodes": [{"name": "Bug"}]}, "description": ""})
+    assert len(found) == 1 and "'autopilot'" in found[0]
+
+
+def test_an_attended_ticket_is_a_note_not_a_failure():
+    found, notes = run(ticket={"labels": {"nodes": [{"name": "attended"}]}, "description": ""})
+    assert found == [] and any("attended" in n for n in notes)
+
+
+def test_an_unreadable_ticket_skips_the_ticket_checks_with_a_note():
+    found, notes = run(ticket=None, ticket_error="LINEAR_API_KEY is not set")
+    assert found == [] and any("LINEAR_API_KEY" in n for n in notes)
+
+
+GUIDE = [{"filename": "evals/LABELING.md", "patch": "@@ -1 +1 @@\n-a\n+b"}]
+
+
+def test_a_path_stop_without_approval_fails():
+    found, _ = run(files=GUIDE)
+    assert (
+        len(found) == 1 and "Chandler's yes" in found[0] and "how the score is measured" in found[0]
+    )
+
+
+def test_a_path_stop_on_an_approved_ticket_passes():
+    approved = {
+        "labels": {"nodes": [{"name": "autopilot"}, {"name": "approved"}]},
+        "description": "## Authorized\n\n> yes, go (Chandler, 17 Dec)\n",
+    }
+    assert run(files=GUIDE, ticket=approved)[0] == []
+
+
+def test_deleting_stored_jobs_is_a_path_stop():
+    files = [
+        {"filename": "scripts/x.py", "patch": "@@ -0,0 +1 @@\n+conn.execute('DELETE FROM job')"}
+    ]
+    found, _ = run(files=files)
+    assert any("Chandler's yes" in p for p in found)
+
+
+# --- main -----------------------------------------------------------------------------
+
+
+def test_a_collision_with_main_fails():
+    found, _ = run(pr(mergeable=False, state="dirty"))
+    assert len(found) == 1 and "collides with main" in found[0]
+
+
+def test_behind_main_is_only_a_note():
+    found, notes = run(pr(state="behind"))
+    assert found == [] and any("behind main" in n for n in notes)
+
+
+# --- what it does not check ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("ref", ["undo/pr-700", "chandler/try-a-thing"])
+def test_undo_and_non_ticket_branches_are_not_checked(ref):
+    found, notes = run(pr(body="", ref=ref))
+    assert found == [] and notes
+
+
+def test_the_report_lists_each_fix():
+    text = pc.report(["one", "two"], ["a note"])
+    assert "2 thing(s) to fix" in text and "- one" in text and "a note" in text
+    assert pc.report([], []).startswith("Paperwork check: passed.")
