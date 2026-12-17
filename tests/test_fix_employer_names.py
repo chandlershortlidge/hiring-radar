@@ -304,7 +304,7 @@ def test_the_wrong_renames_of_the_2026_12_08_dry_run_are_gone(conn):
         1045: "adjoe",
         351: "Adjoe",
         1960: "Palo Alto Networks",
-        9002: "PaloAlto Networks",
+        9002: "Palo Alto Networks",  # written with its spaces since HIR-997
         1511: "Quantum Technologies",
         2182: "Quantum Technologies",
         969: "nemensis",
