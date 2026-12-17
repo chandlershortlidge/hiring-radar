@@ -36,9 +36,14 @@ Usage:
     uv run python scripts/eval_table.py <run_id|path>        # the table for the PR body
     uv run python scripts/eval_table.py --version-check      # may this PR skip the eval?
 
-The baseline is the newest **committed** dev run under `evals/results/` (run ids are
-timestamp-prefixed, so newest is last in sort order). Uncommitted result directories are
-ignored on purpose: the baseline has to be something the next branch will also see.
+The baseline is the newest dev run committed on **main** (`origin/main`) under
+`evals/results/` (run ids are timestamp-prefixed, so newest is last in sort order), read
+from main's tree. A run on a pull request is therefore never compared with an earlier run of
+the same pull request, which lives only on its branch (HIR-987: a second run measured against
+the first read "nothing fell" although it was still worse than main). Uncommitted result
+directories are ignored on purpose: the baseline has to be something the next branch will
+also see. When main cannot be read at all, the newest committed dev run on the branch is
+used and the table says so in words.
 
 `--version-check` serves the gate's one exemption. It prints the branch's
 `extractor_version` and the one the baseline run measured. When they are equal, the
@@ -54,9 +59,11 @@ import argparse
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+MAIN_REF = "origin/main"
 
 # AGENTS.md "Stop and ask": a *skill* metric down more than this against the last committed
 # run stops the merge. The skill scores pool hundreds of mentions a run, so a fractional
@@ -363,8 +370,13 @@ def render(
     baseline: dict | None,
     threshold: float = STOP_DROP,
     flip_limit: int = STOP_FLIPS,
+    baseline_source: str | None = None,
 ) -> str:
-    """The markdown block that goes in the PR body, verbatim."""
+    """The markdown block that goes in the PR body, verbatim.
+
+    `baseline_source` is "main" when the baseline was read from main, "branch" when main
+    could not be read and the newest run on this checkout stood in; the table says which
+    in words (HIR-987)."""
     cm = current.get("meta") or {}
     out = ["## Eval (dev)", ""]
 
@@ -384,6 +396,7 @@ def render(
             f"skill list v{bm.get('taxonomy_version', '?')}, model `{bm.get('model', '?')}`",
             f"- {cm.get('n_goldens', '?')} goldens × {cm.get('repeats', '?')} repeats "
             f"(baseline: {bm.get('n_goldens', '?')} × {bm.get('repeats', '?')})",
+            *_compared_with(bm.get("run_id", "?"), baseline_source),
             "",
         ]
         head = (
@@ -449,6 +462,22 @@ def render(
             "",
         ]
     return "\n".join(out)
+
+
+def _compared_with(run_id: str, source: str | None) -> list[str]:
+    """One line saying which run this was compared with and whether it is main's."""
+    if source == "main":
+        return [
+            f"- compared with: `{run_id}`, the newest score run on main — not an earlier "
+            "run of this pull request"
+        ]
+    if source == "branch":
+        return [
+            f"- compared with: `{run_id}`, the newest score run this checkout could see. "
+            "**Main could not be read, so this may be an earlier run of this same pull "
+            "request rather than main's; it does not clear the change against main.**"
+        ]
+    return []
 
 
 def _stop_name(r: dict) -> str:
@@ -522,6 +551,58 @@ def load_baseline_path(root: Path = ROOT, exclude_run_id: str | None = None) -> 
             continue
         return path
     return None
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=root, capture_output=True)
+
+
+def main_dev_run_ids(root: Path = ROOT, ref: str = MAIN_REF) -> list[str] | None:
+    """Dev run ids committed on `ref` (main), oldest first; None when `ref` cannot be read.
+
+    Read from `ref`'s tree, not the working tree: a pull request's own runs are committed
+    on its branch and must never be its baseline (HIR-987)."""
+    if _git(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode != 0:
+        return None
+    out = _git(root, "ls-tree", "-r", "-z", "--name-only", ref, "--", "evals/results")
+    if out.returncode != 0:
+        return None
+    ids = []
+    for p in out.stdout.decode().split("\0"):
+        parts = p.split("/")
+        if len(parts) == 4 and parts[3] == "summary.json" and "_dev_" in parts[2]:
+            ids.append(parts[2])
+    return sorted(ids)
+
+
+def materialize_run(root: Path, ref: str, run_id: str) -> Path:
+    """Copy one run's summary and predictions out of `ref` into a temporary directory, so
+    the baseline is main's copy even when the branch is behind main or lacks the run.
+    Returns the copied `summary.json` path."""
+    out_dir = Path(tempfile.mkdtemp(prefix="eval-baseline-")) / run_id
+    out_dir.mkdir()
+    for name in ("summary.json", "predictions.jsonl"):
+        shown = _git(root, "show", f"{ref}:evals/results/{run_id}/{name}")
+        if shown.returncode == 0:
+            (out_dir / name).write_bytes(shown.stdout)
+    return out_dir / "summary.json"
+
+
+def choose_baseline(
+    root: Path = ROOT, exclude_run_id: str | None = None, ref: str | None = None
+) -> tuple[Path | None, str]:
+    """The baseline's `summary.json` path and where it came from: "main" or "branch".
+
+    Main's newest dev run when main can be read (None if main has none); otherwise the
+    newest committed dev run on this checkout, which the table flags as not main's."""
+    ref = ref or MAIN_REF
+    ids = main_dev_run_ids(root, ref)
+    if ids is None:
+        return load_baseline_path(root, exclude_run_id), "branch"
+    ids = [i for i in ids if i != exclude_run_id]
+    if not ids:
+        return None, "main"
+    return materialize_run(root, ref, ids[-1]), "main"
 
 
 def load_baseline(root: Path = ROOT, exclude_run_id: str | None = None) -> dict | None:
@@ -620,7 +701,7 @@ def main(argv: list[str] | None = None) -> int:
             "(held-out is release-only, AGENTS.md)"
         )
 
-    baseline_path = load_baseline_path(exclude_run_id=summary.parent.name)
+    baseline_path, source = choose_baseline(ROOT, exclude_run_id=summary.parent.name)
     baseline = json.loads(baseline_path.read_text()) if baseline_path else None
     rows = compare(current, baseline)
     if baseline is not None:
@@ -629,7 +710,7 @@ def main(argv: list[str] | None = None) -> int:
             flip_counts(summary.parent, baseline_path.parent, load_goldens(), current, baseline),
         )
         rows = annotate_top_ten(rows, top_ten_lost(current, baseline))
-    print(render(rows, current, baseline, args.threshold, args.flip_limit))
+    print(render(rows, current, baseline, args.threshold, args.flip_limit, source))
     return 1 if regressions(rows, args.threshold, args.flip_limit) else 0
 
 
