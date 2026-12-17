@@ -444,13 +444,16 @@ def fts_query(text: str) -> str:
     FTS5 reads bare input as a query language (AND/OR/NOT, NEAR, column filters, "*"), so
     typing `AND` or an unbalanced quote would either change the meaning or raise a syntax
     error. Each whitespace-separated word is therefore wrapped in double quotes, which
-    makes it a literal string token, and the quoted words are ANDed. Returns "" when
-    nothing is left to search for, which the caller reads as "no text filter".
+    makes it a literal string token, and the quoted words are ANDed. A word with no letter
+    or digit ("&", "/", "-") is dropped (HIR-840): the index splits on punctuation, so it
+    holds no token for such a word, and the quoted word would match no posting at all,
+    emptying the whole search. Returns "" when nothing is left to search for, which the
+    caller reads as "no text filter".
     """
     # A null character ends the string inside SQLite's full-text parser, which then fails
     # with "unterminated string" (16 Dec); it is never part of a word anyone types.
     words = [word.replace('"', "") for word in text.replace("\x00", " ").split()]
-    return " AND ".join(f'"{word}"' for word in words if word)
+    return " AND ".join(f'"{word}"' for word in words if any(ch.isalnum() for ch in word))
 
 
 _FTS_CLAUSE = "j.id IN (SELECT rowid FROM job_fts WHERE job_fts MATCH ?)"
