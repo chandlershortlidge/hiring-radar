@@ -133,13 +133,18 @@ def record_run(
 
 def board_history(conn: sqlite3.Connection, feed: dict) -> tuple[int, str | None]:
     """How many job_source rows this company-board feed produced, and when any of them was
-    last seen. (0, None) for search feeds and boards that never gave us anything."""
+    last seen. (0, None) for search feeds and boards that never gave us anything.
+
+    A row counts when it carries this board (stored since HIR-858) or, for rows stored
+    before that and not seen since, when its link names the board. The link alone missed
+    every board whose links point to the company's own careers site (Databricks)."""
     token = feed.get("token")
     if not token:
         return 0, None
     row = conn.execute(
-        "SELECT count(*), max(last_seen) FROM job_source WHERE source=? AND url LIKE ?",
-        (feed["type"], f"%/{token}/%"),
+        "SELECT count(*), max(last_seen) FROM job_source"
+        " WHERE source=? AND (lower(board)=lower(?) OR url LIKE ?)",
+        (feed["type"], token, f"%/{token}/%"),
     ).fetchone()
     return (int(row[0]), row[1]) if row else (0, None)
 
