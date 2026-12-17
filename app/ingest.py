@@ -1098,7 +1098,10 @@ def ingest_one(
             if row and move_from is not None and row["job_id"] == move_from:
                 moving = row["id"]
             elif row:
-                conn.execute("UPDATE job_source SET last_seen=? WHERE id=?", (when, row["id"]))
+                conn.execute(
+                    "UPDATE job_source SET last_seen=?, board=coalesce(board, ?) WHERE id=?",
+                    (when, p.board, row["id"]),
+                )
                 conn.execute(
                     "UPDATE job SET last_seen=max(last_seen, ?) WHERE id=?", (when, row["job_id"])
                 )
@@ -1196,7 +1199,7 @@ def _put_sighting(
         return
     conn.execute(
         "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen,"
-        " posted_at, link_mismatch) VALUES (?,?,?,?,?,?,?,?,?)",
+        " posted_at, link_mismatch, board) VALUES (?,?,?,?,?,?,?,?,?,?)",
         (
             job_id,
             p.source,
@@ -1207,6 +1210,7 @@ def _put_sighting(
             when,
             p.posted_at,
             mismatch,
+            p.board,
         ),
     )
 
