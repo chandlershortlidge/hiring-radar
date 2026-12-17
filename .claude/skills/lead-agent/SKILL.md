@@ -553,7 +553,9 @@ uv run python scripts/lead_pick.py <file>
 - `skipped` with "failed twice", "spend cannot be known" or "would spend" → list each
   under "Needs you" in the log. "likely to add a decision" or "re-read of the stored
   jobs cannot be priced" → list each under "Held" in the log, with the script's reason;
-  the second is fixed by the measurement above, never by asking Chandler. The other reasons need no mention.
+  the second is fixed by the measurement above, never by asking Chandler. Every other
+  skipped ticket goes on the "Waited" line of the log with the script's reason, shortened
+  to a few words (HIR-1006): a ready ticket that did not start is never left unnamed.
 - `red_waiting` → copy its sentence into the log: the robot visitor is red, but its only
   tickets wait for Chandler, so other work was started (HIR-304).
 - `queue.pull` → step 6.
@@ -707,6 +709,7 @@ Status: <working | finished>
 
 Needs you: <one plain sentence per item, or "nothing">
 Held: <tickets held because 10 decisions are already waiting for Chandler to think about, or "nothing">
+Waited: <every other ticket `skipped` in this round, each as "HIR-n (<the script's reason, in a few words>)", e.g. "HIR-412 (area feeds busy with HIR-860)"; or "nothing">
 Decided for you: <each call the senior agent decided in this run, small calls and recommendations taken for him alike: what, why, how to undo, and "(PR #n)" or "(no PR)"; or "nothing">
 Sorted: <tickets labelled, moved to Todo, closed or canceled in this run, with the label or state and the one-line reason, or "nothing">
 Queue: <how many run-alone tickets are waiting in Todo after this run, and which were pulled in; or "nothing left to pull">
