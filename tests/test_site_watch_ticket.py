@@ -707,23 +707,35 @@ def test_each_robot_run_checks_out_the_version_it_is_checking():
 
 
 def test_the_morning_run_checks_the_live_version_not_the_newest_commit(tmp_path):
+    import shutil
     import subprocess
 
     import yaml
 
-    [step] = yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())[
-        "jobs"
-    ]["plan"]["steps"]
+    [step] = [
+        s
+        for s in yaml.safe_load((ROOT / ".github" / "workflows" / "site-watch.yml").read_text())[
+            "jobs"
+        ]["plan"]["steps"]
+        if s.get("id") == "p"
+    ]
     good, main, drill = "a" * 40, "b" * 40, "c" * 40
     bin_ = tmp_path / "bin"
     bin_.mkdir()
+    # The plan job's sparse checkout of the rollback-target script (HIR-969).
+    (tmp_path / ".plan" / "scripts").mkdir(parents=True)
+    shutil.copy(ROOT / "scripts" / "rollback_target.py", tmp_path / ".plan" / "scripts")
 
     def plan(event, call_mode="", call_sha="", drill_sha="", tag=True):
         gh = (
             bin_ / "gh"
         )  # stands in for GitHub: answers with the site-good commit, or "no such tag"
+        # The tag lookup by ref answers JSON; the morning run's lookup asks for .sha only.
+        ref = f'{{"object": {{"type": "commit", "sha": "{good}"}}}}'
         gh.write_text(
-            f"#!/bin/sh\necho {good}\n" if tag else "#!/bin/sh\necho 'Not Found' >&2\nexit 1\n"
+            f"#!/bin/sh\ncase \"$2\" in */git/ref/*) echo '{ref}';; *) echo {good};; esac\n"
+            if tag
+            else "#!/bin/sh\necho 'gh: Not Found (HTTP 404)' >&2\nexit 1\n"
         )
         gh.chmod(0o755)
         out = tmp_path / "out"
@@ -733,6 +745,7 @@ def test_the_morning_run_checks_the_live_version_not_the_newest_commit(tmp_path)
             check=True,
             capture_output=True,
             text=True,
+            cwd=tmp_path,
             env={
                 "PATH": f"{bin_}:/usr/bin:/bin",
                 "EVENT": event,
@@ -886,3 +899,40 @@ def test_a_failed_deploy_whose_rollback_did_not_run_says_the_deploy_failed(tmp_p
     assert d.startswith("A deploy failed and the automatic rollback did not run.")
     assert "failed the robot visitor" not in d
     assert "never checked the new version" in d
+
+
+# --- a robot visitor cut off for time is a failure, with its own ticket (HIR-969) ---------
+
+
+def test_a_robot_cut_off_for_time_gets_a_ticket_that_says_so(tmp_path):
+    fake = FakeLinear()
+    args = [
+        "--kind",
+        "deploy",
+        "--robot-cut-off",
+        "--report",
+        "/nonexistent/report.json",
+        "--change",
+        "79a4cdb Merge pull request #547",
+        "--rolled-back-to",
+        "b5370ce",
+    ]
+    assert run(args, fake) == 0
+    [issue] = fake.created()
+    assert issue["title"] == 'Site watch: "the robot visitor ran out of time" fails'
+    assert issue["labelIds"] == ["label-autopilot"]
+    d = issue["description"]
+    assert "time limit" in d and "b5370ce" in d
+    assert "the robot visitor itself" not in d  # not "no failing path in the report"
+
+
+def test_a_robot_cut_off_keeps_the_paths_it_had_already_found_failing(tmp_path):
+    rep = tmp_path / "report.json"
+    rep.write_text(json.dumps(report(spec("compare mode", ("desktop", "unexpected")))))
+    fake = FakeLinear()
+    assert run(["--kind", "morning", "--robot-cut-off", "--report", str(rep)], fake) == 0
+    titles = [i["title"] for i in fake.created()]
+    assert titles == [
+        'Site watch: "compare mode" fails',
+        'Site watch: "the robot visitor ran out of time" fails',
+    ]

@@ -88,13 +88,11 @@ echo "→ smoke check"
 # Up to 4 minutes. While a collection is running the 1 GB server is short of memory and its
 # disk is slow, and the app has taken 37 to 150 s to start (8 to 10 Dec); with a 60 s wait
 # those deploys were marked failed although the app came up, and the robot visitor never ran.
-for i in $(seq 1 240); do
-  if curl -fsS -o /dev/null http://127.0.0.1:8000/api/stats; then
-    echo "✓ deployed $(as_app git -C "$APP" rev-parse --short HEAD)"
-    exit 0
-  fi
-  sleep 1
-done
-echo "✗ app did not answer /api/stats within 240s" >&2
+# A clock, not a count of tries, and each try is cut off after 5 s (HIR-969): a server
+# that accepted and never answered held the first try open until GitHub cut the job off.
+if bash "$APP/deploy/wait-for-app.sh" http://127.0.0.1:8000/api/stats; then
+  echo "✓ deployed $(as_app git -C "$APP" rev-parse --short HEAD)"
+  exit 0
+fi
 journalctl -u hiring-radar -n 30 --no-pager >&2
 exit 1
