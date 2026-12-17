@@ -364,6 +364,26 @@ describe("signed in, a change the account has not taken yet", () => {
     expect(writes()).toEqual([["PUT", "/api/me/saved/42", undefined]]);
   });
 
+  it("a star refused because the sign-in ran out says so at once, and is not kept for the next person (HIR-958)", async () => {
+    let toggle;
+    function Star() { const [, t] = useSaved(); toggle = t; return null; }
+    const expired = (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname.startsWith("/api/me/saved/")) { server.state = { ...server.state, user: null }; sent.push([init.method, u.pathname]); return { ok: false, status: 401, json: async () => ({ detail: "not signed in" }) }; }
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    };
+    vi.stubGlobal("fetch", async (url, init) => expired(url, init));
+    await mount("/berlin", <><App /><Star /></>);
+    act(() => toggle(42));
+    await settle();
+    expect(host.querySelector(".acct-note").textContent).toContain("Your sign-in has run out, so your latest changes were not saved to your account.");
+    expect(byText("button", "Sign in")).toBeTruthy();   // the header shows the visitor signed out
+    expect(localStorage.getItem("hiring-radar.account-pending.v1")).toBeNull();
+    expect(localStorage.getItem(MARK)).toBeNull();
+    expect(stored(SAVED_KEY) || []).toEqual([]);
+  });
+
   it("signing out clears what was kept, so the next account is not sent it", async () => {
     const open = holdSaved();
     let toggle;

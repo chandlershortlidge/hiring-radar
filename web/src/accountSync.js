@@ -36,11 +36,16 @@ export const SYNCED = "hiring-radar:account-synced";
 export const FIELDS = ["role", "seniority", "languages", "degree", "degree_field", "production", "skills"];
 export const toServerProfile = (p) => (p ? Object.fromEntries(FIELDS.map((f) => [f, p[f]])) : null);
 
+// Fired on window when a change sent to the account is refused because the sign-in has run
+// out (HIR-958): account.js tells the visitor at once and asks again who is signed in.
+export const SESSION_ENDED = "hiring-radar:account-session-ended";
+
 async function send(method, path, body) {
   const init = { method, credentials: "same-origin" };
   if (body !== undefined) { init.headers = { "content-type": "application/json" }; init.body = JSON.stringify(body); }
   const r = await fetch(path, init);
   const answer = await r.json().catch(() => null);
+  if (r.status === 401 && method !== "GET" && path.startsWith("/api/me")) window.dispatchEvent(new Event(SESSION_ENDED));
   if (!r.ok) {
     const err = new Error((answer && typeof answer.detail === "string" && answer.detail) || `${r.status} ${r.statusText}`);
     err.status = r.status;
