@@ -1410,6 +1410,153 @@ def test_the_lead_agents_procedure_hands_over_the_sent_back_pull_requests_and_lo
     assert len(unstuck) == 1 and "fixed after it was sent back" in unstuck[0]
 
 
+# --- a passed review whose label was refused (HIR-942) -----------------------------------
+
+
+def refused(pr=636, **over):
+    base = {
+        "pr": pr,
+        "ticket": f"HIR-{pr}",
+        "labels": ["autopilot"],
+        "pr_labels": [],
+        "live": False,
+        "refusals": 1,
+        "told": False,
+    }
+    base.update(over)
+    return base
+
+
+def label_refused(items, **kw):
+    return run([], refused=items, **kw)["label_refused"]
+
+
+def test_one_refused_label_gets_a_fresh_reviewer_in_the_next_run_with_no_idle_wait():
+    """Done when 1: pull request 636 passed review at 06:30 and was left for 12 hours.
+    Nothing in the input says how long it has been idle: the wait is gone, not shortened."""
+    out = label_refused([refused()])
+    assert out["start"] == [
+        {
+            "pr": 636,
+            "ticket": "HIR-636",
+            "why": "passed review but its label was refused once; one fresh reviewer, no idle wait",
+        }
+    ]
+    assert out["ping"] == [] and out["skipped"] == []
+
+
+def test_a_second_refusal_tells_chandler_once_and_starts_no_third_reviewer():
+    """Done when 2."""
+    out = label_refused([refused(refusals=2)])
+    assert out["start"] == []
+    assert [p["pr"] for p in out["ping"]] == [636]
+    told = label_refused([refused(refusals=2, told=True)])
+    assert told["start"] == [] and told["ping"] == []
+    assert "Chandler has been told" in told["skipped"][0]["why"]
+    # More refusals than two (a reviewer someone started by hand) change nothing.
+    assert label_refused([refused(refusals=3)])["start"] == []
+
+
+def test_the_message_after_two_refusals_is_held_back_by_nothing():
+    """It is the one thing left to do for the pull request: neither the cap, a live run,
+    nor fixes-only mode may swallow it."""
+    on = {"from": "2026-11-01", "until": None}
+    for kw in ({"cap": 0}, {"fixes_only": on}):
+        assert [p["pr"] for p in label_refused([refused(refusals=2, live=True)], **kw)["ping"]] == [
+            636
+        ]
+
+
+def test_a_pull_request_with_no_refusal_recorded_keeps_the_12_hour_rule():
+    """Done when 3: no fresh reviewer from here; step 3's idle rule is the lead agent's."""
+    for count in (0, None, True, "1"):
+        out = label_refused([refused(refusals=count)])
+        assert out["start"] == [] and out["ping"] == []
+        assert "12-hour rule" in out["skipped"][0]["why"]
+    assert "label_refused" not in run([ticket(1)])
+    assert run([ticket(1)], refused=[])["label_refused"] == {"start": [], "ping": [], "skipped": []}
+
+
+def test_a_refused_pull_request_that_got_its_label_after_all_is_not_reviewed_again():
+    out = label_refused(
+        [
+            refused(pr_labels=["review-passed"]),
+            refused(637, refusals=2, pr_labels=["review-passed"]),
+        ]
+    )
+    assert out["start"] == [] and out["ping"] == []
+    assert all("waiting to merge" in s["why"] for s in out["skipped"])
+
+
+@pytest.mark.parametrize(
+    "over, why",
+    [
+        ({"pr_labels": ["needs-chandler"]}, "waiting for Chandler"),
+        ({"labels": ["attended"]}, "attended"),
+        ({"labels": ["parked"]}, "parked"),
+        ({"ticket": None}, "no ticket"),
+        ({"live": True}, "may still be working on it"),
+    ],
+)
+def test_a_first_refusal_is_not_reviewed_again_when_the_pull_request_is_not_an_agents(over, why):
+    out = label_refused([refused(**over)])
+    assert out["start"] == [] and why in out["skipped"][0]["why"]
+
+
+def test_a_refusal_whose_run_state_is_unknown_waits():
+    item = refused()
+    del item["live"]
+    assert label_refused([item])["start"] == []
+
+
+def test_a_first_refusal_waits_for_the_cap_and_fixes_only_mode_but_not_a_red_check():
+    assert label_refused([refused()], cap=0)["start"] == []
+    assert len(label_refused([refused()], red=["the main branch's checks"])["start"]) == 1
+    on = {"from": "2026-11-01", "until": None}
+    out = label_refused([refused(), refused(637, labels=["autopilot", "Bug"])], fixes_only=on)
+    assert [s["pr"] for s in out["start"]] == [637]
+
+
+def test_cli_passes_the_refused_pull_requests_on(tmp_path, capsys):
+    state = tmp_path / "state.json"
+    state.write_text(
+        json.dumps(
+            {
+                "today": TODAY,
+                "decisions_waiting": 0,
+                "red": [],
+                "log": [],
+                "tickets": [],
+                "label_refused": [refused(), refused(637, refusals=2)],
+            }
+        )
+    )
+    assert lp.main([str(state)]) == 0
+    out = json.loads(capsys.readouterr().out)["label_refused"]
+    assert [s["pr"] for s in out["start"]] == [636]
+    assert [p["pr"] for p in out["ping"]] == [637]
+
+
+def test_the_lead_agents_procedure_records_refusals_and_keeps_the_12_hour_rule_for_the_rest():
+    """The script decides nothing unless the lead agent writes the record line, hands the
+    pull requests over, acts on `start` and `ping`, and keeps them out of the idle rule."""
+    lead = " ".join((ROOT / ".claude" / "skills" / "lead-agent" / "SKILL.md").read_text().split())
+    for words in (
+        "`label_refused`",
+        "`refusals`",
+        "`told`",
+        "**Lead agent: label refused**",
+        "**Lead agent: told Chandler**",
+        "### A pull request whose passed label was refused (HIR-942)",
+        "no `**Lead agent: label refused**` comment",
+    ):
+        assert words in lead, words
+    orchestrator = " ".join(
+        (ROOT / ".claude" / "skills" / "work-issue-orchestrator" / "SKILL.md").read_text().split()
+    )
+    assert "**Lead agent: label refused**" in orchestrator
+
+
 # --- launch blockers first (HIR-921) -----------------------------------------------------
 
 
