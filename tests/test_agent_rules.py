@@ -186,21 +186,25 @@ def test_a_recommendation_is_decided_by_the_senior_agent_and_reported_with_its_u
     assert "never the worker that asked, the decider, the reviewer or the lead agent" in text
 
 
-def test_a_question_to_think_about_is_his_for_a_week_and_there_is_no_one_a_week_limit():
+def test_a_question_to_think_about_is_his_for_24_hours_and_there_is_no_one_a_week_limit():
+    # HIR-826: 24 hours, not a week, counted from when it was first put to him.
     text = decided_not_asked()
     assert "no limit of one question a week" in text
     assert "talks it through with Claude by voice" in text
-    assert "seven days have passed with no answer" in text
-    assert "One that no Monday list has shown him is never decided this way" in text
+    assert "24 hours have passed with no" in text and "seven days" not in text
+    assert "One never put to him is never decided this way" in text
     # The number in the rule is the number in the code.
-    assert "\nTHINK_DAYS = 7\n" in (ROOT / "scripts" / "lead_pick.py").read_text()
+    assert "\nTHINK_HOURS = 24\n" in (ROOT / "scripts" / "lead_pick.py").read_text()
 
 
 def test_money_stored_data_and_how_quality_is_measured_keep_their_safety():
     text = decided_not_asked()
-    assert "a spend on the big side of item 5 waits for his yes" in text
+    assert "a spend on the big side of item 5, or any real money outside the day's" in text
+    assert "however long it waits" in text  # HIR-826
+    assert "*deleting stored jobs* waits for his yes" in text
+    assert "*a ticket labelled `hands-on`*" in text
     assert "the trial on a copy of the database, last night's backup" in text
-    assert "nobody is asked and nothing is deleted" in text
+    assert "nobody is asked and nothing is changed" in text
     assert "the reason goes into the decisions log in the same pull request" in text
 
 

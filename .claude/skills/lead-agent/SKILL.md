@@ -293,12 +293,12 @@ the ticket as answered (2 to 4 above). It is then reported, not asked. In doubt,
 big and it is his.
 
 **A recommendation he would only approve is not asked either, and a question to think
-about is his for one week** (AGENTS.md "What Chandler is asked", "A recommendation to
+about is his for 24 hours** (AGENTS.md "What Chandler is asked", "A recommendation to
 approve is decided, not asked", HIR-315). Every run, hand the script `decisions` (step 4;
 it may be run here first, with the same file). Its `monday_decisions.decide` lists the
 waiting tickets that are no longer his: each recommendation to approve that does not
-need his yes, and each question to think about that a Monday list showed him seven or
-more days ago and he has not answered. For each, in that order:
+need his yes, and each question to think about that was put to him 24 or
+more hours ago and he has not answered. For each, in that order:
 
 1. Hand the ticket to the `senior` agent: its id, the question as it was put to him, the
    recommendation written on the ticket (say so if there is none), and for stored data
@@ -395,6 +395,9 @@ You gather; the script decides. Write a JSON file in a scratch folder (never in 
 in the shape `scripts/lead_pick.py` documents. At the top level:
 
 - `today`: the date in Berlin, `YYYY-MM-DD`.
+- `now`: the moment of the run, an ISO timestamp with its offset (HIR-826). Left out, the
+  script reads the clock; it only counts a question's 24 hours, so a missing `now` never
+  decides one early.
 - `decisions_waiting`: the count from step 1 of decisions waiting for him **to think
   about**. `approvals_waiting`: the count of recommendations waiting for his yes. The
   second holds nothing back; it is there so Monday's pace says both.
@@ -419,9 +422,15 @@ in the shape `scripts/lead_pick.py` documents. At the top level:
   eval session, a cost session), `answered` (true when step 2a has recorded his
   answer), `blocks_milestone` (it is in the launch order's current milestone, or blocks a
   ticket that is), `blocks_todo` (it blocks a ticket in Todo), `since` (the day it was
-  filed), `asked` (the date of the first Monday **Decisions waiting for you** comment
-  that listed the ticket; leave it out when none has) and `needs_him` (true only for a
-  spend above his limit, or a ticket the senior agent has already said is his, step 2a).
+  filed), `asked` (when the question was first put to him: the time of the comment
+  that @mentions him with it, or of the first Monday **Decisions waiting for you**
+  comment that listed the ticket, whichever came first, as Linear gives it; leave it
+  out when neither exists; HIR-826), `needs_him` (true only for a spend above his
+  limit, any real money outside the day's model-call cap such as a bigger server or a
+  paid service, or a ticket the senior agent has already said is his, step 2a) and
+  `deletes_jobs` (true for a question about deleting stored jobs). The last two are
+  never decided for him, however long they wait. Give the state `now`, the run's
+  moment as an ISO timestamp, so the 24 hours are counted to the hour.
   `"yours"` also covers what only he can do: a yes one of the two path stops needs
   from him on a ticket not yet approved (work that deletes stored jobs or changes how
   the score is measured; HIR-656: he approves on the ticket, never by merging), an
