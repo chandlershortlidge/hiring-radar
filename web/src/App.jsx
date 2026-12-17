@@ -6,7 +6,7 @@ import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
 import { dropSkill, loadProfile, roleFamily, useProfile, withParents } from "./profile.js";
 import { followProfile, menusOf, profileFilters, readVisit, sameMenus, writeVisit } from "./visitFilters.js";
-import { LAST_SEARCH, bareHome, readSearch, rememberSearch, restore, sameSearch, searchOf, searchable } from "./lastSearch.js";
+import { LAST_SEARCH, SEARCH_CLEARED, bareHome, readSearch, rememberSearch, restore, sameSearch, searchOf, searchable } from "./lastSearch.js";
 import { CHART_LEAVES_OUT, FitLine, GapsPanel, SelectionBand, Tabs, marketHeading } from "./MarketTab.jsx";
 import { Person, Radar } from "./icons.jsx";
 import QueryBar, { CompareCities } from "./QueryBar.jsx";
@@ -225,6 +225,24 @@ export default function App() {
     if (!passive) touched.current = true;
     rememberSearch(next);
   }, [marketPath, menusKey, mineKey, sortPick, filters.query]); // eslint-disable-line react-hooks/exhaustive-deps
+  // An account's copy cleared from this browser (HIR-956): its profile is gone, so the menus
+  // start again on what no profile sets and the search box empties, and the page forgets the
+  // search it last saw. Without this the menus moving off the cleared profile read as a
+  // search the visitor made, and the last person's city and filters were stored again with
+  // the current time, outranking the next person's own. City, role and tab stay: they are
+  // the address, which the visitor is still on.
+  useEffect(() => {
+    const onCleared = () => {
+      const now = profileFilters(loadProfile(), DEFAULT);
+      mineAt.current = JSON.stringify(now);
+      mineWas.current = now;
+      searchWas.current = null;
+      setSetByProfile(false);
+      setFilters((f) => ({ ...f, ...now, query: "" }));
+    };
+    window.addEventListener(SEARCH_CLEARED, onCleared);
+    return () => window.removeEventListener(SEARCH_CLEARED, onCleared);
+  }, []);
   // The account's newer search, written in after the page opened at "/": shown, unless the
   // visitor has already moved on or opened a link to a page.
   useEffect(() => {
