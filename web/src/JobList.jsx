@@ -665,10 +665,12 @@ export function Row({ job: j, open, atCursor = false, onOpen, profile, taxonomy,
 // The pane beside the list: fetches the opened job's detail and draws it with `Detail`.
 // A failed request (the API was briefly down and answered 502, HIR-542) must not leave
 // the pane on "Loading…" for good: the failure is kept so the pane can say so and offer a
-// retry. `onBack` is the phone's way back to the list; null on a wide screen.
+// retry that asks the server again (HIR-851). `onBack` is the phone's way back to the
+// list; null on a wide screen.
 export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onSave, archived = false, onArchive = null, onAddToProfile, onRemoveFromProfile, onOpenProfile, getView, onBack, refreshKey }) {
   const [d, setD] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);     // "Try again" bumps it, so the request is sent again
   const id = job?.id ?? null;
   useEffect(() => {
     setD(null); setFailed(false);
@@ -677,7 +679,7 @@ export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onS
     const done = startTiming("job.open");
     api.job(id).then((r) => { if (live) { setD(r); done(); } }, () => { if (live) { setFailed(true); done(false); } });
     return () => { live = false; };
-  }, [id, refreshKey]);
+  }, [id, refreshKey, attempt]);
   const flag = useFlag(id, job?.flagged, getView);
   const cov = profile && job ? fit(profile, job, demand) : null;
   return (
@@ -685,7 +687,7 @@ export function JobPane({ job, profile, taxonomy, demand, onOpenPage, saved, onS
       {onBack && <button type="button" className="btn ghost pane-back" onClick={onBack}>← Back to the list</button>}
       {/* Keyed on the job, so a newly opened job starts with its description, its extra
           nice-to-haves and any skill quote closed (HIR-628). */}
-      {job && <Detail key={job.id} job={job} d={d} failed={failed} onRetry={() => setFailed(false)} profile={profile} taxonomy={taxonomy}
+      {job && <Detail key={job.id} job={job} d={d} failed={failed} onRetry={() => setAttempt((n) => n + 1)} profile={profile} taxonomy={taxonomy}
         cov={cov} onOpenPage={onOpenPage} saved={saved} onSave={onSave} archived={archived} onArchive={onArchive}
         onAddToProfile={onAddToProfile} onRemoveFromProfile={onRemoveFromProfile} onOpenProfile={onOpenProfile} flag={flag} />}
     </aside>

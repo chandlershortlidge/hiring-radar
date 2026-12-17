@@ -6,7 +6,8 @@ import pytest
 from hypothesis import given, settings, strategies as st
 
 from app import db
-from app.ingest import ingest_one
+from app.dedup import title_key
+from app.ingest import family_of, ingest_one
 from app.repair import repair_titles
 from app.sources import Posting
 from app.titles import clean_title, stored_title
@@ -1290,3 +1291,112 @@ def test_hir821_a_stack_a_place_and_a_trade_go_when_the_job_stays_in_its_city():
 def test_hir821_a_city_the_place_rules_read_stays():
     raw = "AI Research Engineer (Agentic Post-training) in Amsterdam"  # 4260
     assert stored_title(None, raw, "100% remote werken, wereldwijd") == raw
+
+
+# HIR-937: slogans, work mode and board text on jobs first seen 15 and 16 December ------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ("Forward Deployed AI Engineer — Global Impact", "Forward Deployed AI Engineer"),  # 4316
+        (  # 4311
+            "Principal AI & Signal Processing Engineer — Mission Impact",
+            "Principal AI & Signal Processing Engineer",
+        ),
+        (  # 4323
+            "Senior Ads ML Infrastructure Engineer — Power AI at Scale",
+            "Senior Ads ML Infrastructure Engineer",
+        ),
+        (  # 4124
+            "Machine Learning Platform Engineer — Power AI at Scale",
+            "Machine Learning Platform Engineer",
+        ),
+        (  # 4340
+            "AI Platform Engineer (w/m/d) - Ingenieur, System Engineering / Admin",
+            "AI Platform Engineer (w/m/d)",
+        ),
+        (  # 4307
+            "Principal Machine Learning Engineer (Hiring for US Enterprise Customer)",
+            "Principal Machine Learning Engineer",
+        ),
+        (  # 3960: the list in front of it stays
+            "Staff/Principal Machine Learning Engineer - Gen AI, Machine Learning, Graph ML,"
+            " Big Data (Hiring for US Enterprise Customer)",
+            "Staff/Principal Machine Learning Engineer - Gen AI, Machine Learning, Graph ML,"
+            " Big Data",
+        ),
+        ("AI Engineer -Microsoft AI tools", "AI Engineer - Microsoft AI tools"),  # 4349
+        ("Senior Software Engineer (ML) - Eligible for SC", "Senior Software Engineer (ML)"),
+    ],
+)
+def test_hir937_slogans_and_board_text_go_and_the_track_stays(raw, want):
+    assert clean_title(raw) == want
+    assert clean_title(raw, keep_places=True) == want
+    assert clean_title(want) == want
+    assert family_of(want) == family_of(raw)
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ("Remote Enterprise AI Engineer", "Enterprise AI Engineer"),  # 4306
+        (  # 4341
+            "Senior AI Engineer & Consultant – Agentic Product Development (w|m|d)"
+            " (Remote / Mobil möglich)",
+            "Senior AI Engineer & Consultant – Agentic Product Development (w|m|d)",
+        ),
+        ("Contract ML Engineer — LA, ML & Cloud", "Contract ML Engineer"),  # 4313
+        (  # 1007
+            "AI Engineer/Agentic AI Entwickler--remote/Frankfurt",
+            "AI Engineer/Agentic AI Entwickler",
+        ),
+    ],
+)
+def test_hir937_a_place_or_work_mode_goes_only_when_places_may_go(raw, want):
+    assert clean_title(raw) == want
+    assert clean_title(raw, keep_places=True) == raw
+    assert family_of(want) == family_of(raw)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        # Cutting it would move the job from ML platform to software engineer (job 4318).
+        "Senior Platform Engineer — AI-Driven, End-to-End",
+        "Backend Engineer — Power AI at Scale",
+        "Principal AI/ML Engineer – Production AI at Scale",  # 4091
+        "AI Agent Engineer — Power Creator Growth at Scale",  # 3473
+        "AI Engineer — Health Diagnostics & Real‑World Impact",  # 1503
+        "Research Scientist - Economic Impact",
+        "ML Engineer — London, NLP & Speech",
+        "Contract ML Engineer — ML & Cloud",
+        "Software Engineer — LA, ML & Cloud",  # the tail is all that says ML
+        "Remote Enterprise Architect",
+        "AI Engineer @ AI Legal Tech",
+        "AI Engineer - Mobil",
+        "ML Engineer (Hiring Team)",
+        "AI Engineer (w/m/d) - System Engineering / Admin",  # one category is no list
+        "AI Engineer (w/m/d) für den Bereich Künstliche Intelligenz, Datenbanken und -analyse",
+        "AI Engineer (w/m/d) Datenbanken und -Analyse",
+        "Data Engineer--Platform",
+    ],
+)
+def test_hir937_teams_specialisms_and_tracks_stay(title):
+    assert clean_title(title) == title
+
+
+def test_hir937_the_cleaned_title_has_the_duplicate_key_of_the_job_already_stored():
+    pairs = [
+        (  # 4341 and 1058
+            "Senior AI Engineer & Consultant – Agentic Product Development (w|m|d)"
+            " (Remote / Mobil möglich)",
+            "Senior AI Engineer & Consultant – Agentic Product Development (w|m|d)",
+        ),
+        (  # 4340 and 1089
+            "AI Platform Engineer (w/m/d) - Ingenieur, System Engineering / Admin",
+            "AI Platform Engineer (w/m/d)",
+        ),
+    ]
+    for raw, stored in pairs:
+        assert title_key(clean_title(raw)) == title_key(stored)

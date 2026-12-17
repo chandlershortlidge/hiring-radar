@@ -163,10 +163,15 @@ export default function App() {
   // away. Setting state here makes React draw again before anything is committed, so the
   // first requests already carry the city and family.
   const [marketAt, setMarketAt] = useState(null);
+  // Bumped with every wipe of the chart below, so the chart is asked for again even when
+  // its request is unchanged (HIR-954): in compare mode the chart covers every city, so
+  // adding or removing a compared city wiped it without changing what it asks.
+  const [skillsWiped, setSkillsWiped] = useState(0);
   if (marketAt !== marketKey) {
     setMarketAt(marketKey);
     if (market.view !== "job") {
       setSkills(null); // the last market's numbers are not this one's
+      setSkillsWiped((n) => n + 1);
       setFilters((f) => ({
         ...f,
         cities: market.view === "city" ? placeCities(market.place) : [],
@@ -281,7 +286,7 @@ export default function App() {
     setSkillsFailed(false);
     fetchSkills(skillsAsk).then((r) => { if (live) { setSkills(r.data); setSkillsFailed(r.failed); } });
     return () => { live = false; };
-  }, [skillsAsk, refresh]);
+  }, [skillsAsk, skillsWiped, refresh]);
   // The related-skills rows, fetched here and not in the panel: the panel draws them and the
   // chip row's add-skill popover suggests them, both from this one request and in its order.
   // On the Market tab with nothing selected they are the top skill's, as an example (HIR-605).
@@ -594,7 +599,7 @@ export default function App() {
       {/* "cv": the opened job's "Upload your CV" button opens the drawer at its CV upload (HIR-698) */}
       {drawer === "signin" && <Panel label="The sign-in panel"><SignInDrawer providers={account.state?.providers} onClose={() => setDrawer(null)} /></Panel>}
       {drawer && drawer !== "signin" && <Panel label="The profile drawer"><ProfileDrawer onClose={() => setDrawer(null)} profile={savedProfile} save={saveProfile} taxonomyList={tax.skills} startAtCv={drawer === "cv"} onShowJobs={showMyJobs}
-        cities={market.view === "city" ? placeCities(market.place) : []} /></Panel>}
+        cities={market.view === "city" ? placeCities(market.place) : []} account={account} /></Panel>}
     </>
   );
 }

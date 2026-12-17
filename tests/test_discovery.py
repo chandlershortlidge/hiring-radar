@@ -131,19 +131,40 @@ def test_anyone_can_read_the_site_without_the_password(path, method):
     assert not asks_for_password(CADDYFILE, path, method)
 
 
+# POSTs that change nothing and any visitor's browser sends: the job list asks which of
+# the visitor's archived jobs it holds (HIR-788), in the body because the list can be long.
+OPEN_POSTS = ("/api/jobs/matching",)
+
+
+@pytest.mark.parametrize("path", OPEN_POSTS)
+def test_a_visitor_with_archived_jobs_gets_no_password_prompt(path, tmp_path):
+    """HIR-911: behind the password, the browser showed the site's password dialog and the
+    archived jobs stayed in the count. Only POST is opened; other methods stay closed."""
+    on = accounts.Settings(enabled=True)
+    routes = create_app(tmp_path / "t.db", TAX, account_settings=on).routes
+    assert any(r.path == path and "POST" in (getattr(r, "methods", None) or ()) for r in routes)
+    assert not asks_for_password(CADDYFILE, path, "POST")
+    for method in ("PUT", "DELETE", "PATCH"):
+        assert asks_for_password(CADDYFILE, path, method), f"{method} {path} is open"
+    assert asks_for_password(CADDYFILE, "/api/jobs/matching/1", "POST")
+
+
 def _writes(tmp_path) -> list[tuple[str, str]]:
     """Every route of the app that changes something, as (method, an example path), with
     accounts switched on. Sign-in and a person's own account are left out: they are open on
     purpose and check requests themselves (HIR-561, tests/test_accounts.py; HIR-562,
     tests/test_account_data.py). Sentry's webhook is left out too: Sentry cannot send the
     password, and the app acts only on a post signed with the integration's secret (HIR-764,
-    tests/test_sentry_hook.py)."""
+    tests/test_sentry_hook.py). So is the archived-jobs check: a POST that writes nothing
+    (HIR-911, test below)."""
     out = []
     on = accounts.Settings(enabled=True)
     for route in create_app(tmp_path / "t.db", TAX, account_settings=on).routes:
         if route.path.startswith(("/mcp", "/api/auth/", "/hooks/sentry")) or _own_account(
             route.path
         ):
+            continue
+        if route.path in OPEN_POSTS:
             continue
         for method in sorted(getattr(route, "methods", None) or ()):
             if method not in ("GET", "HEAD"):

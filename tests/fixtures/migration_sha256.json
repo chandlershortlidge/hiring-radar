@@ -44,5 +44,7 @@
   "046_user_last_search.sql": "d8019ba31786993cf0c07cd7d02f1fa362a1dcfa66068fa3e66d3e0f9ab80737",
   "047_data_version.sql": "100cfc650400089ed01c293803bfe9075504ac4150fadeba38a96c85d539c96b",
   "048_posting_check_data_version.sql": "4f90f47a795021602b5007943a7c285437a03ad45fc94039cb870858aef62ae3",
-  "049_full_text.sql": "4e60a3b809f360a62399794c09bbc8ad9189eb4e469bbf4836dd47192809455f"
+  "049_full_text.sql": "4e60a3b809f360a62399794c09bbc8ad9189eb4e469bbf4836dd47192809455f",
+  "050_posting_check_data_version_dead_only.sql": "7bfea5adaa369223e07ffa0cc1e3aa8ee4a272e066d7286ad4b9df7b70dea0db",
+  "051_sentry_hook_shared.sql": "28bf7c8f581aac3de47c965363c65fdae145d4e727845748a04103c409801138"
 }

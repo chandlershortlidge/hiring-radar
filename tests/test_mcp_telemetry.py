@@ -296,6 +296,53 @@ def test_the_robot_visitor_is_named_on_every_call_of_its_run(db_path):  # noqa: 
     assert {r["client_name"] for r in rows_} == {mcp_usage.ROBOT}
 
 
+class _TwoProcesses(httpx2.AsyncBaseTransport):
+    """The live site's two server processes (HIR-801, HIR-847): the request that opens a
+    connection reaches the first, every later one the second, which never saw it open."""
+
+    def __init__(self, first, second):
+        self.first, self.second = httpx2.ASGITransport(app=first), httpx2.ASGITransport(app=second)
+
+    async def handle_async_request(self, request):
+        if "mcp-session-id" in request.headers:
+            return await self.second.handle_async_request(request)
+        response = await self.first.handle_async_request(request)
+        mcp_usage.flush_all()  # the first process has written down who connected
+        return response
+
+
+def test_a_call_answered_by_the_other_process_still_names_its_client(db_path):  # noqa: F811
+    # HIR-847: the client says who it is to one process; its calls reach the other.
+    first, second = create_app(db_path, TAX), create_app(db_path, TAX)
+
+    async def go():
+        async with first.router.lifespan_context(first), second.router.lifespan_context(second):
+            http = httpx2.AsyncClient(
+                transport=_TwoProcesses(first, second),
+                base_url="http://hiring-radar.test",
+                headers={"user-agent": "Claude-User"},
+            )
+            async with (
+                http,
+                Client(
+                    streamable_http_client("http://hiring-radar.test/mcp", http_client=http),
+                    client_info=Implementation(name=mcp_usage.ROBOT, version="9.9"),
+                    mode="legacy",
+                ) as client,
+            ):
+                await client.call_tool("skill_demand", {"city": ["Berlin"]})
+                await client.call_tool("get_job", {"job_id": 99999})
+
+    asyncio.run(go())
+    rows_ = rows(db_path)
+    assert len(rows_) == 2
+    assert {(r["client_name"], r["client_version"]) for r in rows_} == {(mcp_usage.ROBOT, "9.9")}
+    c = db.connect(db_path)
+    s = tel.summary(c, rows_[0]["called_at"], "9999")  # the server's clock is the test's NOW
+    c.close()
+    assert (s.calls, s.robot_calls) == (0, 2)
+
+
 # --- reading it back, and the prune --------------------------------------------------------------
 
 from datetime import datetime, timedelta, timezone  # noqa: E402
@@ -371,6 +418,20 @@ def test_the_robot_is_left_out_of_every_number(db_path):  # noqa: F811
     assert tel.retry_loops(c, since, until) == []
     assert [r.client for r in tel.clients(c, since, until)] == ["claude-ai"]
     assert [e.empties for e in tel.empty_answers(c, since, until)] == [1]
+
+
+def test_a_robot_call_logged_before_its_connection_is_still_the_robots(db_path):  # noqa: F811
+    # HIR-847: the other process wrote the call before the first wrote down who connected.
+    put(db_path, session_id="r1", outcome="empty_result", result_count=0)
+    put(db_path, session_id="s1", client_name="claude-ai")
+    c = db.connect(db_path)
+    mcp_usage._write(c, [mcp_usage.SessionSeen("r1", at(), mcp_usage.ROBOT, "1", "2025-06-18")])
+    since, until = window()
+    s = tel.summary(c, since, until)
+    assert (s.calls, s.empty, s.robot_calls) == (1, 0, 1)
+    assert [r.client for r in tel.clients(c, since, until)] == ["claude-ai"]
+    assert [g.client for g in tel.groups(c, since[:10], robot=True)] == [mcp_usage.ROBOT]
+    c.close()
 
 
 def test_refusals_are_counted_by_reason_and_add_up(db_path):  # noqa: F811

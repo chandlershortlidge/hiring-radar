@@ -3,7 +3,8 @@ tickets failed twice and will not be tried again, and its "needs you" lines that
 pull request already carries.
 
 Does:
-  - read the comments on the Linear issue titled "Lead agent log" (one comment per run, in
+  - read the comments on the Linear issue titled "Lead agent log" (one comment per round
+    since HIR-934, which also means one per hourly start that found nothing to do; in
     the shape .claude/skills/lead-agent/SKILL.md step 7 fixes), read-only, with the key the
     caretaker posts with;
   - write one short Markdown section for app/merged_work.py to put after "Sent back and
@@ -29,7 +30,7 @@ LINEAR_URL = "https://api.linear.app/graphql"
 LOG_TITLE = "Lead agent log"
 HEADING = "# The lead agent's week"
 FAILED = "failed"
-MAX_PAGES = 20  # 2,000 run comments; the log grows by a handful a day
+MAX_PAGES = 20  # 2,000 comments; since HIR-934 the log grows by up to a few dozen a day
 MAX_NEEDS = 10
 
 # The same two patterns as scripts/lead_pick.py (LOG_LINE, REPAIR_LINE).
@@ -122,7 +123,8 @@ def section(log: list[dict], start: str, end: str, waiting: list[dict]) -> str:
         return f"{HEADING}\n\nThe lead agent wrote no log last week: it did not run.\n"
     results = last_results(log, start, end)
     n = len(week)
-    head = f"It ran {n} time{'s' if n != 1 else ''}"
+    # One log comment is one round, not one run, since HIR-934: a run is several rounds.
+    head = f"It worked {n} round{'s' if n != 1 else ''}"
     if results:
         counts: dict[str, int] = {}
         for r in results.values():

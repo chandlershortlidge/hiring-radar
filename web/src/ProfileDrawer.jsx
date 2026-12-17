@@ -41,6 +41,16 @@ export function cvLine({ skills, languages, degree }) {
   return `${said} ${nothing ? "Fill in your profile below." : "Check them below."}`;
 }
 
+// The line under the drawer's title: where a saved profile is kept (spec §7a item 1, HIR-855).
+// Signed in, a save also goes to the account (profile.js), so the line must say so. Signed
+// out with accounts on, the spec's line; accounts off, or not yet known, the browser only.
+// `account` is what useAccount (account.js) reports: { enabled, user }. Pure.
+export function savedWhere(account) {
+  if (account?.user) return "Saved in this browser and in your account.";
+  if (account?.enabled) return "Saved in this browser. Sign in to keep it on every device.";
+  return "Saved in this browser.";
+}
+
 // The profile drawer (spec §7a, HIR-669). Top to bottom: the CV upload, "or add manually",
 // then six numbered fields, and a footer whose one action, "Show my jobs", saves and closes.
 // It stays inactive until a role and at least one level are picked.
@@ -55,8 +65,9 @@ export function cvLine({ skills, languages, degree }) {
 // drawer focuses its own, so the next tap or Enter picks the file. `onShowJobs` is the
 // page's half of "Show my jobs": back to the city's job list, sorted by Best match.
 // `cities` is the city page's place, which the suggested skills are counted in (HIR-672);
-// empty away from a city page, and they are then Berlin's.
-export default function ProfileDrawer({ onClose, profile, save, taxonomyList, startAtCv = false, onShowJobs, cities = [] }) {
+// empty away from a city page, and they are then Berlin's. `account` (HIR-855) says whether
+// the visitor is signed in, for the line under the title.
+export default function ProfileDrawer({ onClose, profile, save, taxonomyList, startAtCv = false, onShowJobs, cities = [], account = null }) {
   // A new profile starts with no role picked. Only a CV whose header names one role fills
   // it (8 Dec); nothing else guesses it.
   const [p, setP] = useState(profile || { ...EMPTY, role: "" });
@@ -75,6 +86,10 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
   const [cvMarks, setCvMarks] = useState({ languages: false, degree: false });
   const fileRef = useRef(null);
   const cvButton = useRef(null);
+  // The profile as it stands now. Reading a CV takes a few seconds and the visitor can keep
+  // picking meanwhile; its results go on top of this, not the profile from before (HIR-854).
+  const latest = useRef(p);
+  useEffect(() => { latest.current = p; }, [p]);
   useEffect(() => {
     if (!startAtCv || !cvButton.current) return;
     cvButton.current.scrollIntoView?.({ block: "center" });
@@ -134,8 +149,10 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
       const text = await readCvFile(file);
       const { ids } = matchCvSkills(text, taxonomyList);
       const { role, languages, degree } = readCvProfile(text);
-      const { profile: next, marks } = fillFromCv(p, { role, skills: ids, languages, degree });
-      const added = next.skills.filter((id) => !p.skills.includes(id));
+      const now = latest.current;
+      const { profile: next, marks } = fillFromCv(now, { role, skills: ids, languages, degree });
+      const added = next.skills.filter((id) => !now.skills.includes(id));
+      latest.current = next;
       setP(next);
       setFromCv((s) => new Set([...s, ...added]));
       setCvMarks((m) => ({ languages: m.languages || marks.languages, degree: m.degree || marks.degree }));
@@ -178,7 +195,7 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
   const askLevel = cvRead && !p.seniority.length;
 
   return (
-    <Drawer title="Your profile" onClose={onClose} sub="Saved only on this device."
+    <Drawer title="Your profile" onClose={onClose} sub={savedWhere(account)}
       foot={<div className="actions profile-foot">
         <button type="button" className="btn show-jobs" disabled={!ready} onClick={showJobs}>Show my jobs</button>
         {!ready && <span className="dim">Pick a role and seniority first</span>}

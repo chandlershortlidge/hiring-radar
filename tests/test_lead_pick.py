@@ -92,6 +92,34 @@ def test_one_failure_is_retried_two_are_not():
     assert "Monday" in out["skipped"][0]["why"]
 
 
+def test_a_ticket_that_failed_today_waits_for_tomorrow():
+    """Rounds follow each other in minutes (HIR-934); a second try that soon would meet
+    the same cause, and two failures park a ticket until Monday."""
+    today = [{"date": TODAY, "body": line("HIR-1", "failed")}]
+    out = run([ticket(1), ticket(2)], today)
+    assert ids(out["picked"]) == ["HIR-2"]
+    assert "tried again tomorrow" in out["skipped"][0]["why"]
+    yesterday = [{"date": "2026-11-11", "body": line("HIR-1", "failed")}]
+    assert ids(run([ticket(1)], yesterday)["picked"]) == ["HIR-1"]
+    # A repair of a pull request is not a try of its ticket.
+    repair = [
+        {"date": TODAY, "body": "- repair #9 (HIR-1) | collided | result: failed | spend: €0.00"}
+    ]
+    assert ids(run([ticket(1)], repair)["picked"]) == ["HIR-1"]
+
+
+def test_the_repair_for_a_red_check_is_tried_again_the_same_day():
+    """While main is red nothing else starts; putting the repair off would stop all
+    agent work until tomorrow after one failed try."""
+    today = [{"date": TODAY, "body": line("HIR-1", "failed")}]
+    tickets = [ticket(1, repair=True), ticket(2), ticket(3)]
+    out = run(tickets, today, red=["the main branch's checks"])
+    assert ids(out["picked"]) == ["HIR-1"]
+    # Its two-failures limit still holds.
+    twice = today + [{"date": TODAY, "body": line("HIR-1", "failed")}]
+    assert run(tickets, twice, red=["the main branch's checks"])["picked"] == []
+
+
 def test_only_failed_results_count_as_failures():
     log = [
         {
@@ -452,8 +480,10 @@ def test_the_config_holds_the_starting_limits():
         "monday_questions_max",
         "monday_yours_max",
         "monday_think_max",
-        "fixes_only",
-    }  # HIR-341, tests/test_fixes_only.py
+        "fixes_only",  # HIR-341, tests/test_fixes_only.py
+        "run_alive_minutes",  # HIR-934, tests/test_lead_round.py
+        "rounds_max",
+    }
 
 
 @pytest.mark.parametrize("left_out", ["decisions_waiting", "red"])
@@ -1329,3 +1359,51 @@ def test_the_lead_agents_procedure_hands_over_the_sent_back_pull_requests_and_lo
     assert "returned to Todo for the fixes" not in lead
     unstuck = [row for row in text.splitlines() if row.startswith("Unstuck:")]
     assert len(unstuck) == 1 and "fixed after it was sent back" in unstuck[0]
+
+
+# --- launch blockers first (HIR-921) -----------------------------------------------------
+
+
+def test_a_low_priority_launch_blocker_is_picked_before_an_urgent_ordinary_ticket():
+    urgent = ticket(1, priority=1, milestone_rank=0, visitor_bug=True)
+    blocker = ticket(2, priority=4, milestone_rank=4, labels=["autopilot", "launch-blocker"])
+    out = run([urgent, blocker])
+    assert ids(out["picked"]) == ["HIR-2", "HIR-1"]
+    assert out["picked"][0]["why"].startswith("a launch blocker; ")
+    assert "launch blocker" not in out["picked"][1]["why"]
+
+
+def test_among_launch_blockers_the_usual_order_holds():
+    low = ticket(1, priority=4, labels=["launch-blocker"])
+    high = ticket(2, priority=2, labels=["launch-blocker"])
+    assert ids(run([low, high])["picked"]) == ["HIR-2", "HIR-1"]
+
+
+def test_an_attended_launch_blocker_is_not_picked_but_is_counted():
+    his = ticket(1, labels=["launch-blocker", "attended"], state="Backlog")
+    out = run([his])
+    assert out["picked"] == []
+    assert out["launch_blockers"]["waiting"] == 1
+    assert out["launch_blockers"]["open"] == 1
+
+
+def test_the_launch_blocker_line_counts_open_under_way_and_waiting():
+    tickets = [
+        ticket(1, labels=["launch-blocker"]),
+        ticket(2, labels=["Launch-Blocker"], state="In Progress"),
+        ticket(3, labels=["launch-blocker"], state="In Review"),
+        ticket(4, labels=["launch-blocker", "attended"], state="Todo"),
+        ticket(5, labels=["launch-blocker"], state="Done"),
+        ticket(6),
+    ]
+    lb = run(tickets)["launch_blockers"]
+    assert lb["line"] == "Launch blockers: 4 open (2 in progress, 1 waiting for you)"
+    assert lb["ids"] == ["HIR-1", "HIR-2", "HIR-3", "HIR-4"]
+
+
+def test_the_launch_blocker_line_is_there_when_there_are_none():
+    out = run([ticket(1)], cap=0)
+    assert (
+        out["launch_blockers"]["line"]
+        == "Launch blockers: 0 open (0 in progress, 0 waiting for you)"
+    )

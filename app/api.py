@@ -224,6 +224,13 @@ def create_app(
     # Past this many public reads under way, "busy, try again" at once (app/busy.py, HIR-801).
     app.add_middleware(busy.InFlightLimit, limit=max_in_flight)
     app.add_route(mcp_server.PATH, mcp_server.endpoint(mcp), include_in_schema=False)
+
+    @app.exception_handler(OverflowError)
+    def _number_too_large(request: Request, exc: OverflowError):
+        # A job number or offset past SQLite's 64-bit range (16 Dec, a scanner sent
+        # /api/jobs/99999999999999999999). No job has such a number: "not found", not a 500.
+        return Response('{"detail":"Not found"}', status_code=404, media_type="application/json")
+
     _migrate_at_start(db_path)
     _record_snapshot(db_path, tax)
 
@@ -537,8 +544,11 @@ def create_app(
     # secret is acted on. It starts the alert-verdict agent at once (app/sentry_hook.py).
 
     dispatcher = alert_dispatcher or sentry_hook.Dispatcher()
+    if dispatcher.db_path is None:  # shared by the server's processes (HIR-849)
+        dispatcher.db_path = db_path
     app.state.alert_dispatcher = dispatcher
     background: set[asyncio.Task] = set()
+    app.state.alert_tasks = background  # the waits not yet over, for the tests
 
     @app.post(sentry_hook.PATH, include_in_schema=False)
     async def sentry_webhook(request: Request):
@@ -558,7 +568,7 @@ def create_app(
         ):
             return Response(status_code=204)
         issue = sentry_hook.describe(payload)
-        if issue and dispatcher.add(issue):
+        if issue and await asyncio.to_thread(dispatcher.add, issue):
             task = asyncio.create_task(dispatcher.schedule())
             background.add(task)
             task.add_done_callback(background.discard)
@@ -571,8 +581,10 @@ def create_app(
 
         @app.get("/{path:path}", include_in_schema=False)
         def spa(path: str):
-            target = WEB_DIST / path
-            if path and target.is_file():
+            # Only serve files inside the built site; any other path gets the page.
+            root = WEB_DIST.resolve()
+            target = (root / path).resolve()
+            if path and target.is_relative_to(root) and target.is_file():
                 return FileResponse(target)
             return FileResponse(WEB_DIST / "index.html")
 

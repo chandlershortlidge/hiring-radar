@@ -52,6 +52,10 @@ GenAI, Data Pipelines"). A tail that names AI stays when the title in front does
 decides the job's family). Also: ". Job in Hamburg German Careers"; a closing "Remote" with
 no separator ("Research Engineer Remote", "(fmd) Remote"); and LinkedIn's "· TypeScript /
 Node.js · Berlin / Remote · Baugewerbe / Construction" (a code stack and a trade).
+HIR-937 adds exact wordings only: the sales tails "Global Impact", "Mission Impact" and "Power
+AI at Scale"; "LA, ML & Cloud"; "(Hiring for US Enterprise Customer)"; "Eligible for SC";
+"(Remote / Mobil möglich)"; a leading "Remote" before "Enterprise AI"; a glued "--remote/…";
+and the missing space in "AI Engineer -Microsoft AI tools".
 
 `stored_title` is what ingest stores. It never changes where a job is placed: the place
 rules read the title as well as the location (a title tying a remote job to the US keeps it
@@ -143,7 +147,11 @@ _MONEY = re.compile(
 # HIR-742: "::" too, and a hyphen glued to the word before it but spaced after ("Chicago,
 # IL- ONSITE 2X Week- FreeWheel"); "Front- und Backend" splits there too, but a piece that is
 # not junk is never dropped.
-_SEPARATOR = re.compile(r"\s+(?:·|\||-{1,2}|–|—|//)\s*|\s*(?:·|\||::)\s*|\s+(?:–|—)|(?<=\w)-\s+")
+_SEPARATOR = re.compile(
+    r"\s+(?:·|\||-{1,2}|–|—|//)\s*|\s*(?:·|\||::)\s*|\s+(?:–|—)|(?<=\w)-\s+"
+    # HIR-937: "Entwickler--remote/Frankfurt" (job 1007); glued, so only before a work mode
+    r"|(?<=\w)--(?=(?i:remote)\b)"
+)
 
 _BOARD = re.compile(
     r"^(?:view role|view job|apply now|apply|jobs? at\b.*|careers?(?: at\b.*)?|hiring now|new|"
@@ -155,7 +163,9 @@ _BOARD = re.compile(
     # Seattle, WA"), and who may apply ("No CPT/OPTs", "W2 Only")
     r"|^\d\s*[x×]\s*\d{1,2}(?:\s+(?:werken|uur|stunden|hours))?$"
     r"|^\d+\+?\s*(?:years?|yrs?)\b(?:\s+(?:of\s+)?(?:exp\b|experience))"
-    r"|^(?:no\s+)?(?:cpt|opts?|c2c|h-?1b|w-?2)(?:\s*/\s*(?:cpt|opts?|c2c|h-?1b|w-?2))*(?:\s+only)?$",
+    r"|^(?:no\s+)?(?:cpt|opts?|c2c|h-?1b|w-?2)(?:\s*/\s*(?:cpt|opts?|c2c|h-?1b|w-?2))*(?:\s+only)?$"
+    # HIR-937: "(Hiring for US Enterprise Customer)" (jobs 4307, 3960)
+    r"|^hiring for us enterprise customer$",
     re.I,
 )
 # How long ago a board says the job was posted: "a day ago", "6 hours ago", "3d ago" (HIR-720).
@@ -179,7 +189,7 @@ _USDS = re.compile(r"\s+-\s+(?-i:USDS)$")
 _CATEGORY = re.compile(
     r"^(?:anwendungsentwicklung|softwareentwicklung|datenbankentwicklung(?:/bi)?|it-security|"
     r"it-sicherheit|consulting|beratung|it-beratung|ingenieur|ingenieurwesen|"
-    r"system engineering(?:/admin)?|forschung (?:&|und) entwicklung|projektmanagement|informatik)$",
+    r"system engineering(?:\s*/\s*admin)?|forschung (?:&|und) entwicklung|projektmanagement|informatik)$",
     re.I,
 )
 # Recruiters and job boards a title names after a dash (HIR-720): "- Selby Jennings",
@@ -211,7 +221,9 @@ _MODE_WORDS = re.compile(
     r"home-office|\d+x|local(?:\s+(?:to|within|in))?|tri[\s-]?state|but\s+nearby|nearby|"
     r"(?:pacific|eastern|central|mountain)\s+time(?:\s+zone)?|pst|pdt|cet|cest|high[\s-]impact|"
     # HIR-770: "– Hybrid Role", "– Flexible Work", "- 12+ Monate"
-    r"role|work|monate|monaten)\b",
+    r"role|work|monate|monaten|"
+    # HIR-937: "(Remote / Mobil möglich)" (job 4341); "mobil" alone may be what the job builds
+    r"(?:mobil\s+)?möglich)\b",
     re.I,
 )
 # A word that says how the job is worked, not where (HIR-770): a piece needs one of these to be
@@ -231,7 +243,9 @@ _MONTH = re.compile(
 _CLEARANCE = re.compile(
     r"^(?:edv|dv|sc|ctc|bpss|ts/sci|ts|top secret|security)\s*(?:clear(?:ed|ance)\s*)?"
     r"(?:required|needed|essential|eligible|only)$"
-    r"|^(?:edv|dv|sc|ctc|bpss|ts/sci)\s+clear(?:ed|ance)$",
+    r"|^(?:edv|dv|sc|ctc|bpss|ts/sci)\s+clear(?:ed|ance)$"
+    # HIR-937: "- Eligible for SC" (job 4350)
+    r"|^eligible\s+for\s+(?:edv|dv|sc|ctc|bpss)(?:\s+clearance)?$",
     re.I,
 )
 # A board's code after a work mode in brackets: "NYC (Hybrid) PTQ" (HIR-770, job 2560).
@@ -473,7 +487,8 @@ _LEADING_REQ = re.compile(r"^(?:[A-Z]{1,3}-\d{5,}|\d{6,}|\d{2,5}/[A-Z]\s*[-–])
 # "On-Site AI Software Engineer" (job 3769). "Hybrid Cloud", "Remote Sensing" stay.
 _LEAD_MODE = re.compile(
     r"^(?:remote|on-?site|hybrid)\s+(?=(?:senior|sr\.?|staff|principal|lead|junior|ai|ml|nlp|"
-    r"llm|backend|back-end|frontend|full[\s-]?stack|software|machine|python|genai|applied)\b)",
+    r"llm|backend|back-end|frontend|full[\s-]?stack|software|machine|python|genai|applied|"
+    r"enterprise\s+ai)\b)",
     re.I,
 )
 # A slogan after ":" ("Spatial AI Engineer: From Vision Breakthroughs to Product", job 3748).
@@ -517,13 +532,22 @@ _HAS_JOB_NOUN = re.compile(r"\b" + _JOB_NOUN + r"\b", re.I)
 # Startup" (4185), "| Legal AI Startup" (3396), ": End-to-End Production Delivery" (4172),
 # "- Deploy LLMs & RAG" (4173). A closed list before "Impact", so "Social Impact" and
 # "Economic Impact" (teams) stay; "Startups" (Anthropic's and OpenAI's team) stays.
+# HIR-937: "— Global Impact" (job 4316), "— Mission Impact" (4311), "— Power AI at Scale"
+# (4323, 4124). "Production AI at Scale" names the work and stays.
 _SALES = re.compile(
-    r"^(?:(?:customer|enterprise|production|business)\s+impact(?:\s*&\s*travel)?"
+    r"^(?:(?:customer|enterprise|production|business|global|mission)\s+impact(?:\s*&\s*travel)?"
     r"|(?:[\w-]+\s+){0,3}start-?up"
     r"|end[\s-]to[\s-]end\s+(?:\w+\s+){0,2}delivery"
-    r"|deploy\s+\S.*)$",
+    r"|deploy\s+\S.*"
+    r"|power\s+ai\s+at\s+scale)$",
     re.I,
 )
+# HIR-937: "Contract ML Engineer — LA, ML & Cloud" (job 4313). It names a place, so it goes
+# only when places may, and only this wording: "— London, NLP & Speech" names a specialism.
+_LA_ML_CLOUD = re.compile(r"^LA, ML & Cloud$")
+# " -Microsoft AI tools" (job 4349): the dash gets its missing space. Never after a joining
+# word, where the hyphen is the German one that stands for a word part ("Daten und -Analyse").
+_DASH_NO_SPACE = re.compile(r"(?<![&,/])(?<!\bund)(?<!\boder)\s-(?=[A-ZÄÖÜ])")
 _FIELD = re.compile(r"^(?:fin|health|insur|ad|ed|prop|legal|bio|med)[\s-]?tech$", re.I)
 _PRODUCTION = re.compile(r"^production\s+", re.I)
 _NAMES_AI = re.compile(
@@ -893,6 +917,11 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
             _is_junk(title[last.end() :], keep_places)
             or _is_company(title[last.end() :], company)
             or _is_sales_tail(title[: last.start()], title[last.end() :])
+            or (
+                not keep_places
+                and _LA_ML_CLOUD.match(title[last.end() :].strip())
+                and _NAMES_AI.search(title[: last.start()])
+            )
             or ("·" in last[0] and _DOT_TAIL.match(title[last.end() :].strip()))
         ):
             title = title[: last.start()].rstrip()
@@ -1008,6 +1037,7 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
     t = _strip_tail(t, keep_places, company)
     t = _TRAILING_ID.sub("", t)
     t = _strip_edges(t)
+    t = _DASH_NO_SPACE.sub(" - ", t)
     if t.count("(") > t.count(")"):
         t = _OPEN_LEVEL.sub(r"(\1) ", t, count=1) if _OPEN_LEVEL.match(t) else t + ")"
     t = " ".join(t.split())
