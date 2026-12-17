@@ -147,6 +147,9 @@ Uncommitted changes on the tree: stop and ask whose they are. Never stash or dis
 
 ## 3. Build
 
+- **Small changes, merged fast** (AGENTS.md "First rule", HIR-1022): if the work grows
+  past a few hundred changed lines outside tests, stop at the first piece that works on
+  its own, open its pull request, and file the rest as follow-up tickets (step 5b).
 - Follow the issue's steps in order. Hot spots (`app/migrations/`, `app/extract.py`,
   `app/pipeline.py`, `app/dedup.py`, `taxonomy/skills.json`) are one branch at a time: if
   another open branch touches one, say so before editing it. The open PRs are what you
@@ -247,6 +250,9 @@ it from main and from the branch yourself and post the pictures as a comment, as
 did.
 
 ## 5. Pull request
+
+First bring the branch up to date: `git fetch origin main && git merge origin/main`, fix
+any clash, run the tests again (AGENTS.md "First rule", HIR-1022). Then open it at once.
 
 ```bash
 git push -u origin HEAD
