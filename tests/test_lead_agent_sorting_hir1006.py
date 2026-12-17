@@ -72,3 +72,10 @@ def test_the_lead_agent_starts_waiting_dry_runs_and_reports_questions_the_same_r
     assert "this round's log" in section
     assert 'Put the question under "Needs you" in this\nround\'s log at once' in SKILL
     assert "`worker` and `open_pr`, for every ticket In Progress or In Review" in SKILL
+
+
+def test_sorting_records_likely_files_without_replacing_the_description():
+    """HIR-1027: the likely files are written once, at sorting, and handed to the script."""
+    assert "**Likely files (HIR-1027).**" in SKILL
+    assert "`patch` `append`" in SKILL
+    assert '- `files`: the paths on its "Likely files" line' in SKILL

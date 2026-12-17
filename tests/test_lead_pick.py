@@ -2007,3 +2007,82 @@ def test_the_waiting_fields_come_through_the_command_line(tmp_path):
     with contextlib.redirect_stdout(buf):
         assert lp.main([str(path), "--cap", "2"]) == 0
     assert ids(json.loads(buf.getvalue())["picked"]) == ["HIR-2"]
+
+
+def test_a_ticket_only_waiting_frees_its_likely_files_too():
+    """HIR-1020 after HIR-1027: a ticket that holds nothing holds no file either."""
+    waiting = ticket(
+        878, state="In Progress", area="feeds", worker=False, open_pr=False, files=["app/poll.py"]
+    )
+    out = run([waiting, ticket(2, area="feeds", files=["app/poll.py"])])
+    assert ids(out["picked"]) == ["HIR-2"]
+    # Nobody looked: the file stays held, like the area.
+    unknown = ticket(878, state="In Progress", area="feeds", files=["app/poll.py"])
+    out = run([unknown, ticket(2, area="feeds", files=["app/poll.py"])])
+    assert out["picked"] == []
+    why = next(skip["why"] for skip in out["skipped"] if skip["id"] == "HIR-2")
+    assert why.startswith("HIR-878 is likely to change the same file (app/poll.py)")
+
+
+# HIR-1027: two tickets that name the same likely file are not started together.
+
+
+def test_a_ticket_sharing_a_likely_file_with_one_picked_this_run_waits():
+    first = ticket(1, area="agents", files=["scripts/lead_pick.py", "AGENTS.md"])
+    second = ticket(2, area="ci", files=["./scripts/lead_pick.py"])
+    other = ticket(3, area="agents", files=["scripts/merge_reviewed.py"])
+    out = run([first, second, other])
+    assert ids(out["picked"]) == ["HIR-1", "HIR-3"]
+    assert out["skipped"] == [
+        {
+            "id": "HIR-2",
+            "why": (
+                "HIR-1 is likely to change the same file (scripts/lead_pick.py); "
+                "this one waits for it to merge"
+            ),
+        }
+    ]
+
+
+@pytest.mark.parametrize("state", ["In Progress", "In Review"])
+def test_a_ticket_under_way_holds_its_likely_files_until_it_merges(state):
+    under_way = ticket(9, area="web-chart", state=state, files=["web/src/Chart.tsx"])
+    waiting = ticket(1, area="web-other", files=["`web/src/Chart.tsx`", "web/src/App.tsx"])
+    out = run([under_way, waiting, ticket(2, area="web-other", files=["web/src/App.tsx"])])
+    assert ids(out["picked"]) == ["HIR-2"]
+    why = {e["id"]: e["why"] for e in out["skipped"]}["HIR-1"]
+    assert why.startswith("HIR-9 is likely to change the same file (web/src/Chart.tsx);")
+    # Once HIR-9 has merged and left the list, the next run starts it.
+    assert ids(run([waiting])["picked"]) == ["HIR-1"]
+
+
+def test_a_ticket_in_todo_that_was_not_picked_holds_no_file():
+    parked = ticket(1, labels=["parked"], files=["app/api.py"])
+    assert ids(run([parked, ticket(2, files=["app/api.py"])])["picked"]) == ["HIR-2"]
+
+
+def test_tickets_with_no_likely_files_share_nothing():
+    out = run([ticket(1), ticket(2, files=[]), ticket(3, files=None), ticket(4, files=[" "])])
+    assert ids(out["picked"]) == ["HIR-1", "HIR-2", "HIR-3", "HIR-4"]
+
+
+def test_a_skipped_ticket_does_not_hold_its_files():
+    # HIR-1 is held by the area rule, so its file stays free for HIR-3.
+    under_way = ticket(9, area="extractor", state="In Progress")
+    held = ticket(1, area="extractor", files=["app/api.py"])
+    out = run([under_way, held, ticket(3, files=["app/api.py"])])
+    assert ids(out["picked"]) == ["HIR-3"]
+
+
+def test_the_repair_for_a_red_check_is_never_held_by_a_shared_file():
+    under_way = ticket(9, state="In Progress", files=["app/api.py"])
+    fix = ticket(1, repair=True, files=["app/api.py"])
+    out = run([under_way, fix, ticket(2, files=["app/queries.py"])], red=["the robot visitor"])
+    assert ids(out["picked"]) == ["HIR-1"]
+
+
+def test_likely_files_read_one_spelling_per_path():
+    assert lp.likely_files({"files": ["./a/b.py", "`a/b.py`", "/a/b.py", "c.md", ""]}) == [
+        "a/b.py",
+        "c.md",
+    ]
