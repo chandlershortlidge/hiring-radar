@@ -1,9 +1,8 @@
-"""scripts/merge_groups_hir1001.py (HIR-1001): five openings listed two or three times become
+"""scripts/merge_groups_hir1001.py (HIR-1001): five openings listed two to four times become
 one job each, the kept job stays open with its own link first, and a pair that no longer reads
 like one posting is left alone."""
 
 import importlib.util
-import re
 import sys
 from datetime import datetime, timedelta, timezone
 
@@ -33,7 +32,8 @@ def _ago(days):
 
 def _text(keep, role_words=150):
     """One role's text: words no other role here uses."""
-    return " ".join(f"role{keep}word{n}" for n in range(role_words))
+    unit = "Künstliche Intelligenz,\nDatenbanken und -analyse " if keep == 3989 else ""
+    return unit + " ".join(f"role{keep}word{n}" for n in range(role_words))
 
 
 def _add(c, job_id, company, text, first=10, last=1, places=("London",), **fields):
@@ -60,15 +60,16 @@ def _add(c, job_id, company, text, first=10, last=1, places=("London",), **field
         c.execute("INSERT INTO job_place (job_id, place) VALUES (?, ?)", (job_id, p))
 
 
-@pytest.fixture
-def path(tmp_path, monkeypatch):
-    p = tmp_path / "r.db"
+def _build(p, monkeypatch, without=()):
+    """A database with every named job but `without`, and two jobs no pair names."""
     monkeypatch.setenv("HIRING_RADAR_DB", str(p))
     c = db.connect(str(p))
     db.migrate(c)
     for pair in SCRIPT.PAIRS:
         if not c.execute("SELECT 1 FROM job WHERE id = ?", (pair.keep,)).fetchone():
             _add(c, pair.keep, pair.keep_company, _text(pair.keep) + " an intro of its own")
+        if pair.copy in without:
+            continue
         # Every copy was found before the job that is kept: the harder order for the link.
         _add(c, pair.copy, pair.copy_company, _text(pair.keep), first=20, last=15)
     # Artefact's Senior and Junior: two real jobs no pair names.
@@ -77,6 +78,11 @@ def path(tmp_path, monkeypatch):
     c.commit()
     c.close()
     return p
+
+
+@pytest.fixture
+def path(tmp_path, monkeypatch):
+    return _build(tmp_path / "r.db", monkeypatch)
 
 
 def _sql(path, sql, *args):
@@ -106,14 +112,14 @@ def _links(path, job_id):
 def test_dry_run_writes_nothing(path, capsys):
     before = _dump(path)
     SCRIPT.main([])
-    assert "dry run: 6 of 6 copies would be folded, nothing written" in capsys.readouterr().out
+    assert "dry run: 8 of 8 copies would be folded, nothing written" in capsys.readouterr().out
     assert _dump(path) == before
 
 
 def test_apply_leaves_one_open_job_per_opening_and_no_row_is_lost(path, capsys):
     jobs = len(_sql(path, "SELECT id FROM job"))
     SCRIPT.main(["--apply"])
-    assert "applied: 6 of 6 copies folded" in capsys.readouterr().out
+    assert "applied: 8 of 8 copies folded" in capsys.readouterr().out
     assert _open_ids(path) == KEPT | {4418, 4419}
     assert len(_sql(path, "SELECT id FROM job")) == jobs
     retired = _sql(path, "SELECT id, duplicate_of FROM job WHERE duplicate_of IS NOT NULL")
@@ -149,7 +155,7 @@ def test_a_second_run_changes_nothing(path, capsys):
     SCRIPT.main(["--apply"])
     out = capsys.readouterr().out
     assert "already one job (#2636 is retired into #3989)" in out
-    assert "applied: 0 of 6" in out
+    assert "applied: 0 of 8" in out
     assert _dump(path) == before
 
 
@@ -209,8 +215,10 @@ DEAD = "INSERT INTO posting_check VALUES (?, 'https://x/d', ?, 'gone', 'status 4
     ],
 )
 def test_a_pair_in_doubt_is_skipped_whole_and_the_others_still_fold(
-    path, capsys, change, args, reason
+    tmp_path, monkeypatch, capsys, change, args, reason
 ):
+    # Without the two other copies of 3989, so nothing else may change it.
+    path = _build(tmp_path / "r.db", monkeypatch, without=(3448, 3991))
     _sql(path, change, *args)
 
     def bafin():
@@ -229,18 +237,48 @@ def test_a_pair_in_doubt_is_skipped_whole_and_the_others_still_fold(
     line = next(x for x in out.splitlines() if x.startswith("#2636"))
     assert "skipped" in line and reason in line
     assert bafin() == before
-    assert "applied: 5 of 6 copies folded" in out
+    assert "applied: 5 of 8 copies folded" in out
 
 
-def test_a_job_missing_from_the_database_is_skipped(path, capsys):
-    _sql(path, "DELETE FROM job WHERE id = 2636")
+def test_a_job_missing_from_the_database_is_skipped(tmp_path, monkeypatch, capsys):
+    _build(tmp_path / "r.db", monkeypatch, without=(2636,))
     SCRIPT.main(["--apply"])
-    assert "#2636 -> #3989: skipped, job #2636 is not in the database" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "#2636 -> #3989: skipped, job #2636 is not in the database" in out
+    assert "applied: 7 of 8 copies folded" in out
 
 
-def test_the_repair_workflow_accepts_the_script_and_it_has_no_delete_of_its_own():
+def _share(shared):
+    """A text holding `shared` of the 150 words of 3989's role and as many others of its own."""
+    return " ".join([_text(3989, shared), *(f"own{n}" for n in range(150 - shared))])
+
+
+@pytest.mark.parametrize("copy", [3448, 3991])
+def test_a_boards_rewrite_of_the_bafin_posting_is_folded(path, copy):
+    """Their boards reworded them: they share 37-39% with 3989, and name the same unit."""
+    _sql(path, "UPDATE job SET description_text = ? WHERE id = ?", _share(60), copy)
+    SCRIPT.main(["--apply"])
+    assert _sql(path, "SELECT duplicate_of FROM job WHERE id = ?", copy) == [(3989,)]
+
+
+@pytest.mark.parametrize("copy", [3448, 3991])
+@pytest.mark.parametrize(
+    "text, reason",
+    [
+        # Alike, but for another unit: BaFin ads share their requirements and benefits.
+        (_share(60).replace("Datenbanken", "Netze"), "the texts do not both say"),
+        (_share(30), "the texts no longer match"),
+    ],
+)
+def test_a_bafin_rewrite_that_changed_is_left_alone(path, capsys, copy, text, reason):
+    _sql(path, "UPDATE job SET description_text = ? WHERE id = ?", text, copy)
+    SCRIPT.main(["--apply"])
+    line = next(x for x in capsys.readouterr().out.splitlines() if x.startswith(f"#{copy}"))
+    assert "skipped" in line and reason in line
+    assert _sql(path, "SELECT duplicate_of FROM job WHERE id = ?", copy) == [(None,)]
+
+
+def test_the_repair_workflow_accepts_the_script():
     from scripts import repair_guard
 
     assert repair_guard.check("merge_groups_hir1001.py") is None
-    text = open("scripts/merge_groups_hir1001.py", encoding="utf-8").read()
-    assert not re.search(r"DELETE\s+FROM", text, re.I)

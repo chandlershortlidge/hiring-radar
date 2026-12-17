@@ -1,7 +1,7 @@
-"""Fold six copies of five openings into the job that stays listed (HIR-1001).
+"""Fold eight copies of five openings into the job that stays listed (HIR-1001).
 
-The daily audit of 2026-12-17 found five openings listed two or three times: the same text
-under a reworded title (CFO Insights, HRtechX, BaFin), or under the parent company's and the
+The daily audit of 2026-12-17 found five openings listed two to four times: the same text
+under a reworded title (CFO Insights, HRtechX, BaFin), rewritten by a job board (BaFin), or under the parent company's and the
 subsidiary's name (Axon / Dedrone, Nebius / Tavily). Both texts of every pair were read. The
 duplicate rules rightly do not see them: "AI Engineer" and "AI Engineer, Growth" look exactly
 like two sibling roles (HIR-776), and across two company names the texts must be near-identical
@@ -19,9 +19,9 @@ only the copy recorded that German is asked for, the kept job takes that over (B
 texts require C1, but the kept job's reading missed it).
 
 A pair is skipped, with the reason, and nothing of it changes, when a row is missing or already
-a retired copy, a company name is not the one read, the texts no longer match (`floor`), a
-place taken off one of the two is still on the other, or the kept job would not be open
-afterwards. Without --apply everything is rolled back: the dry run writes nothing.
+a retired copy, a company name is not the one read, the texts no longer match (`floor`,
+`phrase`), a place taken off one of the two is still on the other, or the kept job would not
+be open afterwards. Without --apply everything is rolled back: the dry run writes nothing.
 
 Does NOT: remove a stored job, call a model, or touch a job not named below.
 
@@ -64,13 +64,20 @@ class Pair:
     # what the pair measured on 2026-12-17 (the number in each comment), because stored text
     # can differ a little from what the site serves (HIR-939).
     floor: float
+    # Words both texts must hold, for a copy its board rewrote: the share alone is then low.
+    phrase: str | None = None
 
 
 _BAFIN = "Bundesanstalt für Finanzdienstleistungsaufsicht"
+# The unit hiring. On 2026-12-17 these words stood in no open job but the four BaFin ones below.
+_BAFIN_UNIT = "Künstliche Intelligenz, Datenbanken und -analyse"
 PAIRS = (
     Pair(4421, 4422, "CFO Insights", "CFO Insights", 0.9),  # 0.997; 4421's reading has a skill
     Pair(4426, 4427, "HRtechX", "HRtechX", 0.9),  # 1.0
     Pair(3989, 2636, _BAFIN, f"{_BAFIN} (Bafin)", 0.9),  # 0.992; 3989 is the fuller text
+    # Two boards' rewrites of 3989: same unit, three duties, requirements and benefits.
+    Pair(3989, 3448, _BAFIN, f"{_BAFIN} (Bafin)", 0.3, _BAFIN_UNIT),  # 0.39
+    Pair(3989, 3991, _BAFIN, f"{_BAFIN} (Bafin)", 0.3, _BAFIN_UNIT),  # 0.367
     Pair(1386, 1654, "Axon", "Dedrone", 0.65),  # 0.743; a board's summary of 1386
     Pair(1386, 4211, "Axon", "Axon Enterprise", 0.65),  # 0.743; the same summary
     Pair(1220, 3363, "Nebius", "Tavily", 0.75),  # 0.84; only the company intro differs
@@ -114,6 +121,8 @@ def _why_not(conn: sqlite3.Connection, p: Pair, rows: dict) -> str | None:
         return "a text is too short to compare"
     if (same := dedup.containment(*texts)) < p.floor:
         return f"the texts no longer match ({same:.0%} shared, {p.floor:.0%} needed)"
+    if p.phrase and any(dedup.title_key(p.phrase) not in dedup.title_key(t) for t in texts):
+        return f"the texts do not both say '{p.phrase}'"
     for a, b in ((p.keep, p.copy), (p.copy, p.keep)):
         if clash := _places(conn, a, "job_place_removed") & _places(conn, b):
             return f"{sorted(clash)} was taken off #{a} but is still on #{b}"
