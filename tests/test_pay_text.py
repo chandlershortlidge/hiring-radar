@@ -1202,3 +1202,77 @@ def test_tc_in_a_pay_sentence_gives_nothing_and_a_base_beside_it_is_not_a_total(
     assert not states_total_pay(text, text)
     # only those two capitals, right after the figure
     assert not states_total_pay("Salary: £150,000. TC39 member.", "Salary: £150,000.")
+
+
+# HIR-1002: job 4374 (San Francisco), cut from the live posting. The range has no currency,
+# calls itself base pay, and the only money with a sign is the company's revenue.
+HARTLEYCO = (
+    "I'm working directly with the founding team of a YC-backed AI startup that's surpassed "
+    "$100M in annualised revenue run rate.\n\n"
+    "• 2+ years of hands-on backend engineering experience.\n\nWhat's on offer:\n\n"
+    "• 200K–300K base at Senior level.\n• Meaningful equity.\n"
+    "• Comprehensive medical, dental and vision coverage.\n• Relocation support."
+)
+
+
+def test_a_base_range_with_no_currency_on_a_us_job_is_dollars_4374():
+    pay = read_pay(HARTLEYCO, ["San Francisco"])
+    assert (pay.min, pay.max, pay.currency, pay.period) == (200000, 300000, "USD", "year")
+    assert "200K–300K base" in pay.quote and pay.quote in HARTLEYCO
+    assert read_pay(HARTLEYCO, ["San Francisco", "New York"]) == pay
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Salary range: 170-190 K annually.",  # job 1751, read by the model before
+        "Base salary: 170,000 - 190,000 per year",
+        "170K - 190K base + equity",
+        "170k to 190k base salary, depending on experience",
+    ],
+)
+def test_the_unsigned_wordings_that_are_read(text):
+    pay = read_pay(text, ["San Jose"])
+    assert pay is not None
+    assert (pay.min, pay.max, pay.currency, pay.period) == (170000, 190000, "USD", "year")
+
+
+@pytest.mark.parametrize(
+    "places",
+    [["London"], ["Berlin"], ["Remote (EU)"], ["San Francisco", "London"], [], None],
+)
+def test_an_unsigned_range_is_not_dollars_unless_every_place_is_in_the_us(places):
+    assert read_pay(HARTLEYCO, places) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # no pay word, or a pay word that is not about the range
+        "Our product has 200K–300K users.",
+        "200K–300K",
+        "A customer base of 200K–300K.",
+        "200K–300K base users",
+        "Salary: competitive. We serve 200K–300K users.",
+        "Salary range: 200K–300K records a day",
+        # a floor, more than base pay, another period, or too small for a year
+        "200K–300K+ base",
+        "200K–300K base including bonus",
+        "200K–300K base, 400K OTE",
+        "200K–300K base. This range is total cash compensation.",
+        "Salary: 20-30",
+        "Salary: 20,000 - 30,000 per month",
+        # another currency, another place, or a second range
+        "200K–300K base (INR)",
+        "200K–300K base. Paid in Canadian dollars.",
+        "200K–300K base in our Toronto office, salary.",
+        "Toronto: 200K–300K base",
+        "150K–200K base at Mid level.\n200K–300K base at Senior level.",
+        "200K–300K base at Senior level.\n300K–400K at Staff level.",
+        # money with a sign that may be pay
+        "200K–300K base\nSalary: $100,000+",
+        "200K–300K base\nWe are a small team.\n$150,000 - $180,000",
+    ],
+)
+def test_what_hir_1002_still_does_not_read(text):
+    assert read_pay(text, ["San Francisco"]) is None

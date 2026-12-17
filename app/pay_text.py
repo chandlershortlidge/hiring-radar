@@ -11,7 +11,10 @@ brackets alone under the job title, HIR-781).
 Does NOT: choose. A posting with two different pay figures (one per level, one per
 region, a range plus a higher "up to" figure, a salary plus a bonus) returns None: picking
 one of them is the model's job (app/job_facts.py, which is told the job's location), and a
-rule that picked would be guessing. Nor does it read pay with no currency sign or code.
+rule that picked would be guessing. Nor does it read pay with no currency sign or code,
+with one exception: a yearly range that calls itself base pay or salary, in a posting that
+states no other pay, on a job whose every place is in the US, is US dollars ("200K–300K base
+at Senior level", HIR-1002, job 4374; _read_unsigned).
 
 Invariants (tests/test_pay_text_properties.py):
   - The returned quote is a piece of the posting text, character for character, so it
@@ -780,6 +783,74 @@ def _read_sentence(sentence: str, places, pay_named: bool = False, need_pay_word
     return readings.pop(), span
 
 
+# A range with no currency that calls itself base pay or salary (HIR-1002, job 4374): the pay
+# word touches the figures, before them ("Base salary range: 200,000 - 300,000") or after
+# them ("200K–300K base at Senior level"), and what follows is the end of the phrase or a
+# word about pay. So "200K–300K users", "a customer base of 200K–300K", "200K–300K base
+# users" and "salary data for 200K–300K people" name no pay.
+_UNSIGNED_LABEL = re.compile(
+    r"\b(?:base\s+(?:salary|pay)|salary)(?:\s+range)?(?:\s+(?:is|of))?\s*[:\-–—]?\s*$", re.I
+)
+_UNSIGNED_NAMED = re.compile(r"\s*(?:base(?:\s+(?:salary|pay))?|salary)\b", re.I)
+_UNSIGNED_END = re.compile(
+    r"\s*(?:$|[.,;)(+]|plus\b|per\s+(?:year|annum)\b|a\s+year\b|/\s?y(?:ea)?r\b|annual|yearly\b"
+    r"|p\.\s?a\b|depending\b|based\s+on\b|DOE\b|at\s+(?:[\w-]+\s+){1,2}level\b)",
+    re.I,
+)
+# Another currency named anywhere in the posting: the bare figures may be in it.
+_CURRENCY_NAMED = re.compile(
+    r"[€£¥₹₩₪₺₫₱฿]|\b(?:EUR|GBP|CHF|" + "|".join(FOREIGN) + r"|MXN|BRL|ILS|AED|HKD|CNY|RMB)\b"
+    r"|\b(?i:euros?|rupees?|lakhs?|lpa|pesos?|yen|francs?|sterling"
+    r"|(?:canadian|australian|singapore)\s+dollars?)\b"
+)
+
+
+def _unsigned_ranges(sentence: str) -> list[tuple]:
+    """The (first, last, low, high) of each range in thousands that has no currency."""
+    found, out = _amounts(sentence), []
+    for a, b in zip(found, found[1:]):
+        if a.currency is not None or b.currency is not None or a.value is None or b.value is None:
+            continue
+        if not _BETWEEN.fullmatch(sentence[a.end : b.start]):
+            continue
+        lo = a.value * 1000 if b.k and not a.k and a.value < 1000 else a.value
+        if YEAR_FROM <= lo <= b.value:
+            out.append((a, b, lo, b.value))
+    return out
+
+
+def _read_unsigned(text: str, places) -> Pay | None:
+    """The yearly US dollar salary of a posting that gives it with no currency (HIR-1002),
+    or None. read_pay asks only when no figure with a currency states or may state pay.
+    Every place of the job must be in the US, and the posting must hold one range in
+    thousands, not two: a second one may be another level's pay."""
+    if not places or not all("United States" in _lineage(p) for p in places):
+        return None
+    if _CURRENCY_NAMED.search(text):
+        return None
+    ranges = [(text[s:e], *r) for s, e in _sentences(text) for r in _unsigned_ranges(text[s:e])]
+    if len({r[3:] for r in ranges}) != 1:
+        return None
+    for sentence, a, b, lo, hi in ranges:
+        named = _UNSIGNED_NAMED.match(sentence, b.end)
+        if not named and not _UNSIGNED_LABEL.search(sentence[: a.start]):
+            continue
+        if a.plus or b.plus or not _UNSIGNED_END.match(sentence, named.end() if named else b.end):
+            continue
+        if NOT_PAY.search(_without_add_on(sentence, [a, b])):
+            return None
+        if any(_TC_AFTER.match(text, x.end) for x in _amounts(text)):
+            return None
+        where = named_places(sentence)
+        if not all(_fits(where, [p]) for p in places) or _period(sentence, lo, hi) != "year":
+            return None
+        quote = _quote(sentence, a.start, named.end() if named else b.end)
+        if states_total_pay(text, quote):
+            return None
+        return Pay(lo, hi, "USD", "year", quote)
+    return None
+
+
 QUOTE_MAX = 240
 
 
@@ -823,7 +894,7 @@ def read_pay(text: str, places=None) -> Pay | None:
         quote = _quote(sentence, *span) if sentence == quoted else quoted
         stated.append((reading, quote, named_places(quoted)))
     if not stated:
-        return None
+        return None if repeats else _read_unsigned(text, places)
     if len({x[0] for x in stated}) > 1:
         stated = _most_specific(stated)
         if stated is None:
