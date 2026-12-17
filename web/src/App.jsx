@@ -2,7 +2,7 @@ import ThemeButton from "./ThemeButton.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, fetchSkills, relatedUrl, skillsUrl, withRetry } from "./api.js";
 import { ALL_FAMILIES_LABEL, ALL_GERMANY, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, listAsk, placeByName, placeBySlug, placeCities, pctInt, roleJobs, timeAgo } from "./format.js";
-import { ABOUT_PATH, HOME, goAbout, parsePath, pathFor, withFamily } from "./routes.js";
+import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { AboutPage } from "./AboutData.jsx";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
 import { dropSkill, loadProfile, roleFamily, useProfile, withParents } from "./profile.js";
@@ -618,10 +618,6 @@ export default function App() {
         {/* The skill tree card stood here. Off the MVP page by HIR-187; SkillTree.jsx, api.skillTree
             and /api/skills/tree all still work, and HIR-81 / HIR-89 bring it back per career track. */}
       </main>}</>}
-
-      {/* One quiet line under every page (HIR-665): the way to the plain-words page about
-          where the jobs come from and how the match works. */}
-      <footer className="site-foot"><a href={ABOUT_PATH} onClick={goAbout}>About the data</a></footer>
 
       {/* "cv": the opened job's "Upload your CV" button opens the drawer at its CV upload (HIR-698) */}
       {drawer === "signin" && <Panel label="The sign-in panel"><SignInDrawer providers={account.state?.providers} onClose={() => setDrawer(null)} /></Panel>}

@@ -1,7 +1,7 @@
 // HIR-665: copy that undermined trust, found by the persona walk-throughs of 6 Dec.
 // - There was no page for people saying where the jobs come from, how a posting becomes
 //   skills and what the match percentage is: only /llms.txt, written for AI agents. Now
-//   /about-the-data, linked from a footer on every page and from the opened job's match box.
+//   /about-the-data, linked from the footer on every page and from the opened job's match box.
 // - The chart's tooltip said "25% of 153 open AI-engineering jobs" with All jobs picked.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
@@ -58,9 +58,9 @@ describe("the links to it", () => {
     expect(pushState).not.toHaveBeenCalled();
   });
 
-  it("sit in a footer on every page", () => {
-    const app = readFileSync(new URL("./App.jsx", import.meta.url), "utf8");
-    expect(app).toContain('<footer className="site-foot"><a href={ABOUT_PATH} onClick={goAbout}>About the data</a></footer>');
+  it("sit in the footer on every page, beside the legal links", () => {
+    const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+    expect(html).toContain('<a href="/about-the-data">About the data</a> · <a href="/impressum">Impressum</a>');
   });
 
   const job = { id: 1, extractor_version: 1 };
