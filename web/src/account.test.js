@@ -3,7 +3,7 @@
 // without a server. The page itself, driven as a visitor would, is in Account.page.test.jsx.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { importNote, syncAccount } from "./account.js";
-import { FIELDS, MARK, applyPending, clearPending, profileAt, pushArchived, pushProfile, pushSaved, readPending, sendPending, setLoading, setSynced, toServerProfile, withoutStaleProfile } from "./accountSync.js";
+import { CLAIM_MS, FIELDS, MARK, applyPending, clearPending, profileAt, pushArchived, pushProfile, pushSaved, readPending, sendPending, setLoading, setSynced, toServerProfile, withoutStaleProfile } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 
 const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "", degree_field: "", production: true, skills: ["python"] };
@@ -220,6 +220,47 @@ describe("sending each change on to the account", () => {
     expect(api.archive).toHaveBeenCalledWith(9);
     expect(api.putProfile).toHaveBeenCalledWith(PROFILE);
     expect(readPending()).toEqual({ profile: null, ops: [] });
+  });
+
+  it("a star stays kept until the account has answered, so a page closed mid-send sends it again (HIR-958)", async () => {
+    setSynced("ada@example.com");
+    let answer;
+    const api = { ...spy(), save: vi.fn(() => new Promise((r) => { answer = r; })) };
+    pushSaved(3, true, api);
+    pushSaved(4, true, api);   // made while the first is out
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(readPending().ops.map((o) => o.id)).toEqual([3, 4]);   // the page closing now loses neither
+    answer({});
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.save.mock.calls).toEqual([[3], [4]]);
+    answer({});
+    await new Promise((r) => setTimeout(r, 0));
+    expect(readPending().ops).toEqual([]);
+  });
+
+  it("a star left mid-send by a closed page is sent on the next load (HIR-958)", async () => {
+    localStorage.setItem("hiring-radar.account-pending.v1", JSON.stringify({ profile: null, ops: [{ kind: "saved", id: 3, on: true, n: "a" }] }));
+    localStorage.setItem("hiring-radar.account-sending.v1", JSON.stringify({ tab: sessionStorage.getItem("hiring-radar.account-sending.v1"), at: Date.now() }));
+    setSynced("ada@example.com");
+    const api = spy();
+    await sendPending(api);
+    expect(api.save).toHaveBeenCalledWith(3);
+    expect(readPending().ops).toEqual([]);
+  });
+
+  it("leaves the kept list to another open tab that is sending it, unless that tab has gone quiet (HIR-958)", async () => {
+    localStorage.setItem("hiring-radar.account-pending.v1", JSON.stringify({ profile: null, ops: [{ kind: "saved", id: 3, on: true, n: "a" }] }));
+    localStorage.setItem("hiring-radar.account-sending.v1", JSON.stringify({ tab: "other", at: Date.now() }));
+    setSynced("ada@example.com");
+    const api = spy();
+    await sendPending(api);
+    expect(api.save).not.toHaveBeenCalled();
+    expect(readPending().ops.map((o) => o.id)).toEqual([3]);
+    localStorage.setItem("hiring-radar.account-sending.v1", JSON.stringify({ tab: "other", at: Date.now() - CLAIM_MS - 1 }));
+    await sendPending(api);
+    expect(api.save).toHaveBeenCalledWith(3);
+    expect(readPending().ops).toEqual([]);
   });
 
   it("a signed-out visitor's changes are not kept for any account", () => {

@@ -194,25 +194,49 @@ function sendProfile(entry, api) {
   return (entry.value ? api.putProfile(entry.value) : api.clearProfile()).then(taken, (e) => { if (!retryable(e)) done(); });
 }
 
-// The kept list changes, sent one at a time in the order made. Each is taken off the list as it
-// goes out (so another tab does not send it too) and put back first if it fails worth retrying;
-// sending then stops until the next change or the next load.
+// Which tab is sending the kept list changes (HIR-958): { tab, at }. A tab that finds another
+// tab's claim younger than CLAIM_MS leaves the list to it, so the same change is not sent from
+// two tabs at once and an Archive and its Undo cannot cross. A tab's id lives in its
+// sessionStorage, so the same tab reloaded picks up its own sending at once.
+const SENDING = "hiring-radar.account-sending.v1";
+export const CLAIM_MS = 30000;
+const TAB = (() => {
+  try {
+    let t = sessionStorage.getItem(SENDING);
+    if (!t) { t = nextN(); sessionStorage.setItem(SENDING, t); }
+    return t;
+  } catch { return nextN(); }
+})();
+function claim() {
+  try {
+    const c = JSON.parse(localStorage.getItem(SENDING) || "null");
+    if (c && c.tab !== TAB && Date.now() - c.at < CLAIM_MS) return false;
+    localStorage.setItem(SENDING, JSON.stringify({ tab: TAB, at: Date.now() }));
+  } catch {}
+  return true;
+}
+function release() {
+  try { if (JSON.parse(localStorage.getItem(SENDING) || "null")?.tab === TAB) localStorage.removeItem(SENDING); } catch {}
+}
+
+// The kept list changes, sent one at a time in the order made. Each stays on the list until the
+// server has answered (HIR-958: a page closed mid-send sends it again on the next load), then
+// is taken off by its `n`, so a newer change made meanwhile stays. A failure worth retrying
+// leaves it first on the list and stops sending until the next change or the next load.
 let draining = false;
 async function drain(api) {
   if (draining) return;
   draining = true;
   try {
     while (synced) {
-      const now = readPending();
-      const op = now.ops[0];
-      if (!op) break;
-      writePending({ ...now, ops: now.ops.slice(1) });
+      const op = readPending().ops[0];
+      if (!op || !claim()) break;
       try { await sendOp(op, api); }
-      catch (e) {
-        if (retryable(e)) { const later = readPending(); writePending({ ...later, ops: [op, ...later.ops] }); break; }
-      }
+      catch (e) { if (retryable(e)) break; }
+      const now = readPending();
+      writePending({ ...now, ops: now.ops.filter((o) => o.n !== op.n) });
     }
-  } finally { draining = false; }
+  } finally { release(); draining = false; }
 }
 
 // Everything kept, sent to the account now in step. account.js calls it once the load is done.
