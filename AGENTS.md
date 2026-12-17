@@ -406,6 +406,9 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   `JobList.jsx` (rows + expanded detail with quotes), the one drawer
   (`ProfileDrawer`), `profile.js` (localStorage profile +
   set-overlap coverage; the server never sees it), `api.js`, `format.js`.
+- `docs/style.md` — the style rules every frontend change under `web/` follows (colours,
+  layout, type; the values are the CSS variables at the top of `web/src/styles.css`).
+  Changing the look itself is Chandler's call (HIR-285, HIR-340).
 - `web/src/RisingSkills.jsx` — the "What's rising" panel on the market page: draws
   `/api/skills/rising` for the chosen place and family. Makes its own request and takes
   only those two, so the page's other controls never narrow it. Does no arithmetic and
@@ -1124,7 +1127,7 @@ the next paragraph's ("A recommendation to approve is decided, not asked", HIR-3
   lead agent", below). Only the to-think-about pile slows the lead agent down.
 
 **A recommendation to approve is decided, not asked; a question to think about is his
-for one week** (Chandler, 2026-11-16, HIR-315, decisions/2026-11-16-hir-315: "The rest
+for 24 hours** (Chandler, 2026-11-16, HIR-315, decisions/2026-11-16-hir-315: "The rest
 just go with whatever you think best or we'll never get this done"; and the same day, no
 limit of one question a week: he talks the questions through with Claude by voice, and
 "recommendations stay the default when he hasn't talked a decision through").
@@ -1134,22 +1137,28 @@ limit of one question a week: he talks the questions through with Claude by voic
   line under **Decided for you** in the PR body, or in a ticket comment with that
   heading; "Escalations" shows who decided. No @mention, no `needs-chandler`, no
   `attended` label. He reverses it by replying on the ticket.
-- **To think about → his for a week.** It reaches him as before and Monday lists it. He
-  talks it through with Claude by voice, or answers on the ticket. Once a Monday list
-  has shown it and seven days have passed with no answer, the senior agent takes the
-  written recommendation and it is reported under **Decided for you**. One that no
-  Monday list has shown him is never decided this way; one with no written
-  recommendation gets it from the senior agent first.
-- **Never decided this way, whatever the kind:**
-  - *money:* a spend on the big side of item 5 waits for his yes under **To approve**,
-    however long that takes;
-  - *stored data:* deleting stored jobs, or repairing more than the small side allows,
-    is decided only with the proof the small side of item 4 names in hand (the trial on
-    a copy of the database, last night's backup). Without it the worker gets it; nobody
-    is asked and nothing is deleted;
-  - *how quality is measured:* always to think about, so it always gets its week; when
-    the recommendation is then taken, the reason goes into the decisions log in the
-    same pull request.
+- **To think about → his for 24 hours** (a week until HIR-826; Chandler, 2026-12-15:
+  while he is away a week stopped every ticket that asked him something). It reaches
+  him as before and Monday lists it. He talks it through with Claude by voice, or
+  answers on the ticket. Once it has been put to him (the comment that @mentions him
+  with it, or a Monday list, whichever came first) and 24 hours have passed with no
+  answer, the senior agent takes the written recommendation and it is reported under
+  **Decided for you**. One never put to him is never decided this way; one with no
+  written recommendation gets it from the senior agent first.
+- **Never decided this way, whatever the kind, however long it waits** (HIR-826: these
+  stay under "Needs you"):
+  - *money:* a spend on the big side of item 5, or any real money outside the day's
+    model-call cap (a bigger server, a paid service), waits for his yes under **To
+    approve**;
+  - *deleting stored jobs* waits for his yes, as one of the two path stops;
+  - *a ticket labelled `hands-on`*: he is working on it himself;
+- **Decided only with proof:** repairing more than the small side allows is decided
+  only with the proof the small side of item 4 names in hand (the trial on a copy of
+  the database, last night's backup). Without it the worker gets it; nobody is asked
+  and nothing is changed.
+- **How quality is measured** is always to think about, so it always gets its 24 hours;
+  when the recommendation is then taken, the reason goes into the decisions log in the
+  same pull request.
 - **An action only he can take is not a decision.** A merge that one of the two path
   stops requires from him (refused in code, below); a credential, account, payment or
   setting only he can change; work that has to run by hand on his Mac or the server.
@@ -1175,7 +1184,7 @@ How the list is used:
   or by the closest rule and precedent when none fits exactly, and the worker records the
   answer under "Decisions taken".
 - **A PR whose change is on the big side and still his** (a question to think about
-  inside its week, a spend above the limit) gets `needs-chandler` and an @mention, and
+  inside its 24 hours, a spend above the limit) gets `needs-chandler` and an @mention, and
   waits for him. It is the only kind of PR that pings him. A PR whose only items on the
   list are calls the senior agent decided, small ones or recommendations to approve,
   merges after review.
@@ -1430,8 +1439,8 @@ decisions that I need to make"). What slows it down, and nothing else:
    ticket likely to add another is held, and the log says so. Recommendations waiting for
    his yes do not count, and tickets that cannot produce a decision for him to think
    about keep running.
-3. **Money.** The day's model-call cap (`config/lead_agent.json`, €2 a day over all of
-   that day's runs; `0` stops every run). Raising it is Chandler's (his list, item 5).
+3. **Money.** The day's model-call cap (`config/lead_agent.json`, €10 a day over all of
+   that day's runs since HIR-826, up from €2; `0` stops every run). Raising it is Chandler's (his list, item 5).
 4. **One re-read a day** of the stored jobs.
 5. **A red main branch or robot visitor.** Only the repair is started until it is green,
    unless the only open robot-visitor tickets are waiting for Chandler; then other work
@@ -1467,8 +1476,8 @@ ticket in Todo, then the oldest. The lead agent writes the sentences and answers
 
 **Every run, the waiting decisions that are no longer his go to the senior agent**
 (HIR-315). `to_decide` in the same script names them: each waiting recommendation to
-approve that does not need his yes, and each question to think about that a Monday list
-showed him seven or more days ago. The lead agent hands each to the senior agent, posts
+approve that does not need his yes, and each question to think about that was put to him
+24 or more hours ago (HIR-826; it was seven days). The lead agent hands each to the senior agent, posts
 its reply on the ticket headed **Decided for you**, and treats the ticket as answered.
 It never decides one itself. The first run after this rule merged did that for every
 ticket then waiting.

@@ -60,6 +60,7 @@ def test_the_read_past_the_limit_is_refused_at_once_and_the_others_finish():
         ("GET", "/api/skills", True),
         ("HEAD", "/api/stats", True),
         ("POST", "/api/jobs/1/flag", False),
+        ("POST", "/api/jobs/matching", True),  # a read sent as a POST (HIR-972)
         ("GET", "/api/auth/state", False),
         ("GET", "/api/me", False),
         ("GET", "/mcp", False),
@@ -97,3 +98,12 @@ def test_the_live_server_runs_two_processes():
 
     unit = (Path(__file__).resolve().parent.parent / "deploy" / "hiring-radar.service").read_text()
     assert "app serve --host 127.0.0.1 --port 8000 --workers 2" in unit
+
+
+def test_the_archived_jobs_check_is_refused_as_busy_too(tmp_path):
+    # HIR-972: it is public, so in a spike it must not keep adding work the guard can't see.
+    path = tmp_path / "t.db"
+    db.migrate(db.connect(path))
+    client = TestClient(create_app(path, TAX, skill_added={}, max_in_flight=0))
+    r = client.post("/api/jobs/matching", json={"job_ids": [1]})
+    assert r.status_code == 503 and r.json() == {"detail": busy.BUSY}

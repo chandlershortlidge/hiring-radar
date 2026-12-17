@@ -3,8 +3,13 @@
 
 // A read the server answered "busy, try again" (503 with Retry-After, HIR-801) is asked once
 // more after that wait, at most BUSY_WAIT_MAX_MS, so a spike costs a visitor a second rather
-// than an error. Writes are never refused as busy, so never repeated here.
+// than an error. Writes are never refused as busy, so never repeated here. The archived-jobs
+// check is a read sent as a POST, and the server counts it as one (HIR-972), so it is asked
+// again too: otherwise a busy answer would leave archived jobs in the list's count.
 export const BUSY_WAIT_MAX_MS = 2000;
+const POST_READS = ["/api/jobs/matching"];
+const isRead = (path, init) =>
+  !init || !init.method || init.method === "GET" || POST_READS.includes(path.split("?")[0]);
 const busyWait = (r) => {
   const s = Number(r.headers?.get?.("retry-after"));
   return Math.min(BUSY_WAIT_MAX_MS, Number.isFinite(s) && s >= 0 ? s * 1000 : 1000) * (0.5 + Math.random() / 2);
@@ -12,7 +17,7 @@ const busyWait = (r) => {
 
 export async function call(path, init, sleep = (ms) => new Promise((res) => setTimeout(res, ms))) {
   let r = await fetch(path, init);
-  if (r.status === 503 && (!init || !init.method || init.method === "GET")) {
+  if (r.status === 503 && isRead(path, init)) {
     await sleep(busyWait(r));
     r = await fetch(path, init);
   }
