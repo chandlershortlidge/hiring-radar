@@ -19,7 +19,9 @@ Label only skills the candidate is asked to have — requirements, qualification
 have" lists, or a dedicated tech-stack section (a stack-only tool is `nice_to_have`, rule 4
 below). A technology that appears only in the
 responsibilities or the company description is not labeled unless the candidate is also
-asked for it. Concrete technologies given as examples ("e.g.", "such as", in parentheses)
+asked for it. One exception (HIR-920, Chandler, 2026-12-16): in a job board's short summary
+that asks the candidate for nothing, the skills named in the description of the work are
+labeled, all `nice_to_have`. Concrete technologies given as examples ("e.g.", "such as", in parentheses)
 are skills in their own right; how required each one is, is set under alternative_group
 below ("An example is never required by itself").
 
