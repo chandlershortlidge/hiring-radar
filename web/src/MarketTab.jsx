@@ -117,6 +117,22 @@ export function SelectionBand({ selected, names, requirement, count, onRemove, o
   );
 }
 
+// The Jobs tab's company-or-title search stays on when the visitor opens Skill demand
+// (HIR-883), where there is no search box. It narrows the job counts in the filter row and
+// the selected-skill band, never the chart, so the tab says so and offers to clear it.
+export const searchNote = (query) => `Searching “${query}”: the job counts cover only matching jobs; this chart covers every job.`;
+
+export function SearchNote({ query, onClear }) {
+  const q = (query || "").trim();
+  if (!q) return null;
+  return (
+    <div className="search-note" role="status">
+      <span>{searchNote(q)}</span>{" "}
+      <button type="button" className="link-btn" onClick={onClear}>Clear search</button>
+    </div>
+  );
+}
+
 export function GapsPanel({ profile, data, onEditProfile }) {
   if (!hasSkills(profile) || !data?.total) return null;
   const gaps = cityFit(profile, data.skills, data.total).gaps.slice(0, PANEL_GAPS);

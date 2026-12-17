@@ -95,3 +95,42 @@ describe("the Skill demand chart with words typed in the posting search", () => 
     expect(host.querySelector(".chart").textContent).toContain(TEXT_NOT_IN_CHART);
   });
 });
+
+// HIR-883: a company typed in the Jobs tab's search stayed on when the visitor opened Skill
+// demand, narrowing the job counts there while the chart covered every job, and that tab
+// had no search box to show it or clear it.
+describe("a company search typed on Jobs, then Skill demand opened", () => {
+  const lastCountsAsk = () => new URLSearchParams(asked.filter((a) => a.startsWith("/api/jobs/counts")).at(-1).split("?")[1]);
+  const tab = (name) => [...host.querySelectorAll(".tabs a")].find((a) => a.textContent === name);
+
+  it("says the search is on and the chart ignores it, and clears it from that tab", async () => {
+    await mount("/berlin");
+    const input = host.querySelector("#q");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    await act(async () => { setter.call(input, "siemens"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await settle();
+    expect(lastCountsAsk().get("q")).toBe("siemens");
+
+    await click(tab("Skill demand"));
+    expect(window.location.pathname).toBe("/berlin/market");
+    expect(host.querySelector("#q")).toBeNull(); // no search box on this tab
+    const note = host.querySelector(".search-note");
+    expect(note.textContent).toContain("“siemens”");
+    expect(note.textContent).toContain("this chart covers every job");
+    // the chart itself was never asked for the company
+    expect(asked.filter((a) => a.startsWith("/api/skills")).every((a) => !a.includes("siemens"))).toBe(true);
+
+    await click([...note.querySelectorAll("button")].find((b) => b.textContent === "Clear search"));
+    expect(host.querySelector(".search-note")).toBeNull();
+    expect(lastCountsAsk().get("q")).toBeNull();
+
+    // back on Jobs the box is empty too
+    await click(tab("Jobs"));
+    expect(host.querySelector("#q").value).toBe("");
+  });
+
+  it("shows nothing about a search when none was typed", async () => {
+    await mount("/berlin/market");
+    expect(host.querySelector(".search-note")).toBeNull();
+  });
+});
