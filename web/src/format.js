@@ -194,7 +194,11 @@ export const GERMAN_FILTERS = { any: "Any", not_required: "Not required", none: 
 // required 12 / Not asked for 10 / Required 2" of 14 read as two names for one thing).
 export const PRODUCTION_FILTERS = { any: "Any", not_required: "Not required", none: "Not mentioned at all", required: "Required" };
 export const PRODUCTION_NOTE = "“Not required” includes the jobs that call it a plus and every job under “Not mentioned at all”.";
+// "Open without one" holds the jobs that never mention a degree and those that accept
+// equivalent experience or call it a plus, so it includes "Not mentioned"; the menu says so
+// (HIR-875, the same overlap HIR-833 fixed for production experience).
 export const DEGREE_FILTERS = { any: "Any", open: "Open without one", none: "Not mentioned", required: "Degree required" };
+export const DEGREE_NOTE = "“Open without one” includes the jobs that accept equivalent experience or call a degree a plus, and every job under “Not mentioned”.";
 // The names of the three filters under "More filters", as their labels above the chart and
 // the chips in the jobs card both read them (HIR-415).
 export const EXTRA_FILTER_NAMES = { production: "Production experience", degree: "Degree", window: "Time window" };

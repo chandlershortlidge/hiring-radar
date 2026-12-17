@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { DEGREE_FILTERS, EXTRA_FILTER_NAMES, PRODUCTION_FILTERS, PRODUCTION_NOTE, SENIORITIES, SENIORITY_UNSTATED, cap } from "./format.js";
+import { DEGREE_FILTERS, DEGREE_NOTE, EXTRA_FILTER_NAMES, PRODUCTION_FILTERS, PRODUCTION_NOTE, SENIORITIES, SENIORITY_UNSTATED, cap } from "./format.js";
 import { Search } from "./icons.jsx";
 import { cannotHover } from "./touch.js";
 import { languageLabel, moreOn, profileFilters, sameList, sameMenus, seniorityLabel, toggleLevel } from "./visitFilters.js";
@@ -131,6 +131,7 @@ export default function QueryFilters({ filters, set, defaults, windows, profile,
             {Object.entries(DEGREE_FILTERS).map(([k, v]) => (
               <Option key={k} on={filters.degree === k} n={opt.degree?.[k]} onPick={() => set({ degree: k })}>{v}</Option>
             ))}
+            <p className="qnote">{DEGREE_NOTE}</p>
           </fieldset>
           <fieldset><legend>{EXTRA_FILTER_NAMES.production}</legend>
             {Object.entries(PRODUCTION_FILTERS).map(([k, v]) => (
