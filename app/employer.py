@@ -954,6 +954,14 @@ def is_confidential(name: str | None) -> bool:
 MANY_EMPLOYERS = frozenset(dedup.company_key(n) for n in ("Clera",))
 
 
+def is_recruiter_board(name: str | None) -> bool:
+    """Whether this is a recruiter that posts many employers' jobs on a board of its own
+    (MANY_EMPLOYERS), as opposed to a "via" mark, a reposter or an unnamed employer. Only
+    there has the wording of a job posted again been measured (HIR-965), so only there does
+    dedup accept a reworded repost under the exact same title. Pure."""
+    return dedup.company_key(name) in MANY_EMPLOYERS
+
+
 @lru_cache(maxsize=65536)
 def posts_for_many(name: str | None) -> bool:
     """Whether postings stored under this name can be for many different employers (HIR-817):
