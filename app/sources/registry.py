@@ -21,10 +21,14 @@ The four kinds, and why the difference matters:
   - `board`: one company's own job board (Greenhouse, Lever, Ashby, JOIN). Complete, and
     reachable from a job URL alone, so these are the ones discovery can add, the link
     check can fetch by token, and dedup can read a vanished id as a repost.
-  - `feed`: a complete feed across many companies (Startup Jobs). Complete, so not seeing
-    a job again means it closed, but not tied to one company.
-  - `search`: a ranked or windowed sample (JSearch, Arbeitsagentur, Arbeitnow). Absence
-    proves nothing, so these never close a job. Arbeitnow is here although it is not
+  - `feed`: a complete feed across many companies. Complete, so not seeing a job again
+    means it closed, but not tied to one company. No source is one today: Startup Jobs
+    was, until HIR-842 (below).
+  - `search`: a ranked or windowed sample (JSearch, Arbeitsagentur, Arbeitnow, Startup
+    Jobs). Absence proves nothing, so these never close a job. Startup Jobs is here
+    because we read only the first 3 pages of a keyword search that reports about 2,000
+    results, in an order that changes between calls, so a live posting falls out of what
+    we read (HIR-842; as a complete feed it closed live jobs two days later). Arbeitnow is here although it is not
     searched: its public list holds only about the last week of postings, newest first,
     so a posting still live on the site drops out of it at a fixed age (HIR-787; as a
     complete feed it closed live jobs three days after we first saw them).
@@ -37,7 +41,7 @@ here without a migration (HIR-202).
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.sources import (
     Posting,
@@ -118,7 +122,7 @@ class Source:
 
 
 # Order is load-bearing only in that derived lists keep it; it is boards, then complete
-# feeds, then searches, then the manual ways a person adds a job.
+# feeds (none today), then searches, then the manual ways a person adds a job.
 SOURCES: tuple[Source, ...] = (
     Source(
         "greenhouse",
@@ -130,7 +134,8 @@ SOURCES: tuple[Source, ...] = (
     Source("lever", "board", _lever, "lever.co", ("jobs.lever.co",)),
     Source("ashby", "board", _ashby, "ashbyhq.com", ("jobs.ashbyhq.com",)),
     Source("join", "board", _join, "join.com", ("join.com/companies",)),
-    Source("startup_jobs", "feed", _startup_jobs),
+    # Sampled, not complete: we read 3 pages of a ~2,000-result search (HIR-842).
+    Source("startup_jobs", "search", _startup_jobs),
     # Windowed, not complete: its list ends about a week back (HIR-787, docstring above).
     Source("arbeitnow", "search", _arbeitnow),
     Source("arbeitsagentur", "search", _arbeitsagentur),
@@ -177,4 +182,9 @@ def fetch(feed: dict) -> list[Posting]:
     source = BY_NAME.get(name)
     if source is None or source.fetch is None:
         raise ValueError(f"unknown feed type {name!r}")
-    return source.fetch(feed)
+    postings = source.fetch(feed)
+    token = feed.get("token")
+    if source.kind != "board" or not token:
+        return postings
+    # HIR-858: the sighting remembers its board, whatever its link points to.
+    return [replace(p, board=token) if isinstance(p, Posting) else p for p in postings]
