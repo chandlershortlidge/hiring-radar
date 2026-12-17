@@ -2,11 +2,11 @@
 
 The probe runs under Node with a fake `playwright` module, so no browser and no network:
 the fake page either works, fails at once (a site that can't be reached) or never answers.
+Needs `node` on the PATH, as GitHub's runners and the dev machines have.
 """
 
 import json
 import os
-import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -17,8 +17,6 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 PROBE = ROOT / "scripts" / "speed_probe.js"
 WORKFLOW = ROOT / ".github" / "workflows" / "speed-probe.yml"
-
-needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 
 # MODE: ok | unreachable | hang. Each `.rows .row` locator has 2 rows, so a visit opens 1 job.
 FAKE_PLAYWRIGHT = r"""
@@ -76,7 +74,6 @@ def run_probe(fake_modules, mode, timeout=30, **env):
     )
 
 
-@needs_node
 def test_a_run_with_measurements_passes(fake_modules):
     r = run_probe(fake_modules, "ok")
     assert r.returncode == 0, r.stderr
@@ -86,7 +83,6 @@ def test_a_run_with_measurements_passes(fake_modules):
     assert "No visit succeeded" not in r.stderr
 
 
-@needs_node
 def test_fails_when_no_visit_succeeded_and_still_prints_the_summary(fake_modules):
     r = run_probe(fake_modules, "unreachable")
     assert r.returncode == 1
@@ -99,7 +95,6 @@ def test_fails_when_no_visit_succeeded_and_still_prints_the_summary(fake_modules
     assert "No visit succeeded: nothing was measured." in r.stderr
 
 
-@needs_node
 def test_stops_a_visit_that_never_answers_and_prints_what_it_has(fake_modules):
     # The first visit starts inside the limit and hangs; past the limit plus the grace
     # (shortened here from a minute) the probe stops it and prints.
@@ -112,7 +107,6 @@ def test_stops_a_visit_that_never_answers_and_prints_what_it_has(fake_modules):
     assert "No visit succeeded" in r.stderr
 
 
-@needs_node
 def test_starts_no_visit_after_the_time_limit(fake_modules):
     r = run_probe(fake_modules, "ok", MAX_MINUTES="0")
     assert r.returncode == 1
@@ -120,7 +114,6 @@ def test_starts_no_visit_after_the_time_limit(fake_modules):
     assert "Stopped after 0 minutes: 0 of 4 visits made." in r.stderr
 
 
-@needs_node
 def test_a_cancelled_run_prints_what_it_has(fake_modules):
     e = {**os.environ, "NODE_PATH": str(fake_modules), "FAKE_MODE": "hang"}
     p = subprocess.Popen(
