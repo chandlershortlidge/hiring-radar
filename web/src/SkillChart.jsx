@@ -5,6 +5,7 @@ import { Search } from "./icons.jsx";
 import { filterSkills } from "./skillMatch.js";
 import { haveSkills } from "./profile.js";
 import { jobCount } from "./ageSections.js";
+import { cannotHover } from "./touch.js";
 
 const PAGE = 15;
 
@@ -125,9 +126,12 @@ export default function SkillChart({ data, selected, onSelect, profile, note, jo
         const dim = selected.length > 0 && !sel;
         const cls = profile ? (have.has(s.skill_id) ? "have" : "gap") : "";
         const rowTop = (e) => e.currentTarget.getBoundingClientRect().top;
-        const atPointer = (e) => setHover({ id: s.skill_id, x: e.clientX, top: rowTop(e) });
+        // A phone has no hover: a tap fires these events too and the box stayed on screen
+        // (HIR-797), so the box is only for screens that can hover.
+        const atPointer = (e) => { if (!cannotHover()) setHover({ id: s.skill_id, x: e.clientX, top: rowTop(e) }); };
         // from the keyboard there is no pointer: hang the box off the bar's count
         const atBar = (e) => {
+          if (cannotHover()) return;
           const n = e.currentTarget.querySelector(".n");
           const x = (n || e.currentTarget).getBoundingClientRect().right;
           setHover({ id: s.skill_id, x, top: rowTop(e) });

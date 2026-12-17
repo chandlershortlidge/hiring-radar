@@ -593,3 +593,97 @@ def test_post_to_linear_sends_one_issue_and_raises_on_refusal():
     assert sent[0][1]["variables"]["input"] == {"teamId": "team", "title": "t", "description": "b"}
     with pytest.raises(RuntimeError):
         ct.post_to_linear("t", "b", "key", "team", lambda *a: {"errors": [{"message": "no"}]})
+
+
+# --- a failed search (HIR-902) -----------------------------------------------------------
+
+
+def _first_finds_then_fails(urls):
+    """A search whose first call returns `urls` and every later call raises (a 429)."""
+    calls = []
+
+    def search(q):
+        calls.append(q)
+        if len(calls) > 1:
+            raise RuntimeError("HTTP Error 429: Too Many Requests")
+        return urls
+
+    search.calls = calls
+    return search
+
+
+def test_one_failed_search_does_not_discard_the_board_another_found():
+    feed = feeds_doc()["feeds"][1]
+    search = _first_finds_then_fails(
+        ["https://jobs.ashbyhq.com/doctolib/0b8f6f8e-3a1c-4d5e-9f00-1a2b3c4d5e6f"]
+    )
+    run = FeedRun("greenhouse:doctolib", "board", ok=False, error="HTTP Error 404", day=DAY)
+    found = ct.judge_board(
+        feed,
+        run,
+        [],
+        known_postings=3,
+        last_seen="2026-10-23T08:00:49Z",
+        find_move=lambda: ct.find_moved_board(
+            feed, search, Budget(), set(), set(), lambda s, t: [posting()]
+        ),
+    )
+    assert len(search.calls) == len(ct.BOARD_DOMAINS)  # the others still ran
+    assert [(f.finding, f.action, f.data["to"]) for f in found] == [
+        ("board_moved", "switch", ["ashby", "doctolib"])
+    ]
+
+
+@pytest.mark.parametrize("found_urls", [[], ["https://jobs.lever.co/acme/1"]])
+def test_a_board_with_a_failed_search_and_no_new_board_is_never_paused(found_urls):
+    """Dead long enough to pause, but one search failed and the rest found nothing usable
+    (no board, or another company's): it is reported, never paused."""
+    feed = feeds_doc()["feeds"][2]
+    search = _first_finds_then_fails(found_urls)
+    run = FeedRun("lever:pipedrive", "board", ok=True, seen=0, day=DAY)
+    found = ct.judge_board(
+        feed,
+        run,
+        [],
+        1,
+        "2026-10-23T08:00:33Z",
+        lambda: ct.find_moved_board(
+            feed, search, Budget(), set(), set(), lambda s, t: [posting(company="Acme")]
+        ),
+    )
+    assert [(f.finding, f.action) for f in found] == [("search_failed", "report")]
+    assert "429" in found[0].detail
+
+
+@pytest.mark.parametrize(
+    "filed", [("board_moved", "switch", "Doctolib moved."), ("board_dead", "pause", "Quiet.")]
+)
+def test_a_filed_fix_stays_in_its_section_when_a_later_search_fails(filed):
+    finding, action, detail = filed
+    rows = [
+        ct.as_row(
+            Finding("greenhouse:doctolib", finding, action, detail), "2026-11-10", "act", True
+        ),
+        ct.as_row(
+            Finding("greenhouse:doctolib", "search_failed", "report", "Search failed."),
+            "2026-11-15",
+            "act",
+            True,
+        ),
+    ]
+    text = ct.weekly_summary(rows, "2026-11-09", "2026-11-15", acting=True)
+    assert detail in text
+    assert "What broke and needs you" not in text and "Search failed." not in text
+
+
+def test_a_failed_search_still_reaches_the_summary_when_nothing_was_filed():
+    rows = [
+        ct.as_row(
+            Finding("lever:pipedrive", "search_failed", "report", "Search failed."),
+            "2026-11-15",
+            "act",
+            True,
+        )
+    ]
+    text = ct.weekly_summary(rows, "2026-11-09", "2026-11-15", acting=True)
+    assert "## What broke and needs you" in text and "Search failed." in text

@@ -244,10 +244,22 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const olderHidden = sectioned && !olderOpen && sections.some((x) => x.key === "older");
   const listed = sectioned ? sections.flatMap((x) => (x.key === "older" && !olderOpen ? [] : x.jobs)) : ordered;
   const rows = pinned ? savedRows : byMatch ? listed.slice(0, shown) : listed;
+  // One "Load more" request at a time (HIR-868): each asks for the page after the jobs in
+  // hand, so a second click before the answer asked for the same page again and both
+  // answers were added, every job of that page listed twice. The ref stops a click in the
+  // same tick, before the disabled button has rendered.
+  const fetchingMore = useRef(false);
+  const [moreBusy, setMoreBusy] = useState(false);
   const more = byMatch
     ? () => setShown((n) => n + PAGE)
-    : () => withRetry(() => api.jobs(ask, { sort, limit: PAGE, offset: page.jobs.length }))
-      .then((r) => setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })), () => {});
+    : () => {
+      if (fetchingMore.current) return;
+      fetchingMore.current = true;
+      setMoreBusy(true);
+      const settle = () => { fetchingMore.current = false; setMoreBusy(false); };
+      withRetry(() => api.jobs(ask, { sort, limit: PAGE, offset: page.jobs.length }))
+        .then((r) => { setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })); settle(); }, settle);
+    };
   // Newest pages from the server, so a folded Older stops the paging: what it would load
   // lands under the fold. Show opens it and "Load more" comes back.
   const left = byMatch ? listed.length - rows.length : olderHidden ? 0 : page.total - page.jobs.length;
@@ -347,7 +359,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const archivedHere = archivedIds.filter((id) => inSet.has(id)).length;
   const split = useMemo(() => withoutArchived(page.city_split, filters.cities, archivedIds, archivedByCity, page.jobs),
     [page.city_split, filters.cities, archivedIds, archivedByCity, page.jobs]);
-  const line = countLine(Math.max(0, page.total - archivedHere), ask.window, filters.cities, split, filtered);
+  // One total for the heading and the "Showing X of Y" foot (HIR-886): both leave them out.
+  const shownTotal = Math.max(0, page.total - archivedHere);
+  const line = countLine(shownTotal, ask.window, filters.cities, split, filtered);
   const scope = line.scope;
   // What a "doesn't belong here" flag records about this screen (HIR-226): read at the
   // click, so it is the state the row was showing under, not the state at first render.
@@ -496,9 +510,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
             {!pinned && !loading && !failed && !ordered.length && !(left > 0) && <div className="empty">{emptyMessage(filters.text, emptyHints(ask, chips.length + (reqChip ? 1 : 0)))}</div>}
           </div>
           <div className="jobs-foot">
-            {!pinned && left > 0 && <button type="button" className="btn" onClick={more}>Load {Math.min(PAGE, left)} more</button>}
+            {!pinned && left > 0 && <button type="button" className="btn" onClick={more} disabled={moreBusy && !byMatch}>Load {Math.min(PAGE, left)} more</button>}
             {pinned ? <span>{`Showing all ${rows.length} ${savedOn ? "saved" : "archived"}`}</span>
-              : !sectioned && !byMatch ? <span>{`Showing ${rows.length} of ${page.total}`}</span> : null}
+              : !sectioned && !byMatch ? <span>{`Showing ${rows.length} of ${shownTotal}`}</span> : null}
             {!pinned && matchCapped && <span className="dim">{`Best match covers the ${FIT_MAX} newest jobs.`}</span>}
           </div>
         </div>
