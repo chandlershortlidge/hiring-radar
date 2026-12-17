@@ -25,6 +25,9 @@ on:
       backup:
         description: The backup taken on the VM just before this deploy (a gs:// object name), for the merge log (HIR-597); "unknown" when the deployed commit did not record one.
         value: ${{ jobs.deploy.outputs.backup }}
+      started:
+        description: '"true" once the job got a runner, so a "cancelled" result means GitHub cut it off for time, not that a newer deploy took its place in the queue before it began (HIR-969).'
+        value: ${{ jobs.deploy.outputs.started }}
 
 jobs:
   deploy:
@@ -40,7 +43,13 @@ jobs:
     outputs:
       login: ${{ steps.vm.outputs.login }}
       backup: ${{ steps.vm.outputs.backup }}
+      started: ${{ steps.started.outputs.started }}
     steps:
+      # First, so it is set whenever this job ran at all. A job GitHub stops at its time
+      # limit and one it drops from the queue both end "cancelled"; only the first one ran,
+      # and only that one is rolled back (HIR-969; tried on a test run, 17 Dec).
+      - id: started
+        run: echo "started=true" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.sha }}

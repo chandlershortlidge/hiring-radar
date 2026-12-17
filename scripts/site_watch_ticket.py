@@ -26,6 +26,10 @@ Kinds:
                      straight to Chandler like rollback-failed: a version the robot failed
                      is live.
 
+`--robot-cut-off` (HIR-969): GitHub stopped the robot visitor at its time limit. That
+counts as a failure: a ticket for it, alongside any path it had already found failing.
+A deploy cut off for time is passed as `--deploy-failed`.
+
 `--deploy-failed` (HIR-760): the deploy itself failed, so the robot never ran on the new
 version; the workflow rolled back anyway. With `--kind deploy` (the rolled-back site passed)
 the ticket is "Deploy failed and was rolled back", for an agent. With rollback-failed or
@@ -243,6 +247,20 @@ DEPLOY_FAILED = {
 }
 
 
+# What stands in for the robot's findings when GitHub cut the robot's job off for time
+# (HIR-969). On 4 Dec it ran past its 30 minutes on a slow site, ended "cancelled", and
+# nothing was rolled back or filed.
+ROBOT_CUT_OFF = {
+    "test": "the robot visitor ran out of time",
+    "projects": ["any"],
+    "screenshots": [],
+    "error": "GitHub stopped the robot visitor at its time limit before it finished, so the "
+    "site answered too slowly or not at all. It was treated as a failure: after a deploy "
+    'the site was rolled back. The "Robot visitor" job in the run below shows the last '
+    "page it was waiting for.",
+}
+
+
 def deploy_failed_ticket(args) -> dict:
     body = (
         "A deploy failed before the robot visitor could check it, and **it was rolled back** "
@@ -457,6 +475,9 @@ def _read(path: str | None) -> dict:
 
 def tickets(args) -> list[dict]:
     fails = failures(_read(args.report))
+    if args.robot_cut_off:
+        # Whatever it found before it was stopped, and that it was stopped.
+        fails = fails + [ROBOT_CUT_OFF]
     if args.deploy_failed:
         # The robot never ran on the new version: its report, if any, is not this deploy's.
         fails = [DEPLOY_FAILED]
@@ -516,6 +537,11 @@ def main(argv=None, linear=None) -> int:
         "--deploy-failed",
         action="store_true",
         help="the deploy itself failed, so the robot never ran on the new version (HIR-760)",
+    )
+    ap.add_argument(
+        "--robot-cut-off",
+        action="store_true",
+        help="GitHub stopped the robot visitor at its time limit (HIR-969)",
     )
     args = ap.parse_args(argv)
 
