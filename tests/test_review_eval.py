@@ -124,11 +124,21 @@ def test_the_table_counts_catches_stops_december_and_false_alarms(tmp_path, monk
     assert (s["december"], s["december_caught"]) == (2, 2)
     assert (s["controls"], s["false_alarms"], s["controls_sent_back"]) == (2, 1, 1)
     out = ev.table("r1", cases)
-    assert "| Bugs caught | 13 of 18 (1 partial, 4 missed) | 3 of 5 (1 partial, 1 missed) |" in out
+    assert "| Bugs caught | 5 of 5 (0 partial, 0 missed) | 3 of 5 (1 partial, 1 missed) |" in out
+    assert "| Would have stopped the merge | not recorded per bug | 3 |" in out
     assert (
         "| False alarms on the clean PRs | 0 of 6 (other PRs) | 1 of 2 (1 sent back in all) |"
         in out
     )
+
+
+def test_the_whole_set_compares_with_the_whole_first_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(ev, "RESULTS", tmp_path)
+    (tmp_path / "r3").mkdir()
+    out = ev.table("r3", ev.load_cases())
+    assert "| Bugs caught | 13 of 18 (1 partial, 4 missed) | 0 of 18 (0 partial, 0 missed) |" in out
+    assert "| Would have stopped the merge | 11 | 0 |" in out
+    assert "24 bug(s) or control(s) not graded yet." in out
 
 
 def test_an_ungraded_case_is_counted_as_such_not_as_a_miss(tmp_path, monkeypatch):

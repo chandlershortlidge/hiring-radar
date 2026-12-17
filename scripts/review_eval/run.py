@@ -381,22 +381,26 @@ def summarize(run_dir: Path, cases: list[dict]) -> dict:
 def table(run_id: str, cases: list[dict]) -> str:
     s = summarize(RESULTS / run_id, cases)
     base = json.loads(BASELINE.read_text())
+    # The 15 Dec column covers the same bugs as this run, so a run of a few cases compares
+    # like with like; its merge-stopping count was only recorded for the whole set.
     bg = base["grades"]
-    n_base = {k: sum(1 for v in bg.values() if v == k) for k in ("caught", "partial", "missed")}
+    ran = [b["ticket"] for c in cases for b in c["bugs"]]
+    whole = set(ran) == set(bg)
+    n_base = {k: sum(1 for t in ran if bg.get(t) == k) for k in ("caught", "partial", "missed")}
     dec = [b["ticket"] for c in cases for b in c["bugs"] if b.get("december")]
     dec_base = sum(1 for t in dec if bg.get(t) == "caught")
     lines = [
         f"| | 15 Dec (before the defect pass) | {run_id} |",
         "| -- | -- | -- |",
-        f"| Bugs caught | {n_base['caught']} of {len(bg)} ({n_base['partial']} partial, {n_base['missed']} missed) "
+        f"| Bugs caught | {n_base['caught']} of {len(ran)} ({n_base['partial']} partial, {n_base['missed']} missed) "
         f"| {s['caught']} of {s['bugs']} ({s['partial']} partial, {s['missed']} missed) |",
-        f"| Would have stopped the merge | {base['would_stop_merge']} | {s['stops']} |",
+        f"| Would have stopped the merge | {base['would_stop_merge'] if whole else 'not recorded per bug'} | {s['stops']} |",
         f"| December bugs caught | {dec_base} of {len(dec)} | {s['december_caught']} of {s['december']} |",
         f"| False alarms on the clean PRs | {base['false_alarms']} of {base['controls']} (other PRs) "
         f"| {s['false_alarms']} of {s['controls']} ({s['controls_sent_back']} sent back in all) |",
     ]
     if s["ungraded"]:
-        lines.append(f"\n{s['ungraded']} case(s) not graded yet.")
+        lines.append(f"\n{s['ungraded']} bug(s) or control(s) not graded yet.")
     lines.append("\nPer bug (15 Dec → this run):\n")
     for c in cases:
         for b in c["bugs"]:
