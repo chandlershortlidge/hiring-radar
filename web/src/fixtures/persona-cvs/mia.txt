@@ -1,0 +1,22 @@
+MIA BECKER
+Hamburg · mia.becker@example.com · github.com/mia-example
+
+PROFILE
+Computer science student finishing my Bachelor's (thesis on LLM evaluation), graduating
+March 2027. Looking for an internship or entry-level role in AI from spring.
+
+SKILLS
+Python, Java, PyTorch (basics), LangChain, prompt engineering, LLM evaluation, SQL, Git,
+React (basics), Linux
+
+EXPERIENCE
+Intern, Machine Learning — Logistics company, Hamburg                04/2026 – 09/2026
+  - Built an LLM evaluation harness for a support chatbot (Python, LangChain).
+
+EDUCATION
+BSc Computer Science — Universität Hamburg                     10/2023 – expected 03/2027
+  Thesis: Evaluating LLM answers with reference-free metrics
+Abitur — Hamburg                                                     2023
+
+LANGUAGES
+German (native), English (C1)
