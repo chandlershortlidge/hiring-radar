@@ -3,6 +3,7 @@
 `decide` is pure. `run` is driven with a fake `gh`, so nothing here touches GitHub.
 """
 
+import ast
 import importlib.util
 import json
 import sys
@@ -225,6 +226,58 @@ def test_a_hunk_inside_the_extractors_instructions_is_a_stop():
     # An insertion between two lines of the prompt counts too.
     p = _hunk_at(EXTRACT, n, added="12. Also extract hobbies.")
     assert mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT)
+
+
+def test_a_change_to_the_short_summary_question_alone_is_a_stop():
+    """HIR-995: the second question asked of a short job-board summary (HIR-920) is an
+    instruction text too. A PR whose only change is to its wording, or to what decides
+    which postings are asked it, waits for Chandler like one that edits PRINCIPLES."""
+    for text in (
+        "For this text only, rule 1 is replaced",
+        "SUMMARY_MAX_CHARS = ",
+        "requir\\w* | requisite",
+        "_NOT_AN_ASK = re.compile(",
+        "_BULLET = re.compile(",
+        "def build_summary_request(",
+        "def is_summary(",
+    ):
+        p = _hunk_at(EXTRACT, _line_of(EXTRACT, text), removed=True)
+        stops = mr.path_stops(["app/extract.py"], {"app/extract.py": p}, EXTRACT)
+        assert len(stops) == 1 and "extractor's instructions" in stops[0], text
+
+
+def _extract_definitions(source):
+    defs = {}
+    for node in ast.parse(source).body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            defs[node.name] = node
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            defs.update((t.id, node) for t in targets if isinstance(t, ast.Name))
+    return defs
+
+
+def _uses(defs, root):
+    """Every top-level definition of the extractor that `root` reads, directly or not."""
+    seen, todo = set(), [root]
+    while todo:
+        for node in ast.walk(defs[todo.pop()]):
+            if isinstance(node, ast.Name) and node.id in defs and node.id not in seen | {root}:
+                seen.add(node.id)
+                todo.append(node.id)
+    return seen
+
+
+def test_the_guarded_list_names_everything_the_reader_reads():
+    """HIR-995: the extractor's version stamp is built from everything that changes what
+    the model reads (prompt, tool schema, the summary question and who is asked it). Each
+    definition it reads must be on the merge check's list, so a new instruction text the
+    list does not name fails here rather than merging without Chandler."""
+    defs = _extract_definitions(EXTRACT)
+    missing = sorted(_uses(defs, "extractor_version") - set(mr.GUARDED_EXTRACTOR))
+    assert missing == [], f"add to GUARDED_EXTRACTOR in scripts/merge_reviewed.py: {missing}"
+    # And every name on the list still exists, so a rename does not silently unguard it.
+    assert sorted(set(mr.GUARDED_EXTRACTOR) - set(defs)) == []
 
 
 def test_a_hunk_outside_the_extractors_instructions_is_no_stop():
