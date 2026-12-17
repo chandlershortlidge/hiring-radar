@@ -533,10 +533,20 @@ as labels, so a round never re-reads the whole queue:
   Look again only when that comment names a blocker that is now Done, or the ticket
   changed since: then sort it afresh (below) and drop the label if it can start.
 - **No `area` label** → it is new or was never sorted. Sort it now, once, with the rules
-  below, and save the result on the ticket: its area label, `rereads` when true, and
-  `not-ready` plus a comment headed "**Sorted**" with the one-line reason when an agent
-  cannot start it today. Never give an unsorted ticket a busy area to make it wait: that
-  hides it from every later round.
+  below, and save the result on the ticket: its area label, `rereads` when true, its
+  likely files (below), and `not-ready` plus a comment headed "**Sorted**" with the
+  one-line reason when an agent cannot start it today.
+  Never give an unsorted ticket a busy area to make it wait: that hides it from every
+  later round.
+- **Likely files (HIR-1027).** The line `Likely files: <path>, <path>` at the end of the
+  ticket's description is its `files`. Copy it; do not re-judge it. A sorted ticket
+  without that line gets one now, once: the two or three files its work will most likely
+  change, paths from the repository's root, judged from the ticket's text and a look at
+  the code (`grep` for what it names). Add it with `save_issue` and a `patch` `append`
+  of `\n\nLikely files: <path>, <path>` — never by sending the whole description, which
+  is Chandler's. A ticket whose files cannot be guessed gets `Likely files: none`, and
+  shares a file with nothing. Hand over `files` for the tickets under way too: they hold
+  their files until they merge.
 
 Every ticket with labels goes into `tickets`, the whole queue, never a shortened list:
 the script, not you, decides what waits. `may_add_decision` still comes from the rule
@@ -561,6 +571,10 @@ below.
   the extractor nor the skill list. A ticket that changes the extractor or the skill list
   sets off a re-read of the stored jobs when it merges: give it `null`, and the script
   prices it from `reread_cost` (above). Never a remembered figure.
+- `files`: the paths on its "Likely files" line (above), `[]` for `none`. The script
+  does not start two tickets that name the same file: the second waits for the first to
+  merge, since two pull requests changing one file clash and every merge sends the other
+  back through its checks.
 - `rereads`: true when merging it makes the model re-read the stored jobs (it changes the
   extractor's instructions or the skill list). One such ticket a day.
 - `may_add_decision`: true when the work is likely to end on a decision for Chandler **to
