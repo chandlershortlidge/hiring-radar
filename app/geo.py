@@ -87,6 +87,9 @@ Leipzig" in the text, outranks a city the posting never names; us.trabajo.org is
 site; a "📍 Hamburg" or "Standort(e): Berlin, …" line names a remote posting's own cities; and
 "based in or near San Francisco, New York, or …" lists the cities of the job.
 
+HIR-1000: a city posting whose text says the role is "fully remote within the European time
+zone" or "remote in any location of choice in Europe" is Remote (EU) too.
+
 A city a job board gave that the posting itself never names (`unnamed_cities`, HIR-700) is
 taken off by the JSearch adapter before this module sees the location; `places_of` itself
 still trusts a location that comes from the employer's own board.
@@ -1528,9 +1531,28 @@ _LIVING_IN_EUROPE = re.compile(
 )
 
 
+# The role itself is remote across Europe, in one sentence (HIR-1000): Recare's "the role is
+# fully remote within the European time zone" (job 4428) and DocuSketch's "The position will be
+# remote in any location of choice in Europe" (job 4442), both filed under Berlin only. The
+# sentence must be about the role or be a "Location:" line; one that turns to the team, the
+# company or its customers before the remote words is not.
+_ROLE_REMOTE_IN_EUROPE = re.compile(
+    r"(?:\b(?:role|position|job)\b|\blocation\s*:)"
+    r"(?:(?!\b(?:not|team|company|we|our|customers?)\b)[^.;\n]){0,60}?"
+    r"(?:\b(?:fully|100\s?%)\s+remote(?:ly)?\s+(?:within|in|across|throughout)"
+    r"|\bremote(?:ly)?\s+(?:in|from)\s+any(?:where|\s+(?:location|place|country)\b[^.;,\n]{0,15}?)"
+    r"\s+(?:with)?in)"
+    r"\s+(?:the\s+)?(?:Europe|European\s+(?:Union|time\s*zones?)|(?-i:EU|EEA))(?!\w)",
+    re.I,
+)
+
+
 def remote_open_to_europe(text: str | None) -> bool:
     """Does one paragraph of the posting say the job is fully remote and open to people
-    living in Europe (HIR-779)? A posting stored under a city then counts as Remote (EU) too."""
+    living in Europe (HIR-779), or one sentence that the role is remote across Europe, with no
+    set office time (HIR-1000)? A posting stored under a city then counts as Remote (EU) too."""
+    if _ROLE_REMOTE_IN_EUROPE.search(text or "") and not required_office_time(text):
+        return True
     return any(
         _STRONG_REMOTE_TEXT.search(para) and _LIVING_IN_EUROPE.search(para)
         for para in (text or "").split("\n")
