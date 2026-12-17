@@ -446,6 +446,46 @@ def test_poll_feeds_continues_past_a_failing_feed(tmp_path):
     assert any("arbeitnow: FAILED OSError" in l for l in lines)
 
 
+def test_poll_feeds_continues_past_a_feed_whose_ingest_crashes(tmp_path, monkeypatch):
+    """HIR-838: a posting the code cannot read stops only its own feed, never the later ones."""
+    conn = db.connect(tmp_path / "t.db")
+    db.migrate(conn)
+    feeds = [{"type": "arbeitnow"}, {"type": "greenhouse", "token": "acme"}]
+    bad = [Posting("arbeitnow", "x", "", "Bad", "AI Engineer", "Berlin", "Python please")]
+    good = [Posting("greenhouse", "1", "", "Acme", "AI Engineer", "Berlin", "Python please")]
+    real = poll.ingest
+
+    def ingest(conn, postings):
+        if postings is bad:
+            raise RecursionError("maximum recursion depth exceeded")
+        return real(conn, postings)
+
+    monkeypatch.setattr(poll, "ingest", ingest)
+    lines = []
+    r = poll.poll_feeds(
+        conn, feeds, fetch=lambda f: bad if f["type"] == "arbeitnow" else good, log=lines.append
+    )
+    assert r.new == 1
+    assert any("arbeitnow: INGEST FAILED RecursionError" in l for l in lines)
+
+
+def test_poll_stores_later_feeds_after_a_two_city_worldwide_remote_posting(tmp_path):
+    """HIR-838: the posting that used to crash the city lookup, end to end through a poll."""
+    conn = db.connect(tmp_path / "t.db")
+    db.migrate(conn)
+    feeds = [{"type": "greenhouse", "token": "first"}, {"type": "greenhouse", "token": "acme"}]
+    text = "Fully remote, work from anywhere in the world. Our product team sits in Munich."
+    first = [Posting("greenhouse", "9", "", "Remoteco", "AI Engineer", "Berlin / Munich", text)]
+    good = [Posting("greenhouse", "1", "", "Acme", "AI Engineer", "Berlin", "Python please")]
+    lines = []
+    poll.poll_feeds(
+        conn, feeds, fetch=lambda f: first if f["token"] == "first" else good, log=lines.append
+    )
+    assert not any("FAILED" in l for l in lines)
+    companies = {row[0] for row in conn.execute("SELECT company FROM job")}
+    assert "Acme" in companies
+
+
 def test_poll_feeds_warns_when_a_known_board_comes_back_empty(tmp_path):
     conn = db.connect(tmp_path / "t.db")
     db.migrate(conn)
