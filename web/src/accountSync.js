@@ -7,7 +7,8 @@
 // each profile save, each star click, each archive or restore (HIR-740) and the last search
 // (HIR-793) to that account while it is set. The last search changes with every filter
 // click, so it goes once the visitor has stopped for a moment, never once per click. Saves and archives go out one at a time, in the order they were made, so
-// an Archive and its Undo cannot reach the server the other way round.
+// an Archive and its Undo cannot reach the server the other way round; profile saves and
+// clears likewise, one at a time, so an older profile cannot land after a newer one (HIR-871).
 // Keeps the changes the account has not yet taken (HIR-850): a profile save, star, Archive
 // or restore made while the account is still loading (or before the page knows who is
 // signed in, while the browser holds an account's copy), and one whose send failed for a
@@ -83,8 +84,11 @@ export const MARK = "hiring-radar.account.v1";
 export const OWNER = "hiring-radar.account-owner.v1";
 
 let synced = null;
+// Counts each time `synced` is set, so a profile send still out from before a sign-out or
+// sign-in does not hold up, or join, the sending of the next one (HIR-871).
+let syncRound = 0;
 export const syncedWith = () => synced;
-export function setSynced(email) { synced = email || null; }
+export function setSynced(email) { synced = email || null; syncRound += 1; }
 
 // The email of the account whose copy is being loaded into this browser right now (account.js
 // sets it before the import or pull, and clears it on sign-out). Changes made meanwhile are kept.
@@ -215,6 +219,27 @@ function sendProfile(entry, api) {
   return (entry.value ? api.putProfile(entry.value) : api.clearProfile()).then(taken, (e) => { if (!retryable(e)) done(); });
 }
 
+// The kept profile, sent one at a time (HIR-871): with two server processes, two sends in
+// flight at once can be written in either order, and the account would keep the older one.
+// Once a send is answered, the newest profile kept meanwhile goes next (the ones in between
+// would only be overwritten). A failure worth retrying leaves it kept and stops sending until
+// the next change or the next load. A send that never answers holds the queue only until
+// the account is next set in step (`syncRound`).
+let sendingProfile = null;   // the syncRound whose loop is sending, or null
+async function drainProfile(api) {
+  const round = syncRound;
+  if (sendingProfile === round) return;
+  sendingProfile = round;
+  try {
+    while (synced && syncRound === round) {
+      const entry = readPending().profile;
+      if (!entry) break;
+      await sendProfile(entry, api).catch(() => {});
+      if (readPending().profile?.n === entry.n) break;
+    }
+  } finally { if (sendingProfile === round) sendingProfile = null; }
+}
+
 // Which tab is sending the kept list changes (HIR-958): { tab, at }. A tab that finds another
 // tab's claim younger than CLAIM_MS leaves the list to it, so the same change is not sent from
 // two tabs at once and an Archive and its Undo cannot cross. A tab's id lives in its
@@ -263,8 +288,7 @@ async function drain(api) {
 // Everything kept, sent to the account now in step. account.js calls it once the load is done.
 export function sendPending(api = accountApi) {
   if (!synced) return Promise.resolve();
-  const { profile } = readPending();
-  return Promise.all([profile ? sendProfile(profile, api) : null, drain(api)]).then(() => {});
+  return Promise.all([drainProfile(api), drain(api)]).then(() => {});
 }
 
 // A profile saved (or cleared, with null) in the drawer, sent on to the account.
@@ -272,7 +296,7 @@ export function pushProfile(p, api = accountApi) {
   if (!forAccount()) return;
   const entry = { value: p || null, n: nextN(), base: profileAt() };
   writePending({ ...readPending(), profile: entry });
-  if (synced) sendProfile(entry, api);
+  if (synced) drainProfile(api);
 }
 
 function pushOp(kind, id, on, api) {

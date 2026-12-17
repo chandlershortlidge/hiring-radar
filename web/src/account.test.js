@@ -190,9 +190,9 @@ describe("sending each change on to the account", () => {
     const api = spy();
     pushProfile(PROFILE, api); pushProfile(null, api); pushSaved(3, true, api); pushSaved(4, false, api);
     expect(api.putProfile).toHaveBeenCalledWith(PROFILE);
-    expect(api.clearProfile).toHaveBeenCalledTimes(1);
     expect(api.save).toHaveBeenCalledWith(3);   // the first goes out at once
     await new Promise((r) => setTimeout(r, 0));
+    expect(api.clearProfile).toHaveBeenCalledTimes(1);   // the clear once the save is answered (HIR-871)
     expect(api.unsave).toHaveBeenCalledWith(4);   // the next once it has been answered
   });
 
@@ -221,6 +221,45 @@ describe("sending each change on to the account", () => {
     answer();
     await new Promise((r) => setTimeout(r, 0));
     expect(seen).toEqual(["archive", "unarchive"]);
+  });
+
+  // HIR-871: with two server processes, two profile sends in flight at once can be written
+  // in either order, and the account keeps the older one.
+  it("profile saves and clears go out one at a time, in the order made, and the last one wins (HIR-871)", async () => {
+    setSynced("ada@example.com");
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const held = [];   // the requests the fake server has not answered yet
+    const sent = [];
+    const hold = (what) => new Promise((r) => { sent.push(what); held.push(() => r({ updated_at: `t${sent.length}` })); });
+    const api = { putProfile: vi.fn((p) => hold(p.skills.join(","))), clearProfile: vi.fn(() => hold("clear")) };
+    pushProfile(PROFILE, api);
+    pushProfile({ ...PROFILE, skills: ["python", "rust"] }, api);
+    pushProfile(null, api);
+    await tick();
+    expect(sent).toEqual(["python"]);   // the first is out; the others wait for its answer
+    held.shift()();
+    await tick();
+    expect(sent).toEqual(["python", "clear"]);   // only the newest waiting change follows
+    held.shift()();
+    await tick();
+    expect(sent).toEqual(["python", "clear"]);
+    expect(readPending().profile).toBeNull();
+    expect(profileAt()).toBe("t2");
+  });
+
+  it("a profile save that fails to send stops the queue, and the next change sends the newest (HIR-871)", async () => {
+    setSynced("ada@example.com");
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const api = { putProfile: vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ updated_at: "t1" }), clearProfile: vi.fn(async () => ({ updated_at: null })) };
+    pushProfile(PROFILE, api);
+    await tick();
+    expect(api.putProfile).toHaveBeenCalledTimes(1);   // not retried in a loop
+    expect(readPending().profile.value).toEqual(PROFILE);
+    pushProfile(null, api);
+    await tick();
+    expect(api.clearProfile).toHaveBeenCalledTimes(1);
+    expect(api.putProfile).toHaveBeenCalledTimes(1);
+    expect(readPending().profile).toBeNull();
   });
 
   it("a failed send throws nothing, and is kept to send again (HIR-850)", async () => {
