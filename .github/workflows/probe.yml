@@ -1,0 +1,54 @@
+name: HIR-969 probe
+on:
+  push:
+    branches: [hir-969-probe-cancelled]
+jobs:
+  slow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    outputs:
+      ran: ${{ steps.mark.outputs.ran }}
+    steps:
+      - id: mark
+        run: echo "ran=true" >> "$GITHUB_OUTPUT"
+      - run: sleep 150
+  after-slow:
+    needs: slow
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "RESULT=${{ needs.slow.result }} RAN=${{ needs.slow.outputs.ran }} CANCELLED=${{ cancelled() }}"
+  hold:
+    runs-on: ubuntu-latest
+    concurrency: { group: probe-g-${{ github.run_id }}, cancel-in-progress: false }
+    steps:
+      - run: sleep 60
+  p1:
+    needs: wait10
+    runs-on: ubuntu-latest
+    concurrency: { group: probe-g-${{ github.run_id }}, cancel-in-progress: false }
+    outputs:
+      ran: ${{ steps.mark.outputs.ran }}
+    steps:
+      - id: mark
+        run: echo "ran=true" >> "$GITHUB_OUTPUT"
+  wait10:
+    runs-on: ubuntu-latest
+    steps:
+      - run: sleep 10
+  wait25:
+    runs-on: ubuntu-latest
+    steps:
+      - run: sleep 25
+  p2:
+    needs: wait25
+    runs-on: ubuntu-latest
+    concurrency: { group: probe-g-${{ github.run_id }}, cancel-in-progress: false }
+    steps:
+      - run: echo p2
+  after-p1:
+    needs: p1
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "RESULT=${{ needs.p1.result }} RAN=${{ needs.p1.outputs.ran }} CANCELLED=${{ cancelled() }}"
