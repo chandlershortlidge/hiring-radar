@@ -223,8 +223,9 @@ def test_the_link_read_is_the_first_sightings_the_stored_location_came_from(conn
 def test_a_place_removed_on_purpose_is_not_added_back(conn):
     """HIR-846: a place a repair took off a job (`job_place_removed`, HIR-589) stays off,
     as it does when collection sees the job again."""
-    job = add(conn, "Acme", "Berlin", "Berlin, Munich")
-    conn.execute("DELETE FROM job_place WHERE job_id=? AND place='Munich'", (job,))
+    job = add(
+        conn, "Acme", "Berlin", "Berlin", text="Du arbeitest am Standort Berlin oder München."
+    )
     conn.execute(
         "INSERT INTO job_place_removed (job_id, place, removed_at, reason) VALUES (?, ?, ?, ?)",
         (job, "Munich", NOW, "test"),
