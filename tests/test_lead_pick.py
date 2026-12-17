@@ -466,7 +466,7 @@ def test_log_lines_are_read_from_a_real_looking_comment():
 
 def test_the_config_holds_the_starting_limits():
     config = json.loads((ROOT / "config" / "lead_agent.json").read_text())
-    assert config["daily_cap_eur"] == 2.0
+    assert config["daily_cap_eur"] == 10.0  # HIR-826: raised from €2 on Chandler's yes
     assert config["max_decisions_waiting"] == 10
     assert config["queue_min"] == 5
     # No count of tickets per day or per area (HIR-280).
@@ -798,15 +798,63 @@ def test_a_spend_above_his_limit_is_still_asked_and_never_decided():
     assert late["think"] == ["HIR-3"] and late["decide"] == []
 
 
-def test_a_decision_to_think_about_is_his_for_a_week_after_monday_listed_it():
+def test_a_decision_to_think_about_is_his_for_a_day_after_it_was_listed():
+    # Only the day is known: counted from the start of each day, to the start of today.
     out = monday(
         [
-            waiting(1, kind="think", asked="2026-11-16"),  # listed a week ago
-            waiting(2, kind="think", asked="2026-11-17"),  # six days ago
-            waiting(3, kind="think", asked=MONDAY),
+            waiting(1, kind="think", asked="2026-11-16"),  # a week ago
+            waiting(2, kind="think", asked="2026-11-22"),  # yesterday
+            waiting(3, kind="think", asked=MONDAY),  # today
         ]
-    )  # listed today
-    assert out["decide"] == ["HIR-1"] and out["think"] == ["HIR-2", "HIR-3"]
+    )
+    assert out["decide"] == ["HIR-1", "HIR-2"] and out["think"] == ["HIR-3"]
+
+
+NOW = "2026-11-23T12:00:00.000Z"
+
+
+def at_noon(decisions):
+    return lp.pick([], [], MONDAY, 10.0, decisions=decisions, now=NOW)["monday_decisions"]
+
+
+def test_a_question_listed_25_hours_ago_is_decided_and_one_listed_23_hours_ago_is_not():
+    # HIR-826 "Done when": 24 hours, not 7 days.
+    out = at_noon(
+        [
+            waiting(1, kind="think", asked="2026-11-22T11:00:00.000Z"),  # 25 hours ago
+            waiting(2, kind="think", asked="2026-11-22T13:00:00.000Z"),  # 23 hours ago
+        ]
+    )
+    assert out["decide"] == ["HIR-1"] and out["think"] == ["HIR-2"]
+    assert lp.THINK_HOURS == 24
+
+
+def test_a_question_about_money_or_deleting_stored_jobs_is_never_decided():
+    # HIR-826 "Done when": however long it has waited, under either heading.
+    long_ago = "2026-10-01T09:00:00.000Z"
+    out = at_noon(
+        [
+            waiting(1, kind="approve", needs_him=True),
+            waiting(2, kind="think", asked=long_ago, needs_him=True),
+            waiting(3, kind="approve", deletes_jobs=True),
+            waiting(4, kind="think", asked=long_ago, deletes_jobs=True),
+            waiting(5, kind="think", asked=long_ago, labels=["hands-on"]),
+            waiting(6, kind="think", asked=long_ago),
+        ]
+    )
+    assert out["decide"] == ["HIR-6"]
+    assert out["approve"] == ["HIR-1", "HIR-3"] and out["think"] == ["HIR-2", "HIR-4"]
+
+
+def test_the_script_reads_the_clock_for_todays_state_and_not_for_a_replayed_one(monkeypatch):
+    class Clock(lp.datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 23, 12, 0, tzinfo=tz)
+
+    monkeypatch.setattr(lp.datetime, "datetime", Clock)
+    assert lp._run_moment(MONDAY) == "2026-11-23T12:00:00+00:00"
+    assert lp._run_moment("2026-11-20") is None
 
 
 @pytest.mark.parametrize("asked", [None, "", "last Monday"])
@@ -985,6 +1033,7 @@ def test_the_lead_agents_procedure_writes_the_decisions_comment_and_applies_answ
         "decide",
         "asked",
         "needs_him",
+        "deletes_jobs",
         "answers",
         "question_at",
         "answer_candidates",
