@@ -8,7 +8,8 @@ more after that wait (web/src/api.js). The reads already under way finish in the
 time.
 
 Does: count the public reads under way (GET and HEAD under /api/, the data the pages
-draw) and refuse the one past the limit.
+draw, plus the job list's archived-jobs check, a read sent as a POST only because its
+list of ids can be long, HIR-972) and refuse the one past the limit.
 
 Does NOT: count or refuse a write (a flag, a note), sign-in or a signed-in person's own
 data (/api/auth/*, /api/me*), the AI-assistant endpoint (/mcp, which has its own rate
@@ -24,11 +25,15 @@ import os
 DEFAULT_LIMIT = int(os.environ.get("HIRING_RADAR_MAX_IN_FLIGHT", "24"))
 BUSY = "The site is busy. Try again in a second."
 _EXEMPT = ("/api/auth/", "/api/me")
+# Reads sent as POST: public, stores nothing, so counted like a GET (HIR-972).
+POST_READS = ("/api/jobs/matching",)
 
 
 def counted(scope) -> bool:
     """Pure: whether this request is a public read the limit applies to."""
     path = scope.get("path", "")
+    if scope.get("method") == "POST":
+        return path in POST_READS
     return (
         scope.get("method") in ("GET", "HEAD")
         and path.startswith("/api/")
