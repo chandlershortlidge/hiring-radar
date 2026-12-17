@@ -1,0 +1,83 @@
+// @vitest-environment jsdom
+// HIR-868: "Load more" stayed clickable while the next page was on its way. Each click
+// asked for the page after the jobs already shown, so two quick clicks asked for the same
+// page twice and both answers were added: 60 rows on screen, only 40 different jobs.
+// The button now sends one request at a time and is disabled until the answer is in.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+
+const make = (id) => ({
+  id, title: `Job ${id}`, company: `Co ${id}`, first_seen: new Date().toISOString(), last_seen: new Date().toISOString(),
+  sources: [], required_skills: ["python"], nice_skills: [], skills: [], skill_counts: {}, places: ["Berlin"],
+  status: "open", repost_count: 0, read: true,
+});
+const held = Array.from({ length: 100 }, (_, i) => make(i + 1));
+
+// The first page answers at once; every later page waits until the test lets it go.
+let waiting = [];
+let calls = [];
+vi.mock("./api.js", async (orig) => {
+  const real = await orig();
+  return {
+    ...real,
+    api: {
+      ...real.api,
+      jobs: (_f, { limit, offset }) => {
+        calls.push(offset);
+        const answer = { jobs: held.slice(offset, offset + limit), total: held.length };
+        if (offset === 0) return Promise.resolve(answer);
+        return new Promise((resolve) => { waiting.push(() => resolve(answer)); });
+      },
+      job: () => new Promise(() => {}),
+      jobsMatching: () => Promise.resolve({ job_ids: [] }),
+    },
+  };
+});
+
+const { default: JobList } = await import("./JobList.jsx");
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+const FILTERS = { cities: ["Berlin"], compare: false, seniorities: [], families: [], requirement: "required", window: "open",
+  german: "any", degree: "any", production: "any", skillIds: [], query: "", text: "" };
+
+let host, root;
+const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const loadButton = () => [...host.querySelectorAll("button")].find((x) => x.textContent.startsWith("Load "));
+const rowIds = () => [...host.querySelectorAll(".row[data-job]")].map((el) => el.getAttribute("data-job"));
+const answerAll = async () => { const w = waiting; waiting = []; await act(async () => w.forEach((f) => f())); await flush(); };
+
+beforeEach(async () => {
+  localStorage.clear();
+  waiting = []; calls = [];
+  host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+  await act(async () => root.render(<JobList filters={FILTERS} setFilters={() => {}} profile={null} taxonomy={{}} sortPick="oldest" />));
+  await flush();
+});
+afterEach(() => { act(() => root.unmount()); host.remove(); });
+
+describe("a double click on Load more (HIR-868)", () => {
+  it("sends one request and adds each job once", async () => {
+    expect(rowIds()).toHaveLength(20);
+    const b = loadButton();
+    await act(async () => { b.click(); b.click(); });
+    await act(async () => loadButton()?.click());
+    expect(calls).toEqual([0, 20]);
+    await answerAll();
+    const ids = rowIds();
+    expect(ids).toHaveLength(40);
+    expect(new Set(ids).size).toBe(40);
+    expect(host.querySelector(".jobs-foot").textContent).toContain("Showing 40 of 100");
+  });
+
+  it("is disabled while the page is on its way, and the next click asks for the page after", async () => {
+    await act(async () => loadButton().click());
+    expect(loadButton().disabled).toBe(true);
+    await answerAll();
+    expect(loadButton().disabled).toBe(false);
+    await act(async () => loadButton().click());
+    await answerAll();
+    expect(calls).toEqual([0, 20, 40]);
+    expect(new Set(rowIds()).size).toBe(60);
+  });
+});
