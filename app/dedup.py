@@ -94,6 +94,13 @@ LANG_RATIO = 3.0  # and how many times the other language's count they must reac
 # company) vouches for the pair.
 ELSEWHERE = 0.9
 
+# A recruiter's own board (`employer.is_recruiter_board`, HIR-965): the same title is not
+# enough there (HIR-817), but a job posted again with its sentences reworded keeps the title
+# and only about a third of its wording. Clera's "AI Engineer, Core Product", taken down and
+# posted again four days later, read 0.34; Clera's different jobs under one title read at most
+# 0.22 on 16 Dec 2026. Between the two, and only under one exact title.
+RECRUITER_SAME_TITLE = 0.3
+
 # Words that end a company name without naming a different employer (HIR-538): legal forms
 # beyond the ones _SUFFIX already removes, group/holding words, and country or region
 # branches ("AWS EMEA SARL", "Google Germany", "Control Risks Group Holdings Ltd"). Removed
@@ -347,6 +354,7 @@ def is_same_posting(
     text_b: str,
     threshold: float = THRESHOLD,
     title_alone: bool = True,
+    same_title_threshold: float | None = None,
 ) -> bool:
     """Do these two postings (already known to be at the same company) say the same thing?
 
@@ -371,6 +379,10 @@ def is_same_posting(
     title and the translated twin), so only the text paths remain. `find_match` passes it
     for a name that posts for many employers (HIR-817, `employer.posts_for_many`): a
     recruiter's board lists different employers' jobs under one title.
+
+    `same_title_threshold` (HIR-965): with the exact same title, a Jaccard at or above this
+    lower bar is enough. `find_match` passes RECRUITER_SAME_TITLE for a recruiter's own board,
+    where a job posted again comes back with its sentences reworded.
     """
     if title_alone:
         if title_key(title_a) and title_key(title_a) == title_key(title_b):
@@ -379,7 +391,15 @@ def is_same_posting(
             return True
     if titles_conflict(title_a, title_b):
         return False
-    if similarity(text_a, text_b) >= threshold:
+    sim = similarity(text_a, text_b)
+    if sim >= threshold:
+        return True
+    if (
+        same_title_threshold is not None
+        and sim >= same_title_threshold
+        and title_key(title_a)
+        and title_key(title_a) == title_key(title_b)
+    ):
         return True
     sa, sb = shingles(text_a), shingles(text_b)
     if min(len(sa), len(sb)) < MIN_CONTAINED:
@@ -441,15 +461,18 @@ def find_match(
 
     Under a name that posts for many employers (a recruiter's own board, a "via" mark,
     "Unnamed client"; `employer.posts_for_many`, HIR-817) the same title is not enough: the
-    texts have to agree too.
+    texts have to agree too. On a recruiter's own board (`employer.is_recruiter_board`) they
+    agree enough at RECRUITER_SAME_TITLE when the title is exactly the same (HIR-965): a job
+    posted there again comes back reworded.
     """
     ck = company_key(company)
     if not ck:
         return None
     # employer imports this module, so it is imported here, when first needed.
-    from app.employer import posts_for_many
+    from app.employer import is_recruiter_board, posts_for_many
 
     many = posts_for_many(company)
+    board = RECRUITER_SAME_TITLE if is_recruiter_board(company) else None
     best: Match | None = None
     for c in candidates:
         other = company_key(c.company)
@@ -458,7 +481,13 @@ def find_match(
         if other == ck:
             title_alone = not (many or posts_for_many(c.company))
             if not is_same_posting(
-                title, description_text, c.title, c.description_text, threshold, title_alone
+                title,
+                description_text,
+                c.title,
+                c.description_text,
+                threshold,
+                title_alone,
+                same_title_threshold=board,
             ):
                 continue
         elif not is_repost_elsewhere(title, description_text, c.title, c.description_text):
