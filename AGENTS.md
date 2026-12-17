@@ -482,6 +482,10 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   Mondays, the week's three numbers. Pure; talks to nothing and starts nothing.
   Also says which pull requests that collide with main may be given a repair worker
   (`repairs`, HIR-305): never after two failed repairs, never Chandler's own tickets.
+- `scripts/reread_cost_live.py` — what a re-read of the stored jobs costs today, measured
+  read-only on a copy of the live database through the repair workflow and posted on the
+  "Re-read cost log" issue (HIR-1003); the picker prices re-read tickets from it. Does NOT
+  write anything; its `--apply` exists only because the workflow requires one.
 - `scripts/lead_round.py` — one lead agent at a time, and round after round (HIR-934): given
   the log comments and the time, says whether another lead agent run is working; given a
   finished round's results, says whether the run starts another round. Does NOT pick
@@ -1441,6 +1445,9 @@ decisions that I need to make"). What slows it down, and nothing else:
    about keep running.
 3. **Money.** The day's model-call cap (`config/lead_agent.json`, €10 a day over all of
    that day's runs since HIR-826, up from €2; `0` stops every run). Raising it is Chandler's (his list, item 5).
+   A ticket that re-reads the stored jobs is priced at the full re-read's cost, measured
+   once a day on a copy of the live database (HIR-1003); without a fresh measurement it is
+   held until the lead agent has one, never put to Chandler.
 4. **One re-read a day** of the stored jobs.
 5. **A red main branch or robot visitor.** Only the repair is started until it is green,
    unless the only open robot-visitor tickets are waiting for Chandler; then other work
