@@ -345,3 +345,48 @@ def test_the_monday_summary_post_carries_the_mcp_part(db_path, monkeypatch):  # 
         "# MCP use (2026-11-09 to 2026-11-15)" in body
         and "- search_jobs: 1 call, 0% failed" in body
     )
+
+
+# --- a number too large for the database (HIR-973) ---------------------------------------
+
+HUGE = 10**20  # past SQLite's 64-bit integers; a scanner sent one to the website (HIR-907)
+
+
+@pytest.mark.parametrize(
+    "tool, args, message",
+    [
+        ("get_job", {"job_id": HUGE}, f"no job with id {HUGE}"),
+        ("search_jobs", {"offset": HUGE}, "offset must be"),
+        ("search_jobs", {"min_salary": HUGE}, "min_salary must be"),
+        ("search_postings", {"text": "rag", "offset": HUGE}, "offset must be"),
+        ("search_postings", {"text": "rag", "min_salary": HUGE}, "min_salary must be"),
+    ],
+)
+def test_a_number_too_large_is_refused_not_a_crash(server, db_path, tool, args, message):  # noqa: F811
+    with pytest.raises(ToolError, match=message):
+        call(server, tool, **args)
+    (row,) = calls(db_path)
+    assert (row["tool"], row["ok"]) == (tool, 0)
+    (day,) = mcp_usage.daily(db.connect(db_path), TODAY, TODAY)
+    assert (day.errors, day.crashes) == (1, 0)
+
+
+@pytest.mark.parametrize(
+    "tool, args",
+    [
+        ("get_job", {"job_id": 2**63 - 1}),
+        ("search_jobs", {"offset": 2**63 - 1}),
+        ("search_jobs", {"min_salary": 2**63 - 1}),
+        ("search_postings", {"text": "rag", "offset": 2**63 - 1}),
+        ("search_postings", {"text": "rag", "min_salary": 2**63 - 1}),
+    ],
+)
+def test_the_largest_number_the_database_holds_still_works(server, db_path, tool, args):  # noqa: F811
+    # The line sits exactly at the database's limit: one below it is an ordinary request.
+    if tool == "get_job":
+        with pytest.raises(ToolError, match="no job with id"):
+            call(server, tool, **args)
+    else:
+        call(server, tool, **args)
+    (row,) = calls(db_path)
+    assert row["error"] in (None, "ToolError")
