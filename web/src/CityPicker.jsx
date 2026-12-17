@@ -18,7 +18,9 @@ import { Search } from "./icons.jsx";
 // not the row number, so Enter picks the city the visitor sees highlighted.
 //
 // Keyboard: the button opens the list and focus goes to the search box; up and down move
-// the highlight, Enter picks it, Escape closes. Clicking outside closes it too.
+// the highlight and scroll the list just enough to keep it in view (the mouse never scrolls
+// it), Enter picks it, Escape closes. Clicking outside closes it too and, like Escape,
+// forgets the typed text, so the next opening shows every place (HIR-975).
 // On a touch screen (no hover) the keyboard hints are hidden and the esc key reads Close
 // (HIR-659); a tap anywhere on a row picks that place.
 //
@@ -43,6 +45,7 @@ export default function CityPicker({
   const [orderBy, setOrderBy] = useState(counts);
   const box = useRef(null);
   const input = useRef(null);
+  const list = useRef(null);
 
   const chosen = placeBySlug(value);
   // `counts` is null until they arrive: "…" then, never a number from another question.
@@ -81,7 +84,7 @@ export default function CityPicker({
   useEffect(() => { if (open) input.current?.focus(); }, [open]);
   useEffect(() => {
     if (!open) return;
-    const away = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    const away = (e) => { if (box.current && !box.current.contains(e.target)) close(); };
     document.addEventListener("mousedown", away);
     return () => document.removeEventListener("mousedown", away);
   }, [open]);
@@ -90,10 +93,20 @@ export default function CityPicker({
   const close = () => { setOpen(false); setQ(""); };
   const pick = (p) => { close(); onPick(p.slug); };
 
+  const optId = (f) => `city-opt-${f.group}-${f.place.slug}`;
+  // A keyboard move only: the row is already drawn, so it is scrolled to before the
+  // highlight lands on it. Hovering calls setAt directly and never scrolls.
+  const moveTo = (i) => {
+    setAt(i);
+    const id = flat[i] && optId(flat[i]);
+    const row = id && [...(list.current?.querySelectorAll('[role="option"]') ?? [])].find((el) => el.id === id);
+    row?.scrollIntoView?.({ block: "nearest" });
+  };
+
   const onKey = (e) => {
     if (e.key === "Escape") { e.preventDefault(); close(); return; }
-    if (e.key === "ArrowDown") { e.preventDefault(); setAt(Math.min(flat.length - 1, at + 1)); return; }
-    if (e.key === "ArrowUp") { e.preventDefault(); setAt(Math.max(0, at - 1)); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); moveTo(Math.min(flat.length - 1, at + 1)); return; }
+    if (e.key === "ArrowUp") { e.preventDefault(); moveTo(Math.max(0, at - 1)); return; }
     if (e.key === "Enter" && flat[at]) { e.preventDefault(); pick(flat[at].place); }
   };
 
@@ -115,10 +128,10 @@ export default function CityPicker({
             <Search />
             <input ref={input} className="inp" type="text" value={q} placeholder="Search city or country…"
               onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} aria-label="Search city or country"
-              aria-controls="city-listbox" aria-activedescendant={flat[at] ? `city-opt-${flat[at].group}-${flat[at].place.slug}` : undefined} />
+              aria-controls="city-listbox" aria-activedescendant={flat[at] ? optId(flat[at]) : undefined} />
             <button type="button" className="btn ghost esc" onClick={close} aria-label="Close"><span className="kbd-only">esc</span><span className="touch-only">Close</span></button>
           </div>
-          <div className="pop-list" id="city-listbox" role="listbox" aria-label="Cities" tabIndex={-1}>
+          <div className="pop-list" ref={list} id="city-listbox" role="listbox" aria-label="Cities" tabIndex={-1}>
             <div className="pop-cols"><span>{countsLabel}</span></div>
             {flat.length === 0 && <p className="empty">No city matches “{q}”.</p>}
             {groups.map((g) => (

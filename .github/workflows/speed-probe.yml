@@ -40,6 +40,13 @@ on:
       - scripts/speed_probe.js
       - .github/workflows/speed-probe.yml
 
+# A newer run on the same pull request cancels the older one, so two runs never measure the
+# same release (HIR-980). Runs started by hand each get a group of their own and are never
+# cancelled.
+concurrency:
+  group: speed-probe-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
   actions: read # see whether a deploy is running
@@ -47,7 +54,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 100 # up to an hour waiting for a deploy, then at most 25 measuring
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -80,6 +87,9 @@ jobs:
           echo "::warning::no deploy started within an hour; measuring anyway"
           echo "during=no deploy started within an hour" >> "$GITHUB_OUTPUT"
       - name: Measure
+        # The probe stops itself after 20 minutes plus one for the visit in progress and
+        # prints what it has (HIR-980); this is the backstop if it hangs anyway.
+        timeout-minutes: 25
         env:
           NODE_PATH: ${{ github.workspace }}/web/node_modules
           VISITS_IN: ${{ inputs.visits }}
@@ -94,12 +104,16 @@ jobs:
           [[ "$CITIES_IN" =~ ^[a-z0-9,-]*$ ]] || { echo "::error::bad cities: $CITIES_IN"; exit 2; }
           if [ -n "$CITIES_IN" ]; then export CITIES="$CITIES_IN"; fi
           start=$(date -u +%T)
-          node scripts/speed_probe.js > probe.json 2> summary.txt
+          # The probe exits 1 when no visit succeeded (HIR-980): print the summary first, then fail.
+          rc=0
+          MAX_MINUTES=20 node scripts/speed_probe.js > probe.json 2> summary.txt || rc=$?
           {
             echo "### Speed probe, $start to $(date -u +%T) UTC"
             echo "While: $DURING. Visits per city: $VISITS."
             echo '```'; cat summary.txt; echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -ne 0 ]; then echo "::error::no visit succeeded, or the probe itself failed (exit $rc); see the summary above"; fi
+          exit "$rc"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
