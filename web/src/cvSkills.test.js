@@ -237,6 +237,55 @@ describe("occursAsWord", () => {
   });
 });
 
+// HIR-661: the CV-only rules on top of the literal match, from the persona CVs.
+describe("CV-only rules (HIR-661)", () => {
+  const T = [
+    ...TAX,
+    { id: "machine-learning", display: "Machine Learning", aliases: [] },
+    { id: "scikit-learn", display: "scikit-learn", aliases: [] },
+    { id: "kubernetes", display: "Kubernetes", aliases: [] },
+    { id: "software-architecture", display: "Software Architecture", aliases: [] },
+    { id: "testing", display: "Software Testing", aliases: ["testing"] },
+    { id: "a-b-testing", display: "A/B Testing", aliases: ["a/b test"] },
+  ];
+  const got = (text) => matchCvSkills(text, T).ids;
+
+  it("reads spellings the skill list has no alias for", () => {
+    expect(got("Models in sklearn, deployed on k8s")).toEqual(expect.arrayContaining(["scikit-learn", "kubernetes"]));
+    expect(got("Led the system design of the payments platform")).toContain("software-architecture");
+  });
+
+  it("reads a bare Go only as an item of a list", () => {
+    expect(got("Languages: Python, Go, SQL")).toContain("go");
+    expect(got("Skills\nGo\nPython")).toContain("go");
+    expect(got("Python | Go | Rust")).toContain("go");
+    expect(got("Go-live owner; go to market. Let's Go!")).not.toContain("go");
+    expect(got("Ready to Go further")).not.toContain("go");
+  });
+
+  it("ticks Machine Learning from scikit-learn, regression or classification", () => {
+    expect(got("scikit-learn")).toContain("machine-learning");
+    expect(got("Linear regression on rent data")).toContain("machine-learning");
+    expect(got("Image classification")).toContain("machine-learning");
+    expect(matchCvSkills("regression", T).found.find((f) => f.id === "machine-learning").phrase).toBe("regression");
+  });
+
+  it("does not tick Machine Learning from regression testing", () => {
+    expect(got("Wrote regression tests and ran the regression test suite")).not.toContain("machine-learning");
+    expect(got("Owned regression testing")).not.toContain("machine-learning");
+  });
+
+  it("does not read A/B or hypothesis testing as Software Testing, but still reads testing", () => {
+    expect(got("Ran A/B testing for ranking models; hypothesis testing")).not.toContain("testing");
+    expect(got("Ran A/B testing for ranking models")).toContain("a-b-testing");
+    expect(got("A/B testing, and unit testing with pytest")).toContain("testing");
+  });
+
+  it("adds nothing the skill list lacks", () => {
+    expect(matchCvSkills("sklearn, regression, Python, Go", TAX).ids).toEqual(["go", "python"]);
+  });
+});
+
 describe("bare \"spring\" is the season unless written as the framework (HIR-1025)", () => {
   const SPRING = [{ id: "spring-boot", display: "Spring Boot", aliases: ["spring", "springboot", "spring/springboot", "spring/spring boot"] }];
   const spring = (text) => matchCvSkills(text, SPRING).ids.includes("spring-boot");
