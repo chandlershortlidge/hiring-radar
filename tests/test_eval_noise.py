@@ -164,8 +164,7 @@ def test_report_runs_on_the_two_committed_runs_of_one_reader(capsys):
     runs = sorted(
         p.parent.name for p in (ROOT / "evals/results").glob("*_dev_x2-8975b33d10/summary.json")
     )
-    if len(runs) < 2:
-        pytest.skip("needs two committed runs of one reader")
+    assert len(runs) >= 2, "two committed runs of one reader are this test's input"
     assert eval_noise.main(runs[:2]) == 0
     out = capsys.readouterr().out
     assert "How much identical readings differ" in out
