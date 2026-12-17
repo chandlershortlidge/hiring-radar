@@ -28,6 +28,10 @@ class Posting:
     location_raw: str | None
     description_text: str
     posted_at: str | None = None  # ISO 8601 as the source gave it, if at all
+    # The feeds.json token of the company board this was fetched from (HIR-858): set by
+    # `registry.fetch`, stored on the sighting so a board's history does not depend on
+    # its links naming it. None for searches and postings added by hand.
+    board: str | None = None
 
 
 def fetch_json(url: str, headers: dict | None = None, timeout: int = 30):
