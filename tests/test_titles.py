@@ -1400,3 +1400,127 @@ def test_hir937_the_cleaned_title_has_the_duplicate_key_of_the_job_already_store
     ]
     for raw, stored in pairs:
         assert title_key(clean_title(raw)) == title_key(stored)
+
+
+# HIR-998: board text on jobs first seen 16 and 17 December ----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "company", "want"),
+    [
+        (  # 4413
+            "Machine Learning Engineer | Python | Pytorch | Distributed Training | Optimisation"
+            " | GPU",
+            "Enigma",
+            "Machine Learning Engineer",
+        ),
+        (  # 4397
+            "Senior Machine Learning Engineer, Recommendations - USDS",
+            "TikTok USDS Joint Venture",
+            "Senior Machine Learning Engineer, Recommendations",
+        ),
+        (  # 3770
+            "Machine Learning Engineer, E-commerce Recommendation Foundation - USDS",
+            "TikTok USDS Joint Venture",
+            "Machine Learning Engineer, E-commerce Recommendation Foundation",
+        ),
+        ("AI Platform Engineer Group One", "Group One Trading", "AI Platform Engineer"),  # 4404
+        ("NSL- ML Engineer", "BAE Systems", "ML Engineer"),  # 4450
+        (  # 1751
+            "Senior Deep Learning Engineer - Perception - Now Hiring",
+            "Imagry",
+            "Senior Deep Learning Engineer - Perception",
+        ),
+    ],
+)
+def test_hir998_lists_and_employer_labels_go_and_the_track_stays(raw, company, want):
+    assert clean_title(raw, company=company) == want
+    assert clean_title(raw, keep_places=True, company=company) == want
+    assert clean_title(want, company=company) == want
+    assert family_of(want, company) == family_of(raw, company)
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        (  # 4367
+            "Gen AI Engineer - New York City, NY, Boston, MA, Hartford, CT, Princeton, NJ, Newark",
+            "Gen AI Engineer",
+        ),
+        (  # 4369: the place is last, so while it stays the language in front of it stays too
+            "AI Infrastructure (MLOps) Software Engineer : Python : New York",
+            "AI Infrastructure (MLOps) Software Engineer",
+        ),
+        ("AI Engineer — Hybrid Remote for EdTech AI", "AI Engineer"),  # 4387
+        (  # 4391
+            "Remote Healthcare AI/ML Engineer — Agents & LLMs",
+            "Healthcare AI/ML Engineer — Agents & LLMs",
+        ),
+        ("Forward Deployed Engineer, UKI", "Forward Deployed Engineer"),  # 4429
+        ("AI Engineer – Vollzeit (40h)", "AI Engineer"),  # 4441
+        ("AI Engineer - Freelance - Freelance", "AI Engineer"),  # 3377
+    ],
+)
+def test_hir998_places_hours_and_work_modes_go_only_when_places_may_go(raw, want):
+    assert clean_title(raw) == want
+    assert clean_title(raw, keep_places=True) == raw
+    assert clean_title(want) == want
+    assert family_of(want) == family_of(raw)
+
+
+def test_hir998_who_funds_the_employer_goes_even_when_only_it_names_ai():
+    raw = "Senior Backend Engineer | YC-Backed AI Startup"  # 4374
+    assert clean_title(raw) == "Senior Backend Engineer"
+    # The ticket asks for this one change of track: the posting says "previous AI experience
+    # isn't essential".
+    assert family_of(raw) == "ai-engineer"
+    assert family_of(clean_title(raw)) == "software-engineer"
+
+
+def test_hir998_cutting_remote_leaves_the_job_where_the_place_rules_put_it():
+    raw = "Remote Healthcare AI/ML Engineer — Agents & LLMs"  # 4391
+    url = "https://www.jobleads.com/us/job/remote-healthcare-ai-ml-engineer--boston--e425"
+    text = "Intermountain Health is hiring an AI & ML Engineer for its engineering team."
+    want = raw.removeprefix("Remote ")
+    for location in ("Boston, MA", "Remote", "United States", None):
+        assert stored_title(location, raw, text, "Intermountain Healthcare", [url]) == want
+    # With nothing else naming a place, the place in the title is what the rules read: it stays.
+    placed = "AI Infrastructure (MLOps) Software Engineer : Python : New York"
+    assert stored_title("Remote", placed, "Python engineers wanted.") == placed
+
+
+@pytest.mark.parametrize(
+    ("title", "company"),
+    [
+        # The list is all that says AI, or holds an area that is not a skill (job 275).
+        ("Freelance Full-Stack Developer | Django | AI Products | Python & LLM Integration", None),
+        ("Software Engineer | Python | Pytorch | Distributed Training | GPU", None),
+        ("AI Engineer | NLP | LLMs | RAG | Computer Vision", None),
+        ("Machine Learning Engineer | Python | Pytorch", None),
+        ("Machine Learning Engineer - Cloud | MLOps | GenAI (Relocation provided)", None),  # 1613
+        ("AI Engineer : Computer Vision", None),
+        ("AI Engineer: Python", None),
+        ("Senior Backend Engineer | AI Startup", None),
+        ("Software Engineer, AI Agents at Blockit (Sequoia-Backed AI Scheduling Agent)", "Harper"),
+        ("AI Engineer — Remote Sensing for AdTech AI", None),
+        ("Backend Engineer — Remote for EdTech AI", None),
+        ("Remote Healthcare Data Engineer", None),
+        ("ML Engineer - USDS", None),
+        ("ML Engineer - USDS", "Acme"),
+        (  # 3653: the unit stands inside the team's bracket
+            "Machine Learning Engineer Graduate (Tech and Product, USDS) - 2027 Start (PhD)",
+            "TikTok USDS Joint Venture",
+        ),
+        ("AIML - Machine Learning Engineer, Siri and Information Intelligence", "Apple"),  # 1652
+        ("GTM- AI Engineer", None),
+        ("ML- Engineer", None),
+        ("ML Engineer Specialist - Freelance AI Trainer Project", "Agency.com"),  # 3934
+        ("AI Platform Engineer Group One", "via Tradermath"),
+        ("AI Platform Engineer, Group One", "Group One Trading"),
+        ("AI Engineer Machine Learning", "Machine Learning Trading"),
+        ("Machine Learning Engineer IMC Trading", "IMC Trading"),
+        ("AI Engineer (24/7 Support)", None),
+    ],
+)
+def test_hir998_specialisms_teams_and_tracks_stay(title, company):
+    assert clean_title(title, company=company) == title

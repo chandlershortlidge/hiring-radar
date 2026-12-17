@@ -56,6 +56,13 @@ HIR-937 adds exact wordings only: the sales tails "Global Impact", "Mission Impa
 AI at Scale"; "LA, ML & Cloud"; "(Hiring for US Enterprise Customer)"; "Eligible for SC";
 "(Remote / Mobil möglich)"; a leading "Remote" before "Enterprise AI"; a glued "--remote/…";
 and the missing space in "AI Engineer -Microsoft AI tools".
+HIR-998 adds: " : " as a separator, and a programming language after it (": Python"); four or
+more skills each behind a "|", a programming language among them; "Vollzeit (40h)"; "Freelance"
+and "Now Hiring"; "Hybrid Remote for EdTech AI"; "<investor>-Backed … Startup", which goes even
+when it alone names AI, because it describes the employer; "- USDS" when the stored employer
+carries that name; a leading "NSL- "; and the stored employer glued on without its closing
+"Trading" ("AI Platform Engineer Group One"), right after a job noun and only for a name of two
+or more words.
 
 `stored_title` is what ingest stores. It never changes where a job is placed: the place
 rules read the title as well as the location (a title tying a remote job to the US keeps it
@@ -68,7 +75,7 @@ Does NOT: drop a piece it cannot name ("AI Engineer - NLP" keeps its subtitle), 
 first piece of a title, drop a leading work mode in front of anything but a level or a
 role word ("Hybrid Cloud Engineer" and "Remote Sensing Engineer" are real titles), split a company name off the end with no separator
 ("Machine Learning Engineer IMC Trading" stays, unless a salary or a "time ago" follows and
-the name is the stored employer's), drop a comma subtitle that is not a place
+the name is the stored employer's, or it is the "Group One" case above), drop a comma subtitle that is not a place
 ("Research Scientist, Post-Training"), or call a model.
 
 Invariants: pure; idempotent (cleaning a clean title changes nothing); never returns an
@@ -149,12 +156,14 @@ _MONEY = re.compile(
 # not junk is never dropped.
 _SEPARATOR = re.compile(
     r"\s+(?:·|\||-{1,2}|–|—|//)\s*|\s*(?:·|\||::)\s*|\s+(?:–|—)|(?<=\w)-\s+"
+    # HIR-998: ": Python : New York" (job 4369), a colon with a space on both sides
+    r"|\s+:\s+"
     # HIR-937: "Entwickler--remote/Frankfurt" (job 1007); glued, so only before a work mode
     r"|(?<=\w)--(?=(?i:remote)\b)"
 )
 
 _BOARD = re.compile(
-    r"^(?:view role|view job|apply now|apply|jobs? at\b.*|careers?(?: at\b.*)?|hiring now|new|"
+    r"^(?:view role|view job|apply now|apply|jobs? at\b.*|careers?(?: at\b.*)?|hiring now|now hiring|new|"
     r"linkedin|indeed|stepstone|glassdoor|learn4good|xing|join|welcome to the jungle|neu)$"
     # a board's count of openings: "5 vacatures", "3 positions" (HIR-702)
     r"|^\d+\s+(?:vacatures?|vacancies|vacancy|positions?|openings?|stellen)$"
@@ -220,6 +229,8 @@ _MODE_WORDS = re.compile(
     # but nearby", "(Pacific Time)", "Equity & High Impact"
     r"home-office|\d+x|local(?:\s+(?:to|within|in))?|tri[\s-]?state|but\s+nearby|nearby|"
     r"(?:pacific|eastern|central|mountain)\s+time(?:\s+zone)?|pst|pdt|cet|cest|high[\s-]impact|"
+    # HIR-998: "Vollzeit (40h)" (job 4441), "- Freelance - Freelance" (job 3377)
+    r"[1-4]\d\s?(?:h|std|stunden)|freelance|"
     # HIR-770: "– Hybrid Role", "– Flexible Work", "- 12+ Monate"
     r"role|work|monate|monaten|"
     # HIR-937: "(Remote / Mobil möglich)" (job 4341); "mobil" alone may be what the job builds
@@ -365,6 +376,12 @@ _EU_PLACES = (
     "Bielefeld",
     "Augsburg",
     "Mainz",
+    # HIR-998: "- …, Hartford, CT, Princeton, NJ, Newark" (job 4367); ", UKI", the UK and
+    # Ireland (job 4429)
+    "Hartford",
+    "Princeton",
+    "Newark",
+    "UKI",
     # HIR-775: "… Engineer in New York City" (job 2561); "New York" alone left "City" over.
     "New York City",
 )
@@ -488,7 +505,8 @@ _LEADING_REQ = re.compile(r"^(?:[A-Z]{1,3}-\d{5,}|\d{6,}|\d{2,5}/[A-Z]\s*[-–])
 _LEAD_MODE = re.compile(
     r"^(?:remote|on-?site|hybrid)\s+(?=(?:senior|sr\.?|staff|principal|lead|junior|ai|ml|nlp|"
     r"llm|backend|back-end|frontend|full[\s-]?stack|software|machine|python|genai|applied|"
-    r"enterprise\s+ai)\b)",
+    # HIR-998: "Remote Healthcare AI/ML Engineer" (job 4391)
+    r"enterprise\s+ai|healthcare\s+ai)\b)",
     re.I,
 )
 # A slogan after ":" ("Spatial AI Engineer: From Vision Breakthroughs to Product", job 3748).
@@ -569,6 +587,63 @@ _DOT_TAIL = re.compile(
 )
 
 
+# HIR-998 ----------------------------------------------------------------------------------
+# "| YC-Backed AI Startup" (job 4374): who funds the employer, never the job. Unlike the other
+# sales tails it goes even when nothing else names AI.
+_BACKED = re.compile(r"^[\w&.]+(?:\s+[\w&.]+){0,2}-backed\s+(?:[\w-]+\s+){0,2}start-?up$", re.I)
+# "— Hybrid Remote for EdTech AI" (job 4387): a work mode and the employer's field.
+_MODE_FOR_FIELD = re.compile(
+    r"^(?:(?:remote|hybrid|on-?site)\s+)+for\s+(?:fin|health|insur|ad|ed|prop|legal|bio|med)"
+    r"[\s-]?tech(?:\s+ai)?$",
+    re.I,
+)
+_CODE_ONLY = re.compile(r"^" + _CODE + r"$", re.I)
+# In a recruiter's "|" list next to skills, but not on the skill list themselves (job 4413).
+_LIST_WORD = re.compile(r"^(?:gpus?|optimi[sz]ation)$", re.I)
+# TikTok's US unit, also without the "Regular R&D" row (jobs 4397, 3770).
+_USDS_UNIT = re.compile(r"\bUSDS\b")
+# BAE Systems' code for its National Security unit (job 4450). Only this code: "GTM- " or
+# "ML- " in front may be the team or the role's own field.
+_NSL = re.compile(r"^NSL\s?-\s+(?=\S+\s+\S)")
+_JOB_NOUN_END = re.compile(r"\b" + _JOB_NOUN + r"$", re.I)
+
+
+def _drop_skill_pipes(t: str) -> str:
+    """ "Machine Learning Engineer | Python | Pytorch | Distributed Training | Optimisation |
+    GPU" (job 4413) → the title in front. Four or more pieces, each a skill or one of two words
+    such lists add, at least one a programming language; and only when the title in front holds
+    a job noun and names AI itself, so the family never hangs on the list."""
+    head, *pieces = (p.strip() for p in t.split("|"))
+    if (
+        len(pieces) >= 4
+        and _HAS_JOB_NOUN.search(head)
+        and _NAMES_AI.search(head)
+        and any(_CODE_ONLY.match(p) for p in pieces)
+        and all(_is_skill(p) or _LIST_WORD.match(p) for p in pieces)
+    ):
+        return head
+    return t
+
+
+def _drop_short_employer(t: str, company: str | None) -> str:
+    """ "AI Platform Engineer Group One" for the stored "Group One Trading" (job 4404): the
+    employer's name without its closing "Trading", glued on right after a job noun. Only a
+    name of two or more words that does not name AI."""
+    words = (company or "").split()
+    if len(words) < 3 or words[-1].lower() != "trading":
+        return t
+    name = " ".join(words[:-1])
+    head = t[: -len(name)].rstrip()
+    if (
+        t.lower().endswith(" " + name.lower())
+        and not _NAMES_AI.search(name)
+        and len(head.split()) >= 2
+        and _JOB_NOUN_END.search(head)
+    ):
+        return head
+    return t
+
+
 def _is_sales_list(piece: str) -> bool:
     """A keyword list that sells the job: skills and then a field ("LLMs, RAG & Fintech", job
     4177), or "Production <skill>" and more skills ("Production Genai, Data Pipelines", job
@@ -583,7 +658,7 @@ def _is_sales_list(piece: str) -> bool:
 
 def _sells(piece: str) -> bool:
     piece = piece.strip()
-    return bool(_SALES.match(piece)) or _is_sales_list(piece)
+    return bool(_SALES.match(piece) or _BACKED.match(piece)) or _is_sales_list(piece)
 
 
 def _is_sales_tail(head: str, piece: str) -> bool:
@@ -592,7 +667,7 @@ def _is_sales_tail(head: str, piece: str) -> bool:
     family is read from it."""
     if not _HAS_JOB_NOUN.search(head) or not _sells(piece):
         return False
-    if not _NAMES_AI.search(piece):
+    if not _NAMES_AI.search(piece) or _BACKED.match(piece.strip()):
         return True
     own = " | ".join(p for p in re.split(_SEPARATOR.pattern + r"|:\s+", head) if not _sells(p))
     return bool(_NAMES_AI.search(own) or _FORWARD_DEPLOYED.search(own))
@@ -922,6 +997,12 @@ def _strip_tail(title: str, keep_places: bool, company: str | None = None) -> st
                 and _LA_ML_CLOUD.match(title[last.end() :].strip())
                 and _NAMES_AI.search(title[: last.start()])
             )
+            or (
+                not keep_places
+                and _MODE_FOR_FIELD.match(title[last.end() :].strip())
+                and _NAMES_AI.search(title[: last.start()])
+            )
+            or (last[0].strip() == ":" and _CODE_ONLY.match(title[last.end() :].strip()))
             or ("·" in last[0] and _DOT_TAIL.match(title[last.end() :].strip()))
         ):
             title = title[: last.start()].rstrip()
@@ -1013,6 +1094,7 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
     t = _ARBEITNOW.sub("", t)
     t = _LEADING_NUMBER.sub("", t)
     t = _LEADING_REQ.sub("", t)
+    t = _NSL.sub("", t)
     t = _VACATURE.sub("", t)
     t = _HIRING.sub("", t)
     t = _IS_HIRING.sub("", t)
@@ -1034,7 +1116,10 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
     if money and money.start() > 0:
         t = _drop_glued_company(t[: money.start()], company)
     t = _strip_edges(t)
-    t = _strip_tail(t, keep_places, company)
+    t = _strip_tail(_drop_skill_pipes(t), keep_places, company)
+    if _USDS_UNIT.search(company or ""):
+        t = _USDS.sub("", t)
+    t = _drop_short_employer(t, company)
     t = _TRAILING_ID.sub("", t)
     t = _strip_edges(t)
     t = _DASH_NO_SPACE.sub(" - ", t)
