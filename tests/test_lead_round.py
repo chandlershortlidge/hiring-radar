@@ -362,5 +362,7 @@ def test_the_lead_agents_procedure_uses_both_rules_and_writes_the_status_line():
     assert "`unchanged`" in skill
     # The batch runs six at a time, not the orchestrator's default of three.
     assert "… max 6`" in skill
+    # HIR-945: six stays until rounds with six workers have been measured.
+    assert "rounds with six show no" in skill
     # The run no longer waits for a clock while tickets can start.
     assert "every 4 hours" not in skill
