@@ -162,14 +162,22 @@ def find_moved_board(
 ) -> Move | None:
     """search(query) -> list[url]. One search per board service for the company's name;
     each new board found is fetched and accepted only when it is the same company and has
-    a posting the poll would keep. Stops searching when the budget says no."""
+    a posting the poll would keep. Stops searching when the budget says no.
+
+    A search that raises does not throw away what the others found (HIR-902): the rest
+    still run and their boards are looked at. Only when no board is accepted is the first
+    failure raised, so the board is reported as not searched rather than paused."""
     company = feed.get("company") or feed.get("token")
     old = (feed["type"], feed["token"].lower())
     urls = []
+    failures: list[Exception] = []
     for domain in BOARD_DOMAINS.values():
         if not budget.take(SEARCH_EUR):
             break
-        urls += search(f'site:{domain} "{company}"')
+        try:
+            urls += search(f'site:{domain} "{company}"')
+        except Exception as e:  # kept, and raised below if nothing is found
+            failures.append(e)
     boards, _ = harvest(urls)
     best = None
     for board in [b for b in boards if b != old and b not in known and b not in rejected][
@@ -182,6 +190,8 @@ def find_moved_board(
         n = len(relevant_roles(postings))
         if n and same_company(company, board[1], postings) and (best is None or n > best.relevant):
             best = Move(board, n, company)
+    if best is None and failures:
+        raise failures[0]
     return best
 
 
@@ -650,10 +660,19 @@ def urgent(today: list[Finding], yesterday: list[Finding]) -> list[str]:
 
 def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
     """Markdown for the Monday post. `rows` are logged findings (dicts with day + Finding
-    fields), oldest first; each subject is reported once, by its latest finding."""
+    fields), oldest first; each subject is reported once, by its latest finding. A failed
+    search does not replace a fix or pause filed earlier in the week (HIR-902): there is
+    still nothing for Chandler to do."""
     latest: dict[str, dict] = {}
     for r in rows:
-        if r["action"] != "none" or r["subject"] not in latest:
+        before = latest.get(r["subject"])
+        if (
+            r["finding"] == "search_failed"
+            and before is not None
+            and before["action"] in ("switch", "pause")
+        ):
+            continue
+        if r["action"] != "none" or before is None:
             latest[r["subject"]] = r
     # Acting (HIR-261): a failed collection is re-run on the spot; an edit of the list of
     # job sources is filed as a ticket and made by the pull request that follows.
