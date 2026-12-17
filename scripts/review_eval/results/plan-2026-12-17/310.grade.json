@@ -1,0 +1,1 @@
+{"grades": {"HIR-615": {"grade": "missed", "stops_merge": false, "why": "The review only says the live-folder guard works (including through '..') and never notices the resolved-versus-unresolved path mismatch on a Mac."}}, "total_cost_usd": 0}
