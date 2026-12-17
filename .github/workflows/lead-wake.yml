@@ -1,0 +1,34 @@
+name: Wake the lead agent
+
+# The lead agent's scheduled task starts hourly and on every merge into main. This starts
+# it sooner when new work reaches Todo: every 15 minutes it asks Linear whether a run is
+# going and whether a Todo ticket agents may run is new since the last run, and only then
+# calls the task's API trigger (HIR-1015, scripts/lead_wake.py).
+#
+# Needs LINEAR_API_KEY, and LEAD_AGENT_FIRE_URL and LEAD_AGENT_FIRE_TOKEN from the task's
+# API trigger at claude.ai/code/routines. A missing one fails the run with a plain message.
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lead-wake
+  cancel-in-progress: false
+
+jobs:
+  wake:
+    name: Wake if new work and no run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          LEAD_AGENT_FIRE_URL: ${{ secrets.LEAD_AGENT_FIRE_URL }}
+          LEAD_AGENT_FIRE_TOKEN: ${{ secrets.LEAD_AGENT_FIRE_TOKEN }}
+        run: python3 scripts/lead_wake.py
