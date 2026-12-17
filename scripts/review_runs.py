@@ -1,0 +1,335 @@
+"""Review runs: one permanent record per live review, and a daily summary (HIR-1037).
+
+AGENTS.md says the reviewer decides; this module only writes down what happened, so a bug
+that got through can be traced to the review that passed it. It never changes a verdict,
+a label or a merge, and it calls no model.
+
+Where the records live: the `review-runs` branch of this repository, one small JSON file
+per run under `runs/<day>/`, never edited. The repository is public, so the files and the
+daily summary (`summary/<day>.md`, `summary/latest.md`) can be read without logging in to
+the server. A file that already exists is never overwritten: a second write of the same run
+is reported as `exists` and changes nothing.
+
+A record comes from one of two places (`source`):
+
+- `reviewer`: the reviewer wrote it when it finished, with what it was actually given
+  (`inputs_seen`), its model, effort and tokens. Wired in by a later ticket.
+- `github`: built afterwards from what GitHub shows (labels, the "Review: sent back"
+  comment, the pull request's files). It cannot know what the reviewer was given, so
+  `inputs_seen` says so. This is what gives every run a record from day one.
+
+`role` is `reviewer` today. The reviewer is to be split into a bug hunter and a script check
+(HIR-1036): any lowercase word is accepted, so a second role needs no change here.
+
+    python3 scripts/review_runs.py from-github --repo O/R --pr 790 --label review-passed \\
+        --at 2026-12-17T20:30:00Z --remote https://x-access-token:$TOKEN@github.com/O/R.git
+    python3 scripts/review_runs.py summary --day 2026-12-17 --remote ...
+"""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+BRANCH = "review-runs"
+BOT = [
+    "-c",
+    "user.name=github-actions[bot]",
+    "-c",
+    "user.email=41898283+github-actions[bot]@users.noreply.github.com",
+]
+VERDICTS = ("pass", "sent_back", "needs_chandler")
+LABEL_VERDICT = {
+    "review-passed": "pass",
+    "sent-back": "sent_back",
+    "needs-chandler": "needs_chandler",
+}
+SENT_BACK_HEADER = "**Review: sent back**"
+REQUIRED = ("id", "pr", "round", "role", "verdict", "ended_at", "source", "inputs_seen", "findings")
+UNKNOWN_INPUTS = ["unknown: recorded from GitHub, not by the reviewer"]
+
+
+class BadRecord(ValueError):
+    pass
+
+
+def validate(rec: dict) -> dict:
+    """Raise BadRecord unless `rec` has what a record needs; return it unchanged."""
+    for key in REQUIRED:
+        if key not in rec or rec[key] in (None, ""):
+            if key == "findings" and rec.get(key) == []:
+                continue
+            raise BadRecord(f"record lacks '{key}'")
+    if not re.fullmatch(r"[a-z][a-z_]*", str(rec["role"])):
+        raise BadRecord(f"role must be a lowercase word, got {rec['role']!r}")
+    if rec["verdict"] not in VERDICTS:
+        raise BadRecord(f"verdict must be one of {VERDICTS}, got {rec['verdict']!r}")
+    if rec["source"] not in ("reviewer", "github"):
+        raise BadRecord(f"source must be reviewer or github, got {rec['source']!r}")
+    if not isinstance(rec["pr"], int) or not isinstance(rec["round"], int) or rec["round"] < 1:
+        raise BadRecord("pr and round must be whole numbers, round from 1")
+    if not isinstance(rec["inputs_seen"], list) or not rec["inputs_seen"]:
+        raise BadRecord("inputs_seen must be a list: what the reviewer was given")
+    for f in rec["findings"]:
+        if not f.get("claim"):
+            raise BadRecord("every finding needs a claim")
+    return rec
+
+
+def _stamp(ts: str) -> datetime:
+    return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def record_path(rec: dict) -> str:
+    """runs/<day>/pr<N>-r<round>-<role>-<verdict>-<HHMMSS>.json, from the run's end time."""
+    end = _stamp(rec["ended_at"])
+    return f"runs/{end:%Y-%m-%d}/pr{rec['pr']}-r{rec['round']}-{rec['role']}-{rec['verdict']}-{end:%H%M%S}.json"
+
+
+def make_record(**kw) -> dict:
+    """A full record: the named fields plus null for everything not known."""
+    rec = {
+        "pr": None,
+        "round": None,
+        "started_at": None,
+        "ended_at": None,
+        "role": "reviewer",
+        "model": None,
+        "effort": None,
+        "limits": None,
+        "prompt_version": None,
+        "playbook_version": None,
+        "inputs_seen": None,
+        "base_commit": None,
+        "diff_loc": None,
+        "files": [],
+        "verdict": None,
+        "label": None,
+        "duration_s": None,
+        "tokens": None,
+        "findings": [],
+        "source": "reviewer",
+    }
+    rec.update(kw)
+    if rec["started_at"] and rec["ended_at"] and rec["duration_s"] is None:
+        rec["duration_s"] = int(
+            (_stamp(rec["ended_at"]) - _stamp(rec["started_at"])).total_seconds()
+        )
+    rec["id"] = Path(record_path(rec)).stem
+    return validate(rec)
+
+
+# --- storage: a branch of this repository -------------------------------------------------
+
+
+def git(*args, cwd=None, check=True):
+    return subprocess.run(
+        ["git", *BOT, *args], cwd=cwd, check=check, text=True, capture_output=True
+    )
+
+
+def _checkout(remote: str, tmp: str) -> bool:
+    """Clone the branch into tmp. False when it does not exist yet."""
+    r = git("clone", "-q", "--depth", "1", "--branch", BRANCH, remote, tmp, check=False)
+    return r.returncode == 0
+
+
+def _start_branch(remote: str, tmp: str) -> None:
+    git("init", "-q", "-b", BRANCH, tmp)
+    git("remote", "add", "origin", remote, cwd=tmp)
+    (Path(tmp) / "README.md").write_text(
+        "Records of live review runs (HIR-1037). One JSON file per run under `runs/`, never "
+        "edited. `summary/latest.md` is the daily summary. Written by "
+        "`scripts/review_runs.py`; see its docstring.\n"
+    )
+    git("add", "-A", cwd=tmp)
+    git("commit", "-qm", "Start the review-runs branch (HIR-1037)", cwd=tmp)
+
+
+def append(remote: str, rec: dict, tries: int = 3) -> str:
+    """Store one record. Returns `written` or `exists`; never overwrites a file."""
+    validate(rec)
+    path = record_path(rec)
+    for _ in range(tries):
+        with tempfile.TemporaryDirectory() as tmp:
+            if not _checkout(remote, tmp):
+                _start_branch(remote, tmp)
+            target = Path(tmp) / path
+            if target.exists():
+                return "exists"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(rec, indent=2, sort_keys=True) + "\n")
+            git("add", "-A", cwd=tmp)
+            git("commit", "-qm", f"Review run: {rec['id']}", cwd=tmp)
+            if git("push", "-q", "origin", BRANCH, cwd=tmp, check=False).returncode == 0:
+                return "written"
+    raise RuntimeError(f"could not push the record for {rec['id']} after {tries} tries")
+
+
+def read_day(remote: str, day: str) -> list:
+    with tempfile.TemporaryDirectory() as tmp:
+        if not _checkout(remote, tmp):
+            return []
+        folder = Path(tmp) / "runs" / day
+        return (
+            [json.loads(p.read_text()) for p in sorted(folder.glob("*.json"))]
+            if folder.exists()
+            else []
+        )
+
+
+# --- the daily summary --------------------------------------------------------------------
+
+
+def summarize(day: str, recs: list) -> str:
+    n = len(recs)
+    count = lambda v: sum(1 for r in recs if r["verdict"] == v)  # noqa: E731
+    durs = [r["duration_s"] for r in recs if r.get("duration_s") is not None]
+    avg = (
+        f"{sum(durs) / len(durs) / 60:.1f} minutes (of {len(durs)} runs that recorded a length)"
+        if durs
+        else "not recorded"
+    )
+    by_source = {s: sum(1 for r in recs if r["source"] == s) for s in ("reviewer", "github")}
+    lines = [
+        f"# Review runs, {day}",
+        "",
+        f"- Runs: {n}",
+        f"- Passed: {count('pass')}",
+        f"- Sent back: {count('sent_back')}",
+        f"- Sent to Chandler: {count('needs_chandler')}",
+        f"- Average length: {avg}",
+        f"- Written by the reviewer: {by_source['reviewer']}; rebuilt from GitHub: {by_source['github']}",
+    ]
+    if recs:
+        lines += [
+            "",
+            "| Pull request | Round | Role | Verdict | Findings |",
+            "| -- | -- | -- | -- | -- |",
+        ]
+        lines += [
+            f"| #{r['pr']} | {r['round']} | {r['role']} | {r['verdict']} | {len(r['findings'])} |"
+            for r in sorted(recs, key=lambda r: r["ended_at"])
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def write_summary(remote: str, day: str, tries: int = 3) -> str:
+    """Write summary/<day>.md and summary/latest.md. These are derived, so they may be replaced."""
+    for _ in range(tries):
+        with tempfile.TemporaryDirectory() as tmp:
+            if not _checkout(remote, tmp):
+                return "no-branch"
+            folder = Path(tmp) / "runs" / day
+            recs = (
+                [json.loads(p.read_text()) for p in sorted(folder.glob("*.json"))]
+                if folder.exists()
+                else []
+            )
+            text = summarize(day, recs)
+            (Path(tmp) / "summary").mkdir(exist_ok=True)
+            (Path(tmp) / "summary" / f"{day}.md").write_text(text)
+            (Path(tmp) / "summary" / "latest.md").write_text(text)
+            git("add", "-A", cwd=tmp)
+            if not git("status", "--porcelain", cwd=tmp).stdout.strip():
+                return "unchanged"
+            git("commit", "-qm", f"Review runs summary {day}", cwd=tmp)
+            if git("push", "-q", "origin", BRANCH, cwd=tmp, check=False).returncode == 0:
+                return "written"
+    raise RuntimeError("could not push the summary")
+
+
+# --- a record built from what GitHub shows ------------------------------------------------
+
+FINDING = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+(.*\S)")
+WHERE = re.compile(r"`?([\w./-]+\.[A-Za-z]{1,5})(?::(\d+))?`?")
+
+
+def findings_from_comment(body: str) -> list:
+    """Each bullet or numbered line under the 'sent back' header is one finding."""
+    out = []
+    for line in body.splitlines():
+        m = FINDING.match(line)
+        if not m:
+            continue
+        claim = m.group(1)
+        w = WHERE.search(claim)
+        out.append(
+            {
+                "file": w.group(1) if w and "/" in w.group(1) else None,
+                "line": int(w.group(2)) if w and w.group(2) and "/" in w.group(1) else None,
+                "category": None,
+                "severity": None,
+                "claim": claim,
+                "outcome": None,
+            }
+        )
+    return out
+
+
+def from_github(pr: dict, files: list, comments: list, label: str, at: str) -> dict:
+    """One record for the verdict that `label` put on a pull request at time `at`.
+
+    `pr`, `files` and `comments` are what the GitHub API returns for the pull request, its
+    changed files and its comments. Round = the number of sent-back comments up to and
+    including this verdict, plus one when this verdict is not a send-back.
+    """
+    verdict = LABEL_VERDICT[label]
+    sent = [
+        c
+        for c in comments
+        if c["body"].lstrip().startswith(SENT_BACK_HEADER) and c["created_at"] <= at
+    ]
+    rnd = len(sent) if verdict == "sent_back" and sent else len(sent) + 1
+    findings = findings_from_comment(sent[-1]["body"]) if verdict == "sent_back" and sent else []
+    return make_record(
+        pr=pr["number"],
+        round=rnd,
+        ended_at=at,
+        verdict=verdict,
+        label=label,
+        source="github",
+        inputs_seen=list(UNKNOWN_INPUTS),
+        base_commit=pr["base"]["sha"],
+        diff_loc=sum(f["additions"] + f["deletions"] for f in files),
+        files=[f["filename"] for f in files],
+        findings=findings,
+    )
+
+
+def _gh(path: str, pages: bool = False):
+    """GitHub API through `gh api`. A list comes back as one list, whatever the page count."""
+    cmd = ["gh", "api", path] + (["--paginate", "--slurp"] if pages else [])
+    out = json.loads(subprocess.run(cmd, check=True, text=True, capture_output=True).stdout)
+    return [x for page in out for x in page] if pages else out
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    g = sub.add_parser("from-github", help="record the verdict a label put on a pull request")
+    g.add_argument("--repo", required=True)
+    g.add_argument("--pr", type=int, required=True)
+    g.add_argument("--label", required=True, choices=sorted(LABEL_VERDICT))
+    g.add_argument("--at", required=True, help="when the label was added, 2026-12-17T20:30:00Z")
+    g.add_argument("--remote", required=True)
+    s = sub.add_parser("summary", help="write the daily summary to the branch")
+    s.add_argument("--day", default=datetime.now(timezone.utc).strftime("%Y-%m-%d"))
+    s.add_argument("--remote", required=True)
+    a = ap.parse_args(argv)
+    if a.cmd == "from-github":
+        pr = _gh(f"repos/{a.repo}/pulls/{a.pr}")
+        files = _gh(f"repos/{a.repo}/pulls/{a.pr}/files", pages=True)
+        comments = _gh(f"repos/{a.repo}/issues/{a.pr}/comments", pages=True)
+        print(append(a.remote, from_github(pr, files, comments, a.label, a.at)))
+    else:
+        print(write_summary(a.remote, a.day))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
