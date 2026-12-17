@@ -154,8 +154,11 @@ _ROLE_NOUNS = frozenset(
 # slash, a colon. "Production-Grade" keeps its hyphen; "AI/UI" splits.
 _PIECE_SPLIT = re.compile(r"[()\[\],/|:;]|\s[-–—]\s")
 # A numbered level closing a piece of the title: "AI Engineer II", "Software Engineer 3"
-# (HIR-877). Only at a piece's end, so "3D Artist" or "I/O" never count.
-_NUMBERED_LEVELS = frozenset("i ii iii iv v 1 2 3 4 5".split())
+# (HIR-877), "Software Engineer L5" (HIR-966). Only at a piece's end or right after a role
+# noun ("Software Engineer II Backend", HIR-966), so "3D Artist" or "I/O" never count.
+_NUMBERED_LEVELS = frozenset("i ii iii iv v 1 2 3 4 5".split()) | frozenset(
+    f"l{n}" for n in range(1, 10)
+)
 
 
 def _fold(s: str) -> str:
@@ -285,12 +288,37 @@ def is_translated_twin(title_a: str, text_a: str, title_b: str, text_b: str) -> 
     return la is not None and lb is not None and la != lb
 
 
-def _title_piece_words(title: str) -> list[list[str]]:
+def _abbreviates(word: str, piece: list[str]) -> bool:
+    """Is `word` the initials of a run of at least two words in `piece`? "fde" for "sr
+    forward deployed engineer", "ml" for "senior machine learning engineer"."""
+    if len(word) < 2 or not word.isalpha():
+        return False
+    initials = "".join(w[0] for w in piece)
+    return len(piece) >= 2 and word in initials
+
+
+@lru_cache(maxsize=65536)
+def _title_piece_words(title: str) -> tuple[tuple[str, ...], ...]:
     """The title's pieces as word lists, in order, gender tags and bracketed work-mode tags
-    removed."""
+    removed, level words written one way ("Sr." and "Senior" are both "senior", HIR-966),
+    and a one-word piece that only abbreviates the piece before it dropped ("Forward
+    Deployed Engineer (FDE)" is one piece, HIR-966)."""
     s = _GENDER_TAG.sub(" ", _BRACKET.sub(_drop_mode_tag, title))
-    pieces = (_NONWORD.sub(" ", _fold(p)).split() for p in _PIECE_SPLIT.split(s))
-    return [p for p in pieces if p]
+    pieces: list[tuple[str, ...]] = []
+    for p in _PIECE_SPLIT.split(s):
+        words = tuple(_LEVELS.get(w, w) for w in _NONWORD.sub(" ", _fold(p)).split())
+        if not words:
+            continue
+        if len(words) == 1 and pieces and _abbreviates(words[0], list(pieces[-1])):
+            continue
+        pieces.append(words)
+    return tuple(pieces)
+
+
+def _conflict_words(title: str) -> frozenset[str]:
+    """Every word of the title's pieces: `_title_words` with levels written one way, and
+    work-mode tags and abbreviation pieces left out (HIR-966)."""
+    return frozenset(w for p in _title_piece_words(title) for w in p)
 
 
 def _title_pieces(title: str) -> list[frozenset[str]]:
@@ -301,40 +329,59 @@ def _title_pieces(title: str) -> list[frozenset[str]]:
 
 
 def _numbered_level(title: str) -> frozenset[str]:
-    """The numbered levels closing a piece of the title: "AI Engineer II" -> {ii}."""
-    return frozenset(p[-1] for p in _title_piece_words(title) if p[-1] in _NUMBERED_LEVELS)
+    """The numbered levels in the title: closing a piece ("AI Engineer II" -> {ii}) or
+    right after a role noun ("Software Engineer III Backend" -> {iii}, HIR-966)."""
+    found = set()
+    for p in _title_piece_words(title):
+        if p[-1] in _NUMBERED_LEVELS:
+            found.add(p[-1])
+        found.update(
+            w for prev, w in zip(p, p[1:]) if prev in _ROLE_NOUNS and w in _NUMBERED_LEVELS
+        )
+    return frozenset(found)
+
+
+def _one_word_swapped(a: frozenset[str], b: frozenset[str]) -> bool:
+    """Two pieces alike but for one word swapped for another: "Computational Chemistry" /
+    "Computational Biology" (HIR-966). A reworded headline ("Growth & Customer Impact" /
+    "Growth Models") changes more than one word, and is left to the text."""
+    return len(a) == len(b) >= 2 and len(a - b) == 1
 
 
 def titles_conflict(title_a: str, title_b: str) -> bool:
     """Do two non-identical titles at one company name different roles (HIR-776)? True when
     - their level words differ ("Senior" vs "Staff", or "Senior" vs none);
     - each names a kind of role the other lacks ("Engineer" vs "Scientist"); or
-    - their numbered levels differ ("AI Engineer II" vs "III", or "II" vs none; HIR-877);
+    - their numbered levels differ ("AI Engineer II" vs "III", or "II" vs none; HIR-877;
+      also mid-title after a role noun or written "L4", HIR-966);
     - one title's words are all in the other, and the other has a whole piece none of whose
       words the first has: "- Genomics", "(Pharma)", ", Inference", "/UI", "(Europe)"; or
     - both have the same number of pieces and the same first piece, and the pieces that
       differ either share no word ("…, Drive" vs "…, Ads") or sit beside at least two
       shared pieces ("…, Life Sciences - Computational Chemistry" vs "… - Computational
-      Biology") (HIR-877). Sibling postings share their text, so only the title tells them
-      apart. A two-piece title whose second piece was reworded but keeps a word ("…,
+      Biology") (HIR-877), or differ by one word swapped for another ("…, Computational
+      Chemistry" vs "…, Computational Biology", HIR-966). Sibling postings share their text,
+      so only the title tells them apart.
+    Before comparing, level words are written one way ("Sr." is "Senior") and a one-word
+    piece that only abbreviates the piece before it ("(FDE)") is dropped (HIR-966). A two-piece title whose second piece was reworded but keeps a word ("…,
       Growth & Customer Impact" / "…: Growth Models", a board's new headline) is left to
       the text.
     A pair where each title has words the other lacks ("Senior Software Engineer, Berlin" /
     "Senior Software Engineer (Remote, AI SaaS)") is left to the text, as before: a board
     or feed rewriting a title is common, and the text decides. So is a longer title whose
     extra words sit inside a shared piece ("AI Engineering & Automation Specialist")."""
-    wa, wb = _title_words(title_a), _title_words(title_b)
+    wa, wb = _conflict_words(title_a), _conflict_words(title_b)
     if wa == wb:
         return False
-    if {_LEVELS[w] for w in wa if w in _LEVELS} != {_LEVELS[w] for w in wb if w in _LEVELS}:
+    if {w for w in wa if w in _LEVELS} != {w for w in wb if w in _LEVELS}:
         return True
     if _numbered_level(title_a) != _numbered_level(title_b):
         return True
     ra, rb = wa & _ROLE_NOUNS, wb & _ROLE_NOUNS
     if ra - rb and rb - ra:
         return True
-    for short, long_title in ((wa, title_b), (wb, title_a)):
-        if short and short < _title_words(long_title):
+    for short, long_words, long_title in ((wa, wb, title_b), (wb, wa, title_a)):
+        if short and short < long_words:
             if any(not (piece & short) for piece in _title_pieces(long_title)):
                 return True
     pa, pb = _title_pieces(title_a), _title_pieces(title_b)
@@ -344,7 +391,9 @@ def titles_conflict(title_a: str, title_b: str) -> bool:
     if not differ:  # the same pieces once a work-mode tag is dropped: one posting
         return False
     shared = len(pa) - len(differ)
-    return shared >= 2 or all(not (pa[i] & pb[i]) for i in differ)
+    return shared >= 2 or all(
+        not (pa[i] & pb[i]) or _one_word_swapped(pa[i], pb[i]) for i in differ
+    )
 
 
 def is_same_posting(
