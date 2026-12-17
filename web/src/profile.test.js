@@ -2,7 +2,8 @@
 // nice-to-have tie-break, and a job with no required skills to judge. No DOM, no network,
 // no localStorage — these are the functions alerts and the Advisor will reuse.
 import { describe, expect, it } from "vitest";
-import { EMPTY, SKILL_FLOOR, fails, fit, gates, jobSeniority, rankJobs, skillSides, thinlyListed, wilsonLower } from "./profile.js";
+import { EMPTY, SKILL_FLOOR, fails, fit, gates, jobSeniority, rankJobs, skillSides, speaksGerman, thinlyListed, wilsonLower } from "./profile.js";
+import { findLanguages } from "./cvProfile.js";
 
 const me = (p = {}) => ({ ...EMPTY, seniority: ["mid"], skills: ["python", "rag"], ...p });
 
@@ -172,6 +173,28 @@ describe("gates", () => {
     }
     for (const other of ["English", "Dutch", "Germanic studies", "Deutschland"]) {
       expect(gates(me({ languages: [other] }), job({ german: "required" }))).toEqual(["german"]);
+    }
+  });
+
+  // HIR-960: the typed entry is read by the CV reader's rule, so a beginner or a "no" is
+  // not a German speaker, and the same words in a CV give the same answer.
+  const NOT_SPOKEN = ["German (A1)", "German (A2)", "Basic German", "learning German", "No German", "German: none", "Deutsch (Grundkenntnisse)"];
+  const SPOKEN = ["Deutsch", "German (C1)", "German (Muttersprache)", "Swiss German"];
+
+  it("does not count a beginner's or a 'no' German as speaking it (HIR-960)", () => {
+    for (const typed of NOT_SPOKEN) {
+      expect(speaksGerman(me({ languages: ["English", typed] }))).toBe(false);
+      expect(gates(me({ languages: ["English", typed] }), job({ german: "required" }))).toEqual(["german"]);
+    }
+    for (const typed of SPOKEN) {
+      expect(speaksGerman(me({ languages: ["English", typed] }))).toBe(true);
+    }
+  });
+
+  it("gives a typed entry the same answer as the same words in a CV (HIR-960)", () => {
+    for (const words of [...NOT_SPOKEN, ...SPOKEN]) {
+      const fromCv = findLanguages(`LANGUAGES\nEnglish (C2)\n${words}\n`).includes("German");
+      expect(speaksGerman(me({ languages: [words] })), words).toBe(fromCv);
     }
   });
 });

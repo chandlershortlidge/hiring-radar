@@ -203,6 +203,26 @@ function notReallySpoken(text, at, len) {
   return SHALLOW_BEFORE.test(text.slice(Math.max(0, at - 40), at));
 }
 
+// Every spelling in lower case → its canonical name: a typed entry is read in any case.
+const ANY_CASE = new Map([...SPELLING].map(([s, name]) => [s.toLowerCase(), name]));
+
+/**
+ * The languages one entry the visitor typed under "+ Add a language" names, canonical
+ * English names: "Deutsch (Muttersprache)" → ["German"]. A name the words around it undercut
+ * — "No German", "German (A2)", "learning German" — is left out by the same rule the CV
+ * reader uses, so typing a CV's words gives the CV's answer (HIR-960).
+ */
+export function typedLanguages(entry) {
+  const text = typeof entry === "string" ? entry : "";
+  const out = [];
+  for (const m of text.matchAll(/[\p{L}\p{N}]+/gu)) {
+    const name = ANY_CASE.get(m[0].toLowerCase());
+    if (!name || out.includes(name)) continue;
+    if (!notReallySpoken(text, m.index, m[0].length)) out.push(name);
+  }
+  return out;
+}
+
 /**
  * The languages a CV lists, canonical English names, in the order it first names them. A
  * language whose every mention says "not spoken" or a beginner's level is left out.
