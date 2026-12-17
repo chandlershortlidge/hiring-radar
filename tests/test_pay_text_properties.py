@@ -318,3 +318,30 @@ def test_extras_after_with_leave_the_salary_unless_it_holds_them(stated, extras,
     else:
         assert pay is not None
         assert (pay.min, pay.max, pay.currency, pay.period) == want
+
+
+# HIR-940: "<place>: <range> + N% bonus target" is the base range, however it is written and
+# whatever the percentage; the same line with the bonus inside the figure gives nothing.
+@given(
+    stated_range(),
+    st.integers(1, 100),
+    st.sampled_from(("", " + equity", " + equity + benefits")),
+    st.sampled_from(
+        (" including a {}% bonus", " OTE + {}% bonus target", " TC + {}% bonus target")
+    ),
+)
+def test_a_percentage_bonus_on_top_leaves_the_base_range(stated, percent, extras, inside):
+    line, want = stated
+    figures = line.split(": ", 1)[1]
+    place, city = {
+        "EUR": ("Germany", "Munich"),
+        "USD": ("US", "Austin"),
+        "GBP": ("UK", "London"),
+        "CHF": ("Switzerland", "Zurich"),
+    }[want[2]]
+    text = f"{place}: {figures} + {percent}% bonus target{extras}"
+    pay = read_pay(text, [city])
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == want, text
+    assert pay.quote == text
+    assert read_pay(f"{place}: {figures}{inside.format(percent)}", [city]) is None
