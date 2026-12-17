@@ -32,9 +32,12 @@ It answers no to:
   one change can re-read. With no measurement from the last REREAD_COST_HOURS hours it is
   held, and the reason says the measurement is missing, which is the lead agent's to
   fix, not Chandler's;
-- a ticket in an area where another ticket is already under way (In Progress or In
-  Review) or was picked earlier in this run: two changes to the same part of the code
-  run one after the other, never together;
+- a ticket in a locked area (LOCKED_AREAS: how postings are read, the skill list, the
+  server) where another ticket is already under way (In Progress or In Review) or was
+  picked earlier in this run: those changes cost money or touch the live server, so they
+  run one after the other. Every other area runs as many tickets together as are ready;
+  a clash with main is fixed afterwards by the repair step, as in Chandler's CLI sessions
+  (HIR-1021);
 - a ticket likely to add a decision for Chandler to think about, while the decisions
   already waiting for him to think about, plus the likely ones picked in this run, are at
   the limit (10). Recommendations waiting for his yes do not count (HIR-297);
@@ -292,6 +295,10 @@ FAILED = "failed"
 # A ticket in one of these states is being worked: it is never picked, and it holds its
 # area until it merges.
 UNDER_WAY = ("In Progress", "In Review")
+# The only areas that run one ticket at a time (HIR-1021, Chandler 17 Dec): a second change
+# to how postings are read or to the skill list sets off a second paid re-read, and two
+# server changes at once can break the live site. Every other area runs in parallel.
+LOCKED_AREAS = ("extractor", "skill-list", "deploy")
 # A log line with this result was held back before any work began; the ticket did not run.
 NOT_STARTED = "not-started"
 # What a pick reason says when merging the ticket re-reads the stored jobs. The day's log
@@ -637,7 +644,7 @@ def held_areas(tickets, freed=None, failing=None, collided=None):
     seen = set()
     for ticket in sorted(tickets, key=lambda t: (str(t.get("area")), t["id"])):
         area = ticket.get("area")
-        if ticket.get("state") not in UNDER_WAY or not area or area in seen:
+        if ticket.get("state") not in UNDER_WAY or area not in LOCKED_AREAS or area in seen:
             continue
         if ticket["id"] in freed:
             free.append(
@@ -1096,7 +1103,11 @@ def pick(
     # Each area holds one ticket at a time: the one under way, or the first picked here.
     busy = {}
     for ticket in tickets:
-        if ticket.get("state") in UNDER_WAY and ticket.get("area") and ticket["id"] not in freed:
+        if (
+            ticket.get("state") in UNDER_WAY
+            and ticket.get("area") in LOCKED_AREAS
+            and ticket["id"] not in freed
+        ):
             busy.setdefault(ticket["area"], ticket["id"])
     likely = 0  # picked in this run and likely to add a decision for Chandler
 
@@ -1158,7 +1169,8 @@ def pick(
             skip(ticket, "a re-read of the stored jobs was already started today; one a day")
         else:
             left -= est
-            busy[area] = ticket["id"]
+            if area in LOCKED_AREAS:
+                busy[area] = ticket["id"]
             likely += 1 if may_decide else 0
             reread_today = reread_today or bool(ticket.get("rereads"))
             result["picked"].append({"id": ticket["id"], "why": _why(ticket), "est_eur": est})
