@@ -1,0 +1,33 @@
+ARJUN MEHTA
+Staff Machine Learning Engineer
+Bangalore, India · arjun.mehta@example.com · linkedin.com/in/arjun-example
+Open to relocating to Germany (EU Blue Card)
+
+SUMMARY
+Nine years building and running machine learning systems in fintech and e-commerce. Lead the
+ML platform team (7 engineers) at a payments company: model training, feature store, model
+serving and experimentation for 40M users.
+
+TECHNICAL SKILLS
+Languages: Python, Go, SQL
+ML: PyTorch, TensorFlow, recommender systems, LLM fine-tuning, RAG
+MLOps: Kubernetes, Docker, AWS SageMaker, Airflow, Terraform, model serving, feature stores
+Data: Spark, Kafka
+Experimentation: A/B testing
+
+EXPERIENCE
+Staff ML Engineer — Payments company, Bangalore                     04/2022 – present
+  - Lead the ML platform: a feature store serving 2,000 features at p99 under 15 ms.
+  - Moved model serving to Kubernetes; inference services written in Go.
+  - Ran the A/B testing platform for ranking and fraud models.
+Senior ML Engineer — E-commerce company, Bangalore                  06/2018 – 03/2022
+  - Built the product recommender (PyTorch), +6% click-through.
+  - Fine-tuned LLMs for customer-support routing; RAG over 200k help articles.
+ML Engineer — Analytics consultancy, Pune                           07/2017 – 05/2018
+
+EDUCATION
+M.Tech in Computer Science — IIT Bombay                                     2017
+B.Tech in Computer Science — NIT Trichy                                     2015
+
+LANGUAGES
+English (fluent), Hindi (native), No German
