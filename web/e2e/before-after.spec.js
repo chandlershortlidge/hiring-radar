@@ -12,7 +12,9 @@
 // "couldn't load" box a part of the page shows when it crashed (Panel.jsx). Those views
 // are saved whether or not they differ, the failure message names the drawer and what
 // went wrong, and broken.json ([{view, panel, problem}], next to changed.json) lists them so the
-// workflow's comment can name them at its top on a red run too (HIR-301). HIR-227 (Add a job blanked the page) reached the live site because nothing
+// workflow's comment can name them at its top on a red run too (HIR-301). Both lists are
+// written after every view and once more however the run ends, and an empty `finished`
+// file only when every view was taken (HIR-979). HIR-227 (Add a job blanked the page) reached the live site because nothing
 // before a merge ever opened that drawer.
 // Does NOT: write anything to the live site — only GET /api requests are passed through,
 // everything else is refused, and no drawer is ever submitted. Does not judge the plain
@@ -265,34 +267,46 @@ test("before and after", async ({ page, request }, info) => {
   mkdirSync(dir, { recursive: true });
   const changed = [];
   const broken = [];
-  for (const [name, path, button, profile, setup, inDrawer, stand] of views) {
-    account = stand || null;
-    const png = {};
-    let problem = null;
-    // A pair that differs is taken once more before it counts. On the first run of this
-    // against the live site, two identical builds "differed" on 3 of 16 views because one
-    // weight of the web font had not arrived for one of the two loads. A real difference
-    // is there the second time too; a late font is not.
-    for (let attempt = 0; attempt < 2; attempt++) {
-      for (const side of ["before", "after"]) {
-        await serve(page, SIDES[side]);
-        // The mark is set on a plain file of the site, before the app first runs.
-        if (account) { await page.goto("/hero-sm.webp"); await markSynced(page); }
-        const got = await shot(page, path, button, profile, setup, inDrawer);
-        png[side] = got.png;
-        // Only the branch's build is judged: a PR that repairs a drawer broken on main must pass.
-        if (side === "after") problem = got.problem;
+  // Both lists are written however the loop ends, so a run that stops on a later view (a
+  // click that throws, a page that never loads) still names the broken drawers it already
+  // found and keeps their pictures; `finished` is written only when every view was taken,
+  // so the workflow's comment can name a width that stopped early (HIR-979).
+  const record = () => {
+    writeFileSync(`${dir}/changed.json`, JSON.stringify(changed));
+    writeFileSync(`${dir}/broken.json`, JSON.stringify(broken));
+  };
+  try {
+    for (const [name, path, button, profile, setup, inDrawer, stand] of views) {
+      account = stand || null;
+      const png = {};
+      let problem = null;
+      // A pair that differs is taken once more before it counts. On the first run of this
+      // against the live site, two identical builds "differed" on 3 of 16 views because one
+      // weight of the web font had not arrived for one of the two loads. A real difference
+      // is there the second time too; a late font is not.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        for (const side of ["before", "after"]) {
+          await serve(page, SIDES[side]);
+          // The mark is set on a plain file of the site, before the app first runs.
+          if (account) { await page.goto("/hero-sm.webp"); await markSynced(page); }
+          const got = await shot(page, path, button, profile, setup, inDrawer);
+          png[side] = got.png;
+          // Only the branch's build is judged: a PR that repairs a drawer broken on main must pass.
+          if (side === "after") problem = got.problem;
+        }
+        if (!problem && Buffer.compare(png.before, png.after) === 0) break;
       }
-      if (!problem && Buffer.compare(png.before, png.after) === 0) break;
+      if (problem) broken.push({ view: name, panel: button, problem });
+      if (problem || Buffer.compare(png.before, png.after) !== 0) {
+        writeFileSync(`${dir}/${name}-before.png`, png.before);
+        writeFileSync(`${dir}/${name}-after.png`, png.after);
+        changed.push(name);
+      }
+      record(); // after every view, so even a run killed from outside leaves what it found
     }
-    if (problem) broken.push({ view: name, panel: button, problem });
-    if (problem || Buffer.compare(png.before, png.after) !== 0) {
-      writeFileSync(`${dir}/${name}-before.png`, png.before);
-      writeFileSync(`${dir}/${name}-after.png`, png.after);
-      changed.push(name);
-    }
+    writeFileSync(`${dir}/finished`, "");
+  } finally {
+    record();
   }
-  writeFileSync(`${dir}/changed.json`, JSON.stringify(changed));
-  writeFileSync(`${dir}/broken.json`, JSON.stringify(broken));
   expect(broken, broken.map((b) => `${b.view}: ${b.problem}`).join("\n")).toEqual([]);
 });
