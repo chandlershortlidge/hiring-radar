@@ -47,7 +47,7 @@ import AddSkillChip from "./AddSkillChip.jsx";
 import { FlagNote, FlagToggle, useFlag } from "./FlagButton.jsx";
 import { flagView } from "./flagView.js";
 import { MarkedPosting, hasMarks } from "./postingText.jsx";
-import { OLDER_STARTS_OPEN, jobCount, splitByAge } from "./ageSections.js";
+import { OLDER_STARTS_OPEN, completeSections, jobCount, splitByAge } from "./ageSections.js";
 
 // The sorts the server does, with the plain names the spec gives them (§8a: no window in
 // a label). Best match is the one sort the server cannot do: it never learns the profile.
@@ -234,6 +234,11 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // is kept while the list stays on screen.
   const sectioned = !pinned && sort === "newest";
   const sections = useMemo(() => (sectioned ? splitByAge(ordered) : []), [sectioned, ordered]);
+  // A section's count shows only once all its jobs are loaded (HIR-885): before that it
+  // would count the first page, "This week · 20 jobs" over a week of 60.
+  const whole = useMemo(() => (sectioned ? completeSections(page.jobs, page.jobs.length >= page.total) : new Set()),
+    [sectioned, page.jobs, page.total]);
+  const sectionCount = (x) => (whole.has(x.key) ? <span className="age-count">· {jobCount(x.jobs.length)}</span> : null);
   const [olderPick, setOlderPick] = useState(null);
   const olderOpen = olderPick ?? OLDER_STARTS_OPEN;
   const olderHidden = sectioned && !olderOpen && sections.some((x) => x.key === "older");
@@ -467,11 +472,11 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
                   {x.key === "older" ? (
                     <button type="button" className="age-head older" aria-expanded={olderOpen}
                       onClick={() => setOlderPick(!olderOpen)}>
-                      <span>{x.label} <span className="age-count">· {jobCount(x.jobs.length)}</span></span>
+                      <span>{x.label} {sectionCount(x)}</span>
                       <span className="age-toggle">{olderOpen ? "Hide ▴" : "Show ▾"}</span>
                     </button>
                   ) : (
-                    <div className="age-head"><span>{x.label} <span className="age-count">· {jobCount(x.jobs.length)}</span></span></div>
+                    <div className="age-head"><span>{x.label} {sectionCount(x)}</span></div>
                   )}
                   {shownHere.map(rowFor)}
                 </div>
