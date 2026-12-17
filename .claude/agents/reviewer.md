@@ -271,8 +271,8 @@ For the PR you are given:
      is decided, not asked", HIR-315; read it there). A big call in the diff or the PR
      body is not CHANDLER when all four hold: that paragraph lets the senior agent decide
      it (it is to approve and not one of the cases it says are never decided, or it is to
-     think about and the ticket shows a Monday list put it to him seven or more days ago
-     with no answer since); "Decided for you" has its line with a real undo; "Escalations"
+     think about and the ticket shows it was put to him 24 or more hours ago, by an
+     @mention or a Monday list, with no answer since; HIR-826); "Decided for you" has its line with a real undo; "Escalations"
      shows the senior agent decided it, not the author; and what that paragraph asks for
      is in the PR (for stored data the proof, for how quality is measured the reason in
      the decisions log). A missing line, proof or reason is SENT BACK, naming what to

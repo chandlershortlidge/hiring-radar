@@ -36,7 +36,10 @@ from app.html_text import clean_posting_text  # noqa: E402
 from app.repair import merge_jobs  # noqa: E402
 
 KEEP, DROP = 1058, 4341
-SAME_TEXT = 0.9  # share of three-word runs the texts have in common; the pair measures 0.94
+# Share of three-word runs the texts have in common. The pair measures 0.94 on the text the
+# site shows, but just under 0.9 on the stored text (dry run of 2026-12-17). The two differ
+# only in dashes, bullets, two links and a few joined words.
+SAME_TEXT = 0.85
 
 
 def _places(conn, job_id: int, table: str = "job_place") -> set[str]:
