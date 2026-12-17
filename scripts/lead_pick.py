@@ -2,7 +2,8 @@
 the decisions waiting for Chandler go into Monday's comment (HIR-277), under which of its
 two headings (HIR-297), which of them are decided for him instead of asked (HIR-315),
 which pull requests that collide with main it may have repaired (HIR-305), and which
-pull requests that were sent back and then fixed get a fresh reviewer (HIR-358).
+pull requests that were sent back and then fixed get a fresh reviewer (HIR-358), and
+which pull requests whose passed label was refused get one (HIR-942).
 
 The lead agent (.claude/skills/lead-agent) is a model following instructions. Its hard
 limits are here instead, as code with tests, so a "never" cannot be skipped
@@ -181,6 +182,27 @@ after the send-back, and `skipped`, each with why. It says no to:
 
 A red check does not hold a second review back: it is not new work.
 
+`label_refused` is optional too: the open pull requests with no `review-passed` label
+that carry at least one comment starting `**Lead agent: label refused**` (HIR-942), each
+as `{"pr": 636, "ticket": "HIR-881", "labels": [the ticket's], "pr_labels": [the pull
+request's], "live": false, "refusals": 1, "told": false}`. Such a comment is the lead
+agent's record that a reviewer passed the pull request but the session's safety check
+refused its `review-passed` label. `refusals` is how many of those comments it carries;
+`told` is whether it carries one starting `**Lead agent: told Chandler**`. `live` is as
+for `collided`. The answer then has `label_refused`: `start`, the pull requests a fresh
+reviewer is started on now, with no 12-hour idle wait; `ping`, the ones Chandler gets
+one phone message about; and `skipped`, each with why. A pull request is:
+
+- in `ping` once its label was refused twice and he has not been told: no third reviewer
+  is ever started on it, by this or any later run, and once `told` it is only skipped;
+  neither the cap nor a live run holds the message back;
+- in `start` after one refusal, unless it is waiting for Chandler (labelled
+  `needs-chandler`), its ticket is labelled `attended`, `hands-on` or `parked`, it has no
+  ticket, a run may still be working on it, its ticket is not a fix while fixes-only mode
+  is on, or `stop` is set (the cap);
+- skipped when it carries `review-passed` after all (it waits to merge), or when no
+  refusal is counted: the 12-hour rule for unreviewed pull requests is the lead agent's.
+
 The log lines it reads, one per ticket, written by the lead agent:
 
     - HIR-197 | picked: always on; a bug a visitor would notice | result: merged | spend: €0.00
@@ -203,7 +225,8 @@ summary as plain sentences, after that sentence when the mode is on. When the st
 questions: how many more are waiting, or "No decisions waiting") and `decide` (the ids
 the lead agent hands to the senior agent to be decided on its recommendation, in the same
 order; none of them is in `ask`). When the state has `collided`, also `repairs` (above).
-When it has `sent_back`, also `rereviews` (above).
+When it has `sent_back`, also `rereviews` (above). When it has `label_refused`, also
+`label_refused` (above).
 
 Does NOT: talk to Linear or GitHub, start anything, write anything, or call a model. It
 does not judge what a ticket's area, milestone or spend is, whether it may add a
@@ -256,6 +279,9 @@ REPAIR_LINE = re.compile(
 )
 # A pull request with one of these is waiting for Chandler, not for an agent.
 NEEDS_CHANDLER = "needs-chandler"
+# After this many refused `review-passed` labels on one pull request, no reviewer is
+# started on it again; Chandler is told once instead (HIR-942).
+REFUSALS_MAX = 2
 PRIORITY_NAME = {1: "Urgent", 2: "High", 3: "Medium", 4: "Low"}
 # A ticket with this label is started before every other (HIR-921). The pick reason starts
 # with LAUNCH_REASON so the log shows why a Low ticket went first.
@@ -408,6 +434,62 @@ def rereviews(sent_back, stop=None, fixes_only=False):
             continue
         skipped.append({"pr": item["pr"], "ticket": item.get("ticket"), "why": why})
     return {"start": start, "skipped": skipped}
+
+
+def label_refused(refused, stop=None, fixes_only=False):
+    """What happens to each pull request a reviewer passed but could not label (HIR-942):
+    the session's safety check refused its `review-passed` command. After one refusal it
+    gets one fresh reviewer now (`start`), with none of the 12 idle hours a pull request
+    with no review label otherwise waits. After two, nobody tries a third time: Chandler
+    is told once (`ping`), and after that it is only `skipped`."""
+    start, ping, skipped = [], [], []
+    for item in sorted(refused, key=lambda item: item["pr"]):
+        labels = {str(name).lower() for name in item.get("labels") or []}
+        pr_labels = {str(name).lower() for name in item.get("pr_labels") or []}
+        his = [name for name in NEVER_LABELS if name in labels]
+        count = item.get("refusals")
+        entry = {"pr": item["pr"], "ticket": item.get("ticket")}
+        if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+            why = "no refused label is recorded on it; the 12-hour rule for unreviewed pull requests applies"
+        elif "review-passed" in pr_labels:
+            why = "it carries review-passed now; it is waiting to merge, not for a review"
+        elif count >= REFUSALS_MAX:
+            if item.get("told"):
+                why = (
+                    f"its label was refused {count} times and Chandler has been told; "
+                    "no third reviewer"
+                )
+            else:
+                ping.append(
+                    {
+                        **entry,
+                        "why": f"its label was refused {count} times; no third reviewer, "
+                        "Chandler is told once",
+                    }
+                )
+                continue
+        elif stop:
+            why = stop
+        elif NEEDS_CHANDLER in pr_labels:
+            why = "it is waiting for Chandler, not for a reviewer"
+        elif not item.get("ticket"):
+            why = "no ticket could be found for its branch"
+        elif his:
+            why = f"its ticket is labelled {his[0]}; that work is Chandler's"
+        elif item.get("live", True):
+            why = "a run may still be working on it; the next run looks again"
+        elif fixes_only and not fixes.is_fix(item.get("labels")):
+            why = "not a fix, so in fixes-only mode it stays open and unreviewed"
+        else:
+            start.append(
+                {
+                    **entry,
+                    "why": "passed review but its label was refused once; one fresh reviewer, no idle wait",
+                }
+            )
+            continue
+        skipped.append({**entry, "why": why})
+    return {"start": start, "ping": ping, "skipped": skipped}
 
 
 def spent_on(log, today):
@@ -741,6 +823,7 @@ def pick(
     sent_back=None,
     now=None,
     reread_cost=None,
+    refused=None,
 ):
     """The run's answer: what may start, what may not and why. `fixes_only` is the
     setting from config/lead_agent.json (HIR-341); None means there is no such mode. `now`
@@ -788,6 +871,8 @@ def pick(
             result["repairs"] = repairs(collided, log, result["stop"], bool(frozen))
         if sent_back is not None:
             result["rereviews"] = rereviews(sent_back, result["stop"], bool(frozen))
+        if refused is not None:
+            result["label_refused"] = label_refused(refused, result["stop"], bool(frozen))
         return result
 
     if cap_eur <= 0:
@@ -943,6 +1028,7 @@ def main(argv=None):
         approvals_waiting=state.get("approvals_waiting"),
         collided=state.get("collided"),
         sent_back=state.get("sent_back"),
+        refused=state.get("label_refused"),
         fixes_only=config.get(fixes.KEY),
         now=state.get("now") or _run_moment(state["today"]),
         reread_cost=state.get("reread_cost"),
