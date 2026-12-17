@@ -3,7 +3,7 @@
 // without a server. The page itself, driven as a visitor would, is in Account.page.test.jsx.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { importNote, profileRefused, syncAccount } from "./account.js";
-import { CLAIM_MS, FIELDS, MARK, applyPending, clearPending, profileAt, pushArchived, pushProfile, pushSaved, readPending, sendPending, setLoading, setSynced, toServerProfile, withoutStaleProfile } from "./accountSync.js";
+import { CLAIM_MS, FIELDS, PROFILE_RETRY_MS, MARK, applyPending, clearPending, profileAt, pushArchived, pushProfile, pushSaved, readPending, sendPending, setLoading, setSynced, toServerProfile, withoutStaleProfile } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 
 const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "", degree_field: "", production: true, skills: ["python"] };
@@ -260,6 +260,57 @@ describe("sending each change on to the account", () => {
     expect(api.clearProfile).toHaveBeenCalledTimes(1);
     expect(api.putProfile).toHaveBeenCalledTimes(1);
     expect(readPending().profile).toBeNull();
+  });
+
+  // HIR-1026: two open tabs each sent their own profile, so the older could land last. A
+  // second copy of this file, loaded with its own tab id, stands in for the second tab; both
+  // share the browser's storage, as two real tabs do.
+  it("with two tabs open, one sends profile changes at a time and the newer profile is the one the account keeps (HIR-1026)", async () => {
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const tabId = sessionStorage.getItem("hiring-radar.account-sending.v1");
+    sessionStorage.removeItem("hiring-radar.account-sending.v1");
+    vi.resetModules();
+    const other = await import("./accountSync.js");
+    sessionStorage.setItem("hiring-radar.account-sending.v1", tabId);
+    let account = null;   // what the server holds: each send is written when it is answered
+    const held = [];
+    const fakeServer = () => {
+      const put = (p) => new Promise((r) => { held.push(() => { account = p.skills.join(","); r({ updated_at: `t${held.length}` }); }); });
+      return { putProfile: vi.fn(put), clearProfile: vi.fn() };
+    };
+    const here = fakeServer();
+    const there = fakeServer();
+    try {
+      setSynced("ada@example.com"); other.setSynced("ada@example.com");
+      pushProfile(PROFILE, here);                                            // this tab: the older profile
+      other.pushProfile({ ...PROFILE, skills: ["python", "rust"] }, there);  // the other tab, a moment later
+      await tick();
+      expect(here.putProfile).toHaveBeenCalledTimes(1);
+      expect(there.putProfile).not.toHaveBeenCalled();   // the other tab leaves it to the tab sending
+      held.at(-1)();   // the older one is answered; the newer one goes next, from the tab sending
+      await tick();
+      expect(here.putProfile).toHaveBeenCalledTimes(2);
+      held.at(-1)();
+      await tick();
+      expect(account).toBe("python,rust");
+      expect(readPending().profile).toBeNull();
+      expect(there.putProfile).not.toHaveBeenCalled();
+    } finally { other.setSynced(null); }
+  });
+
+  it("a tab that left the profile to another tab sends it once that tab has gone quiet (HIR-1026)", async () => {
+    vi.useFakeTimers();
+    try {
+      localStorage.setItem("hiring-radar.account-sending-profile.v1", JSON.stringify({ tab: "other", at: Date.now() }));
+      setSynced("ada@example.com");
+      const api = { putProfile: vi.fn(async () => ({ updated_at: "t1" })), clearProfile: vi.fn() };
+      pushProfile(PROFILE, api);
+      await vi.advanceTimersByTimeAsync(PROFILE_RETRY_MS);
+      expect(api.putProfile).not.toHaveBeenCalled();   // the other tab is still sending
+      await vi.advanceTimersByTimeAsync(CLAIM_MS);       // it closed mid-send: its claim runs out
+      expect(api.putProfile).toHaveBeenCalledWith(PROFILE);
+      expect(readPending().profile).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 
   it("a failed send throws nothing, and is kept to send again (HIR-850)", async () => {
