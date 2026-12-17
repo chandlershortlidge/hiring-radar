@@ -41,6 +41,13 @@ on:
         required: true
         type: string
 
+# A newer event on the same pull request (a push, or the description edited) cancels the run
+# still waiting for the older one (HIR-1032): the newest run reads the PR as it is now, so
+# the older one can only report a stale answer, and on 17 Dec 37 of them sat queued at once.
+concurrency:
+  group: rules-gate-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   pull-requests: write   # the `rule-change` label (HIR-610); nothing from the PR runs here
