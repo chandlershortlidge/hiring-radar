@@ -466,7 +466,7 @@ def test_log_lines_are_read_from_a_real_looking_comment():
 
 def test_the_config_holds_the_starting_limits():
     config = json.loads((ROOT / "config" / "lead_agent.json").read_text())
-    assert config["daily_cap_eur"] == 2.0
+    assert config["daily_cap_eur"] == 10.0  # HIR-826: raised from €2 on Chandler's yes
     assert config["max_decisions_waiting"] == 10
     assert config["queue_min"] == 5
     # No count of tickets per day or per area (HIR-280).

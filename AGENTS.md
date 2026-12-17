@@ -1430,8 +1430,8 @@ decisions that I need to make"). What slows it down, and nothing else:
    ticket likely to add another is held, and the log says so. Recommendations waiting for
    his yes do not count, and tickets that cannot produce a decision for him to think
    about keep running.
-3. **Money.** The day's model-call cap (`config/lead_agent.json`, €2 a day over all of
-   that day's runs; `0` stops every run). Raising it is Chandler's (his list, item 5).
+3. **Money.** The day's model-call cap (`config/lead_agent.json`, €10 a day over all of
+   that day's runs since HIR-826, up from €2; `0` stops every run). Raising it is Chandler's (his list, item 5).
 4. **One re-read a day** of the stored jobs.
 5. **A red main branch or robot visitor.** Only the repair is started until it is green,
    unless the only open robot-visitor tickets are waiting for Chandler; then other work
