@@ -1522,7 +1522,7 @@ and labels that one `fix`; `scripts/merge_reviewed.py` merges nothing without th
 label; the Monday summary, Monday's pace and each run's log open with the sentence saying
 so. The caretaker, the robot visitor and the rollback run as always. Only the reviewer
 adds `fix`, and only from the ticket's `Bug` label. **Only Chandler turns the mode off**
-(the line becomes `"fixes_only": null`, README "The lead agent, and fixes-only mode"):
+(the line becomes `"fixes_only": null`, README "Fixes-only mode"):
 no agent changes that line unless he asks in that session, and he merges the change.
 
 **It is the one exception to "every merge follows a review from the run that opened the
