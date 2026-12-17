@@ -37,7 +37,18 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app import account_data, accounts, admin, busy, db, discovery, flags, mcp_server, queries as q
+from app import (
+    account_data,
+    accounts,
+    admin,
+    body_limit,
+    busy,
+    db,
+    discovery,
+    flags,
+    mcp_server,
+    queries as q,
+)
 from app import sentry_hook
 from app.response_cache import ResponseCache, data_version
 from app.extract import DEFAULT_MODEL as EXTRACT_MODEL, extractor_version
@@ -223,6 +234,9 @@ def create_app(
     app = FastAPI(title="Hiring Radar", version="0.1.0", lifespan=lifespan)
     # Past this many public reads under way, "busy, try again" at once (app/busy.py, HIR-801).
     app.add_middleware(busy.InFlightLimit, limit=max_in_flight)
+    # An oversized archived-jobs check is refused before it is read (app/body_limit.py,
+    # HIR-972). Added last, so it runs first: a refused request is never counted as busy.
+    app.add_middleware(body_limit.BodyLimit)
     app.add_route(mcp_server.PATH, mcp_server.endpoint(mcp), include_in_schema=False)
 
     @app.exception_handler(OverflowError)

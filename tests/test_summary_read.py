@@ -1,0 +1,273 @@
+"""A short board summary that asks the candidate for nothing shows the skills its work names,
+all nice-to-have (HIR-920). Every other posting is read as before. The model is a stand-in
+throughout: it answers from a list, and the tests look at what it was asked."""
+
+from types import SimpleNamespace
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from app import db, extract as ex, pipeline, targeted_reread as tr
+from app.ingest import ingest_one
+from app.sources import Posting
+from app.taxonomy import Taxonomy
+
+TAX = Taxonomy(
+    {
+        "version": 1,
+        "skills": [
+            {"id": "python", "display": "Python"},
+            {"id": "pytorch", "display": "PyTorch"},
+            {"id": "agents", "display": "AI Agents", "aliases": ["agent frameworks"]},
+            {"id": "cloud", "display": "Cloud"},
+            {"id": "ai-ml", "display": "AI/ML"},
+        ],
+    }
+)
+# Job 2769's old text.
+SUMMARY = (
+    "Arm is building the foundational platform software for Physical AI systems. The Staff AI"
+    " Engineer will design SDKs, frameworks and reference apps enabling AI agents to interact"
+    " with devices across cloud and edge, using PyTorch ecosystems and popular agent"
+    " frameworks."
+)
+BLANK = {"skills": [], "seniority": "senior", "seniority_basis": "stated"}
+BLANK["seniority_signal"] = "Staff AI Engineer"
+TITLE = "Staff AI Engineer"
+
+
+def item(sid, raw, req="nice_to_have", group=None):
+    return {"skill_id": sid, "requirement": req, "raw_text": raw, "alternative_group": group}
+
+
+def message(data):
+    block = SimpleNamespace(type="tool_use", name="record_skills", input=data)
+    usage = SimpleNamespace(input_tokens=10, output_tokens=1)
+    return SimpleNamespace(stop_reason="tool_use", content=[block], usage=usage)
+
+
+def client(*answers):
+    """Answers in order; `asked` holds every request."""
+    queue, asked = list(answers), []
+
+    def create(**request):
+        asked.append(request)
+        answer = queue.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return message(answer)
+
+    return SimpleNamespace(messages=SimpleNamespace(create=create), asked=asked)
+
+
+# --- which texts are summaries -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        SUMMARY,
+        "You will translate business requirements into designs with Angular and TypeScript.",
+        "You will build backend services, APIs or data pipelines as needed.",
+        "Als AI Inference Engineer betreibst du LLM-Inferenzplattformen und integrierst Kubernetes.",
+        "Je werkt met Python, test variabele uitkomsten en levert logging en monitoring.",
+    ],
+)
+def test_a_short_text_that_asks_for_nothing_is_a_summary(text):
+    assert ex.is_summary(text)
+
+
+@pytest.mark.parametrize(
+    "ask",
+    [
+        "Candidates need Python.",
+        "Proficiency in Python is required.",
+        "The role calls for 5+ years of software engineering.",
+        "Experience with Python is a plus.",
+        "You have shipped Python services.",
+        "Must know Python.",
+        "Strong Python skills.",
+        "A bachelor's degree in computer science.",
+        "Mind. 5 Jahre Softwareentwicklung.",
+        "Kenntnisse in **Python** erforderlich.",
+        "Fließendes Deutsch ist Voraussetzung.",
+        "Du bringst Python mit.",
+        "Sterke Python, cloud-ervaring en Engelse communicatie zijn vereist.",
+        "Je hebt kennis van Python.",
+    ],
+)
+def test_any_wording_of_an_ask_makes_it_an_ordinary_posting(ask):
+    assert not ex.is_summary(f"You will work with PyTorch. {ask}")
+
+
+def test_a_long_text_or_a_bullet_list_is_not_a_summary():
+    assert not ex.is_summary(SUMMARY * 3)
+    assert not ex.is_summary("Aufgaben:\n• Entwicklung agentischer Workflows")
+
+
+# --- what is asked, and what is kept -------------------------------------------------
+
+
+def test_a_blank_summary_shows_the_skills_its_work_names_as_nice_to_have():
+    c = client(
+        BLANK,
+        {
+            "skills": [
+                item("pytorch", "PyTorch ecosystems", "required", 1),
+                item("agents", "agent frameworks", "required", 1),
+            ]
+        },
+    )
+    got = ex.extract(SUMMARY, TAX, c, "m")
+    assert [(m.skill_id, m.requirement, m.alternative_group) for m in got.mentions] == [
+        ("agents", "nice_to_have", None),
+        ("pytorch", "nice_to_have", None),
+    ]
+    assert got.extractor_version == ex.extractor_version(TAX, "m")
+    assert got.usage["input_tokens"] == 20
+    assert got.raw_output["skills"] == [] and len(got.raw_output["summary_read"]["skills"]) == 2
+    # The first request is the ordinary one; the second adds the rule after the cached prompt.
+    assert c.asked[0] == ex.build_request(TAX, SUMMARY, "m")
+    assert c.asked[1]["system"][0] == c.asked[0]["system"][0]
+    assert c.asked[1]["system"][1]["text"] == ex.SUMMARY_RULE
+
+
+def test_a_quote_that_does_not_name_the_skill_is_refused():
+    c = client(
+        BLANK, {"skills": [item("ai-ml", "Physical AI systems"), item("pytorch", "PyTorch")]}
+    )
+    got = ex.extract(SUMMARY, TAX, c, "m")
+    assert [m.skill_id for m in got.mentions] == ["pytorch"]
+    assert [r["reason"] for r in got.rejected] == [ex.UNNAMED_REASON]
+
+
+@pytest.mark.parametrize(
+    "text,first",
+    [
+        # Asks for a skill: the asked one stays required, and the work is not read.
+        (
+            "Staff AI Engineer. You will work with PyTorch. Candidates need Python.",
+            [item("python", "Python", "required")],
+        ),
+        ("Staff AI Engineer. You will work with PyTorch. Candidates need a degree.", []),
+        # A summary that already reads with skills is left exactly as it was.
+        (SUMMARY, [item("pytorch", "PyTorch", "required")]),
+    ],
+)
+def test_every_other_reading_is_one_ordinary_call(text, first):
+    data = {**BLANK, "skills": first}
+    c = client(data)
+    got = ex.extract(text, TAX, c, "m")
+    assert c.asked == [ex.build_request(TAX, text, "m")]
+    assert got == ex.extraction_from_message(message(data), TAX, text, "m")
+
+
+def test_an_empty_first_answer_is_still_a_failed_read_unless_the_work_names_a_skill():
+    with pytest.raises(ex.EmptyExtractionError):
+        ex.extract(SUMMARY, TAX, client({"skills": []}, {"skills": []}), "m")
+    got = ex.extract(
+        SUMMARY, TAX, client({"skills": []}, {"skills": [item("pytorch", "PyTorch")]}), "m"
+    )
+    assert [m.skill_id for m in got.mentions] == ["pytorch"]
+
+
+@given(
+    st.lists(
+        st.builds(
+            item,
+            st.sampled_from([*TAX.skills, "new:Rust", "nonsense"]),
+            st.sampled_from(["PyTorch", "cloud", "AI agents", "Physical AI", "made up"]),
+            st.sampled_from(["required", "nice_to_have", "junk"]),
+            st.sampled_from([None, 1, 2]),
+        )
+    )
+)
+def test_no_answer_to_the_second_question_is_ever_stored_as_required(items):
+    mentions, proposed, _ = ex.parse_summary_skills(items, TAX, SUMMARY)
+    assert all(x.requirement == "nice_to_have" for x in [*mentions, *proposed])
+    assert all(m.alternative_group is None for m in mentions)
+
+
+# --- stored jobs: the batch, and who is read again -------------------------------------
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = db.connect(tmp_path / "t.db")
+    db.migrate(c)
+    texts = [SUMMARY, SUMMARY + " You work in Python.", "Candidates need Python. " + SUMMARY]
+    for i, t in enumerate(texts, 1):
+        ingest_one(conn=c, p=Posting("arbeitnow", f"a{i}", "", f"Co{i}", TITLE, "Berlin", t))
+    return c
+
+
+def batch(c, answers):
+    """A batch stand-in answering {job id: tool input}, with the real second question."""
+
+    def call(requests, on_submit=None):
+        call.ids = sorted(int(r["custom_id"]) for r in requests)
+        return {
+            str(i): SimpleNamespace(type="succeeded", message=message(answers[i])) for i in call.ids
+        }
+
+    call.resume = lambda *_: None
+    call.summary_read = pipeline.default_summary_read_fn(c)
+    return call
+
+
+def run(conn, fn):
+    return pipeline.extract_pending(
+        conn, TAX, None, "m", batch=True, batch_fn=fn, log=lambda *_: None
+    )
+
+
+def stored(conn, job_id):
+    return [
+        tuple(r)
+        for r in conn.execute(
+            "SELECT skill_id, requirement FROM skill_mention WHERE job_id=?", (job_id,)
+        )
+    ]
+
+
+def stamps(conn, job_id):
+    return tuple(
+        conn.execute(
+            "SELECT extracted_version, read_version FROM job WHERE id=?", (job_id,)
+        ).fetchone()
+    )
+
+
+READ = {**BLANK, "skills": [item("python", "Python", "required")]}
+
+
+def test_only_blank_summaries_are_read_again_and_only_they_claim_a_new_reading(conn, monkeypatch):
+    real = ex.extractor_version
+
+    def before(tax, model, summary_read=True):
+        return real(tax, model, False)
+
+    for module in (ex, pipeline, tr):
+        monkeypatch.setattr(module, "extractor_version", before)
+    monkeypatch.setattr(pipeline, "wants_summary_read", lambda *_: False)
+    run(conn, batch(client(), {1: BLANK, 2: READ, 3: BLANK}))
+    monkeypatch.undo()
+    old, new = real(TAX, "m", False), real(TAX, "m")
+    assert old != new and stamps(conn, 1) == (old, old) and stored(conn, 1) == []
+
+    fn = batch(client({"skills": [item("pytorch", "PyTorch", "required")]}), {1: BLANK})
+    run(conn, fn)
+
+    assert fn.ids == [1]
+    assert stored(conn, 1) == [("pytorch", "nice_to_have")]
+    assert stamps(conn, 1) == (new, new)
+    # Job 2 has skills, job 3 asks for something: neither is read, and both still say so.
+    assert stamps(conn, 2) == stamps(conn, 3) == (new, old)
+    assert stored(conn, 2) == [("python", "required")] and stored(conn, 3) == []
+
+
+def test_a_failed_second_question_leaves_the_job_unread(conn):
+    report = run(conn, batch(client(RuntimeError("down")), {1: BLANK, 2: READ, 3: BLANK}))
+    assert [job_id for job_id, _ in report.failed] == [1]
+    assert stamps(conn, 1) == (None, None)
