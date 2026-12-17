@@ -491,6 +491,26 @@ in the shape `scripts/lead_pick.py` documents. At the top level:
 
 Per ticket:
 
+**Labels first (HIR-1006).** Every Todo ticket is sorted once and the result sits on it
+as labels, so a round never re-reads the whole queue:
+
+- the label in the `area` group (`web-chart` … `docs`) is its `area`. Copy it; do not
+  re-judge it.
+- `rereads` → `rereads` true and `est_eur` `null`; no `rereads` label → `rereads`
+  false and `est_eur` `0`, unless its area is `extractor` or `skill-list`.
+- `not-ready` → leave the ticket out of `tickets`; its comment headed "Sorted" says why.
+  Look again only when that comment names a blocker that is now Done, or the ticket
+  changed since: then sort it afresh (below) and drop the label if it can start.
+- **No `area` label** → it is new or was never sorted. Sort it now, once, with the rules
+  below, and save the result on the ticket: its area label, `rereads` when true, and
+  `not-ready` plus a comment headed "**Sorted**" with the one-line reason when an agent
+  cannot start it today. Never give an unsorted ticket a busy area to make it wait: that
+  hides it from every later round.
+
+Every ticket with labels goes into `tickets`, the whole queue, never a shortened list:
+the script, not you, decides what waits. `may_add_decision` still comes from the rule
+below.
+
 - `milestone_rank`: 0 if the ticket is in the launch order's "Always on" list or was
   filed by a check; otherwise the number of its milestone in the document (1 to 4). A
   Todo ticket the document does not place: 9.
@@ -500,8 +520,8 @@ Per ticket:
   `web-job-list`, `web-cities`, `web-other`, `feeds`, `extractor`, `skill-list`, `dedup`,
   `eval`, `ci`, `deploy`, `agents`, `docs`. Two tickets with the same area never run
   together: the second waits for the first to merge. A ticket that changes two areas
-  gets the one where it changes more; when you cannot tell, give it the area of a ticket
-  already under way that it might touch, so it waits.
+  gets the one where it changes more. Taken from the ticket's area label when it has
+  one (above).
 - `blocked`: true when any `blockedBy` issue is not Done.
 - `est_eur`: the model-call spend starting it would cause. `0` when it touches neither
   the extractor nor the skill list. A ticket that changes the extractor or the skill list
