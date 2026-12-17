@@ -4,6 +4,16 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Hiring Radar</title>
+    <!-- Dark mode (17 Dec): pick the theme before the first paint, so a dark-mode visitor
+         never sees a white flash. The header button's choice wins; else the system setting. -->
+    <script>
+      (function () {
+        var t = null;
+        try { t = localStorage.getItem("hr-theme"); } catch (e) {}
+        if (t !== "dark" && t !== "light") t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = t;
+      })();
+    </script>
     <!-- Where an AI agent finds our MCP server (HIR-480, app/discovery.py). -->
     <meta name="mcp-server" content="https://hiringradar.app/mcp" />
     <link rel="alternate" type="application/mcp-server-card+json" href="https://hiringradar.app/mcp/server-card" title="MCP Server Card" />
