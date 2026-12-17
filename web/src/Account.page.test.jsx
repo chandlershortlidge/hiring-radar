@@ -433,3 +433,58 @@ describe("signed in, the last search", () => {
     expect(server.lastSearch.path).toBe("/berlin/ai-engineer/market");
   });
 });
+
+// HIR-956: clearing the last person's copy moved the menus their profile had set (German
+// went back to "any"), and the page took that for a new search: it stored Ada's Berlin search
+// again with the current time, so it outranked the next person's own and replaced it.
+describe("after a session ends, the last search", () => {
+  const MENUS = { seniorities: ["junior"], german: "not_required", degree: "any", production: "any", window: "open", text: "" };
+  const FROM = { seniorities: [], german: "not_required", degree: "any", production: "any", window: "open", text: "" };
+  const adas = { path: "/berlin/ai-engineer/market", menus: MENUS, from: FROM, query: "", sort: null, at: Date.now() - 3_600_000 };
+  // Bob's own search, made a minute ago on another device, with no profile.
+  const NONE = { ...FROM, german: "any" };
+  const bobs = { path: "/munich", menus: NONE, from: NONE, query: "", sort: null, at: Date.now() - 60_000 };
+  const BOB = { email: "bob@example.com", methods: ["github"] };
+  const wait = () => act(async () => { await new Promise((r) => setTimeout(r, SEARCH_WAIT + 200)); });
+  beforeEach(() => {
+    // Ada's copy: a profile that sets the German menu, and her search with Junior chosen by hand.
+    localStorage.setItem(MARK, "ada@example.com");
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ ...PROFILE, seniority: [] }));
+    localStorage.setItem(SEARCH_KEY, JSON.stringify(adas));
+    server.state = { enabled: true, providers: ALL_WAYS, user: null };
+  });
+  const bobSignsIn = async () => {
+    act(() => root.unmount()); host.remove();
+    sent = [];
+    server.state = { ...server.state, user: BOB };
+    server.profile = null; server.saved = []; server.lastSearch = bobs;
+    server.importAnswer = (body) => ({ profile: body.profile, profile_from: null, job_ids: body.saved, skipped: [], archived: body.archived });
+    await mount("/");
+    await wait();
+  };
+
+  it("is not stored again when the page clears an ended session, and the next person keeps their own", async () => {
+    await mount("/");                              // Ada's session has ended: nobody signed in
+    await wait();
+    expect(stored(SEARCH_KEY)).toBeNull();
+    await bobSignsIn();
+    expect(searchWrites()).toEqual([]);
+    expect(server.lastSearch).toEqual(bobs);
+    expect(stored(SEARCH_KEY)).toEqual(bobs);
+  });
+
+  it("is not stored again after Sign out, and the next person keeps their own", async () => {
+    server.state = { ...server.state, user: ADA };
+    server.profile = { ...PROFILE, seniority: [] }; server.lastSearch = adas;
+    await mount("/");                              // Ada, signed in, back on her Berlin search
+    expect(window.location.pathname).toBe("/berlin/ai-engineer/market");
+    expect(host.querySelector('.qchip[aria-label^="Seniority:"]').textContent).toBe("Junior▾");
+    await click(host.querySelector(".avatar"));
+    await click(byText('.acct-menu [role="menuitem"]', "Sign out"));
+    await wait();
+    expect(stored(SEARCH_KEY)).toBeNull();
+    await bobSignsIn();
+    expect(searchWrites()).toEqual([]);
+    expect(server.lastSearch).toEqual(bobs);
+  });
+});

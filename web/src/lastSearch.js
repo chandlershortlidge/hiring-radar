@@ -21,6 +21,11 @@ import { pushLastSearch } from "./accountSync.js";
 const KEY = "hiring-radar.lastSearch.v1";
 // Fired on window when the account's newer search was written into this browser.
 export const LAST_SEARCH = "hiring-radar:last-search";
+// Fired on window when an account's copy was cleared from this browser (signed out, a session
+// that ended, another account signing in): the page starts its menus and its "last search
+// seen" afresh, so the menus moving back off the cleared profile is not taken for a search
+// and stored with the current time over the next person's (HIR-956).
+export const SEARCH_CLEARED = "hiring-radar:search-cleared";
 
 // The address the site's main page is opened at: "/" with nothing after it. Every other
 // address is a page of its own, a shared link included, and opens exactly what it says.
