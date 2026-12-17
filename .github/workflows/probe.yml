@@ -14,10 +14,10 @@ jobs:
       - run: sleep 150
   after-slow:
     needs: slow
-    if: always()
+    if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
-      - run: echo "RESULT=${{ needs.slow.result }} RAN=${{ needs.slow.outputs.ran }} CANCELLED=${{ cancelled() }}"
+      - run: echo "RESULT=${{ needs.slow.result }} RAN=${{ needs.slow.outputs.ran }}"
   hold:
     runs-on: ubuntu-latest
     concurrency:
@@ -54,7 +54,7 @@ jobs:
       - run: echo p2
   after-p1:
     needs: p1
-    if: always()
+    if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
-      - run: echo "RESULT=${{ needs.p1.result }} RAN=${{ needs.p1.outputs.ran }} CANCELLED=${{ cancelled() }}"
+      - run: echo "RESULT=${{ needs.p1.result }} RAN=${{ needs.p1.outputs.ran }}"
