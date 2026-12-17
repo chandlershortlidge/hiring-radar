@@ -168,3 +168,27 @@ describe("one job is '1 job'", () => {
       .toBe("Berlin · Data scientist · 1 job");
   });
 });
+
+// HIR-886: the "Showing X of Y" foot leaves out archived jobs, as the heading does. It
+// shows in the sorts without age sections (Oldest, Most reposted, Company A–Z).
+describe("the foot's total equals the heading's", () => {
+  const foot = () => host.querySelector(".jobs-foot").textContent;
+  const archive = (ids) => localStorage.setItem("hiring-radar.archived.v1", JSON.stringify(ids));
+
+  it("one matching job, archived: '0 jobs' and 'Showing 0 of 0'", async () => {
+    held = [make(1)];
+    archive([1]);
+    await land({ sortPick: "company" });
+    expect(counted()).toBe(0);
+    expect(foot()).toContain("Showing 0 of 0");
+  });
+
+  it.each(["oldest", "reposts", "company"])("%s: two jobs, one archived: '1 job' and 'Showing 1 of 1'", async (sortPick) => {
+    held = [make(1), make(2)];
+    archive([2]);
+    await land({ sortPick });
+    expect(counted()).toBe(1);
+    expect(cards()).toBe(1);
+    expect(foot()).toContain("Showing 1 of 1");
+  });
+});
