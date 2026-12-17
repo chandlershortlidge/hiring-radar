@@ -1,0 +1,30 @@
+{
+  "base_commit": "7700edc9bb2cb85ba5c37a705d9decf9f48f0721",
+  "diff_loc": 754,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-17T20:19:28Z",
+  "files": [
+    ".github/workflows/review-runs.yml",
+    "decisions/2026-12-17-hir-1037-review-runs-are-records-on-a-branch.md",
+    "scripts/review_runs.py",
+    "tests/test_review_runs.py"
+  ],
+  "findings": [],
+  "id": "pr791-r1-reviewer-sent_back-201928",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 791,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
