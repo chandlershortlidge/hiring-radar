@@ -38,8 +38,12 @@ def sent_back_comment(at="2026-12-17T20:10:00Z"):
     return {"body": body, "created_at": at}
 
 
+def labeled(at, name="sent-back"):
+    return {"event": "labeled", "label": {"name": name}, "created_at": at}
+
+
 def pass_record():
-    return rr.from_github(PR, FILES, [], "review-passed", "2026-12-17T20:30:00Z")
+    return rr.from_github(PR, FILES, [], [], "review-passed", "2026-12-17T20:30:00Z")
 
 
 def test_a_pass_has_a_record(remote):
@@ -61,7 +65,14 @@ def test_a_pass_has_a_record(remote):
 
 
 def test_a_send_back_has_a_record_with_its_findings(remote):
-    rec = rr.from_github(PR, FILES, [sent_back_comment()], "sent-back", "2026-12-17T20:10:30Z")
+    rec = rr.from_github(
+        PR,
+        FILES,
+        [sent_back_comment()],
+        [labeled("2026-12-17T20:10:30Z")],
+        "sent-back",
+        "2026-12-17T20:10:30Z",
+    )
     rr.append(remote, rec)
     r = rr.read_day(remote, "2026-12-17")[0]
     assert (r["verdict"], r["round"]) == ("sent_back", 1)
@@ -71,17 +82,75 @@ def test_a_send_back_has_a_record_with_its_findings(remote):
 
 
 def test_the_round_counts_earlier_send_backs():
-    earlier = sent_back_comment("2026-12-17T19:00:00Z")
-    later = sent_back_comment("2026-12-17T20:10:00Z")
-    passed = rr.from_github(PR, FILES, [earlier, later], "review-passed", "2026-12-17T20:30:00Z")
+    c1 = sent_back_comment("2026-12-17T19:00:00Z")
+    c2 = sent_back_comment("2026-12-17T20:10:00Z")
+    events = [labeled("2026-12-17T19:00:05Z"), labeled("2026-12-17T20:10:05Z")]
+    passed = rr.from_github(PR, FILES, [c1, c2], events, "review-passed", "2026-12-17T20:30:00Z")
     assert passed["round"] == 3
-    second = rr.from_github(PR, FILES, [earlier, later], "sent-back", "2026-12-17T20:10:30Z")
+    second = rr.from_github(PR, FILES, [c1, c2], events, "sent-back", "2026-12-17T20:10:05Z")
     assert second["round"] == 2
-    # a comment written after this verdict does not count
-    assert (
-        rr.from_github(PR, FILES, [earlier, later], "sent-back", "2026-12-17T19:00:30Z")["round"]
-        == 1
+    first = rr.from_github(PR, FILES, [c1, c2], events, "sent-back", "2026-12-17T19:00:05Z")
+    assert first["round"] == 1
+
+
+def test_the_label_may_come_before_its_comment():
+    """The reviewer puts the label on and posts the comment in either order (HIR-1037 review)."""
+    comment = sent_back_comment("2026-12-17T20:11:00Z")  # 30 seconds after the label
+    rec = rr.from_github(
+        PR, FILES, [comment], [labeled("2026-12-17T20:10:30Z")], "sent-back", "2026-12-17T20:10:30Z"
     )
+    assert rec["round"] == 1
+    assert [f["file"] for f in rec["findings"]] == ["app/queries.py", None]
+
+
+def test_a_second_send_back_does_not_take_the_first_ones_findings():
+    first = {
+        "body": "**Review: sent back**\n\n1. The first problem in `old/file.py:1`.\n",
+        "created_at": "2026-12-17T19:00:00Z",
+    }
+    events = [labeled("2026-12-17T19:00:05Z"), labeled("2026-12-17T20:10:30Z")]
+    # second label is on, its comment is not posted yet: no findings, and not the first round's
+    rec = rr.from_github(PR, FILES, [first], events, "sent-back", "2026-12-17T20:10:30Z")
+    assert (rec["round"], rec["findings"]) == (2, [])
+    # once it is posted, the second record carries the second comment
+    both = [first, sent_back_comment("2026-12-17T20:11:00Z")]
+    rec = rr.from_github(PR, FILES, both, events, "sent-back", "2026-12-17T20:10:30Z")
+    assert rec["round"] == 2 and rec["findings"][0]["file"] == "app/queries.py"
+
+
+def test_the_recorder_waits_for_a_late_comment():
+    events = [labeled("2026-12-17T20:10:30Z")]
+    calls = []
+
+    def fetch():
+        calls.append(1)
+        return ([sent_back_comment("2026-12-17T20:11:00Z")] if len(calls) >= 3 else []), events
+
+    slept = []
+    comments, _ = rr.wait_for_comment(
+        fetch, "sent-back", "2026-12-17T20:10:30Z", 120, sleep=slept.append
+    )
+    assert len(comments) == 1 and len(calls) == 3 and slept == [5, 5]
+
+
+def test_the_recorder_gives_up_waiting_and_records_without_findings():
+    slept = []
+    comments, events = rr.wait_for_comment(
+        lambda: ([], [labeled("2026-12-17T20:10:30Z")]),
+        "sent-back",
+        "2026-12-17T20:10:30Z",
+        10,
+        sleep=slept.append,
+    )
+    assert comments == [] and slept == [5, 5]
+
+
+def test_a_pass_does_not_wait():
+    slept = []
+    rr.wait_for_comment(
+        lambda: ([], []), "review-passed", "2026-12-17T20:30:00Z", 120, sleep=slept.append
+    )
+    assert slept == []
 
 
 def test_a_record_is_never_overwritten(remote):
@@ -96,7 +165,9 @@ def test_two_runs_on_one_day_both_stay(remote):
     rr.append(remote, pass_record())
     rr.append(
         remote,
-        rr.from_github(dict(PR, number=791), FILES, [], "review-passed", "2026-12-17T21:00:00Z"),
+        rr.from_github(
+            dict(PR, number=791), FILES, [], [], "review-passed", "2026-12-17T21:00:00Z"
+        ),
     )
     assert [r["pr"] for r in rr.read_day(remote, "2026-12-17")] == [790, 791]
 
@@ -143,7 +214,14 @@ def test_the_daily_summary_counts_runs(remote):
     rr.append(remote, pass_record())
     rr.append(
         remote,
-        rr.from_github(PR, FILES, [sent_back_comment()], "sent-back", "2026-12-17T20:10:30Z"),
+        rr.from_github(
+            PR,
+            FILES,
+            [sent_back_comment()],
+            [labeled("2026-12-17T20:10:30Z")],
+            "sent-back",
+            "2026-12-17T20:10:30Z",
+        ),
     )
     rr.append(
         remote,

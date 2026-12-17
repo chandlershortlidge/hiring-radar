@@ -6,7 +6,8 @@ name: Review runs
 # - when the reviewer (or anything else) puts `review-passed`, `sent-back` or `needs-chandler`
 #   on a pull request, stores one record of that verdict on the `review-runs` branch, built
 #   from what GitHub shows: the round, the findings in the "Review: sent back" comment, the
-#   files and the size of the change. A record the reviewer writes itself (a later ticket)
+#   files and the size of the change. A send-back waits up to two minutes for its comment,
+#   because the reviewer posts the label and the comment in either order. A record the reviewer writes itself (a later ticket)
 #   adds what it was given, its model and its length.
 # - once a day, writes the day's summary (runs, passes, send-backs, average length) to
 #   `summary/latest.md` on the same branch. The repository is public, so both are readable
@@ -47,6 +48,7 @@ jobs:
     permissions:
       contents: write        # push one file to the review-runs branch
       pull-requests: read
+      issues: read
     steps:
       - uses: actions/checkout@v4
       - name: Store the record
