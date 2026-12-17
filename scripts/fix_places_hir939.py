@@ -53,6 +53,7 @@ _base = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_base)
 
 R = geo.REMOTE_EU
+TICKET = "HIR-939"  # written into the reason of every removed place
 TIDE = "Europe: London, Serbia, Sofia, Lithuania, Berlin"
 
 # (job id, places to add, places to take off, quote the stored text must hold)
@@ -138,7 +139,7 @@ def fix(conn, commit: bool = False) -> list[str]:
         raise
     # The reviewed routine takes the places off, moves `job.city` to the job's next place,
     # and then commits or rolls back the whole transaction, the places added above included.
-    _base.FIXES = [(job_id, place, f"HIR-939 text: {why}") for job_id, place, why in takes]
+    _base.FIXES = [(job_id, place, f"{TICKET} text: {why}") for job_id, place, why in takes]
     for line, (_, _, why) in zip(_base.fix(conn, commit=commit), takes):
         lines.append(f"{line} — text: {why!r}")
     lines.append(f"{len(adds)} places added, {len(takes)} places taken off")
