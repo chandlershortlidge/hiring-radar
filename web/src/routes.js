@@ -14,6 +14,7 @@
 //   /jobs/42                           one job's own page (unchanged)
 //   /connect                           how to connect an assistant (HIR-339)
 //   /account                           the signed-in visitor's Account page (HIR-563)
+//   /about-the-data                    where the jobs come from and how the match works (HIR-665)
 //
 // Anything else reads as the home view rather than erroring: a stale or hand-typed link
 // should land somewhere usable, not on a blank page.
@@ -23,12 +24,26 @@ import { ALL_GERMANY, COMPARE_MAX, DEFAULT_FAMILY, FAMILIES, placeByName, placeB
 // a city or comparison address with no family part still means every family.
 export const HOME = { view: "home", place: null, family: DEFAULT_FAMILY, cities: [], jobId: null, tab: null };
 
+// The "About the data" page (HIR-665). Its links sit in the footer and under an opened
+// job's match ring, far from App's state, so they go there through the address bar: push
+// the path and fire popstate, which App already answers by reading the address.
+const ABOUT_SLUG = "about-the-data";
+export const ABOUT_PATH = `/${ABOUT_SLUG}`;
+export function goAbout(e) {
+  if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button > 0)) return;
+  e?.preventDefault();
+  window.history.pushState(null, "", ABOUT_PATH);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  window.scrollTo(0, 0);
+}
+
 export function parsePath(path = window.location.pathname) {
   const parts = path.split("/").filter(Boolean).map((s) => decodeURIComponent(s));
   if (!parts.length) return HOME;
 
   if (parts[0] === "connect" && parts.length === 1) return { ...HOME, view: "connect" };
   if (parts[0] === "account" && parts.length === 1) return { ...HOME, view: "account" };
+  if (parts[0] === ABOUT_SLUG && parts.length === 1) return { ...HOME, view: "about" };
 
   if (parts[0] === "jobs" && parts.length === 2 && /^\d+$/.test(parts[1])) {
     return { ...HOME, view: "job", jobId: Number(parts[1]) };
@@ -70,6 +85,7 @@ export function pathFor(route) {
   if (route.view === "job") return `/jobs/${route.jobId}`;
   if (route.view === "connect") return "/connect";
   if (route.view === "account") return "/account";
+  if (route.view === "about") return `/${ABOUT_SLUG}`;
   if (route.view === "compare") {
     const slugs = (route.cities || []).map((n) => placeByName(n)?.slug).filter(Boolean);
     return slugs.length >= 2 ? `/compare/${slugs.join("+")}` : "/";

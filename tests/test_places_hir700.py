@@ -208,7 +208,8 @@ def test_a_us_city_is_not_touched():
 
 def test_a_location_with_no_tracked_city_is_unchanged():
     p = _parse("AI Engineer", "We build agents.", "", "Leipzig     •  über LinkedIn")
-    assert p.location_raw == "Leipzig     •  über LinkedIn"
+    # Only the job board's ending is cut off (HIR-300); the place itself stays.
+    assert p.location_raw == "Leipzig"
 
 
 def test_a_board_from_the_employer_itself_keeps_its_location():
