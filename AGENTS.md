@@ -511,6 +511,10 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   read-only on a copy of the live database through the repair workflow and posted on the
   "Re-read cost log" issue (HIR-1003); the picker prices re-read tickets from it. Does NOT
   write anything; its `--apply` exists only because the workflow requires one.
+- `scripts/miss_reasons_live.py` — the missed-job reasons since 13 Nov on a copy of the live
+  database, with "other" split into job board or recruiter copies and the rest, run through
+  the repair workflow and posted on HIR-295 (whether those copies get a reason of their
+  own). Does NOT write anything; `--apply` exists only because the workflow requires one.
 - `scripts/lead_round.py` — one lead agent at a time, and round after round (HIR-934): given
   the log comments and the time, says whether another lead agent run is working; given a
   finished round's results, says whether the run starts another round. Does NOT pick
