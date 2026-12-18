@@ -562,13 +562,19 @@ def test_boards_that_only_send_summaries_are_left_out_of_the_searches(conn, rari
 
 def test_one_short_ad_seen_for_many_searches_counts_once(conn, rarity):
     """HIR-898: one 1,400-character ad of an employer's own site, returned for five jobs,
-    is one posting; it must not put that site on the list of summary boards."""
-    ad = {"job_publisher": "Meta Careers", "job_id": "meta-1", "job_description": "x" * 1400}
+    is one posting; it must not put that site on the list of summary boards. Its `job_id`
+    differs on every answer, as JSearch's does (HIR-1087): base64 of "<docid>:<token>"."""
+
+    def jid(docid: str, token: str) -> str:
+        return base64.b64encode(f"{docid}:{token}".encode()).decode()
+
+    ad = {"job_publisher": "Meta Careers", "job_description": "x" * 1400}
     for job_id in range(5):
         path = ft.cache_dir() / f"{job_id}-1.json"
-        path.write_text(json.dumps({"payload": {"data": [ad]}}))
+        one = dict(ad, job_id=jid("meta-1", f"token{job_id}"))
+        path.write_text(json.dumps({"payload": {"data": [one]}}))
     assert ft.summary_publishers() == ft.SUMMARY_PUBLISHERS
-    others = [dict(ad, job_id=f"meta-{k}") for k in range(2, 6)]
+    others = [dict(ad, job_id=jid(f"meta-{k}", "token9")) for k in range(2, 6)]
     (ft.cache_dir() / "9-1.json").write_text(json.dumps({"payload": {"data": others}}))
     assert ft.summary_publishers() == (*ft.SUMMARY_PUBLISHERS, "Meta Careers")
 

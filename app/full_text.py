@@ -635,7 +635,12 @@ def summary_publishers() -> tuple[str, ...]:
             name = (i.get("job_publisher") or "").strip()
             # Each posting once (HIR-898): one short ad that comes back for five searches
             # is one posting, not five, and must not put an employer's own site on the list.
-            key = (name, str(i.get("job_id") or i.get("job_description") or ""))
+            # By its stable part: `job_id` carries a token that changes per request (HIR-1087).
+            raw_id = i.get("job_id")
+            key = (
+                name,
+                jsearch.stable_id(str(raw_id)) if raw_id else i.get("job_description") or "",
+            )
             if name and "," not in name and key not in counted:  # the list is comma-separated
                 counted.add(key)
                 seen[name] += 1
