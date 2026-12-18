@@ -1,0 +1,46 @@
+{
+  "base_commit": "c3538f060cd21a0cf36ca3dea152f517d8074273",
+  "diff_loc": 299,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T15:09:03Z",
+  "files": [
+    "web/src/account.js",
+    "web/src/account.test.js",
+    "web/src/accountSync.js"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "A tab loading while another tab's save lands between this tab's fetch of the account's profile and its `settlePendingProfile` call would see a kept edit based on the newer time as stale and drop it (with the \"changed on another device\" note if made while loading). The window is the few milliseconds inside `Promise.all` and it predates this change; not counted.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "As the previous hunt noted: a page restored from the back-forward cache has already marked its claims `left`, so another tab may send alongside it. The ticket records this ordering risk as accepted; not counted.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr889-r2-reviewer-sent_back-150903",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 889,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
