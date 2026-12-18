@@ -8,7 +8,7 @@ table in the pull request.
 ## Run it
 
 ```bash
-W=/tmp/review-eval                                      # worktrees, one per case
+W=/tmp/review-eval                                      # checkouts, one per case; outside the repo
 uv run python scripts/review_eval/run.py prepare --work $W
 uv run python scripts/review_eval/run.py review <run_id> --work $W    # one model session per case
 uv run python scripts/review_eval/run.py grade  <run_id>
@@ -22,6 +22,13 @@ uv run python scripts/review_eval/run.py cost   <run_id>
   so the same command measures before and after a change.
 - Needs the full git history (`git fetch --unshallow origin main`), `gh` and the `claude`
   command. A finished review or grade is never redone; delete its file to redo it.
+- `prepare` can be run again at any time: it resets each checkout to its commit and
+  removes anything an earlier session changed or left there. A checkout an interrupted
+  run left half made, or one whose case now names other commits, is rebuilt; a case that
+  fails is named and the others are still prepared.
+- A run id belongs to one setup. `review` refuses a run id whose `run.json` names another
+  agent, copy of the instructions, model or grader: take a new run id instead.
+- A grader reply that cannot be read fails that case only; run `grade` again for it.
 - Commit `results/<run_id>/` with the change it measured: it is the next change's
   baseline.
 
@@ -30,11 +37,21 @@ uv run python scripts/review_eval/run.py cost   <run_id>
 `cases.json` holds 20 cases: 14 merged pull requests that shipped 18 known bugs, and 6
 that two careful readers later found clean. Each names the pull request's head commit
 (the code the live reviewer saw), main at merge time, and for each bug an answer key in
-two or three sentences. The six December bugs are marked: they merged under nearly
-today's reviewer, so they are the target.
+two or three sentences. The seven December bugs, in six pull requests, are marked: they
+merged under nearly today's reviewer, so they are the target.
 
-A review runs in a fresh headless Claude Code session in a checkout of the head commit,
-on the reviewer's own model, with the reviewer's instructions and a preamble that makes
+Seven bugs carry `taught_by`: the bug hunter's instructions were written after them and
+describe their cause in the words quoted (a package only in the dev group, Mac versus
+Linux paths, a second query needing the same setup, inherited text colour, an unread job
+looking like one that asks for nothing, two answers that must agree, work added to every
+request). A catch of those shows the instructions remember them, not that they find new
+bugs, so the table has a line for the other eleven on their own. A test fails if a
+quoted phrase leaves the instructions, so the mark cannot go stale silently.
+
+A review runs in a fresh headless Claude Code session in a checkout of the head commit
+that is a repository of its own: it holds the head, main at the time and their history,
+nothing later, so neither the fix nor this folder's answer keys are in it. The session
+may not read this repository's folder either. It runs on the reviewer's own model, with the reviewer's instructions and a preamble that makes
 it a dry run (no GitHub, no Linear, no labels, no merge). It is not told a bug exists.
 A second session, with no tools, grades the review against the answer key: caught,
 partial or missed, and whether the verdict would have stopped the merge. On a control it
@@ -116,6 +133,14 @@ uv run python scripts/review_eval/run.py spot-check 'live-2026-12-18-r*' --n 8
 - The process checks (labels, CI, commit trailers, merging) are skipped in a dry run, so
   this measures the defect finding only.
 - Until `--repeats` runs exist, one run of each case: a difference of one bug between two
-  runs is noise; the gap report's sign test says so.
+  runs is noise; the gap report's sign test says so. The December seven, the bugs the
+  instructions don't describe and the false alarms are what to watch.
 - The 17 Dec runs were graded before the case files existed, on the answer key alone; the
   gap report reads their grades as they are.
+- The instructions learned from some of these bugs (`taught_by`, above). Only the other
+  eleven measure finding a bug nobody wrote down; on 17 Dec the new step caught 2 of them
+  and the instructions before it 4.
+- Blind to the repository, not sealed off: the session's Read tool is denied the
+  repository's folder, but its search tools (Grep, Glob) are not known to honour that
+  rule, and a shell command naming the repository's path by hand still could read it.
+  No review on record did.

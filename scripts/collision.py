@@ -14,7 +14,7 @@ collided file it answers one of two things:
   telling which is a judgment, not a rule. Such a file is never touched here.
 
 A worker repairing a collided pull request (`/work-issue` "Repairing a collided pull
-request") runs this instead of deciding by eye, so "do not guess" is code.
+request", `.claude/skills/work-issue/repair.md`) runs this instead of deciding by eye, so "do not guess" is code.
 
 With `--for-senior` it writes nothing and prints, for every file it would leave for the
 senior agent, the question that agent needs: why the file was left, the commits on main

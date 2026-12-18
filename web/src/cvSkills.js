@@ -32,7 +32,10 @@
 //   - Bare "spring" is also the season (HIR-1025). For the phrases in SEASON_WORDS, a CV
 //     counts the word only when it starts with a capital and is not next to a season word:
 //     "Java, Spring, Docker" ticks Spring Boot, "from spring" and "Spring 2027" do not.
-//     "Spring Boot" and "Spring Framework" match through their own phrases as before.
+//     "Spring Boot" matches through its own phrase. A Spring product name right after the
+//     word ("Spring Framework", "in Spring MVC", "from Spring Cloud") always counts, season
+//     word before it or not (HIR-1064). A year after it, even past a comma, a bracket or a
+//     curly apostrophe ("Spring ’27", "Spring, 2024", "Spring (2024)"), makes it the season.
 //     CV reading only: the skill list and the reading of job postings are unchanged.
 //
 // Four CV-only rules sit on top of the literal match (HIR-661, from the persona CVs). Each
@@ -94,7 +97,11 @@ const SEASON_BEFORE = new Set([
   "in", "from", "by", "since", "until", "till", "this", "next", "last", "early", "late",
   "mid", "during", "starting", "summer", "autumn", "fall", "winter",
 ]);
-const SEASON_AFTER = /^(?:'?\d{2}|\d{4}|semester|term|break|season|intake|of|summer|autumn|fall|winter)$/u;
+const SEASON_AFTER = /^(?:['’‘]?\d{2}|\d{4}|semester|term|break|season|intake|of|summer|autumn|fall|winter)$/u;
+// A year right after the word, past a comma, colon or bracket: "Spring, 2024", "Spring (2024)".
+const YEAR_AFTER = /^\s*[,:(]?\s*(?:['’‘]\d{2}|\d{4})(?![\p{L}\p{N}])/u;
+// Product names that make the word the framework whatever comes before it (HIR-1064).
+const PRODUCT_AFTER = new Set(["framework", "mvc", "cloud", "boot", "data", "security", "webflux"]);
 export const SEASON_WORDS = new Set(["spring"]);
 
 // `word` occurs in `text` (flattened, original case) capitalised, and not as a season.
@@ -103,9 +110,12 @@ export function occursAsNamedTool(text, word) {
   for (const m of text.matchAll(re)) {
     if (m[0][0] === m[0][0].toLowerCase()) continue; // "spring", not "Spring"
     const before = /([\p{L}\p{N}']+) $/u.exec(text.slice(0, m.index));
-    const after = /^ ([\p{L}\p{N}']+)/u.exec(text.slice(m.index + m[0].length));
+    const rest = text.slice(m.index + m[0].length);
+    const after = /^ ([\p{L}\p{N}'’‘]+)/u.exec(rest);
+    if (after && PRODUCT_AFTER.has(after[1].toLowerCase())) return true;
     if (before && SEASON_BEFORE.has(before[1].toLowerCase())) continue;
     if (after && SEASON_AFTER.test(after[1].toLowerCase())) continue;
+    if (YEAR_AFTER.test(rest)) continue;
     return true;
   }
   return false;
@@ -193,7 +203,7 @@ export function matchCvSkills(cvText, skills) {
   for (const [id, rule] of Object.entries(IMPLIES)) {
     const by = rule.skills.find(has);
     if (by) { add(id, known.get(by)?.display || by); continue; }
-    const word = rule.words.find((w) => w.re.test(text));
+    const word = rule.words.find((w) => w.re.test(lower)); // lower-case, as the patterns are (HIR-1064)
     if (word) add(id, word.say);
   }
 

@@ -50,11 +50,21 @@ TITLE_CONTAINED = 1.0  # every word of the shorter title must appear in the long
 # The tag without slashes, "(fmd)" or "(mwd)" (HIR-829), counts only in brackets and only as
 # m and f/w in either order, then d or x. Other orders and letters name a subject: "(MDX)" is
 # a file format, "(DFM)" design for manufacturing, "(FDM)" a 3D-printing method.
+# HIR-889: the other ways one tag is written are dropped too. In brackets: up to four
+# letters, "div"/"divers" for d, "|" for "/" ("(m/w/d/x)", "(m/w/divers)", "(m|w|d)"), "(gn)",
+# "(all gender)". Without brackets only the slashed m-and-f/w-then-d-or-x form ("AI Engineer
+# m/w/d"), which nothing else is written as. The German ending for the female form glued to a
+# word ("Entwickler:in", "Entwickler/in", "Entwickler*in", "Entwickler(in)", "…:innen").
 _GENDER_TAG = re.compile(
-    r"\(\s*[mfwdx]\s*(/\s*[mfwdx]\s*){1,2}\)|\(\s*(?:m[fw]|[fw]m)[dx]\s*\)"
-    r"|\(all genders\)|\ball genders\b",
+    r"\(\s*(?:divers|div|[mfwdx])\s*([/|]\s*(?:divers|div|[mfwdx])\s*){1,3}\)"
+    r"|\(\s*(?:m[fw]|[fw]m)[dx]\s*\)"
+    r"|\(\s*(?:gn|all\s+genders?)\s*\)|\ball\s+genders?\b"
+    r"|(?<![\w/])(?:m\s*/\s*[fw]|[fw]\s*/\s*m)\s*/\s*(?:divers|div|[dx])(?:\s*/\s*[dx])?(?![\w/])"
+    r"|(?<=[a-zäöüß])(?:[:*_]|/-?)in(?:nen)?(?![\w-])|(?<=[a-zäöüß])\(in(?:nen)?\)",
     re.I,
 )
+# "Working Student" is the English for "Werkstudent" (HIR-889): one level, written two ways.
+_WORKING_STUDENT = re.compile(r"\bworking\s+students?\b", re.I)
 _SUFFIX = re.compile(r"\b(gmbh|ag|se|inc\.?|ltd\.?|llc|co\.?|kg|ug|b\.?v\.?|s\.?a\.?)\b\.?", re.I)
 _NONWORD = re.compile(r"[^a-z0-9]+")
 
@@ -135,6 +145,7 @@ _LEVELS = {
     "intern": "intern",
     "internship": "intern",
     "werkstudent": "werkstudent",
+    "werkstudentin": "werkstudent",
     "junior": "junior",
     "jr": "junior",
     "senior": "senior",
@@ -318,10 +329,12 @@ def _abbreviates(word: str, piece: list[str]) -> bool:
 def _title_piece_words(title: str) -> tuple[tuple[str, ...], ...]:
     """The title's pieces as word lists, in order, gender tags and bracketed work-mode tags
     removed, level words written one way ("Sr." and "Senior" are both "senior", HIR-966),
-    Roman numerals as digits and "ML" / "GenAI" written out (HIR-967), a slash between
+    Roman numerals as digits and "ML" / "GenAI" written out (HIR-967), "Working Student"
+    as "Werkstudent" (HIR-889), a slash between
     AI-field short forms ("AI/ML") not splitting, and a one-word piece that only abbreviates the piece before it dropped ("Forward
     Deployed Engineer (FDE)" is one piece, HIR-966)."""
     s = _GENDER_TAG.sub(" ", _BRACKET.sub(_drop_mode_tag, title))
+    s = _WORKING_STUDENT.sub("werkstudent", s)
     s = _FIELD_SLASH.sub(r"\1 ", s)
     pieces: list[tuple[str, ...]] = []
     for p in _PIECE_SPLIT.split(s):
