@@ -24,10 +24,25 @@ function mediaBody(sheet, query) {
   return null;
 }
 
-const px = (v) => (v ? parseFloat(v) : 0);
+const px = (v) => parseFloat(v) || 0; // "auto" counts as 0
 const touch = parseRules(mediaBody(css, "pointer: coarse") || "");
 const declsFor = (sel) => Object.assign({}, ...touch.filter((r) => r.selectors.includes(sel)).map((r) => r.decls));
 const tall = (d) => Math.max(px(d["min-height"]), px(d.height));
+
+// HIR-1051: on a phone the More menu is taller than the screen; its footer, with Done, is
+// pinned to the bottom of the sheet so Done shows as soon as it opens.
+describe("the filter menus' Done on a phone (HIR-1051)", () => {
+  const phone = parseRules(mediaBody(css, "max-width: 720px") || "");
+  const phoneDecls = (sel) => Object.assign({}, ...phone.filter((r) => r.selectors.includes(sel)).map((r) => r.decls));
+
+  it("the menu's footer sticks to the bottom of the scrolling sheet, on a background of its own", () => {
+    const foot = phoneDecls(".qmenu-foot");
+    expect(foot.position).toBe("sticky");
+    expect(foot.bottom).toBe("0");
+    expect(foot.background).toBeTruthy();
+    expect(phoneDecls(".qmenu-pop")["overflow-y"]).toBe("auto");
+  });
+});
 
 describe("tap areas on a touch screen (HIR-800)", () => {
   it("there is a touch-screen block", () => {
@@ -73,6 +88,35 @@ describe("tap areas on a touch screen (HIR-800)", () => {
       const reach = (tall(declsFor(".chip-filter button")) - px(chip.decls.height)) / 2;
       expect(px(declsFor(sel)["row-gap"])).toBeGreaterThanOrEqual(2 * reach);
     });
+
+  // HIR-1051: controls that only show once a visitor does something.
+  it.each([
+    ".qmenu-foot .qdone", ".btn.ghost.clear-filters", ".btn.ghost.pane-back", ".btn.ghost.clear", ".undo-bar .link",
+    ".btn.apply", ".btn.save", ".btn.add-profile", ".btn.match-go", ".detail button.chip", ".drawer .chip", ".detail .meta a", ".link.more",
+    ".skillbox .chip-add", ".opt", ".field input", ".field select",
+  ])("%s is at least 44px tall, and grows its own box rather than reaching past it", (sel) => {
+    const d = declsFor(sel);
+    expect(tall(d)).toBeGreaterThanOrEqual(44);
+    expect(d.margin, `${sel} margin`).toBeUndefined();
+  });
+
+  it.each([".undo-bar .x", ".drawer-head .x"])("%s (Dismiss, the profile panel's Close) is 44px square", (sel) => {
+    const d = declsFor(sel);
+    expect(px(d.width)).toBeGreaterThanOrEqual(44);
+    expect(px(d.height)).toBeGreaterThanOrEqual(44);
+  });
+
+  it("a language chip's ✕ is 44px square, and its side margins give back what it grew", () => {
+    const d = declsFor(".x-chip");
+    expect(px(d.width)).toBeGreaterThanOrEqual(44);
+    expect(px(d.height)).toBeGreaterThanOrEqual(44);
+    const base = parseRules(css).find((r) => r.selectors.includes(".x-chip"));
+    expect(px(d.width) + 2 * px(d.margin.split(/\s+/)[1])).toBeLessThanOrEqual(px(base.decls.width));
+  });
+
+  it("Undo is at least 44px wide: its word is about 33px, its side padding makes up the rest", () => {
+    expect(px(declsFor(".undo-bar .link").padding.split(/\s+/)[1]) * 2 + 33).toBeGreaterThanOrEqual(44);
+  });
 
   it("the block is the last thing in the sheet, so it wins over the rules it raises", () => {
     expect(css.lastIndexOf("@media (pointer: coarse)")).toBeGreaterThan(css.lastIndexOf("@media (max-width"));
