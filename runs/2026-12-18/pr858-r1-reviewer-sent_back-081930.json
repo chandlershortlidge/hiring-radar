@@ -1,0 +1,86 @@
+{
+  "base_commit": "bd5c17249fb7161cee91514e490f5d3a64cfd57a",
+  "diff_loc": 352,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T08:19:30Z",
+  "files": [
+    "app/geo.py",
+    "tests/test_geo_properties.py",
+    "tests/test_places_hir892.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: `Fully remote. We are a remote-first start up based in Germany.` with location `Remote`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `places_of` returns `['Berlin', 'Hamburg', 'Frankfurt', 'Munich']`. The EU-wide job leaves Remote (EU) and is filed under the four German cities. The same text with `startup` or `start-up` returns `['Remote (EU)']`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "The Berlin example from the body goes the same way: `We are a remote-friendly start up based in Germany. You will join our Berlin office.` under `Berlin` returns all four German cities; with `startup` it stays `['Berlin']`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: the spaced spelling is the same word, so both must read as the company, not the hire: `['Remote (EU)']` and `['Berlin']`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `app/geo.py`, `_THE_COMPANY`, `start-?ups?` and `scale-?ups?` allow a hyphen or nothing between the two parts but not a space. (\"scale up headquartered in Germany\" happens to be caught by \"headquartered\"; \"scale up based in Germany\" is not.)",
+      "file": "app/geo.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: scratch script calling `geo.places_of(\"Remote\", \"AI Engineer\", text)` on the branch for the four texts above; output as stated.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: let the two words take a space as well as a hyphen (`start[- ]?ups?`, `scale[- ]?ups?`), and add `\"start up\"` and `\"scale up\"` to `COMPANY_NOUNS` in `tests/test_geo_properties.py` so `test_a_company_founded_or_based_in_germany_is_never_germany_only` covers them; that test would have caught it.",
+      "file": "tests/test_geo_properties.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr858-r1-reviewer-sent_back-081930",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 858,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
