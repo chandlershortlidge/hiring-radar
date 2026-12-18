@@ -1,0 +1,93 @@
+{
+  "base_commit": "6c3f1648dc402d5dde8a6c0589d3d57ed5a92cd3",
+  "diff_loc": 657,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T21:31:27Z",
+  "files": [
+    ".claude/agents/bug-hunter.md",
+    "bug-memory/README.md",
+    "scripts/bug_memory.py",
+    "scripts/review_eval/README.md",
+    "scripts/review_eval/run.py",
+    "scripts/review_runs.py",
+    "tests/test_bug_memory_match.py",
+    "tests/test_review_eval.py",
+    "tests/test_review_runs.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Keep only tokens shaped like a case id (`HIR-\\d+`) or a playbook section (`by-area/\u2026`, `by-category/\u2026`, or a `bug-memory/playbook/\u2026` path), and drop text in parentheses.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Allow backticks around the line.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Anchor `loaded` and `used` at a word start (`\\bused\\b`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Add to `test_the_hunters_bug_memory_line_is_read`:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "one line with a reason in parentheses after an id, in both lists;",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "one line wrapped in backticks;",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`used none (nothing applied)`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr910-r1-reviewer-sent_back-213127",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 910,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
