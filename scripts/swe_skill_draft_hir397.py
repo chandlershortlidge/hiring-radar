@@ -183,7 +183,8 @@ def proposals(text: str) -> list[tuple[str, str]]:
     """(name, group) pairs from a labeller's answer; unknown groups become "other"."""
     out = []
     for s in parse_json(text).get("skills", []):
-        name = str(s.get("name", "")).strip() if isinstance(s, dict) else ""
+        raw = s.get("name") if isinstance(s, dict) else None
+        name = str(raw).strip() if raw is not None else ""
         if name:
             group = str(s.get("group", "")).strip().lower()
             out.append((name, group if group in GROUPS else "other"))
@@ -265,10 +266,16 @@ def clusters(answer: dict | None, terms: list[dict]) -> list[dict]:
 
     An index the model left out, repeated or made up never loses or doubles a term."""
     out, used = [], set()
-    for c in (answer or {}).get("skills", []):
+    given = answer.get("skills") if isinstance(answer, dict) else None
+    for c in given if isinstance(given, list) else []:
         if not isinstance(c, dict):
             continue
-        members = [m for m in c.get("members", []) if isinstance(m, int) and 0 <= m < len(terms)]
+        raw = c.get("members")
+        members = [
+            m
+            for m in (raw if isinstance(raw, list) else [])
+            if isinstance(m, int) and not isinstance(m, bool) and 0 <= m < len(terms)
+        ]
         members = [m for m in dict.fromkeys(members) if m not in used]
         if not members:
             continue

@@ -220,3 +220,49 @@ def test_the_repair_workflow_would_send_it():
     import repair_guard
 
     assert repair_guard.check(SCRIPT.name) is None
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"skills": None},
+        {"skills": "Go"},
+        {"skills": [{"name": "Go", "group": "languages", "members": None}]},
+        {"skills": [{"name": "Go", "group": "languages", "members": 0}]},
+        {"skills": [{"name": "Go", "group": "languages", "members": [True]}]},
+        ["not", "an", "object"],
+    ],
+)
+def test_a_malformed_merge_answer_falls_back_to_one_skill_per_term(bad):
+    terms = [{"name": n, "group": "infra"} for n in ("AWS", "Docker")]
+    assert [c["members"] for c in script.clusters(bad, terms)] == [[0], [1]]
+
+
+def test_a_malformed_merge_answer_still_prints_the_draft(two_jobs, capsys):
+    a, b = script.LABELLERS["A"], script.LABELLERS["B"]
+    client = FakeClient(
+        {
+            "Backend Engineer (Go)": {
+                a: answer(("Go", "languages")),
+                b: answer(("Golang", "languages")),
+            },
+            "Full-Stack Developer": {
+                a: answer(("Go", "languages")),
+                b: answer(("Docker", "infra")),
+            },
+        },
+        cluster={"skills": [{"name": "Go", "group": "languages", "members": None}]},
+    )
+    assert script.main([], client=client) == 0
+    out = capsys.readouterr().out
+    assert "  2 (1/1) |  0 | Go | NEW |" in out
+    rare = out.split("named by one posting only")[1]
+    assert "Golang" in rare and "Docker" in rare
+    assert "read only" in out
+
+
+def test_a_null_skill_name_is_dropped_not_called_none():
+    text = (
+        '{"skills": [{"name": null, "group": "languages"}, {"name": "Go", "group": "languages"}]}'
+    )
+    assert script.proposals(text) == [("Go", "languages")]
