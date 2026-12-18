@@ -86,3 +86,29 @@ describe("the popover on a 390px phone", () => {
     expect(left + 358).toBeLessThanOrEqual(390 - 16);
   });
 });
+
+// HIR-1117: with "Required only" off, the suggestions count jobs that only list a skill as
+// nice-to-have, so the heading must not say they require it.
+describe("the suggestions heading follows Required only", () => {
+  let host, root;
+  afterEach(() => { act(() => root.unmount()); host.remove(); });
+
+  const headingFor = (requirement) => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root.render(
+      <AddSkillChip selected={["py"]} suggestions={[{ skill_id: "sql", display: "SQL" }]} taxonomy={[]} aliases={{}}
+        onAdd={() => {}} requirement={requirement} />));
+    act(() => host.querySelector(".chip-add").click());
+    return host.querySelector(".pop-note").textContent;
+  };
+
+  it("says list when Required only is off", () => {
+    expect(headingFor("all")).toBe("Skills these jobs also list");
+  });
+
+  it("says require when Required only is on", () => {
+    expect(headingFor("required")).toBe("Skills these jobs also require");
+  });
+});

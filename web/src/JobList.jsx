@@ -184,7 +184,17 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     }
   }, [openId]);
 
-  useEffect(() => { const t = setTimeout(() => setFilters((f) => (f.query === q ? f : { ...f, query: q })), 250); return () => clearTimeout(t); }, [q, setFilters]);
+  // The search the list was last given, by this box or from outside it.
+  const queryWas = useRef(filters.query);
+  useEffect(() => { const t = setTimeout(() => { queryWas.current = q; setFilters((f) => (f.query === q ? f : { ...f, query: q })); }, 250); return () => clearTimeout(t); }, [q, setFilters]);
+  // The search changed from outside the box (an ended sign-in cleared it, HIR-1056; "Clear
+  // search"): the box shows what the list is searching for, never words it ignores. The
+  // box's own search coming back is skipped, so typing on is never undone.
+  useEffect(() => {
+    if (queryWas.current === filters.query) return;
+    queryWas.current = filters.query;
+    setQ(filters.query);
+  }, [filters.query]);
 
   const byMatch = sort === MATCH && Boolean(profile);
 
@@ -481,7 +491,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       </span>
     ))}
     <AddSkillChip selected={filters.skillIds} suggestions={suggestions} taxonomy={taxonomyRows}
-      aliases={aliases} onAdd={onAddSkill} />
+      aliases={aliases} onAdd={onAddSkill} requirement={filters.requirement} />
     {reqChip && chipFor(reqChip)}
     {textChip && chipFor(textChip)}
     {allChips.length + filters.skillIds.length >= 2 && (
