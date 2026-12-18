@@ -1,0 +1,81 @@
+{
+  "base_commit": "2c69d7982dfc5401e1a99356f7e59f08766b5a1e",
+  "diff_loc": 1263,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T05:41:54Z",
+  "files": [
+    "decisions/2026-12-18-hir-1040-replay-catch-is-right-reason-and-live-mix-is-a-weight.md",
+    "scripts/review_eval/README.md",
+    "scripts/review_eval/gap.py",
+    "scripts/review_eval/live.json",
+    "scripts/review_eval/run.py",
+    "tests/test_review_eval_gap.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** the README's own path, which is also the one this pull request leaves as the remaining step: `run.py prompts live-x --mode live --repeats 2`, save the replies as `<pr>.review.md` and `<pr>.grade.json` under `results/live-x-r1` and `-r2`, then `run.py gap --arm 'hunt=hunt-x-r*' --arm 'live mode=live-x-r*'`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `prompts` writes only prompt files; no `run.json` is written for the run (only `review`, the paid path, writes one with `\"mode\"`). `gap.run_mode` then falls back to `\"hunt\"` for the folder. With a live-mode arm on record the report still prints \"1. Priming and base rate \u2026: not tested yet: no replay in live mode is on record\", \"3. \u2026 not tested until a live-mode replay runs\" and \"6. \u2026 not tested until a live-mode replay runs\". With the live-mode arm alone, or listed first, lines 4 and 5 call it \"the replay\" and settle the explanations on it as if it were the hunt.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** a run whose prompts were written with `--mode live` is read as live mode, so line 1 compares hunt against live mode.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `write_prompts` in `scripts/review_eval/run.py` (writes no run record); `run_mode` in `scripts/review_eval/gap.py` (defaults to hunt). The test fixture hides it: `_run(..., mode=\"live\")` writes the `run.json` by hand.",
+      "file": "scripts/review_eval/run.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** ran `ev.main([\"prompts\", \"live-x\", \"--mode\", \"live\", \"--repeats\", \"2\", ...])` with `RESULTS` pointed at a temp folder: results folder empty afterwards. Copied a saved run in as `live-x-r1`/`-r2` without `run.json`, ran `gap.report`: the three \"not tested\" lines above, word for word.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** `prompts` must record the run's mode where `gap` reads it (write `results/<run_id>/run.json` with agent, mode and reviewer when it does not exist, without touching one that does). Test: call `main([\"prompts\", id, \"--mode\", \"live\", \"--repeats\", \"2\"])`, save one grade per run folder, and assert the report's line 1 is not \"not tested yet\".",
+      "file": "/run.json",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr843-r1-reviewer-sent_back-054154",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 843,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
