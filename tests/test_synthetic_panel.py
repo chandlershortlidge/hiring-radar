@@ -167,6 +167,38 @@ def test_claude_drops_a_refused_setting_once_and_records_it():
     assert c.model_ids == {"claude-sonnet-5-5-20261201"}
 
 
+class FakeClientWithoutTemperature(FakeAnthropic):
+    """A client library that rejects `temperature` before sending anything (HIR-1150)."""
+
+    def create(self, **kw):
+        self.calls.append(kw)
+        if "temperature" in kw:
+            raise TypeError("Messages.create() got an unexpected keyword argument 'temperature'")
+        return _Resp("I'd probably try it.")
+
+
+def test_claude_drops_a_setting_the_client_library_rejects_and_records_it():
+    fake = FakeClientWithoutTemperature()
+    c = Claude(Spend(15), client=fake)
+    out = c.generate("sys", [b"png"], "desc", "q?", 2, 100)
+    assert out == ["I'd probably try it."] * 2
+    assert "unexpected keyword argument 'temperature'" in c.refused["temperature"]
+    assert c.settings == {"top_p": 0.9}
+    assert len(fake.calls) == 3  # one rejected, then two answers
+    assert all("temperature" not in kw for kw in fake.calls[1:])
+
+
+def test_claude_raises_any_other_type_error():
+    class Broken(FakeAnthropic):
+        def create(self, **kw):
+            raise TypeError("Messages.create() got an unexpected keyword argument 'stream_x'")
+
+    c = Claude(Spend(15), client=Broken())
+    with pytest.raises(TypeError):
+        c.generate("sys", [b"png"], "desc", "q?", 1, 100)
+    assert c.refused == {} and set(c.settings) == {"temperature", "top_p"}
+
+
 def test_gemini_asks_for_two_answers_in_one_call_and_falls_back_when_refused():
     calls = []
 
