@@ -455,7 +455,11 @@ const UNDONE = new RegExp("(?<![\\p{L}])(?:not|never|no|none|nothing|without|yet
   "watched|team|teams|colleagues|engineers|others|someone|by|peers|mentor|mentors|" +
   // an aim, a wish, a course
   "aim|aiming|aspiring|eager|keen|hope|hoping|want|wanting|plan|planning|looking|goal|objective|" +
-  "interested|course|courses|udemy|coursera|tutorial|workshop|certificate|certification|" +
+  "interested|interest|interests|learn|" +
+  // "learning" as studying, not "machine learning"
+  "(?<!(?:machine|deep|reinforcement|transfer|federated|statistical|active|online|representation)\\s+)learning|" +
+  "studying|study|next|like|love|skill|skills|" +
+  "course|courses|udemy|coursera|tutorial|workshop|certificate|certification|" +
   // a practice project, not a production system
   "side|hobby|personal|capstone|hackathon|bootcamp|kaggle|thesis|class|semester|homework|" +
   // not software
@@ -478,15 +482,32 @@ function sentences(text) {
 /** True when the CV says its owner deployed, shipped, released or ran something in or to production. */
 export function findProduction(cvText) {
   const text = typeof cvText === "string" ? cvText : "";
+  // The heading the current sentence sits under ("Currently learning", "Interests", "Next
+  // steps"): when it undoes, so does every line under it, until the next heading.
+  let underUndoingHeading = false;
   for (const sentence of sentences(text)) {
+    if (isHeading(sentence)) { underUndoingHeading = UNDONE.test(sentence); continue; }
+    if (underUndoingHeading) continue;
     // Anything in the sentence that undoes it counts, not only in the clause: "Running in
-    // production: none yet".
+    // production: none yet", "Currently learning: deploying models to production".
     if (UNDONE.test(sentence)) continue;
+    // A question ("Deployed to production? Not yet.") is never an answer.
+    if (/\?$/.test(sentence)) continue;
     if (IT_RUNS.test(sentence)) return true;
-    if (sentence.split(/\s*[;:]\s*/).some((clause) => DID_IT.test(clause))) return true;
+    if (sentence.split(/\s*[;:]\s*/).some((clause) => DID_IT.test(clause) && !ING_SUBJECT.test(clause))) return true;
   }
   return false;
 }
+
+// A short line with no sentence ending and no verb of its own: a heading or a job's title
+// line ("Currently learning", "EXPERIENCE", "Backend Engineer — Bank 2020 – present").
+function isHeading(sentence) {
+  return words(sentence).length <= 7 && !/[.!?]$/.test(sentence) && !DID_IT.test(sentence) && !IT_RUNS.test(sentence);
+}
+
+// An "-ing" verb that is the sentence's subject, not the owner's work: "Deploying models to
+// production is the next skill I am learning".
+const ING_SUBJECT = /^\S+ing(?![\p{L}])[^]*(?<![\p{L}])(?:is|are|was|were|remains|seems)(?![\p{L}])/iu;
 
 // --- the whole CV ------------------------------------------------------------------------
 

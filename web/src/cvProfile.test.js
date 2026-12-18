@@ -364,6 +364,14 @@ describe("findProduction", () => {
     "Ran into memory leaks in production.",
     "Deployed my capstone project to production on Heroku.",
     "Launched my career in production design.",
+    // fourth review (HIR-1115 PR): learning, interests, a heading above the bullet, an "-ing" subject
+    "Currently learning: deploying ML models to production with Docker and FastAPI.",
+    "Interests: deploying machine learning models to production, MLOps.",
+    "Currently learning\n- Deploying models to production with MLflow",
+    "Currently learning\nDeploying models to production with MLflow",
+    "Deploying models to production is the next skill I am learning.",
+    "Deploying models to production is what I want to do next.",
+    "Deployed to production? Not yet.",
     "", null, undefined,
   ];
   for (const line of NOT_SAID) {
@@ -381,6 +389,7 @@ describe("findProduction", () => {
     "Ran A/B tests in production for six months.",
     "Built a fraud model; it runs in production for 20 analysts.",
     "EXPERIENCE ML Engineer, Acme 2021 – present • Deployed the ranking model to production",
+    "Currently learning\n- Kubernetes\n\nEXPERIENCE\nML Engineer, Acme\n- Deployed the ranking model to production",
   ];
   for (const line of SAID) {
     it(`said: ${JSON.stringify(line)}`, () => expect(findProduction(line)).toBe(true));
