@@ -1,0 +1,29 @@
+{
+  "base_commit": "d39bba8ed935195c4db955519e7b28951a5024db",
+  "diff_loc": 36,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T06:14:58Z",
+  "files": [
+    "bug-memory/README.md",
+    "bug-memory/cases/2026-12-10-hir-783-percent-spills-out-of-ring.md",
+    "tests/test_bug_memory.py"
+  ],
+  "findings": [],
+  "id": "pr848-r1-reviewer-pass-061458",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 848,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
