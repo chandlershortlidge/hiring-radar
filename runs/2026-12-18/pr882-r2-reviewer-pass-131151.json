@@ -1,0 +1,30 @@
+{
+  "base_commit": "371c5c69b0ca9a963c0c8819c552e1a61b45f053",
+  "diff_loc": 113,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T13:11:51Z",
+  "files": [
+    "web/src/QueryFilters.jsx",
+    "web/src/queryFilters.test.jsx",
+    "web/src/styles.css",
+    "web/src/tapTargets.test.js"
+  ],
+  "findings": [],
+  "id": "pr882-r2-reviewer-pass-131151",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 882,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
