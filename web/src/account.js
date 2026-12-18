@@ -243,11 +243,17 @@ export function useAccount() {
     forget();
     await load();
   }, [forget, load]);
+  // Every device's sign-in ends, this one's too (HIR-1031); here it is like Sign out.
+  const signOutEverywhere = useCallback(async () => {
+    await accountApi.signOutEverywhere();
+    forget();
+    await load();
+  }, [forget, load]);
   const deleteAccount = useCallback(async () => {
     await accountApi.deleteAccount();
     forget();
     await load();
   }, [forget, load]);
 
-  return { state, enabled: Boolean(state?.enabled), user: state?.enabled ? state.user : null, profileRefused: refused, note, dismissNote: () => setNote(null), signOut, deleteAccount };
+  return { state, enabled: Boolean(state?.enabled), user: state?.enabled ? state.user : null, profileRefused: refused, note, dismissNote: () => setNote(null), signOut, signOutEverywhere, deleteAccount };
 }
