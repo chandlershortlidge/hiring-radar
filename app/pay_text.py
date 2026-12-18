@@ -68,8 +68,11 @@ Invariants (tests/test_pay_text_properties.py):
   - What past placements were paid, in a training company's marketing ("Job offers of $95k
     to $154k", "salaries often ... after successful completion", "our graduates earn"), is
     not this job's pay: it gives None (HIR-812, job 3881).
-  - Period: the sentence's own word ("pro Jahr", "per month", "/hour") when it has one.
-    With none, by size, which leaves one reading in these currencies: a top figure of
+  - Period: the figures' own word ("pro Jahr", "per month", "/hour", "Jahresgehalt:") when
+    their clause has one (HIR-922). A time word elsewhere in the sentence ("plus a monthly
+    team event", "an hour from Berlin", "npm") counts for an hour only under 1,000 and for a
+    month only under 20,000; a figure of 20,000 or more per month or per hour gives None.
+    With no word, by size, which leaves one reading in these currencies: a top figure of
     20,000 or more is a year, an amount of 1,000 to 9,999 is a month (no full-time job is
     paid that a year, nobody quotes that an hour). Anything else with no word is None.
 """
@@ -215,9 +218,13 @@ BASE_NAMED = re.compile(
 
 PERIOD_WORDS = (
     ("hour", re.compile(r"per\s+hour|an\s+hour|/\s?h(?:ou)?r\b|hourly|pro\s+stunde|stündlich|per\s+uur", re.I)),
-    ("month", re.compile(r"per\s+month|a\s+month|/\s?mo(?:nth)?\b|monthly|pro\s+monat|monatlich|im\s+monat|per\s+maand|maandelijks|p\.?\s?m\.?\b", re.I)),
-    ("year", re.compile(r"per\s+year|a\s+year|/\s?y(?:ea)?r\b|per\s+annum|p\.?\s?a\.?\b|annual|yearly|pro\s+jahr|jährlich|im\s+jahr|jahresgehalt|/\s?jahr\b|per\s+jaar|jaarlijks|bruto\s+jaar", re.I)),
+    ("month", re.compile(r"per\s+month|a\s+month|/\s?mo(?:nth)?\b|monthly|pro\s+monat|monatlich|im\s+monat|per\s+maand|maandelijks|(?<![A-Za-z])p\.?\s?m\.?\b", re.I)),
+    ("year", re.compile(r"per\s+year|a\s+year|/\s?y(?:ea)?r\b|per\s+annum|(?<![A-Za-z])p\.?\s?a\.?\b|annual|yearly|pro\s+jahr|jährlich|im\s+jahr|jahresgehalt|/\s?jahr\b|per\s+jaar|jaarlijks|bruto\s+jaar", re.I)),
 )  # fmt: skip
+# The words that belong to a figure (HIR-922): its clause, from the figures to the next comma,
+# semicolon, bracket or full stop, and back from them to the clause's start ("Jahresgehalt:
+# 65.000 €"). "€70,000 – €90,000, plus a monthly team event" has no period word of its own.
+_CLAUSE_END = re.compile(r"[,;()\[\]]|\.(?=\s|$)")
 
 # --- places a pay sentence names (HIR-689 round 1) ----------------------------------------
 # Pay stated for a named place that is not one of the job's ("the range across Switzerland"
@@ -372,6 +379,13 @@ def too_small_for_a_year(lo: int | None, hi: int | None, period: str | None) -> 
     return period == "year" and any(x is not None and x < YEAR_MIN for x in (lo, hi))
 
 
+def too_big_for_period(lo: int | None, hi: int | None, period: str | None) -> bool:
+    """True when pay said to be per month or per hour is a yearly-sized figure (YEAR_FROM or
+    more): "€70,000 – €90,000 a month" is a year's salary read with the wrong period, which
+    would show the job 12 or 2,000 times too well paid (HIR-922)."""
+    return period in ("month", "hour") and any(x is not None and x >= YEAR_FROM for x in (lo, hi))
+
+
 def _number(raw: str, k: bool) -> int | None:
     """'64.000' 64000, '43,000.00' 43000, '4.500,00' 4500, '4500' 4500, '90' + k 90000."""
     s = raw
@@ -483,9 +497,35 @@ def _sentences(text: str):
     yield start, len(text)
 
 
-def _period(sentence: str, lo: int | None, hi: int) -> str | None:
+def _period(
+    sentence: str, lo: int | None, hi: int, start: int = 0, end: int | None = None
+) -> str | None:
+    """The period of the figures at sentence[start:end] (HIR-922). A period word in their own
+    clause says it: the nearest one after the figures, else the nearest one before them. A
+    period word elsewhere in the sentence counts for an hour only under 1,000 and for a month
+    only under 20,000: "€70,000, plus a monthly team event" and "€70,000, and our office is
+    an hour from Berlin" are yearly. A year word elsewhere still counts at any size, so
+    "USD 121, per year" stays a year and is refused as too small. With no word, by size."""
+    end = len(sentence) if end is None else end
+    stop = _CLAUSE_END.search(sentence, end)
+    after = sentence[end : stop.start() if stop else len(sentence)]
+    before = sentence[:start]
+    cut = [m.end() for m in _CLAUSE_END.finditer(before)]
+    before = before[cut[-1] :] if cut else before
+    hits = [(m.start(), name) for name, words in PERIOD_WORDS for m in words.finditer(after)]
+    if hits:
+        return min(hits)[1]
+    hits = [(m.end(), name) for name, words in PERIOD_WORDS for m in words.finditer(before)]
+    if hits:
+        return max(hits)[1]
+    top = hi if hi is not None else lo
+    fits = {
+        "hour": top < MONTH_RANGE[0],
+        "month": top < YEAR_FROM,
+        "year": True,  # a figure too small for it is refused, not read by size (HIR-822)
+    }
     for name, words in PERIOD_WORDS:
-        if words.search(sentence):
+        if fits[name] and words.search(sentence):
             return name
     if hi >= YEAR_FROM:
         return "year"
@@ -769,8 +809,13 @@ def _read_sentence(sentence: str, places, pay_named: bool = False, need_pay_word
             return _UNREADABLE
         if hi <= 0 or (lo is not None and not 0 < lo <= hi):
             return _UNREADABLE
-        period = _period(sentence, lo, hi)
-        if period is None or too_small_for_a_year(lo, hi, period):
+        last = b if b is not None else a
+        period = _period(sentence, lo, hi, a.start, last.end)
+        if (
+            period is None
+            or too_small_for_a_year(lo, hi, period)
+            or too_big_for_period(lo, hi, period)
+        ):
             return _UNREADABLE
         readings.add((lo, hi, currency, period))
     if len(readings) != 1:
@@ -842,7 +887,10 @@ def _read_unsigned(text: str, places) -> Pay | None:
         if any(_TC_AFTER.match(text, x.end) for x in _amounts(text)):
             return None
         where = named_places(sentence)
-        if not all(_fits(where, [p]) for p in places) or _period(sentence, lo, hi) != "year":
+        if (
+            not all(_fits(where, [p]) for p in places)
+            or _period(sentence, lo, hi, a.start, b.end) != "year"
+        ):
             return None
         quote = _quote(sentence, a.start, named.end() if named else b.end)
         if states_total_pay(text, quote):
