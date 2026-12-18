@@ -1,7 +1,7 @@
 // HIR-730: the robot visitor refused the site's own speed report to Sentry as a write to
 // /api, failed, and a deploy was rolled back. Its rules must tell our /api from Sentry's.
 import { describe, expect, it } from "vitest";
-import { isReport, ourApi } from "../e2e/watch-routes.js";
+import { accountWrite, isReport, ourApi } from "../e2e/watch-routes.js";
 
 const SITE = "https://radar.example.com";
 const mine = ourApi(SITE);
@@ -27,5 +27,21 @@ describe("the robot visitor's request rules", () => {
     expect(mine(new URL("https://other.example.com/api/skills"))).toBe(false);
     expect(isReport(new URL("https://notsentry.io/api/1/envelope/"))).toBe(false);
     expect(isReport(new URL("https://sentry.io.evil.example/api/1/envelope/"))).toBe(false);
+  });
+});
+
+// HIR-565: the account robot may write to its own account and nowhere else.
+describe("the account robot's writes", () => {
+  const own = accountWrite(SITE);
+  it("signing in and out, and the signed-in person's data, are its own", () => {
+    for (const p of ["/api/auth/robot", "/api/auth/logout", "/api/me", "/api/me/profile", "/api/me/saved/12"]) {
+      expect(own(new URL(SITE + p)), p).toBe(true);
+    }
+  });
+  it("any other write, or another site's account address, is not", () => {
+    for (const p of ["/api/flags", "/api/jobs/matching", "/api/media", "/api/meet", "/api/authx", "/mcp"]) {
+      expect(own(new URL(SITE + p)), p).toBe(false);
+    }
+    expect(own(new URL("https://other.example.com/api/me/profile"))).toBe(false);
   });
 });
