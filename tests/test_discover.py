@@ -354,6 +354,42 @@ def test_the_cost_cap_stops_the_launch_and_adds_nothing(sonnet_prices):
     assert breach and "over the €10 cap" in breach
 
 
+# --- the price of a reading: measured, not guessed (HIR-225) ------------------------------
+
+
+def test_with_no_measured_price_the_cap_trips_where_it_always_did(sonnet_prices):
+    many = discover.launch_decisions([cand(f"co{i}", relevant=60, total=80) for i in range(10)])
+    assert discover.launch_caps(many) == discover.launch_caps(many, None)
+    assert discover.launch_caps(many)[2]
+
+
+def test_a_measured_price_lets_more_postings_through_under_the_same_cap(sonnet_prices):
+    """The guess prices a reading above the measured figure, so the same €10 cap admits more
+    postings when the measured price is passed — and still trips once they cost over €10."""
+    guess = discover.estimate_extraction_cost_eur(1)
+    measured = guess / 2
+    under = int(discover.MAX_LAUNCH_COST_EUR / guess) + 20  # over the cap on the guess
+    ds = discover.launch_decisions([cand("big", relevant=under, total=under)])
+    assert discover.launch_caps(ds)[2]  # the guess stops it
+    cost, _, breach = discover.launch_caps(ds, measured)
+    assert breach is None and cost == pytest.approx(under * measured)
+    over = int(discover.MAX_LAUNCH_COST_EUR / measured) + 20
+    ds = discover.launch_decisions([cand("big", relevant=over, total=over)])
+    cost, _, breach = discover.launch_caps(ds, measured)
+    assert cost > discover.MAX_LAUNCH_COST_EUR and "over the €10 cap" in breach
+
+
+def test_the_report_says_which_price_it_used():
+    ds = discover.launch_decisions([cand("a", relevant=8, total=40)])
+    cost, daily, breach = discover.launch_caps(ds)
+    guessed = "\n".join(discover.launch_report_lines("NY", ds, cost, daily, breach, False))
+    assert "rough guess" in guessed
+    measured = "\n".join(
+        discover.launch_report_lines("NY", ds, cost, daily, breach, False, measured_readings=150)
+    )
+    assert "last 150 readings we paid for" in measured and "rough guess" not in measured
+
+
 def test_the_daily_download_cap_stops_the_launch():
     """Few relevant roles, but enormous boards: cheap to read, expensive to poll daily."""
     huge = [cand(f"co{i}", relevant=5, total=1000) for i in range(6)]  # 6,000 postings/day
