@@ -1,8 +1,9 @@
 import ThemeButton from "./ThemeButton.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, fetchSkills, relatedUrl, skillsUrl, withRetry } from "./api.js";
-import { ALL_FAMILIES_LABEL, ALL_GERMANY, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, listAsk, placeByName, placeBySlug, placeCities, pctInt, timeAgo } from "./format.js";
+import { ALL_FAMILIES_LABEL, ALL_GERMANY, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, listAsk, placeByName, placeBySlug, placeCities, pctInt, roleJobs, timeAgo } from "./format.js";
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
+import { AboutPage } from "./AboutData.jsx";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
 import { dropSkill, loadProfile, roleFamily, useProfile, withParents } from "./profile.js";
 import { followProfile, menusOf, profileFilters, readVisit, sameMenus, writeVisit } from "./visitFilters.js";
@@ -59,7 +60,7 @@ function rememberedMarket() {
 
 // A job's page and the connect page open over a market without being one: closing them
 // returns to the market you came from.
-const overMarket = (r) => r.view === "job" || r.view === "connect" || r.view === "account";
+const overMarket = (r) => r.view === "job" || r.view === "connect" || r.view === "account" || r.view === "about";
 
 export default function App() {
   const [savedProfile, saveProfile] = useProfile();
@@ -111,6 +112,7 @@ export default function App() {
   const pageJob = route.view === "job" ? route.jobId : null;
   const pageConnect = route.view === "connect";
   const pageAccount = route.view === "account";
+  const pageAbout = route.view === "about";
 
   useEffect(() => {
     const onPop = () => { const r = parsePath(); setRoute(r); if (!overMarket(r)) setMarket(r); };
@@ -132,7 +134,8 @@ export default function App() {
   const closePage = () => { window.history.pushState(null, "", pathFor(market)); setRoute(market); };
   // The job open in the city page's pane is part of the address (HIR-604: /berlin/jobs/42),
   // so it can be shared and the back button closes it. Opening one changes nothing else:
-  // the market, its filters and the page's scroll stay where they are.
+  // the market, its filters and the page's scroll stay where they are, except on a phone,
+  // where the list scrolls the opened job into view and back again (JobList, HIR-798).
   const openJob = (id) => { const r = { ...market, jobId: id }; window.history.pushState(null, "", pathFor(r)); setRoute(r); setMarket(r); };
   const closeJob = () => { const r = { ...market, jobId: null }; window.history.pushState(null, "", pathFor(r)); setRoute(r); setMarket(r); };
   // One click on a skill chip in the opened job adds that skill to the profile (spec §5,
@@ -451,7 +454,7 @@ export default function App() {
   }, [onMarket, placeName]);
   const cityLabel = filters.compare ? compareCities.join(" + ") : placeName || PLACE_NAMES.join(" + ");
   // What the chart's heading calls the roles: the chosen family, or every role we track.
-  const roleLabel = market.family ? `${familyLabel(market.family)} jobs` : "AI-engineering jobs";
+  const roleLabel = roleJobs(market.family);
   const winLabel = filters.window === "open" ? "currently open" : filters.window === "all" ? "" : `from the last ${filters.window.replace("d", " days")}`;
   const reqLabel = filters.requirement === "required" ? "as required" : "as required or nice-to-have";
   // Family reads next to seniority in every subtitle: both describe the role, where the
@@ -534,7 +537,7 @@ export default function App() {
       <AccountNote text={account.note} onDismiss={account.dismissNote} />
 
       {pageAccount ? <AccountPage account={account} onBack={closePage} onSignIn={() => setDrawer("signin")} />
-        : pageConnect ? <ConnectPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} onRemoveFromProfile={removeFromProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel> : <>
+        : pageConnect ? <ConnectPage onBack={closePage} /> : pageAbout ? <AboutPage onBack={closePage} /> : pageJob ? <Panel label="This job's page"><JobPage id={pageJob} onBack={closePage} profile={profile} taxonomy={taxName} demand={demand} onAddToProfile={addToProfile} onRemoveFromProfile={removeFromProfile} onOpenProfile={(at) => setDrawer(at === "cv" ? "cv" : "profile")} /></Panel> : <>
 
       {/* Home (Chandler, 1 Dec): one thing only, the tagline and the search box, centred on
           a photo. The top-skills chart, the MCP strip, the recent-cities row and the market

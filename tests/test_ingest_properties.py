@@ -11,7 +11,6 @@ Markup around a posting's words never changes where it is placed, once cleaned (
 import html
 from datetime import datetime, timedelta, timezone
 
-import pytest
 from hypothesis import example, given, strategies as st
 
 from app import geo, ingest, scope
@@ -180,13 +179,9 @@ def timestamp_shaped(draw) -> str:
     return "".join(out)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="HIR-512: a timestamp written with Arabic-Indic or "
-    "full-width digits is accepted, and sorts after every real one",
-)
 @given(timestamp_shaped())
 @example("20٢6-11-07T15:42:00Z")
+@example("２026-11-07T15:42:00Z")
 def test_whatever_is_accepted_is_in_the_one_shape(s):
     """Anything check_timestamp lets through writes back to itself through the one format,
     so it sorts with every other stored timestamp."""
