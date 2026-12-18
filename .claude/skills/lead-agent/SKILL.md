@@ -48,7 +48,7 @@ under "Needs you" in the log (step 7) as one plain question with a recommendatio
 - Start anything `scripts/lead_pick.py` did not pick (step 4), or a repair it did not
   list under `repairs`. Its answer is not advice.
 - Resolve a collision yourself, or tell a repair worker how to. Its rules are in
-  `/work-issue` "Repairing a collided pull request"; you only start it (step 5).
+  `/work-issue` "Repairing a collided pull request", `.claude/skills/work-issue/repair.md`; you only start it (step 5).
   Carrying a worker's `ASK SENIOR` question to the `senior` agent and its reply back,
   both unchanged, is not telling it (step 5, HIR-401).
 - Run a merge command. A pull request merges through a reviewer (step 3).

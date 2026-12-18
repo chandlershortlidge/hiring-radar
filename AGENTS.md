@@ -959,7 +959,7 @@ it is either mechanical (don't report it) or badly explained (rewrite it).
 
 **Decide, don't report** — mechanical, already settled by this file or DECISIONS.md:
 next free migration number; a collision where both sides only added text to a log or a
-list (keep both: `/work-issue` "Repairing a collided pull request"); a proposed skill needs 3 jobs before it becomes an entry; alias before new entry
+list (keep both: `/work-issue` "Repairing a collided pull request", `.claude/skills/work-issue/repair.md`); a proposed skill needs 3 jobs before it becomes an entry; alias before new entry
 when a phrase is another spelling of an existing skill; test names, fixture choice,
 commit wording.
 
@@ -1421,7 +1421,8 @@ one to `scripts/lead_pick.py`, which says which may be repaired (never a third t
 a `hands-on` or `parked` ticket, never an `attended` one he is working in, never one a run
 may still be on), and starts a worker with `/work-issue HIR-n repair`; a fresh reviewer
 follows, unless the pull request is waiting for Chandler or for a reviewer's fixes. The
-worker's rules are in `/work-issue` "Repairing a collided pull request", and the first of
+worker's rules are in `/work-issue` "Repairing a collided pull request",
+`.claude/skills/work-issue/repair.md`, and the first of
 them is code: `scripts/collision.py` keeps both sides only where both merely added text
 at the same place in a prose file (a log, a list). Every other collision (the same lines
 changed on both sides, a deleted file, anything in code or data) is not guessed at: it
