@@ -265,3 +265,13 @@ def test_a_person_registered_in_germany_is_germany_only(text):
 def test_a_company_registered_in_germany_is_not_germany_only():
     text = "Fully remote. We are a remote-first company registered in Germany."
     assert geo.places_of("Remote", "AI Engineer", text) == [R]
+
+
+# --- review of PR 858: "start up" spelled with a space is the same company word -----------
+
+
+def test_start_up_with_a_space_is_a_company_word():
+    text = "Fully remote. We are a remote-first start up based in Germany."
+    assert geo.places_of("Remote", "AI Engineer", text) == [R]
+    text = "We are a remote-friendly start up based in Germany. You will join our Berlin office."
+    assert geo.places_of("Berlin", "AI Engineer", text) == ["Berlin"]

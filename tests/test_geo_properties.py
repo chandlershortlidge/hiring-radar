@@ -338,6 +338,8 @@ COMPANY_NOUNS = (
     "company",
     "startup",
     "scale-up",
+    "start up",
+    "scale up",
     "employer",
     "consultancy",
     "agency",

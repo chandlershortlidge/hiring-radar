@@ -1807,7 +1807,7 @@ GERMAN_CITIES: tuple[str, ...] = ("Berlin", "Hamburg", "Frankfurt", "Munich")
 # ("remote Business Analyst in Germany" is the job), and "registered" alone never counts
 # ("fully remote, as long as you are registered in Germany" is the person).
 _THE_COMPANY = (
-    r"\b(?:compan(?:y|ies)|start-?ups?|scale-?ups?|employer|firm|consultancy|agency|gmbh"
+    r"\b(?:compan(?:y|ies)|start[- ]?ups?|scale[- ]?ups?|employer|firm|consultancy|agency|gmbh"
     r"|business\s+(?:based|registered|located)|headquarter\w*|hq|founded|incorporated)\b"
 )
 _REMOTE_START = r"\b(?:remote|remotely|mobile\s+work\w*|work(?:ing)?\s+from\s+home)\b"
