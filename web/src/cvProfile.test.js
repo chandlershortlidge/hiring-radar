@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LANGUAGES, cvSummary, fillFromCv, findDegree, findLanguages, findRole, readCvProfile } from "./cvProfile.js";
+import { LANGUAGES, cvSummary, fillFromCv, findDegree, findLanguages, findProduction, findRole, readCvProfile } from "./cvProfile.js";
 import { EMPTY } from "./profile.js";
 
 // Sample CVs (HIR-670). Invented people; none is a real CV. Each says what it exercises.
@@ -96,9 +96,10 @@ describe("readCvProfile on sample CVs", () => {
     ["nothingToFill", [], "", ""],
   ];
   it.each(cases)("%s", (name, languages, level, field) => {
-    const { role, ...rest } = readCvProfile(CVS[name]);
+    const { role, production, ...rest } = readCvProfile(CVS[name]);
     expect(rest).toEqual({ languages, degree: { level, field } });
     expect(typeof role).toBe("string");
+    expect(typeof production).toBe("boolean");
   });
 });
 
@@ -250,7 +251,7 @@ describe("fillFromCv", () => {
     for (const degree of [{ level: "", field: "" }, { level: "bootcamp", field: "" }]) {
       const { profile, marks } = fillFromCv(base, { skills: [], languages: [], degree });
       expect(profile).toEqual(base);
-      expect(marks).toEqual({ languages: false, degree: false, role: false });
+      expect(marks).toEqual({ languages: false, degree: false, role: false, production: false });
     }
   });
 });
@@ -265,8 +266,17 @@ describe("findRole: the one role a CV's header names", () => {
     expect(findRole("Jane Doe — Data Scientist\nSkills\n")).toBe("Data scientist");
     expect(findRole("Jane Doe\nResearch Scientist, NLP\nEducation\n")).toBe("LLM / applied scientist");
   });
-  it("leaves a header naming two roles for the visitor", () => {
-    expect(findRole("Jane Doe\nData Scientist & ML Engineer\nExperience\n")).toBe("");
+  // HIR-1024: Kofi's "Junior Data Scientist / ML Engineer" left the role empty.
+  it("takes the first of two roles joined as one title", () => {
+    expect(findRole("Jane Doe\nJunior Data Scientist / ML Engineer\nExperience\n")).toBe("Data scientist");
+    expect(findRole("Jane Doe\nData Scientist & ML Engineer\nExperience\n")).toBe("Data scientist");
+    expect(findRole("Jane Doe\nML Engineer and AI Engineer\nExperience\n")).toBe("ML engineer");
+    expect(findRole("JANE DOE AI ENGINEER/DATA SCIENTIST Berlin SKILLS Python")).toBe("AI engineer");
+  });
+  it("leaves two roles named apart, or three, for the visitor", () => {
+    expect(findRole("Jane Doe\nData Scientist\nBerlin · aspiring ML Engineer\nExperience\n")).toBe("");
+    expect(findRole("Jane Doe\nData Scientist, ML Engineer\nExperience\n")).toBe("");
+    expect(findRole("Jane Doe\nData Scientist / ML Engineer / AI Engineer\nExperience\n")).toBe("");
   });
   it("never reads a past job title below the header", () => {
     expect(findRole("Jane Doe\nBerlin\n\nEXPERIENCE\nData Scientist · Acme\n")).toBe("");
@@ -284,5 +294,48 @@ describe("fillFromCv and the role", () => {
     const { profile, marks } = fillFromCv({ ...EMPTY, role: "Data scientist" }, { role: "AI engineer" });
     expect(profile.role).toBe("Data scientist");
     expect(marks.role).toBe(false);
+  });
+});
+
+// HIR-1024: "Shipped to production?" is answered yes only when the CV says the work ran in
+// production; a CV never answers no.
+describe("findProduction", () => {
+  it.each([
+    "Built two RAG assistants; one runs in production for ~40 analysts.",
+    "Recommender in production since 2022.",
+    "Deployed the churn model to production on AWS.",
+    "Shipped three LLM features into production.",
+    "Production RAG assistant (LangChain, pgvector) for analysts.",
+    "Maintained production ML pipelines.",
+    "Built a production-grade inference service.",
+    "Models served in production environments.",
+  ])("yes: %s", (text) => expect(findProduction(text)).toBe(true));
+
+  it.each([
+    "Five years in film production and post-production.",
+    "Production assistant on two feature films.",
+    "Team lead in production planning at a car plant.",
+    "Thesis prototype, not in production.",
+    "Never deployed to production yet; looking to learn.",
+    "Python, SQL, pandas, PyTorch.",
+    "",
+  ])("not said: %s", (text) => expect(findProduction(text)).toBe(false));
+});
+
+describe("fillFromCv and production", () => {
+  it("answers yes while the question is unanswered", () => {
+    const { profile, marks } = fillFromCv({ ...EMPTY, production: false }, { production: true });
+    expect(profile.production).toBe(true);
+    expect(marks.production).toBe(true);
+  });
+  it("never changes an answer the visitor picked", () => {
+    const { profile, marks } = fillFromCv({ ...EMPTY, production: false }, { production: true }, { productionPicked: true });
+    expect(profile.production).toBe(false);
+    expect(marks.production).toBe(false);
+  });
+  it("never answers no from a CV", () => {
+    const { profile, marks } = fillFromCv({ ...EMPTY, production: true }, { production: false });
+    expect(profile.production).toBe(true);
+    expect(marks.production).toBe(false);
   });
 });

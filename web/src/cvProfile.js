@@ -4,13 +4,14 @@
 //
 // Does: find language names the CV lists, as one canonical English name each ("Deutsch" →
 // "German"); find the highest degree (PhD > Master's > Bachelor's, a bootcamp below them)
-// and the field written after it; write the drawer's one-line summary; merge all of it
-// into a profile.
+// and the field written after it; see whether the CV says the person's work ran in
+// production (HIR-1024); write the drawer's one-line summary; merge all of it into a
+// profile.
 //
 // Does NOT: keep a level next to a language (names only; a beginner level or "No German"
 // leaves the language out, HIR-790), guess a field it cannot see,
-// read a role from anywhere but the CV's header, read seniority or production experience,
-// or call a model.
+// read a role from anywhere but the CV's header, read seniority, answer "no" to production
+// experience, or call a model.
 //
 // Invariants:
 //   - A miss costs the visitor one click; a false language or degree quietly changes which
@@ -371,8 +372,10 @@ export function findDegree(cvText) {
 // heading, where a CV states what the person is ("CHANDLER SHORTLIDGE / AI ENGINEER |
 // Berlin"). Chandler, 8 Dec: his CV says "AI Engineer" on line two and the drawer still
 // asked for a role. A title further down is a past job, not a target, so it is never read.
-// Exactly one role must match: a header naming two ("Data Scientist & ML Engineer") is
-// left for the visitor, as before. The labels are the drawer's own role choices.
+// One role must be named, or two joined as one title ("Junior Data Scientist / ML
+// Engineer", "Data Scientist & ML Engineer"): then the first is taken (HIR-1024, Kofi's CV).
+// Two roles apart from each other, or three, are left for the visitor. The labels are the
+// drawer's own role choices.
 const ROLE_PATTERNS = [
   ["AI engineer", /\b(?:ai|a\.i\.|llm|genai|generative ai|applied ai)\s+engineer\b/i],
   ["ML engineer", /\b(?:ml|machine[- ]learning|mlops)\s+engineer\b/i],
@@ -380,21 +383,61 @@ const ROLE_PATTERNS = [
   ["LLM / applied scientist", /\b(?:applied|research|llm|ai|nlp)\s+scientist\b/i],
 ];
 const HEADER_END = /\b(?:summary|profile|about me|skills|experience|professional experience|work experience|education|projects|selected projects|berufserfahrung|kenntnisse|ausbildung)\b\s*:?\s*(?:\n|$)/i;
+// What may stand between two roles for them to be one title: a slash, "&", "and", "+".
+const ROLE_JOIN = /^[ \t]*(?:\/|&|\+|and|und)[ \t]*$/i;
 
-/** The one role the CV's header names, as a drawer role label; "" when none or several. */
+/** The role the CV's header names, as a drawer role label; "" when none, or several apart. */
 export function findRole(cvText) {
   const text = cvText || "";
   const end = text.search(HEADER_END);
   const header = text.slice(0, end > 0 ? Math.min(end, 600) : 300);
-  const hits = ROLE_PATTERNS.filter(([, re]) => re.test(header)).map(([role]) => role);
-  return hits.length === 1 ? hits[0] : "";
+  const hits = ROLE_PATTERNS.map(([role, re]) => ({ role, m: re.exec(header) }))
+    .filter((h) => h.m).sort((a, b) => a.m.index - b.m.index);
+  if (hits.length === 1) return hits[0].role;
+  if (hits.length !== 2) return "";
+  const [a, b] = hits;
+  return ROLE_JOIN.test(header.slice(a.m.index + a.m[0].length, b.m.index)) ? a.role : "";
+}
+
+// --- production --------------------------------------------------------------------------
+
+// Whether the CV says the person's own work ran in production (HIR-1024, Daniel's CV:
+// "runs in production for ~40 analysts", "Production RAG assistant"). Only "yes" is ever
+// read: a CV that says nothing leaves the question for the visitor, never "no". Kept
+// narrow, because a false yes hides the jobs' "production experience required" warning:
+//   - "in production", followed by a stop (punctuation, end, "for", "since", ...) or by
+//     "environment(s)" — not "in production planning", a manufacturing job;
+//   - deployed / shipped / released / pushed / took ... to or into production;
+//   - "production" (or "production-grade") right before a software noun ("production RAG
+//     assistant", "production ML pipelines") — never "film production" or "production
+//     assistant", which name no software;
+//   - and none of it with "not", "never", "no" or "without" just before.
+const IN_PRODUCTION = /(?<![\p{L}])in\s+production(?=\s*(?:$|[.,;:)!\n–—-]|(?:for|since|at|with|by|and|serving|across|on|to|environments?|use|today|now|daily)(?![\p{L}])))/iu;
+const TO_PRODUCTION = /(?<![\p{L}])(?:deploy\w*|ship\w*|releas\w*|push\w*|took|taken|taking|brought|bring\w*|mov\w*|promot\w*|went|put\w*|launch\w*)\s+(?:[\p{L}\p{N}-]+\s+){0,4}?(?:to|into)\s+production(?![\p{L}])/iu;
+const PRODUCTION_THING = /(?<![\p{L}])production(?:[- ](?:grade|ready))?\s+(?:(?:ml|ai|llm|llms|rag|genai|nlp|data|ml\/ai|search|recommendation|inference)\s+)*(?:rag|llm|llms|ml|ai|model|models|system|systems|pipeline|pipelines|service|services|api|apis|deployments?|applications?|apps?|chatbots?|agents?|code|software|backend|workloads?|clusters?|databases?|infrastructure)(?![\p{L}])/iu;
+const PRODUCTION_RES = [IN_PRODUCTION, TO_PRODUCTION, PRODUCTION_THING];
+const NOT_BEFORE = /(?<![\p{L}])(?:not|never|no|without|nicht|kein|keine)(?:\s+(?:yet|been|in|used|ever))*\s*$/iu;
+
+/** True when the CV says the person's work ran in production; false when it does not say. */
+export function findProduction(cvText) {
+  const text = typeof cvText === "string" ? cvText : "";
+  for (const re of PRODUCTION_RES) {
+    const g = new RegExp(re.source, re.flags + "g");
+    for (const m of text.matchAll(g)) {
+      if (!NOT_BEFORE.test(text.slice(Math.max(0, m.index - 30), m.index))) return true;
+    }
+  }
+  return false;
 }
 
 // --- the whole CV ------------------------------------------------------------------------
 
-/** Role, languages and degree from a CV's text: { role, languages, degree: { level, field } }. */
+/**
+ * Role, languages, degree and production from a CV's text:
+ * { role, languages, degree: { level, field }, production: true | false }.
+ */
 export function readCvProfile(cvText) {
-  return { role: findRole(cvText), languages: findLanguages(cvText), degree: findDegree(cvText) };
+  return { role: findRole(cvText), languages: findLanguages(cvText), degree: findDegree(cvText), production: findProduction(cvText) };
 }
 
 const DEGREE_SAID = { ...DEGREE_NAMES, bootcamp: "bootcamp" };
@@ -417,17 +460,22 @@ export function cvSummary({ skills = 0, languages = 0, degree = "" }) {
  *   - skills and languages the profile lacks are added after its own (languages compared
  *     without case); nothing is removed;
  *   - a role named in the CV's header fills an empty role, never one already picked;
+ *   - a CV that says the work ran in production answers "Shipped to production?" with yes,
+ *     only while that question is unanswered (`productionPicked` false); a CV never
+ *     answers no;
  *   - a Bachelor's, Master's or PhD replaces the profile's degree and field (the field
  *     only as the CV writes it, empty when unreadable). A bootcamp or no degree changes
  *     nothing: "None / bootcamp" is already the empty choice, and a CV that names no
  *     degree must not clear one the visitor picked.
  */
-export function fillFromCv(profile, { role = "", skills = [], languages = [], degree = { level: "", field: "" } }) {
+export function fillFromCv(profile, { role = "", skills = [], languages = [], degree = { level: "", field: "" }, production = false },
+  { productionPicked = false } = {}) {
   const have = new Set(profile.skills);
   const addedSkills = skills.filter((id) => !have.has(id));
   const spoken = new Set(profile.languages.map((l) => l.toLowerCase()));
   const addedLanguages = languages.filter((l) => !spoken.has(l.toLowerCase()));
   const realDegree = ["bachelor", "master", "phd"].includes(degree.level);
+  const answersProduction = production === true && !productionPicked;
   return {
     profile: {
       ...profile,
@@ -436,8 +484,9 @@ export function fillFromCv(profile, { role = "", skills = [], languages = [], de
       ...(realDegree ? { degree: degree.level, degree_field: degree.field || "" } : {}),
       // A role the visitor already picked is theirs: the CV only fills an empty one.
       ...(role && !profile.role ? { role } : {}),
+      ...(answersProduction ? { production: true } : {}),
     },
-    marks: { languages: addedLanguages.length > 0, degree: realDegree, role: Boolean(role && !profile.role) },
+    marks: { languages: addedLanguages.length > 0, degree: realDegree, role: Boolean(role && !profile.role), production: answersProduction },
     added: { skills: addedSkills.length, languages: addedLanguages.length },
   };
 }

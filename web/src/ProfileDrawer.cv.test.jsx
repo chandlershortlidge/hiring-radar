@@ -72,4 +72,22 @@ describe("reading a CV in the profile drawer", () => {
     expect(box.querySelector("#deg").value).toBe("none");   // a saved profile with no degree: "None / bootcamp"
     expect(marks()).toEqual([]);
   });
+
+  // HIR-1024: a CV that says the work ran in production answers yes; one the visitor already
+  // answered keeps its answer, and a CV that says nothing leaves "Choose".
+  it("answers \"Shipped to production?\" from the CV only while it is unanswered", async () => {
+    const cvSaysYes = "Jane Doe\nData Scientist / ML Engineer\nSUMMARY\nOne model runs in production for 40 analysts.";
+    act(() => root.render(<ProfileDrawer onClose={() => {}} profile={null} save={() => {}} taxonomyList={taxonomyList} />));
+    expect(box.querySelector("#prod").value).toBe("");
+    await readCv("Python, SQL.");
+    expect(box.querySelector("#prod").value).toBe("");
+    await readCv(cvSaysYes);
+    expect(box.querySelector("#prod").value).toBe("yes");
+    expect(box.querySelector("#role").value).toBe("Data scientist");
+
+    act(() => root.render(<ProfileDrawer key="again" onClose={() => {}} profile={null} save={() => {}} taxonomyList={taxonomyList} />));
+    type("prod", "no");
+    await readCv(cvSaysYes);
+    expect(box.querySelector("#prod").value).toBe("no");
+  });
 });
