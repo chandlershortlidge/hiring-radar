@@ -1,0 +1,52 @@
+{
+  "base_commit": "799741cd59cc5b2b6b53b6d88be6603b46ff426a",
+  "diff_loc": 574,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T18:36:36Z",
+  "files": [
+    ".claude/agents/reviewer.md",
+    ".claude/skills/lead-agent/SKILL.md",
+    "AGENTS.md",
+    "config/github-protections.json",
+    "scripts/merge_pace.py",
+    "scripts/merge_reviewed.py",
+    "tests/test_merge_pace.py",
+    "tests/test_merge_reviewed.py",
+    "tests/test_protections_check.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Right after a merge, GitHub can report `unknown` for longer than `_pr`'s 60 seconds of retries. A nudged PR in that state is not merged, and no event of its own follows until the next merge.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "I have not checked against GitHub that a PR behind main reads `clean`/`unstable` and never `behind` once the rule is off. If GitHub kept saying `behind`, the comparison would never run and nothing would get faster, but nothing would break either.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr898-r1-reviewer-sent_back-183636",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 898,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
