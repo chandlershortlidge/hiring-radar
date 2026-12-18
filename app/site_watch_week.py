@@ -74,7 +74,7 @@ def what(title: str) -> str:
         # The robot ran on it, so it went live; the rollback did not undo it (HIR-1094).
         return (
             "A change went live, failed the robot visitor's check, and the automatic "
-            "rollback did not run, so it is still live"
+            "rollback did not run"
         )
     if title in NOT_DONE_TITLES:
         return "A change failed to go live and the automatic rollback did not run"
@@ -86,6 +86,14 @@ def what(title: str) -> str:
 
 def is_open(i: dict) -> bool:
     return not (i.get("completed") or i.get("canceled"))
+
+
+def what_now(i: dict) -> str:
+    """`what`, plus "still live" for an open ticket whose broken change nobody undid. A
+    closed ticket makes no claim about the present (HIR-1094)."""
+    if i["title"] == NOT_DONE_TITLES[0] and is_open(i):
+        return what(i["title"]) + ", so it is still live"
+    return what(i["title"])
 
 
 def _ref(i: dict) -> str:
@@ -136,7 +144,7 @@ def needs_you(issues: list[dict]) -> str:
     lines = ["# The live site: needs you", ""]
     for i in sorted(waiting, key=lambda i: i["created"]):
         if i["title"] in TO_YOU_AT_ONCE:
-            lines.append(f"- {what(i['title'])}. Open since {_day(i['created'])}: {_ref(i)}.")
+            lines.append(f"- {what_now(i)}. Open since {_day(i['created'])}: {_ref(i)}.")
         else:
             lines.append(
                 f"- {what(i['title'])} again after two fixes in 30 days, so no agent is "
@@ -156,9 +164,7 @@ def report(issues: list[dict], start: str, end: str) -> str:
     lines = [HEADING, ""]
     if broke:
         lines += ["## What broke", ""]
-        lines += [
-            f"- {_day(i['created'])}: {what(i['title'])}, {how(i)} ({_ref(i)})." for i in broke
-        ]
+        lines += [f"- {_day(i['created'])}: {what_now(i)}, {how(i)} ({_ref(i)})." for i in broke]
         lines.append("")
     if fixed:
         lines += ["## What was fixed", ""]

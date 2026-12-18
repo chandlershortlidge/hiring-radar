@@ -325,6 +325,20 @@ def test_a_change_the_robot_failed_and_nobody_rolled_back_is_reported_as_live():
     for text in (sw.needs_you([i]), sw.report([i], START, END)):
         assert "failed to go live" not in text
         assert "still live" in text
+    # Once closed, the summary no longer says it is live: not in "What was fixed", nor
+    # in "What broke" for the same week (the review of PR #866).
+    done = issue(
+        "HIR-1033",
+        title=t["title"],
+        labels=(),
+        description=t["body"],
+        completed="2026-11-12T09:00:00.000Z",
+    )
+    text = sw.report([done], START, END)
+    fixed = text.split("## What was fixed")[1]
+    assert "the automatic rollback did not run" in fixed
+    assert "still live" not in text
+    assert sw.needs_you([done]) == ""
     # A deploy that never finished keeps its sentence.
     t = swt.rollback_not_done_ticket(_Args, [])
     assert "A change failed to go live" in sw.needs_you([issue("HIR-4", title=t["title"])])
