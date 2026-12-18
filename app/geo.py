@@ -1609,10 +1609,13 @@ _ROLE_REMOTE_IN_EUROPE = re.compile(
 )
 
 
-# A share of the year away from the office ("for up to 30 days a year", "4 weeks per year"):
-# a benefit of an office job, not a remote role (HIR-1076).
+# A share of the year the remote work is limited to, straight after the remote words ("from
+# anywhere in the EU for up to 30 days a year", "for 4 weeks per year"): a benefit of an office
+# job, not a remote role (HIR-1076). A yearly holiday or team meetup later in the sentence is
+# not one.
 _TIME_PER_YEAR = re.compile(
-    r"\b(?:\d+|a\s+few|several)\s+(?:days?|weeks?|months?)\s+(?:a|per|each|every|of\s+the)\s+"
+    r"\s*,?\s*for\s+(?:up\s+to\s+|a\s+maximum\s+of\s+|at\s+most\s+)?"
+    r"(?:\d+|a\s+few|several)\s+(?:days?|weeks?|months?)\s+(?:a|per|each|every|of\s+the)\s+"
     r"(?:year|annum)\b",
     re.I,
 )
@@ -1640,7 +1643,7 @@ def remote_open_to_europe(text: str | None) -> bool:
     text = text or ""
     for m in _ROLE_REMOTE_IN_EUROPE.finditer(text):
         sentence = _sentence_around(text, m)
-        if _TIME_PER_YEAR.search(sentence) or _NON_EU_ONLY.search(sentence):
+        if _TIME_PER_YEAR.match(text, m.end()) or _NON_EU_ONLY.search(sentence):
             continue
         if _non_eu_residence_alone(text):
             continue
@@ -1736,10 +1739,11 @@ _REMOTE_LOCATION_WORDS = re.compile(
 _NOT_REMOTE = re.compile(
     r"(?:\b(?:role|position|job|opportunity)\s+(?:(?:is|will\s+be|can|could|may|does)\s+)?"
     r"(?:currently\s+)?"
-    r"(?:not|never|cannot|no\s+longer|\w+n['’]t)"
-    r"|\bthis\s+is\s+not)\s+"
+    r"(?:not|never|cannot|no\s+longer|\w+n['’]t)\s+(?:(?!require\b)\w+\s+){0,3}"
+    # Only after "This is not": a word comparing the job to others is no refusal.
+    r"|\bthis\s+is\s+not\s+"
     r"(?:(?!(?:your|our|the|a|an|just|another|typical|average|ordinary|usual|regular|standard"
-    r"|traditional|classic|require)\b)\w+\s+){0,3}(?:(?:100\s?%|fully)\s+)?remote\b"
+    r"|traditional|classic)\b)\w+\s+){0,3})(?:(?:100\s?%|fully)\s+)?remote\b"
     r"|\bnot\s+an?\s+(?:(?:100\s?%|fully)\s+)?remote\s+(?:role|position|job|opportunity)\b",
     re.I,
 )

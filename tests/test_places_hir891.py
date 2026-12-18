@@ -40,6 +40,9 @@ def test_a_not_elsewhere_in_the_text_leaves_a_worldwide_remote_job_remote(extra,
         "This is not a remote role.",
         "Please note this is not a fully remote position.",
         "This opportunity will be not remote.",
+        "This position is not available as a remote role.",  # HIR-1076 review
+        "This role is not eligible for the remote work program.",
+        "This job is not offered as a fully remote position.",
     ],
 )
 def test_a_sentence_saying_the_job_is_not_remote_still_cancels(sentence):

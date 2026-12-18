@@ -30,6 +30,18 @@ def test_remote_days_a_year_keep_the_city_only(text, city):
     assert geo.places_of(city, "ML Engineer", text) == [city]
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "This role is fully remote within Europe, with 28 days a year of paid holiday.",
+        "This role is fully remote within Europe, and the whole team meets in Lisbon 2 weeks a "
+        "year.",
+    ],
+)
+def test_a_yearly_holiday_or_meetup_beside_a_europe_remote_role_keeps_remote_eu(text):
+    assert geo.places_of("Berlin", "ML Engineer", text) == ["Berlin", R]
+
+
 # --- 2. every way of saying "not" refuses the role ----------------------------------------
 
 
