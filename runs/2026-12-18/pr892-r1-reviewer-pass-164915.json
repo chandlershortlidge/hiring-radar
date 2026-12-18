@@ -1,0 +1,29 @@
+{
+  "base_commit": "3492197e2bd0bef5286ee77010e8e066f1e0239d",
+  "diff_loc": 24,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T16:49:15Z",
+  "files": [
+    ".github/workflows/synthetic-panel.yml",
+    "evals/synthetic_panel/rate.py",
+    "tests/test_synthetic_panel.py"
+  ],
+  "findings": [],
+  "id": "pr892-r1-reviewer-pass-164915",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 892,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
