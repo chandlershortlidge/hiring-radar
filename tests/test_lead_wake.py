@@ -88,3 +88,35 @@ def test_the_log_is_read_from_its_newest_end(monkeypatch):
     out = decide(log, [ticket(5, "2026-12-17T13:55:00Z")], NOW, 90)
     assert not out["fire"]
     assert "Another lead agent run is working" in out["line"]
+
+
+PAUSE = {"title": "AGENTS PAUSED", "state": {"type": "unstarted"}}
+
+
+@pytest.mark.parametrize("when", ["2026-12-17T13:55:00Z", "2026-12-17T10:05:00Z"])
+def test_nothing_is_woken_while_agents_are_paused(when):
+    """HIR-1095: during a pause every changed ticket woke a session that only found the
+    pause and stopped."""
+    out = decide([FINISHED], [ticket(5, when)], NOW, 90, [PAUSE])
+    assert not out["fire"] and out["tickets"] == []
+    assert "Agents are paused" in out["line"]
+
+
+@pytest.mark.parametrize("state", ["completed", "canceled"])
+def test_a_closed_pause_ticket_does_not_stop_the_wake_up(state):
+    closed = {**PAUSE, "state": {"type": state}}
+    assert decide([FINISHED], [ticket(5, "2026-12-17T13:30:00Z")], NOW, 90, [closed])["fire"]
+
+
+def test_main_reads_the_pause_and_does_not_fire(monkeypatch, capsys):
+    import lead_wake
+
+    monkeypatch.setenv("LINEAR_API_KEY", "x")
+    monkeypatch.setenv("LEAD_AGENT_FIRE_URL", "u")
+    monkeypatch.setenv("LEAD_AGENT_FIRE_TOKEN", "t")
+    monkeypatch.setattr(lead_wake, "read_log", lambda key: [FINISHED])
+    monkeypatch.setattr(lead_wake, "read_todo", lambda key: [ticket(5, "2099-01-01T00:00:00Z")])
+    monkeypatch.setattr(lead_wake.Linear, "open_issues", lambda self, title: [PAUSE])
+    monkeypatch.setattr(lead_wake, "fire", lambda *a: pytest.fail("woken during a pause"))
+    assert main([]) == 0
+    assert "Agents are paused" in capsys.readouterr().out
