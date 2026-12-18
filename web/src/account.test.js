@@ -655,6 +655,62 @@ describe("a profile kept in this browser and a newer one saved on another device
     expect(readPending().profile).toBeNull();
   });
 
+  // The profile in flight is not always the first saved on its base: here it is the second.
+  const TAPS = ["rust", "sql", "docker", "aws", "go"].map((_, i, all) => ({ ...PROFILE, skills: ["python", ...all.slice(0, i + 1)] }));
+  it("two saves while the account loads, the newest sent and unanswered, three more saves: the last survives a reload, rebased and sent (HIR-1057)", async () => {
+    let account = { profile: PROFILE, at: "t0" };
+    await laptopVisit(async () => ({ profile: PROFILE, updated_at: "t0" }));
+    setLoading(ADA.email);   // the next visit, its account still loading
+    for (const p of TAPS.slice(0, 2)) { storeProfile(p); pushProfile(p); }
+    const put = vi.fn().mockImplementationOnce((p) => new Promise(() => { account = { profile: p, at: "t1" }; }));
+    const slow = { profile: async () => ({ profile: PROFILE, updated_at: "t0" }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }), putProfile: put };
+    expect(await syncAccount(ADA, slow)).toBeNull();
+    setLoading(null); setSynced(ADA.email);
+    sendPending(slow);   // never answers
+    await tick();
+    for (const p of TAPS.slice(2)) { storeProfile(p); pushProfile(p, slow); }
+    await tick();
+    expect(put.mock.calls).toEqual([[TAPS[1]]]);
+    expect(account.profile).toEqual(TAPS[1]);
+    setSynced(null);   // the page reloads; the sent save has landed, its answer unread
+    const api = await laptopReturns(account.profile, account.at);
+    expect(api.putProfile.mock.calls).toEqual([[TAPS[4]]]);
+    expect(loadProfile()).toEqual(TAPS[4]);
+    expect(readPending().profile).toBeNull();
+  });
+
+  it("a save that fails on no connection, the next sent and unanswered, three more saves: the last survives a reload, rebased and sent (HIR-1057)", async () => {
+    let account = { profile: PROFILE, at: "t0" };
+    await laptopVisit(async () => ({ profile: PROFILE, updated_at: "t0" }));
+    setSynced(ADA.email);
+    const put = vi.fn().mockImplementationOnce(failed).mockImplementationOnce((p) => new Promise(() => { account = { profile: p, at: "t1" }; }));
+    storeProfile(TAPS[0]); pushProfile(TAPS[0], { putProfile: put });
+    await tick();   // the first send has failed; it stays kept and sending stops
+    for (const p of TAPS.slice(1)) { storeProfile(p); pushProfile(p, { putProfile: put }); }
+    await tick();
+    expect(put.mock.calls).toEqual([[TAPS[0]], [TAPS[1]]]);
+    setSynced(null);   // the page reloads; the second save has landed, its answer unread
+    const api = await laptopReturns(account.profile, account.at);
+    expect(api.putProfile.mock.calls).toEqual([[TAPS[4]]]);
+    expect(loadProfile()).toEqual(TAPS[4]);
+    expect(readPending().profile).toBeNull();
+  });
+
+  it("a profile replaced before it was ever sent is not taken for this browser's own save (HIR-1057)", async () => {
+    // Two edits while loading: the first was never sent. The phone meanwhile saved that very
+    // profile; the kept edit was not made on top of the phone's save, so it is dropped and told.
+    await laptopVisit(async () => ({ profile: PROFILE, updated_at: "t0" }));
+    setLoading(ADA.email);
+    for (const p of TAPS.slice(0, 2)) { storeProfile(p); pushProfile(p); }
+    const api = { profile: async () => ({ profile: TAPS[0], updated_at: "t2" }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }), putProfile: vi.fn(async () => ({})) };
+    const note = await syncAccount(ADA, api);
+    setLoading(null); setSynced(ADA.email);
+    await sendPending(api);
+    expect(api.putProfile).not.toHaveBeenCalled();
+    expect(loadProfile()).toEqual(TAPS[0]);
+    expect(note).toBe(EDIT_DROPPED);
+  });
+
   it("a newer profile waiting behind an unanswered one is still dropped when another device saved after it (HIR-1057)", async () => {
     await savedTwiceFirstUnanswered();
     setSynced(null);
