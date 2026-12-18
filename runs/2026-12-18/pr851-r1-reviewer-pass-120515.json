@@ -1,0 +1,31 @@
+{
+  "base_commit": "1ee465a62c195dedf4d8d7a7936971367e87dea2",
+  "diff_loc": 45,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T12:05:15Z",
+  "files": [
+    "AGENTS.md",
+    "decisions/2026-12-02-hir-1120-design-reviews-push-back-against-the-brief.md",
+    "decisions/2026-12-04-hir-1120-just-talk-to-me-means-change-nothing.md",
+    "decisions/2026-12-07-hir-1120-his-ux-wording-ships-as-written.md",
+    "decisions/2026-12-10-hir-1120-news-reaches-him-in-chat-and-work-starts-when-he-asks.md"
+  ],
+  "findings": [],
+  "id": "pr851-r1-reviewer-pass-120515",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 851,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
