@@ -133,6 +133,45 @@ describe("the posting-text search, now in More", () => {
     expect(page.filters.text).toBe("");
     expect(chip("More filters").textContent).toBe("More▾");
   });
+
+  // HIR-857: closing the menu inside the quarter-second used to drop what was typed.
+  const typeOnly = (value) => act(async () => {
+    const input = host.querySelector("#jd");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const escape = () => act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+  const clickAway = () => act(async () => document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+
+  it.each([["Escape", escape], ["a click elsewhere", clickAway]])(
+    "keeps words typed just before the menu closes by %s, and shows them on reopening", async (_, close) => {
+      await draw(null);
+      await open("More filters");
+      await typeOnly("kubernetes");
+      await wait(100);
+      await close();
+      expect(host.querySelector("#jd")).toBeNull();
+      expect(page.filters.text).toBe("kubernetes");
+      expect(chip("More filters").textContent).toBe("More · 1▾");
+      await open("More filters");
+      expect(host.querySelector("#jd").value).toBe("kubernetes");
+    });
+
+  it("does not send the words twice when the menu closes after they were applied", async () => {
+    let sends = 0;
+    function Counting() {
+      const [filters, setFilters] = useState(DEFAULT);
+      page = { filters };
+      const set = (patch) => { if ("text" in patch) sends += 1; setFilters((f) => ({ ...f, ...patch })); };
+      return <QueryFilters filters={filters} set={set} defaults={DEFAULT} windows={WINDOWS} profile={null} counts={COUNTS} />;
+    }
+    await act(async () => root.render(<Counting />));
+    await open("More filters");
+    await type("kubernetes");
+    await escape();
+    expect(page.filters.text).toBe("kubernetes");
+    expect(sends).toBe(1);
+  });
 });
 
 describe("without a profile", () => {

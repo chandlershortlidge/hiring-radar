@@ -1116,6 +1116,40 @@ _HYBRID_OTHER_TOWN = re.compile(
 )
 
 
+# The US state or the country each tracked city is in (HIR-890). A role's office in a town of
+# the same state or country is taken as a suburb of the city ("our headquarters in Menlo
+# Park, California" on a San Francisco Bay Area job; "Garching, Germany" on a Munich one), not
+# as a place elsewhere. The two-letter codes are matched in capitals only.
+_HOME_AREA: dict[str, str] = {
+    "San Francisco": r"California|(?-i:CA)",
+    "San Jose": r"California|(?-i:CA)",
+    "Los Angeles": r"California|(?-i:CA)",
+    "New York": r"New\s+York|(?-i:NY)",
+    "Boston": r"Massachusetts|(?-i:MA)",
+    "Austin": r"Texas|(?-i:TX)",
+    "Seattle": r"Washington|(?-i:WA)",
+    "Chicago": r"Illinois|(?-i:IL)",
+    "Berlin": r"Germany|Deutschland|(?-i:DE)",
+    "Hamburg": r"Germany|Deutschland|(?-i:DE)",
+    "Frankfurt": r"Germany|Deutschland|Hesse|Hessen|(?-i:DE)",
+    "Munich": r"Germany|Deutschland|Bavaria|Bayern|(?-i:DE)",
+    "London": r"England|United\s+Kingdom|(?-i:UK|U\.K\.|GB)",
+    "Amsterdam": r"(?:the\s+)?Netherlands|Holland|Nederland|(?-i:NL)",
+}
+_HOME_AREA_RE = {c: re.compile(rf"^\s*(?:{a})(?!\w)", re.I) for c, a in _HOME_AREA.items()}
+_OTHER_GERMAN_TOWN = re.compile(r"^\s*" + _OTHER_GERMAN_CITY + r"(?!\w)", re.I)
+
+
+def _near_any(place: str, cities: list[str]) -> bool:
+    """Is a "Town, State" (or "Town, Country") office in the same state or country as one
+    of `cities` (HIR-890)? A large German city we do not track (Stuttgart, Leipzig, …) is
+    never near: it is a city of its own, not a suburb (HIR-939)."""
+    town, _, area = place.partition(",")
+    if _OTHER_GERMAN_TOWN.match(town):
+        return False
+    return any(c in _HOME_AREA_RE and _HOME_AREA_RE[c].match(area) for c in cities)
+
+
 def link_town_elsewhere(url: str | None) -> bool:
     """Does an Arbeitnow link end in a German city we do not track (HIR-939)?"""
     return bool(_ARBEITNOW_OTHER_TOWN.match(url or ""))
@@ -1125,12 +1159,13 @@ def based_elsewhere(
     cities: list[str], title: str | None, text: str | None, url: str | None = None
 ) -> bool:
     """Does the posting place the role in a town we do not track, and never name any of
-    `cities` in its title or text? By an office sentence (HIR-820), by "hybrid work from
+    `cities` in its title or text? By an office sentence naming a town in another state or
+    country than all of `cities` (HIR-820, HIR-890), by "hybrid work from
     Leipzig", or by the town at the end of its Arbeitnow link (HIR-939). Any other board's
     link is not read: the role's own sentence outranks it."""
     m = _ROLE_OFFICE.search(text or "")
     elsewhere = (
-        (m and not _cities_in(m.group(1)))
+        (m and not _cities_in(m.group(1)) and not _near_any(m.group(1), cities))
         or _HYBRID_OTHER_TOWN.search(text or "")
         or link_town_elsewhere(url)
     )

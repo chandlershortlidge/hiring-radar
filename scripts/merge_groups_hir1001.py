@@ -27,9 +27,12 @@ Does NOT: remove a stored job, call a model, or touch a job not named below.
 
 Safe to run twice: the second run reports each folded pair as already one job.
 
-Undo: `UPDATE job SET duplicate_of = NULL WHERE id = <copy id>` shows the copy again, but its
-links, places and skill reading stay with the kept job or are gone; restore those from the
-backup the repair workflow takes before applying.
+Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
+WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
+job, its skill reading was dropped, and it is still marked as read, so no later run fills it
+in. To undo for real, restore the backup the repair workflow took just before applying (its
+time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
+says; whatever was stored after that backup is lost until the next poll finds it again.
 
     uv run python scripts/merge_groups_hir1001.py            # dry run
     uv run python scripts/merge_groups_hir1001.py --apply

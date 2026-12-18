@@ -87,6 +87,17 @@ running, the one you overwrite may belong to a session you cannot see.
 
 ## 3. Review and merge
 
+**A bug hunter goes first, every time** (HIR-1036). Wherever this file says to start a
+reviewer — the first review, a fresh one after a send-back, one after a repair — first start
+the `bug-hunter` subagent (`.claude/agents/bug-hunter.md`) with the PR number and nothing
+else, and wait for it. Its reply starts with `CLEAN`, `SENT BACK` or `NEEDS CHANDLER`.
+`CLEAN` → start the reviewer as below. `SENT BACK` and `NEEDS CHANDLER` → handle them
+exactly as the reviewer's verdicts of the same name below, and start no reviewer; its
+send-back carries the reviewer's heading, so the rounds count together. A reviewer that
+replies `NO HUNT` reviewed nothing: start a bug hunter, then a fresh reviewer. Before
+either, the "Paperwork" check must be green: a red one goes to the worker with the fixes
+its log names, like a send-back, without counting as a round.
+
 **Autopilot PR:** start the `reviewer` subagent (`.claude/agents/reviewer.md`) with the
 PR number **and nothing else** (HIR-137). It reads the ticket itself, from the issue id in
 the branch name — do not paste the issue's labels, its "Done when" list, or your own
