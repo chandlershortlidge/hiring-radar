@@ -1,0 +1,33 @@
+{
+  "base_commit": "7098c189780954f83b5f2ad3bc798bf71e179205",
+  "diff_loc": 302,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T06:37:09Z",
+  "files": [
+    "AGENTS.md",
+    "decisions/2026-12-17-hir-945-six-workers-stays.md",
+    "docs/city-page-ux-spec.md",
+    "scripts/collision.py",
+    "tests/test_collision.py",
+    "tests/test_mcp_server.py",
+    "web/src/styles.css"
+  ],
+  "findings": [],
+  "id": "pr852-r2-reviewer-pass-063709",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 852,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
