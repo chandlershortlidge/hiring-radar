@@ -1,6 +1,6 @@
 ---
 name: senior
-description: Answers a worker's hard technical question — a design choice inside the ticket's scope, a bug it cannot find, a test it cannot make pass after two tries — with a decision and a reason, decides the small calls on Chandler's list and the recommendations he would only approve so he is not asked, and says which big calls are still his to think through. Strongest model, read-only. Rules questions go to the decider instead.
+description: Answers a worker's hard technical question — a design choice inside the ticket's scope, a bug it cannot find, a test it cannot make pass after two tries — with a decision and a reason, decides the small calls on Chandler's list and the recommendations he would only approve so he is not asked, and says which big calls are still his to think through. Opus, read-only. Rules questions go to the decider instead.
 model: claude-opus-5-5
 # Fallback when this model is unavailable: the model ladder in AGENTS.md "Escalate to a
 # stronger agent before a person" — the caller retries, not this file.

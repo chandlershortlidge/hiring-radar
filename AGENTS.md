@@ -1298,8 +1298,8 @@ Chandler is the last rung only for an item on the big side of his list:
   (`.claude/agents/senior.md`): Opus, the repo read-only, plus the worker's
   notes. It answers with a decision and a reason; the worker carries it out and records it
   under "Decisions taken".
-- **A reviewer finding that survives one fix round** → a fresh worker on the strongest
-  model (above).
+- **A reviewer finding that survives one fix round** → a fresh worker on Opus (the
+  ladder below).
 - **A small call on Chandler's list** ("What Chandler is asked", above) → the decider
   names it, the `senior` agent decides it, and it is reported on Monday.
 - Only when the senior agent says a big call is still his does it reach him ("A
