@@ -414,11 +414,45 @@ def test_the_lead_agents_procedure_uses_both_rules_and_writes_the_status_line():
     assert "A dry run does step 0.5 and skips step 0.6" in skill
     # A pull request nothing changed on must be handed over as such, or the run spins.
     assert "`unchanged`" in skill
-    # The batch runs six at a time, not the orchestrator's default of three.
-    assert "… max 6`" in skill
+    # The batch runs `workers` at a time from `start`'s answer (HIR-1149: 3 until the plan
+    # resets, then 6), not the orchestrator's default of three or a fixed number.
+    assert "… max N`" in skill and "`workers` number in step 0's `start` answer" in skill
     # HIR-945: six stays until rounds with six workers have been measured.
     assert "rounds with six show no" in skill
     # HIR-948: every edit of the log comment writes its time, and the gaps are read back.
     assert lr.EDITS in skill and "scripts/lead_round.py gaps" in skill
     # The run no longer waits for a clock while tickets can start.
     assert "every 4 hours" not in skill
+
+
+# HIR-1149: half speed and quiet nights until Chandler's plan resets.
+SLOW = {
+    "workers": 6,
+    "slow_workers": 3,
+    "slow_until": "2026-12-24T08:00:00Z",
+    "quiet_hours_utc": [22, 6],
+}
+
+
+def test_a_night_run_before_the_reset_is_quiet():
+    from lead_round import pace
+
+    assert pace("2026-12-18T22:30:00Z", SLOW)["quiet"]
+    assert pace("2026-12-19T05:59:00Z", SLOW)["quiet"]
+
+
+def test_a_day_run_before_the_reset_uses_three_workers():
+    from lead_round import pace
+
+    assert pace("2026-12-18T09:00:00Z", SLOW) == {"workers": 3, "quiet": None}
+    assert pace("2026-12-19T06:00:00Z", SLOW)["quiet"] is None
+
+
+def test_after_the_reset_six_workers_and_no_quiet_hours():
+    from lead_round import pace
+
+    assert pace("2026-12-24T23:00:00Z", SLOW) == {"workers": 6, "quiet": None}
+    assert pace("2026-12-18T23:00:00Z", {**SLOW, "slow_until": None}) == {
+        "workers": 6,
+        "quiet": None,
+    }

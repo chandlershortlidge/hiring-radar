@@ -570,7 +570,7 @@ below.
   `eval`, `ci`, `deploy`, `agents`, `docs`. Only three areas run one ticket at a time:
   `extractor`, `skill-list` and `deploy` (a second one would set off a second paid
   re-read, or change the live server twice at once). In every other area all ready
-  tickets start together, up to the six workers, and a clash with main is fixed
+  tickets start together, up to the `workers` number, and a clash with main is fixed
   afterwards by the repair step (HIR-1021, Chandler 17 Dec: like his CLI sessions). A ticket that changes two areas
   gets the one where it changes more. Taken from the ticket's area label when it has
   one (above).
@@ -650,8 +650,9 @@ told the next run what it started and what it may have spent.
 
 ## 5. Run them
 
-Invoke the `work-issue-orchestrator` skill with exactly the picked ids and `max 6`
-(`/work-issue-orchestrator HIR-a HIR-b HIR-c … max 6`). It starts one worker per ticket,
+Invoke the `work-issue-orchestrator` skill with exactly the picked ids and `max N`,
+where N is the `workers` number in step 0's `start` answer (3 until Chandler's plan
+resets on 24 Dec, 6 after; HIR-1149) (`/work-issue-orchestrator HIR-a HIR-b HIR-c … max N`). It starts one worker per ticket,
 six at a time until all have run (HIR-934; its own default is three), and reviews and
 merges through the `reviewer`. The number is not yours to raise: it is what one cloud
 session is trusted to run at once. HIR-945 measured it on 17 Dec: in 20 rounds no batch
