@@ -160,25 +160,56 @@ def report(
         raise ValueError(
             "each --arm needs its own name, and not 'live': that column is the live reviews"
         )
+    n_controls = sum(c["kind"] == "control" for c in cases)
+
+    def whole(r: dict) -> bool:
+        return len(r["bugs"]) == len(tickets) and len(r["controls"]) == n_controls
+
+    # A results folder is a run only once something in it is graded: `prompts` makes the
+    # folder before any review exists. A run graded in part still counts bug by bug (the
+    # tables below leave ungraded bugs out), but not in the first table, whose counts are
+    # "of all the bugs": there its missing bugs would read as misses.
     data = [("live", [live_run(live, cases)], "the live reviews")]
-    modes = {}
+    table_runs = {"live": data[0][1]}
+    modes, notes = {}, []
     for name, run_ids in arms:
-        data.append((name, [read_run(ev.RESULTS / r, cases) for r in run_ids], ", ".join(run_ids)))
-        modes[name] = run_mode(ev.RESULTS / run_ids[0]) if run_ids else "hunt"
+        read = [(r, read_run(ev.RESULTS / r, cases)) for r in run_ids]
+        graded = [(r, d) for r, d in read if d["bugs"] or d["controls"]]
+        empty = [r for r, d in read if not (d["bugs"] or d["controls"])]
+        part = [(r, d) for r, d in graded if not whole(d)]
+        table_runs[name] = [d for _, d in graded if whole(d)]
+        data.append(
+            (name, [d for _, d in graded], ", ".join(r for r, _ in graded) or "no graded run")
+        )
+        if graded:
+            modes[name] = run_mode(ev.RESULTS / graded[0][0])
+        if part:
+            notes.append(
+                f"- {name}: graded in part, so left out of the table above and counted only on "
+                "the bugs they graded in the tables below: "
+                + ", ".join(
+                    f"{r} ({len(d['bugs'])} of {len(tickets)} bugs, "
+                    f"{len(d['controls'])} of {n_controls} clean changes)"
+                    for r, d in part
+                )
+            )
+        if empty:
+            notes.append(f"- {name}: not graded yet, so not counted as runs: {', '.join(empty)}")
 
     lines = [
         f"Bugs: {len(tickets)} in {len(bug_cases)} changes. Clean changes: "
-        f"{sum(c['kind'] == 'control' for c in cases)}. Live mix: {ratio:.0f} clean changes "
+        f"{n_controls}. Live mix: {ratio:.0f} clean changes "
         f"per buggy one ({ratio_info['merged']} merged, {ratio_info['buggy']} known buggy).\n",
         "| Version | Runs | Caught, right reason | Blocked, other reason | Passed | False alarms "
         f"| False send-backs per real catch at {ratio:.0f}:1 |",
         "| -- | -- | -- | -- | -- | -- | -- |",
     ]
-    for name, runs, _ in data:
-        lines.append(_arm_row(name, runs, len(tickets), ratio, pr_of))
+    for name, _, _ in data:
+        lines.append(_arm_row(name, table_runs[name], len(tickets), ratio, pr_of))
     lines.append("\nWhere a version has several runs: the mean, then the lowest and highest.")
     for name, _, src in data[1:]:
         lines.append(f"- {name}: {src}")
+    lines += notes
 
     rates = {name: catch_rates(runs, tickets) for name, runs, _ in data}
 

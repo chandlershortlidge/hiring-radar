@@ -103,6 +103,9 @@ uv run python scripts/review_eval/run.py spot-check 'live-2026-12-18-r*' --n 8
 - The gap report prints live next to each version: overall, by whether the bug is visible
   in the diff, by the live round, paired, and a line on each of the plan's six explanations
   saying whether this data supports it, rules it out or cannot tell yet.
+- A repeat counts as a run only once something in it is graded. A repeat graded in part is
+  left out of the first table and named under it; the bug-by-bug tables use the bugs it
+  graded. So the report can be read while repeats are still running.
 
 ## Known limits
 

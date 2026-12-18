@@ -296,3 +296,77 @@ def test_false_send_backs_per_catch_count_per_buggy_change_not_per_bug():
 def test_an_arm_cannot_take_the_live_column_or_another_arms_name(names):
     with pytest.raises(ValueError, match="not 'live'"):
         gap.report([(n, []) for n in names], ev.load_cases([460]), {}, {"merged": 2, "buggy": 1})
+
+
+# --- fix from the second bug hunt on PR #843 ---------------------------------------------
+
+
+def _eighteen(tmp_path, monkeypatch):
+    """Five live-mode repeats as `prompts` leaves them (a run record, nothing graded) and
+    the grade files of a run that catches the first six bugs."""
+    monkeypatch.setattr(ev, "RESULTS", tmp_path / "results")
+    monkeypatch.setattr(ev, "reviewer_instructions", lambda spec, agent="reviewer": "I")
+    monkeypatch.setattr(ev, "reviewer_model", lambda spec, agent="reviewer": "claude-x")
+    cases = ev.load_cases()
+    for c in cases:
+        (tmp_path / f"pr-{c['pr']}.body.md").write_text("b")
+    ev.main(["prompts", "lv", "--mode", "live", "--repeats", "5", "--work", str(tmp_path)])
+    tickets = [b["ticket"] for c in cases for b in c["bugs"]]
+    grades = {}
+    for c in cases:
+        if c["kind"] == "control":
+            grades[c["pr"]] = {"control": {"verdict": "PASS", "false_alarm": False}}
+        else:
+            grades[c["pr"]] = {
+                b["ticket"]: {"grade": "caught", "stops_merge": True, "verdict": "SENT BACK"}
+                if tickets.index(b["ticket"]) < 6
+                else {"grade": "missed", "stops_merge": False, "verdict": "PASS"}
+                for b in c["bugs"]
+            }
+    live = {
+        c["pr"]: {"verdict": "PASS", "round": 1, "caught": False, "model": "claude-x"}
+        for c in cases
+    }
+    return cases, grades, live
+
+
+def _grade(folder, grades):
+    folder.mkdir(parents=True, exist_ok=True)
+    for pr, g in grades.items():
+        (folder / f"{pr}.grade.json").write_text(json.dumps({"grades": g}))
+
+
+MIX = {"merged": 601, "buggy": 14}
+LV = [f"lv-r{k}" for k in range(1, 6)]
+
+
+def test_a_repeat_with_no_grades_is_not_a_run(tmp_path, monkeypatch):
+    cases, grades, live = _eighteen(tmp_path, monkeypatch)
+    _grade(tmp_path / "results" / "hu-r1", grades)
+    arms = [("hunt", ["hu-r1"]), ("live mode", LV)]
+    # Prompts written, nothing replayed: live mode is not tested yet.
+    out = gap.report(arms, cases, live, MIX)
+    assert "1. Priming and base rate (the replay told it to hunt): not tested yet" in out
+    assert "for the instructions, not tested until a live-mode replay runs" in out
+    assert "| live mode | 0 | – of 18 |" in out
+    assert "- live mode: not graded yet, so not counted as runs: lv-r1, lv-r2" in out
+    # Two of the five graded, six catches each: two runs, six of 18.
+    for k in (1, 2):
+        _grade(tmp_path / "results" / f"lv-r{k}", grades)
+    out = gap.report(arms, cases, live, MIX)
+    assert "| live mode | 2 | 6 of 18 | 0 | 12 | 0 of 6 | 0 |" in out
+    assert "not counted as runs: lv-r3, lv-r4, lv-r5" in out
+    assert "1. Priming and base rate (the replay told it to hunt): not supported" in out
+
+
+def test_a_run_graded_in_part_does_not_lower_the_mean(tmp_path, monkeypatch):
+    cases, grades, live = _eighteen(tmp_path, monkeypatch)
+    _grade(tmp_path / "results" / "hu-r1", grades)
+    bug_prs = [c["pr"] for c in cases if c["kind"] == "bug"]
+    half = {pr: g for pr, g in grades.items() if pr in bug_prs[:7]}
+    _grade(tmp_path / "results" / "hu-r2", half)
+    out = gap.report([("hunt", ["hu-r1", "hu-r2"])], cases, live, MIX)
+    assert "| hunt | 1 | 6 of 18 | 0 | 12 | 0 of 6 | 0 |" in out
+    n = sum(len(g) for g in half.values())
+    assert "- hunt: graded in part, so left out of the table above" in out
+    assert f"hu-r2 ({n} of 18 bugs, 0 of 6 clean changes)" in out
