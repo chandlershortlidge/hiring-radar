@@ -1,0 +1,38 @@
+{
+  "base_commit": "c3538f060cd21a0cf36ca3dea152f517d8074273",
+  "diff_loc": 281,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T15:00:02Z",
+  "files": [
+    "web/src/account.js",
+    "web/src/account.test.js",
+    "web/src/accountSync.js"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "A page restored from the back-forward cache after `pagehide` has already marked its claims `left`; if it was mid-send, another tab may now send the same change alongside it. This is the ordering risk the ticket records as accepted, so not counted.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr889-r1-reviewer-sent_back-150002",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 889,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
