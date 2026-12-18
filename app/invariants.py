@@ -342,8 +342,11 @@ def half_answer(conn):
 
 
 def version_stamps_disagree(conn):
+    """Up to date with no reading named (HIR-500). The reverse, 'read under' set and 'up to
+    date for' empty, is a job queued for a re-read that keeps its skills on show meanwhile:
+    the company repair, the Workable refresh and the blank re-read all write it on purpose."""
     return _ids(
-        conn, "SELECT id FROM job WHERE (read_version IS NULL) != (extracted_version IS NULL)"
+        conn, "SELECT id FROM job WHERE extracted_version IS NOT NULL AND read_version IS NULL"
     )
 
 
@@ -674,9 +677,10 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "version-stamps",
-        "A job's 'read under' and 'up to date for' version stamps are both set or both empty.",
-        "One stamp without the other puts a job in, or out of, the re-read queue wrongly.",
-        "HIR-224; migration 019",
+        "A job marked up to date for a reader version also names the reading it holds.",
+        "A job marked up to date with no reading named is never queued again, yet nothing"
+        " says where its skills came from.",
+        "HIR-224, HIR-500; migration 019",
         CONSTRAINT,
         "jobs",
         version_stamps_disagree,

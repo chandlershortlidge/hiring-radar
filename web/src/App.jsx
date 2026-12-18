@@ -76,7 +76,9 @@ export default function App() {
   // (a first visit): the home page.
   const [startedBare] = useState(() => bareHome());
   const [restored] = useState(() => (startedBare ? restore(readSearch(), mine, Object.keys(WINDOWS), SORT_KEYS) : null));
-  const [filters, setFilters] = useState(() => (restored
+  // The filters the controls set. The city, family and compare mode come from the address
+  // instead, below (`filters`, HIR-1114).
+  const [ownFilters, setFilters] = useState(() => (restored
     ? { ...DEFAULT, ...restored.menus, query: restored.query }
     : { ...DEFAULT, ...(readVisit(mine, Object.keys(WINDOWS)) || mine) }));
   // Bumped when the account's search replaces the page after it opened: the job list starts
@@ -161,11 +163,22 @@ export default function App() {
   // button, a shared link and a picker click all land in exactly the same place. Keyed on
   // the market's own parts, not the whole route, so opening a job refetches nothing.
   const marketKey = [market.view, market.place, market.family, (market.cities || []).join("+")].join("|");
-  // Set while rendering, not in an effect (HIR-856): an effect runs after the job list's,
-  // the chart's and the counts' own requests have gone out, so a city page opened (or
-  // reached with "View jobs") first asked for every city's jobs and threw the answers
-  // away. Setting state here makes React draw again before anything is committed, so the
-  // first requests already carry the city and family.
+  // Worked out from the address on every draw, never copied into state (HIR-1114), so the
+  // first requests already carry the city and family (HIR-856). They used to be copied into
+  // the filters' state while drawing, and React drops such a copy when a less urgent change
+  // to the same state is still waiting: the job list passes its search box on to the
+  // filters a quarter second after it draws, and a Compare cities click in that moment put
+  // the filters back to the city page's (one city, compare off) with the address still on
+  // the comparison. The chart said "Loading the chart…" for good; the robot visitor failed
+  // on it about 1 visit in 10.
+  const filters = useMemo(() => (market.view === "job" ? ownFilters : {
+    ...ownFilters,
+    cities: market.view === "city" ? placeCities(market.place) : [],
+    compare: market.view === "compare",
+    families: market.family ? [market.family] : [],
+  }), [ownFilters, marketKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Set while rendering, not in an effect (HIR-856): the chart's numbers are cleared before
+  // its first request for the new market goes out.
   const [marketAt, setMarketAt] = useState(null);
   // Bumped with every wipe of the chart below, so the chart is asked for again even when
   // its request is unchanged (HIR-954): in compare mode the chart covers every city, so
@@ -176,12 +189,6 @@ export default function App() {
     if (market.view !== "job") {
       setSkills(null); // the last market's numbers are not this one's
       setSkillsWiped((n) => n + 1);
-      setFilters((f) => ({
-        ...f,
-        cities: market.view === "city" ? placeCities(market.place) : [],
-        compare: market.view === "compare",
-        families: market.family ? [market.family] : [],
-      }));
     }
   }
   // A profile saved or cleared during the visit (the drawer, another tab) moves the menus

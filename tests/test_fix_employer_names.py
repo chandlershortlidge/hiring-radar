@@ -284,7 +284,7 @@ def test_the_wrong_renames_of_the_2026_12_08_dry_run_are_gone(conn):
         1658: "NVIDIA",
         1132: "NVIDIA",
         3336: "NVIDIA",
-        9001: "Nvidia",  # its own spelling: never forced either way
+        9001: "NVIDIA",  # every "Nvidia" is NVIDIA since HIR-1128
         1188: "Citi",
         2266: "Citi",
         2095: "Arm",
@@ -680,4 +680,29 @@ def test_the_names_of_the_2026_12_13_audit_are_fixed_and_a_second_run_finds_noth
     }
     script.apply(conn, found, commit=True)
     assert _company(conn, consultancy) == "Capgemini Invent"
+    assert script.renames(conn) == []
+
+
+def test_the_2026_12_18_audit_jobs_are_repaired_once(conn):
+    """HIR-1128: a borrowed name, a hidden client and a second spelling, over stored jobs; the
+    company whose name was borrowed keeps it on its own posting."""
+    dialogue = _add(conn, "The Roar", "Dialogue AI is seeking an Engineer.", title="A")
+    roar = _add(conn, "The Roar", "The Roar is hiring an engineer.", title="B")
+    analog = _add(conn, "AD Spain", "About Analog Devices\n", title="C")
+    analog_inc = _add(conn, "Analog Devices, Inc.", "Analog Devices is hiring.", title="D")
+    sorcer = _add(
+        conn, "Sorcer", "Sorcer works with an AI company seeking a Senior AI Engineer.", title="E"
+    )
+    nvidia = _add(conn, "Nvidia", "NVIDIA is hiring.", title="F")
+    _add(conn, "NVIDIA", "NVIDIA is hiring.", title="G")
+    found = script.renames(conn)
+    assert {c["id"]: c["new"] for c in found} == {
+        dialogue: "Dialogue AI",
+        analog: "Analog Devices",
+        analog_inc: "Analog Devices",
+        sorcer: "via Sorcer",
+        nvidia: "NVIDIA",
+    }
+    script.apply(conn, found, commit=True)
+    assert _company(conn, roar) == "The Roar"
     assert script.renames(conn) == []

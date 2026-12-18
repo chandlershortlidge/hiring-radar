@@ -375,8 +375,8 @@ does.
    - **`SENT BACK`** — the fixes are in its PR comment headed `**Review: sent back**`. The
      first time, do them now ("Fixing a sent-back PR" below), wait for CI, and start a
      **fresh** reviewer — never the same one, and never with your account of the fixes.
-     The second time, the fix is not yours: start a fresh subagent on the strongest model
-     (`model: "fable"`, the ladder in AGENTS.md if it is unavailable) with the prompt
+     The second time, the fix is not yours: start a fresh subagent on Opus
+     (`model: "opus"`, the ladder in AGENTS.md if it is unavailable) with the prompt
      `/work-issue HIR-n` and nothing else; it finds the sent-back PR and fixes it on the
      same branch. Then the fresh reviewer. The reviewer counts
      the rounds; after the second send-back a third failure comes back as `NEEDS

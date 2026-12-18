@@ -34,6 +34,27 @@ def test_live_mode_replays_the_instructions_of_the_merge_day_unless_named():
     assert ev.instructions_spec(case, "x.md", "live") == "x.md"
 
 
+def test_a_live_review_runs_on_the_model_its_live_review_used(tmp_path, monkeypatch):
+    # HIR-1106 repair: filling the run's model early would run every live case on today's.
+    monkeypatch.setattr(ev, "RESULTS", tmp_path / "results")
+    monkeypatch.setattr(ev, "live_cases", lambda: {460: {"model": "claude-live-1", "round": 1}})
+    monkeypatch.setattr(ev, "reviewer_instructions", lambda spec, agent="reviewer": "INSTR")
+    monkeypatch.setattr(ev, "reviewer_model", lambda spec, agent="reviewer": "claude-today")
+    seen = []
+
+    def fake_claude(prompt, **kw):
+        seen.append(kw["model"])
+        return {"result": "SENT BACK", "total_cost_usd": 0.1}
+
+    monkeypatch.setattr(ev, "claude", fake_claude)
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "pr-460.body.md").write_text("the body")
+    ev.review("r", work, ev.load_cases([460]), None, None, 1, mode="live")
+    assert seen == ["claude-live-1"]
+    assert json.loads((tmp_path / "results" / "r" / "run.json").read_text())["mode"] == "live"
+
+
 def test_the_live_record_covers_every_case_with_a_round_and_a_model():
     live = ev.live_cases()
     assert set(live) == {c["pr"] for c in ev.load_cases()}
