@@ -37,7 +37,8 @@ response below):
 - `job_location` is not "Berlin, Germany" but the text Google shows, in the search's
   language, with the publisher appended: "Berlin     •  über LinkedIn"; a region-less
   remote posting is "Beliebiger Ort   •  über XING" ("Anywhere" only on English searches).
-  Geo still reads the city out of it; the suffix is stored as it comes.
+  `_without_publisher` cuts the "• über/via <board>" ending off before it is stored
+  (HIR-300); jobs stored before that keep it.
 - `job_uid` is the stable part of `job_id` as a field of its own (see `stable_id` below;
   equal on all 10 recorded postings). `stable_id` stays the source of the id, because the
   field is undocumented and stored ids must not change if it disappears.
@@ -151,6 +152,20 @@ def is_anywhere(location: str | None) -> bool:
     return bool(location) and location.strip().lower() == "anywhere"
 
 
+# Google's "• über <board>" / "• via <board>" ending on `job_location` (HIR-300). German on
+# the recorded Berlin search; "via" is the English form Google uses on English searches,
+# though the recorded Boston answer carries no ending at all.
+_PUBLISHER_SUFFIX = re.compile(r"\s*[•·]\s*(?:über|via)\s+\S.*$", re.IGNORECASE | re.DOTALL)
+
+
+def _without_publisher(loc):
+    """`loc` without the job board's name Google appends ("Berlin     •  über LinkedIn" →
+    "Berlin"); anything else as it came. None when nothing but the ending is left."""
+    if not isinstance(loc, str):
+        return loc
+    return _PUBLISHER_SUFFIX.sub("", loc).strip() or None
+
+
 def _named(loc, j: dict) -> str | None:
     """`loc` without the tracked cities the posting never names (HIR-700).
 
@@ -193,7 +208,7 @@ def _location(j: dict, country: str | None = None) -> str | None:
     uk.linkedin role, job 3460, came with `job_location` "Anywhere" and no remote flag or
     remote wording, and landed in Remote (EU). With no location, geo reads the title and
     text instead, so a posting that itself says "fully remote" still counts as remote."""
-    loc = _named(j.get("job_city") or j.get("job_location"), j)
+    loc = _named(_without_publisher(j.get("job_city") or j.get("job_location")), j)
     if j.get("job_is_remote") is not True and isinstance(loc, str) and is_anywhere(loc):
         loc = None
     if j.get("job_is_remote") is True:
