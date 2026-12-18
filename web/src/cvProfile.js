@@ -275,7 +275,8 @@ const DEGREES = [
 // Words that mean the degree is not finished, when they come right after it (or "pursuing"
 // / "current" right before it).
 const IN_PROGRESS_AFTER = /(?<!\p{L})(present|now|today|ongoing|in progress|expected|candidate|student|heute|laufend|aktuell|voraussichtlich|derzeit|Doktorand(?:in)?)(?!\p{L})/iu;
-const IN_PROGRESS_BEFORE = /(?<!\p{L})(pursuing|currently|current|studying|finishing|completing|angehende[rs]?)(?!\p{L})[^.\n]{0,15}$/iu;
+// "After completing" / "Since finishing" is a degree already done (HIR-1064).
+const IN_PROGRESS_BEFORE = /(?<!\p{L})(pursuing|currently|current|studying|(?<!(?:after|since|upon)\s+)(?:finishing|completing)|angehende[rs]?)(?!\p{L})[^.\n]{0,15}$/iu;
 
 // "of Science" after "Bachelor"/"Master" is the kind of degree. After it, the field.
 const KIND_OF_DEGREE = /^\s*of\s+(?:Arts|Science|Sciences|Engineering|Fine Arts|Laws|Philosophy|Technology|Business Administration|Education)(?![\p{L}])/u;
