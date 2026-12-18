@@ -15,16 +15,25 @@ a file, names each case and number that differ, and exits 1 if any does.
 
 With no `--db` it builds its own made-up database, the same every time, and counts "now" as
 NOW. So a run next month on another machine asks the same questions of the same jobs, and
-the numbers in tools/bench_counts_numbers.json stay comparable. The jobs are uneven on
-purpose (HIR-978): each rule that decides whether a job counts has jobs on both sides of it,
-so code that forgets the rule gives a different number. The skills are uneven too
+the numbers in tools/bench_counts_numbers.json stay comparable. Which tracks and places it
+treats as hidden is its own too (`made_up_scope`), not app/scope.py's: launching a track
+changes no number here (HIR-1103). The jobs are uneven on purpose (HIR-978, HIR-1103): each
+rule that decides whether a job counts has jobs on both sides of it, so code that forgets
+the rule gives a different number. Among them are titles with the two searched words apart
+or the other way round, postings with the two words apart and with longer words that only
+start with one, jobs the list shows and the chart leaves out (legacy imports, unread jobs,
+fragments, sales roles), the blocked employer spelled with spaces and dashes, and both
+blocked sites. The skills are uneven too
 (HIR-988): one skill is in nearly every job and one in about seven in ten, around the line
 above which the related-skills panel leaves a skill out; some skills go with another
 (langchain mostly beside rag), and a long tail of rare ones runs past the drawer's pool
 and the panel's ten rows, down to skills a handful of jobs share. They are added after the
-jobs, from their own seed and under names the filter-menu cases never pick, so the
-filter-menu numbers saved before them are unchanged. tests/test_bench_counts.py makes
-those mistakes one at a time and checks that each is caught. With `--db` it reads a real
+jobs, from their own seed and under names the filter-menu cases never pick, so they move no
+filter-menu number. Last, a hundred jobs in a place of their own (TIE_PLACE) whose skills
+are laid out by hand (HIR-1103): one related-skills case where three skills tie on lift for
+the tenth row, two of them on count as well, and one where a skill sits exactly on the
+panel's 75% line and another just above it. tests/test_bench_counts.py makes those mistakes
+one at a time and checks that each is caught. With `--db` it reads a real
 copy (opened read-only) at the `--now` you give it; keep that save file out of the repo. A
 real copy is known by its contents, not its name.
 
@@ -50,6 +59,7 @@ import statistics
 import sys
 import tempfile
 import time
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -57,6 +67,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import db  # noqa: E402
+from app import scope  # noqa: E402
 from app import queries as q  # noqa: E402
 
 NOW = "2026-12-16T12:00:00Z"
@@ -70,7 +81,7 @@ SKILL_CHECKED = 20  # of those, how many the skill answers are compared over (HI
 # which jobs the made-up database holds or which questions the saved numbers answer.
 CITIES = ("Berlin", "Munich", "Hamburg", "London", "New York", "San Francisco", "Remote (EU)")
 FAMILIES = ("ai-engineer", "ml-engineer", "data-scientist", "ml-platform", "research")
-HIDDEN_FAMILY = "software-engineer"  # a track the public does not see yet
+HIDDEN_FAMILY = "software-engineer"  # hidden here even once the site launches it
 FEEDS = ("greenhouse", "ashby", "lever")  # boards that list every open job they have
 SEARCHES = ("jsearch", "url")  # places that show a job once
 # Days since last seen: around each line a rule draws (2 and 30 for open, 30 and 90 for the
@@ -107,6 +118,31 @@ SPREAD = (
     (f"tool-{k:02}", round(0.22 / k**0.9, 4), None, 0, False) for k in range(1, 31)
 )
 LEVELS = ("junior", "mid", "senior", "unstated")
+# HIR-1103: the jobs' unusual sides, drawn from a generator of their own so the jobs above
+# are drawn exactly as before. Spelled out, not read from app/, like the lists above.
+EDGE_SEED = 1103
+# The searched words apart and reversed; and two titles the chart leaves out as sales roles.
+EDGE_TITLES = ("AI Platform Engineer", "Engineer, Applied AI", "AI Sales Engineer", "Presales Lead")
+BLOCKED_COMPANIES = ("SkillStandIn", "Skill Stand In", "skill-stand-in")
+BLOCKED_SITE_NAMES = ("kerjainti.web.id", "infolokerupdate.web.id")
+# The hand-laid jobs (HIR-1103): 100 jobs in a place no other job is in, all counted by
+# the chart. Each skill is in jobs [start, stop) of them. "tie-anchor" is in 20; beside
+# it nine skills have lift 5 and three tie on 2.5 for the tenth row (tie-1 on 5 jobs,
+# tie-2 and tie-3 on 10 each), so the tie-break on count and then on id decides it.
+# "line-anchor" is in 20 more, beside which only line-75 (in 75 of the 100, exactly on
+# the panel's line: shown) and line-76 (just above: not shown) stand.
+TIE_PLACE = "Amsterdam"
+TIE_JOBS = 100
+TIE_SKILLS = (
+    ("tie-anchor", ((0, 20),)),
+    *((f"tie-high-{k}", ((k, k + 10),)) for k in range(1, 10)),
+    ("tie-1", ((0, 5), (20, 25))),
+    ("tie-2", ((0, 10), (20, 30))),
+    ("tie-3", ((10, 20), (30, 40))),
+    ("line-anchor", ((40, 60),)),
+    ("line-75", ((0, 75),)),
+    ("line-76", ((0, 76),)),
+)
 
 # The pages visitors really open, from one filter to many.
 CASES = {
@@ -135,6 +171,7 @@ CASES = {
 def build_database(path: Path, jobs: int = JOBS) -> None:
     """A made-up job database at `path`, identical on every run: same seed, same jobs."""
     rng = random.Random(SEED)
+    edge = random.Random(EDGE_SEED)
     now = datetime.strptime(NOW, "%Y-%m-%dT%H:%M:%SZ")
 
     def ago(days: float) -> str:
@@ -158,23 +195,40 @@ def build_database(path: Path, jobs: int = JOBS) -> None:
         body += " kubernetes" * (rng.random() < 0.2) + " terraform" * (rng.random() < 0.2)
         degree = rng.choice((None, None, "bachelor", "master", "phd"))
         blocked = rng.random()  # a few from an employer or a site the public never sees
-        company = "SkillStandIn" if blocked < 0.01 else f"{rng.choice(COMPANIES)} {job_id}"
-        site = "kerjainti.web.id" if blocked > 0.99 else "example.com"
+        company = f"{rng.choice(COMPANIES)} {job_id}"
+        title = rng.choice(TITLES)
+        # The unusual sides (HIR-1103), from their own generator: the same draws every job.
+        company = edge.choice(BLOCKED_COMPANIES) if blocked < 0.02 else company
+        site = edge.choice(BLOCKED_SITE_NAMES) if blocked > 0.98 else "example.com"
+        title = edge.choice(EDGE_TITLES) if edge.random() < 0.08 else title
+        version = edge.choices(("bench", "legacy", None), (90, 6, 4))[0]
+        kind = edge.choices(("as drawn", "apart", "longer", "quota", "fragment"), (80, 6, 6, 4, 4))[
+            0
+        ]
+        if kind == "apart":  # both posting words, never side by side
+            body = f"terraform {body} kubernetes"
+        elif kind == "longer":  # words that only start with the searched ones
+            body += " terraforming kubernetesops"
+        elif kind == "quota":  # a sales role by its text
+            body += " this is a quota-carrying role"
+        elif kind == "fragment":  # too short to count on the chart
+            body = body[:300]
         conn.execute(
             "INSERT INTO job (id, company, title, title_key, city, description_text, first_seen,"
             " last_seen, created_at, extracted_version, seniority, german, degree,"
             " degree_requirement, degree_or_equivalent, production, family, duplicate_of)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'bench', ?, ?, ?, ?, ?, ?, ?, ?)",
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 job_id,
                 company,
-                rng.choice(TITLES),
+                title,
                 f"title {job_id}",
                 places[0] if places else None,
                 body,
                 ago(last_seen + rng.randint(1, 60)),
                 ago(last_seen),
                 ago(last_seen),
+                version,
                 rng.choice((None, "junior", "mid", "mid", "senior", "senior")),
                 rng.choice((None, None, None, "required", "nice_to_have")),
                 degree,
@@ -229,6 +283,7 @@ def build_database(path: Path, jobs: int = JOBS) -> None:
                 ),
             )
     add_skill_spread(conn)
+    add_tie_jobs(conn, jobs + 1, ago(1))
     # No ANALYZE: nothing runs it on the live database, and with it SQLite picks other plans.
     conn.commit()
     conn.close()
@@ -261,6 +316,57 @@ def add_skill_spread(conn: sqlite3.Connection) -> None:
         " taxonomy_version, extractor_version) VALUES (?, ?, ?, ?, 1, 'bench')",
         rows,
     )
+
+
+def add_tie_jobs(conn: sqlite3.Connection, first_id: int, seen: str) -> None:
+    """TIE_JOBS jobs in TIE_PLACE with TIE_SKILLS laid out by hand (HIR-1103). Added after
+    the spread, so it lands on none of them. Every one is open, read and long enough."""
+    body = " ".join(["team build ship models data product"] * 20)
+    for i in range(TIE_JOBS):
+        job_id = first_id + i
+        conn.execute(
+            "INSERT INTO job (id, company, title, title_key, city, description_text, first_seen,"
+            " last_seen, created_at, extracted_version, seniority, family)"
+            " VALUES (?, ?, 'Machine Learning Engineer', ?, ?, ?, ?, ?, ?, 'bench', 'mid',"
+            " 'ai-engineer')",
+            (job_id, f"Laid Out {i}", f"title {job_id}", TIE_PLACE, body, seen, seen, seen),
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO job_place (job_id, place) VALUES (?, ?)", (job_id, TIE_PLACE)
+        )
+        conn.execute(
+            "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+            " VALUES (?, 'greenhouse', ?, ?, ?, ?)",
+            (job_id, f"laid-out-{job_id}", f"https://example.com/laid-out/{job_id}", seen, seen),
+        )
+    conn.executemany(
+        "INSERT INTO skill_mention (job_id, skill_id, requirement, raw_text,"
+        " taxonomy_version, extractor_version) VALUES (?, ?, 'required', ?, 1, 'bench')",
+        [
+            (first_id + i, skill, skill)
+            for skill, spans in TIE_SKILLS
+            for start, stop in spans
+            for i in range(start, stop)
+        ],
+    )
+
+
+@contextmanager
+def made_up_scope():
+    """While it is open, app/scope.py holds the benchmark's own places and tracks (HIR-1103):
+    every place and track of the made-up jobs live, HIDDEN_FAMILY incubating. So the day the
+    site launches that track, the made-up jobs are still asked the same questions and give
+    the same answers. Only for the made-up database: a real copy is counted as the site
+    counts it."""
+    tracks, places = scope.TRACKS, scope.PLACE_STATE
+    scope.TRACKS = {f: scope.Track(scope.LIVE) for f in FAMILIES} | {
+        HIDDEN_FAMILY: scope.Track(scope.INCUBATING)
+    }
+    scope.PLACE_STATE = {place: scope.LIVE for place in (*CITIES, TIE_PLACE)}
+    try:
+        yield
+    finally:
+        scope.TRACKS, scope.PLACE_STATE = tracks, places
 
 
 def checked_filters(n: int = CHECKED) -> dict[str, q.Filters]:
@@ -320,6 +426,11 @@ RELATED_CASES = {
         cities=("Berlin",), families=("ai-engineer",), skill_ids=("docker",), window="all"
     ),
     "nice-to-have too": q.Filters(skill_ids=("pytorch",), requirement="all", window="all"),
+    # HIR-1103: the hand-laid jobs. A tie on lift decides the tenth row; and the 75% line.
+    "tie for the tenth row": q.Filters(
+        cities=(TIE_PLACE,), skill_ids=("tie-anchor",), window="all"
+    ),
+    "on the 75% line": q.Filters(cities=(TIE_PLACE,), skill_ids=("line-anchor",), window="all"),
 }
 
 
@@ -479,10 +590,11 @@ def main(argv=None) -> int:
             build_database(path)
         conn = db.connect_readonly(path)
         try:
-            found = numbers(conn, now, {**CASES, **checked_filters()})
-            found.update(skill_numbers(conn, now))
-            taken = times(conn, now, CASES, args.repeats)
-            taken.update(skill_times(conn, now, args.repeats))
+            with nullcontext() if args.db else made_up_scope():
+                found = numbers(conn, now, {**CASES, **checked_filters()})
+                found.update(skill_numbers(conn, now))
+                taken = times(conn, now, CASES, args.repeats)
+                taken.update(skill_times(conn, now, args.repeats))
         finally:
             conn.close()
 

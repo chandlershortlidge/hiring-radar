@@ -1,15 +1,17 @@
 """The filter-count benchmark (tools/bench_counts.py, HIR-949): its made-up database is the
 same on every run, a changed number is named and fails the command, and the mistakes a
 faster version could make are each caught (HIR-978), in the filter-menu counts and in the
-skill chart, the related-skills panel and the drawer's suggested skills (HIR-988)."""
+skill chart, the related-skills panel and the drawer's suggested skills (HIR-988), and
+the ones HIR-1103 found it blind to."""
 
 import importlib.util
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from app import db
+from app import db, scope
 from app import queries as q
 
 spec = importlib.util.spec_from_file_location(
@@ -17,6 +19,14 @@ spec = importlib.util.spec_from_file_location(
 )
 bench = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bench)
+SITE_TRACKS = scope.TRACKS  # as the site has them, before any test pins the benchmark's own
+
+
+@pytest.fixture(autouse=True)
+def benchmark_scope():
+    """Every test counts the made-up jobs as the benchmark does: with its own hidden track."""
+    with bench.made_up_scope():
+        yield
 
 
 @pytest.fixture
@@ -136,9 +146,8 @@ def a_retired_copy_counts(mp):
 
 
 def the_search_skips_the_title(mp):
-    mp.setattr(
-        q, "has_words", lambda text, typed: text not in bench.TITLES and right_words(text, typed)
-    )
+    titles = (*bench.TITLES, *bench.EDGE_TITLES)
+    mp.setattr(q, "has_words", lambda text, typed: text not in titles and right_words(text, typed))
 
 
 def the_search_matches_parts_of_words(mp):
@@ -151,6 +160,52 @@ def two_searched_words_mean_either(mp):
 
 def two_posting_words_mean_either(mp):
     mp.setattr(q, "fts_query", lambda text: right_fts(text).replace(" AND ", " OR "))
+
+
+# HIR-1103: the searches' other wrong readings, and the job kinds the list and chart part on.
+
+
+def two_searched_words_may_stand_anywhere(mp):
+    mp.setattr(q, "has_words", lambda text, typed: all(right_words(text, w) for w in typed.split()))
+
+
+def two_posting_words_must_stand_together(mp):
+    mp.setattr(q, "fts_query", lambda text: f'"{" ".join(text.split())}"' if text.split() else "")
+
+
+def posting_words_match_longer_words(mp):
+    mp.setattr(q, "fts_query", lambda text: " AND ".join(f'"{w}" *' for w in text.split()))
+
+
+right_job_set = q.job_set_clause
+
+
+def the_list_leaves_out_what_only_the_chart_should(mp):
+    mp.setattr(
+        q,
+        "job_set_clause",
+        lambda filters, now, include_legacy=False, include_incubating=False: right_job_set(
+            filters, now, False, include_incubating
+        ),
+    )
+
+
+def the_chart_counts_what_only_the_list_shows(mp):
+    mp.setattr(
+        q,
+        "job_set_clause",
+        lambda filters, now, include_legacy=False, include_incubating=False: right_job_set(
+            filters, now, True, include_incubating
+        ),
+    )
+
+
+def a_blocked_employer_is_matched_by_lowercase_only(mp):
+    mp.setattr(q, "_SQUASHED_COMPANY", "lower(j.company)")
+
+
+def the_second_blocked_site_is_forgotten(mp):
+    mp.setattr(q, "BLOCKED_SITES", q.BLOCKED_SITES[:1])
 
 
 MISTAKES = [
@@ -166,6 +221,12 @@ MISTAKES = [
     the_search_matches_parts_of_words,
     two_searched_words_mean_either,
     two_posting_words_mean_either,
+    two_searched_words_may_stand_anywhere,
+    two_posting_words_must_stand_together,
+    posting_words_match_longer_words,
+    the_list_leaves_out_what_only_the_chart_should,
+    a_blocked_employer_is_matched_by_lowercase_only,
+    the_second_blocked_site_is_forgotten,
 ]
 
 
@@ -174,7 +235,9 @@ def made_up(tmp_path_factory):
     path = tmp_path_factory.mktemp("bench") / "bench.db"
     bench.build_database(path, jobs=800)
     conn = db.connect_readonly(path)
-    yield conn, bench.numbers(conn, bench.NOW, bench.CASES)
+    with bench.made_up_scope():
+        right = bench.numbers(conn, bench.NOW, bench.CASES)
+    yield conn, right
     conn.close()
 
 
@@ -193,15 +256,56 @@ def made_up_skills(tmp_path_factory):
     path = tmp_path_factory.mktemp("bench") / "bench.db"
     bench.build_database(path, jobs=800)
     conn = db.connect_readonly(path)
-    yield conn, bench.skill_numbers(conn, bench.NOW)
+    with bench.made_up_scope():
+        right = bench.skill_numbers(conn, bench.NOW)
+    yield conn, right
     conn.close()
 
 
-def test_the_skill_spread_leaves_the_filter_menu_numbers_as_saved():
+def test_the_skill_spread_moves_no_filter_menu_number(tmp_path):
     """The skills added for the skill answers are never ones the filter-menu cases pick."""
     assert not {s for s, *_ in bench.SPREAD} & set(bench.SKILLS)
-    saved = json.loads((Path(bench.__file__).parent / "bench_counts_numbers.json").read_text())
-    assert saved["numbers"]["one city"]["total"] == 488  # saved before HIR-988, unchanged
+    path = tmp_path / "bench.db"
+    bench.build_database(path, jobs=300)
+    conn = db.connect(path)
+    before = bench.numbers(conn, bench.NOW, bench.CASES)
+    spread = [s for s, *_ in bench.SPREAD]
+    conn.execute(
+        f"DELETE FROM skill_mention WHERE skill_id IN ({','.join('?' * len(spread))})", spread
+    )
+    conn.commit()
+    assert bench.numbers(conn, bench.NOW, bench.CASES) == before
+    conn.close()
+
+
+def test_launching_the_hidden_track_moves_no_number_and_its_mistake_is_still_caught(
+    made_up, made_up_skills, monkeypatch
+):
+    """HIR-1103: the day Software Engineer goes live on the site, the made-up jobs give the
+    same answers, and showing hidden tracks is still a mistake the benchmark sees."""
+    launched = {**SITE_TRACKS}
+    launched[bench.HIDDEN_FAMILY] = replace(SITE_TRACKS[bench.HIDDEN_FAMILY], state=scope.LIVE)
+    (conn, right), (_, right_skills) = made_up, made_up_skills
+    # Not monkeypatch: it would put back the pinned tracks after the pin was undone.
+    before, scope.TRACKS = scope.TRACKS, launched
+    try:
+        with bench.made_up_scope():
+            assert not bench.differences(right, bench.numbers(conn, bench.NOW, bench.CASES))
+            assert not bench.differences(right_skills, bench.skill_numbers(conn, bench.NOW))
+            hidden_tracks_are_shown(monkeypatch)
+            assert bench.differences(right, bench.numbers(conn, bench.NOW, bench.CASES))
+        assert scope.TRACKS is launched  # put back as it was
+    finally:
+        scope.TRACKS = before
+
+
+def test_the_laid_out_jobs_decide_the_rows_they_are_laid_out_for(made_up_skills):
+    """The tenth row goes to the tie on lift with the most jobs (tie-2, not tie-1 or tie-3),
+    and a skill exactly on the 75% line is shown while one just above it is not."""
+    _, found = made_up_skills
+    tie = found["related skills: tie for the tenth row"]["order"].split()
+    assert len(tie) == 10 and "tie-2" in tie and not {"tie-1", "tie-3"} & set(tie)
+    assert found["related skills: on the 75% line"]["order"] == "line-75"
 
 
 def test_every_skill_answer_has_named_cases_and_combinations(made_up_skills):
@@ -249,6 +353,45 @@ def related_drops_a_skill_enough_jobs_share(mp):
 
 def related_keeps_a_skill_in_nearly_every_job(mp):
     mp.setattr(q, "BASELINE_CEILING", 1.0)
+
+
+def related_keeps_a_skill_just_above_the_line(mp):
+    mp.setattr(q, "BASELINE_CEILING", 0.76)
+
+
+def related_drops_a_skill_exactly_on_the_line(mp):
+    """As `>=` in place of `>`: with whole job counts, the same rows."""
+    mp.setattr(q, "BASELINE_CEILING", q.BASELINE_CEILING - 1e-9)
+
+
+def _related_picked_by(name, order):
+    """The panel's ten rows picked from every row in another order, then shown as usual."""
+
+    def mistake(mp):
+        def picked(conn, filters, now):
+            mp.setattr(q, "RELATED_LIMIT", 10**6)
+            answer = right_related(conn, filters, now)
+            mp.setattr(q, "RELATED_LIMIT", 10)
+            top = sorted(answer["skills"], key=order)[:10]
+            top.sort(key=lambda s: (-s["pct"], -s["count"], s["skill_id"]))
+            return answer | {"skills": top}
+
+        mp.setattr(q, "related_skills", picked)
+
+    mistake.__name__ = name
+    return mistake
+
+
+related_ties_ignore_the_count = _related_picked_by(
+    "related_ties_ignore_the_count", lambda s: (-s["lift"], s["skill_id"])
+)
+related_ties_go_to_the_fewest_jobs = _related_picked_by(
+    "related_ties_go_to_the_fewest_jobs", lambda s: (-s["lift"], s["count"], s["skill_id"])
+)
+related_ties_go_to_the_last_skill_id = _related_picked_by(  # ids compared backwards
+    "related_ties_go_to_the_last_skill_id",
+    lambda s: (-s["lift"], -s["count"], [-ord(ch) for ch in s["skill_id"]]),
+)
 
 
 def related_shows_one_row_too_many(mp):
@@ -323,17 +466,28 @@ def a_skill_is_counted_beside_itself(mp):
 
 
 # The filter-menu mistakes that change which jobs a skill answer reads. The searches are
-# left out: the skill answers never narrow by a company, a title or posting words.
-SEARCHES = {
+# left out: the skill answers never narrow by a company, a title or posting words. So is
+# the list taking the chart's rule, which the chart already keeps.
+LIST_ONLY = {
     the_search_skips_the_title,
     the_search_matches_parts_of_words,
     two_searched_words_mean_either,
     two_posting_words_mean_either,
+    two_searched_words_may_stand_anywhere,
+    two_posting_words_must_stand_together,
+    posting_words_match_longer_words,
+    the_list_leaves_out_what_only_the_chart_should,
 }
-SKILL_MISTAKES = [m for m in MISTAKES if m not in SEARCHES] + [
+SKILL_MISTAKES = [m for m in MISTAKES if m not in LIST_ONLY] + [
+    the_chart_counts_what_only_the_list_shows,
     related_keeps_a_skill_too_few_jobs_share,
     related_drops_a_skill_enough_jobs_share,
     related_keeps_a_skill_in_nearly_every_job,
+    related_keeps_a_skill_just_above_the_line,
+    related_drops_a_skill_exactly_on_the_line,
+    related_ties_ignore_the_count,
+    related_ties_go_to_the_fewest_jobs,
+    related_ties_go_to_the_last_skill_id,
     related_shows_one_row_too_many,
     related_shows_one_row_too_few,
     the_drawer_suggests_from_one_skill_too_many,
