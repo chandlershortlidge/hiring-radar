@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LANGUAGES, cvSummary, fillFromCv, findDegree, findLanguages, findRole, readCvProfile } from "./cvProfile.js";
+import { LANGUAGES, cvSummary, fillFromCv, findDegree, findLanguages, findProduction, findRole, readCvProfile } from "./cvProfile.js";
 import { EMPTY } from "./profile.js";
 
 // Sample CVs (HIR-670). Invented people; none is a real CV. Each says what it exercises.
@@ -96,9 +96,10 @@ describe("readCvProfile on sample CVs", () => {
     ["nothingToFill", [], "", ""],
   ];
   it.each(cases)("%s", (name, languages, level, field) => {
-    const { role, ...rest } = readCvProfile(CVS[name]);
+    const { role, production, ...rest } = readCvProfile(CVS[name]);
     expect(rest).toEqual({ languages, degree: { level, field } });
     expect(typeof role).toBe("string");
+    expect(typeof production).toBe("boolean");
   });
 });
 
@@ -264,7 +265,7 @@ describe("fillFromCv", () => {
     for (const degree of [{ level: "", field: "" }, { level: "bootcamp", field: "" }]) {
       const { profile, marks } = fillFromCv(base, { skills: [], languages: [], degree });
       expect(profile).toEqual(base);
-      expect(marks).toEqual({ languages: false, degree: false, role: false });
+      expect(marks).toEqual({ languages: false, degree: false, role: false, production: false });
     }
   });
 });
@@ -308,5 +309,97 @@ describe("fillFromCv and the role", () => {
     const { profile, marks } = fillFromCv({ ...EMPTY, role: "Data scientist" }, { role: "AI engineer" });
     expect(profile.role).toBe("Data scientist");
     expect(marks.role).toBe(false);
+  });
+});
+
+// HIR-1115: "Shipped to production?" is answered Yes only when the CV's owner did it. Every
+// line in NOT_SAID is one an earlier reader (HIR-1024, three review rounds) answered Yes to.
+describe("findProduction", () => {
+  const NOT_SAID = [
+    // the two lines the ticket names
+    "Wrote production-ready code with tests and CI",
+    "Supported senior engineers who deployed models to production",
+    // an aim, a wish, a course, a job title, a film (first review)
+    "Eager to learn how to deploy models to production.",
+    "Looking for a junior role where I can ship models to production for the first time.",
+    "Objective: build production ML systems as part of a team.",
+    "Courses: Deploying ML Models to Production (Udemy, 2025).",
+    "Courses\nDeploying ML models to production (Udemy, 2025)",
+    "Interested in production ML pipelines and MLOps.",
+    "Promoted to Production Manager in 2019.",
+    "Brought the documentary to production in 2021.",
+    // infinitives and contractions (second review)
+    "Entry-level data scientist aiming to deploy models to production.",
+    "Excited to deploy models to production in my next role.",
+    "Would love to ship models to production.",
+    "Ready to ship models to production.",
+    "Motivated to deploy ML models to production.",
+    "Plan to deploy the model to production next year.",
+    "Planning to deploy models to production.",
+    "Yet to deploy a model to production.",
+    "Haven't shipped anything to production yet.",
+    "Hasn't yet deployed a model to production.",
+    "Didn't get to deploy the model to production.",
+    "Studied how companies deploy models to production.",
+    // a standard, not a thing that ran; someone else's work (third review)
+    "Developed a production-grade data pipeline as a side project.",
+    "Built a production-ready API (not deployed).",
+    "Assisted the team that deployed the model to production.",
+    "Observed how the team deployed models to production.",
+    "Worked alongside engineers who run models in production.",
+    "Hobbies: music production software and DJing",
+    "Maintained production systems (SCADA) at a steel plant",
+    // the ticket's other "never" words, and lines a wrapped pdf produces
+    "Helped deploy models to production.",
+    "Deployed models to production under a senior engineer.",
+    "worked with engineers who\ndeployed models to production",
+    "Built dashboards for the team that runs models in production.",
+    "Ran quality checks in production at a car plant.",
+    "Shipped nothing to production.",
+    "Built a model; it is not yet running in production.",
+    "Running in production: none yet.",
+    "Shipped to production by the platform team.",
+    "Pushed for observability in production.",
+    "Put emphasis on reliability in production.",
+    "Ran into memory leaks in production.",
+    "Deployed my capstone project to production on Heroku.",
+    "Launched my career in production design.",
+    "", null, undefined,
+  ];
+  for (const line of NOT_SAID) {
+    it(`not said: ${JSON.stringify(line)}`, () => expect(findProduction(line)).toBe(false));
+  }
+
+  const SAID = [
+    "Deployed the churn model to production.",
+    "- Deploying and monitoring models in production at Acme",
+    "I have released three services into production.",
+    "Successfully shipped a recommender to production",
+    "Trained a churn model; deployed it to production on AWS.",
+    "• Rolled out the ranking model into production",
+    "Deployed machine learning models to production",
+    "Ran A/B tests in production for six months.",
+    "Built a fraud model; it runs in production for 20 analysts.",
+    "EXPERIENCE ML Engineer, Acme 2021 – present • Deployed the ranking model to production",
+  ];
+  for (const line of SAID) {
+    it(`said: ${JSON.stringify(line)}`, () => expect(findProduction(line)).toBe(true));
+  }
+});
+
+describe("fillFromCv and production", () => {
+  it("answers Yes only while the question is unanswered", () => {
+    const filled = fillFromCv({ ...EMPTY, production: false }, { production: true }, { productionPicked: false });
+    expect(filled.profile.production).toBe(true);
+    expect(filled.marks.production).toBe(true);
+  });
+  it("never changes an answer already given, and assumes one was given unless told otherwise", () => {
+    expect(fillFromCv({ ...EMPTY, production: false }, { production: true }, { productionPicked: true }).profile.production).toBe(false);
+    expect(fillFromCv({ ...EMPTY, production: false }, { production: true }).profile.production).toBe(false);
+  });
+  it("never answers No", () => {
+    const filled = fillFromCv({ ...EMPTY, production: true }, { production: false }, { productionPicked: false });
+    expect(filled.profile.production).toBe(true);
+    expect(filled.marks.production).toBe(false);
   });
 });

@@ -9,8 +9,8 @@
 //
 // Does NOT: keep a level next to a language (names only; a beginner level or "No German"
 // leaves the language out, HIR-790), guess a field it cannot see,
-// read a role from anywhere but the CV's header, read seniority or production experience,
-// or call a model.
+// read a role from anywhere but the CV's header, read seniority, answer "Shipped to
+// production?" with No or from anything but the owner's own deploy (HIR-1115), or call a model.
 //
 // Invariants:
 //   - A miss costs the visitor one click; a false language or degree quietly changes which
@@ -399,11 +399,105 @@ export function findRole(cvText) {
   return ROLE_JOIN.test(header.slice(a.m.index + a.m[0].length, b.m.index)) ? a.role : "";
 }
 
+// --- shipped to production ---------------------------------------------------------------
+
+// "Shipped to production?" is answered Yes only when the CV's owner is the one who did it
+// (HIR-1115). Three earlier readers (HIR-1024) looked for production words and then tried
+// to rule out the wrong ones with lists, and every review found a new way through: "eager
+// to deploy", "production-ready code", "supported engineers who deployed". This reader goes
+// the other way: it accepts two sentence shapes and nothing else.
+//
+//   1. A clause that OPENS with the owner's verb, past or "-ing", and reaches "in", "into"
+//      or "to production" within a few words: "Deployed the churn model to production",
+//      "- Shipping and monitoring models in production", "I have released three services
+//      into production". A CV leaves out "I", so a verb at the start of a clause is the
+//      owner's; a verb anywhere else ("engineers who deployed", "aiming to deploy", "how
+//      companies deploy") belongs to someone or something else and is never read.
+//   2. A sentence that opens with the owner building something and then says it runs in
+//      production: "Built two RAG assistants…; one runs in production" (Daniel's CV).
+//      Only "it", "one", "both" or "each" may run it, never "the team that runs…".
+//
+// The sentence is then thrown out when it says no ("not", "never", "-n't", "yet",
+// "without"), says the owner only helped ("supported", "assisted", "helped", "under",
+// "alongside", …), or is about a course, a factory or a film. "Production" must be written
+// in lower case and stand alone: "Deploying ML Models to Production" is a course title, and
+// "production-ready" / "production-grade" describe a standard, not a thing that ran.
+// A miss costs the visitor one click; a wrong Yes hides the "production experience
+// required" warning on the jobs that need it. So every doubt reads as "not said". The
+// reader never answers No.
+
+// Either case for the first letter: "Deployed" at a bullet's start, "deployed" after "I".
+const anyCase = (alts) => alts.split("|").map((w) => `[${w[0].toUpperCase()}${w[0]}]${w.slice(1)}`).join("|");
+// Not "pushed" or "put": "Pushed for testing in production", "Put emphasis on uptime in
+// production" are not a deploy. Not "ran into" or "running into": a problem met, not a run.
+const DONE_VERB = anyCase("deployed|deploying|shipped|shipping|released|releasing|launched|launching|" +
+  "rolled\\s+out|rolling\\s+out") + "|(?:" + anyCase("ran|running") + ")(?!\\s+into)";
+// Optional "I", "I have", "I've", "Have", and one adverb ("Successfully", "Also") before it.
+const OWNER = `(?:(?:I|I\\s+have|I've|Have|have)\\s+)?(?:(?:[A-Za-z]+ly|${anyCase("also|then|later")})\\s+)?`;
+const LOWER_PRODUCTION = "production(?![-\\p{L}])";
+// Shape 1: the verb, up to eight words (no clause-joining word among them), then the place.
+const RELATIVE = "who|whom|whose|that|which|where|when|how|while|whilst|whereas|so|because|but|to";
+const DID_IT = new RegExp(
+  `^${OWNER}(?:${DONE_VERB})(?![\\p{L}])` +
+  `(?:\\s+(?!(?:${RELATIVE})(?![\\p{L}]))[\\p{L}\\p{N}&/'’,()+#.~-]+){0,8}?` +
+  `\\s+(?:in|into|to)\\s+${LOWER_PRODUCTION}`, "u");
+// Shape 2: the owner built it, and "it / one / both / each" runs in production.
+const BUILT = anyCase("built|developed|created|designed|wrote|engineered|implemented|delivered");
+const IT_RUNS = new RegExp(
+  `^${OWNER}(?:${BUILT})(?![\\p{L}])[^]*?(?<![\\p{L}])(?:it|one|both|each)\\s+(?:now\\s+|still\\s+)?` +
+  `(?:runs|run|is\\s+running|are\\s+running|has\\s+been\\s+running|have\\s+been\\s+running|is\\s+live|are\\s+live|went\\s+live)` +
+  `\\s+(?:in|into)\\s+${LOWER_PRODUCTION}`, "u");
+
+// Anything in the same sentence that undoes it.
+const UNDONE = new RegExp("(?<![\\p{L}])(?:not|never|no|none|nothing|without|yet|" +
+  // someone else did it, or the owner only helped
+  "supported|supporting|assisted|assisting|helped|helping|under|alongside|shadowed|shadowing|observed|" +
+  "watched|team|teams|colleagues|engineers|others|someone|by|peers|mentor|mentors|" +
+  // an aim, a wish, a course
+  "aim|aiming|aspiring|eager|keen|hope|hoping|want|wanting|plan|planning|looking|goal|objective|" +
+  "interested|course|courses|udemy|coursera|tutorial|workshop|certificate|certification|" +
+  // a practice project, not a production system
+  "side|hobby|personal|capstone|hackathon|bootcamp|kaggle|thesis|class|semester|homework|" +
+  // not software
+  "factory|plant|manufacturing|shift|shifts|steel|warehouse|film|films|movie|documentary|music|" +
+  "theatre|theater|tv|video|album|albums|song|songs|record|podcast|book|career|" +
+  // "production" as a department or a job
+  "manager|management|line|lines|planning|design|designer|company|assistant|crew|studio|coordinator|house)(?![\\p{L}])|n['’]t(?![\\p{L}])", "iu");
+
+// The text cut into sentences: at ". ", "! ", "? ", a blank line, a bullet mark at the start
+// of a line or a round one mid-line (a pdf joins lines with spaces), or a line break before
+// a capital letter (a pdf's bullets often lose their mark).
+// Other line breaks are a wrapped line and are read as a space.
+function sentences(text) {
+  return text
+    .split(/(?<=[.!?])\s+|\n\s*\n|\n[ \t]*(?:[-–—•*·▪◦‣●]|\d+[.)])[ \t]+|\n[ \t]*(?=\p{Lu})|\s[•▪◦‣●]\s/u)
+    .map((s) => s.replace(/^[\s\-–—•*·▪◦‣●]+/u, "").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+}
+
+/** True when the CV says its owner deployed, shipped, released or ran something in or to production. */
+export function findProduction(cvText) {
+  const text = typeof cvText === "string" ? cvText : "";
+  for (const sentence of sentences(text)) {
+    // Anything in the sentence that undoes it counts, not only in the clause: "Running in
+    // production: none yet".
+    if (UNDONE.test(sentence)) continue;
+    if (IT_RUNS.test(sentence)) return true;
+    if (sentence.split(/\s*[;:]\s*/).some((clause) => DID_IT.test(clause))) return true;
+  }
+  return false;
+}
+
 // --- the whole CV ------------------------------------------------------------------------
 
-/** Role, languages and degree from a CV's text: { role, languages, degree: { level, field } }. */
+/**
+ * Role, languages, degree and production from a CV's text:
+ * { role, languages, degree: { level, field }, production: true | false }. `production`
+ * false means "not said", never "No".
+ */
 export function readCvProfile(cvText) {
-  return { role: findRole(cvText), languages: findLanguages(cvText), degree: findDegree(cvText) };
+  return { role: findRole(cvText), languages: findLanguages(cvText), degree: findDegree(cvText),
+    production: findProduction(cvText) };
 }
 
 const DEGREE_SAID = { ...DEGREE_NAMES, bootcamp: "bootcamp" };
@@ -429,9 +523,13 @@ export function cvSummary({ skills = 0, languages = 0, degree = "" }) {
  *   - a Bachelor's, Master's or PhD replaces the profile's degree and field (the field
  *     only as the CV writes it, empty when unreadable). A bootcamp or no degree changes
  *     nothing: "None / bootcamp" is already the empty choice, and a CV that names no
- *     degree must not clear one the visitor picked.
+ *     degree must not clear one the visitor picked;
+ *   - a CV that says its owner shipped to production answers "Shipped to production?"
+ *     Yes, only while the question is unanswered (`productionPicked` false). A CV never
+ *     answers No, and never changes an answer already given (HIR-1115).
  */
-export function fillFromCv(profile, { role = "", skills = [], languages = [], degree = { level: "", field: "" } }) {
+export function fillFromCv(profile, { role = "", skills = [], languages = [], degree = { level: "", field: "" }, production = false },
+  { productionPicked = true } = {}) {
   const have = new Set(profile.skills);
   const addedSkills = skills.filter((id) => !have.has(id));
   const spoken = new Set(profile.languages.map((l) => l.toLowerCase()));
@@ -445,8 +543,10 @@ export function fillFromCv(profile, { role = "", skills = [], languages = [], de
       ...(realDegree ? { degree: degree.level, degree_field: degree.field || "" } : {}),
       // A role the visitor already picked is theirs: the CV only fills an empty one.
       ...(role && !profile.role ? { role } : {}),
+      ...(production && !productionPicked ? { production: true } : {}),
     },
-    marks: { languages: addedLanguages.length > 0, degree: realDegree, role: Boolean(role && !profile.role) },
+    marks: { languages: addedLanguages.length > 0, degree: realDegree, role: Boolean(role && !profile.role),
+      production: Boolean(production && !productionPicked) },
     added: { skills: addedSkills.length, languages: addedLanguages.length },
   };
 }

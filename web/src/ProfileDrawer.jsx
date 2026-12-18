@@ -78,6 +78,8 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
   // (An empty degree is both "not picked" and "None / bootcamp" in the stored shape.)
   const [degreePicked, setDegreePicked] = useState(Boolean(profile));
   const [prodPicked, setProdPicked] = useState(Boolean(profile));
+  // Read when a CV finishes: an answer picked while the CV was being read is kept (HIR-1115).
+  const prodPickedNow = useRef(prodPicked);
   const [freq, setFreq] = useState([]);
   const [searching, setSearching] = useState(false);
   const [q, setQ] = useState("");
@@ -151,15 +153,17 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
     try {
       const text = await readCvFile(file);
       const { ids } = matchCvSkills(text, taxonomyList);
-      const { role, languages, degree } = readCvProfile(text);
+      const { role, languages, degree, production } = readCvProfile(text);
       const now = latest.current;
-      const { profile: next, marks } = fillFromCv(now, { role, skills: ids, languages, degree });
+      const { profile: next, marks } = fillFromCv(now, { role, skills: ids, languages, degree, production },
+        { productionPicked: prodPickedNow.current });
       const added = next.skills.filter((id) => !now.skills.includes(id));
       latest.current = next;
       setP(next);
       setFromCv((s) => new Set([...s, ...added]));
       setCvMarks((m) => ({ languages: m.languages || marks.languages, degree: m.degree || marks.degree }));
       if (marks.degree) setDegreePicked(true);
+      if (marks.production) { prodPickedNow.current = true; setProdPicked(true); }
       setCv({ line: cvLine({ skills: ids.length, languages: languages.length, degree: degree.level }) });
     } catch (err) {
       setCv({ error: err instanceof CvReadError ? err.message : "That file could not be read." });
@@ -327,7 +331,7 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
       <div className="field">
         <label htmlFor="prod">6 · Shipped to production?</label>
         <select id="prod" value={prodPicked ? (p.production ? "yes" : "no") : ""}
-          onChange={(e) => { setProdPicked(true); setP((x) => ({ ...x, production: e.target.value === "yes" })); }}>
+          onChange={(e) => { prodPickedNow.current = true; setProdPicked(true); setP((x) => ({ ...x, production: e.target.value === "yes" })); }}>
           <option value="" disabled hidden>Choose</option>
           <option value="yes">Yes</option>
           <option value="no">No</option>

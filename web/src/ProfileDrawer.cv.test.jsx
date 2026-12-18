@@ -83,4 +83,28 @@ describe("reading a CV in the profile drawer", () => {
     expect(box.querySelector("#role").value).toBe("Data scientist");
     expect(box.querySelector("#prod").value).toBe("");
   });
+
+  // HIR-1115: a CV whose owner says they shipped answers Yes, but only an unanswered question.
+  const SHIPPED = "Jane Doe\nEXPERIENCE\n- Deployed the churn model to production on AWS\n";
+  it("answers \"Shipped to production?\" Yes when the CV says its owner deployed to production", async () => {
+    const save = vi.fn();
+    act(() => root.render(<ProfileDrawer onClose={() => {}} profile={null} save={save} taxonomyList={taxonomyList} />));
+    expect(box.querySelector("#prod").value).toBe("");
+    await readCv(SHIPPED);
+    expect(box.querySelector("#prod").value).toBe("yes");
+  });
+
+  it("keeps a production answer the visitor already gave", async () => {
+    act(() => root.render(<ProfileDrawer onClose={() => {}} profile={null} save={() => {}} taxonomyList={taxonomyList} />));
+    type("prod", "no");
+    await readCv(SHIPPED);
+    expect(box.querySelector("#prod").value).toBe("no");
+  });
+
+  it("leaves a saved profile's production answer as it is", async () => {
+    act(() => root.render(<ProfileDrawer onClose={() => {}} profile={profile} save={() => {}} taxonomyList={taxonomyList} />));
+    expect(box.querySelector("#prod").value).toBe("no");
+    await readCv(SHIPPED);
+    expect(box.querySelector("#prod").value).toBe("no");
+  });
 });

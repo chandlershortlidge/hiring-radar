@@ -64,6 +64,12 @@ describe("the six persona CVs", () => {
     expect(readCvProfile(cv("kofi")).role).toBe("Data scientist");
   });
 
+  // HIR-1115: Daniel's RAG assistant "runs in production for ~40 analysts"; no other
+  // persona says they shipped to production.
+  it("only Daniel's CV answers \"Shipped to production?\"", () => {
+    for (const name of Object.keys(STATED)) expect(readCvProfile(cv(name)).production).toBe(name === "daniel");
+  });
+
   it("does not read a level from any CV", () => {
     for (const name of Object.keys(STATED)) expect(readCvProfile(cv(name))).not.toHaveProperty("seniority");
   });

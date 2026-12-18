@@ -41,4 +41,20 @@ describe("choices made while a CV is being read", () => {
     act(() => button("Show my jobs").click());
     expect(save).toHaveBeenCalledWith({ ...profile, seniority: ["senior"], skills: ["aws", "python"] });
   });
+
+  // HIR-1115: "No" picked while the CV is read stays No, though the CV says it shipped.
+  it("keeps a production answer picked during the reading", async () => {
+    act(() => root.render(<ProfileDrawer onClose={() => {}} profile={null} save={() => {}} taxonomyList={taxonomyList} />));
+    const input = box.querySelector('input[type="file"]');
+    Object.defineProperty(input, "files", { value: [new File(["x"], "cv.txt")], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+
+    const prod = box.querySelector("#prod");
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(prod, "no");
+      prod.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => { finish("- Deployed the churn model to production"); });
+    expect(box.querySelector("#prod").value).toBe("no");
+  });
 });
