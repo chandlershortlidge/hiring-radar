@@ -1,0 +1,32 @@
+{
+  "base_commit": "fda637be84e3aa3fd9da4500745753e0bfdae779",
+  "diff_loc": 472,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T09:31:56Z",
+  "files": [
+    ".github/workflows/eval-run.yml",
+    "evals/redteam/results/20261218T091203Z_redteam_x2-8975b33d10/rows.jsonl",
+    "evals/redteam/results/20261218T091203Z_redteam_x2-8975b33d10/summary.json",
+    "evals/redteam/results/20261218T091203Z_redteam_x2-8975b33d10/summary.md",
+    "scripts/eval_pr.py",
+    "tests/test_eval_pr.py"
+  ],
+  "findings": [],
+  "id": "pr868-r1-reviewer-pass-093156",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 868,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
