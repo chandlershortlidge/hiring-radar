@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: Reviews a pull request for an autopilot issue against the issue, AGENTS.md and the PR template, and merges it, sends it back to its author with the exact fixes, or — only for an item on the big side of Chandler's list, or one of the two path stops (deleting stored jobs, changing how the score is measured) — labels it needs-chandler. Fresh context on purpose; never the author of the PR.
-model: claude-fable-5-1
+model: claude-opus-5-5
 tools: Read, Grep, Glob, Bash, ToolSearch, mcp__claude_ai_Linear__get_issue, mcp__claude_ai_Linear__list_comments, mcp__claude_ai_Linear__save_comment, mcp__Linear__get_issue, mcp__Linear__list_comments, mcp__Linear__save_comment
 # The same three Linear tools under two names (HIR-151): `mcp__claude_ai_Linear__…` in a
 # session on the Mac, `mcp__Linear__…` in a cloud run. Only one set exists in any session;
