@@ -1,0 +1,38 @@
+{
+  "base_commit": "4c374c7774a2da1e2e8f420c8f37a50f51c1cb1e",
+  "diff_loc": 560,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T17:05:13Z",
+  "files": [
+    ".claude/agents/reviewer.md",
+    ".claude/skills/lead-agent/SKILL.md",
+    ".claude/skills/work-issue-orchestrator/SKILL.md",
+    ".claude/skills/work-issue/SKILL.md",
+    ".claude/skills/work-issue/eval-gate.md",
+    ".claude/skills/work-issue/fix-check.md",
+    ".claude/skills/work-issue/repair.md",
+    ".claude/skills/work-issue/review-and-merge.md",
+    "AGENTS.md",
+    "scripts/collision.py",
+    "tests/test_agent_rules.py",
+    "tests/test_lead_pick.py"
+  ],
+  "findings": [],
+  "id": "pr876-r1-reviewer-pass-170513",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 876,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
