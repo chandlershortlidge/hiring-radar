@@ -5,6 +5,7 @@ real MCP client over HTTP and covers every tool at once."""
 
 import asyncio
 import json
+import re
 import sqlite3
 import threading
 import types
@@ -397,6 +398,26 @@ def test_a_nice_to_have_group_is_one_item_in_every_job_tool(nice_grouped_server)
     # The score is untouched: a nice-to-have group never counts as a requirement.
     ranked = call(server, "match_profile", skills=["python"], limit=50).structured_content["jobs"]
     assert next(j for j in ranked if j["company"] == "Cobalt")["total"] == 1
+
+
+def test_descriptions_only_name_tools_the_server_offers(server):
+    # HIR-864: match_profile told assistants to call get_taxonomy, a dashboard route that
+    # is not a tool here, so following it earned an "unknown tool" refusal. Any
+    # tool-shaped name (verb_noun with a tool verb) in a tool or resource description
+    # must be a registered tool.
+    tools = asyncio.run(server.list_tools())
+    resources = asyncio.run(server.list_resources())
+    offered = {t.name for t in tools}
+    texts = [t.description or "" for t in tools] + [r.description or "" for r in resources]
+    named = {
+        m
+        for text in texts
+        for m in re.findall(r"\b(?:get|search|list|match|find|fetch|read)_[a-z_]+\b", text)
+    }
+    assert named, "the pattern should find tool names in the descriptions"
+    assert named <= offered, f"descriptions name tools the server lacks: {named - offered}"
+    match = next(t for t in tools if t.name == "match_profile").description
+    assert mcp_server.SKILLS_URI in match
 
 
 def test_the_job_tools_describe_nice_to_have_groups(server):
@@ -1483,20 +1504,22 @@ def test_an_older_mcp_client_keeps_one_connection_through_the_rate_limit(db_path
 
     result = asyncio.run(run())
     assert not result.is_error
-    limit = route.app
-    ((tokens, _),) = limit.sessions.buckets.values()  # one connection, however many requests
+    with sqlite3.connect(route.app.sessions.shared.path) as c:  # the count both processes read
+        rows = c.execute("SELECT kind, tokens FROM bucket").fetchall()
+    ((tokens,),) = [(n,) for kind, n in rows if kind == "connection"]  # one, however many requests
     assert tokens <= mcp_server.BURST - 4  # initialize, initialized, list_tools, call_tool
-    assert len(limit.new_sessions.buckets) == 1
+    assert [kind for kind, _ in rows].count("new_connections") == 1
 
 
 # The rate limit (HIR-444): per connection (MCP session), with a ceiling per address and a
 # cap on new connections per address.
 
 
-def limiter(**numbers):
+def limiter(t=None, **numbers):
     """A RateLimit over an app that answers 200, a clock to move by hand, and `hit(ip, session,
-    version, method)` -> (status, the response's headers as a dict)."""
-    t = [0.0]
+    version, method)` -> (status, the response's headers as a dict). Pass `t` to share one
+    clock between two limiters, and `shared=` to count in a shared file."""
+    t = t if t is not None else [0.0]
 
     async def app(scope, receive, send):
         await send(
@@ -1632,11 +1655,143 @@ def test_rate_limit_holds_the_sessionless_protocol_version_to_the_address_ceilin
     assert not limit.sessions.buckets and not limit.new_sessions.buckets
 
 
+def full_table(monkeypatch, cap=5):
+    """Buckets(burst 3, 1 a second) with a cap of `cap` visitors and a clock to move by hand;
+    'hammer' has used its whole allowance and `cap - 1` others one request each, so the
+    table is full and no visitor in it is idle."""
+    monkeypatch.setattr(mcp_server, "_MAX_VISITORS", cap)
+    t = [0.0]
+    b = mcp_server.Buckets(3, 1.0, lambda: t[0])
+    for _ in range(3):
+        assert b.take("hammer") == 0
+    assert b.take("hammer") > 0
+    for i in range(cap - 1):
+        t[0] += 0.01
+        assert b.take(f"v{i}") == 0
+    return b, t
+
+
+def test_a_full_visitor_table_keeps_a_refused_visitor_refused(monkeypatch):
+    # HIR-863: a new visitor at the cap used to wipe the table when nobody was idle,
+    # handing a refused visitor a full allowance.
+    b, _ = full_table(monkeypatch)
+    assert b.take("newcomer") == 0
+    assert "hammer" in b
+    assert b.take("hammer") > 0
+
+
+def test_a_full_visitor_table_forgets_only_the_oldest_when_nobody_is_idle(monkeypatch):
+    b, _ = full_table(monkeypatch)
+    assert b.take("newcomer") == 0
+    assert "v0" not in b
+    assert all(k in b for k in ("hammer", "v1", "v2", "v3", "newcomer"))
+
+
+def test_a_full_visitor_table_forgets_idle_visitors_first(monkeypatch):
+    b, t = full_table(monkeypatch)
+    t[0] += 2.5  # the others are full again; hammer has 2.5 of its 3 back
+    assert b.take("newcomer") == 0
+    assert set(b.buckets) == {"hammer", "newcomer"}
+
+
+def test_a_visitor_table_of_only_refused_visitors_grows_rather_than_forget_one(monkeypatch):
+    monkeypatch.setattr(mcp_server, "_MAX_VISITORS", 2)
+    b = mcp_server.Buckets(1, 1.0, lambda: 0.0)
+    assert b.take("a") == 0 and b.take("b") == 0  # both now at 0: refused
+    assert b.take("c") == 0
+    assert all(k in b for k in "abc")
+    assert b.take("a") > 0
+
+
 def test_rate_limit_answers_405_to_a_listening_stream():
     """A client holding a session id may open a GET stream; the stateless server has nothing to push."""
     _, _, hit = limiter()
     status, headers = hit("1.1.1.1", connect(hit), method="GET")
     assert status == 405 and headers["allow"] == "POST"
+
+
+# One count for every server process (HIR-933): the live site runs two, and with the
+# buckets in each one's memory a visitor got about twice the allowance.
+
+
+def two_copies(tmp_path, **numbers):
+    """Two RateLimits, each with its own connection to one shared file, as the two server
+    processes have; one clock. -> (copy A's hit, copy B's hit, the clock)."""
+    t = [1_000_000.0]
+    path = tmp_path / "radar-mcp-limit.db"
+    _, _, a = limiter(t, shared=mcp_server.SharedCounts(path), **numbers)
+    _, _, b = limiter(t, shared=mcp_server.SharedCounts(path), **numbers)
+    return a, b, t
+
+
+def test_two_server_copies_refuse_new_connections_at_the_stated_limit_not_double(tmp_path):
+    """The ticket's test: requests alternate between the copies, as the live site's do, and
+    the 61st new connection a minute from one address is refused, not the 121st."""
+    a, b, _ = two_copies(tmp_path, new_burst=60, new_rate=1.0)
+    statuses = [(a if i % 2 else b)("1.1.1.1")[0] for i in range(120)]
+    assert statuses == [200] * 60 + [429] * 60
+
+
+def test_two_server_copies_share_one_connections_allowance(tmp_path):
+    a, b, t = two_copies(tmp_path, burst=4, rate=1.0)
+    s = connect(a)  # one of its 4
+    assert [b("1.1.1.1", s)[0], a("1.1.1.1", s)[0], b("1.1.1.1", s)[0]] == [200] * 3
+    assert a("1.1.1.1", s)[0] == 429 and b("1.1.1.1", s)[0] == 429
+    t[0] += 1.0
+    assert b("1.1.1.1", s)[0] == 200
+
+
+def test_a_connection_opened_on_one_copy_is_known_to_the_other(tmp_path):
+    """A connection's later requests that land on the other process are not charged as new
+    connections: with two new connections allowed, three requests on one connection pass."""
+    a, b, _ = two_copies(tmp_path, new_burst=1, new_rate=0.001)
+    s = connect(a)
+    assert [b("1.1.1.1", s)[0] for _ in range(3)] == [200] * 3
+    assert b("1.1.1.1")[0] == 429  # and the address's one new connection is spent on both
+
+
+def test_the_shared_file_keeps_no_visitor_address(tmp_path):
+    a, _, _ = two_copies(tmp_path)
+    connect(a, "203.0.113.7")
+    raw = (tmp_path / "radar-mcp-limit.db").read_bytes()
+    raw += (tmp_path / "radar-mcp-limit.db-wal").read_bytes()
+    assert b"203.0.113.7" not in raw
+
+
+def test_a_wall_clock_set_back_does_not_drain_a_shared_allowance(tmp_path):
+    a, _, t = two_copies(tmp_path, burst=3, rate=1.0)
+    s = connect(a)
+    t[0] -= 3600
+    assert [a("1.1.1.1", s)[0] for _ in range(3)] == [200, 200, 429]
+
+
+def test_the_rate_limit_counts_in_its_own_memory_when_the_shared_file_is_unusable(tmp_path, capsys):
+    """A file that cannot be opened must not take the assistant down: the limit still
+    holds, per process, and the log says why."""
+    _, _, hit = limiter(new_burst=2, new_rate=0.001, shared=mcp_server.SharedCounts(tmp_path))
+    assert [hit("1.1.1.1")[0] for _ in range(3)] == [200, 200, 429]
+    assert "shared counts unusable" in capsys.readouterr().err
+
+
+def test_the_served_rate_limit_counts_in_one_shared_file_per_database(db_path, tmp_path):
+    app = create_app(db_path, TAX)
+    (route,) = [r for r in app.router.routes if getattr(r, "path", None) == "/mcp"]
+    shared = route.app.sessions.shared
+    assert shared is route.app.addresses.shared is route.app.new_sessions.shared
+    # The file a second process over the same database opens.
+    assert shared.path == str(mcp_server.SharedCounts.path_for(db_path))
+    assert mcp_server.SharedCounts.path_for(tmp_path / "other.db") != Path(shared.path)
+
+
+def test_the_shared_file_lives_in_memory_not_on_disk(tmp_path):
+    """The privacy policy: a visitor's address is used only briefly in memory to limit
+    requests. On the server the file is on the RAM disk; without one, the temp folder."""
+    ram = tmp_path / "shm"
+    ram.mkdir()
+    assert mcp_server.SharedCounts.path_for("x.db", ram).parent == ram
+    assert mcp_server.SharedCounts.path_for("x.db", tmp_path / "none").parent == Path(
+        mcp_server.tempfile.gettempdir()
+    )
 
 
 # The refusal (HIR-218): a JSON-RPC error the client hands its model, saying which limit,

@@ -67,6 +67,11 @@ Does: `employer_of(company, text, url)` gives the name to store.
   HIR-997 added "Für unseren Kunden besetzen wir … Position", "At Enigma, we specialize in …
   recruitment", and a name a feed clipped, put back from the posting's LinkedIn link
   (CLIPPED_IN_LINK: "AI" for "DeepRec.ai").
+  HIR-893 narrowed two of those wordings, which also caught a direct employer: the hire
+  beside the partner now needs a company after "with" and a hire that is not "we"'s ("We're
+  working with a modern tech stack and are looking for", "… to join us"); and the Employment
+  Agency sentence counts only when it is said by a name that starts like the poster's,
+  never by "any agency that" or "no third party" (_SAYS_IT_IS_THE_AGENCY).
 
 Does NOT: call a model, fetch anything, or touch the database. Nor does it decide whether a
 posting is stored: the agency screen in app/ingest.py does that, on the name as the
@@ -311,6 +316,16 @@ _A_JOB = (
 # The job wanted, close after its verb: no "to", "for" or "that" between them, so "looking for
 # a way for analysts to" and "seeking to help engineers" name no hire.
 _THE_JOB = r"(?:(?!(?:to|for|that|which|of|how|with|by|in)\b)[\w/&+-]+,?\s+){0,7}?" + _A_JOB + r"\b"
+# One character of the clause between the partner and its hire, where the hire is not the
+# poster's own: never at "and are looking for", "and we're hiring" (HIR-893), so "We're working
+# with several Fortune 500 customers and are looking for a Machine Learning Engineer" is the
+# employer speaking of its customers.
+_NOT_OUR_HIRE = (
+    r"(?:(?!(?i:\band\s+(?:(?:we|I)(?:['’](?:re|m)|\s+(?:are|am))|are|am)?\s*"
+    r"(?:(?:also|now|currently|actively)\s+)*(?:looking|seeking|hiring)\b))[^.\n])"
+)
+# A hire for the poster's own team: "an AI Engineer to join us", "to join our team" (HIR-893).
+_JOINS_US = r"(?![^.\n]{0,80}?(?i:\bto\s+join\s+(?:us|our)\b))"
 _CLIENT_CUES = tuple(
     re.compile(p)
     for p in (
@@ -376,8 +391,11 @@ _CLIENT_CUES = tuple(
         # "an established, forward-thinking organisation looking to appoint a Senior AI
         # Engineer" (2001), "several of the world's leading quantitative trading firms …
         # looking for exceptional engineers" (1694).
-        rf"{_PARTNERED}[^.\n]{{1,200}}?\b(?i:(?:(?:to|looking\s+to)\s+(?:hire|recruit|identify|find|appoint)"
-        rf"|seeking|looking\s+for)\s+{_THE_JOB})",
+        # The partner must be a company or a client (HIR-893): "We're working with a modern
+        # tech stack and are looking for a Senior Backend Engineer" is an employer's own hire.
+        rf"{_PARTNERED}{_NOT_OUR_HIRE}{{0,120}}?\b(?i:{_A_COMPANY}|clients?)\b{_NOT_OUR_HIRE}{{0,160}}?"
+        r"\b(?i:(?:(?:to|looking\s+to)\s+(?:hire|recruit|identify|find|appoint)"
+        rf"|seeking|looking\s+for)\s+{_THE_JOB}){_JOINS_US}",
         # "on a high-impact Applied Scientist hire" (3161).
         rf"{_PARTNERED}[^.\n]{{1,120}}?\s(?i:on\s+an?)\s[^.\n]{{0,60}}?\b(?i:hire)\b",
         # "an Austin-based AI company expanding its engineering team" (1710), "a leading
@@ -435,10 +453,8 @@ _CLIENT_CUES = tuple(
         # Arbeitgeber / Unser Mandant gehört zu den 5 größten IT-Dienstleistern" (3906).
         r"(?i:(?:^|\n)[ \t#*]*(?:über\s+das\s+|das\s+|der\s+)?(?:Unternehmen|Arbeitgeber)[ \t*:]*\n\s*"
         r"unser\s+(?:Mandant|Klient)\b)",
-        # The data-quality audit of 2026-12-16 (HIR-936). The sentence UK law has a recruiter
-        # write: "is acting as an Employment Agency in relation to this vacancy" (2831, 2957),
-        # "acts as an Employment Agency in relation to permanent vacancies" (4349).
-        r"(?i:\b(?:is\s+acting|acts)\s+as\s+an\s+employment\s+(?:agency|business)\s+in\s+relation\s+to\b)",
+        # The data-quality audit of 2026-12-16 (HIR-936): "is acting as an Employment Agency
+        # in relation to this vacancy" is read with the poster's name, _SAYS_IT_IS_THE_AGENCY.
         # "This role is presented by a recruiting partner. Company name shared after an initial
         # conversation" (427). Clera's other postings, some for its own team, do not say it.
         r"(?i:\bthis\s+(?:role|position|job)\s+is\s+presented\s+by\s+a\s+recruiting\s+partner\b)",
@@ -452,6 +468,18 @@ _CLIENT_CUES = tuple(
         r"[^.]{0,60}?\b(?:Position|Stelle)\b)",
     )
 )
+# The sentence UK law has a recruiter write (HIR-936): "Oscar Associates (UK) Limited is acting
+# as an Employment Agency in relation to this vacancy" (2831), "SThree_Germany is acting as an
+# Employment Business" (2957), "Morgan Hunt is a … recruitment business … and acts as an
+# Employment Agency in relation to permanent vacancies" (4349). The one saying it is named
+# earlier in its sentence; _calls_itself_the_agency reads it (HIR-893).
+_SAYS_IT_IS_THE_AGENCY = re.compile(
+    r"(?i:\b(?:is\s+acting|acts)\s+as\s+an\s+employment\s+(?:agency|business)\s+in\s+relation\s+to)\b"
+)
+# Where a sentence ends: a line break, or a stop before a capital ("Ltd. is acting" goes on).
+_SENTENCE_END = re.compile(r"\n|[.!?]\s+(?=[A-Z])")
+# Who says it is any agency, or none: "any agency that acts as", "No third party is acting as".
+_NO_ONE_AGENCY = re.compile(r"(?i:\b(?:no|any|not|never|nor|neither|that|which|who|third)\b)")
 # Marks and symbols around a recruiter's name: "®", "™", and an emoji ("Code Compass 🧭",
 # HIR-780).
 _MARKS = re.compile(r"[®™©\u2190-\u2bff\U0001f000-\U0001faff\ufe0f]")
@@ -869,6 +897,26 @@ def _calls_itself_a_recruiter(name: str, text: str | None) -> bool:
     )
 
 
+def _calls_itself_the_agency(name: str, text: str | None) -> bool:
+    """Whether the posting says the poster is the employment agency for this role (HIR-936):
+    the sentence UK law has a recruiter write (_SAYS_IT_IS_THE_AGENCY), said by a name whose
+    first word is the stored name's first word, and by no "any", "no" or "third party"
+    (HIR-893). Not the whole name: job 2831 is stored as "Oscar Technology" and says "Oscar
+    Associates (UK) Limited is acting as". So "Reed acts as an employment agency …" on Acme's
+    posting, or "any agency that acts as an employment agency in relation to our roles",
+    leaves Acme its name. Pure."""
+    first = re.split(r"[\W_]+", without_legal_form(name).strip(), maxsplit=1)[0].casefold()
+    text = text or ""
+    for m in _SAYS_IT_IS_THE_AGENCY.finditer(text):
+        before = text[max(0, m.start() - 300) : m.start()]
+        before = _SENTENCE_END.split(before)[-1]
+        if _NO_ONE_AGENCY.search(before):
+            continue
+        if first and first in (w.casefold() for w in re.split(r"[\W_]+", before)):
+            return True
+    return False
+
+
 def _via_name(name: str, text: str | None) -> str:
     """The recruiter's name as the "via" mark shows it (HIR-775): without "®", "™" or an emoji, and its
     legal form ("Aldenvere®" → "Aldenvere"), and the shorter name the cue itself calls it by
@@ -904,6 +952,14 @@ def is_confidential(name: str | None) -> bool:
 # in Berlin, B2B pricing). Kept as the employer shown (the name stays as it is); only dedup
 # reads this list. As dedup.company_key gives them.
 MANY_EMPLOYERS = frozenset(dedup.company_key(n) for n in ("Clera",))
+
+
+def is_recruiter_board(name: str | None) -> bool:
+    """Whether this is a recruiter that posts many employers' jobs on a board of its own
+    (MANY_EMPLOYERS), as opposed to a "via" mark, a reposter or an unnamed employer. Only
+    there has the wording of a job posted again been measured (HIR-965), so only there does
+    dedup accept a reworded repost under the exact same title. Pure."""
+    return dedup.company_key(name) in MANY_EMPLOYERS
 
 
 @lru_cache(maxsize=65536)
@@ -1166,7 +1222,11 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
     site, parent = DEPARTMENT_OF.get(dedup.company_key(name), (None, None))
     if site and _site_label(url) == site:
         return parent
-    if recruits_for_unnamed_client(text) or _calls_itself_a_recruiter(name, text):
+    if (
+        recruits_for_unnamed_client(text)
+        or _calls_itself_a_recruiter(name, text)
+        or _calls_itself_the_agency(name, text)
+    ):
         return VIA + _via_name(name, text)
     found = fix_case(name, text)
     if found == name:
