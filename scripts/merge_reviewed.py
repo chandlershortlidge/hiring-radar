@@ -158,8 +158,9 @@ EXTRACTOR = "app/extract.py"
 # comment between definitions) is not. The enum tuples are in because the tool schema is
 # built from them. The second question asked of a short job-board summary (HIR-920) is an
 # instruction text too (HIR-995): its wording, the length and word lists that decide which
-# postings are asked it, and the code that decides and asks. A test keeps this list naming
-# everything the extractor's version stamp is built from.
+# postings are asked it, and the code that decides and asks. Tests keep this list naming
+# everything the extractor's version stamp is built from, and everything the code that
+# calls the model reaches, bar what is known never to be sent (HIR-1075).
 GUARDED_EXTRACTOR = (
     "DEFAULT_MODEL",
     "INPUT_FORMAT",
