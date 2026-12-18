@@ -147,6 +147,56 @@ For the PR you are given:
    `gh api .../pulls/<n>` for the body). Read `AGENTS.md` "Deciding alone vs. stopping" and
    "What Chandler is asked" on `origin/main` — that list is the one source; nothing here
    repeats it.
+2a. **Look for real defects first, before any process check** (HIR-834). This is the part
+   of the review that protects visitors, and it is the part past reviews skipped: replayed
+   blind against 18 bugs that merged between November and mid-December, reviewers given
+   only this step found 13 of them — five of the six December ones — while the live
+   reviews, busy with the checks in step 3, had passed all 18. Do it whatever the PR is
+   (code, page, script, workflow), and judge the code, not the PR body's account of it.
+
+   - **Read the diff, then each changed file in full**, not only the changed lines, with
+     the branch checked out (`git fetch origin pull/<n>/head:pr-<n> && git switch
+     pr-<n>`, or a worktree). For a page change that includes the stylesheet rules the
+     changed markup picks up, and for a function the callers that use it
+     (`git grep -n <name>`).
+   - **For each changed behaviour, ask what breaks.** At least these, each in one line of
+     your notes:
+     - **Edge inputs:** empty, missing, zero, one, very long, very large, a different
+       language or spelling, a value that is in the old data but not the new.
+     - **Data not ready yet:** a job the model has not read, a job with no skills or no
+       city, a stored answer from before the change, a database or service that is busy or
+       down.
+     - **Phone and desktop:** for any page change, the 390 px phone and a desktop width;
+       hover, focus and disabled states; text that inherits a colour or font from what it
+       now sits on.
+     - **Size and speed:** what it costs at today's live size (thousands of jobs, two
+       server processes, the busy hour after a collection), not the test's ten rows; work
+       added to every request, or done when idle.
+     - **Other callers and other places:** everything else that calls the changed code, or
+       computes the same thing elsewhere (two answers that must agree, a second query
+       that needs the same setup), and anything that runs on the server but not in CI
+       (packages only in the dev group, Mac versus Linux paths, environment switches).
+     - **The ticket's words:** a "Done when" item the code meets in the test but not in
+       the case the ticket describes.
+   - **When in doubt, run it.** The tests for the changed area (`uv run pytest -q
+     tests/<file>`, `cd web && npx vitest run <file>`), or a two-line reproduction in
+     a scratch file outside the repo. A defect you can show is worth more than one you
+     argue.
+   - **A defect found is SENT BACK**, whatever step 3 then says, with the reproduction:
+     the input, what happens, what should happen, and where in the code (in the comment
+     only; the line to the author is still plain words). Write the fix as an instruction
+     with a test that would have caught it ("a job not yet read must not appear among
+     the jobs that ask for nothing; add a test with one unread job").
+   - **Only a real defect sends a PR back.** Not style, naming, a refactor you would
+     prefer, or a risk you cannot describe as an input and a wrong result. A behaviour
+     the ticket or the decisions log chose on purpose is not a defect, however odd it
+     looks: check `decisions/` and the ticket before calling it one. A doubt you could
+     not confirm goes in the comment under **Not confirmed**, as a Follow-up, and does
+     not stop the merge.
+   - Your comment opens with a line `Defects:` and either the defects found or "none
+     found", followed by the cases you checked in a few words each, so the next reader
+     can see what was looked at.
+
 3. **Check, in order.** A failure is SENT BACK unless the check says CHANDLER; one comment
    for all of them, naming each check:
    - **The rules gate** (AGENTS.md "The rules gate", HIR-142, HIR-610), first. The

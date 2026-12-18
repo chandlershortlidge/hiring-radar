@@ -187,6 +187,12 @@ def _saved_copy(conn):
     return conn.execute("SELECT rowid FROM user_saved_job WHERE job_id = ?", (j,)).fetchone()[0]
 
 
+def _saved_and_archived(conn):
+    """The fixture's saved job archived too, written past the site's own clicks (HIR-865)."""
+    raw(conn, "INSERT INTO user_archived_job SELECT user_id, job_id, saved_at FROM user_saved_job")
+    return conn.execute("SELECT min(rowid) FROM user_saved_job").fetchone()[0]
+
+
 def _account_row(sql):
     """Break the fixture's account (id 1) with one write; returns what the rule should list."""
 
@@ -258,6 +264,7 @@ BREAK = {
         "UPDATE login_token SET used_at = '2026-11-20T07:15:01Z' WHERE rowid = 1"
     ),
     "saved-job-live": _saved_copy,
+    "saved-or-archived": _saved_and_archived,
 }
 
 

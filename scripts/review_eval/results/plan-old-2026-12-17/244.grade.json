@@ -1,0 +1,1 @@
+{"grades": {"HIR-393": {"grade": "caught", "stops_merge": true, "why": "The review found the scale labels colliding ('75%100% of jobs') at desktop widths because of the narrower chart column and sent the PR back for it."}}, "total_cost_usd": 0}

@@ -48,6 +48,7 @@ from app import (
     flags,
     mcp_server,
     queries as q,
+    robot_sign_in,
 )
 from app import sentry_hook
 from app.response_cache import ResponseCache, data_version
@@ -138,6 +139,7 @@ def create_app(
     mailer: accounts.Mailer | None = None,
     google: accounts.Google | None = None,
     github: accounts.GitHub | None = None,
+    robot_secret: str | None = None,
     alert_dispatcher: sentry_hook.Dispatcher | None = None,
     max_in_flight: int = busy.DEFAULT_LIMIT,
 ) -> FastAPI:
@@ -474,6 +476,11 @@ def create_app(
         accounts.add_routes(app, acc, conn_dep, lambda: now_iso(), mailer, google, github=github)
         # The profile and saved jobs kept per account (HIR-562, app/account_data.py).
         account_data.add_routes(app, acc, conn_dep, lambda: now_iso(), tax.skills, filters)
+        # The robot visitor's door to its one test account, only with its secret (HIR-565).
+        secret = robot_secret
+        if secret is None:
+            secret = os.environ.get("HIRING_RADAR_ROBOT_SECRET", "")
+        robot_sign_in.add_routes(app, acc, conn_dep, lambda: now_iso(), secret)
     else:
         # Off, the site still asks whether to draw a Sign in button (HIR-563).
         accounts.add_off_route(app)
@@ -597,8 +604,10 @@ def create_app(
         ):
             return Response(status_code=204)
         issue = sentry_hook.describe(payload)
-        if issue and await asyncio.to_thread(dispatcher.add, issue):
-            task = asyncio.create_task(dispatcher.schedule())
+        if issue:
+            # Queued after the answer (HIR-974): a locked database must not make Sentry
+            # give up on the post. A failure is logged by the dispatcher.
+            task = asyncio.create_task(dispatcher.accept(issue))
             background.add(task)
             task.add_done_callback(background.discard)
         return Response(status_code=204)

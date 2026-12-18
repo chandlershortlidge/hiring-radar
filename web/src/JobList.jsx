@@ -41,13 +41,14 @@ import { Archive, Down, Search, Star, Up, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
 import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, skillSides, skillsGiving, speaksGerman } from "./profile.js";
-import { copyLines, sortJobs, useArchived, useSaved } from "./saved.js";
+import { copyLines, jobUrl, sortJobs, useArchived, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip, textChip as postingTextChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
 import { FlagNote, FlagToggle, useFlag } from "./FlagButton.jsx";
 import { flagView } from "./flagView.js";
 import { MarkedPosting, hasMarks } from "./postingText.jsx";
 import { OLDER_STARTS_OPEN, completeSections, jobCount, splitByAge } from "./ageSections.js";
+import { ABOUT_PATH, goAbout } from "./routes.js";
 
 // The sorts the server does, with the plain names the spec gives them (§8a: no window in
 // a label). Best match is the one sort the server cannot do: it never learns the profile.
@@ -179,7 +180,11 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     setShown(PAGE);
     setPage(EMPTY_PAGE);
     const done = startTiming("jobs.load");
-    withRetry(() => api.jobs(ask, { sort: byMatch ? "newest" : sort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 }))
+    // Best match is sorted here, never by the server: for the one render between the profile
+    // going (signing out, clearing it) and the sort falling back to Newest, `sort` is still
+    // MATCH with `byMatch` false, and the server answers sort=match with 422 (HIR-565).
+    const serverSort = sort === MATCH ? "newest" : sort;
+    withRetry(() => api.jobs(ask, { sort: serverSort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 }))
       .then((r) => { if (live) { setPage(r); setLoading(false); done(); } })
       .catch(() => { if (live) { setLoading(false); setFailed(true); done(false); } });
     return () => { live = false; };
@@ -753,7 +758,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
   const [allNice, setAllNice] = useState(false);
   const [allText, setAllText] = useState(false);
   const name = `${job.company} — ${job.title}`;
-  const url = (d || job).sources?.find((s) => s.url)?.url;
+  const url = jobUrl(d || job);
   const head = (
     <div className="pane-head">
       {profile ? <MatchBox cov={cov} job={d || job} /> : <NoProfileBox job={d || job} onOpenProfile={onOpenProfile} />}
@@ -958,7 +963,7 @@ export function MatchBox({ cov, job }) {
     return (
       <div className="match-box none" aria-label={unread ? "Match: not read yet" : "Low match: the posting lists no required skills"}>
         <MatchRing share={0} big={unread ? "…" : "Low"} />
-        <MatchSide line={unread ? "Not read yet" : "No required skills listed"} />
+        <MatchSide line={unread ? "Not read yet" : "No required skills listed"} how={!unread} />
       </div>
     );
   }
@@ -969,7 +974,7 @@ export function MatchBox({ cov, job }) {
   return (
     <div className="match-box scored" aria-label={`Match: ${cov.covered} of ${cov.total} required skills`}>
       <MatchRing share={key ?? 0} big={pct === null ? "Low" : `${pct}%`} />
-      <MatchSide line={`${cov.covered} of ${cov.total} ${cov.total === 1 ? "skill" : "skills"}`} />
+      <MatchSide line={`${cov.covered} of ${cov.total} ${cov.total === 1 ? "skill" : "skills"}`} how />
     </div>
   );
 }
@@ -1018,8 +1023,14 @@ function MatchRing({ share = 0, blank = false, big, onClick }) {
 }
 
 // The line under the ring (beside it on a phone, after "MATCH").
-function MatchSide({ line }) {
-  return <span className="match-side"><span className="l">Match</span><span className="b">{line}</span></span>;
+// `how` adds the link to the page that says what the number is (HIR-665): only beside a
+// profile's match, where there is a number or a "Low" to explain.
+function MatchSide({ line, how = false }) {
+  return (
+    <span className="match-side"><span className="l">Match</span><span className="b">{line}</span>
+      {how && <a className="how" href={ABOUT_PATH} onClick={goAbout}>How the match works</a>}
+    </span>
+  );
 }
 
 // The posting text as scraped (spec §5): two paragraphs, then a "Read more" button
