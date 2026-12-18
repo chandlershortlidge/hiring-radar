@@ -72,4 +72,15 @@ describe("reading a CV in the profile drawer", () => {
     expect(box.querySelector("#deg").value).toBe("none");   // a saved profile with no degree: "None / bootcamp"
     expect(marks()).toEqual([]);
   });
+
+  // HIR-1024: the CV reader does not answer "Shipped to production?". These two stock lines
+  // from a junior's CV said "yes" in a reader that was tried and removed: "production-ready"
+  // is not ran in production, and someone else's deploy is not the visitor's.
+  it("leaves \"Shipped to production?\" unanswered for production-ready code and someone else's deploy", async () => {
+    act(() => root.render(<ProfileDrawer onClose={() => {}} profile={null} save={() => {}} taxonomyList={taxonomyList} />));
+    await readCv("Jane Doe\nJunior Data Scientist / ML Engineer\nEXPERIENCE\n"
+      + "- Wrote production-ready code with tests and CI\n- Supported senior engineers who deployed models to production\n");
+    expect(box.querySelector("#role").value).toBe("Data scientist");
+    expect(box.querySelector("#prod").value).toBe("");
+  });
 });

@@ -20,8 +20,9 @@ Invariants (tests/test_pay_text_properties.py):
   - The returned quote is a piece of the posting text, character for character, so it
     passes the facts reading's own check that every fact is quoted from the posting.
   - min <= max, both positive; min is None only for "up to X" (HIR-570). A floor with no
-    ceiling ("$90K+", "from €60,000", "starts at") is never stored: the facts table holds
-    a top figure or both, never a bottom figure alone.
+    ceiling ("$90K+", "from €60,000", "starts at", "over €60,000", "€60,000 or more",
+    "Minimum salary: $120,000", "Mindestgehalt:", HIR-923) is never stored: the facts table
+    holds a top figure or both, never a bottom figure alone.
   - Every money amount in the posting is part of a sentence that names pay (salary,
     Gehalt, salaris, compensation, ...) and nothing else money-like (bonus, equity,
     budget, ...), and all such sentences read the same salary. Otherwise None, except
@@ -93,8 +94,10 @@ _AMOUNT = re.compile(
     r"(?P<pre>(?:[A-Z]{1,2}\$|US\$|\$|€|£)|\b" + _CODE + r"\b)?\s?"
     r"(?P<num>\d(?:[\d.,]*\d)?)"
     r"(?P<k>\s?[kK](?![A-Za-z]))?"
-    # "+" is a floor ("$90K+"), unless extras follow it ("€90k + equity", HIR-746)
-    r"(?P<plus>\s?\+(?!\s*(?:(?:meaningful|generous|significant|competitive|attractive)\s+)?"
+    # "+" is a floor ("$90K+"), unless it stands apart and extras follow it ("€90k + equity",
+    # HIR-746). One touching the figure is a floor whatever follows: "$150K+ Bonus" is at
+    # least $150K, with a bonus on top (HIR-895)
+    r"(?P<plus>\+|\s\+(?!\s*(?:(?:meaningful|generous|significant|competitive|attractive)\s+)?"
     # (in any case: "£165,000 + Bonus + Equity", job 2126, HIR-822)
     r"(?i:equity|stock|options|esop|vsop|bonus|benefits|rsus?|shares)\b))?"
     r"(?:\s?(?P<post>€|£|\$|\b" + _CODE + r"\b|\b(?i:euros?)\b))?"
@@ -103,7 +106,28 @@ _AMOUNT = re.compile(
 _BETWEEN = re.compile(r"\s*(?:-|‐|‑|‒|–|—|―|−|to|bis|tot|and|und|en)\s*", re.I)
 _UP_TO = re.compile(r"(?:up\s+to|bis\s+zu|tot\s+maximaal|maximal|max\.?)\s*$", re.I)
 _FLOOR = re.compile(
-    r"(?:from|starting\s+at|starts\s+at|at\s+least|minimum(?:\s+of)?|min\.?|ab|vanaf|mindestens)\s*$",
+    r"(?:\b(?:from|starting\s+at|starts\s+at|at\s+least|minimum(?:\s+of)?|min\.?|ab|vanaf"
+    r"|mindestens"
+    # "over €60,000", "upwards of $90K", "in excess of", "no less than" (HIR-923)
+    r"|over|above|upwards\s+of|in\s+excess\s+of|(?:no|not)\s+less\s+than|more\s+than"
+    r"|über|mehr\s+als|meer\s+dan|minimaal)"
+    r"|≥|>=?"
+    # a label that names the figure a minimum: "Minimum salary: $120,000", "Minimum base
+    # salary:", a lone "Minimum Pay Range" line, "Salary floor:", "Mindestgehalt:" (HIR-923)
+    r"|\b(?:minimum|min\.?)\s+(?:(?:annual|yearly|monthly|hourly|base|gross|starting)\s+)*"
+    r"(?:salary|pay|compensation|wage|rate)(?:\s+range)?(?:\s+is)?\s*:?"
+    r"|\b(?:salary|pay|compensation|wage)\s+floor(?:\s+is|\s+of)?\s*:?"
+    r"|\bmindest\w*(?:gehalt|lohn|vergütung|verguetung|entgelt)\s*:?(?:\s*von)?)\s*$",
+    re.I,
+)
+# The same said after the figure: "€60,000 or more", "$90K or higher", "£60,000 upwards",
+# "€60,000 minimum", "60.000 € oder mehr" (HIR-923). A period may stand between ("€60,000 a
+# year or more").
+_FLOOR_AFTER = re.compile(
+    r"(?:\s*(?:/|per|a|an|pro|im)\s*(?:year|yr|annum|jahr|month|monat|hour|stunde)\b\.?)?"
+    r"\s*,?\s*(?:or\s+(?:more|higher|above|over|greater)|and\s+(?:up|upwards|above|over|higher)"
+    r"|upwards|minimum\b|min\.?(?![a-z])|oder\s+mehr|und\s+mehr|of\s+meer|of\s+hoger"
+    r"|en\s+hoger)",
     re.I,
 )
 
@@ -141,6 +165,16 @@ _PERK_THING = re.compile(
     r"home[- ](?:office|workplace)|workplace|workstation|furniture|equipment|learning|training"
     r"|education|professional\s+development|conference|weiterbildung|\bmobile\b|\bphone\b"
     r"|internet|well-?being|wellness|\bgym\b|fitness|commut|\btravel|\blunch|\bmeals?\b",
+    re.I,
+)
+# A stipend or allowance paid to interns or trainees, or an hourly rate, is their pay, not a
+# perk: "Interns receive a stipend of $8,000 per month plus a travel allowance" (HIR-895).
+# Only a stipend or allowance: an interns' home office budget is still a perk, and company
+# money ("$2 billion in payments per hour") is never pay.
+_STIPEND = re.compile(r"stipend|allowance", re.I)
+_TRAINEE_PAY = re.compile(
+    r"\bintern(?:s|ship)?\b|\btrainees?\b|praktik|werkstudent|hourly|per\s+hour|an\s+hour"
+    r"|/\s?(?:hour|hr|h)\b",
     re.I,
 )
 # Words that make it more than a perk: the sentence is then read as before.
@@ -577,8 +611,15 @@ def _without_add_on(sentence: str, money: list) -> str:
     extras on top of base pay (_ADD_ON_TAIL, _WITH_TAIL); otherwise the sentence as it is."""
     last = max(a.end for a in money)
     # the top of a range may carry no sign of its own ("CHF 80,000 - 95,000, with bonus")
-    top = next((a for a in _amounts(sentence) if a.start >= last), None)
-    if top is not None and _BETWEEN.fullmatch(sentence[last : top.start]):
+    # ... but only when that signed figure is not itself the top of a range: in "$120,000 -
+    # $150,000 and 200,000 for senior staff" the 200,000 is another figure (HIR-895)
+    found = _amounts(sentence)
+    top = next((a for a in found if a.start >= last), None)
+    signed = next(a for a in money if a.end == last)
+    ends_range = any(
+        b.end <= signed.start and _BETWEEN.fullmatch(sentence[b.end : signed.start]) for b in found
+    )
+    if top is not None and not ends_range and _BETWEEN.fullmatch(sentence[last : top.start]):
         last = top.end
     m = _WITH_TAIL.fullmatch(sentence, last)
     if m and _WITH_EXTRA.search(m.group("extras")) and not _ADD_ON_BLOCK.search(m.group("lead")):
@@ -727,6 +768,7 @@ def _other_money(sentence: str, found: list) -> bool:
         and _PERK_MONEY.search(sentence) is not None
         and _PERK_THING.search(sentence) is not None
         and not _PERK_NOT.search(sentence)
+        and not (_STIPEND.search(sentence) and _TRAINEE_PAY.search(sentence))
     )
 
 
@@ -789,7 +831,7 @@ def _read_sentence(sentence: str, places, pay_named: bool = False, need_pay_word
         currency = cur.pop()
         if b is None:
             lo = hi = a.value
-            if a.plus or _FLOOR.search(sentence[: a.start]):
+            if _is_floor(sentence, a):
                 return _UNREADABLE  # a floor with no ceiling
             if _RANGE_OPEN.search(sentence[: a.start]) or _RANGE_GOES_ON.match(sentence[a.end :]):
                 return _UNREADABLE  # one end of a range whose other end is cut or unreadable
@@ -975,7 +1017,8 @@ def _most_specific(stated: list) -> list | None:
 
 def states_floor(quote: str | None, value: int | None) -> bool:
     """True when the pay `quote` states `value` as where pay starts, with no top:
-    "$110,000 + depending on qualifications" (job 3735), "starts at $90K+", "ab 60.000 €".
+    "$110,000 + depending on qualifications" (job 3735), "starts at $90K+", "ab 60.000 €",
+    "over €60,000", "€60,000 or more", "Minimum salary: $120,000" (HIR-923).
     Such a figure is not a salary: storing it as both ends shows a fixed pay the posting
     never states (HIR-689). A figure that is one end of a range ("$90K – $110K", "from
     €60,000 to €80,000") is not a floor, and neither is one with extras on top
@@ -992,9 +1035,15 @@ def states_floor(quote: str | None, value: int | None) -> bool:
             before is not None and _BETWEEN.fullmatch(quote[before.end : a.start])
         ):
             continue  # one end of a range
-        if a.plus or _FLOOR.search(quote[: a.start]):
+        if _is_floor(quote, a):
             return True
     return False
+
+
+def _is_floor(words: str, a) -> bool:
+    """True when the single figure `a` in `words` is given as where pay starts: "$90K+",
+    "from €60,000", "over €60,000", "Minimum salary: $120,000", "€60,000 or more" (HIR-923)."""
+    return bool(a.plus or _FLOOR.search(words[: a.start]) or _FLOOR_AFTER.match(words, a.end))
 
 
 def _called_tc(text, quote: str) -> bool:

@@ -132,6 +132,7 @@ def test_switched_off_every_account_address_is_unknown(env):
     assert c.get("/api/auth/github").status_code == 404
     assert c.get("/api/auth/providers").status_code == 404
     assert c.post("/api/auth/logout", headers={"Origin": SITE}).status_code == 404
+    assert c.post("/api/auth/logout-everywhere", headers={"Origin": SITE}).status_code == 404
     assert env.mail.sent == []
 
 
@@ -336,13 +337,37 @@ def test_twenty_links_per_visitor_address_per_hour(env):
     assert len(env.mail.sent) == 20
 
 
-def test_the_per_address_count_forgets_after_an_hour():
-    t = [0.0]
-    limit = accounts.PerHour(2, clock=lambda: t[0])
-    assert limit.take("1.2.3.4") and limit.take("1.2.3.4") and not limit.take("1.2.3.4")
-    assert limit.take("5.6.7.8")
-    t[0] = 3600.0
-    assert limit.take("1.2.3.4")
+def test_twenty_links_per_visitor_address_across_both_server_processes(env):
+    """The live site runs two server processes (HIR-801); each env.client() is its own app,
+    as each process is. Their count is one: the 21st request is refused (HIR-866)."""
+    one, two = env.client(), env.client()
+    for i in range(20):
+        assert ask((one, two)[i % 2], f"p{i}@example.com").status_code == 200
+    assert ask(one, "p20@example.com").status_code == 429
+    assert ask(two, "p21@example.com").status_code == 429
+    assert len(env.mail.sent) == 20
+
+
+def test_the_visitor_address_is_stored_only_as_a_hash(env):
+    ask(env.client(), "ada@example.com")
+    conn = env.conn()
+    rows = [r[0] for r in conn.execute("SELECT address_hash FROM login_address")]
+    assert rows == [accounts.address_hash("testclient")]
+    assert "testclient" not in rows[0]
+
+
+def test_the_per_address_count_forgets_after_an_hour(tmp_path, monkeypatch):
+    monkeypatch.setattr(accounts, "IP_LINKS_PER_HOUR", 2)
+    conn = db.connect(tmp_path / "t.db")
+    db.migrate(conn)
+    take = accounts.take_address_slot
+    assert take(conn, "1.2.3.4", T0) and take(conn, "1.2.3.4", T0)
+    assert not take(conn, "1.2.3.4", T0)
+    assert take(conn, "5.6.7.8", T0)  # another address is not held back
+    an_hour_on = accounts.later(T0, hours=1)
+    assert take(conn, "1.2.3.4", an_hour_on)
+    # What is over an hour old is gone, not only uncounted.
+    assert conn.execute("SELECT count(*) FROM login_address WHERE at = ?", (T0,)).fetchone()[0] == 0
 
 
 def test_not_an_email_is_refused(env):
@@ -384,6 +409,7 @@ def test_writes_from_anywhere_but_the_site_are_refused(env, origin):
     assert ask(c, "ada@example.com", origin=origin).status_code == 403
     headers = {"Origin": origin} if origin else {}
     assert c.post("/api/auth/logout", headers=headers).status_code == 403
+    assert c.post("/api/auth/logout-everywhere", headers=headers).status_code == 403
     assert env.mail.sent == []
 
 
@@ -435,6 +461,105 @@ def test_sign_out_ends_the_session_on_the_server_too(env):
 
 def test_sign_out_without_a_session_is_fine(env):
     assert env.client().post("/api/auth/logout", headers={"Origin": SITE}).status_code == 200
+
+
+def sign_in_with_google(c):
+    _, q = start_google(c)
+    assert c.get(f"/api/auth/google/callback?code=abc&state={q['state']}").status_code == 303
+
+
+def sign_in_with_github(c):
+    _, q = start_github(c)
+    assert github_back(c, q).status_code == 303
+
+
+def sessions(env):
+    return env.conn().execute("SELECT count(*) FROM session").fetchone()[0]
+
+
+def test_sign_out_everywhere_ends_every_session_of_the_account_only(env):
+    """HIR-1031: a lost phone or a shared computer is signed out from another device."""
+    phone, laptop, here = env.client(), env.client(), env.client()
+    for c in (phone, laptop, here):
+        sign_in_by_email(env, c)
+    someone_else = env.client()
+    sign_in_by_email(env, someone_else, "grace@example.com")
+    assert sessions(env) == 4
+    r = here.post("/api/auth/logout-everywhere", headers={"Origin": SITE})
+    assert r.status_code == 200 and r.json() == {"signed_in": False}
+    assert "max-age=0" in r.headers["set-cookie"].lower()
+    for c in (phone, laptop, here):
+        assert c.get("/api/me").status_code == 401
+    assert someone_else.get("/api/me").json() == {"email": "grace@example.com"}
+    assert sessions(env) == 1
+
+
+def test_sign_out_everywhere_ends_sessions_from_every_way_in(env):
+    by_google, by_email = env.client(), env.client()
+    sign_in_with_google(by_google)
+    sign_in_by_email(env, by_email)
+    assert by_email.post("/api/auth/logout-everywhere", headers={"Origin": SITE}).status_code == 200
+    assert by_google.get("/api/me").status_code == 401
+
+
+def test_sign_out_everywhere_without_a_session_ends_nothing(env):
+    c = env.client()
+    sign_in_by_email(env, c)
+    stranger = env.client()
+    stranger.cookies.set(SESSION_COOKIE, "made-up", domain="testserver")
+    r = stranger.post("/api/auth/logout-everywhere", headers={"Origin": SITE})
+    assert r.status_code == 200 and r.json() == {"signed_in": False}
+    assert c.get("/api/me").status_code == 200
+
+
+def test_sign_out_everywhere_with_an_expired_session_ends_nothing(env):
+    old, current = env.client(), env.client()
+    sign_in_by_email(env, old)
+    env.clock.move(days=29)
+    sign_in_by_email(env, current)
+    env.clock.move(days=1)
+    assert old.post("/api/auth/logout-everywhere", headers={"Origin": SITE}).status_code == 200
+    assert current.get("/api/me").status_code == 200
+
+
+def test_signing_in_again_in_the_same_browser_ends_the_old_session(env):
+    """HIR-1031: the cookie a browser held is replaced, so its session ends with it."""
+    c, elsewhere = env.client(), env.client()
+    sign_in_by_email(env, elsewhere)
+    sign_in_by_email(env, c)
+    first = c.cookies[SESSION_COOKIE]
+    sign_in_by_email(env, c)
+    assert c.cookies[SESSION_COOKIE] != first
+    assert c.get("/api/me").status_code == 200
+    kept = env.client()
+    kept.cookies.set(SESSION_COOKIE, first, domain="testserver")
+    assert kept.get("/api/me").status_code == 401
+    assert elsewhere.get("/api/me").status_code == 200  # another browser's sign-in stays
+    assert sessions(env) == 2
+
+
+def test_signing_in_again_with_google_or_github_ends_the_old_session(env):
+    c = env.client()
+    sign_in_by_email(env, c)
+    sign_in_with_google(c)
+    sign_in_with_github(c)
+    assert c.get("/api/me").status_code == 200
+    assert sessions(env) == 1
+
+
+def test_signing_in_on_the_confirm_page_ends_the_old_session(env):
+    """The link opened in another browser, confirmed there with the Sign in button."""
+    other = env.client()
+    sign_in_by_email(env, other)
+    c = env.client()
+    assert ask(c, "ada@example.com").status_code == 200
+    token = parse_qs(urlparse(env.mail.last_link()).query)["token"][0]
+    r = other.post(
+        "/api/auth/email/callback", data={"token": token, "next": "/"}, headers={"Origin": SITE}
+    )
+    assert r.status_code == 303
+    assert other.get("/api/me").status_code == 200
+    assert sessions(env) == 1
 
 
 # --- Google -------------------------------------------------------------------------------
@@ -733,6 +858,7 @@ def test_the_stored_rows_pass_the_account_checks(env):
         ("GET", "/api/auth/github/callback"),
         ("GET", "/api/auth/providers"),
         ("POST", "/api/auth/logout"),
+        ("POST", "/api/auth/logout-everywhere"),
         ("GET", "/api/me"),
     ],
 )

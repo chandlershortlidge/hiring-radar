@@ -108,6 +108,10 @@ def _days_before(day: str, n: int) -> str:
 
 
 def is_gone(error: str | None) -> bool:
+    """The board answered 404 or 410. A crash while storing what it returned is not that,
+    whatever its message happens to contain (HIR-1084)."""
+    if error and error.startswith(poll.STORING_FAILED):
+        return False
     return bool(error) and any(re.search(rf"\b{m}\b", error) for m in GONE_MARKERS)
 
 
@@ -138,16 +142,47 @@ def _squash(s: str | None) -> str:
     return re.sub(r"[^a-z0-9]", "", (s or "").lower())
 
 
-def same_company(company: str, token: str, postings: list[Posting]) -> bool:
-    """A found board is this company's when the board token or a posting's company names
-    it, case, spaces and punctuation aside. `company` is the name already in feeds.json, so
-    a match can only ever point at a company we track."""
+# The endings a board or employer name may add to the company's name and still be that
+# company: a legal form, a plain word like "careers", or a number (HIR-860). Any other
+# extra text makes it another company: "dawinlabs" is not Awin, "nicehash" is not NiCE,
+# "solarisunits" is not Solaris. Matched on names squashed to lowercase letters and digits.
+_PLAIN_ENDING = re.compile(
+    r"(?:gmbh|ag|se|inc|ltd|llc|bv|sa|sas|hq|group|ai|io|jobs|careers|global)?\d*"
+)
+
+
+def _names(want: str, name: str | None) -> bool:
+    """`name` names the company `want` (both squashed): equal, or one is the other plus a
+    plain ending. Never 'appears somewhere inside', which matched other companies."""
+    have = _squash(name)
+    if not want or not have:
+        return False
+    short, long_ = sorted((want, have), key=len)
+    return long_.startswith(short) and bool(_PLAIN_ENDING.fullmatch(long_[len(short) :]))
+
+
+def same_company(company: str, token: str, employers: list[str | None]) -> bool:
+    """A found board is this company's when its token names it, or the employer its jobs
+    give names it — and never when its jobs give an employer and none of them names it
+    (HIR-860). `employers` is each posting's company as the board itself reports it (empty
+    for boards that do not say). `company` is the name already in feeds.json, so a match
+    can only ever point at a company we track."""
     want = _squash(company)
     if not want:
         return False
-    if want in _squash(token) or (len(_squash(token)) >= 4 and _squash(token) in want):
-        return True
-    return any(_squash(p.company) == want for p in postings)
+    named = [e for e in employers if _squash(e)]
+    if named:
+        return any(_names(want, e) for e in named)
+    return _names(want, token)
+
+
+def _employers(postings: list[Posting]) -> list[str]:
+    """The distinct employer names a board's jobs give, in first-seen order."""
+    return list(dict.fromkeys(p.company for p in postings if _squash(p.company)))
+
+
+class SearchStopped(RuntimeError):
+    """The daily budget ran out before every search for a moved board ran (HIR-1088)."""
 
 
 @dataclass
@@ -155,6 +190,7 @@ class Move:
     board: tuple[str, str]
     relevant: int
     company: str  # the tracked company's name the new board was matched against
+    employers: list[str] = field(default_factory=list)  # the employers its jobs name
 
 
 def find_moved_board(
@@ -166,13 +202,19 @@ def find_moved_board(
 
     A search that raises does not throw away what the others found (HIR-902): the rest
     still run and their boards are looked at. Only when no board is accepted is the first
-    failure raised, so the board is reported as not searched rather than paused."""
+    failure raised, so the board is reported as not searched rather than paused.
+
+    "Found nothing" is returned (None) only when every search ran and every candidate
+    answered (HIR-1088): a search the budget stopped raises SearchStopped, and a candidate
+    that failed for any reason but being gone (a timeout, a 5xx) is a failure like a
+    failed search, so the board is looked at again tomorrow instead of paused."""
     company = feed.get("company") or feed.get("token")
     old = (feed["type"], feed["token"].lower())
     urls = []
     failures: list[Exception] = []
     for domain in BOARD_DOMAINS.values():
         if not budget.take(SEARCH_EUR):
+            failures.insert(0, SearchStopped("the daily spending cap stopped the search"))
             break
         try:
             urls += search(f'site:{domain} "{company}"')
@@ -185,11 +227,14 @@ def find_moved_board(
     ]:
         try:
             postings = fetch_board(*board)
-        except Exception:  # a dead candidate is just not the answer
-            continue
+        except Exception as e:
+            if not is_gone(f"{type(e).__name__}: {e}"):  # HIR-1088: retried tomorrow
+                failures.append(e)
+            continue  # a gone (404/410) candidate is just not the answer
         n = len(relevant_roles(postings))
-        if n and same_company(company, board[1], postings) and (best is None or n > best.relevant):
-            best = Move(board, n, company)
+        employers = _employers(postings)
+        if n and same_company(company, board[1], employers) and (best is None or n > best.relevant):
+            best = Move(board, n, company, employers)
     if best is None and failures:
         raise failures[0]
     return best
@@ -248,7 +293,12 @@ def judge_board(
                     "switch",
                     f"{label} {why}; the company's board is now {new} "
                     f"({move.relevant} postings we would keep), so switch to it.",
-                    {"to": list(move.board), "relevant": move.relevant, "company": move.company},
+                    {
+                        "to": list(move.board),
+                        "relevant": move.relevant,
+                        "company": move.company,
+                        "employers": move.employers,
+                    },
                 )
             )
         elif dead:
@@ -490,11 +540,11 @@ def apply(doc: dict, finding: Finding, day: str) -> dict:
         source, token = finding.data["to"]
         if (source, token.lower()) in {(g["type"], g.get("token", "").lower()) for g in feeds}:
             raise Refused(f"{source}:{token} is already in feeds.json")
+        # Checked against the entry's own name, never against the finding's "company",
+        # which is that same name copied in and so could never refuse (HIR-860).
         ours = f.get("company") or f["token"]
-        if not (
-            same_company(ours, token, []) or _squash(finding.data.get("company")) == _squash(ours)
-        ):
-            raise Refused(f"{source}:{token} does not name {f.get('company')}")
+        if not same_company(ours, token, finding.data.get("employers") or []):
+            raise Refused(f"{source}:{token} does not name {ours}")
         f["moved_from"] = finding.subject
         f["type"], f["token"] = source, token
         f.pop("paused", None)
@@ -661,8 +711,10 @@ def urgent(today: list[Finding], yesterday: list[Finding]) -> list[str]:
 def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
     """Markdown for the Monday post. `rows` are logged findings (dicts with day + Finding
     fields), oldest first; each subject is reported once, by its latest finding. A failed
-    search does not replace a fix or pause filed earlier in the week (HIR-902): there is
-    still nothing for Chandler to do."""
+    search does not replace a fix or pause filed earlier (HIR-902): there is still nothing
+    for Chandler to do. `rows` may start before `start` (HIR-1088): those earlier rows
+    only let a fix filed the week before hide this week's failed search, and are never
+    listed themselves."""
     latest: dict[str, dict] = {}
     for r in rows:
         before = latest.get(r["subject"])
@@ -674,6 +726,7 @@ def weekly_summary(rows: list[dict], start: str, end: str, acting: bool) -> str:
             continue
         if r["action"] != "none" or before is None:
             latest[r["subject"]] = r
+    latest = {k: r for k, r in latest.items() if r["day"] >= start}
     # Acting (HIR-261): a failed collection is re-run on the spot; an edit of the list of
     # job sources is filed as a ticket and made by the pull request that follows.
     fixed_title, paused_title = (

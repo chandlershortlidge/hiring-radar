@@ -107,6 +107,11 @@ export const FAMILY_LABELS = {
 };
 export const familyLabel = (f) => FAMILY_LABELS[f] || f;
 
+// What the chart's tooltip and "What's rising" call a market's jobs: "AI Engineer jobs" for
+// one family, plain "jobs" for every role (HIR-665: "open AI-engineering jobs" under All
+// jobs read as one family's count).
+export const roleJobs = (family) => (family ? `${familyLabel(family)} jobs` : "jobs");
+
 // Compare mode holds two or three places as removable tokens (HIR-188). The same place is
 // never added twice — a place against itself is an empty column — and the third is the last:
 // four columns do not fit the row, and reading three markets at once is already the limit.
@@ -140,6 +145,13 @@ export const listFilters = (filters, compareCities) => (filters.compare
 // not, because the list never hides a job as closed (Chandler, 13 Dec); the other windows
 // already hold closed jobs. Only the list and its counts read this; the charts keep "open".
 export const listAsk = (f) => (f.window === "open" ? { ...f, window: "all" } : f);
+
+// The words of the posting-text search the server actually searches for (HIR-1060). It
+// drops a word with no letter or digit ("&", "/", "-") and treats what is left like an
+// empty box (app/queries.py fts_query), so the page must not call "&" alone a filter.
+// Quotes are dropped from each word first, as the server does.
+export const searchedWords = (text) => (text || "").replace(/\0/g, " ").split(/\s+/)
+  .map((w) => w.replace(/"/g, "")).filter((w) => /[\p{L}\p{N}]/u.test(w));
 // "A", "A and B", "A, B and C" — for the sentences that name the selected skills.
 export const listAnd = (xs) => (xs.length < 2 ? xs[0] || "" : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
@@ -194,7 +206,11 @@ export const GERMAN_FILTERS = { any: "Any", not_required: "Not required", none: 
 // required 12 / Not asked for 10 / Required 2" of 14 read as two names for one thing).
 export const PRODUCTION_FILTERS = { any: "Any", not_required: "Not required", none: "Not mentioned at all", required: "Required" };
 export const PRODUCTION_NOTE = "“Not required” includes the jobs that call it a plus and every job under “Not mentioned at all”.";
+// "Open without one" holds the jobs that never mention a degree and those that accept
+// equivalent experience or call it a plus, so it includes "Not mentioned"; the menu says so
+// (HIR-875, the same overlap HIR-833 fixed for production experience).
 export const DEGREE_FILTERS = { any: "Any", open: "Open without one", none: "Not mentioned", required: "Degree required" };
+export const DEGREE_NOTE = "“Open without one” includes the jobs that accept equivalent experience or call a degree a plus, and every job under “Not mentioned”.";
 // The names of the three filters under "More filters", as their labels above the chart and
 // the chips in the jobs card both read them (HIR-415).
 export const EXTRA_FILTER_NAMES = { production: "Production experience", degree: "Degree", window: "Time window" };
