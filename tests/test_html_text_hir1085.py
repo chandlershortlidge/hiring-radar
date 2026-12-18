@@ -67,11 +67,55 @@ def test_text_made_only_of_one_block_tag_is_parsed(tag):
 
 
 @pytest.mark.parametrize(
-    "markup", ["Role<hr>Python", 'Role<img src="x.png">Python', "<pre>Python</pre>"]
+    "markup", ["Role<hr>Python", 'Role<img src="x.png">Python', "Role<pre>Python</pre>"]
 )
 def test_other_lone_tags_are_not_left_visible(markup):
     out = html_to_text(markup)
-    assert "<" not in out and "Python" in out
+    assert "<" not in out and out.split() == ["Role", "Python"]
+
+
+# Review, second round: the tags above were parsed but not given a line break, so the
+# words on either side of them became one ("RolePython") and neither skill was read.
+@pytest.mark.parametrize(
+    "markup, expected",
+    [
+        ("Role<hr>Python", "Role\n\nPython"),
+        ("Kubernetes<hr>Python", "Kubernetes\n\nPython"),
+        ("<p>Role</p><hr><p>Python</p>", "Role\n\nPython"),
+        ("<main>Role</main><aside>Python</aside>", "Role\n\nPython"),
+        ("<nav>Home</nav><figure>Python</figure>", "Home\n\nPython"),
+        ("<dl><dt>Skills</dt><dd>Python</dd></dl>", "Skills\n\nPython"),
+        ("<dl><dt>Skills<dd>Python<dd>Go</dl>", "Skills\nPython\nGo"),
+        ("<figure>Role<figcaption>Python</figcaption></figure>", "Role\nPython"),
+        ("<form>Role</form>Python", "Role\nPython"),
+        ("Role<center>Python</center>", "Role\nPython"),
+        ("<table><caption>Role</caption><tr><td>Python</td></tr></table>", "Role\n\nPython"),
+        (
+            "<table><tr><th>Skill</th><td>Python</td></tr><tr><td>Go</td><td>Rust</td></tr></table>",
+            "Skill Python\n\nGo Rust",
+        ),
+        ("Role<td>Python", "Role Python"),
+        ("<select><option>Python</option><option>Go</option></select>", "Python Go"),
+    ],
+)
+def test_less_common_block_tags_keep_words_apart(markup, expected):
+    assert html_to_text(markup) == expected
+
+
+def test_every_known_block_or_cell_tag_separates_the_words_around_it():
+    from app.html_text import _CELL
+
+    for tag in sorted((_BLOCK | _CELL) - {"br", "hr", "img", "li"}):
+        assert html_to_text(f"Role<{tag}>Python</{tag}>").split() == ["Role", "Python"], tag
+    for tag in ("br", "hr", "img"):
+        assert html_to_text(f"Role<{tag}>Python").split() == ["Role", "Python"], tag
+
+
+def test_a_hidden_cell_is_still_dropped_and_counted():
+    assert html_to_text_counted("<table><tr><td>a</td><td hidden>secret</td></tr></table>") == (
+        "a",
+        Dropped(1, 6),
+    )
 
 
 def test_plain_text_with_angle_brackets_is_not_taken_for_markup():

@@ -48,7 +48,25 @@ _BLOCK = {
     "footer",
     "blockquote",
     "pre",
+    # Less common block elements. A text made only of these is read as HTML since
+    # HIR-1085, so each needs its line break or the words on either side become one.
+    "hr",
+    "dl",
+    "dt",
+    "dd",
+    "nav",
+    "main",
+    "aside",
+    "figure",
+    "figcaption",
+    "caption",
+    "table",
+    "form",
+    "center",
 }
+# Elements that sit side by side on a line (table cells, the choices of a drop-down) or
+# stand between two words (a picture): a space keeps the words apart.
+_CELL = {"td", "th", "option", "img"}
 _SKIP = {"script", "style", "noscript", "svg", "head"}
 # A style that hides an element from a reader (HIR-553). The same list the assistant output
 # check uses on text that still holds tags (app/mcp_output.py), here as a style value.
@@ -161,9 +179,12 @@ class _Extractor(HTMLParser):
         if tag in _SKIP:
             self._skip += 1
         elif tag in _BLOCK:
-            self.parts.append("\n")
+            # A rule has no closing tag to add the second break a paragraph gets.
+            self.parts.append("\n\n" if tag == "hr" else "\n")
             if tag == "li":
                 self.parts.append("- ")
+        elif tag in _CELL:
+            self.parts.append(" ")
 
     def handle_startendtag(self, tag, attrs):
         # `<span hidden/>` holds nothing: open and close it at once.
@@ -248,6 +269,7 @@ _PAGE_TAG = re.compile(
 # still markup (HIR-1085); `_TAG` alone missed it and kept the tags visible.
 _KNOWN = (
     _BLOCK
+    | _CELL
     | _SKIP
     | _VOID
     | _CLOSES_P
