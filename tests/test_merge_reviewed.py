@@ -280,6 +280,146 @@ def test_the_guarded_list_names_everything_the_reader_reads():
     assert sorted(set(mr.GUARDED_EXTRACTOR) - set(defs)) == []
 
 
+# What the code that calls the model may use without it being an instruction (HIR-1075):
+# reading and checking the answer, the error types, the result's shape, token caps and
+# counts, and the version stamp itself. None of it is sent to the model. A name added here
+# is a claim that it never changes what the model is asked; the reviewer checks that claim.
+NOT_SENT_TO_THE_MODEL = {
+    # the senders themselves: their calls to the model are checked by shape below
+    "_first_reading",
+    "finish_reading",
+    # the answer: pulled out of the response, checked against the posting, kept
+    "_tool_input",
+    "_usage",
+    "extraction_from_message",
+    "parse_skills",
+    "parse_summary_skills",
+    "parse_seniority",
+    "parse_german",
+    "parse_degree",
+    "parse_production",
+    "_names",
+    "_norm",
+    "_quoted",
+    "_settle_groups",
+    "_stronger",
+    "NEW_PREFIX",
+    "UNNAMED_REASON",
+    # the result's shape and its empty values
+    "Extraction",
+    "Mention",
+    "Proposed",
+    "Seniority",
+    "German",
+    "Degree",
+    "Production",
+    "NO_SENIORITY",
+    "NO_GERMAN",
+    "NO_DEGREE",
+    "NO_PRODUCTION",
+    # errors
+    "ExtractionError",
+    "EmptyExtractionError",
+    "CutOffError",
+    # how long the answer may be, and the stamp written on it
+    "MAX_TOKENS",
+    "LONG_MAX_TOKENS",
+    "extractor_version",
+}
+
+
+def _model_calls(defs):
+    """(definition name, call node) for every `<x>.messages.create(...)` in the extractor."""
+    return [
+        (name, node)
+        for name, d in defs.items()
+        for node in ast.walk(d)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "create"
+        and isinstance(node.func.value, ast.Attribute)
+        and node.func.value.attr == "messages"
+    ]
+
+
+def _sent_but_unguarded(source):
+    """HIR-1075: what the code that calls the model uses that is neither on the merge
+    check's list nor known not to be sent, plus every call to the model whose request is
+    not built whole by a definition on that list."""
+    defs = _extract_definitions(source)
+    guarded = set(mr.GUARDED_EXTRACTOR)
+    calls = _model_calls(defs)
+    senders = {name for name, _ in calls}
+    reached = senders.copy()
+    for s in senders:
+        reached |= _uses(defs, s)
+    loose = sorted(reached - guarded - NOT_SENT_TO_THE_MODEL)
+    for name, call in calls:
+        built = (
+            not call.args
+            and len(call.keywords) == 1
+            and call.keywords[0].arg is None
+            and isinstance(call.keywords[0].value, ast.Call)
+            and isinstance(call.keywords[0].value.func, ast.Name)
+            and call.keywords[0].value.func.id in guarded
+        )
+        if not built:
+            loose.append(f"{name}: a call to the model not built by a guarded request builder")
+    return loose
+
+
+def test_everything_the_model_is_sent_is_on_the_guarded_list():
+    """HIR-1075: the version-stamp test above only sees what the stamp is built from, and
+    the stamp is written by hand. Walk from the code that actually calls the model instead:
+    every definition it reaches is either on the merge check's list, so changing it waits
+    for Chandler, or named in NOT_SENT_TO_THE_MODEL."""
+    assert _sent_but_unguarded(EXTRACT) == [], (
+        "add to GUARDED_EXTRACTOR in scripts/merge_reviewed.py (or, if it is never sent to "
+        "the model, to NOT_SENT_TO_THE_MODEL here)"
+    )
+    defs = _extract_definitions(EXTRACT)
+    assert _model_calls(defs), "the extractor no longer calls the model where this test looks"
+    # Every exception still exists and none is also guarded, so the list cannot go stale.
+    assert sorted(NOT_SENT_TO_THE_MODEL - set(defs)) == []
+    assert sorted(NOT_SENT_TO_THE_MODEL & set(mr.GUARDED_EXTRACTOR)) == []
+
+
+def test_a_new_question_to_the_model_outside_the_list_is_caught():
+    """The reproduction from HIR-1075: a third instruction text, its own request builder
+    and a branch that sends it. None of it is in the stamp; the walk from the senders sees
+    it. Sending it inline, without a builder, is caught by the shape check."""
+    third = EXTRACT.replace(
+        "\ndef make_client():",
+        '\nTHIRD_RULE = "Also list the internship skills."\n\n\n'
+        "def build_third_request(tax, jd_text, model):\n"
+        "    request = build_request(tax, jd_text, model)\n"
+        '    request["system"] = [*request["system"], {"type": "text", "text": THIRD_RULE}]\n'
+        "    return request\n\n\n"
+        "def make_client():",
+    ).replace(
+        "    if isinstance(reading, EmptyExtractionError):\n        raise reading\n    return reading",
+        '    if jd_text.startswith("internship"):\n'
+        "        client.messages.create(**build_third_request(tax, jd_text, model))\n"
+        "    if isinstance(reading, EmptyExtractionError):\n        raise reading\n    return reading",
+    )
+    assert third != EXTRACT and "build_third_request(tax, jd_text, model))" in third
+    assert _sent_but_unguarded(third) == [
+        "THIRD_RULE",
+        "build_third_request",
+        "finish_reading: a call to the model not built by a guarded request builder",
+    ]
+
+    inline = EXTRACT.replace(
+        "    if isinstance(reading, EmptyExtractionError):\n        raise reading\n    return reading",
+        '    client.messages.create(model=model, system="Also list the internship skills.")\n'
+        "    if isinstance(reading, EmptyExtractionError):\n        raise reading\n    return reading",
+    )
+    assert inline != EXTRACT
+    assert _sent_but_unguarded(inline) == [
+        "finish_reading: a call to the model not built by a guarded request builder"
+    ]
+
+
 def test_a_hunk_outside_the_extractors_instructions_is_no_stop():
     n = _line_of(EXTRACT, "def parse_seniority(") + 2
     p = _hunk_at(EXTRACT, n, removed=True)
