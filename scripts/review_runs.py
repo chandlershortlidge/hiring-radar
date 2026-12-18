@@ -256,11 +256,51 @@ FINDING = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+(.*\S)")
 WHERE = re.compile(r"`?([\w./-]+\.[A-Za-z]{1,5})(?::(\d+))?`?")
 
 
+def _plain(line: str) -> str:
+    return line.strip().strip("*#_ ").strip()
+
+
+def _is_fix_heading(line: str) -> bool:
+    """'Fixes:', 'Fix:', '**Fix (the check that failed ...)**' and similar."""
+    text = _plain(line)
+    return (
+        bool(re.match(r"fix(es)?\b", text, re.I))
+        and not FINDING.match(line)
+        and (text.endswith(":") or line.strip().startswith(("**", "#")))
+    )
+
+
+def _ends_list(line: str) -> bool:
+    """A line that is not a list item and starts something else: 'Rule changes:', 'Done when', bold headings."""
+    return (
+        bool(line.strip())
+        and not FINDING.match(line)
+        and (line.strip().endswith(":") or line.strip().startswith(("**", "#", "_")))
+    )
+
+
 def findings_from_comment(body: str) -> list:
-    """Each bullet or numbered line under the 'sent back' header is one finding."""
-    out = []
-    for line in body.splitlines():
+    """The items of the fix list in a 'sent back' comment, and nothing else.
+
+    A real comment holds several lists (Fixes, Rule changes, "Done when"); only the one
+    under the Fixes heading is findings. Without such a heading, the first list is used.
+    """
+    lines = body.splitlines()
+    start = next((i + 1 for i, line in enumerate(lines) if _is_fix_heading(line)), 0)
+    out, seen_item = [], False
+    for line in lines[start:]:
         m = FINDING.match(line)
+        if m:
+            seen_item = True
+        elif seen_item and _ends_list(line):
+            break
+        elif (
+            not seen_item
+            and start == 0
+            and _ends_list(line)
+            and not line.strip().startswith("**Review")
+        ):
+            continue
         if not m:
             continue
         claim = m.group(1)
