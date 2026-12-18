@@ -72,12 +72,18 @@ def _linear(key, query, **variables):
     return out["data"]
 
 
-def read_log(key):
-    data = _linear(
-        key,
-        "query($id: String!) { issue(id: $id) { comments(last: 20) { nodes { body createdAt updatedAt } } } }",
-        id=LOG_ISSUE,
-    )
+# The log's most recently updated comments (HIR-1095). Linear lists newest first, so
+# `first` is the newest end; `last: 20` read the oldest twenty, never saw a working run,
+# and woke a second session on every run. Ordered by updatedAt, not the default
+# createdAt, because a working run keeps editing its one comment.
+LOG_QUERY = (
+    "query($id: String!) { issue(id: $id) {"
+    " comments(first: 20, orderBy: updatedAt) { nodes { body createdAt updatedAt } } } }"
+)
+
+
+def read_log(key, linear=None):
+    data = (linear or _linear)(key, LOG_QUERY, id=LOG_ISSUE)
     return data["issue"]["comments"]["nodes"]
 
 

@@ -59,3 +59,32 @@ def test_missing_secret_fails_with_a_plain_message(monkeypatch, capsys):
     monkeypatch.setenv("LINEAR_API_KEY", "x")
     assert main([]) == 1
     assert "LEAD_AGENT_FIRE_URL, LEAD_AGENT_FIRE_TOKEN" in capsys.readouterr().out
+
+
+def test_the_log_is_read_from_its_newest_end(monkeypatch):
+    """HIR-1095: `last: 20` read the oldest twenty comments, so a working run was never
+    seen. The query asks for the most recently updated, and with more than 20 comments
+    the working one among the newest stops the wake-up."""
+    from lead_wake import LOG_QUERY, read_log
+
+    assert "first: 20" in LOG_QUERY and "orderBy: updatedAt" in LOG_QUERY
+    assert "last:" not in LOG_QUERY
+    old = [
+        {
+            "body": "**Lead agent log**\n\nStatus: finished",
+            "updatedAt": f"2026-11-{d:02d}T10:00:00Z",
+        }
+        for d in range(1, 26)
+    ]
+    newest_first = [WORKING] + old[:19]
+
+    def fake(key, query, **variables):
+        return {
+            "issue": {"comments": {"nodes": newest_first if "first: 20" in query else old[:20]}}
+        }
+
+    log = read_log("key", linear=fake)
+    assert len(old) + 1 > 20 and WORKING in log
+    out = decide(log, [ticket(5, "2026-12-17T13:55:00Z")], NOW, 90)
+    assert not out["fire"]
+    assert "Another lead agent run is working" in out["line"]
