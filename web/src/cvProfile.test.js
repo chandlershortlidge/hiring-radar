@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { LANGUAGES, cvSummary, fillFromCv, findDegree, findLanguages, findRole, readCvProfile } from "./cvProfile.js";
+import fc from "fast-check";
+import {
+  LANGUAGES, cvSummary, fillFromCv, findDegree, findLanguages, findRole, readCvProfile, typedLanguages,
+} from "./cvProfile.js";
 import { EMPTY } from "./profile.js";
 
 // Sample CVs (HIR-670). Invented people; none is a real CV. Each says what it exercises.
@@ -303,5 +306,100 @@ describe("fillFromCv and the role", () => {
     const { profile, marks } = fillFromCv({ ...EMPTY, role: "Data scientist" }, { role: "AI engineer" });
     expect(profile.role).toBe("Data scientist");
     expect(marks.role).toBe(false);
+  });
+});
+
+// HIR-1063: one rule reads the level beside a language name, wherever it stands and whether
+// it was typed or came from a CV. The level the person has now decides: B1 and above is
+// spoken, A1 and A2 are not. A level straight after "learning", "aiming for", "Ziel" and
+// the like is the one they are working towards and is ignored; a comma, dash or full stop
+// in between makes it their own.
+describe("the level beside a language name (HIR-1063)", () => {
+  const typed = (text) => typedLanguages(text).includes("German");
+  const inCv = (text) => findLanguages(`LANGUAGES\nEnglish (C2)\n${text}\n`).includes("German");
+  const onOneLine = (text) => findLanguages(`Languages ${text}`).includes("German");
+
+  const SPEAKS = [
+    // in the bracket
+    "German (B2 – learning C1)", "German (B2, learning C1)", "German (learning C1, B2)", "German (B2)",
+    "German (learning, B2)", "German (still learning, B1)", "German (learning; B2)", "German (learning - B2)",
+    "German (learning. B2)", "German (B2, learning)", "German (B1, aiming for C1)", "Deutsch (B2, Ziel C1)",
+    "German (B2 - LEARNING c1)", "German (A2/B1)",
+    // after a colon or dash
+    "German: B2", "German: B2, learning C1", "German – B1 – learning B2", "German - C1 (learning C2)",
+    // the next word
+    "German B2", "German B2, learning C1", "German B1 (learning C1)", "German B2 learning C1",
+    // just before the name
+    "B2 German", "B1 level German", "C1 in German",
+    // before and after together
+    "B2 German (learning C1)", "B2 level German – learning C1", "fluent German (learning C2)",
+  ];
+  const DOES_NOT = [
+    "German (learning, A2)", "German (A2, learning)", "German (A2 – learning B1)", "German (learning B2, A2)",
+    "German (learning C1)", "German (learning)", "German (A2)", "German (A1, aiming for B1)",
+    "German (learning towards B2, currently A2)", "Deutsch (A2, Ziel B2)", "German (lerne B1)",
+    "German (not B2)", "German (A2, fluent reader)",
+    "German: A2", "German: A2, learning B1", "German – A1 – learning A2", "German: learning B2",
+    "German - A2 (learning B1)",
+    "German A2", "German A2, learning B1", "German A2 (learning B1)", "German learning C1",
+    "A2 German", "A2 level German", "learning German", "learning B2 German",
+    "A2 German (learning B1)", "basic German (learning B1)",
+  ];
+
+  it("counts a current level of B1 or above in every position, typed and in a CV", () => {
+    for (const t of SPEAKS) {
+      expect(typed(t), `typed: ${t}`).toBe(true);
+      expect(inCv(t), `cv: ${t}`).toBe(true);
+      expect(onOneLine(t), `one line: ${t}`).toBe(true);
+    }
+  });
+
+  it("does not count A1/A2 or a level only being worked towards, typed and in a CV", () => {
+    for (const t of DOES_NOT) {
+      expect(typed(t), `typed: ${t}`).toBe(false);
+      expect(inCv(t), `cv: ${t}`).toBe(false);
+      expect(onOneLine(t), `one line: ${t}`).toBe(false);
+    }
+  });
+
+  it("gives a level to the language it stands beside on a one-line CV", () => {
+    expect(findLanguages("Languages English fluent German basic")).toEqual(["English"]);
+    expect(findLanguages("Languages English C2 German A2")).toEqual(["English"]);
+    expect(findLanguages("Languages English C2 German B2 (learning C1)")).toEqual(["English", "German"]);
+    expect(findLanguages("Languages German learning A2 English C2")).not.toContain("German");
+    expect(findLanguages("Sprachkenntnisse Englisch – verhandlungssicher Deutsch – A2, Ziel B1")).toEqual(["English"]);
+  });
+
+  it("reads the same two facts the same way in either order (third review)", () => {
+    expect(typed("German (learning, B2)")).toBe(typed("German (B2, learning)"));
+    expect(typed("German (learning, A2)")).toBe(typed("German (A2, learning)"));
+  });
+
+  // For every pair of levels: the one the person has decides, the one they are learning
+  // never does, and typed text and a CV agree.
+  it("holds for every pair of levels in every position", () => {
+    const level = fc.constantFrom("A1", "A2", "B1", "B2", "C1", "C2");
+    const cased = (l) => fc.constantFrom(l, l.toLowerCase());
+    const goal = fc.constantFrom("learning", "Learning", "lerne", "towards", "aiming for", "target", "goal", "Ziel",
+      "angestrebt");
+    const name = fc.constantFrom("German", "Deutsch", "german");
+    const shape = fc.constantFrom(
+      (n, x, g, y) => `${n} (${x} – ${g} ${y})`,
+      (n, x, g, y) => `${n} (${x}, ${g} ${y})`,
+      (n, x, g, y) => `${n} (${g} ${y}, ${x})`,
+      (n, x, g, y) => `${n} (${g} ${y} - ${x})`,
+      (n, x, g, y) => `${n}: ${x}, ${g} ${y}`,
+      (n, x, g, y) => `${n} – ${x} – ${g} ${y}`,
+      (n, x, g, y) => `${n} ${x} (${g} ${y})`,
+      (n, x, g, y) => `${n} ${x}, ${g} ${y}`,
+      (n, x, g, y) => `${x} ${n} (${g} ${y})`,
+    );
+    fc.assert(fc.property(level.chain(cased), level.chain(cased), goal, name, shape, (x, y, g, n, make) => {
+      const text = make(n, x, g, y);
+      const speaks = x.toUpperCase() >= "B1";
+      expect(typed(text), `typed: ${text}`).toBe(speaks);
+      // A CV is read by its capitalised names only.
+      if (n !== "german") expect(inCv(text), `cv: ${text}`).toBe(speaks);
+    }), { numRuns: 500, seed: 1063 });
   });
 });

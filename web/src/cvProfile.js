@@ -189,10 +189,8 @@ const ANY_CASE = new Map([...SPELLING].map(([s, name]) => [s.toLowerCase(), name
 //     or else the next word ("German A1");
 //   - before it: the last few words, up to a comma, line or language, through filler such
 //     as "knowledge of", "level" or "a little" ("A2 level German", "can't speak German").
-// A place that says both wins for speaking it (HIR-1063): a stated level of B1 or above,
-// "fluent", "native" or "not native" beats a beginner or "no" word beside it, so
-// "German (B2 – learning C1)" and "German (C1 – no certificate)" are spoken. A level right
-// after "learning" is the one being learnt, not the one spoken.
+// Each place is judged by one rule, `currentLevel` (HIR-1063): the level the person has
+// now decides, and a level they are working towards is ignored.
 const NOT_SPOKEN = new Set(["no", "none", "not", "nil", "without", "kein", "keine", "keinerlei", "ohne", "nein", "nicht"]);
 const BEGINNER = new Set(["a1", "a2", "basic", "basics", "beginner", "beginners", "elementary", "learning",
   "little", "rudimentary", "grundkenntnisse", "grundlagen", "anfänger", "anfängerin", "anfängerkenntnisse",
@@ -211,14 +209,37 @@ const CANT = /(?<![\p{L}\p{N}])(?:can['’]?t|cannot|don['’]?t|doesn['’]?t)(
 const LEADS_ON = new Set(["no", "not", "nicht"]);
 const isLanguage = (w) => ANY_CASE.has(w.toLowerCase());
 
-// One place's words → "spoken", "shallow" or null when it says neither.
-function judge(ws) {
+// A level written straight after one of these words, with only a space between, is not
+// the level the person has: it is the one they are working towards ("learning C1",
+// "aiming for B2", "Ziel B2") or the one they say they lack ("not B2"). A comma, dash or
+// full stop in between makes it their own: in "learning, A2" the A2 is what they have.
+const NOT_THEIR_LEVEL = new RegExp(
+  "(?<![\\p{L}\\p{N}])(learning|lerne|towards|aiming(?:[ \\t]+for)?|target|goal|ziel|angestrebt|" +
+  [...NOT_SPOKEN].join("|") + ")[ \\t]+[abc][12](?![\\p{L}\\p{N}])", "giu");
+const dropOtherLevels = (s) => s.replace(NOT_THEIR_LEVEL, "$1");
+
+/**
+ * The level one place beside a language name states for the person now: "spoken",
+ * "shallow" (none, or a beginner's amount), or null when the place says neither. Every
+ * place `notReallySpoken` reads goes through here, typed or from a CV, so a wording means
+ * the same wherever it stands (HIR-1063):
+ *   1. a CEFR level straight after a goal word or a "no" word is dropped (above);
+ *   2. if a CEFR level is left, the highest one decides: A1 and A2 are shallow, B1 and
+ *      above spoken, whatever other words stand beside it;
+ *   3. with none left, the words decide: a speaking word ("fluent", "native", and "not
+ *      native") beats a beginner or "no" word beside it, and "not fluent" is shallow.
+ * Not handled: a place whose highest level is not the person's own ("A2 spoken, B2
+ * reading") reads as the higher one.
+ */
+function currentLevel(place) {
+  const ws = words(dropOtherLevels(place));
+  const cefr = ws.filter(isCefr).map((w) => w.toLowerCase()).sort();
+  if (cefr.length) return cefr[cefr.length - 1] >= "b1" ? "spoken" : "shallow";
   let spoken = false, shallow = false;
   for (let i = 0; i < ws.length; i++) {
     const w = ws[i].toLowerCase(), next = (ws[i + 1] || "").toLowerCase();
     if (NOT_SPOKEN.has(w) && NATIVE.has(next)) { spoken = true; i++; }
     else if (NOT_SPOKEN.has(w) && SPOKEN.has(next)) { shallow = true; i++; }
-    else if ((w === "learning" || w === "lerne") && isCefr(next)) { shallow = true; i++; }
     else if (SPOKEN.has(w)) spoken = true;
     else if (NOT_SPOKEN.has(w) || BEGINNER.has(w)) shallow = true;
   }
@@ -230,16 +251,20 @@ function judge(ws) {
 const PHRASE_END = /[,;.\n|•·()/:–—]|\s-\s/;
 
 function notReallySpoken(text, at, len) {
-  const after = text.slice(at + len, at + len + 80).replace(CANT, " not ");
+  const tidy = (s) => s.replace(CANT, " not ");
+  // The place after the name.
+  const after = tidy(text.slice(at + len, at + len + 80));
   const paren = /^\s*(?:language\s+|sprache\s+)?\(([^()]{0,60})\)/iu.exec(after);
   const sep = !paren && /^\s*[:–—-]\s*/u.exec(after);
+  let said = "";
   if (paren) {
-    if (judge(words(paren[1])) === "shallow") return true;
+    // The whole bracket: "German (learning, A2)", "German (B2 – learning C1)".
+    said = paren[1];
   } else if (sep) {
     const rest = after.slice(sep[0].length).split(PHRASE_END)[0];
     const ws = [];
     for (const w of words(rest)) { if (isLanguage(w) || ws.length >= 6) break; ws.push(w); }
-    if (judge(ws) === "shallow") return true;
+    said = ws.join(" ");
   } else {
     // The next word, unless a language follows it: in "Hindi Basic German" (a one-line pdf),
     // "Basic" is German's level, not Hindi's. "no", "not" and "nicht" next are not read:
@@ -247,13 +272,15 @@ function notReallySpoken(text, at, len) {
     // speaks it; "German no certificate"). The words that only mean "none" are read:
     // "German none" is "German: none".
     const next = /^[ \t]+([\p{L}\p{N}]+)(?:[ \t]+([\p{L}\p{N}]+))?/u.exec(after);
-    if (next && !LEADS_ON.has(next[1].toLowerCase()) && !isLanguage(next[2] || "") &&
-      judge([next[1]]) === "shallow") return true;
+    if (next && !LEADS_ON.has(next[1].toLowerCase()) && !isLanguage(next[2] || "")) said = next[1];
   }
-  // Before the name: back through filler to one level word, and a "no" word right before
-  // it ("not fluent in German"). A second level word belongs to the language before:
-  // in "English fluent basic German", "fluent" is English's.
-  const before = text.slice(Math.max(0, at - 40), at).replace(CANT, " not ").split(PHRASE_END).pop();
+  // The place before the name: back through filler to one level word, and a "no" word
+  // right before it ("not fluent in German"). A second level word belongs to the language
+  // before: in "English fluent basic German", "fluent" is English's.
+  // A level being worked towards is dropped first, so the walk back does not pick it up
+  // as the level held: "learning B2 German".
+  const sameItem = dropOtherLevels(tidy(text.slice(Math.max(0, at - 40), at))).split(/[,;\n|•]/).pop();
+  const before = sameItem.split(PHRASE_END).pop();
   const ws = [];
   let level = false;
   for (const w of words(before).reverse()) {
@@ -265,7 +292,15 @@ function notReallySpoken(text, at, len) {
     level = true;
     ws.unshift(w);
   }
-  return judge(ws) === "shallow";
+  const saidBefore = ws.join(" ");
+  // The two places are one statement about this language ("B2 German (learning C1)"), so
+  // they are judged together. Not when another language is named earlier in the same list
+  // item: in a one-line CV, "English fluent German basic" or "Englisch – verhandlungssicher
+  // Deutsch – Grundkenntnisse", the speaking word in front may be the other language's, so
+  // there each place is judged alone and a beginner's level in either one leaves the
+  // language out.
+  if (words(sameItem).some(isLanguage)) return currentLevel(said) === "shallow" || currentLevel(saidBefore) === "shallow";
+  return currentLevel(`${saidBefore}, ${said}`) === "shallow";
 }
 
 /**

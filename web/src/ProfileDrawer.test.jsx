@@ -272,7 +272,8 @@ describe("the languages box", () => {
 describe("typed German levels (HIR-1063)", () => {
   const SPEAKS = ["German (B2 – learning C1)", "German (B2/learning C1)", "German (fluent but not native)",
     "German (not native)", "German – not native but fluent", "German (C1 - no certificate)", "German (B1)",
-    "fluent German", "German: C1, learning C2"];
+    "fluent German", "German: C1, learning C2", "German (learning, B2)", "German (still learning, B1)",
+    "German (B2, learning)"];
   const DOES_NOT = ["German (learning, A2)", "German (beginner, A2)", "German (A2, learning)", "German (basic, A2)",
     "A2 level German", "German language (A2)", "German: level A2", "Beginner's German", "a little German",
     "German (rudimentary)", "can't speak German", "German (learning C1)", "German (a little)", "not fluent in German"];
