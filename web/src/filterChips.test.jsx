@@ -178,6 +178,18 @@ describe("the posting-text chip", () => {
     expect(textChip(berlin)).toBeNull();
     expect(textChip({ ...berlin, text: "   " })).toBeNull();
   });
+  // HIR-1060: the search ignores a word with no letter or digit, so "&" alone lists every
+  // job; a chip for it said a filter was on that was not.
+  it("is absent when only symbols are typed, which the search ignores", () => {
+    expect(textChip({ ...berlin, text: "&" })).toBeNull();
+    expect(textChip({ ...berlin, text: " & / - " })).toBeNull();
+    expect(textChip({ ...berlin, text: '""' })).toBeNull();
+  });
+  it("still shows for words that keep a letter or digit beside a symbol", () => {
+    expect(textChip({ ...berlin, text: "RAG & Python" })?.label).toBe("Posting text: “RAG & Python”");
+    expect(textChip({ ...berlin, text: "C++" })?.label).toBe("Posting text: “C++”");
+    expect(textChip({ ...berlin, text: "Köln" })).not.toBeNull();
+  });
   it("removing it empties the search and leaves every other filter alone", () => {
     const f = { ...berlin, text: "rust", seniorities: ["junior"] };
     expect(textChip(f).reset(f)).toEqual({ ...f, text: "" });
