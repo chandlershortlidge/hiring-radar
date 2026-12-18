@@ -1,0 +1,31 @@
+{
+  "base_commit": "0239d09bafd53bbc58e2ea4821415b61820d3a61",
+  "diff_loc": 166,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T05:19:37Z",
+  "files": [
+    "app/ingest.py",
+    "decisions/2026-12-18-hir-1068-a-retired-copy-speaks-for-its-kept-job.md",
+    "scripts/merge_cloover_hir581.py",
+    "tests/test_ingest_reads.py",
+    "tests/test_merge_cloover_hir581_script.py"
+  ],
+  "findings": [],
+  "id": "pr837-r1-reviewer-pass-051937",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 837,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
