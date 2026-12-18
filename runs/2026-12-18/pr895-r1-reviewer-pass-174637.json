@@ -1,0 +1,29 @@
+{
+  "base_commit": "5f652662b31081b28b14cce38886565725934013",
+  "diff_loc": 238,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T17:46:37Z",
+  "files": [
+    "decisions/2026-12-18-hir-185-bare-deployment-applies-to-extracted-skills.md",
+    "scripts/remove_bare_deployment_hir185.py",
+    "tests/test_remove_bare_deployment_hir185_script.py"
+  ],
+  "findings": [],
+  "id": "pr895-r1-reviewer-pass-174637",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 895,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
