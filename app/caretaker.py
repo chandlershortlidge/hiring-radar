@@ -108,6 +108,10 @@ def _days_before(day: str, n: int) -> str:
 
 
 def is_gone(error: str | None) -> bool:
+    """The board answered 404 or 410. A crash while storing what it returned is not that,
+    whatever its message happens to contain (HIR-1084)."""
+    if error and error.startswith(poll.STORING_FAILED):
+        return False
     return bool(error) and any(re.search(rf"\b{m}\b", error) for m in GONE_MARKERS)
 
 
