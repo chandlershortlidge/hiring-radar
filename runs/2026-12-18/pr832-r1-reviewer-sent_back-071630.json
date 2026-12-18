@@ -1,0 +1,79 @@
+{
+  "base_commit": "a793306678c86f6f69f50e160a34db893f1ee344",
+  "diff_loc": 135,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T07:16:30Z",
+  "files": [
+    "web/src/ProfileDrawer.jsx",
+    "web/src/ProfileDrawer.test.jsx",
+    "web/src/cvProfile.js",
+    "web/src/profile.test.js"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input (CV text):** `Languages: German: A2. Native English speaker.` Also `German \u2013 A2 \u00b7 Native English speaker`, `German: beginner. Fluent English.`, `German \u2013 A2 \u2013 fluent English`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** German is added to the profile, so German-required jobs are shown to an A2 speaker. On main, German is left out.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** The level read for German stops at the end of its own phrase; \"Native\" belongs to English.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `SEP_STOP = /[,;\\n|\u2022()]/` (line 226) and the loop at lines 235-238. The words after the colon or dash run on across a full stop, a middle dot (\u00b7) and a second dash until they hit a language name or six words; `judge` then sees `[\"A2\", \"Native\", \"English\"...]` and \"Native\" wins. The old code read only the first word after the separator.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** `findLanguages(\"Languages: German: A2. Native English speaker.\")` \u2192 `[\"German\",\"English\"]` on this branch, `[\"English\"]` on main. Same for `typedLanguages`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** Stop the after-separator phrase at the same marks the before-name phrase stops at: full stop, middle dot, colon, en/em dash, and a dash with spaces (the `before` split on line 245 already lists these). Add a test: a CV line `German: A2. Native English speaker.` must give `[\"English\"]`, and `German \u2013 A2 \u00b7 Native English speaker` likewise.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr832-r1-reviewer-sent_back-071630",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 832,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
