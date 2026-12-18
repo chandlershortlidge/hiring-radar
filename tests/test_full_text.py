@@ -146,6 +146,113 @@ def test_another_rank_place_or_team_is_refused():
     assert "its title names" in judge(4064, team).reason
 
 
+def _remote_job(job_id: int, place: str, country: str) -> ft.Thin:
+    """A job of ours whose summary says remote, in `place`."""
+    job = thin(job_id)
+    return replace(job, text=job.text + " Remote.", places=(place,), country=country)
+
+
+def _abroad(key: str, location: str, sentence: str = "") -> Posting:
+    """The same employer's near-identical ad, filed under a city in another country: its
+    text names that city where ours names Austin."""
+    p = posting(key)
+    text = p.description_text.replace("Austin", "Pune") + sentence
+    return replace(p, location_raw=location, description_text=text)
+
+
+@pytest.mark.parametrize(
+    ("job_id", "key", "place", "country", "location"),
+    [
+        (4197, "self", "Austin", "us", "Bangalore, Karnataka, India"),
+        (4197, "self", "Berlin", "de", "Toronto, ON, Canada"),
+        (2672, "everlaw", "Austin", "us", "Toronto, ON, Canada"),
+        (2672, "everlaw", "Berlin", "de", "Bangalore, Karnataka, India"),
+    ],
+)
+def test_an_ad_in_another_country_saying_not_remote_is_refused(
+    job_id, key, place, country, location
+):
+    """HIR-898: "remote" anywhere in the ad's text was enough, even "not remote"."""
+    job = _remote_job(job_id, place, country)
+    ad = _abroad(key, location, "\nThis role is not remote.")
+    assert ft.judge(job, ad, RARITY).reason == "another place"
+    assert ft.judge(job, _abroad(key, location), RARITY).reason == "another place"
+
+
+@pytest.mark.parametrize(
+    ("place", "country", "location", "fits"),
+    [
+        ("Austin", "us", "Remote (US)", True),
+        ("Austin", "us", "Remote (IN)", False),
+        ("Berlin", "de", "Remote (Germany)", True),
+        ("Berlin", "de", "Remote (EMEA)", True),
+        ("Berlin", "de", "Remote (IN)", False),
+        ("Berlin", "de", "Remote (CA)", False),
+        ("Berlin", "de", "Remote", False),
+        ("Berlin", "de", "Remote, India", False),
+        ("London", "gb", "Remote (GB)", True),
+        ("London", "gb", "Remote (US)", False),
+    ],
+)
+def test_a_remote_ad_fits_only_when_its_location_names_our_jobs_region(
+    place, country, location, fits
+):
+    job = _remote_job(4197, place, country)
+    assert ft._place_fits(job, _abroad("self", location)) is fits
+
+
+def _remote_ad(key: str, **fields) -> dict:
+    """`key`'s ad as JSearch answers it, flagged remote, with `fields` on top."""
+    p = _abroad(key, "")
+    item = {
+        "job_id": base64.b64encode(f"{key}:token".encode()).decode(),
+        "job_title": p.title,
+        "employer_name": p.company,
+        "job_description": p.description_text,
+        "job_apply_link": p.url,
+        "job_is_remote": True,
+        "job_country": None,
+    }
+    return {"data": [{**item, **fields}]}
+
+
+@pytest.mark.parametrize(
+    ("fields", "fits"),
+    [
+        ({"job_location": "Bengaluru, Karnataka, India"}, False),
+        ({"job_city": "Bengaluru", "job_location": "Bengaluru, Karnataka, India"}, False),
+        ({"job_location": "Anywhere"}, False),
+        ({"job_location": "Anywhere", "job_country": "US"}, True),
+        ({"job_location": "Bengaluru, Karnataka, India", "job_country": "IN"}, False),
+    ],
+)
+def test_a_remote_ad_with_no_country_is_not_taken_as_the_searched_one(fields, fits):
+    """HIR-1087: JSearch's remote ad with no `job_country` read "Remote (US)" on a US search,
+    so a Bengaluru ad fitted an Austin job."""
+    job = _remote_job(4197, "Austin", "us")
+    (v,) = ft.verdicts_on(job, [_remote_ad("self", **fields)], RARITY)
+    assert (v.reason != "another place") is fits
+
+
+@pytest.mark.parametrize(("country", "fits"), [(None, False), ("US", True)])
+def test_anywhere_in_the_summary_is_no_place_the_ad_can_match(country, fits):
+    """HIR-1087 review: a summary saying "Work from Anywhere in the US" let a remote ad with
+    no country and location "Anywhere" pass as a place the summary names."""
+    job = _remote_job(4197, "Austin", "us")
+    job = replace(job, text=job.text + " Work from Anywhere in the US.")
+    ad = _remote_ad("self", job_location="Anywhere", job_country=country)
+    (v,) = ft.verdicts_on(job, [ad], RARITY)
+    assert (v.reason != "another place") is fits
+
+
+@pytest.mark.parametrize("country", ["us", "de", "gb"])
+def test_a_remote_eu_job_never_takes_a_remote_us_ad(country):
+    """HIR-1087: a Remote (EU) job whose text names the US is searched as "us"; its own
+    country is then no European one, and "Remote (US)" must still be refused."""
+    job = _remote_job(4197, geo.REMOTE_EU, country)
+    assert ft._place_fits(job, _abroad("self", "Remote (US)")) is False
+
+
 def test_another_summary_or_a_cut_off_text_is_no_full_text():
     full = posting("self")
     short = replace(full, description_text=thin(4197).text)
@@ -487,7 +594,10 @@ def test_answers_of_the_first_version_do_not_count_as_looked_up(conn, rarity):
 
 def test_boards_that_only_send_summaries_are_left_out_of_the_searches(conn, rarity):
     def results(publisher, *lengths):
-        return [{"job_publisher": publisher, "job_description": "x" * n} for n in lengths]
+        return [
+            {"job_publisher": publisher, "job_id": f"{publisher}-{k}", "job_description": "x" * n}
+            for k, n in enumerate(lengths)
+        ]
 
     data = (
         results("Talents By Vaia", *[480] * 6)
@@ -500,6 +610,25 @@ def test_boards_that_only_send_summaries_are_left_out_of_the_searches(conn, rari
     add(conn, 4197)
     search = Searches(payload("self"))
     assert go(conn, search).excluded == search.excluded[0] == ft.summary_publishers()
+
+
+def test_one_short_ad_seen_for_many_searches_counts_once(conn, rarity):
+    """HIR-898: one 1,400-character ad of an employer's own site, returned for five jobs,
+    is one posting; it must not put that site on the list of summary boards. Its `job_id`
+    differs on every answer, as JSearch's does (HIR-1087): base64 of "<docid>:<token>"."""
+
+    def jid(docid: str, token: str) -> str:
+        return base64.b64encode(f"{docid}:{token}".encode()).decode()
+
+    ad = {"job_publisher": "Meta Careers", "job_description": "x" * 1400}
+    for job_id in range(5):
+        path = ft.cache_dir() / f"{job_id}-1.json"
+        one = dict(ad, job_id=jid("meta-1", f"token{job_id}"))
+        path.write_text(json.dumps({"payload": {"data": [one]}}))
+    assert ft.summary_publishers() == ft.SUMMARY_PUBLISHERS
+    others = [dict(ad, job_id=jid(f"meta-{k}", "token9")) for k in range(2, 6)]
+    (ft.cache_dir() / "9-1.json").write_text(json.dumps({"payload": {"data": others}}))
+    assert ft.summary_publishers() == (*ft.SUMMARY_PUBLISHERS, "Meta Careers")
 
 
 def test_the_excluded_publishers_reach_the_request(monkeypatch):

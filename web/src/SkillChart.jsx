@@ -4,6 +4,8 @@ import { axisMax, pct, pctInt } from "./format.js";
 import { Search } from "./icons.jsx";
 import { filterSkills } from "./skillMatch.js";
 import { haveSkills } from "./profile.js";
+import { jobCount } from "./ageSections.js";
+import { cannotHover } from "./touch.js";
 
 const PAGE = 15;
 
@@ -76,6 +78,10 @@ function Tip({ anchor, children }) {
 // which jobs, e.g. "open AI Engineer jobs"), and that a click filters. It used to list the
 // other cities too; on one city's page that was noise (HIR-479). A comparison of cities
 // has its own chart, where each city is a column.
+// The label is written for many jobs ("open AI Engineer jobs"); with one job in the whole
+// chart it reads "of 1 open AI Engineer job" (HIR-1059).
+const oneJob = (label) => label.replace(/\bjobs\b/, "job");
+
 export default function SkillChart({ data, selected, onSelect, profile, note, jobsLabel = "jobs", aliases = {} }) {
   const [shown, setShown] = useState(PAGE);
   // { id, x, top }: which bar, and the screen point the box hangs from
@@ -124,16 +130,19 @@ export default function SkillChart({ data, selected, onSelect, profile, note, jo
         const dim = selected.length > 0 && !sel;
         const cls = profile ? (have.has(s.skill_id) ? "have" : "gap") : "";
         const rowTop = (e) => e.currentTarget.getBoundingClientRect().top;
-        const atPointer = (e) => setHover({ id: s.skill_id, x: e.clientX, top: rowTop(e) });
+        // A phone has no hover: a tap fires these events too and the box stayed on screen
+        // (HIR-797), so the box is only for screens that can hover.
+        const atPointer = (e) => { if (!cannotHover()) setHover({ id: s.skill_id, x: e.clientX, top: rowTop(e) }); };
         // from the keyboard there is no pointer: hang the box off the bar's count
         const atBar = (e) => {
+          if (cannotHover()) return;
           const n = e.currentTarget.querySelector(".n");
           const x = (n || e.currentTarget).getBoundingClientRect().right;
           setHover({ id: s.skill_id, x, top: rowTop(e) });
         };
         return (
           <button key={s.skill_id} type="button" className={`bar-row${dim ? " dimmed" : ""}`} aria-pressed={sel}
-            aria-label={`${s.display}, ${s.count} jobs, ${pctInt(s.count, total)}%. ${sel ? "Remove from" : "Filter"} job list`}
+            aria-label={`${s.display}, ${jobCount(s.count)}, ${pctInt(s.count, total)}%. ${sel ? "Remove from" : "Filter"} job list`}
             onClick={(e) => onSelect(s.skill_id, e.shiftKey || e.metaKey)}
             onMouseEnter={atPointer} onMouseMove={atPointer} onMouseLeave={() => setHover(null)}
             onFocus={atBar} onBlur={() => setHover(null)}>
@@ -145,7 +154,7 @@ export default function SkillChart({ data, selected, onSelect, profile, note, jo
             {hover?.id === s.skill_id && (
               <Tip anchor={hover}>
                 <b>{s.display}{profile && (have.has(s.skill_id) ? " · you have this" : " · not in your profile")}</b>
-                <span>{s.count} jobs · {pctInt(s.count, total)}% of {total} {jobsLabel}</span>
+                <span>{jobCount(s.count)} · {pctInt(s.count, total)}% of {total} {total === 1 ? oneJob(jobsLabel) : jobsLabel}</span>
                 <span className="c">{sel ? "Click to remove this filter" : "Click to filter the jobs"}</span>
               </Tip>
             )}

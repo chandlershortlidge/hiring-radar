@@ -30,7 +30,7 @@
 // in and what their account holds (/api/auth/state, /api/me/...) are answered here, never
 // by the live site, so no one signs in and nothing is written there. The jobs are live.
 import { expect, test } from "@playwright/test";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
 
 const OUT = process.env.SHOT_OUT || "shots-out";
@@ -151,10 +151,14 @@ async function shot(page, path, button, profile, setup, inDrawer) {
 }
 
 // Switches on two of the chart's filters: the Junior level, from the seniority pill's
-// menu, and German "not required", from the German pill's dropdown.
+// menu, and German "not required", from the German pill's dropdown. A build without those
+// pills (the profile's filters moved them into the query row, HIR-671) is left as it is:
+// the view is then taken unfiltered rather than stopping the whole run (HIR-711).
 async function pickFilters(page) {
   const filters = page.getByRole("group", { name: "Filters" });
-  await filters.getByRole("button", { name: "Any seniority" }).click({ timeout: 10_000 });
+  const seniority = filters.getByRole("button", { name: "Any seniority" });
+  if (!(await seniority.waitFor({ timeout: 5_000 }).then(() => true, () => false))) return;
+  await seniority.click({ timeout: 10_000 });
   await page.getByRole("group", { name: "Seniority" }).getByRole("button", { name: "Junior", exact: true }).click();
   await page.keyboard.press("Escape"); // closes the menu, so it is not in the picture
   await filters.getByRole("combobox").selectOption("not_required");
@@ -275,6 +279,22 @@ test("before and after", async ({ page, request }, info) => {
     writeFileSync(`${dir}/changed.json`, JSON.stringify(changed));
     writeFileSync(`${dir}/broken.json`, JSON.stringify(broken));
   };
+  // One view's result in the lists and its pictures on disk, replacing any earlier attempt's.
+  const keep = (name, button, problem, png) => {
+    const b = broken.findIndex((x) => x.view === name);
+    if (b >= 0) broken.splice(b, 1);
+    const c = changed.indexOf(name);
+    if (c >= 0) changed.splice(c, 1);
+    if (problem) broken.push({ view: name, panel: button, problem });
+    if (problem || Buffer.compare(png.before, png.after) !== 0) {
+      writeFileSync(`${dir}/${name}-before.png`, png.before);
+      writeFileSync(`${dir}/${name}-after.png`, png.after);
+      changed.push(name);
+    } else {
+      rmSync(`${dir}/${name}-before.png`, { force: true });
+      rmSync(`${dir}/${name}-after.png`, { force: true });
+    }
+  };
   try {
     for (const [name, path, button, profile, setup, inDrawer, stand] of views) {
       account = stand || null;
@@ -294,15 +314,13 @@ test("before and after", async ({ page, request }, info) => {
           // Only the branch's build is judged: a PR that repairs a drawer broken on main must pass.
           if (side === "after") problem = got.problem;
         }
+        // Each finished attempt is kept at once, the second replacing the first: a run that
+        // stops during the retake still names the drawer the first attempt found broken, with
+        // that attempt's pictures (HIR-1104).
+        keep(name, button, problem, png);
+        record(); // so even a run killed from outside leaves what it found
         if (!problem && Buffer.compare(png.before, png.after) === 0) break;
       }
-      if (problem) broken.push({ view: name, panel: button, problem });
-      if (problem || Buffer.compare(png.before, png.after) !== 0) {
-        writeFileSync(`${dir}/${name}-before.png`, png.before);
-        writeFileSync(`${dir}/${name}-after.png`, png.after);
-        changed.push(name);
-      }
-      record(); // after every view, so even a run killed from outside leaves what it found
     }
     writeFileSync(`${dir}/finished`, "");
   } finally {

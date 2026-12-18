@@ -232,6 +232,11 @@ def test_a_link_opened_in_another_browser_does_not_sign_it_in(env):
     # The page cannot be put inside another site's frame to trick the press out of anyone.
     assert r.headers["x-frame-options"] == "DENY"
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    # It says, above the button, that signing in copies this browser's data in (HIR-959).
+    warning = (
+        "Signing in adds the profile, saved jobs and archived jobs in this browser to that account."
+    )
+    assert warning in r.text and r.text.index(warning) < r.text.index("<button")
     # Showing the page does not use the link up.
     conn = env.conn()
     assert conn.execute("SELECT used_at FROM login_token").fetchone()[0] is None
@@ -331,13 +336,37 @@ def test_twenty_links_per_visitor_address_per_hour(env):
     assert len(env.mail.sent) == 20
 
 
-def test_the_per_address_count_forgets_after_an_hour():
-    t = [0.0]
-    limit = accounts.PerHour(2, clock=lambda: t[0])
-    assert limit.take("1.2.3.4") and limit.take("1.2.3.4") and not limit.take("1.2.3.4")
-    assert limit.take("5.6.7.8")
-    t[0] = 3600.0
-    assert limit.take("1.2.3.4")
+def test_twenty_links_per_visitor_address_across_both_server_processes(env):
+    """The live site runs two server processes (HIR-801); each env.client() is its own app,
+    as each process is. Their count is one: the 21st request is refused (HIR-866)."""
+    one, two = env.client(), env.client()
+    for i in range(20):
+        assert ask((one, two)[i % 2], f"p{i}@example.com").status_code == 200
+    assert ask(one, "p20@example.com").status_code == 429
+    assert ask(two, "p21@example.com").status_code == 429
+    assert len(env.mail.sent) == 20
+
+
+def test_the_visitor_address_is_stored_only_as_a_hash(env):
+    ask(env.client(), "ada@example.com")
+    conn = env.conn()
+    rows = [r[0] for r in conn.execute("SELECT address_hash FROM login_address")]
+    assert rows == [accounts.address_hash("testclient")]
+    assert "testclient" not in rows[0]
+
+
+def test_the_per_address_count_forgets_after_an_hour(tmp_path, monkeypatch):
+    monkeypatch.setattr(accounts, "IP_LINKS_PER_HOUR", 2)
+    conn = db.connect(tmp_path / "t.db")
+    db.migrate(conn)
+    take = accounts.take_address_slot
+    assert take(conn, "1.2.3.4", T0) and take(conn, "1.2.3.4", T0)
+    assert not take(conn, "1.2.3.4", T0)
+    assert take(conn, "5.6.7.8", T0)  # another address is not held back
+    an_hour_on = accounts.later(T0, hours=1)
+    assert take(conn, "1.2.3.4", an_hour_on)
+    # What is over an hour old is gone, not only uncounted.
+    assert conn.execute("SELECT count(*) FROM login_address WHERE at = ?", (T0,)).fetchone()[0] == 0
 
 
 def test_not_an_email_is_refused(env):

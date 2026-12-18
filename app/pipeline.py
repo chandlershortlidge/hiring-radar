@@ -11,7 +11,10 @@ LangSmith failure never fails a run.
 A poll or a re-read (`extract_pending(..., batch=True)`) submits every pending job as one
 Anthropic Message Batch, waits for it, and stores each result through the same validation
 and storage as a direct call — half the price, and the request itself is unchanged
-(HIR-222). Adding one job by hand never batches: a person is waiting for that one.
+(HIR-222). Adding one job by hand never batches: a person is waiting for that one. A short
+summary whose batch answer held no skills is asked the one follow-up question directly
+(`extract.finish_reading`, HIR-920) before anything is stored; if that call fails, the job
+stays unread.
 
 Does NOT: fetch postings, dedup, or decide which taxonomy to use (passed in). The model
 and the call that reaches it are passed in too, but both have a default — the real stage-2
@@ -70,7 +73,9 @@ from app.extract import (
     extraction_from_message,
     extraction_input,
     extractor_version,
+    finish_reading,
     make_client,
+    wants_summary_read,
 )
 from app.grounding import grounding
 from app.ingest import now_iso
@@ -722,6 +727,7 @@ def default_batch_fn(client=None, poll_interval: float = BATCH_POLL_INTERVAL_S):
 
     call.resume = resume
     call.long_read = default_long_read_fn(client)  # a cut-off answer is read again
+    call.summary_read = default_summary_read_fn(client)  # a blank summary's second question
     return call
 
 
@@ -825,6 +831,7 @@ def resume_open_batches(
             log,
             version,
             long_read_fn=getattr(batch_fn, "long_read", None),
+            summary_read_fn=getattr(batch_fn, "summary_read", None),
         )
         close_batch(conn, batch_id, "applied")
     return in_flight
@@ -842,8 +849,32 @@ def default_long_read_fn(client=None):
     return call
 
 
+def default_summary_read_fn(client=None):
+    """The second question for a short summary whose batch answer held no skills (HIR-920):
+    one direct call. Its few tokens are added to the job's reading and priced with it at the
+    batch rate, so the logged cost is short by a fraction of a cent per summary."""
+    held = {"client": langsmith_live.wrap_client(client)}
+
+    def call(reading, text: str, tax: Taxonomy, model: str) -> Extraction:
+        if held["client"] is None:
+            held["client"] = langsmith_live.wrap_client(make_client())
+        return finish_reading(reading, text, tax, held["client"], model)
+
+    return call
+
+
 def _apply_batch_results(
-    conn, rows, results, tax, model, trace, report, log, version, long_read_fn=None
+    conn,
+    rows,
+    results,
+    tax,
+    model,
+    trace,
+    report,
+    log,
+    version,
+    long_read_fn=None,
+    summary_read_fn=None,
 ) -> None:
     for row in rows:
         report.attempted += 1
@@ -854,6 +885,11 @@ def _apply_batch_results(
             try:
                 ex_or_exc = long_read_fn(sent, tax, model)
             except Exception as e:  # the job stays pending, as before
+                ex_or_exc = e
+        elif summary_read_fn is not None and wants_summary_read(ex_or_exc, sent):
+            try:
+                ex_or_exc = summary_read_fn(ex_or_exc, sent, tax, model)
+            except Exception as e:  # not stamped: it did not have its whole reading
                 ex_or_exc = e
         _apply_job_result(
             conn, row, sent, ex_or_exc, model, trace, report, log, batch=True, version=version
@@ -957,6 +993,7 @@ def extract_pending(
     batch_fn=None,
     first_reads_only: bool = False,
     wait_open_batches: bool = True,
+    trace_idle: bool = True,
 ) -> ExtractReport:
     """extract_fn(text, tax, model) -> Extraction. Injected so tests never hit the API;
     left out, the real model call is used (`default_extract_fn`), with `client` if given.
@@ -980,21 +1017,30 @@ def extract_pending(
     applied (`resume_open_batches`, HIR-577), and never puts a job such a batch still
     covers into a new one. `wait_open_batches=False` skips a batch still processing
     instead of waiting for it; its jobs wait for a later run.
+
+    `trace_idle=False` opens no LangSmith trace when the run has no job to read and, for a
+    batch run, no earlier batch to collect (HIR-1112). The hourly catch-up passes it: most
+    hours it finds nothing, and its empty traces used ~740 of the free plan's 5,000 a
+    month. Everything else the run does is unchanged; only the trace is left out.
     """
     with _extraction_lock(conn) as held:
         if not held:
             # No trace: a run that read nothing and paid nothing is not a run.
             log("  extract: another extraction is running on this database; skipping")
             return ExtractReport(skipped_busy=True)
-        with langsmith_live.run(
-            run_kind,
-            metadata={
-                "model": model,
-                "taxonomy_version": tax.version,
-                "extractor_version": extractor_version(tax, model),
-            },
-            inputs={"limit": limit, "job_ids": job_ids},
-        ) as trace:
+        if trace_idle or _has_work(conn, tax, model, job_ids, first_reads_only, batch):
+            opened = langsmith_live.run(
+                run_kind,
+                metadata={
+                    "model": model,
+                    "taxonomy_version": tax.version,
+                    "extractor_version": extractor_version(tax, model),
+                },
+                inputs={"limit": limit, "job_ids": job_ids},
+            )
+        else:
+            opened = contextlib.nullcontext(langsmith_live.Run(None))
+        with opened as trace:
             forgotten = forget_stale_drops(conn, extractor_version(tax, model))
             if forgotten:
                 log(
@@ -1046,6 +1092,23 @@ def extract_pending(
         return report
 
 
+def _has_work(conn, tax, model, job_ids, first_reads_only, batch) -> bool:
+    """Whether an extraction run would read at least one job or, for a batch run, has an
+    earlier run's batch to collect: the test for opening a trace when `trace_idle` is off
+    (HIR-1112). Asks the same queue the run reads (`jobs_needing_extraction`)."""
+    if batch and open_batches(conn):
+        return True
+    queue = jobs_needing_extraction(
+        conn,
+        extractor_version(tax, model),
+        limit=1,
+        job_ids=job_ids,
+        now=now_iso(),
+        first_reads_only=first_reads_only,
+    )
+    return bool(queue)
+
+
 def _carry_over(conn, tax, model, log, trace) -> int:
     """Move the open jobs a skill-list addition cannot change to the current stamp, unread,
     before the queue is built (HIR-224). Returns how many it moved."""
@@ -1054,7 +1117,9 @@ def _carry_over(conn, tax, model, log, trace) -> int:
         reread = len(p.reread)
         log(
             f"  targeted re-read: {reread} of {p.stale} open jobs name a new skill"
-            f" ({', '.join(p.added_ids)}) or had it suggested ({len(p.by_suggestion)});"
+            f" ({', '.join(p.added_ids) or 'none added'}) or had it suggested"
+            f" ({len(p.by_suggestion)}), or are short summaries without skills"
+            f" ({len(p.by_summary)});"
             f" {len(p.carry)} keep their reading"
         )
         # The comparison HIR-224 asks for: this run against the full re-read it replaced.
@@ -1064,6 +1129,7 @@ def _carry_over(conn, tax, model, log, trace) -> int:
                 "added_skills": p.added_ids,
                 "carried_over": len(p.carry),
                 "reread_by_suggestion": len(p.by_suggestion),
+                "reread_by_summary": len(p.by_summary),
             }
         )
         trace.tag("targeted-reread", *(f"added:{sid}" for sid in p.added_ids))
@@ -1216,6 +1282,7 @@ def _extract_pending_batch(
         log,
         version,
         long_read_fn=getattr(batch_fn, "long_read", None),
+        summary_read_fn=getattr(batch_fn, "summary_read", None),
     )
     for batch_id in submitted:
         close_batch(conn, batch_id, "applied")

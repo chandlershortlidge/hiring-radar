@@ -3,8 +3,13 @@
 
 // A read the server answered "busy, try again" (503 with Retry-After, HIR-801) is asked once
 // more after that wait, at most BUSY_WAIT_MAX_MS, so a spike costs a visitor a second rather
-// than an error. Writes are never refused as busy, so never repeated here.
+// than an error. Writes are never refused as busy, so never repeated here. The archived-jobs
+// check is a read sent as a POST, and the server counts it as one (HIR-972), so it is asked
+// again too: otherwise a busy answer would leave archived jobs in the list's count.
 export const BUSY_WAIT_MAX_MS = 2000;
+const POST_READS = ["/api/jobs/matching", "/api/jobs/by-ids"];
+const isRead = (path, init) =>
+  !init || !init.method || init.method === "GET" || POST_READS.includes(path.split("?")[0]);
 const busyWait = (r) => {
   const s = Number(r.headers?.get?.("retry-after"));
   return Math.min(BUSY_WAIT_MAX_MS, Number.isFinite(s) && s >= 0 ? s * 1000 : 1000) * (0.5 + Math.random() / 2);
@@ -12,7 +17,7 @@ const busyWait = (r) => {
 
 export async function call(path, init, sleep = (ms) => new Promise((res) => setTimeout(res, ms))) {
   let r = await fetch(path, init);
-  if (r.status === 503 && (!init || !init.method || init.method === "GET")) {
+  if (r.status === 503 && isRead(path, init)) {
     await sleep(busyWait(r));
     r = await fetch(path, init);
   }
@@ -96,6 +101,9 @@ export const api = {
   job: (id) => call(`/api/jobs/${id}`),
   // Which of these jobs (the visitor's archived ones, HIR-788) the list holds under these
   // filters, so its count can leave them out. Sent in the body: the list can be long.
+  // These jobs in the list's short form, whatever the filters (HIR-869): the Saved and
+  // Archived views load every kept job in one request. Gone or hidden ids are left out.
+  jobsByIds: (ids) => call("/api/jobs/by-ids", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ job_ids: ids }) }),
   jobsMatching: (f, ids) => call(`/api/jobs/matching${listQuery(f)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ job_ids: ids }) }),
   // "Doesn't belong here" (HIR-226). `view` is the whole screen state (flagView.js), stored
   // as sent; un-flagging closes the flag on the server, it does not delete it.

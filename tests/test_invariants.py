@@ -187,6 +187,12 @@ def _saved_copy(conn):
     return conn.execute("SELECT rowid FROM user_saved_job WHERE job_id = ?", (j,)).fetchone()[0]
 
 
+def _saved_and_archived(conn):
+    """The fixture's saved job archived too, written past the site's own clicks (HIR-865)."""
+    raw(conn, "INSERT INTO user_archived_job SELECT user_id, job_id, saved_at FROM user_saved_job")
+    return conn.execute("SELECT min(rowid) FROM user_saved_job").fetchone()[0]
+
+
 def _account_row(sql):
     """Break the fixture's account (id 1) with one write; returns what the rule should list."""
 
@@ -258,6 +264,7 @@ BREAK = {
         "UPDATE login_token SET used_at = '2026-11-20T07:15:01Z' WHERE rowid = 1"
     ),
     "saved-job-live": _saved_copy,
+    "saved-or-archived": _saved_and_archived,
 }
 
 
@@ -422,3 +429,35 @@ def test_a_us_only_job_under_remote_eu_is_still_flagged(conn):
         title="AI Engineer - Remote - USA",
     )
     assert j in invariants.remote_not_eu(conn)
+
+
+@pytest.mark.parametrize("location", ["Remote (US)", "Remote, Canada", "Remote - India"])
+def test_a_non_eu_remote_job_saying_only_fully_remote_is_flagged(conn, location):
+    """HIR-977: read without its location, ordinary wording gives Remote (EU), so the
+    location may be set aside only for a job that says it is remote worldwide."""
+    j = _remote_only(conn, location, "This is a fully remote position." + BODY)
+    assert j in invariants.remote_not_eu(conn)
+
+
+def _same_title_twice(conn, company):
+    """Two jobs under one name and one title, written past ingest as `_dup` is."""
+    for city in ("San Francisco", "Berlin"):
+        raw(
+            conn,
+            "INSERT INTO job (company, title, city, description_text, first_seen, last_seen,"
+            " family) VALUES (?, 'Founding AI Engineer', ?, 'x', ?, ?, 'ai-engineer')",
+            (company, city, WHEN, WHEN),
+        )
+    return conn.execute("SELECT max(id) FROM job").fetchone()[0]
+
+
+def test_a_recruiters_jobs_with_one_title_are_not_duplicates(conn):
+    """HIR-977: under a name that posts for many employers (HIR-817), dedup keeps the
+    same title apart on purpose, so the check does not report it."""
+    j = _same_title_twice(conn, "Clera")
+    assert j not in invariants.duplicate_postings(conn)
+
+
+def test_one_employers_jobs_with_one_title_are_still_duplicates(conn):
+    j = _same_title_twice(conn, "Omega Labs")
+    assert j in invariants.duplicate_postings(conn)

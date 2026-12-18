@@ -2,22 +2,29 @@
 // HIR-563: the rules that keep the browser's profile and saved jobs in step with an account,
 // without a server. The page itself, driven as a visitor would, is in Account.page.test.jsx.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { importNote, syncAccount } from "./account.js";
-import { FIELDS, applyPending, clearPending, pushArchived, pushProfile, pushSaved, readPending, sendPending, setLoading, setSynced, toServerProfile } from "./accountSync.js";
+import { importNote, profileRefused, syncAccount } from "./account.js";
+import { CLAIM_MS, FIELDS, PROFILE_RETRY_MS, MARK, applyPending, clearPending, profileAt, pushArchived, pushProfile, pushSaved, readPending, sendPending, setLoading, setSynced, toServerProfile, withoutStaleProfile } from "./accountSync.js";
+import { loadProfile, storeProfile } from "./profile.js";
 
 const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "", degree_field: "", production: true, skills: ["python"] };
 const ADA = { email: "ada@example.com", methods: ["google"] };
 
 // A stand-in for the browser's storage, recording what account.js writes into it.
-function local({ profile = null, saved = [], archived = [], mark = null, pending = { profile: null, ops: [] } } = {}) {
-  const l = { stored: { profile, saved, archived, mark }, writes: [], kept: pending };
+function local({ profile = null, saved = [], archived = [], mark = null, owner = null, search = null, pending = { profile: null, ops: [] } } = {}) {
+  const l = { stored: { profile, saved, archived, mark }, owned: owner, search: search, writes: [], kept: pending };
   l.pending = () => l.kept;
   l.clearPending = () => { l.kept = { profile: null, ops: [] }; };
+  l.dropPendingProfile = () => { l.kept = { ...l.kept, profile: null }; };
+  l.settleProfile = (at) => { l.kept = withoutStaleProfile(l.kept, at); l.at = at; };
+  l.rebaseProfile = (at) => { if (l.kept.profile) l.kept = { ...l.kept, profile: { ...l.kept.profile, base: at } }; l.at = at; };
   l.profile = () => l.stored.profile;
   l.saved = () => l.stored.saved;
   l.archived = () => l.stored.archived;
   l.mark = () => l.stored.mark;
   l.setMark = (m) => { l.stored.mark = m; };
+  l.owner = () => l.owned || l.stored.mark;
+  l.setOwner = (o) => { l.owned = o; };
+  l.writeSearch = (x) => { l.search = x; };
   l.write = (p, s, a = []) => { l.stored.profile = p; l.stored.saved = s; l.stored.archived = a; l.writes.push([p, s]); };
   return l;
 }
@@ -82,12 +89,51 @@ describe("bringing the browser into step with the account", () => {
     expect(l.stored.saved).toEqual([]);
   });
 
-  it("another account signed in on this browser is a first sign-in for that account", async () => {
-    const l = local({ profile: null, saved: [2], mark: "bob@example.com" });
-    const api = { importBrowser: vi.fn(async () => ({ profile: null, profile_from: null, job_ids: [2], skipped: [] })) };
+  // HIR-955: Bob's copy, with Ada signed in straight after (no signed-out load between).
+  it("another account signed in on this browser is a first sign-in for that account, sent none of the last one's copy", async () => {
+    const l = local({ profile: PROFILE, saved: [2], archived: [12], mark: "bob@example.com", search: { city: "berlin", at: 1 }, pending: { profile: null, ops: [{ kind: "saved", id: 3, on: true, n: "x" }] } });
+    const api = { importBrowser: vi.fn(async () => ({ profile: null, profile_from: null, job_ids: [], skipped: [], archived: [] })) };
+    expect(await syncAccount(ADA, api, l)).toBeNull();
+    expect(api.importBrowser).toHaveBeenCalledWith(null, [], []);
+    expect(l.search).toBeNull();
+    expect(l.stored).toEqual({ profile: null, saved: [], archived: [], mark: "ada@example.com" });
+    expect(l.owner()).toBe("ada@example.com");
+  });
+
+  it("another account's copy left by a refused profile is not sent to the next account (HIR-955)", async () => {
+    const l = local({ profile: PROFILE, saved: [70, 71], owner: "bob@example.com" });
+    const api = { importBrowser: vi.fn(async () => ({ profile: null, profile_from: null, job_ids: [], skipped: [], archived: [] })) };
     await syncAccount(ADA, api, l);
-    expect(api.importBrowser).toHaveBeenCalledWith(null, [2], []);
-    expect(l.stored.mark).toBe("ada@example.com");
+    expect(api.importBrowser.mock.calls).toEqual([[null, [], []]]);
+    expect(l.stored.saved).toEqual([]);
+  });
+
+  it("the same account signing in again after a refused profile offers its own copy again", async () => {
+    const l = local({ profile: PROFILE, saved: [5], owner: "ada@example.com" });
+    const api = { importBrowser: vi.fn(async (p) => { if (p) throw refused(); return { profile: null, profile_from: null, job_ids: [5], skipped: [] }; }) };
+    await syncAccount(ADA, api, l);
+    expect(api.importBrowser.mock.calls).toEqual([[PROFILE, [5], []], [null, [5], []]]);
+    expect(l.stored.profile).toEqual(PROFILE);
+  });
+
+  it("after a refused profile, an un-star and a restore whose send failed are kept and sent, not undone (HIR-958)", async () => {
+    const op = (kind, id, on) => ({ kind, id, on, n: `${kind}${id}${on}` });
+    const l = local({ profile: PROFILE, saved: [5], archived: [], owner: "ada@example.com",
+      pending: { profile: { value: PROFILE, n: "p" }, ops: [op("saved", 6, false), op("archived", 8, false)] } });
+    // The account still has 6 saved and 8 archived: the import only adds, so it answers with both.
+    const api = { importBrowser: vi.fn(async (p) => { if (p) throw refused(); return { profile: null, profile_from: null, job_ids: [5, 6], archived: [8], skipped: [] }; }) };
+    await syncAccount(ADA, api, l);
+    expect(l.stored.saved).toEqual([5]);
+    expect(l.stored.archived).toEqual([]);
+    expect(l.kept.ops.map((o) => [o.kind, o.id, o.on])).toEqual([["saved", 6, false], ["archived", 8, false]]);   // sent once in step
+    expect(l.kept.profile).toBeNull();   // already in the copy that was offered
+  });
+
+  it("a first sign-in on a browser no account owns keeps nothing from before (HIR-958)", async () => {
+    const l = local({ saved: [5], pending: { profile: null, ops: [{ kind: "saved", id: 6, on: false, n: "x" }] } });
+    const api = { importBrowser: vi.fn(async () => ({ profile: null, profile_from: null, job_ids: [5], archived: [], skipped: [] })) };
+    await syncAccount(ADA, api, l);
+    expect(l.kept.ops).toEqual([]);
   });
 
   it("a profile the account refuses does not keep the saved jobs out, and is not lost", async () => {
@@ -98,7 +144,10 @@ describe("bringing the browser into step with the account", () => {
     expect(l.stored.profile).toEqual(PROFILE); // kept in this browser
     expect(l.stored.saved).toEqual([5]);
     expect(l.stored.mark).toBeNull(); // so the next load does not read the empty profile over it
+    expect(l.owner()).toBe("ada@example.com"); // but the copy is known to be Ada's (HIR-955)
     expect(note).toBe("1 saved job from this browser is now in your account. Your profile could not be added to your account, so it stays in this browser for now.");
+    // The profile drawer reads this to say "Saved in this browser." only (HIR-959).
+    expect(profileRefused("ada@example.com", l)).toBe(true);
   });
 
   it("a refused profile gives way to the account's own, which is then the one kept", async () => {
@@ -107,6 +156,14 @@ describe("bringing the browser into step with the account", () => {
     const api = { importBrowser: vi.fn(async (p) => { if (p) throw refused(); return { profile: theirs, profile_from: "server", job_ids: [], skipped: [] }; }) };
     expect(await syncAccount(ADA, api, l)).toBe("Your account already had a profile, so that one is kept.");
     expect(l.stored).toEqual({ profile: theirs, saved: [], archived: [], mark: "ada@example.com" });
+    expect(profileRefused("ada@example.com", l)).toBe(false); // the account has a profile
+  });
+
+  it("a profile the account took is not reported as refused, nor is another account's copy (HIR-959)", () => {
+    expect(profileRefused("ada@example.com", local({ mark: "ada@example.com" }))).toBe(false);
+    expect(profileRefused("ada@example.com", local({ owner: "bob@example.com" }))).toBe(false);
+    expect(profileRefused("ada@example.com", local())).toBe(false);
+    expect(profileRefused(null, local({ owner: "ada@example.com" }))).toBe(false);
   });
 
   it("any other failure leaves the browser's copy as it was", async () => {
@@ -133,9 +190,9 @@ describe("sending each change on to the account", () => {
     const api = spy();
     pushProfile(PROFILE, api); pushProfile(null, api); pushSaved(3, true, api); pushSaved(4, false, api);
     expect(api.putProfile).toHaveBeenCalledWith(PROFILE);
-    expect(api.clearProfile).toHaveBeenCalledTimes(1);
     expect(api.save).toHaveBeenCalledWith(3);   // the first goes out at once
     await new Promise((r) => setTimeout(r, 0));
+    expect(api.clearProfile).toHaveBeenCalledTimes(1);   // the clear once the save is answered (HIR-871)
     expect(api.unsave).toHaveBeenCalledWith(4);   // the next once it has been answered
   });
 
@@ -166,6 +223,96 @@ describe("sending each change on to the account", () => {
     expect(seen).toEqual(["archive", "unarchive"]);
   });
 
+  // HIR-871: with two server processes, two profile sends in flight at once can be written
+  // in either order, and the account keeps the older one.
+  it("profile saves and clears go out one at a time, in the order made, and the last one wins (HIR-871)", async () => {
+    setSynced("ada@example.com");
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const held = [];   // the requests the fake server has not answered yet
+    const sent = [];
+    const hold = (what) => new Promise((r) => { sent.push(what); held.push(() => r({ updated_at: `t${sent.length}` })); });
+    const api = { putProfile: vi.fn((p) => hold(p.skills.join(","))), clearProfile: vi.fn(() => hold("clear")) };
+    pushProfile(PROFILE, api);
+    pushProfile({ ...PROFILE, skills: ["python", "rust"] }, api);
+    pushProfile(null, api);
+    await tick();
+    expect(sent).toEqual(["python"]);   // the first is out; the others wait for its answer
+    held.shift()();
+    await tick();
+    expect(sent).toEqual(["python", "clear"]);   // only the newest waiting change follows
+    held.shift()();
+    await tick();
+    expect(sent).toEqual(["python", "clear"]);
+    expect(readPending().profile).toBeNull();
+    expect(profileAt()).toBe("t2");
+  });
+
+  it("a profile save that fails to send stops the queue, and the next change sends the newest (HIR-871)", async () => {
+    setSynced("ada@example.com");
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const api = { putProfile: vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ updated_at: "t1" }), clearProfile: vi.fn(async () => ({ updated_at: null })) };
+    pushProfile(PROFILE, api);
+    await tick();
+    expect(api.putProfile).toHaveBeenCalledTimes(1);   // not retried in a loop
+    expect(readPending().profile.value).toEqual(PROFILE);
+    pushProfile(null, api);
+    await tick();
+    expect(api.clearProfile).toHaveBeenCalledTimes(1);
+    expect(api.putProfile).toHaveBeenCalledTimes(1);
+    expect(readPending().profile).toBeNull();
+  });
+
+  // HIR-1026: two open tabs each sent their own profile, so the older could land last. A
+  // second copy of this file, loaded with its own tab id, stands in for the second tab; both
+  // share the browser's storage, as two real tabs do.
+  it("with two tabs open, one sends profile changes at a time and the newer profile is the one the account keeps (HIR-1026)", async () => {
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const tabId = sessionStorage.getItem("hiring-radar.account-sending.v1");
+    sessionStorage.removeItem("hiring-radar.account-sending.v1");
+    vi.resetModules();
+    const other = await import("./accountSync.js");
+    sessionStorage.setItem("hiring-radar.account-sending.v1", tabId);
+    let account = null;   // what the server holds: each send is written when it is answered
+    const held = [];
+    const fakeServer = () => {
+      const put = (p) => new Promise((r) => { held.push(() => { account = p.skills.join(","); r({ updated_at: `t${held.length}` }); }); });
+      return { putProfile: vi.fn(put), clearProfile: vi.fn() };
+    };
+    const here = fakeServer();
+    const there = fakeServer();
+    try {
+      setSynced("ada@example.com"); other.setSynced("ada@example.com");
+      pushProfile(PROFILE, here);                                            // this tab: the older profile
+      other.pushProfile({ ...PROFILE, skills: ["python", "rust"] }, there);  // the other tab, a moment later
+      await tick();
+      expect(here.putProfile).toHaveBeenCalledTimes(1);
+      expect(there.putProfile).not.toHaveBeenCalled();   // the other tab leaves it to the tab sending
+      held.at(-1)();   // the older one is answered; the newer one goes next, from the tab sending
+      await tick();
+      expect(here.putProfile).toHaveBeenCalledTimes(2);
+      held.at(-1)();
+      await tick();
+      expect(account).toBe("python,rust");
+      expect(readPending().profile).toBeNull();
+      expect(there.putProfile).not.toHaveBeenCalled();
+    } finally { other.setSynced(null); }
+  });
+
+  it("a tab that left the profile to another tab sends it once that tab has gone quiet (HIR-1026)", async () => {
+    vi.useFakeTimers();
+    try {
+      localStorage.setItem("hiring-radar.account-sending-profile.v1", JSON.stringify({ tab: "other", at: Date.now() }));
+      setSynced("ada@example.com");
+      const api = { putProfile: vi.fn(async () => ({ updated_at: "t1" })), clearProfile: vi.fn() };
+      pushProfile(PROFILE, api);
+      await vi.advanceTimersByTimeAsync(PROFILE_RETRY_MS);
+      expect(api.putProfile).not.toHaveBeenCalled();   // the other tab is still sending
+      await vi.advanceTimersByTimeAsync(CLAIM_MS);       // it closed mid-send: its claim runs out
+      expect(api.putProfile).toHaveBeenCalledWith(PROFILE);
+      expect(readPending().profile).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
   it("a failed send throws nothing, and is kept to send again (HIR-850)", async () => {
     setSynced("ada@example.com");
     const api = { ...spy(), save: vi.fn(async () => { throw new Error("offline"); }) };
@@ -194,6 +341,75 @@ describe("sending each change on to the account", () => {
     expect(api.archive).toHaveBeenCalledWith(9);
     expect(api.putProfile).toHaveBeenCalledWith(PROFILE);
     expect(readPending()).toEqual({ profile: null, ops: [] });
+  });
+
+  it("a star stays kept until the account has answered, so a page closed mid-send sends it again (HIR-958)", async () => {
+    setSynced("ada@example.com");
+    let answer;
+    const api = { ...spy(), save: vi.fn(() => new Promise((r) => { answer = r; })) };
+    pushSaved(3, true, api);
+    pushSaved(4, true, api);   // made while the first is out
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(readPending().ops.map((o) => o.id)).toEqual([3, 4]);   // the page closing now loses neither
+    answer({});
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.save.mock.calls).toEqual([[3], [4]]);
+    answer({});
+    await new Promise((r) => setTimeout(r, 0));
+    expect(readPending().ops).toEqual([]);
+  });
+
+  it("a star left mid-send by a closed page is sent on the next load (HIR-958)", async () => {
+    localStorage.setItem("hiring-radar.account-pending.v1", JSON.stringify({ profile: null, ops: [{ kind: "saved", id: 3, on: true, n: "a" }] }));
+    localStorage.setItem("hiring-radar.account-sending.v1", JSON.stringify({ tab: sessionStorage.getItem("hiring-radar.account-sending.v1"), at: Date.now() }));
+    setSynced("ada@example.com");
+    const api = spy();
+    await sendPending(api);
+    expect(api.save).toHaveBeenCalledWith(3);
+    expect(readPending().ops).toEqual([]);
+  });
+
+  it("leaves the kept list to another open tab that is sending it, unless that tab has gone quiet (HIR-958)", async () => {
+    localStorage.setItem("hiring-radar.account-pending.v1", JSON.stringify({ profile: null, ops: [{ kind: "saved", id: 3, on: true, n: "a" }] }));
+    localStorage.setItem("hiring-radar.account-sending.v1", JSON.stringify({ tab: "other", at: Date.now() }));
+    setSynced("ada@example.com");
+    const api = spy();
+    await sendPending(api);
+    expect(api.save).not.toHaveBeenCalled();
+    expect(readPending().ops.map((o) => o.id)).toEqual([3]);
+    localStorage.setItem("hiring-radar.account-sending.v1", JSON.stringify({ tab: "other", at: Date.now() - CLAIM_MS - 1 }));
+    await sendPending(api);
+    expect(api.save).toHaveBeenCalledWith(3);
+    expect(readPending().ops).toEqual([]);
+  });
+
+  it("with the browser's storage full, a star and its undo are still sent, in order (HIR-958)", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    try {
+      setSynced("ada@example.com");
+      const api = spy();
+      pushSaved(3, true, api); pushSaved(3, false, api);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(api.save).toHaveBeenCalledWith(3);
+      expect(api.unsave).toHaveBeenCalledWith(3);
+      expect(api.save.mock.invocationCallOrder[0]).toBeLessThan(api.unsave.mock.invocationCallOrder[0]);
+      expect(readPending().ops).toEqual([]);
+    } finally { vi.restoreAllMocks(); clearPending(); }
+  });
+
+  it("with the browser's storage blocked, a star made while the account loads is still sent once it is in step (HIR-958)", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("blocked", "SecurityError"); });
+    try {
+      setLoading("ada@example.com");
+      const api = spy();
+      pushSaved(42, true, api);
+      expect(api.save).not.toHaveBeenCalled();
+      expect(readPending().ops.map((o) => o.id)).toEqual([42]);   // laid over the account's copy when it arrives
+      setLoading(null); setSynced("ada@example.com");
+      await sendPending(api);
+      expect(api.save).toHaveBeenCalledWith(42);
+    } finally { vi.restoreAllMocks(); clearPending(); }
   });
 
   it("a signed-out visitor's changes are not kept for any account", () => {
@@ -236,5 +452,113 @@ describe("changes the account has not taken yet, laid over its copy (HIR-850)", 
     expect(l.stored.saved).toEqual([]);
     expect(l.stored.archived).toEqual([7]);
     expect(l.kept.ops.map((o) => o.id)).toEqual([7]);   // what was kept before went in with the import
+  });
+});
+
+// HIR-957: a profile kept on the laptop (its save failed, or landed but the tab closed before
+// the answer) must not be sent over a newer one saved on the phone. Driven through the real
+// browser storage, as a visitor's two visits would be.
+describe("a profile kept in this browser and a newer one saved on another device (HIR-957)", () => {
+  afterEach(() => { setSynced(null); setLoading(null); clearPending(); localStorage.clear(); });
+  const LAPTOP = { ...PROFILE, skills: ["python"] };
+  const PHONE = { ...PROFILE, skills: ["python", "rust", "go"] };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  // The laptop's first visit: signed in as Ada, account profile at `t0`, the profile saved
+  // in the drawer and sent with `put`; then the tab closes.
+  async function laptopVisit(put) {
+    localStorage.setItem(MARK, ADA.email);
+    await syncAccount(ADA, { profile: async () => ({ profile: PROFILE, updated_at: "t0" }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }) });
+    setSynced(ADA.email);
+    storeProfile(LAPTOP);
+    pushProfile(LAPTOP, { putProfile: put });
+    await tick();
+    setSynced(null);   // the tab is closed
+  }
+  // The laptop opened again: the account's profile is `profile`, saved at `at`.
+  async function laptopReturns(profile, at) {
+    const api = { profile: async () => ({ profile, updated_at: at }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }), putProfile: vi.fn(async (p) => ({ profile: p, updated_at: "t9" })) };
+    await syncAccount(ADA, api);
+    setSynced(ADA.email);
+    await sendPending(api);
+    return api;
+  }
+  const failed = async () => { throw new Error("offline"); };
+  const neverAnswered = () => new Promise(() => {});   // reached the server, answer never read
+
+  it("a failed save is dropped when the phone has saved since: the phone's profile stays", async () => {
+    await laptopVisit(failed);
+    expect(readPending().profile.value).toEqual(LAPTOP);
+    const api = await laptopReturns(PHONE, "t2");
+    expect(api.putProfile).not.toHaveBeenCalled();
+    expect(loadProfile()).toEqual(PHONE);
+    expect(readPending().profile).toBeNull();
+    expect(profileAt()).toBe("t2");
+  });
+
+  it("a failed save is still sent when the account has not changed since", async () => {
+    await laptopVisit(failed);
+    const api = await laptopReturns(PROFILE, "t0");
+    expect(api.putProfile).toHaveBeenCalledWith(LAPTOP);
+    expect(loadProfile()).toEqual(LAPTOP);
+    expect(readPending().profile).toBeNull();
+    expect(profileAt()).toBe("t9");   // the account's time for the save it took
+  });
+
+  it("a save that landed but whose tab closed first is not sent over the phone's newer profile", async () => {
+    await laptopVisit(neverAnswered);
+    const api = await laptopReturns(PHONE, "t2");
+    expect(api.putProfile).not.toHaveBeenCalled();
+    expect(loadProfile()).toEqual(PHONE);
+  });
+
+  it("a save that landed but whose tab closed first is not sent again: the account already has it", async () => {
+    await laptopVisit(neverAnswered);
+    const api = await laptopReturns(LAPTOP, "t1");
+    expect(api.putProfile).not.toHaveBeenCalled();
+    expect(loadProfile()).toEqual(LAPTOP);
+  });
+
+  it("a profile cleared on the phone since is not undone by the laptop's kept one", async () => {
+    await laptopVisit(failed);
+    const api = await laptopReturns(null, null);
+    expect(api.putProfile).not.toHaveBeenCalled();
+    expect(loadProfile()).toBeNull();
+  });
+
+  it("a second save made before the first was answered is based on the first, once it lands", async () => {
+    setSynced(ADA.email);
+    let answer;
+    const api = { putProfile: vi.fn().mockImplementationOnce(() => new Promise((r) => { answer = r; })).mockImplementation(() => new Promise(() => {})) };
+    pushProfile(PROFILE, api);
+    pushProfile(LAPTOP, api);
+    answer({ profile: PROFILE, updated_at: "t1" });
+    await tick();
+    expect(readPending().profile).toMatchObject({ value: LAPTOP, base: "t1" });
+    expect(profileAt()).toBe("t1");
+  });
+
+  it("a profile saved during the first sign-in's import is kept and sent, and stays kept on the next load", async () => {
+    setLoading(ADA.email);
+    const api = {
+      importBrowser: vi.fn(async () => { pushProfile(LAPTOP, api); return { profile: PROFILE, updated_at: "t1", profile_from: "server", job_ids: [], skipped: [], archived: [] }; }),
+      putProfile: vi.fn(async () => { throw new Error("offline"); }),
+    };
+    await syncAccount(ADA, api);
+    expect(loadProfile()).toEqual(LAPTOP);
+    expect(readPending().profile).toMatchObject({ value: LAPTOP, base: "t1" });
+    setLoading(null);
+    setSynced(null);   // its send failed and the tab closed; the account is unchanged
+    const again = await laptopReturns(PROFILE, "t1");
+    expect(again.putProfile).toHaveBeenCalledWith(LAPTOP);
+  });
+
+  it("drops only a kept profile made on another account profile than the one now there (pure)", () => {
+    const kept = { profile: { value: PROFILE, n: "p", base: "t0" }, ops: [] };
+    expect(withoutStaleProfile(kept, "t0")).toBe(kept);
+    expect(withoutStaleProfile(kept, "t2").profile).toBeNull();
+    expect(withoutStaleProfile(kept, null).profile).toBeNull();
+    expect(withoutStaleProfile({ profile: { value: PROFILE, n: "q" }, ops: [] }, null).profile).not.toBeNull();   // kept before times were kept, account still empty
+    expect(withoutStaleProfile({ profile: { value: PROFILE, n: "q" }, ops: [] }, "t0").profile).toBeNull();
   });
 });

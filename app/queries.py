@@ -50,7 +50,8 @@ from app.sources import registry
 # Complete feeds list every live posting on every poll, so not seeing a job for
 # FEED_OPEN_DAYS means it closed. Search sources are queried with a published-since limit
 # (JSearch: the last week; Arbeitsagentur: the last 30 days; Arbeitnow's list holds only
-# about the last week, HIR-787), so a job stops being re-seen
+# about the last week, HIR-787; Startup Jobs is read only 3 pages deep into a ~2,000-result
+# search, HIR-842), so a job stops being re-seen
 # at a fixed age whether or not it is still live, and absence there proves nothing; a hand
 # add is seen once. A job known only from them is assumed open for MANUAL_OPEN_DAYS after
 # its last sighting: 30 days, after which it is probably filled (HIR-533; it was 60, which
@@ -104,6 +105,14 @@ DEGREE_FILTERS = {
 }
 LEGACY_VERSION = "legacy"  # jobs imported with the hackathon extractor's skills and no real JD text
 _NOT_LEGACY = "(j.extracted_version IS NULL OR j.extracted_version != 'legacy')"
+# Read by the current extractor's line, not a legacy import and not waiting to be read
+# (HIR-914): a job the model has not reached yet has no skills because nobody looked, so
+# in the chart's denominator it pulled every share down after each collection. The job
+# list still shows it, marked unread (HIR-484). `extracted_version` is in the job_filter
+# index, so this keeps the chart's queries off the job rows (HIR-712). The `+` keeps SQLite
+# off that column's own index: nearly every job has been read, so through it nearly every
+# row is fetched whole, posting text included (HIR-1013).
+_READ_NOT_LEGACY = "(+j.extracted_version IS NOT NULL AND j.extracted_version != 'legacy')"
 # Below this many characters the stored text is a fragment (a cut-off screenshot
 # transcript, a teaser), not a posting: extraction finds little or nothing, and counting
 # the job would only shrink every share on the chart. DECISIONS 2026-10-21.
@@ -368,8 +377,10 @@ def job_set_clause(
     Unless include_incubating, only jobs the public may see (`public_clause`), and a city
     filter never matches through an incubating place.
 
-    Unless include_legacy, three kinds of job are out of the chart (the job list shows them):
-    legacy imports, whose skills never came from the evaluated extractor, jobs whose
+    Unless include_legacy, four kinds of job are out of the chart (the job list shows them):
+    jobs the model has not read yet, whose missing skills mean "not looked at" rather than
+    "asks for none" (HIR-914), legacy imports, whose skills never came from the evaluated
+    extractor, jobs whose
     text is shorter than MIN_TEXT_CHARS, a fragment rather than a posting, and jobs whose
     title names a sales role or whose text says it carries a sales quota, which are outside
     the market the chart measures (HIR-246, HIR-319).
@@ -377,7 +388,7 @@ def job_set_clause(
     Returns (job_clause, job_params): the SQL text, and the values for its ? slots, in
     order. Callers name them that way and pass the params to the query beside the clause.
     """
-    parts, params = ([] if include_legacy else [_NOT_LEGACY, _LONG_ENOUGH, _NOT_SALES]), []
+    parts, params = ([] if include_legacy else [_READ_NOT_LEGACY, _LONG_ENOUGH, _NOT_SALES]), []
     cities = filters.cities
     if not include_incubating:
         public_rule, public_params = public_clause()
@@ -444,13 +455,16 @@ def fts_query(text: str) -> str:
     FTS5 reads bare input as a query language (AND/OR/NOT, NEAR, column filters, "*"), so
     typing `AND` or an unbalanced quote would either change the meaning or raise a syntax
     error. Each whitespace-separated word is therefore wrapped in double quotes, which
-    makes it a literal string token, and the quoted words are ANDed. Returns "" when
-    nothing is left to search for, which the caller reads as "no text filter".
+    makes it a literal string token, and the quoted words are ANDed. A word with no letter
+    or digit ("&", "/", "-") is dropped (HIR-840): the index splits on punctuation, so it
+    holds no token for such a word, and the quoted word would match no posting at all,
+    emptying the whole search. Returns "" when nothing is left to search for, which the
+    caller reads as "no text filter".
     """
     # A null character ends the string inside SQLite's full-text parser, which then fails
     # with "unterminated string" (16 Dec); it is never part of a word anyone types.
     words = [word.replace('"', "") for word in text.replace("\x00", " ").split()]
-    return " AND ".join(f'"{word}"' for word in words if word)
+    return " AND ".join(f'"{word}"' for word in words if any(ch.isalnum() for ch in word))
 
 
 _FTS_CLAUSE = "j.id IN (SELECT rowid FROM job_fts WHERE job_fts MATCH ?)"
@@ -577,59 +591,81 @@ def stats(conn: sqlite3.Connection, now: str, skills_tracked: int) -> dict:
 # --- skill frequencies -----------------------------------------------------------------
 
 
-def _skill_rows(rows, total: int, with_cities: bool = True) -> list[dict]:
-    """One row per skill from (skill_id, city, n) rows: count, pct over `total`, by_city.
+def _skill_rows(counts: dict[str, int], total: int) -> list[dict]:
+    """One row per skill from {skill_id: n}: count and pct over `total`, the denominator
+    the caller chose. Sorted by count desc, then id. The shared tail of the chart, the
+    related-skills panel and the drawer's suggestions."""
+    return [
+        {"skill_id": skill_id, "count": n, "pct": round(100 * n / total, 1) if total else 0.0}
+        for skill_id, n in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    ]
 
-    The shared tail of skill_frequency and related_skills — group, sort by count desc then
-    id, divide by the denominator the caller chose. with_cities=False skips the per-city
-    breakdown (and the rows then need no city column).
+
+def _job_bits(ids: str | None) -> int:
+    """SQL's group_concat of job ids as one number with a bit set per job. The jobs two such
+    sets share are `a & b`, and `.bit_count()` is how many."""
+    bits = 0
+    for job_id in (ids or "").split(","):
+        if job_id:
+            bits |= 1 << int(job_id)
+    return bits
+
+
+def _jobs_by_skill(
+    conn: sqlite3.Connection, filters: Filters, now: str, with_places: bool = False
+) -> tuple[int, dict[str, int], dict[str, int]]:
+    """Which jobs of the filter set (`job_set_clause`; filters.skill_ids is not applied)
+    list each skill, read once, so every count over them needs no further query (HIR-1013).
+
+    Returns (total, skills, places): `total` jobs in the set, `skills` {skill_id: jobs} for
+    the mentions the requirement filter keeps, and, with_places, `places` {place: jobs} for
+    the places the public may see, in name order. Jobs are sets as `_job_bits` makes them.
     """
-    by_skill: dict[str, dict] = {}
-    for row in rows:
-        skill = by_skill.setdefault(
-            row["skill_id"],
-            {"skill_id": row["skill_id"], "count": 0} | ({"by_city": {}} if with_cities else {}),
-        )
-        skill["count"] += row["n"]
-        if with_cities and row["city"]:
-            skill["by_city"][row["city"]] = skill["by_city"].get(row["city"], 0) + row["n"]
-    skills = sorted(by_skill.values(), key=lambda skill: (-skill["count"], skill["skill_id"]))
-    for skill in skills:
-        skill["pct"] = round(100 * skill["count"] / total, 1) if total else 0.0
-    return skills
-
-
-def skill_frequency(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
-    """{'total': n_jobs, 'skills': [{skill_id, count, pct, by_city: {city: count}}...]} sorted by count desc."""
     job_clause, job_params = job_set_clause(filters, now)
     mention_clause, mention_params = _mention_clause(filters)
-    total = conn.execute(f"SELECT count(*) FROM job j WHERE {job_clause}", job_params).fetchone()[0]
     # The jobs are picked first, once, and only their mentions are read (HIR-372). Joined
     # the other way round, SQLite walked every stored mention and re-checked the whole job
     # filter for each one, posting text included: many times the work, on the request
     # every page makes. CROSS JOIN is SQLite's way of fixing the join order as written.
-    jobs_cte = f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {job_clause})"
-    rows = conn.execute(
-        f"{jobs_cte} SELECT m.skill_id, count(DISTINCT m.job_id) n FROM js"
+    sql = (
+        f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {job_clause})"
+        f" SELECT 'total' kind, NULL name, count(js.id) jobs FROM js"
+        f" UNION ALL SELECT 'skill', m.skill_id, group_concat(m.job_id) FROM js"
         f" CROSS JOIN skill_mention m ON m.job_id = js.id"
-        f" WHERE {mention_clause} GROUP BY m.skill_id",
-        job_params + mention_params,
-    ).fetchall()
-    # Per place on a query of its own: a job in two places counts once in `count` and once
-    # in each place's `by_city` (HIR-289), so the two cannot come from one grouping.
-    by_place: dict[str, dict] = {}
-    place_clause, place_params = _public_place("jpl.place")
-    for row in conn.execute(
-        f"{jobs_cte} SELECT m.skill_id, jpl.place, count(DISTINCT m.job_id) n FROM js"
-        f" CROSS JOIN skill_mention m ON m.job_id = js.id"
-        f" CROSS JOIN job_place jpl ON jpl.job_id = js.id"
-        f" WHERE {mention_clause} AND {place_clause} GROUP BY m.skill_id, jpl.place",
-        job_params + mention_params + place_params,
-    ):
-        by_place.setdefault(row["skill_id"], {})[row["place"]] = row["n"]
-    skills = _skill_rows(rows, total, with_cities=False)
+        f" WHERE {mention_clause} GROUP BY m.skill_id"
+    )
+    params = job_params + mention_params
+    if with_places:
+        place_clause, place_params = _public_place("jpl.place")
+        sql += (
+            f" UNION ALL SELECT 'place', jpl.place, group_concat(jpl.job_id) FROM js"
+            f" CROSS JOIN job_place jpl ON jpl.job_id = js.id"
+            f" WHERE {place_clause} GROUP BY jpl.place"
+        )
+        params += place_params
+    total, skills, places = 0, {}, {}
+    for kind, name, jobs in conn.execute(sql, params):
+        if kind == "total":
+            total = jobs
+        else:
+            (skills if kind == "skill" else places)[name] = _job_bits(jobs)
+    return total, skills, dict(sorted(places.items()))
+
+
+def _counts(jobs_by_skill: dict[str, int]) -> dict[str, int]:
+    return {skill_id: jobs.bit_count() for skill_id, jobs in jobs_by_skill.items()}
+
+
+def skill_frequency(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
+    """{'total': n_jobs, 'skills': [{skill_id, count, pct, by_city: {city: count}}...]} sorted by count desc."""
+    total, jobs, places = _jobs_by_skill(conn, filters, now, with_places=True)
+    skills = _skill_rows(_counts(jobs), total)
+    # A job in two places counts once in `count` and once in each place's `by_city` (HIR-289).
     for skill in skills:
-        skill["by_city"] = by_place.get(skill["skill_id"], {})
+        listing = jobs[skill["skill_id"]]
+        skill["by_city"] = {
+            place: n for place, there in places.items() if (n := (listing & there).bit_count())
+        }
     return {"total": total, "skills": skills}
 
 
@@ -659,41 +695,32 @@ def related_skills(conn: sqlite3.Connection, filters: Filters, now: str) -> dict
     A skill in more than BASELINE_CEILING of the whole set (Python, most days) is dropped
     too, judged from the counts: next to any selection it reads near 100% and says nothing.
     """
-    base = skill_frequency(conn, filters, now)  # the baseline, by construction the same filter set
-    total = base["total"]
-    base_count = {skill["skill_id"]: skill for skill in base["skills"]}
+    total, jobs, _ = _jobs_by_skill(conn, filters, now)
     empty = {"selected_count": 0, "total": total, "skills": []}
     if not filters.skill_ids or not total:
         return empty
-    job_clause, job_params = job_set_clause(filters, now)
-    mention_clause, mention_params = _mention_clause(filters)
-    # The same clause list_jobs uses to narrow to the jobs listing every selected skill.
-    selected_clause, selected_params = _skills_clause(filters)
-    selected_count = conn.execute(
-        f"SELECT count(*) FROM job j WHERE {job_clause} AND {selected_clause}",
-        job_params + selected_params,
-    ).fetchone()[0]
+    # The jobs listing every selected skill, under the same requirement filter as the
+    # mentions: what `_skills_clause` selects in the job list.
+    selected = jobs.get(filters.skill_ids[0], 0)
+    for skill_id in filters.skill_ids[1:]:
+        selected &= jobs.get(skill_id, 0)
+    selected_count = selected.bit_count()
     if not selected_count:
         return empty
-    exclude_clause = f"m.skill_id NOT IN ({','.join('?' * len(filters.skill_ids))})"
-    # Jobs first, then only their mentions, as skill_frequency does (HIR-372, HIR-378).
-    rows = conn.execute(
-        f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {job_clause} AND {selected_clause})"
-        f" SELECT m.skill_id, count(DISTINCT m.job_id) n FROM js"
-        f" CROSS JOIN skill_mention m ON m.job_id = js.id"
-        f" WHERE {mention_clause} AND {exclude_clause} GROUP BY m.skill_id",
-        job_params + selected_params + mention_params + list(filters.skill_ids),
-    ).fetchall()
+    base_count = _counts(jobs)  # the baseline, by construction the same filter set
+    beside = {
+        skill_id: (listing & selected).bit_count()
+        for skill_id, listing in jobs.items()
+        if skill_id not in filters.skill_ids
+    }
     skills = []
-    for skill in _skill_rows(rows, selected_count, with_cities=False):
+    for skill in _skill_rows(beside, selected_count):
         if skill["count"] < MIN_CO_JOBS:
             continue
-        base_job_count = base_count[skill["skill_id"]][
-            "count"
-        ]  # a subset's skill is always in the baseline
+        base_job_count = base_count[skill["skill_id"]]
         if base_job_count > BASELINE_CEILING * total:
             continue
-        skill["base_pct"] = base_count[skill["skill_id"]]["pct"]
+        skill["base_pct"] = round(100 * base_job_count / total, 1)
         skill["lift"] = round((skill["count"] / selected_count) / (base_job_count / total), 3)
         skills.append(skill)
     skills.sort(key=lambda skill: (-skill["lift"], -skill["count"], skill["skill_id"]))
@@ -717,30 +744,17 @@ def skills_together(conn: sqlite3.Connection, filters: Filters, now: str) -> dic
     told the profile (DECISIONS 2026-11-01). That is why `b` ranges over every skill rather
     than the visitor's: whatever they add, the row refills without another request.
     """
-    base = skill_frequency(conn, filters, now)
-    pool = [
-        {"skill_id": s["skill_id"], "count": s["count"], "pct": s["pct"]}
-        for s in base["skills"][:SUGGEST_POOL]
-    ]
-    together: dict[str, dict[str, int]] = {s["skill_id"]: {} for s in pool}
-    if not pool:
-        return {"total": base["total"], "skills": [], "together": together}
-    job_clause, job_params = job_set_clause(filters, now)
-    a_clause, a_params = _mention_clause(filters, "a")
-    b_clause, b_params = _mention_clause(filters, "b")
-    ids = [s["skill_id"] for s in pool]
-    # Jobs first, then only their mentions, as skill_frequency does (HIR-372).
-    for row in conn.execute(
-        f"WITH js AS MATERIALIZED (SELECT j.id FROM job j WHERE {job_clause})"
-        f" SELECT a.skill_id a, b.skill_id b, count(DISTINCT js.id) n FROM js"
-        f" CROSS JOIN skill_mention a ON a.job_id = js.id"
-        f" CROSS JOIN skill_mention b ON b.job_id = js.id"
-        f" WHERE {a_clause} AND {b_clause} AND a.skill_id IN ({_marks(ids)})"
-        f" AND b.skill_id != a.skill_id GROUP BY a.skill_id, b.skill_id",
-        job_params + a_params + b_params + ids,
-    ):
-        together[row["a"]][row["b"]] = row["n"]
-    return {"total": base["total"], "skills": pool, "together": together}
+    total, jobs, _ = _jobs_by_skill(conn, filters, now)
+    pool = _skill_rows(_counts(jobs), total)[:SUGGEST_POOL]
+    together = {
+        a["skill_id"]: {
+            b: n
+            for b, listing in sorted(jobs.items())
+            if b != a["skill_id"] and (n := (listing & jobs[a["skill_id"]]).bit_count())
+        }
+        for a in pool
+    }
+    return {"total": total, "skills": pool, "together": together}
 
 
 def skill_salaries(
@@ -1028,6 +1042,21 @@ def _status(row, now: str, sources: list[dict], dead_at: str | None = None) -> s
     return "open" if row["last_seen"] >= _days_ago(now, MANUAL_OPEN_DAYS) else "closed"
 
 
+def apply_url(sources: list[dict]) -> str | None:
+    """The link the job's Apply button goes to, and the one the daily link check opens
+    (HIR-843): the likeliest live one. A complete feed's or company board's link first
+    (that source lists every live posting, so a link it still lists is live), then the
+    most recently seen, then the earliest sighting. Never an old job-board copy over a
+    link a source listed since. None when no sighting has a link. Needs each source's
+    source, url, first_seen and last_seen. Pure."""
+    with_url = sorted((s for s in sources if s.get("url")), key=lambda s: s["first_seen"])
+    if not with_url:
+        return None
+    # Stable sort: ties on (feed, last_seen) keep the earliest sighting first.
+    with_url.sort(key=lambda s: (s["source"] in FEED_SOURCES, s["last_seen"]), reverse=True)
+    return with_url[0]["url"]
+
+
 def _job_list_clause(
     filters: Filters, now: str, include_incubating: bool = False, min_salary: int | None = None
 ) -> tuple[str, list]:
@@ -1290,6 +1319,7 @@ def list_jobs(
             jobs: this page's jobs, in the chosen order. Each has its id, company,
                 title, places, family, seniority, first_seen, last_seen, status
                 (open or closed), sources (where it was posted, with links),
+                apply_url (the link its Apply button goes to: `apply_url`, HIR-843),
                 required_skills and nice_skills (skill ids), skill_counts, and its
                 german, degree and production requirements, read (False while
                 the model has not read the posting yet: then those are unknown), and
@@ -1306,13 +1336,49 @@ def list_jobs(
     total = conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
     order = SORTS.get(sort, SORTS["newest"])
     rows = conn.execute(
-        f"SELECT j.id, j.company, j.title, j.city, j.family, j.seniority, j.seniority_basis, j.first_seen, j.last_seen,"
-        f" j.repost_count, j.extracted_version, length(j.description_text) AS text_len, j.german, j.degree, j.degree_requirement, j.degree_or_equivalent, j.production,"
-        f" f.salary_min, f.salary_max, f.salary_currency, f.salary_period, f.work_mode, f.summary,"
-        f" (SELECT c.dead_at FROM posting_check c WHERE c.job_id = j.id) AS dead_at"
-        f" FROM job j LEFT JOIN job_facts f ON f.job_id = j.id WHERE {where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
+        f"{_LIST_SELECT} WHERE {where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
         params + [limit, offset],
     ).fetchall()
+    return {
+        "total": total,
+        "jobs": _list_rows(conn, rows, now, include_incubating),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+# The columns of one job in the list's short form: list_jobs and jobs_by_ids both read it.
+_LIST_SELECT = (
+    "SELECT j.id, j.company, j.title, j.city, j.family, j.seniority, j.seniority_basis, j.first_seen, j.last_seen,"
+    " j.repost_count, j.extracted_version, length(j.description_text) AS text_len, j.german, j.degree, j.degree_requirement, j.degree_or_equivalent, j.production,"
+    " f.salary_min, f.salary_max, f.salary_currency, f.salary_period, f.work_mode, f.summary,"
+    " (SELECT c.dead_at FROM posting_check c WHERE c.job_id = j.id) AS dead_at"
+    " FROM job j LEFT JOIN job_facts f ON f.job_id = j.id"
+)
+
+
+def jobs_by_ids(conn: sqlite3.Connection, job_ids: list[int], now: str) -> list[dict]:
+    """These jobs in the job list's short form (list_jobs's `jobs`), smallest id first.
+
+    For the Saved and Archived views (HIR-869): one request for every kept job instead of
+    one full job each. No filter and no window applies, so a closed or old kept job still
+    comes back; only a job the public may not see, or one that no longer exists, is left
+    out. The browser sorts the set itself."""
+    if not job_ids:
+        return []
+    public_rule, public_params = public_clause()
+    rows = conn.execute(
+        f"{_LIST_SELECT} WHERE {public_rule} AND j.id IN (SELECT value FROM json_each(?)) ORDER BY j.id",
+        public_params + [json.dumps(list(job_ids))],
+    ).fetchall()
+    return _list_rows(conn, rows, now)
+
+
+def _list_rows(
+    conn: sqlite3.Connection, rows: list, now: str, include_incubating: bool = False
+) -> list[dict]:
+    """The selected job rows (_LIST_SELECT) as list_jobs returns them, with their sources,
+    skills and places."""
     job_ids = [row["id"] for row in rows]
     sources_by_job: dict[int, list] = {job_id: [] for job_id in job_ids}
     if job_ids:
@@ -1369,6 +1435,7 @@ def list_jobs(
         job["degree_or_equivalent"] = bool(job["degree_or_equivalent"])
         job["sources"] = sources_by_job[row["id"]]
         job["status"] = _status(row, now, job["sources"], job.pop("dead_at"))
+        job["apply_url"] = apply_url(job["sources"])
         job["skill_counts"] = skill_counts[row["id"]]
         # Ids only, both lists. The browser-side profile match scores a job on the required
         # ones and breaks ties on the nice-to-have ones (HIR-51); the profile itself never
@@ -1388,7 +1455,7 @@ def list_jobs(
             group for _, group in sorted(nice_groups[row["id"]].items()) if len(group) > 1
         ]
         jobs.append(job)
-    return {"total": total, "jobs": jobs, "limit": limit, "offset": offset}
+    return jobs
 
 
 def city_split(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
@@ -1453,6 +1520,7 @@ def job_detail(
         )
     ]
     job["status"] = _status(row, now, job["sources"], job.pop("dead_at"))
+    job["apply_url"] = apply_url(job["sources"])
     job["read"] = job["extracted_version"] is not None  # as in list_jobs (HIR-484)
     job["legacy"] = job["extracted_version"] == LEGACY_VERSION
     job["too_short"] = not job["legacy"] and (job.pop("text_len") or 0) < MIN_TEXT_CHARS

@@ -118,3 +118,42 @@ describe("the stylesheet", () => {
     for (const l of chartRules) expect(l).not.toMatch(/overflow-x:\s*hidden/);
   });
 });
+
+// HIR-797: on a phone a tap fires the mouse events the box listens for, and nothing fires
+// "pointer left", so the box stayed on screen over the chart.
+describe("on a screen that cannot hover (a phone)", () => {
+  let root;
+  let host;
+  const realMatch = window.matchMedia;
+  afterEach(() => {
+    window.matchMedia = realMatch;
+    act(() => root.unmount());
+    host.remove();
+  });
+  const data = { total: 10, skills: [{ skill_id: "sql", display: "SQL", count: 4 }] };
+
+  function tap(hoverNone) {
+    window.matchMedia = (q) => ({ matches: hoverNone && q === "(hover: none)", media: q, addEventListener() {}, removeEventListener() {} });
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => root.render(<SkillChart data={data} selected={[]} onSelect={() => {}} />));
+    const bar = host.querySelector(".bar-row");
+    act(() => bar.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: 100, clientY: 100 })));
+    act(() => bar.focus());
+    act(() => bar.click());
+    return document.querySelector(".tip");
+  }
+
+  it("leaves no hover box after a tap on a bar", () => {
+    expect(tap(true)).toBeNull();
+  });
+
+  it("still shows the box on a screen that can hover", () => {
+    expect(tap(false)).not.toBeNull();
+  });
+
+  it("is hidden by the stylesheet too", () => {
+    expect(css).toMatch(/@media \(hover: none\) \{ \.tip \{ display: none; \} \}/);
+  });
+});

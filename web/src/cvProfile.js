@@ -203,6 +203,26 @@ function notReallySpoken(text, at, len) {
   return SHALLOW_BEFORE.test(text.slice(Math.max(0, at - 40), at));
 }
 
+// Every spelling in lower case → its canonical name: a typed entry is read in any case.
+const ANY_CASE = new Map([...SPELLING].map(([s, name]) => [s.toLowerCase(), name]));
+
+/**
+ * The languages one entry the visitor typed under "+ Add a language" names, canonical
+ * English names: "Deutsch (Muttersprache)" → ["German"]. A name the words around it undercut
+ * — "No German", "German (A2)", "learning German" — is left out by the same rule the CV
+ * reader uses, so typing a CV's words gives the CV's answer (HIR-960).
+ */
+export function typedLanguages(entry) {
+  const text = typeof entry === "string" ? entry : "";
+  const out = [];
+  for (const m of text.matchAll(/[\p{L}\p{N}]+/gu)) {
+    const name = ANY_CASE.get(m[0].toLowerCase());
+    if (!name || out.includes(name)) continue;
+    if (!notReallySpoken(text, m.index, m[0].length)) out.push(name);
+  }
+  return out;
+}
+
 /**
  * The languages a CV lists, canonical English names, in the order it first names them. A
  * language whose every mention says "not spoken" or a beginner's level is left out.
@@ -239,17 +259,23 @@ const DEGREES = [
   ["master", "M\\.?\\s?Sc\\.?|M\\.\\s?A\\.|M\\.\\s?S\\.|MBA|M\\.?\\s?Eng\\.?|M\\.?\\s?Phil\\.?|LL\\.\\s?M\\.?|M\\.\\s?Ed\\.", "u"],
   ["master", "(?:MA|MS)(?=\\s+(?:in\\s|\\(Hons))", "u"],
   ["master", "Diplom|Magister|Dipl\\.\\s?-?\\s?\\p{Lu}\\p{Ll}+\\.", "u"],
+  // M.Tech, the Indian master's in engineering (Arjun's CV, HIR-661).
+  ["master", "M\\.\\s?Tech\\.?|MTech", "u"],
+  // The German state examination (teachers, lawyers, doctors, pharmacists): a master's
+  // level qualification, and the drawer has no choice of its own for it (Lena's CV, HIR-661).
+  ["master", "(?:Erstes|Zweites|Erste|Zweite|First|Second)?\\s?Staatsexamen|Staatsprüfung", "u"],
   ["bachelor", "bachelor(?:'s|’s|s)?", "iu", true],
   ["bachelor", "bachelor(?:studium|studiengang|abschluss)", "iu"],
   ["bachelor", "B\\.?\\s?Sc\\.?|B\\.\\s?A\\.|B\\.\\s?S\\.|BBA|B\\.?\\s?Eng\\.?|LL\\.\\s?B\\.|B\\.\\s?Ed\\.", "u"],
   ["bachelor", "(?:BA|BS)(?=\\s+(?:in\\s|\\(Hons))", "u"],
+  ["bachelor", "B\\.\\s?Tech\\.?|BTech", "u"],
   ["bootcamp", "boot\\s?camp", "iu"],
 ].map(([level, src, flags, named]) => ({ level, re: new RegExp(word(src), flags.includes("g") ? flags : flags + "g"), named: !!named }));
 
 // Words that mean the degree is not finished, when they come right after it (or "pursuing"
 // / "current" right before it).
 const IN_PROGRESS_AFTER = /(?<!\p{L})(present|now|today|ongoing|in progress|expected|candidate|student|heute|laufend|aktuell|voraussichtlich|derzeit|Doktorand(?:in)?)(?!\p{L})/iu;
-const IN_PROGRESS_BEFORE = /(?<!\p{L})(pursuing|currently|current|studying|angehende[rs]?)(?!\p{L})[^.\n]{0,15}$/iu;
+const IN_PROGRESS_BEFORE = /(?<!\p{L})(pursuing|currently|current|studying|finishing|completing|angehende[rs]?)(?!\p{L})[^.\n]{0,15}$/iu;
 
 // "of Science" after "Bachelor"/"Master" is the kind of degree. After it, the field.
 const KIND_OF_DEGREE = /^\s*of\s+(?:Arts|Science|Sciences|Engineering|Fine Arts|Laws|Philosophy|Technology|Business Administration|Education)(?![\p{L}])/u;
@@ -322,7 +348,10 @@ export function findDegree(cvText) {
   hits.sort((a, b) => a.at - b.at || b.end - a.end);
   const finished = hits.filter((h, i) => {
     const next = hits.find((o, j) => j > i && o.at >= h.end);
-    const after = untilSection(text.slice(h.end, Math.min(h.end + 80, next ? next.at : Infinity)));
+    // Spaces collapsed first: a CV that sets its dates flush right pads the line with spaces,
+    // and "– expected 03/2027" must still be within reach (HIR-661, Mia's CV).
+    const raw = text.slice(h.end, Math.min(h.end + 240, next ? next.at : Infinity)).replace(/[ \t]+/g, " ");
+    const after = untilSection(raw.slice(0, 80));
     return !IN_PROGRESS_AFTER.test(after) && !IN_PROGRESS_BEFORE.test(text.slice(Math.max(0, h.at - 30), h.at));
   });
   if (!finished.length) return { level: "", field: "" };
@@ -342,8 +371,10 @@ export function findDegree(cvText) {
 // heading, where a CV states what the person is ("CHANDLER SHORTLIDGE / AI ENGINEER |
 // Berlin"). Chandler, 8 Dec: his CV says "AI Engineer" on line two and the drawer still
 // asked for a role. A title further down is a past job, not a target, so it is never read.
-// Exactly one role must match: a header naming two ("Data Scientist & ML Engineer") is
-// left for the visitor, as before. The labels are the drawer's own role choices.
+// One role must be named, or two joined as one title ("Junior Data Scientist / ML
+// Engineer", "Data Scientist & ML Engineer"): then the first is taken (HIR-1024, Kofi's CV).
+// Two roles apart from each other, or three, are left for the visitor. The labels are the
+// drawer's own role choices.
 const ROLE_PATTERNS = [
   ["AI engineer", /\b(?:ai|a\.i\.|llm|genai|generative ai|applied ai)\s+engineer\b/i],
   ["ML engineer", /\b(?:ml|machine[- ]learning|mlops)\s+engineer\b/i],
@@ -351,14 +382,20 @@ const ROLE_PATTERNS = [
   ["LLM / applied scientist", /\b(?:applied|research|llm|ai|nlp)\s+scientist\b/i],
 ];
 const HEADER_END = /\b(?:summary|profile|about me|skills|experience|professional experience|work experience|education|projects|selected projects|berufserfahrung|kenntnisse|ausbildung)\b\s*:?\s*(?:\n|$)/i;
+// What may stand between two roles for them to be one title: a slash, "&", "and", "+".
+const ROLE_JOIN = /^[ \t]*(?:\/|&|\+|and|und)[ \t]*$/i;
 
-/** The one role the CV's header names, as a drawer role label; "" when none or several. */
+/** The role the CV's header names, as a drawer role label; "" when none, or several apart. */
 export function findRole(cvText) {
   const text = cvText || "";
   const end = text.search(HEADER_END);
   const header = text.slice(0, end > 0 ? Math.min(end, 600) : 300);
-  const hits = ROLE_PATTERNS.filter(([, re]) => re.test(header)).map(([role]) => role);
-  return hits.length === 1 ? hits[0] : "";
+  const hits = ROLE_PATTERNS.map(([role, re]) => ({ role, m: re.exec(header) }))
+    .filter((h) => h.m).sort((a, b) => a.m.index - b.m.index);
+  if (hits.length === 1) return hits[0].role;
+  if (hits.length !== 2) return "";
+  const [a, b] = hits;
+  return ROLE_JOIN.test(header.slice(a.m.index + a.m[0].length, b.m.index)) ? a.role : "";
 }
 
 // --- the whole CV ------------------------------------------------------------------------

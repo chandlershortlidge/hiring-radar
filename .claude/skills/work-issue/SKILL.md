@@ -3,11 +3,15 @@ name: work-issue
 description: Take one Linear issue (HIR-n) from ticket to pull request — read the issue, get on its branch, follow its build steps, test, open the PR, update Linear. Runs unattended (autopilot) by default; add "attended" to be asked for a go. Use when the person says "work HIR-n", "do HIR-n", "pick up HIR-n", or invokes /work-issue.
 ---
 
-# /work-issue HIR-n [attended | repair]
+# /work-issue HIR-n [attended | repair | fix-check]
 
 `repair` is a different, much smaller job (HIR-305): the issue's open pull request
 collides with main, and you only bring main into its branch. Skip everything below and
 go to "Repairing a collided pull request".
+
+`fix-check` is the other small job (HIR-985): the issue's open pull request has a failed
+check and its worker has ended. Skip everything below and go to "Fixing a failed check
+on an open pull request".
 
 One procedure for every issue, so the person never has to spell it out. The issue is the
 plan; this skill only sequences the steps. AGENTS.md rules apply throughout (smallest
@@ -131,8 +135,8 @@ launched in.
 4. In the worktree:
    ```bash
    echo HIR-n > TICKET
+   echo worker/HIR-n > AGENT            # names your commits (HIR-483, HIR-1077)
    git config core.hooksPath .githooks
-   export HR_AGENT=worker/HIR-n        # the commit trailer that names you (HIR-483)
    uv sync
    ```
 
@@ -143,6 +147,9 @@ Uncommitted changes on the tree: stop and ask whose they are. Never stash or dis
 
 ## 3. Build
 
+- **Small changes, merged fast** (AGENTS.md "First rule", HIR-1022): if the work grows
+  past a few hundred changed lines outside tests, stop at the first piece that works on
+  its own, open its pull request, and file the rest as follow-up tickets (step 5b).
 - Follow the issue's steps in order. Hot spots (`app/migrations/`, `app/extract.py`,
   `app/pipeline.py`, `app/dedup.py`, `taxonomy/skills.json`) are one branch at a time: if
   another open branch touches one, say so before editing it. The open PRs are what you
@@ -231,7 +238,21 @@ cd web && npm run build          # when web/ changed
 
 Report numbers you saw, not numbers you expect.
 
+**Screenshots are yours to post** (HIR-711). The "PR screenshots" workflow has been
+switched off since 4 Dec 2026: nothing posts before/after pictures on a PR by itself, and
+a body that says "the workflow will post them" gets the PR sent back. When the ticket asks
+for screenshots, run `scripts/pr_shots.sh --post <PR number>` once the PR exists (about
+five minutes). It builds main and this branch, keeps only the views that changed, desktop
+and phone, and writes one comment with them; the PR body says the screenshots are in that
+comment. With no live site reachable it uses made-up demo jobs and the comment says so.
+A view the script does not take (a state only reached by clicks it does not make): render
+it from main and from the branch yourself and post the pictures as a comment, as PR #481
+did.
+
 ## 5. Pull request
+
+First bring the branch up to date: `git fetch origin main && git merge origin/main`, fix
+any clash, run the tests again (AGENTS.md "First rule", HIR-1022). Then open it at once.
 
 ```bash
 git push -u origin HEAD
@@ -277,6 +298,11 @@ wait for him (HIR-630): the reviewer writes the "Did you authorize these?" list,
 tying each removed test to the line of the ticket that removes its behaviour. Explained by
 the ticket, it merges after review and he is told the same day; not explained, it comes
 back to you — restore the test, or say in the ticket why the behaviour goes.
+
+**Then run the paperwork check yourself** (HIR-1036) and fix everything it names before
+anyone reviews: `python3 scripts/paperwork_check.py --repo <owner/repo> --pr <n>` (the
+same script as the "Paperwork" check on the PR; without a Linear key it skips the ticket's
+labels and approval and says so). A paperwork fix is never a send-back round.
 
 PR body, in the template's sections: Testing, Risk, How to revert, **Decisions taken**,
 **Decided for you** (the senior agent's small calls, or "None"), plus **`## Eval (dev)`** whenever step 3a applied — the reviewer refuses a PR that touches
@@ -325,8 +351,15 @@ does.
 1. Wait for CI on the PR's head commit: poll
    `gh api repos/:owner/:repo/commits/<head sha>/check-runs --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv'`
    until every check is `completed`.
-2. Start the **`reviewer`** subagent (`.claude/agents/reviewer.md`) with the PR number and
-   nothing else. It has fresh context and has not seen your work — that is the point, and
+2. First the paperwork: the "Paperwork" check among them must be green. A red one names
+   each fix in its log (`gh api repos/:owner/:repo/actions/jobs/<job id>/logs`); make
+   them, push or edit the body, and wait again. Then the **`bug-hunter`** subagent
+   (`.claude/agents/bug-hunter.md`, HIR-1036) with the PR number and nothing else. Its
+   reply starts `CLEAN`, `SENT BACK` or `NEEDS CHANDLER`; the last two are handled as the
+   reviewer's verdicts of the same name below, and no reviewer starts. On `CLEAN`, start
+   the **`reviewer`** subagent (`.claude/agents/reviewer.md`) with the PR number and
+   nothing else. Every fresh reviewer below is preceded by a fresh bug hunter the same
+   way, and a reviewer's `NO HUNT` means one was skipped: hunt, then review. It has fresh context and has not seen your work — that is the point, and
    it is why this does not count as merging your own PR. It fetches the ticket itself from
    the issue id in the branch name and checks the PR against the ticket's "Done when" list
    (HIR-137), so it needs nothing from you: do not summarise your work to it, do not paste
@@ -348,7 +381,11 @@ does.
      same branch. Then the fresh reviewer. The reviewer counts
      the rounds; after the second send-back a third failure comes back as `NEEDS
      CHANDLER` with no @mention.
-   - **`NEEDS CHANDLER`** — leave the label alone and say so in your final reply.
+   - **`NEEDS CHANDLER`** — leave the label alone and say so in your final reply. If it
+     says "label refused by the session's safety check" (HIR-942), the review passed and
+     only its label was blocked: post one comment on the PR starting
+     `**Lead agent: label refused**` (the lead agent skill's step 5 has the line) and
+     start no second reviewer; the lead agent's next round does that.
    - **`HELD`** — fixes-only mode is on (HIR-341, AGENTS.md "The lead agent") and this
      ticket is not a bug. The PR passed review and stays open with no label until
      Chandler turns the mode off; the lead agent then starts a fresh reviewer. Add no
@@ -374,7 +411,7 @@ worker with `/work-issue HIR-n` on an issue whose open PR carries the label `sen
 and no `review-passed` (the orchestrator does that when the original worker is gone).
 
 1. Work on the PR's existing branch, in its own worktree (step 2, with the branch that
-   exists rather than a new one). Never open a second PR. `HR_AGENT=worker/HIR-n` as usual.
+   exists rather than a new one). Never open a second PR. `echo worker/HIR-n > AGENT` as usual.
 2. Read the latest comment headed `**Review: sent back**`. Do exactly the fixes it lists,
    nothing more; a fix you think is wrong is a question for the decider, not a skip.
 3. One commit per fix or one for all, each green, pushed. Add a line per fix to the PR
@@ -398,7 +435,10 @@ your own. If the issue has no open pull request, or its pull request no longer c
 say so and stop.
 
 1. Work on the pull request's existing branch, in its own worktree (step 2, with the
-   branch that exists). Never open a second pull request. `export HR_AGENT=repair/HIR-n`.
+   branch that exists). Never open a second pull request. Name your commits:
+   `echo repair/HIR-n > AGENT` in the worktree you commit from — its own, when the branch
+   is checked out in an earlier worker's worktree — even if that worktree already has an
+   AGENT file (HIR-1077). An `export HR_AGENT=…` alone does not reach the merge commit.
 2. `git fetch origin main`, then `git merge origin/main`. If it finishes with no
    conflict, go to 5.
 3. `uv run python scripts/collision.py --apply`. It reads git's three versions of every
@@ -450,6 +490,55 @@ say so and stop.
    line of what happened (an `ASK SENIOR` reply, step 4, pushes nothing and posts no
    comment). You start no reviewer: whoever started you does. If the pull
    request is your own and you are here from step 5c, carry on there.
+
+## Fixing a failed check on an open pull request
+
+You are here because the lead agent started you with `/work-issue HIR-n fix-check`
+(HIR-985): the issue's open pull request has a check that failed after its worker ended,
+and until it is green the pull request holds its part of the code and nothing else there
+starts. That is the whole job: make the failed check pass by fixing the branch.
+
+As for a repair, you post no brief, change no label on the ticket and do not touch its
+status. You add no work of your own and fix nothing the failed check does not name. If
+the issue has no open pull request, say so and stop.
+
+1. Work on the pull request's existing branch, in its own worktree (step 2, with the
+   branch that exists). Never open a second pull request. Name your commits:
+   `echo fixcheck/HIR-n > AGENT` in the worktree you commit from, even if it already has
+   an AGENT file (HIR-1077).
+2. Read what failed: `gh api repos/:owner/:repo/commits/<head sha>/check-runs --jq '.check_runs[] | select(.conclusion != "success" and .conclusion != "skipped") | [.name, .conclusion, .details_url] | @tsv'`,
+   then the failed job's log (`gh api repos/:owner/:repo/actions/jobs/<job id>/logs`).
+   If every check is green now, reply `GREEN` and one line, and stop.
+3. If the pull request collides with main (`mergeable_state` `dirty`), stop and reply
+   `FAILED` "collides with main; it needs a repair first": that is the repair worker's.
+   If main has moved on and the failure comes from main (a test another merged change
+   added, as on pull request 636), `git merge origin/main` once is allowed here, before
+   the fix.
+4. Fix the cause on the branch, with a regression test when the cause is a bug in this
+   branch's code. Never remove, skip or loosen a test or a check to make it pass: that is
+   a change to what is measured, not a fix.
+5. **A failed score check** (the eval's stop line, step 3a) **is not repaired by changing
+   the check** (HIR-985). Change the fix until the scores hold, measured the way step 3a
+   says (one run, no re-running for a kinder number). If no change you can make keeps
+   both the fix and the score, say so: post on the ticket, in plain words, what the fix
+   does, which score got worse and by how much, and why you could not keep both; hand
+   that to the `senior` agent first, as a hard technical question, and post its answer.
+   Reply `FAILED` with that one line, or `WAITING` when the senior agent says the call
+   is on Chandler's list (you posted its lines on the ticket under its heading, with an
+   @mention).
+6. **Before you push: if the pull request carries `review-passed`, take the label off**
+   (`gh api -X DELETE repos/:owner/:repo/issues/<n>/labels/review-passed`). GitHub merges
+   a pull request with that label when its checks go green, so a commit pushed after a
+   pass would otherwise merge with nobody having reviewed it. If the label cannot be
+   removed, push nothing and reply `FAILED` with why.
+7. `uv run pytest -q` (and `cd web && npm run build` when `web/` changed). Green → commit
+   (`HIR-n: fix the failed <check>; <n> tests pass`) and push. Red after two tries at the
+   cause → the `senior` agent; still red → push nothing, reply `FAILED` with the failing
+   test.
+8. Comment on the pull request, headed `**Fix: failed check**`: which check failed, why,
+   and what you changed, in a few sentences. Then reply with one word first, `FIXED`,
+   `GREEN`, `WAITING` or `FAILED`, and one line of what happened. You start no reviewer:
+   whoever started you does.
 
 ## 6. Finish
 

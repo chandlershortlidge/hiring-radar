@@ -35,9 +35,16 @@ It merges only when all of these hold at the moment it looks:
   config/github-protections.json.
 
 A reviewed PR that is only *behind* main (main requires an up-to-date branch) is brought up
-to date here, with a person's token so its checks rerun, and merged on the next look; and
-after every merge, every other reviewed PR is brought up to date the same way, since that
-merge just left it behind (HIR-624: on 4 Dec five reviewed PRs sat behind for hours).
+to date here, with a person's token so its checks rerun, and merged on the next look
+(HIR-624: on 4 Dec five reviewed PRs sat behind for hours). One at a time, in a line
+(HIR-1032): every merge leaves every other reviewed PR behind, so bringing them all up to
+date after each merge restarted every one's checks, and with twenty waiting the check
+queue never drained (17 Dec: 35 passed in under two hours, 11 merged). So only one
+reviewed PR is ever being brought up to date: when none is (its checks running on a
+branch level with main), the oldest reviewed PR that is behind, and whose required checks
+did not fail, is updated; the rest wait their turn. The line moves on each time this script
+looks at a reviewed PR: after a merge, and when a PR it looked at does not merge (its
+checks failed, or a branch update was refused), so one stuck PR never holds the rest.
 
 "At the moment it looks" has one exception (HIR-275). A check that is not required — the
 before/after screenshots on a frontend PR — finishes a couple of minutes after the tests,
@@ -149,7 +156,11 @@ EXTRACTOR = "app/extract.py"
 # A hunk that removes a line inside one of these, or inserts a line between two of its
 # lines, is the stop; a change elsewhere in the file (the parsers, the client wrapper, a
 # comment between definitions) is not. The enum tuples are in because the tool schema is
-# built from them.
+# built from them. The second question asked of a short job-board summary (HIR-920) is an
+# instruction text too (HIR-995): its wording, the length and word lists that decide which
+# postings are asked it, and the code that decides and asks. Tests keep this list naming
+# everything the extractor's version stamp is built from, and everything the code that
+# calls the model reaches, bar what is known never to be sent (HIR-1075).
 GUARDED_EXTRACTOR = (
     "DEFAULT_MODEL",
     "INPUT_FORMAT",
@@ -162,6 +173,15 @@ GUARDED_EXTRACTOR = (
     "system_prompt",
     "extraction_input",
     "build_request",
+    "SUMMARY_RULE",
+    "SUMMARY_MAX_CHARS",
+    "_ASK_WORDS",
+    "_ASK",
+    "_NOT_AN_ASK",
+    "_BULLET",
+    "is_summary",
+    "wants_summary_read",
+    "build_summary_request",
 )
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 # GitHub computes mergeability lazily; right after a check finishes it can say "unknown"
@@ -306,7 +326,8 @@ def path_stops(files, patches=None, extract_source=None):
             )
         elif touches_guarded(patch, guarded_ranges(extract_source)):
             stops.append(
-                "it changes the extractor's instructions (its principles, prompt, tool schema or model)"
+                "it changes the extractor's instructions (its principles, prompt, tool schema, model, "
+                "or the question asked of a short job-board summary)"
             )
     return stops
 
@@ -768,20 +789,26 @@ def run(repo, n, sleep=time.sleep):
     # refuses the merge if the head has moved since.
     merge, reason = decide(pr, files, own_check_only, frozen, clean, stops, approved_by)
     if not merge:
-        if (
-            pr.get("mergeable_state") == "behind"
-            and decide(
-                {**pr, "mergeable_state": "clean"},
-                files,
-                fixes_only=frozen,
-                clean_revert=clean,
-                stops=stops,
-                approved_by=approved_by,
-            )[0]
-        ):
-            _update_branch(repo, n, seen_head)
-            return False
-        print(f"PR #{n} not merged: {reason}.")
+        would_merge = decide(
+            {**pr, "mergeable_state": "clean"},
+            files,
+            fixes_only=frozen,
+            clean_revert=clean,
+            stops=stops,
+            approved_by=approved_by,
+        )[0]
+        if pr.get("mergeable_state") == "behind" and would_merge:
+            print(f"PR #{n} is behind main; it joins the line of reviewed PRs (HIR-1032).")
+        else:
+            print(f"PR #{n} not merged: {reason}.")
+        # A reviewed PR that did not merge may move the line: it may be the one that was in
+        # flight and has now failed, or a behind PR that can go next (HIR-1032). It is in
+        # the line itself only when nothing but being behind keeps it from merging (an undo
+        # PR has no `review-passed` label, so it is named here). A PR nobody reviewed moves
+        # nothing, which keeps the API calls to the PRs that matter.
+        labels = {lbl["name"] for lbl in pr.get("labels", [])}
+        if would_merge or PASSED in labels:
+            _advance_line(repo, frozen, extra=n if would_merge else None)
         return False
 
     sha = pr["head"]["sha"]
@@ -806,17 +833,16 @@ def run(repo, n, sleep=time.sleep):
     _gh("workflow", "run", "ci.yml", "--repo", repo, "--ref", "main")
     print("Started CI on main, which deploys.")
     # Main has moved, so every other reviewed PR is now behind it, and main requires an
-    # up-to-date branch. Nothing else brings them up to date (HIR-624: on 4 Dec five
-    # reviewed PRs sat behind for hours). Do it now; their checks rerun and each one's
-    # finished checks start this script again for it.
-    for other in _reviewed_open_prs(repo):
-        if other != n:
-            _update_branch(repo, other, None)
+    # up-to-date branch (HIR-624). Bring the next one in line up to date, only that one
+    # (HIR-1032): its finished checks start this script again for it, and its merge moves
+    # the line on.
+    _advance_line(repo, frozen, exclude=n)
     return True
 
 
-def _reviewed_open_prs(repo):
-    """Open PRs the reviewer passed and nobody stopped: the ones a moved main leaves behind."""
+def _reviewed_open_prs(repo, full=False):
+    """Open PRs the reviewer passed and nobody stopped: the ones a moved main leaves behind.
+    Their numbers, or with `full` the PRs as the list API returns them."""
     prs = _api(f"repos/{repo}/pulls?state=open&per_page=100")
     if not isinstance(prs, list):
         return []
@@ -824,14 +850,74 @@ def _reviewed_open_prs(repo):
     for p in prs:
         names = {lbl.get("name") for lbl in p.get("labels", [])}
         if PASSED in names and STOP not in names and isinstance(p.get("number"), int):
-            out.append(p["number"])
+            out.append(p if full else p["number"])
     return out
+
+
+def _behind_by(repo, pr):
+    """Commits PR `pr` (as the REST API returns it) lacks from its base branch. Read from
+    the compare API rather than `mergeable_state`, which GitHub leaves 'unknown' for a
+    while after main moves, exactly when the line is being moved on."""
+    base = pr.get("base", {}).get("ref", "main")
+    return _api(f"repos/{repo}/compare/{base}...{pr['head']['sha']}").get("behind_by", 0)
+
+
+def _required_latest(repo, sha, req):
+    """{required check name: (status, conclusion)} of its latest run on the commit."""
+    latest = {}
+    for name, status, conclusion in _checks(repo, sha):
+        latest.setdefault(name, (status, conclusion))
+    return {name: latest[name] for name in req if name in latest}
+
+
+def _advance_line(repo, frozen=False, exclude=None, extra=None):
+    """Bring the next reviewed PR in line up to date, unless one already is (HIR-1032).
+
+    The line is the open reviewed PRs, oldest first, plus `extra` (a PR this run found
+    would merge but for being behind). A PR is *in flight* when its branch is level with
+    main and a required check on it is still running: then nothing is updated, because
+    the merge it is waiting for would leave anything updated now behind again. Otherwise
+    the oldest PR that is behind is updated; one whose required checks failed is skipped
+    (re-running them cannot help: its worker fixes it), as is one fixes-only mode would
+    not merge anyway (HIR-341). If GitHub refuses an update (a conflict), the next is
+    tried. Returns the number updated, or None.
+
+    A handful of API calls per waiting PR, and only when a reviewed PR was looked at."""
+    prs = {p["number"]: p for p in _reviewed_open_prs(repo, full=True)}
+    if extra is not None and extra not in prs:
+        prs[extra] = _api(f"repos/{repo}/pulls/{extra}")
+    prs.pop(exclude, None)
+    req = required_checks()
+    behind = []
+    for m in sorted(prs):
+        pr = prs[m]
+        labels = {lbl.get("name") for lbl in pr.get("labels", [])}
+        if frozen and fixes.PR_LABEL not in labels:
+            continue
+        if _behind_by(repo, pr) > 0:
+            behind.append(pr)
+            continue
+        latest = _required_latest(repo, pr["head"]["sha"], req)
+        if any(status != "completed" for status, _ in latest.values()):
+            print(f"PR #{m} is in flight (checks running, level with main); the line waits for it.")
+            return None
+    for i, pr in enumerate(behind):
+        m, head = pr["number"], pr["head"]["sha"]
+        latest = _required_latest(repo, head, req)
+        if any(st == "completed" and c not in GREEN for st, c in latest.values()):
+            print(f"PR #{m} is behind but a required check failed on it; it leaves the line.")
+            continue
+        if _update_branch(repo, m, head):
+            print(f"PR #{m} is next in line; {len(behind) - 1 - i} more behind it.")
+            return m
+    return None
 
 
 def _update_branch(repo, n, head):
     """Merge main into PR #n's branch, with UPDATE_TOKEN (a person's token) when it is set:
     a commit pushed with the workflow's own token starts no checks, so the PR would sit
-    behind with nothing running (the lesson of the undo drill, HIR-597)."""
+    behind with nothing running (the lesson of the undo drill, HIR-597). True when GitHub
+    accepted the update."""
     args = ["api", "-X", "PUT", f"repos/{repo}/pulls/{n}/update-branch"]
     if head:
         args += ["-f", f"expected_head_sha={head}"]
@@ -844,8 +930,9 @@ def _update_branch(repo, n, head):
             f"PR #{n} was behind main: branch brought up to date; its checks rerun and the merger "
             "looks again when they finish."
         )
-    else:
-        print(f"PR #{n} is behind main and the branch update failed: {out.stderr.strip()[:200]}")
+        return True
+    print(f"PR #{n} is behind main and the branch update failed: {out.stderr.strip()[:200]}")
+    return False
 
 
 def main(argv=None):

@@ -76,7 +76,7 @@ describe("the chips, set from a Junior + Mid, English-only profile", () => {
     await act(async () => option("Show jobs that require German").click());
     expect(page.filters.german).toBe("any");
     expect(chip("Language").textContent).toBe("Any language▾");
-    const foot = host.querySelector(".qmenu-foot");
+    const foot = host.querySelector(".qmenu-note");
     expect(foot.textContent).toBe("Not saved to your profile · Reset to my profile");
     await act(async () => foot.querySelector("button").click());
     expect(page.filters.german).toBe("not_required");
@@ -103,6 +103,16 @@ describe("the chips, set from a Junior + Mid, English-only profile", () => {
     expect(box.querySelector(".qnote").textContent).toContain("“Not required” includes");
     expect(box.querySelector(".qnote").textContent).toContain("“Not mentioned at all”");
   });
+
+  // HIR-875: "Open without one" holds every "Not mentioned" job too, so the two numbers add
+  // up to more than the total; the menu says which holds which, as it does for production.
+  it("says under the degree options that Open without one holds Not mentioned", async () => {
+    await open("More filters");
+    const box = [...host.querySelectorAll(".qmore fieldset")].find((f) => f.querySelector("legend").textContent === "Degree");
+    expect([...box.querySelectorAll(".qopt .t")].map((t) => t.textContent)).toEqual(["Any", "Open without one", "Not mentioned", "Degree required"]);
+    expect(box.querySelector(".qnote").textContent).toContain("“Open without one” includes");
+    expect(box.querySelector(".qnote").textContent).toContain("“Not mentioned”");
+  });
 });
 
 describe("the posting-text search, now in More", () => {
@@ -123,6 +133,45 @@ describe("the posting-text search, now in More", () => {
     expect(page.filters.text).toBe("");
     expect(chip("More filters").textContent).toBe("More▾");
   });
+
+  // HIR-857: closing the menu inside the quarter-second used to drop what was typed.
+  const typeOnly = (value) => act(async () => {
+    const input = host.querySelector("#jd");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const escape = () => act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+  const clickAway = () => act(async () => document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+
+  it.each([["Escape", escape], ["a click elsewhere", clickAway]])(
+    "keeps words typed just before the menu closes by %s, and shows them on reopening", async (_, close) => {
+      await draw(null);
+      await open("More filters");
+      await typeOnly("kubernetes");
+      await wait(100);
+      await close();
+      expect(host.querySelector("#jd")).toBeNull();
+      expect(page.filters.text).toBe("kubernetes");
+      expect(chip("More filters").textContent).toBe("More · 1▾");
+      await open("More filters");
+      expect(host.querySelector("#jd").value).toBe("kubernetes");
+    });
+
+  it("does not send the words twice when the menu closes after they were applied", async () => {
+    let sends = 0;
+    function Counting() {
+      const [filters, setFilters] = useState(DEFAULT);
+      page = { filters };
+      const set = (patch) => { if ("text" in patch) sends += 1; setFilters((f) => ({ ...f, ...patch })); };
+      return <QueryFilters filters={filters} set={set} defaults={DEFAULT} windows={WINDOWS} profile={null} counts={COUNTS} />;
+    }
+    await act(async () => root.render(<Counting />));
+    await open("More filters");
+    await type("kubernetes");
+    await escape();
+    expect(page.filters.text).toBe("kubernetes");
+    expect(sends).toBe(1);
+  });
 });
 
 describe("without a profile", () => {
@@ -133,7 +182,7 @@ describe("without a profile", () => {
     expect(chip("Seniority").className).toBe("qchip");
     expect(page.filters.german).toBe("any");
     await open("Seniority");
-    expect(host.querySelector(".qmenu-foot").textContent).toBe("Not saved to your profile");
+    expect(host.querySelector(".qmenu-note").textContent).toBe("Not saved to your profile");
   });
 });
 
@@ -170,5 +219,96 @@ describe("the empty list's message", () => {
   });
   it("several words: says no posting contains all of them", () => {
     expect(emptyMessage("rust  go")).toMatch(/^No posting contains all of those words\./);
+  });
+  // HIR-1060: "&" is ignored by the search, so the empty list must not blame it.
+  it("only symbols typed: the ordinary message, not one blaming the word", () => {
+    expect(emptyMessage("&")).toBe("No jobs match.");
+    expect(emptyMessage(" & / ", { skills: true })).toBe("No jobs match. Clear the skill filter.");
+  });
+  it("counts only the words the search used", () => {
+    expect(emptyMessage("RAG &")).toMatch(/^No posting contains that word\./);
+  });
+});
+
+// HIR-797: on a phone the level menu stayed open over the header after a pick, no menu had
+// a close button, and a tap outside the More menu also landed on the chart behind it.
+describe("on a phone", () => {
+  const realMatch = window.matchMedia;
+  const phone = (hoverNone) => {
+    window.matchMedia = (q) => ({ matches: hoverNone && q === "(hover: none)", media: q, addEventListener() {}, removeEventListener() {} });
+  };
+  afterEach(() => { window.matchMedia = realMatch; });
+  const pop = () => host.querySelector(".qmenu-pop");
+
+  it("closes the level menu after a pick, with the pick applied", async () => {
+    phone(true);
+    await draw(null);
+    await open("Seniority");
+    await act(async () => option("Junior").click());
+    expect(page.filters.seniorities).toEqual(["junior"]);
+    expect(pop()).toBeNull();
+  });
+
+  it("closes the language menu after a pick", async () => {
+    phone(true);
+    await draw(juniorMid);
+    await open("Language");
+    await act(async () => option("Show jobs that require German").click());
+    expect(page.filters.german).toBe("any");
+    expect(pop()).toBeNull();
+  });
+
+  it("keeps More open after a pick, since it holds several filters", async () => {
+    phone(true);
+    await draw(null);
+    await open("More filters");
+    await act(async () => option("Last 30 days").click());
+    expect(page.filters.window).toBe("30d");
+    expect(pop()).not.toBeNull();
+  });
+
+  it("keeps the level menu open after a pick on a screen that can hover, so two levels can be picked", async () => {
+    phone(false);
+    await draw(null);
+    await open("Seniority");
+    await act(async () => option("Junior").click());
+    await act(async () => option("Mid").click());
+    expect(page.filters.seniorities).toEqual(["junior", "mid"]);
+    expect(pop()).not.toBeNull();
+  });
+
+  it("gives every menu a Done button that closes it", async () => {
+    await draw(juniorMid);
+    for (const name of ["Seniority", "Language", "More filters"]) {
+      await open(name);
+      const done = [...pop().querySelectorAll("button")].find((b) => b.textContent === "Done");
+      expect(done).toBeTruthy();
+      await act(async () => done.click());
+      expect(pop()).toBeNull();
+      expect(chip(name).getAttribute("aria-expanded")).toBe("false");
+    }
+  });
+
+  it("closes More on a tap outside it, and that tap reaches nothing behind", async () => {
+    phone(true);
+    await draw(null);
+    let behind = 0;
+    const chart = document.createElement("button");
+    chart.addEventListener("click", () => { behind += 1; });
+    document.body.append(chart);
+    await open("More filters");
+    const before = { ...page.filters };
+    const back = host.querySelector(".qmenu-back");
+    expect(back).not.toBeNull();
+    // the layer under the menu is what a tap outside lands on
+    await act(async () => {
+      back.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      back.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    expect(pop()).toBeNull();
+    expect(host.querySelector(".qmenu-back")).toBeNull();
+    expect(page.filters).toEqual(before);
+    expect(behind).toBe(0);
+    chart.remove();
   });
 });

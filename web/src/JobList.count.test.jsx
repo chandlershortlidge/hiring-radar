@@ -29,6 +29,7 @@ vi.mock("./api.js", async (orig) => {
       ...real.api,
       jobs: () => Promise.resolve({ jobs: held, total: held.length }),
       job: (id) => Promise.resolve(held.find((j) => j.id === id)),
+      jobsByIds: (ids) => Promise.resolve({ jobs: held.filter((j) => ids.includes(j.id)) }),
       jobsMatching: () => Promise.resolve({ job_ids: [] }),
     },
   };
@@ -166,5 +167,29 @@ describe("one job is '1 job'", () => {
     const { marketHeading } = await import("./MarketTab.jsx");
     expect(marketHeading({ place: "Berlin", role: "Data scientist", profile: null, data: { total: 1, skills: [] } }))
       .toBe("Berlin · Data scientist · 1 job");
+  });
+});
+
+// HIR-886: the "Showing X of Y" foot leaves out archived jobs, as the heading does. It
+// shows in the sorts without age sections (Oldest, Most reposted, Company A–Z).
+describe("the foot's total equals the heading's", () => {
+  const foot = () => host.querySelector(".jobs-foot").textContent;
+  const archive = (ids) => localStorage.setItem("hiring-radar.archived.v1", JSON.stringify(ids));
+
+  it("one matching job, archived: '0 jobs' and 'Showing 0 of 0'", async () => {
+    held = [make(1)];
+    archive([1]);
+    await land({ sortPick: "company" });
+    expect(counted()).toBe(0);
+    expect(foot()).toContain("Showing 0 of 0");
+  });
+
+  it.each(["oldest", "reposts", "company"])("%s: two jobs, one archived: '1 job' and 'Showing 1 of 1'", async (sortPick) => {
+    held = [make(1), make(2)];
+    archive([2]);
+    await land({ sortPick });
+    expect(counted()).toBe(1);
+    expect(cards()).toBe(1);
+    expect(foot()).toContain("Showing 1 of 1");
   });
 });

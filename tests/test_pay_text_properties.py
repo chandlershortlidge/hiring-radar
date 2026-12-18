@@ -318,3 +318,61 @@ def test_extras_after_with_leave_the_salary_unless_it_holds_them(stated, extras,
     else:
         assert pay is not None
         assert (pay.min, pay.max, pay.currency, pay.period) == want
+
+
+# HIR-940: "<place>: <range> + N% bonus target" is the base range, however it is written and
+# whatever the percentage; the same line with the bonus inside the figure gives nothing.
+@given(
+    stated_range(),
+    st.integers(1, 100),
+    st.sampled_from(("", " + equity", " + equity + benefits")),
+    st.sampled_from(
+        (" including a {}% bonus", " OTE + {}% bonus target", " TC + {}% bonus target")
+    ),
+)
+def test_a_percentage_bonus_on_top_leaves_the_base_range(stated, percent, extras, inside):
+    line, want = stated
+    figures = line.split(": ", 1)[1]
+    place, city = {
+        "EUR": ("Germany", "Munich"),
+        "USD": ("US", "Austin"),
+        "GBP": ("UK", "London"),
+        "CHF": ("Switzerland", "Zurich"),
+    }[want[2]]
+    text = f"{place}: {figures} + {percent}% bonus target{extras}"
+    pay = read_pay(text, [city])
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == want, text
+    assert pay.quote == text
+    assert read_pay(f"{place}: {figures}{inside.format(percent)}", [city]) is None
+
+
+# HIR-1002: a yearly range with no currency that calls itself base pay or salary is US
+# dollars, however it is written, only when every place of the job is in the US; the same
+# range counting something else gives nothing anywhere.
+US_PLACES = st.sampled_from(("San Francisco", "New York", "Austin", "Boston", "Chicago"))
+OTHER_PLACES = st.sampled_from(("Berlin", "London", "Amsterdam", "Remote (EU)"))
+
+
+@given(
+    st.integers(20, 400),
+    st.integers(0, 100),
+    st.sampled_from(("{0}K–{1}K", "{0}k - {1}k", "{0}-{1}K", "{0},000 to {1},000")),
+    st.sampled_from(("{} base", "{} base salary", "Salary: {}", "Base pay range: {} per year")),
+    st.sampled_from(("users", "customers", "requests a day", "GitHub stars")),
+    st.lists(US_PLACES, min_size=1, max_size=3),
+    OTHER_PLACES,
+)
+def test_an_unsigned_base_range_is_dollars_only_on_a_us_job(
+    lo, more, figures, label, counted, us, abroad
+):
+    hi = lo + more
+    rng = figures.format(lo, hi)
+    text = f"We build search for lawyers.\n{label.format(rng)}"
+    pay = read_pay(text, us)
+    assert pay is not None, text
+    assert (pay.min, pay.max, pay.currency, pay.period) == (lo * 1000, hi * 1000, "USD", "year")
+    assert pay.quote in text
+    assert read_pay(text, [*us, abroad]) is None
+    assert read_pay(f"We have {rng} {counted}.", us) is None
+    assert read_pay(f"Salary: {rng} {counted}.", us) is None

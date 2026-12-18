@@ -10,6 +10,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import { useSaved } from "./saved.js";
 import { SEARCH_WAIT, setSynced } from "./accountSync.js";
+import { sessionEndedNote } from "./account.js";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -22,13 +23,13 @@ const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"
 const ALL_WAYS = { email: true, google: true, github: true };
 const ADA = { email: "ada@example.com", methods: ["google", "email"] };
 
-let root, host, sent, server;
+let root, host, sent, server, asked;
 const reply = (method, path, body) => {
   sent.push([method, path, body]);
   if (path === "/api/auth/state") return [200, server.state];
   if (path === "/api/auth/email") return [200, { sent: true }];
   if (path === "/api/auth/logout") { server.state = { ...server.state, user: null }; return [200, { signed_in: false }]; }
-  if (path === "/api/me/import") return [200, server.importAnswer(body)];
+  if (path === "/api/me/import") { const a = server.importAnswer(body); return a?.__status ? [a.__status, { detail: "refused" }] : [200, a]; }
   if (path === "/api/me/profile") return [200, { profile: server.profile }];
   if (path === "/api/me/saved") return [200, { job_ids: server.saved }];
   if (path === "/api/me/last-search" && method === "GET") return [200, { search: server.lastSearch }];
@@ -64,11 +65,12 @@ const searchWrites = () => sent.filter(([m, p]) => m === "PUT" && p === "/api/me
 const stored = (key) => JSON.parse(localStorage.getItem(key) || "null");
 
 beforeEach(() => {
-  sent = [];
+  sent = []; asked = [];
   server = { state: { enabled: false }, profile: null, saved: [], lastSearch: null, importAnswer: () => ({}) };
   localStorage.clear(); sessionStorage.clear();
   vi.stubGlobal("fetch", async (url, init = {}) => {
     const u = new URL(url, "http://x");
+    asked.push(u.pathname + u.search);
     const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
     return { ok: status < 400, status, json: async () => body };
   });
@@ -167,6 +169,28 @@ describe("signed out", () => {
     expect(localStorage.getItem(MARK)).toBe("bob@example.com");
   });
 
+  // HIR-955: Ada's profile was refused, so her copy was never marked; her session then ended.
+  it("clears a copy left by an account that refused the browser's profile, so the next sign-in gets none of it", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    localStorage.setItem(SAVED_KEY, "[70,71]");
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    server.importAnswer = (body) => (body.profile ? { __status: 422 } : { profile: null, profile_from: null, job_ids: body.saved, skipped: [], archived: [] });
+    await mount("/berlin");                        // Ada signs in; her profile is refused
+    expect(localStorage.getItem(MARK)).toBeNull();
+    expect(stored(SAVED_KEY)).toEqual([70, 71]);
+    act(() => root.unmount()); host.remove();
+    server.state = { ...server.state, user: null };
+    await mount("/berlin");                        // her session ends: nobody signed in
+    expect(stored(SAVED_KEY) || []).toEqual([]);
+    expect(stored(PROFILE_KEY)).toBeNull();
+    act(() => root.unmount()); host.remove();
+    sent = [];
+    server.state = { ...server.state, user: { email: "bob@example.com", methods: ["github"] } };
+    server.importAnswer = (body) => ({ profile: body.profile, profile_from: null, job_ids: body.saved, skipped: [], archived: body.archived });
+    await mount("/berlin");                        // Bob signs in on the same browser
+    expect(writes()).toEqual([["POST", "/api/me/import", { profile: null, saved: [], archived: [] }]]);
+  });
+
   it("leaves a visitor who never signed in here their own profile and saved jobs", async () => {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
     localStorage.setItem(SAVED_KEY, "[4,9]");
@@ -189,6 +213,24 @@ describe("signed in", () => {
     expect(stored(SAVED_KEY)).toEqual([1, 4, 9]);
     expect(localStorage.getItem(MARK)).toBe("ada@example.com");
     await click(host.querySelector('.acct-note button[aria-label="Dismiss"]'));
+    expect(host.querySelector(".acct-note")).toBeNull();
+  });
+
+  // HIR-955: Bob was still signed in here when Ada opened her emailed link and confirmed it,
+  // so no signed-out page loaded between the two.
+  it("signing in straight over another account sends none of that account's copy", async () => {
+    localStorage.setItem(MARK, "bob@example.com");
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    localStorage.setItem(SAVED_KEY, "[4,9]");
+    localStorage.setItem(ARCHIVED_KEY, "[12]");
+    localStorage.setItem(SEARCH_KEY, JSON.stringify({ city: "berlin", at: 1 }));
+    server.importAnswer = (body) => ({ profile: body.profile, profile_from: null, job_ids: body.saved, skipped: [], archived: body.archived });
+    await mount("/berlin");
+    expect(writes().filter(([, p]) => p.startsWith("/api/me"))).toEqual([["POST", "/api/me/import", { profile: null, saved: [], archived: [] }]]);
+    expect(searchWrites()).toEqual([]);
+    expect(stored(PROFILE_KEY)).toBeNull();
+    expect(stored(SAVED_KEY) || []).toEqual([]);
+    expect(localStorage.getItem(MARK)).toBe("ada@example.com");
     expect(host.querySelector(".acct-note")).toBeNull();
   });
 
@@ -324,6 +366,29 @@ describe("signed in, a change the account has not taken yet", () => {
     expect(writes()).toEqual([["PUT", "/api/me/saved/42", undefined]]);
   });
 
+  it("a star refused because the sign-in ran out says so at once, and is not kept for the next person (HIR-958)", async () => {
+    let toggle;
+    function Star() { const [, t] = useSaved(); toggle = t; return null; }
+    const expired = (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname.startsWith("/api/me/saved/")) { server.state = { ...server.state, user: null }; sent.push([init.method, u.pathname]); return { ok: false, status: 401, json: async () => ({ detail: "not signed in" }) }; }
+      const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    };
+    vi.stubGlobal("fetch", async (url, init) => expired(url, init));
+    await mount("/berlin", <><App /><Star /></>);
+    act(() => toggle(42));
+    await settle();
+    const note = host.querySelector(".acct-note").textContent;
+    expect(note).toContain("You are no longer signed in, so your latest changes were not saved to your account");
+    expect(note).toContain("Sign in again, then make those changes again.");
+    expect(note).not.toContain("keep your changes");   // the change is gone; signing in does not bring it back (HIR-1056)
+    expect(byText("button", "Sign in")).toBeTruthy();   // the header shows the visitor signed out
+    expect(localStorage.getItem("hiring-radar.account-pending.v1")).toBeNull();
+    expect(localStorage.getItem(MARK)).toBeNull();
+    expect(stored(SAVED_KEY) || []).toEqual([]);
+  });
+
   it("signing out clears what was kept, so the next account is not sent it", async () => {
     const open = holdSaved();
     let toggle;
@@ -391,5 +456,198 @@ describe("signed in, the last search", () => {
     expect(window.location.pathname).toBe("/berlin/ai-engineer/market");
     await wait();
     expect(server.lastSearch.path).toBe("/berlin/ai-engineer/market");
+  });
+});
+
+// HIR-956: clearing the last person's copy moved the menus their profile had set (German
+// went back to "any"), and the page took that for a new search: it stored Ada's Berlin search
+// again with the current time, so it outranked the next person's own and replaced it.
+describe("after a session ends, the last search", () => {
+  const MENUS = { seniorities: ["junior"], german: "not_required", degree: "any", production: "any", window: "open", text: "" };
+  const FROM = { seniorities: [], german: "not_required", degree: "any", production: "any", window: "open", text: "" };
+  const adas = { path: "/berlin/ai-engineer/market", menus: MENUS, from: FROM, query: "", sort: null, at: Date.now() - 3_600_000 };
+  // Bob's own search, made a minute ago on another device, with no profile.
+  const NONE = { ...FROM, german: "any" };
+  const bobs = { path: "/munich", menus: NONE, from: NONE, query: "", sort: null, at: Date.now() - 60_000 };
+  const BOB = { email: "bob@example.com", methods: ["github"] };
+  const wait = () => act(async () => { await new Promise((r) => setTimeout(r, SEARCH_WAIT + 200)); });
+  beforeEach(() => {
+    // Ada's copy: a profile that sets the German menu, and her search with Junior chosen by hand.
+    localStorage.setItem(MARK, "ada@example.com");
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ ...PROFILE, seniority: [] }));
+    localStorage.setItem(SEARCH_KEY, JSON.stringify(adas));
+    server.state = { enabled: true, providers: ALL_WAYS, user: null };
+  });
+  const bobSignsIn = async () => {
+    act(() => root.unmount()); host.remove();
+    sent = [];
+    server.state = { ...server.state, user: BOB };
+    server.profile = null; server.saved = []; server.lastSearch = bobs;
+    server.importAnswer = (body) => ({ profile: body.profile, profile_from: null, job_ids: body.saved, skipped: [], archived: body.archived });
+    await mount("/");
+    await wait();
+  };
+
+  it("is not stored again when the page clears an ended session, and the next person keeps their own", async () => {
+    await mount("/");                              // Ada's session has ended: nobody signed in
+    await wait();
+    expect(stored(SEARCH_KEY)).toBeNull();
+    await bobSignsIn();
+    expect(searchWrites()).toEqual([]);
+    expect(server.lastSearch).toEqual(bobs);
+    expect(stored(SEARCH_KEY)).toEqual(bobs);
+  });
+
+  it("is not stored again after Sign out, and the next person keeps their own", async () => {
+    server.state = { ...server.state, user: ADA };
+    server.profile = { ...PROFILE, seniority: [] }; server.lastSearch = adas;
+    await mount("/");                              // Ada, signed in, back on her Berlin search
+    expect(window.location.pathname).toBe("/berlin/ai-engineer/market");
+    expect(host.querySelector('.qchip[aria-label^="Seniority:"]').textContent).toBe("Junior▾");
+    await click(host.querySelector(".avatar"));
+    await click(byText('.acct-menu [role="menuitem"]', "Sign out"));
+    await wait();
+    expect(stored(SEARCH_KEY)).toBeNull();
+    await bobSignsIn();
+    expect(searchWrites()).toEqual([]);
+    expect(server.lastSearch).toEqual(bobs);
+  });
+});
+
+// HIR-1055: after the copy was cleared the page forgot which page it was on, so the first
+// search made next was taken for the page settling and never stored; and the job list's
+// search box kept the old words while the list was no longer filtered by them.
+describe("after Sign out, the next search", () => {
+  const signOut = async () => {
+    await click(host.querySelector(".avatar"));
+    await click(byText('.acct-menu [role="menuitem"]', "Sign out"));
+    await act(async () => { await new Promise((r) => setTimeout(r, SEARCH_WAIT + 200)); });
+  };
+  const option = (words) => [...host.querySelectorAll(".qopt")].find((b) => b.querySelector(".t").textContent === words);
+  const viewJobs = () => [...host.querySelectorAll("button")].find((b) => b.textContent.startsWith("View jobs"));
+  const lastJobs = () => new URLSearchParams(asked.filter((a) => a.startsWith("/api/jobs?")).at(-1).split("?")[1]);
+  beforeEach(() => {
+    localStorage.setItem(MARK, "ada@example.com");
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    server.lastSearch = null;
+  });
+
+  it("empties the search box with the list it filtered", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE)); server.profile = PROFILE;
+    await mount("/berlin");
+    await type(host.querySelector("#q"), "acme");
+    expect(lastJobs().get("q")).toBe("acme");
+    await signOut();
+    expect(host.querySelector("#q").value).toBe("");
+    expect(lastJobs().get("q")).toBeNull();
+  });
+
+  it("is stored when it starts on the home page", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE)); server.profile = PROFILE;
+    await mount("/");
+    expect(window.location.pathname).toBe("/");
+    await signOut();
+    expect(stored(SEARCH_KEY)).toBeNull();
+    await click(viewJobs());
+    expect(window.location.pathname).not.toBe("/");
+    expect(stored(SEARCH_KEY)?.path).toBe(window.location.pathname);
+  });
+
+  it("is stored when it goes back from the home page to the page just left", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE)); server.profile = PROFILE;
+    await mount("/berlin/ai-engineer");
+    await click(host.querySelector('.qchip[aria-label^="Seniority:"]'));
+    await click(option("Junior"));
+    expect(stored(SEARCH_KEY)?.path).toBe("/berlin/ai-engineer");
+    await click(host.querySelector("a.home"));
+    expect(window.location.pathname).toBe("/");
+    await signOut();
+    expect(stored(SEARCH_KEY)).toBeNull();
+    await click(viewJobs());
+    expect(window.location.pathname).toBe("/berlin/ai-engineer");
+    expect(stored(SEARCH_KEY)?.path).toBe("/berlin/ai-engineer");
+  });
+
+  it("is stored when it starts on the home page of an ended session", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    server.state = { ...server.state, user: null };
+    await mount("/");
+    await act(async () => { await new Promise((r) => setTimeout(r, SEARCH_WAIT + 200)); });
+    expect(window.location.pathname).toBe("/");
+    expect(stored(SEARCH_KEY)).toBeNull();
+    await click(viewJobs());
+    expect(stored(SEARCH_KEY)?.path).toBe(window.location.pathname);
+  });
+
+  it("is stored when signing out changed no menu", async () => {
+    server.profile = null;                         // an account with no profile: no menu moves
+    await mount("/berlin");
+    await signOut();
+    expect(stored(SEARCH_KEY)).toBeNull();
+    await click(host.querySelector('.qchip[aria-label^="Seniority:"]'));
+    await click(option("Junior"));
+    expect(stored(SEARCH_KEY)?.path).toBe("/berlin");
+    expect(stored(SEARCH_KEY)?.menus.seniorities).toEqual(["junior"]);
+  });
+});
+
+// HIR-1056: a sign-in that ended is found by the next thing the page sends, often only the
+// search just typed. The page is cleared as before; the note says only what is true, the
+// search box empties with the list, and a change still waiting to be sent is mentioned.
+describe("a sign-in that has ended", () => {
+  const PENDING = "hiring-radar.account-pending.v1";
+  let urls;
+  const stub = (refuse) => {
+    urls = [];
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      urls.push(u);
+      const method = init.method || "GET";
+      if (refuse(method, u.pathname)) { server.state = { ...server.state, user: null }; sent.push([method, u.pathname]); return { ok: false, status: 401, json: async () => ({ detail: "not signed in" }) }; }
+      const [status, body] = reply(method, u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+  };
+  const wait = () => act(async () => { await new Promise((r) => setTimeout(r, SEARCH_WAIT + 300)); });
+
+  it("found by a typed search: no claim of a lost change, and the box and the list agree", async () => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    server.profile = PROFILE; server.saved = [5];
+    localStorage.setItem(MARK, "ada@example.com");
+    stub((method, path) => method === "PUT" && path === "/api/me/last-search");
+    await mount("/berlin");
+    expect(stored(SAVED_KEY)).toEqual([5]);
+    await type(host.querySelector("#q"), "acme");
+    expect(urls.some((u) => u.pathname === "/api/jobs" && u.searchParams.get("q") === "acme")).toBe(true);
+    await wait();
+    expect(sent).toContainEqual(["PUT", "/api/me/last-search"]);
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(sessionEndedNote(false));
+    expect(host.querySelector(".acct-note").textContent).not.toContain("not saved");
+    expect(stored(SAVED_KEY) || []).toEqual([]);   // the account's copy still leaves the browser (HIR-837)
+    expect(host.querySelector("#q").value).toBe("");
+    const last = urls.filter((u) => u.pathname === "/api/jobs").at(-1);
+    expect(last.searchParams.get("q")).toBeNull();
+  });
+
+  it("a star still waiting to be sent, dropped when the page opens signed out, is mentioned", async () => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: null };
+    localStorage.setItem(MARK, "ada@example.com");
+    localStorage.setItem(SAVED_KEY, "[42]");
+    localStorage.setItem(PENDING, JSON.stringify({ profile: null, ops: [{ kind: "saved", id: 42, on: true, n: "a" }] }));
+    stub(() => false);
+    await mount("/berlin");
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(sessionEndedNote(true));
+    expect(stored(SAVED_KEY) || []).toEqual([]);
+    expect(localStorage.getItem(PENDING)).toBeNull();
+  });
+
+  it("with nothing waiting to be sent, the page opens signed out with no note", async () => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: null };
+    localStorage.setItem(MARK, "ada@example.com");
+    localStorage.setItem(SAVED_KEY, "[42]");
+    stub(() => false);
+    await mount("/berlin");
+    expect(host.querySelector(".acct-note")).toBeNull();
+    expect(stored(SAVED_KEY) || []).toEqual([]);
   });
 });

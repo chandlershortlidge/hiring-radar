@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from app import db, employer, ingest
+from app import db, employer, full_text, ingest
 from app.sources import Posting
 
 
@@ -414,12 +414,13 @@ def test_real_names_that_start_like_page_navigation_or_a_skill_are_kept(name):
             "https://jobs.digitalhire.com/job-listing/opening/HWXGUnDClq6Kuqo6kPU25",
             "via Call For Referral",
         ),
-        # 2104: a reposting site on a YouTube posting.
+        # 2104: a reposting site on a YouTube posting; since HIR-654 the reader knows "Google's
+        # YouTube team seeks", so the job shows Google, not "via MaziCTools".
         (
             "MaziCTools",
             "Google's YouTube team seeks a Software Engineer focused on Machine Learning.",
             "https://www.jobleads.com/us/job/part-time-job-software-engineer-youtube",
-            "via MaziCTools",
+            "Google",
         ),
     ],
 )
@@ -2186,3 +2187,448 @@ def test_the_2026_12_16_audit_recruiters_and_wrong_names(job, company, text, wan
 )
 def test_the_2026_12_16_wordings_leave_a_direct_employer_its_name(company, text):
     assert employer.employer_of(company, text) == company
+
+
+# The data-quality audit of 2026-12-17 (HIR-997): each stored name, and the words of its own
+# posting that show who is hiring.
+APPLIED = (
+    "Applied Intuition, Inc. is powering the future of physical AI. Founded in 2017 and now "
+    "valued at $15 billion, the Silicon Valley company is creating the digital infrastructure."
+)
+PALO_ALTO = (
+    "At Palo Alto Networks , we're united by a shared mission-to protect our digital way of life."
+)
+DEEPREC_LINK = "https://www.linkedin.com/jobs/view/ml-engineer-physics-ai-at-deeprec-ai-4500277446"
+PHYSICS_AI = (
+    "Now you want that model to drive real decisions, at a company where physics AI is the "
+    "product rather than a side project. You'd join a well-funded, fast-growing startup in San "
+    "Francisco that combines physics simulation and AI."
+)
+
+
+@pytest.mark.parametrize(
+    "job, company, text, url, want",
+    [
+        *(
+            (job, "Applied", APPLIED, "https://jobs.ashbyhq.com/applied/x", "Applied Intuition")
+            for job in (4463, 1445, 1446, 1447, 1448, 1449, 1450, 1453, 1454)
+            + (1457, 1458, 1460, 2074, 2075, 2076, 2077)
+        ),
+        (4410, "PaloAlto Networks", PALO_ALTO, None, "Palo Alto Networks"),
+        (1669, "PaloAlto Networks", PALO_ALTO, None, "Palo Alto Networks"),
+        (
+            4404,
+            "via Tradermath",
+            "(Base salary is only one part of Group One Trading's total compensation, which "
+            "includes an annual discretionary bonus.)",
+            None,
+            "Group One Trading",
+        ),
+        (
+            4442,
+            "Gleexa",
+            "About Docu SketchDocu Sketch, with its European Headquarters in Potsdam, Germany, is "
+            "a leading European software technology provider for the digital real estate economy.",
+            None,
+            "Docu Sketch",
+        ),
+        (
+            4407,
+            "DecisionPoint | Cortek",
+            "DecisionPoint seeks an AI/ML & MLOps Engineer to lead the architecture.",
+            None,
+            "DecisionPoint",
+        ),
+        (
+            4434,
+            "ZBW - Leibniz- Informationszentrum Wirtschaft",
+            "The ZBW – Leibniz Information Centre for Economics is the world’s largest.",
+            None,
+            "ZBW - Leibniz-Informationszentrum Wirtschaft",
+        ),
+        (4377, "AI", PHYSICS_AI, DEEPREC_LINK, "via DeepRec.ai"),
+        (
+            4374,
+            "HartleyCo",
+            "I'm working directly with the founding team of a YC-backed AI startup that's "
+            "surpassed $100M in annualised revenue run rate.",
+            None,
+            "via HartleyCo",
+        ),
+        (
+            4413,
+            "Enigma",
+            "Enigma is hiring a Machine Learning Engineer to productize models.\nCompany Overview"
+            "\n• Here at Enigma, we specialize in Generative AI recruitment, specifically focused "
+            "on Machine Learning and Software Engineering disciplines.",
+            None,
+            "via Enigma",
+        ),
+        (
+            4392,
+            "KYYBA",
+            "Kyyba has a global presence delivering high-quality resources and top-notch "
+            "recruiting services.\nKyyba is an Equal Opportunity Employer.",
+            None,
+            "via Kyyba",
+        ),
+        (
+            4435,
+            "YER",
+            "ÜBER UNS Für unseren Kunden besetzen wir ab sofort folgende\nPosition: AI ENGINEER "
+            "(M/W/D) ELEKTRONIKENTWICKLUNG",
+            None,
+            "via YER",
+        ),
+        (
+            4453,
+            "Huxley",
+            "Huxley is seeking an experienced Machine Learning Engineer in Amsterdam.",
+            None,
+            "via Huxley",
+        ),
+        (
+            4393,
+            "NES Fircroft",
+            "NES Fircroft is seeking an experienced Senior Machine Learning Engineer.",
+            None,
+            "via NES Fircroft",
+        ),
+    ],
+)
+def test_the_2026_12_17_audit_recruiters_and_wrong_names(job, company, text, url, want):
+    got = employer.employer_of(company, text, url)
+    assert got == want
+    assert employer.employer_of(got, text, url) == want
+
+
+@pytest.mark.parametrize(
+    "company, text, url",
+    [
+        # A short name is not enough: the posting or its link must show who it is.
+        ("Applied", "Applied is hiring an ML Engineer.", None),
+        ("Applied Compute", "Unlike Applied Intuition, we build for enterprises.", None),
+        ("Enigma", "Enigma is a data company. We are hiring an ML Engineer.", None),
+        ("Enigma", "At Enigma, we specialize in recruitment software for hospitals.", None),
+        ("YER", "YER sucht einen AI Engineer.", None),
+        ("AI", PHYSICS_AI, None),
+        ("AI", PHYSICS_AI, "https://www.linkedin.com/jobs/view/ml-engineer-at-acme-ai-4500277446"),
+        ("AI", PHYSICS_AI, "https://example.com/jobs/ml-engineer-at-deeprec-ai-4500277446"),
+        # 4442's board name keeps a posting that writes it.
+        ("Gleexa", "Gleexa is looking for an AI Engineer.", None),
+        # A consultancy's customer, not a position filled for one.
+        ("Acme", "Für unseren Kunden bauen wir Agenten. Gemeinsam besetzen wir Themen.", None),
+    ],
+)
+def test_the_2026_12_17_rules_leave_an_employer_its_name(company, text, url):
+    assert employer.employer_of(company, text, url) == company
+
+
+def test_a_name_that_repeats_with_a_space_is_not_cut():
+    assert employer.employer_in_text("About Bora Bora, our team.") == "Bora Bora"
+
+
+# HIR-963: a reposted job's text described the employer ("Our AI Team", "The Startup") or the
+# recruiter called itself by its short name ("Edison is hiring"); neither is the employer.
+@pytest.mark.parametrize(
+    "company, text, want",
+    [
+        ("Jobgether", "Our AI Team is building a platform for hiring.", "via Jobgether"),
+        ("Jobgether", "The Startup is building a robot for warehouses.", "via Jobgether"),
+        ("Jobgether", "A Stealth Startup is hiring a Founding Engineer.", "via Jobgether"),
+        ("Jobgether", "Our AI Team is hiring an ML Engineer.", "via Jobgether"),
+        ("Jobgether", "A Leading Company is seeking an ML Engineer.", "via Jobgether"),
+        ("Edison Smart", "Edison is hiring a Founding AI Engineer.", "via Edison Smart"),
+        ("Edison Smart®", "Edison is hiring a Founding AI Engineer.", "via Edison Smart"),
+        ("Durlston Partners", "At Durlston, we work with the best funds.", "via Durlston Partners"),
+        (
+            "via Durlston Partners",
+            "At Durlston, we work with the best funds.",
+            "via Durlston Partners",
+        ),
+    ],
+)
+def test_a_description_or_the_recruiters_short_name_is_not_the_employer(company, text, want):
+    got = employer.employer_of(company, text)
+    assert got == want
+    assert employer.employer_of(got, text) == want
+
+
+@pytest.mark.parametrize(
+    "company, text, want",
+    [
+        # Real employers found by the same wordings still show.
+        ("Jobgether", "Clay is building a self-learning revenue engine.", "Clay"),
+        (
+            "Jobgether",
+            "The Walt Disney Company is seeking an ML Engineer.",
+            "The Walt Disney Company",
+        ),
+        (
+            "Jobgether",
+            "Our client Acme Robotics is hiring. Acme Robotics is building a robot.",
+            "Acme Robotics",
+        ),
+        ("Edison Smart", "Smart Eye is hiring an ML Engineer.", "Smart Eye"),
+        ("Durlston Partners", "At Jane Street, we trade every asset class.", "Jane Street"),
+    ],
+)
+def test_a_real_employer_beside_those_wordings_keeps_its_name(company, text, want):
+    assert employer.employer_of(company, text) == want
+
+
+def test_the_search_query_skips_a_description_too():
+    assert employer.employer_in_text("Our AI Team is building a platform.") is None
+
+
+# HIR-893: two wordings that also caught a direct employer. Each is an employer's own posting.
+@pytest.mark.parametrize(
+    "text",
+    [
+        # "working with a …" then the employer's own hire: no company after "with".
+        "We're working with a modern tech stack and are looking for a Senior Backend Engineer.",
+        "We are working with a small, senior team and looking for an AI Engineer to join us.",
+        "We're working with several Fortune 500 customers and are looking for a Machine "
+        "Learning Engineer.",
+        # A company after "with", but the hire is still "we"'s.
+        "We're working with several Fortune 500 companies and are looking for a Machine "
+        "Learning Engineer.",
+        "We're working with a fast-growing startup and we're hiring a Data Engineer.",
+        "We are working with a leading bank looking for a Senior AI Engineer to join our team.",
+        # The Employment Agency sentence said of any agency, of none, or of another firm.
+        "We take hiring seriously. Note: any agency that acts as an employment agency in "
+        "relation to our roles must hold a signed agreement.",
+        "No third party is acting as an employment agency in relation to this vacancy",
+        "Reed acts as an employment agency in relation to permanent roles. Acme is an equal "
+        "opportunity employer.",
+    ],
+)
+def test_a_direct_employers_own_wording_keeps_its_name(text):
+    assert employer.employer_of("Acme", text) == "Acme"
+
+
+@pytest.mark.parametrize(
+    "company, text, want",
+    [
+        # The recruiter's hire beside a company it works with, still marked (2589, 2001, 1694
+        # are in the HIR-811 table above).
+        (
+            "Fuel Talent",
+            "Fuel Talent is working with a well-funded AI startup and is looking to hire a "
+            "Senior Software Engineer.",
+            "via Fuel Talent",
+        ),
+        (
+            "Hunter Bond",
+            "I'm working with a client in London looking to hire a Senior ML Engineer.",
+            "via Hunter Bond",
+        ),
+        # The Employment Agency sentence by a name that starts like the stored one, with a
+        # stop inside the name ("Ltd.").
+        (
+            "Oscar Technology",
+            "Great team. Oscar Associates Ltd. is acting as an Employment Agency in relation to "
+            "this vacancy.",
+            "via Oscar Technology",
+        ),
+        (
+            "Oscar Technology",
+            "Please note: Oscar Associates is acting as an Employment Agency in relation to this "
+            "vacancy.",
+            "via Oscar Technology",
+        ),
+    ],
+)
+def test_a_recruiters_wording_is_still_marked_after_hir_893(company, text, want):
+    assert employer.employer_of(company, text) == want
+
+
+def test_a_stored_via_mark_stays_when_the_text_no_longer_matches_a_cue():
+    # The jobs already marked "via" by the HIR-811 repair keep their mark: nothing in the
+    # text names another employer.
+    text = "We're working with a modern tech stack and are looking for a Senior Backend Engineer."
+    assert employer.employer_of("via Fuel Talent", text) == "via Fuel Talent"
+
+
+# HIR-654: two reposts whose posting names the employer in wording the reader did not know.
+# 2185's stored text without the board's "Plaid# <title>" heading, so only "Plaid powers the"
+# names it; 2104's stored text, "Google's YouTube team seeks".
+_2185_NO_HEADING = (
+    "Position: P Open role · via a16z Speedrun 3d ago Staff Machine Learning Engineer (Research "
+    "Scientist) - DFAI $249k–368k Remote-friendly Remote United StatesAT A GLANCE Staff ML "
+    "Engineer. Plaid powers the tools millions of people rely on."
+)
+_2104 = "Google's YouTube team seeks a Software Engineer focused on Machine Learning."
+
+
+@pytest.mark.parametrize(
+    "company,text,url,want",
+    [
+        (
+            "JoinStartup",
+            _2185_NO_HEADING,
+            "https://www.learn4good.com/jobs/seattle/washington/software_development/5667036549/e/",
+            "Plaid",
+        ),
+        ("via JoinStartup", _2185, None, "Plaid"),
+        (
+            "MaziCTools",
+            _2104,
+            "https://www.jobleads.com/us/job/part-time-job-software-engineer-youtube",
+            "Google",
+        ),
+        ("via MaziCTools", _2104, None, "Google"),
+    ],
+)
+def test_powers_and_a_teams_hire_name_the_employer(company, text, url, want):
+    assert employer.employer_of(company, text, url) == want
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A skill or a place in the same wording is never the employer.
+        "Python powers the backend. Kubernetes powers the cluster.",
+        "London's AI team is hiring an engineer.",
+        "Berlin's ML Platform team seeks an engineer.",
+        "PyTorch's core team is looking for contributors.",
+        # Words that describe, not name.
+        "Our team's data team is hiring.",
+        # "powers" not followed by "the": a verb about something else.
+        "Plaid powers through every challenge.",
+    ],
+)
+def test_powers_and_a_teams_hire_never_pick_a_skill_or_place(text):
+    assert employer.employer_of("JoinStartup", text, None) == "via JoinStartup"
+
+
+# HIR-845: a job site that lists other companies' jobs (Built In, Glassdoor, ZipRecruiter,
+# Indeed) is never the employer because the link is on its site and the posting names it
+# ("one of Built In's Best Places to Work", "rated 4.5 on Glassdoor").
+_BUILTIN = (
+    "Northwind Robotics is hiring a Machine Learning Engineer. Northwind Robotics was named "
+    "one of Built In's Best Places to Work."
+)
+_GLASSDOOR = (
+    "Acme Analytics is looking for a Data Scientist. Acme Analytics is rated 4.5 on Glassdoor."
+)
+
+
+@pytest.mark.parametrize(
+    "company, text, url, want",
+    [
+        ("Jobot", _BUILTIN, "https://builtin.com/job/ml-engineer/123", "Northwind Robotics"),
+        (
+            "Talent.com",
+            _GLASSDOOR,
+            "https://www.glassdoor.com/job-listing/ds-456",
+            "Acme Analytics",
+        ),
+        (
+            "Confidential",
+            _BUILTIN,
+            "https://www.builtin.com/job/ml-engineer/123",
+            "Northwind Robotics",
+        ),
+        (
+            "Jobot",
+            "Contoso Labs is hiring. Find more jobs like this on ZipRecruiter.",
+            "https://www.ziprecruiter.com/c/x/Job/ml/-in-Remote?jid=1",
+            "Contoso Labs",
+        ),
+        (
+            "Jobot",
+            "Contoso Labs is hiring. Apply on Indeed today.",
+            "https://de.indeed.com/viewjob?jk=1",
+            "Contoso Labs",
+        ),
+        # Built In's city sites (sent back on PR 854).
+        (
+            "Jobot",
+            _BUILTIN.replace("Built In's", "Built In Boston's"),
+            "https://www.builtinboston.com/job/ml-engineer/123",
+            "Northwind Robotics",
+        ),
+        (
+            "Confidential",
+            _BUILTIN.replace("Built In's", "Built In Seattle's"),
+            "https://www.builtinseattle.com/job/ml-engineer/123",
+            "Northwind Robotics",
+        ),
+        (
+            "Talent.com",
+            _BUILTIN.replace("Built In's", "Built In Chicago's"),
+            "https://www.builtinchicago.org/job/ml-engineer/123",
+            "Northwind Robotics",
+        ),
+        # A company whose name only starts like "Built In" is an employer (sent back on
+        # PR 854, second round), on any link, its own site included.
+        (
+            "Jobot",
+            "Built Intelligence is hiring a Data Engineer. Built Intelligence builds software.",
+            "https://www.jobot.com/job/1",
+            "Built Intelligence",
+        ),
+        (
+            "Confidential",
+            "Built Interiors is looking for a Data Analyst.",
+            "https://example.org/j/1",
+            "Built Interiors",
+        ),
+        (
+            "Jobot",
+            "Built Intelligence is hiring a Data Engineer.",
+            "https://www.builtintelligence.com/careers/1",
+            "Built Intelligence",
+        ),
+        # Nor is a name that only ends like a job site's.
+        (
+            "Jobot",
+            "Cookie Monster is hiring a Data Scientist.",
+            "https://example.org/j/2",
+            "Cookie Monster",
+        ),
+        (
+            "Jobot",
+            "Bluestepstone is hiring a Data Scientist.",
+            "https://example.org/j/3",
+            "Bluestepstone",
+        ),
+        # Two job sites joined in one mention name nobody.
+        (
+            "Jobot",
+            "Contoso Labs is hiring. About Glassdoor and Indeed: both list this job.",
+            "https://www.glassdoor.com/job-listing/1",
+            "Contoso Labs",
+        ),
+        # The same text on any other link already gave the employer.
+        ("Jobot", _BUILTIN, "https://example.org/job/1", "Northwind Robotics"),
+        ("Talent.com", _GLASSDOOR, "https://example.org/job/2", "Acme Analytics"),
+    ],
+)
+def test_a_job_site_named_in_the_posting_is_not_the_employer(company, text, url, want):
+    assert employer.employer_of(company, text, url) == want
+
+
+def test_a_name_that_starts_like_built_in_still_opens_a_full_text_summary():
+    """Sent back on PR 854: "builtin…" as a prefix dropped this name."""
+    text = "Join us! Built Intelligence is hiring a Data Engineer."
+    assert full_text.opening_employer(text) == "Built Intelligence"
+
+
+def test_a_glassdoor_link_naming_glassdoor_keeps_the_job_under_its_employer():
+    """Before HIR-845 this was stored as "Glassdoor", which the agency screen then dropped."""
+    conn = db.connect(":memory:")
+    db.migrate(conn)
+    text = _GLASSDOOR + " " + " ".join(f"word{i}" for i in range(120))
+    p = replace(
+        _posting("Talent.com", text, "https://www.glassdoor.com/job-listing/ds-456"),
+        source="jsearch",
+        source_job_id="gd-456",
+    )
+    stored = ingest.ingest_one(conn, p)
+    assert stored.job_id is not None
+    assert (
+        conn.execute("SELECT company FROM job WHERE id=?", (stored.job_id,)).fetchone()[0]
+        == "Acme Analytics"
+    )

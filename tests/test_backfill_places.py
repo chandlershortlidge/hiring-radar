@@ -83,6 +83,8 @@ def test_a_closed_job_is_backfilled_and_counts_only_when_it_was_open(conn, monke
         last="2026-07-01T00:00:00Z",
         text="a full posting " * queries.MIN_TEXT_CHARS,
     )  # the chart skips fragments
+    # ... and jobs the model has not read yet (HIR-914)
+    conn.execute("UPDATE job SET extracted_version='t', read_version='t' WHERE id=?", (closed,))
     track(monkeypatch, "Paris")
     assert bp.backfill(conn).counts() == {"Paris": 1}
     assert places(conn, closed) == {"Berlin", "Paris"}
@@ -185,3 +187,50 @@ def test_a_federal_board_job_gains_the_cities_its_standorte_line_lists(conn):
     assert places(conn, federal) == {"Berlin", "Hamburg", "Frankfurt", "Munich"}
     assert places(conn, other) == {"Berlin", "Hamburg", "Frankfurt", "Munich"}
     assert bp.backfill(conn).gains == []
+
+
+MUNICH_TEXT = "The team is based in Munich. You will work from our Munich office."
+
+
+def _source(conn, job_id, source, url, sid):
+    conn.execute(
+        "INSERT INTO job_source (job_id, source, source_job_id, url, first_seen, last_seen)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (job_id, source, sid, url, NOW, NOW),
+    )
+    conn.commit()
+
+
+def test_a_jooble_job_filed_under_the_search_town_stays_munich_only(conn):
+    """HIR-846: Jooble filed it under the town of the search ("Berlin"); with its link the
+    place rules read Munich, as collection did. Without the link the backfill added Berlin."""
+    job = add(conn, "Acme", "Munich", "Berlin", text=MUNICH_TEXT)
+    _source(conn, job, "jsearch", "https://de.jooble.org/desc/123", "j1")
+    assert places(conn, job) == {"Munich"}
+    assert bp.backfill(conn).gains == []
+    assert places(conn, job) == {"Munich"}
+
+
+def test_the_link_read_is_the_first_sightings_the_stored_location_came_from(conn):
+    """HIR-846: the stored location is the first sighting's, so its link is the one read."""
+    job = add(conn, "Acme", "Munich", "Berlin", text=MUNICH_TEXT)
+    _source(conn, job, "jsearch", "https://de.jooble.org/desc/123", "j1")
+    _source(conn, job, "greenhouse", "https://boards.greenhouse.io/acme/jobs/1", "g1")
+    assert bp.backfill(conn).gains == []
+    assert places(conn, job) == {"Munich"}
+
+
+def test_a_place_removed_on_purpose_is_not_added_back(conn):
+    """HIR-846: a place a repair took off a job (`job_place_removed`, HIR-589) stays off,
+    as it does when collection sees the job again."""
+    job = add(
+        conn, "Acme", "Berlin", "Berlin", text="Du arbeitest am Standort Berlin oder München."
+    )
+    conn.execute(
+        "INSERT INTO job_place_removed (job_id, place, removed_at, reason) VALUES (?, ?, ?, ?)",
+        (job, "Munich", NOW, "test"),
+    )
+    conn.commit()
+    assert places(conn, job) == {"Berlin"}
+    assert bp.backfill(conn).gains == []
+    assert places(conn, job) == {"Berlin"}

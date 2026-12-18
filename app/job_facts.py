@@ -45,7 +45,13 @@ from dataclasses import dataclass, field
 from app.extract import DEFAULT_MODEL, _norm, extraction_input, make_client
 from app.html_text import clean_posting_text
 from app.ingest import now_iso
-from app.pay_text import read_pay, states_floor, states_total_pay, too_small_for_a_year
+from app.pay_text import (
+    read_pay,
+    states_floor,
+    states_total_pay,
+    too_big_for_period,
+    too_small_for_a_year,
+)
 from app.pay_text_v1 import read_pay as read_pay_v1
 from app.queries import MIN_TEXT_CHARS, open_clause, public_clause
 from app.reread_cost import Tokens, price_eur
@@ -271,6 +277,8 @@ def parse_facts(data: dict, text: str, places=None) -> Facts:
         or (smin == smax and states_floor(ssig, smax))
         # a figure too small to be a year's pay: "USD 121, per year" (HIR-822)
         or too_small_for_a_year(smin, smax, period)
+        # a year's salary said to be per month or per hour: "€70,000 a month" (HIR-922)
+        or too_big_for_period(smin, smax, period)
     ):
         smin = smax = cur = period = ssig = None
     if smax is None and (pay := read_pay(clean_posting_text(text), places)) is not None:
@@ -498,7 +506,8 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
     such a figure is never base pay. And any stored single figure, whoever read it, whose
     quote gives it as a floor with no top ("$110,000 + depending on qualifications",
     HIR-689, job 3735): it was stored as a fixed salary the posting never states. And any stored yearly
-    salary too small to be one ("USD 121, per year", HIR-822, job 4209). Writes only
+    salary too small to be one ("USD 121, per year", HIR-822, job 4209), or any monthly or
+    hourly one of 20,000 or more, a year's salary read with the wrong period (HIR-922). Writes only
     the five salary columns of `job_facts`, to NULL; no row and no job is ever deleted.
     Does not commit: the caller decides."""
     public_rule, public_params = public_clause()
@@ -519,7 +528,9 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
         text = shown if quote and quote in shown else raw
         stored = (r["salary_min"], r["salary_max"], r["salary_currency"], r["salary_period"])
         floor = stored[0] == stored[1] and states_floor(r["salary_signal"], stored[1])
-        small = too_small_for_a_year(stored[0], stored[1], stored[3])
+        small = too_small_for_a_year(stored[0], stored[1], stored[3]) or too_big_for_period(
+            stored[0], stored[1], stored[3]
+        )
         if not floor and not small and not states_total_pay(text, r["salary_signal"]):
             first = read_pay_v1(raw)  # what the first reader was given
             if first is None or (first.min, first.max, first.currency, first.period) != stored:
@@ -538,6 +549,61 @@ def clear_loose_salaries(conn: sqlite3.Connection) -> list[SalaryClear]:
             (r["id"],),
         )
         out.append(SalaryClear(r["id"], stored, r["salary_signal"]))
+    return out
+
+
+@dataclass(frozen=True)
+class PeriodRepair:
+    job_id: int
+    stored: tuple  # (min, max, currency, period) as stored
+    now: tuple | None  # (min, max, currency, period) as read again, or None: left empty
+
+    def line(self) -> str:
+        def shown(v):
+            lo, hi, cur, per = v
+            return f"{'' if lo is None else f'{lo:,}–'}{hi:,} {cur} a {per}"
+
+        after = "emptied" if self.now is None else f"now {shown(self.now)}"
+        return f"{self.job_id} · {shown(self.stored)} · {after}"
+
+
+def repair_wrong_period_salaries(conn: sqlite3.Connection) -> list[PeriodRepair]:
+    """Every stored salary said to be per month or per hour whose figures are a year's
+    (20,000 or more: "€70,000–90,000 a month", HIR-922) is emptied and the posting read
+    again by the pay reader (app/pay_text.py), which now takes the period from the words
+    next to the figures; what it reads is stored, with its quote, and otherwise the salary
+    stays empty. Only jobs the public site serves, as fill_stated_salaries. Writes only the
+    five salary columns of `job_facts` of those jobs; no row and no job is ever deleted.
+    Does not commit: the caller decides."""
+    public_rule, public_params = public_clause()
+    rows = conn.execute(
+        "SELECT j.id, j.title, j.description_text, j.city, f.salary_min, f.salary_max,"
+        " f.salary_currency, f.salary_period FROM job j JOIN job_facts f ON f.job_id = j.id"
+        f" WHERE {public_rule} AND f.salary_max IS NOT NULL"
+        " AND f.salary_period IN ('month', 'hour') ORDER BY j.id",
+        public_params,
+    ).fetchall()
+    out = []
+    for r in rows:
+        stored = (r["salary_min"], r["salary_max"], r["salary_currency"], r["salary_period"])
+        if not too_big_for_period(*stored[:2], stored[3]):
+            continue
+        pay = None
+        if r["description_text"] is not None:
+            places = [
+                p["place"]
+                for p in conn.execute("SELECT place FROM job_place WHERE job_id = ?", (r["id"],))
+            ] or ([r["city"]] if r["city"] else [])
+            pay = read_pay(_shown_text(r["title"], r["description_text"]), places)
+        values = (
+            (None,) * 5 if pay is None else (pay.min, pay.max, pay.currency, pay.period, pay.quote)
+        )
+        conn.execute(
+            "UPDATE job_facts SET salary_min = ?, salary_max = ?, salary_currency = ?,"
+            " salary_period = ?, salary_signal = ? WHERE job_id = ?",
+            (*values, r["id"]),
+        )
+        out.append(PeriodRepair(r["id"], stored, None if pay is None else values[:4]))
     return out
 
 

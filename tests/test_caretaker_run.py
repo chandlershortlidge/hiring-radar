@@ -11,6 +11,7 @@ import pytest
 
 from app import caretaker_run as run
 from app import db, poll
+from app.caretaker import Finding
 from app.ingest import ingest_one
 from app.sources import Posting
 
@@ -402,6 +403,7 @@ def test_the_command_line_reruns_with_the_morning_collections_own_command_and_on
     assert seen["rerun"] is None
     cli.cmd_caretaker(argparse.Namespace(day=None, no_post=True))  # a look that posts nothing
     assert seen["rerun"] is None
+    assert seen["dry_run"] is True  # and logs nothing as sent (HIR-874)
 
 
 def test_a_collection_in_which_every_source_failed_is_rerun_too(conn):
@@ -461,7 +463,7 @@ def test_sharp_city_drop_overnight_is_reported(conn):
     for i in range(25):
         ingest_one(
             conn,
-            posting("startup_jobs", "drop", i, f"Drop{i}", city="Hamburg"),
+            posting("greenhouse", "drop", i, f"Drop{i}", city="Hamburg"),
             when="2026-11-13T10:00:00Z",
         )
     found = morning(conn)
@@ -576,6 +578,35 @@ def test_no_summary_on_other_days_and_no_post_without_a_key(conn):
     assert run.weekly_due(conn, DAY) is None  # logged, so not made twice
 
 
+def test_a_look_that_posts_nothing_leaves_the_real_run_its_sends(conn, tmp_path):
+    """HIR-874: `caretaker --no-post` on a Monday morning printed everything but logged the
+    urgent note, the Monday summary and the fix ticket as sent, so the 10:00 run sent none."""
+    stamp = tmp_path / "last-backup-ok"
+    stamp.write_text("2026-11-15T02:31:07Z\n")  # a stale backup: an urgent note is due
+    poll_today(conn, feeds_doc()["feeds"])
+    run.morning(
+        conn,
+        DAY,
+        feeds_doc(),
+        set(),
+        only_the_dead_board,
+        fetch_board,
+        now=NOW,
+        backup_stamp=stamp,
+    )
+    out = []
+    run.report(conn, DAY, None, log=out.append, dry_run=True)
+    assert any("not posted: a look that posts nothing" in o for o in out)
+    assert not {"urgent_sent", "weekly_summary", "fix_ticket"} & {
+        r["finding"] for r in run.log_rows(conn, DAY, DAY)
+    }
+    posted = []
+    run.report(conn, DAY, lambda t, b: posted.append(t) or "HIR-904", log=lambda *_: None)
+    assert f"Caretaker: needs you now ({DAY})" in posted
+    assert "Monday summary: 2026-11-09 to 2026-11-15" in posted
+    assert f"Caretaker: job-source fixes for {DAY}" in posted
+
+
 def test_collection_down_two_days_is_sent_at_once_and_only_once(conn):
     run.morning(conn, "2026-11-15", feeds_doc(), set(), None, fetch_board, now=NOW)
     morning(conn)
@@ -680,3 +711,109 @@ def test_monday_summary_starts_with_the_launch_blockers(conn):
         body.index(h) for h in ("# Launch blockers", "# The live site: needs you", "# Needs you")
     ]
     assert order == sorted(order) and order[0] == 0
+
+
+# --- a board whose links point to the company's own careers site (HIR-858) -----------------
+
+
+def careers_site_posting(n, board="databricks"):
+    """A Greenhouse posting whose link is on the company's own site, as Databricks' are."""
+    return Posting(
+        "greenhouse",
+        f"7{n}",
+        f"https://www.databricks.com/company/careers/engineering/ai-engineer-{n}?gh_jid=7{n}",
+        "Databricks",
+        "AI Engineer",
+        "Berlin",
+        "Build ML systems in Berlin with Python.",
+        board=board,
+    )
+
+
+def databricks_doc():
+    return {
+        "feeds": [
+            {"type": "greenhouse", "enabled": True, "token": "databricks", "company": "Databricks"}
+        ]
+    }
+
+
+def test_registry_fetch_stamps_the_board_on_every_posting(monkeypatch):
+    from app.sources import greenhouse, registry
+
+    monkeypatch.setattr(
+        greenhouse, "fetch", lambda token, company=None: [careers_site_posting(1, board=None)]
+    )
+    got = registry.fetch({"type": "greenhouse", "token": "databricks"})
+    assert [p.board for p in got] == ["databricks"]
+
+
+def test_a_board_whose_links_live_on_the_company_site_has_history(conn):
+    ingest_one(conn, careers_site_posting(1), when="2026-10-23T08:00:00Z")
+    feed = databricks_doc()["feeds"][0]
+    assert poll.board_history(conn, feed) == (1, "2026-10-23T08:00:00Z")
+
+
+def test_a_row_stored_before_the_board_was_recorded_gets_it_when_seen_again(conn):
+    ingest_one(conn, careers_site_posting(1, board=None), when="2026-10-22T08:00:00Z")
+    feed = databricks_doc()["feeds"][0]
+    assert poll.board_history(conn, feed) == (0, None)
+    ingest_one(conn, careers_site_posting(1), when="2026-10-23T08:00:00Z")
+    assert poll.board_history(conn, feed) == (1, "2026-10-23T08:00:00Z")
+
+
+def test_a_board_renamed_on_the_same_service_keeps_its_history(conn):
+    """HIR-1088: the same posting read first from "databricks", then from "databricksinc".
+    The new name now has the history, so its going quiet is noticed; a later sighting that
+    names no board keeps the one stored."""
+    ingest_one(conn, careers_site_posting(1), when="2026-10-20T08:00:00Z")
+    ingest_one(conn, careers_site_posting(1, board="databricksinc"), when="2026-10-23T08:00:00Z")
+    renamed = {"type": "greenhouse", "token": "databricksinc", "company": "Databricks"}
+    assert poll.board_history(conn, renamed) == (1, "2026-10-23T08:00:00Z")
+    ingest_one(conn, careers_site_posting(1, board=None), when="2026-10-24T08:00:00Z")
+    assert poll.board_history(conn, renamed) == (1, "2026-10-24T08:00:00Z")
+
+
+def test_a_quiet_databricks_board_is_reported_by_the_morning_check(conn):
+    ingest_one(conn, careers_site_posting(1), when="2026-10-23T08:00:00Z")
+    doc = databricks_doc()
+    poll.record_run(conn, doc["feeds"][0], [], day=DAY)
+    found = morning(conn, search=lambda q: [], doc=doc)
+    assert ("greenhouse:databricks", "board_dead", "pause") in {
+        (f.subject, f.finding, f.action) for f in found
+    }
+
+
+def test_the_poll_warns_when_such_a_board_answers_empty(conn):
+    ingest_one(conn, careers_site_posting(1), when="2026-10-23T08:00:00Z")
+    lines = []
+    poll.poll_feeds(conn, databricks_doc()["feeds"], fetch=lambda f: [], log=lines.append)
+    assert any("WARNING seen=0 but 1 postings" in line for line in lines)
+
+
+def test_a_fix_filed_the_week_before_is_not_needs_you_when_this_weeks_search_fails(conn):
+    """HIR-1088: a switch filed on Sunday, the search failing on Monday. The Monday summary
+    for the new week does not list the board under "needs you", nor last week's fix."""
+    run.write_log(
+        conn,
+        [Finding("greenhouse:doctolib", "board_moved", "switch", "Doctolib moved.")],
+        "2026-11-08",
+    )
+    run.write_log(
+        conn,
+        [Finding("greenhouse:doctolib", "search_failed", "report", "Search failed.")],
+        "2026-11-09",
+    )
+    text = run.weekly_text(conn, "2026-11-09", "2026-11-15")
+    assert "needs you" not in text and "Search failed." not in text
+    assert "Doctolib moved." not in text  # last week's row is context, not listed
+
+
+def test_last_weeks_findings_are_not_listed_in_this_weeks_summary(conn):
+    run.write_log(
+        conn,
+        [Finding("lever:pipedrive", "board_error", "report", "Pipedrive failed.")],
+        "2026-11-08",
+    )
+    text = run.weekly_text(conn, "2026-11-09", "2026-11-15")
+    assert text.endswith("Every source worked all week.")

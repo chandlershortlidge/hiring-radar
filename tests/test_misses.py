@@ -414,6 +414,18 @@ def test_a_reason_at_the_threshold_gets_one_ticket_listing_every_record(conn):
     assert len(posted) == 1
 
 
+def test_a_look_that_posts_nothing_does_not_hold_back_the_miss_ticket(conn):
+    """HIR-874: a `--no-post` look logged the ticket as filed, so none was filed for weeks."""
+    five_unreadable(conn)
+    assert run.miss_tickets(conn, "2026-11-13", None, log=lambda *_: None, dry_run=True) == [
+        UNREADABLE_SYSTEM
+    ]
+    posted = []
+    post = lambda t, b: posted.append(t) or "HIR-905"  # noqa: E731
+    assert run.miss_tickets(conn, "2026-11-13", post, log=lambda *_: None) == [UNREADABLE_SYSTEM]
+    assert len(posted) == 1
+
+
 def test_four_misses_file_nothing(conn):
     for i in range(4):
         logged(conn, f"u{i}", "2026-11-12T08:00:00Z", reason=NOT_IN_SOURCES, careers_system="ashby")

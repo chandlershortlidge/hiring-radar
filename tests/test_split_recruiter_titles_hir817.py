@@ -5,6 +5,7 @@ the live site (Clera's San Francisco "Founding AI Engineer" also holding the Ber
 second San Francisco one), with the board's fetch replaced by a fixed list, so no network is
 used."""
 
+import dataclasses
 import importlib.util
 import json
 import sqlite3
@@ -188,6 +189,20 @@ def test_an_ordinary_employers_job_is_not_touched(conn):
     assert _sightings(conn, job) == {"a1", "a2"}
 
 
+def test_a_title_with_a_city_in_it_is_still_the_jobs_own_posting(conn):
+    # HIR-964: the board's title "Founding AI Engineer - Munich" is stored tidied, as
+    # "Founding AI Engineer". The same text under the two titles is one job, not two.
+    munich = _clera("3dc0a0f8", "Munich", SF_CONSTRUCTION, title=f"{TITLE} - Munich")
+    job = ingest_one(conn, SF, when="2026-11-20T06:00:00Z").job_id
+    _fold(conn, job, munich, places=["Munich"])
+    _fold(conn, job, BERLIN, places=["Berlin"])
+    lines = _run(conn, [SF, munich, BERLIN])
+    assert _sightings(conn, job) == {SF.source_job_id, munich.source_job_id}
+    assert "Munich" in _places(conn, job)
+    assert "Berlin" not in _places(conn, job)
+    assert lines[-1] == "1 sightings moved to their own job, 1 places taken off"
+
+
 def test_a_failed_fetch_leaves_the_board_alone(conn, folded):
     def boom(feed):
         raise OSError("down")
@@ -244,3 +259,65 @@ def test_the_dry_run_writes_nothing(tmp_path, monkeypatch, capsys):
 
 def test_the_repair_workflow_accepts_the_script():
     assert repair_guard.check("split_recruiter_titles_hir817.py") is None
+
+
+# HIR-1067: Clera posts a job again with its sentences reworded, so the posting job 432 links
+# to today reads 0.56 against the text stored for it, under the 0.7 bar for an ordinary
+# company. Ingest accepts that on a recruiter's own board (HIR-965); the repair has to too.
+SF_REWORDED = _clera(
+    "da862873",
+    "San Francisco",
+    """About the company. A seed-stage San Francisco startup builds AI that reads
+construction documents: drawings, specifications and submittals, so general contractors
+catch conflicts before they reach the job site. The role: build the document understanding
+pipeline end to end, from PDF parsing and layout detection to retrieval and LLM review of
+thousands of pages per project. You will work directly with superintendents and project
+managers. What we look for: 4+ years shipping production Python, experience with vision
+language models and evaluation. Pay: $120,000 to $180,000 plus equity. On-site in San
+Francisco five days a week. US work authorization required.""",
+)
+
+
+def _make_reworded(conn):
+    job = ingest_one(conn, SF, when="2026-11-20T06:00:00Z").job_id
+    _fold(conn, job, SF_REWORDED)
+    _fold(conn, job, BERLIN, places=["Berlin"])
+    return job
+
+
+def test_a_reworded_repost_of_the_jobs_own_posting_stays_on_it(conn):
+    job = _make_reworded(conn)
+    # The first posting has closed; only the reworded one and the Berlin one are listed.
+    lines = _run(conn, [SF_REWORDED, BERLIN])
+    assert _sightings(conn, job) == {SF.source_job_id, SF_REWORDED.source_job_id}
+    assert _job_of(conn, BERLIN) != job
+    assert not any("left alone" in line for line in lines)
+
+
+def test_the_places_line_names_the_sighting_it_could_not_read(conn):
+    job = _make_reworded(conn)
+    lines = _run(conn, [SF_REWORDED, BERLIN])
+    assert "Berlin" in _places(conn, job)  # the closed first posting cannot be read now
+    assert any("could not be read now: ashby 3dc0a0f6" in line for line in lines)
+
+
+def test_a_job_left_alone_says_how_close_each_listed_posting_reads(conn, folded):
+    lines = _run(conn, [BERLIN, PRICING])
+    line = next(line for line in lines if "left alone" in line)
+    assert "1aa33133 (Berlin) 0.00" in line and "be9768a3 (San Francisco) 0.0" in line
+
+
+def test_a_via_mark_keeps_the_ordinary_bar(conn):
+    # Only a recruiter's own board has had its reposts measured (HIR-965); a "via" mark
+    # does not get the lower bar, so the reworded posting is not read as the job's own.
+    via = [dataclasses.replace(p, company="via Clera") for p in (SF, SF_REWORDED, BERLIN)]
+    job = ingest_one(conn, via[0], when="2026-11-20T06:00:00Z").job_id
+    _fold(conn, job, via[1])
+    _fold(conn, job, via[2], places=["Berlin"])
+    lines = _script().split(
+        conn,
+        [{"type": "ashby", "enabled": True, "token": "clera", "company": "via Clera"}],
+        fetch=lambda feed: via[1:],
+        when="2026-12-16T10:00:00Z",
+    )
+    assert any("none of its 2 listed postings" in line for line in lines)
