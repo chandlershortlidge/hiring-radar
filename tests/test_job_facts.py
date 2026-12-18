@@ -568,3 +568,17 @@ def test_the_fallback_reads_a_posting_stored_as_markup_as_shown_1587():
         salary_signal=None,
     )
     assert _salary(answer, text) == (74000, 100100, "EUR", "year")
+
+
+# HIR-922: a year's salary the model gives per month is not stored as monthly pay; the
+# rule-based reader then reads it as yearly from the words next to the figures.
+def test_a_year_sized_salary_given_per_month_is_read_as_yearly():
+    text = "Salary: €70,000 – €90,000, plus a monthly team event."
+    answer = dict(
+        salary_min=70000,
+        salary_max=90000,
+        salary_currency="EUR",
+        salary_period="month",
+        salary_signal="€70,000 – €90,000, plus a monthly team event",
+    )
+    assert _salary(answer, text) == (70000, 90000, "EUR", "year")
