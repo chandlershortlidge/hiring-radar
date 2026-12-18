@@ -195,8 +195,8 @@ in the LangSmith project `hiring-radar-live`, with a child span per job (HIR-160
 | a job | the posting that was sent, the skills found, token usage, and its grounding — how many snippets the model quoted as evidence were really in the ad |
 | the model call | tokens, latency and cost, measured by LangSmith from the wrapped Anthropic client |
 
-One trace per run, not per job, so the free plan's 5,000 traces a month (shared with the
-eval) covers a few dozen a month however many cities are added.
+One trace per run, not per job, however many cities are added. The free plan's 5,000
+traces a month are shared with the eval and the MCP calls (below).
 
 Turning it off is removing the key — there is no other switch, and a LangSmith outage can
 only ever print a `[langsmith] … continuing without it` line on stderr. Override the
@@ -212,6 +212,25 @@ The `langsmith` package is a project dependency, so the deploy's `uv sync --froz
 --no-dev` installs it on the VM. It was dev-only until HIR-233, and the first traced poll
 died on the missing import; a failed import is now tracing off with one warning, like any
 other LangSmith failure.
+
+**MCP calls (HIR-448, HIR-724).** The free plan's 5,000 traces ran out on 9 Dec 2026, used
+up by MCP calls, one trace each. Since HIR-724:
+
+- a call from our own agents or the robot visitor is never traced. They say so with the
+  header `X-Hiring-Radar-Agent: <who>`; the robot sends it, and the MCP connection our
+  agents use is added with it:
+  `claude mcp add --transport http hiring-radar https://hiringradar.app/mcp --header "X-Hiring-Radar-Agent: chandler-mac"`.
+  Anyone can send the header: it is trusted to skip the trace and for nothing else (the
+  rate limit, the usage log and the admin page treat the call like any other);
+- a failed call and a rate-limit refusal are always traced (tags `error`, `rate-limited`);
+- one ordinary call in ten is traced (tag `sampled`, `sample_rate` in its metadata), so a
+  count in LangSmith is a tenth of the real one; the admin page's usage table has them all;
+- every trace sent from the server is counted for the calendar month (UTC) in
+  `langsmith-traces.db`, beside the job database (`LANGSMITH_BUDGET_FILE` overrides it).
+  Once the month's count reaches 4,000, MCP calls are not traced until the 1st; extraction
+  runs always are. Deleting the file resets the month's count.
+
+`LANGSMITH_MCP_TRACES=off` still stops MCP traces altogether.
 
 **Tags worth filtering on.** `grounding-failure` on a run or a job means the model offered
 a quote that is not in the posting it came from — it invented its evidence. The poll log

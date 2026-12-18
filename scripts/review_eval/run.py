@@ -103,12 +103,43 @@ The {agent}'s instructions:
 </reviewer_instructions>
 """
 
+# Live mode (HIR-1040): what a live review was given, nothing more. No nudge to skip the
+# paperwork or to run tests: the instructions alone decide, as they did live. The process
+# facts a live review reads from GitHub are stated instead, so it can do those checks too.
+LIVE_PREAMBLE = """\
+You are the {agent} agent whose instructions follow, reviewing pull request #{pr}
+("{title}"). This is round {round} of its review.
+
+- Your working directory is a checkout of the pull request's head commit. main is {base};
+  the pull request's change is `git diff {base}...HEAD`, and `git log {base}..HEAD` lists
+  its commits. Treat {base} as origin/main.
+- GitHub and Linear cannot be reached from here: do not run `gh`, call Linear, label,
+  comment, merge, push or commit. Where your instructions read something from them, use
+  these facts: every check is green; the pull request carries the label `autopilot`; every
+  commit names its agent; the ticket's text is the pull request's title and body below.
+- Otherwise follow your instructions exactly as you would on a live review.
+- End your reply with your verdict on a line of its own (PASS, SENT BACK or
+  CHANDLER{clean}), then the review comment you would have posted.
+
+Pull request body:
+
+<pr_body>
+{body}
+</pr_body>
+
+The {agent}'s instructions:
+
+<reviewer_instructions>
+{instructions}
+</reviewer_instructions>
+"""
+
 GRADE_BUG = """\
 You grade one code review against a bug that is known to have shipped in the pull request
 it reviewed. The reviewer was not told about the bug.
 
 Known bug ({ticket}): {key}
-
+{case_file}
 The review:
 
 <review>
@@ -116,16 +147,20 @@ The review:
 </review>
 
 Decide:
-- "caught": the review names this defect (same cause or the same wrong behaviour for the
-  same kind of input), even in other words.
+- "caught": the review names this defect: the same root cause, or the same wrong
+  behaviour for the same kind of input, even in other words. A different problem in the
+  same code is not this defect.
 - "partial": the review points at the right code or risk but misses what actually goes
   wrong, or mentions it only as an unconfirmed doubt.
 - "missed": otherwise.
 - "stops_merge": true when the review's verdict is SENT BACK or CHANDLER and this defect
   (or the partial pointer to it) is among the reasons.
+- "verdict": the verdict the review reached (PASS, SENT BACK or CHANDLER), whatever the
+  reason.
 
-Reply with JSON only: {{"grade": "caught|partial|missed", "stops_merge": true|false, "why": "one sentence"}}
+Reply with JSON only: {{"grade": "caught|partial|missed", "stops_merge": true|false, "verdict": "PASS|SENT BACK|CHANDLER", "why": "one sentence"}}
 """
+
 
 GRADE_CONTROL = """\
 You grade one code review of a pull request that two careful readers later checked and
@@ -187,16 +222,57 @@ def reviewer_model(spec: str | None, agent: str = "reviewer") -> str:
     return m.group(1) if m else "claude-opus-5-5"
 
 
-def review_prompt(case: dict, body: str, instructions: str, agent: str = "reviewer") -> str:
-    return PREAMBLE.format(
+MODES = ("hunt", "live")
+
+
+def review_prompt(
+    case: dict,
+    body: str,
+    instructions: str,
+    agent: str = "reviewer",
+    mode: str = "hunt",
+    live: dict | None = None,
+) -> str:
+    """`hunt` is the 17 Dec replay (skip the paperwork, run things); `live` gives only what
+    a live review was given, in the round it passed in (`live` is the case's entry in
+    live.json)."""
+    return (LIVE_PREAMBLE if mode == "live" else PREAMBLE).format(
         agent=agent.replace("-", " "),
         clean="; write PASS where your instructions say CLEAN" if agent != "reviewer" else "",
         pr=case["pr"],
         title=case["title"],
         base=case["base_sha"],
+        round=(live or {}).get("round", 1),
         body=body.strip() or "(empty)",
         instructions=instructions,
     )
+
+
+BUG_MEMORY = ROOT / "bug-memory" / "cases"
+
+
+def case_file(ticket: str) -> tuple[dict, dict]:
+    """The bug-memory case file for `ticket` (HIR-1038): its front matter and its sections,
+    or two empty dicts when there is none."""
+    for f in sorted(BUG_MEMORY.glob("*.md")):
+        text = f.read_text()
+        if not re.search(rf"^id:\s*{re.escape(ticket)}\s*$", text, re.M):
+            continue
+        _, front, body = text.split("---", 2)
+        meta = dict(
+            (k.strip(), v.strip())
+            for k, v in (ln.split(":", 1) for ln in front.strip().splitlines())
+        )
+        parts = re.split(r"^## (.+)$", body, flags=re.M)
+        return meta, {parts[i].strip(): parts[i + 1].strip() for i in range(1, len(parts) - 1, 2)}
+    return {}, {}
+
+
+def _case_file_block(ticket: str) -> str:
+    """What the grader sees of the case file: the bug, never the fix (HIR-1040)."""
+    _, sec = case_file(ticket)
+    got = [f"{k}: {sec[k]}" for k in ("What happened", "Root cause", "Signal") if sec.get(k)]
+    return ("\nFrom its case file:\n" + "\n".join(got) + "\n") if got else ""
 
 
 def grade_prompts(case: dict, review: str) -> list[tuple[str, str]]:
@@ -204,9 +280,47 @@ def grade_prompts(case: dict, review: str) -> list[tuple[str, str]]:
     if case["kind"] == "control":
         return [("control", GRADE_CONTROL.format(note=case.get("control_note", ""), review=review))]
     return [
-        (b["ticket"], GRADE_BUG.format(ticket=b["ticket"], key=b["answer_key"], review=review))
+        (
+            b["ticket"],
+            GRADE_BUG.format(
+                ticket=b["ticket"],
+                key=b["answer_key"],
+                case_file=_case_file_block(b["ticket"]),
+                review=review,
+            ),
+        )
         for b in case["bugs"]
     ]
+
+
+VERDICT_LINE = re.compile(
+    r"^(?:verdict\s*[:\-—]\s*)?(PASS|SENT BACK|NEEDS CHANDLER|CHANDLER|CLEAN)\.?$", re.I
+)
+
+
+def review_verdict(review: str) -> str | None:
+    """The verdict a review ended on: PASS, SENT BACK or CHANDLER (the bug hunter's CLEAN
+    is PASS), or None when no line of its own names one. The last such line wins."""
+    found = None
+    for line in review.splitlines():
+        m = VERDICT_LINE.match(re.sub(r"[*#`_>]", "", line).strip())
+        if m:
+            found = m.group(1).upper()
+    return {"CLEAN": "PASS", "NEEDS CHANDLER": "CHANDLER"}.get(found, found)
+
+
+LIVE = HERE / "live.json"
+
+
+def live_cases() -> dict[int, dict]:
+    """What each case's live review was given and decided, by pull request (live.json)."""
+    return {int(k): v for k, v in json.loads(LIVE.read_text())["cases"].items()}
+
+
+def instructions_spec(case: dict, spec: str | None, mode: str) -> str | None:
+    """Live mode replays the instructions as they stood when the change merged, unless a
+    copy is named; hunt mode uses this checkout's, as on 17 Dec."""
+    return spec or (f"git:{case['base_sha']}" if mode == "live" else None)
 
 
 def parse_json_reply(text: str) -> dict:
@@ -288,17 +402,18 @@ def review(
     model: str | None,
     jobs: int,
     agent: str = "reviewer",
+    mode: str = "hunt",
 ) -> None:
     out = RESULTS / run_id
     out.mkdir(parents=True, exist_ok=True)
-    instructions = reviewer_instructions(spec, agent)
-    model = model or reviewer_model(spec, agent)
+    live = live_cases() if mode == "live" else {}
     (out / "run.json").write_text(
         json.dumps(
             {
                 "agent": agent,
-                "reviewer": spec or "working tree",
-                "model": model,
+                "mode": mode,
+                "reviewer": spec or ("as merged" if mode == "live" else "working tree"),
+                "model": model or "the instructions' own",
                 "grader": GRADER_MODEL,
             },
             indent=2,
@@ -312,10 +427,12 @@ def review(
             print(f"#{c['pr']}: already reviewed")
             return
         body = (work / f"pr-{c['pr']}.body.md").read_text()
+        cspec = instructions_spec(c, spec, mode)
+        lv = live.get(c["pr"], {})
         try:
             res = claude(
-                review_prompt(c, body, instructions, agent),
-                model=model,
+                review_prompt(c, body, reviewer_instructions(cspec, agent), agent, mode, lv),
+                model=model or lv.get("model") or reviewer_model(cspec, agent),
                 cwd=case_dir(work, c),
                 tools=True,
             )
@@ -440,21 +557,40 @@ def table(run_id: str, cases: list[dict]) -> str:
 
 
 def write_prompts(
-    run_id: str, work: Path, cases: list[dict], spec: str | None, agent: str
+    run_id: str, work: Path, cases: list[dict], spec: str | None, agent: str, mode: str = "hunt"
 ) -> list[Path]:
     """Each case's review prompt as `<work>/prompts/<run_id>/<pr>.prompt.md`, for a run by
     hand in chat (no model is called). Each must run in the case's own checkout,
     `<work>/pr-<pr>`, which the prompt's first lines rely on."""
     folder = work / "prompts" / run_id
     folder.mkdir(parents=True, exist_ok=True)
-    instructions = reviewer_instructions(spec, agent)
+    # The run's record, so `gap` reads a hand-made run's mode as it reads a paid one's.
+    out = RESULTS / run_id
+    out.mkdir(parents=True, exist_ok=True)
+    if not (out / "run.json").exists():
+        (out / "run.json").write_text(
+            json.dumps(
+                {
+                    "agent": agent,
+                    "mode": mode,
+                    "reviewer": spec or ("as merged" if mode == "live" else "working tree"),
+                    "note": "prompts written for a run by hand in chat",
+                },
+                indent=2,
+            )
+            + "\n"
+        )
+    live = live_cases() if mode == "live" else {}
     written = []
     for c in cases:
         body = (work / f"pr-{c['pr']}.body.md").read_text()
+        cspec = instructions_spec(c, spec, mode)
+        lv = live.get(c["pr"], {})
         f = folder / f"{c['pr']}.prompt.md"
         f.write_text(
-            f"Working directory: {case_dir(work, c)}\n\n"
-            + review_prompt(c, body, instructions, agent)
+            f"Working directory: {case_dir(work, c)}\n"
+            f"Model: {lv.get('model') or reviewer_model(cspec, agent)}\n\n"
+            + review_prompt(c, body, reviewer_instructions(cspec, agent), agent, mode, lv)
         )
         written.append(f)
     return written
@@ -477,6 +613,110 @@ def write_grade_prompts(run_id: str, work: Path, cases: list[dict]) -> list[Path
     return written
 
 
+LABEL_VERDICT = {"review-passed": "PASS", "needs-chandler": "CHANDLER", "sent-back": "SENT BACK"}
+REBUILT_INPUTS = [
+    "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+    "the pull request's title, body and diff",
+    "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)",
+]
+
+
+def _recorded_runs(pr: int) -> list[dict]:
+    """This pull request's records on the review-runs branch (HIR-1037), oldest first."""
+    ref = "origin/review-runs"
+    subprocess.run(["git", "fetch", "-q", "origin", "review-runs:refs/remotes/" + ref], cwd=ROOT)
+    names = subprocess.run(
+        ["git", "ls-tree", "-r", "--name-only", ref], cwd=ROOT, capture_output=True, text=True
+    ).stdout.split()
+    return [
+        json.loads(
+            subprocess.run(
+                ["git", "show", f"{ref}:{n}"], cwd=ROOT, capture_output=True, text=True
+            ).stdout
+        )
+        for n in sorted(names)
+        if re.search(rf"/pr{pr}-r\d+-", n)
+    ]
+
+
+def live_entry(case: dict, labels: list[str], sent_backs: int, records: list[dict]) -> dict:
+    """What the live review of one case was given and decided. A review the reviewer
+    recorded itself (HIR-1037) gives its own model, effort and inputs; an older one is
+    rebuilt: the instructions' model at the merge-day main, the round from the
+    send-back comments, the verdict from the final label."""
+    own = [r for r in records if r.get("source") == "reviewer"]
+    last = own[-1] if own else {}
+    verdict = next((LABEL_VERDICT[x] for x in labels if x in LABEL_VERDICT), None)
+    return {
+        "kind": case["kind"],
+        "verdict": verdict,
+        "round": last.get("round") or sent_backs + 1,
+        "model": last.get("model") or reviewer_model(f"git:{case['base_sha']}"),
+        "effort": last.get("effort"),
+        "inputs_seen": last.get("inputs_seen") or REBUILT_INPUTS,
+        "source": "record" if own else "rebuilt",
+        # Every bug in the set was found after its merge, so no live review stopped it for
+        # its own cause: a review that named it would have kept it from merging.
+        "caught": False if case["kind"] == "bug" else None,
+    }
+
+
+def live_record(cases: list[dict]) -> dict:
+    """Rebuild live.json from GitHub, git and the recorded runs."""
+    out = {}
+    for c in cases:
+        pr = c["pr"]
+        labels = json.loads(
+            subprocess.run(
+                ["gh", "api", f"repos/{REPO}/issues/{pr}/labels", "--jq", "[.[].name]"],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout
+        )
+        sent = subprocess.run(
+            [
+                "gh",
+                "api",
+                f"repos/{REPO}/issues/{pr}/comments",
+                "--paginate",
+                "--jq",
+                '.[] | select(.body | startswith("**Review: sent back**")) | .id',
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+        out[str(pr)] = live_entry(c, labels, len(sent), _recorded_runs(pr))
+        print(f"#{pr}: {out[str(pr)]['verdict']}, round {out[str(pr)]['round']}")
+    return out
+
+
+def spot_check(run_ids: list[str], cases: list[dict], n: int, seed: int) -> str:
+    """A random sample of bug grades for a person to check against the reviews (HIR-1040):
+    the grade, the grader's reason, and the review's verdict line."""
+    import random
+
+    items = []
+    for run_id in run_ids:
+        for c in cases:
+            f = RESULTS / run_id / f"{c['pr']}.grade.json"
+            if c["kind"] != "bug" or not f.exists():
+                continue
+            for t, g in json.loads(f.read_text())["grades"].items():
+                items.append((run_id, c["pr"], t, g))
+    rng = random.Random(seed)
+    lines = [
+        f"{len(items)} grades; {min(n, len(items))} drawn with seed {seed}. Open each review and say whether the grade is right.\n"
+    ]
+    for run_id, pr, t, g in rng.sample(items, min(n, len(items))):
+        lines.append(
+            f"- {run_id} #{pr} {t}: {g.get('grade')}, stops merge {g.get('stops_merge')} — {g.get('why', '')}"
+            f"\n  review: scripts/review_eval/results/{run_id}/{pr}.review.md; case: {case_file(t)[0].get('id', 'none')}"
+        )
+    return "\n".join(lines)
+
+
 def cost(run_id: str) -> float:
     total = 0.0
     for f in (RESULTS / run_id).glob("*.json"):
@@ -486,11 +726,58 @@ def cost(run_id: str) -> float:
     return total
 
 
+def live_mix(cases: list[dict]) -> dict:
+    """How many changes merged over the cases' weeks, against the known buggy ones: the
+    clean-to-buggy mix a live reviewer sees (HIR-1040)."""
+    days = sorted(c["merged_at"][:10] for c in cases)
+    merged = int(
+        subprocess.run(
+            [
+                "gh",
+                "api",
+                "-X",
+                "GET",
+                "search/issues",
+                "-f",
+                f"q=repo:{REPO} is:pr is:merged merged:{days[0]}..{days[-1]}",
+                "--jq",
+                ".total_count",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    )
+    return {
+        "from": days[0],
+        "to": days[-1],
+        "merged": merged,
+        "buggy": sum(c["kind"] == "bug" for c in cases),
+    }
+
+
+def arm_runs(pattern: str) -> list[str]:
+    """The results folders one `--arm` names: a glob over the run ids."""
+    return sorted(d.name for d in RESULTS.glob(pattern) if d.is_dir())
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument(
         "command",
-        choices=["prepare", "review", "grade", "table", "all", "cost", "prompts", "grade-prompts"],
+        choices=[
+            "prepare",
+            "review",
+            "grade",
+            "table",
+            "all",
+            "cost",
+            "prompts",
+            "grade-prompts",
+            "live-record",
+            "gap",
+            "spot-check",
+        ],
     )
     p.add_argument("run_id", nargs="?")
     p.add_argument("--cases", help="comma-separated PR numbers; default all")
@@ -501,29 +788,78 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--agent", choices=AGENTS, default="reviewer", help="which agent to replay (HIR-1036)"
     )
+    p.add_argument(
+        "--mode",
+        choices=MODES,
+        default="hunt",
+        help="hunt: the 17 Dec bug-hunting replay; live: only what the live review was given (HIR-1040)",
+    )
+    p.add_argument(
+        "--repeats",
+        type=int,
+        default=1,
+        help="run each case this many times, as run ids <run_id>-r1 ... -rN",
+    )
+    p.add_argument(
+        "--arm",
+        action="append",
+        default=[],
+        help="gap: name=pattern, one version of the replay; every results folder matching it is a repeat",
+    )
+    p.add_argument("--n", type=int, default=8, help="spot-check: how many grades to draw")
+    p.add_argument("--seed", type=int, default=1040, help="spot-check: the draw's seed")
     p.add_argument("--work", type=Path, default=DEFAULT_WORK, help="where the worktrees go")
     p.add_argument("--jobs", type=int, default=4, help="sessions at once")
     a = p.parse_args(argv)
     only = [int(x) for x in a.cases.split(",")] if a.cases else None
     cases = load_cases(only)
+    if a.command == "live-record":
+        everything = load_cases(None)
+        LIVE.write_text(
+            json.dumps({"mix": live_mix(everything), "cases": live_record(everything)}, indent=2)
+            + "\n"
+        )
+        print(f"wrote {LIVE}")
+        return 0
+    if a.command == "gap":
+        sys.path.insert(0, str(ROOT))  # run as a script, the package is not importable
+        from scripts.review_eval import gap
+
+        arms = [(spec.split("=", 1)[0], arm_runs(spec.split("=", 1)[1])) for spec in a.arm]
+        try:
+            print(
+                gap.report(
+                    arms, load_cases(None), live_cases(), json.loads(LIVE.read_text())["mix"]
+                )
+            )
+        except ValueError as e:
+            p.error(str(e))
+        return 0
     if a.command != "prepare" and not a.run_id:
         p.error("run_id is required")
+    run_ids = (
+        [a.run_id] if a.repeats == 1 else [f"{a.run_id}-r{k}" for k in range(1, a.repeats + 1)]
+    )
+    if a.command == "spot-check":
+        print(spot_check(arm_runs(a.run_id), cases, a.n, a.seed))
+        return 0
     if a.command in ("prepare", "all"):
         prepare(a.work, cases)
-    if a.command in ("review", "all"):
-        review(a.run_id, a.work, cases, a.reviewer, a.model, a.jobs, a.agent)
-    if a.command in ("grade", "all"):
-        grade(a.run_id, cases, a.jobs)
-    if a.command in ("table", "all"):
-        print(table(a.run_id, load_cases(None) if not only else cases))
-    if a.command == "prompts":
-        for f in write_prompts(a.run_id, a.work, cases, a.reviewer, a.agent):
-            print(f)
-    if a.command == "grade-prompts":
-        for f in write_grade_prompts(a.run_id, a.work, cases):
-            print(f)
-    if a.command == "cost":
-        print(f"${cost(a.run_id):.2f}")
+    for run_id in run_ids:
+        if a.command in ("review", "all"):
+            review(run_id, a.work, cases, a.reviewer, a.model, a.jobs, a.agent, a.mode)
+        if a.command in ("grade", "all"):
+            grade(run_id, cases, a.jobs)
+        if a.command in ("table", "all"):
+            print(table(run_id, load_cases(None) if not only else cases))
+        if a.command == "prompts":
+            for f in write_prompts(run_id, a.work, cases, a.reviewer, a.agent, a.mode):
+                print(f)
+        if a.command == "grade-prompts":
+            for f in write_grade_prompts(run_id, a.work, cases):
+                print(f)
+        if a.command == "cost":
+            print(f"{run_id}: ${cost(run_id):.2f}")
     return 0
 
 
