@@ -117,6 +117,7 @@ NO_MOVES = {"branch": {"renamed": {}, "deleted": set()}, "main": {"renamed": {},
 
 
 WHO = {"branch": "the branch", "main": "main"}
+STAGE = {"branch": 2, "main": 3}
 
 
 def renamed_side(path: str, stages: dict, moves: dict) -> str | None:
@@ -132,10 +133,22 @@ def renamed_side(path: str, stages: dict, moves: dict) -> str | None:
             return f"{WHO[side]} deleted `{old}`"
         return f"{WHO[side]} kept `{old}`"
 
+    def renamed_to_path(side: str) -> str | None:
+        return next((o for o, n in moves[side]["renamed"].items() if n == path and o != path), None)
+
     for side in ("branch", "main"):
-        for old, new in moves[side]["renamed"].items():
-            if new == path and old != path:
-                return f"{WHO[side]} renamed `{old}` to this file; {fate(other[side], old)}"
+        old = renamed_to_path(side)
+        if old is None:
+            continue
+        account = f"{WHO[side]} renamed `{old}` to this file; "
+        # The other side has its own version at this path: that is the collision, so it
+        # is named, not what the other side did to the old name (HIR-1109 review).
+        if STAGE[other[side]] in stages:
+            theirs = renamed_to_path(other[side])
+            if theirs is not None:
+                return account + f"{WHO[other[side]]} renamed `{theirs}` to this file"
+            return account + f"{WHO[other[side]]} created its own file at this path"
+        return account + fate(other[side], old)
     if set(stages) == {1} and all(path in moves[side]["renamed"] for side in WHO):
         return "both sides renamed this file: " + ", ".join(
             f"{WHO[side]} to `{moves[side]['renamed'][path]}`" for side in WHO

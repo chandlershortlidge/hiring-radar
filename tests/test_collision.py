@@ -461,6 +461,53 @@ def test_a_rename_against_a_deletion_names_the_old_file_and_the_right_side(tmp_p
     assert why == {"c.md": "main renamed `a.md` to this file; the branch deleted `a.md`"}
 
 
+def test_a_rename_onto_a_path_the_other_side_also_has_names_both_versions(tmp_path):
+    # main has its own b.md, created fresh: that is the collision, not what main did to a.md
+    def create_b(repo):
+        (repo / "b.md").write_text("main's own file\n")
+        git(repo, "add", "b.md")
+
+    why = reasons(renamed_merge(tmp_path / "add", move("b.md"), create_b))
+    assert (
+        why["b.md"]
+        == "the branch renamed `a.md` to this file; main created its own file at this path"
+    )
+
+    # main renamed a different file onto b.md
+    def add_c(repo):
+        (repo / "c.md").write_text("cee\none\ntwo\n")
+        git(repo, "add", "c.md")
+        git(repo, "commit", "-q", "-m", "c.md")
+
+    def branch(repo):
+        git(repo, "mv", "a.md", "b.md")
+
+    def main(repo):
+        git(repo, "mv", "-f", "c.md", "b.md")
+
+    repo = tmp_path / "two" / "repo"
+    repo.mkdir(parents=True)
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "user.email", "t@example.com")
+    git(repo, "config", "user.name", "t")
+    git(repo, "config", "commit.gpgsign", "false")
+    (repo / "a.md").write_text("one\ntwo\nthree\nfour\nfive\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "base")
+    add_c(repo)
+    git(repo, "switch", "-q", "-c", "ticket")
+    branch(repo)
+    git(repo, "commit", "-q", "-m", "branch side")
+    git(repo, "switch", "-q", "main")
+    main(repo)
+    git(repo, "commit", "-q", "-m", "main side")
+    git(repo, "switch", "-q", "ticket")
+    subprocess.run(["git", "merge", "main"], cwd=repo, capture_output=True)
+    why = reasons(repo)
+    assert why["b.md"] == "the branch renamed `a.md` to this file; main renamed `c.md` to this file"
+    assert all("kept `a.md`" not in w for w in why.values())
+
+
 def test_a_renamed_files_commits_on_main_are_found_under_its_old_name(tmp_path, monkeypatch):
     def edit_then_rename(repo):
         (repo / "a.md").write_text("one\ntwo\nthree\nfour\nfive\nsix\n")
