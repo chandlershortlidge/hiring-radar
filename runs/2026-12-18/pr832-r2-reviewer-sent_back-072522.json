@@ -1,0 +1,80 @@
+{
+  "base_commit": "a793306678c86f6f69f50e160a34db893f1ee344",
+  "diff_loc": 161,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T07:25:22Z",
+  "files": [
+    "web/src/ProfileDrawer.jsx",
+    "web/src/ProfileDrawer.test.jsx",
+    "web/src/cvProfile.js",
+    "web/src/cvProfile.test.js",
+    "web/src/profile.test.js"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input (CV text, as a two-column table flattens):** `Languages\\nEnglish fluent\\nGerman none`. Also typed `German none`, `German nil`, `Deutsch kein`, `Deutsch nein`, `Deutsch keine Kenntnisse`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** German is added to the profile, so German-required jobs are shown to someone who wrote they have none. On main German is left out. `German: none` (with the colon) is still left out, so the same statement reads two ways depending on the colon.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** \"none\", \"nil\", \"kein\", \"keine\", \"nein\" right after the name say \"not spoken\", as the HIR-790 case `German: none` already establishes; only a \"no\"/\"not\" that leads into \"native\" (\"German not native\", \"Deutsch nicht Muttersprache\") should be let through.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** the next-word branch, line 246: `!NOT_SPOKEN.has(next[1].toLowerCase())` skips every word in `NOT_SPOKEN`. The body says this is \"as on main for English no/not\", but main skipped only `no` and `not`; the branch skips the whole set, including the words that only ever mean \"none\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** `findLanguages(\"Languages\\nEnglish fluent\\nGerman none\")` \u2192 `[\"English\",\"German\"]` here, `[\"English\"]` on main. `typedLanguages(\"German none\")` \u2192 `[\"German\"]` here, `[]` on main. Same for `German nil` and `Deutsch keine Kenntnisse`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** judge the next two words together instead of skipping any \"no\" word: `judge([next[1], next[2]].filter(Boolean))` with the `isLanguage(next[2])` guard kept, so \"not native\" / \"nicht Muttersprache\" read as spoken and \"none\" / \"nil\" / \"keine Kenntnisse\" as not. Add tests: `German none` typed and in a CV must leave German out and equal `German: none`; `Deutsch keine Kenntnisse` likewise; `German not native` must still count.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr832-r2-reviewer-sent_back-072522",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 832,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
