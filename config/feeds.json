@@ -75,6 +75,7 @@
     {"type": "ashby", "enabled": true, "token": "perplexity", "company": "Perplexity"},
     {"type": "ashby", "enabled": true, "token": "ppro", "company": "PPRO"},
     {"type": "ashby", "enabled": true, "token": "clera", "company": "Clera"},
+    {"type": "ashby", "enabled": true, "token": "microagi", "company": "MicroAGI"},
     {"type": "ashby", "enabled": true, "token": "sensmore", "company": "Sensmore"},
     {"type": "ashby", "enabled": true, "token": "sunday-natural", "company": "Sunday Natural"},
     {"type": "join", "enabled": false, "token": "alpas", "company": "alpas", "paused": {"since": "2026-11-24", "reason": "join:alpas has returned nothing we keep since 2026-11-12, and no new board was found, so pause it."}},
