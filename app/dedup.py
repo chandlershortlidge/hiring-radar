@@ -358,11 +358,11 @@ def _conflict_words(title: str) -> frozenset[str]:
     return frozenset(w for p in _title_piece_words(title) for w in p)
 
 
-def _title_pieces(title: str, keep_abbreviations: bool = False) -> list[frozenset[str]]:
+def _title_pieces(title: str) -> list[frozenset[str]]:
     """The title's pieces as word sets, gender tags and bracketed work-mode tags removed:
     "Applied Scientist, Life Sciences - Genomics" -> {applied, scientist}, {life, sciences},
     {genomics}."""
-    return [frozenset(p) for p in _title_piece_words(title, keep_abbreviations)]
+    return [frozenset(p) for p in _title_piece_words(title)]
 
 
 def _abbreviation_pieces(title: str) -> frozenset[str]:
@@ -370,6 +370,24 @@ def _abbreviation_pieces(title: str) -> frozenset[str]:
     "Forward Deployed Engineer (FDE) - Life Sciences"."""
     kept = {p for p in _title_piece_words(title, True) if len(p) == 1}
     return frozenset(p[0] for p in kept - set(_title_piece_words(title)))
+
+
+# Words that do not name a specialism when one title adds them to a piece: "&" written
+# out, or "Team" ("Search & Ranking Team" is "Search Ranking").
+_FILLER = frozenset({"and", "und", "team"})
+
+
+def _adds_a_specialism(pa: list[frozenset[str]], pb: list[frozenset[str]]) -> bool:
+    """Two titles alike but for pieces where one only adds words to the other: "…,
+    Healthcare & Life Sciences" / "…, Life Sciences", "…, Data & AI Platform" / "…,
+    Platform" (HIR-1090). Filler words do not count, so "Healthcare and Life Sciences" is
+    "Healthcare & Life Sciences". A reworded piece, where each side has words the other
+    lacks ("Growth & Customer Impact" / "Growth Models"), is not this, and is left to the
+    rest of the check."""
+    if len(pa) != len(pb) or len(pa) < 2 or pa[0] != pb[0]:
+        return False
+    differ = [(a - _FILLER, b - _FILLER) for a, b in zip(pa, pb) if a - _FILLER != b - _FILLER]
+    return bool(differ) and all(a < b or b < a for a, b in differ)
 
 
 def _numbered_level(title: str) -> frozenset[str]:
@@ -406,6 +424,9 @@ def titles_conflict(title_a: str, title_b: str) -> bool:
       Biology") (HIR-877), or differ by one word swapped for another ("…, Computational
       Chemistry" vs "…, Computational Biology", HIR-966). Sibling postings share their text,
       so only the title tells them apart.
+    - both carry the same abbreviation piece ("(FDE)") and one only adds words to a piece
+      of the other ("… (FDE) - Healthcare & Life Sciences" / "… (FDE) - Life Sciences",
+      HIR-1090): the abbreviation had kept these apart before HIR-966 dropped it.
     Before comparing, level words are written one way ("Sr." is "Senior") and a one-word
     piece that only abbreviates the piece before it ("(FDE)") is dropped (HIR-966). A two-piece title whose second piece was reworded but keeps a word ("…,
       Growth & Customer Impact" / "…: Growth Models", a board's new headline) is left to
@@ -428,13 +449,12 @@ def titles_conflict(title_a: str, title_b: str) -> bool:
         if short and short < long_words:
             if any(not (piece & short) for piece in _title_pieces(long_title)):
                 return True
-    # An abbreviation both titles carry is a shared piece, as it was before HIR-966 dropped
-    # it: "… (FDE) - Healthcare & Life Sciences" / "… (FDE) - Life Sciences" stay apart
-    # (HIR-1090). Only one title carrying it ("… (FDE)" / "…") is still the same piece.
-    keep = bool(_abbreviation_pieces(title_a)) and (
+    pa, pb = _title_pieces(title_a), _title_pieces(title_b)
+    if _abbreviation_pieces(title_a) and (
         _abbreviation_pieces(title_a) == _abbreviation_pieces(title_b)
-    )
-    pa, pb = _title_pieces(title_a, keep), _title_pieces(title_b, keep)
+    ):
+        if _adds_a_specialism(pa, pb):
+            return True
     if len(pa) != len(pb) or len(pa) < 2 or pa[0] != pb[0]:
         return False
     differ = [i for i in range(len(pa)) if pa[i] != pb[i]]

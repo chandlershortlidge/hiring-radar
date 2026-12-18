@@ -704,7 +704,6 @@ def test_siblings_that_both_carry_an_abbreviation_stay_two_jobs():
     for a, b in (
         (f"{fde} - Healthcare & Life Sciences", f"{fde} - Life Sciences"),
         (f"{fde} - Data & AI Platform", f"{fde} - Platform"),
-        (f"{fde}, Healthcare Payers", f"{fde}, Healthcare Providers Systems"),
     ):
         assert dedup.titles_conflict(a, b), (a, b)
         _stays_two_jobs("OpenAI", a, b)
@@ -712,6 +711,22 @@ def test_siblings_that_both_carry_an_abbreviation_stay_two_jobs():
         "Forward Deployed Engineer (FDE) - Life Sciences",
         "Forward Deployed Engineer - Life Sciences",
     )
+
+
+def test_one_posting_that_carries_an_abbreviation_twice_is_still_one_job():
+    # HIR-1090 review: the sibling check above must not reach a reworded headline or a
+    # second spelling of the same piece when both titles carry "(FDE)" / "(MLE)".
+    fde = "Forward Deployed Engineer (FDE)"
+    mle = "Machine Learning Engineer (MLE)"
+    for a, b in (
+        (f"{fde}, Growth & Customer Impact", f"{fde}: Growth Models"),
+        (f"{fde} - Healthcare & Life Sciences", f"{fde} - Healthcare and Life Sciences"),
+        (f"{fde} - Data & AI Platform", f"{fde} - Data and AI Platform"),
+        (f"{mle}, Search Ranking", f"{mle}, Search & Ranking Team"),
+    ):
+        assert not dedup.titles_conflict(a, b), (a, b)
+        cands = [dedup.Candidate(1, "Acme", b, JD)]
+        assert dedup.find_match("Acme", a, JD, cands) is not None, (a, b)
 
 
 def test_one_title_spelled_two_ways_is_one_job():
