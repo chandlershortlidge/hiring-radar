@@ -1,0 +1,30 @@
+{
+  "base_commit": "2c69d7982dfc5401e1a99356f7e59f08766b5a1e",
+  "diff_loc": 133,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T05:37:15Z",
+  "files": [
+    ".github/workflows/lead-wake.yml",
+    "AGENTS.md",
+    "scripts/lead_wake.py",
+    "tests/test_lead_wake.py"
+  ],
+  "findings": [],
+  "id": "pr844-r1-reviewer-pass-053715",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 844,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
