@@ -403,37 +403,99 @@ export function findRole(cvText) {
 
 // Whether the CV says the person's own work ran in production (HIR-1024, Daniel's CV:
 // "runs in production for ~40 analysts", "Production RAG assistant"). Only "yes" is ever
-// read: a CV that says nothing leaves the question for the visitor, never "no". Kept
-// narrow, because a false yes hides the jobs' "production experience required" warning:
+// read: a CV that says nothing leaves the question for the visitor, never "no". A false
+// yes hides the jobs' "production experience required" warning, and a miss costs the
+// visitor one click, so the reader asks for proof instead of trying to list every way of
+// stating a wish (two reviews sent back such lists). A mention is one of:
 //   - "in production", followed by a stop (punctuation, end, "for", "since", ...) or by
 //     "environment(s)" — not "in production planning", a manufacturing job;
-//   - deployed / shipped / released / pushed / took ... to or into production;
+//   - deploy / ship / release / push ... to or into production;
 //   - "production" (or "production-grade") right before a software noun ("production RAG
 //     assistant", "production ML pipelines") — never "film production" or "production
-//     assistant", which name no software;
-//   - none of it with "not", "never", "no" or "without" just before;
-//   - and none of it in a sentence that states an aim, a wish or a course rather than
-//     something done ("Eager to learn how to deploy models to production", "Objective:
-//     build production ML systems", "Courses: Deploying ML Models to Production"), or
-//     that goes on "for the first time".
+//     assistant", which name no software.
+// A mention answers yes only when its sentence also says the work was DONE:
+//   - a work verb in the past or the present ("deployed", "built", "runs", "serves"), or
+//     as the participle that opens a bullet ("Deploying and monitoring models in
+//     production at Acme"). Never right after "to", "will", "would" and the like: "to
+//     deploy", "aiming to deploy", "would love to ship", "plan to put" state an aim. A
+//     bare "deploy / ship / release / push" and an -ing form further into the sentence
+//     ("dream of deploying", "a course on shipping") are not proof either;
+//   - or, for "in production", a time or a size right after ("since 2022", "for ~40
+//     analysts"); for "production <software>", the mention opening the line, the way a
+//     project is headed ("Production RAG assistant (LangChain, pgvector)").
+// And never when the sentence
+//   - has "not", "never", "no" or "without" just before the mention, or "never", "not
+//     yet", "yet to", "none" or a contraction of "not" ("haven't", "didn't") earlier on;
+//   - states an aim, a wish, a course or reading ("Eager to learn how to ...",
+//     "Objective: ...", "Courses: Deploying ML Models to Production"), or goes on "for
+//     the first time";
+//   - only describes the subject ("a blog post on running models in production",
+//     "Deploying models to production is my next step");
+//   - names a trade that has its own "production" (film, music, a factory or plant), or
+//     says "in production" with no software in the sentence ("Worked in production for
+//     10 years as a machinist").
+// Known misses, one click each: "Built a pipeline to deploy models to production" (the
+// verb after "to"), "I deploy models to production" (bare verb), "Responsible for
+// deploying models to production".
 const IN_PRODUCTION = /(?<![\p{L}])in\s+production(?=\s*(?:$|[.,;:)!\n–—-]|(?:for|since|at|with|by|and|serving|across|on|to|environments?|use|today|now|daily)(?![\p{L}])))/iu;
 // Only software verbs: "promoted / brought / moved / took ... to production" also name a
 // job ("Promoted to Production Manager") or a film ("Brought the documentary to production").
-const TO_PRODUCTION = /(?<![\p{L}])(?:deploy\w*|ship\w*|releas\w*|push\w*)\s+(?:[\p{L}\p{N}-]+\s+){0,4}?(?:to|into)\s+production(?![\p{L}])(?!\s+(?:manager|managers|coordinator|team|line|lines|planning|plant|company)(?![\p{L}]))/iu;
+// The first group is the verb as written, so its form can be read.
+const TO_PRODUCTION = /(?<![\p{L}])(deploy\w*|ship\w*|releas\w*|push\w*)\s+(?:[\p{L}\p{N}-]+\s+){0,4}?(?:to|into)\s+production(?![\p{L}])(?!\s+(?:manager|managers|coordinator|team|line|lines|planning|plant|company)(?![\p{L}]))/iu;
 const PRODUCTION_THING = /(?<![\p{L}])production(?:[- ](?:grade|ready))?\s+(?:(?:ml|ai|llm|llms|rag|genai|nlp|data|ml\/ai|search|recommendation|inference)\s+)*(?:rag|llm|llms|ml|ai|model|models|system|systems|pipeline|pipelines|service|services|api|apis|deployments?|applications?|apps?|chatbots?|agents?|code|software|backend|workloads?|clusters?|databases?|infrastructure)(?![\p{L}])/iu;
 const PRODUCTION_RES = [IN_PRODUCTION, TO_PRODUCTION, PRODUCTION_THING];
 const NOT_BEFORE = /(?<![\p{L}])(?:not|never|no|without|nicht|kein|keine)(?:\s+(?:yet|been|in|used|ever))*\s*$/iu;
+// Earlier in the sentence: "never", "not yet", "yet to", "none", "cannot", "unable", "no
+// experience", and every contraction of "not" (haven't, hasn't, hadn't, didn't, don't,
+// doesn't, couldn't, wasn't, weren't ...), with a straight or curly apostrophe or none.
+const NOT_IN_SENTENCE = /(?<![\p{L}])(?:never|not\s+yet|yet\s+to|none|nothing|cannot|unable|no\s+(?:[\p{L}-]+\s+)?experience|[\p{L}]+n['’]t|(?:have|has|had|did|do|does|could|was|were|wo|would|is|are|ca)nt)(?![\p{L}])/iu;
 
-// Words that make a sentence an aim, a wish or a course, not work done (HIR-1024 review).
-const AIM = /(?<![\p{L}])(?:learn|learning|eager|keen|looking|interested|interest|passionate|goal|goals|objective|aspiring|aspire|hope|hoping|want|wants|wanting|would like|seeking|course|courses|udemy|coursera|certificate|bootcamp)(?![\p{L}])/iu;
+// Words that make a sentence an aim, a wish, a course or reading, not work done.
+const AIM = /(?<![\p{L}])(?:learn|learning|eager|keen|looking|interested|interest|passionate|goal|goals|objective|aspiring|aspire|hope|hoping|want|wants|wanting|would like|would love|seeking|course|courses|udemy|coursera|certificate|bootcamp|studied|studying|workshop|tutorial|lecture|seminar|nanodegree|mooc|theory|curious|fascinated|enthusiastic|dream|dreams|dreaming|ambition|aim|aims|aiming|excited|motivated|wish|plan|plans|planning|ready\s+to|someday|one\s+day|soon|upcoming|next\s+step|towards?|headed|familiar|exposure|understanding|passion|prepare|preparing|book|books|blog|thesis|capstone|roadmap|mock|toy|(?:a|online|evening)\s+class|classes|simulat\w*|shadow\w*|awaiting)(?![\p{L}])/iu;
+const FIELD_NAMES = /(?<![\p{L}])(?:machine|deep|reinforcement|statistical|federated|transfer)\s+learning(?![\p{L}])/giu;
 const FIRST_TIME = /^[^.!?;\n]{0,40}(?<![\p{L}])first\s+time(?![\p{L}])/iu;
+// Trades with a "production" of their own: "music production software", "production
+// systems (SCADA) at a steel plant".
+const OTHER_TRADE = /(?<![\p{L}])(?:film|films|movie|movies|documentary|music|video|videos|tv|television|theatre|theater|studio|steel|plant|factory|manufacturing|assembly|scada)(?![\p{L}])/iu;
 
-// The sentence before a mention: back to the last full stop, line break, bullet or ";",
-// at most 120 characters.
+// Proof the work was done: a work verb in the past or the present ...
+const DID = /(?<![\p{L}])(?:deployed|shipped|released|pushed|ran|runs|run|served|serves|built|maintained|maintains|monitored|monitors|operated|operates|launched|hosted|hosts|supported|supports|scaled|scales|owned|owns|led|managed|manages|developed|created|implemented|delivered|put|rolled|migrated|debugged|optimi[sz]ed|improved|reduced|automated|integrated|designed|wrote|productioni[sz]ed|used|brought|took|moved|architected|engineered|powers|powered|handles|handled)(?![\p{L}])/giu;
+// ... or the participle of one, which counts only where it opens the sentence.
+const DOING = /^(?:deploying|shipping|releasing|pushing|running|serving|building|maintaining|monitoring|operating|launching|hosting|supporting|scaling|owning|leading|managing|developing|implementing|delivering|migrating|debugging|optimi[sz]ing|improving|automating|integrating|designing|writing|productioni[sz]ing|ships|deploys|releases|pushes)(?![\p{L}])/iu;
+// Right after one of these a verb states an aim or a plan, not work done.
+const AFTER_TO = /(?<![\p{L}])(?:to|will|would|could|can|should|shall|might|may|[\p{L}]+['’](?:d|ll))\s+(?:[\p{L}]+ly\s+)?(?:(?:be|get|have|have\s+been)\s+)?$/iu;
+// A description of the subject, not work: "on running models", "for getting models".
+const ABOUT_DOING = /(?<![\p{L}])(?:on|about|of|for|in|at|with)\s+[\p{L}]+ing(?![\p{L}])/iu;
+// "Deploying models to production is my next step": the mention is a subject, not work.
+const IS_AFTER = /^\s*(?:is|are|was|were|will|would|remains?)(?![\p{L}])/iu;
+// "in production" alone is also where a machinist works: it needs software in the sentence.
+const SOFTWARE = /(?<![\p{L}])(?:models?|assistants?|pipelines?|services?|systems?|apis?|apps?|applications?|recommenders?|chatbots?|bots?|agents?|rag|llms?|ml|ai|classifiers?|rankers?|features?|code|software|platforms?|engines?|tools?|dashboards?|products?|deployed|shipped|released|one|it|both|all|which|that)(?![\p{L}])/iu;
+const TO_VERB_DONE = /^(?:deployed|shipped|released|pushed)$/i;
+const TO_VERB_BARE = /^(?:deploy|ship|release|push)$/i;
+const TIME_OR_SIZE_AFTER = /^\s*(?:since\s|for\s+(?:~|\d|over|about|around|more|nearly|[\p{L}]+\s+\d)|serving\s)/iu;
+const LINE_START = /^[\s•*·–—-]*$/u;
+const STOPS = [".", "!", "?", ";", "\n", "•"];
+
+// The sentence around a mention: back to the last full stop, line break, bullet or ";"
+// and on to the next, at most 120 characters each way.
 function sentenceBefore(text, at) {
   const before = text.slice(Math.max(0, at - 120), at);
-  const cut = Math.max(...[".", "!", "?", ";", "\n", "•"].map((c) => before.lastIndexOf(c)));
+  const cut = Math.max(...STOPS.map((c) => before.lastIndexOf(c)));
   return before.slice(cut + 1);
+}
+function sentenceAfter(text, at) {
+  const after = text.slice(at, at + 120);
+  const cuts = STOPS.map((c) => after.indexOf(c)).filter((i) => i >= 0);
+  return cuts.length ? after.slice(0, Math.min(...cuts)) : after;
+}
+
+// True when the words before a mention say work was done: the last work verb is no aim.
+function saysDone(before) {
+  const lead = before.replace(/^[\s•*·–—-]+/u, "").replace(/^(?:I|we)\s+/i, "");
+  if (DOING.test(lead)) return true;
+  // The last work verb is the one that governs the mention: "Built a demo that could run".
+  const last = [...before.matchAll(DID)].pop();
+  return Boolean(last) && !AFTER_TO.test(before.slice(0, last.index));
 }
 
 /** True when the CV says the person's work ran in production; false when it does not say. */
@@ -442,10 +504,24 @@ export function findProduction(cvText) {
   for (const re of PRODUCTION_RES) {
     const g = new RegExp(re.source, re.flags + "g");
     for (const m of text.matchAll(g)) {
+      const before = sentenceBefore(text, m.index);
+      const after = sentenceAfter(text, m.index + m[0].length);
+      const sentence = (before + m[0] + after).replace(FIELD_NAMES, " ");
       if (NOT_BEFORE.test(text.slice(Math.max(0, m.index - 30), m.index))) continue;
-      if (AIM.test(sentenceBefore(text, m.index))) continue;
+      if (NOT_IN_SENTENCE.test(before) || AIM.test(sentence) || OTHER_TRADE.test(sentence)) continue;
+      const upToVerb = (re === TO_PRODUCTION ? before + m[1] : before).replace(FIELD_NAMES, " ");
+      if (ABOUT_DOING.test(upToVerb) || IS_AFTER.test(after)) continue;
       if (FIRST_TIME.test(text.slice(m.index + m[0].length))) continue;
-      return true;
+      let done = saysDone(before);
+      if (re === TO_PRODUCTION) {
+        if (TO_VERB_BARE.test(m[1]) || AFTER_TO.test(before)) continue;
+        done = done || TO_VERB_DONE.test(m[1]) || saysDone(before + m[1]);
+      } else if (re === IN_PRODUCTION) {
+        done = (done || TIME_OR_SIZE_AFTER.test(text.slice(m.index + m[0].length))) && SOFTWARE.test(before);
+      } else {
+        done = done || LINE_START.test(before);
+      }
+      if (done) return true;
     }
   }
   return false;
