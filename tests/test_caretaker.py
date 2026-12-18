@@ -363,7 +363,8 @@ def test_never_spends_past_the_daily_cap():
     feed = feeds_doc()["feeds"][1]
     search = search_returning([])
     budget = Budget(spent=ct.DAILY_CAP_EUR - 2 * ct.SEARCH_EUR)  # room for two searches today
-    ct.find_moved_board(feed, search, budget, set(), set(), lambda s, t: [])
+    with pytest.raises(ct.SearchStopped):  # HIR-1088: not searched, so not "found nothing"
+        ct.find_moved_board(feed, search, budget, set(), set(), lambda s, t: [])
     assert len(search.calls) == 2 and budget.hit
     assert budget.spent <= ct.DAILY_CAP_EUR
     assert [f.finding for f in ct.spend_findings(budget)] == ["spend_cap"]
