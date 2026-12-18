@@ -1,0 +1,38 @@
+{
+  "base_commit": "4b77c539c964650d6c6e4a0917b552192e7e3936",
+  "diff_loc": 58,
+  "duration_s": 608,
+  "effort": null,
+  "ended_at": "2026-12-18T21:22:03Z",
+  "files": [
+    "web/src/JobList.jsx",
+    "web/src/JobList.loadMore.test.jsx",
+    "web/src/JobList.loadMoreRace.test.jsx",
+    "web/src/styles.css"
+  ],
+  "findings": [],
+  "id": "pr908-r1-reviewer-pass-212203",
+  "inputs_seen": [
+    "ticket",
+    "ticket_comments",
+    "pr_body",
+    "diff",
+    "checks",
+    "bug_hunt",
+    "rules_gate_log",
+    "fixes_only_mode"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": "claude-opus-5-5",
+  "playbook_version": null,
+  "pr": 908,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "reviewer",
+  "started_at": "2026-12-18T21:11:55Z",
+  "tokens": null,
+  "verdict": "pass"
+}
