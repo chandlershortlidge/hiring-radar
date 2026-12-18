@@ -627,6 +627,12 @@ _WORD = r"[A-Z][\w&.'’-]*"
 # A name never starts inside a word or a number: "$50M and is looking for" names no "M"
 # (HIR-745, the reviewer note on HIR-623).
 _NAME = rf"(?<![\w$€£])(?P<name>{_WORD}(?:[ \t]+(?:&|and|of|{_WORD})){{0,4}})"
+# The same name with no full stop in it, for cues that a sentence before can run into
+# ("Staff ML Engineer. Plaid powers the", HIR-654).
+_WORD_IN_SENTENCE = r"[A-Z][\w&'’-]*"
+_NAME_IN_SENTENCE = (
+    rf"(?<![\w$€£.])(?P<name>{_WORD_IN_SENTENCE}(?:[ \t]+(?:&|and|of|{_WORD_IN_SENTENCE})){{0,4}})"
+)
 _CUES = tuple(
     re.compile(p)
     for p in (
@@ -673,6 +679,14 @@ _CUES = tuple(
         # "Base salary is only one part of Group One Trading's total compensation" (4404,
         # HIR-997).
         rf"{_NAME}['’]s\s+(?i:total\s+compensation)\b",
+        # HIR-654: "Plaid powers the tools millions of people rely on" (2185), and a team of
+        # the employer hiring, "Google's YouTube team seeks a Software Engineer" (2104). A
+        # skill or a place caught here ("Python powers the", "London's AI team is hiring") is
+        # dropped by _not_employers, as for every cue. The name never runs across a full stop:
+        # "Staff ML Engineer. Plaid powers the" names Plaid.
+        rf"{_NAME_IN_SENTENCE}\s+(?i:powers)\s+(?i:the)\b",
+        rf"{_NAME_IN_SENTENCE}['’]s\s+(?:{_WORD}[ \t]+){{0,3}}(?i:teams?)\s+"
+        r"(?i:seeks|is\s+seeking|is\s+hiring|is\s+looking\s+for|is\s+recruiting)\b",
     )
 )
 # Words that start a cue match without being a company.
