@@ -1,0 +1,34 @@
+{
+  "base_commit": "c3538f060cd21a0cf36ca3dea152f517d8074273",
+  "diff_loc": 157,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T14:44:59Z",
+  "files": [
+    ".claude/skills/lead-agent/SKILL.md",
+    "AGENTS.md",
+    "config/lead_agent.json",
+    "scripts/lead_round.py",
+    "scripts/lead_wake.py",
+    "tests/test_lead_pick.py",
+    "tests/test_lead_round.py",
+    "tests/test_lead_wake.py"
+  ],
+  "findings": [],
+  "id": "pr887-r4-reviewer-pass-144459",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 887,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 4,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
