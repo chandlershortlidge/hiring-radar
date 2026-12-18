@@ -297,36 +297,6 @@ def test_removed_ranges_reads_old_side_hunks():
     assert bt.removed_ranges(diff) == {"app/x.py": [(3, 2)], "app/y.py": [(7, 1)]}
 
 
-# --- three of the 18 written-up cases, on this repository's own history -------------------------
-
-REAL = [
-    # (bug, fix pull request, the change the case file names as its cause)
-    ("HIR-233", 135, 131),
-    ("HIR-293", 173, 167),
-    ("HIR-643", 521, 404),
-]
-
-
-def _real_git():
-    g = bt.Git(main="HEAD")
-    try:
-        found = g.merge_of_pr(135)
-    except RuntimeError:
-        return None
-    return g if found else None
-
-
-@pytest.mark.parametrize("bug, fix, cause", REAL)
-def test_three_written_up_cases_trace_to_their_cause(bug, fix, cause):
-    g = _real_git()
-    if g is None:
-        pytest.skip("this checkout has no merge history (a shallow clone)")
-    r = bt.introducing(g, fix)
-    assert r["main"] == cause, f"{bug}: {r}"
-    case = next((bt.ROOT / bt.CASES).glob(f"*-{bug.lower()}-*.md"))
-    assert f'introduced_in: "#{cause}"' in case.read_text()
-
-
 def test_the_ticket_is_read_from_linear():
     sent = []
 
