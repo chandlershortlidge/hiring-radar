@@ -1419,3 +1419,55 @@ def test_a_year_sized_figure_said_to_be_monthly_or_hourly_gives_nothing(line):
     assert not too_big_for_period(4500, 19999, "month") and not too_big_for_period(
         70000, 90000, "year"
     )
+
+
+# HIR-895: three wordings stored a salary the posting does not clearly state.
+@pytest.mark.parametrize(
+    "text, place",
+    [
+        # a "+" touching the figure is a minimum, whatever follows it
+        ("Salary: $150K+ Bonus", "New York"),
+        ("Salary: $150K+ bonus", "New York"),
+        # a range, then a second, higher figure for another level
+        ("Salary: $120,000 - $150,000 and 200,000 for senior staff, plus equity", "New York"),
+        # an intern's stipend is their pay, not a perk: two pays, so none is stored
+        (
+            "Interns receive a stipend of $8,000 per month plus a travel allowance.\n"
+            "Salary: $120,000 - $150,000 per year.",
+            "New York",
+        ),
+        (
+            "Trainees receive an allowance of €1,500 per month for travel.\n"
+            "Salary: €60,000 - €70,000 per year.",
+            "Berlin",
+        ),
+    ],
+)
+def test_unclear_pay_wordings_give_no_salary(text, place):
+    assert read_pay(text, [place]) is None
+
+
+def test_a_touching_plus_before_a_bonus_is_a_floor():
+    assert states_floor("$150K+ Bonus", 150000)
+    assert states_floor("$150K+ bonus", 150000)
+    assert not states_floor("€90k + equity", 90000)
+
+
+@pytest.mark.parametrize(
+    "text, place, want",
+    [
+        ("Compensation: £99,000–£165,000 + Bonus + Equity", "London", (99000, 165000, "GBP")),
+        ("Salary: €90k + equity", "Berlin", (90000, 90000, "EUR")),
+        ("Salary: CHF 80,000 - 95,000, with bonus", "Zurich", (80000, 95000, "CHF")),
+        (
+            "Salary: €70,000 - €80,000 per year.\n"
+            "Home office budget of €500.\nLearning budget of €1,000 a year.\n"
+            "Lunch allowance of €10 per day.",
+            "Berlin",
+            (70000, 80000, "EUR"),
+        ),
+    ],
+)
+def test_extras_on_top_and_perk_budgets_still_leave_the_salary(text, place, want):
+    pay = read_pay(text, [place])
+    assert pay is not None and (pay.min, pay.max, pay.currency) == want

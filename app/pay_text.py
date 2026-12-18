@@ -94,8 +94,10 @@ _AMOUNT = re.compile(
     r"(?P<pre>(?:[A-Z]{1,2}\$|US\$|\$|€|£)|\b" + _CODE + r"\b)?\s?"
     r"(?P<num>\d(?:[\d.,]*\d)?)"
     r"(?P<k>\s?[kK](?![A-Za-z]))?"
-    # "+" is a floor ("$90K+"), unless extras follow it ("€90k + equity", HIR-746)
-    r"(?P<plus>\s?\+(?!\s*(?:(?:meaningful|generous|significant|competitive|attractive)\s+)?"
+    # "+" is a floor ("$90K+"), unless it stands apart and extras follow it ("€90k + equity",
+    # HIR-746). One touching the figure is a floor whatever follows: "$150K+ Bonus" is at
+    # least $150K, with a bonus on top (HIR-895)
+    r"(?P<plus>\+|\s\+(?!\s*(?:(?:meaningful|generous|significant|competitive|attractive)\s+)?"
     # (in any case: "£165,000 + Bonus + Equity", job 2126, HIR-822)
     r"(?i:equity|stock|options|esop|vsop|bonus|benefits|rsus?|shares)\b))?"
     r"(?:\s?(?P<post>€|£|\$|\b" + _CODE + r"\b|\b(?i:euros?)\b))?"
@@ -163,6 +165,13 @@ _PERK_THING = re.compile(
     r"home[- ](?:office|workplace)|workplace|workstation|furniture|equipment|learning|training"
     r"|education|professional\s+development|conference|weiterbildung|\bmobile\b|\bphone\b"
     r"|internet|well-?being|wellness|\bgym\b|fitness|commut|\btravel|\blunch|\bmeals?\b",
+    re.I,
+)
+# A stipend or allowance paid to interns or trainees, or an hourly rate, is their pay, not a
+# perk: "Interns receive a stipend of $8,000 per month plus a travel allowance" (HIR-895).
+_TRAINEE_PAY = re.compile(
+    r"\bintern(?:s|ship)?\b|\btrainees?\b|praktik|werkstudent|hourly|per\s+hour|an\s+hour"
+    r"|/\s?(?:hour|hr|h)\b",
     re.I,
 )
 # Words that make it more than a perk: the sentence is then read as before.
@@ -599,8 +608,15 @@ def _without_add_on(sentence: str, money: list) -> str:
     extras on top of base pay (_ADD_ON_TAIL, _WITH_TAIL); otherwise the sentence as it is."""
     last = max(a.end for a in money)
     # the top of a range may carry no sign of its own ("CHF 80,000 - 95,000, with bonus")
-    top = next((a for a in _amounts(sentence) if a.start >= last), None)
-    if top is not None and _BETWEEN.fullmatch(sentence[last : top.start]):
+    # ... but only when that signed figure is not itself the top of a range: in "$120,000 -
+    # $150,000 and 200,000 for senior staff" the 200,000 is another figure (HIR-895)
+    found = _amounts(sentence)
+    top = next((a for a in found if a.start >= last), None)
+    signed = next(a for a in money if a.end == last)
+    ends_range = any(
+        b.end <= signed.start and _BETWEEN.fullmatch(sentence[b.end : signed.start]) for b in found
+    )
+    if top is not None and not ends_range and _BETWEEN.fullmatch(sentence[last : top.start]):
         last = top.end
     m = _WITH_TAIL.fullmatch(sentence, last)
     if m and _WITH_EXTRA.search(m.group("extras")) and not _ADD_ON_BLOCK.search(m.group("lead")):
@@ -739,7 +755,7 @@ def _units(text: str):
 def _other_money(sentence: str, found: list) -> bool:
     """True when the sentence names no pay and its money is the company's (every amount in
     millions or billions) or a perk budget (HIR-822): it states no salary and blocks none."""
-    if PAY_WORDS.search(sentence):
+    if PAY_WORDS.search(sentence) or _TRAINEE_PAY.search(sentence):
         return False
     money = [a for a in found if a.currency is not None]
     if all(_scaled(sentence, found, a) for a in money):
