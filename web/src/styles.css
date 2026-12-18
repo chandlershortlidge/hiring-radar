@@ -45,6 +45,7 @@
   --hover-on-dark: rgba(255, 255, 255, .3);
   --ring-on-dark: rgba(255, 255, 255, .25);
   --hairline-on-light: rgba(34, 30, 33, .2);
+  --photo-under: #221E21;       /* behind the home photo until it loads, in either theme (HIR-1054) */
   --photo-shade-in: rgba(6, 6, 12, .78);
   --photo-shade-mid: rgba(6, 6, 12, .62);
   --photo-shade-out: rgba(6, 6, 12, .45);
@@ -684,7 +685,7 @@ button.age-head:focus-visible { outline: 2px solid var(--focus); outline-offset:
    shade sits over the photo, darkest behind the words and lighter at the edges, so the
    text has a dark stage while the sides of the picture stay visible; a 2px blur softens the
    code on the monitors. The one accent is a thin butter underline under "actually". */
-.hero { position: relative; isolation: isolate; background: var(--text) url(/hero.webp) center 35% / cover no-repeat; color: var(--card); }
+.hero { position: relative; isolation: isolate; background: var(--photo-under) url(/hero.webp) center 35% / cover no-repeat; color: var(--card); }
 .hero::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse 60% 70% at 50% 50%, var(--photo-shade-in) 0%, var(--photo-shade-mid) 55%, var(--photo-shade-out) 100%); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
 .hero-in { max-width: 1200px; min-height: max(480px, calc(100svh - 180px)); margin: 0 auto; padding: 56px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; text-align: center; }
 .hero h1 { margin: 0; font-size: 46px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; color: var(--on-photo); text-shadow: 0 2px 12px var(--photo-text-shadow); }
@@ -989,6 +990,11 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
    measures; each bar prints its own percentage anyway. Skill chart only, as above. */
 @media (max-width: 380px) {
   .bars-head .axis span:nth-child(3) { display: none; }
+  /* HIR-1054: on a 320px phone, signed out on a city page, the four header buttons need
+     about 24px more than the row has, and "Sign in" dropped to a line of its own. Tighter
+     gaps and pill padding keep them on one line; every button stays at least 44 x 44px. */
+  .hdr-actions { gap: 6px; }
+  .hdr-actions .pill { padding: 0 10px; min-width: 44px; justify-content: center; } /* the icon-only profile button stays 44 x 44 */
 }
 
 /* touch screens (HIR-800): a fingertip needs a tap area of at least 44 x 44px. These
