@@ -134,7 +134,8 @@ export default function App() {
   const closePage = () => { window.history.pushState(null, "", pathFor(market)); setRoute(market); };
   // The job open in the city page's pane is part of the address (HIR-604: /berlin/jobs/42),
   // so it can be shared and the back button closes it. Opening one changes nothing else:
-  // the market, its filters and the page's scroll stay where they are.
+  // the market, its filters and the page's scroll stay where they are, except on a phone,
+  // where the list scrolls the opened job into view and back again (JobList, HIR-798).
   const openJob = (id) => { const r = { ...market, jobId: id }; window.history.pushState(null, "", pathFor(r)); setRoute(r); setMarket(r); };
   const closeJob = () => { const r = { ...market, jobId: null }; window.history.pushState(null, "", pathFor(r)); setRoute(r); setMarket(r); };
   // One click on a skill chip in the opened job adds that skill to the profile (spec §5,
