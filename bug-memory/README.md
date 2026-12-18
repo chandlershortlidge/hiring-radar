@@ -1,6 +1,6 @@
 # Bug memory
 
-Short case files for bugs that got past review, so a reviewer agent can read the ones that match the change in front of it. This folder holds notes only. Nothing reads it yet (HIR-1041 wires it into the reviewer).
+Short case files for bugs that got past review, so a reviewer agent can read the ones that match the change in front of it. This folder holds notes only. The bug hunter reads it before each hunt (HIR-1041): `scripts/bug_memory.py match --pr <n>` names the index and at most three cases and two playbook sections whose files or area match the change (same file first, then same area by the path list in the script); a change that matches nothing is hunted as before. The hunter's comment ends with a `Bug memory:` line naming what it loaded and what it used, and the review records (`scripts/review_runs.py`) keep that line as `bug_memory`.
 
 ## Layout
 
