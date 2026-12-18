@@ -1163,8 +1163,7 @@ def match_db(tmp_path, monkeypatch):
     c.execute(
         "UPDATE job SET german='required', german_basis='stated', german_signal='Deutsch' WHERE company='German'"
     )
-    # Every job is still being advertised today, so the 30-day rule, not the open window,
-    # is what leaves Stale out.
+    # Every job is still being advertised today, so all of them, Stale too, are open.
     c.execute("UPDATE job SET last_seen=?", (ts(0),))
     c.execute("UPDATE job_source SET last_seen=?", (ts(0),))
     c.commit()
@@ -1192,12 +1191,21 @@ def test_match_profile_ranks_by_the_match_percentage_as_the_site_does(match_serv
     # first, and a failed hard ask does not move a job. German, Nice and Plain: 2 of 2,
     # 100%, newest first, German first although German is required. Alpha 3 of 4, 75%.
     # Senior 2 of 4, 50%, though the title names another level. Munich 2 of 5, 40%.
-    # Unknown lists no required skill: last.
-    assert companies_of(r) == ["German", "Nice", "Plain", "Alpha", "Senior", "Munich", "Unknown"]
-    assert r["ranked"] == 7
-    # Stale is open, but first seen 31 days ago: left out, as Best fit leaves it out.
+    # Unknown lists no required skill: last. Stale, first seen 31 days ago, is 2 of 2 too:
+    # ranked like any open job, as the site's Best match has no age limit (HIR-1066).
+    assert companies_of(r) == [
+        "German",
+        "Nice",
+        "Plain",
+        "Stale",
+        "Alpha",
+        "Senior",
+        "Munich",
+        "Unknown",
+    ]
+    assert r["ranked"] == 8
     assert "Stale" in [j["company"] for j in search(match_server)["jobs"]]
-    alpha = r["jobs"][3]
+    alpha = r["jobs"][4]
     assert (alpha["covered"], alpha["total"], alpha["score"]) == (3, 4, 0.75)
     assert alpha["missing_required"] == ["docker"] and alpha["gated_by"] == []
     assert (
@@ -1216,7 +1224,7 @@ def test_match_profile_ranks_by_the_match_percentage_as_the_site_does(match_serv
 def test_match_profile_profile_fields_lift_the_gates(match_server):
     r = match(match_server, skills=["python", "rag", "llms"], german=True)
     assert all(j["gated_by"] == [] for j in r["jobs"])  # no level given: no seniority gate
-    assert companies_of(r)[:4] == ["German", "Nice", "Plain", "Alpha"]
+    assert companies_of(r)[:5] == ["German", "Nice", "Plain", "Stale", "Alpha"]
 
 
 def test_match_profile_lists_missing_skills_most_asked_for_first(match_server):
@@ -1230,8 +1238,9 @@ def test_match_profile_since_and_filters_narrow_what_is_ranked(match_server):
     assert companies_of(match(match_server, **MID, since=ts(2)[:10])) == ["German", "Alpha"]
     assert companies_of(match(match_server, **MID, city=["Munich"])) == ["Munich"]
     assert "Munich" not in companies_of(match(match_server, **MID, family=["ai-engineer"]))
-    # A date further back than 30 days changes nothing: the stale job stays out.
+    # A date before every job changes nothing; one after Stale's first day leaves it out.
     assert match(match_server, **MID, since=ts(60)[:10]) == match(match_server, **MID)
+    assert "Stale" not in companies_of(match(match_server, **MID, since=ts(30)[:10]))
     assert len(match(match_server, **MID, limit=2)["jobs"]) == 2
 
 
@@ -1242,8 +1251,8 @@ def test_match_profile_reads_past_one_page_of_jobs(match_server, monkeypatch):
 
 
 def test_match_profile_order_matches_the_dashboard_best_fit(match_db, match_server):
-    """The dashboard's Best match: /api/jobs newest first, the last 30 days, ordered by
-    web/src/profile.js orderByMatch. app/fit.py gives profile.js's answers (tests/test_fit_cases.py), so
+    """The dashboard's Best match: /api/jobs newest first, every job it returns (no age
+    limit since HIR-604, HIR-1066), ordered by web/src/profile.js orderByMatch. app/fit.py gives profile.js's answers (tests/test_fit_cases.py), so
     running it over /api/jobs is the dashboard's ranking."""
     from app import fit
 
@@ -1260,7 +1269,7 @@ def test_match_profile_order_matches_the_dashboard_best_fit(match_db, match_serv
             "production": False,
             "degree": "",
         }
-        dashboard = [j["id"] for j in fit.rank_jobs(profile, fit.recent_jobs(api["jobs"], NOW))]
+        dashboard = [j["id"] for j in fit.rank_jobs(profile, api["jobs"])]
         assert [j["id"] for j in match(match_server, **MID, city=city or None)["jobs"]] == dashboard
 
 

@@ -82,3 +82,31 @@ def test_a_short_name_is_never_changed_without_proof(name, text, other):
 def test_a_heading_glued_onto_the_name_never_doubles_it(name, reposter):
     # HIR-997: "About Docu SketchDocu Sketch, with its …" names Docu Sketch once.
     assert employer.employer_of(reposter, f"About {name}{name}, with its team.") == name
+
+
+@given(
+    st.sampled_from(sorted(employer.BORROWED_NAMES)),
+    st.sampled_from(("Dialogue AI", "Northgate Labs", "Epic Games", "Anthropic")),
+    st.sampled_from(("is seeking", "is hiring", "is looking for")),
+    st.sampled_from(("", "We are growing. ", "About the role\n")),
+)
+def test_a_borrowed_name_changes_only_when_the_posting_opens_with_the_employer(
+    borrowed, other, verb, before
+):
+    # HIR-1128: the employer named first takes the place of the board's name; named later in
+    # the posting, or with the company's own name first, it changes nothing.
+    name = borrowed.title()
+    hire = f"{other} {verb} an AI Engineer."
+    want = name if before else other
+    assert employer.employer_of(name, before + hire) == want
+    assert employer.employer_of(name, f"{name} {verb} an AI Engineer. {hire}") == name
+
+
+@given(
+    st.sampled_from(("Shield", "Tenex", "a16z", "Fortive", "Acme", "Advanced Micro Devices")),
+    st.sampled_from(("Accruent", "AMD", "Northgate Labs", "Dialogue AI")),
+    st.sampled_from(("is seeking", "is hiring", "is looking for")),
+)
+def test_any_other_name_survives_a_posting_that_opens_with_another(name, other, verb):
+    # HIR-1128: a subsidiary or a short name opens a posting the same way.
+    assert employer.employer_of(name, f"{other} {verb} an AI Engineer.") == name
