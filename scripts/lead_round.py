@@ -381,8 +381,16 @@ def main(argv=None):
                 state["usage_limit"],
                 config["rounds_max"],
             )
+            if "now" not in state:
+                parser.error(
+                    "the round has no now; a round that did not say the time must not be "
+                    "read as outside the quiet hours (HIR-1149)"
+                )
+            quiet = pace(state["now"], config)["quiet"]
         except ValueError as problem:
             parser.error(str(problem))
+        if quiet and answer.get("again"):
+            answer = {**answer, "again": False, "line": quiet}
     print(json.dumps(answer, indent=2, ensure_ascii=False))
     return 0
 

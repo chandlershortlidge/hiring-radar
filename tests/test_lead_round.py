@@ -314,6 +314,7 @@ def test_cli_next_answers_and_refuses_a_round_that_was_not_counted(tmp_path, cap
         "unstuck": [],
         "stop": None,
         "usage_limit": False,
+        "now": "2026-12-18T12:00:00Z",
     }
     state = tmp_path / "round.json"
     state.write_text(json.dumps(whole))
@@ -322,7 +323,7 @@ def test_cli_next_answers_and_refuses_a_round_that_was_not_counted(tmp_path, cap
     state.write_text(json.dumps({**whole, "round": "6"}))
     with pytest.raises(SystemExit):  # refused with a message, not a traceback
         lr.main(["next", str(state)])
-    for left_out in ("results", "unstuck"):
+    for left_out in ("results", "unstuck", "now"):
         partial = {key: value for key, value in whole.items() if key != left_out}
         state.write_text(json.dumps(partial))
         with pytest.raises(SystemExit):
@@ -456,3 +457,34 @@ def test_after_the_reset_six_workers_and_no_quiet_hours():
         "workers": 6,
         "quiet": None,
     }
+
+
+def test_a_run_started_before_the_quiet_hours_stops_its_rounds_inside_them(
+    tmp_path, capsys, monkeypatch
+):
+    """HIR-1149: a run that began at 21:55 UTC must not start another round at 22:30."""
+    config = {**json.loads(lr.CONFIG.read_text()), **SLOW}
+    fake = tmp_path / "config.json"
+    fake.write_text(json.dumps(config))
+    monkeypatch.setattr(lr, "CONFIG", fake)
+    whole = {
+        "round": 1,
+        "results": ["merged"],
+        "repairs": [],
+        "rereviews": [],
+        "unstuck": [],
+        "stop": None,
+        "usage_limit": False,
+    }
+    state = tmp_path / "round.json"
+    for now, again in (
+        ("2026-12-18T22:30:00Z", False),
+        ("2026-12-18T21:30:00Z", True),
+        ("2026-12-24T22:30:00Z", True),  # after the reset: no quiet hours
+    ):
+        state.write_text(json.dumps({**whole, "now": now}))
+        assert lr.main(["next", str(state)]) == 0
+        answer = json.loads(capsys.readouterr().out)
+        assert answer["again"] is again, now
+        if not again:
+            assert "Quiet hours" in answer["line"]
