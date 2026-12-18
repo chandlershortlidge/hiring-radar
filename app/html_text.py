@@ -20,7 +20,8 @@ so "experience < 3 years", `List<String>` or one mention of "<br>" in a plain po
 left alone. `html_to_text` parses only text that holds a real tag (`has_tag`), so a bare
 "<" in a plain posting ("Latenz <ca. 50 ms") no longer cuts the rest of it (HIR-839). A
 "<" that does not start a tag is escaped before parsing, so a stray one beside real tags
-keeps the words after it too (HIR-1085).
+keeps the words after it too (HIR-1085); a "<" inside a real tag is never touched, so
+text a page hides stays hidden.
 """
 
 import html
@@ -215,6 +216,10 @@ class _Extractor(HTMLParser):
         elif not self._skip:
             self.parts.append(data)
 
+    def hiding(self) -> bool:
+        """True inside an element whose text is dropped."""
+        return self._hidden_at is not None or self._skip > 0
+
     def close(self):
         super().close()
         self._pop_to(0)  # a hidden element never closed ends with the page
@@ -290,17 +295,161 @@ def has_tag(text: str) -> bool:
     return bool(_TAG.search(text) or _PAGE_TAG.search(text) or _KNOWN_TAG.search(text))
 
 
-# A "<" that starts something the parser would read as a tag, comment or declaration: a
-# name followed by attributes and a closing ">", where quoted values may hold "<" or ">";
-# failing that, a name and a ">" before the next "<", so a quote with no partner
-# (`title='Chandler's team'`), `<br/ >` or `</ p>` is still a tag; or "<!", "<?". Any
-# other "<" is text, and is escaped before parsing so it cannot swallow the words after it
-# (HIR-1085: "<br>- Latenz <ca. 50 ms …").
-_STRAY_LT = re.compile(
-    r"<(?!/?[A-Za-z][\w:.-]*(?:\s(?:\"[^\"]*\"|'[^']*'|[^<>\"'])*)?/?>"
-    r"|/?\s*[A-Za-z][\w:.-]*(?:[\s/][^<>]*)?>"
-    r"|[!?])"
-)
+# Which "<" is text (HIR-1085). The parser reads every "<" plus a letter as the start of a
+# tag and, when that tag never ends, throws away the rest of the posting ("<br>- Latenz
+# <ca. 50 ms …"). So `_feed_escaping_stray_lt` walks the text left to right and at each "<"
+# recognises one whole tag, comment or declaration the way a browser finds its end, hands
+# it to the parser unchanged and carries on after it; a "<" that starts none of these is
+# handed over as "&lt;". A quoted attribute value is stepped over whole, so a "<" inside one
+# is never looked at, and markup with no stray "<" reaches the parser exactly as it would
+# without this step.
+#
+# A "<" is text in two cases only:
+# - nothing closes it: the text ends before any ">" outside a quoted value ("<ca 50 ms" at
+#   the end of a posting). When the text ends inside or after a quoted value instead
+#   (`<div class="x`), it is a page cut short and the rest goes to the parser as it is.
+# - its name is no tag name ("<ca.", "<String,", "<b)": something other than letters,
+#   digits, ":" and "-" before the first space, "/" or ">"), although a browser would read
+#   it as a tag up to the next ">". Unless reading it as words could show text the page
+#   hides: see `_tags_inside`.
+_TAG_NAME = re.compile(r"</?[A-Za-z][A-Za-z0-9:-]*(?=[\s/>])")
+_BETWEEN_ATTRS = re.compile(r"[\s/]*")
+_ATTR_NAME = re.compile(r"=?[^\s/>=]*")
+_EQUALS = re.compile(r"\s*=\s*")
+_UNQUOTED = re.compile(r"[^\s>]*")
+# A "<" and a letter with something else in the name: "<ca.", "<String,", "<b)".
+_ODD_NAME = re.compile(r"</?[A-Za-z][^\s/>]*")
+_RAW_TEXT_END = {
+    name: re.compile(rf"</{name}(?=[\s/>])", re.IGNORECASE) for name in ("script", "style")
+}
+_MAY_HIDE = re.compile(r"hidden|style", re.IGNORECASE)
+_OPENS_QUOTED = re.compile(r"=\s*[\"']")
+# More attributes than any real tag has. Past it the scan stops guessing (see `_UNSURE`),
+# which also keeps a text of many unfinished tags from being walked once per tag.
+_MAX_ATTRS = 500
+_NO_END = -1  # the text ends inside the tag: nothing closes it
+_UNSURE = -2  # it ends inside or after a quoted value, or the tag is absurdly long
+
+
+def _tag_end(text: str, i: int) -> int:
+    """Index just past the ">" closing the tag whose name ends at `i`, found as a browser
+    finds it: attribute by attribute, a quoted value running to its closing quote whatever
+    it holds, an unquoted one to the next whitespace or ">". `_NO_END` / `_UNSURE` if none."""
+    n = len(text)
+    # A text that ends inside a tag with a quoted value is a page cut short, not a
+    # sentence with a "<" in it: a browser shows none of it, and neither do we.
+    no_end = _NO_END
+    for _ in range(_MAX_ATTRS):
+        i = _BETWEEN_ATTRS.match(text, i).end()
+        if i >= n:
+            return no_end
+        if text[i] == ">":
+            return i + 1
+        i = _ATTR_NAME.match(text, i).end()
+        m = _EQUALS.match(text, i)
+        if not m:
+            continue
+        i = m.end()
+        if i >= n:
+            return no_end
+        if text[i] in "\"'":
+            close = text.find(text[i], i + 1)
+            if close < 0:
+                return _UNSURE
+            i = close + 1
+            no_end = _UNSURE
+        else:
+            i = _UNQUOTED.match(text, i).end()
+    return _UNSURE
+
+
+def _tags_inside(text: str, lt: int, end: int) -> bool | None:
+    """What stands inside `text[lt:end]`, which a browser reads as one tag with an odd name
+    ("<ca. 50 ms … >"), when it is read as words instead. False: no tag. True: only closing
+    tags and tags that hold nothing ("</p>", "<br>"). None: something that would leave the
+    parser elsewhere than a browser is after that ">" (a comment, a script, an element
+    left open, a hiding style), so the whole of it has to stay the one tag it is."""
+    if _MAY_HIDE.search(text, lt, end):
+        return None
+    inside = text[lt + 1 : end]
+    found = False
+    pos = 0
+    while (at := inside.find("<", pos)) >= 0:
+        nxt = inside[at + 1 : at + 2]
+        if not (nxt.isalpha() or nxt in ("/", "!", "?")):
+            pos = at + 1  # "< 3", "<3"
+            continue
+        m = _TAG_NAME.match(inside, at)
+        if not m or not (m.group()[1] == "/" or m.group()[1:].lower() in _VOID):
+            return None
+        pos = _tag_end(inside, m.end())
+        if pos < 0:
+            return None
+        found = True
+    return found
+
+
+def _first_gt(text: str, lt: int) -> int:
+    gt = text.find(">", lt)
+    return gt + 1 if gt >= 0 else _NO_END
+
+
+def _feed_escaping_stray_lt(parser: _Extractor, text: str) -> None:
+    """Feed `text` to the parser with every "<" that is text written as "&lt;"."""
+    out: list[str] = []
+    # Past the last ">" and the last opening quote of a value, a "<name" can only be an
+    # unfinished tag: knowing where that is saves walking the text once per "<".
+    quotes = [m.end() for m in _OPENS_QUOTED.finditer(text)]
+    settled_from = max(text.rfind(">"), quotes[-1] if quotes else -1)
+    pos = 0
+    while True:
+        lt = text.find("<", pos)
+        if lt < 0:
+            out.append(text[pos:])
+            break
+        out.append(text[pos:lt])
+        if text.startswith("<!--", lt):
+            close = text.find("-->", lt + 4)
+            end = close + 3 if close >= 0 else _UNSURE
+        elif text.startswith(("<!", "<?"), lt):
+            end = _first_gt(text, lt)
+        elif m := _TAG_NAME.match(text, lt):
+            end = _NO_END if m.end() > settled_from else _tag_end(text, m.end())
+            if end > 0 and (closing := _RAW_TEXT_END.get(m.group()[1:].lower())):
+                # The parser reads nothing inside a script or a style sheet, "&lt;"
+                # included, so their contents go through as they are.
+                found = closing.search(text, end)
+                end = found.start() if found else _UNSURE
+        elif m := _ODD_NAME.match(text, lt):
+            end = _NO_END if m.end() > settled_from else _tag_end(text, m.end())
+            if end > 0 and m.group()[1] != "/":  # "</x.y>" stays the closing tag it is
+                tags = _tags_inside(text, lt, end)
+                if tags:
+                    # "<ca. 50 ms</p>": the "</p>" comes to life. Inside a hidden or
+                    # skipped element it could end that element early, so there the
+                    # whole stays one tag. The parser is asked where it is.
+                    parser.feed("".join(out))
+                    out.clear()
+                    tags = None if parser.hiding() else True
+                if tags is not None:
+                    end = _NO_END
+        elif text.startswith("</", lt) and not text[lt + 2 : lt + 3].isalpha():
+            # "</>", "</ p>", "</3>": not a tag, but the parser drops it up to the ">".
+            end = _first_gt(text, lt)
+        else:
+            end = _NO_END
+        if end == _UNSURE:
+            # A browser shows nothing from here on. Calling this "<" text would show what
+            # the page hides, so the rest goes to the parser as it is.
+            out.append(text[lt:])
+            break
+        if end == _NO_END:
+            out.append("&lt;")
+            pos = lt + 1
+        else:
+            out.append(text[lt:end])
+            pos = end
+    parser.feed("".join(out))
 
 
 def html_to_text(markup: str) -> str:
@@ -316,7 +465,7 @@ def html_to_text_counted(markup: str) -> tuple[str, Dropped]:
         parse = looks_like_markup(markup)
     if parse:
         p = _Extractor()
-        p.feed(_STRAY_LT.sub("&lt;", markup))
+        _feed_escaping_stray_lt(p, markup)
         p.close()
         text = "".join(p.parts)
         dropped = p.dropped
