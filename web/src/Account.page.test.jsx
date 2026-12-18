@@ -22,7 +22,7 @@ const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"
 const ALL_WAYS = { email: true, google: true, github: true };
 const ADA = { email: "ada@example.com", methods: ["google", "email"] };
 
-let root, host, sent, server;
+let root, host, sent, server, asked;
 const reply = (method, path, body) => {
   sent.push([method, path, body]);
   if (path === "/api/auth/state") return [200, server.state];
@@ -64,11 +64,12 @@ const searchWrites = () => sent.filter(([m, p]) => m === "PUT" && p === "/api/me
 const stored = (key) => JSON.parse(localStorage.getItem(key) || "null");
 
 beforeEach(() => {
-  sent = [];
+  sent = []; asked = [];
   server = { state: { enabled: false }, profile: null, saved: [], lastSearch: null, importAnswer: () => ({}) };
   localStorage.clear(); sessionStorage.clear();
   vi.stubGlobal("fetch", async (url, init = {}) => {
     const u = new URL(url, "http://x");
+    asked.push(u.pathname + u.search);
     const [status, body] = reply(init.method || "GET", u.pathname, init.body ? JSON.parse(init.body) : undefined);
     return { ok: status < 400, status, json: async () => body };
   });
@@ -506,5 +507,82 @@ describe("after a session ends, the last search", () => {
     await bobSignsIn();
     expect(searchWrites()).toEqual([]);
     expect(server.lastSearch).toEqual(bobs);
+  });
+});
+
+// HIR-1055: after the copy was cleared the page forgot which page it was on, so the first
+// search made next was taken for the page settling and never stored; and the job list's
+// search box kept the old words while the list was no longer filtered by them.
+describe("after Sign out, the next search", () => {
+  const signOut = async () => {
+    await click(host.querySelector(".avatar"));
+    await click(byText('.acct-menu [role="menuitem"]', "Sign out"));
+    await act(async () => { await new Promise((r) => setTimeout(r, SEARCH_WAIT + 200)); });
+  };
+  const option = (words) => [...host.querySelectorAll(".qopt")].find((b) => b.querySelector(".t").textContent === words);
+  const viewJobs = () => [...host.querySelectorAll("button")].find((b) => b.textContent.startsWith("View jobs"));
+  const lastJobs = () => new URLSearchParams(asked.filter((a) => a.startsWith("/api/jobs?")).at(-1).split("?")[1]);
+  beforeEach(() => {
+    localStorage.setItem(MARK, "ada@example.com");
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    server.lastSearch = null;
+  });
+
+  it("empties the search box with the list it filtered", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE)); server.profile = PROFILE;
+    await mount("/berlin");
+    await type(host.querySelector("#q"), "acme");
+    expect(lastJobs().get("q")).toBe("acme");
+    await signOut();
+    expect(host.querySelector("#q").value).toBe("");
+    expect(lastJobs().get("q")).toBeNull();
+  });
+
+  it("is stored when it starts on the home page", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE)); server.profile = PROFILE;
+    await mount("/");
+    expect(window.location.pathname).toBe("/");
+    await signOut();
+    expect(stored(SEARCH_KEY)).toBeNull();
+    await click(viewJobs());
+    expect(window.location.pathname).not.toBe("/");
+    expect(stored(SEARCH_KEY)?.path).toBe(window.location.pathname);
+  });
+
+  it("is stored when it goes back from the home page to the page just left", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE)); server.profile = PROFILE;
+    await mount("/berlin/ai-engineer");
+    await click(host.querySelector('.qchip[aria-label^="Seniority:"]'));
+    await click(option("Junior"));
+    expect(stored(SEARCH_KEY)?.path).toBe("/berlin/ai-engineer");
+    await click(host.querySelector("a.home"));
+    expect(window.location.pathname).toBe("/");
+    await signOut();
+    expect(stored(SEARCH_KEY)).toBeNull();
+    await click(viewJobs());
+    expect(window.location.pathname).toBe("/berlin/ai-engineer");
+    expect(stored(SEARCH_KEY)?.path).toBe("/berlin/ai-engineer");
+  });
+
+  it("is stored when it starts on the home page of an ended session", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
+    server.state = { ...server.state, user: null };
+    await mount("/");
+    await act(async () => { await new Promise((r) => setTimeout(r, SEARCH_WAIT + 200)); });
+    expect(window.location.pathname).toBe("/");
+    expect(stored(SEARCH_KEY)).toBeNull();
+    await click(viewJobs());
+    expect(stored(SEARCH_KEY)?.path).toBe(window.location.pathname);
+  });
+
+  it("is stored when signing out changed no menu", async () => {
+    server.profile = null;                         // an account with no profile: no menu moves
+    await mount("/berlin");
+    await signOut();
+    expect(stored(SEARCH_KEY)).toBeNull();
+    await click(host.querySelector('.qchip[aria-label^="Seniority:"]'));
+    await click(option("Junior"));
+    expect(stored(SEARCH_KEY)?.path).toBe("/berlin");
+    expect(stored(SEARCH_KEY)?.menus.seniorities).toEqual(["junior"]);
   });
 });
