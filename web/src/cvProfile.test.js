@@ -310,6 +310,7 @@ describe("findProduction", () => {
     "Maintained production ML pipelines.",
     "Built a production-grade inference service.",
     "Models served in production environments.",
+    "Eager learner. Deployed the fraud model to production in 2023.",
   ])("yes: %s", (text) => expect(findProduction(text)).toBe(true));
 
   it.each([
@@ -318,6 +319,15 @@ describe("findProduction", () => {
     "Team lead in production planning at a car plant.",
     "Thesis prototype, not in production.",
     "Never deployed to production yet; looking to learn.",
+    // HIR-1024 review: an aim, a wish or a course is not work that ran in production.
+    "Eager to learn how to deploy models to production.",
+    "Looking for a junior role where I can ship models to production for the first time.",
+    "Objective: build production ML systems as part of a team.",
+    "Courses: Deploying ML Models to Production (Udemy, 2025).",
+    "Interested in production ML pipelines and MLOps.",
+    // ... and a job or a film moved "to production" is not software.
+    "Promoted to Production Manager in 2019.",
+    "Brought the documentary to production in 2021.",
     "Python, SQL, pandas, PyTorch.",
     "",
   ])("not said: %s", (text) => expect(findProduction(text)).toBe(false));

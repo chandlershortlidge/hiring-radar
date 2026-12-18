@@ -411,12 +411,30 @@ export function findRole(cvText) {
 //   - "production" (or "production-grade") right before a software noun ("production RAG
 //     assistant", "production ML pipelines") — never "film production" or "production
 //     assistant", which name no software;
-//   - and none of it with "not", "never", "no" or "without" just before.
+//   - none of it with "not", "never", "no" or "without" just before;
+//   - and none of it in a sentence that states an aim, a wish or a course rather than
+//     something done ("Eager to learn how to deploy models to production", "Objective:
+//     build production ML systems", "Courses: Deploying ML Models to Production"), or
+//     that goes on "for the first time".
 const IN_PRODUCTION = /(?<![\p{L}])in\s+production(?=\s*(?:$|[.,;:)!\n–—-]|(?:for|since|at|with|by|and|serving|across|on|to|environments?|use|today|now|daily)(?![\p{L}])))/iu;
-const TO_PRODUCTION = /(?<![\p{L}])(?:deploy\w*|ship\w*|releas\w*|push\w*|took|taken|taking|brought|bring\w*|mov\w*|promot\w*|went|put\w*|launch\w*)\s+(?:[\p{L}\p{N}-]+\s+){0,4}?(?:to|into)\s+production(?![\p{L}])/iu;
+// Only software verbs: "promoted / brought / moved / took ... to production" also name a
+// job ("Promoted to Production Manager") or a film ("Brought the documentary to production").
+const TO_PRODUCTION = /(?<![\p{L}])(?:deploy\w*|ship\w*|releas\w*|push\w*)\s+(?:[\p{L}\p{N}-]+\s+){0,4}?(?:to|into)\s+production(?![\p{L}])(?!\s+(?:manager|managers|coordinator|team|line|lines|planning|plant|company)(?![\p{L}]))/iu;
 const PRODUCTION_THING = /(?<![\p{L}])production(?:[- ](?:grade|ready))?\s+(?:(?:ml|ai|llm|llms|rag|genai|nlp|data|ml\/ai|search|recommendation|inference)\s+)*(?:rag|llm|llms|ml|ai|model|models|system|systems|pipeline|pipelines|service|services|api|apis|deployments?|applications?|apps?|chatbots?|agents?|code|software|backend|workloads?|clusters?|databases?|infrastructure)(?![\p{L}])/iu;
 const PRODUCTION_RES = [IN_PRODUCTION, TO_PRODUCTION, PRODUCTION_THING];
 const NOT_BEFORE = /(?<![\p{L}])(?:not|never|no|without|nicht|kein|keine)(?:\s+(?:yet|been|in|used|ever))*\s*$/iu;
+
+// Words that make a sentence an aim, a wish or a course, not work done (HIR-1024 review).
+const AIM = /(?<![\p{L}])(?:learn|learning|eager|keen|looking|interested|interest|passionate|goal|goals|objective|aspiring|aspire|hope|hoping|want|wants|wanting|would like|seeking|course|courses|udemy|coursera|certificate|bootcamp)(?![\p{L}])/iu;
+const FIRST_TIME = /^[^.!?;\n]{0,40}(?<![\p{L}])first\s+time(?![\p{L}])/iu;
+
+// The sentence before a mention: back to the last full stop, line break, bullet or ";",
+// at most 120 characters.
+function sentenceBefore(text, at) {
+  const before = text.slice(Math.max(0, at - 120), at);
+  const cut = Math.max(...[".", "!", "?", ";", "\n", "•"].map((c) => before.lastIndexOf(c)));
+  return before.slice(cut + 1);
+}
 
 /** True when the CV says the person's work ran in production; false when it does not say. */
 export function findProduction(cvText) {
@@ -424,7 +442,10 @@ export function findProduction(cvText) {
   for (const re of PRODUCTION_RES) {
     const g = new RegExp(re.source, re.flags + "g");
     for (const m of text.matchAll(g)) {
-      if (!NOT_BEFORE.test(text.slice(Math.max(0, m.index - 30), m.index))) return true;
+      if (NOT_BEFORE.test(text.slice(Math.max(0, m.index - 30), m.index))) continue;
+      if (AIM.test(sentenceBefore(text, m.index))) continue;
+      if (FIRST_TIME.test(text.slice(m.index + m[0].length))) continue;
+      return true;
     }
   }
   return false;
