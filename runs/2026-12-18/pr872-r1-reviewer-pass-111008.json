@@ -1,0 +1,32 @@
+{
+  "base_commit": "bb75517539b64eded662ca4ff77b2476b25735fc",
+  "diff_loc": 162,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T11:10:08Z",
+  "files": [
+    "app/ingest.py",
+    "decisions/2026-12-18-hir-1130-hardware-data-centre-appsec-shop-titles.md",
+    "scripts/refamily_jobs.py",
+    "tests/test_ingest.py",
+    "tests/test_ingest_properties.py",
+    "tests/test_refamily_jobs.py"
+  ],
+  "findings": [],
+  "id": "pr872-r1-reviewer-pass-111008",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 872,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
