@@ -1025,7 +1025,9 @@ def _calls_itself_a_recruiter(name: str, text: str | None) -> bool:
         and re.search(
             rf"(?<!\w){re.escape(short)}(?i:\s+is\s+an?\s+(?:[\w-]+\s+){{0,6}}?"
             r"(?:recruitment|recruiting|staffing)\s+(?:firm|agency|specialist|consultancy|partner)\b"
-            r"|,?\s+we\s+speciali[sz]e\s+in\s+(?:[\w-]+\s+){0,5}?(?:recruitment|recruiting|staffing)"
+            # Not "we specialize in software for recruiting": "for" names what the company
+            # sells to recruiters, not what it does (HIR-1081).
+            r"|,?\s+we\s+speciali[sz]e\s+in\s+(?:(?!for\b)[\w-]+\s+){0,5}?(?:recruitment|recruiting|staffing)"
             r"(?=\s*(?:[.,;\n]|$)|\s+(?:for|across|within)\b))",
             text or "",
         )
@@ -1272,8 +1274,11 @@ def employer_in_text(
                 continue  # "one of Built In Boston's Best Places to Work" (HIR-845)
             if _names_reposter(name, skip) or is_confidential(name):
                 continue  # "Empresa Confidencial is seeking" names nobody (3821, HIR-811)
-            if _is_generic(name) or _starts_name(name, not_this):
-                continue  # "Our AI Team is building", "Edison is hiring" (HIR-963)
+            # Before the trim too: it drops "Our" from "Our Growing Company" (HIR-1081).
+            if is_description(m.group("name")) or is_description(name):
+                continue  # "Our AI Team is building" (HIR-963)
+            if _starts_name(name, not_this):
+                continue  # "Edison is hiring" (HIR-963)
             votes[name] += 1
     if not votes:
         return None
@@ -1283,14 +1288,33 @@ def employer_in_text(
 # A name that is a description, not a company (HIR-963): "Our AI Team is building a
 # platform", "The Startup is building a robot", "A Stealth Startup is hiring". "Company"
 # counts only after "a", "an", "our" or "your": "The Walt Disney Company" is a name.
-_GENERIC_TAILS = frozenset(("team", "teams", "startup", "client"))
+# HIR-1081: the hyphenated "Start-up", and a person rather than a company ("the Employee's
+# total compensation", "Each Team Member", "The Successful Candidate").
+_GENERIC_TAILS = frozenset(
+    (
+        "team",
+        "teams",
+        "startup",
+        "startups",
+        "start-up",
+        "start-ups",
+        "client",
+        "employee",
+        "employees",
+        "member",
+        "members",
+        "candidate",
+        "candidates",
+    )
+)
 _GENERIC_LEADS = frozenset(("a", "an", "our", "your", "the"))
 
 
-def _is_generic(name: str) -> bool:
+def is_description(name: str | None) -> bool:
     """Whether a cue match only describes the employer ("AI Team", "The Startup", "A
-    Stealth Startup", "A Leading Company"). Pure."""
-    words = name.lower().split()
+    Stealth Start-up", "A Leading Company", "Our Growing Company") or names a person ("the
+    Employee"). Pass the name before _trim, which drops a leading "Our". Pure."""
+    words = (name or "").lower().split()
     if not words:
         return False
     if words[-1] in _GENERIC_TAILS:
