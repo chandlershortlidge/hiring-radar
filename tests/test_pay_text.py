@@ -756,6 +756,95 @@ def test_a_floor_is_told_from_a_salary(quote, value, floor):
     assert states_floor(quote, value) is floor
 
 
+# HIR-923: a minimum written any of these ways states where pay starts, not a fixed salary.
+# Each was stored as a salary of exactly that figure; none is now.
+MINIMUM_WORDINGS = [
+    # after the figure
+    "Salary: €60,000 or more a year.",
+    "Salary: $90K or higher a year.",
+    "Salary: £60,000 upwards per year.",
+    "Salary: €60,000 minimum per year.",
+    "Gehalt: 60.000 € oder mehr pro Jahr.",
+    "Salary: €60,000 a year or more.",
+    # before it
+    "Salary: over €60,000 a year.",
+    "Salary: above €60,000 a year.",
+    "Salary: upwards of $90,000 a year.",
+    "Salary: in excess of £60,000 a year.",
+    "Salary: no less than €60,000 a year.",
+    "Salary: ≥ €60,000 a year.",
+    "Salary: > €60,000 a year.",
+    # as a label
+    "Minimum salary: $120,000 per year.",
+    "Minimum base salary: $120,000 per year.",
+    "Salary floor: $120,000 per year.",
+    "Mindestgehalt: 60.000 € pro Jahr.",
+    "About the role\nMinimum Pay Range\n$140,000.00\nBenefits include health insurance.",
+]
+
+
+@pytest.mark.parametrize("text", MINIMUM_WORDINGS)
+def test_a_minimum_in_any_wording_is_not_stored(text):
+    assert read_pay(text) is None
+
+
+@pytest.mark.parametrize(
+    "quote, value",
+    [
+        ("€60,000 or more", 60000),
+        ("$90K or higher", 90000),
+        ("£60,000 upwards", 60000),
+        ("€60,000 minimum", 60000),
+        ("60.000 € oder mehr", 60000),
+        ("over €60,000", 60000),
+        ("above €60,000", 60000),
+        ("upwards of $90,000", 90000),
+        ("in excess of £60,000", 60000),
+        ("no less than €60,000", 60000),
+        ("≥ €60,000", 60000),
+        ("> €60,000", 60000),
+        ("Minimum salary: $120,000", 120000),
+        ("Minimum base salary: $120,000", 120000),
+        ("Salary floor: $120,000", 120000),
+        ("Mindestgehalt: 60.000 €", 60000),
+        ("Minimum Pay Range\n$140,000.00", 140000),
+    ],
+)
+def test_a_minimum_in_any_wording_is_a_floor(quote, value):
+    assert states_floor(quote, value) is True
+
+
+@pytest.mark.parametrize(
+    "text, read",
+    [
+        ("Salary: €60,000 a year.", (60000, 60000, "EUR", "year")),
+        ("Salary: €60,000 - €80,000 a year.", (60000, 80000, "EUR", "year")),
+        ("Salary: €60,000 – €80,000 a year, more than most.", (60000, 80000, "EUR", "year")),
+        (
+            "Minimum Pay Range\n$140,000.00\nMaximum Pay Range\n$150,000.00\n",
+            (140000, 150000, "USD", "year"),
+        ),
+        ("Salary: $110,000 per year, paid over 12 months.", (110000, 110000, "USD", "year")),
+    ],
+)
+def test_a_range_and_a_fixed_salary_still_store_next_to_the_minimum_words(text, read):
+    pay = read_pay(text)
+    assert (pay.min, pay.max, pay.currency, pay.period) == read
+
+
+@pytest.mark.parametrize(
+    "quote, value",
+    [
+        ("Salary: €60,000 a year", 60000),
+        ("€60,000 – €80,000 or more", 60000),
+        ("Minimum 3 years of experience. Salary: €60,000", 60000),
+        ("Gehalt: 60.000 € pro Jahr, über Tarif", 60000),
+    ],
+)
+def test_a_fixed_salary_or_a_range_is_not_a_floor(quote, value):
+    assert states_floor(quote, value) is False
+
+
 # HIR-781: pay on a line of its own under its label, cents, a range in brackets under the
 # job title, and "up to" with no bottom figure. Cut from the live postings.
 CITI = (
