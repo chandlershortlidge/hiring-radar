@@ -1224,7 +1224,7 @@ def ingest_one(
                 moving = row["id"]
             elif row:
                 conn.execute(
-                    "UPDATE job_source SET last_seen=?, board=coalesce(board, ?) WHERE id=?",
+                    "UPDATE job_source SET last_seen=?, board=coalesce(?, board) WHERE id=?",
                     (when, p.board, row["id"]),
                 )
                 conn.execute(
