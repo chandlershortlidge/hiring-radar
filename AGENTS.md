@@ -202,6 +202,14 @@ then `DECISIONS.md`. Wherever these rules say "DECISIONS" with a date, they mean
 entry of that date in either place; wherever they say to write a decision down, they mean
 a new file in the folder.
 
+**A ruling Chandler gives in a chat is written down the same day** (HIR-1120). Not only
+decisions made while working a ticket go in the log: when he settles something in a chat
+(how agents should behave, what ships, what reaches him), the agent in that chat writes
+the file before the chat ends, with his words and the date. If no ticket exists, file one
+first, because the file name needs a ticket number. Chat memory is not the log: agents
+that build and review pull requests read only the repository. He does not paste entries or
+commit them himself.
+
 Out of scope (deliberately): résumé matching or tailoring, email parsing, applicant
 counts, anything that requires LinkedIn. One narrow exception, since 2026-11-01 (HIR-14):
 a CV may be read **in the browser** to pre-select the profile's skill chips, which the
@@ -1264,7 +1272,8 @@ reaches Chandler in the Monday summary, not as a ping.
 
 **Three passes before a merge, each with one job** (HIR-1036). On 17 Dec, 14 past changes
 that shipped bugs were replayed: reviewers that skipped the paperwork and ran things when in
-doubt stopped 13; the live reviews, busy with paperwork, had passed all 14. So:
+doubt stopped 6 of them for their known bug, with the old instructions and the new alike;
+the live reviews, busy with paperwork, had passed all 14. So:
 
 - **The "Paperwork" check** (`scripts/paperwork_check.py`, run beside the rules gate from
   main's copy) fails, naming each fix, on a missing section of the PR template, a follow-up
@@ -1501,7 +1510,7 @@ number in the lead agent's instructions:
 - **How many at once.** The lead agent hands each batch to the orchestrator with
   `max 6`: six workers at a time (the orchestrator's own default is three). HIR-945
   measured it: in 20 rounds no batch reached six and none failed; what held work back
-  was one ticket per area, not the six. It rises only once rounds with six show no
+  was one ticket per area, or free areas with no ticket ready, never the six. It rises only once rounds with six show no
   failure from the machine. One ticket per area still holds, so a batch is at most 13.
 - **When a run ends.** It goes round again unless the round moved nothing (a pull
   request a reviewer left exactly as it was, and a repair that failed, do not count), the spending
