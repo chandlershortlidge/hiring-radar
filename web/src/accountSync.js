@@ -109,7 +109,8 @@ export function setLoading(email) { loading = email || null; }
 // `base` is the account profile's time (its `updated_at`, null for none) that this browser's
 // copy reflected when the profile was saved (HIR-957). `over` lists this browser's own earlier
 // profiles on that same `base` that it replaced before hearing back (HIR-1057): one of them may
-// already be in the account, and the kept one was made on top of it.
+// already be in the account, and the kept one was made on top of it. `early` marks a profile
+// made before the account's copy arrived and not yet sent: if it is dropped, the visitor is told.
 const PENDING = "hiring-radar.account-pending.v1";
 const PENDING_MAX = 500;
 const NONE = { profile: null, ops: [] };
@@ -174,12 +175,14 @@ export function withoutStaleProfile(pending, at, profile) {
 
 // The account's profile has just been read (a later load): a kept profile made on an older
 // one is dropped, and this browser now reflects `at`. account.js calls it before laying the
-// kept changes over the account's copy.
+// kept changes over the account's copy. Returns true when the one dropped was made before the
+// account's copy arrived and never sent (HIR-1057): the visitor's edit was not saved anywhere.
 export function settlePendingProfile(at, profile) {
   const now = readPending();
   const kept = withoutStaleProfile(now, at, profile);
   if (kept !== now) writePending(kept);
   setProfileAt(at ?? null);
+  return Boolean(now.profile?.early && !kept.profile);
 }
 
 // The first sign-in's import has answered with the account's profile time `at`: a profile
@@ -227,6 +230,7 @@ const sendOp = (op, api) => (op.kind === "saved"
 // Taken, the account's new time is what this browser now reflects, and a newer kept profile
 // made on top of this one is based on it (HIR-957).
 function sendProfile(entry, api) {
+  if (entry.early) { const now = readPending(); if (now.profile?.n === entry.n) writePending({ ...now, profile: { ...now.profile, early: false } }); }
   const done = () => { const now = readPending(); if (now.profile?.n === entry.n) writePending({ ...now, profile: null }); };
   const taken = (answer) => {
     const at = answer?.updated_at ?? null;
@@ -349,7 +353,7 @@ export function pushProfile(p, api = accountApi) {
   const base = profileAt();
   const prev = now.profile;
   const over = prev && (prev.base ?? null) === (base ?? null) ? [...(prev.over || []), prev.value].slice(-OVER_MAX) : [];
-  const entry = { value: p || null, n: nextN(), base, over };
+  const entry = { value: p || null, n: nextN(), base, over, early: !synced };
   writePending({ ...now, profile: entry });
   if (synced) drainProfile(api);
 }

@@ -2,7 +2,7 @@
 // HIR-563: the rules that keep the browser's profile and saved jobs in step with an account,
 // without a server. The page itself, driven as a visitor would, is in Account.page.test.jsx.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { importNote, profileRefused, syncAccount } from "./account.js";
+import { EDIT_DROPPED, importNote, profileRefused, syncAccount } from "./account.js";
 import { CLAIM_MS, FIELDS, PROFILE_RETRY_MS, RETRY_MS, MARK, applyPending, clearPending, profileAt, pushArchived, pushProfile, pushSaved, readPending, sendPending, setLoading, setSynced, toServerProfile, withoutStaleProfile } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 
@@ -15,7 +15,7 @@ function local({ profile = null, saved = [], archived = [], mark = null, owner =
   l.pending = () => l.kept;
   l.clearPending = () => { l.kept = { profile: null, ops: [] }; };
   l.dropPendingProfile = () => { l.kept = { ...l.kept, profile: null }; };
-  l.settleProfile = (at, profile) => { l.kept = withoutStaleProfile(l.kept, at, profile); l.at = at; };
+  l.settleProfile = (at, profile) => { const was = l.kept; l.kept = withoutStaleProfile(l.kept, at, profile); l.at = at; return Boolean(was.profile?.early && !l.kept.profile); };
   l.rebaseProfile = (at) => { if (l.kept.profile) l.kept = { ...l.kept, profile: { ...l.kept.profile, base: at } }; l.at = at; };
   l.profile = () => l.stored.profile;
   l.saved = () => l.stored.saved;
@@ -644,6 +644,51 @@ describe("a profile kept in this browser and a newer one saved on another device
     setSynced(null);
     const api = await laptopReturns(PHONE, "t2");
     expect(api.putProfile).not.toHaveBeenCalled();
+    expect(loadProfile()).toEqual(PHONE);
+  });
+
+  // HIR-1057: the phone saved python+rust since the laptop's last visit; on the laptop, sql is
+  // added in the moment before the account loads. It must not overwrite the phone's change, and
+  // must not vanish without a word.
+  it("a profile edit made while the account loads, after the phone changed it, is not sent over it, and the visitor is told (HIR-1057)", async () => {
+    await laptopVisit(async () => ({ profile: LAPTOP, updated_at: "t1" }));   // the laptop's last visit: in step at t1
+    setLoading(ADA.email);   // the next visit, its account still loading
+    const SQL = { ...LAPTOP, skills: ["python", "sql"] };
+    storeProfile(SQL); pushProfile(SQL);
+    const PHONE_NOW = { ...PROFILE, skills: ["python", "rust"] };
+    const api = { profile: async () => ({ profile: PHONE_NOW, updated_at: "t2" }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }), putProfile: vi.fn(async () => ({})) };
+    const note = await syncAccount(ADA, api);
+    setLoading(null); setSynced(ADA.email);
+    await sendPending(api);
+    expect(api.putProfile).not.toHaveBeenCalled();
+    expect(loadProfile()).toEqual(PHONE_NOW);
+    expect(note).toBe(EDIT_DROPPED);
+  });
+
+  it("a profile edit made while the account loads is sent, with no note, when nothing changed elsewhere (HIR-1057)", async () => {
+    await laptopVisit(async () => ({ profile: LAPTOP, updated_at: "t1" }));
+    setLoading(ADA.email);
+    const SQL = { ...LAPTOP, skills: ["python", "sql"] };
+    storeProfile(SQL); pushProfile(SQL);
+    const api = { profile: async () => ({ profile: LAPTOP, updated_at: "t1" }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }), putProfile: vi.fn(async (p) => ({ profile: p, updated_at: "t3" })) };
+    const note = await syncAccount(ADA, api);
+    setLoading(null); setSynced(ADA.email);
+    await sendPending(api);
+    expect(api.putProfile).toHaveBeenCalledWith(SQL);
+    expect(note).toBeNull();
+  });
+
+  it("an edit made while loading that was then sent is not reported as lost on a later load (HIR-1057)", async () => {
+    await laptopVisit(async () => ({ profile: LAPTOP, updated_at: "t1" }));
+    setLoading(ADA.email);
+    const SQL = { ...LAPTOP, skills: ["python", "sql"] };
+    pushProfile(SQL);
+    setLoading(null); setSynced(ADA.email);
+    sendPending({ putProfile: () => new Promise(() => {}) });   // reached the server, answer never read
+    await tick();
+    setSynced(null);   // the tab is closed; the phone saves after it
+    const api = { profile: async () => ({ profile: PHONE, updated_at: "t2" }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }) };
+    expect(await syncAccount(ADA, api)).toBeNull();
     expect(loadProfile()).toEqual(PHONE);
   });
 
