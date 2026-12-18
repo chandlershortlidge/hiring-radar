@@ -2410,6 +2410,23 @@ def save_adjudication(run_dir: Path, data: dict):
     )
 
 
+def open_judged_items(run_dir: Path, items: list[dict], decisions: dict[int, str]) -> list[int]:
+    """Item numbers the judge ruled on in any pass (its cache holds a ruling) that are still
+    undecided in the queue, leaving out postings ruled out of scope."""
+    cache = run_dir / "judge"
+    if not cache.exists():
+        return []
+    skip = out_of_scope_goldens(items, decisions)
+    judged = sorted(int(p.stem) for p in cache.glob("*.json") if p.stem.isdigit())
+    return [
+        n
+        for n in judged
+        if n <= len(items)
+        and items[n - 1]["golden_id"] not in skip
+        and decisions.get(n, "?") in ("?", "")
+    ]
+
+
 def cmd_judge(args):
     """A third model rules on every undecided queue item that carries a proposal.
 
@@ -2527,11 +2544,13 @@ def cmd_judge(args):
         else:
             disagreed.append((n, item, proposed, text, record["why"]))
 
-    if agreed:
-        (run_dir / "review_queue.md").write_text(
-            write_decisions(queue_text, {n: v["decision"] for n, v in agreed.items()})
-        )
-        adj = load_adjudication(run_dir)
+    adj = load_adjudication(run_dir)
+    # The first pass writes a summary only once the judge has settled something; after
+    # that, every pass refreshes it, since a pass with no agreement can still add open items.
+    if agreed or "judge" in adj:
+        if agreed:
+            queue_text = write_decisions(queue_text, {n: v["decision"] for n, v in agreed.items()})
+            (run_dir / "review_queue.md").write_text(queue_text)
         adj["items"].update({str(n): v for n, v in agreed.items()})
         # A second pass re-rules whatever is still `?`, so the totals are counted from the
         # items themselves; a per-pass record keeps what each run did.
@@ -2547,12 +2566,15 @@ def cmd_judge(args):
             }
         )
         settled = sum(1 for v in adj["items"].values() if v.get("mode") == "judge")
+        # Open is every item any pass judged that is still undecided, not only this pass's
+        # (HIR-416): re-asking a subset must not drop an earlier pass's open items.
+        still_open = len(open_judged_items(run_dir, items, dict(parse_queue(queue_text))))
         adj["judge"] = {
             "model": args.model,
             "provider": args.provider,
-            "ruled": settled + len(disagreed) + len(unusable),
+            "ruled": settled + still_open,
             "agreed": settled,
-            "open": len(disagreed) + len(unusable),
+            "open": still_open,
             "rules": JUDGE_RULES,
         }
         save_adjudication(run_dir, adj)
