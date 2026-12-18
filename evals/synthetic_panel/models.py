@@ -5,7 +5,8 @@ dependency) and OpenAI embeddings. Each records the tokens it used and the exact
 the service answered with; `Spend` prices them and refuses a call that would pass the
 run's cap. A generation setting a model refuses (temperature, top_p, two answers from one
 call, a thinking level) is dropped once, recorded with the service's own words, and the
-call made again without it — HIR-417 asks for that record.
+call made again without it — HIR-417 asks for that record. That includes a setting the
+Anthropic client itself rejects before sending (a TypeError, HIR-1150).
 
 Does NOT: retry an answer that came back empty (that is counted as a failure in the
 report), or price a model it doesn't know.
@@ -16,6 +17,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import threading
 import time
 import urllib.error
@@ -100,6 +102,21 @@ def _refused(message: str, settings: dict) -> str | None:
     return None
 
 
+_UNEXPECTED = re.compile(r"unexpected keyword argument '(\w+)'")
+
+
+def _client_refused(e: Exception, settings: dict) -> str | None:
+    """The setting a client library rejected before sending anything (HIR-1150).
+
+    Only a TypeError naming one of our own settings counts; any other TypeError is a bug
+    and is raised as before.
+    """
+    if not isinstance(e, TypeError):
+        return None
+    m = _UNEXPECTED.search(str(e))
+    return m.group(1) if m and m.group(1) in settings else None
+
+
 def _png_parts(pngs: list[bytes]) -> list[str]:
     return [base64.b64encode(b).decode() for b in pngs]
 
@@ -141,7 +158,7 @@ class Claude:
                 return self.client.messages.create(**kw, **params)
             except Exception as e:  # anthropic.BadRequestError; kept generic for the fakes
                 status = getattr(e, "status_code", None)
-                key = _refused(str(e), params) if status == 400 else None
+                key = _refused(str(e), params) if status == 400 else _client_refused(e, params)
                 if key is None:
                     raise
                 with self._lock:
