@@ -639,6 +639,22 @@ describe("a profile kept in this browser and a newer one saved on another device
     } finally { otherSync.setSynced(null); }
   });
 
+  it("five saves behind one unanswered save: the fifth survives a reload, rebased and sent (HIR-1057)", async () => {
+    let account = { profile: PROFILE, at: "t0" };
+    await laptopVisit(async () => ({ profile: PROFILE, updated_at: "t0" }));
+    setSynced(ADA.email);
+    const taps = ["rust", "sql", "docker", "aws", "go"].map((_, i, all) => ({ ...PROFILE, skills: ["python", ...all.slice(0, i + 1)] }));
+    const put = vi.fn().mockImplementationOnce((p) => new Promise(() => { account = { profile: p, at: "t1" }; }));
+    for (const p of taps) { storeProfile(p); pushProfile(p, { putProfile: put }); }
+    await tick();
+    expect(put).toHaveBeenCalledTimes(1);
+    setSynced(null);   // the page reloads; the first save has landed, its answer unread
+    const api = await laptopReturns(account.profile, account.at);
+    expect(api.putProfile).toHaveBeenCalledWith(taps[4]);
+    expect(loadProfile()).toEqual(taps[4]);
+    expect(readPending().profile).toBeNull();
+  });
+
   it("a newer profile waiting behind an unanswered one is still dropped when another device saved after it (HIR-1057)", async () => {
     await savedTwiceFirstUnanswered();
     setSynced(null);

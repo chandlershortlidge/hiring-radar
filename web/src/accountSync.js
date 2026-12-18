@@ -352,7 +352,9 @@ export function pushProfile(p, api = accountApi) {
   const now = readPending();
   const base = profileAt();
   const prev = now.profile;
-  const over = prev && (prev.base ?? null) === (base ?? null) ? [...(prev.over || []), prev.value].slice(-OVER_MAX) : [];
+  // The first one on this base is the one sent while the rest waited: it always stays.
+  const seen = prev && (prev.base ?? null) === (base ?? null) ? [...(prev.over || []), prev.value] : [];
+  const over = seen.length > OVER_MAX ? [seen[0], ...seen.slice(1 - OVER_MAX)] : seen;
   const entry = { value: p || null, n: nextN(), base, over, early: !synced };
   writePending({ ...now, profile: entry });
   if (synced) drainProfile(api);
