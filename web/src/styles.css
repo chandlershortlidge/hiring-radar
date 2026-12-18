@@ -739,6 +739,7 @@ button.age-head:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .acct-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
 .acct-facts dt { color: var(--text-quiet); font-size: 13px; }
 .acct-facts dd { margin: 0; overflow-wrap: anywhere; }
+.acct-warn { padding: 8px 10px; border: 1px solid var(--error); border-radius: 6px; }
 .acct-delete { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .acct-delete input { width: 160px; font-family: var(--mono); }
 
