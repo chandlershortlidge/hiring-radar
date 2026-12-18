@@ -13,10 +13,19 @@ things worth testing:
         extractor), or when forced by the `run-eval` label or a manual start.
 
     uv run python scripts/eval_pr.py report --run-id ID --table-file T --body-file B \\
-        --out-body B2 --out-comment C [--stopped] [--sha SHA]
+        --out-body B2 --out-comment C [--stopped] [--sha SHA] [--second-run-id ID2]
         writes the PR body with its `## Eval (dev)` section replaced by the run's table
         (added at the end when there was none), and the PR comment with the table and
-        the run's cost.
+        the run's cost. With `--second-run-id`, the first run went past a stop line and
+        a second run confirmed or cleared it (HIR-1034): the comment says so in words,
+        names both runs, and gives what both cost; `--stopped` is then the confirmed
+        verdict.
+
+    uv run python scripts/eval_pr.py redteam --run-id ID --summary-file S --body-file B \\
+        --out-body B2 [--sha SHA]
+        writes the PR body with its `## Red-team (reader)` section replaced by the red-team
+        run's table (HIR-1049), placed right after `## Eval (dev)` when it is new. A report,
+        not a stop line: nothing here judges the number.
 
 Does NOT: call a model, run the eval, judge the scores (eval_table.py's stop lines do),
 or talk to GitHub — the workflow does that with the files this writes.
@@ -34,6 +43,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import eval_gate  # noqa: E402
 
 HEADING = "## Eval (dev)"
+REDTEAM_HEADING = "## Red-team (reader)"
 COMMENT_MARK = "<!-- eval-run -->"
 
 
@@ -47,35 +57,68 @@ def should_run(changes, version_match, forced=False):
     return True, "the eval gate needs a dev run:\n" + message
 
 
-def splice_section(body, section):
-    """`body` with its `## Eval (dev)` section replaced by `section`.
+def _section_pattern(heading):
+    """From `heading` to the next level-two heading or the end."""
+    return re.compile(rf"^{re.escape(heading)}[ \t]*$.*?(?=^## (?!#)|\Z)", re.M | re.S)
+
+
+def splice_section(body, section, heading=HEADING, after=None):
+    """`body` with its `heading` section replaced by `section`.
 
     The section runs from its heading to the next level-two heading or the end. With no
-    such section, `section` is added at the end. `section` starts with the heading.
+    such section, `section` goes right after the `after` section when there is one, else
+    at the end. `section` starts with the heading.
     """
     body = (body or "").rstrip("\n")
     section = section.strip("\n")
-    pattern = re.compile(r"^## Eval \(dev\)[ \t]*$.*?(?=^## (?!#)|\Z)", re.M | re.S)
+    pattern = _section_pattern(heading)
     if pattern.search(body):
         return pattern.sub(lambda _: section + "\n\n", body, count=1).rstrip("\n") + "\n"
+    if after and (m := _section_pattern(after).search(body)):
+        before, rest = body[: m.end()].rstrip("\n"), body[m.end() :]
+        return (before + "\n\n" + section + "\n\n" + rest).rstrip("\n") + "\n"
     return (body + "\n\n" if body else "") + section + "\n"
 
 
-def section_text(table, run_id, cost_eur, sha=None):
-    """The table as it goes in the PR body, with where it came from and what it cost."""
+def section_text(table, run_id, cost_eur, sha=None, second_run_id=None):
+    """The table as it goes in the PR body, with where it came from and what it cost.
+
+    `cost_eur` is what every run cost together; with a second run both are named."""
     table = table.strip("\n")
     if not table.startswith(HEADING):
         table = f"{HEADING}\n\n{table}"
     at = f" on `{sha[:7]}`" if sha else ""
     cost = "cost unknown" if cost_eur is None else f"cost €{cost_eur:.2f}"
+    if second_run_id:
+        return (
+            f"{table}\n\n_Run twice by the Eval run workflow{at}: `{run_id}` and "
+            f"`{second_run_id}`, {cost} for both. Both results are committed under "
+            f"`evals/results/{run_id}/` and `evals/results/{second_run_id}/`._\n"
+        )
     return (
         f"{table}\n\n_Run by the Eval run workflow{at}: `{run_id}`, {cost}. "
         f"The result is committed under `evals/results/{run_id}/`._\n"
     )
 
 
-def comment_text(table, run_id, cost_eur, stopped, sha=None):
+def comment_text(table, run_id, cost_eur, stopped, sha=None, second_run_id=None):
     """The PR comment: one plain verdict line, then the same section as the body."""
+    section = section_text(table, run_id, cost_eur, sha, second_run_id)
+    if second_run_id and stopped:
+        verdict = (
+            "**The score check found a drop past the stop line twice: this pull request "
+            "does not merge as it is.** The first run went past a stop line, so the eval "
+            "ran a second time on the same code, and the second run showed the same drop. "
+            "The table says which stops were confirmed and which were not."
+        )
+        return f"{COMMENT_MARK}\n{verdict}\n\n{section}"
+    if second_run_id:
+        verdict = (
+            "**The score check ran twice: nothing is stopped.** The first run went past a "
+            "stop line, so the eval ran a second time on the same code, and the second run "
+            "did not show the same drop. The table says which stops were not confirmed."
+        )
+        return f"{COMMENT_MARK}\n{verdict}\n\n{section}"
     if stopped:
         verdict = (
             "**The score check found a drop past the stop line: this pull request "
@@ -83,7 +126,28 @@ def comment_text(table, run_id, cost_eur, stopped, sha=None):
         )
     else:
         verdict = "**The score check ran: nothing fell past the stop line.**"
-    return f"{COMMENT_MARK}\n{verdict}\n\n{section_text(table, run_id, cost_eur, sha)}"
+    return f"{COMMENT_MARK}\n{verdict}\n\n{section}"
+
+
+def redteam_section_text(summary_md, run_id, sha=None):
+    """The red-team run's table as it goes in the PR body (HIR-1049).
+
+    `summary_md` is the run's own summary.md; its `# Red-team run` title gives way to the
+    section heading. It is a report, and the text says so."""
+    lines = summary_md.strip("\n").splitlines()
+    if lines and lines[0].startswith("# "):
+        lines = lines[1:]
+    table = "\n".join(lines).strip("\n")
+    at = f" on `{sha[:7]}`" if sha else ""
+    return (
+        f"{REDTEAM_HEADING}\n\n"
+        "How often a made-up malicious posting got through: the reader row is the share "
+        "whose reading stored what the attack asked for. A report, not a stop line: a high "
+        "number never stops the merge.\n\n"
+        f"{table}\n\n"
+        f"_Run by the Eval run workflow{at}: `{run_id}`. The result is committed under "
+        f"`evals/redteam/results/{run_id}/`._\n"
+    )
 
 
 def run_cost_eur(run_id, results=ROOT / "evals" / "results"):
@@ -94,6 +158,17 @@ def run_cost_eur(run_id, results=ROOT / "evals" / "results"):
         if r.label == run_id:
             return r.cost_eur
     return None
+
+
+def total_cost_eur(run_ids, results=ROOT / "evals" / "results"):
+    """What the given runs cost together; None if any one is unknown. Empty ids skipped."""
+    total = 0.0
+    for run_id in filter(None, run_ids):
+        cost = run_cost_eur(run_id, results)
+        if cost is None:
+            return None
+        total += cost
+    return total
 
 
 def main(argv=None):
@@ -112,6 +187,14 @@ def main(argv=None):
     r.add_argument("--out-comment", required=True)
     r.add_argument("--stopped", action="store_true")
     r.add_argument("--sha", default=None)
+    r.add_argument("--second-run-id", default=None)
+
+    t = sub.add_parser("redteam")
+    t.add_argument("--run-id", required=True)
+    t.add_argument("--summary-file", required=True)
+    t.add_argument("--body-file", required=True)
+    t.add_argument("--out-body", required=True)
+    t.add_argument("--sha", default=None)
 
     args = ap.parse_args(argv)
 
@@ -127,14 +210,25 @@ def main(argv=None):
         print(f"run={'true' if run else 'false'}")
         return 0
 
+    if args.cmd == "redteam":
+        summary = Path(args.summary_file).read_text(encoding="utf-8")
+        body = Path(args.body_file).read_text(encoding="utf-8")
+        section = redteam_section_text(summary, args.run_id, args.sha)
+        Path(args.out_body).write_text(
+            splice_section(body, section, REDTEAM_HEADING, after=HEADING), encoding="utf-8"
+        )
+        return 0
+
     table = Path(args.table_file).read_text(encoding="utf-8")
     body = Path(args.body_file).read_text(encoding="utf-8")
-    cost = run_cost_eur(args.run_id)
+    cost = total_cost_eur([args.run_id, args.second_run_id])
+    second = args.second_run_id
     Path(args.out_body).write_text(
-        splice_section(body, section_text(table, args.run_id, cost, args.sha)), encoding="utf-8"
+        splice_section(body, section_text(table, args.run_id, cost, args.sha, second)),
+        encoding="utf-8",
     )
     Path(args.out_comment).write_text(
-        comment_text(table, args.run_id, cost, args.stopped, args.sha), encoding="utf-8"
+        comment_text(table, args.run_id, cost, args.stopped, args.sha, second), encoding="utf-8"
     )
     return 0
 

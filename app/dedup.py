@@ -50,11 +50,21 @@ TITLE_CONTAINED = 1.0  # every word of the shorter title must appear in the long
 # The tag without slashes, "(fmd)" or "(mwd)" (HIR-829), counts only in brackets and only as
 # m and f/w in either order, then d or x. Other orders and letters name a subject: "(MDX)" is
 # a file format, "(DFM)" design for manufacturing, "(FDM)" a 3D-printing method.
+# HIR-889: the other ways one tag is written are dropped too. In brackets: up to four
+# letters, "div"/"divers" for d, "|" for "/" ("(m/w/d/x)", "(m/w/divers)", "(m|w|d)"), "(gn)",
+# "(all gender)". Without brackets only the slashed m-and-f/w-then-d-or-x form ("AI Engineer
+# m/w/d"), which nothing else is written as. The German ending for the female form glued to a
+# word ("Entwickler:in", "Entwickler/in", "Entwickler*in", "Entwickler(in)", "…:innen").
 _GENDER_TAG = re.compile(
-    r"\(\s*[mfwdx]\s*(/\s*[mfwdx]\s*){1,2}\)|\(\s*(?:m[fw]|[fw]m)[dx]\s*\)"
-    r"|\(all genders\)|\ball genders\b",
+    r"\(\s*(?:divers|div|[mfwdx])\s*([/|]\s*(?:divers|div|[mfwdx])\s*){1,3}\)"
+    r"|\(\s*(?:m[fw]|[fw]m)[dx]\s*\)"
+    r"|\(\s*(?:gn|all\s+genders?)\s*\)|\ball\s+genders?\b"
+    r"|(?<![\w/])(?:m\s*/\s*[fw]|[fw]\s*/\s*m)\s*/\s*(?:divers|div|[dx])(?:\s*/\s*[dx])?(?![\w/])"
+    r"|(?<=[a-zäöüß])(?:[:*_]|/-?)in(?:nen)?(?![\w-])|(?<=[a-zäöüß])\(in(?:nen)?\)",
     re.I,
 )
+# "Working Student" is the English for "Werkstudent" (HIR-889): one level, written two ways.
+_WORKING_STUDENT = re.compile(r"\bworking\s+students?\b", re.I)
 _SUFFIX = re.compile(r"\b(gmbh|ag|se|inc\.?|ltd\.?|llc|co\.?|kg|ug|b\.?v\.?|s\.?a\.?)\b\.?", re.I)
 _NONWORD = re.compile(r"[^a-z0-9]+")
 
@@ -94,6 +104,13 @@ LANG_RATIO = 3.0  # and how many times the other language's count they must reac
 # company) vouches for the pair.
 ELSEWHERE = 0.9
 
+# A recruiter's own board (`employer.is_recruiter_board`, HIR-965): the same title is not
+# enough there (HIR-817), but a job posted again with its sentences reworded keeps the title
+# and only about a third of its wording. Clera's "AI Engineer, Core Product", taken down and
+# posted again four days later, read 0.34; Clera's different jobs under one title read at most
+# 0.22 on 16 Dec 2026. Between the two, and only under one exact title.
+RECRUITER_SAME_TITLE = 0.3
+
 # Words that end a company name without naming a different employer (HIR-538): legal forms
 # beyond the ones _SUFFIX already removes, group/holding words, and country or region
 # branches ("AWS EMEA SARL", "Google Germany", "Control Risks Group Holdings Ltd"). Removed
@@ -128,6 +145,7 @@ _LEVELS = {
     "intern": "intern",
     "internship": "intern",
     "werkstudent": "werkstudent",
+    "werkstudentin": "werkstudent",
     "junior": "junior",
     "jr": "junior",
     "senior": "senior",
@@ -149,8 +167,25 @@ _PIECE_SPLIT = re.compile(r"[()\[\],/|:;]|\s[-–—]\s")
 # A numbered level closing a piece of the title: "AI Engineer II", "Software Engineer 3"
 # (HIR-877), "Software Engineer L5" (HIR-966). Only at a piece's end or right after a role
 # noun ("Software Engineer II Backend", HIR-966), so "3D Artist" or "I/O" never count.
-_NUMBERED_LEVELS = frozenset("i ii iii iv v 1 2 3 4 5".split()) | frozenset(
-    f"l{n}" for n in range(1, 10)
+_NUMBERED_LEVELS = frozenset("1 2 3 4 5".split()) | frozenset(f"l{n}" for n in range(1, 10))
+# One word written another way in a title (HIR-967): a Roman numeral as its digit, and the
+# field short forms written out, so "Software Engineer II" / "Software Engineer 2" and
+# "Data Scientist, GenAI" / "Data Scientist, Generative AI" compare as the same title.
+_SPELLINGS = {
+    "i": ("1",),
+    "ii": ("2",),
+    "iii": ("3",),
+    "iv": ("4",),
+    "v": ("5",),
+    "ml": ("machine", "learning"),
+    "genai": ("generative", "ai"),
+}
+# A slash between two AI-field short forms ("AI/ML", "ML/AI", "GenAI/LLM") joins one field,
+# not two pieces (HIR-967): split there, "AI/ML Engineer, Growth & Customer Impact" got a
+# piece "AI" it shared with "AI/ML Engineer: Growth Models", and two shared pieces beside a
+# reworded headline read as siblings. Any other slash still splits ("Early Careers AI/UI").
+_FIELD_SLASH = re.compile(
+    r"(?i)\b(ai|ml|genai|llms?|nlp|dl)\s*/\s*(?=(?:ai|ml|genai|llms?|nlp|dl)\b)"
 )
 
 
@@ -294,17 +329,21 @@ def _abbreviates(word: str, piece: list[str]) -> bool:
 def _title_piece_words(title: str) -> tuple[tuple[str, ...], ...]:
     """The title's pieces as word lists, in order, gender tags and bracketed work-mode tags
     removed, level words written one way ("Sr." and "Senior" are both "senior", HIR-966),
-    and a one-word piece that only abbreviates the piece before it dropped ("Forward
+    Roman numerals as digits and "ML" / "GenAI" written out (HIR-967), "Working Student"
+    as "Werkstudent" (HIR-889), a slash between
+    AI-field short forms ("AI/ML") not splitting, and a one-word piece that only abbreviates the piece before it dropped ("Forward
     Deployed Engineer (FDE)" is one piece, HIR-966)."""
     s = _GENDER_TAG.sub(" ", _BRACKET.sub(_drop_mode_tag, title))
+    s = _WORKING_STUDENT.sub("werkstudent", s)
+    s = _FIELD_SLASH.sub(r"\1 ", s)
     pieces: list[tuple[str, ...]] = []
     for p in _PIECE_SPLIT.split(s):
-        words = tuple(_LEVELS.get(w, w) for w in _NONWORD.sub(" ", _fold(p)).split())
-        if not words:
+        raw = [_LEVELS.get(w, w) for w in _NONWORD.sub(" ", _fold(p)).split()]
+        if not raw:
             continue
-        if len(words) == 1 and pieces and _abbreviates(words[0], list(pieces[-1])):
+        if len(raw) == 1 and pieces and _abbreviates(raw[0], list(pieces[-1])):
             continue
-        pieces.append(words)
+        pieces.append(tuple(x for w in raw for x in _SPELLINGS.get(w, (w,))))
     return tuple(pieces)
 
 
@@ -396,6 +435,7 @@ def is_same_posting(
     text_b: str,
     threshold: float = THRESHOLD,
     title_alone: bool = True,
+    same_title_threshold: float | None = None,
 ) -> bool:
     """Do these two postings (already known to be at the same company) say the same thing?
 
@@ -420,6 +460,10 @@ def is_same_posting(
     title and the translated twin), so only the text paths remain. `find_match` passes it
     for a name that posts for many employers (HIR-817, `employer.posts_for_many`): a
     recruiter's board lists different employers' jobs under one title.
+
+    `same_title_threshold` (HIR-965): with the exact same title, a Jaccard at or above this
+    lower bar is enough. `find_match` passes RECRUITER_SAME_TITLE for a recruiter's own board,
+    where a job posted again comes back with its sentences reworded.
     """
     if title_alone:
         if title_key(title_a) and title_key(title_a) == title_key(title_b):
@@ -428,7 +472,15 @@ def is_same_posting(
             return True
     if titles_conflict(title_a, title_b):
         return False
-    if similarity(text_a, text_b) >= threshold:
+    sim = similarity(text_a, text_b)
+    if sim >= threshold:
+        return True
+    if (
+        same_title_threshold is not None
+        and sim >= same_title_threshold
+        and title_key(title_a)
+        and title_key(title_a) == title_key(title_b)
+    ):
         return True
     sa, sb = shingles(text_a), shingles(text_b)
     if min(len(sa), len(sb)) < MIN_CONTAINED:
@@ -490,15 +542,18 @@ def find_match(
 
     Under a name that posts for many employers (a recruiter's own board, a "via" mark,
     "Unnamed client"; `employer.posts_for_many`, HIR-817) the same title is not enough: the
-    texts have to agree too.
+    texts have to agree too. On a recruiter's own board (`employer.is_recruiter_board`) they
+    agree enough at RECRUITER_SAME_TITLE when the title is exactly the same (HIR-965): a job
+    posted there again comes back reworded.
     """
     ck = company_key(company)
     if not ck:
         return None
     # employer imports this module, so it is imported here, when first needed.
-    from app.employer import posts_for_many
+    from app.employer import is_recruiter_board, posts_for_many
 
     many = posts_for_many(company)
+    board = RECRUITER_SAME_TITLE if is_recruiter_board(company) else None
     best: Match | None = None
     for c in candidates:
         other = company_key(c.company)
@@ -507,7 +562,13 @@ def find_match(
         if other == ck:
             title_alone = not (many or posts_for_many(c.company))
             if not is_same_posting(
-                title, description_text, c.title, c.description_text, threshold, title_alone
+                title,
+                description_text,
+                c.title,
+                c.description_text,
+                threshold,
+                title_alone,
+                same_title_threshold=board,
             ):
                 continue
         elif not is_repost_elsewhere(title, description_text, c.title, c.description_text):

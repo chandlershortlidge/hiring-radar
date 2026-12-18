@@ -149,6 +149,19 @@ The keys it reads from the same file:
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | sign-in with GitHub, a classic OAuth App asking only for `read:user user:email` (redirect address `https://hiringradar.app/api/auth/github/callback`); without them the GitHub button stays hidden (`/api/auth/providers` says `"github": false`) |
 | `RESEND_API_KEY` | the sign-in emails, sent from `login@hiringradar.app` |
 | `HIRING_RADAR_SITE` | only to test elsewhere: the site's address, default `https://hiringradar.app` |
+| `HIRING_RADAR_ROBOT_SECRET` | the account robot's sign-in (HIR-565, `app/robot_sign_in.py`): at least 32 characters; the same value goes in the GitHub repository secret `ROBOT_SIGN_IN_SECRET`. It opens only the test account `robot@hiringradar.app`, never anyone else's. Without it `/api/auth/robot` answers 404 and the robot's account check is skipped |
+
+The account robot (`web/e2e/account-watch.spec.js`) runs with the robot visitor after every
+deploy and every morning: it signs in to its test account, deletes it so each run starts
+clean, signs in again, saves a job, sets a role and a level in the profile, and signs out.
+A failure rolls the release back like any other robot path. To switch it on, make one
+secret and put it in both places:
+
+```
+python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
+# server: HIRING_RADAR_ROBOT_SECRET=<it> in /etc/hiring-radar.env, then restart
+# GitHub: repository settings → Secrets → Actions → ROBOT_SIGN_IN_SECRET = <it>
+```
 
 Then `sudo systemctl restart hiring-radar`. The web server must let `/api/auth/*` and
 `/api/me` through without the password; every deploy applies `deploy/Caddyfile`, which
@@ -182,8 +195,8 @@ in the LangSmith project `hiring-radar-live`, with a child span per job (HIR-160
 | a job | the posting that was sent, the skills found, token usage, and its grounding — how many snippets the model quoted as evidence were really in the ad |
 | the model call | tokens, latency and cost, measured by LangSmith from the wrapped Anthropic client |
 
-One trace per run, not per job, so the free plan's 5,000 traces a month (shared with the
-eval) covers a few dozen a month however many cities are added.
+One trace per run, not per job, however many cities are added. The free plan's 5,000
+traces a month are shared with the eval and the MCP calls (below).
 
 Turning it off is removing the key — there is no other switch, and a LangSmith outage can
 only ever print a `[langsmith] … continuing without it` line on stderr. Override the
@@ -199,6 +212,25 @@ The `langsmith` package is a project dependency, so the deploy's `uv sync --froz
 --no-dev` installs it on the VM. It was dev-only until HIR-233, and the first traced poll
 died on the missing import; a failed import is now tracing off with one warning, like any
 other LangSmith failure.
+
+**MCP calls (HIR-448, HIR-724).** The free plan's 5,000 traces ran out on 9 Dec 2026, used
+up by MCP calls, one trace each. Since HIR-724:
+
+- a call from our own agents or the robot visitor is never traced. They say so with the
+  header `X-Hiring-Radar-Agent: <who>`; the robot sends it, and the MCP connection our
+  agents use is added with it:
+  `claude mcp add --transport http hiring-radar https://hiringradar.app/mcp --header "X-Hiring-Radar-Agent: chandler-mac"`.
+  Anyone can send the header: it is trusted to skip the trace and for nothing else (the
+  rate limit, the usage log and the admin page treat the call like any other);
+- a failed call and a rate-limit refusal are always traced (tags `error`, `rate-limited`);
+- one ordinary call in ten is traced (tag `sampled`, `sample_rate` in its metadata), so a
+  count in LangSmith is a tenth of the real one; the admin page's usage table has them all;
+- every trace sent from the server is counted for the calendar month (UTC) in
+  `langsmith-traces.db`, beside the job database (`LANGSMITH_BUDGET_FILE` overrides it).
+  Once the month's count reaches 4,000, MCP calls are not traced until the 1st; extraction
+  runs always are. Deleting the file resets the month's count.
+
+`LANGSMITH_MCP_TRACES=off` still stops MCP traces altogether.
 
 **Tags worth filtering on.** `grounding-failure` on a run or a job means the model offered
 a quote that is not in the posting it came from — it invented its evidence. The poll log
@@ -588,7 +620,15 @@ that fails and posting the result and output on the ticket:
    run on the live database, with the job count before and after.
 
 To undo an applied repair, restore the backup it took (below; its time is in the ticket
-comment) or follow the undo line in the script's own docstring.
+comment) or follow the undo line in the script's own docstring. For a script that folds one
+job into another (HIR-899), the docstring says the same as this:
+
+Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
+WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
+job, its skill reading was dropped, and it is still marked as read, so no later run fills it
+in. To undo for real, restore the backup the repair workflow took just before applying (its
+time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
+says; whatever was stored after that backup is lost until the next poll finds it again.
 
 ## Restore a backup
 

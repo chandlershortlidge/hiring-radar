@@ -240,6 +240,7 @@ REMOTE_SENTENCES = (
     "In this remote US role, engineers collaborate across functions.",
     "AI Engineer Remote, United States Acme is hiring.",
     "This role has been categorized as a Remote position.",
+    "You will build workflows in a Remote full-time role.",  # HIR-1131, job 4464
 )
 
 
@@ -300,3 +301,137 @@ def test_a_role_remote_across_europe_adds_remote_eu_beside_its_city(
     role, other = f"{subject.format(city)} {remote} {region}.", f"{company} {remote} {region}."
     assert geo.places_of(city, "AI Engineer", role) == [city, geo.REMOTE_EU]
     assert geo.places_of(city, "AI Engineer", other) == [city]
+
+
+US_STATE_CODE = {
+    "San Francisco": "CA",
+    "San Jose": "CA",
+    "Los Angeles": "CA",
+    "New York": "NY",
+    "Austin": "TX",
+    "Boston": "MA",
+    "Seattle": "WA",
+    "Chicago": "IL",
+}
+
+
+@given(
+    st.lists(st.sampled_from(sorted(US_STATE_CODE)), min_size=2, max_size=6, unique=True),
+    st.sampled_from(
+        (
+            "USA, {s}, {c} - 158,100.00 - 213,800.00 USD annually",
+            "USA, {s}, {c} - 158,100.00 USD annually",
+            "{c}, {s}, USA - 129,000.00 USD Annually",
+        )
+    ),
+    st.data(),
+)
+def test_a_pay_line_per_city_counts_in_each(cities, shape, data):
+    """Amazon states pay for every city the hire may work in, the country first or last
+    (HIR-769, HIR-1131)."""
+    text = "\n\n".join(shape.format(c=c, s=US_STATE_CODE[c]) for c in cities)
+    location = data.draw(st.sampled_from(cities))
+    assert set(geo.places_of(location, "AI Engineer", text)) == set(cities)
+
+
+@given(
+    st.lists(st.sampled_from(geo.GERMAN_CITIES), min_size=1, max_size=4, unique=True),
+    st.sampled_from(("ab sofort an", "ab sofortan")),
+    st.sampled_from(("", "deutschen ")),
+    st.data(),
+)
+def test_one_of_our_german_sites_counts_in_each(cities, start, adjective, data):
+    """HIR-1131, job 2789: "an einem unserer deutschen Standorte in X, Y oder Z"."""
+    text = f"Wir suchen Dich {start} einem unserer {adjective}Standorte in Essen, "
+    text += f"{', '.join(cities)} oder Leipzig!"
+    location = data.draw(st.sampled_from(cities))
+    assert set(geo.places_of(location, "AI Engineer", text)) == set(cities)
+
+
+@given(
+    st.sampled_from(US_CITIES),
+    st.lists(
+        st.sampled_from(
+            ("Carlsbad, California", "Lafayette, Indiana", "Boulder, Colorado", "Northern Virginia")
+        ),
+        min_size=1,
+        max_size=4,
+        unique=True,
+    ),
+)
+def test_a_role_available_only_in_other_us_towns_leaves_the_boards_city(city, towns):
+    """HIR-1131, job 4499: the towns the posting lists outrank the board's city."""
+    text = f"The onsite role is available in {'; or '.join(towns)}."
+    assert geo.places_of(city, "AI Engineer", text) == []
+
+
+# --- HIR-892: the Germany-only check, for every form of the two wordings three reviews found ---
+
+from itertools import product  # noqa: E402
+
+from tests import test_places_hir498 as h498  # noqa: E402
+
+GERMANY_ONLY_SENTENCES = (
+    # the texts of the jobs behind HIR-498, whole
+    h498.FINDR_4162,
+    h498.PROJEKT3T_2806,
+    h498.SPORT_ALLIANCE_2202,
+    h498.GRAFANA_3036,
+    h498.SYNERA_1910,
+    h498.ANACISION_951,
+    h498.MAIA_367,
+    h498.SODA_2241,
+    h498.DEEPREC_2628,
+    h498.ALIGNERR_1101,
+    # their Germany sentence alone, so the requirement lands right after it
+    "working fully remotely from anywhere in Germany",
+    "100 % remote innerhalb von Deutschland möglich",
+    "This is a remote opportunity and we would be interested in applicants from Germany",
+    "you decide when & where to work (as long as you have a residency in Germany)",
+    "Innerhalb Deutschlands kannst du überall wohnen",
+    "Location: Remote (Germany-based)",
+    "Remote within Germany",
+    # the third review's German sentences
+    "Homeoffice ist in unserem Unternehmen deutschlandweit möglich.",
+    "Remote-Arbeit ist in unserer Firma bundesweit möglich.",
+)
+
+
+COMPANY_NOUNS = (
+    "company",
+    "startup",
+    "scale-up",
+    "start up",
+    "scale up",
+    "employer",
+    "consultancy",
+    "agency",
+    "firm",
+    "business",
+)
+
+
+# Small enough to try every combination, so these do not sample.
+def test_a_requirement_after_a_separator_never_undoes_a_germany_only_sentence():
+    """A bar, a bullet or a line break ends the Germany sentence: what follows is a new
+    statement, never the next country of a list."""
+    requirements = ("EU work permit required", "EU citizens only", "Fluent German required")
+    for sentence, sep, req in product(GERMANY_ONLY_SENTENCES, (" | ", " • ", "\n"), requirements):
+        assert geo.germany_only_remote("AI Engineer", sentence + sep + req), (sentence, sep, req)
+
+
+def test_a_company_founded_or_based_in_germany_is_never_germany_only():
+    for noun, verb in product(COMPANY_NOUNS, ("founded", "headquartered", "based", "registered")):
+        text = f"Fully remote. We are a remote-first {noun} {verb} in Germany."
+        assert not geo.germany_only_remote("AI Engineer", text), text
+        assert geo.places_of("Remote", "AI Engineer", text) == [geo.REMOTE_EU], text
+
+
+def test_a_german_company_word_never_hides_a_germany_wide_rule():
+    for work, company, where in product(
+        ("Homeoffice", "Remote-Arbeit", "Mobiles Arbeiten"),
+        ("in unserem Unternehmen", "in unserer Firma"),
+        ("deutschlandweit möglich", "bundesweit möglich", "innerhalb Deutschlands möglich"),
+    ):
+        text = f"{work} ist {company} {where}."
+        assert geo.germany_only_remote("AI Engineer", text), text
