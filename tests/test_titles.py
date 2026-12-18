@@ -1688,6 +1688,19 @@ def test_hir1129_a_place_the_place_rules_read_stays():
     assert stored_title("Hamburg", title, "Python engineers wanted.") == title[:26]
 
 
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ("AI Engineer \ue089 Agentic Ad-Tech Startup", "AI Engineer"),  # 4477, as stored
+        ("\uf0b7AI\ue000Engineer\uf8ff", "AI Engineer"),
+    ],
+)
+def test_hir1129_a_private_use_character_counts_as_a_space(raw, want):
+    for keep_places in (False, True):
+        assert clean_title(raw, keep_places=keep_places) == want
+    assert stored_title("San Francisco", raw, "Python engineers wanted.") == want
+
+
 # --- HIR-990: a SmartRecruiters page's headline is not the job title -----------------------
 
 SR_URL = (

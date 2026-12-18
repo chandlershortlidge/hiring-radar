@@ -132,3 +132,15 @@ def test_hir1129_junk_never_changes_the_family(head, tail):
     assert once.startswith(head)
     assert clean_title(once) == once
     assert family_of(once) == family_of(head + tail)
+
+
+@given(
+    st.sampled_from(AI_HEADS + OTHER_HEADS),
+    st.sampled_from(("", " ")),
+    st.characters(min_codepoint=0xE000, max_codepoint=0xF8FF),
+    st.sampled_from(("",) + JUNK_HIR1129 + PLACES_HIR1129),
+)
+def test_hir1129_a_private_use_character_is_read_as_a_space(head, space, icon, tail):
+    raw = head.replace(" ", space + icon + space) + tail
+    assert clean_title(raw) == clean_title(head + tail)
+    assert clean_title(icon + raw + icon) == clean_title(head + tail)
