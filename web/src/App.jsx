@@ -347,7 +347,9 @@ export default function App() {
     return () => { live = false; };
   }, [listFilters, countsWanted, refresh]);
   const countsNow = jobCounts?.asked === listFilters ? jobCounts : null;
-  const filtered = !sameMenus(filters, DEFAULT);
+  // Text the posting search ignores (only symbols such as "&", HIR-1060) filters nothing, so
+  // it does not count here either: the picker's label and the job count must not say so.
+  const filtered = !sameMenus(searchedWords(filters.text).length ? filters : { ...filters, text: DEFAULT.text }, DEFAULT);
   // The city picker's numbers (HIR-833): what the job list holds in each place if picked
   // now, with every filter on the page, closed-or-not jobs and all, as the list asks.
   // "Frankfurt 72" over a list of 82 jobs counted only jobs still open, before any filter. Asked
