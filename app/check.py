@@ -816,7 +816,15 @@ def sources_of(conn: sqlite3.Connection, job_id: int) -> list[str]:
 
 
 def polled_boards(feeds: list[dict]) -> set[tuple[str, str]]:
-    return {(f["type"], f["token"]) for f in feeds if f.get("token")}
+    """Every board in config/feeds.json as (source, token), the token lowercased: a link's
+    spelling ("Clera") and the list's ("clera") name one board, as discover and
+    boards_to_add already compare them (HIR-989)."""
+    return {(f["type"], f["token"].lower()) for f in feeds if f.get("token")}
+
+
+def is_polled(ref: AtsRef, feeds: list[dict]) -> bool:
+    """Pure: whether the board a link names is in config/feeds.json, ignoring capitals."""
+    return ref.token is not None and (ref.source, ref.token.lower()) in polled_boards(feeds)
 
 
 DROPPED_UNREADABLE = (
@@ -980,7 +988,7 @@ def diagnose_miss(
         outcome = OFF_BOARD
     elif ref.token is None:
         outcome, stops = EMBED, ()
-    elif (ref.source, ref.token) not in polled_boards(feeds):
+    elif not is_polled(ref, feeds):
         outcome = BOARD_NOT_COLLECTED
     elif board_had_it is False:
         outcome, stops = BOARD_DROPPED_IT, ()
@@ -1006,7 +1014,7 @@ def board_not_added(ref: AtsRef | None, feeds: list[dict]) -> tuple[str, str] | 
     """Pure: the board `diagnose` reports as "not in config/feeds.json", as (source, token),
     or None. The structured form of that sentence, so nothing has to read the board back
     out of prose (HIR-324)."""
-    if ref is None or ref.token is None or (ref.source, ref.token) in polled_boards(feeds):
+    if ref is None or ref.token is None or is_polled(ref, feeds):
         return None
     return ref.source, ref.token
 
@@ -1518,7 +1526,7 @@ def reach_of(url: str, had_it: bool, feeds: list[dict]) -> str:
     ref = parse_ats_url(url)
     if ref is None or ref.token is None:
         return NO_FEED
-    return BOARD_ADDED if (ref.source, ref.token) in polled_boards(feeds) else BOARD_NOT_ADDED
+    return BOARD_ADDED if is_polled(ref, feeds) else BOARD_NOT_ADDED
 
 
 def reach_breakdown(conn: sqlite3.Connection, feeds: list[dict]) -> dict[str, int]:
