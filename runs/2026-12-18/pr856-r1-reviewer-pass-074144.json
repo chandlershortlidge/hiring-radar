@@ -1,0 +1,33 @@
+{
+  "base_commit": "efb161aa1e438ab18f05b4994ed8f8a3cbe0c78f",
+  "diff_loc": 93,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T07:41:44Z",
+  "files": [
+    "README.md",
+    "app/fit.py",
+    "app/mcp_server.py",
+    "decisions/2026-12-18-hir-1066-assistant-best-fit-no-30-day-limit.md",
+    "scripts/real_diff_side.py",
+    "tests/test_incubating.py",
+    "tests/test_mcp_server.py"
+  ],
+  "findings": [],
+  "id": "pr856-r1-reviewer-pass-074144",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 856,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
