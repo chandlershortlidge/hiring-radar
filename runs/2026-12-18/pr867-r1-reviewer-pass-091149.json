@@ -1,0 +1,29 @@
+{
+  "base_commit": "69c65beb4073660241046368fea8e021aa57c6a8",
+  "diff_loc": 45,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T09:11:49Z",
+  "files": [
+    "app/invariants.py",
+    "docs/invariants.md",
+    "tests/test_invariants.py"
+  ],
+  "findings": [],
+  "id": "pr867-r1-reviewer-pass-091149",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 867,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
