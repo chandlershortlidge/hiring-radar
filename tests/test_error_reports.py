@@ -212,7 +212,58 @@ def test_a_client_that_hung_up_is_not_reported():
     assert error_reports.scrub(ours) is not None
 
 
-# --- HIR-750 -----------------------------------------------------------------------------------
+def _sentry_event(raise_it) -> dict:
+    """The event Sentry builds from a raised exception, chain and module names included."""
+    from sentry_sdk.utils import event_from_exception
+
+    try:
+        raise_it()
+    except Exception:
+        import sys
+
+        event, _ = event_from_exception(sys.exc_info())
+    return event
+
+
+def test_an_mcp_request_for_an_unknown_resource_is_not_reported():
+    """HIR-953: a probe asked the MCP endpoint for a resource that doesn't exist; the
+    server answered "unknown resource" correctly, and Sentry filed a ticket anyway."""
+    from mcp.server.mcpserver.exceptions import ResourceNotFoundError
+    from mcp.shared.exceptions import MCPError
+
+    from app import error_reports
+
+    def probe():
+        try:
+            raise ResourceNotFoundError("Unknown resource: hiring-radar://qamcp-nope")
+        except ResourceNotFoundError as err:  # what the MCP server does with it
+            raise MCPError(code=-32602, message=str(err)) from err
+
+    assert error_reports.scrub(_sentry_event(probe)) is None
+
+
+def test_other_not_found_errors_are_still_reported():
+    """HIR-953: only the MCP library's unknown resource is dropped, not a same-named
+    error from elsewhere, nor an MCP error with another cause."""
+    from langsmith.sandbox._exceptions import ResourceNotFoundError as OtherNotFound
+    from mcp.shared.exceptions import MCPError
+
+    from app import error_reports
+
+    def other_library():
+        raise OtherNotFound("sandbox gone")
+
+    def mcp_failure():
+        try:
+            raise KeyError("boom")
+        except KeyError as err:
+            raise MCPError(code=-32603, message="internal") from err
+
+    assert error_reports.scrub(_sentry_event(other_library)) is not None
+    assert error_reports.scrub(_sentry_event(mcp_failure)) is not None
+
+
+# --- HIR-750-----------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

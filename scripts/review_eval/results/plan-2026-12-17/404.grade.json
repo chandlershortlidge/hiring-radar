@@ -1,0 +1,1 @@
+{"grades": {"HIR-643": {"grade": "partial", "stops_merge": true, "why": "It finds the same kind of fault (a title word like 'Staff' read as a level in 'Member of Technical Staff') but never names Mid-Market or Associate Manager and accepts 'Associate' as junior on purpose."}}, "total_cost_usd": 0}
