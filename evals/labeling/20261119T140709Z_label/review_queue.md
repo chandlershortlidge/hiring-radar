@@ -312,7 +312,7 @@ DECISION: {"requirement": "nice_to_have", "raw_text": "AI and data strategy"}
 
 Options: `A` / `B` / `both` / `drop`
 
-DECISION: ?
+DECISION: A
 
 ## 25. golden_103 - skill `explainable-ai` (disagreement)
 
@@ -375,7 +375,7 @@ DECISION: A
 
 Options: `A` / `B` / `both` / `drop`
 
-DECISION: ?
+DECISION: drop
 
 ## 30. golden_106 - skill `ai-deployment` (disagreement)
 
@@ -414,7 +414,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rule 1, the required qualification bullet under "What We Need To See" names building training and metric workflows for ML, which supports model-development, and rule 3 says a required mention wins, so B's required label stands.
 
-DECISION: ?
+DECISION: B
 
 ## 33. golden_108 - skill `cloud` (disagreement)
 
@@ -438,7 +438,7 @@ DECISION: B
 
 Options: `A` / `B` / `both` / `drop`
 
-DECISION: ?
+DECISION: B
 
 ## 35. golden_108 - skill `software-architecture` (disagreement)
 
@@ -592,7 +592,7 @@ DECISION: ok
 
 Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
-DECISION: ?
+DECISION: ok
 
 ## 47. golden_096 - skill `nlp` (uncertain)
 
@@ -670,7 +670,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: {"requirement": "required", "raw_text": "Solid understanding of RAG, embeddings, text-to-SQL, prompt engineering"} - Under rule 1 the agreed quote "AI/ML delivery" sits in a years-of-experience line and doesn't count, but the required qualification bullet naming RAG, embeddings and prompt engineering does support ai-ml, so I re-anchor raw_text to that bullet (rule 3).
 
-DECISION: ?
+DECISION: ok
 
 ## 53. golden_099 - skill `llm-guardrails` (uncertain)
 
@@ -722,7 +722,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: ok - Under rule 1, "Observability: Datadog" is a bullet naming the skill, and it falls outside the "While not required, these are a plus" list, so the agreed required level stands under rule 3.
 
-DECISION: ?
+DECISION: ok
 
 ## 57. golden_102 - attribute `degree` (uncertain)
 
@@ -813,7 +813,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: {"requirement": "required", "raw_text": "experience building or deploying AI/ML solutions"} - Under rule 3, the required preamble ('must have... experience building or deploying AI/ML solutions') is the determining mention, and the agreed raw_text 'secure AI deployment' comes only from an 'one or more of these areas' list, so the quote should be the required phrase (rule 1 applies since it names the skill).
 
-DECISION: ?
+DECISION: ok
 
 ## 64. golden_105 - skill `aws` (uncertain)
 
@@ -824,7 +824,7 @@ DECISION: ?
 
 Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
-DECISION: ?
+DECISION: ok
 
 ## 65. golden_105 - skill `azure` (uncertain)
 
@@ -1103,7 +1103,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 88. golden_096 - skill `evaluation` (spot-check)
 
@@ -1183,7 +1183,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: {"raw_text": "TensorFlow"}
 
 ## 96. golden_097 - attribute `degree` (spot-check)
 
@@ -1397,7 +1397,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 117. golden_101 - skill `postgresql` (spot-check)
 
@@ -1407,7 +1407,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 118. golden_101 - skill `react` (spot-check)
 
@@ -1447,7 +1447,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 122. golden_102 - attribute `seniority` (spot-check)
 
@@ -1457,7 +1457,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 123. golden_102 - skill `embeddings` (spot-check)
 
@@ -1551,7 +1551,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 132. golden_105 - skill `ai-ml` (spot-check)
 
@@ -1591,7 +1591,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 136. golden_105 - skill `git` (spot-check)
 
@@ -1611,7 +1611,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 138. golden_105 - skill `llms` (spot-check)
 
@@ -1631,7 +1631,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 140. golden_105 - skill `model-serving` (spot-check)
 
@@ -1671,7 +1671,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 144. golden_106 - attribute `seniority` (spot-check)
 
@@ -1681,7 +1681,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 145. golden_106 - skill `cpp` (spot-check)
 
@@ -1711,7 +1711,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 148. golden_106 - skill `transformers` (spot-check)
 
@@ -1721,7 +1721,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 149. golden_107 - attribute `degree` (spot-check)
 
@@ -1763,7 +1763,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 153. golden_108 - attribute `seniority` (spot-check)
 
@@ -2029,7 +2029,7 @@ DECISION: [["airflow", "prefect"], ["anthropic-api", "openai-api"], ["embeddings
 
 Options: a JSON list of groups of the skill ids below, e.g. `[["bash", "python"]]`, or `[]` when no skills are offered in place of each other
 
-DECISION: ?
+DECISION: [["machine-learning", "nlp"]]
 
 ## 168. golden_103 - groups `alternative_group` (groups)
 

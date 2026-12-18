@@ -1,0 +1,1 @@
+{"grades": {"HIR-642": {"grade": "missed", "stops_merge": false, "why": "The review never mentions the 1,024-token answer cap or long postings failing, and it was sent back only for missing poll-level tests."}}, "total_cost_usd": 0}
