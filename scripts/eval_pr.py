@@ -13,10 +13,13 @@ things worth testing:
         extractor), or when forced by the `run-eval` label or a manual start.
 
     uv run python scripts/eval_pr.py report --run-id ID --table-file T --body-file B \\
-        --out-body B2 --out-comment C [--stopped] [--sha SHA]
+        --out-body B2 --out-comment C [--stopped] [--sha SHA] [--second-run-id ID2]
         writes the PR body with its `## Eval (dev)` section replaced by the run's table
         (added at the end when there was none), and the PR comment with the table and
-        the run's cost.
+        the run's cost. With `--second-run-id`, the first run went past a stop line and
+        a second run confirmed or cleared it (HIR-1034): the comment says so in words,
+        names both runs, and gives what both cost; `--stopped` is then the confirmed
+        verdict.
 
 Does NOT: call a model, run the eval, judge the scores (eval_table.py's stop lines do),
 or talk to GitHub — the workflow does that with the files this writes.
@@ -61,21 +64,45 @@ def splice_section(body, section):
     return (body + "\n\n" if body else "") + section + "\n"
 
 
-def section_text(table, run_id, cost_eur, sha=None):
-    """The table as it goes in the PR body, with where it came from and what it cost."""
+def section_text(table, run_id, cost_eur, sha=None, second_run_id=None):
+    """The table as it goes in the PR body, with where it came from and what it cost.
+
+    `cost_eur` is what every run cost together; with a second run both are named."""
     table = table.strip("\n")
     if not table.startswith(HEADING):
         table = f"{HEADING}\n\n{table}"
     at = f" on `{sha[:7]}`" if sha else ""
     cost = "cost unknown" if cost_eur is None else f"cost €{cost_eur:.2f}"
+    if second_run_id:
+        return (
+            f"{table}\n\n_Run twice by the Eval run workflow{at}: `{run_id}` and "
+            f"`{second_run_id}`, {cost} for both. Both results are committed under "
+            f"`evals/results/{run_id}/` and `evals/results/{second_run_id}/`._\n"
+        )
     return (
         f"{table}\n\n_Run by the Eval run workflow{at}: `{run_id}`, {cost}. "
         f"The result is committed under `evals/results/{run_id}/`._\n"
     )
 
 
-def comment_text(table, run_id, cost_eur, stopped, sha=None):
+def comment_text(table, run_id, cost_eur, stopped, sha=None, second_run_id=None):
     """The PR comment: one plain verdict line, then the same section as the body."""
+    section = section_text(table, run_id, cost_eur, sha, second_run_id)
+    if second_run_id and stopped:
+        verdict = (
+            "**The score check found a drop past the stop line twice: this pull request "
+            "does not merge as it is.** The first run went past a stop line, so the eval "
+            "ran a second time on the same code, and the second run showed the same drop. "
+            "The table says which stops were confirmed and which were not."
+        )
+        return f"{COMMENT_MARK}\n{verdict}\n\n{section}"
+    if second_run_id:
+        verdict = (
+            "**The score check ran twice: nothing is stopped.** The first run went past a "
+            "stop line, so the eval ran a second time on the same code, and the second run "
+            "did not show the same drop. The table says which stops were not confirmed."
+        )
+        return f"{COMMENT_MARK}\n{verdict}\n\n{section}"
     if stopped:
         verdict = (
             "**The score check found a drop past the stop line: this pull request "
@@ -83,7 +110,7 @@ def comment_text(table, run_id, cost_eur, stopped, sha=None):
         )
     else:
         verdict = "**The score check ran: nothing fell past the stop line.**"
-    return f"{COMMENT_MARK}\n{verdict}\n\n{section_text(table, run_id, cost_eur, sha)}"
+    return f"{COMMENT_MARK}\n{verdict}\n\n{section}"
 
 
 def run_cost_eur(run_id, results=ROOT / "evals" / "results"):
@@ -94,6 +121,17 @@ def run_cost_eur(run_id, results=ROOT / "evals" / "results"):
         if r.label == run_id:
             return r.cost_eur
     return None
+
+
+def total_cost_eur(run_ids, results=ROOT / "evals" / "results"):
+    """What the given runs cost together; None if any one is unknown. Empty ids skipped."""
+    total = 0.0
+    for run_id in filter(None, run_ids):
+        cost = run_cost_eur(run_id, results)
+        if cost is None:
+            return None
+        total += cost
+    return total
 
 
 def main(argv=None):
@@ -112,6 +150,7 @@ def main(argv=None):
     r.add_argument("--out-comment", required=True)
     r.add_argument("--stopped", action="store_true")
     r.add_argument("--sha", default=None)
+    r.add_argument("--second-run-id", default=None)
 
     args = ap.parse_args(argv)
 
@@ -129,12 +168,14 @@ def main(argv=None):
 
     table = Path(args.table_file).read_text(encoding="utf-8")
     body = Path(args.body_file).read_text(encoding="utf-8")
-    cost = run_cost_eur(args.run_id)
+    cost = total_cost_eur([args.run_id, args.second_run_id])
+    second = args.second_run_id
     Path(args.out_body).write_text(
-        splice_section(body, section_text(table, args.run_id, cost, args.sha)), encoding="utf-8"
+        splice_section(body, section_text(table, args.run_id, cost, args.sha, second)),
+        encoding="utf-8",
     )
     Path(args.out_comment).write_text(
-        comment_text(table, args.run_id, cost, args.stopped, args.sha), encoding="utf-8"
+        comment_text(table, args.run_id, cost, args.stopped, args.sha, second), encoding="utf-8"
     )
     return 0
 

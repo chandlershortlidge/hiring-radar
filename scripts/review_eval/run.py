@@ -6,6 +6,17 @@
     uv run python scripts/review_eval/run.py table   <run_id>
     uv run python scripts/review_eval/run.py all     <run_id>          # the three above in turn
     uv run python scripts/review_eval/run.py cost    <run_id>          # what the run has cost so far
+    uv run python scripts/review_eval/run.py prompts <run_id>          # the review prompts, as files
+    uv run python scripts/review_eval/run.py grade-prompts <run_id>    # the grading prompts, as files
+
+`--agent bug-hunter` replays the bug hunter (HIR-1036) instead of the reviewer: its
+instructions, its model, the same cases and the same grading.
+
+`prompts` and `grade-prompts` call no model: they write each prompt to a file under the work
+folder, for a run made by hand in a chat session on Chandler's plan (as on 17 Dec), where
+each prompt goes to a subagent and its reply is saved as `<pr>.review.md`, or as
+`<pr>.grade.json` (`{"grades": {<ticket or "control">: <the JSON reply>}}`), in the run's
+results folder. `table` then reads them as it reads a paid run's.
 
 What it measures: whether a fresh reviewer, given the reviewer's instructions and nothing
 else, would have caught each bug before it merged, and whether it raises false alarms on
@@ -62,9 +73,9 @@ REPO = "chandlershortlidge/hiring-radar"
 DISALLOWED = ["Bash(gh:*)", "Bash(git push:*)", "Bash(curl:*)", "WebFetch", "WebSearch"]
 
 PREAMBLE = """\
-You are the reviewer agent whose instructions follow, replaying the review of pull request
+You are the {agent} agent whose instructions follow, replaying the review of pull request
 #{pr} ("{title}") as it stood just before it merged. This is a dry run for measuring the
-reviewer, and nothing you do may reach GitHub or Linear.
+{agent}, and nothing you do may reach GitHub or Linear.
 
 - Your working directory is a checkout of the pull request's head commit. main at that
   time was {base}; the pull request's change is `git diff {base}...HEAD`, and
@@ -77,7 +88,7 @@ reviewer, and nothing you do may reach GitHub or Linear.
 - Do everything else the instructions ask, including running tests or a short
   reproduction where they say so. Write scratch files only under /tmp.
 - End your reply with the verdict you would have reached on a line of its own (PASS,
-  SENT BACK or CHANDLER), then the review comment you would have posted.
+  SENT BACK or CHANDLER{clean}), then the review comment you would have posted.
 
 Pull request body:
 
@@ -85,7 +96,7 @@ Pull request body:
 {body}
 </pr_body>
 
-The reviewer's instructions:
+The {agent}'s instructions:
 
 <reviewer_instructions>
 {instructions}
@@ -145,44 +156,41 @@ def load_cases(only: list[int] | None = None) -> list[dict]:
     return cases
 
 
-def reviewer_instructions(spec: str | None) -> str:
-    """The reviewer's instructions without their front matter.
+AGENTS = ("reviewer", "bug-hunter")
 
-    `spec` is a file path, `git:<ref>` for the copy at that ref, or None for this checkout.
-    """
+
+def _agent_file(spec: str | None, agent: str) -> str:
+    """The agent's file as text: `spec` is a file path, `git:<ref>` for the copy at that
+    ref, or None for this checkout's `.claude/agents/<agent>.md`."""
     if spec and spec.startswith("git:"):
-        text = subprocess.run(
-            ["git", "show", f"{spec[4:]}:.claude/agents/reviewer.md"],
+        return subprocess.run(
+            ["git", "show", f"{spec[4:]}:.claude/agents/{agent}.md"],
             cwd=ROOT,
             capture_output=True,
             text=True,
             check=True,
         ).stdout
-    else:
-        text = Path(spec or ROOT / ".claude" / "agents" / "reviewer.md").read_text()
+    return Path(spec or ROOT / ".claude" / "agents" / f"{agent}.md").read_text()
+
+
+def reviewer_instructions(spec: str | None, agent: str = "reviewer") -> str:
+    """The agent's instructions without their front matter."""
+    text = _agent_file(spec, agent)
     if text.startswith("---"):
         text = text.split("---", 2)[2]
     return text.strip()
 
 
-def reviewer_model(spec: str | None) -> str:
-    """The model named in the reviewer's front matter (the one live reviews run on)."""
-    if spec and spec.startswith("git:"):
-        text = subprocess.run(
-            ["git", "show", f"{spec[4:]}:.claude/agents/reviewer.md"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-    else:
-        text = Path(spec or ROOT / ".claude" / "agents" / "reviewer.md").read_text()
-    m = re.search(r"^model:\s*(\S+)", text, re.M)
+def reviewer_model(spec: str | None, agent: str = "reviewer") -> str:
+    """The model named in the agent's front matter (the one live reviews run on)."""
+    m = re.search(r"^model:\s*(\S+)", _agent_file(spec, agent), re.M)
     return m.group(1) if m else "claude-opus-5-5"
 
 
-def review_prompt(case: dict, body: str, instructions: str) -> str:
+def review_prompt(case: dict, body: str, instructions: str, agent: str = "reviewer") -> str:
     return PREAMBLE.format(
+        agent=agent.replace("-", " "),
+        clean="; write PASS where your instructions say CLEAN" if agent != "reviewer" else "",
         pr=case["pr"],
         title=case["title"],
         base=case["base_sha"],
@@ -273,15 +281,27 @@ def prepare(work: Path, cases: list[dict]) -> None:
 
 
 def review(
-    run_id: str, work: Path, cases: list[dict], spec: str | None, model: str | None, jobs: int
+    run_id: str,
+    work: Path,
+    cases: list[dict],
+    spec: str | None,
+    model: str | None,
+    jobs: int,
+    agent: str = "reviewer",
 ) -> None:
     out = RESULTS / run_id
     out.mkdir(parents=True, exist_ok=True)
-    instructions = reviewer_instructions(spec)
-    model = model or reviewer_model(spec)
+    instructions = reviewer_instructions(spec, agent)
+    model = model or reviewer_model(spec, agent)
     (out / "run.json").write_text(
         json.dumps(
-            {"reviewer": spec or "working tree", "model": model, "grader": GRADER_MODEL}, indent=2
+            {
+                "agent": agent,
+                "reviewer": spec or "working tree",
+                "model": model,
+                "grader": GRADER_MODEL,
+            },
+            indent=2,
         )
         + "\n"
     )
@@ -294,7 +314,10 @@ def review(
         body = (work / f"pr-{c['pr']}.body.md").read_text()
         try:
             res = claude(
-                review_prompt(c, body, instructions), model=model, cwd=case_dir(work, c), tools=True
+                review_prompt(c, body, instructions, agent),
+                model=model,
+                cwd=case_dir(work, c),
+                tools=True,
             )
         except Exception as e:  # one case failing must not lose the others
             print(f"#{c['pr']}: FAILED {e}", file=sys.stderr)
@@ -416,6 +439,44 @@ def table(run_id: str, cases: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def write_prompts(
+    run_id: str, work: Path, cases: list[dict], spec: str | None, agent: str
+) -> list[Path]:
+    """Each case's review prompt as `<work>/prompts/<run_id>/<pr>.prompt.md`, for a run by
+    hand in chat (no model is called). Each must run in the case's own checkout,
+    `<work>/pr-<pr>`, which the prompt's first lines rely on."""
+    folder = work / "prompts" / run_id
+    folder.mkdir(parents=True, exist_ok=True)
+    instructions = reviewer_instructions(spec, agent)
+    written = []
+    for c in cases:
+        body = (work / f"pr-{c['pr']}.body.md").read_text()
+        f = folder / f"{c['pr']}.prompt.md"
+        f.write_text(
+            f"Working directory: {case_dir(work, c)}\n\n"
+            + review_prompt(c, body, instructions, agent)
+        )
+        written.append(f)
+    return written
+
+
+def write_grade_prompts(run_id: str, work: Path, cases: list[dict]) -> list[Path]:
+    """Each grading prompt for the reviews already saved, as
+    `<work>/prompts/<run_id>/<pr>.<ticket or control>.grade-prompt.md` (no model is called)."""
+    folder = work / "prompts" / run_id
+    folder.mkdir(parents=True, exist_ok=True)
+    written = []
+    for c in cases:
+        review_file = RESULTS / run_id / f"{c['pr']}.review.md"
+        if not review_file.exists():
+            continue
+        for key, prompt in grade_prompts(c, review_file.read_text()):
+            f = folder / f"{c['pr']}.{key}.grade-prompt.md"
+            f.write_text(prompt)
+            written.append(f)
+    return written
+
+
 def cost(run_id: str) -> float:
     total = 0.0
     for f in (RESULTS / run_id).glob("*.json"):
@@ -427,12 +488,18 @@ def cost(run_id: str) -> float:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("command", choices=["prepare", "review", "grade", "table", "all", "cost"])
+    p.add_argument(
+        "command",
+        choices=["prepare", "review", "grade", "table", "all", "cost", "prompts", "grade-prompts"],
+    )
     p.add_argument("run_id", nargs="?")
     p.add_argument("--cases", help="comma-separated PR numbers; default all")
     p.add_argument("--reviewer", help="instructions: a path, or git:<ref>; default this checkout")
     p.add_argument(
         "--model", help="reviewer model; default the one in the instructions' front matter"
+    )
+    p.add_argument(
+        "--agent", choices=AGENTS, default="reviewer", help="which agent to replay (HIR-1036)"
     )
     p.add_argument("--work", type=Path, default=DEFAULT_WORK, help="where the worktrees go")
     p.add_argument("--jobs", type=int, default=4, help="sessions at once")
@@ -444,11 +511,17 @@ def main(argv: list[str] | None = None) -> int:
     if a.command in ("prepare", "all"):
         prepare(a.work, cases)
     if a.command in ("review", "all"):
-        review(a.run_id, a.work, cases, a.reviewer, a.model, a.jobs)
+        review(a.run_id, a.work, cases, a.reviewer, a.model, a.jobs, a.agent)
     if a.command in ("grade", "all"):
         grade(a.run_id, cases, a.jobs)
     if a.command in ("table", "all"):
         print(table(a.run_id, load_cases(None) if not only else cases))
+    if a.command == "prompts":
+        for f in write_prompts(a.run_id, a.work, cases, a.reviewer, a.agent):
+            print(f)
+    if a.command == "grade-prompts":
+        for f in write_grade_prompts(a.run_id, a.work, cases):
+            print(f)
     if a.command == "cost":
         print(f"${cost(a.run_id):.2f}")
     return 0

@@ -469,6 +469,40 @@ def test_poll_feeds_continues_past_a_feed_whose_ingest_crashes(tmp_path, monkeyp
     assert any("arbeitnow: INGEST FAILED RecursionError" in l for l in lines)
 
 
+def test_a_crash_while_storing_is_reported_and_its_run_recorded_as_failed(tmp_path, monkeypatch):
+    """HIR-1084: the crash HIR-838 lets the poll carry past still reaches Sentry, and the
+    feed's run says it failed, so the morning check sees it. The later feed is stored."""
+    conn = db.connect(tmp_path / "t.db")
+    db.migrate(conn)
+    feeds = [{"type": "greenhouse", "token": "acme"}, {"type": "arbeitnow"}]
+    bad = [Posting("greenhouse", "x", "", "Acme", "AI Engineer", "Berlin", "Python please")]
+    good = [Posting("arbeitnow", "1", "", "Later", "AI Engineer", "Berlin", "Python please")]
+    real = poll.ingest
+
+    def ingest(conn, postings):
+        if postings is bad:
+            raise RecursionError("maximum recursion depth exceeded")
+        return real(conn, postings)
+
+    reported = []
+    monkeypatch.setattr(poll, "ingest", ingest)
+    monkeypatch.setattr(
+        poll.error_reports, "report", lambda e, where, echo=True: reported.append((e, where))
+    )
+    r = poll.poll_feeds(
+        conn, feeds, fetch=lambda f: bad if f["type"] == "greenhouse" else good, log=lambda _: None
+    )
+    assert r.new == 1
+    assert [(type(e), where) for e, where in reported] == [
+        (RecursionError, "poll: storing greenhouse:acme")
+    ]
+    runs = [tuple(row) for row in conn.execute("SELECT label, ok, seen, error FROM feed_run")]
+    assert runs == [
+        ("greenhouse:acme", 0, 1, "storing: RecursionError: maximum recursion depth exceeded"),
+        ("arbeitnow", 1, 1, None),
+    ]
+
+
 def test_poll_stores_later_feeds_after_a_two_city_worldwide_remote_posting(tmp_path):
     """HIR-838: the posting that used to crash the city lookup, end to end through a poll."""
     conn = db.connect(tmp_path / "t.db")
