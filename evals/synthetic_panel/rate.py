@@ -502,7 +502,7 @@ def main(argv=None) -> int:
     ap.add_argument("--shots", type=Path)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--mode", choices=["run", "estimate", "rescore"], default="run")
-    ap.add_argument("--cap-eur", type=float, default=15.0)
+    ap.add_argument("--cap-eur", type=float, default=20.0)
     ap.add_argument("--score-cap-eur", type=float, default=SCORE_CAP_EUR)
     ap.add_argument("--answers", type=Path, help="rescore: the earlier run's answers.jsonl")
     ap.add_argument("--from-summary", type=Path, help="rescore: the earlier run's summary.json")

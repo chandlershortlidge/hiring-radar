@@ -554,8 +554,11 @@ class _Counting(FakeModel):
         self.settings = {"candidates": 2}
 
 
-def test_the_estimate_for_the_18_dec_run_is_over_the_cap_as_its_spend_was():
-    """That run spent €15.05 at about 95% done; the old estimate said €11.13."""
+def test_the_estimate_for_the_18_dec_run_is_over_the_old_15_euro_cap_as_its_spend_was():
+    """That run spent €15.05 at about 95% done; the old estimate said €11.13.
+
+    €15 was the cap that day; HIR-1152 raised it to €20.
+    """
     people = panel.draw()
 
     class Page(FakeModel):
@@ -708,3 +711,19 @@ def test_rescore_scores_an_earlier_runs_answers_and_asks_no_model(tmp_path, monk
 def test_rescore_needs_the_earlier_runs_files(tmp_path):
     with pytest.raises(SystemExit):
         rate.main(["--mode", "rescore", "--out", str(tmp_path)])
+
+
+def test_the_panel_cap_is_twenty_euros_in_the_workflow_and_the_script():
+    # HIR-1152: Chandler raised the cap from €15 to €20 (18 Dec) because a full run
+    # estimates about €16.40. The workflow passes CAP_EUR; the script's default is the
+    # fallback for a run by hand. Both must say 20, and the header comment too.
+    import re
+    from pathlib import Path
+
+    yml = (
+        Path(__file__).resolve().parents[1] / ".github/workflows/synthetic-panel.yml"
+    ).read_text()
+    assert re.search(r'^\s*CAP_EUR: "20"$', yml, re.M)
+    assert "€15" not in yml
+    src = Path(rate.__file__).read_text()
+    assert 'ap.add_argument("--cap-eur", type=float, default=20.0)' in src

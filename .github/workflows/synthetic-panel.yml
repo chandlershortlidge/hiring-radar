@@ -18,8 +18,8 @@ name: Synthetic panel
 #
 # Money: before asking anything, the run probes each model for the settings it refuses,
 # counts the prompt tokens with the services' own counters and estimates the whole run with
-# those settings; over €15 it stops there and says so on HIR-417. While it runs, a hard cap
-# of €15 is checked before every model call. The scoring (embeddings, cents) has its own
+# those settings; over €20 it stops there and says so on HIR-417. While it runs, a hard cap
+# of €20 is checked before every model call. The scoring (embeddings, cents) has its own
 # €0.50 budget, so a run that reaches the cap still scores what it collected and reports it
 # as partial (HIR-1151). `mode: estimate` stops after the estimate (cents), posts nothing,
 # and shows the figure on the run's page.
@@ -58,7 +58,7 @@ concurrency:
 env:
   SITE: https://hiringradar.app
   TICKET: HIR-417
-  CAP_EUR: "15"
+  CAP_EUR: "20"
 
 jobs:
   shots:
