@@ -61,6 +61,19 @@ describe("tap areas on a touch screen (HIR-800)", () => {
     expect(tall(d) + 2 * px(vert)).toBeLessThanOrEqual(px(chip.decls.height));
   });
 
+  // HIR-1047: those 44px areas reached over their neighbours. The browser test (the robot
+  // visitor's phone run) measures it; this keeps the two rules that prevent it.
+  it("a row with Archive keeps room for two title lines, so Archive's area ends above the match pill", () => {
+    expect(declsFor(".row.can-archive .ti")["min-height"]).toBe("calc(2 * 1.35em)");
+  });
+
+  it.each([".fit-line", ".jobs-head.city .r", ".jobs-head .jobs-chips", ".sel-band"])(
+    "wrapped chips in %s sit 18px apart, twice the ✕'s reach past a chip", (sel) => {
+      const chip = parseRules(css).find((r) => r.selectors.includes(".chip-filter"));
+      const reach = (tall(declsFor(".chip-filter button")) - px(chip.decls.height)) / 2;
+      expect(px(declsFor(sel)["row-gap"])).toBeGreaterThanOrEqual(2 * reach);
+    });
+
   it("the block is the last thing in the sheet, so it wins over the rules it raises", () => {
     expect(css.lastIndexOf("@media (pointer: coarse)")).toBeGreaterThan(css.lastIndexOf("@media (max-width"));
   });

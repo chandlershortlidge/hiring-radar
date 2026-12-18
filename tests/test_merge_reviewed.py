@@ -280,6 +280,337 @@ def test_the_guarded_list_names_everything_the_reader_reads():
     assert sorted(set(mr.GUARDED_EXTRACTOR) - set(defs)) == []
 
 
+# What the code that calls the model may use without it being an instruction (HIR-1075):
+# reading and checking the answer, the error types, the result's shape, token caps and
+# counts, and the version stamp itself. None of it is sent to the model. A name added here
+# is a claim that it never changes what the model is asked; the reviewer checks that claim.
+NOT_SENT_TO_THE_MODEL = {
+    # the senders themselves: their calls to the model are checked by shape below
+    "_first_reading",
+    "finish_reading",
+    # the answer: pulled out of the response, checked against the posting, kept
+    "_tool_input",
+    "_usage",
+    "extraction_from_message",
+    "parse_skills",
+    "parse_summary_skills",
+    "parse_seniority",
+    "parse_german",
+    "parse_degree",
+    "parse_production",
+    "_names",
+    "_norm",
+    "_quoted",
+    "_settle_groups",
+    "_stronger",
+    "NEW_PREFIX",
+    "UNNAMED_REASON",
+    # the result's shape and its empty values
+    "Extraction",
+    "Mention",
+    "Proposed",
+    "Seniority",
+    "German",
+    "Degree",
+    "Production",
+    "NO_SENIORITY",
+    "NO_GERMAN",
+    "NO_DEGREE",
+    "NO_PRODUCTION",
+    # errors
+    "ExtractionError",
+    "EmptyExtractionError",
+    "CutOffError",
+    # how long the answer may be, and the stamp written on it
+    "MAX_TOKENS",
+    "LONG_MAX_TOKENS",
+    "extractor_version",
+}
+
+
+# The imports that code may read (review of PR #838). An imported helper is not among the
+# extractor's own definitions, so the walk cannot look inside it: one that asked the model
+# a question would never be seen. Each name here is a claim that it asks nothing and adds
+# nothing to what is asked: the skill list's type, a reason written on a dropped skill,
+# and the standard library.
+IMPORTS_NOT_SENT_TO_THE_MODEL = {
+    "Taxonomy",
+    "UNGROUNDED_REASON",
+    "dataclass",
+    "field",
+    "hashlib",
+    "re",
+    "replace",
+}
+
+
+def _imported_names(source):
+    """Every name an import binds anywhere in the extractor, inside a function too."""
+    return {
+        (alias.asname or alias.name).split(".")[0]
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for alias in node.names
+    }
+
+
+def _imports_reached(source):
+    """(definition, imported name) for every import read by the code that calls the model
+    or by anything that code reaches."""
+    defs = _extract_definitions(source)
+    imported = _imported_names(source) - set(defs)
+    senders = {name for name, _ in _model_uses(defs)}
+    reached = senders.copy()
+    for s in senders:
+        reached |= _uses(defs, s)
+    return sorted(
+        {
+            (name, node.id)
+            for name in reached
+            for node in ast.walk(defs[name])
+            if isinstance(node, ast.Name) and node.id in imported
+        }
+    )
+
+
+def _model_uses(defs):
+    """(definition name, node) for every place the extractor reaches the model: each
+    `<x>.messages` attribute, whatever follows it. The node is the `.messages.create(...)`
+    call when that is the form used, else the bare `.messages` access (a stream, a batch,
+    a raw response), which is never allowed."""
+    found = []
+    for name, d in defs.items():
+        parents = {child: node for node in ast.walk(d) for child in ast.iter_child_nodes(node)}
+        for node in ast.walk(d):
+            if not (isinstance(node, ast.Attribute) and node.attr == "messages"):
+                continue
+            create = parents.get(node)
+            call = parents.get(create)
+            if (
+                isinstance(create, ast.Attribute)
+                and create.attr == "create"
+                and isinstance(call, ast.Call)
+                and call.func is create
+            ):
+                found.append((name, call))
+            else:
+                found.append((name, node))
+    return found
+
+
+def _is_number(defs, name):
+    node = defs.get(name)
+    return (
+        isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Constant)
+        and type(node.value.value) in (int, float)
+    )
+
+
+def _sent_but_unguarded(source):
+    """HIR-1075: what the code that calls the model uses that is neither on the merge
+    check's list nor known not to be sent, plus every call to the model whose request is
+    not built whole by a definition on that list from the sender's own inputs."""
+    defs = _extract_definitions(source)
+    guarded = set(mr.GUARDED_EXTRACTOR)
+    uses = _model_uses(defs)
+    senders = {name for name, _ in uses}
+    reached = senders.copy()
+    for s in senders:
+        reached |= _uses(defs, s)
+    loose = sorted(reached - guarded - NOT_SENT_TO_THE_MODEL)
+    loose += [
+        f"{name} reaches an import: {imp}"
+        for name, imp in _imports_reached(source)
+        if imp not in IMPORTS_NOT_SENT_TO_THE_MODEL
+    ]
+    for name, call in uses:
+        builder = (
+            call.keywords[0].value
+            if isinstance(call, ast.Call)
+            and not call.args
+            and len(call.keywords) == 1
+            and call.keywords[0].arg is None
+            else None
+        )
+        if not (
+            isinstance(builder, ast.Call)
+            and isinstance(builder.func, ast.Name)
+            and builder.func.id in guarded
+        ):
+            loose.append(f"{name}: a call to the model not built by a guarded request builder")
+            continue
+        sender = defs[name]
+        params = {a.arg for a in ast.walk(sender.args) if isinstance(a, ast.arg)}
+        for arg in [*builder.args, *(k.value for k in builder.keywords)]:
+            plain = (
+                isinstance(arg, ast.Name)
+                and (arg.id in params or arg.id in guarded or _is_number(defs, arg.id))
+            ) or (isinstance(arg, ast.Constant) and type(arg.value) in (int, float))
+            if not plain:
+                loose.append(
+                    f"{name}: the request builder is given something other than the posting "
+                    "and the model"
+                )
+                break
+    return loose
+
+
+def test_everything_the_model_is_sent_is_on_the_guarded_list():
+    """HIR-1075: the version-stamp test above only sees what the stamp is built from, and
+    the stamp is written by hand. Walk from the code that actually calls the model instead:
+    every definition it reaches is either on the merge check's list, so changing it waits
+    for Chandler, or named in NOT_SENT_TO_THE_MODEL."""
+    assert _sent_but_unguarded(EXTRACT) == [], (
+        "add to GUARDED_EXTRACTOR in scripts/merge_reviewed.py (or, if it is never sent to "
+        "the model, to NOT_SENT_TO_THE_MODEL here)"
+    )
+    defs = _extract_definitions(EXTRACT)
+    assert _model_uses(defs), "the extractor no longer calls the model where this test looks"
+    # Every exception still exists and none is also guarded, so the list cannot go stale.
+    assert sorted(NOT_SENT_TO_THE_MODEL - set(defs)) == []
+    assert sorted(NOT_SENT_TO_THE_MODEL & set(mr.GUARDED_EXTRACTOR)) == []
+    # The same for the allowed imports: each is still imported and still reached.
+    assert sorted(IMPORTS_NOT_SENT_TO_THE_MODEL - {i for _, i in _imports_reached(EXTRACT)}) == []
+
+
+THIRD_BUILDER = (
+    "\ndef make_client():",
+    '\nTHIRD_RULE = "Also list the internship skills."\n\n\n'
+    "def build_third_request(tax, jd_text, model):\n"
+    "    request = build_request(tax, jd_text, model)\n"
+    '    request["system"] = [*request["system"], {"type": "text", "text": THIRD_RULE}]\n'
+    "    return request\n\n\n"
+    "def make_client():",
+)
+END_OF_FINISH = (
+    "    if isinstance(reading, EmptyExtractionError):\n        raise reading\n    return reading"
+)
+
+
+def _sent_from_finish(source, line):
+    """The extractor with `line` sent from the end of the summary step, for internships."""
+    out = source.replace(
+        END_OF_FINISH, f'    if jd_text.startswith("internship"):\n        {line}\n' + END_OF_FINISH
+    )
+    assert out != source
+    return out
+
+
+def test_a_new_question_to_the_model_outside_the_list_is_caught():
+    """The reproduction from HIR-1075: a third instruction text, its own request builder
+    and a branch that sends it. None of it is in the stamp; the walk from the senders sees
+    it. Sending it inline, without a builder or through a guarded builder's arguments, is
+    caught by the shape check; so is reaching the model other than by `messages.create`."""
+    unbuilt = "finish_reading: a call to the model not built by a guarded request builder"
+    given = (
+        "finish_reading: the request builder is given something other than the posting "
+        "and the model"
+    )
+    third = _sent_from_finish(
+        EXTRACT.replace(*THIRD_BUILDER),
+        "client.messages.create(**build_third_request(tax, jd_text, model))",
+    )
+    assert _sent_but_unguarded(third) == ["THIRD_RULE", "build_third_request", unbuilt]
+
+    inline = _sent_from_finish(
+        EXTRACT,
+        'client.messages.create(model=model, system="Also list the internship skills.")',
+    )
+    assert _sent_but_unguarded(inline) == [unbuilt]
+
+    # Review of PR #838: an instruction passed through a guarded builder's arguments.
+    literal = _sent_from_finish(
+        EXTRACT,
+        'client.messages.create(**build_request(tax, "Also list the internship skills. " '
+        "+ jd_text, model))",
+    )
+    assert _sent_but_unguarded(literal) == [given]
+    imported = _sent_from_finish(
+        EXTRACT.replace(
+            "from app.grounding import UNGROUNDED_REASON\n",
+            "from app.grounding import UNGROUNDED_REASON, THIRD_RULE\n",
+        ),
+        "client.messages.create(**build_request(tax, THIRD_RULE + jd_text, model))",
+    )
+    assert "UNGROUNDED_REASON, THIRD_RULE" in imported
+    assert _sent_but_unguarded(imported) == [
+        "finish_reading reaches an import: THIRD_RULE",
+        given,
+    ]
+
+    # Review of PR #838: a stream (or a batch, or a raw response) instead of `create`.
+    streamed = (
+        EXTRACT.replace(*THIRD_BUILDER)
+        .replace(
+            "\ndef make_client():",
+            "\ndef third_reading(jd_text, tax, client, model):\n"
+            "    with client.messages.stream(**build_third_request(tax, jd_text, model)) as s:\n"
+            "        return s.get_final_message()\n\n\n"
+            "def make_client():",
+        )
+        .replace(
+            "        reading = _first_reading(jd_text, tax, client, model, max_tokens)\n",
+            "        reading = _first_reading(jd_text, tax, client, model, max_tokens)\n"
+            '        if jd_text.startswith("internship"):\n'
+            "            third_reading(jd_text, tax, client, model)\n",
+        )
+    )
+    assert "            third_reading(jd_text" in streamed
+    assert _sent_but_unguarded(streamed) == [
+        "THIRD_RULE",
+        "build_third_request",
+        "third_reading",
+        "third_reading: a call to the model not built by a guarded request builder",
+    ]
+    raw = _sent_from_finish(
+        EXTRACT,
+        "client.messages.with_raw_response.create(**build_summary_request(tax, jd_text, model))",
+    )
+    assert _sent_but_unguarded(raw) == [unbuilt]
+
+    # Second review of PR #838: the question, its builder and the call to the model moved
+    # to another module. The walk cannot look inside an import, so reaching one is caught.
+    helper = _sent_from_finish(
+        EXTRACT.replace(
+            "from app.taxonomy import Taxonomy\n",
+            "from app.taxonomy import Taxonomy\nfrom app.third import ask_third\n",
+        ),
+        "ask_third(client, tax, jd_text, model)",
+    )
+    assert "import ask_third" in helper
+    assert _sent_but_unguarded(helper) == ["finish_reading reaches an import: ask_third"]
+    # The same helper imported inside the sender, or reached through its module.
+    local = _sent_from_finish(
+        EXTRACT,
+        "from app.third import ask_third\n        ask_third(client, tax, jd_text, model)",
+    )
+    assert _sent_but_unguarded(local) == ["finish_reading reaches an import: ask_third"]
+    dotted = _sent_from_finish(
+        EXTRACT.replace("import hashlib\n", "import hashlib\nimport app.third\n"),
+        "app.third.ask_third(client, tax, jd_text, model)",
+    )
+    assert "import app.third" in dotted
+    assert _sent_but_unguarded(dotted) == ["finish_reading reaches an import: app"]
+    # An imported wrapper handed a guarded request, and an imported stand-in for the client.
+    wrapper = _sent_from_finish(
+        EXTRACT.replace(
+            "from app.taxonomy import Taxonomy\n",
+            "from app.taxonomy import Taxonomy\nfrom app.llm import create_with_rule\n",
+        ),
+        "create_with_rule(client, build_request(tax, jd_text, model))",
+    )
+    assert _sent_but_unguarded(wrapper) == ["finish_reading reaches an import: create_with_rule"]
+    stand_in = _sent_from_finish(
+        EXTRACT.replace(
+            "from app.taxonomy import Taxonomy\n",
+            "from app.taxonomy import Taxonomy\nfrom app.llm import Asking\n",
+        ),
+        "Asking(client).messages.create(**build_request(tax, jd_text, model))",
+    )
+    assert _sent_but_unguarded(stand_in) == ["finish_reading reaches an import: Asking"]
+
+
 def test_a_hunk_outside_the_extractors_instructions_is_no_stop():
     n = _line_of(EXTRACT, "def parse_seniority(") + 2
     p = _hunk_at(EXTRACT, n, removed=True)
