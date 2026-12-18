@@ -992,9 +992,9 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .bars-head .axis span:nth-child(3) { display: none; }
   /* HIR-1054: on a 320px phone, signed out on a city page, the four header buttons need
      about 24px more than the row has, and "Sign in" dropped to a line of its own. Tighter
-     gaps and pill padding keep them on one line; every button stays 44px tall. */
+     gaps and pill padding keep them on one line; every button stays at least 44 x 44px. */
   .hdr-actions { gap: 6px; }
-  .hdr-actions .pill { padding: 0 10px; }
+  .hdr-actions .pill { padding: 0 10px; min-width: 44px; justify-content: center; } /* the icon-only profile button stays 44 x 44 */
 }
 
 /* touch screens (HIR-800): a fingertip needs a tap area of at least 44 x 44px. These

@@ -36,10 +36,11 @@ describe("dark mode", () => {
     expect(names(block(':root[data-theme="dark"] {')).has("--photo-under")).toBe(false);
   });
 
-  it("keeps the four header buttons on one line on a 320px phone, still 44px tall (HIR-1054)", () => {
+  it("keeps the four header buttons on one line on a 320px phone, each at least 44 x 44px (HIR-1054)", () => {
     const narrow = css.slice(css.indexOf("@media (max-width: 380px) {")).split("\n}\n")[0];
     expect(narrow).toMatch(/\.hdr-actions \{ gap: 6px; \}/);
-    expect(narrow).toMatch(/\.hdr-actions \.pill \{ padding: 0 10px; \}/);
+    // the profile pill shows only its 14px icon on a phone: without a minimum width it would be 36px wide
+    expect(narrow).toMatch(/\.hdr-actions \.pill \{ padding: 0 10px; min-width: 44px; justify-content: center; \}/);
     expect(narrow).not.toMatch(/height/);
   });
 
