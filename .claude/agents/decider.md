@@ -1,7 +1,7 @@
 ---
 name: decider
 description: Answers a worker agent's question from the repo's rules alone, names it a small call for the senior agent, or rewrites it in plain words for Chandler. Use for any question a worker can't settle; only the big side of Chandler's list (AGENTS.md "What Chandler is asked") can reach him.
-model: claude-fable-5-1
+model: claude-opus-5-5
 # Fallback when this model is unavailable: the model ladder in AGENTS.md "Escalate to a
 # stronger agent before a person" — the one place it is written; the caller retries.
 tools: Read, Grep, Glob
