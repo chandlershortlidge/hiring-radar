@@ -116,7 +116,8 @@ describe("a company search typed on Jobs, then Skill demand opened", () => {
     expect(host.querySelector("#q")).toBeNull(); // no search box on this tab
     const note = host.querySelector(".search-note");
     expect(note.textContent).toContain("“siemens”");
-    expect(note.textContent).toContain("this chart covers every job");
+    expect(note.textContent).toContain("the search doesn't narrow this chart");
+    expect(note.textContent).not.toContain("every job"); // the other filters still narrow it (HIR-1059)
     // the chart itself was never asked for the company
     expect(asked.filter((a) => a.startsWith("/api/skills")).every((a) => !a.includes("siemens"))).toBe(true);
 
