@@ -39,6 +39,9 @@ Does: `employer_of(company, text, url)` gives the name to store.
   A product name a company posts under (PRODUCT_OF: "Kimchi") becomes the company's name
   when the posting names that company ("Made by Cast AI"), HIR-703.
 
+  A name a job board put on another employer's posting (BORROWED_NAMES: "The Roar") becomes
+  the employer the posting opens with ("Dialogue AI is seeking"), HIR-1128.
+
   `shown_names(spellings, texts)` picks the name shown for an employer stored under
   several spellings that `name_key` counts as one ("REPLY", "Reply", "Reply Group";
   "Databricks, Inc."; "Adobe Systems" beside "Adobe"), from how its own postings write it;
@@ -234,6 +237,12 @@ REPOSTERS = frozenset(
         "Huxley",
         "NES Fircroft",
         "Gleexa",
+        # The data-quality audit of 2026-12-18 (HIR-1128), each checked against its stored job:
+        # recruiters on postings for a client they do not name (4487 "please share resumes of
+        # candidates who match the job description and cost", and 4489; 4540 "About the firm:
+        # A London law firm").
+        "Raag Solutions",
+        "Picture More",
     )
 )
 
@@ -307,7 +316,8 @@ _PARTNERED = (
     r"(?i:with)\s+(?i:an?|one\s+of|several(?:\s+of)?)\s+"
 )
 _A_COMPANY = (
-    r"(?:company|companies|start-?up|scale-?up|firms?|business|organi[sz]ation|labs?|powerhouse)"
+    r"(?:company|companies|start-?up|scale-?up|firms?|business|organi[sz]ation|labs?|powerhouse"
+    r"|consultancy)"  # "a leading technology consultancy to recruit experienced AI Engineers" (4539)
 )
 _A_JOB = (
     r"(?:engineers?|scientists?|developers?|architects?|researchers?|managers?|directors?|"
@@ -466,6 +476,22 @@ _CLIENT_CUES = tuple(
         # one is a recruiter's work.
         r"(?i:\bfür\s+(?:unseren|einen\s+unserer)\s+Kunden\b[^.]{0,80}?\bbesetzen\s+wir\b"
         r"[^.]{0,60}?\b(?:Position|Stelle)\b)",
+        # The data-quality audit of 2026-12-18 (HIR-1128), each from a stored job.
+        # "This is a full-time W2 position with our client - fully onsite" (4473). Not "a position
+        # with our client success team", nor a named client ("our client, Acme"), nor "contract
+        # to hire opportunity with our client" (3878), whose poster employs the person itself.
+        r"(?i:\bposition\s+with\s+our\s+client(?=\s+[-–—]\s|\s+in\s|\.|\s*(?:\n|$)))",
+        # "W2 contractor only as position is a contract to hire" (4501): a staffing firm's words.
+        r"(?i:\bW2\s+contractor\s+only\s+as\s+(?:the\s+)?position\s+is\s+a\s+contract\b)",
+        # "Sorcer works with a profitable, growing applied AI company in London seeking a Senior
+        # AI Engineer" (4541).
+        rf"(?<![\w$€£])(?P<poster>{_POSTER})[ \t]+works\s+with\s+an?\s+[^.\n]{{0,80}}?"
+        rf"\b(?i:{_A_COMPANY})\b[^.\n]{{0,40}}?\s(?i:(?:seeking|looking\s+for)\s+{_THE_JOB})",
+        # German: "suchen für ein junges Tech-Startup einen erfahrenen AI Engineer" (3438), "ist
+        # als Personalvermittlung auf der Suche nach" (1817).
+        r"(?i:\bsuchen\s+(?:wir\s+)?für\s+ein\s+(?:[\w-]+\s+){0,3}?[\w-]*(?:start-?up|unternehmen)"
+        rf"\s+eine[nr]?\s+{_THE_JOB})",
+        r"(?i:\bals\s+Personalvermittlung\s+auf\s+der\s+Suche\b)",
     )
 )
 # The sentence UK law has a recruiter write (HIR-936): "Oscar Associates (UK) Limited is acting
@@ -545,6 +571,13 @@ DISPLAY_ALIASES = {
     "decisionpointcortek": "DecisionPoint",
     "zbwleibnizinformationszentrumwirtschaft": "ZBW - Leibniz-Informationszentrum Wirtschaft",
     "kyyba": "Kyyba",
+    # The data-quality audit of 2026-12-18 (HIR-1128): one employer under two names: "Nvidia"
+    # (2890), "Tik Tok" (1880), "International Business Machines Corporation" (3740), and the
+    # board code of Ai2 (1387, 1388, 1389, 1390; see PRODUCT_OF for 3819).
+    "nvidia": "NVIDIA",
+    "tiktok": "TikTok",
+    "internationalbusinessmachines": "IBM",
+    "thealleninstitute": "Allen Institute for AI",
 }
 
 # A product a company posts under, and the company (HIR-703): "Kimchi" (3436) is Cast AI's
@@ -562,7 +595,44 @@ PRODUCT_OF = {
     # HIR-997: the board's code "Applied" (4463, 1445 and 14 more), on postings that open
     # "Applied Intuition, Inc. is powering the future of physical AI".
     "applied": "Applied Intuition",
+    # The data-quality audit of 2026-12-18 (HIR-1128): names a board cut short or made up, on
+    # postings that name the employer: "The Chief AI Engineer at Shield AI" (4523, 4524), "About
+    # Analog Devices" (4546), "Trimble is an industrial technology company" (2155), "Via Agentic
+    # is a small AI consultancy" (3528), "Amazon AWS Quick is seeking" (2693), "Kanu AI is
+    # hiring" (1786), "About SERGENTA AI" (2861, 2650), "our culture deck at TENEX.AI" (2944),
+    # "at the Allen Institute for AI (Ai2)" (3819).
+    "shield": "Shield AI",
+    "adspain": "Analog Devices",
+    "100": "Trimble",
+    "mexicodev": "Via Agentic",
+    "alternanceamazon": "Amazon",
+    "a16z": "Kanu AI",
+    "looslitechsolutions": "SERGENTA AI",
+    "tenex": "TENEX.AI",
+    "alleninstitute": "Allen Institute for AI",
 }
+
+# Names a job board put on another employer's posting (HIR-1128), as dedup.company_key gives
+# them. Used only when the posting opens by naming who hires ("Dialogue AI is seeking a", 4497,
+# stored as "The Roar"): some of these are companies that hire too, and their own postings open
+# with their own name ("The Roar is hiring", 3968) or with none, and keep it. Not a rule for
+# every name: a parent, a subsidiary or a short name opens a posting the same way ("Accruent is
+# seeking" at Fortive, 4194; "AMD is seeking" at Advanced Micro Devices, 4409).
+BORROWED_NAMES = frozenset(
+    dedup.company_key(n)
+    for n in (
+        "The Roar",  # 4497, Dialogue AI
+        "Ashby, Inc.",  # 4499, Machina Cognita Technologies
+        "URise",  # 3650, 4064, Anthropic
+        "Net Influencer",  # 3473, Manychat
+        "Adam AI Labs, Inc",  # 3399, Interfaze
+        "Game Companies",  # 3232, Epic Games
+        "Warmada",  # 3192, SambaNova Systems
+        "Software",  # 2118, BetterHelp
+        "EducationPals",  # 2100, DexCare
+        "Latitude",  # 1922, Fairphone
+    )
+)
 
 # A name a feed clipped, the company as a LinkedIn job link spells it
 # ("…-at-deeprec-ai-4500277446"), and the whole name (HIR-997): "AI" is what was left of
@@ -689,6 +759,8 @@ _CUES = tuple(
         r"(?i:seeks|is\s+seeking|is\s+hiring|is\s+looking\s+for|is\s+recruiting)\b",
     )
 )
+# The first words of a posting that opens with who hires: "Fairphone is hiring" (HIR-1128).
+_OPENS_HIRING = re.compile(rf"\s*{_NAME}\s+(?i:is)\s+(?i:seeking|hiring|looking for)\b")
 # Words that start a cue match without being a company.
 _NOT_NAMES = frozenset(
     (
@@ -1242,6 +1314,11 @@ def employer_of(company: str | None, text: str | None, url: str | None = None) -
         or _calls_itself_the_agency(name, text)
     ):
         return VIA + _via_name(name, text)
+    opening = _OPENS_HIRING.match(text or "")
+    if opening and dedup.company_key(name) in BORROWED_NAMES:
+        hires = employer_in_text(opening.group(), not_this=name)
+        if hires:
+            return clean_name(hires)
     found = fix_case(name, text)
     if found == name:
         found = _board_code(name, text) or _with_number(name, text)
