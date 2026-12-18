@@ -1,0 +1,30 @@
+{
+  "base_commit": "67f5cd80eb0f9322c68d645a278fd41d433f2028",
+  "diff_loc": 81,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T18:00:48Z",
+  "files": [
+    "app/dedup.py",
+    "scripts/merge_duplicates.py",
+    "tests/test_dedup.py",
+    "tests/test_repair.py"
+  ],
+  "findings": [],
+  "id": "pr894-r2-reviewer-pass-180048",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 894,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
