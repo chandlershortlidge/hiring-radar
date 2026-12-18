@@ -11,7 +11,8 @@
 // It exits 1 only when no visit succeeded, so a run that measured nothing is red (HIR-980).
 // It stops starting visits after MAX_MINUTES, and at MAX_MINUTES plus GRACE_SECONDS (60) it stops the
 // visit in progress too; either way it prints what it has. A cancelled run (SIGTERM, SIGINT)
-// prints what it has as well.
+// prints what it has as well; on GitHub the Measure step passes the cancel on to it (HIR-1105).
+// Any other error ends it at once, exit 1, with the reason under the summary.
 //
 // Run:  VISITS=6 node scripts/speed_probe.js > run.json
 // From GitHub (no access to the site needed, HIR-732): gh workflow run speed-probe.yml,
@@ -81,14 +82,19 @@ function finish() {
   if (!succeeded(rows)) console.error('No visit succeeded: nothing was measured.');
   process.exitCode = succeeded(rows) ? 0 : 1;
 }
-function stopNow(why) {
+// Prints what it has and ends node now, whatever is still open (a hung page, the browser).
+function stopNow(why, code) {
   notes.push(why);
   finish();
+  if (code != null) process.exitCode = code;
   process.exit();
 }
 process.on('SIGTERM', () => stopNow('Stopped early (cancelled): the numbers above are what it had.'));
 process.on('SIGINT', () => stopNow('Stopped early (cancelled): the numbers above are what it had.'));
 
+// An error outside a visit's own try (opening or closing a page, the browser) ends the run at
+// once with exit 1 (HIR-1105): finish() clears the hard stop, so without the exit an open
+// browser would keep node alive until GitHub's 25-minute backstop.
 (async () => {
   const started = Date.now();
   hardStop = setTimeout(() => stopNow(`Stopped after ${((MAX_MS + GRACE_MS) / 60000).toFixed(1)} minutes, mid-visit: the numbers above are what it had.`), MAX_MS + GRACE_MS);
@@ -133,8 +139,4 @@ process.on('SIGINT', () => stopNow('Stopped early (cancelled): the numbers above
   }
   await b.close();
   finish();
-})().catch((e) => {
-  notes.push(`The probe itself failed: ${String(e).slice(0, 200)}`);
-  finish();
-  process.exitCode = 1;
-});
+})().catch((e) => stopNow(`The probe itself failed: ${String(e).slice(0, 200)}`, 1));
