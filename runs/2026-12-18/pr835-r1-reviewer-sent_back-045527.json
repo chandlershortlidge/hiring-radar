@@ -1,0 +1,41 @@
+{
+  "base_commit": "a793306678c86f6f69f50e160a34db893f1ee344",
+  "diff_loc": 283,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T04:55:27Z",
+  "files": [
+    "scripts/fix_first_seen_hir1083.py",
+    "scripts/merge_cloover_hir581.py",
+    "scripts/merge_groups_hir1001.py",
+    "tests/test_fix_first_seen_hir1083_script.py",
+    "tests/test_merge_cloover_hir581_script.py",
+    "tests/test_merge_groups_hir1001_script.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**A test line deletes from a jobs table.** The new test file adds the line `DELETE FROM job_source WHERE job_id = 1220` (the case \"a job with no link is skipped\"). It only runs on a throwaway test database and the repair itself deletes nothing, but GitHub's merger reads any added line that deletes from a jobs table as the \"deleting stored jobs\" stop, and has labelled the PR `needs-chandler` for it. There is nothing here for Chandler to approve, so it is not his to look at; it is yours to remove, as it was on the first fold's PR (#698, the same flag on a test line). **Fix:** rewrite that one test case so no row is deleted. For example, move 1220's link rows onto another job with an `UPDATE job_source SET job_id = 9998 WHERE job_id = 1220`, or give the fixture a way to build 1220 without a link; then assert the \"skipped, it has no link\" line as now. Check that no added line in the whole diff reads `DELETE FROM` any jobs table, tests included (the ticket's notes for the first fold said exactly this: \"A new line that deletes rows from a jobs table stops the merge; don't add one\"). Once the line is gone the merger's reason no longer holds and the `needs-chandler` label can come off (the merger does not remove its own label; on the first fold's PR Chandler took it off by hand). I have left the label as it is.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr835-r1-reviewer-sent_back-045527",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 835,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
