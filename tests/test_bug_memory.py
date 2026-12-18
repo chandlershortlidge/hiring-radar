@@ -113,3 +113,16 @@ def test_folders_are_defined():
         "playbook/by-area",
     ):
         assert (ROOT / rel).exists(), f"bug-memory/{rel} is missing"
+
+
+DRAFTS = sorted((ROOT / "drafts").glob("*.md"))
+DRAFTS = [p for p in DRAFTS if p.name != "README.md"]
+
+
+@pytest.mark.parametrize("path", DRAFTS, ids=lambda p: p.name)
+def test_draft_has_the_front_matter(path):
+    """A draft (HIR-1039) may say "to complete", but every field is there to fill in."""
+    fields, _ = split(path)
+    for key in FRONT_MATTER:
+        assert key in fields, f"{path.name}: front matter lacks '{key}'"
+    assert fields["id"].lower() in path.name
