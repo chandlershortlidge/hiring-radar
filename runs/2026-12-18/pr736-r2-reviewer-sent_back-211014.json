@@ -1,0 +1,56 @@
+{
+  "base_commit": "8c9f433a96306a92a7ef925d8b090a320d12e25f",
+  "diff_loc": 407,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T21:10:14Z",
+  "files": [
+    "app/titles.py",
+    "scripts/retrack_cut_ai_titles_hir927.py",
+    "tests/test_retrack_cut_ai_titles_hir927.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "The title tidy-up, about 20 titles, each with and without places kept. A place, a salary, a work mode or the employer after a kept AI slogan still goes. `Join a YC-Backed AI Startup` is still cut. `Program Manager \u2014 Build AI That Ships` stays off the AI tracks. A title that already names AI still loses its slogan. Running the tidy-up a second time changes nothing.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Other callers: ingest stores `title`, `title_key` and `family` from the same tidied title. The repair recomputes the family with `stored_family`, as ingest does. The full suite on the merged head passes: `uv run pytest -q tests/` gives 7607 passed, 1 skipped, 2 xfailed.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Cost: one extra regex check per tail cut, so nothing added at collection size.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr736-r2-reviewer-sent_back-211014",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 736,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
