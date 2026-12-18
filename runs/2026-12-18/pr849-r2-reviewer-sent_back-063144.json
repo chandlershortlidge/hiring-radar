@@ -1,0 +1,58 @@
+{
+  "base_commit": "d39bba8ed935195c4db955519e7b28951a5024db",
+  "diff_loc": 473,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T06:31:44Z",
+  "files": [
+    ".claude/agents/bug-hunter.md",
+    ".claude/agents/reviewer.md",
+    "AGENTS.md",
+    "scripts/review_eval/README.md",
+    "scripts/review_eval/cases.json",
+    "scripts/review_eval/run.py",
+    "tests/test_review_eval.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**The Python tests check is red on the head commit**: 5 failed, 8115 passed. All five new checkout tests fail with `#7: FAILED git update-ref -d FETCH_HEAD: error: refusing to update pseudoref 'FETCH_HEAD'`. Input: run `prepare` on the CI runner's git (2.46 or later refuses `update-ref` on FETCH_HEAD; git 2.43 here accepts it, which is why the run on your machine passed). Wrong result: every case fails to prepare, so the replay tool cannot build a single checkout on a current git. Fix: in the checkout step, delete the file `.git/FETCH_HEAD` directly (unlink, ignoring a missing file) instead of calling `git update-ref -d FETCH_HEAD`. Keep removing it: that file names this repository's path, which the checkout should not carry.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Add one assertion** to the \"holds nothing after the change\" test: the prepared checkout has no `.git/FETCH_HEAD` file. The bug hunter checked this by hand; nothing in the suite does.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Update the Testing section** with the new counts after the fix, and wait for the Python tests check to be green on the new head commit before asking for review.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr849-r2-reviewer-sent_back-063144",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 849,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
