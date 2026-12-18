@@ -109,7 +109,7 @@ describe("a Load more answer for an old search", () => {
 
     await act(async () => root.render(<Page sortPick="company" />));
     await answer(pending.shift(), range(101, 20), 40, { Berlin: 30, Munich: 15 });
-    expect(button("more").disabled).toBe(false);
+    expect(button("more").getAttribute("aria-disabled")).toBe("false");
 
     await act(async () => button("more").click());
     const fresh = pending.shift();
@@ -117,10 +117,10 @@ describe("a Load more answer for an old search", () => {
 
     await answer(old, range(21, 20), 40, { Berlin: 30, Munich: 15 });
     expect(rows()).toHaveLength(20);
-    expect(button("more").disabled).toBe(true);
+    expect(button("more").getAttribute("aria-disabled")).toBe("true");
 
     await answer(fresh, range(121, 20), 40, { Berlin: 30, Munich: 15 });
     expect(rows()).toHaveLength(40);
-    expect(button("more")?.disabled ?? false).toBe(false);
+    expect(button("more")?.getAttribute("aria-disabled") ?? "false").toBe("false");
   });
 });
