@@ -61,6 +61,7 @@ def test_the_read_past_the_limit_is_refused_at_once_and_the_others_finish():
         ("HEAD", "/api/stats", True),
         ("POST", "/api/jobs/1/flag", False),
         ("POST", "/api/jobs/matching", True),  # a read sent as a POST (HIR-972)
+        ("POST", "/api/jobs/by-ids", True),  # the kept jobs' load, also a read (HIR-869)
         ("GET", "/api/auth/state", False),
         ("GET", "/api/me", False),
         ("GET", "/mcp", False),

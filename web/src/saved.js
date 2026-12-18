@@ -2,7 +2,8 @@
 // profile's). Signed out, the server never learns which jobs are saved and stores nothing;
 // signed in, each star click is also sent to the account and the account's list is written
 // back here (HIR-563, accountSync.js, account.js). Either way the
-// Saved view fetches each saved job by its public id, the same request any visitor makes.
+// Saved view fetches the saved jobs by their public ids, in one request any visitor can
+// make (HIR-869).
 //
 // Also the pure logic the Saved view runs on: `sortJobs` reorders an already-fetched set
 // the way the server would (so the Saved view honours the current sort without sending
@@ -161,5 +162,8 @@ export function sortJobs(jobs, sort, profile = null, demand = null) {
 // The handoff to Dossier or a spreadsheet until HIR-15: one line per job,
 // `company — title — url`, in the order given. A job with no stored URL (a screenshot or
 // pasted posting) keeps its line, just without the third part.
-export const jobUrl = (job) => (job.sources || []).find((s) => s.url)?.url || "";
+// The link is the one the server picked (`apply_url`, HIR-843: a link a company board
+// still lists before an old job-board copy); the first sighting's link only for a job
+// object from before the server sent one.
+export const jobUrl = (job) => job.apply_url || (job.sources || []).find((s) => s.url)?.url || "";
 export const copyLines = (jobs) => jobs.map((j) => [j.company, j.title, jobUrl(j)].filter(Boolean).join(" — ")).join("\n");

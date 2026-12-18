@@ -155,7 +155,7 @@ DECISION: B
 
 Options: `A` / `B` / `both` / `drop`
 
-DECISION: ?
+DECISION: drop
 
 ## 12. golden_096 - skill `software-architecture` (disagreement)
 
@@ -218,7 +218,7 @@ DECISION: B
 
 Options: `A` / `B` / `both` / `drop`
 
-DECISION: ?
+DECISION: A
 
 ## 17. golden_100 - skill `machine-learning` (disagreement)
 
@@ -255,7 +255,7 @@ DECISION: A
 
 Options: `A` / `B` / `both` / `drop`
 
-DECISION: ?
+DECISION: A
 
 ## 20. golden_101 - skill `workflow-automation` (disagreement)
 
@@ -691,7 +691,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 55. golden_094 - skill `pytorch` (spot-check)
 
@@ -795,7 +795,7 @@ DECISION: {"degree": "bachelor", "degree_or_equivalent": false, "degree_requirem
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 65. golden_096 - skill `autogen` (spot-check)
 
@@ -1009,7 +1009,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 86. golden_098 - skill `evaluation` (spot-check)
 
@@ -1019,7 +1019,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 87. golden_098 - skill `git` (spot-check)
 
@@ -1059,7 +1059,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 91. golden_098 - skill `openai-api` (spot-check)
 
@@ -1069,7 +1069,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 92. golden_098 - skill `pydanticai` (spot-check)
 
@@ -1139,7 +1139,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 99. golden_100 - attribute `german` (spot-check)
 
@@ -1179,7 +1179,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 103. golden_101 - attribute `degree` (spot-check)
 
@@ -1211,7 +1211,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 106. golden_101 - skill `airflow` (spot-check)
 
@@ -1231,7 +1231,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 108. golden_101 - skill `cheminformatics` (spot-check)
 
@@ -1271,7 +1271,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 112. golden_101 - skill `fastapi` (spot-check)
 
@@ -1281,7 +1281,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 113. golden_101 - skill `github-actions` (spot-check)
 
@@ -1311,7 +1311,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 116. golden_101 - skill `mlops` (spot-check)
 
@@ -1321,7 +1321,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 117. golden_101 - skill `pgvector` (spot-check)
 
@@ -1351,7 +1351,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 120. golden_101 - skill `snowflake` (spot-check)
 
