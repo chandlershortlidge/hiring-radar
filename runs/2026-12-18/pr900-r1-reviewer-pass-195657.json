@@ -1,0 +1,29 @@
+{
+  "base_commit": "ee411989954b3392c75d2a6c05b132b912214156",
+  "diff_loc": 97,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T19:56:57Z",
+  "files": [
+    "web/src/App.jsx",
+    "web/src/JobList.jsx",
+    "web/src/JobList.pane.test.jsx"
+  ],
+  "findings": [],
+  "id": "pr900-r1-reviewer-pass-195657",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 900,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
