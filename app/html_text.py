@@ -18,7 +18,9 @@ Invariant: output has no tags, no runs of more than two newlines, no trailing wh
 Text counts as markup only when it holds two or more formatting tags (`looks_like_markup`),
 so "experience < 3 years", `List<String>` or one mention of "<br>" in a plain posting is
 left alone. `html_to_text` parses only text that holds a real tag (`has_tag`), so a bare
-"<" in a plain posting ("Latenz <ca. 50 ms") no longer cuts the rest of it (HIR-839).
+"<" in a plain posting ("Latenz <ca. 50 ms") no longer cuts the rest of it (HIR-839). A
+"<" that does not start a tag is escaped before parsing, so a stray one beside real tags
+keeps the words after it too (HIR-1085).
 """
 
 import html
@@ -241,11 +243,36 @@ _PAGE_TAG = re.compile(
 )
 
 
+# Every element the parser above treats specially, plus a few common ones it reads as plain
+# inline text. A text whose only tags are these (`<header>a</header><footer>b</footer>`) is
+# still markup (HIR-1085); `_TAG` alone missed it and kept the tags visible.
+_KNOWN = (
+    _BLOCK
+    | _SKIP
+    | _VOID
+    | _CLOSES_P
+    | set(_ENDED_BY)
+    | {"dl", "center", "code", "small", "sup", "sub", "nav", "main", "aside", "figure"}
+    | {"figcaption", "caption", "thead", "tfoot", "label", "button", "form", "select"}
+)
+_KNOWN_TAG = re.compile(
+    r"</?(?:" + "|".join(sorted(_KNOWN, key=len, reverse=True)) + r")(?:\s[^<>]*)?/?>",
+    re.IGNORECASE,
+)
+
+
 def has_tag(text: str) -> bool:
     """True when the text holds at least one real tag. A bare "<" is not one: plain text
     says "Latenz <ca. 50 ms" or "Map<String, Object>", and parsing those as HTML threw
     away everything after the "<" (HIR-839)."""
-    return bool(_TAG.search(text) or _PAGE_TAG.search(text))
+    return bool(_TAG.search(text) or _PAGE_TAG.search(text) or _KNOWN_TAG.search(text))
+
+
+# A "<" that starts something the parser would read as a tag, comment or declaration: a
+# name followed by attributes (quoted values may hold "<" or ">") and a closing ">" before
+# the next "<"; or "</name…>", "<!", "<?". Any other "<" is text, and is escaped before
+# parsing so it cannot swallow the words after it (HIR-1085: "<br>- Latenz <ca. 50 ms …").
+_STRAY_LT = re.compile(r"<(?!/?[A-Za-z][\w:.-]*(?:\s(?:\"[^\"]*\"|'[^']*'|[^<>\"'])*)?/?>|[!?])")
 
 
 def html_to_text(markup: str) -> str:
@@ -261,7 +288,7 @@ def html_to_text_counted(markup: str) -> tuple[str, Dropped]:
         parse = looks_like_markup(markup)
     if parse:
         p = _Extractor()
-        p.feed(markup)
+        p.feed(_STRAY_LT.sub("&lt;", markup))
         p.close()
         text = "".join(p.parts)
         dropped = p.dropped
