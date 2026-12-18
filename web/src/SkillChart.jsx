@@ -78,6 +78,10 @@ function Tip({ anchor, children }) {
 // which jobs, e.g. "open AI Engineer jobs"), and that a click filters. It used to list the
 // other cities too; on one city's page that was noise (HIR-479). A comparison of cities
 // has its own chart, where each city is a column.
+// The label is written for many jobs ("open AI Engineer jobs"); with one job in the whole
+// chart it reads "of 1 open AI Engineer job" (HIR-1059).
+const oneJob = (label) => label.replace(/\bjobs\b/, "job");
+
 export default function SkillChart({ data, selected, onSelect, profile, note, jobsLabel = "jobs", aliases = {} }) {
   const [shown, setShown] = useState(PAGE);
   // { id, x, top }: which bar, and the screen point the box hangs from
@@ -150,7 +154,7 @@ export default function SkillChart({ data, selected, onSelect, profile, note, jo
             {hover?.id === s.skill_id && (
               <Tip anchor={hover}>
                 <b>{s.display}{profile && (have.has(s.skill_id) ? " · you have this" : " · not in your profile")}</b>
-                <span>{jobCount(s.count)} · {pctInt(s.count, total)}% of {total} {jobsLabel}</span>
+                <span>{jobCount(s.count)} · {pctInt(s.count, total)}% of {total} {total === 1 ? oneJob(jobsLabel) : jobsLabel}</span>
                 <span className="c">{sel ? "Click to remove this filter" : "Click to filter the jobs"}</span>
               </Tip>
             )}
