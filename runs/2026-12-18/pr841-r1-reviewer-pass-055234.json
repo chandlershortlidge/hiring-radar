@@ -1,0 +1,32 @@
+{
+  "base_commit": "a93b1092571134a8ed36893668b0fe2b25283100",
+  "diff_loc": 169,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T05:52:34Z",
+  "files": [
+    "app/caretaker.py",
+    "app/caretaker_run.py",
+    "app/ingest.py",
+    "tests/test_caretaker.py",
+    "tests/test_caretaker_pause_needs_a_search.py",
+    "tests/test_caretaker_run.py"
+  ],
+  "findings": [],
+  "id": "pr841-r1-reviewer-pass-055234",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 841,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
