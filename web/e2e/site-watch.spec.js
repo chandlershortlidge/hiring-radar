@@ -440,3 +440,31 @@ test("Connect Claude: the pill opens the connect page, and its address answers",
   await expect(page).toHaveURL(/\/connect$/);
   await expect(page.locator("#connect-title")).toBeVisible();
 });
+
+// Night mode (HIR-555): a first visit opens in the device's setting (the "dark" projects
+// set the device to dark), the header's sun/moon switch flips the page, and a reload keeps
+// the visitor's pick. The pick lives in this test browser's storage only; nothing is sent.
+test("night mode: opens in the device's setting, the switch flips it, a reload keeps it", async ({ page, problems }, info) => {
+  const device = info.project.use.colorScheme === "dark" ? "dark" : "light";
+  const other = device === "dark" ? "light" : "dark";
+  const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+  // The page's own background, as drawn: dark means a dim ground, light a bright one.
+  const ground = () => page.evaluate(() => {
+    const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g).map(Number);
+    return (r + g + b) / 3 < 128 ? "dark" : "light";
+  });
+
+  await page.goto("/");
+  await expect(page.locator(".hero .picker .qb-btn").first()).toBeVisible();
+  expect(await theme()).toBe(device);
+  expect(await ground()).toBe(device);
+
+  await page.locator("button.theme-btn").click();
+  expect(await theme()).toBe(other);
+  expect(await ground()).toBe(other);
+
+  await page.reload();
+  await expect(page.locator(".hero .picker .qb-btn").first()).toBeVisible();
+  expect(await theme()).toBe(other);
+  expect(await ground()).toBe(other);
+});
