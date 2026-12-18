@@ -179,6 +179,18 @@ def test_the_defect_pass_names_each_kind_of_case_and_sends_a_defect_back():
     assert "Not confirmed" in section  # an unconfirmed doubt does not stop the merge
 
 
+def test_a_clean_hunt_names_the_commit_the_reviewer_looks_for():
+    # A clean hunt named after a merge of main was never found again: the reviewer answered
+    # NO HUNT and the next hunter hunted the same change, round after round (HIR-1036).
+    text = BUG_HUNTER.read_text()
+    clean = text[text.index("**None found → CLEAN.**") :]
+    clean = clean[: clean.index("Then the cases you checked")]
+    assert "`**Bug hunt: none found** at <newest non-merge sha>`" in clean
+    assert "not a merge of main into it" in clean
+    assert "parents | length == 1" in clean
+    assert "not a merge of main into it" in REVIEWER.read_text()
+
+
 # --- the bug hunter (HIR-1036) ---------------------------------------------------------
 
 

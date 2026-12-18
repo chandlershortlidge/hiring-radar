@@ -82,7 +82,13 @@ any git command. GitHub is `gh api` only (`gh pr …` fails in a cloud run).
      the author fixes it exactly like a reviewer's send-back, and the rounds are counted
      together. Reply `SENT BACK` and the defects in one line each.
    - **None found → CLEAN.** Post a comment whose first line is
-     `**Bug hunt: none found** at <head sha>`, then the cases you checked, a few words
+     `**Bug hunt: none found** at <newest non-merge sha>`: the newest commit on the
+     branch that is not a merge of main into it, the same commit step 1 and the reviewer
+     look for. Not the head sha: after a repair or a merge of main the head is a merge
+     commit, and a hunt named after it is one neither you nor the reviewer recognise. Find
+     it as the newest commit with one parent in the pull request's commit list
+     (`gh api repos/:owner/:repo/pulls/<n>/commits --paginate --jq '[.[] | select(.parents | length == 1)] | last | .sha'`).
+     Then the cases you checked, a few words
      each, what you ran and what it said, and any **Not confirmed** doubts. Add no label.
      Reply `CLEAN`. The reviewer reads this comment and starts from it.
 
