@@ -1,0 +1,45 @@
+{
+  "base_commit": "bd52812b291df307942259d1faa2db2d2f546509",
+  "diff_loc": 139,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T14:05:19Z",
+  "files": [
+    "app/pay_text.py",
+    "tests/test_pay_text.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "`Salary: \u20ac4,500 per month, plus 13th month` and `... plus a 13th month` read \u20ac4,500 on main and give None on the branch: \"13th month\"/\"13e maand\" is not in the list of on-top extras that \"plus overtime pay\" was added to. A common Dutch/German wording; consider adding it to that list if you agree it is the same case as \"+ bonus\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`\\burlaubs-` also matches \"Urlaubs- und Krankheitsvertretung\" (holiday and sick cover): `Gehalt: 4.500 \u20ac pro Monat, Vertretung bei Urlaubs- und Krankheitsf\u00e4llen` read \u20ac4,500 on main and gives None now. No stored job checked; left for the model.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr885-r1-reviewer-sent_back-140519",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 885,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
