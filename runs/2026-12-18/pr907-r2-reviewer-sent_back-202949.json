@@ -1,0 +1,81 @@
+{
+  "base_commit": "013566e988cac71726ea76905dc5d952a61549ea",
+  "diff_loc": 352,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T20:29:49Z",
+  "files": [
+    "AGENTS.md",
+    "scripts/eval_table.py",
+    "scripts/run_eval.py",
+    "tests/test_eval_table.py",
+    "tests/test_run_eval.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** a confirmation where main gained a run made between the two runs. Main has `20261215T090000Z_dev_x2-main` and `20261216T120000Z_dev_x2-other`; the first run is `20261216T090000Z_dev_x2-pr`; the confirming run is `20261217T100000Z_dev_x2-pr` (`eval_table.py 20261217T100000Z_dev_x2-pr --confirms 20261216T090000Z_dev_x2-pr`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** both tables are correctly measured against `20261215T090000Z_dev_x2-main`. But the second run's table prints:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** in a confirmation, each table's \"compared with\" line should say what the code does, for example \"main's newest score run made before the first of the two runs (a later run on main is not used)\". Or say \"made before `<first run id>`\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `_compared_with` in `scripts/eval_table.py` (~line 608) always says \"made before this one\". `report` (~line 878) passes `before=min(...)` to both `assess` calls, but `render` is never told that the cut-off was the first run rather than the run itself.",
+      "file": "scripts/eval_table.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** the existing test `test_both_runs_of_a_confirmation_use_the_main_run_made_before_the_first` with the output printed. The \"Second run\" section has the line quoted above, while `20261216T120000Z_dev_x2-other` is on main and predates the second run.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** pass the cut-off (or a \"confirmation\" flag) through to `render`/`_compared_with`, so the confirmation tables say \"made before the first of the two runs\". Add a test: in the 15 Dec / 16 Dec 12:00 / 17 Dec case, the \"Second run\" section must not contain \"made before this one\" and must say the baseline was made before the first run.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr907-r2-reviewer-sent_back-202949",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 907,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
