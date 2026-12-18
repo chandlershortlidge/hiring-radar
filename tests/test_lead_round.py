@@ -436,24 +436,18 @@ SLOW = {
 
 
 def test_a_night_run_before_the_reset_is_quiet():
-    from lead_round import pace
-
-    assert pace("2026-12-18T22:30:00Z", SLOW)["quiet"]
-    assert pace("2026-12-19T05:59:00Z", SLOW)["quiet"]
+    assert lr.pace("2026-12-18T22:30:00Z", SLOW)["quiet"]
+    assert lr.pace("2026-12-19T05:59:00Z", SLOW)["quiet"]
 
 
 def test_a_day_run_before_the_reset_uses_three_workers():
-    from lead_round import pace
-
-    assert pace("2026-12-18T09:00:00Z", SLOW) == {"workers": 3, "quiet": None}
-    assert pace("2026-12-19T06:00:00Z", SLOW)["quiet"] is None
+    assert lr.pace("2026-12-18T09:00:00Z", SLOW) == {"workers": 3, "quiet": None}
+    assert lr.pace("2026-12-19T06:00:00Z", SLOW)["quiet"] is None
 
 
 def test_after_the_reset_six_workers_and_no_quiet_hours():
-    from lead_round import pace
-
-    assert pace("2026-12-24T23:00:00Z", SLOW) == {"workers": 6, "quiet": None}
-    assert pace("2026-12-18T23:00:00Z", {**SLOW, "slow_until": None}) == {
+    assert lr.pace("2026-12-24T23:00:00Z", SLOW) == {"workers": 6, "quiet": None}
+    assert lr.pace("2026-12-18T23:00:00Z", {**SLOW, "slow_until": None}) == {
         "workers": 6,
         "quiet": None,
     }
