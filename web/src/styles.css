@@ -1027,7 +1027,7 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .undo-bar .x, .drawer-head .x { width: 44px; height: 44px; }
   .btn.apply, .btn.save, .btn.add-profile { height: 44px; }
   .btn.match-go { min-height: 44px; }
-  .detail button.chip, .drawer .chip { height: auto; min-height: 44px; }
+  .detail .skills .chip, .drawer .chip { height: auto; min-height: 44px; }
   /* a language chip's ✕: 44px square, its sides drawn back so the chip stays as wide */
   .x-chip { width: 44px; height: 44px; margin: 0 -10px; }
   .detail .meta a, .link.more { display: inline-flex; align-items: center; min-height: 44px; }

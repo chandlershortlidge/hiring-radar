@@ -92,7 +92,7 @@ describe("tap areas on a touch screen (HIR-800)", () => {
   // HIR-1051: controls that only show once a visitor does something.
   it.each([
     ".qmenu-foot .qdone", ".btn.ghost.clear-filters", ".btn.ghost.pane-back", ".btn.ghost.clear", ".undo-bar .link",
-    ".btn.apply", ".btn.save", ".btn.add-profile", ".btn.match-go", ".detail button.chip", ".drawer .chip", ".detail .meta a", ".link.more",
+    ".btn.apply", ".btn.save", ".btn.add-profile", ".btn.match-go", ".detail .skills .chip", ".drawer .chip", ".detail .meta a", ".link.more",
     ".skillbox .chip-add", ".opt", ".field input", ".field select",
   ])("%s is at least 44px tall, and grows its own box rather than reaching past it", (sel) => {
     const d = declsFor(sel);
@@ -104,6 +104,35 @@ describe("tap areas on a touch screen (HIR-800)", () => {
     const d = declsFor(sel);
     expect(px(d.width)).toBeGreaterThanOrEqual(44);
     expect(px(d.height)).toBeGreaterThanOrEqual(44);
+  });
+
+  // Review of HIR-1051: the "German is a plus" chip is a span, not a button; a rule on
+  // button chips left it 30px tall in a row of 44px ones.
+  it("every chip in the open job's skills, the German one included, gets the same touch height", () => {
+    // Each chip as the open job draws it: its own classes, then its ancestors' (innermost first).
+    const chips = {
+      "a skill (a button)": [["chip", "have"], ["chips"], ["sec", "skills"], ["detail"]],
+      "one of a group of alternatives": [["chip"], ["chip-group"], ["chips"], ["sec", "skills"], ["detail"]],
+      "German is a plus (a span)": [["chip"], ["chips"], ["sec", "skills"], ["detail"]],
+    };
+    const has = (classes, part) => part.split(".").filter(Boolean).every((c) => classes.includes(c));
+    // descendant selectors of class names only: the last part matches the chip, the others
+    // its ancestors, in order
+    const matches = (sel, [own, ...up]) => {
+      const parts = sel.trim().split(/\s+/);
+      if (parts.some((x) => !x.startsWith("."))) return false;
+      if (!has(own, parts.at(-1))) return false;
+      let i = 0;
+      for (const part of parts.slice(0, -1).reverse()) {
+        while (i < up.length && !has(up[i], part)) i++;
+        if (i++ >= up.length) return false;
+      }
+      return true;
+    };
+    const tallSels = touch.filter((r) => px(r.decls["min-height"]) >= 44).flatMap((r) => r.selectors);
+    for (const [name, el] of Object.entries(chips)) {
+      expect(tallSels.some((sel) => matches(sel, el)), name).toBe(true);
+    }
   });
 
   it("a language chip's ✕ is 44px square, and its side margins give back what it grew", () => {
