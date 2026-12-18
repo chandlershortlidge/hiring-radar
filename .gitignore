@@ -19,6 +19,8 @@ scratch/
 
 # One ticket per branch (HIR-88). The pre-commit hook reads it; it never ships.
 TICKET
+# Which agent this worktree's commits are from (HIR-1077); the commit-msg hook reads it.
+AGENT
 .claude/worktrees/
 
 # Third-party skills installed via `npx skills` (local tooling, not shipped)

@@ -135,8 +135,8 @@ launched in.
 4. In the worktree:
    ```bash
    echo HIR-n > TICKET
+   echo worker/HIR-n > AGENT            # names your commits (HIR-483, HIR-1077)
    git config core.hooksPath .githooks
-   export HR_AGENT=worker/HIR-n        # the commit trailer that names you (HIR-483)
    uv sync
    ```
 
@@ -411,7 +411,7 @@ worker with `/work-issue HIR-n` on an issue whose open PR carries the label `sen
 and no `review-passed` (the orchestrator does that when the original worker is gone).
 
 1. Work on the PR's existing branch, in its own worktree (step 2, with the branch that
-   exists rather than a new one). Never open a second PR. `HR_AGENT=worker/HIR-n` as usual.
+   exists rather than a new one). Never open a second PR. `echo worker/HIR-n > AGENT` as usual.
 2. Read the latest comment headed `**Review: sent back**`. Do exactly the fixes it lists,
    nothing more; a fix you think is wrong is a question for the decider, not a skip.
 3. One commit per fix or one for all, each green, pushed. Add a line per fix to the PR
@@ -435,7 +435,10 @@ your own. If the issue has no open pull request, or its pull request no longer c
 say so and stop.
 
 1. Work on the pull request's existing branch, in its own worktree (step 2, with the
-   branch that exists). Never open a second pull request. `export HR_AGENT=repair/HIR-n`.
+   branch that exists). Never open a second pull request. Name your commits:
+   `echo repair/HIR-n > AGENT` in the worktree you commit from — its own, when the branch
+   is checked out in an earlier worker's worktree — even if that worktree already has an
+   AGENT file (HIR-1077). An `export HR_AGENT=…` alone does not reach the merge commit.
 2. `git fetch origin main`, then `git merge origin/main`. If it finishes with no
    conflict, go to 5.
 3. `uv run python scripts/collision.py --apply`. It reads git's three versions of every
@@ -500,7 +503,9 @@ status. You add no work of your own and fix nothing the failed check does not na
 the issue has no open pull request, say so and stop.
 
 1. Work on the pull request's existing branch, in its own worktree (step 2, with the
-   branch that exists). Never open a second pull request. `export HR_AGENT=fixcheck/HIR-n`.
+   branch that exists). Never open a second pull request. Name your commits:
+   `echo fixcheck/HIR-n > AGENT` in the worktree you commit from, even if it already has
+   an AGENT file (HIR-1077).
 2. Read what failed: `gh api repos/:owner/:repo/commits/<head sha>/check-runs --jq '.check_runs[] | select(.conclusion != "success" and .conclusion != "skipped") | [.name, .conclusion, .details_url] | @tsv'`,
    then the failed job's log (`gh api repos/:owner/:repo/actions/jobs/<job id>/logs`).
    If every check is green now, reply `GREEN` and one line, and stop.
