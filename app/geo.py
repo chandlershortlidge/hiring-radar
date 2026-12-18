@@ -1737,13 +1737,20 @@ _REMOTE_LOCATION_WORDS = re.compile(
 # HIR-1076: "is currently not", "cannot be", "can't be", "is no longer" are the same refusal;
 # "This is not your average remote job" is not one (a word that compares the job to others).
 _NOT_REMOTE = re.compile(
-    r"(?:\b(?:role|position|job|opportunity)\s+(?:(?:is|will\s+be|can|could|may|does)\s+)?"
-    r"(?:currently\s+)?"
-    r"(?:not|never|cannot|no\s+longer|\w+n['’]t)\s+(?:(?!require\b)\w+\s+){0,3}"
-    # Only after "This is not": a word comparing the job to others is no refusal.
+    # A bare "not" needs its verb ("role is not", "role does not"): "This role not only offers
+    # fully remote work" is no refusal; nor is "not only", nor "never requires remote
+    # employees to travel" (HIR-1076 review round 2).
+    r"(?:\b(?:role|position|job|opportunity)\s+"
+    r"(?:(?:is|will\s+be|can|could|may|does|would|should)\s+(?:currently\s+)?"
+    r"(?:not|never|no\s+longer)"
+    r"|(?:currently\s+)?(?:never|cannot|no\s+longer)|\w+n['’]t)\s+"
+    r"(?!only\b)(?:(?!require\w*\b)\w+\s+){0,3}"
+    # Only after "This is not": a word comparing the job to others is no refusal, with or
+    # without "a", "the" or "your" before it ("not your average", "not a typical"). "This is
+    # not an entirely remote role" still refuses.
     r"|\bthis\s+is\s+not\s+"
-    r"(?:(?!(?:your|our|the|a|an|just|another|typical|average|ordinary|usual|regular|standard"
-    r"|traditional|classic)\b)\w+\s+){0,3})(?:(?:100\s?%|fully)\s+)?remote\b"
+    r"(?!(?:(?:your|our|the|a|an)\s+)?(?:only|just|another|typical|average|ordinary|usual"
+    r"|regular|standard|traditional|classic)\b)(?:\w+\s+){0,3})(?:(?:100\s?%|fully)\s+)?remote\b"
     r"|\bnot\s+an?\s+(?:(?:100\s?%|fully)\s+)?remote\s+(?:role|position|job|opportunity)\b",
     re.I,
 )
