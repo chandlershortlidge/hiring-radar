@@ -2542,6 +2542,25 @@ _GLASSDOOR = (
             "https://de.indeed.com/viewjob?jk=1",
             "Contoso Labs",
         ),
+        # Built In's city sites (sent back on PR 854).
+        (
+            "Jobot",
+            _BUILTIN.replace("Built In's", "Built In Boston's"),
+            "https://www.builtinboston.com/job/ml-engineer/123",
+            "Northwind Robotics",
+        ),
+        (
+            "Confidential",
+            _BUILTIN.replace("Built In's", "Built In Seattle's"),
+            "https://www.builtinseattle.com/job/ml-engineer/123",
+            "Northwind Robotics",
+        ),
+        (
+            "Talent.com",
+            _BUILTIN.replace("Built In's", "Built In Chicago's"),
+            "https://www.builtinchicago.org/job/ml-engineer/123",
+            "Northwind Robotics",
+        ),
         # The same text on any other link already gave the employer.
         ("Jobot", _BUILTIN, "https://example.org/job/1", "Northwind Robotics"),
         ("Talent.com", _GLASSDOOR, "https://example.org/job/2", "Acme Analytics"),

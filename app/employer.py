@@ -265,6 +265,14 @@ JOB_SITES = frozenset(
     )
 )
 
+
+def _is_job_site(key: str) -> bool:
+    """Whether this site name or company key (dedup.company_key) is a job site that lists
+    other companies' jobs (JOB_SITES), Built In's city sites included: builtinboston.com,
+    builtinseattle.com, "Built In Chicago" (HIR-845). Pure."""
+    return key in JOB_SITES or key.startswith("builtin")
+
+
 # Names a recruiter puts where the employer goes when the client is not named (HIR-601):
 # "Confidential" (3076, 2143, 1613), "confidential" (1549). As dedup.company_key gives them.
 CONFIDENTIAL = frozenset(
@@ -1158,7 +1166,7 @@ def employer_in_text(
     text = text or ""
     skip = {dedup.company_key(not_this)} | set(REPOSTERS) | JOB_SITES
     label = _site_label(url)
-    if label and label not in skip:
+    if label and label not in skip and not _is_job_site(label):
         found = _best_spelling(label, text)
         if found:
             return found
@@ -1169,6 +1177,8 @@ def employer_in_text(
             key = dedup.company_key(name)
             if name.lower() in _NOT_NAMES or key in skip | {""} or key in _not_employers():
                 continue
+            if _is_job_site(key):
+                continue  # "one of Built In Boston's Best Places to Work" (HIR-845)
             if _names_reposter(name, skip) or is_confidential(name):
                 continue  # "Empresa Confidencial is seeking" names nobody (3821, HIR-811)
             if _is_generic(name) or _starts_name(name, not_this):
