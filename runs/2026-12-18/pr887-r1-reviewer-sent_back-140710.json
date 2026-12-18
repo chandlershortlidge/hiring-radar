@@ -1,0 +1,114 @@
+{
+  "base_commit": "3a071c3f505f42ea76033a7664394f8d404f50e6",
+  "diff_loc": 99,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T14:07:10Z",
+  "files": [
+    ".claude/skills/lead-agent/SKILL.md",
+    "AGENTS.md",
+    "config/lead_agent.json",
+    "scripts/lead_round.py",
+    "scripts/lead_wake.py",
+    "tests/test_lead_pick.py",
+    "tests/test_lead_round.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** the hourly start (or an on-merge start) begins a lead agent run at 21:55 UTC on 18 Dec (22:55 Berlin). Its first round finishes at, say, 22:40 UTC having merged one ticket.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `start` answers `go: true` at 21:55. At the end of round 1, `scripts/lead_round.py next` answers `again: true` (\"round 1 moved 1 ticket\u2026\"), and the lead agent's step 8 sends round 2 to step 0.1 and tells it to **skip step 0.5**, the only place `start`, and so `pace`, is asked. Round 2 at 22:40 UTC picks and starts a fresh batch, and so on up to `rounds_max` (6) rounds, well into 02:00\u201304:00 Berlin. `next_round` takes no time at all, so nothing in code stops it.",
+      "file": "scripts/lead_round.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** the PR's promise is \"starts nothing from 23:00 to 07:00 Berlin\u2026 new work waits for the morning\". Round 2 at 22:40 UTC must not start a batch; the run should end with the quiet line.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `scripts/lead_round.py` `next_round` / `main` (`next` branch) has no `now` and never calls `pace`; `.claude/skills/lead-agent/SKILL.md` step 0.5 (\"First round only\") and step 8 item 4 (\"skip 0.5 and 0.6\").",
+      "file": "scripts/lead_round.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction (run on the branch):**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`start` with `{\"now\":\"2026-12-18T21:55:00Z\",\"log\":[]}` \u2192 `{\"go\": true, \"workers\": 3}`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`next` with `{\"round\":1,\"results\":[\"merged\"],\"repairs\":[],\"rereviews\":[],\"unstuck\":[],\"stop\":null,\"usage_limit\":false}` \u2192 `{\"again\": true, \u2026}`",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "the same `start` at `22:30Z` \u2192 `go: false` (quiet), but step 8 never asks it again in that run.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**How often:** runs go round until nothing moves or six rounds, each round up to ~90 minutes apart, so any run that is moving work at 21:00\u201322:00 UTC carries on into the night. That is the normal case on a busy evening, not a corner.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** make `next` require `now` in its input and answer `again: false` with `pace`'s quiet line as `why` when `pace(now, config)[\"quiet\"]` is set. Add `now` (from `date -u +%FT%TZ`) to step 8's JSON in the lead agent's instructions. Add a test: `next` for round 1 with a merged result at `2026-12-18T22:30:00Z` under the slow config gives `again: false`; the same at `2026-12-18T21:30:00Z` gives `again: true`; after `slow_until` at 23:00 gives `again: true`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr887-r1-reviewer-sent_back-140710",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 887,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
