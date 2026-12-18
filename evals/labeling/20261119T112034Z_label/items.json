@@ -3684,6 +3684,11 @@
         "raw_text": "designing rigorous evaluations"
       },
       {
+        "skill_id": "fine-tuning",
+        "requirement": "required",
+        "raw_text": "LLM post-training"
+      },
+      {
         "skill_id": "ml-engineering",
         "requirement": "required",
         "raw_text": "building and shipping ML systems"
