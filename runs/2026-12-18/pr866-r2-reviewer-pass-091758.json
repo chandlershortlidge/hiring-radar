@@ -1,0 +1,31 @@
+{
+  "base_commit": "846c5c8557aa864023fc9d2820441cc99200cc1f",
+  "diff_loc": 152,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T09:17:58Z",
+  "files": [
+    ".github/workflows/site-watch.yml",
+    "app/site_watch_week.py",
+    "scripts/site_watch_ticket.py",
+    "tests/test_site_watch_ticket.py",
+    "tests/test_site_watch_week.py"
+  ],
+  "findings": [],
+  "id": "pr866-r2-reviewer-pass-091758",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 866,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
