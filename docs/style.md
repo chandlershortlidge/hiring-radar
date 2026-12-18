@@ -76,7 +76,9 @@ write a colour for dark mode only.
 - **Which look shows.** A first visit follows the device's light or dark setting. The round
   sun/moon button in the header switches it by hand; that choice is remembered in the
   visitor's browser and wins over the device. The look is chosen before the page draws, so
-  a dark-mode visitor never sees a white flash.
+  a dark-mode visitor never sees a white flash. The Impressum and the privacy page, which
+  the server draws itself, keep the visitor's pick too; the admin page follows the device
+  only.
 - **Same colours, turned for a dark ground.** Plum stays the action colour, lightened so it
   reads on dark (`#CDA8D5`). Things that were dark fills in light mode, the main buttons,
   the bars and the tooltip, turn light, and the words on them turn dark. Coral and the
