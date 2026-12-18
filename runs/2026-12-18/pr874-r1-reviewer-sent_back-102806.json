@@ -1,0 +1,63 @@
+{
+  "base_commit": "f85aac47809b1cb4bdc10c152d0ecd5bc4805ca3",
+  "diff_loc": 473,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T10:28:06Z",
+  "files": [
+    "app/check.py",
+    "scripts/refresh_split_postings_hir1124.py",
+    "tests/test_check.py",
+    "tests/test_refresh_split_postings_hir1124.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "`uv run pytest -q tests/test_check.py tests/test_refresh_split_postings_hir1124.py`: 189 passed. `python3 scripts/repair_guard.py refresh_split_postings_hir1124.py`: ok.",
+      "file": "tests/test_check.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "The stored text of a job added through `check --add` equals the repair's \"old reading\" (both pass `clean_posting_text`), so the exact-match condition can hold: verified on the Exxeta-shaped page.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Re-checking an already stored link after this change still finds the stored job: the text match measures how much of the stored text is on the page, and the tasks-only text is all on the fuller page.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "A JobPosting with no description still falls back to the page text; numbers and nodes without text (`monthsOfExperience`, `credentialCategory`) add nothing; dry run writes nothing; board-API links are not fetched; failed fetches are reported and change nothing.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr874-r1-reviewer-sent_back-102806",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 874,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
