@@ -431,7 +431,7 @@ def test_the_report_names_every_verdict():
 
 def test_run_restricts_relevance_to_the_launch_city():
     r = discover.run(
-        CONFIG,
+        {"queries": ['"AI engineer" "San Francisco"']},
         FEEDS_DOC,
         REJECTED_DOC,
         lambda q: URLS,
@@ -440,3 +440,56 @@ def test_run_restricts_relevance_to_the_launch_city():
     )
     newco = next(c for c in r.candidates if c.board == ("ashby", "newco"))
     assert newco.relevant == ["AI Engineer (San Francisco)"]
+
+
+# --- a launch searches only its own city's queries (HIR-363) ---------------------------
+
+TWO_CITIES = {
+    "queries": [
+        '"AI engineer" Berlin',
+        '"machine learning" Berlin',
+        '"AI engineer" "San Jose"',
+        '"machine learning" "San Jose"',
+        '"AI engineer" "San Francisco"',
+    ]
+}
+
+
+def test_a_launch_searches_only_the_queries_naming_its_city():
+    seen = []
+    r = discover.run(
+        TWO_CITIES,
+        FEEDS_DOC,
+        REJECTED_DOC,
+        lambda q: seen.append(q) or [],
+        fetch_board=fetch_board,
+        city="San Jose",
+    )
+    assert len(seen) == 10 and len(r.queries) == 10  # 5 board addresses x 2 queries
+    assert all('"San Jose"' in q for q in seen)
+
+
+def test_a_plain_discovery_run_still_searches_every_query():
+    seen = []
+    discover.run(
+        TWO_CITIES,
+        FEEDS_DOC,
+        REJECTED_DOC,
+        lambda q: seen.append(q) or [],
+        fetch_board=fetch_board,
+    )
+    assert len(seen) == 25
+
+
+def test_a_city_is_named_only_as_a_whole_word():
+    assert discover.city_queries(TWO_CITIES, "san jose") == TWO_CITIES["queries"][2:4]
+    assert discover.city_queries({"queries": ['"AI engineer" Berliner']}, "Berlin") == []
+
+
+def test_every_launchable_city_has_its_own_queries_in_the_settings_file():
+    """Each city's launch finds its queries by name, and only its own few."""
+    from app.geo import ACTIVE_CITIES, REMOTE_EU
+
+    config = json.loads(discover.CONFIG_PATH.read_text())
+    for city in (c for c in ACTIVE_CITIES if c != REMOTE_EU):
+        assert 1 <= len(discover.city_queries(config, city)) <= 2, city
