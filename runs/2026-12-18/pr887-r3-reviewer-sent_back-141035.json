@@ -1,0 +1,82 @@
+{
+  "base_commit": "3a071c3f505f42ea76033a7664394f8d404f50e6",
+  "diff_loc": 139,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T14:10:35Z",
+  "files": [
+    ".claude/skills/lead-agent/SKILL.md",
+    "AGENTS.md",
+    "config/lead_agent.json",
+    "scripts/lead_round.py",
+    "scripts/lead_wake.py",
+    "tests/test_lead_pick.py",
+    "tests/test_lead_round.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** `uv run pytest -q tests/test_fixes_only.py` on the branch.",
+      "file": "tests/test_fixes_only.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `test_the_committed_setting_is_off` fails: `assert ['  \"fixes_only\": null,'] == ['  \"fixes_only\": null']`. The new keys were added after `fixes_only` in `config/lead_agent.json`, so that line now ends in a comma. The test reads that exact line, because turning the Christmas mode on must stay a one-line change.",
+      "file": "config/lead_agent.json",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** the test passes. It passes on main.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `config/lead_agent.json`, the line `\"fixes_only\": null,`. The PR's Testing list left out `tests/test_fixes_only.py`, which is why this was missed.",
+      "file": "config/lead_agent.json",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** on the branch, 1 failed; on `origin/main`, 1 passed.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** put `workers`, `slow_workers`, `slow_until` and `quiet_hours_utc` before `fixes_only`, so `fixes_only` stays the last key with no comma. Then run the whole `uv run pytest -q`, not a hand-picked list.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr887-r3-reviewer-sent_back-141035",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 887,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
