@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from app import dedup, geo, scope
+from app import dedup, employer, geo, scope
 from app.db import connect_readonly
 from app.extract import _norm, extraction_input
 from app.ingest import BLOCKED_SITES, in_scope_title, stored_family
@@ -121,14 +121,16 @@ def retired_ids(conn) -> set[int]:
 
 def duplicate_postings(conn):
     """Every job but the oldest in each group sharing dedup's company and title keys:
-    dedup's exact-title path (HIR-108) would have merged them."""
+    dedup's exact-title path (HIR-108) would have merged them. Not under a name that posts
+    for many employers (`employer.posts_for_many`, HIR-817): there the same title is not the
+    same job, and dedup keeps them apart on purpose (HIR-977)."""
     groups: dict[tuple[str, str], list[int]] = defaultdict(list)
     retired = retired_ids(conn)
     for r in conn.execute("SELECT id, company, title FROM job ORDER BY id"):
         if r["id"] in retired:  # left out before grouping, so the job it went into is not listed
             continue
         ck, tk = dedup.company_key(r["company"]), dedup.title_key(r["title"] or "")
-        if ck and tk:
+        if ck and tk and not employer.posts_for_many(r["company"]):
             groups[(ck, tk)].append(r["id"])
     return sorted(i for ids in groups.values() for i in ids[1:])
 
@@ -171,8 +173,12 @@ def remote_not_eu(conn):
     link, with its stored location and without it, as the place repairs read it
     (scripts/fix_places_hir825.py): a worldwide-remote job found by a city search keeps the
     search's town in its stored location ("New York, NY", "New York; Remote (US)"), which
-    the place rules set aside but the location alone would not. It breaks the rule only
-    when no reading gives Remote (EU)."""
+    the place rules set aside but the location alone would not. The reading without the
+    location is tried only for a job whose title or text says it is remote from anywhere in
+    the world (`geo.worldwide_remote`, HIR-977): read without its location, a "Remote (US)"
+    job saying only "This is a fully remote position" also gives Remote (EU), and the US-only
+    jobs this rule is for went unreported. It breaks the rule only when no reading gives
+    Remote (EU)."""
     rows = conn.execute(
         "SELECT j.id, j.location_raw, j.title, j.description_text FROM job j"
         " JOIN job_place p ON p.job_id = j.id AND p.place = ?"
@@ -187,10 +193,18 @@ def remote_not_eu(conn):
         for r in rows
         if not any(
             geo.REMOTE_EU in geo.places_of(loc, r["title"], r["description_text"] or "", u)
-            for loc in {r["location_raw"], None}
+            for loc in _readings(r)
             for u in urls[r["id"]] or [None]
         )
     )
+
+
+def _readings(r) -> set:
+    """The locations a Remote (EU) job is read with: its stored one, and none at all only
+    when the job says it is remote from anywhere in the world (HIR-906, HIR-977)."""
+    if geo.worldwide_remote(r["title"], r["description_text"]):
+        return {r["location_raw"], None}
+    return {r["location_raw"]}
 
 
 def bad_timestamp(conn):
