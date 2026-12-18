@@ -25,6 +25,31 @@ labeled, all `nice_to_have`. Concrete technologies given as examples ("e.g.", "s
 are skills in their own right; how required each one is, is set under alternative_group
 below ("An example is never required by itself").
 
+### Would a developer put it on their CV?
+
+Added (HIR-247, Chandler, 2026-11-11 and 2026-11-16). Whether a phrase is specific enough
+to be a skill is decided by one test, not case by case. Apply two checks, in order:
+
+1. **Is the candidate asked for it** — on its own, or as one of a set? A duty written about
+   the team, or an ask that is not the candidate's ("experience selling AI infrastructure"
+   in a sales-shaped posting), stays out whatever its wording.
+2. **Would a developer or engineer write it, or something close, on their CV?** Yes → keep
+   it. No → drop it. This test decides vagueness only; it does not override "one criterion
+   per skill" — a phrase already covered by another labeled skill stays out as a duplicate
+   ("adversarial testing" next to `evaluation` on golden_059).
+
+Chandler, 2026-11-11: "what matters is that a skill matches something on a resume. so if
+this job requires software design and a dev or eng would have it or similar on their CV,
+we should keep."
+
+- **Berlin, golden_070**: "strong system design and data modeling fundamentals" — kept;
+  engineers list system design on a CV.
+- **A list of options is still a list of skills** (Chandler, 2026-11-16): "deep domain
+  expertise in one or more enterprise areas such as customer support, voice, MarTech,
+  cybersecurity, IAM, or document processing". Each option that passes the CV test is
+  labeled and they share one `alternative_group` (below); an option that fails it
+  ("customer support", a business domain) stays out.
+
 ### Broad and specific skills
 
 Some taxonomy entries are broader than others (`cloud` over `aws`, `llms` over `rag`,
