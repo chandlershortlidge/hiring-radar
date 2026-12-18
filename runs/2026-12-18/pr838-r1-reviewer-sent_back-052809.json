@@ -1,0 +1,69 @@
+{
+  "base_commit": "0239d09bafd53bbc58e2ea4821415b61820d3a61",
+  "diff_loc": 145,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T05:28:09Z",
+  "files": [
+    "scripts/merge_reviewed.py",
+    "tests/test_merge_reviewed.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: in `finish_reading`, before the final `if isinstance(reading, EmptyExtractionError)`, add",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `_sent_but_unguarded` returns `[]`. The model is sent a new instruction; nothing stops the merge and the stamp does not change.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: the test fails. The body's own reason for the shape check is \"otherwise a question typed inline into the call would bypass both the list and the stamp\"; this is that case. The same with the text imported instead of written (`from app.grounding import UNGROUNDED_REASON, THIRD_RULE` then `build_request(tax, THIRD_RULE + jd_text, model)`): also `[]`, because an imported name is not among `_extract_definitions` and the walk never sees it.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `tests/test_merge_reviewed.py`, `_sent_but_unguarded`, the `built = (...)` check. It verifies only that the call is `**<guarded name>(...)`; the arguments of that inner call are not inspected.",
+      "file": "tests/test_merge_reviewed.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: inspect the arguments of the guarded builder call too. Every positional or keyword argument must be a plain `ast.Name` that is a parameter of the sending function or a name on the guarded list (a numeric `ast.Constant` may be allowed for `max_tokens`); a string constant, a `BinOp`, a call, or a name that is neither (an import) fails with \"<sender>: the request builder is given something other than the posting and the model\". Add two cases to `test_a_new_question_to_the_model_outside_the_list_is_caught`: the literal above, and the imported name above, each expected to return exactly one finding for `finish_reading`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr838-r1-reviewer-sent_back-052809",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 838,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
