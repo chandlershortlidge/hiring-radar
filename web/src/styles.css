@@ -151,7 +151,7 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--high
 /* "Connect MCP": a quiet pill in bold, a link to the connect page (HIR-339) */
 .pill.connect { border-width: 2px; font-weight: 600; }
 .btn { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px; border: 1px solid var(--action); border-radius: 6px; background: var(--card); color: var(--action); font-size: 13px; font-weight: 500; }
-.btn:disabled { cursor: default; }
+.btn:disabled, .btn[aria-disabled="true"] { cursor: default; }
 .btn.ghost { height: auto; min-height: 32px; border: 0; background: transparent; color: var(--action); }
 
 /* Every button has five looks: normal, hover (one step darker), pressed (two steps
@@ -166,7 +166,8 @@ mark { background: none; color: inherit; box-shadow: inset 0 -0.3em 0 var(--high
 /* Secondary: white, plum edge and text ("Show 15 more", "Add your profile") */
 .btn:hover:not(:disabled) { border-color: var(--action-hover); background: var(--action-soft); color: var(--action-hover); }
 .btn:active:not(:disabled) { border-color: var(--action-press); background: var(--selected); color: var(--action-press); }
-.btn:disabled { border-color: var(--line); background: var(--card); color: var(--text-quiet); }
+/* "Load more" while its page loads (HIR-1070): looks disabled but keeps keyboard focus */
+.btn:disabled, .btn[aria-disabled="true"], .btn[aria-disabled="true"]:hover, .btn[aria-disabled="true"]:active { border-color: var(--line); background: var(--card); color: var(--text-quiet); }
 /* Quiet: white, grey edge, near-black text (Save, Connect MCP, the role and city
    pickers, the header and filter pills) */
 .btn.save, .btn.signin-way, .btn.danger { border-color: var(--line-strong); background: var(--card); color: var(--text); }
