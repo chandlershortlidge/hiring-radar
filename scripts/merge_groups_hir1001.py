@@ -27,9 +27,12 @@ Does NOT: remove a stored job, call a model, or touch a job not named below.
 
 Safe to run twice: the second run reports each folded pair as already one job.
 
-Undo: `UPDATE job SET duplicate_of = NULL WHERE id = <copy id>` shows the copy again, but its
-links, places and skill reading stay with the kept job or are gone; restore those from the
-backup the repair workflow takes before applying.
+Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
+WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
+job, its skill reading was dropped, and it is still marked as read, so no later run fills it
+in. To undo for real, restore the backup the repair workflow took just before applying (its
+time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
+says; whatever was stored after that backup is lost until the next poll finds it again.
 
     uv run python scripts/merge_groups_hir1001.py            # dry run
     uv run python scripts/merge_groups_hir1001.py --apply
@@ -131,16 +134,19 @@ def _why_not(conn: sqlite3.Connection, p: Pair, rows: dict) -> str | None:
     return None
 
 
-def _keep_link_first(conn: sqlite3.Connection, own, copy_link) -> None:
+def _keep_link_first(conn: sqlite3.Connection, keep: int, own, copy_link) -> None:
     """Date the kept job's own link one second before the copy's when the copy's is not
     already later. Moving the kept link back, not the copy's forward, keeps every link's
-    first_seen at or before its last_seen."""
+    first_seen at or before its last_seen. The job's own first_seen goes back with it, so the
+    job's seen window still covers every link (app/invariants.py "seen-covers-sightings",
+    HIR-1083)."""
     if copy_link is None or own["first_seen"] < copy_link["first_seen"]:
         return
-    earlier = datetime.strptime(copy_link["first_seen"], _STAMP) - timedelta(seconds=1)
-    conn.execute(
-        "UPDATE job_source SET first_seen = ? WHERE id = ?", (earlier.strftime(_STAMP), own["id"])
+    earlier = (datetime.strptime(copy_link["first_seen"], _STAMP) - timedelta(seconds=1)).strftime(
+        _STAMP
     )
+    conn.execute("UPDATE job_source SET first_seen = ? WHERE id = ?", (earlier, own["id"]))
+    conn.execute("UPDATE job SET first_seen = min(first_seen, ?) WHERE id = ?", (earlier, keep))
 
 
 def fold_pair(conn: sqlite3.Connection, p: Pair, now: str) -> tuple[bool, str]:
@@ -163,7 +169,7 @@ def fold_pair(conn: sqlite3.Connection, p: Pair, now: str) -> tuple[bool, str]:
     if not conn.in_transaction:
         conn.execute("BEGIN")
     conn.execute("SAVEPOINT fold")
-    _keep_link_first(conn, own, copy_link)
+    _keep_link_first(conn, p.keep, own, copy_link)
     german = ""
     if keep["german"] is None and copy["german"] is not None:
         conn.execute(

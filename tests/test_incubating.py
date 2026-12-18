@@ -430,9 +430,7 @@ def _check_rising_skills(server, hidden_id, hidden_company, hidden_place):
 
 
 def _check_match_profile(server, hidden_id, hidden_company, hidden_place):
-    with pytest.MonkeyPatch.context() as mp:  # every job counts as recent, so a leak would show
-        mp.setattr(mcp_server.fit, "recent_jobs", lambda jobs, now: jobs)
-        r = _tool(server, "match_profile", skills=["python"])
+    r = _tool(server, "match_profile", skills=["python"])  # every open job is ranked (HIR-1066)
     assert r["ranked"] == 3 and hidden_company not in {j["company"] for j in r["jobs"]}
     assert all(hidden_place not in j["places"] for j in r["jobs"])
 

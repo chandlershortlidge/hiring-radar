@@ -1547,6 +1547,36 @@ def test_reach_of_judges_a_checked_url_by_todays_feeds():
     )
 
 
+CLERA_URL = "https://jobs.ashbyhq.com/Clera/b380fb07-d866-4c8d-bb59-204ee014abb8"
+CLERA_FEEDS = [{"type": "ashby", "enabled": True, "token": "clera", "company": "clera"}]
+
+
+def test_a_board_name_with_capitals_counts_as_the_followed_board():
+    """HIR-989: the link says "Clera", the list says "clera"; it is one board, so the check
+    neither calls it not followed nor suggests adding it again."""
+    ref = parse_ats_url(CLERA_URL)
+    assert ref.token == "Clera"
+    assert check.is_polled(ref, CLERA_FEEDS)
+    assert check.board_not_added(ref, CLERA_FEEDS) is None
+    assert reach_of(CLERA_URL, False, CLERA_FEEDS) == "board added since"
+    d = check.diagnose_miss(posting(source="ashby"), ref, CLERA_FEEDS, board_had_it=None)
+    assert d.outcome != check.BOARD_NOT_COLLECTED
+    assert "not in config/feeds.json" not in d.sentence
+
+
+def test_a_board_listed_with_capitals_matches_a_lowercase_link():
+    feeds = [{"type": "ashby", "enabled": True, "token": "Clera"}]
+    ref = parse_ats_url(CLERA_URL.replace("/Clera/", "/clera/"))
+    assert check.board_not_added(ref, feeds) is None
+
+
+def test_a_different_board_is_still_reported_missing():
+    ref = parse_ats_url(CLERA_URL.replace("/Clera/", "/Clerk/"))
+    assert check.board_not_added(ref, CLERA_FEEDS) == ("ashby", "Clerk")
+    other_source = AtsRef("lever", "clera", "x")
+    assert not check.is_polled(other_source, CLERA_FEEDS)
+
+
 def test_reach_breakdown_counts_first_checks_only(conn):
     for url, had, at in ((GH_URL, 0, T1), (GH_URL, 1, T2), ("https://acme.com/j/1", 0, T1)):
         conn.execute(
@@ -1607,3 +1637,102 @@ def test_smartrecruiters_link_is_added_with_the_job_title_only(conn):
     assert [row["title"] for row in conn.execute("SELECT title FROM job")] == [
         "Senior AI Scientist (f/m/d) for the GenAI4ABAP EMEA team"
     ]
+
+
+# HIR-330: Bolt's careers pages are built by Next.js. The visible page is the title, the
+# locations and the site menu; the description is HTML inside the page's embedded data.
+BOLT_URL = "https://bolt.eu/en/careers/positions/9f274b39-9984-4e51-b0be-d795392bf15a/"
+BOLT_HTML = (
+    "<h2>About the role</h2><p>We're looking for a Senior Data Scientist to join Delivery "
+    "Consumer Discovery in Berlin.</p><h3>Key responsibilities</h3><ul><li>Build ranking "
+    'models in Python and SQL</li><li>Run A/B experiments with "real" users</li></ul>'
+    "<h3>Requirements</h3><ul><li>5+ years of machine learning in production</li>"
+    "<li>Spark, Airflow, PyTorch</li></ul>"
+)
+BOLT_MENU_LINKS = "<p><a>Rides</a></p><p><a>Food</a></p><p><a>Scooters</a></p>"
+
+
+def bolt_page(scripts: str) -> str:
+    return (
+        "<html><head><title>Senior Data Scientist, Delivery Consumer Discovery | Bolt</title>"
+        "</head><body><nav>Rides Food Grocery Scooters Business Careers</nav><main>"
+        "<h1>Senior Data Scientist, Delivery Consumer Discovery</h1><p>Data</p>"
+        "<p>Berlin · Tallinn · Bucharest</p></main>"
+        f"<footer>Bolt · Careers · Privacy · Cookie settings</footer>{scripts}</body></html>"
+    )
+
+
+def next_f(*chunks: str) -> str:
+    """Next.js App Router chunks: each a JSON string literal inside a push call."""
+    return "".join(f"<script>self.__next_f.push([1,{json.dumps(c)}])</script>" for c in chunks)
+
+
+def bolt_rsc_props() -> str:
+    """The description as a JSON string inside a React row, plus a menu-sized HTML string."""
+    props = {
+        "menu": {"dangerouslySetInnerHTML": {"__html": BOLT_MENU_LINKS}},
+        "job": {"dangerouslySetInnerHTML": {"__html": BOLT_HTML}},
+    }
+    return '0:["$","div",null,' + json.dumps(props) + "]\n"
+
+
+def assert_bolt_description(text: str):
+    assert text.startswith("About the role")
+    assert "Key responsibilities" in text and "Spark, Airflow, PyTorch" in text
+    assert 'Run A/B experiments with "real" users' in text
+    assert "Scooters" not in text and "Cookie settings" not in text
+
+
+def test_bolt_description_read_from_the_page_data_in_react_rows():
+    p, how = posting_from_html(BOLT_URL, bolt_page(next_f('1:I["x"]\n', bolt_rsc_props())))
+    assert how == "page-data"
+    assert_bolt_description(p.description_text)
+    assert (p.company, p.title) == ("Bolt", "Senior Data Scientist, Delivery Consumer Discovery")
+
+
+def test_bolt_description_read_from_a_text_row_split_across_two_chunks():
+    """A long string travels as a text row (`id:T<hex byte length>,` then the raw text),
+    and Next.js may cut it across two push calls."""
+    size = format(len(BOLT_HTML.encode("utf-8")), "x")
+    row = f"5:T{size},{BOLT_HTML}" + '6:["$","p",null,{"children":"Apply"}]\n'
+    cut = len(row) // 2
+    p, how = posting_from_html(BOLT_URL, bolt_page(next_f("1:{}\n" + row[:cut], row[cut:])))
+    assert how == "page-data"
+    assert_bolt_description(p.description_text)
+
+
+def test_bolt_description_read_from_next_data_json():
+    data = {"props": {"pageProps": {"position": {"title": "x", "description": BOLT_HTML}}}}
+    script = f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(data)}</script>'
+    p, how = posting_from_html(BOLT_URL, bolt_page(script))
+    assert how == "page-data"
+    assert_bolt_description(p.description_text)
+
+
+def test_bolt_page_without_page_data_keeps_the_page_text():
+    p, how = posting_from_html(BOLT_URL, bolt_page(next_f('0:["$","div",null,{}]\n')))
+    assert how == "page-text" and "Senior Data Scientist" in p.description_text
+
+
+def test_page_data_is_read_on_bolt_only():
+    """Another Next.js page with HTML in its data keeps today's reading of its text."""
+    url = "https://careers.example.com/jobs/1"
+    p, how = posting_from_html(url, bolt_page(next_f(bolt_rsc_props())))
+    assert how == "page-text" and "Key responsibilities" not in p.description_text
+
+
+def test_bolt_link_is_added_with_its_description_and_skills(conn):
+    """HIR-330 done-when: re-adding the Bolt link stores the full description."""
+    r = check_url(
+        conn,
+        BOLT_URL,
+        FEEDS,
+        company="Bolt",
+        location="Berlin",
+        fetch_page=lambda u: bolt_page(next_f(bolt_rsc_props())),
+        fetch_board=no_fetch,
+    )
+    assert r.verdict == "not_found" and "read posting from page-data" in r.notes
+    ingest_one(conn, r.posting)
+    (stored,) = [row["description_text"] for row in conn.execute("SELECT * FROM job")]
+    assert_bolt_description(stored)
