@@ -41,7 +41,7 @@ import { Archive, Down, Search, Star, Up, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
 import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, skillSides, skillsGiving, speaksGerman } from "./profile.js";
-import { copyLines, sortJobs, useArchived, useSaved } from "./saved.js";
+import { copyLines, jobUrl, sortJobs, useArchived, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip, textChip as postingTextChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
 import { FlagNote, FlagToggle, useFlag } from "./FlagButton.jsx";
@@ -729,7 +729,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
   const [allNice, setAllNice] = useState(false);
   const [allText, setAllText] = useState(false);
   const name = `${job.company} — ${job.title}`;
-  const url = (d || job).sources?.find((s) => s.url)?.url;
+  const url = jobUrl(d || job);
   const head = (
     <div className="pane-head">
       {profile ? <MatchBox cov={cov} job={d || job} /> : <NoProfileBox job={d || job} onOpenProfile={onOpenProfile} />}

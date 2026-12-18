@@ -431,6 +431,16 @@ def saved_retired_copy(conn):
     )
 
 
+def saved_and_archived(conn):
+    """Saved jobs (rowids) whose person has archived the same job (HIR-865). The site's own
+    clicks remove one when they write the other; a fold of two copies once moved both."""
+    return _ids(
+        conn,
+        "SELECT s.rowid FROM user_saved_job s JOIN user_archived_job x"
+        " ON x.user_id = s.user_id AND x.job_id = s.job_id",
+    )
+
+
 RULES: tuple[Rule, ...] = (
     Rule(
         "company",
@@ -746,6 +756,15 @@ RULES: tuple[Rule, ...] = (
         MONITOR,
         "saved jobs",
         saved_retired_copy,
+    ),
+    Rule(
+        "saved-or-archived",
+        "No person has the same job both saved and archived.",
+        "The job shows in their Saved list while their job list hides it as archived, so the two lists contradict each other.",
+        "HIR-740 (archiving removes the save, saving removes the archive); HIR-865 (a fold keeps the later one); app/account_data.py",
+        MONITOR,
+        "saved jobs",
+        saved_and_archived,
     ),
 )
 
