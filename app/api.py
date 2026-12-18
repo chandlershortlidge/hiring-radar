@@ -371,6 +371,21 @@ def create_app(
             found["by_city"] = q.matching_job_ids_by_city(conn, f, stamp, job_ids)
         return found
 
+    @app.post("/api/jobs/by-ids")
+    def post_jobs_by_ids(
+        job_ids: list[int] = Body(..., embed=True, max_length=account_data.ARCHIVED_MAX),
+        conn=Depends(conn_dep),
+    ):
+        """These jobs in the job list's short form (HIR-869): the Saved and Archived views
+        load every kept job in one request, not one full job each. No filter applies; a
+        job the public may not see, or that is gone, is left out. Stores nothing and is
+        the same for anyone, so it needs no account; the ids come from the browser."""
+        jobs = q.jobs_by_ids(conn, job_ids, now_iso())
+        flagged = flags.flagged_job_ids(conn, [j["id"] for j in jobs])  # as jobs_response
+        for j in jobs:
+            j["flagged"] = j["id"] in flagged
+        return {"jobs": jobs}
+
     @app.get("/api/jobs/counts")
     def get_job_counts(f: q.Filters = Depends(filters)):
         """The city page's filter menus (HIR-671): the list's count, its count with the
