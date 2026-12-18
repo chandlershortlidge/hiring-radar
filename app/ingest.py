@@ -1005,10 +1005,13 @@ class StoredJobs:
         self.by_company: dict[str, list[int]] = {}
         self.by_word: dict[str, set[int]] = {}
         self.titles: dict[int, str] = {}
+        # A copy retired into another job (HIR-591) is noted for matching only, under its own
+        # id: `_candidates` sends a match on it to the job it was folded into (HIR-1068). It
+        # never names the employer (`same_name`).
         for r in self.conn.execute(
-            "SELECT id, company, title FROM job WHERE company IS NOT NULL AND duplicate_of IS NULL"
-        ):  # never a copy retired into another job (HIR-591)
-            self._note(r[0], r[1], r[2])
+            "SELECT id, company, title, duplicate_of FROM job WHERE company IS NOT NULL"
+        ):
+            self._note(r[0], r[1], r[2], named=r[3] is None)
         self._version = version
 
     def add(self, job_id: int, company: str, title: str | None) -> None:
@@ -1017,8 +1020,9 @@ class StoredJobs:
         if self._version is not None:
             self._note(job_id, company, title)
 
-    def _note(self, job_id: int, company: str, title: str | None) -> None:
-        self.by_name.setdefault(employer.name_key(company), []).append(job_id)
+    def _note(self, job_id: int, company: str, title: str | None, named: bool = True) -> None:
+        if named:
+            self.by_name.setdefault(employer.name_key(company), []).append(job_id)
         self.by_company.setdefault(dedup.company_key(company), []).append(job_id)
         self.titles[job_id] = title or ""
         for word in dedup.title_key(title or "").split():
@@ -1058,11 +1062,17 @@ def _candidates(
     # has to name every row that could pass it.
     ids = _ids(jobs.could_match(company, title))
     ck = dedup.company_key(company)
+    # A copy retired into another job (HIR-591) is never matched itself, but its text and
+    # title still speak for the job it was folded into (HIR-1068): Cloover's German posting
+    # listed again matches only the German copy, whose kept job is the English text under
+    # another title. A copy whose kept job was itself retired is left out.
     rows = conn.execute(
-        "SELECT id, company, title, description_text FROM job WHERE company IS NOT NULL"
-        " AND duplicate_of IS NULL AND id IN (SELECT value FROM json_each(?)) ORDER BY id",
+        "SELECT coalesce(r.duplicate_of, r.id) AS id, r.company, r.title, r.description_text"
+        " FROM job r LEFT JOIN job k ON k.id = r.duplicate_of WHERE r.company IS NOT NULL"
+        " AND (r.duplicate_of IS NULL OR k.duplicate_of IS NULL AND k.id IS NOT NULL)"
+        " AND r.id IN (SELECT value FROM json_each(?)) ORDER BY r.id",
         (ids,),
-    ).fetchall()  # never a copy retired into another job (HIR-591)
+    ).fetchall()
     # Cleaned like the incoming posting, so a job stored as markup before HIR-420 still
     # matches its own posting arriving as text from another source.
     out = [
@@ -1202,7 +1212,7 @@ def ingest_one(
                 moving = row["id"]
             elif row:
                 conn.execute(
-                    "UPDATE job_source SET last_seen=?, board=coalesce(board, ?) WHERE id=?",
+                    "UPDATE job_source SET last_seen=?, board=coalesce(?, board) WHERE id=?",
                     (when, p.board, row["id"]),
                 )
                 conn.execute(

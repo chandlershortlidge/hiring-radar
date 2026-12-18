@@ -38,7 +38,7 @@ import { api, withRetry } from "./api.js";
 import { listAsk } from "./format.js";
 import { startTiming } from "./errorReports.js";
 import { Archive, Down, Search, Star, Up, X } from "./icons.jsx";
-import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
+import { NOT_READ, cap, dateShort, isNew, notRead, searchedWords, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
 import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, skillSides, skillsGiving, speaksGerman } from "./profile.js";
 import { copyLines, jobUrl, sortJobs, useArchived, useSaved } from "./saved.js";
@@ -184,7 +184,17 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     }
   }, [openId]);
 
-  useEffect(() => { const t = setTimeout(() => setFilters((f) => (f.query === q ? f : { ...f, query: q })), 250); return () => clearTimeout(t); }, [q, setFilters]);
+  // The search the list was last given, by this box or from outside it.
+  const queryWas = useRef(filters.query);
+  useEffect(() => { const t = setTimeout(() => { queryWas.current = q; setFilters((f) => (f.query === q ? f : { ...f, query: q })); }, 250); return () => clearTimeout(t); }, [q, setFilters]);
+  // The search changed from outside the box (an ended sign-in cleared it, HIR-1056; "Clear
+  // search"): the box shows what the list is searching for, never words it ignores. The
+  // box's own search coming back is skipped, so typing on is never undone.
+  useEffect(() => {
+    if (queryWas.current === filters.query) return;
+    queryWas.current = filters.query;
+    setQ(filters.query);
+  }, [filters.query]);
 
   const byMatch = sort === MATCH && Boolean(profile);
 
@@ -601,8 +611,10 @@ export function emptyHints(filters, otherChips = 0) {
 }
 
 export function emptyMessage(text = "", { window = false, skills = false, query = "", others = false } = {}) {
-  const words = (text || "").trim();
-  if (!words) {
+  // Only the words the search really used (HIR-1060): "&" alone filters nothing, so the
+  // empty list must not blame it.
+  const words = searchedWords(text);
+  if (!words.length) {
     const tries = [
       (query || "").trim() && "change the company-or-title search",
       skills && "clear the skill filter",
@@ -613,7 +625,7 @@ export function emptyMessage(text = "", { window = false, skills = false, query 
     const said = tries.length > 1 ? `${tries.slice(0, -1).join(", ")} or ${tries.at(-1)}` : tries[0];
     return `No jobs match. ${said[0].toUpperCase()}${said.slice(1)}.`;
   }
-  return `No posting contains ${words.split(/\s+/).length > 1 ? "all of those words" : "that word"}. Every word you type has to appear somewhere in the posting.`;
+  return `No posting contains ${words.length > 1 ? "all of those words" : "that word"}. Every word you type has to appear somewhere in the posting.`;
 }
 
 // The phone layout, where the opened job replaces the list: the same width as the
