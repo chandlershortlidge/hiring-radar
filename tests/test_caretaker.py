@@ -687,3 +687,10 @@ def test_a_failed_search_still_reaches_the_summary_when_nothing_was_filed():
     ]
     text = ct.weekly_summary(rows, "2026-11-09", "2026-11-15", acting=True)
     assert "## What broke and needs you" in text and "Search failed." in text
+
+
+def test_a_crash_while_storing_is_not_read_as_a_vanished_board():
+    """HIR-1084: a storing crash is recorded as a failed run; a "404" in its message must
+    not make the morning check go looking for a new board."""
+    assert ct.is_gone("HTTPError: 404 Not Found")
+    assert not ct.is_gone("storing: KeyError: '404'")
