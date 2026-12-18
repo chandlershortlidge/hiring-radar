@@ -154,6 +154,9 @@
     {"type": "ashby", "enabled": true, "token": "GetYourGuide", "company": "GetYourGuide"},
     {"type": "greenhouse", "enabled": true, "token": "project_a_ventures_management_gmbh", "company": "Project A"},
     {"type": "join", "enabled": true, "token": "overf", "company": "Overfly GmbH"},
-    {"type": "join", "enabled": true, "token": "genobroker", "company": "GENO Broker GmbH"}
+    {"type": "join", "enabled": true, "token": "genobroker", "company": "GENO Broker GmbH"},
+    {"type": "ashby", "enabled": true, "token": "moss", "company": "Moss"},
+    {"type": "ashby", "enabled": true, "token": "kuro", "company": "Kuro Technology"},
+    {"type": "ashby", "enabled": true, "token": "linro", "company": "Linro"}
   ]
 }
