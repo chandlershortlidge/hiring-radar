@@ -1,0 +1,80 @@
+{
+  "base_commit": "4b77c539c964650d6c6e4a0917b552192e7e3936",
+  "diff_loc": 292,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T21:13:18Z",
+  "files": [
+    ".claude/skills/lead-agent/SKILL.md",
+    "scripts/lead_pick.py",
+    "tests/test_lead_agent_sorting_hir1006.py",
+    "tests/test_lead_pick.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: a ticket In Review in `extractor` with `\"worker\": false` and `open_pr` left out (or `open_pr: false` with `worker` left out, or both given as `null`), plus a Todo ticket in `extractor`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `being_worked` returns `None` only when *both* keys are missing. Any other mix comes out as \"only waiting\". The area is released and the Todo ticket is picked. The log then says \"extractor: HIR-1 is only waiting, so the part is free\", even though nobody checked for an open pull request. An In Review ticket left out like this almost always has one.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: the PR promises that when the lead agent doesn't look, the part stays held. So a ticket counts as only waiting when both fields are explicitly `false`. A missing or `null` field means nobody looked: hold the part and name it on the \"Waited\" line.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `being_worked()` in `scripts/lead_pick.py`. The early return checks only that both keys are absent, and `bool(None or None)` gives False.",
+      "file": "scripts/lead_pick.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction (scratch script calling `lead_pick.pick`): `{'worker': False}` gave picked `['HIR-2']` and \"Parts of the code held: none.\" `{'open_pr': False}` and `{'worker': None, 'open_pr': None}` gave the same result.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: return `None` unless both `worker` and `open_pr` are present and not null. Return False only when both are explicitly false. Add a parametrised test: one field missing, the other field missing, and both null each keep the area held and appear on the \"Waited\" line as \"may be only waiting\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr766-r2-reviewer-sent_back-211318",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 766,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
