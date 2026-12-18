@@ -1,0 +1,29 @@
+{
+  "base_commit": "1c2e58fa94591db2174652bb48b36d657de26823",
+  "diff_loc": 35,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T08:34:24Z",
+  "files": [
+    "web/src/AddSkillChip.jsx",
+    "web/src/AddSkillChip.test.jsx",
+    "web/src/JobList.jsx"
+  ],
+  "findings": [],
+  "id": "pr861-r1-reviewer-pass-083424",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 861,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
