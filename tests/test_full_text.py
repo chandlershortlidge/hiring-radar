@@ -787,3 +787,17 @@ def test_a_failure_in_the_daily_step_does_not_stop_the_poll(conn, monkeypatch, c
     monkeypatch.setattr(ft, "daily", broken)
     cli.fill_full_texts(conn)
     assert "full texts: FAILED OperationalError" in capsys.readouterr().out
+
+
+# HIR-1081: an opening that only describes the employer is not its name for the search.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "A Stealth Startup is hiring a Data Scientist.",
+        "A Stealth Start-up is hiring a Data Scientist.",
+        "Our AI Team is seeking an ML Engineer.",
+        "Our Growing Company is hiring an ML Engineer.",
+    ],
+)
+def test_an_opening_that_describes_the_employer_names_none(text):
+    assert ft.opening_employer(text) is None
