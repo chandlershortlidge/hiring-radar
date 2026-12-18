@@ -159,3 +159,58 @@ def test_a_company_word_does_not_hide_a_rule_after_it(sentence):
 def test_a_company_founded_in_germany_is_still_not_germany_only():
     text = "We are a remote-first company founded in Germany."
     assert geo.places_of("Remote", "AI Engineer", text) == [R]
+
+
+# --- second review of PR 824: two more real rules the fix hid -----------------------------
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "We can only hire people from Germany.",
+        "This role is open to people from Germany.",
+        "We only employ people in Germany.",
+    ],
+)
+def test_people_in_a_hiring_sentence_is_still_germany_only(sentence):
+    assert geo.places_of("Remote", "AI Engineer", f"Fully remote. {sentence}") == DE
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Our app helps 5 million people in Germany.",
+        "Trusted by thousands of people in Germany.",
+        "We serve 40,000 people in Germany.",
+    ],
+)
+def test_a_count_of_people_is_the_market_not_the_hire(sentence):
+    assert geo.places_of("Remote", "AI Engineer", f"Fully remote. {sentence}") == [R]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "100% remote within Germany\nEU work permit required.",
+        "100% remote within Germany\nEuropean citizenship or a valid work permit is required.",
+        "Arbeitsort: 100 % remote innerhalb von Deutschland\nÖsterreich-Team wächst",
+    ],
+)
+def test_a_sentence_on_the_next_line_is_not_the_next_country_of_a_list(text):
+    assert geo.places_of("Remote", "AI Engineer", text) == DE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Fully remote within Germany\nSpain",
+        "Fully remote within Germany\nSpain\nPoland",
+        "Fully remote within Germany\n(Spain)",
+        "Fully remote within Germany | Spain",
+        "Fully remote within Germany,\nSpain",
+        "Fully remote within Germany\nand Austria",
+        "Fully remote within Germany / Austria or Poland",
+    ],
+)
+def test_a_country_alone_on_the_next_line_is_still_a_list(text):
+    assert geo.places_of("Remote", "AI Engineer", text) == [R]

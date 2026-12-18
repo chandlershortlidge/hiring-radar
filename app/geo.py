@@ -1811,11 +1811,8 @@ _GERMANY_ONLY = re.compile(
     r"|\b(?:must|need\s+to|needs\s+to|required\s+to|should)\s+(?:be\s+)?"
     r"(?:located|based|resid\w*|living|live)\s+in\s+germany\b"
     # "we would be interested in applicants from Germany" (Grafana Labs, 3036)
-    r"|\b(?:applicants?|candidates?|anyone)\s+(?:who\s+(?:are|is)\s+)?"
+    r"|\b(?:applicants?|candidates?|people|anyone)\s+(?:who\s+(?:are|is)\s+)?"
     r"(?:from|in|based\s+in|located\s+in|living\s+in|residing\s+in)\s+germany\b"
-    # "people" only with where they live: "Our app helps 5 million people in Germany" is the
-    # market, not the hire (HIR-892).
-    r"|\bpeople\s+(?:who\s+(?:are|is)\s+)?(?:based|located|living|residing)\s+in\s+germany\b"
     # "Remote (Germany-based)" (Alignerr, 1101)
     r"|\bremote\W{0,4}germany[- ]based\b"
     # "100 % remote innerhalb von Deutschland" (Projekt 3T, 2806), "remote deutschlandweit"
@@ -1899,6 +1896,15 @@ _ABROAD_STINT = re.compile(
     r"\b\d+\s+(?:days?|weeks?|months?|tagen?|wochen|monate?n?)\b",
     re.I,
 )
+# A count of people is the market or the audience, not the hire: "Our app helps 5 million
+# people in Germany", "trusted by thousands of people in Germany". "We can only hire people
+# from Germany" has no count and stays a rule (second review of HIR-892).
+_PEOPLE_COUNT_BEFORE = re.compile(
+    r"(?:\d[\d.,]*\s*(?:k|m|mio\.?|mn|million(?:en)?|thousand|tausend|billion|hundred)?"
+    r"|\b(?:millions|thousands|hundreds|millionen|tausende)(?:\s+(?:of|von))?"
+    r"|\b(?:customers|users|kunden|nutzer)(?:\s+(?:and|und|&))?)\s+$",
+    re.I,
+)
 _TRAVEL = re.compile(r"\b(?:travel\w*|reise\w*)\b", re.I)
 
 # Germany as one item of a list of countries: "Germany / Spain", "Germany | Poland",
@@ -1914,7 +1920,17 @@ _GERMANY_IN_LIST = re.compile(
     rf"|(?:{_OTHER_REGION.pattern}){_LIST_SEP}{_GERMANY_NAME}",
     re.I,
 )
-_GERMANY_THEN_LIST = re.compile(rf"{_LIST_SEP}(?:{_OTHER_REGION.pattern})", re.I)
+# After a Germany phrase in the text, a separator on the same line starts a list ("remote
+# within Germany | Spain"). A bare line break does so only when the next line is just the
+# name ("Fully remote within Germany" / "Spain"): "EU work permit required." on the next line
+# is a new sentence, not the next country (second review of HIR-892).
+_LIST_SEP_MARKED = _LIST_SEP.replace(r"&+\n]", r"&+]")  # a separator other than a line break
+_GERMANY_THEN_LIST = re.compile(
+    rf"{_LIST_SEP_MARKED}(?:{_OTHER_REGION.pattern})"
+    rf"|[^\S\n]*[)\]]?[^\S\n]*\n\s*[(\[]?\s*(?:{_OTHER_REGION.pattern})"
+    r"(?=[^\S\n]*[)\]]?[^\S\n]*(?:\Z|[/|•·,;&+\n]))",
+    re.I,
+)
 
 
 def _germany_only_match(text: str, start: int, s: str) -> bool:
@@ -1935,6 +1951,8 @@ def _germany_only_match(text: str, start: int, s: str) -> bool:
             # What is left of the phrase after the company word may still be a rule on its
             # own: "a remote-first company hiring anywhere in Germany" (review of HIR-892).
             pos = m.start() + company[-1].end()
+            continue
+        if m.group(0).lower().startswith("people") and _PEOPLE_COUNT_BEFORE.search(s[: m.start()]):
             continue
         if _FOR_BEFORE.search(s[: m.start()]) and s[m.end() :].lstrip().startswith(","):
             continue
