@@ -1,0 +1,30 @@
+{
+  "base_commit": "dea006b678b65e0d47791be0b4502c6ddbdd217f",
+  "diff_loc": 790,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T21:50:59Z",
+  "files": [
+    ".github/workflows/review-scoreboard.yml",
+    "scripts/review_scoreboard.py",
+    "tests/test_review_scoreboard.py"
+  ],
+  "findings": [],
+  "id": "pr911-r1-reviewer-pass-215059",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 911,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
