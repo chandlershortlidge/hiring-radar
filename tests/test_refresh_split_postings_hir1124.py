@@ -93,6 +93,25 @@ def test_whole_posting_in_description_is_left_alone(conn):
     assert out["refreshed"] == [] and [r["id"] for r in out["unchanged"]] == [job]
 
 
+@pytest.mark.parametrize(
+    "repeat", [lambda a, b: [a, b], lambda a, b: f"<p>{a}<br>{b}</p>"], ids=["list", "br"]
+)
+def test_field_repeating_the_descriptions_bullets_is_left_alone(conn, repeat):
+    """HIR-1124 review, round 2: the stored text already holds every requirement, so the
+    job is not rewritten and not read again."""
+    a = "Mehrjährige Erfahrung mit Python und LLMs"
+    b = "Du sprichst fließend Deutsch und Englisch"
+    whole = f"{EXXETA_TASKS}<ul><li>{a}</li><li>{b}</li></ul>"
+    stored = clean_posting_text(html_to_text(whole))
+    job = _add_job(conn, text=stored)
+    out = refresh_split.refresh(
+        conn, fetch=serve(page(ld=exxeta_ld(description=whole, qualifications=repeat(a, b))))
+    )
+    assert out["refreshed"] == [] and [r["id"] for r in out["unchanged"]] == [job]
+    assert _job(conn, job)["description_text"] == stored
+    assert _job(conn, job)["extracted_version"] == "v1"
+
+
 def test_text_from_elsewhere_is_left_alone(conn):
     """A stored text that is not the old reading (edited, or a fuller text found since)."""
     _add_job(conn, text=TASKS_ONLY + "\n\nA fuller text found later.")

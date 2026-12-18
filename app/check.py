@@ -407,8 +407,28 @@ def _ld_field_text(value) -> str:
     return ""
 
 
+_LIST_MARKER_RE = re.compile(r"^[-•*\s]+")
+
+
 def _squashed(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    """`text` for comparing: one line, single spaces, no case, and no list marker at the
+    start of a line (html_to_text writes "- " before an <li>; the same item in a JSON
+    list or after a <br> has none)."""
+    return " ".join(
+        " ".join(_LIST_MARKER_RE.sub("", line).split()) for line in text.splitlines()
+    ).casefold()
+
+
+def _lines_not_in(extra: str, text: str) -> str:
+    """The lines of `extra` that `text` does not already hold (`_squashed` on both sides).
+    A field that is in `text` as one run comes back empty whatever its line breaks; one
+    with no line there comes back unchanged."""
+    have = _squashed(text)
+    if _squashed(extra) in have:
+        return ""
+    lines = [line for line in extra.splitlines() if _squashed(line)]
+    kept = [line for line in lines if _squashed(line) not in have]
+    return extra if len(kept) == len(lines) else "\n".join(kept)
 
 
 def jobposting_text(jp: dict) -> tuple[str, list[str]]:
@@ -417,7 +437,9 @@ def jobposting_text(jp: dict) -> tuple[str, list[str]]:
     The description comes first, unchanged. Each of JOBPOSTING_TEXT_FIELDS follows it,
     after a blank line, only when it is prose rather than a list of tags (`_is_prose`:
     a board's tags are not the employer's words, and reading them in would invent
-    requirements) and its text is not already there (spacing and case aside), so a page that writes the whole posting into "description" reads exactly as before.
+    requirements), and only its lines that are not already there (spacing, case and list
+    markers aside), so a page that writes the whole posting into "description" reads
+    exactly as before, also when a field repeats the description's bullets as a list.
     A node with no description gives "" and no fields: the caller then reads the page.
     """
     text = html_to_text(jp.get("description") or "")
@@ -426,7 +448,7 @@ def jobposting_text(jp: dict) -> tuple[str, list[str]]:
         return "", added
     for name in JOBPOSTING_TEXT_FIELDS:
         extra = _ld_field_text(jp.get(name))
-        if extra and _is_prose(extra) and _squashed(extra) not in _squashed(text):
+        if extra and _is_prose(extra) and (extra := _lines_not_in(extra, text)):
             text = f"{text}\n\n{extra}"
             added.append(name)
     return text, added

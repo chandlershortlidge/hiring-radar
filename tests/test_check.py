@@ -292,6 +292,45 @@ def test_json_ld_other_requirement_fields_in_order_without_repeats():
     )
 
 
+@pytest.mark.parametrize(
+    "shape",
+    [
+        lambda a, b: [a, b],
+        lambda a, b: f"<p>{a}<br>{b}</p>",
+        lambda a, b: f"<ul><li>{a}</li><li>{b}</li></ul>",
+        lambda a, b: f"• {a}\n• {b}",
+    ],
+    ids=["json list", "br lines", "li bullets", "dot bullets"],
+)
+@pytest.mark.parametrize("field", ["qualifications", "skills", "responsibilities"])
+def test_json_ld_field_repeating_the_descriptions_bullets_adds_nothing(shape, field):
+    """HIR-1124 review, round 2: the description holds the requirements as <li> bullets
+    (read as "- item") and a field repeats the same items without the marker. The page
+    reads exactly as its description alone, with no note."""
+    a = "Mehrjährige Erfahrung mit Python und LLMs"
+    b = "Du sprichst fließend Deutsch und Englisch"
+    whole = f"{EXXETA_TASKS}<ul><li>{a}</li><li>{b}</li></ul>"
+    notes: list[str] = []
+    p, how = posting_from_html(
+        "https://acme.com/j/1",
+        page(ld=exxeta_ld(description=whole, **{field: shape(a, b)})),
+        notes=notes,
+    )
+    assert how == "json-ld" and p.description_text == html_to_text(whole)
+    assert p.description_text.count("fließend Deutsch") == 1
+    assert notes == []
+
+
+def test_json_ld_field_half_in_the_description_adds_only_the_missing_line():
+    a = "Mehrjährige Erfahrung mit Python und LLMs"
+    b = "Du sprichst fließend Deutsch und Englisch"
+    whole = f"{EXXETA_TASKS}<ul><li>{a}</li></ul>"
+    p, _ = posting_from_html(
+        "https://acme.com/j/1", page(ld=exxeta_ld(description=whole, qualifications=[a, b]))
+    )
+    assert p.description_text == f"{html_to_text(whole)}\n\n{b}"
+
+
 def test_json_ld_tag_lists_add_nothing():
     """A board's tags are not the employer's words (HIR-1124 review): as a list, as one
     comma-separated string, as lines, or as nodes, short tags are left out."""
