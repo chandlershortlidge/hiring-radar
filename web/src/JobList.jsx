@@ -408,7 +408,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   );
   const textChip = postingTextChip(filters);
   const allChips = [...chips, ...(reqChip ? [reqChip] : []), ...(textChip ? [textChip] : [])];
-  const countText = loading ? "Loading jobs…" : line.count;
+  // A failed load has no count (HIR-870): the empty page left behind would read "0 jobs"
+  // above "Couldn't load the jobs", a false fact about the city.
+  const countText = loading ? "Loading jobs…" : failed ? "Jobs" : line.count;
   // "13 jobs [Best match] based on your filters" (Chandler's wording, HIR-741), only while a
   // filter is on: the query row's menus, a chip, the posting text or a selected skill.
   const anyFilter = filtered || allChips.length > 0 || filters.skillIds.length > 0;
