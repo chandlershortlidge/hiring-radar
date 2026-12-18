@@ -74,6 +74,8 @@ GITHUB_USER = "https://api.github.com/user"
 GITHUB_EMAILS = "https://api.github.com/user/emails"
 # Only the email: both are read-only and give no access to any repository.
 GITHUB_SCOPE = "read:user user:email"
+# Only the email and the account id: no name, no picture. The privacy page names these.
+GOOGLE_SCOPE = "openid email"
 
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 _STAMP = "%Y-%m-%dT%H:%M:%SZ"
@@ -591,7 +593,7 @@ def add_routes(
             "client_id": settings.google_client_id,
             "redirect_uri": google_redirect,
             "response_type": "code",
-            "scope": "openid email",
+            "scope": GOOGLE_SCOPE,
             "state": state,
             "code_challenge": pkce_challenge(verifier),
             "code_challenge_method": "S256",
