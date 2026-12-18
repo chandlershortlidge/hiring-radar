@@ -1,0 +1,73 @@
+{
+  "base_commit": "bd52812b291df307942259d1faa2db2d2f546509",
+  "diff_loc": 39,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T14:00:27Z",
+  "files": [
+    ".claude/agents/bug-hunter.md",
+    ".claude/agents/reviewer.md",
+    ".claude/agents/senior.md",
+    ".claude/skills/work-issue-orchestrator/SKILL.md",
+    ".claude/skills/work-issue/SKILL.md",
+    "AGENTS.md"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: an agent following AGENTS.md's escalation list after a finding survives one fix round (AGENTS.md line 1301: \"a fresh worker on the strongest model (above)\").",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: the strongest model available to the session is Fable, so the rule as written still sends that worker to Fable. It also contradicts the ladder further down, and \"(above)\" now points nowhere: the ladder is below. The PR body says \"strongest model\" wording was replaced \"everywhere it named an agent's model\"; this line names exactly that agent's model and was missed.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: the line says \"a fresh worker on Opus (the ladder below)\", like line 1269.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduced: `git grep -n -i 'strongest' AGENTS.md .claude/` on the branch finds AGENTS.md:1301 and the `senior` agent's description (`.claude/agents/senior.md` line 3: \"Strongest model, read-only.\"), which the spawning agent reads when choosing it; its frontmatter pins Opus, so the description is now wrong too.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: change AGENTS.md:1301 to \"a fresh worker on Opus (the ladder below)\" and senior.md's description to \"Opus, read-only.\" The check that would have caught it: `git grep -n -i -E 'fable|strongest' -- AGENTS.md .claude/` must find only the ladder's rule forbidding Fable.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr884-r1-reviewer-sent_back-140027",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 884,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
