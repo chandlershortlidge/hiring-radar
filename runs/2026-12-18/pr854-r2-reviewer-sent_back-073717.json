@@ -1,0 +1,37 @@
+{
+  "base_commit": "3062ddc33dfa3821ab8d0b04047531f702cb676a",
+  "diff_loc": 126,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T07:37:17Z",
+  "files": [
+    "app/employer.py",
+    "tests/test_employer.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "The suffix rule in `_names_reposter` (a cue name whose key *ends with* a skipped name of five or more letters) now also reaches the job-site names, as the earlier round noted: \"Cookie Monster is hiring\" \u2192 `via Jobot`, \"Bluestepstone is hiring\" \u2192 `via Jobot` (main gives the names). No real employer of that shape in the data; noted only. If you want to close it while you are in the file, pass `_names_reposter` the reposter set without `JOB_SITES`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr854-r2-reviewer-sent_back-073717",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 854,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
