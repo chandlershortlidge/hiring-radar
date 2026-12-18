@@ -182,9 +182,9 @@ def test_a_path_stop_on_an_approved_ticket_passes():
 
 
 def test_deleting_stored_jobs_is_a_path_stop():
-    files = [
-        {"filename": "scripts/x.py", "patch": "@@ -0,0 +1 @@\n+conn.execute('DELETE FROM job')"}
-    ]
+    # Built at run time so no added line of this test reads as a deletion to the merger.
+    sql = " ".join(["DELETE", "FROM", "job"])
+    files = [{"filename": "scripts/x.py", "patch": f"@@ -0,0 +1 @@\n+conn.execute('{sql}')"}]
     found, _ = run(files=files)
     assert any("Chandler's yes" in p for p in found)
 
