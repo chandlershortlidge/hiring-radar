@@ -1,0 +1,82 @@
+{
+  "base_commit": "3a071c3f505f42ea76033a7664394f8d404f50e6",
+  "diff_loc": 145,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T14:08:33Z",
+  "files": [
+    ".claude/skills/lead-agent/SKILL.md",
+    "AGENTS.md",
+    "config/lead_agent.json",
+    "scripts/lead_round.py",
+    "scripts/lead_wake.py",
+    "tests/test_lead_pick.py",
+    "tests/test_lead_round.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** `next` with `{\"round\":1,\"results\":[\"merged\"],\"repairs\":[],\"rereviews\":[],\"unstuck\":[],\"stop\":null,\"usage_limit\":false,\"now\":\"2026-12-18T22:30:00Z\"}`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** the answer is `{\"again\": false, \"why\": \"round 1 moved 1 ticket or pull request; reading the state again\", \"line\": \"Quiet hours until the plan resets \u2026\"}`. Step 8 of the lead agent's instructions writes `Ended: <the script's why, unchanged>`, so the round's log comment reads \"Ended: round 1 moved 1 ticket or pull request; reading the state again\" on a run that ended. The quiet-hours reason sits in `line`, which step 8 for `next` never reads.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** `why` is the quiet line, so the log says the run stopped for the quiet hours (the first send-back asked for \"`pace`'s quiet line as `why`\").",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `scripts/lead_round.py` `main`, `next` branch: `answer = {**answer, \"again\": False, \"line\": quiet}`. The test near line 490 of `tests/test_lead_round.py` asserts `answer[\"line\"]`, so it holds the bug in place.",
+      "file": "scripts/lead_round.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** ran the input above on the branch with `uv run python scripts/lead_round.py next <file>`; output as quoted. Same input at `21:30:00Z` gives `again: true`, as it should.",
+      "file": "scripts/lead_round.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** set `why` to the quiet line (drop `line` from `next`'s answer). Change the test to assert `answer[\"why\"]` holds \"Quiet hours\" and does not say \"reading the state again\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr887-r2-reviewer-sent_back-140833",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 887,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
