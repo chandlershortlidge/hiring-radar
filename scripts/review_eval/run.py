@@ -564,6 +564,22 @@ def write_prompts(
     `<work>/pr-<pr>`, which the prompt's first lines rely on."""
     folder = work / "prompts" / run_id
     folder.mkdir(parents=True, exist_ok=True)
+    # The run's record, so `gap` reads a hand-made run's mode as it reads a paid one's.
+    out = RESULTS / run_id
+    out.mkdir(parents=True, exist_ok=True)
+    if not (out / "run.json").exists():
+        (out / "run.json").write_text(
+            json.dumps(
+                {
+                    "agent": agent,
+                    "mode": mode,
+                    "reviewer": spec or ("as merged" if mode == "live" else "working tree"),
+                    "note": "prompts written for a run by hand in chat",
+                },
+                indent=2,
+            )
+            + "\n"
+        )
     live = live_cases() if mode == "live" else {}
     written = []
     for c in cases:
@@ -810,7 +826,14 @@ def main(argv: list[str] | None = None) -> int:
         from scripts.review_eval import gap
 
         arms = [(spec.split("=", 1)[0], arm_runs(spec.split("=", 1)[1])) for spec in a.arm]
-        print(gap.report(arms, load_cases(None), live_cases(), json.loads(LIVE.read_text())["mix"]))
+        try:
+            print(
+                gap.report(
+                    arms, load_cases(None), live_cases(), json.loads(LIVE.read_text())["mix"]
+                )
+            )
+        except ValueError as e:
+            p.error(str(e))
         return 0
     if a.command != "prepare" and not a.run_id:
         p.error("run_id is required")

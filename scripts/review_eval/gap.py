@@ -127,16 +127,18 @@ def _mean_range(xs: list[float]) -> str:
     return txt if min(xs) == max(xs) else f"{txt} ({min(xs):g}–{max(xs):g})"
 
 
-def _arm_row(name: str, runs: list[dict], n_bugs: int, ratio: float) -> str:
+def _arm_row(name: str, runs: list[dict], n_bugs: int, ratio: float, pr_of: dict[str, int]) -> str:
     per = {o: [sum(v == o for v in r["bugs"].values()) for r in runs] for o in OUTCOMES}
     fa = [sum(f for _, f in r["controls"].values()) for r in runs]
     nc = [len(r["controls"]) for r in runs]
     # False send-backs per real catch at the live mix: (false alarms per clean change ×
-    # clean changes per buggy one) / (buggy changes caught per buggy change), per run.
+    # clean changes per buggy one) / (bugs caught per buggy change), per run. Both sides
+    # count per buggy change: `ratio` is per change, and a change can hold several bugs.
     cost = []
     for r, f, n, caught in zip(runs, fa, nc, per["caught"]):
+        changes = len({pr_of[t] for t in r["bugs"]})
         if n and caught:
-            cost.append(round(f / n * ratio / (caught / max(1, len(r["bugs"]))), 1))
+            cost.append(round(f / n * ratio / (caught / changes), 1))
     unk = sum(per["unknown"])
     return (
         f"| {name} | {len(runs)} | {_mean_range(per['caught'])} of {n_bugs} "
@@ -153,6 +155,11 @@ def report(
     tickets = [b["ticket"] for c in bug_cases for b in c["bugs"]]
     pr_of = {b["ticket"]: c["pr"] for c in bug_cases for b in c["bugs"]}
     ratio = (ratio_info["merged"] - ratio_info["buggy"]) / ratio_info["buggy"]
+    names = [name for name, _ in arms]
+    if "live" in names or len(set(names)) != len(names):
+        raise ValueError(
+            "each --arm needs its own name, and not 'live': that column is the live reviews"
+        )
     data = [("live", [live_run(live, cases)], "the live reviews")]
     modes = {}
     for name, run_ids in arms:
@@ -168,7 +175,7 @@ def report(
         "| -- | -- | -- | -- | -- | -- | -- |",
     ]
     for name, runs, _ in data:
-        lines.append(_arm_row(name, runs, len(tickets), ratio))
+        lines.append(_arm_row(name, runs, len(tickets), ratio, pr_of))
     lines.append("\nWhere a version has several runs: the mean, then the lowest and highest.")
     for name, _, src in data[1:]:
         lines.append(f"- {name}: {src}")

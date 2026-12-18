@@ -181,9 +181,9 @@ def test_the_gap_report_puts_live_next_to_each_version_with_its_repeats(tmp_path
     assert "42 clean changes per buggy one" in out
     assert "| live | 1 | 0 of 3 | 2 | 1 | 0 of 1 | – |" in out
     # hunt: run 1 caught 625 and 786, run 2 only 625 (786 passed); 628 was blocked for
-    # another reason both times; the false alarm costs 42 send-backs per catch per run
-    # (1 of 1 clean x 42 / (2 of 3) = 63, and / (1 of 3) = 126).
-    assert "| hunt | 2 | 1.5 (1–2) of 3 | 1 | 0.5 (0–1) | 1 of 1 | 94.5 (63–126) |" in out
+    # another reason both times. The false alarm, per buggy change (2 changes): 1 of 1
+    # clean x 42 / (2 catches / 2 changes) = 42, and / (1 / 2) = 84.
+    assert "| hunt | 2 | 1.5 (1–2) of 3 | 1 | 0.5 (0–1) | 1 of 1 | 63 (42–84) |" in out
     assert "| hunt | live | 2 | 0 |" in out
     assert "1. Priming and base rate (the replay told it to hunt): not supported" in out
     assert "| after a send-back | 1 | 0 of 1 | 0.5 of 1 | – |" in out  # live mode never graded 460
@@ -203,6 +203,7 @@ def test_a_spot_check_draws_the_same_grades_for_the_same_seed(tmp_path, monkeypa
 
 
 def test_repeats_write_one_prompt_folder_per_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(ev, "RESULTS", tmp_path / "results")
     monkeypatch.setattr(ev, "claude", lambda *a, **k: pytest.fail("no model call"))
     monkeypatch.setattr(ev, "reviewer_instructions", lambda spec, agent="reviewer": f"from {spec}")
     monkeypatch.setattr(ev, "reviewer_model", lambda spec, agent="reviewer": "claude-x")
@@ -225,3 +226,73 @@ def test_repeats_write_one_prompt_folder_per_run(tmp_path, monkeypatch):
         text = (tmp_path / "prompts" / f"lv-r{k}" / "460.prompt.md").read_text()
         base = ev.load_cases([460])[0]["base_sha"]
         assert f"from git:{base}" in text and "This is round 3" in text
+
+
+# --- fixes from the bug hunt on PR #843 --------------------------------------------------
+
+
+def test_a_live_run_made_by_hand_is_read_as_live_mode(tmp_path, monkeypatch):
+    monkeypatch.setattr(ev, "RESULTS", tmp_path / "results")
+    monkeypatch.setattr(ev, "reviewer_instructions", lambda spec, agent="reviewer": "I")
+    monkeypatch.setattr(ev, "reviewer_model", lambda spec, agent="reviewer": "claude-x")
+    (tmp_path / "pr-460.body.md").write_text("b")
+    kept = tmp_path / "results" / "lv-r2"
+    kept.mkdir(parents=True)
+    (kept / "run.json").write_text('{"mode": "live", "note": "mine"}')
+    ev.main(
+        [
+            "prompts",
+            "lv",
+            "--cases",
+            "460",
+            "--mode",
+            "live",
+            "--repeats",
+            "2",
+            "--work",
+            str(tmp_path),
+        ]
+    )
+    ev.main(["prompts", "hu", "--cases", "460", "--repeats", "2", "--work", str(tmp_path)])
+    assert gap.run_mode(tmp_path / "results" / "lv-r1") == "live"
+    assert gap.run_mode(tmp_path / "results" / "hu-r1") == "hunt"
+    assert json.loads((kept / "run.json").read_text())["note"] == "mine"  # never overwritten
+    for run_id in ("lv-r1", "lv-r2", "hu-r1", "hu-r2"):
+        (tmp_path / "results" / run_id / "460.grade.json").write_text(
+            json.dumps(
+                {
+                    "grades": {
+                        "HIR-786": {"grade": "missed", "stops_merge": False, "verdict": "PASS"}
+                    }
+                }
+            )
+        )
+    live = {460: {"verdict": "PASS", "round": 3, "caught": False, "model": "claude-x"}}
+    out = gap.report(
+        [("hunt", ["hu-r1", "hu-r2"]), ("live mode", ["lv-r1", "lv-r2"])],
+        ev.load_cases([460]),
+        live,
+        {"merged": 43, "buggy": 1},
+    )
+    assert "1. Priming and base rate (the replay told it to hunt): not supported" in out
+    assert "not tested yet" not in out
+
+
+def test_false_send_backs_per_catch_count_per_buggy_change_not_per_bug():
+    # 18 bugs in 14 changes, 601 merged: 587 clean. One false alarm in six clean changes
+    # is 97.8 wrong send-backs; 5 catches in the 14 buggy changes: 97.8 / 5 = 19.6.
+    cases = ev.load_cases()
+    pr_of = {b["ticket"]: c["pr"] for c in cases for b in c["bugs"]}
+    tickets = list(pr_of)
+    run = {
+        "bugs": {t: "caught" if i < 5 else "passed" for i, t in enumerate(tickets)},
+        "controls": {pr: (k == 0, k == 0) for k, pr in enumerate((630, 613, 609, 672, 670, 633))},
+    }
+    row = gap._arm_row("one false alarm", [run], 18, (601 - 14) / 14, pr_of)
+    assert row.endswith("| 1 of 6 | 19.6 |")
+
+
+@pytest.mark.parametrize("names", [["live"], ["a", "a"]])
+def test_an_arm_cannot_take_the_live_column_or_another_arms_name(names):
+    with pytest.raises(ValueError, match="not 'live'"):
+        gap.report([(n, []) for n in names], ev.load_cases([460]), {}, {"merged": 2, "buggy": 1})
