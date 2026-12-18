@@ -1,0 +1,78 @@
+{
+  "base_commit": "bd5c17249fb7161cee91514e490f5d3a64cfd57a",
+  "diff_loc": 146,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T08:38:31Z",
+  "files": [
+    "app/html_text.py",
+    "tests/test_html_text_hidden.py",
+    "tests/test_html_text_hir1085.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** `Kubernetes<hr>Python` (also `Role<hr>Python`, `<main>Role</main><aside>Python</aside>`, `<nav>Home</nav><figure>Python</figure>`, `<dl><dt>Skills</dt><dd>Python</dd></dl>`).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `html_to_text` returns `KubernetesPython` / `RolePython` / `HomePython` / `SkillsPython`. The two words become one token: a reader sees a word that does not exist and the skill reader gets neither skill.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** these are block-level elements (a horizontal rule, page regions, a definition list); the text on each side belongs on its own line, as it already does for `<p>Role</p><hr><p>Python</p>` \u2192 `Role\\n\\nPython`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Why it is new:** on main these inputs were not seen as markup at all (`has_tag` was False), so the tags stayed visible but the words stayed apart (`Role<hr>Python`). This PR adds the tags to the \"is this markup?\" check (`_KNOWN` in `app/html_text.py`) so the text is now parsed, but `_BLOCK` (the set that gets a line break in `_Extractor.handle_starttag`/`handle_endtag`) was not widened to match, so the extractor treats them as inline. The body's note that the `<dl>` run-together \"predates the PR\" holds only when other tags are present; for a text made only of these tags it is this PR that produces the glued output.",
+      "file": "app/html_text.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction run:** a scratch script importing `app.html_text` from the branch and from main, printing `html_to_text(x)` for each input above. Branch: `RolePython`, `KubernetesPython`, `RolePython`, `HomePython`, `SkillsPython`. Main: each input returned unchanged. The PR's own test `test_other_lone_tags_are_not_left_visible` only asserts `\"Python\" in out`, which is why `RolePython` passed.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** every element the change adds to `_KNOWN` that a browser lays out as a block (`hr`, `dl`, `dt`, `dd`, `nav`, `main`, `aside`, `figure`, `figcaption`, `caption`, `table`, `form`, `center`, and `td`/`th` as at least a space) must also produce a line break, i.e. add them to `_BLOCK` (or a sibling set for cells). Test that would have caught it: `html_to_text(\"Role<hr>Python\") == \"Role\\n\\nPython\"` and `html_to_text(\"<main>Role</main><aside>Python</aside>\")` has `Role` and `Python` on separate lines; tighten `test_other_lone_tags_are_not_left_visible` to assert the word before the tag survives as its own word.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr859-r2-reviewer-sent_back-083831",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 859,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
