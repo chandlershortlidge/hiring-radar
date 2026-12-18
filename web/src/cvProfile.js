@@ -223,7 +223,9 @@ function judge(ws) {
   return spoken ? "spoken" : shallow ? "shallow" : null;
 }
 
-const SEP_STOP = /[,;\n|•()]/;
+// Where a phrase next to a name ends: its level is read up to here and no further, so in
+// "German: A2. Native English speaker." the "Native" is English's.
+const PHRASE_END = /[,;.\n|•·()/:–—]|\s-\s/;
 
 function notReallySpoken(text, at, len) {
   const after = text.slice(at + len, at + len + 80).replace(CANT, " not ");
@@ -232,22 +234,31 @@ function notReallySpoken(text, at, len) {
   if (paren) {
     if (judge(words(paren[1])) === "shallow") return true;
   } else if (sep) {
-    const rest = after.slice(sep[0].length).split(SEP_STOP)[0];
+    const rest = after.slice(sep[0].length).split(PHRASE_END)[0];
     const ws = [];
     for (const w of words(rest)) { if (isLanguage(w) || ws.length >= 6) break; ws.push(w); }
     if (judge(ws) === "shallow") return true;
   } else {
     // The next word, unless a language follows it: in "Hindi Basic German" (a one-line pdf),
-    // "Basic" is German's level, not Hindi's.
+    // "Basic" is German's level, not Hindi's. A "no" word next is not read ("Deutsch nicht
+    // Muttersprache" is "not native", which speaks it).
     const next = /^[ \t]+([\p{L}\p{N}]+)(?:[ \t]+([\p{L}\p{N}]+))?/u.exec(after);
-    if (next && !/^(no|not)$/i.test(next[1]) && !isLanguage(next[2] || "") && judge([next[1]]) === "shallow") return true;
+    if (next && !NOT_SPOKEN.has(next[1].toLowerCase()) && !isLanguage(next[2] || "") &&
+      judge([next[1]]) === "shallow") return true;
   }
-  const before = text.slice(Math.max(0, at - 40), at).replace(CANT, " not ").split(/[,;.\n|•()/:–—]|\s-\s/).pop();
+  // Before the name: back through filler to one level word, and a "no" word right before
+  // it ("not fluent in German"). A second level word belongs to the language before:
+  // in "English fluent basic German", "fluent" is English's.
+  const before = text.slice(Math.max(0, at - 40), at).replace(CANT, " not ").split(PHRASE_END).pop();
   const ws = [];
+  let level = false;
   for (const w of words(before).reverse()) {
     const lw = w.toLowerCase();
     if (isLanguage(w) || ws.length >= 4) break;
-    if (!FILLER.has(lw) && !NOT_SPOKEN.has(lw) && !BEGINNER.has(lw) && !SPOKEN.has(lw)) break;
+    if (FILLER.has(lw)) { if (level) break; ws.unshift(w); continue; }
+    if (!NOT_SPOKEN.has(lw) && !BEGINNER.has(lw) && !SPOKEN.has(lw)) break;
+    if (level) { if (NOT_SPOKEN.has(lw)) ws.unshift(w); break; }
+    level = true;
     ws.unshift(w);
   }
   return judge(ws) === "shallow";

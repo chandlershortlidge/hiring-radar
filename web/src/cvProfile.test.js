@@ -158,6 +158,15 @@ describe("findLanguages", () => {
     expect(findLanguages("Languages English Hindi Basic German")).toEqual(["English", "Hindi"]);
     expect(findLanguages("Languages: Spanish (basic), German (C1)")).toEqual(["German"]);
   });
+  // HIR-1063 review: a level is read only inside its own phrase, and a speaking word that
+  // belongs to the language before does not outvote German's beginner word.
+  it("does not let the next phrase's speaking word rescue a beginner level", () => {
+    expect(findLanguages("Languages: German: A2. Native English speaker.")).toEqual(["English"]);
+    expect(findLanguages("Languages: German – A2 · Native English speaker")).toEqual(["English"]);
+    expect(findLanguages("Languages: German: beginner. Fluent English.")).toEqual(["English"]);
+    expect(findLanguages("Languages: German – A2 – fluent English")).toEqual(["English"]);
+    expect(findLanguages("Languages English fluent basic German")).toEqual(["English"]);
+  });
 
   it("returns nothing for an empty or non-string CV", () => {
     expect(findLanguages("")).toEqual([]);

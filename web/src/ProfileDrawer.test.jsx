@@ -294,4 +294,10 @@ describe("typed German levels (HIR-1063)", () => {
   it("gives typed text and a CV the same answer", () => {
     for (const t of [...SPEAKS, ...DOES_NOT]) expect(typed(t), t).toBe(inCv(t));
   });
+
+  it("reads \"nicht Muttersprache\" as \"not native\" (review of HIR-1063)", () => {
+    expect(typed("Deutsch nicht Muttersprache")).toBe(true);
+    expect(typed("Deutsch nicht Muttersprache, aber fließend")).toBe(true);
+    expect(typed("Deutsch nicht Muttersprache")).toBe(typed("German not native"));
+  });
 });
