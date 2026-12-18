@@ -1,0 +1,29 @@
+{
+  "base_commit": "bd5c17249fb7161cee91514e490f5d3a64cfd57a",
+  "diff_loc": 214,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T09:26:50Z",
+  "files": [
+    "app/html_text.py",
+    "tests/test_html_text_hidden.py",
+    "tests/test_html_text_hir1085.py"
+  ],
+  "findings": [],
+  "id": "pr859-r3-reviewer-needs_chandler-092650",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "needs-chandler",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 859,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
