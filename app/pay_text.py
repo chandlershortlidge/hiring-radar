@@ -202,15 +202,18 @@ SALARY_NAMED = re.compile(
 # ("salary range excluding 8% holiday pay is: €53.900—€72.900", job 1157; "zzgl. Urlaubsgeld"):
 # that mention, with no figure of its own, is dropped before NOT_PAY judges the sentence
 # (_HOLIDAY_BESIDE), so only money labelled as holiday money ("Urlaubsgeld und
-# Weihnachtsgeld: je 1.500 €") is refused.
+# Weihnachtsgeld: je 1.500 €") is refused. A mention that is the figures' own label, ending in
+# ":" or running straight into them ("Weihnachts- und Urlaubsgeld je 1.500 €", "Weekend and
+# holiday pay: $60 per hour", "... in Höhe von 1.500 €"), is never dropped.
 _HOLIDAY_MONEY = (
-    r"urlaubsgeld|weihnachtsgeld|\burlaubs-"
+    r"urlaubsgeld|weihnachtsgeld|\burlaubs-|\bweihnachts-"
     r"|\b(?:holiday|christmas|xmas)\s+(?:pay|money|allowance|bonus)\b"
 )
 _HOLIDAY_BESIDE = re.compile(
     r"(?:\bexcl\w*\.?|\bexkl\w*\.?|\bzzgl\.?|\bzuzüglich|\bplus|\+|\band|\bund|\bsowie"
     r"|\bnot\s+including|\bwithout|\bohne)\s+(?:(?:an?|the|\d+(?:[.,]\d+)?\s?%)\s+)?"
-    r"(?:" + _HOLIDAY_MONEY + r")",
+    r"(?:" + _HOLIDAY_MONEY + r")"
+    r"(?!\s*(?::|\d|[$€£]|\b(?:je|of|von|in\s+h(?:ö|oe)he\s+von|amounting\s+to)\b))",
     re.I,
 )
 # Money that is not base pay, or pay that says it holds more than base: a figure "including

@@ -1514,6 +1514,13 @@ def test_company_money_and_an_interns_perk_budget_still_leave_the_salary(text, p
         ("13th month salary: €5,000", "Berlin"),
         ("Holiday pay: €2,000 paid in May", "Amsterdam"),
         ("Urlaubs- und Weihnachtsgeld: je 1.500 €", "Berlin"),
+        ("Weihnachts- und Urlaubsgeld: je 1.500 € Vergütung", "Berlin"),
+        ("Vergütung: Weihnachts- und Urlaubsgeld je 1.500 €", "Berlin"),
+        ("Weekend and holiday pay: $60 per hour", "New York"),
+        (
+            "Attraktive Vergütung: 13. Gehalt, Weihnachts- und Urlaubsgeld in Höhe von 1.500 €",
+            "Berlin",
+        ),
         ("Urlaubsgeld und Weihnachtsgeld: je 1.500 € Vergütung", "Berlin"),
         ("Referral award: $5,000 paid after 90 days", "New York"),
     ],
