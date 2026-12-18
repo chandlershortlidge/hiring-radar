@@ -359,6 +359,7 @@ jobs:
           GOOD: ${{ needs.plan.outputs.good }}
           DEPLOY: ${{ needs.deploy.result }}
           REACHED: ${{ needs.deploy.outputs.reached_server }}
+          ROLLBACK_REACHED: ${{ needs.rollback.outputs.reached_server }}
           ROBOT: ${{ needs.robot.result }}
           ROLLBACK: ${{ needs.rollback.result }}
           ROLLBACK_LOGIN: ${{ needs.rollback.outputs.login }}
@@ -382,6 +383,8 @@ jobs:
           failed=""; { [ "$DEPLOY" = failure ] || [ "$DEPLOY" = cancelled ]; } && failed=--deploy-failed
           # Whether that failed deploy got as far as the server (HIR-970).
           reached=""; [ -n "$failed" ] && { [ "$REACHED" = true ] && reached="--deploy-reached-server yes" || reached="--deploy-reached-server no"; }
+          # And whether the rollback did: it may have changed the server before it failed (HIR-1094).
+          rb_reached=""; [ -n "$failed" ] && { [ "$ROLLBACK_REACHED" = true ] && rb_reached="--rollback-reached-server yes" || rb_reached="--rollback-reached-server no"; }
           # The robot was cut off for time (HIR-969).
           cutoff=""; [ "$ROBOT" = cancelled ] && cutoff=--robot-cut-off
           echo "Filing a '$kind' ticket${failed:+ for a failed deploy}${cutoff:+ for a robot cut off for time}."
@@ -389,6 +392,6 @@ jobs:
             --report web/watch-out/report.json --recheck-report web/watch-recheck/report.json --results-root web/watch-out/results \
             --evidence-base "https://raw.githubusercontent.com/$REPO/pr-evidence/site-watch/$RUN" \
             --run-url "$RUN_URL" --change "$change" --rolled-back-to "${GOOD:0:7}" \
-            --rollback-problem "$problem" $failed $cutoff $reached
+            --rollback-problem "$problem" $failed $cutoff $reached $rb_reached
           # A broken site is a red run, whatever happened to the ticket.
           exit 1
