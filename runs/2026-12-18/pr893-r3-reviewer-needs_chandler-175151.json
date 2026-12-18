@@ -1,0 +1,30 @@
+{
+  "base_commit": "4c374c7774a2da1e2e8f420c8f37a50f51c1cb1e",
+  "diff_loc": 407,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T17:51:51Z",
+  "files": [
+    "app/geo.py",
+    "scripts/fix_places_hir1076.py",
+    "tests/test_places_hir1076.py",
+    "tests/test_places_hir891.py"
+  ],
+  "findings": [],
+  "id": "pr893-r3-reviewer-needs_chandler-175151",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "needs-chandler",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 893,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
