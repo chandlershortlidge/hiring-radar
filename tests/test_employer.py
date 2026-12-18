@@ -414,12 +414,13 @@ def test_real_names_that_start_like_page_navigation_or_a_skill_are_kept(name):
             "https://jobs.digitalhire.com/job-listing/opening/HWXGUnDClq6Kuqo6kPU25",
             "via Call For Referral",
         ),
-        # 2104: a reposting site on a YouTube posting.
+        # 2104: a reposting site on a YouTube posting; since HIR-654 the reader knows "Google's
+        # YouTube team seeks", so the job shows Google, not "via MaziCTools".
         (
             "MaziCTools",
             "Google's YouTube team seeks a Software Engineer focused on Machine Learning.",
             "https://www.jobleads.com/us/job/part-time-job-software-engineer-youtube",
-            "via MaziCTools",
+            "Google",
         ),
     ],
 )
@@ -2447,3 +2448,55 @@ def test_a_stored_via_mark_stays_when_the_text_no_longer_matches_a_cue():
     # text names another employer.
     text = "We're working with a modern tech stack and are looking for a Senior Backend Engineer."
     assert employer.employer_of("via Fuel Talent", text) == "via Fuel Talent"
+
+
+# HIR-654: two reposts whose posting names the employer in wording the reader did not know.
+# 2185's stored text without the board's "Plaid# <title>" heading, so only "Plaid powers the"
+# names it; 2104's stored text, "Google's YouTube team seeks".
+_2185_NO_HEADING = (
+    "Position: P Open role · via a16z Speedrun 3d ago Staff Machine Learning Engineer (Research "
+    "Scientist) - DFAI $249k–368k Remote-friendly Remote United StatesAT A GLANCE Staff ML "
+    "Engineer. Plaid powers the tools millions of people rely on."
+)
+_2104 = "Google's YouTube team seeks a Software Engineer focused on Machine Learning."
+
+
+@pytest.mark.parametrize(
+    "company,text,url,want",
+    [
+        (
+            "JoinStartup",
+            _2185_NO_HEADING,
+            "https://www.learn4good.com/jobs/seattle/washington/software_development/5667036549/e/",
+            "Plaid",
+        ),
+        ("via JoinStartup", _2185, None, "Plaid"),
+        (
+            "MaziCTools",
+            _2104,
+            "https://www.jobleads.com/us/job/part-time-job-software-engineer-youtube",
+            "Google",
+        ),
+        ("via MaziCTools", _2104, None, "Google"),
+    ],
+)
+def test_powers_and_a_teams_hire_name_the_employer(company, text, url, want):
+    assert employer.employer_of(company, text, url) == want
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A skill or a place in the same wording is never the employer.
+        "Python powers the backend. Kubernetes powers the cluster.",
+        "London's AI team is hiring an engineer.",
+        "Berlin's ML Platform team seeks an engineer.",
+        "PyTorch's core team is looking for contributors.",
+        # Words that describe, not name.
+        "Our team's data team is hiring.",
+        # "powers" not followed by "the": a verb about something else.
+        "Plaid powers through every challenge.",
+    ],
+)
+def test_powers_and_a_teams_hire_never_pick_a_skill_or_place(text):
+    assert employer.employer_of("JoinStartup", text, None) == "via JoinStartup"
