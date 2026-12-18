@@ -22,17 +22,21 @@ How the introducing change is found, with plain git only (no model is called):
    A squash merge ("Title (#N)" straight on main) counts as pull request N. Lines from
    commits with no pull request number are counted and said in the draft. Commits listed in
    `.git-blame-ignore-revs`, or whose subject says they only reformat, are looked past
-   (`git blame --ignore-rev`), so the line goes to the change before them. A renamed file is
-   blamed on its changed lines only; a file the fix deleted whole is left out.
+   (`git blame --ignore-rev`, repeated until no blamed commit is one of them), so the line
+   goes to the change before them and none of them is ever named. A renamed file is blamed
+   on its changed lines only; a file the fix deleted whole is left out.
 4. Every pull request found is a candidate. The main one is the one that wrote most of
-   the blamed lines; a tie goes to the later merge.
-5. A fix that only added lines has nothing to blame: the draft says the introducing change
-   was not found, rather than guessing.
+   the blamed lines; a tie goes to the later merge (by the commit's timestamp).
+5. A fix that only added lines, or only changed notes and instruction files, has nothing to
+   blame: the draft says the introducing change was not found and why, rather than guessing.
 
 The review runs come from the `review-runs` branch (HIR-1037): every recorded run on the
-introducing pull request is listed. A run "did not flag it" when it passed, or when none of
-its findings named a file the fix changed. Records start on 17 Dec 2026; older changes
-have none, and the draft says so.
+introducing pull request is listed, in one of three states. It "flagged it" when it did not
+pass and one of its findings names a file the fix changed (in the finding's `file` field or
+anywhere in its text). It "did not flag it" when it passed, or when its findings name files
+and none is one the fix changed. A run that did not pass and whose findings name no file at
+all is "cannot tell": it is listed, and left out of `missed_by_runs`. Records start on
+17 Dec 2026; older changes have none, and the draft says so.
 
 Does NOT: decide whether the bug should have been caught (the case file's signal is for the
 curator or a person), call a model, or touch the site or its data.
@@ -76,7 +80,7 @@ REVERT_TITLE = re.compile(r"^(HIR-\d+\W+)?(undo #\d+|revert(s|ed)?\b)", re.IGNOR
 COSMETIC = re.compile(
     r"\b(ruff format|formatting only|format only|reformat(ted|s)?( only)?)\b", re.I
 )
-HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@")
+HUNK_COUNTS = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 
 
 def is_test_file(path):
@@ -115,19 +119,35 @@ def removed_ranges(diff_text):
     deleted whole is left out: it would blame every line it ever had.
     """
     out, current, pending = {}, None, None
+    old_left = new_left = 0  # lines of the current hunk's body still to come
     for line in diff_text.splitlines():
+        # A hunk's body is read by its line counts, never by how a line starts: a removed SQL
+        # comment "-- x" shows as "--- x", an added "++ x" as "+++ x", and neither is a header.
+        if old_left and line.startswith("-"):
+            old_left -= 1
+            continue
+        if new_left and line.startswith("+"):
+            new_left -= 1
+            continue
+        if line.startswith("\\"):  # "\ No newline at end of file"
+            continue
+        old_left = new_left = 0
         if line.startswith("--- "):
             name = line[4:].strip()
             pending = None if name == "/dev/null" else name.removeprefix("a/")
             current = None
         elif line.startswith("+++ "):
             current = None if line[4:].strip() == "/dev/null" else pending
-        elif current and not is_test_file(current) and not is_paperwork(current):
-            m = HUNK.match(line)
-            if m:
-                start, count = int(m.group(1)), int(m.group(2) if m.group(2) is not None else 1)
-                if count:
-                    out.setdefault(current, []).append((start, count))
+        elif line.startswith("diff --git "):
+            current = pending = None
+        else:
+            m = HUNK_COUNTS.match(line)
+            if not m:
+                continue
+            start, count = int(m.group(1)), int(m.group(2) if m.group(2) is not None else 1)
+            old_left, new_left = count, int(m.group(3) if m.group(3) is not None else 1)
+            if count and current and not is_test_file(current) and not is_paperwork(current):
+                out.setdefault(current, []).append((start, count))
     return out
 
 
@@ -170,7 +190,17 @@ class Git:
     def ignored_revs(self):
         """The hashes in .git-blame-ignore-revs: commits that only reformat code."""
         text = self.run("show", f"{self.main}:.git-blame-ignore-revs", check=False)
-        return {w for line in text.splitlines() if (w := line.split("#")[0].strip())}
+        listed = {w for line in text.splitlines() if (w := line.split("#")[0].strip())}
+        # Only hashes this clone has: blame refuses the whole file for one it cannot find.
+        return {
+            full
+            for w in listed
+            if (
+                full := self.run(
+                    "rev-parse", "-q", "--verify", f"{w}^{{commit}}", check=False
+                ).strip()
+            )
+        }
 
     def diff(self, merge):
         return self.run("diff", "-U0", f"{merge}^1", merge)
@@ -216,10 +246,13 @@ class Git:
 
     def bringing_merge(self, commit, upto):
         """The first commit on main's first-parent line, up to `upto`, that contains `commit`:
-        the merge that brought it into main (or `commit` itself, made straight on main).
+        the merge that brought it into main (or `commit` itself, made straight on main), as
+        (sha, subject, iso date, timestamp).
         Containment only grows along that line, so a binary search finds it."""
         if not hasattr(self, "_line") or self._line[0] != upto:
-            out = self.run("log", "--first-parent", "--reverse", "--format=%H%x00%s%x00%cI", upto)
+            out = self.run(
+                "log", "--first-parent", "--reverse", "--format=%H%x00%s%x00%cI%x00%ct", upto
+            )
             self._line = (upto, [tuple(x.split("\0")) for x in out.splitlines() if x])
         line = self._line[1]
         lo, hi = 0, len(line)
@@ -280,20 +313,36 @@ def introducing(git, fix_pr, title=None):
             for sha in git.blame(before, path, start, count, ignore)
         ]
 
-    shas = blame_all()
-    # A reformatting or refactoring commit changed how the line looks, not what it does:
-    # blame again looking past those commits, so the line goes to the change before them.
-    ignored = git.ignored_revs()
-    cosmetic = sorted({sha for sha in shas if sha in ignored or COSMETIC.search(git.subject(sha))})
-    if cosmetic:
-        shas = [sha for sha in blame_all(cosmetic) if sha not in cosmetic]
-    if not shas:
+    if not ranges_by_file:
+        product = [f for f in out["fix_files"] if not is_test_file(f) and not is_paperwork(f)]
         out["note"] = (
             "not found: the fix only added lines (outside tests), so no earlier line can be "
             "blamed. Find the introducing change by hand."
+            if product
+            else "not found: the fix only changed notes or instruction files (outside tests), "
+            "which are not traced. Find the introducing change by hand."
         )
         return out
-    per_pr, info, unmapped = Counter(), {}, 0
+    # A reformatting commit changed how the line looks, not what it does. Every commit in the
+    # ignore list is looked past from the start, and the blame is repeated until no blamed
+    # commit is a formatting one, so a line reformatted twice still goes to the change that
+    # wrote it and a formatting commit is never named.
+    look_past = set(git.ignored_revs())
+    while True:
+        shas = blame_all(sorted(look_past))
+        more = {s for s in set(shas) - look_past if COSMETIC.search(git.subject(s))}
+        if not more:
+            break
+        look_past |= more
+    # A line a formatting commit itself added has no change before it: leave it out.
+    shas = [sha for sha in shas if sha not in look_past]
+    if not shas:
+        out["note"] = (
+            "not found: the lines the fix changed were written only by formatting commits. "
+            "Find the introducing change by hand."
+        )
+        return out
+    per_pr, info, when, unmapped = Counter(), {}, {}, 0
     for sha, n in Counter(shas).items():
         row = git.bringing_merge(sha, before)
         pr = pr_of_subject(row[1]) if row else None
@@ -302,6 +351,7 @@ def introducing(git, fix_pr, title=None):
             continue
         per_pr[pr] += n
         info[pr] = row[2]
+        when[pr] = int(row[3])
     out["unmapped"] = unmapped
     if not per_pr:
         out["note"] = (
@@ -309,22 +359,52 @@ def introducing(git, fix_pr, title=None):
             "Find the introducing change by hand."
         )
         return out
-    ranked = sorted(per_pr, key=lambda pr: (per_pr[pr], info[pr]), reverse=True)
+    # A tie goes to the later merge, by timestamp: the dates as text carry different offsets.
+    ranked = sorted(per_pr, key=lambda pr: (per_pr[pr], when[pr]), reverse=True)
     out["candidates"] = [{"pr": pr, "merged": info[pr], "lines": per_pr[pr]} for pr in ranked]
     out["main"] = ranked[0]
     return out
 
 
+# A path in running text: at least one folder and an extension ("scripts/bug_trace.py").
+PATH_IN_TEXT = re.compile(r"(?<![\w./-])[\w.-]+(?:/[\w.-]+)+\.\w+")
+
+
+def names_path(text, path):
+    """Does `text` name the file `path` (and not a longer path that merely ends with it)?"""
+    return re.search(rf"(?<![\w./-]){re.escape(path)}(?![\w/-])", text or "") is not None
+
+
 def flagged(run, files):
-    """Did this review run raise something on one of the files the fix changed?"""
+    """Did this review run raise something on one of the files the fix changed?
+
+    True: it did not pass and a finding names one of those files, in its `file` field or
+    anywhere in its text (the recorder leaves `file` empty for most findings).
+    False: it passed, or its findings name files and none is one the fix changed.
+    None: it did not pass and no finding names any file, so nobody can tell from the record.
+    """
     if run.get("verdict") == "pass":
         return False
-    named = {f.get("file") for f in run.get("findings") or [] if f.get("file")}
-    return bool(named & set(files))
+    names_some_file = False
+    for f in run.get("findings") or []:
+        claim = f.get("claim") or ""
+        if f.get("file") in files or any(names_path(claim, p) for p in files):
+            return True
+        if f.get("file") or PATH_IN_TEXT.search(claim):
+            names_some_file = True
+    return False if names_some_file else None
+
+
+FLAG_WORDS = {
+    True: "flagged it",
+    False: "did not flag it",
+    None: "cannot tell whether it flagged it (its record names no file)",
+}
 
 
 def review_runs(git, pr, fix_files):
-    """[(run id, verdict, flagged)] for every recorded run of pull request `pr`."""
+    """[(run id, verdict, flagged)] for every recorded run of pull request `pr`; `flagged`
+    is True, False or None (cannot tell), as `flagged()` says."""
     return [(r["id"], r["verdict"], flagged(r, fix_files)) for r in git.review_records(pr)]
 
 
@@ -366,7 +446,7 @@ def draft(ticket, result, runs):
     tid = ticket["id"]
     main = result.get("main")
     intro = f'"#{main}"' if main else TODO
-    missed = [rid for rid, _, flag in runs if not flag]
+    missed = [rid for rid, _, flag in runs if flag is False]
     files = result.get("bug_files") or [
         f for f in result.get("fix_files", []) if not is_test_file(f) and not is_paperwork(f)
     ]
@@ -392,8 +472,7 @@ def draft(ticket, result, runs):
         traced = result.get("skip") or result.get("note") or "not found."
     if runs:
         run_lines = "\n".join(
-            f"- {rid}: {verdict}, {'flagged it' if flag else 'did not flag it'}"
-            for rid, verdict, flag in runs
+            f"- {rid}: {verdict}, {FLAG_WORDS[flag]}" for rid, verdict, flag in runs
         )
     elif main:
         run_lines = f"No recorded review run of #{main} (records start {RECORDS_START})."
@@ -463,6 +542,41 @@ def already_drafted(root, tid):
     return None
 
 
+def pr_body(tid, fix_pr):
+    """The description of the draft's pull request, with every section the paperwork check
+    asks of a pull request whose branch names a ticket."""
+    return f"""Draft bug-memory note for {tid}, written by the "Bug trace" workflow from fix #{fix_pr} (HIR-1039).
+
+The change that introduced the bug and the review runs that passed it are filled in; the rest says "{TODO}". Complete it, move it to `{CASES}/` and add its line to `bug-memory/INDEX.md`.
+
+No model was called. Deciding whether the bug should have been caught is the curator's or a person's call, not this draft's.
+
+## Testing
+None: one new note under `{DRAFTS}/`, no code. The checks on this pull request read it.
+
+## Risk
+None for the site or its data: nothing reads a draft until it is completed and moved.
+
+## How to revert
+Close this pull request. Once merged, delete the one file it added.
+
+## Decisions taken
+None.
+
+## Decided for you
+None.
+
+## Needs Chandler
+None.
+
+## Escalations
+None.
+
+## Follow-ups
+None.
+"""
+
+
 # --- Linear --------------------------------------------------------------------------------
 
 
@@ -513,7 +627,7 @@ def run(git, ticket, fix_pr, root=ROOT, write=False, log=print, title=None):
             if result["main"]
             else (result["skip"] or result["note"]).rstrip(".")
         )
-        + f"; {len(runs)} recorded review run(s), {sum(1 for r in runs if not r[2])} did not flag it"
+        + f"; {len(runs)} recorded review run(s), {sum(1 for r in runs if r[2] is False)} did not flag it"
     )
     log(summary)
     if write:
@@ -545,6 +659,7 @@ def main(argv=None):
     )
     ap.add_argument("--write", action="store_true", help="write the draft under bug-memory/drafts/")
     ap.add_argument("--github-output", help="file to append `draft=<path>` and `ticket=` to")
+    ap.add_argument("--body-out", help="file to write the draft pull request's description to")
     a = ap.parse_args(argv)
     tid = a.ticket or ticket_from_pr(a.title, a.branch)
     if not tid:
@@ -559,10 +674,12 @@ def main(argv=None):
     if not fix_pr:
         print(f"{tid} has no linked pull request: nothing to trace")
         return 0
-    path = run(Git(), ticket, fix_pr, write=a.write, title=a.title or None)
+    path = run(Git(), ticket, fix_pr, root=ROOT, write=a.write, title=a.title or None)
     if path and a.write and a.github_output:
         with open(a.github_output, "a") as fh:
             fh.write(f"draft={path.relative_to(ROOT)}\nticket={tid}\nfix_pr={fix_pr}\n")
+    if path and a.write and a.body_out:
+        Path(a.body_out).write_text(pr_body(tid, fix_pr))
     return 0
 
 

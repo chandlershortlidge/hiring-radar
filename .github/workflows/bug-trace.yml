@@ -69,7 +69,7 @@ jobs:
           TITLE: ${{ github.event.pull_request.title }}
           BRANCH: ${{ github.event.pull_request.head.ref }}
         run: |
-          args=(--write --github-output "$GITHUB_OUTPUT" --title "$TITLE" --branch "$BRANCH")
+          args=(--write --github-output "$GITHUB_OUTPUT" --body-out "$RUNNER_TEMP/body.md" --title "$TITLE" --branch "$BRANCH")
           [ -n "$PR" ] && args+=(--fix-pr "$PR")
           [ -n "$TICKET" ] && args+=(--ticket "$TICKET")
           python3 scripts/bug_trace.py "${args[@]}"
@@ -99,12 +99,7 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898283+github-actions[bot]@users.noreply.github.com" \
             commit -qm "$BUG: draft bug-memory note, traced from fix #$FIX (HIR-1039)"
           git push -q origin "$branch"
-          {
-            echo "Draft bug-memory note for $BUG, written by the \"Bug trace\" workflow from fix #$FIX (HIR-1039)."
-            echo
-            echo "The change that introduced the bug and the review runs that passed it are filled in; the rest says \"to complete\". Complete it, move it to \`bug-memory/cases/\` and add its line to \`bug-memory/INDEX.md\`."
-            echo
-            echo "No model was called. Deciding whether the bug should have been caught is the curator's or a person's call, not this draft's."
-          } > "$RUNNER_TEMP/body.md"
+          # The description is written by the script (pr_body), with every section the
+          # "Paperwork" check asks for, so the draft pull request opens green.
           gh api -X POST "repos/$REPO/pulls" -f base=main -f head="$branch" \
             -f title="$BUG: draft bug-memory note (traced from #$FIX)" -F body=@"$RUNNER_TEMP/body.md" --jq .html_url

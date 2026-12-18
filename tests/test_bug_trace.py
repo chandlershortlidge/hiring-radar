@@ -427,5 +427,160 @@ def test_a_rename_blames_only_the_changed_line(repo):
 
 
 def test_a_file_deleted_whole_is_not_blamed():
-    diff = "--- a/app/gone.py\n+++ /dev/null\n@@ -1,40 +0,0 @@\n-x\n--- a/app/y.py\n+++ b/app/y.py\n@@ -7 +7 @@\n-p\n+q\n"
+    diff = "--- a/app/gone.py\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-x\n-y\n--- a/app/y.py\n+++ b/app/y.py\n@@ -7 +7 @@\n-p\n+q\n"
     assert bt.removed_ranges(diff) == {"app/y.py": [(7, 1)]}
+
+
+# --- fixes from the second review ---------------------------------------------------------------
+
+
+def test_a_send_back_that_names_the_fixed_file_in_its_text_flagged_it():
+    # The shape the recorder writes from a GitHub comment: `file` empty, the path in the claim.
+    run = {
+        "id": "pr839-r1-reviewer-sent_back-054140",
+        "pr": 839,
+        "verdict": "sent_back",
+        "findings": [
+            {"file": None, "claim": "**Input:** any Bug fix merges."},
+            {"file": None, "claim": "`COSMETIC` (`scripts/bug_trace.py` line 60) matches `black`"},
+        ],
+    }
+    out = bt.review_runs(Runs([run]), 839, ["scripts/bug_trace.py", ".github/workflows/x.yml"])
+    assert out == [("pr839-r1-reviewer-sent_back-054140", "sent_back", True)]
+    # a longer path that only ends with the fixed file's name is another file
+    assert bt.flagged(run, ["bug_trace.py"]) is False
+    assert bt.flagged(run, ["app/other.py"]) is False
+
+
+def test_a_run_that_did_not_pass_and_names_no_file_is_not_a_miss(repo):
+    runs = Runs(
+        [
+            rec("pr1-r1-reviewer-needs_chandler-1", 1, "needs_chandler"),
+            {
+                "id": "pr1-r2-reviewer-sent_back-2",
+                "pr": 1,
+                "verdict": "sent_back",
+                "findings": [{"file": None, "claim": "The description lacks a section."}],
+            },
+            rec("pr1-r3-reviewer-pass-3", 1, "pass"),
+        ]
+    )
+    got = bt.review_runs(runs, 1, ["app/core.py"])
+    assert [flag for _, _, flag in got] == [None, None, False]
+    repo.merge_pr("HIR-1: x", {"app/core.py": "a = 1\nb = 9\nc = 3\n"})
+    fix = repo.merge_pr("HIR-2: fix", {"app/core.py": "a = 1\nb = 2\nc = 3\n"})
+    text = bt.draft({"id": "HIR-2", "title": "t"}, bt.introducing(repo.tracer(), fix), got)
+    assert front(text)["missed_by_runs"] == "[pr1-r3-reviewer-pass-3]"
+    assert "- pr1-r1-reviewer-needs_chandler-1: needs_chandler, cannot tell" in text
+    assert "- pr1-r3-reviewer-pass-3: pass, did not flag it" in text
+
+
+def test_the_draft_pull_request_passes_the_paperwork_check():
+    import yaml
+
+    import paperwork_check
+
+    body = bt.pr_body("HIR-485", 303)
+    assert paperwork_check.missing_sections(body) == []
+    found, _ = paperwork_check.problems(
+        {
+            "head": {"ref": "bug-memory/hir-485"},
+            "title": "HIR-485: draft bug-memory note (traced from #303)",
+            "body": body,
+            "mergeable": True,
+            "mergeable_state": "clean",
+        },
+        [{"sha": "a" * 40, "commit": {"message": "HIR-485: draft bug-memory note"}}],
+        [{"filename": "bug-memory/drafts/2026-11-01-hir-485-x.md", "patch": "@@ -0,0 +1 @@\n+x"}],
+        {"labels": {"nodes": [{"name": "Bug"}, {"name": "autopilot"}]}, "description": ""},
+    )
+    assert found == []
+    # and that body is the one the workflow posts
+    wf = yaml.safe_load((bt.ROOT / ".github/workflows/bug-trace.yml").read_text())
+    steps = wf["jobs"]["trace"]["steps"]
+    trace = next(s for s in steps if s.get("id") == "trace")
+    post = next(s for s in steps if "git push" in s.get("run", ""))
+    assert '--body-out "$RUNNER_TEMP/body.md"' in trace["run"]
+    assert 'body=@"$RUNNER_TEMP/body.md"' in post["run"]
+    assert '> "$RUNNER_TEMP/body.md"' not in post["run"]
+
+
+def test_the_body_is_written_only_with_a_draft(repo, tmp_path, monkeypatch):
+    monkeypatch.setenv("LINEAR_API_KEY", "k")
+    monkeypatch.setattr(
+        bt,
+        "linear_ticket",
+        lambda key, tid: {"id": tid, "title": "t", "labels": ["Bug"], "prs": []},
+    )
+    repo.merge_pr("HIR-1: x", {"app/core.py": "a = 1\nb = 9\nc = 3\n"})
+    fix = repo.merge_pr("HIR-2: fix", {"app/core.py": "a = 1\nb = 2\nc = 3\n"})
+    tracer = repo.tracer()
+    monkeypatch.setattr(bt, "Git", lambda: tracer)
+    monkeypatch.setattr(bt, "ROOT", repo.path)
+    body = tmp_path / "out" / "body.md"
+    body.parent.mkdir()
+    args = ["--ticket", "HIR-2", "--fix-pr", str(fix), "--body-out", str(body)]
+    assert bt.main(args) == 0 and not body.exists()  # shown only: nothing written
+    assert bt.main([*args, "--write"]) == 0
+    assert "## How to revert" in body.read_text() and "fix #2" in body.read_text()
+
+
+def test_a_line_reformatted_twice_goes_to_the_change_that_wrote_it(repo):
+    start = "a = 1\nb = 2\nc = 3\n"
+    bad = repo.merge_pr("HIR-1: add d", {"app/core.py": start + "d=a/b\n"})
+    repo.merge_pr("HIR-2: tidy", {"app/core.py": start + "d = a/b\n"}, commit_msg="HIR-2: tidy up")
+    listed = repo.git("log", "-1", "--format=%H", "main^2").strip()
+    repo.write(".git-blame-ignore-revs", f"# formatting\n{listed}\n{'0' * 40}\n")
+    repo.commit("ignore list")
+    repo.merge_pr(
+        "HIR-3: format",
+        {"app/core.py": start + "d = a / b\n"},
+        commit_msg="HIR-3: ruff format the files the review named",
+    )
+    fix = repo.merge_pr("HIR-4: fix", {"app/core.py": start + "d = a / max(b, 1)\n"})
+    r = bt.introducing(repo.tracer(), fix)
+    assert r["main"] == bad
+    assert [c["pr"] for c in r["candidates"]] == [bad]
+
+
+def test_a_changed_sql_comment_does_not_hide_the_rest_of_the_file(repo):
+    v1 = "-- jobs table\ncreate table jobs (\n  id int\n);\n" + "-- pad\n" * 6
+    v2 = v1 + "alter table jobs add a int;\nalter table jobs add b int;\n"
+    v2 += "alter table jobs add c int;\nalter table jobs add d int;\n"
+    one = repo.merge_pr("HIR-1: table", {"app/migrations/001.sql": v1})
+    two = repo.merge_pr("HIR-2: columns", {"app/migrations/001.sql": v2})
+    fixed = v2.replace("-- jobs table", "-- the jobs table").replace(" int;", " bigint;")
+    fix = repo.merge_pr("HIR-3: fix", {"app/migrations/001.sql": fixed})
+    r = bt.introducing(repo.tracer(), fix)
+    assert [(c["pr"], c["lines"]) for c in r["candidates"]] == [(two, 4), (one, 1)]
+
+
+def test_removed_ranges_reads_headers_only_outside_a_hunk():
+    diff = (
+        "diff --git a/app/q.sql b/app/q.sql\n--- a/app/q.sql\n+++ b/app/q.sql\n"
+        "@@ -1 +1 @@\n--- jobs table\n+++ the jobs table\n@@ -9,2 +9,2 @@\n-a\n-b\n+c\n+d\n"
+        "\\ No newline at end of file\n"
+        "diff --git a/app/y.py b/app/y.py\n--- a/app/y.py\n+++ b/app/y.py\n@@ -7 +7 @@\n-p\n+q\n"
+    )
+    assert bt.removed_ranges(diff) == {"app/q.sql": [(1, 1), (9, 2)], "app/y.py": [(7, 1)]}
+
+
+def test_a_tie_goes_to_the_later_merge_whatever_the_time_zone(repo, monkeypatch):
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-12-01T10:00:00+01:00")
+    repo.merge_pr("HIR-1: x", {"app/core.py": "a = 10\nb = 2\nc = 3\n"})
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-12-01T09:30:00+00:00")  # half an hour later
+    later = repo.merge_pr("HIR-2: y", {"app/core.py": "a = 10\nb = 20\nc = 3\n"})
+    monkeypatch.delenv("GIT_COMMITTER_DATE")
+    fix = repo.merge_pr("HIR-3: fix", {"app/core.py": "a = 1\nb = 2\nc = 3\n"})
+    r = bt.introducing(repo.tracer(), fix)
+    assert [(c["pr"], c["lines"]) for c in r["candidates"]] == [(later, 1), (1, 1)]
+    assert r["main"] == later
+
+
+def test_a_fix_that_only_changes_notes_says_so(repo):
+    repo.merge_pr("HIR-1: skill", {".claude/skills/x/SKILL.md": "do this\nthen that\n"})
+    fix = repo.merge_pr("HIR-2: fix", {".claude/skills/x/SKILL.md": "do this\nthen the other\n"})
+    r = bt.introducing(repo.tracer(), fix)
+    assert r["main"] is None
+    assert r["note"].startswith("not found: the fix only changed notes or instruction files")
+    assert "only added lines" not in r["note"]
