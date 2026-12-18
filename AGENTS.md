@@ -117,6 +117,7 @@ carry.
    ```bash
    export HR_AGENT=worker/HIR-NN      # a worker on a ticket
    # reviewer/PR-<n>                   the reviewer agent, when it commits (a branch update)
+   # bug-hunter/PR-<n>                 the bug hunter, which reads and tests a PR (HIR-1036)
    # repair/HIR-NN                     a repair worker bringing main into a branch
    # fixcheck/HIR-NN                   a worker fixing an open pull request's failed check
    # lead-agent/<YYYY-MM-DD>-<HHMM>    the lead agent itself
@@ -1256,6 +1257,22 @@ handed to a **fresh worker on the strongest model** (the ladder below), on the s
 At most two rounds: a third send-back becomes `needs-chandler` **with no @mention**, and
 reaches Chandler in the Monday summary, not as a ping.
 
+**Three passes before a merge, each with one job** (HIR-1036). On 17 Dec, 14 past changes
+that shipped bugs were replayed: reviewers that skipped the paperwork and ran things when in
+doubt stopped 13; the live reviews, busy with paperwork, had passed all 14. So:
+
+- **The "Paperwork" check** (`scripts/paperwork_check.py`, run beside the rules gate from
+  main's copy) fails, naming each fix, on a missing section of the PR template, a follow-up
+  with no ticket id (or "no ticket" and why), a commit by an unnamed agent, a ticket with
+  neither `autopilot` nor `attended`, a path stop on an unapproved ticket, or a collision
+  with main. The author fixes it before any review; it is not a send-back round.
+- **The bug hunter** (`.claude/agents/bug-hunter.md`), a fresh agent started before every
+  reviewer, only tries to break the change: reads it, runs the tests, reproduces any doubt.
+  A defect it shows is sent back under the reviewer's heading, so the rounds count together.
+- **The reviewer** keeps the judgement: the change against its ticket, Chandler's list, the
+  removed-test block, the eval table, and the merge. It reviews nothing a bug hunter has not
+  cleared at the newest commit.
+
 **Escalate to a stronger agent before a person** (Chandler, 2026-11-12, HIR-262). A worker
 runs on whatever model its session started with; when it is stuck, it climbs a ladder, and
 Chandler is the last rung only for an item on the big side of his list:
@@ -1279,10 +1296,11 @@ Chandler is the last rung only for an item on the big side of his list:
 Every escalation is recorded in the PR body under **Escalations**: who asked, what, what
 was answered — so the Monday summary can say how often it happened.
 
-**The model ladder — the one place it is written.** The decider, the reviewer and the
-senior agent pin the strongest model; a fresh worker sent to fix a second round is started
-on it. If a spawn fails because that model is unavailable (credits, access, outage), spawn
-the same agent again on the next rung down, and say which one answered under "Decisions
+**The model ladder — the one place it is written.** The reviewer pins the strongest model,
+and a fresh worker sent to fix a second round is started on it. The decider and the senior
+agent pin Opus, the second rung, to save Chandler's plan usage (HIR-1118, Chandler 18 Dec).
+If a spawn fails because its model is unavailable (credits, access, outage), spawn the
+same agent again on the next rung down, and say which one answered under "Decisions
 taken":
 
 1. Fable 5.1 (`claude-fable-5-1`; the Agent tool's `fable`)
@@ -1292,7 +1310,7 @@ taken":
 Retry on availability errors only. A wrong answer is not a reason to try a bigger model.
 
 **Questions go to the decider agent before they go to Chandler.** `.claude/agents/decider.md`
-(Fable) reads only AGENTS.md, the decisions log (`decisions/` and DECISIONS.md),
+(Opus) reads only AGENTS.md, the decisions log (`decisions/` and DECISIONS.md),
 taxonomy/README.md and evals/LABELING.md, and
 answers the question from them. It returns either an answer with the rule it rests on (the worker
 applies it and notes it under "Decisions taken"), or "small call" (the senior agent decides
