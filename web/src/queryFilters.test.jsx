@@ -220,6 +220,14 @@ describe("the empty list's message", () => {
   it("several words: says no posting contains all of them", () => {
     expect(emptyMessage("rust  go")).toMatch(/^No posting contains all of those words\./);
   });
+  // HIR-1060: "&" is ignored by the search, so the empty list must not blame it.
+  it("only symbols typed: the ordinary message, not one blaming the word", () => {
+    expect(emptyMessage("&")).toBe("No jobs match.");
+    expect(emptyMessage(" & / ", { skills: true })).toBe("No jobs match. Clear the skill filter.");
+  });
+  it("counts only the words the search used", () => {
+    expect(emptyMessage("RAG &")).toMatch(/^No posting contains that word\./);
+  });
 });
 
 // HIR-797: on a phone the level menu stayed open over the header after a pick, no menu had

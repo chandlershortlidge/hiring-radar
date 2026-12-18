@@ -11,6 +11,7 @@ import pytest
 
 from app import caretaker_run as run
 from app import db, poll
+from app.caretaker import Finding
 from app.ingest import ingest_one
 from app.sources import Posting
 
@@ -761,6 +762,18 @@ def test_a_row_stored_before_the_board_was_recorded_gets_it_when_seen_again(conn
     assert poll.board_history(conn, feed) == (1, "2026-10-23T08:00:00Z")
 
 
+def test_a_board_renamed_on_the_same_service_keeps_its_history(conn):
+    """HIR-1088: the same posting read first from "databricks", then from "databricksinc".
+    The new name now has the history, so its going quiet is noticed; a later sighting that
+    names no board keeps the one stored."""
+    ingest_one(conn, careers_site_posting(1), when="2026-10-20T08:00:00Z")
+    ingest_one(conn, careers_site_posting(1, board="databricksinc"), when="2026-10-23T08:00:00Z")
+    renamed = {"type": "greenhouse", "token": "databricksinc", "company": "Databricks"}
+    assert poll.board_history(conn, renamed) == (1, "2026-10-23T08:00:00Z")
+    ingest_one(conn, careers_site_posting(1, board=None), when="2026-10-24T08:00:00Z")
+    assert poll.board_history(conn, renamed) == (1, "2026-10-24T08:00:00Z")
+
+
 def test_a_quiet_databricks_board_is_reported_by_the_morning_check(conn):
     ingest_one(conn, careers_site_posting(1), when="2026-10-23T08:00:00Z")
     doc = databricks_doc()
@@ -776,3 +789,31 @@ def test_the_poll_warns_when_such_a_board_answers_empty(conn):
     lines = []
     poll.poll_feeds(conn, databricks_doc()["feeds"], fetch=lambda f: [], log=lines.append)
     assert any("WARNING seen=0 but 1 postings" in line for line in lines)
+
+
+def test_a_fix_filed_the_week_before_is_not_needs_you_when_this_weeks_search_fails(conn):
+    """HIR-1088: a switch filed on Sunday, the search failing on Monday. The Monday summary
+    for the new week does not list the board under "needs you", nor last week's fix."""
+    run.write_log(
+        conn,
+        [Finding("greenhouse:doctolib", "board_moved", "switch", "Doctolib moved.")],
+        "2026-11-08",
+    )
+    run.write_log(
+        conn,
+        [Finding("greenhouse:doctolib", "search_failed", "report", "Search failed.")],
+        "2026-11-09",
+    )
+    text = run.weekly_text(conn, "2026-11-09", "2026-11-15")
+    assert "needs you" not in text and "Search failed." not in text
+    assert "Doctolib moved." not in text  # last week's row is context, not listed
+
+
+def test_last_weeks_findings_are_not_listed_in_this_weeks_summary(conn):
+    run.write_log(
+        conn,
+        [Finding("lever:pipedrive", "board_error", "report", "Pipedrive failed.")],
+        "2026-11-08",
+    )
+    text = run.weekly_text(conn, "2026-11-09", "2026-11-15")
+    assert text.endswith("Every source worked all week.")
