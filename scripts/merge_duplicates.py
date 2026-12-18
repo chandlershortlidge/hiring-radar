@@ -62,6 +62,8 @@ LEAVE_ALONE = frozenset(
         2033,  # OpenAI FDE Life Sciences, New York requisition -> the London requisition
         2075,  # Applied London defence/government -> Munich automotive team
         2742,  # KPN call-centre routing team -> TDO team (thin text on 1703; held to be safe)
+        # Dry run of 18 Dec (HIR-1090): folds into a different role
+        4361,  # BJAK iOS Developer -> Android Developer - AI Finance Agent
     }
 )
 
