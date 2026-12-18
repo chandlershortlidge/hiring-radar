@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from app import db, employer, ingest
+from app import db, employer, full_text, ingest
 from app.sources import Posting
 
 
@@ -2561,6 +2561,46 @@ _GLASSDOOR = (
             "https://www.builtinchicago.org/job/ml-engineer/123",
             "Northwind Robotics",
         ),
+        # A company whose name only starts like "Built In" is an employer (sent back on
+        # PR 854, second round), on any link, its own site included.
+        (
+            "Jobot",
+            "Built Intelligence is hiring a Data Engineer. Built Intelligence builds software.",
+            "https://www.jobot.com/job/1",
+            "Built Intelligence",
+        ),
+        (
+            "Confidential",
+            "Built Interiors is looking for a Data Analyst.",
+            "https://example.org/j/1",
+            "Built Interiors",
+        ),
+        (
+            "Jobot",
+            "Built Intelligence is hiring a Data Engineer.",
+            "https://www.builtintelligence.com/careers/1",
+            "Built Intelligence",
+        ),
+        # Nor is a name that only ends like a job site's.
+        (
+            "Jobot",
+            "Cookie Monster is hiring a Data Scientist.",
+            "https://example.org/j/2",
+            "Cookie Monster",
+        ),
+        (
+            "Jobot",
+            "Bluestepstone is hiring a Data Scientist.",
+            "https://example.org/j/3",
+            "Bluestepstone",
+        ),
+        # Two job sites joined in one mention name nobody.
+        (
+            "Jobot",
+            "Contoso Labs is hiring. About Glassdoor and Indeed: both list this job.",
+            "https://www.glassdoor.com/job-listing/1",
+            "Contoso Labs",
+        ),
         # The same text on any other link already gave the employer.
         ("Jobot", _BUILTIN, "https://example.org/job/1", "Northwind Robotics"),
         ("Talent.com", _GLASSDOOR, "https://example.org/job/2", "Acme Analytics"),
@@ -2568,6 +2608,12 @@ _GLASSDOOR = (
 )
 def test_a_job_site_named_in_the_posting_is_not_the_employer(company, text, url, want):
     assert employer.employer_of(company, text, url) == want
+
+
+def test_a_name_that_starts_like_built_in_still_opens_a_full_text_summary():
+    """Sent back on PR 854: "builtin…" as a prefix dropped this name."""
+    text = "Join us! Built Intelligence is hiring a Data Engineer."
+    assert full_text.opening_employer(text) == "Built Intelligence"
 
 
 def test_a_glassdoor_link_naming_glassdoor_keeps_the_job_under_its_employer():
