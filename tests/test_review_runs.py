@@ -470,3 +470,35 @@ def test_a_days_summary_ignores_the_neighbouring_days_own_runs():
     before = rr.from_github(dict(PR, number=1), FILES, [], "review-passed", "2026-12-16T12:00:00Z")
     after = rr.from_github(dict(PR, number=2), FILES, [], "review-passed", "2026-12-18T12:00:00Z")
     assert "- Runs: 1" in rr.summarize("2026-12-17", [before, mine, after])
+
+
+@pytest.mark.parametrize("label,verdict", [("sent-back", "sent_back"), ("review-passed", "pass")])
+def test_a_refused_label_records_the_verdict_the_review_posted(label, verdict):
+    """The label is refused, so the reply word is NEEDS CHANDLER; the review decided otherwise."""
+    report = dict(REVIEWER_REPORT, verdict="NEEDS CHANDLER", label_refused=label)
+    rec = rr.from_reviewer(report, PR, FILES, "2026-12-17T10:01:00Z")
+    assert (rec["verdict"], rec["label"], rec["label_refused"]) == (verdict, None, label)
+
+
+def test_a_send_back_with_its_label_refused_counts_as_one_run():
+    rebuilt = rr.from_github(
+        PR, FILES, [sent_back_comment("2026-12-17T10:00:00Z")], "sent-back", "2026-12-17T10:00:00Z"
+    )
+    report = dict(REVIEWER_REPORT, verdict="NEEDS CHANDLER", label_refused="sent-back")
+    report.pop("ended_at")
+    own = rr.from_reviewer(report, PR, FILES, "2026-12-17T10:01:00Z")
+    text = rr.summarize("2026-12-17", [rebuilt, own])
+    assert "- Runs: 1" in text and "- Sent back: 1" in text
+    assert "- Sent to Chandler: 0" in text
+
+
+def test_an_unknown_refused_label_is_refused():
+    with pytest.raises(rr.BadRecord):
+        rr.from_reviewer(
+            dict(REVIEWER_REPORT, label_refused="merge"), PR, FILES, "2026-12-17T10:01:00Z"
+        )
+
+
+def test_the_reviewer_is_told_to_name_a_refused_label():
+    text = (ROOT / ".claude" / "agents" / "reviewer.md").read_text()
+    assert '"label_refused"' in text

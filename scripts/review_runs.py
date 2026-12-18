@@ -114,6 +114,7 @@ def make_record(**kw) -> dict:
         "files": [],
         "verdict": None,
         "label": None,
+        "label_refused": None,
         "duration_s": None,
         "tokens": None,
         "findings": [],
@@ -423,10 +424,20 @@ def from_reviewer(report: dict, pr: dict, files: list, now: str) -> dict:
     `report` is what the reviewer wrote when it finished: `pr`, `round`, `verdict` (its
     reply word, MERGED / SENT BACK / ...), `started_at`, `model`, `effort`, `tokens`,
     `inputs_seen` (what it was actually given) and `findings` (each with `claim`, and
-    `file` and `line` when it has them). `pr` and `files` are what GitHub returns for the
+    `file` and `line` when it has them). `label_refused` names the verdict label the
+    session refused to add: the verdict is then that label's, not the reply word, and
+    `label` is null because no label was added. `pr` and `files` are what GitHub returns for the
     pull request and its changed files; `now` is the end time when the report gives none.
     """
-    verdict = REVIEWER_VERDICT.get(str(report.get("verdict", "")).strip().lower())
+    refused = report.get("label_refused")
+    if refused:
+        # The label could not be added, so the reply word is NEEDS CHANDLER whatever the
+        # review decided. The verdict is the one the review posted: the label it tried.
+        verdict = LABEL_VERDICT.get(str(refused).strip().lower())
+        if not verdict:
+            raise BadRecord(f"unknown refused label {refused!r}")
+    else:
+        verdict = REVIEWER_VERDICT.get(str(report.get("verdict", "")).strip().lower())
     if not verdict:
         raise BadRecord(f"unknown verdict {report.get('verdict')!r}")
     if report.get("pr") != pr["number"]:
@@ -442,7 +453,8 @@ def from_reviewer(report: dict, pr: dict, files: list, now: str) -> dict:
         effort=report.get("effort"),
         tokens=report.get("tokens"),
         verdict=verdict,
-        label={v: k for k, v in LABEL_VERDICT.items()}[verdict],
+        label=None if refused else {v: k for k, v in LABEL_VERDICT.items()}[verdict],
+        label_refused=str(refused).strip().lower() if refused else None,
         source="reviewer",
         inputs_seen=report.get("inputs_seen"),
         base_commit=pr["base"]["sha"],

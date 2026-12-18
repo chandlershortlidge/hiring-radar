@@ -478,7 +478,10 @@ look he asked not to give.
     "findings": [{"file": "app/queries.py", "line": 42, "claim": "<the fix, as posted>"}]}
    ```
 
-   - `verdict`: your reply word. `round`: the `**Review: sent back**` comments on the PR
+   - `verdict`: your reply word. If a label was refused (step 0), your reply word is
+     `NEEDS CHANDLER` but that is not what the review decided: add
+     `"label_refused": "<the label you could not add>"`, and the record takes its verdict
+     from that label, so one review is still counted once. `round`: the `**Review: sent back**` comments on the PR
      before yours, plus one.
    - `inputs_seen`: only what you actually read in this review — the ticket, its
      comments, the PR body, the diff, the check results, a handed-over ticket text
