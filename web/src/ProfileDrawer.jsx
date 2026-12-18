@@ -78,9 +78,6 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
   // (An empty degree is both "not picked" and "None / bootcamp" in the stored shape.)
   const [degreePicked, setDegreePicked] = useState(Boolean(profile));
   const [prodPicked, setProdPicked] = useState(Boolean(profile));
-  // Read after a CV finishes reading, so an answer picked meanwhile still wins (HIR-1024).
-  const prodPickedNow = useRef(prodPicked);
-  useEffect(() => { prodPickedNow.current = prodPicked; }, [prodPicked]);
   const [freq, setFreq] = useState([]);
   const [searching, setSearching] = useState(false);
   const [q, setQ] = useState("");
@@ -154,17 +151,15 @@ export default function ProfileDrawer({ onClose, profile, save, taxonomyList, st
     try {
       const text = await readCvFile(file);
       const { ids } = matchCvSkills(text, taxonomyList);
-      const { role, languages, degree, production } = readCvProfile(text);
+      const { role, languages, degree } = readCvProfile(text);
       const now = latest.current;
-      const { profile: next, marks } = fillFromCv(now, { role, skills: ids, languages, degree, production },
-        { productionPicked: prodPickedNow.current });
+      const { profile: next, marks } = fillFromCv(now, { role, skills: ids, languages, degree });
       const added = next.skills.filter((id) => !now.skills.includes(id));
       latest.current = next;
       setP(next);
       setFromCv((s) => new Set([...s, ...added]));
       setCvMarks((m) => ({ languages: m.languages || marks.languages, degree: m.degree || marks.degree }));
       if (marks.degree) setDegreePicked(true);
-      if (marks.production) { prodPickedNow.current = true; setProdPicked(true); }
       setCv({ line: cvLine({ skills: ids.length, languages: languages.length, degree: degree.level }) });
     } catch (err) {
       setCv({ error: err instanceof CvReadError ? err.message : "That file could not be read." });

@@ -59,14 +59,9 @@ describe("the six persona CVs", () => {
     expect(skills("daniel")).toContain("spring-boot");
   });
 
-  // HIR-1024: Kofi's header names two roles as one title; Daniel's work runs in production.
+  // HIR-1024: Kofi's header names two roles as one title.
   it("Kofi's \"Junior Data Scientist / ML Engineer\" gives the Data scientist role", () => {
     expect(readCvProfile(cv("kofi")).role).toBe("Data scientist");
-  });
-
-  it("only Daniel's CV answers \"Shipped to production?\"", () => {
-    expect(readCvProfile(cv("daniel")).production).toBe(true);
-    for (const name of ["lena", "mia", "arjun", "sophie", "kofi"]) expect(readCvProfile(cv(name)).production).toBe(false);
   });
 
   it("does not read a level from any CV", () => {

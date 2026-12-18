@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LANGUAGES, cvSummary, fillFromCv, findDegree, findLanguages, findProduction, findRole, readCvProfile } from "./cvProfile.js";
+import { LANGUAGES, cvSummary, fillFromCv, findDegree, findLanguages, findRole, readCvProfile } from "./cvProfile.js";
 import { EMPTY } from "./profile.js";
 
 // Sample CVs (HIR-670). Invented people; none is a real CV. Each says what it exercises.
@@ -96,10 +96,9 @@ describe("readCvProfile on sample CVs", () => {
     ["nothingToFill", [], "", ""],
   ];
   it.each(cases)("%s", (name, languages, level, field) => {
-    const { role, production, ...rest } = readCvProfile(CVS[name]);
+    const { role, ...rest } = readCvProfile(CVS[name]);
     expect(rest).toEqual({ languages, degree: { level, field } });
     expect(typeof role).toBe("string");
-    expect(typeof production).toBe("boolean");
   });
 });
 
@@ -251,7 +250,7 @@ describe("fillFromCv", () => {
     for (const degree of [{ level: "", field: "" }, { level: "bootcamp", field: "" }]) {
       const { profile, marks } = fillFromCv(base, { skills: [], languages: [], degree });
       expect(profile).toEqual(base);
-      expect(marks).toEqual({ languages: false, degree: false, role: false, production: false });
+      expect(marks).toEqual({ languages: false, degree: false, role: false });
     }
   });
 });
@@ -295,123 +294,5 @@ describe("fillFromCv and the role", () => {
     const { profile, marks } = fillFromCv({ ...EMPTY, role: "Data scientist" }, { role: "AI engineer" });
     expect(profile.role).toBe("Data scientist");
     expect(marks.role).toBe(false);
-  });
-});
-
-// HIR-1024: "Shipped to production?" is answered yes only when the CV says the work ran in
-// production; a CV never answers no.
-describe("findProduction", () => {
-  it.each([
-    "Built two RAG assistants; one runs in production for ~40 analysts.",
-    "Recommender in production since 2022.",
-    "Deployed the churn model to production on AWS.",
-    "Shipped three LLM features into production.",
-    "Production RAG assistant (LangChain, pgvector) for analysts.",
-    "Maintained production ML pipelines.",
-    "Built a production-grade inference service.",
-    "Models served in production environments.",
-    "Eager learner. Deployed the fraud model to production in 2023.",
-    // HIR-1024 second review: work done, in the past or as a bullet's participle.
-    "Deploying and monitoring models in production at Acme.",
-    "Deployed machine learning models to production.",
-    "Releasing weekly model updates to production.",
-    "Ships models to production every sprint.",
-    "Didn't stop at notebooks. Deployed the ranking model to production.",
-    "Built and deployed a churn model to production.",
-    "Led the team shipping models to production.",
-    "We run 12 models in production.",
-    "Built machine learning pipelines running in production.",
-    "Recommendation engine, in production since 2021.",
-    "Designed, built and maintained production data pipelines.",
-  ])("yes: %s", (text) => expect(findProduction(text)).toBe(true));
-
-  it.each([
-    "Five years in film production and post-production.",
-    "Production assistant on two feature films.",
-    "Team lead in production planning at a car plant.",
-    "Thesis prototype, not in production.",
-    "Never deployed to production yet; looking to learn.",
-    // HIR-1024 review: an aim, a wish or a course is not work that ran in production.
-    "Eager to learn how to deploy models to production.",
-    "Looking for a junior role where I can ship models to production for the first time.",
-    "Objective: build production ML systems as part of a team.",
-    "Courses: Deploying ML Models to Production (Udemy, 2025).",
-    "Interested in production ML pipelines and MLOps.",
-    // ... and a job or a film moved "to production" is not software.
-    "Promoted to Production Manager in 2019.",
-    "Brought the documentary to production in 2021.",
-    // HIR-1024 second review: the verb's form decides. "to deploy / to ship" and a bare
-    // "deploy" are an aim, a wish or a description, whatever word comes before them.
-    "Entry-level data scientist aiming to deploy models to production.",
-    "Excited to deploy models to production in my next role.",
-    "Would love to ship models to production.",
-    "Ready to ship models to production.",
-    "Motivated to deploy ML models to production.",
-    "Plan to deploy the model to production next year.",
-    "Planning to deploy models to production.",
-    "Yet to deploy a model to production.",
-    "Studied how companies deploy models to production.",
-    "Will deploy the thesis model to production in spring.",
-    "Looking forward to deploying models to production.",
-    "Committed to quickly shipping models to production.",
-    // ... and the same aim in front of the other two ways of saying it.
-    "Excited to run models in production.",
-    "Ready to build production ML systems.",
-    "Would love to work on production RAG pipelines.",
-    // ... and a contraction of "not" is "not".
-    "Haven't shipped anything to production yet.",
-    "Hasn't yet deployed a model to production.",
-    "Didn't get to deploy the model to production.",
-    "Haven’t shipped a model to production.",
-    "Havent deployed anything to production.",
-    "The prototype wasn't used in production.",
-    "Hadn't run a model in production before the bootcamp ended.",
-    "Have not yet put a model in production.",
-    // ... and the reader asks for proof the work was done, so a wish it has no word
-    // for still reads as not said: no work verb, or one that only follows "to" or "will".
-    "Dream of deploying models to production.",
-    "Seeking a role shipping models to production.",
-    "Target role: ML engineer deploying models to production.",
-    "Workshop: Shipping LLMs to Production (2025).",
-    "I have no experience deploying models to production.",
-    "Trained models (none deployed to production).",
-    "The model will be deployed to production in 2027.",
-    "Built a demo that could run in production.",
-    "Plan B: put a model in production.",
-    "Aiming for a role with models in production.",
-    "Curious about how models behave in production.",
-    "Fascinated by production ML systems.",
-    "Ambition: production ML systems.",
-    "Training: Kubernetes for production workloads.",
-    "Wrote a blog post on running models in production.",
-    "Wrote my thesis on deploying models to production.",
-    "Deploying models to production is what I am after.",
-    "Production ML systems are what I am after next.",
-    // ... and "production" in another trade is not software.
-    "Hobbies: music production software and DJing.",
-    "Maintained production systems (SCADA) at a steel plant.",
-    "Worked in production for 10 years as a machinist.",
-    "In production since 2019 as line supervisor.",
-    "Led shift operations in production for 5 years.",
-    "Python, SQL, pandas, PyTorch.",
-    "",
-  ])("not said: %s", (text) => expect(findProduction(text)).toBe(false));
-});
-
-describe("fillFromCv and production", () => {
-  it("answers yes while the question is unanswered", () => {
-    const { profile, marks } = fillFromCv({ ...EMPTY, production: false }, { production: true });
-    expect(profile.production).toBe(true);
-    expect(marks.production).toBe(true);
-  });
-  it("never changes an answer the visitor picked", () => {
-    const { profile, marks } = fillFromCv({ ...EMPTY, production: false }, { production: true }, { productionPicked: true });
-    expect(profile.production).toBe(false);
-    expect(marks.production).toBe(false);
-  });
-  it("never answers no from a CV", () => {
-    const { profile, marks } = fillFromCv({ ...EMPTY, production: true }, { production: false });
-    expect(profile.production).toBe(true);
-    expect(marks.production).toBe(false);
   });
 });

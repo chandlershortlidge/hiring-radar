@@ -73,21 +73,14 @@ describe("reading a CV in the profile drawer", () => {
     expect(marks()).toEqual([]);
   });
 
-  // HIR-1024: a CV that says the work ran in production answers yes; one the visitor already
-  // answered keeps its answer, and a CV that says nothing leaves "Choose".
-  it("answers \"Shipped to production?\" from the CV only while it is unanswered", async () => {
-    const cvSaysYes = "Jane Doe\nData Scientist / ML Engineer\nSUMMARY\nOne model runs in production for 40 analysts.";
+  // HIR-1024: the CV reader does not answer "Shipped to production?". These two stock lines
+  // from a junior's CV said "yes" in a reader that was tried and removed: "production-ready"
+  // is not ran in production, and someone else's deploy is not the visitor's.
+  it("leaves \"Shipped to production?\" unanswered for production-ready code and someone else's deploy", async () => {
     act(() => root.render(<ProfileDrawer onClose={() => {}} profile={null} save={() => {}} taxonomyList={taxonomyList} />));
-    expect(box.querySelector("#prod").value).toBe("");
-    await readCv("Python, SQL.");
-    expect(box.querySelector("#prod").value).toBe("");
-    await readCv(cvSaysYes);
-    expect(box.querySelector("#prod").value).toBe("yes");
+    await readCv("Jane Doe\nJunior Data Scientist / ML Engineer\nEXPERIENCE\n"
+      + "- Wrote production-ready code with tests and CI\n- Supported senior engineers who deployed models to production\n");
     expect(box.querySelector("#role").value).toBe("Data scientist");
-
-    act(() => root.render(<ProfileDrawer key="again" onClose={() => {}} profile={null} save={() => {}} taxonomyList={taxonomyList} />));
-    type("prod", "no");
-    await readCv(cvSaysYes);
-    expect(box.querySelector("#prod").value).toBe("no");
+    expect(box.querySelector("#prod").value).toBe("");
   });
 });
