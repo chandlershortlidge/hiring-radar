@@ -1,0 +1,39 @@
+{
+  "base_commit": "438194a4cbce338bae8cfd1c3904b841f504f773",
+  "diff_loc": 115,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T07:33:18Z",
+  "files": [
+    "web/src/Account.page.test.jsx",
+    "web/src/JobList.jsx",
+    "web/src/account.js",
+    "web/src/accountSync.js"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Merge main into the branch and resolve the conflict in the account page test file (`web/src/Account.page.test.jsx`): this PR and #827 each added a new block of tests at the end of that file. Resolve it by the rules in the work-issue skill, \"Repairing a collided pull request\": a test file is not a log or a list, so do not just keep both sides unread \u2014 check the two blocks against each other and against #827's change to the page (Sign out now empties the search box by its own route, and this PR makes the box follow the list's search whenever it changes from outside the box), make sure the two do not fight, then run the full web suite and put the new file and test count in the Testing section. If the two changes do interact in a way you cannot settle with one obvious edit, hand it to the senior agent as that section says.",
+      "file": "web/src/Account.page.test.jsx",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr830-r1-reviewer-sent_back-073318",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 830,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
