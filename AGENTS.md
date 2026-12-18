@@ -1272,7 +1272,8 @@ reaches Chandler in the Monday summary, not as a ping.
 
 **Three passes before a merge, each with one job** (HIR-1036). On 17 Dec, 14 past changes
 that shipped bugs were replayed: reviewers that skipped the paperwork and ran things when in
-doubt stopped 13; the live reviews, busy with paperwork, had passed all 14. So:
+doubt stopped 6 of them for their known bug, with the old instructions and the new alike;
+the live reviews, busy with paperwork, had passed all 14. So:
 
 - **The "Paperwork" check** (`scripts/paperwork_check.py`, run beside the rules gate from
   main's copy) fails, naming each fix, on a missing section of the PR template, a follow-up
