@@ -1,0 +1,130 @@
+{
+  "base_commit": "2c69d7982dfc5401e1a99356f7e59f08766b5a1e",
+  "diff_loc": 1366,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T06:03:06Z",
+  "files": [
+    "decisions/2026-12-18-hir-1040-replay-catch-is-right-reason-and-live-mix-is-a-weight.md",
+    "scripts/review_eval/README.md",
+    "scripts/review_eval/gap.py",
+    "scripts/review_eval/live.json",
+    "scripts/review_eval/run.py",
+    "tests/test_review_eval.py",
+    "tests/test_review_eval_gap.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** the README's own path, which is the step this pull request leaves to do: `run.py prompts live-x --mode live --repeats 5`, then `run.py gap --arm 'hunt=hunt-x-r*' --arm 'live mode=live-x-r*'` before all five repeats are graded. Three cases, each run:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**A. Prompts written, nothing run yet.** `prompts` now creates `results/live-x-r1` \u2026 `-r5` (each holding only `run.json`), so the arm's pattern matches five folders.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**B. Two of the five repeats graded**, each catching 6 of 18.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**C. One hunt repeat graded on 7 of its 14 buggy changes.**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:**",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "A: `| live mode | 5 | 0 of 18 | 0 | 0 | 0 of 0 | \u2013 |`, and \"1. Priming and base rate (the replay told it to hunt): **not supported: replayed as live, catches did not fall beyond noise (p 1)**\", and \"3. \u2026 for the instructions, see the live-mode row\". Nothing has been replayed as live.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "B: `| live mode | 5 | 2.4 (0\u20136) of 18 | 3.2 (0\u20138) | 1.6 (0\u20134) | 0 of 6 | 0 |`. Both graded repeats caught 6. The table under it, which leaves ungraded bugs out, says 2 of 6 for the same arm, so the two tables disagree.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "C: `| hunt | 2 | 3.5 (2\u20135) of 18 | 8.5 (6\u201311) | 2 | \u2026`. Both repeats caught 5 of the bugs they graded on those changes or more; the 2 is the half that was graded.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** a repeat with no grades is not a run (A: explanation 1 says \"not tested yet\"; B: 2 runs, 6 of 18). A repeat graded in part is either left out of the row or shown with how many bugs it graded, never as \"of 18\". `read_run`'s own docstring says \"A bug or control with no grade is left out, not counted as a miss\"; the row does not keep that.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `_arm_row` in `scripts/review_eval/gap.py` (`per[...]` sums over every run in the arm and prints `of {n_bugs}`); `report` (`modes[name]` and the run list take every matching folder); `explanations` (line 1 only checks that a live-mode arm exists, not that it graded anything); `write_prompts` in `run.py` (now makes the results folder when the prompts are written, which is what makes case A the first thing anyone sees).",
+      "file": "scripts/review_eval/gap.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** `/tmp` script: copied `plan-2026-12-17` as `hunt-x-r1/-r2`, ran `ev.main([\"prompts\", \"live-x\", \"--mode\", \"live\", \"--repeats\", \"5\", \u2026])`, then `gap.report` (A); copied `plan-old-2026-12-17`'s reviews and grades into `live-x-r1/-r2` (B); deleted seven grade files from `hunt-x-r2` (C). Output as quoted.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** a results folder with no graded bug or control must not count as a run anywhere in the report (the Runs column, the means, the mode check for explanations 1, 3 and 6). A run graded in part must not be averaged as if its missing bugs were misses: leave it out of the first table's means and say so under the table, or show its counts against the bugs it graded. Tests: (1) `prompts \u2026 --mode live --repeats 5`, grade two folders with 6 catches each, assert the row reads `| live mode | 2 | 6 of 18 |`; (2) the same with no folder graded, assert line 1 is \"not tested yet\"; (3) a run graded on half its changes does not lower the arm's mean.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr843-r2-reviewer-sent_back-060306",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 843,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
