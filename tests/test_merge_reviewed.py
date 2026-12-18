@@ -328,43 +328,81 @@ NOT_SENT_TO_THE_MODEL = {
 }
 
 
-def _model_calls(defs):
-    """(definition name, call node) for every `<x>.messages.create(...)` in the extractor."""
-    return [
-        (name, node)
-        for name, d in defs.items()
-        for node in ast.walk(d)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "create"
-        and isinstance(node.func.value, ast.Attribute)
-        and node.func.value.attr == "messages"
-    ]
+def _model_uses(defs):
+    """(definition name, node) for every place the extractor reaches the model: each
+    `<x>.messages` attribute, whatever follows it. The node is the `.messages.create(...)`
+    call when that is the form used, else the bare `.messages` access (a stream, a batch,
+    a raw response), which is never allowed."""
+    found = []
+    for name, d in defs.items():
+        parents = {child: node for node in ast.walk(d) for child in ast.iter_child_nodes(node)}
+        for node in ast.walk(d):
+            if not (isinstance(node, ast.Attribute) and node.attr == "messages"):
+                continue
+            create = parents.get(node)
+            call = parents.get(create)
+            if (
+                isinstance(create, ast.Attribute)
+                and create.attr == "create"
+                and isinstance(call, ast.Call)
+                and call.func is create
+            ):
+                found.append((name, call))
+            else:
+                found.append((name, node))
+    return found
+
+
+def _is_number(defs, name):
+    node = defs.get(name)
+    return (
+        isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Constant)
+        and type(node.value.value) in (int, float)
+    )
 
 
 def _sent_but_unguarded(source):
     """HIR-1075: what the code that calls the model uses that is neither on the merge
     check's list nor known not to be sent, plus every call to the model whose request is
-    not built whole by a definition on that list."""
+    not built whole by a definition on that list from the sender's own inputs."""
     defs = _extract_definitions(source)
     guarded = set(mr.GUARDED_EXTRACTOR)
-    calls = _model_calls(defs)
-    senders = {name for name, _ in calls}
+    uses = _model_uses(defs)
+    senders = {name for name, _ in uses}
     reached = senders.copy()
     for s in senders:
         reached |= _uses(defs, s)
     loose = sorted(reached - guarded - NOT_SENT_TO_THE_MODEL)
-    for name, call in calls:
-        built = (
-            not call.args
+    for name, call in uses:
+        builder = (
+            call.keywords[0].value
+            if isinstance(call, ast.Call)
+            and not call.args
             and len(call.keywords) == 1
             and call.keywords[0].arg is None
-            and isinstance(call.keywords[0].value, ast.Call)
-            and isinstance(call.keywords[0].value.func, ast.Name)
-            and call.keywords[0].value.func.id in guarded
+            else None
         )
-        if not built:
+        if not (
+            isinstance(builder, ast.Call)
+            and isinstance(builder.func, ast.Name)
+            and builder.func.id in guarded
+        ):
             loose.append(f"{name}: a call to the model not built by a guarded request builder")
+            continue
+        sender = defs[name]
+        params = {a.arg for a in ast.walk(sender.args) if isinstance(a, ast.arg)}
+        for arg in [*builder.args, *(k.value for k in builder.keywords)]:
+            plain = (
+                isinstance(arg, ast.Name)
+                and (arg.id in params or arg.id in guarded or _is_number(defs, arg.id))
+            ) or (isinstance(arg, ast.Constant) and type(arg.value) in (int, float))
+            if not plain:
+                loose.append(
+                    f"{name}: the request builder is given something other than the posting "
+                    "and the model"
+                )
+                break
     return loose
 
 
@@ -378,46 +416,103 @@ def test_everything_the_model_is_sent_is_on_the_guarded_list():
         "the model, to NOT_SENT_TO_THE_MODEL here)"
     )
     defs = _extract_definitions(EXTRACT)
-    assert _model_calls(defs), "the extractor no longer calls the model where this test looks"
+    assert _model_uses(defs), "the extractor no longer calls the model where this test looks"
     # Every exception still exists and none is also guarded, so the list cannot go stale.
     assert sorted(NOT_SENT_TO_THE_MODEL - set(defs)) == []
     assert sorted(NOT_SENT_TO_THE_MODEL & set(mr.GUARDED_EXTRACTOR)) == []
 
 
+THIRD_BUILDER = (
+    "\ndef make_client():",
+    '\nTHIRD_RULE = "Also list the internship skills."\n\n\n'
+    "def build_third_request(tax, jd_text, model):\n"
+    "    request = build_request(tax, jd_text, model)\n"
+    '    request["system"] = [*request["system"], {"type": "text", "text": THIRD_RULE}]\n'
+    "    return request\n\n\n"
+    "def make_client():",
+)
+END_OF_FINISH = (
+    "    if isinstance(reading, EmptyExtractionError):\n        raise reading\n    return reading"
+)
+
+
+def _sent_from_finish(source, line):
+    """The extractor with `line` sent from the end of the summary step, for internships."""
+    out = source.replace(
+        END_OF_FINISH, f'    if jd_text.startswith("internship"):\n        {line}\n' + END_OF_FINISH
+    )
+    assert out != source
+    return out
+
+
 def test_a_new_question_to_the_model_outside_the_list_is_caught():
     """The reproduction from HIR-1075: a third instruction text, its own request builder
     and a branch that sends it. None of it is in the stamp; the walk from the senders sees
-    it. Sending it inline, without a builder, is caught by the shape check."""
-    third = EXTRACT.replace(
-        "\ndef make_client():",
-        '\nTHIRD_RULE = "Also list the internship skills."\n\n\n'
-        "def build_third_request(tax, jd_text, model):\n"
-        "    request = build_request(tax, jd_text, model)\n"
-        '    request["system"] = [*request["system"], {"type": "text", "text": THIRD_RULE}]\n'
-        "    return request\n\n\n"
-        "def make_client():",
-    ).replace(
-        "    if isinstance(reading, EmptyExtractionError):\n        raise reading\n    return reading",
-        '    if jd_text.startswith("internship"):\n'
-        "        client.messages.create(**build_third_request(tax, jd_text, model))\n"
-        "    if isinstance(reading, EmptyExtractionError):\n        raise reading\n    return reading",
+    it. Sending it inline, without a builder or through a guarded builder's arguments, is
+    caught by the shape check; so is reaching the model other than by `messages.create`."""
+    unbuilt = "finish_reading: a call to the model not built by a guarded request builder"
+    given = (
+        "finish_reading: the request builder is given something other than the posting "
+        "and the model"
     )
-    assert third != EXTRACT and "build_third_request(tax, jd_text, model))" in third
-    assert _sent_but_unguarded(third) == [
+    third = _sent_from_finish(
+        EXTRACT.replace(*THIRD_BUILDER),
+        "client.messages.create(**build_third_request(tax, jd_text, model))",
+    )
+    assert _sent_but_unguarded(third) == ["THIRD_RULE", "build_third_request", unbuilt]
+
+    inline = _sent_from_finish(
+        EXTRACT,
+        'client.messages.create(model=model, system="Also list the internship skills.")',
+    )
+    assert _sent_but_unguarded(inline) == [unbuilt]
+
+    # Review of PR #838: an instruction passed through a guarded builder's arguments.
+    literal = _sent_from_finish(
+        EXTRACT,
+        'client.messages.create(**build_request(tax, "Also list the internship skills. " '
+        "+ jd_text, model))",
+    )
+    assert _sent_but_unguarded(literal) == [given]
+    imported = _sent_from_finish(
+        EXTRACT.replace(
+            "from app.grounding import UNGROUNDED_REASON\n",
+            "from app.grounding import UNGROUNDED_REASON, THIRD_RULE\n",
+        ),
+        "client.messages.create(**build_request(tax, THIRD_RULE + jd_text, model))",
+    )
+    assert "UNGROUNDED_REASON, THIRD_RULE" in imported
+    assert _sent_but_unguarded(imported) == [given]
+
+    # Review of PR #838: a stream (or a batch, or a raw response) instead of `create`.
+    streamed = (
+        EXTRACT.replace(*THIRD_BUILDER)
+        .replace(
+            "\ndef make_client():",
+            "\ndef third_reading(jd_text, tax, client, model):\n"
+            "    with client.messages.stream(**build_third_request(tax, jd_text, model)) as s:\n"
+            "        return s.get_final_message()\n\n\n"
+            "def make_client():",
+        )
+        .replace(
+            "        reading = _first_reading(jd_text, tax, client, model, max_tokens)\n",
+            "        reading = _first_reading(jd_text, tax, client, model, max_tokens)\n"
+            '        if jd_text.startswith("internship"):\n'
+            "            third_reading(jd_text, tax, client, model)\n",
+        )
+    )
+    assert "            third_reading(jd_text" in streamed
+    assert _sent_but_unguarded(streamed) == [
         "THIRD_RULE",
         "build_third_request",
-        "finish_reading: a call to the model not built by a guarded request builder",
+        "third_reading",
+        "third_reading: a call to the model not built by a guarded request builder",
     ]
-
-    inline = EXTRACT.replace(
-        "    if isinstance(reading, EmptyExtractionError):\n        raise reading\n    return reading",
-        '    client.messages.create(model=model, system="Also list the internship skills.")\n'
-        "    if isinstance(reading, EmptyExtractionError):\n        raise reading\n    return reading",
+    raw = _sent_from_finish(
+        EXTRACT,
+        "client.messages.with_raw_response.create(**build_summary_request(tax, jd_text, model))",
     )
-    assert inline != EXTRACT
-    assert _sent_but_unguarded(inline) == [
-        "finish_reading: a call to the model not built by a guarded request builder"
-    ]
+    assert _sent_but_unguarded(raw) == [unbuilt]
 
 
 def test_a_hunk_outside_the_extractors_instructions_is_no_stop():
