@@ -1,0 +1,69 @@
+{
+  "base_commit": "2fb75fc87c48a8b49b0f47487281ce1af757c8ea",
+  "diff_loc": 56,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T16:47:29Z",
+  "files": [
+    "app/posting_check.py",
+    "tests/test_posting_check.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** a job page answering `Content-Type: text/html; charset=hex` (equally `base64`, `rot13`, `zlib`, `bz2`, `uu`, `quopri`), followed by any other due job.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `_charset` in `app/posting_check.py` only asks `codecs.lookup(name)`, which succeeds for these names because they are registered codecs. So the name is kept, and `body.decode(name, errors=\"replace\")` in `fetch` then raises `LookupError: 'hex' is not a text encoding`. `run` does not catch `LookupError`, so the run stops at that job: it and every job after it go unchecked, every day the page stays up. This is exactly the failure the PR title says is gone.",
+      "file": "app/posting_check.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** the page is read as UTF-8 and judged like any other, and the run goes on, as for `utf8mb4`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** the PR's own `_Response` test helper, with the first job's page answering `charset=hex` and a second job behind it, run through `pc.run(...)`. Result: `LookupError: 'hex' is not a text encoding; use codecs.decode() to handle arbitrary codecs` at `app/posting_check.py:106`, and no row for the second job. A direct check of `_charset` + `decode` on `base64`, `rot13`, `hex`, `zlib`, `bz2`, `uu`, `quopri` gave the same `LookupError` for each. `utf8mb4`, `x-user-defined` and a missing charset fall back to UTF-8 correctly.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** treat a codec that is not a text encoding the same as an unknown one: for example, fall back to UTF-8 when `codecs.lookup(name)` raises **or** its result has `_is_text_encoding` false. Or just try the decode and fall back to UTF-8 on `LookupError`. Add a test like the existing one, using `charset=hex` (or parametrise it over `utf8mb4` and `hex`), asserting that both jobs get a verdict.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr773-r2-reviewer-sent_back-164729",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 773,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
