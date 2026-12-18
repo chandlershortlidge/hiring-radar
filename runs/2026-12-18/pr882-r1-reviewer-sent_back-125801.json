@@ -1,0 +1,79 @@
+{
+  "base_commit": "6343e6a2db741f10c8f5885f401cea6b543404d5",
+  "diff_loc": 84,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T12:58:01Z",
+  "files": [
+    "web/src/QueryFilters.jsx",
+    "web/src/queryFilters.test.jsx",
+    "web/src/styles.css",
+    "web/src/tapTargets.test.js"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: open a job on a touch screen whose posting marks German as a plus (the `germanPlus` case in the open job's \"Nice to have\" row).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: the skill chips in that row are now 44px tall, but the German chip stays 30px. It sits centred in the row as a visibly smaller pill between the others. Before this change every chip in the row was 30px, so the row was uniform.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Why: the new rule in the touch-screen block is `.detail button.chip, .drawer .chip { height: auto; min-height: 44px; }` (`web/src/styles.css`, the HIR-1051 lines at the end). The German chip is a `<span className=\"chip ...\">`, not a button (`web/src/JobList.jsx`, the `germanPlus` span in the \"Nice to have\" block), so no touch-screen rule reaches it and the base `.chip { height: 30px }` still applies. The `.chips` row is `align-items: center`, so the short pill floats in the middle of the taller ones.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: every chip in the row is the same height. Either raise all chips in the open job's skills (`.detail .skills .chip`), or raise the German span with the buttons.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction: parsed the touch-screen block of the stylesheet; the only chip rules there are `.chip-add`, `.detail button.chip, .drawer .chip` and `.skillbox .chip-add, .opt`. None matches a `span.chip` inside `.detail`; the base rule leaves it at 30px.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: make the touch-screen rule cover the German chip too (e.g. `.detail .skills .chip, .drawer .chip`), and add a stylesheet test that the German chip's selector in the open job resolves to at least 44px on a touch screen alongside the button chips, or a rendering test with a `germanPlus` job that checks both chips carry the same height rule.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr882-r1-reviewer-sent_back-125801",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 882,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
