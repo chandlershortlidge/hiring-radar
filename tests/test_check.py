@@ -1547,6 +1547,36 @@ def test_reach_of_judges_a_checked_url_by_todays_feeds():
     )
 
 
+CLERA_URL = "https://jobs.ashbyhq.com/Clera/b380fb07-d866-4c8d-bb59-204ee014abb8"
+CLERA_FEEDS = [{"type": "ashby", "enabled": True, "token": "clera", "company": "clera"}]
+
+
+def test_a_board_name_with_capitals_counts_as_the_followed_board():
+    """HIR-989: the link says "Clera", the list says "clera"; it is one board, so the check
+    neither calls it not followed nor suggests adding it again."""
+    ref = parse_ats_url(CLERA_URL)
+    assert ref.token == "Clera"
+    assert check.is_polled(ref, CLERA_FEEDS)
+    assert check.board_not_added(ref, CLERA_FEEDS) is None
+    assert reach_of(CLERA_URL, False, CLERA_FEEDS) == "board added since"
+    d = check.diagnose_miss(posting(source="ashby"), ref, CLERA_FEEDS, board_had_it=None)
+    assert d.outcome != check.BOARD_NOT_COLLECTED
+    assert "not in config/feeds.json" not in d.sentence
+
+
+def test_a_board_listed_with_capitals_matches_a_lowercase_link():
+    feeds = [{"type": "ashby", "enabled": True, "token": "Clera"}]
+    ref = parse_ats_url(CLERA_URL.replace("/Clera/", "/clera/"))
+    assert check.board_not_added(ref, feeds) is None
+
+
+def test_a_different_board_is_still_reported_missing():
+    ref = parse_ats_url(CLERA_URL.replace("/Clera/", "/Clerk/"))
+    assert check.board_not_added(ref, CLERA_FEEDS) == ("ashby", "Clerk")
+    other_source = AtsRef("lever", "clera", "x")
+    assert not check.is_polled(other_source, CLERA_FEEDS)
+
+
 def test_reach_breakdown_counts_first_checks_only(conn):
     for url, had, at in ((GH_URL, 0, T1), (GH_URL, 1, T2), ("https://acme.com/j/1", 0, T1)):
         conn.execute(

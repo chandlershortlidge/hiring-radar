@@ -145,6 +145,13 @@ export const listFilters = (filters, compareCities) => (filters.compare
 // not, because the list never hides a job as closed (Chandler, 13 Dec); the other windows
 // already hold closed jobs. Only the list and its counts read this; the charts keep "open".
 export const listAsk = (f) => (f.window === "open" ? { ...f, window: "all" } : f);
+
+// The words of the posting-text search the server actually searches for (HIR-1060). It
+// drops a word with no letter or digit ("&", "/", "-") and treats what is left like an
+// empty box (app/queries.py fts_query), so the page must not call "&" alone a filter.
+// Quotes are dropped from each word first, as the server does.
+export const searchedWords = (text) => (text || "").replace(/\0/g, " ").split(/\s+/)
+  .map((w) => w.replace(/"/g, "")).filter((w) => /[\p{L}\p{N}]/u.test(w));
 // "A", "A and B", "A, B and C" — for the sentences that name the selected skills.
 export const listAnd = (xs) => (xs.length < 2 ? xs[0] || "" : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
