@@ -342,3 +342,10 @@ def test_workflow_redteam_only_start_skips_the_goldens_eval():
     need = _steps()["Does this PR need a run?"]["run"]
     head = need[: need.index("eval_pr.py decide")]
     assert 'echo "run=false"' in head and 'echo "redteam=true"' in head
+
+
+def test_workflow_commit_sets_its_own_git_identity():
+    # A red-team-only start skips "Bring main in", where the identity was set; the first
+    # such run failed at `git commit` with "empty ident name" (HIR-1049).
+    run = _steps()["Commit the result to the branch"]["run"]
+    assert run.index("git config user.name") < run.index("git commit")

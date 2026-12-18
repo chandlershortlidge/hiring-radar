@@ -222,6 +222,9 @@ jobs:
           REDTEAM_RUN_ID: ${{ steps.redteam.outputs.run_id }}
           REF: ${{ steps.pr.outputs.ref }}
         run: |
+          # Set here too: a red-team-only start skips the step that set it before.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
           runs=""
           if [ -n "$RUN_ID" ]; then
             git add "evals/results/$RUN_ID"
