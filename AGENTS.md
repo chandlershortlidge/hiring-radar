@@ -1501,7 +1501,7 @@ number in the lead agent's instructions:
 - **How many at once.** The lead agent hands each batch to the orchestrator with
   `max 6`: six workers at a time (the orchestrator's own default is three). HIR-945
   measured it: in 20 rounds no batch reached six and none failed; what held work back
-  was one ticket per area, not the six. It rises only once rounds with six show no
+  was one ticket per area, or free areas with no ticket ready, never the six. It rises only once rounds with six show no
   failure from the machine. One ticket per area still holds, so a batch is at most 13.
 - **When a run ends.** It goes round again unless the round moved nothing (a pull
   request a reviewer left exactly as it was, and a repair that failed, do not count), the spending
