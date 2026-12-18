@@ -1,0 +1,315 @@
+"""The paperwork check: what a reviewer used to send back by hand, checked by a script (HIR-1036).
+
+On 17 Dec, live reviews of 14 changes that later shipped bugs spent their send-backs on
+paperwork (a missing `Agent:` line, a follow-up with no ticket id) and passed every bug.
+So the paperwork moved here, where a script names the fix and the worker makes it before
+any review starts, and the reviewer and the bug hunter spend their attention on the code.
+
+It fails, with one plain line per problem and the fix, when:
+
+- the description lacks a section of the pull request template (Decisions taken, Decided
+  for you, Needs Chandler, Escalations, Follow-ups, Testing, Risk, How to revert);
+- a follow-up names no ticket (`HIR-n`) and does not say "no ticket" and why;
+- a commit says `Agent: unnamed-claude-session`: an agent that did not say who it was;
+- the ticket (the `hir-n` in the branch name) carries neither `autopilot` nor `attended`;
+- the change is one of the two path stops (deleting stored jobs, changing how the score is
+  measured; `path_stops` in scripts/merge_reviewed.py, the merger's own reading) and the
+  ticket is not approved ahead (the `approved` label and an Authorized section);
+- GitHub says the branch collides with main.
+
+It only notes, and does not fail on: a branch merely behind main (the reviewer brings it up
+to date; workers do not merge main in), a ticket labelled `attended` (it waits for
+Chandler, which is not a fault), a branch with no ticket id (not an agent's pull request),
+an undo branch, and a ticket it could not read (no `LINEAR_API_KEY`, or Linear down: the
+two ticket checks are skipped and the merger still reads the approval before it merges).
+
+What it leaves to the other checks, on purpose: a removed test's block ("Rules gate"), the
+eval table ("Eval gate"), and everything that needs judgement — whether the change does what
+the ticket asks, Chandler's list — which stays with the reviewer.
+
+Run by `.github/workflows/rules-gate.yml` from main's copy, never the pull request's
+(`pull_request_target`, like the rules gate): a pull request cannot loosen the check that
+judges it. A worker runs the same command before asking for review:
+
+    python3 scripts/paperwork_check.py --repo chandlershortlidge/hiring-radar --pr 812
+
+Does NOT: write to GitHub or Linear, label, comment, or decide anything about merging.
+`problems` is pure; `main` only gathers its inputs.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+SECTIONS = (
+    "Decisions taken",
+    "Decided for you",
+    "Needs Chandler",
+    "Escalations",
+    "Follow-ups",
+    "Testing",
+    "Risk",
+    "How to revert",
+)
+UNNAMED = "unnamed-claude-session"
+AGENT_LINE = re.compile(r"^Agent:\s*(.+?)\s*$", re.MULTILINE)
+TICKET_ID = re.compile(r"\bHIR-\d+\b", re.IGNORECASE)
+NO_TICKET = re.compile(r"\bno ticket\b", re.IGNORECASE)
+COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+HEADING = re.compile(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$")
+BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
+# "**Internal** — text", "**Changes what you'd see:** text", "**Internal**: text"
+LABELLED = re.compile(r"^\s*\*\*(.+?)\*\*\s*[:—–-]?\s*(.*)$")
+NONE_ITEM = re.compile(r"^\W*(none|nothing|n/a)\b", re.IGNORECASE)
+
+
+def _load(name: str):
+    """A sibling script as a module (scripts/ is not a package)."""
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(ROOT))
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def sections(body: str) -> dict[str, str]:
+    """The description's sections by heading (lower case), comments removed."""
+    out: dict[str, str] = {}
+    current = None
+    for line in COMMENT.sub("", body or "").splitlines():
+        m = HEADING.match(line)
+        if m:
+            current = m.group(1).strip().lower()
+            out.setdefault(current, "")
+            continue
+        if current is not None:
+            out[current] += line + "\n"
+    return out
+
+
+def missing_sections(body: str) -> list[str]:
+    have = sections(body)
+    return [s for s in SECTIONS if s.lower() not in have]
+
+
+def follow_up_items(text: str) -> list[str]:
+    """The items of a Follow-ups section: each bullet, and the text after a bold label
+    ("**Internal** — ..."). Free paragraphs that are neither are not items."""
+    items = []
+    for line in text.splitlines():
+        m = BULLET.match(line)
+        if m:
+            items.append(m.group(1).strip())
+            continue
+        m = LABELLED.match(line)
+        if m and m.group(2).strip():
+            items.append(m.group(2).strip())
+    return [i for i in items if i and not NONE_ITEM.match(i)]
+
+
+def untracked_follow_ups(body: str) -> list[str]:
+    text = sections(body).get("follow-ups", "")
+    return [i for i in follow_up_items(text) if not TICKET_ID.search(i) and not NO_TICKET.search(i)]
+
+
+def unnamed_commits(commits: list[dict]) -> list[str]:
+    """Short shas of commits whose `Agent:` line says the agent did not name itself."""
+    bad = []
+    for c in commits:
+        msg = (c.get("commit") or {}).get("message") or c.get("message") or ""
+        if any(a == UNNAMED for a in AGENT_LINE.findall(msg)):
+            bad.append((c.get("sha") or "")[:7])
+    return bad
+
+
+def _short(text: str, n: int = 90) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def problems(
+    pr: dict,
+    commits: list[dict],
+    files: list[dict],
+    ticket: dict | None,
+    *,
+    ticket_error: str | None = None,
+    extract_source: str | None = None,
+) -> tuple[list[str], list[str]]:
+    """(problems, notes) for one pull request. A problem fails the check and says the fix;
+    a note is printed only.
+
+    `pr` is GitHub's pull request (`head.ref`, `body`, `mergeable`, `mergeable_state`);
+    `commits` GitHub's commit list; `files` its file list with patches; `ticket` the Linear
+    issue (`labels.nodes[].name`, `description`) or None when it could not be read, with
+    `ticket_error` saying why; `extract_source` main's copy of the extractor, needed only
+    when the change touches it.
+    """
+    merger = _load("merge_reviewed")
+    out: list[str] = []
+    notes: list[str] = []
+    branch = (pr.get("head") or {}).get("ref") or ""
+
+    if branch.startswith("undo/"):
+        return [], ["an undo branch: the merger checks it against a fresh revert; nothing here"]
+    ticket_id = merger.ticket_of(pr)
+    if not ticket_id:
+        return [], [
+            f"the branch '{branch}' names no ticket, so this is not an agent's pull request"
+        ]
+
+    body = pr.get("body") or ""
+    gone = missing_sections(body)
+    if gone:
+        out.append(
+            "The description lacks the section(s) "
+            + ", ".join(f"'{s}'" for s in gone)
+            + ". Fix: add each as a '## ' heading from the pull request template; write 'None' "
+            "where there is nothing to say."
+        )
+    for item in untracked_follow_ups(body):
+        out.append(
+            f'The follow-up "{_short(item)}" names no ticket. Fix: file it as a ticket and put '
+            "its HIR id in the line, or write 'no ticket' in the line and say why it needs none."
+        )
+    bad = unnamed_commits(commits)
+    if bad:
+        out.append(
+            f"Commit(s) {', '.join(bad)} were made by an agent that did not say who it was "
+            f"(their 'Agent:' line reads '{UNNAMED}'). Fix: set HR_AGENT (for a worker, "
+            f"`export HR_AGENT=worker/{ticket_id}`), reword those commits so the commit hook "
+            "writes the name (`git commit --amend --no-edit` for the newest), and force-push."
+        )
+
+    if ticket is None:
+        notes.append(
+            f"the ticket {ticket_id} could not be read ({ticket_error or 'no reason given'}), so "
+            "its labels and approval were not checked here; the merger still reads the approval"
+        )
+    else:
+        labels = {
+            (n.get("name") or "").lower() for n in ((ticket.get("labels") or {}).get("nodes") or ())
+        }
+        if "attended" in labels:
+            notes.append(f"{ticket_id} is labelled attended: it waits for Chandler's go")
+        elif "autopilot" not in labels:
+            out.append(
+                f"The ticket {ticket_id} carries neither 'autopilot' nor 'attended', so no "
+                "reviewer may merge it. Fix: add the label 'autopilot' to the ticket (or "
+                "'attended' if Chandler must say go), then re-run this check."
+            )
+        names = [f.get("filename", "") for f in files]
+        patches = {f.get("filename", ""): f.get("patch") for f in files}
+        stops = merger.path_stops(names, patches, extract_source)
+        if stops and not merger.approval(ticket):
+            out.append(
+                "This change needs Chandler's yes on the ticket before it can merge: "
+                + "; ".join(stops)
+                + f". Fix: ask on {ticket_id} with the three lines of a recommendation to approve "
+                "(Recommend / What it is / Why), and wait for the 'approved' label and an "
+                "Authorized section; or take that part out of this change."
+            )
+
+    if pr.get("mergeable") is False or pr.get("mergeable_state") == "dirty":
+        out.append(
+            "The branch collides with main. Fix: merge main into the branch and settle each "
+            "collided file by the rules for repairing a collided pull request (keep both sides "
+            "only where both just added to a log or a list; anything else goes to the senior agent)."
+        )
+    elif pr.get("mergeable_state") == "behind":
+        notes.append(
+            "the branch is behind main: the reviewer brings it up to date; do not merge main in"
+        )
+    elif pr.get("mergeable") is None:
+        notes.append("GitHub had not yet worked out whether the branch collides with main")
+    return out, notes
+
+
+def report(found: list[str], notes: list[str]) -> str:
+    lines = [
+        "Paperwork check: "
+        + ("passed." if not found else f"{len(found)} thing(s) to fix before review.")
+    ]
+    lines += [f"- {p}" for p in found]
+    if notes:
+        lines.append("Notes (no fix needed):")
+        lines += [f"- {n}" for n in notes]
+    return "\n".join(lines)
+
+
+# --- gathering the inputs (not tested: thin wrappers over gh and Linear) -----------------
+
+
+def _gh_json(path: str, paginate: bool = False):
+    args = ["gh", "api", path] + (["--paginate", "--slurp"] if paginate else [])
+    data = json.loads(subprocess.run(args, capture_output=True, text=True, check=True).stdout)
+    if paginate:  # --slurp wraps each page in a list
+        return [x for page in data for x in page]
+    return data
+
+
+def _pr(repo: str, n: int) -> dict:
+    """The pull request, waiting briefly for GitHub to compute `mergeable`."""
+    pr = _gh_json(f"repos/{repo}/pulls/{n}")
+    for _ in range(3):
+        if pr.get("mergeable") is not None:
+            break
+        time.sleep(5)
+        pr = _gh_json(f"repos/{repo}/pulls/{n}")
+    return pr
+
+
+def _ticket(ticket_id: str | None) -> tuple[dict | None, str | None]:
+    if not ticket_id:
+        return None, None
+    key = os.environ.get("LINEAR_API_KEY")
+    if not key:
+        return None, "LINEAR_API_KEY is not set"
+    merger = _load("merge_reviewed")
+    try:
+        issue = merger.Linear(key).issue(ticket_id)
+    except Exception as e:  # noqa: BLE001 - an unreadable ticket is a note, not a failure
+        return None, f"Linear could not be asked: {e}"
+    if issue is None:
+        return None, "Linear has no such issue"
+    return issue, None
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--repo", required=True, help="owner/name")
+    ap.add_argument("--pr", required=True, type=int)
+    a = ap.parse_args(argv)
+
+    pr = _pr(a.repo, a.pr)
+    commits = _gh_json(f"repos/{a.repo}/pulls/{a.pr}/commits?per_page=100", paginate=True)
+    files = _gh_json(f"repos/{a.repo}/pulls/{a.pr}/files?per_page=100", paginate=True)
+    merger = _load("merge_reviewed")
+    ticket, why = _ticket(merger.ticket_of(pr))
+    extractor = ROOT / merger.EXTRACTOR
+    source = extractor.read_text() if extractor.exists() else None
+
+    found, notes = problems(pr, commits, files, ticket, ticket_error=why, extract_source=source)
+    text = report(found, notes)
+    print(text)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+    for p in found:
+        print(f"::error::{p}")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

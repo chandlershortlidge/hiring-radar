@@ -136,6 +136,23 @@ def test_jobs_matching_names_the_given_jobs_the_list_holds(api):
     assert ask({}, list(range(1, 5_002))).status_code == 422  # one account's cap at most
 
 
+def test_jobs_by_ids_gives_the_kept_jobs_in_the_lists_short_form(api):
+    """HIR-869: the Saved and Archived views load every kept job in one request, each in
+    the same form as a row of the main list, whatever the filters or the window."""
+    listed = {
+        j["company"]: j for j in api.get("/api/jobs", params={"window": "all"}).json()["jobs"]
+    }
+    acme, gamma = listed["Acme"]["id"], listed["Gamma"]["id"]
+    ask = lambda job_ids: api.post("/api/jobs/by-ids", json={"job_ids": job_ids})
+    got = ask([gamma, acme, 999999]).json()["jobs"]
+    # A job that is gone is left out; the rest come back smallest id first.
+    assert [j["id"] for j in got] == sorted([acme, gamma])
+    assert {j["id"]: j for j in got} == {j["id"]: j for j in listed.values()}
+    assert "description_text" not in got[0]  # the short form, not the whole posting
+    assert ask([]).json() == {"jobs": []}
+    assert ask(list(range(1, 5_002))).status_code == 422  # one account's cap at most
+
+
 def test_filter_validation(api):
     client = api
     assert client.get("/api/skills", params={"window": "yesterday"}).status_code == 422
