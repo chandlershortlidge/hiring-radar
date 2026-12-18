@@ -204,7 +204,8 @@ SALARY_NAMED = re.compile(
 # (_HOLIDAY_BESIDE), so only money labelled as holiday money ("Urlaubsgeld und
 # Weihnachtsgeld: je 1.500 €") is refused. A mention that is the figures' own label, ending in
 # ":" or running straight into them ("Weihnachts- und Urlaubsgeld je 1.500 €", "Weekend and
-# holiday pay: $60 per hour", "... in Höhe von 1.500 €"), is never dropped.
+# holiday pay: $60 per hour", "... in Höhe von 1.500 €"), is never dropped, and nor is one
+# that leaves the figures with no other pay word (_without_holiday_beside).
 _HOLIDAY_MONEY = (
     r"urlaubsgeld|weihnachtsgeld|\burlaubs-|\bweihnachts-"
     r"|\b(?:holiday|christmas|xmas)\s+(?:pay|money|allowance|bonus)\b"
@@ -248,7 +249,7 @@ NOT_PAY = re.compile(
     r"|\bon[- ]call\b|rufbereitschaft|bereitschafts(?:dienst|zulage|verg|pauschale|geld)"
     r"|\bovertime\b|(?:ü|ue)berstunden|\boveruren\b"
     r"|\bshift\s+(?:differential|premium|allowance|pay)|schichtzulage"
-    r"|\b1[34](?:th|de|e|\.)[\s-]*(?:month|monats|maand)|\bdertiende\s+maand"
+    r"|\b1[34](?:th|de|e|\.)[\s-]*(?:month|monats|maand|salary|gehalt|salaris)|\bdertiende\s+maand"
     r"|" + _HOLIDAY_MONEY + r"|\breferral\s+(?:award|bonus|reward|fee|payment)s?\b",
     re.I,
 )
@@ -848,6 +849,21 @@ def _scaled(sentence: str, found: list, a: _Amount) -> bool:
     )
 
 
+def _without_holiday_beside(judged: str, sentence: str, money: list, pay_named: bool) -> str:
+    """`judged` (the sentence as NOT_PAY will see it) without holiday money named beside a
+    salary (_HOLIDAY_BESIDE), HIR-924. A mention is dropped only when the figures are still
+    called pay without it: a pay word other than its own stands in the sentence ("salary
+    range excluding 8% holiday pay is: ...", "Gehalt ... zzgl. Urlaubsgeld"), the layout names
+    them pay, or the mention comes after every figure ("£25 per hour plus holiday pay").
+    Otherwise it is the figures' own label, whatever word follows it ("Weekend and holiday pay
+    is $60 per hour", "Holiday and Christmas pay amounts to €1,500"), and it stays."""
+    if not (pay_named or PAY_WORDS.search(_HOLIDAY_BESIDE.sub("", sentence))):
+        last = max(a.end for a in money)
+        if any(m.start() < last for m in _HOLIDAY_BESIDE.finditer(sentence)):
+            return judged
+    return _HOLIDAY_BESIDE.sub("", judged)
+
+
 def _read_sentence(sentence: str, places, pay_named: bool = False, need_pay_word: bool = True):
     """The salary one sentence states, None when it states no money, _UNREADABLE when it
     states money this module will not turn into a salary. `pay_named`: the posting's layout
@@ -881,7 +897,9 @@ def _read_sentence(sentence: str, places, pay_named: bool = False, need_pay_word
         else:
             i += 1  # a bare number: a year, a count, a street number
     if not (pay_named or PAY_WORDS.search(sentence) or not need_pay_word) or NOT_PAY.search(
-        _HOLIDAY_BESIDE.sub("", _PERK_BARE.sub("", _without_add_on(sentence, money)))
+        _without_holiday_beside(
+            _PERK_BARE.sub("", _without_add_on(sentence, money)), sentence, money, pay_named
+        )
     ):
         return _UNREADABLE
     readings = set()

@@ -1517,6 +1517,13 @@ def test_company_money_and_an_interns_perk_budget_still_leave_the_salary(text, p
         ("Weihnachts- und Urlaubsgeld: je 1.500 € Vergütung", "Berlin"),
         ("Vergütung: Weihnachts- und Urlaubsgeld je 1.500 €", "Berlin"),
         ("Weekend and holiday pay: $60 per hour", "New York"),
+        # the holiday phrase is the figures' only label, whatever word follows it (review 2)
+        ("Weekend and holiday pay is $60 per hour", "New York"),
+        ("Vacation and holiday pay are $60 per hour", "New York"),
+        ("Weekend and holiday pay rates: $60 per hour", "New York"),
+        ("Holiday and Christmas pay is €1,500", "Berlin"),
+        ("Our holiday and Christmas pay amounts to €1,500", "Berlin"),
+        ("13th salary: €5,000", "Berlin"),
         (
             "Attraktive Vergütung: 13. Gehalt, Weihnachts- und Urlaubsgeld in Höhe von 1.500 €",
             "Berlin",
@@ -1548,6 +1555,13 @@ def test_extra_pay_is_not_the_salary_924(line, place):
             "Amsterdam",
             (4500, 4500, "EUR", "month"),
         ),
+        (
+            "The salary range excluding 8% holiday pay is: €53.900—€72.900",
+            "Amsterdam",
+            (53900, 72900, "EUR", "year"),
+        ),
+        # holiday pay named after the figures comes on top, like overtime
+        ("£25 per hour plus holiday pay", "London", (25, 25, "GBP", "hour")),
         # an intern's small monthly pay is real (job 2206)
         ("Internship. Compensation: €800 per month", "Berlin", (800, 800, "EUR", "month")),
         # a 13-month contract is not a 13th month salary
