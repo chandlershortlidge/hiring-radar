@@ -170,3 +170,73 @@ def test_workflow_commits_before_it_fails_on_a_stop():
     post = names.index("Put the table in the PR body and a comment")
     stop = names.index("Fail on a drop past a stop line")
     assert commit < post < stop
+
+
+# ---------------------------------------------------------------- a second run confirms a stop (HIR-1034)
+
+
+def _steps():
+    return {s.get("name"): s for s in _workflow()["jobs"]["eval"]["steps"]}
+
+
+def test_workflow_runs_the_second_run_only_when_the_first_one_stopped():
+    confirm = _steps()["Run the dev eval a second time to confirm the stop"]
+    assert confirm["if"] == "steps.table.outputs.stopped == 'true'"
+    assert "scripts/run_eval.py" in confirm["run"]
+    assert '--confirms "$FIRST"' in confirm["run"]
+
+
+def test_workflow_runs_the_second_run_after_the_first_table_and_before_the_commit():
+    names = [s.get("name") or "" for s in _workflow()["jobs"]["eval"]["steps"]]
+    table = names.index("Build the score table")
+    confirm = names.index("Run the dev eval a second time to confirm the stop")
+    commit = names.index("Commit the result to the branch")
+    assert table < confirm < commit
+
+
+def test_workflow_commits_both_runs():
+    run = _steps()["Commit the result to the branch"]["run"]
+    assert 'git add "evals/results/$RUN_ID"' in run
+    assert 'git add "evals/results/$SECOND_RUN_ID"' in run
+
+
+def test_workflow_stops_on_the_confirmed_verdict_when_there_is_one():
+    steps = _steps()
+    fail = steps["Fail on a drop past a stop line"]["if"]
+    assert "steps.confirm.outputs.stopped || steps.table.outputs.stopped" in fail
+    post = steps["Put the table in the PR body and a comment"]["run"]
+    assert "steps.confirm.outputs.stopped || steps.table.outputs.stopped" in post
+    assert "--second-run-id" in post
+
+
+def test_a_failed_second_run_leaves_the_first_runs_stop_standing():
+    confirm = _steps()["Run the dev eval a second time to confirm the stop"]
+    assert confirm.get("continue-on-error") is True
+    # Outputs come last, so a failure part-way leaves the first run's verdict in force.
+    lines = confirm["run"].strip().splitlines()
+    assert lines[-2].startswith('echo "run_id=')
+    assert lines[-1].startswith('echo "stopped=')
+
+
+def test_comment_says_a_second_run_was_made_and_cleared_the_stop():
+    text = eval_pr.comment_text(TABLE, "RUN1", 0.8, stopped=False, second_run_id="RUN2")
+    assert text.startswith(eval_pr.COMMENT_MARK)
+    assert "ran twice: nothing is stopped" in text
+    assert "second run did not show the same drop" in text
+    assert "`RUN1`" in text and "`RUN2`" in text and "€0.80 for both" in text
+    assert "evals/results/RUN2/" in text
+
+
+def test_comment_says_a_second_run_was_made_and_confirmed_the_stop():
+    text = eval_pr.comment_text(TABLE, "RUN1", 0.8, stopped=True, second_run_id="RUN2")
+    assert "does not merge as it is" in text
+    assert "second run showed the same drop" in text
+    assert "`RUN2`" in text
+
+
+def test_total_cost_adds_both_runs_and_is_unknown_if_one_is():
+    runs = sorted(p.parent.name for p in (ROOT / "evals/results").glob("*_dev_*/summary.json"))
+    one = eval_pr.run_cost_eur(runs[-1])
+    assert eval_pr.total_cost_eur([runs[-1], None]) == one
+    assert eval_pr.total_cost_eur([runs[-1], runs[-1]]) == 2 * one
+    assert eval_pr.total_cost_eur([runs[-1], "NO_SUCH_RUN"]) is None

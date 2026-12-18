@@ -24,6 +24,10 @@ let matchingByCity = {};
 let citySplit;
 // What the list asked the server for, newest last.
 let asked = [];
+// The ids each one-request load of the Saved or Archived view sent, and how many single
+// jobs were asked for in full (HIR-869).
+let byIds = [];
+let details = 0;
 
 vi.mock("./api.js", async (orig) => {
   const real = await orig();
@@ -32,7 +36,8 @@ vi.mock("./api.js", async (orig) => {
     api: {
       ...real.api,
       jobs: (f) => { asked.push(f); return Promise.resolve({ jobs: JOBS, total: JOBS.length + 2, city_split: citySplit }); },   // two more on a later page
-      job: (id) => Promise.resolve(JOBS.find((j) => j.id === id)),
+      job: (id) => { details += 1; return Promise.resolve(JOBS.find((j) => j.id === id)); },
+      jobsByIds: (ids) => { byIds.push(ids); return Promise.resolve({ jobs: JOBS.filter((j) => ids.includes(j.id)) }); },
       jobsMatching: () => Promise.resolve({ job_ids: matching, by_city: matchingByCity }),
     },
   };
@@ -70,6 +75,8 @@ beforeEach(() => {
   matchingByCity = {};
   citySplit = undefined;
   asked = [];
+  byIds = [];
+  details = 0;
   host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
@@ -180,6 +187,46 @@ describe("archiving a job", () => {
     await press(button("Undo"));
     expect(button("Saved · 1")).toBeTruthy();
     expect(JSON.parse(localStorage.getItem("hiring-radar.archived.v1"))).toEqual([]);
+  });
+});
+
+describe("the Archived view's requests (HIR-869)", () => {
+  it("opening it asks once for every archived job, and restoring one asks for nothing more", async () => {
+    localStorage.setItem("hiring-radar.archived.v1", JSON.stringify([3, 2, 1]));
+    await land();
+    const before = details;
+    await press(button("Archived · 3"));
+    expect(titles().sort()).toEqual(["Job A", "Job B", "Job C"]);
+    expect(byIds).toEqual([[3, 2, 1]]);
+    // At most the opened job's own full request; never one per archived job.
+    expect(details - before).toBeLessThanOrEqual(1);
+    const opened = details;
+    await press(rowButton("Job B"));   // Restore
+    await press(rowButton("Job C"));
+    expect(titles()).toEqual(["Job A"]);
+    expect(byIds).toHaveLength(1);
+    expect(details - opened).toBeLessThanOrEqual(2);   // the pane moving to the next job
+  });
+
+  it("a job archived again from another tab is asked for alone", async () => {
+    localStorage.setItem("hiring-radar.archived.v1", JSON.stringify([3, 2]));
+    await land();
+    await press(button("Archived · 2"));
+    localStorage.setItem("hiring-radar.archived.v1", JSON.stringify([3, 2, 1]));
+    await act(async () => window.dispatchEvent(new StorageEvent("storage", { key: "hiring-radar.archived.v1" })));
+    await flush();
+    expect(byIds).toEqual([[3, 2], [1]]);
+    expect(titles().sort()).toEqual(["Job A", "Job B", "Job C"]);
+  });
+
+  it("opening the view again asks afresh", async () => {
+    localStorage.setItem("hiring-radar.archived.v1", JSON.stringify([3]));
+    await land();
+    await press(button("Archived · 1"));
+    await press(button("Archived · 1"));   // back to the list
+    await press(button("Archived · 1"));
+    expect(byIds).toEqual([[3], [3]]);
+    expect(titles()).toEqual(["Job A"]);
   });
 });
 
