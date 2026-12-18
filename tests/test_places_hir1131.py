@@ -1,4 +1,4 @@
-"""HIR-1131: four jobs in the wrong cities, and the repair of the stored ones. The wording is
+"""HIR-1131: jobs in the wrong cities, and the repair of the stored ones. The wording is
 the stored postings' own."""
 
 import importlib.util
@@ -40,6 +40,26 @@ MACHINA = (
     "available in Carlsbad, California; Lafayette, Indiana; or Northern Virginia.\nJ-18808-Ljbffr",
     "https://us.trabajo.org/job-2283-2c7822e1a4760242a2f465d16ec4c0f1",
 )
+# The same wordings on three jobs the ticket does not name (HIR-1140).
+THAMM_GENAI = (
+    "Senior Generative AI Engineer (m/w/d)",
+    "Wir suchen Dich ab sofort an einem unserer deutschen Standorte in München, Nürnberg, "
+    "Leipzig, Berlin, Essen oder Frankfurt am Main !\n\nDeine Aufgaben",
+    "https://www.arbeitnow.com/jobs/companies/alexander-thamm-gmbh/"
+    "senior-generative-ai-engineer-munich-7125",
+)
+AMAZON = (
+    "Machine Learning Engineer, Sponsored Products and Brands",
+    "USA, NY, New York - 158,100.00 - 213,800.00 USD annually\n\n"
+    "USA, WA, SEATTLE - 143,700.00 - 194,400.00 USD annually",
+    "https://www.indeed.com/viewjob?jk=ca01db8c693afe6d",
+)
+ANNAPURNA = (
+    "ASIC AI/ML Engineer, Annapurna Labs, MLA SOC, Methodology & Infrastructure",
+    "USA, CA, Cupertino - 176,600.00 - 247,300.00 USD annually\n\n"
+    "USA, TX, Austin - 153,600.00 - 215,000.00 USD annually",
+    "https://www.indeed.com/viewjob?jk=3d6f0a43bcc7fb4c",
+)
 
 # (id, posting, places stored, places after, places taken off)
 JOBS = [
@@ -47,6 +67,9 @@ JOBS = [
     (4493, AWS, {"Seattle"}, {"New York", "Austin", "Seattle"}, set()),
     (4464, AMPERATECH, {"New York"}, set(), {"New York"}),
     (4499, MACHINA, {"Los Angeles"}, set(), {"Los Angeles"}),
+    (1989, THAMM_GENAI, {"Munich"}, {"Berlin", "Frankfurt", "Munich"}, set()),
+    (1038, AMAZON, {"New York"}, {"New York", "Seattle"}, set()),
+    (2084, ANNAPURNA, {"Austin"}, {"Austin", "San Jose"}, set()),
 ]
 
 
@@ -58,19 +81,14 @@ JOBS = [
         ("New York", AMPERATECH, []),  # and not Remote (EU)
         ("New York; Remote", AMPERATECH, []),
         ("Los Angeles", MACHINA, []),
+        ("Munich", THAMM_GENAI, ["Berlin", "Frankfurt", "Munich"]),
+        ("New York", AMAZON, ["New York", "Seattle"]),
+        ("Austin", ANNAPURNA, ["Austin", "San Jose"]),
+        ("Austin; Cupertino", ANNAPURNA, ["Austin", "San Jose"]),  # Cupertino is San Jose
     ],
 )
 def test_each_posting_is_listed_where_its_text_says(location, posting, places):
     assert geo.places_of(location, *posting) == places
-
-
-def test_2084_cupertino_still_counts_as_san_jose_beside_austin():
-    text = (
-        "USA, CA, Cupertino - 176,600.00 - 247,300.00 USD annually\n\n"
-        "USA, TX, Austin - 153,600.00 - 215,000.00 USD annually"
-    )
-    assert geo.places_of("Austin; Cupertino", "ML Engineer", text) == ["Austin", "San Jose"]
-    assert geo.places_of("Austin", "ML Engineer", text) == ["Austin", "San Jose"]
 
 
 @pytest.mark.parametrize(
@@ -138,7 +156,7 @@ def conn(tmp_path):
 
 def test_dry_run_changes_nothing(conn):
     lines = _load_script().fix(conn, commit=False)
-    assert lines[-1] == "4 places added, 2 places taken off"
+    assert lines[-1] == "8 places added, 2 places taken off"
     assert not any("skipped" in line for line in lines)
     assert all(_places(conn, j[0]) == j[2] for j in JOBS)
     assert conn.execute("SELECT count(*) FROM job_place_removed").fetchone()[0] == 0
