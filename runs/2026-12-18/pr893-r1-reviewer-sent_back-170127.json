@@ -1,0 +1,78 @@
+{
+  "base_commit": "4c374c7774a2da1e2e8f420c8f37a50f51c1cb1e",
+  "diff_loc": 373,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T17:01:27Z",
+  "files": [
+    "app/geo.py",
+    "scripts/fix_places_hir1076.py",
+    "tests/test_places_hir1076.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: a worldwide-remote posting filed under New York, with \"This position is not available as a remote role.\" (same for \"This role is not eligible for the remote work program.\" and \"This job is not offered as a fully remote position.\").",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `says_remote_job` is now True and `places_of(\"New York\", \u2026)` gives `['Remote (EU)']`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "On main: False and `['New York']`. That is right, because the posting says the job is not remote.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `app/geo.py`, `_NOT_REMOTE`. The new stop list of words (`your|our|the|a|an|just|\u2026`) is meant to catch \"This is not your average remote job\". But it sits after both branches, so it also blocks the \"role/position/job \u2026 not\" branch. Any refusal with \"a\", \"an\", \"the\" or \"our\" in the three words before \"remote\" no longer matches. The third alternative only covers \"not a remote role\" when the \"a\" comes straight after \"not\".",
+      "file": "app/geo.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction (scratch script, main vs PR):",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: use the \"compares the job to others\" exception only for the `this is not` branch. Keep the role/position/job/opportunity branch's `(?:\\w+\\s+){0,3}` as it was. Add those three sentences to the HIR-891 test that says a not-remote sentence still cancels a remote job.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr893-r1-reviewer-sent_back-170127",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 893,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
