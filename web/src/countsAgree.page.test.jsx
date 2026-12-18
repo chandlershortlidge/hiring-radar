@@ -94,6 +94,16 @@ describe("the Skill demand chart with words typed in the posting search", () => 
     await settle();
     expect(host.querySelector(".chart").textContent).toContain(TEXT_NOT_IN_CHART);
   });
+  // HIR-1060: "&" alone is ignored by the search, so it narrows nothing and the note is wrong.
+  it("says nothing when only symbols are typed, which the search ignores", async () => {
+    await mount("/berlin/market");
+    await click(host.querySelector('.qchip[aria-label^="More filters:"]'));
+    const input = host.querySelector("#jd");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    await act(async () => { setter.call(input, "&"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await settle();
+    expect(host.querySelector(".chart").textContent).not.toContain(TEXT_NOT_IN_CHART);
+  });
 });
 
 // HIR-883: a company typed in the Jobs tab's search stayed on when the visitor opened Skill
