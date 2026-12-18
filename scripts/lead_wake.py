@@ -2,8 +2,9 @@
 
 The lead agent's scheduled task starts hourly and on every merge into main. Nothing
 started it when a new ticket arrived, so new work could wait up to an hour. A GitHub
-workflow runs this every 15 minutes. It reads Linear and starts the task through its API
-trigger only when both hold:
+workflow runs this on a 15-minute schedule that GitHub keeps hours late (HIR-1095), so it
+only sometimes shortens that wait; the hourly start remains the promise. It reads Linear
+and starts the task through its API trigger only when all three hold:
 
 1. agents are not paused: no open `AGENTS PAUSED` issue, read the way the merger reads
    it (`merge_reviewed.paused`, HIR-1095). A run started during a pause only finds the
