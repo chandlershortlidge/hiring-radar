@@ -14,8 +14,8 @@ own job board (Greenhouse, Ashby, Lever, JOIN, …):
      scripts/split_folded_roles_hir621.py does);
   2. tidies the title the board lists today with today's rule (`titles.stored_title`, as
      ingest does) and works out its family (`ingest.stored_family`);
-  3. when that title is the stored one with words added at the end, and its family is no
-     longer software engineer, stores that title, its duplicate key and that family.
+  3. when that title is the stored one with one piece added at the end, after a separator,
+     a ":" or a "(", that piece alone names AI, and its family is no longer software engineer, stores that title, its duplicate key and that family.
 
 Left alone, one line each: a job whose board fetch fails, a job its board no longer lists,
 and a job whose board title today differs from the stored one in some other way (that is
@@ -39,6 +39,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -62,6 +63,23 @@ def _load(name: str):
 
 
 _hir621 = _load("split_folded_roles_hir621")  # finds a job's board feed
+
+# What may join the stored title to the words the tidy-up cut: a separator (" — ", " | ",
+# " - ", " · "), a ":" or an opening bracket. "Software Engineer" → "Software Engineering
+# Manager, Machine Learning" is the employer renaming the posting, not a cut tail.
+_JOIN = re.compile(r"(?:\s*(?:—|–|\||·|//|::)\s*|\s+-{1,2}\s+|-\s+|\s*:\s+|\s+\()")
+
+
+def _added_ai_piece(old: str, new: str) -> bool:
+    """`new` is `old` with one piece added at the end after a separator, ":" or "(", and that
+    piece is one the tidy-up now keeps because it alone names AI."""
+    old = old.rstrip()
+    if not old or not new.startswith(old):
+        return False
+    join = _JOIN.match(new, len(old))
+    if join is None or join.end() == len(new):
+        return False
+    return titles._names_ai_alone(old, new[join.end() :])
 
 
 def retrack(conn: sqlite3.Connection, feeds: list[dict], fetch=None) -> list[str]:
@@ -116,10 +134,10 @@ def retrack(conn: sqlite3.Connection, feeds: list[dict], fetch=None) -> list[str
             family = ingest.stored_family(conn, j["id"], new, j["company"])
             if family == j["family"]:
                 continue
-            if not new.startswith(old.rstrip()):
+            if not _added_ai_piece(old, new):
                 out.append(
                     f"{head}: the board's title tidies to {new!r} ({family}), which is not the"
-                    " stored title with words added; left alone"
+                    " stored title with an AI piece added after a separator; left alone"
                 )
                 continue
             with conn:

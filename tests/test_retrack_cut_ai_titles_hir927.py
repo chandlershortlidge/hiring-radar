@@ -116,6 +116,28 @@ def test_a_board_title_that_differs_otherwise_is_reported_not_changed(conn):
     assert any("left alone" in line and "job " in line for line in lines)
 
 
+@pytest.mark.parametrize(
+    "board",
+    [
+        "Software Engineering Manager, Machine Learning",
+        "Software Engineer II, Machine Learning Infrastructure",
+    ],
+)
+def test_a_renamed_posting_is_reported_not_changed(conn, board):
+    """Review of PR 736: the board's title starting with the stored text is not enough. A
+    rename ("Engineer" → "Engineering Manager", or a comma subtitle the tidy-up never cut)
+    is left alone; only a piece after a separator, ":" or "(" that alone names AI is taken."""
+    job_id = _stored(conn, "25", "Software Engineer")
+    lines = _script().retrack(conn, [FEED], fetch=lambda feed: [_posting("25", board)])
+    assert _row(conn, job_id) == (
+        "Software Engineer",
+        title_key("Software Engineer"),
+        "software-engineer",
+    )
+    assert any("left alone" in line and "job " in line for line in lines)
+    assert lines[-1].startswith("0 jobs moved off software engineer")
+
+
 def test_a_job_with_no_board_sighting_is_counted_not_changed(conn):
     job_id = _stored(conn, "30", "Software Engineer", source="jsearch")
     lines = _script().retrack(conn, [FEED], fetch=lambda feed: [])
