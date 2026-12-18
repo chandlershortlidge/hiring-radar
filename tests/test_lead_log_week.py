@@ -63,6 +63,28 @@ def test_the_log_patterns_are_the_ones_the_lead_agent_picks_with():
     spec.loader.exec_module(lp)
     assert ll.LOG_LINE.pattern == lp.LOG_LINE.pattern and ll.LOG_LINE.flags == lp.LOG_LINE.flags
     assert ll.REPAIR_LINE.pattern == lp.REPAIR_LINE.pattern
+    assert ll.CHECK_FIX_LINE.pattern == lp.CHECK_FIX_LINE.pattern
+    assert ll.CHECK_FIX_LINE.flags == lp.CHECK_FIX_LINE.flags
+
+
+def fix(number, result):
+    return f"- check-fix #{number} (HIR-40) | Tests failed | result: {result} | spend: €0.00"
+
+
+def test_a_pull_request_whose_check_two_fixes_could_not_mend_is_listed_once():
+    # HIR-1018: #90's second failed fix falls in the week; #91's fell the week before;
+    # #92 failed once and was then fixed; #88's repair failures stay a repair, not a fix.
+    log = LOG + [
+        run("2026-11-04", [fix(90, "failed"), fix(91, "failed")]),
+        run("2026-11-06", [fix(91, "failed")]),
+        run("2026-11-11", [fix(90, "failed"), fix(92, "failed")]),
+        run("2026-11-13", [fix(92, "fixed")]),
+    ]
+    assert ll.failed_twice(log, START, END) == ["HIR-50", "#88", "check-fix #90"]
+    text = ll.section(log, START, END, WAITING)
+    assert "- The fix of the failed check on pull request #90" in text
+    assert "- The repair of pull request #88" in text
+    assert "#91" not in text and "#92" not in text
 
 
 def test_failed_twice_lists_only_tickets_whose_second_failure_was_in_the_week():

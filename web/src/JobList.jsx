@@ -48,6 +48,7 @@ import { FlagNote, FlagToggle, useFlag } from "./FlagButton.jsx";
 import { flagView } from "./flagView.js";
 import { MarkedPosting, hasMarks } from "./postingText.jsx";
 import { OLDER_STARTS_OPEN, completeSections, jobCount, splitByAge } from "./ageSections.js";
+import { ABOUT_PATH, goAbout } from "./routes.js";
 
 // The sorts the server does, with the plain names the spec gives them (§8a: no window in
 // a label). Best match is the one sort the server cannot do: it never learns the profile.
@@ -141,7 +142,10 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const archivedOn = pinView === "archived";
   const pinned = savedOn || archivedOn;
   const pinIds = archivedOn ? archivedIds : savedIds;
-  const [savedJobs, setSavedJobs] = useState(null);   // null until the first fetch answers
+  // The Saved and Archived views' jobs, by id, as the server answered: null for an id it
+  // does not have (deleted by hand). Emptied each time a view opens, so it is fresh.
+  const [pinJobs, setPinJobs] = useState(() => new Map());
+  const pinAsked = useRef({ ids: new Set(), round: 0 });
   // The archived jobs inside this list's filters, from the server: the count leaves them out.
   const [archivedIn, setArchivedIn] = useState([]);
   // The same, per compared city (HIR-766): each city's number beside the count leaves them out.
@@ -157,6 +161,28 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // in this view, else the first row. Only an address (openId) is "open" on a phone.
   const [picked, setPicked] = useState(null);
   const [cursor, setCursor] = useState(null);   // the row j / k has reached, by job id
+  // On a phone the opened job replaces the list (HIR-798). Tapping a row far down the list
+  // left the page scrolled to where that row was, so the visitor landed under the filters
+  // or at the bottom of the page instead of on the job. Opening a job there scrolls the
+  // pane's top (its "Back to the list" and title) to the top of the screen, and closing
+  // it returns to where the list was. A job opened from an address on landing, and any
+  // job on a wide screen, leaves the scroll alone.
+  const body = useRef(null);
+  const listY = useRef(null);       // the page's scroll when the list was left, on a phone
+  const lastOpen = useRef(openId);
+  useLayoutEffect(() => {
+    const was = lastOpen.current;
+    lastOpen.current = openId;
+    if (was === openId || !onPhone()) return;
+    if (openId) {
+      if (!was) listY.current = window.scrollY;
+      const top = body.current?.querySelector(".pane")?.getBoundingClientRect().top;
+      if (top !== undefined) window.scrollTo(0, Math.max(0, top + window.scrollY));
+    } else if (listY.current !== null) {
+      window.scrollTo(0, listY.current);
+      listY.current = null;
+    }
+  }, [openId]);
 
   useEffect(() => { const t = setTimeout(() => setFilters((f) => (f.query === q ? f : { ...f, query: q })), 250); return () => clearTimeout(t); }, [q, setFilters]);
 
@@ -186,15 +212,36 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     return () => { live = false; };
   }, [ask, sort, byMatch, refreshKey, attempt]);
 
-  // A saved id whose job the server no longer has (deleted by hand) is dropped from the
-  // view rather than crashing it; un-starring filters below without waiting for a refetch.
+  // The Saved and Archived views ask for their jobs in one request, in the list's short
+  // form (HIR-869): one full request per job, sent again after every unsave, archive or
+  // restore, was a request per kept job per click. Only ids not yet asked for this time
+  // the view is open are sent, so taking a job out sends nothing (the rows filter below)
+  // and one coming back (Undo, another tab) sends one id. A saved id whose job the server
+  // no longer has (deleted by hand) is dropped from the view rather than crashing it; a
+  // failed request drops its jobs too, as before, and they are asked again on the next
+  // change. Opening a view or a refresh starts from nothing.
+  useEffect(() => {
+    pinAsked.current = { ids: new Set(), round: pinAsked.current.round + 1 };
+    setPinJobs(new Map());
+  }, [pinView, refreshKey]);
   useEffect(() => {
     if (!pinned) return;
-    let live = true;
-    Promise.all(pinIds.map((id) => api.job(id).catch(() => null)))
-      .then((js) => { if (live) setSavedJobs(js.filter(Boolean)); });
-    return () => { live = false; };
-  }, [pinned, pinIds, refreshKey]);
+    const asked = pinAsked.current;
+    const missing = pinIds.filter((id) => !asked.ids.has(id));
+    if (!missing.length) return;
+    missing.forEach((id) => asked.ids.add(id));
+    const answer = (jobs) => {
+      if (pinAsked.current !== asked) return;   // the view was opened afresh meanwhile
+      const found = new Map(jobs.map((j) => [j.id, j]));
+      setPinJobs((m) => { const n = new Map(m); missing.forEach((id) => n.set(id, found.get(id) || null)); return n; });
+    };
+    withRetry(() => api.jobsByIds(missing)).then((r) => answer(r.jobs || []), () => {
+      missing.forEach((id) => asked.ids.delete(id));
+      answer([]);
+    });
+  }, [pinned, pinIds, pinView, refreshKey]);
+  // Every kept id has its answer (a job, or null for one the server does not have).
+  const pinReady = pinIds.every((id) => pinJobs.has(id));
 
   // Which archived jobs these filters cover, so the count can leave them out even before
   // their page is loaded. Asked again when the filters or the archived list change (an
@@ -228,8 +275,8 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // The Saved view sorts locally (saved.js mirrors the server's sorts) because the ids
   // never leave the browser; the whole set is in hand, so there is nothing to page.
   const savedRows = useMemo(
-    () => sortJobs((savedJobs || []).filter((j) => pinIds.includes(j.id)), byMatch ? "fit" : sort, profile, demand),
-    [savedJobs, pinIds, sort, byMatch, profile, demand],
+    () => sortJobs(pinIds.map((id) => pinJobs.get(id)).filter(Boolean), byMatch ? "fit" : sort, profile, demand),
+    [pinJobs, pinIds, sort, byMatch, profile, demand],
   );
   // Newest splits the list into This week · This month · Older (HIR-741, spec §8a), newest
   // first inside each. Best match is one list in match order across all ages (HIR-662): the
@@ -383,7 +430,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   );
   const textChip = postingTextChip(filters);
   const allChips = [...chips, ...(reqChip ? [reqChip] : []), ...(textChip ? [textChip] : [])];
-  const countText = loading ? "Loading jobs…" : line.count;
+  // A failed load has no count (HIR-870): the empty page left behind would read "0 jobs"
+  // above "Couldn't load the jobs", a false fact about the city.
+  const countText = loading ? "Loading jobs…" : failed ? "Jobs" : line.count;
   // "13 jobs [Best match] based on your filters" (Chandler's wording, HIR-741), only while a
   // filter is on: the query row's menus, a chip, the posting text or a selected skill.
   const anyFilter = filtered || allChips.length > 0 || filters.skillIds.length > 0;
@@ -479,7 +528,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
           {sortSelect}
         </div>
       </div>)}
-      <div className={`jobs-body${openId ? " has-open" : ""}`}>
+      <div ref={body} className={`jobs-body${openId ? " has-open" : ""}`}>
         <div className="list">
           <div className="rows">
             {sectioned ? sections.map((x) => {
@@ -500,9 +549,9 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
                 </div>
               );
             }) : rows.map(rowFor)}
-            {pinned && !savedJobs && pinIds.length > 0 && <div className="empty">{savedOn ? "Loading your saved jobs…" : "Loading your archived jobs…"}</div>}
-            {savedOn && !rows.length && (savedJobs || !savedIds.length) && <div className="empty">Nothing saved yet. Star a job to keep it here.</div>}
-            {archivedOn && !rows.length && (savedJobs || !archivedIds.length) && <div className="empty">Nothing archived. Archive a job to clear it out of your list.</div>}
+            {pinned && !pinReady && !rows.length && <div className="empty">{savedOn ? "Loading your saved jobs…" : "Loading your archived jobs…"}</div>}
+            {savedOn && !rows.length && pinReady && <div className="empty">Nothing saved yet. Star a job to keep it here.</div>}
+            {archivedOn && !rows.length && pinReady && <div className="empty">Nothing archived. Archive a job to clear it out of your list.</div>}
             {!pinned && failed && (
               <div className="empty" role="alert">
                 Couldn&apos;t load the jobs.{" "}
@@ -566,6 +615,11 @@ export function emptyMessage(text = "", { window = false, skills = false, query 
   }
   return `No posting contains ${words.split(/\s+/).length > 1 ? "all of those words" : "that word"}. Every word you type has to appear somewhere in the posting.`;
 }
+
+// The phone layout, where the opened job replaces the list: the same width as the
+// stylesheet's "two screens" rule (styles.css, max-width 720px).
+export const PHONE = "(max-width: 720px)";
+const onPhone = () => Boolean(window.matchMedia?.(PHONE).matches);
 
 export function paneJobId(rows, openId, picked) {
   const inRows = (id) => id !== null && id !== undefined && rows.some((j) => j.id === id);
@@ -938,7 +992,7 @@ export function MatchBox({ cov, job }) {
     return (
       <div className="match-box none" aria-label={unread ? "Match: not read yet" : "Low match: the posting lists no required skills"}>
         <MatchRing share={0} big={unread ? "…" : "Low"} />
-        <MatchSide line={unread ? "Not read yet" : "No required skills listed"} />
+        <MatchSide line={unread ? "Not read yet" : "No required skills listed"} how={!unread} />
       </div>
     );
   }
@@ -949,7 +1003,7 @@ export function MatchBox({ cov, job }) {
   return (
     <div className="match-box scored" aria-label={`Match: ${cov.covered} of ${cov.total} required skills`}>
       <MatchRing share={key ?? 0} big={pct === null ? "Low" : `${pct}%`} />
-      <MatchSide line={`${cov.covered} of ${cov.total} ${cov.total === 1 ? "skill" : "skills"}`} />
+      <MatchSide line={`${cov.covered} of ${cov.total} ${cov.total === 1 ? "skill" : "skills"}`} how />
     </div>
   );
 }
@@ -998,8 +1052,14 @@ function MatchRing({ share = 0, blank = false, big, onClick }) {
 }
 
 // The line under the ring (beside it on a phone, after "MATCH").
-function MatchSide({ line }) {
-  return <span className="match-side"><span className="l">Match</span><span className="b">{line}</span></span>;
+// `how` adds the link to the page that says what the number is (HIR-665): only beside a
+// profile's match, where there is a number or a "Low" to explain.
+function MatchSide({ line, how = false }) {
+  return (
+    <span className="match-side"><span className="l">Match</span><span className="b">{line}</span>
+      {how && <a className="how" href={ABOUT_PATH} onClick={goAbout}>How the match works</a>}
+    </span>
+  );
 }
 
 // The posting text as scraped (spec §5): two paragraphs, then a "Read more" button
