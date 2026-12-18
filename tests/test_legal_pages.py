@@ -186,3 +186,21 @@ def test_the_cv_promise_matches_the_code():
     assert "fetch(" not in reader and "XMLHttpRequest" not in reader and "api." not in reader
     de, en = sections(PRIVACY)
     assert "weder hochgeladen noch gespeichert" in de and "not uploaded or stored" in en
+
+
+@pytest.mark.parametrize("html", [PRIVACY, IMPRINT], ids=["datenschutz", "impressum"])
+def test_each_page_keeps_the_light_or_dark_pick_from_the_site_header(html):
+    # Night mode (HIR-555): a visitor who picked a look with the site's sun/moon switch sees
+    # the legal pages in that look too, not only in their device's setting. The pick is the
+    # one the app stores (web/src/theme.js), read before the page draws.
+    key = re.search(
+        r'const KEY = "([^"]+)"', (ROOT / "web" / "src" / "theme.js").read_text()
+    ).group(1)
+    head = html.split("<style>")[0]
+    assert f'localStorage.getItem("{key}")' in head
+    css = re.search(r"<style>(.*?)</style>", html, re.S).group(1)
+    dark = re.search(r":root\.theme-dark \{([^}]*)\}", css)
+    device = re.search(
+        r"prefers-color-scheme: dark\) \{\s*:root:not\(\.theme-light\) \{([^}]*)\}", css
+    )
+    assert dark and device and dark.group(1) == device.group(1)

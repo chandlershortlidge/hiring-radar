@@ -9,6 +9,8 @@
 // login, optional), WATCH_OUT (default watch-out/: report.json, and a screenshot of every
 // failing test under results/), WATCH_CHROME (an installed Chrome, where Playwright's own
 // download is blocked), WATCH_ROBOT_SECRET (the account robot's sign-in secret, optional).
+// The site-watch walk runs four times: desktop and phone, each with the device set to light
+// and to dark (HIR-555), since the site follows the device's setting.
 import { defineConfig } from "@playwright/test";
 
 const OUT = process.env.WATCH_OUT || "watch-out";
@@ -35,6 +37,9 @@ export default defineConfig({
   projects: [
     { name: "desktop", testMatch: "site-watch.spec.js", use: { viewport: { width: 1440, height: 900 } } },
     { name: "phone", testMatch: "site-watch.spec.js", use: { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true } },
+    // Night mode (HIR-555): the same walk with the device set to dark, so the site opens dark.
+    { name: "desktop dark", testMatch: "site-watch.spec.js", use: { viewport: { width: 1440, height: 900 }, colorScheme: "dark" } },
+    { name: "phone dark", testMatch: "site-watch.spec.js", use: { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, colorScheme: "dark" } },
     { name: "mcp", testMatch: "mcp-watch.spec.js" },
     { name: "account", testMatch: "account-watch.spec.js", use: { viewport: { width: 1440, height: 900 } } },
   ],
