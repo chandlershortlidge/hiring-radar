@@ -235,7 +235,9 @@ def cmd_poll(args):
     except Exception:
         # 8 Dec: the US poll crashed while storing and never reached the reading step, so a
         # day of postings showed "not read yet". What was stored before a crash is read
-        # anyway; the crash itself is still raised (and reported) afterwards.
+        # anyway; the crash itself is still raised (and reported) afterwards. Since HIR-838
+        # a crash while storing one feed is reported and recorded inside poll_feeds, which
+        # carries on (HIR-1084); this catches whatever else stops it.
         if not args.no_extract and not args.launch:
             print("poll: stopped by an error while storing; reading what was stored first")
             read_new_jobs(conn)

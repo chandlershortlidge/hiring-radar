@@ -156,8 +156,25 @@ _PIECE_SPLIT = re.compile(r"[()\[\],/|:;]|\s[-–—]\s")
 # A numbered level closing a piece of the title: "AI Engineer II", "Software Engineer 3"
 # (HIR-877), "Software Engineer L5" (HIR-966). Only at a piece's end or right after a role
 # noun ("Software Engineer II Backend", HIR-966), so "3D Artist" or "I/O" never count.
-_NUMBERED_LEVELS = frozenset("i ii iii iv v 1 2 3 4 5".split()) | frozenset(
-    f"l{n}" for n in range(1, 10)
+_NUMBERED_LEVELS = frozenset("1 2 3 4 5".split()) | frozenset(f"l{n}" for n in range(1, 10))
+# One word written another way in a title (HIR-967): a Roman numeral as its digit, and the
+# field short forms written out, so "Software Engineer II" / "Software Engineer 2" and
+# "Data Scientist, GenAI" / "Data Scientist, Generative AI" compare as the same title.
+_SPELLINGS = {
+    "i": ("1",),
+    "ii": ("2",),
+    "iii": ("3",),
+    "iv": ("4",),
+    "v": ("5",),
+    "ml": ("machine", "learning"),
+    "genai": ("generative", "ai"),
+}
+# A slash between two AI-field short forms ("AI/ML", "ML/AI", "GenAI/LLM") joins one field,
+# not two pieces (HIR-967): split there, "AI/ML Engineer, Growth & Customer Impact" got a
+# piece "AI" it shared with "AI/ML Engineer: Growth Models", and two shared pieces beside a
+# reworded headline read as siblings. Any other slash still splits ("Early Careers AI/UI").
+_FIELD_SLASH = re.compile(
+    r"(?i)\b(ai|ml|genai|llms?|nlp|dl)\s*/\s*(?=(?:ai|ml|genai|llms?|nlp|dl)\b)"
 )
 
 
@@ -301,17 +318,19 @@ def _abbreviates(word: str, piece: list[str]) -> bool:
 def _title_piece_words(title: str) -> tuple[tuple[str, ...], ...]:
     """The title's pieces as word lists, in order, gender tags and bracketed work-mode tags
     removed, level words written one way ("Sr." and "Senior" are both "senior", HIR-966),
-    and a one-word piece that only abbreviates the piece before it dropped ("Forward
+    Roman numerals as digits and "ML" / "GenAI" written out (HIR-967), a slash between
+    AI-field short forms ("AI/ML") not splitting, and a one-word piece that only abbreviates the piece before it dropped ("Forward
     Deployed Engineer (FDE)" is one piece, HIR-966)."""
     s = _GENDER_TAG.sub(" ", _BRACKET.sub(_drop_mode_tag, title))
+    s = _FIELD_SLASH.sub(r"\1 ", s)
     pieces: list[tuple[str, ...]] = []
     for p in _PIECE_SPLIT.split(s):
-        words = tuple(_LEVELS.get(w, w) for w in _NONWORD.sub(" ", _fold(p)).split())
-        if not words:
+        raw = [_LEVELS.get(w, w) for w in _NONWORD.sub(" ", _fold(p)).split()]
+        if not raw:
             continue
-        if len(words) == 1 and pieces and _abbreviates(words[0], list(pieces[-1])):
+        if len(raw) == 1 and pieces and _abbreviates(raw[0], list(pieces[-1])):
             continue
-        pieces.append(words)
+        pieces.append(tuple(x for w in raw for x in _SPELLINGS.get(w, (w,))))
     return tuple(pieces)
 
 
