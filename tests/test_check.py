@@ -23,6 +23,7 @@ from app.check import (
     token_from_embed,
 )
 from app.geo import city_of
+from app.html_text import html_to_text
 from app.ingest import ingest_one
 from app.sources import Posting
 
@@ -269,20 +270,60 @@ def test_json_ld_other_requirement_fields_in_order_without_repeats():
         "https://acme.com/j/1",
         page(
             ld=exxeta_ld(
-                qualifications=["Python", "<b>Kubernetes</b>"],
-                skills="Python",  # already added under qualifications
+                qualifications=[
+                    "Drei Jahre Erfahrung mit Python",
+                    "<b>Du kennst dich mit Kubernetes aus</b>",
+                ],
+                skills="Drei Jahre Erfahrung mit Python",  # already added under qualifications
                 experienceRequirements={
                     "@type": "OccupationalExperienceRequirements",
                     "monthsOfExperience": 36,
                 },
                 educationRequirements={
                     "@type": "EducationalOccupationalCredential",
-                    "description": "Studium der Informatik",
+                    "description": "Ein abgeschlossenes Studium der Informatik",
                 },
             )
         ),
     )
-    assert p.description_text.endswith("Betrieb.\n\nPython\nKubernetes\n\nStudium der Informatik")
+    assert p.description_text.endswith(
+        "Betrieb.\n\nDrei Jahre Erfahrung mit Python\nDu kennst dich mit Kubernetes aus"
+        "\n\nEin abgeschlossenes Studium der Informatik"
+    )
+
+
+def test_json_ld_tag_lists_add_nothing():
+    """A board's tags are not the employer's words (HIR-1124 review): as a list, as one
+    comma-separated string, as lines, or as nodes, short tags are left out."""
+    notes: list[str] = []
+    p, _ = posting_from_html(
+        "https://acme.com/j/1",
+        page(
+            ld=exxeta_ld(
+                skills=["Apache Spark", "Artificial Intelligence (AI)", "PostgreSQL"],
+                qualifications="Python, Docker, Natural Language Processing (NLP)",
+                responsibilities="<p>Python<br>Kubernetes</p>",
+                educationRequirements={"@type": "DefinedTerm", "name": "Data Science"},
+            )
+        ),
+        notes=notes,
+    )
+    assert p.description_text == html_to_text(EXXETA_TASKS)
+    assert notes == []
+
+
+def test_get_in_it_page_text_is_its_description_alone():
+    """A real page whose JobPosting carries a 12-tag "skills" list (five tags appear nowhere
+    in the posting) reads exactly as its description, as before HIR-1124."""
+    markup = saved_page("get_in_it.html")
+    parser = check._PageParser()
+    parser.feed(markup)
+    node = next(n for raw in parser.ld_json for n in check._job_postings(json.loads(raw)))
+    assert isinstance(node.get("skills"), list) and len(node["skills"]) == 12
+    p, how = posting_from_html("https://www.get-in-it.de/jobsuche/p1", markup)
+    assert how == "json-ld"
+    assert p.description_text == html_to_text(node["description"])
+    assert "PostgreSQL" not in p.description_text
 
 
 def test_json_ld_without_description_still_reads_the_page():

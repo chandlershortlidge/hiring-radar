@@ -377,6 +377,22 @@ JOBPOSTING_TEXT_FIELDS = (
 )
 
 
+# A field whose every line or comma-separated piece has fewer words than this (words in
+# brackets not counted) is a list of tags, not the employer's prose (HIR-1124: get-in-it.de
+# fills "skills" with its board's tag cloud, half of it absent from the posting).
+PROSE_MIN_WORDS = 4
+_PIECE_SPLIT_RE = re.compile(r"[\n,;|•]+")
+_BRACKETED_RE = re.compile(r"\([^)]*\)|\[[^\]]*\]")
+
+
+def _is_prose(text: str) -> bool:
+    """True when some line or comma-separated piece of `text` has PROSE_MIN_WORDS words."""
+    return any(
+        len(_BRACKETED_RE.sub(" ", piece).strip(" -*").split()) >= PROSE_MIN_WORDS
+        for piece in _PIECE_SPLIT_RE.split(text)
+    )
+
+
 def _ld_field_text(value) -> str:
     """One JobPosting text field as plain text: a string, a list of them, or a node's
     description or name. Numbers and nodes with neither (monthsOfExperience) give ""."""
@@ -399,8 +415,9 @@ def jobposting_text(jp: dict) -> tuple[str, list[str]]:
     """The posting's text out of a JobPosting node, and the fields added to its description.
 
     The description comes first, unchanged. Each of JOBPOSTING_TEXT_FIELDS follows it,
-    after a blank line, only when its text is not already there (spacing and case aside),
-    so a page that writes the whole posting into "description" reads exactly as before.
+    after a blank line, only when it is prose rather than a list of tags (`_is_prose`:
+    a board's tags are not the employer's words, and reading them in would invent
+    requirements) and its text is not already there (spacing and case aside), so a page that writes the whole posting into "description" reads exactly as before.
     A node with no description gives "" and no fields: the caller then reads the page.
     """
     text = html_to_text(jp.get("description") or "")
@@ -409,7 +426,7 @@ def jobposting_text(jp: dict) -> tuple[str, list[str]]:
         return "", added
     for name in JOBPOSTING_TEXT_FIELDS:
         extra = _ld_field_text(jp.get(name))
-        if extra and _squashed(extra) not in _squashed(text):
+        if extra and _is_prose(extra) and _squashed(extra) not in _squashed(text):
             text = f"{text}\n\n{extra}"
             added.append(name)
     return text, added
