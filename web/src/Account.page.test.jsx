@@ -27,6 +27,7 @@ const reply = (method, path, body) => {
   sent.push([method, path, body]);
   if (path === "/api/auth/state") return [200, server.state];
   if (path === "/api/auth/email") return [200, { sent: true }];
+  if (path === "/api/auth/logout-everywhere") { server.state = { ...server.state, user: null }; return [200, { signed_in: false }]; }
   if (path === "/api/auth/logout") { server.state = { ...server.state, user: null }; return [200, { signed_in: false }]; }
   if (path === "/api/me/import") { const a = server.importAnswer(body); return a?.__status ? [a.__status, { detail: "refused" }] : [200, a]; }
   if (path === "/api/me/profile") return [200, { profile: server.profile }];
@@ -274,6 +275,18 @@ describe("signed in", () => {
     expect(localStorage.getItem(SEARCH_KEY)).toBeNull();   // the last search goes too (HIR-793)
     expect(byText(".hdr-actions button", "Sign in")).toBeTruthy();
     expect(host.querySelector('[aria-label="Your profile"]').textContent).toBe("Add your profile");
+  });
+
+  it("signing out on all devices ends every session and takes the account's copy off this browser", async () => {
+    localStorage.setItem(MARK, "ada@example.com");
+    server.profile = PROFILE; server.saved = [7];
+    await mount("/account");
+    await click(byText(".account-page button", "Sign out on all devices"));
+    expect(writes()).toEqual([["POST", "/api/auth/logout-everywhere", undefined]]);
+    expect(localStorage.getItem(PROFILE_KEY)).toBeNull();
+    expect(stored(SAVED_KEY)).toEqual([]);
+    expect(localStorage.getItem(MARK)).toBeNull();
+    expect(byText(".hdr-actions button", "Sign in")).toBeTruthy();
   });
 
   it("deletes the account only once DELETE is typed", async () => {
