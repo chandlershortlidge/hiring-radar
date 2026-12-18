@@ -23,7 +23,7 @@ OTHER = (
     "models, offline evaluation and A/B tests. Our team sits in Berlin Mitte."
 )
 READS_JOB = re.compile(r"\bFROM job\b(?!_)", re.IGNORECASE)
-WHOLE_TABLE = "SELECT id, company, title FROM job WHERE company IS NOT NULL"
+WHOLE_TABLE = "SELECT id, company, title, duplicate_of FROM job WHERE company IS NOT NULL"
 
 
 def posting(sid, company="Acme GmbH", title="AI Engineer (m/w/d)", text=JD, location="Berlin"):

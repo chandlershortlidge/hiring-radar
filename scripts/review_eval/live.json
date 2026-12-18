@@ -1,0 +1,290 @@
+{
+  "mix": {
+    "from": "2026-11-03",
+    "to": "2026-12-16",
+    "merged": 601,
+    "buggy": 14
+  },
+  "cases": {
+    "55": {
+      "kind": "bug",
+      "verdict": null,
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": false
+    },
+    "131": {
+      "kind": "bug",
+      "verdict": "CHANDLER",
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": false
+    },
+    "167": {
+      "kind": "bug",
+      "verdict": "CHANDLER",
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": false
+    },
+    "244": {
+      "kind": "bug",
+      "verdict": "PASS",
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": false
+    },
+    "275": {
+      "kind": "bug",
+      "verdict": "PASS",
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": false
+    },
+    "310": {
+      "kind": "bug",
+      "verdict": "PASS",
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": false
+    },
+    "336": {
+      "kind": "bug",
+      "verdict": "PASS",
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": false
+    },
+    "341": {
+      "kind": "bug",
+      "verdict": null,
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": false
+    },
+    "385": {
+      "kind": "bug",
+      "verdict": "CHANDLER",
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": false
+    },
+    "404": {
+      "kind": "bug",
+      "verdict": "PASS",
+      "round": 2,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": false
+    },
+    "460": {
+      "kind": "bug",
+      "verdict": "PASS",
+      "round": 3,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": false
+    },
+    "483": {
+      "kind": "bug",
+      "verdict": "PASS",
+      "round": 2,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": false
+    },
+    "535": {
+      "kind": "bug",
+      "verdict": "PASS",
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": false
+    },
+    "600": {
+      "kind": "bug",
+      "verdict": "PASS",
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": false
+    },
+    "630": {
+      "kind": "control",
+      "verdict": "PASS",
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": null
+    },
+    "613": {
+      "kind": "control",
+      "verdict": "PASS",
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": null
+    },
+    "609": {
+      "kind": "control",
+      "verdict": "PASS",
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": null
+    },
+    "672": {
+      "kind": "control",
+      "verdict": "PASS",
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": null
+    },
+    "670": {
+      "kind": "control",
+      "verdict": "PASS",
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": null
+    },
+    "633": {
+      "kind": "control",
+      "verdict": "PASS",
+      "round": 1,
+      "model": "claude-fable-5-1",
+      "effort": null,
+      "inputs_seen": [
+        "rebuilt (HIR-1040): the reviewer's instructions at main when it merged",
+        "the pull request's title, body and diff",
+        "the ticket through Linear, as it stood then (not recoverable; the replay uses the body)"
+      ],
+      "source": "rebuilt",
+      "caught": null
+    }
+  }
+}

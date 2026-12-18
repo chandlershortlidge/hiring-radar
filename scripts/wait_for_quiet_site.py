@@ -2,7 +2,8 @@
 
 Called by .github/workflows/site-watch.yml just before each robot visitor run, and, with
 `--for robot`, by .github/workflows/pr-demo.yml just before it takes its screenshots. Never
-by hand.
+by hand, except through scripts/pr_shots.sh, which runs it with `--for robot` against the live
+site (HIR-1104).
 
 Why: the PR-screenshot job (.github/workflows/pr-demo.yml) opens the LIVE site's data for
 every pull request that changes the dashboard, for about eight minutes per run. When it ran

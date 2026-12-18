@@ -588,7 +588,8 @@ button.ring { cursor: pointer; }
 .page .detail { padding: 20px 24px; }
 
 /* Age sections in the job list (HIR-741): This week · This month · Older, one look for all
-   three — the name in grey capitals with its count right after it. Older's header is a
+   three — the name in grey capitals, with its count right after it once the whole section
+   is loaded (HIR-885; before that, the name alone). Older's header is a
    button that folds the older jobs; its Show / Hide stays grey, like the rest of the header
    (Chandler's edit on the design board). Not plum: a header is not a link. */
 .age-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; background: var(--page);

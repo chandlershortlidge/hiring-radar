@@ -942,9 +942,10 @@ def build_server(
         - degree: the highest degree the person holds: none (default), bachelor, master, phd.
 
         Which jobs are ranked:
-        - only open jobs first seen in the last 30 days, as on the dashboard: an older
-          posting is probably filled. search_jobs still lists it as open. A job whose
-          posting is gone is closed, so it is in neither.
+        - every open job, however long ago we first saw it, as on the dashboard: the same
+          jobs search_jobs lists as open. A job whose posting is gone is closed, so it is
+          in neither. (The dashboard's Best match orders at most the 200 newest open jobs
+          of a search; this tool has no such cap.)
         - only postings the model has read. A posting we stored but have not read yet
           (usually one first seen today) has no known skills or hard asks, so it is left
           out rather than shown as a fit with nothing to fail; not_read_yet counts them.
@@ -952,8 +953,7 @@ def build_server(
           ml-platform, research or forward-deployed-engineer, assigned from the job title.
           Both optional.
         - since: an ISO date, e.g. "2026-11-22": only jobs we first saw on or after that
-          day (UTC). For a morning digest pass yesterday's date. A date more than 30 days
-          back changes nothing.
+          day (UTC). For a morning digest pass yesterday's date.
         - limit: jobs returned, 1 to 50 (default 20).
 
         The score: a job's required skills are its requirements, and a group of
@@ -1024,14 +1024,14 @@ def build_server(
         with connect() as conn:
             # Skill demand only orders missing_required, as the dashboard's skill counts do.
             demand = {s["skill_id"]: s["count"] for s in q.skill_frequency(conn, f, at)["skills"]}
-            # Newest first, as the dashboard's Best match asks for them, page by page until the
-            # pages reach jobs older than 30 days. Unlike the dashboard it never stops at 200.
+            # Every open job, newest first as the dashboard's Best match asks for them, page
+            # by page; no age limit, as the site has none since HIR-604 (HIR-1066). Unlike
+            # the dashboard it never stops at 200.
             jobs, offset = [], 0
             while True:
                 page = q.list_jobs(conn, f, at, "newest", FIT_PAGE, offset)["jobs"]
-                recent = fit.recent_jobs(page, at)
-                jobs += recent
-                if len(page) < FIT_PAGE or len(recent) < len(page):
+                jobs += page
+                if len(page) < FIT_PAGE:
                     break
                 offset += FIT_PAGE
         if day is not None:
