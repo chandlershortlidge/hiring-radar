@@ -112,7 +112,8 @@ DEGREE_RANK = {"": 0, "bachelor": 1, "master": 2, "phd": 3}
 SENIOR_TITLE = re.compile(r"\b(senior|staff|principal|lead|head)\b", re.IGNORECASE)
 JUNIOR_TITLE = re.compile(r"\b(junior|werkstudent|working student|intern)\b", re.IGNORECASE)
 
-# Best fit only ranks jobs first seen in the last FIT_DAYS days (HIR-391).
+# The browser's recentJobs window (HIR-391). Neither the site's Best match (since HIR-604)
+# nor match_profile (since HIR-1066) applies it any more; kept equal to the browser's copy.
 FIT_DAYS = 30
 
 # The share of required skills a profile must cover for a job to count as a match (HIR-16).
@@ -263,8 +264,9 @@ def fit(profile, job, demand=None):
 
     None without a profile, else {score, rank_score, covered, total, thin, missing,
     gated_by}: score is covered / total (None when the job lists no required skill),
-    rank_score is what orders jobs (skills_rank_scorer: thin evidence and thin postings
-    sort lower), missing the unmet requirements, most asked-for first when demand (skill
+    rank_score is reported only (skills_rank_scorer: thin evidence and thin postings score
+    lower) and orders nothing: rank_jobs orders by the percentage the match pill prints
+    (HIR-916), missing the unmet requirements, most asked-for first when demand (skill
     id -> how many jobs ask for it) is given, and gated_by the first hard ask the profile
     fails, or None. A gate does not change the score.
     """
