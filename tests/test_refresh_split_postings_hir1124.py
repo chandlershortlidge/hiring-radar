@@ -129,3 +129,27 @@ def test_time_limit_leaves_the_rest_for_a_second_run(conn):
     assert [r["id"] for r in out["refreshed"]] == [first]
     assert [r["id"] for r in out["not_reached"]] == [second]
     assert _job(conn, second)["description_text"] == TASKS_ONLY
+
+
+def test_two_short_runs_together_refresh_every_job(conn):
+    """A run cut short by its time limit names where the next starts (review of HIR-1124)."""
+    jobs = [_add_job(conn, url=f"{URL}-{n}") for n in range(4)]
+
+    def two_pages_per_run():
+        # start, then one tick per job: the first two in time, the rest past the limit
+        return iter([0, 0, 0] + [10_000] * 10)
+
+    ticks = two_pages_per_run()
+    first = refresh_split.refresh(
+        conn, fetch=serve(SPLIT_PAGE), minutes=1, clock=lambda: next(ticks)
+    )
+    assert [r["id"] for r in first["refreshed"]] == jobs[:2]
+    assert [r["id"] for r in first["not_reached"]] == jobs[2:]
+    after = refresh_split.resume_after(first)
+    ticks = two_pages_per_run()
+    second = refresh_split.refresh(
+        conn, fetch=serve(SPLIT_PAGE), minutes=1, clock=lambda: next(ticks), after=after
+    )
+    assert [r["id"] for r in second["refreshed"]] == jobs[2:]
+    assert second["not_reached"] == [] and refresh_split.resume_after(second) is None
+    assert all("fließend Deutsch" in _job(conn, j)["description_text"] for j in jobs)

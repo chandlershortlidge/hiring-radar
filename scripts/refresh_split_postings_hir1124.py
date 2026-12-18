@@ -21,13 +21,16 @@ be added, so the dry run shows the requirements were found.
 
 Does NOT delete anything, and does NOT touch the job's title, company, city or stored
 location. Does NOT make a model call itself. A job whose page no longer answers is reported
-and left alone. Pages are fetched one after another; after `--minutes` (default 15) the
-rest are reported as not reached, and a second run picks them up.
+and left alone. Pages are fetched one after another; after `--minutes` (default 5, so the
+repair workflow's three runs fit its 17-minute step) the rest are reported as not reached,
+and the last line names the `--after <job id>` that starts a second run where this one
+stopped.
 
 Safe to run twice: a refreshed job's stored text no longer matches the old reading.
 
     uv run python scripts/refresh_split_postings_hir1124.py            # dry run
     uv run python scripts/refresh_split_postings_hir1124.py --apply
+    uv run python scripts/refresh_split_postings_hir1124.py --apply --after 1114
 """
 
 import argparse
@@ -58,7 +61,7 @@ from app.html_text import clean_posting_text, html_to_text  # noqa: E402
 URL_JOBS_SQL = """
 SELECT j.id, j.company, j.title, j.description_text, s.url
 FROM job j JOIN job_source s ON s.job_id = j.id
-WHERE s.source = 'url' AND s.url IS NOT NULL
+WHERE s.source = 'url' AND s.url IS NOT NULL AND j.id > ?
 ORDER BY j.id, s.id
 """
 
@@ -100,20 +103,23 @@ def refresh(
     conn: sqlite3.Connection,
     fetch=fetch_patiently,
     commit: bool = True,
-    minutes: float = 15,
+    minutes: float = 5,
     clock=time.monotonic,
+    after: int = 0,
 ) -> dict:
     """Give split-posting jobs their full text, in one transaction.
 
     Returns {"refreshed", "unchanged", "failed", "not_reached"}, one dict per job with its
     id, company, title, url and stored length (`chars`); a refreshed one adds `new_chars`,
     `added` (field names) and `text`; a failed one `error`. commit=False rolls back.
+    Only jobs with an id above `after` are looked at, so a run can start where the last
+    one's time ran out (its first not-reached job's id, minus one).
     """
     out: dict[str, list[dict]] = {"refreshed": [], "unchanged": [], "failed": [], "not_reached": []}
     seen: set[int] = set()
     deadline = clock() + minutes * 60
     try:
-        for r in conn.execute(URL_JOBS_SQL).fetchall():
+        for r in conn.execute(URL_JOBS_SQL, (after,)).fetchall():
             if r["id"] in seen or read_from_api(r["url"]):
                 continue
             seen.add(r["id"])
@@ -154,14 +160,20 @@ def refresh(
     return out
 
 
+def resume_after(result: dict) -> int | None:
+    """The `--after` that starts the next run at the first job this one did not reach."""
+    return result["not_reached"][0]["id"] - 1 if result["not_reached"] else None
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true", help="write the new texts (default: dry run)")
-    ap.add_argument("--minutes", type=float, default=15, help="stop fetching pages after this")
+    ap.add_argument("--minutes", type=float, default=5, help="stop fetching pages after this")
+    ap.add_argument("--after", type=int, default=0, help="only jobs with an id above this")
     args = ap.parse_args()
     conn = db.connect(os.environ.get("HIRING_RADAR_DB", "data/hiring-radar.db"))
     db.migrate(conn)
-    result = refresh(conn, commit=args.apply, minutes=args.minutes)
+    result = refresh(conn, commit=args.apply, minutes=args.minutes, after=args.after)
     verb = "refreshed" if args.apply else "would refresh"
     for r in result["refreshed"]:
         print(
@@ -181,6 +193,8 @@ def main() -> None:
         f"failed: {len(result['failed'])}; not reached: {len(result['not_reached'])}. "
         "Refreshed jobs are read on the next poll or extract."
     )
+    if result["not_reached"]:
+        print(f"time ran out; to go on: --after {resume_after(result)}")
 
 
 if __name__ == "__main__":
