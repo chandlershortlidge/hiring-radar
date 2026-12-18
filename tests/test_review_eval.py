@@ -395,6 +395,8 @@ def test_a_prepared_checkout_holds_nothing_after_the_change(fake_repo):
     with pytest.raises(ev.subprocess.CalledProcessError):
         _git(tree, "cat-file", "-e", later)
     assert _git(tree, "remote") == ""
+    # the file a fetch leaves names this repository's path
+    assert not (tree / ".git" / "FETCH_HEAD").exists()
 
 
 def test_preparing_again_resets_a_changed_checkout(fake_repo):

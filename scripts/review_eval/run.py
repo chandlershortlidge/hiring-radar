@@ -317,7 +317,9 @@ def checkout(tree: Path, case: dict) -> None:
             shutil.rmtree(partial)
         _git("init", "-q", str(partial), cwd=tree.parent)
         _git("fetch", "-q", "--no-tags", str(ROOT), case["head_sha"], case["base_sha"], cwd=partial)
-        _git("update-ref", "-d", "FETCH_HEAD", cwd=partial)
+        # The file names this repository's path. Removed directly: git 2.46 and later
+        # refuse `update-ref -d FETCH_HEAD`.
+        (partial / ".git" / "FETCH_HEAD").unlink(missing_ok=True)
         (partial / ".git" / "review-eval-commits").write_text(commits + "\n")
         partial.rename(tree)
     # Reset and clean whatever an earlier run left behind (an edited README, scratch files).
