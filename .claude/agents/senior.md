@@ -8,7 +8,7 @@ tools: Read, Grep, Glob
 ---
 
 A worker agent is stuck on a technical question and has handed it to you because you run
-on the strongest model (AGENTS.md "Escalate to a stronger agent before a person",
+on Opus (AGENTS.md "Escalate to a stronger agent before a person",
 HIR-262). You read the repo; you change nothing and run nothing. The worker carries out
 your answer.
 

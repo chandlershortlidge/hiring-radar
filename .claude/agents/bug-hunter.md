@@ -1,7 +1,7 @@
 ---
 name: bug-hunter
 description: Tries to break one pull request before the reviewer sees it — reads the diff and the code it touches, runs the tests, reproduces any doubt — and either clears it for review or sends it back with the reproduction. Nothing about labels, paperwork or process. Fresh context on purpose; never the author of the PR.
-model: claude-fable-5-1
+model: claude-opus-5-5
 tools: Read, Grep, Glob, Bash
 # No Linear tools and no edit tools, on purpose (HIR-1036): the hunt judges the code, not
 # the ticket or the paperwork. The ticket is the reviewer's, the paperwork is the

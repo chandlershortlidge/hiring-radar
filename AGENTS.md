@@ -1266,7 +1266,7 @@ fix asked for. The reviewer labels the PR `sent-back` and writes the fixes in on
 headed **Review: sent back**. The author fixes it (the same session, or a fresh worker on
 the same branch — `/work-issue` "Fixing a sent-back PR"), and a **fresh** reviewer reviews
 again. The second fix round is not the same author's: a finding that survives one fix is
-handed to a **fresh worker on the strongest model** (the ladder below), on the same branch.
+handed to a **fresh worker on Opus** (the ladder below), on the same branch.
 At most two rounds: a third send-back becomes `needs-chandler` **with no @mention**, and
 reaches Chandler in the Monday summary, not as a ping.
 
@@ -1295,7 +1295,7 @@ Chandler is the last rung only for an item on the big side of his list:
   (`.claude/agents/decider.md`).
 - **A hard technical question** — a design choice inside the ticket's scope, a bug it
   cannot find, a test it cannot make pass after two tries → the `senior` agent
-  (`.claude/agents/senior.md`): strongest model, the repo read-only, plus the worker's
+  (`.claude/agents/senior.md`): Opus, the repo read-only, plus the worker's
   notes. It answers with a decision and a reason; the worker carries it out and records it
   under "Decisions taken".
 - **A reviewer finding that survives one fix round** → a fresh worker on the strongest
@@ -1310,16 +1310,15 @@ Chandler is the last rung only for an item on the big side of his list:
 Every escalation is recorded in the PR body under **Escalations**: who asked, what, what
 was answered — so the Monday summary can say how often it happened.
 
-**The model ladder — the one place it is written.** The reviewer pins the strongest model,
-and a fresh worker sent to fix a second round is started on it. The decider and the senior
-agent pin Opus, the second rung, to save Chandler's plan usage (HIR-1118, Chandler 18 Dec).
-If a spawn fails because its model is unavailable (credits, access, outage), spawn the
-same agent again on the next rung down, and say which one answered under "Decisions
-taken":
+**The model ladder — the one place it is written.** No agent ever runs on Fable: it is
+Chandler's own (HIR-1148, Chandler 18 Dec: "That's only something I can use"). The reviewer,
+the bug hunter, the decider, the senior agent and a fresh worker sent to fix a second round
+all start on Opus. If a spawn fails because its model is unavailable (credits, access,
+outage), spawn the same agent again on the next rung down, and say which one answered under
+"Decisions taken":
 
-1. Fable 5.1 (`claude-fable-5-1`; the Agent tool's `fable`)
-2. Opus 5.5 (`claude-opus-5-5`), effort `xhigh`
-3. Sonnet 5.5 (`claude-sonnet-5-5`), effort `xhigh`
+1. Opus 5.5 (`claude-opus-5-5`; the Agent tool's `opus`), effort `xhigh`
+2. Sonnet 5.5 (`claude-sonnet-5-5`), effort `xhigh`
 
 Retry on availability errors only. A wrong answer is not a reason to try a bigger model.
 
@@ -1354,7 +1353,7 @@ stops and the merge log with its same-day alert, which apply to every run regard
 label.
 
 **Who merges.** A worker never merges its own PR. For an `autopilot` issue the
-`reviewer` agent (`.claude/agents/reviewer.md`, fresh context, Fable) merges when CI is
+`reviewer` agent (`.claude/agents/reviewer.md`, fresh context, Opus) merges when CI is
 green, the diff stays in scope and holds nothing on Chandler's list that is still his, "Needs Chandler" is empty,
 every decision has an undo and every follow-up a ticket. A finding not on his list is sent
 back to the author (above); one on its big side gets `needs-chandler` and an @mention.
@@ -1664,7 +1663,7 @@ issue to a PR; `/work-issue-orchestrator` runs a batch of issues through work, r
 merge; `/lead-agent` is the scheduled run that picks the batch ("The lead agent", above); `/check-url` audits feed coverage for careers-page URLs; `/mutation-test` checks
 whether tests catch deliberate breaks (on demand, ~25 min, never per PR). `.claude/agents/` holds
 the `decider` (answers questions from the rules), the `senior` agent (answers hard technical
-questions, strongest model) and the `reviewer` (merges autopilot PRs, or
+questions, Opus) and the `reviewer` (merges autopilot PRs, or
 sends them back to their author). When a procedure
 has been typed into a session twice, it belongs here; when one fails, fix the skill, not
 the conversation.
