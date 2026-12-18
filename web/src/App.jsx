@@ -213,6 +213,9 @@ export default function App() {
   // The page at the last run. Null while the page is still as it opened on a city or
   // comparison; a page that opened on home (or a job) starts with no page at all.
   const searchWas = useRef(searchable(market) ? null : { path: null });
+  // The page and sort as they are now, for the copy being cleared below (HIR-1055).
+  const pageNow = useRef();
+  pageNow.current = { path: marketPath, sort: sortPick };
   useEffect(() => {
     if (!marketPath) return;
     const was = searchWas.current;
@@ -233,15 +236,24 @@ export default function App() {
   // search it last saw. Without this the menus moving off the cleared profile read as a
   // search the visitor made, and the last person's city and filters were stored again with
   // the current time, outranking the next person's own. City, role and tab stay: they are
-  // the address, which the visitor is still on.
+  // the address, which the visitor is still on. The page it last saw is the one it is on,
+  // with the cleared menus and an empty box, not none at all (HIR-1055): with none, the
+  // visitor's next change (View jobs from home, or a menu when signing out moved none) read
+  // as the page settling and was never stored. The job list starts over, so its own copy of
+  // the search box empties too and agrees with the list.
   useEffect(() => {
     const onCleared = () => {
       const now = profileFilters(loadProfile(), DEFAULT);
-      mineAt.current = JSON.stringify(now);
+      const mineNow = JSON.stringify(now);
+      mineAt.current = mineNow;
       mineWas.current = now;
-      searchWas.current = null;
+      // The page the visitor is on now; none on the home page, so going back from there to
+      // the page they had just left is still a search (a job's own page over a city has that
+      // city as its page).
+      searchWas.current = { ...pageNow.current, mine: mineNow, query: "" };
       setSetByProfile(false);
       setFilters((f) => ({ ...f, ...now, query: "" }));
+      setRestoredN((n) => n + 1);
     };
     window.addEventListener(SEARCH_CLEARED, onCleared);
     return () => window.removeEventListener(SEARCH_CLEARED, onCleared);
