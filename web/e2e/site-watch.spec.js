@@ -467,4 +467,17 @@ test("night mode: opens in the device's setting, the switch flips it, a reload k
   await expect(page.locator(".hero .picker .qb-btn").first()).toBeVisible();
   expect(await theme()).toBe(other);
   expect(await ground()).toBe(other);
+
+  // The Impressum is the server's own page, not the app's; it keeps the pick too. It opens
+  // in a second tab, so the checks at the end of the test still look at the app.
+  const legal = await page.context().newPage();
+  try {
+    await legal.goto("/impressum");
+    await expect(legal.locator("#deutsch")).toBeAttached();
+    const legalGround = await legal.evaluate(() => {
+      const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g).map(Number);
+      return (r + g + b) / 3 < 128 ? "dark" : "light";
+    });
+    expect(legalGround, "the Impressum ignores the visitor's pick").toBe(other);
+  } finally { await legal.close(); }
 });
