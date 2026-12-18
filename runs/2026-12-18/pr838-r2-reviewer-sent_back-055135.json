@@ -1,0 +1,77 @@
+{
+  "base_commit": "0239d09bafd53bbc58e2ea4821415b61820d3a61",
+  "diff_loc": 240,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T05:51:35Z",
+  "files": [
+    "scripts/merge_reviewed.py",
+    "tests/test_merge_reviewed.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: a new file `app/third.py` holding `THIRD_RULE`, `build_third_request` and `def ask_third(client, tax, jd_text, model): return client.messages.create(**build_third_request(tax, jd_text, model))`. In `app/extract.py`: `from app.third import ask_third`, and before the final `if isinstance(reading, EmptyExtractionError)` in `finish_reading`: `if jd_text.startswith(\"internship\"): ask_third(client, tax, jd_text, model)`. This is the ticket's reproduction with the three new definitions moved one file over; nothing in `app/third.py` is guarded, and `finish_reading` is not guarded.",
+      "file": "app/third.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: `_sent_but_unguarded` returns `[]`. The merge check passes too (no hunk inside a guarded definition). The model is asked a new question; nothing stops the merge and the stamp does not change.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: the test fails. The body says \"every definition it reaches must be on the merge check's list ... or on a named list of things never sent to the model\"; `ask_third` is reached by a sender and on neither.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `tests/test_merge_reviewed.py`, `_uses` and `_sent_but_unguarded`. `_uses` follows only names in `_extract_definitions` (the module's own top-level definitions); an imported name is dropped, so `_model_uses` never sees the `.messages` inside the helper and the walk ends at `finish_reading`. The review fix closed this for the builder's arguments only.",
+      "file": "tests/test_merge_reviewed.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Same result for two neighbours: an imported wrapper given a guarded request, `from app.llm import create_with_rule` then `create_with_rule(client, build_request(tax, jd_text, model))` \u2192 `[]`; and an imported stand-in for the client, `from app.llm import Asking` then `Asking(client).messages.create(**build_request(tax, jd_text, model))` \u2192 `[]` (the shape check passes because the request is built by a guarded builder; what `Asking` does to it is never looked at).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: collect the module's imported names (every `ast.Import` / `ast.ImportFrom` alias in the module body). Any imported name read by a sender, or by a definition a sender reaches, is a finding (\"<sender> reaches an import: <name>\") unless it is on a small named list of imports known never to be sent. Today the senders reach exactly `Taxonomy`, `UNGROUNDED_REASON`, `dataclass`, `field`, `hashlib`, `re`, `replace` (counted on the branch), so that list is seven names, and the existing staleness asserts can cover it the same way they cover `NOT_SENT_TO_THE_MODEL`. Add the `ask_third` case above to `test_a_new_question_to_the_model_outside_the_list_is_caught`, expecting exactly one finding naming `ask_third` for `finish_reading`; the `Asking` case should then fail the same way.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr838-r2-reviewer-sent_back-055135",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 838,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
