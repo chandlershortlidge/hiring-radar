@@ -148,6 +148,21 @@ def test_links_found_in_the_same_second_still_leave_the_kept_one_first(path):
     assert _links(path, 3989)[0] == "https://x/3989"
 
 
+@pytest.mark.parametrize("same_second", [False, True])
+def test_each_kept_jobs_seen_window_still_covers_its_links(path, same_second):
+    """Moving the kept link back one second moves the job's first date with it (HIR-1083)."""
+    from app import invariants
+
+    if same_second:
+        stamp = _ago(20)
+        _sql(path, "UPDATE job_source SET first_seen = ?", stamp)
+        _sql(path, "UPDATE job SET first_seen = ?", stamp)
+    SCRIPT.main(["--apply"])
+    c = db.connect(str(path))
+    assert invariants.window_misses_sightings(c) == []
+    c.close()
+
+
 def test_a_second_run_changes_nothing(path, capsys):
     SCRIPT.main(["--apply"])
     before = _dump(path)
