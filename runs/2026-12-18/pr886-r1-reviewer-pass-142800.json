@@ -1,0 +1,33 @@
+{
+  "base_commit": "adc37225348e3815cc47cba0a953f5d9bbf01548",
+  "diff_loc": 112,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T14:28:00Z",
+  "files": [
+    "app/migrations/054_job_place_removed_data_version.sql",
+    "app/queries.py",
+    "decisions/2026-12-18-hir-653-a-job-a-repair-left-with-no-place-is-hidden.md",
+    "tests/fixtures/migration_sha256.json",
+    "tests/test_incubating.py",
+    "tests/test_kept_answers.py",
+    "tests/test_reread_cost.py"
+  ],
+  "findings": [],
+  "id": "pr886-r1-reviewer-pass-142800",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 886,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
