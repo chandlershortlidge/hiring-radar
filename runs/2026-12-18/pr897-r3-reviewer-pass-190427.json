@@ -1,0 +1,32 @@
+{
+  "base_commit": "cd79d5ae4b12e0c007cef4b5126bc266d0b143d8",
+  "diff_loc": 378,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T19:04:27Z",
+  "files": [
+    ".claude/agents/reviewer.md",
+    "scripts/bug_trace.py",
+    "scripts/review_runs.py",
+    "tests/test_bug_trace.py",
+    "tests/test_review_runs.py"
+  ],
+  "findings": [],
+  "id": "pr897-r3-reviewer-pass-190427",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 897,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
