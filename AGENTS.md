@@ -198,6 +198,14 @@ then `DECISIONS.md`. Wherever these rules say "DECISIONS" with a date, they mean
 entry of that date in either place; wherever they say to write a decision down, they mean
 a new file in the folder.
 
+**A ruling Chandler gives in a chat is written down the same day** (HIR-1120). Not only
+decisions made while working a ticket go in the log: when he settles something in a chat
+(how agents should behave, what ships, what reaches him), the agent in that chat writes
+the file before the chat ends, with his words and the date. If no ticket exists, file one
+first, because the file name needs a ticket number. Chat memory is not the log: agents
+that build and review pull requests read only the repository. He does not paste entries or
+commit them himself.
+
 Out of scope (deliberately): résumé matching or tailoring, email parsing, applicant
 counts, anything that requires LinkedIn. One narrow exception, since 2026-11-01 (HIR-14):
 a CV may be read **in the browser** to pre-select the profile's skill chips, which the
