@@ -17,7 +17,7 @@ One JSON object in (a file path, or stdin), one out:
     -> {"ping": [{"pr": 574, "since": "2026-12-12T17:35:10+00:00", "hours": 44,
                   "tickets": ["HIR-791", "HIR-766"]}],
         "skipped": [],
-        "line": "Pinged Chandler: #574"}
+        "line": "Pinged Chandler: #574 (sent 2026-12-14 14:40 Berlin time)"}
 
 `held` is this round's: for each open pull request, the tickets this round picked that
 were held back (`not-started`) because they change files that pull request changes. A
@@ -28,17 +28,27 @@ and is ignored, as is any other comment that still says `Status: working`.
 A pull request is pinged when all three hold:
 
 - it holds back at least one picked ticket in this round;
-- it has been in the log for 24 hours or more: going back from the newest finished log
-  comment, every comment names it (`#574`), and the oldest of that unbroken run of
-  comments is at least 24 hours old. A run's log names a pull request that waits for
-  Chandler (under "Needs you") or that holds work back, so the clock starts when the
-  pull request first became something the log had to mention, not when the first ticket
-  happened to be picked behind it. That is how the 13–15 Dec log gives a ping on 14 Dec:
-  the clash began on 13 Dec, the first ticket held behind it was picked at 02:30 on
-  14 Dec. One log comment that does not name it starts the clock again;
-- no log comment from today (Europe/Berlin) already says `Pinged Chandler: #574`.
-  That line is what the run writes after it has sent the message, so a second round or a
-  later run on the same day skips it.
+- it has been in the log for 24 hours or more: the oldest finished log comment that
+  names it (`#574`) is at least 24 hours old. The clock starts when the pull request
+  first became something the log had to mention (under "Needs you", or as holding work
+  back), not when the first ticket happened to be picked behind it. That is how the
+  13–15 Dec log gives a ping on 14 Dec: the clash began on 13 Dec, the first ticket held
+  behind it was picked at 02:30 on 14 Dec. A log comment that does not name it does not
+  start the clock again (HIR-1101): a round that only ran a repair, or wrote "Held back
+  by: nothing", says nothing about a pull request that is open and holding work back
+  now. A pull request number is never reused, so one that holds work back now has been
+  open since the log first named it (only a closed and reopened one is counted from its
+  first opening);
+- no message for it has gone out today (Europe/Berlin): no log comment holds a
+  `Pinged Chandler:` line naming `#574` that was sent today. The line this script
+  writes carries the Berlin day and time it was decided, which is when the message goes
+  out, so a round that began before midnight and sent after it counts for the new day
+  (HIR-1101). An older line with no date counts for the day the comment was created and
+  for the day it was last edited (`updatedAt`), whichever applies: a message from a
+  round that crossed midnight is never sent twice.
+
+`hours` is how long the pull request has been in the log, not how long it has held work
+back: it may have held nothing back for most of that time. The message says so.
 
 `line` is that log line for this round, or null when nothing is to be sent. The run
 writes it only once the message has gone out.
@@ -64,7 +74,11 @@ BERLIN = ZoneInfo("Europe/Berlin")
 HOURS = 24
 # Where a comment's creation time may be; its last edit only when there is no other.
 TIME_FIELDS = ("createdAt", "at", "updated", "updatedAt")
+# Where a comment's last edit time may be.
+EDIT_FIELDS = ("updatedAt", "updated")
 TICKET = re.compile(r"^HIR-\d+$")
+PING_LINE = re.compile(r"^[ \t*_>`-]*Pinged Chandler[ \t*_`]*:", re.IGNORECASE)
+SENT_DAY = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 
 
 def _when(text):
@@ -79,12 +93,23 @@ def _names(body, pr):
     return re.search(rf"#{pr}(?!\d)", body or "") is not None
 
 
-def _pinged(body, pr):
-    return any(
-        _names(line, pr)
-        for line in (body or "").splitlines()
-        if re.match(r"^[ \t*_>`-]*Pinged Chandler[ \t*_`]*:", line, re.IGNORECASE)
-    )
+def _ping_days(body, pr, created, edited):
+    """The Berlin days on which a message about `pr` went out, by this comment's
+    `Pinged Chandler:` lines. A line with its date gives that day; one without (written
+    before HIR-1101) gives the day the comment was created and the day it was last edited."""
+    days = set()
+    for line in (body or "").splitlines():
+        if not PING_LINE.match(line) or not _names(line, pr):
+            continue
+        dated = SENT_DAY.search(line)
+        if dated:
+            try:
+                days.add(datetime.date.fromisoformat(dated.group(1)))
+                continue
+            except ValueError:
+                pass
+        days.update(when.astimezone(BERLIN).date() for when in (created, edited) if when)
+    return days
 
 
 def _comments(log):
@@ -101,7 +126,9 @@ def _comments(log):
         when = _when(times[0])
         if when is None:
             raise ValueError(f"a log comment's time cannot be read: {times[0]!r}")
-        read.append((when, entry.get("body") or ""))
+        edits = [entry[name] for name in EDIT_FIELDS if entry.get(name)]
+        edited = _when(edits[0]) if edits else None
+        read.append((when, edited, entry.get("body") or ""))
     return sorted(read, key=lambda pair: pair[0])
 
 
@@ -128,20 +155,15 @@ def decide(now, held, log):
     if moment is None:
         raise ValueError(f"`now` cannot be read as a time: {now!r}")
     holding = _held(held)
-    comments = [(when, body) for when, body in _comments(log) if when <= moment]
-    finished = [(when, body) for when, body in comments if not says_working(body)]
+    comments = [(when, edited, body) for when, edited, body in _comments(log) if when <= moment]
+    finished = [(when, body) for when, _, body in comments if not says_working(body)]
     today = moment.astimezone(BERLIN).date()
     ping, skipped = [], []
     for pr in sorted(holding):
-        since = moment
-        for when, body in reversed(finished):
-            if not _names(body, pr):
-                break
-            since = when
+        named = [when for when, body in finished if _names(body, pr)]
+        since = named[0] if named else moment
         hours = int((moment - since).total_seconds() // 3600)
-        if any(
-            when.astimezone(BERLIN).date() == today and _pinged(body, pr) for when, body in comments
-        ):
+        if any(today in _ping_days(body, pr, when, edited) for when, edited, body in comments):
             skipped.append({"pr": pr, "why": "already pinged today"})
         elif moment - since < datetime.timedelta(hours=HOURS):
             skipped.append({"pr": pr, "why": f"in the log for {hours} hours, under {HOURS}"})
@@ -149,7 +171,12 @@ def decide(now, held, log):
             ping.append(
                 {"pr": pr, "since": since.isoformat(), "hours": hours, "tickets": holding[pr]}
             )
-    line = "Pinged Chandler: " + ", ".join(f"#{p['pr']}" for p in ping) if ping else None
+    sent = moment.astimezone(BERLIN).strftime("%Y-%m-%d %H:%M")
+    line = (
+        "Pinged Chandler: " + ", ".join(f"#{p['pr']}" for p in ping) + f" (sent {sent} Berlin time)"
+        if ping
+        else None
+    )
     return {"ping": ping, "skipped": skipped, "line": line}
 
 
