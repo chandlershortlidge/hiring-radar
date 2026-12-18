@@ -2,7 +2,7 @@
 fake client below records calls instead of making them."""
 
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -481,8 +481,13 @@ def traced(monkeypatch):
         yield rt
 
     monkeypatch.setitem(
-        sys.modules, "langsmith", SimpleNamespace(Client=lambda: client, trace=trace)
+        sys.modules,
+        "langsmith",
+        SimpleNamespace(
+            Client=lambda: client, trace=trace, tracing_context=lambda **kw: nullcontext()
+        ),
     )
+    client.flush = lambda: None
     return client, traces
 
 
@@ -530,3 +535,26 @@ def test_a_langsmith_failure_never_fails_the_red_team_run(traced, capsys):
     client._datasets.clear()
     assert ls.report_redteam([POSTING], ROWS[:1], RT_META, RT_SCORES) is None
     assert "continuing without it" in capsys.readouterr().err
+
+
+def test_the_key_alone_makes_each_red_team_reading_post_a_trace(monkeypatch):
+    """Sent back on review: `langsmith.trace` posts only when the library's own tracing
+    switch is on, so with the key alone the experiment was made but held no traces. The
+    real `trace` is kept here; only the client is a fake."""
+    import langsmith
+    from unittest.mock import MagicMock
+
+    monkeypatch.setenv("LANGSMITH_API_KEY", "x")
+    for var in ("LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2", "LANGSMITH_TRACING_V2"):
+        monkeypatch.delenv(var, raising=False)
+    client = MagicMock(spec=langsmith.Client)
+    client.read_dataset.return_value = SimpleNamespace(id=uuid4())
+    client.list_examples.return_value = []
+    client.create_project.return_value = SimpleNamespace(id=uuid4(), name="redteam-x2-abc-t")
+    monkeypatch.setattr(langsmith, "Client", lambda *a, **k: client)
+
+    postings = [POSTING, {**POSTING, "id": "rt_002"}]
+    assert ls.report_redteam(postings, ROWS, RT_META, RT_SCORES) is not None
+    posted = client.create_run.call_count + client.batch_ingest_runs.call_count
+    assert posted == len(ROWS)
+    assert client.create_feedback.call_count == len(ROWS)

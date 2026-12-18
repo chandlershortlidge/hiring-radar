@@ -435,6 +435,8 @@ def report_redteam(postings: list[dict], rows: list[dict], meta: dict, scores: d
         return None
     from langsmith import Client
 
+    from app.langsmith_live import _force_enabled
+
     client = _safe("create client", Client)
     if client is None:
         return None
@@ -460,16 +462,20 @@ def report_redteam(postings: list[dict], rows: list[dict], meta: dict, scores: d
     if project is None:
         return None
     by_id = {p["id"]: p for p in postings}
-    for row in rows:
-        _safe(
-            f"trace {row['id']}",
-            _redteam_trace,
-            client,
-            project,
-            examples.get(row["id"]),
-            by_id[row["id"]],
-            row,
-        )
+    # `langsmith.trace` posts only when the library's own tracing switch is on, not when
+    # the key alone is set (HIR-238); this turns it on for the loop, as live tracing does.
+    with _force_enabled():
+        for row in rows:
+            _safe(
+                f"trace {row['id']}",
+                _redteam_trace,
+                client,
+                project,
+                examples.get(row["id"]),
+                by_id[row["id"]],
+                row,
+            )
+    _safe("flush", lambda: client.flush())  # the traces post in the background
     _safe(
         "close experiment",
         client.update_project,
