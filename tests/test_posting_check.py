@@ -338,3 +338,48 @@ def test_the_apply_link_prefers_a_board_then_the_latest_sighting_then_the_first(
     assert q.apply_url([tie, old]) == "https://old.example/1"
     assert q.apply_url([s("jsearch", None, "2026-11-01", "2026-11-02")]) is None
     assert q.apply_url([]) is None
+
+
+# --- a page whose site names a character set Python does not know (HIR-844) -------------
+
+
+class _Response:
+    """What urllib.request.urlopen hands back: a status, headers and a body."""
+
+    def __init__(self, status, content_type, body):
+        from email.message import Message
+
+        self.status, self.headers, self._body = status, Message(), body
+        self.headers["Content-Type"] = content_type
+
+    def read(self, n=-1):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+@pytest.mark.parametrize("charset", ["utf8mb4", "hex", "base64", "rot13", "zlib"])
+def test_a_page_with_an_unknown_character_set_is_read_and_the_check_goes_on(
+    conn, monkeypatch, charset
+):
+    """A site that sends a charset Python cannot decode text with ("utf8mb4", or a codec
+    that is not a text encoding such as "hex") used to stop the whole run, every day,
+    leaving that job and every job after it unchecked. Now the page is read as UTF-8."""
+    ended = "<p>This job posting is no longer available. Bewerbung für Köln</p>"
+    j1 = job(conn, "Odd charset", "jsearch", STEPSTONE, 20, 3)
+    j2 = job(conn, "After it", "jsearch", "https://jobs.example.com/2", 20, 3, sid="b")
+    answers = {
+        STEPSTONE: _Response(200, f"text/html; charset={charset}", ended.encode("utf-8")),
+        "https://jobs.example.com/2": _Response(200, "text/html", b"<h1>Apply now</h1>"),
+    }
+    monkeypatch.setattr(pc.urllib.request, "urlopen", lambda req, timeout: answers[req.full_url])
+
+    assert "Köln" in pc.fetch(STEPSTONE).text
+
+    pc.run(conn, NOW, pause=lambda s: None)
+    outcomes = dict(conn.execute("SELECT job_id, outcome FROM posting_check").fetchall())
+    assert outcomes == {j1: "ended", j2: "live"}

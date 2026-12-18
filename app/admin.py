@@ -931,8 +931,8 @@ shows 12 weeks; a tick marks a week a new release went out.</p>
 <p class=intro>Server time per call, and how each call ended.</p>
 {tools}</section>
 <section><h2>Retry loops</h2>
-<p class=intro>One connection, one tool, {tel.RETRY_CALLS} or more empty, refused or crashed answers within
-{tel.RETRY_MINUTES} minutes. Calls on the newest MCP protocol carry no connection, so they cannot appear here.</p>
+<p class=intro>One connection, one tool, {tel.RETRY_CALLS} or more empty, refused or crashed answers in a row,
+each within {tel.RETRY_MINUTES} minutes of the one before. Calls on the newest MCP protocol carry no connection, so they cannot appear here.</p>
 {loops}</section>
 <div class=pair>
 <section><h2>Clients</h2>

@@ -536,3 +536,19 @@ def test_the_whole_run_end_to_end_with_fake_services(tmp_path, monkeypatch):
         assert res["themes"]["themes"][0]["count"] == 2
     body = report.build(s)
     assert "Berlin city page" in body and "top 5,400 of 6,000 px" in body
+
+
+def test_the_panel_cap_is_twenty_euros_in_the_workflow_and_the_script():
+    # HIR-1152: Chandler raised the cap from €15 to €20 (18 Dec) because a full run
+    # estimates about €16.40. The workflow passes CAP_EUR; the script's default is the
+    # fallback for a run by hand. Both must say 20, and the header comment too.
+    import re
+    from pathlib import Path
+
+    yml = (
+        Path(__file__).resolve().parents[1] / ".github/workflows/synthetic-panel.yml"
+    ).read_text()
+    assert re.search(r'^\s*CAP_EUR: "20"$', yml, re.M)
+    assert "€15" not in yml
+    src = Path(rate.__file__).read_text()
+    assert 'ap.add_argument("--cap-eur", type=float, default=20.0)' in src

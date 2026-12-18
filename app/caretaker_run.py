@@ -89,6 +89,7 @@ BOOKKEEPING = (
     "rerun_done",
     "hit_rate_issue",
     "hit_rate_history",
+    "morning_run",
 )
 
 
@@ -166,6 +167,15 @@ def spent_on(conn: sqlite3.Connection, day: str) -> float:
     return sum(r["data"].get("eur", 0) for r in log_rows(conn, day, day) if r["finding"] == "spend")
 
 
+def newest_morning(rows: list[dict]) -> list[dict]:
+    """The rows of one day logged by its newest morning run and after it (HIR-1089). A
+    look that posts nothing, or an earlier run, also logs its findings; a problem it saw
+    that is over by now has no later row to replace it, so only the newest run's findings
+    say what is wrong now. A day logged before runs were marked keeps all its rows."""
+    starts = [i for i, r in enumerate(rows) if r["finding"] == "morning_run"]
+    return rows[starts[-1] :] if starts else rows
+
+
 def write_log(conn: sqlite3.Connection, findings: list[Finding], day: str) -> None:
     conn.executemany(
         "INSERT INTO caretaker_log (day, mode, subject, finding, action, detail, data, done) "
@@ -183,9 +193,11 @@ def cost_findings(conn: sqlite3.Connection, day: str) -> list[Finding]:
     (HIR-449), unless an earlier morning already reported it. Two days, because the nightly
     collection can finish either side of midnight; the run id keeps it from being reported
     twice."""
+    # Only an earlier day's report counts (HIR-1089): a look earlier today logged it but
+    # sent nothing, and the real run's urgent note reads its own run's findings alone.
     seen = {
         r["data"].get("run_id")
-        for r in log_rows(conn, _day(day, ct.FEED_HISTORY_DAYS), day)
+        for r in log_rows(conn, _day(day, ct.FEED_HISTORY_DAYS), _day(day, 1))
         if r["finding"] == "run_over_cost"
     }
     return [
@@ -291,7 +303,11 @@ def morning(
                 {"eur": round(budget.spent - start_spent, 4)},
             )
         )
-    write_log(conn, found, day)
+    # The marker first, even when nothing was found: it is where this run's findings start
+    # (newest_morning, HIR-1089). Not returned: it is not a finding.
+    write_log(
+        conn, [Finding("caretaker", "morning_run", "none", "The morning check ran.")] + found, day
+    )
     return found
 
 
@@ -307,7 +323,11 @@ def urgent_now(conn: sqlite3.Connection, day: str) -> list[str]:
     rows = log_rows(conn, day, day)
     if any(r["finding"] == "urgent_sent" for r in rows):
         return []
-    return ct.urgent(_as_findings(rows), _as_findings(log_rows(conn, _day(day, 1), _day(day, 1))))
+    before = _day(day, 1)
+    return ct.urgent(
+        _as_findings(newest_morning(rows)),
+        _as_findings(newest_morning(log_rows(conn, before, before))),
+    )
 
 
 def weekly_due(conn: sqlite3.Connection, day: str) -> tuple[str, str] | None:
@@ -530,7 +550,7 @@ def fix_ticket(
         for k in r["data"].get("fixes", [])
     ]
     fixes: dict[str, dict] = {}
-    for r in today:  # one fix per board: the latest, if the check ran twice today
+    for r in newest_morning(today):  # the newest run's fixes only (HIR-1089)
         if r["action"] in ct.FEED_FIXES and _fix_key(r) not in filed:
             fixes[r["subject"]] = r
     if not fixes:
@@ -564,7 +584,8 @@ def rerun_once(conn: sqlite3.Connection, day: str, rerun=None, log=print) -> boo
     if MODE != "act" or rerun is None:
         return False
     rows = log_rows(conn, day, day)
-    if not any(r["action"] == "rerun_collection" for r in rows) or any(
+    # The newest run decides (HIR-1089): a look before the collection saw it missing.
+    if not any(r["action"] == "rerun_collection" for r in newest_morning(rows)) or any(
         r["finding"] == "rerun_done" for r in rows
     ):
         return False
