@@ -20,7 +20,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app import full_text, geo
+from app import error_reports, full_text, geo
 from app.ingest import Report, ingest
 from app.sources import jsearch, registry
 
@@ -114,7 +114,9 @@ def record_run(
     error: str | None = None,
     day: str | None = None,
 ) -> None:
-    """Keep one feed's result in feed_run. `postings` is None when the fetch raised."""
+    """Keep one feed's result in feed_run. `postings` is None when the fetch raised. With
+    an `error` and postings, the fetch worked and storing them failed (HIR-1084): the run is
+    failed, and `seen` is what was fetched."""
     source = registry.BY_NAME.get(feed["type"])
     conn.execute(
         "INSERT INTO feed_run (day, label, kind, ok, seen, error, fields) VALUES (?,?,?,?,?,?,?)",
@@ -122,13 +124,16 @@ def record_run(
             day or datetime.now(timezone.utc).date().isoformat(),
             feed_label(feed),
             source.kind if source else "unknown",
-            int(postings is not None),
+            int(postings is not None and error is None),
             len(postings or []),
             error,
             json.dumps(posting_fields(postings or [])),
         ),
     )
     conn.commit()
+
+
+STORING_FAILED = "storing: "  # starts a feed_run error from storing, not fetching (HIR-1084)
 
 
 def board_history(conn: sqlite3.Connection, feed: dict) -> tuple[int, str | None]:
@@ -203,15 +208,21 @@ def poll_feeds(
             log(f"{label}: FAILED {type(e).__name__}: {str(e)[:200]}")
             record_run(conn, feed, None, f"{type(e).__name__}: {str(e)[:200]}")
             continue
-        record_run(conn, feed, postings)
         try:
             r = ingest(conn, postings)
         except Exception as e:
             # HIR-838: one posting the code cannot read costs this feed's run, not every
             # feed after it. Each posting is stored in its own transaction, so the postings
-            # before it are kept.
-            log(f"{label}: INGEST FAILED {type(e).__name__}: {str(e)[:200]}")
+            # before it are kept. HIR-1084: the crash is still reported, and the feed's run
+            # is recorded as failed so the morning check sees it (feed_run rows cannot be
+            # changed once written, so the run is recorded after storing, not before).
+            error = f"{type(e).__name__}: {str(e)[:200]}"
+            log(f"{label}: INGEST FAILED {error}")
+            conn.rollback()  # nothing the crash left half-written is kept by the next commit
+            record_run(conn, feed, postings, STORING_FAILED + error)
+            error_reports.report(e, f"poll: storing {label}", echo=False)
             continue
+        record_run(conn, feed, postings)
         log(f"{label}: {r.line()}")
         if r.seen == 0 and (known := _known_postings(conn, feed)):
             log(
