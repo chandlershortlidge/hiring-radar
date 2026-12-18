@@ -103,6 +103,16 @@ describe("the chips, set from a Junior + Mid, English-only profile", () => {
     expect(box.querySelector(".qnote").textContent).toContain("“Not required” includes");
     expect(box.querySelector(".qnote").textContent).toContain("“Not mentioned at all”");
   });
+
+  // HIR-875: "Open without one" holds every "Not mentioned" job too, so the two numbers add
+  // up to more than the total; the menu says which holds which, as it does for production.
+  it("says under the degree options that Open without one holds Not mentioned", async () => {
+    await open("More filters");
+    const box = [...host.querySelectorAll(".qmore fieldset")].find((f) => f.querySelector("legend").textContent === "Degree");
+    expect([...box.querySelectorAll(".qopt .t")].map((t) => t.textContent)).toEqual(["Any", "Open without one", "Not mentioned", "Degree required"]);
+    expect(box.querySelector(".qnote").textContent).toContain("“Open without one” includes");
+    expect(box.querySelector(".qnote").textContent).toContain("“Not mentioned”");
+  });
 });
 
 describe("the posting-text search, now in More", () => {
