@@ -1887,7 +1887,9 @@ _COMPANY_WORDS = re.compile(
     re.I,
 )
 # A condition, not a rule: "For candidates based in Germany, the salary range is 70–90k".
-_FOR_BEFORE = re.compile(r"\b(?:for|für)\s+$", re.I)
+# Only "For" opening the sentence, with a comma after the phrase: "We are looking for
+# candidates based in Germany" is the rule itself.
+_FOR_BEFORE = re.compile(r"^\W*(?:for|für)\s+$", re.I)
 # A short stint abroad is a perk of a Germany-only job, not a wider hire: "with up to 30 days
 # a year from abroad", "bis zu 4 Wochen im EU-Ausland".
 _ABROAD_STINT = re.compile(
@@ -1918,14 +1920,23 @@ _GERMANY_THEN_LIST = re.compile(rf"{_LIST_SEP}(?:{_OTHER_REGION.pattern})", re.I
 def _germany_only_match(text: str, start: int, s: str) -> bool:
     """Is a Germany phrase in sentence `s` (which starts at `start` in `text`) one that says
     the job is open only to people living in Germany? The first match that is not about the
-    company, not a condition ("For candidates based in Germany, …"), and not followed in the
+    company (though the rest of the phrase after a company word may be one), not a condition
+    opening the sentence ("For candidates based in Germany, …"), and not followed in the
     text by another country in a list ("remote within Germany | Spain", HIR-892), with no other
     country, wider region or part-remote wording (`_PART_REMOTE`) from just before it to the
     end of its sentence. Travel counts only before the end of the phrase ("remote, with travel
     within Germany"): travel after it ("with occasional travel to our Berlin office") is a
     trip from a job in Germany. A short stint abroad after it is a perk (`_ABROAD_STINT`)."""
-    for m in _GERMANY_ONLY.finditer(s):
-        if _COMPANY_WORDS.search(m.group(0)) or _FOR_BEFORE.search(s[: m.start()]):
+    pos = 0
+    while m := _GERMANY_ONLY.search(s, pos):
+        pos = m.end()
+        company = list(_COMPANY_WORDS.finditer(m.group(0)))
+        if company:
+            # What is left of the phrase after the company word may still be a rule on its
+            # own: "a remote-first company hiring anywhere in Germany" (review of HIR-892).
+            pos = m.start() + company[-1].end()
+            continue
+        if _FOR_BEFORE.search(s[: m.start()]) and s[m.end() :].lstrip().startswith(","):
             continue
         if _GERMANY_THEN_LIST.match(text, start + m.end()):
             continue

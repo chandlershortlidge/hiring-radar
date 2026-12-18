@@ -123,3 +123,39 @@ def test_travel_that_is_the_germany_part_or_a_wider_region_is_not_germany_only(t
 def test_a_real_rule_after_a_company_sentence_in_one_sentence_still_counts():
     text = "We are a remote-first company in Germany and you must be based in Germany."
     assert geo.places_of("Remote", "AI Engineer", text) == DE
+
+
+# --- review of PR 824: real rules the first fix hid ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "We are looking for candidates based in Germany.",
+        "This role is open for candidates located in Germany only.",
+        "We are hiring for applicants from Germany.",
+    ],
+)
+def test_for_inside_a_hiring_sentence_is_still_germany_only(sentence):
+    assert geo.places_of("Remote", "AI Engineer", f"Fully remote. {sentence}") == DE
+
+
+def test_for_opening_a_pay_sentence_is_still_not_germany_only():
+    text = "Fully remote. For candidates based in Germany, the salary range is 70–90k."
+    assert geo.places_of("Remote", "AI Engineer", text) == [R]
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "We are a remote-first company hiring anywhere in Germany.",
+        "We are a remote startup working from anywhere in Germany.",
+    ],
+)
+def test_a_company_word_does_not_hide_a_rule_after_it(sentence):
+    assert geo.places_of("Remote", "AI Engineer", sentence) == DE
+
+
+def test_a_company_founded_in_germany_is_still_not_germany_only():
+    text = "We are a remote-first company founded in Germany."
+    assert geo.places_of("Remote", "AI Engineer", text) == [R]
