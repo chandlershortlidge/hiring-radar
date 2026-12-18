@@ -337,3 +337,168 @@ def test_a_send_back_record_from_a_real_shaped_comment_has_two_findings():
     comment = {"body": REAL_SHAPE, "created_at": "2026-12-17T20:11:00Z"}
     rec = rr.from_github(PR, FILES, [comment], "sent-back", "2026-12-17T20:11:00Z")
     assert len(rec["findings"]) == 2
+
+
+# --- the reviewer's own record (HIR-1044) ------------------------------------------------
+
+# What the reviewer writes when it finishes: this stands in for the model's output.
+REVIEWER_REPORT = {
+    "pr": 790,
+    "round": 1,
+    "verdict": "SENT BACK",
+    "started_at": "2026-12-17T20:00:00Z",
+    "ended_at": "2026-12-17T20:10:00Z",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "tokens": None,
+    "inputs_seen": ["diff", "pr_body", "checks", "ticket"],
+    "findings": [
+        {"file": "app/queries.py", "line": 42, "claim": "The count query never registers it."},
+        {"claim": "Add a test that a blank company name is stored as no company."},
+    ],
+}
+
+
+def test_a_review_writes_a_record_of_what_it_was_given(remote, tmp_path, monkeypatch):
+    """The reviewer's report goes through the command it runs; GitHub is mocked."""
+    report = tmp_path / "report.json"
+    report.write_text(json.dumps(REVIEWER_REPORT))
+    calls = []
+
+    def gh(path, pages=False):
+        calls.append(path)
+        return FILES if path.endswith("/files") else PR
+
+    monkeypatch.setattr(rr, "_gh", gh)
+    assert (
+        rr.main(["from-reviewer", "--file", str(report), "--repo", "O/R", "--remote", remote]) == 0
+    )
+    assert calls == ["repos/O/R/pulls/790", "repos/O/R/pulls/790/files"]
+    [r] = rr.read_day(remote, "2026-12-17")
+    assert r["source"] == "reviewer"
+    assert r["inputs_seen"] == ["diff", "pr_body", "checks", "ticket"]
+    assert (r["model"], r["effort"], r["duration_s"]) == ("claude-opus-5-5", "high", 600)
+    assert (r["verdict"], r["label"], r["round"]) == ("sent_back", "sent-back", 1)
+    assert [(f["file"], f["line"]) for f in r["findings"]] == [("app/queries.py", 42), (None, None)]
+    assert r["files"] == ["bug-memory/INDEX.md", "app/queries.py"] and r["diff_loc"] == 27
+
+
+@pytest.mark.parametrize(
+    "word,verdict",
+    [
+        ("MERGED", "pass"),
+        ("MERGING", "pass"),
+        ("SENT BACK", "sent_back"),
+        ("NEEDS CHANDLER", "needs_chandler"),
+    ],
+)
+def test_the_reviewers_reply_word_is_its_verdict(word, verdict):
+    rec = rr.from_reviewer(dict(REVIEWER_REPORT, verdict=word), PR, FILES, "2026-12-17T20:10:00Z")
+    assert rec["verdict"] == verdict
+
+
+def test_a_reviewer_report_without_its_end_time_ends_now():
+    report = {k: v for k, v in REVIEWER_REPORT.items() if k != "ended_at"}
+    rec = rr.from_reviewer(report, PR, FILES, "2026-12-17T20:05:00Z")
+    assert rec["ended_at"] == "2026-12-17T20:05:00Z" and rec["duration_s"] == 300
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"verdict": "NO TICKET"}, {"inputs_seen": []}, {"pr": 791}, {"round": None}],
+)
+def test_a_bad_reviewer_report_is_refused(change):
+    with pytest.raises(rr.BadRecord):
+        rr.from_reviewer(dict(REVIEWER_REPORT, **change), PR, FILES, "2026-12-17T20:10:00Z")
+
+
+def test_the_reviewers_record_is_the_one_used_when_both_exist(remote):
+    own = rr.from_reviewer(REVIEWER_REPORT, PR, FILES, "2026-12-17T20:10:00Z")
+    rebuilt = rr.from_github(PR, FILES, [sent_back_comment()], "sent-back", "2026-12-17T20:10:30Z")
+    other = rr.from_github(dict(PR, number=791), FILES, [], "review-passed", "2026-12-17T21:00:00Z")
+    for rec in (rebuilt, own, other):
+        assert rr.append(remote, rec) == "written"
+    stored = rr.read_day(remote, "2026-12-17")
+    assert len(stored) == 3  # both records stay on the branch
+    used = rr.prefer_reviewer(stored)
+    assert sorted((r["pr"], r["source"]) for r in used) == [(790, "reviewer"), (791, "github")]
+    text = rr.summarize("2026-12-17", stored)
+    assert "- Runs: 2" in text and "- Sent back: 1" in text
+    assert "Written by the reviewer: 1; rebuilt from GitHub: 1" in text
+
+
+def test_a_github_record_of_another_round_is_kept():
+    own = rr.from_reviewer(REVIEWER_REPORT, PR, FILES, "2026-12-17T20:10:00Z")
+    later = rr.from_github(
+        PR, FILES, [sent_back_comment()], "review-passed", "2026-12-17T21:00:00Z"
+    )
+    assert rr.prefer_reviewer([own, later]) == [own, later]
+
+
+def test_the_reviewer_is_told_to_write_its_record():
+    text = (ROOT / ".claude" / "agents" / "reviewer.md").read_text()
+    assert "scripts/review_runs.py from-reviewer" in text
+    assert "inputs_seen" in text and "started_at" in text
+    assert "never changes your verdict" in text
+
+
+def test_a_verdict_around_midnight_is_counted_once_across_two_days(remote):
+    """GitHub's record lands at 23:58:40, the reviewer's at 00:06:10 the next day."""
+    rebuilt = rr.from_github(PR, FILES, [], "review-passed", "2026-12-17T23:58:40Z")
+    report = dict(REVIEWER_REPORT, verdict="MERGING", started_at="2026-12-17T23:50:00Z")
+    report.pop("ended_at")
+    own = rr.from_reviewer(report, PR, FILES, "2026-12-18T00:06:10Z")
+    assert rr.append(remote, rebuilt) == "written" and rr.append(remote, own) == "written"
+    clone = Path(remote).parent / "look"
+    passed = 0
+    for day in ("2026-12-17", "2026-12-18"):
+        assert rr.write_summary(remote, day) == "written"
+        if clone.exists():
+            subprocess.run(["git", "-C", str(clone), "pull", "-q"], check=True)
+        else:
+            subprocess.run(
+                ["git", "clone", "-q", "--branch", rr.BRANCH, remote, str(clone)], check=True
+            )
+        text = (clone / "summary" / f"{day}.md").read_text()
+        passed += int(text.split("- Passed: ")[1].split("\n")[0])
+    assert passed == 1
+    assert "Written by the reviewer: 1" in (clone / "summary" / "2026-12-17.md").read_text()
+
+
+def test_a_days_summary_ignores_the_neighbouring_days_own_runs():
+    mine = rr.from_github(PR, FILES, [], "review-passed", "2026-12-17T12:00:00Z")
+    before = rr.from_github(dict(PR, number=1), FILES, [], "review-passed", "2026-12-16T12:00:00Z")
+    after = rr.from_github(dict(PR, number=2), FILES, [], "review-passed", "2026-12-18T12:00:00Z")
+    assert "- Runs: 1" in rr.summarize("2026-12-17", [before, mine, after])
+
+
+@pytest.mark.parametrize("label,verdict", [("sent-back", "sent_back"), ("review-passed", "pass")])
+def test_a_refused_label_records_the_verdict_the_review_posted(label, verdict):
+    """The label is refused, so the reply word is NEEDS CHANDLER; the review decided otherwise."""
+    report = dict(REVIEWER_REPORT, verdict="NEEDS CHANDLER", label_refused=label)
+    rec = rr.from_reviewer(report, PR, FILES, "2026-12-17T10:01:00Z")
+    assert (rec["verdict"], rec["label"], rec["label_refused"]) == (verdict, None, label)
+
+
+def test_a_send_back_with_its_label_refused_counts_as_one_run():
+    rebuilt = rr.from_github(
+        PR, FILES, [sent_back_comment("2026-12-17T10:00:00Z")], "sent-back", "2026-12-17T10:00:00Z"
+    )
+    report = dict(REVIEWER_REPORT, verdict="NEEDS CHANDLER", label_refused="sent-back")
+    report.pop("ended_at")
+    own = rr.from_reviewer(report, PR, FILES, "2026-12-17T10:01:00Z")
+    text = rr.summarize("2026-12-17", [rebuilt, own])
+    assert "- Runs: 1" in text and "- Sent back: 1" in text
+    assert "- Sent to Chandler: 0" in text
+
+
+def test_an_unknown_refused_label_is_refused():
+    with pytest.raises(rr.BadRecord):
+        rr.from_reviewer(
+            dict(REVIEWER_REPORT, label_refused="merge"), PR, FILES, "2026-12-17T10:01:00Z"
+        )
+
+
+def test_the_reviewer_is_told_to_name_a_refused_label():
+    text = (ROOT / ".claude" / "agents" / "reviewer.md").read_text()
+    assert '"label_refused"' in text

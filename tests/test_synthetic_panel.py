@@ -438,14 +438,16 @@ class FakeModel:
 def test_estimate_counts_every_call_the_run_makes():
     people = panel.draw()
     spend = Spend(15)
-    models = {CLAUDE: FakeModel(CLAUDE, spend), GEMINI: FakeModel(GEMINI, spend)}
+    gemini = FakeModel(GEMINI, spend)
+    gemini.settings = {"candidates": 2}  # two answers per call accepted
+    models = {CLAUDE: FakeModel(CLAUDE, spend), GEMINI: gemini}
     shots = {"home": {"pngs": [b"x"]}}
     est = rate.estimate(models, people, [CONCEPT], shots)
     lines = {line["model"]: line for line in est["lines"]}
     assert lines[CLAUDE]["calls"] == 600 and lines[GEMINI]["calls"] == 400
     # Claude: 200 cache writes of 2000 tokens at $2.50, 400 cache reads at $0.10, output
-    # 200 × 505 at $10 → $1.00 + $0.08 + $1.01 = $2.09 → €1.94 at 0.93.
-    assert lines[CLAUDE]["eur"] == pytest.approx(1.94, abs=0.01)
+    # 200 × (2 × 550 + 225) at $10 → $1.00 + $0.08 + $2.65 = $3.73 → €3.47 at 0.93.
+    assert lines[CLAUDE]["eur"] == pytest.approx(3.47, abs=0.01)
 
 
 def test_every_respondent_answers_twice_and_rates_once(tmp_path):
@@ -536,6 +538,211 @@ def test_the_whole_run_end_to_end_with_fake_services(tmp_path, monkeypatch):
         assert res["themes"]["themes"][0]["count"] == 2
     body = report.build(s)
     assert "Berlin city page" in body and "top 5,400 of 6,000 px" in body
+
+
+# ---------------------------------------------------------------- HIR-1151: partial runs,
+# scoring an earlier run again, and an estimate that prices refused settings
+
+
+def test_a_refused_two_answers_per_call_is_priced_as_one_call_per_answer():
+    people = panel.draw()
+    spend = Spend(15)
+    shots = {"home": {"pngs": [b"x"]}}
+    accepted, refused = FakeModel(GEMINI, spend), FakeModel(GEMINI, spend)
+    accepted.settings = {"candidates": 2, "thinking": "low"}
+    refused.settings = {"thinking": "low"}
+    a = rate.estimate({GEMINI: accepted}, people, [CONCEPT], shots)["lines"][0]
+    r = rate.estimate({GEMINI: refused}, people, [CONCEPT], shots)["lines"][0]
+    assert (a["calls"], r["calls"]) == (400, 600)
+    assert r["eur"] == pytest.approx(a["eur"] * 1.5, abs=0.01)
+
+
+def test_the_probe_asks_for_two_answers_so_a_refusal_is_known_before_the_estimate():
+    spend = Spend(15)
+    asked = []
+
+    def post(verb, body):
+        if verb == "countTokens":
+            return {"totalTokens": 2000}
+        asked.append(body["generationConfig"].get("candidateCount"))
+        if "candidateCount" in body["generationConfig"]:
+            raise GeminiError(400, "Multiple candidates is not enabled for this model")
+        return {"candidates": [{"content": {"parts": [{"text": "Hiring Radar"}]}}]}
+
+    g = Gemini(spend, key="k", post=post)
+    out = rate.probe([g], b"png")
+    assert out[GEMINI]["ok"]
+    assert asked[0] == 2 and "candidates" in g.refused
+    people = panel.draw()
+    line = rate.estimate({GEMINI: _Counting(GEMINI)}, people, [CONCEPT], {"home": {"pngs": [b"x"]}})
+    assert line["lines"][0]["calls"] == 400  # a model that keeps the setting
+    line = rate.estimate({GEMINI: g}, people, [CONCEPT], {"home": {"pngs": [b"x"]}})
+    assert line["lines"][0]["calls"] == 600  # the probed one, which refused it
+
+
+class _Counting(FakeModel):
+    def __init__(self, name):
+        super().__init__(name, Spend(15))
+        self.settings = {"candidates": 2}
+
+
+def test_the_estimate_for_the_18_dec_run_is_over_the_old_15_euro_cap_as_its_spend_was():
+    """That run spent €15.05 at about 95% done; the old estimate said €11.13.
+
+    €15 was the cap that day; HIR-1152 raised it to €20.
+    """
+    people = panel.draw()
+
+    class Page(FakeModel):
+        def __init__(self, name, settings):
+            super().__init__(name, Spend(15))
+            self.settings = settings
+            self.page = None
+
+        def count(self, system, pngs, description, question):
+            return {
+                ("home", CLAUDE): 1937,
+                ("home", GEMINI): 1309,
+                ("berlin", CLAUDE): 5553,
+                ("berlin", GEMINI): 2446,
+            }[(pngs[0].decode(), self.name)]
+
+    models = {CLAUDE: Page(CLAUDE, {}), GEMINI: Page(GEMINI, {"thinking": "low"})}
+    concepts = [{"key": k, "description": "d"} for k in ("home", "berlin")]
+    shots = {k: {"pngs": [k.encode()]} for k in ("home", "berlin")}
+    est = rate.estimate(models, people, concepts, shots)
+    assert est["total_eur"] > 15
+    assert est["total_eur"] < 18  # near what the run cost, not a worst case
+
+
+def _partial_records(people):
+    """Claude answered everyone; Gemini only the first half (the cap came first)."""
+    recs = []
+    for i, p in enumerate(people):
+        for key in (CLAUDE, GEMINI):
+            if key == GEMINI and i >= len(people) // 2:
+                continue
+            base = {"page": "home", "model": key, "respondent": p["id"], "error": None}
+            recs += [
+                {**base, "kind": "free", "sample": 1, "text": f"I'd use it {i}."},
+                {**base, "kind": "free", "sample": 2, "text": f"Probably yes {i}."},
+                {**base, "kind": "direct", "sample": 1, "text": "4"},
+            ]
+    return recs
+
+
+class _Embedder:
+    """Checks its own budget before each call, as the real one does."""
+
+    made = []
+
+    def __init__(self, spend):
+        self.spend = spend
+        _Embedder.made.append(self)
+
+    def embed(self, texts):
+        self.spend.check()
+        self.spend.add("text-embedding-3-small", {"input": 10 * len(texts)})
+        return [[1.0, (len(t) % 7) + 0.5, (len(t) % 3) + 0.1] for t in texts]
+
+
+def _no_model(*a, **kw):
+    raise AssertionError("a re-scoring must not ask a model")
+
+
+def test_answers_collected_before_the_cap_are_still_scored(tmp_path, monkeypatch):
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    meta = {}
+    for c in json.loads((panel.HERE / "concepts.json").read_text(encoding="utf-8")):
+        (shots / f"{c['key']}-1.png").write_bytes(b"png")
+        meta[c["key"]] = {
+            "url": "u",
+            "height": 1,
+            "shown": 1,
+            "cut": False,
+            "files": [f"{c['key']}-1.png"],
+        }
+    (shots / "shots.json").write_text(json.dumps(meta))
+
+    class CappedModel(FakeModel):
+        refused, model_ids = {}, set()
+
+        def __init__(self, spend, name):
+            super().__init__(name, spend)
+            self.settings = {}
+
+        def generate(self, system, pngs, description, question, n, max_tokens):
+            self.spend.check()
+            self.calls += 1
+            if self.name == GEMINI and self.calls > 20:  # Gemini drives the run to its cap
+                self.spend.add(GEMINI, {"output": 10_000_000})
+                self.spend.check()
+            return ["4" if "single number" in question else "Probably yes."] * n
+
+        def text(self, prompt, max_tokens):
+            raise AssertionError("themes must not be read after the cap")
+
+    monkeypatch.setattr(rate, "Claude", lambda spend: CappedModel(spend, CLAUDE))
+    monkeypatch.setattr(rate, "Gemini", lambda spend: CappedModel(spend, GEMINI))
+    monkeypatch.setattr(rate, "Embedder", _Embedder)
+    monkeypatch.setattr(rate, "estimate", lambda *a: {"total_eur": 1.0})
+    out = tmp_path / "out"
+    code = rate.main(
+        ["--shots", str(shots), "--out", str(out), "--respondents", "10", "--workers", "1"]
+    )
+    assert code == 1
+    s = json.loads((out / "summary.json").read_text())
+    assert s["status"] == "stopped-at-cap" and s["spend_eur"] > 15
+    home = s["pages_result"]["home"]
+    assert home["models"][CLAUDE]["respondents"] == 10
+    assert home["models"][CLAUDE]["mean"] is not None
+    assert home["themes"]["skipped"]
+    body = report.build(s)
+    assert "Partial run" in body and "No scores for this page" not in body.split("### Berlin")[0]
+    assert "Respondents scored | 10" in body
+    assert "Themes:** not read (the run reached its spending cap" in body
+    assert "run of 20" in body and " UTC**" in body
+
+
+def test_rescore_scores_an_earlier_runs_answers_and_asks_no_model(tmp_path, monkeypatch):
+    people = panel.draw()[:10]
+    answers = tmp_path / "answers.jsonl"
+    recs = _partial_records(people)
+    recs[0]["dist"] = [1, 0, 0, 0, 0]  # an older scoring is thrown away
+    answers.write_text("".join(json.dumps(r) + "\n" for r in recs))
+    old = _summary(people, status="stopped-at-cap")
+    del old["pages_result"]
+    old["started"] = "2026-12-18T15:10:02Z"
+    old["spend_eur"] = 15.05
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps(old))
+    monkeypatch.setattr(rate, "Claude", _no_model)
+    monkeypatch.setattr(rate, "Gemini", _no_model)
+    monkeypatch.setattr(rate, "Embedder", _Embedder)
+    out = tmp_path / "out"
+    args = ["--mode", "rescore", "--answers", str(answers), "--from-summary", str(summary)]
+    assert rate.main(args + ["--from-run", "50323123190", "--out", str(out)]) == 0
+    s = json.loads((out / "summary.json").read_text())
+    assert s["status"] == "stopped-at-cap" and s["spend_eur"] == 15.05  # the original run's
+    assert s["rescore"]["from_run"] == "50323123190" and s["rescore"]["answers"] == len(recs)
+    assert s["rescore"]["usage"]["text-embedding-3-small"]["calls"] == 1
+    assert s["rescore"]["spend_eur"] < 0.5
+    m = s["pages_result"]["home"]["models"]
+    assert m[CLAUDE]["respondents"] == 10 and m[GEMINI]["respondents"] == 5
+    scored = [json.loads(line) for line in (out / "answers.jsonl").read_text().splitlines()]
+    assert recs[0]["dist"] != scored[0]["dist"]
+    body = report.build(s, answers_url="https://e.example/rescore/answers.jsonl")
+    assert "run of 2026-12-18 15:10 UTC" in body
+    assert "Scored again on " in body and "run 50323123190" in body and "No model was asked" in body
+    assert "Partial run" in body and "Respondents scored | 10 | 5 |" in body
+    assert "Themes:** not read (a re-scoring asks no model)" in body
+    assert "[answers.jsonl](https://e.example/rescore/answers.jsonl)" in body
+
+
+def test_rescore_needs_the_earlier_runs_files(tmp_path):
+    with pytest.raises(SystemExit):
+        rate.main(["--mode", "rescore", "--out", str(tmp_path)])
 
 
 def test_the_panel_cap_is_twenty_euros_in_the_workflow_and_the_script():
