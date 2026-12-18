@@ -324,10 +324,13 @@ def weekly_due(conn: sqlite3.Connection, day: str) -> tuple[str, str] | None:
 
 
 def weekly_text(conn: sqlite3.Connection, start: str, end: str) -> str:
-    rows = [r for r in log_rows(conn, start, end) if r["finding"] not in BOOKKEEPING]
+    # The week before too (HIR-1088): a fix filed then and still waiting is not "needs you"
+    # because this week's search for the same board failed. Only this week is listed.
+    rows = [r for r in log_rows(conn, _day(start, 7), end) if r["finding"] not in BOOKKEEPING]
+    week = [r for r in rows if r["day"] >= start]
     # A week logged entirely before acting was switched on is still reported as
     # "would have": nothing in it was filed or re-run.
-    acting = MODE == "act" and (not rows or any(r["mode"] == "act" for r in rows))
+    acting = MODE == "act" and (not week or any(r["mode"] == "act" for r in week))
     return ct.weekly_summary(rows, start, end, acting=acting)
 
 

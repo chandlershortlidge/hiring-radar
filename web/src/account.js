@@ -160,10 +160,17 @@ export async function syncLastSearch(api = accountApi, local = browser) {
   else if (mine && (!theirs || mine.at > theirs.at)) await api.putLastSearch(mine);
 }
 
-// The note when a change could not reach the account because the sign-in ran out in an open
-// tab (HIR-958). The page then finds itself signed out and clears the account's copy, as any
-// ended session does (HIR-837), so the change is not kept for whoever signs in next.
-export const SESSION_ENDED_NOTE = "Your sign-in has run out, so your latest changes were not saved to your account. Sign in again to keep your changes.";
+// The note when the page finds the sign-in has ended (HIR-958, HIR-1056). The page then clears
+// the account's copy, as any ended session does (HIR-837), so nothing is kept for whoever signs
+// in next. It says only what is true: the copy has left this page and signing in brings it
+// back; and, when a change of the visitor's was refused or still waiting to be sent (`lost`),
+// that it was not saved and has to be made again: it is not kept, so signing in cannot send it.
+// A search alone is not such a change. Pure.
+export function sessionEndedNote(lost) {
+  return lost
+    ? "You are no longer signed in, so your latest changes were not saved to your account, and your profile and saved jobs have been cleared from this page. Sign in again, then make those changes again."
+    : "You are no longer signed in, so your profile and saved jobs have been cleared from this page. Sign in again to get them back.";
+}
 
 // Clears the account's copy from this browser: profile, saved and archived jobs, last search,
 // and the marks that said whose copy it was.
@@ -193,8 +200,13 @@ export function useAccount() {
     if (!state?.enabled) return undefined;
     if (!email) {
       // A copy still marked as an account's, with nobody signed in: that session ended
-      // without Sign out (expired, deleted elsewhere). Clear it, as Sign out would have.
-      if (browser.owner()) forgetBrowser();
+      // without Sign out (expired, deleted elsewhere). Clear it, as Sign out would have. A
+      // change still waiting to be sent goes with it, so say so (HIR-1056).
+      if (browser.owner()) {
+        const waiting = readPending();
+        forgetBrowser();
+        if (waiting.profile || waiting.ops.length) setNote(sessionEndedNote(true));
+      }
       setRefused(false);
       setSynced(null);
       setLoading(null);
@@ -214,7 +226,9 @@ export function useAccount() {
   // A change refused because the sign-in ran out: say so now, and ask again who is signed in.
   useEffect(() => {
     if (!email) return undefined;
-    const ended = () => { setNote(SESSION_ENDED_NOTE); load(); };
+    // A refused change outranks a refused search: the note never drops what was lost.
+    const lostNote = sessionEndedNote(true);
+    const ended = (e) => { setNote((n) => (n === lostNote ? n : sessionEndedNote(Boolean(e.detail?.lost)))); load(); };
     window.addEventListener(SESSION_ENDED, ended);
     return () => window.removeEventListener(SESSION_ENDED, ended);
   }, [email, load]);
@@ -229,11 +243,17 @@ export function useAccount() {
     forget();
     await load();
   }, [forget, load]);
+  // Every device's sign-in ends, this one's too (HIR-1031); here it is like Sign out.
+  const signOutEverywhere = useCallback(async () => {
+    await accountApi.signOutEverywhere();
+    forget();
+    await load();
+  }, [forget, load]);
   const deleteAccount = useCallback(async () => {
     await accountApi.deleteAccount();
     forget();
     await load();
   }, [forget, load]);
 
-  return { state, enabled: Boolean(state?.enabled), user: state?.enabled ? state.user : null, profileRefused: refused, note, dismissNote: () => setNote(null), signOut, deleteAccount };
+  return { state, enabled: Boolean(state?.enabled), user: state?.enabled ? state.user : null, profileRefused: refused, note, dismissNote: () => setNote(null), signOut, signOutEverywhere, deleteAccount };
 }

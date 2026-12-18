@@ -2,7 +2,7 @@
 // the sign-in panel, the note after the first sign-in, and the Account page at /account.
 //
 // Does: draw what useAccount (account.js) reports, and send the person to sign in, sign
-// out, download their data or delete their account.
+// out (here or on every device), download their data or delete their account.
 // Does NOT: keep any state about the account beyond what is on screen (account.js does),
 // or show anything at all while accounts are switched off: every piece here draws nothing
 // then, so the page looks exactly as it did before accounts.
@@ -115,8 +115,8 @@ export function AccountNote({ text, onDismiss }) {
   );
 }
 
-// The Account page: the email, the ways in used, Download my data, Sign out, and Delete my
-// account (confirmed by typing DELETE).
+// The Account page: the email, the ways in used, Download my data, Sign out, Sign out on all
+// devices (HIR-1031), and Delete my account (confirmed by typing DELETE).
 export function AccountPage({ account, onBack, onSignIn }) {
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
@@ -150,6 +150,8 @@ export function AccountPage({ account, onBack, onSignIn }) {
             <h2>Sign out</h2>
             <p>Signs you out on this device. Your profile and saved jobs stay in your account and leave this browser.</p>
             <p><button type="button" className="btn" disabled={busy} onClick={run(account.signOut, "Signing out did not work. Try again.")}>Sign out</button></p>
+            <p>Lost a phone, or signed in on a computer that isn't yours? Sign out on every device at once, this one included.</p>
+            <p><button type="button" className="btn" disabled={busy} onClick={run(account.signOutEverywhere, "Signing out on all devices did not work. Try again.")}>Sign out on all devices</button></p>
 
             <h2>Delete my account</h2>
             <p>Deletes your account, your profile and your saved jobs at once, and signs you out on every device. This cannot be undone.</p>
