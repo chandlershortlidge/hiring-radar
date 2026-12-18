@@ -177,12 +177,17 @@
       "key": "fine-tuning",
       "reason": "disagreement",
       "mode": "judge",
-      "by": "model",
+      "by": "human",
       "model": "gemini-4-argon",
       "proposed": "drop",
-      "decision": "drop",
+      "decision": "{\"raw_text\": \"LLM post-training\"}",
       "judge_said": "drop",
-      "why": "Under Rule 1 and Rule 5, the qualification names \"LLM post-training\" rather than \"fine-tuning\", so `fine-tuning` is not named by the text."
+      "why": "Under Rule 1 and Rule 5, the qualification names \"LLM post-training\" rather than \"fine-tuning\", so `fine-tuning` is not named by the text.",
+      "overridden": {
+        "by": "Chandler, 20-21 Nov (HIR-410)",
+        "model_decision": "drop",
+        "why": "Chandler, 20-21 Nov (HIR-410): add the label fine-tuning, required, raw_text \"LLM post-training\", in the \"one or more of\" group with agents and reinforcement-learning."
+      }
     },
     "36": {
       "n": 36,
