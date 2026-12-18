@@ -525,9 +525,10 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   finished round's results, says whether the run starts another round. Does NOT pick
   tickets (`scripts/lead_pick.py` does), talk to Linear or GitHub, or start anything.
 - `scripts/lead_wake.py` — starts the lead agent between its hourly and on-merge starts
-  (HIR-1015): run every 15 minutes by `.github/workflows/lead-wake.yml`, it calls the
-  scheduled task's API trigger only when no run is going and a Todo ticket agents may run
-  is new since the last run. Needs `LEAD_AGENT_FIRE_URL` and `LEAD_AGENT_FIRE_TOKEN`.
+  (HIR-1015): run by `.github/workflows/lead-wake.yml` on a 15-minute schedule that GitHub
+  keeps hours late, so it promises nothing beyond the hourly start (HIR-1095). It calls the
+  scheduled task's API trigger only when agents are not paused, no run is going (read from
+  the newest log comments) and a Todo ticket agents may run is new since the last run. Needs `LEAD_AGENT_FIRE_URL` and `LEAD_AGENT_FIRE_TOKEN`.
 - `scripts/collision.py` — what a repair of a collided pull request may settle without
   judgment (HIR-305): run mid-merge, it keeps both sides where both only added text at one
   place in a prose file, and lists every other collided file for the senior agent,
