@@ -1,0 +1,53 @@
+{
+  "base_commit": "bd5c17249fb7161cee91514e490f5d3a64cfd57a",
+  "diff_loc": 110,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T08:11:46Z",
+  "files": [
+    "app/html_text.py",
+    "tests/test_html_text_hir1085.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Ticket example, stray `<` inside `<p>`, `Map<String, Object>` beside tags, `<` inside a quoted attribute, multi-line tags, comments, conditional comments, `<o:p>`, `<script>`/`<style>` with `<` inside, `<pre>` code with `<`, hidden `<p>` with a stray `<` (main lost everything, branch keeps the rest): all as the body says or better.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Speed at page size (2.5 MB, 20k tags; 20k stray `<`; unbalanced quote then 20k tags): same as main, no measurable cost added.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Tests: `tests/test_html_text_*.py` 63 passed; source/ingest/check/full-text/job-facts/mcp-output tests 200 passed; `ruff check` clean.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr859-r1-reviewer-sent_back-081146",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 859,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
