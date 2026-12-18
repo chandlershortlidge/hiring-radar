@@ -1,0 +1,28 @@
+{
+  "base_commit": "ee411989954b3392c75d2a6c05b132b912214156",
+  "diff_loc": 22,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T20:03:39Z",
+  "files": [
+    "web/src/styles.css",
+    "web/src/theme.test.jsx"
+  ],
+  "findings": [],
+  "id": "pr903-r1-reviewer-sent_back-200339",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 903,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
