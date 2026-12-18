@@ -1,0 +1,28 @@
+{
+  "base_commit": "98cdc4659eef929601fc468e3f7bd5e0d4d9056a",
+  "diff_loc": 60,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T17:18:56Z",
+  "files": [
+    "app/posting_check.py",
+    "tests/test_posting_check.py"
+  ],
+  "findings": [],
+  "id": "pr773-r3-reviewer-pass-171856",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 773,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
