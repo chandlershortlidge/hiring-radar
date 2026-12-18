@@ -10,6 +10,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import { useSaved } from "./saved.js";
 import { SEARCH_WAIT, setSynced } from "./accountSync.js";
+import { sessionEndedNote } from "./account.js";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -391,7 +392,10 @@ describe("signed in, a change the account has not taken yet", () => {
     await mount("/berlin", <><App /><Star /></>);
     act(() => toggle(42));
     await settle();
-    expect(host.querySelector(".acct-note").textContent).toContain("Your sign-in has run out, so your latest changes were not saved to your account.");
+    const note = host.querySelector(".acct-note").textContent;
+    expect(note).toContain("You are no longer signed in, so your latest changes were not saved to your account");
+    expect(note).toContain("Sign in again, then make those changes again.");
+    expect(note).not.toContain("keep your changes");   // the change is gone; signing in does not bring it back (HIR-1056)
     expect(byText("button", "Sign in")).toBeTruthy();   // the header shows the visitor signed out
     expect(localStorage.getItem("hiring-radar.account-pending.v1")).toBeNull();
     expect(localStorage.getItem(MARK)).toBeNull();
@@ -597,5 +601,66 @@ describe("after Sign out, the next search", () => {
     await click(option("Junior"));
     expect(stored(SEARCH_KEY)?.path).toBe("/berlin");
     expect(stored(SEARCH_KEY)?.menus.seniorities).toEqual(["junior"]);
+  });
+});
+
+// HIR-1056: a sign-in that ended is found by the next thing the page sends, often only the
+// search just typed. The page is cleared as before; the note says only what is true, the
+// search box empties with the list, and a change still waiting to be sent is mentioned.
+describe("a sign-in that has ended", () => {
+  const PENDING = "hiring-radar.account-pending.v1";
+  let urls;
+  const stub = (refuse) => {
+    urls = [];
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      const u = new URL(url, "http://x");
+      urls.push(u);
+      const method = init.method || "GET";
+      if (refuse(method, u.pathname)) { server.state = { ...server.state, user: null }; sent.push([method, u.pathname]); return { ok: false, status: 401, json: async () => ({ detail: "not signed in" }) }; }
+      const [status, body] = reply(method, u.pathname, init.body ? JSON.parse(init.body) : undefined);
+      return { ok: status < 400, status, json: async () => body };
+    });
+  };
+  const wait = () => act(async () => { await new Promise((r) => setTimeout(r, SEARCH_WAIT + 300)); });
+
+  it("found by a typed search: no claim of a lost change, and the box and the list agree", async () => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: ADA };
+    server.profile = PROFILE; server.saved = [5];
+    localStorage.setItem(MARK, "ada@example.com");
+    stub((method, path) => method === "PUT" && path === "/api/me/last-search");
+    await mount("/berlin");
+    expect(stored(SAVED_KEY)).toEqual([5]);
+    await type(host.querySelector("#q"), "acme");
+    expect(urls.some((u) => u.pathname === "/api/jobs" && u.searchParams.get("q") === "acme")).toBe(true);
+    await wait();
+    expect(sent).toContainEqual(["PUT", "/api/me/last-search"]);
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(sessionEndedNote(false));
+    expect(host.querySelector(".acct-note").textContent).not.toContain("not saved");
+    expect(stored(SAVED_KEY) || []).toEqual([]);   // the account's copy still leaves the browser (HIR-837)
+    expect(host.querySelector("#q").value).toBe("");
+    const last = urls.filter((u) => u.pathname === "/api/jobs").at(-1);
+    expect(last.searchParams.get("q")).toBeNull();
+  });
+
+  it("a star still waiting to be sent, dropped when the page opens signed out, is mentioned", async () => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: null };
+    localStorage.setItem(MARK, "ada@example.com");
+    localStorage.setItem(SAVED_KEY, "[42]");
+    localStorage.setItem(PENDING, JSON.stringify({ profile: null, ops: [{ kind: "saved", id: 42, on: true, n: "a" }] }));
+    stub(() => false);
+    await mount("/berlin");
+    expect(host.querySelector(".acct-note").textContent.trim()).toBe(sessionEndedNote(true));
+    expect(stored(SAVED_KEY) || []).toEqual([]);
+    expect(localStorage.getItem(PENDING)).toBeNull();
+  });
+
+  it("with nothing waiting to be sent, the page opens signed out with no note", async () => {
+    server.state = { enabled: true, providers: ALL_WAYS, user: null };
+    localStorage.setItem(MARK, "ada@example.com");
+    localStorage.setItem(SAVED_KEY, "[42]");
+    stub(() => false);
+    await mount("/berlin");
+    expect(host.querySelector(".acct-note")).toBeNull();
+    expect(stored(SAVED_KEY) || []).toEqual([]);
   });
 });

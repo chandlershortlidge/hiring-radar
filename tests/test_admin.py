@@ -33,6 +33,7 @@ from tests.test_incubating import (
     incubate_track,
     job_id,
 )
+from tests.test_mcp_server import plain
 from tests.test_queries import NOW, ts
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -345,7 +346,7 @@ def test_the_page_shows_the_incubating_city_and_track_and_the_public_site_and_mc
     found = asyncio.run(
         server.call_tool("search_jobs", {"window": "all", "limit": 50})
     ).structured_content
-    assert {j["company"] for j in found["jobs"]} == {"Acme", "Both"}
+    assert {plain(j["company"]) for j in found["jobs"]} == {"Acme", "Both"}
     assert all("Chicago" not in j["places"] for j in found["jobs"])
     assert (
         asyncio.run(server.call_tool("skill_demand", {"window": "all"})).structured_content["total"]

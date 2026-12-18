@@ -39,7 +39,9 @@ export const FIELDS = ["role", "seniority", "languages", "degree", "degree_field
 export const toServerProfile = (p) => (p ? Object.fromEntries(FIELDS.map((f) => [f, p[f]])) : null);
 
 // Fired on window when a change sent to the account is refused because the sign-in has run
-// out (HIR-958): account.js tells the visitor at once and asks again who is signed in.
+// out (HIR-958): account.js tells the visitor at once and asks again who is signed in. Its
+// `detail.lost` says whether the visitor's own change was refused; the last search, which is
+// sent by itself as the visitor browses, is not one (HIR-1056).
 export const SESSION_ENDED = "hiring-radar:account-session-ended";
 
 async function send(method, path, body) {
@@ -47,7 +49,9 @@ async function send(method, path, body) {
   if (body !== undefined) { init.headers = { "content-type": "application/json" }; init.body = JSON.stringify(body); }
   const r = await fetch(path, init);
   const answer = await r.json().catch(() => null);
-  if (r.status === 401 && method !== "GET" && path.startsWith("/api/me")) window.dispatchEvent(new Event(SESSION_ENDED));
+  if (r.status === 401 && method !== "GET" && path.startsWith("/api/me")) {
+    window.dispatchEvent(new CustomEvent(SESSION_ENDED, { detail: { lost: path !== "/api/me/last-search" } }));
+  }
   if (!r.ok) {
     const err = new Error((answer && typeof answer.detail === "string" && answer.detail) || `${r.status} ${r.statusText}`);
     err.status = r.status;
