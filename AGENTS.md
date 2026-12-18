@@ -680,6 +680,16 @@ so this is not a judgment call:
   stop. With fewer than two readings on either side the check cannot stop anything, and
   the table says so.
 
+**A stop is confirmed by a second run before it counts** (DECISIONS 2026-12-17,
+HIR-1034). Identical requests are read differently from run to run, about as much as the
+attribute stop line. So when the "Eval run" workflow's first run goes past a stop line, it
+runs the dev eval once more on the same code (`eval_table.py <second> --confirms <first>`),
+both measured against main's newest run, and stops the change only where both runs agree:
+more than 2 of the *same* Goldens worse in both, or a skill score (or the top-ten check)
+past its line in both. A score past its line in one run only is not a stop. Both runs are
+committed and the comment names both. No stop line moved; the accepted risk is that a
+real but small drop seen in only one of two runs gets through.
+
 **Either kind of stop is a refusal, not a question** (HIR-610): the PR does not merge as it
 is, and the reviewer sends it back to its author with the table. It never reaches Chandler.
 The author fixes the change so the score holds, or files a ticket if it thinks the stop
@@ -1335,7 +1345,11 @@ label is added and whenever a required check finishes, and merges the PR when it
 labels `needs-chandler` itself). It is the fallback for a session whose own safety check refuses the merge command (the
 Mac setup under "Starting a session"); no session setting can block it. Removing the label
 or adding `needs-chandler` stops it. **Only the reviewer adds `review-passed`** — a worker
-labelling its own PR is merging its own PR. The workflow cannot bring a branch up to date
+labelling its own PR is merging its own PR. **A push after the pass takes the label off**
+(HIR-1017, `.github/workflows/drop-stale-pass.yml`): any new commit, from anyone, drops it
+with a PR comment, so the PR needs a fresh review. The one push that keeps it is a clean
+update of the branch from main (the reviewer's `update-branch` or the merger's own) with
+nothing else in it. The workflow cannot bring a branch up to date
 (a push made with a workflow's token starts no checks), so that stays the reviewer's job,
 below; and because a merge made with that token fires no `push`, the script starts the CI
 workflow on main itself, which is what deploys. A PR that changes the agents' own

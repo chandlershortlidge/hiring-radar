@@ -329,6 +329,60 @@ def test_cli_next_answers_and_refuses_a_round_that_was_not_counted(tmp_path, cap
             lr.main(["next", str(state)])
 
 
+# --- gaps: how long a live run went without editing its log (HIR-948) -----------------
+
+
+def logged(edits, heading="**Lead agent log, Thursday 2026-12-17, 10:30 run**"):
+    return {"body": f"{heading}\n\nStatus: finished\nEdits (UTC): {edits}\n\n{merged()}"}
+
+
+def test_gaps_gives_the_longest_gap_of_each_round_and_overall():
+    answer = lr.gaps([logged("09:30 09:31 09:52 10:30 10:34"), logged("11:00 11:12 11:20")])
+    assert [r["longest_gap_minutes"] for r in answer["rounds"]] == [38, 12]
+    assert [r["edits"] for r in answer["rounds"]] == [5, 3]
+    assert answer["rounds"][0]["round"] == "Lead agent log, Thursday 2026-12-17, 10:30 run"
+    assert answer["longest_gap_minutes"] == 38
+    assert answer["over_30"] == 1
+    assert "38 minutes" in answer["line"] and "1 round had a gap over 30" in answer["line"]
+
+
+def test_gaps_reads_a_round_that_crossed_midnight():
+    assert lr.gaps([logged("23:50 00:05 00:20")])["longest_gap_minutes"] == 15
+
+
+def test_gaps_reads_the_marks_a_model_adds_and_commas():
+    body = "**Lead agent log**\n\n- **Edits (UTC):** `10:00`, `10:45`\n"
+    assert lr.gaps([{"body": body}])["longest_gap_minutes"] == 45
+
+
+def test_gaps_counts_comments_from_before_the_line_apart():
+    old = comment("2026-12-16T10:05:00Z", "finished", [merged()])
+    answer = lr.gaps([old, logged("10:00")])
+    assert answer["not_measured"] == 1
+    assert answer["rounds"][0]["longest_gap_minutes"] == 0
+    empty = lr.gaps([old])
+    assert empty["rounds"] == [] and empty["longest_gap_minutes"] is None
+    assert "nothing measured" in empty["line"]
+
+
+def test_gaps_refuses_a_time_it_cannot_read_rather_than_reading_a_short_gap():
+    for bad in ("10:00 later 11:00", "10:00 25:10", "10.30", ""):
+        with pytest.raises(ValueError):
+            lr.gaps([logged(bad)])
+    with pytest.raises(ValueError):
+        lr.gaps({"body": "x"})
+
+
+def test_gaps_runs_from_the_command_line(tmp_path, capsys):
+    state = tmp_path / "log.json"
+    state.write_text(json.dumps({"log": [logged("10:00 10:20")]}))
+    assert lr.main(["gaps", str(state)]) == 0
+    assert json.loads(capsys.readouterr().out)["longest_gap_minutes"] == 20
+    state.write_text(json.dumps({}))
+    with pytest.raises(SystemExit):
+        lr.main(["gaps", str(state)])
+
+
 def test_the_config_holds_the_two_limits():
     config = json.loads((ROOT / "config" / "lead_agent.json").read_text())
     assert config["run_alive_minutes"] == 90
@@ -364,5 +418,7 @@ def test_the_lead_agents_procedure_uses_both_rules_and_writes_the_status_line():
     assert "… max 6`" in skill
     # HIR-945: six stays until rounds with six workers have been measured.
     assert "rounds with six show no" in skill
+    # HIR-948: every edit of the log comment writes its time, and the gaps are read back.
+    assert lr.EDITS in skill and "scripts/lead_round.py gaps" in skill
     # The run no longer waits for a clock while tickets can start.
     assert "every 4 hours" not in skill
