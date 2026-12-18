@@ -33,9 +33,12 @@ It answers no to:
   held, and the reason says the measurement is missing, which is the lead agent's to
   fix, not Chandler's;
 - a ticket in a locked area (LOCKED_AREAS: how postings are read, the skill list, the
-  server) where another ticket is already under way (In Progress or In Review) or was
-  picked earlier in this run: those changes cost money or touch the live server, so they
-  run one after the other. Every other area runs as many tickets together as are ready;
+  server) where another ticket is already being worked (a worker is on it, or it has an
+  open pull request not yet merged) or was picked earlier in this run: those changes
+  cost money or touch the live server, so they run one after the other. A ticket under
+  way that is only waiting (for a server run, a check after a deploy, or Chandler's
+  answer) holds nothing (HIR-1020): on 17 Dec such tickets kept whole parts of the code
+  shut for a day. Every other area runs as many tickets together as are ready;
   a clash with main is fixed afterwards by the repair step, as in Chandler's CLI sessions
   (HIR-1021);
 - a ticket that names a likely file (`files`) another ticket under way, or one picked
@@ -94,7 +97,12 @@ branch's checks, the robot visitor); empty when all are green. Both are required
 that did not look must not be read as "nothing waiting, nothing red".
 
 `tickets` holds every ticket in Todo and every ticket under way (In Progress, In Review):
-the ones under way are never picked, but each holds its area. `milestone_rank` is the
+the ones under way are never picked, but each that is being worked holds its area
+(HIR-1020). A ticket under way carries `worker` (true when a run is working on it now)
+and `open_pr` (true when it has an open pull request, not yet merged). Both false: it is
+only waiting, and its area and its likely files are free. Either left out or null: nobody looked, and it holds its area
+as before HIR-1020, because two paid re-reads or two server changes at once cost more
+than a ticket that waits one more round; `held.waited` then names it. `milestone_rank` is the
 ticket's place in the launch-order document (0 = "always on", then 1, 2, ... by
 milestone). `priority` is Linear's (1 Urgent ... 4 Low, 0 none). `est_eur` is the
 model-call spend starting the ticket would cause; null when it cannot be known.
@@ -239,6 +247,10 @@ is told about once; and `skipped`, each with why. A pull request is:
 Every answer has `held` (HIR-985): `areas`, one entry per part of the code a ticket under
 way holds, with what holds it, and `line`, the sentence the log carries every round:
 "Parts of the code held: charts by HIR-881 (pull request #636 has a failed check); ...".
+Since HIR-1020 also `released`, one entry per locked part with a ticket under way that is
+only waiting and so holds nothing, and `waited`: null, or the sentence the log's "Waited"
+line carries, naming every locked part that has a ticket only waiting on it, released or
+(when nobody looked) still held, so such a ticket can never quietly hold a part again.
 And `idle`: null when anything starts in this run or nothing waits in Todo; otherwise
 the sentence for the log's "Needs you", "Nothing started with N tickets in Todo." and
 why: the stop, a red check, or the `held` line.
@@ -648,11 +660,37 @@ def check_fixes(failing, log, stop=None, fixes_only=False, collided=None):
     return {"start": start, "ping": ping, "skipped": skipped}
 
 
+def being_worked(ticket):
+    """Whether a ticket under way is being worked, and so holds its area (HIR-1020): True
+    when a worker is on it or it has an open pull request, False when it is only waiting
+    (for a server run, a check after a deploy, Chandler's answer), None when the state
+    says neither, because nobody looked. None holds the area, as before HIR-1020. Only
+    waiting needs both fields explicitly false: a field left out or null means nobody
+    looked for that one, so the ticket may still have a worker or an open pull request."""
+    worker, open_pr = ticket.get("worker"), ticket.get("open_pr")
+    if worker or open_pr:
+        return True
+    if worker is False and open_pr is False:
+        return False
+    return None
+
+
+def holds_area(ticket, freed=None):
+    """Does this ticket keep every other ticket out of its area in this run?"""
+    return (
+        ticket.get("state") in UNDER_WAY
+        and ticket.get("area") in LOCKED_AREAS
+        and ticket["id"] not in (freed or {})
+        and being_worked(ticket) is not False
+    )
+
+
 def held_areas(tickets, freed=None, failing=None, collided=None):
     """What holds each part of the code at the start of this run (HIR-985): one entry per
     area with a ticket under way, and the sentence the log carries every round, so an idle
     night shows its cause in one line. An area whose pull request was given up on
-    (`freed`) is named as free."""
+    (`freed`) is named as free. A ticket only waiting holds nothing and is named in
+    `released`; `waited` is the "Waited" line's sentence about such tickets (HIR-1020)."""
     freed = freed or {}
     prs = {}
     for item in collided or []:
@@ -661,26 +699,64 @@ def held_areas(tickets, freed=None, failing=None, collided=None):
     for item in failing or []:
         if item.get("ticket"):
             prs.setdefault(item["ticket"], f"pull request #{item['pr']} has a failed check")
-    held, free = [], []
-    seen = set()
-    for ticket in sorted(tickets, key=lambda t: (str(t.get("area")), t["id"])):
+    held, free, released, waited = [], [], [], []
+    under_way = [
+        t
+        for t in sorted(tickets, key=lambda t: (str(t.get("area")), t["id"]))
+        if t.get("state") in UNDER_WAY and t.get("area") in LOCKED_AREAS
+    ]
+    # First who holds each area, then who only waits in it: a waiting ticket frees its
+    # area only when no other ticket holds it, or one log would say both "held" and "free".
+    holder = {}
+    for ticket in under_way:
+        if ticket["id"] not in freed and being_worked(ticket) is not False:
+            holder.setdefault(ticket.get("area"), ticket["id"])
+    for ticket in under_way:
         area = ticket.get("area")
-        if ticket.get("state") not in UNDER_WAY or area not in LOCKED_AREAS or area in seen:
-            continue
         if ticket["id"] in freed:
             free.append(
                 f"{area} ({ticket['id']}'s pull request #{freed[ticket['id']]} is Chandler's)"
             )
             continue
-        seen.add(area)
-        how = prs.get(ticket["id"], ticket.get("state", "").lower())
+        worked = being_worked(ticket)
+        if worked is False:
+            if area in holder:
+                waited.append(
+                    f"{area}: {ticket['id']} is only waiting; the part is held by {holder[area]}"
+                )
+            else:
+                released.append({"area": area, "ticket": ticket["id"]})
+                waited.append(f"{area}: {ticket['id']} is only waiting, so the part is free")
+            continue
+        if holder.get(area) != ticket["id"]:
+            continue
+        if worked is None:
+            waited.append(
+                f"{area}: {ticket['id']} may be only waiting (nobody looked for a worker or "
+                "a pull request), so the part stays held"
+            )
+        how = prs.get(ticket["id"])
+        if how is None:
+            if ticket.get("worker"):
+                how = "a worker is on it"
+            elif ticket.get("open_pr"):
+                how = "its pull request is open"
+            else:
+                how = ticket.get("state", "").lower()
         held.append({"area": area, "ticket": ticket["id"], "how": how})
     line = "Parts of the code held: " + (
         "; ".join(f"{h['area']} by {h['ticket']} ({h['how']})" for h in held) or "none"
     )
     if free:
         line += ". Freed after two failed fixes: " + "; ".join(free)
-    return {"areas": held, "line": line + "."}
+    return {
+        "areas": held,
+        "line": line + ".",
+        "released": released,
+        "waited": "Parts of the code with a ticket only waiting: " + "; ".join(waited) + "."
+        if waited
+        else None,
+    }
 
 
 def idle(result, tickets):
@@ -1121,20 +1197,21 @@ def pick(
     left = cap_eur - spent
     reread_eur, reread_missing = measured_reread(reread_cost, _now(today, now))
     reread_today = reread_started_on(log, today)
-    # Each area holds one ticket at a time: the one under way, or the first picked here.
+    # Each locked area holds one ticket at a time: the one being worked (a worker on it, or
+    # an open pull request; HIR-1020), or the first picked here.
     busy = {}
+    for ticket in tickets:
+        if holds_area(ticket, freed):
+            busy.setdefault(ticket["area"], ticket["id"])
+    # Each likely file holds one ticket at a time, in every area: the one being worked, or
+    # the first picked here (HIR-1020, HIR-1027).
+    claimed = {}
     for ticket in tickets:
         if (
             ticket.get("state") in UNDER_WAY
-            and ticket.get("area") in LOCKED_AREAS
             and ticket["id"] not in freed
+            and being_worked(ticket) is not False
         ):
-            busy.setdefault(ticket["area"], ticket["id"])
-    # Each likely file holds one ticket at a time, in every area (HIR-1027): the one under
-    # way, or the first picked here.
-    claimed = {}
-    for ticket in tickets:
-        if ticket.get("state") in UNDER_WAY and ticket["id"] not in freed:
             for path in likely_files(ticket):
                 claimed.setdefault(path, ticket["id"])
     likely = 0  # picked in this run and likely to add a decision for Chandler

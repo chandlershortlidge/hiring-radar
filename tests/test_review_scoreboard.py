@@ -1,0 +1,190 @@
+"""The weekly review scoreboard (HIR-1042). Pure functions on made-up records; no model,
+no network, no Linear."""
+
+import sys
+from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import review_scoreboard as sb  # noqa: E402
+
+TODAY = date(2026, 12, 18)
+
+
+def change(pr, merged, lines=None, ticket=None, sha=None):
+    return {
+        "pr": pr,
+        "sha": sha or f"s{pr}",
+        "merged": merged,
+        "ticket": ticket,
+        "lines": lines or {"site and data code": 100},
+    }
+
+
+def bug(bid, pr, files=("app/fit.py",)):
+    return {"id": bid, "pr": pr, "files": list(files), "path": f"{bid}.md"}
+
+
+# --- reading ------------------------------------------------------------------------------
+
+
+def test_the_log_counts_merges_and_squashes_and_leaves_out_tests_and_notes():
+    log = "\n".join(
+        [
+            "@@aaa\x00Merge pull request #12 from o/chandlershortlidge/hir-77-thing\x00"
+            "2026-12-15T10:00:00+00:00",
+            "",
+            "10\t2\tapp/fit.py",
+            "5\t5\ttests/test_fit.py",
+            "3\t0\tREADME.md",
+            "4\t1\tweb/src/{Old.tsx => New.tsx}",
+            "-\t-\tweb/logo.png",
+            "@@bbb\x00HIR-80: tidy the poll (#13)\x002026-12-14T10:00:00+00:00",
+            "7\t0\tscripts/poll.py",
+            "@@ccc\x00Start the repository\x002026-12-13T10:00:00+00:00",
+            "9\t0\tapp/x.py",
+        ]
+    )
+    out = sb.parse_log(log)
+    assert [c["pr"] for c in out] == [12, 13]
+    assert out[0]["ticket"] == "HIR-77" and out[1]["ticket"] == "HIR-80"
+    assert dict(out[0]["lines"]) == {"site and data code": 12, "web page": 5}
+    assert dict(out[1]["lines"]) == {"automation": 7}
+
+
+def test_only_bugs_linked_to_the_change_that_introduced_them_count(tmp_path):
+    cases = tmp_path / "bug-memory" / "cases"
+    drafts = tmp_path / "bug-memory" / "drafts"
+    cases.mkdir(parents=True)
+    drafts.mkdir()
+    (cases / "a.md").write_text(
+        '---\nid: HIR-1\nintroduced_in: "#12"\nfiles: [app/fit.py, web/a.tsx]\n---\n# x\n'
+    )
+    (drafts / "b.md").write_text("---\nid: HIR-2\nintroduced_in: to complete\nfiles: []\n---\n")
+    (drafts / "README.md").write_text("# Drafts\n")
+    bugs = sb.read_bugs(tmp_path)
+    assert [(b["id"], b["pr"], b["files"]) for b in bugs] == [
+        ("HIR-1", 12, ["app/fit.py", "web/a.tsx"])
+    ]
+    assert sb.bug_area(bugs[0]) == "site and data code"
+
+
+def test_the_version_in_force_is_the_last_edit_before_the_change():
+    # first-parent positions: 0 is newest. Edits at 2 and 5.
+    tl = [(2, "v2"), (5, "v1")]
+    assert sb.version_at(1, tl) == "v2"
+    assert sb.version_at(2, tl) == "v1"  # an edit in the change itself was not yet in force
+    assert sb.version_at(6, tl, "none") == "none"
+
+
+# --- the numbers --------------------------------------------------------------------------
+
+
+def test_young_weeks_are_marked_provisional_and_old_ones_are_not():
+    changes = [change(1, "2026-12-15T10:00:00+00:00"), change(2, "2026-10-13T10:00:00+00:00")]
+    linear = {"HIR-9": {"created": "2026-10-20T00:00:00Z"}}
+    text = sb.cohort_table(changes, [bug("HIR-9", 2)], linear, TODAY)
+    rows = text.splitlines()
+    assert rows[2].startswith("| 14 Dec 2026") and rows[2].count("provisional") == 2
+    assert (
+        rows[3] == "| 12 Oct 2026 | 1 | 1 (100.0 per 100) | 1 (100.0 per 100) | 1 (100.0 per 100) |"
+    )
+
+
+def test_a_bug_found_after_the_window_counts_only_so_far():
+    changes = [change(2, "2026-10-13T10:00:00+00:00")]
+    linear = {"HIR-9": {"created": "2026-11-30T00:00:00Z"}}  # 47 days after merge
+    row = sb.cohort_table(changes, [bug("HIR-9", 2)], linear, TODAY).splitlines()[2]
+    assert row == "| 12 Oct 2026 | 1 | 0 (0.0 per 100) | 1 (100.0 per 100) | 1 (100.0 per 100) |"
+
+
+def test_a_bug_with_no_found_date_says_so_rather_than_zero():
+    changes = [change(2, "2026-10-13T10:00:00+00:00")]
+    text = sb.cohort_table(changes, [bug("HIR-9", 2)], {}, TODAY)
+    assert "cannot tell: 1 bug(s) with no found date" in text.splitlines()[2]
+    assert "0 (0.0 per 100)" not in text.splitlines()[2]
+    assert "1 bug(s) have no found date" in text
+
+
+def test_lines_per_area_count_the_bug_in_its_own_area():
+    changes = [change(1, "2026-12-01T00:00:00+00:00", {"web page": 2000, "automation": 500})]
+    text = sb.area_table(changes, [bug("HIR-9", 1, ["web/src/App.tsx"])])
+    assert "| web page | 2000 | 1 | 0.5 |" in text
+    assert "| automation | 500 | 0 | 0.0 |" in text
+
+
+def test_kind_comes_from_the_ticket_label():
+    linear = {"HIR-1": {"labels": ["autopilot", "Bug"]}, "HIR-2": {"labels": ["Feature"]}}
+    assert sb.kind_of("HIR-1", linear) == "bug fix"
+    assert sb.kind_of("HIR-2", linear) == "feature"
+    assert sb.kind_of("HIR-3", linear) == "not known"
+    assert sb.kind_of(None, linear) == "no ticket"
+
+
+def test_findings_accepted_cannot_be_computed_while_no_outcome_is_recorded():
+    recs = [{"pr": 1, "round": 1, "role": "reviewer", "verdict": "sent_back", "source": "github",
+             "findings": [{"claim": "x", "outcome": None}]}]  # fmt: skip
+    text = sb.findings_section(recs)
+    assert "Cannot be computed yet" in text and "%" not in text
+    assert sb.findings_section([]) == "Cannot be computed yet: there are no review records."
+
+
+def test_findings_accepted_are_split_by_version_and_the_reviewers_own_record_wins():
+    base = {"pr": 1, "round": 1, "role": "reviewer", "verdict": "sent_back"}
+    recs = [
+        base | {"source": "github", "findings": [{"claim": "a"}, {"claim": "b"}]},
+        base
+        | {
+            "source": "reviewer",
+            "prompt_version": "abc",
+            "findings": [
+                {"claim": "a", "outcome": "accepted"},
+                {"claim": "b", "outcome": "rejected"},
+            ],
+        },
+    ]
+    text = sb.findings_section(recs)
+    assert "1 review records, 2 findings." in text
+    assert "| abc | not recorded | 2 | 2 | 1 | 50% |" in text
+
+
+def test_the_live_gap_compares_the_same_bugs():
+    cases = [
+        {"pr": 10, "kind": "bug", "bugs": [{"ticket": "HIR-1"}, {"ticket": "HIR-2"}]},
+        {"pr": 11, "kind": "control", "bugs": []},
+    ]
+    live = {10: {"verdict": "PASS", "caught": False}}
+    run = {"bugs": {"HIR-1": "caught", "HIR-2": "passed"}, "controls": {}}
+    text = sb.gap_section(cases, live, [("plan", "v9", run)])
+    assert "| plan | v9 | 2 | 0 | 1 | +50 points |" in text
+    assert sb.gap_section([], {}, []).startswith("Cannot be computed yet")
+
+
+def test_the_comment_links_its_records_and_lists_what_it_waits_on():
+    changes = [change(1, "2026-12-15T10:00:00+00:00", ticket="HIR-5")]
+    text = sb.render("o/r", "f" * 40, TODAY, changes, [], {}, [], "GAP", lambda c: "v1 / not read")
+    for link in (
+        "tree/review-runs/runs",
+        "bug-memory/cases",
+        "scripts/review_eval",
+        "commits/main",
+    ):
+        assert link in text
+    assert "**Waiting on**: bugs linked to the change that introduced them" in text
+    assert "Cannot be computed on this run: the labels of only 0 of the 1" in text
+    assert "GAP" in text
+
+
+def test_ticket_facts_are_read_from_linear_in_batches_of_a_hundred():
+    sent = []
+
+    def post(payload):
+        sent.append(payload["variables"]["n"])
+        return {"data": {"issues": {"nodes": [
+            {"identifier": f"HIR-{n:g}", "createdAt": "2026-12-01T00:00:00Z",
+             "labels": {"nodes": [{"name": "Bug"}]}} for n in payload["variables"]["n"]
+        ]}}}  # fmt: skip
+
+    out = sb.linear_info("key", [f"HIR-{n}" for n in range(1, 151)], post=post)
+    assert [len(b) for b in sent] == [100, 50]
+    assert out["HIR-150"] == {"created": "2026-12-01T00:00:00Z", "labels": ["Bug"]}
