@@ -263,15 +263,12 @@ describe("sending each change on to the account", () => {
   });
 
   // HIR-1026: two open tabs each sent their own profile, so the older could land last. A
-  // second copy of this file, loaded with its own tab id, stands in for the second tab; both
-  // share the browser's storage, as two real tabs do.
+  // second copy of this file stands in for the second tab; both share the browser's storage,
+  // as two real tabs do (and, as a duplicated tab does, the same sessionStorage: HIR-1057).
   it("with two tabs open, one sends profile changes at a time and the newer profile is the one the account keeps (HIR-1026)", async () => {
     const tick = () => new Promise((r) => setTimeout(r, 0));
-    const tabId = sessionStorage.getItem("hiring-radar.account-sending.v1");
-    sessionStorage.removeItem("hiring-radar.account-sending.v1");
     vi.resetModules();
     const other = await import("./accountSync.js");
-    sessionStorage.setItem("hiring-radar.account-sending.v1", tabId);
     let account = null;   // what the server holds: each send is written when it is answered
     const held = [];
     const fakeServer = () => {
@@ -362,12 +359,53 @@ describe("sending each change on to the account", () => {
 
   it("a star left mid-send by a closed page is sent on the next load (HIR-958)", async () => {
     localStorage.setItem("hiring-radar.account-pending.v1", JSON.stringify({ profile: null, ops: [{ kind: "saved", id: 3, on: true, n: "a" }] }));
-    localStorage.setItem("hiring-radar.account-sending.v1", JSON.stringify({ tab: sessionStorage.getItem("hiring-radar.account-sending.v1"), at: Date.now() }));
+    localStorage.setItem("hiring-radar.account-sending.v1", JSON.stringify({ tab: "closed", at: Date.now(), left: true }));
     setSynced("ada@example.com");
     const api = spy();
     await sendPending(api);
     expect(api.save).toHaveBeenCalledWith(3);
     expect(readPending().ops).toEqual([]);
+  });
+
+  // HIR-1057: "Duplicate tab" copies sessionStorage, where the sending id used to live, so
+  // the copy counted as the same tab and sent at the same time as the original.
+  it("a duplicated tab does not send while the original is sending: an Archive and its Undo still land in order (HIR-1057)", async () => {
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const copy = await (vi.resetModules(), import("./accountSync.js"));   // same sessionStorage, as a duplicate has
+    let archived = false;
+    let answer;
+    const here = { archive: vi.fn(() => new Promise((r) => { answer = () => { archived = true; r({}); }; })), unarchive: vi.fn(async () => { archived = false; return {}; }) };
+    const there = { archive: vi.fn(async () => { archived = true; return {}; }), unarchive: vi.fn(async () => { archived = false; return {}; }) };
+    try {
+      setSynced("ada@example.com"); copy.setSynced("ada@example.com");
+      pushArchived(7, true, here);           // the original: Archive, still out
+      copy.pushArchived(7, false, there);    // the duplicate: Undo
+      await tick();
+      expect(there.unarchive).not.toHaveBeenCalled();   // left to the tab sending
+      answer();
+      await tick(); await tick();
+      expect(here.unarchive).toHaveBeenCalledWith(7);   // sent after the Archive, by the tab sending
+      expect(archived).toBe(false);
+      expect(readPending().ops).toEqual([]);
+    } finally { copy.setSynced(null); }
+  });
+
+  it("a page closed or reloaded mid-send hands its sending over at once, not after it runs out (HIR-1057)", async () => {
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const closing = await (vi.resetModules(), import("./accountSync.js"));
+    closing.setSynced("ada@example.com");
+    closing.pushSaved(3, true, { save: () => new Promise(() => {}) });   // out when the page goes
+    await tick();
+    window.dispatchEvent(new Event("pagehide"));
+    closing.setSynced(null);
+    const reloaded = await (vi.resetModules(), import("./accountSync.js"));
+    const api = spy();
+    try {
+      reloaded.setSynced("ada@example.com");
+      await reloaded.sendPending(api);
+      expect(api.save).toHaveBeenCalledWith(3);
+      expect(readPending().ops).toEqual([]);
+    } finally { reloaded.setSynced(null); }
   });
 
   it("leaves the kept list to another open tab that is sending it, unless that tab has gone quiet (HIR-958)", async () => {

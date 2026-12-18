@@ -225,26 +225,22 @@ function sendProfile(entry, api) {
   return (entry.value ? api.putProfile(entry.value) : api.clearProfile()).then(taken, (e) => { if (!retryable(e)) done(); });
 }
 
-// Which tab is sending the kept list changes (HIR-958): { tab, at }. A tab that finds another
-// tab's claim younger than CLAIM_MS leaves the list to it, so the same change is not sent from
-// two tabs at once and an Archive and its Undo cannot cross. A tab's id lives in its
-// sessionStorage, so the same tab reloaded picks up its own sending at once.
+// Which tab is sending the kept list changes (HIR-958): { tab, at, left }. A tab that finds
+// another tab's claim younger than CLAIM_MS leaves the list to it, so the same change is not
+// sent from two tabs at once and an Archive and its Undo cannot cross. Each page load has its
+// own id (HIR-1057): one kept in sessionStorage was copied by "Duplicate tab", so the copy and
+// the original both sent at once. A page that closes or reloads marks its claim `left`, so the
+// reloaded page, or any other tab, picks up its sending at once rather than after CLAIM_MS.
 const SENDING = "hiring-radar.account-sending.v1";
 export const CLAIM_MS = 30000;
-const TAB = (() => {
-  try {
-    let t = sessionStorage.getItem(SENDING);
-    if (!t) { t = nextN(); sessionStorage.setItem(SENDING, t); }
-    return t;
-  } catch { return nextN(); }
-})();
+const TAB = nextN();
 // The kept profile has its own claim, taken the same way (HIR-1026), so two tabs cannot each
 // have a profile out at once and the older one land last.
 const SENDING_PROFILE = "hiring-radar.account-sending-profile.v1";
 function claim(key = SENDING) {
   try {
     const c = JSON.parse(localStorage.getItem(key) || "null");
-    if (c && c.tab !== TAB && Date.now() - c.at < CLAIM_MS) return false;
+    if (c && c.tab !== TAB && !c.left && Date.now() - c.at < CLAIM_MS) return false;
     localStorage.setItem(key, JSON.stringify({ tab: TAB, at: Date.now() }));
   } catch {}
   return true;
@@ -252,6 +248,15 @@ function claim(key = SENDING) {
 function release(key = SENDING) {
   try { if (JSON.parse(localStorage.getItem(key) || "null")?.tab === TAB) localStorage.removeItem(key); } catch {}
 }
+function leave() {
+  for (const key of [SENDING, SENDING_PROFILE]) {
+    try {
+      const c = JSON.parse(localStorage.getItem(key) || "null");
+      if (c?.tab === TAB) localStorage.setItem(key, JSON.stringify({ ...c, left: true }));
+    } catch {}
+  }
+}
+if (typeof window !== "undefined") window.addEventListener("pagehide", leave);
 
 // The kept list changes, sent one at a time in the order made. Each stays on the list until the
 // server has answered (HIR-958: a page closed mid-send sends it again on the next load), then
