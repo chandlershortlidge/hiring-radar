@@ -549,6 +549,21 @@ describe("after Sign out, the next search", () => {
     expect(stored(SEARCH_KEY)?.path).toBe(window.location.pathname);
   });
 
+  it("is stored when it goes back from the home page to the page just left", async () => {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE)); server.profile = PROFILE;
+    await mount("/berlin/ai-engineer");
+    await click(host.querySelector('.qchip[aria-label^="Seniority:"]'));
+    await click(option("Junior"));
+    expect(stored(SEARCH_KEY)?.path).toBe("/berlin/ai-engineer");
+    await click(host.querySelector("a.home"));
+    expect(window.location.pathname).toBe("/");
+    await signOut();
+    expect(stored(SEARCH_KEY)).toBeNull();
+    await click(viewJobs());
+    expect(window.location.pathname).toBe("/berlin/ai-engineer");
+    expect(stored(SEARCH_KEY)?.path).toBe("/berlin/ai-engineer");
+  });
+
   it("is stored when it starts on the home page of an ended session", async () => {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE));
     server.state = { ...server.state, user: null };

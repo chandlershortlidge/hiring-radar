@@ -247,9 +247,10 @@ export default function App() {
       const mineNow = JSON.stringify(now);
       mineAt.current = mineNow;
       mineWas.current = now;
-      // On a job's page there is no search page now: keep the one it last saw under it.
-      const path = pageNow.current.path ?? searchWas.current?.path ?? null;
-      searchWas.current = { path, sort: pageNow.current.sort, mine: mineNow, query: "" };
+      // The page the visitor is on now; none on the home page, so going back from there to
+      // the page they had just left is still a search (a job's own page over a city has that
+      // city as its page).
+      searchWas.current = { ...pageNow.current, mine: mineNow, query: "" };
       setSetByProfile(false);
       setFilters((f) => ({ ...f, ...now, query: "" }));
       setRestoredN((n) => n + 1);
