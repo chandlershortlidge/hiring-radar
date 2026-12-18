@@ -176,7 +176,11 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     setShown(PAGE);
     setPage(EMPTY_PAGE);
     const done = startTiming("jobs.load");
-    withRetry(() => api.jobs(ask, { sort: byMatch ? "newest" : sort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 }))
+    // Best match is sorted here, never by the server: for the one render between the profile
+    // going (signing out, clearing it) and the sort falling back to Newest, `sort` is still
+    // MATCH with `byMatch` false, and the server answers sort=match with 422 (HIR-565).
+    const serverSort = sort === MATCH ? "newest" : sort;
+    withRetry(() => api.jobs(ask, { sort: serverSort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 }))
       .then((r) => { if (live) { setPage(r); setLoading(false); done(); } })
       .catch(() => { if (live) { setLoading(false); setFailed(true); done(false); } });
     return () => { live = false; };

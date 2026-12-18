@@ -27,7 +27,8 @@ Invariants: `merge_jobs` keeps the row with the earlier first_seen (ties: the sm
 every table that references job.id is moved before the duplicate row is deleted, and the
 list of those tables is read from the schema rather than written here, so a table added
 later is moved too; the surviving row carries exactly one reading's skills, never two
-unioned; running the repair twice is a no-op, because a fixed row no longer has a blank
+unioned; no person is left with the kept job both saved and archived (the later of the
+two stays, HIR-865); running the repair twice is a no-op, because a fixed row no longer has a blank
 company.
 """
 
@@ -115,6 +116,7 @@ def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int, *, retire: bool =
         # screenshot per job) is dropped rather than moved, as it was before.
         conn.execute(f"UPDATE OR IGNORE {table} SET {col}=? WHERE {col}=?", (keep, drop))
         conn.execute(f"DELETE FROM {table} WHERE {col}=?", (drop,))
+    _one_of_saved_or_archived(conn, keep)
     conn.execute(
         "UPDATE job SET first_seen = min(first_seen, (SELECT first_seen FROM job WHERE id=:drop)),"
         "               last_seen  = max(last_seen,  (SELECT last_seen  FROM job WHERE id=:drop))"
@@ -125,6 +127,30 @@ def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int, *, retire: bool =
         conn.execute("UPDATE job SET duplicate_of=? WHERE id=?", (keep, drop))
         return
     conn.execute("DELETE FROM job WHERE id=?", (drop,))
+
+
+def _one_of_saved_or_archived(conn: sqlite3.Connection, job_id: int) -> None:
+    """A person who saved one copy and archived the other now has the kept job in both lists
+    (HIR-865). Keep the later of the two, as a click on the site would (archiving removes the
+    save, saving removes the archive); the same second keeps the save. Times are all one
+    ISO shape (app/invariants.py "account-time-shape"), so they compare as text."""
+    tables = {t for t, _ in tables_referencing_job(conn)}
+    if not {"user_saved_job", "user_archived_job"} <= tables:
+        return  # an older schema, before archived jobs (migration 044)
+    both = (
+        " FROM user_saved_job s JOIN user_archived_job x"
+        " ON x.user_id = s.user_id AND x.job_id = s.job_id WHERE s.job_id = :job"
+    )
+    conn.execute(
+        "DELETE FROM user_saved_job WHERE job_id = :job AND user_id IN"
+        f" (SELECT s.user_id{both} AND x.archived_at > s.saved_at)",
+        {"job": job_id},
+    )
+    conn.execute(
+        "DELETE FROM user_archived_job WHERE job_id = :job AND user_id IN"
+        f" (SELECT x.user_id{both} AND x.archived_at <= s.saved_at)",
+        {"job": job_id},
+    )
 
 
 def _resolve(
