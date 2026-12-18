@@ -312,9 +312,46 @@ def test_a_rollback_that_did_not_run_waits_for_chandler():
     for title in sw.NOT_DONE_TITLES:
         i = issue("HIR-4", title=title, labels=())
         top = sw.needs_you([i])
-        assert "the automatic rollback did not run. Open since" in top
+        assert "the automatic rollback did not run" in top and ". Open since" in top
         rest = sw.report([i], START, END)
         assert "this went to you at once" in rest and "waiting for you" in rest
+
+
+def test_a_change_the_robot_failed_and_nobody_rolled_back_is_reported_as_live():
+    """HIR-1094: the robot visitor ran on it, so the change went live, and it still is."""
+    robot = type("A", (_Args,), {"deploy_failed": False})
+    t = swt.rollback_not_done_ticket(robot, [])
+    i = issue("HIR-1033", title=t["title"], labels=(), description=t["body"])
+    for text in (sw.needs_you([i]), sw.report([i], START, END)):
+        assert "failed to go live" not in text
+        assert "still live" in text
+    # Once closed, the summary no longer says it is live: not in "What was fixed", nor
+    # in "What broke" for the same week (the review of PR #866).
+    done = issue(
+        "HIR-1033",
+        title=t["title"],
+        labels=(),
+        description=t["body"],
+        completed="2026-11-12T09:00:00.000Z",
+    )
+    text = sw.report([done], START, END)
+    fixed = text.split("## What was fixed")[1]
+    assert "the automatic rollback did not run" in fixed
+    assert "still live" not in text
+    assert sw.needs_you([done]) == ""
+    # A deploy that never finished keeps its sentence.
+    t = swt.rollback_not_done_ticket(_Args, [])
+    assert "A change failed to go live" in sw.needs_you([issue("HIR-4", title=t["title"])])
+
+
+def test_a_page_that_fails_on_the_old_version_too_is_not_said_to_have_kept_working():
+    """HIR-1094: both per-page tickets for a page that also fails on the rolled-back version."""
+    for kind, went_live in (("still-failing", True), ("still-failing-deploy", False)):
+        i = issue("HIR-7", description=swt.WHAT_HAPPENED[kind])
+        broke = sw.report([i], START, END).split("## What broke")[1].split("##")[0]
+        assert "kept working" not in broke, kind
+        assert "fails on the version before too" in broke or "fails there too" in broke, kind
+        assert ("a change went live" in broke) is went_live, kind
 
 
 def test_fetch_also_asks_for_tickets_whose_title_starts_with_deploy_failed():

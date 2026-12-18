@@ -43,6 +43,10 @@ NOT_DONE_TITLES = (
 # Filed straight to Chandler, Urgent: listed for him whatever their labels.
 TO_YOU_AT_ONCE = (DOWN_TITLE, *NOT_DONE_TITLES)
 ROLLED_BACK = "The deploy was rolled back"  # scripts/site_watch_ticket.py, WHAT_HAPPENED["deploy"]
+# The same script's per-page tickets when the page failed on the rolled-back version too
+# (WHAT_HAPPENED "still-failing" and "still-failing-deploy"; HIR-1094).
+FAILS_ON_OLD_TOO = "failed on that version too"
+DEPLOY_NEVER_CHECKED = "A deploy failed before the robot visitor could check it"
 ATTENDED = "attended"
 HEADING = "# The robot visitor"
 
@@ -66,6 +70,12 @@ def what(title: str) -> str:
         return "The site went down and the automatic rollback did not fix it"
     if title == DEPLOY_FAILED_TITLE:
         return "A change failed to go live"
+    if title == NOT_DONE_TITLES[0]:
+        # The robot ran on it, so it went live; the rollback did not undo it (HIR-1094).
+        return (
+            "A change went live, failed the robot visitor's check, and the automatic "
+            "rollback did not run"
+        )
     if title in NOT_DONE_TITLES:
         return "A change failed to go live and the automatic rollback did not run"
     name = PATH_TITLE.match(title).group(1)
@@ -76,6 +86,14 @@ def what(title: str) -> str:
 
 def is_open(i: dict) -> bool:
     return not (i.get("completed") or i.get("canceled"))
+
+
+def what_now(i: dict) -> str:
+    """`what`, plus "still live" for an open ticket whose broken change nobody undid. A
+    closed ticket makes no claim about the present (HIR-1094)."""
+    if i["title"] == NOT_DONE_TITLES[0] and is_open(i):
+        return what(i["title"]) + ", so it is still live"
+    return what(i["title"])
 
 
 def _ref(i: dict) -> str:
@@ -98,7 +116,18 @@ def how(i: dict) -> str:
         return "it was rolled back, so the site kept the version that worked"
     if i["title"] == UPTIME_TITLE:
         return "found by the outside check that runs every five minutes"
-    if ROLLED_BACK in (i.get("description") or ""):
+    text = i.get("description") or ""
+    if DEPLOY_NEVER_CHECKED in text:
+        return (
+            "after a change failed to go live; the site was put back on the version before, "
+            "and this page fails there too"
+        )
+    if FAILS_ON_OLD_TOO in text:
+        return (
+            "right after a change went live; the change was rolled back, but this page fails "
+            "on the version before too, so the change is probably not the cause"
+        )
+    if ROLLED_BACK in text:
         return (
             "right after a change went live; the change was rolled back, so the site kept working"
         )
@@ -115,7 +144,7 @@ def needs_you(issues: list[dict]) -> str:
     lines = ["# The live site: needs you", ""]
     for i in sorted(waiting, key=lambda i: i["created"]):
         if i["title"] in TO_YOU_AT_ONCE:
-            lines.append(f"- {what(i['title'])}. Open since {_day(i['created'])}: {_ref(i)}.")
+            lines.append(f"- {what_now(i)}. Open since {_day(i['created'])}: {_ref(i)}.")
         else:
             lines.append(
                 f"- {what(i['title'])} again after two fixes in 30 days, so no agent is "
@@ -135,9 +164,7 @@ def report(issues: list[dict], start: str, end: str) -> str:
     lines = [HEADING, ""]
     if broke:
         lines += ["## What broke", ""]
-        lines += [
-            f"- {_day(i['created'])}: {what(i['title'])}, {how(i)} ({_ref(i)})." for i in broke
-        ]
+        lines += [f"- {_day(i['created'])}: {what_now(i)}, {how(i)} ({_ref(i)})." for i in broke]
         lines.append("")
     if fixed:
         lines += ["## What was fixed", ""]
