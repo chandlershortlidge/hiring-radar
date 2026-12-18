@@ -1,7 +1,7 @@
 import ThemeButton from "./ThemeButton.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, fetchSkills, relatedUrl, skillsUrl, withRetry } from "./api.js";
-import { ALL_FAMILIES_LABEL, ALL_GERMANY, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, listAsk, placeByName, placeBySlug, placeCities, pctInt, roleJobs, timeAgo } from "./format.js";
+import { ALL_FAMILIES_LABEL, ALL_GERMANY, COMPARE_DEFAULT, DEGREE_FILTERS, GERMAN_FILTERS, PLACE_NAMES, PRODUCTION_FILTERS, cap, compareAdd, compareOther, compareRemove, familyLabel, listFilters as deriveListFilters, listAsk, placeByName, placeBySlug, placeCities, pctInt, roleJobs, searchedWords, timeAgo } from "./format.js";
 import { HOME, parsePath, pathFor, withFamily } from "./routes.js";
 import { AboutPage } from "./AboutData.jsx";
 import { pushRecent, readLast, readRecent, writeLast } from "./lastPlace.js";
@@ -359,7 +359,9 @@ export default function App() {
     return () => { live = false; };
   }, [listFilters, countsWanted, refresh]);
   const countsNow = jobCounts?.asked === listFilters ? jobCounts : null;
-  const filtered = !sameMenus(filters, DEFAULT);
+  // Text the posting search ignores (only symbols such as "&", HIR-1060) filters nothing, so
+  // it does not count here either: the picker's label and the job count must not say so.
+  const filtered = !sameMenus(searchedWords(filters.text).length ? filters : { ...filters, text: DEFAULT.text }, DEFAULT);
   // The city picker's numbers (HIR-833): what the job list holds in each place if picked
   // now, with every filter on the page, closed-or-not jobs and all, as the list asks.
   // "Frankfurt 72" over a list of 82 jobs counted only jobs still open, before any filter. Asked
@@ -377,7 +379,7 @@ export default function App() {
   const pickerCounts = placeAnswer?.asked === placeAsk ? placeAnswer.counts : null;
   // Above the picker's numbers, what they count: the family's jobs, and "matching your
   // filters" while anything on the page narrows the list.
-  const narrowed = filtered || listFilters.skillIds.length > 0 || Boolean(listFilters.query?.trim()) || Boolean(listFilters.text?.trim());
+  const narrowed = filtered || listFilters.skillIds.length > 0 || Boolean(listFilters.query?.trim()) || searchedWords(listFilters.text).length > 0;
   const countsLabel = `${market.family ? `${familyLabel(market.family)} jobs` : narrowed ? "jobs" : "all jobs"}${narrowed ? " matching your filters" : ""}`;
   const relatedAnswer = related?.asked === relatedFilters ? related : null;
   const relatedNow = relatedAnswer && !relatedAnswer.failed ? relatedAnswer : null;
@@ -496,7 +498,7 @@ export default function App() {
     + `${famLabel}${senLabel}.`
     // The chart never reads the posting text (HIR-833): typed words narrow the job count in
     // the query row and not the chart, which read as a mismatch while nothing said so.
-    + (filters.text?.trim() ? ` ${TEXT_NOT_IN_CHART}` : "");
+    + (searchedWords(filters.text).length ? ` ${TEXT_NOT_IN_CHART}` : "");
 
   // The "[job family] in [city]" pickers. On the home page they sit under the headline in a
   // search box, start on the market the page leads with, and open nothing until "View jobs".
