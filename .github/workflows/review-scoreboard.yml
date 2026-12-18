@@ -1,0 +1,43 @@
+name: Review scoreboard
+
+# Once a week, how many bugs get past review (HIR-1042, ticket 7 of the bug-memory plan).
+#
+# Does: every Monday, posts one comment on the Linear ticket "Review scoreboard" (created
+# once if missing): bugs found after merge per 100 merged changes, by the week the change
+# merged (weeks younger than 30 and 60 days marked provisional); bugs per 1,000 changed
+# lines by area and by kind of change; the share of the reviewer's findings that were
+# accepted; live review against the replay; each split by the version of the reviewer's
+# instructions and of the bug memory. A number that cannot be computed says so.
+#
+# Does NOT: alert, change a rule, label or merge anything; call a model; touch the site or
+# its data. Run it by hand ("Run workflow") to post an extra comment.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"   # Mondays 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: review-scoreboard
+  cancel-in-progress: false
+
+jobs:
+  post:
+    name: Post the weekly scoreboard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0     # the whole merge history
+      - name: Fetch the review records
+        run: git fetch --no-tags origin "+refs/heads/review-runs:refs/remotes/origin/review-runs" || echo "no review-runs branch yet"
+      - name: Post
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          REPO: ${{ github.repository }}
+        run: python3 scripts/review_scoreboard.py --post --repo "$REPO" --ref HEAD
