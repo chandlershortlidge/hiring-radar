@@ -70,6 +70,18 @@ def test_catch_up_reads_new_jobs_only_and_is_quiet_when_nothing_waits(
     assert "no job has been waiting unread" in capsys.readouterr().out
 
 
+def test_only_the_catch_up_skips_the_trace_of_an_empty_run(tmp_path, monkeypatch):
+    """HIR-1112: the hourly catch-up asks for no trace when nothing waits; the daily poll's
+    first read keeps the default and is traced as before."""
+    _conn(tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(cli, "run_extraction", lambda conn, **kw: calls.append(kw))
+    cli.main(["catch-up"])
+    assert calls[-1]["trace_idle"] is False
+    cli.read_new_jobs(None)
+    assert calls[-1]["trace_idle"] is True
+
+
 def test_catch_up_fails_when_a_job_is_still_unread_after_six_hours(tmp_path, monkeypatch):
     conn = _conn(tmp_path, monkeypatch)
     old = _job(conn, hours_ago=cli.UNREAD_ALARM_HOURS + 1)
