@@ -1,0 +1,28 @@
+{
+  "base_commit": "4c374c7774a2da1e2e8f420c8f37a50f51c1cb1e",
+  "diff_loc": 153,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T16:59:22Z",
+  "files": [
+    "web/src/JobList.jsx",
+    "web/src/JobList.loadMoreRace.test.jsx"
+  ],
+  "findings": [],
+  "id": "pr729-r3-reviewer-pass-165922",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 729,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
