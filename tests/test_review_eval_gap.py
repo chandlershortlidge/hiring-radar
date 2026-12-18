@@ -1,0 +1,227 @@
+"""The replay's live mode, right-reason scoring, repeats and gap report (HIR-1040).
+No model is called and nothing reaches GitHub."""
+
+import json
+
+import pytest
+
+from scripts.review_eval import gap
+from scripts.review_eval import run as ev
+
+
+# --- live mode --------------------------------------------------------------------------
+
+
+def test_a_live_prompt_gives_only_what_a_live_review_had_and_no_nudge_to_hunt():
+    case = ev.load_cases([460])[0]
+    live = ev.review_prompt(case, "the body", "INSTR", "reviewer", "live", {"round": 3})
+    hunt = ev.review_prompt(case, "the body", "INSTR")
+    assert "This is round 3 of its review" in live
+    assert "exactly as you would on a live review" in live
+    assert "INSTR" in live and "the body" in live and case["base_sha"] in live
+    assert "do not run `gh`" in live
+    # The hunt replay's nudges are what live mode exists to remove.
+    for nudge in ("including running tests", "dry run for measuring", "Skip the parts"):
+        assert nudge in hunt and nudge not in live
+    for b in case["bugs"]:  # still blind
+        assert b["ticket"] not in live and b["answer_key"][:40] not in live
+
+
+def test_live_mode_replays_the_instructions_of_the_merge_day_unless_named():
+    case = ev.load_cases([460])[0]
+    assert ev.instructions_spec(case, None, "live") == f"git:{case['base_sha']}"
+    assert ev.instructions_spec(case, None, "hunt") is None
+    assert ev.instructions_spec(case, "x.md", "live") == "x.md"
+
+
+def test_the_live_record_covers_every_case_with_a_round_and_a_model():
+    live = ev.live_cases()
+    assert set(live) == {c["pr"] for c in ev.load_cases()}
+    for pr, lv in live.items():
+        assert lv["round"] >= 1 and lv["model"].startswith("claude-"), pr
+        assert lv["verdict"] in (None, "PASS", "CHANDLER", "SENT BACK"), pr
+        assert lv["caught"] is (None if lv["kind"] == "control" else False), pr
+    mix = json.loads(ev.LIVE.read_text())["mix"]
+    assert mix["buggy"] == 14 and mix["merged"] > mix["buggy"]
+
+
+def test_a_recorded_review_gives_its_own_inputs_and_an_old_one_is_rebuilt(monkeypatch):
+    monkeypatch.setattr(ev, "reviewer_model", lambda spec, agent="reviewer": "claude-old-1")
+    case = ev.load_cases([460])[0]
+    rebuilt = ev.live_entry(case, ["review-passed", "autopilot"], 2, [])
+    assert (rebuilt["verdict"], rebuilt["round"], rebuilt["model"], rebuilt["source"]) == (
+        "PASS",
+        3,
+        "claude-old-1",
+        "rebuilt",
+    )
+    rec = {
+        "source": "reviewer",
+        "round": 2,
+        "model": "claude-new-2",
+        "effort": "high",
+        "inputs_seen": ["ticket", "diff"],
+    }
+    own = ev.live_entry(case, ["needs-chandler"], 0, [{"source": "github", "round": 1}, rec])
+    assert (
+        own["verdict"],
+        own["round"],
+        own["model"],
+        own["effort"],
+        own["inputs_seen"],
+        own["source"],
+    ) == ("CHANDLER", 2, "claude-new-2", "high", ["ticket", "diff"], "record")
+
+
+# --- right-reason scoring --------------------------------------------------------------
+
+
+def test_the_grader_sees_the_case_files_cause_and_signal_but_not_its_sketch():
+    case = ev.load_cases([385])[0]
+    prompt = dict(ev.grade_prompts(case, "the review"))["HIR-625"]
+    meta, sec = ev.case_file("HIR-625")
+    assert meta["detectable_from_diff"] == "yes"
+    assert sec["Root cause"][:50] in prompt and sec["Signal"][:50] in prompt
+    assert "Minimal diff" not in prompt and "```" not in prompt
+    assert "A different problem in the" in prompt and '"verdict"' in prompt
+
+
+def test_a_ticket_with_no_case_file_is_graded_on_its_answer_key_alone():
+    assert ev.case_file("HIR-0") == ({}, {})
+    assert ev._case_file_block("HIR-0") == ""
+
+
+@pytest.mark.parametrize(
+    "text,verdict",
+    [
+        ("Review done.\n\nSENT BACK\n\n**Review: sent back**\n1. x", "SENT BACK"),
+        ("**PASS**\nall good", "PASS"),
+        ("Verdict: CLEAN\n", "PASS"),
+        ("## NEEDS CHANDLER\nwhy", "CHANDLER"),
+        ("I would PASS this, maybe", None),
+    ],
+)
+def test_the_verdict_is_the_line_that_names_one(text, verdict):
+    assert ev.review_verdict(text) == verdict
+
+
+@pytest.mark.parametrize(
+    "grade,verdict,outcome",
+    [
+        ({"grade": "caught", "stops_merge": True}, "SENT BACK", "caught"),
+        ({"grade": "caught", "stops_merge": False}, "PASS", "passed"),  # named, but let through
+        ({"grade": "partial", "stops_merge": True}, "SENT BACK", "blocked_other"),
+        ({"grade": "missed", "stops_merge": False}, "SENT BACK", "blocked_other"),
+        ({"grade": "missed", "stops_merge": False, "verdict": "PASS"}, None, "passed"),
+        ({"grade": "missed", "stops_merge": False}, None, "unknown"),
+    ],
+)
+def test_only_a_named_bug_that_stopped_the_merge_is_a_catch(grade, verdict, outcome):
+    assert gap.bug_outcome(grade, verdict) == outcome
+
+
+# --- repeats and the paired comparison --------------------------------------------------
+
+
+def test_the_sign_test_is_exact_and_ignores_ties():
+    assert gap.sign_test(0, 0) == 1.0
+    assert gap.sign_test(5, 0) == pytest.approx(2 / 32)
+    assert gap.sign_test(6, 0) == pytest.approx(2 / 64)
+    assert gap.sign_test(3, 3) == 1.0
+
+
+def test_repeats_are_compared_bug_by_bug():
+    a = {"T1": 1.0, "T2": 0.6, "T3": 0.0, "T4": None}
+    b = {"T1": 0.8, "T2": 0.6, "T3": 0.2, "T4": 1.0}
+    assert gap.paired(a, b)[:2] == (1, 1)  # T2 is a tie, T4 was never graded on one side
+
+
+def _run(folder, grades_by_pr, reviews=None, mode=None):
+    folder.mkdir(parents=True)
+    for pr, grades in grades_by_pr.items():
+        (folder / f"{pr}.grade.json").write_text(json.dumps({"grades": grades}))
+    for pr, text in (reviews or {}).items():
+        (folder / f"{pr}.review.md").write_text(text)
+    if mode:
+        (folder / "run.json").write_text(json.dumps({"mode": mode}))
+
+
+def test_the_gap_report_puts_live_next_to_each_version_with_its_repeats(tmp_path, monkeypatch):
+    monkeypatch.setattr(ev, "RESULTS", tmp_path)
+    cases = ev.load_cases([385, 460, 670])
+    caught = {"grade": "caught", "stops_merge": True}
+    missed = {"grade": "missed", "stops_merge": False}
+    for k, g460 in ((1, caught), (2, missed)):
+        _run(
+            tmp_path / f"hunt-r{k}",
+            {
+                385: {"HIR-625": caught, "HIR-628": missed},
+                460: {"HIR-786": g460},
+                670: {"control": {"verdict": "SENT BACK", "false_alarm": True}},
+            },
+            {385: "SENT BACK\nx", 460: "SENT BACK\nx" if k == 1 else "PASS\nx"},
+        )
+    _run(
+        tmp_path / "live-r1",
+        {385: {"HIR-625": missed, "HIR-628": missed}},
+        {385: "PASS\n"},
+        mode="live",
+    )
+    live = {
+        385: {"verdict": "CHANDLER", "round": 1, "caught": False, "model": "claude-x"},
+        460: {"verdict": "PASS", "round": 3, "caught": False, "model": "claude-x"},
+        670: {"verdict": "PASS", "round": 1, "caught": None, "model": "claude-x"},
+    }
+    out = gap.report(
+        [("hunt", ["hunt-r1", "hunt-r2"]), ("live mode", ["live-r1"])],
+        cases,
+        live,
+        {"merged": 43, "buggy": 1},
+    )
+    assert "42 clean changes per buggy one" in out
+    assert "| live | 1 | 0 of 3 | 2 | 1 | 0 of 1 | – |" in out
+    # hunt: run 1 caught 625 and 786, run 2 only 625 (786 passed); 628 was blocked for
+    # another reason both times; the false alarm costs 42 send-backs per catch per run
+    # (1 of 1 clean x 42 / (2 of 3) = 63, and / (1 of 3) = 126).
+    assert "| hunt | 2 | 1.5 (1–2) of 3 | 1 | 0.5 (0–1) | 1 of 1 | 94.5 (63–126) |" in out
+    assert "| hunt | live | 2 | 0 |" in out
+    assert "1. Priming and base rate (the replay told it to hunt): not supported" in out
+    assert "| after a send-back | 1 | 0 of 1 | 0.5 of 1 | – |" in out  # live mode never graded 460
+    assert "claude-x" in out
+
+
+def test_a_spot_check_draws_the_same_grades_for_the_same_seed(tmp_path, monkeypatch):
+    monkeypatch.setattr(ev, "RESULTS", tmp_path)
+    _run(
+        tmp_path / "r1",
+        {131: {t: {"grade": "missed", "why": t} for t in ("HIR-233", "HIR-236", "HIR-238")}},
+    )
+    cases = ev.load_cases([131])
+    one = ev.spot_check(["r1"], cases, 2, 7)
+    assert one == ev.spot_check(["r1"], cases, 2, 7)
+    assert one.startswith("3 grades; 2 drawn with seed 7") and one.count("\n- ") == 2
+
+
+def test_repeats_write_one_prompt_folder_per_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(ev, "claude", lambda *a, **k: pytest.fail("no model call"))
+    monkeypatch.setattr(ev, "reviewer_instructions", lambda spec, agent="reviewer": f"from {spec}")
+    monkeypatch.setattr(ev, "reviewer_model", lambda spec, agent="reviewer": "claude-x")
+    (tmp_path / "pr-460.body.md").write_text("b")
+    ev.main(
+        [
+            "prompts",
+            "lv",
+            "--cases",
+            "460",
+            "--mode",
+            "live",
+            "--repeats",
+            "2",
+            "--work",
+            str(tmp_path),
+        ]
+    )
+    for k in (1, 2):
+        text = (tmp_path / "prompts" / f"lv-r{k}" / "460.prompt.md").read_text()
+        base = ev.load_cases([460])[0]["base_sha"]
+        assert f"from git:{base}" in text and "This is round 3" in text

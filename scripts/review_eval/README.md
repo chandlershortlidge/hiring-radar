@@ -70,6 +70,40 @@ the pull requests the second-look reads of 15 and 16 Dec found clean; three of t
 a doubt a first reader raised and a second rejected, which is the false alarm a reviewer
 is most likely to make.
 
+## Live against replay (HIR-1040)
+
+```bash
+uv run python scripts/review_eval/run.py live-record            # rebuild live.json from GitHub
+uv run python scripts/review_eval/run.py prompts live-2026-12-18 --mode live --repeats 5
+uv run python scripts/review_eval/run.py prompts hunt-2026-12-18 --mode hunt --repeats 5
+# ... run each prompt in chat, save <pr>.review.md, then grade-prompts the same way ...
+uv run python scripts/review_eval/run.py gap --arm 'hunt=hunt-2026-12-18-r*' --arm 'live mode=live-2026-12-18-r*'
+uv run python scripts/review_eval/run.py spot-check 'live-2026-12-18-r*' --n 8
+```
+
+- **Live mode** gives the replay only what the live review had: the reviewer's
+  instructions and model as they stood on the day the change merged, the round it ended
+  in, the pull request's body, and the process facts it would have read from GitHub
+  (checks green, `autopilot` label). No nudge to skip the paperwork or to run tests.
+  **Hunt mode** is the 17 Dec replay, unchanged. `live.json` holds, per case, the live
+  verdict (from the final label), round (send-back comments + 1), model and inputs; a
+  review recorded by the reviewer itself (HIR-1037) gives its own model, effort and inputs.
+- **A catch is for the right reason only**: the grader says the review names this bug,
+  from its case file's root cause and signal, and the verdict stopped the merge for it.
+  A review that stopped the merge for something else is "blocked, other reason". A person
+  checks the grading with `spot-check`, a seeded random sample.
+- **Repeats** are folders `<run_id>-r1 … -rN`; one `--arm` takes them all by a glob. Two
+  versions are compared bug by bug: how many bugs each caught more often, and an exact
+  sign test on that split. Below 0.05 it is a difference; otherwise noise.
+- **The live mix**: six clean changes to fourteen buggy is not what a live reviewer sees
+  (601 merged, 14 known buggy over the same weeks). Each replay session is independent and
+  never sees the others, so the mix cannot prime it; what the mix changes is the cost of
+  a false alarm. The report scales false alarms to the live mix, as false send-backs per
+  real catch, rather than adding hundreds of clean cases.
+- The gap report prints live next to each version: overall, by whether the bug is visible
+  in the diff, by the live round, paired, and a line on each of the plan's six explanations
+  saying whether this data supports it, rules it out or cannot tell yet.
+
 ## Known limits
 
 - The ticket is not handed over: the replayed reviewer has no Linear, so it judges the
@@ -78,5 +112,7 @@ is most likely to make.
   a mismatch with a ticket line the body does not repeat.
 - The process checks (labels, CI, commit trailers, merging) are skipped in a dry run, so
   this measures the defect finding only.
-- One run of each case. A model session varies, so a difference of one bug between two
-  runs is noise; the December six and the false alarms are what to watch.
+- Until `--repeats` runs exist, one run of each case: a difference of one bug between two
+  runs is noise; the gap report's sign test says so.
+- The 17 Dec runs were graded before the case files existed, on the answer key alone; the
+  gap report reads their grades as they are.
