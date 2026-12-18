@@ -1986,6 +1986,29 @@ def test_a_waiting_ticket_does_not_hide_a_working_one_in_the_same_area():
     assert out["picked"] == []
     assert "HIR-2 is changing the same area" in out["skipped"][-1]["why"]
     assert [h["ticket"] for h in out["held"]["areas"]] == ["HIR-2"]
+    # One log must not call the part both held and free (review of #766).
+    assert out["held"]["released"] == []
+    assert "free" not in out["held"]["waited"]
+    assert out["held"]["waited"] == (
+        "Parts of the code with a ticket only waiting: extractor: HIR-1 is only waiting; "
+        "the part is held by HIR-2."
+    )
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"worker": False}, {"open_pr": False}, {"worker": None, "open_pr": None}],
+    ids=["open_pr-missing", "worker-missing", "both-null"],
+)
+def test_a_ticket_half_looked_at_still_holds_its_part(fields):
+    """Only both fields explicitly false mean only waiting; a missing or null field means
+    nobody looked for it, so the part stays held and is named (review of #766)."""
+    half = ticket(1, state="In Review", area="extractor", **fields)
+    out = run([half, ticket(2, area="extractor")])
+    assert out["picked"] == []
+    assert out["held"]["released"] == []
+    assert [h["ticket"] for h in out["held"]["areas"]] == ["HIR-1"]
+    assert "extractor: HIR-1 may be only waiting" in out["held"]["waited"]
 
 
 def test_the_waiting_fields_come_through_the_command_line(tmp_path):

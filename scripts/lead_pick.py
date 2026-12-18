@@ -100,7 +100,7 @@ that did not look must not be read as "nothing waiting, nothing red".
 the ones under way are never picked, but each that is being worked holds its area
 (HIR-1020). A ticket under way carries `worker` (true when a run is working on it now)
 and `open_pr` (true when it has an open pull request, not yet merged). Both false: it is
-only waiting, and its area and its likely files are free. Both left out: nobody looked, and it holds its area
+only waiting, and its area and its likely files are free. Either left out or null: nobody looked, and it holds its area
 as before HIR-1020, because two paid re-reads or two server changes at once cost more
 than a ticket that waits one more round; `held.waited` then names it. `milestone_rank` is the
 ticket's place in the launch-order document (0 = "always on", then 1, 2, ... by
@@ -664,10 +664,15 @@ def being_worked(ticket):
     """Whether a ticket under way is being worked, and so holds its area (HIR-1020): True
     when a worker is on it or it has an open pull request, False when it is only waiting
     (for a server run, a check after a deploy, Chandler's answer), None when the state
-    says neither, because nobody looked. None holds the area, as before HIR-1020."""
-    if "worker" not in ticket and "open_pr" not in ticket:
-        return None
-    return bool(ticket.get("worker") or ticket.get("open_pr"))
+    says neither, because nobody looked. None holds the area, as before HIR-1020. Only
+    waiting needs both fields explicitly false: a field left out or null means nobody
+    looked for that one, so the ticket may still have a worker or an open pull request."""
+    worker, open_pr = ticket.get("worker"), ticket.get("open_pr")
+    if worker or open_pr:
+        return True
+    if worker is False and open_pr is False:
+        return False
+    return None
 
 
 def holds_area(ticket, freed=None):
@@ -695,11 +700,19 @@ def held_areas(tickets, freed=None, failing=None, collided=None):
         if item.get("ticket"):
             prs.setdefault(item["ticket"], f"pull request #{item['pr']} has a failed check")
     held, free, released, waited = [], [], [], []
-    seen = set()
-    for ticket in sorted(tickets, key=lambda t: (str(t.get("area")), t["id"])):
+    under_way = [
+        t
+        for t in sorted(tickets, key=lambda t: (str(t.get("area")), t["id"]))
+        if t.get("state") in UNDER_WAY and t.get("area") in LOCKED_AREAS
+    ]
+    # First who holds each area, then who only waits in it: a waiting ticket frees its
+    # area only when no other ticket holds it, or one log would say both "held" and "free".
+    holder = {}
+    for ticket in under_way:
+        if ticket["id"] not in freed and being_worked(ticket) is not False:
+            holder.setdefault(ticket.get("area"), ticket["id"])
+    for ticket in under_way:
         area = ticket.get("area")
-        if ticket.get("state") not in UNDER_WAY or area not in LOCKED_AREAS:
-            continue
         if ticket["id"] in freed:
             free.append(
                 f"{area} ({ticket['id']}'s pull request #{freed[ticket['id']]} is Chandler's)"
@@ -707,12 +720,16 @@ def held_areas(tickets, freed=None, failing=None, collided=None):
             continue
         worked = being_worked(ticket)
         if worked is False:
-            released.append({"area": area, "ticket": ticket["id"]})
-            waited.append(f"{area}: {ticket['id']} is only waiting, so the part is free")
+            if area in holder:
+                waited.append(
+                    f"{area}: {ticket['id']} is only waiting; the part is held by {holder[area]}"
+                )
+            else:
+                released.append({"area": area, "ticket": ticket["id"]})
+                waited.append(f"{area}: {ticket['id']} is only waiting, so the part is free")
             continue
-        if area in seen:
+        if holder.get(area) != ticket["id"]:
             continue
-        seen.add(area)
         if worked is None:
             waited.append(
                 f"{area}: {ticket['id']} may be only waiting (nobody looked for a worker or "
