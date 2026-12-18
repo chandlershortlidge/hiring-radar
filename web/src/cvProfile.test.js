@@ -274,8 +274,18 @@ describe("findRole: the one role a CV's header names", () => {
     expect(findRole("Jane Doe — Data Scientist\nSkills\n")).toBe("Data scientist");
     expect(findRole("Jane Doe\nResearch Scientist, NLP\nEducation\n")).toBe("LLM / applied scientist");
   });
+  // HIR-1024: Kofi's "Junior Data Scientist / ML Engineer" left the role empty.
+  it("takes the first of two roles joined as one title", () => {
+    expect(findRole("Jane Doe\nJunior Data Scientist / ML Engineer\nExperience\n")).toBe("Data scientist");
+    expect(findRole("Jane Doe\nData Scientist & ML Engineer\nExperience\n")).toBe("Data scientist");
+    expect(findRole("Jane Doe\nML Engineer and AI Engineer\nExperience\n")).toBe("ML engineer");
+    expect(findRole("JANE DOE AI ENGINEER/DATA SCIENTIST Berlin SKILLS Python")).toBe("AI engineer");
+  });
   it("leaves a header naming two roles for the visitor", () => {
-    expect(findRole("Jane Doe\nData Scientist & ML Engineer\nExperience\n")).toBe("");
+    // Apart, after a comma, or three of them: not one title (HIR-1024).
+    expect(findRole("Jane Doe\nData Scientist\nBerlin · aspiring ML Engineer\nExperience\n")).toBe("");
+    expect(findRole("Jane Doe\nData Scientist, ML Engineer\nExperience\n")).toBe("");
+    expect(findRole("Jane Doe\nData Scientist / ML Engineer / AI Engineer\nExperience\n")).toBe("");
   });
   it("never reads a past job title below the header", () => {
     expect(findRole("Jane Doe\nBerlin\n\nEXPERIENCE\nData Scientist · Acme\n")).toBe("");

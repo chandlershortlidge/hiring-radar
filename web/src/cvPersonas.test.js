@@ -59,6 +59,11 @@ describe("the six persona CVs", () => {
     expect(skills("daniel")).toContain("spring-boot");
   });
 
+  // HIR-1024: Kofi's header names two roles as one title.
+  it("Kofi's \"Junior Data Scientist / ML Engineer\" gives the Data scientist role", () => {
+    expect(readCvProfile(cv("kofi")).role).toBe("Data scientist");
+  });
+
   it("does not read a level from any CV", () => {
     for (const name of Object.keys(STATED)) expect(readCvProfile(cv(name))).not.toHaveProperty("seniority");
   });

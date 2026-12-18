@@ -1,0 +1,102 @@
+name: Review runs
+
+# Writes down every live review (HIR-1037). It records; it never decides, labels or merges.
+#
+# Does:
+# - when `review-passed` or `needs-chandler` is put on a pull request, or a "Review: sent
+#   back" comment is posted on one, stores one record of that verdict on the `review-runs`
+#   branch, built from what GitHub shows: the round, the findings in the comment's Fixes
+#   list, the files and the size of the change. A send-back is recorded from its comment,
+#   not its label: the `sent-back` label stays on between rounds, so a second send-back adds
+#   no label. A record the reviewer writes itself (a later ticket) adds what it was given,
+#   its model and its length.
+# - once a day, writes the day's summary (runs, passes, send-backs, average length) to
+#   `summary/latest.md` on the same branch. The repository is public, so both are readable
+#   without logging in to the server.
+#
+# Does NOT: change a verdict, a label or a merge; call a model; touch the site or its data.
+# A record is never edited: writing the same run twice changes nothing.
+# Run it by hand ("Run workflow") to rewrite a day's summary: pass the day as YYYY-MM-DD.
+
+on:
+  pull_request:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+  schedule:
+    - cron: "7 5 * * *"   # 05:07 UTC: yesterday's summary, then today's so far
+  workflow_dispatch:
+    inputs:
+      day:
+        description: "Day to summarize, YYYY-MM-DD (empty: today)"
+        required: false
+
+permissions:
+  contents: read
+
+# No workflow-level `concurrency`: GitHub keeps one waiting run per group and cancels the
+# older one, so a shared group would drop records when reviews finish close together.
+# Each job has its own group below; records of different pull requests never wait on each other.
+
+jobs:
+  record:
+    name: Record the verdict
+    # Passes and needs-Chandler from their label, on a branch of this repository (a fork's run
+    # has no write token). Send-backs from their comment, on a pull request, posted by someone
+    # with write access (keeps strangers from adding records).
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       contains(fromJSON('["review-passed","needs-chandler"]'), github.event.label.name)) ||
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request &&
+       startsWith(github.event.comment.body, '**Review: sent back**') &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: review-runs-record-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: write        # push one file to the review-runs branch
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Store the record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+          LABEL: ${{ github.event_name == 'issue_comment' && 'sent-back' || github.event.label.name }}
+          AT: ${{ github.event_name == 'issue_comment' && github.event.comment.created_at || github.event.pull_request.updated_at }}
+        run: |
+          python3 scripts/review_runs.py from-github --repo "$REPO" --pr "$PR" --label "$LABEL" \
+            --at "$AT" --remote "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+
+  summary:
+    name: Write the daily summary
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: review-runs-summary
+      cancel-in-progress: false
+    permissions:
+      contents: write        # push the summary files to the review-runs branch
+    steps:
+      - uses: actions/checkout@v4
+      - name: Summarize
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DAY: ${{ github.event.inputs.day }}
+        run: |
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          if [ -n "$DAY" ]; then
+            python3 scripts/review_runs.py summary --day "$DAY" --remote "$remote"
+          else
+            # Yesterday first so its summary is final, today last so `latest.md` is today's.
+            python3 scripts/review_runs.py summary --day "$(date -u -d yesterday +%F)" --remote "$remote"
+            python3 scripts/review_runs.py summary --day "$(date -u +%F)" --remote "$remote"
+          fi
