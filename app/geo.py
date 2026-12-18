@@ -1811,8 +1811,11 @@ _GERMANY_ONLY = re.compile(
     r"|\b(?:must|need\s+to|needs\s+to|required\s+to|should)\s+(?:be\s+)?"
     r"(?:located|based|resid\w*|living|live)\s+in\s+germany\b"
     # "we would be interested in applicants from Germany" (Grafana Labs, 3036)
-    r"|\b(?:applicants?|candidates?|people|anyone)\s+(?:who\s+(?:are|is)\s+)?"
+    r"|\b(?:applicants?|candidates?|anyone)\s+(?:who\s+(?:are|is)\s+)?"
     r"(?:from|in|based\s+in|located\s+in|living\s+in|residing\s+in)\s+germany\b"
+    # "people" only with where they live: "Our app helps 5 million people in Germany" is the
+    # market, not the hire (HIR-892).
+    r"|\bpeople\s+(?:who\s+(?:are|is)\s+)?(?:based|located|living|residing)\s+in\s+germany\b"
     # "Remote (Germany-based)" (Alignerr, 1101)
     r"|\bremote\W{0,4}germany[- ]based\b"
     # "100 % remote innerhalb von Deutschland" (Projekt 3T, 2806), "remote deutschlandweit"
@@ -1875,17 +1878,76 @@ _PART_REMOTE = re.compile(
 _GERMANY_WORDS = frozenset({"germany", "deutschland", "deutschlandweit", "bundesweit"})
 
 
+# HIR-892: what a Germany phrase is not, though it matches one.
+# A sentence about the company ("We are a remote-first company founded in Germany", "a
+# remote-friendly company based in Germany"): a company word inside the phrase.
+_COMPANY_WORDS = re.compile(
+    r"\b(?:compan(?:y|ies)|start-?ups?|firm|business|employer|organi[sz]ation"
+    r"|unternehmen|firma|founded|headquartered|gegründet)\b",
+    re.I,
+)
+# A condition, not a rule: "For candidates based in Germany, the salary range is 70–90k".
+_FOR_BEFORE = re.compile(r"\b(?:for|für)\s+$", re.I)
+# A short stint abroad is a perk of a Germany-only job, not a wider hire: "with up to 30 days
+# a year from abroad", "bis zu 4 Wochen im EU-Ausland".
+_ABROAD_STINT = re.compile(
+    r"\b\d+\s+(?:days?|weeks?|months?|tagen?|wochen|monate?n?)\b[^.\n]{0,40}?"
+    r"\b(?:abroad|(?:eu-)?ausland)\b"
+    r"|\b(?:abroad|(?:eu-)?ausland)\b[^.\n]{0,40}?"
+    r"\b\d+\s+(?:days?|weeks?|months?|tagen?|wochen|monate?n?)\b",
+    re.I,
+)
+_TRAVEL = re.compile(r"\b(?:travel\w*|reise\w*)\b", re.I)
+
+# Germany as one item of a list of countries: "Germany / Spain", "Germany | Poland",
+# "Germany • Spain", "(Germany) (Spain)", "Germany and Austria" (HIR-892). A list of countries
+# is not Germany alone, whatever the separator.
+_LIST_SEP = (
+    r"(?:\s*[)\]]?\s*(?:[/|•·,;&+\n]|\b(?:and|or|und|oder)\b)\s*[(\[]?\s*"
+    r"|\s*[)\]]\s*[(\[]\s*)"
+)
+_GERMANY_NAME = r"\b(?:germany|deutschland)\b"
+_GERMANY_IN_LIST = re.compile(
+    rf"{_GERMANY_NAME}{_LIST_SEP}(?:{_OTHER_REGION.pattern})"
+    rf"|(?:{_OTHER_REGION.pattern}){_LIST_SEP}{_GERMANY_NAME}",
+    re.I,
+)
+_GERMANY_THEN_LIST = re.compile(rf"{_LIST_SEP}(?:{_OTHER_REGION.pattern})", re.I)
+
+
+def _germany_only_match(text: str, start: int, s: str) -> bool:
+    """Is a Germany phrase in sentence `s` (which starts at `start` in `text`) one that says
+    the job is open only to people living in Germany? The first match that is not about the
+    company, not a condition ("For candidates based in Germany, …"), and not followed in the
+    text by another country in a list ("remote within Germany | Spain", HIR-892), with no other
+    country, wider region or part-remote wording (`_PART_REMOTE`) from just before it to the
+    end of its sentence. Travel counts only before the end of the phrase ("remote, with travel
+    within Germany"): travel after it ("with occasional travel to our Berlin office") is a
+    trip from a job in Germany. A short stint abroad after it is a perk (`_ABROAD_STINT`)."""
+    for m in _GERMANY_ONLY.finditer(s):
+        if _COMPANY_WORDS.search(m.group(0)) or _FOR_BEFORE.search(s[: m.start()]):
+            continue
+        if _GERMANY_THEN_LIST.match(text, start + m.end()):
+            continue
+        head = s[max(0, m.start() - 30) : m.end()]
+        tail = _ABROAD_STINT.sub(" ", s[m.end() :])
+        if _OTHER_PLACE.search(head) or _OTHER_REGION.search(tail):
+            return False
+        return not _PART_REMOTE.search(head + tail)
+    return False
+
+
 def _germany_sentences(text: str | None) -> list[str]:
-    """The sentences of the text that say the job is open only to people living in Germany:
-    a Germany-only phrase with no other country, wider region, travel or part-remote wording
-    (`_PART_REMOTE`) from just before it to the end of its sentence. Earlier in the sentence is the company, not the hire ("A
-    leading European consultancy is hiring …, working fully remotely from anywhere in
-    Germany", Findr, 4162)."""
-    out = []
-    for s in re.split(r"(?<=[.!?])\s+|\n|[|•]", text or ""):
-        m = _GERMANY_ONLY.search(s)
-        near = s[max(0, m.start() - 30) :] if m else ""
-        if m and not _OTHER_PLACE.search(near) and not _PART_REMOTE.search(near):
+    """The sentences of the text that say the job is open only to people living in Germany
+    (`_germany_only_match`). Earlier in the sentence is the company, not the hire ("A leading
+    European consultancy is hiring …, working fully remotely from anywhere in Germany",
+    Findr, 4162)."""
+    text = text or ""
+    out, pos = [], 0
+    for s in re.split(r"(?<=[.!?])\s+|\n|[|•]", text):
+        start = text.find(s, pos)
+        pos = start + len(s)
+        if _germany_only_match(text, start, s):
             out.append(s)
     return out
 
@@ -1893,6 +1955,8 @@ def _germany_sentences(text: str | None) -> list[str]:
 def _germany_title(title: str | None, need_remote: bool) -> bool:
     """Does a part of the title tie the job to Germany alone ("Remote (Germany)", "Remote
     Deutschland", "deutschlandweit")? With `need_remote`, the part must also say remote."""
+    if _GERMANY_IN_LIST.search(title or ""):
+        return False  # "Germany / Spain", "Germany | Poland" (HIR-892)
     for piece in re.split(r"[()\[\]|–—·]|\s-\s|\s/\s", title or ""):
         words = set(re.findall(r"[a-zäöüß0-9]+", piece.lower())) - _FILLER
         if words and words <= _GERMANY_WORDS and (not need_remote or _REMOTE.search(piece)):

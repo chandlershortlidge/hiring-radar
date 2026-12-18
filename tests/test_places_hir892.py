@@ -1,0 +1,125 @@
+"""HIR-892: the check for remote jobs open only to people living in Germany (HIR-498) read
+too much in three ways and too little in one.
+
+1. A sentence about the company or its market ("a remote-first company founded in Germany",
+   "5 million people in Germany", "For candidates based in Germany, the salary range …")
+   moved an EU-wide remote job out of Remote (EU).
+2. The same company sentence spread a Berlin office job to all four German cities.
+3. A list of countries cut at "/" or "|" ("Germany / Spain") was read as Germany alone.
+4. A trip from a Germany-only job ("occasional travel to our Berlin office", "up to 30 days a
+   year from abroad") kept it in Remote (EU).
+
+1–3 must keep the place they had before HIR-498; 4 must read as Germany only.
+"""
+
+import pytest
+
+from app import geo
+
+R = geo.REMOTE_EU
+DE = list(geo.GERMAN_CITIES)
+EUROPE = "Work from anywhere in Europe."
+
+
+# --- 1. company and market sentences beside an EU-wide remote job -------------------------
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "We are a remote-first company founded in Germany.",
+        "Our app helps 5 million people in Germany.",
+        "For candidates based in Germany, the salary range is 70–90k.",
+    ],
+)
+def test_a_company_sentence_leaves_an_eu_wide_remote_job_in_remote_eu(sentence):
+    text = f"{EUROPE} {sentence}"
+    assert geo.places_of("Remote (Europe)", "AI Engineer", text) == [R]
+    assert not geo.germany_only_remote("AI Engineer", text)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "We are a remote-first company founded in Germany.",
+        "Our app helps 5 million people in Germany.",
+        "For candidates based in Germany, the salary range is 70–90k.",
+    ],
+)
+def test_a_company_sentence_alone_is_not_germany_only(sentence):
+    assert geo.places_of("Remote", "AI Engineer", f"Fully remote. {sentence}") == [R]
+
+
+# --- 2. a Berlin office job ---------------------------------------------------------------
+
+
+def test_a_berlin_office_job_of_a_remote_friendly_company_stays_in_berlin():
+    text = "We are a remote-friendly company based in Germany. You will join our Berlin office."
+    assert geo.places_of("Berlin", "AI Engineer", text) == ["Berlin"]
+
+
+# --- 3. lists of countries ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "AI Engineer (Remote) - Germany / Spain",
+        "AI Engineer - Germany | Poland",
+        "AI Engineer - Germany, Spain",  # read correctly before; still is
+        "AI Engineer (Remote) - Germany • Spain",
+        "AI Engineer (Remote) (Germany) (Spain)",
+        "AI Engineer - Remote (Spain / Germany)",
+    ],
+)
+def test_a_title_listing_germany_with_another_country_stays_remote_eu(title):
+    assert geo.places_of("Remote", title, "Build agents.") == [R]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Fully remote within Germany | Spain.",
+        "Fully remote within Germany • Poland.",
+        "Fully remote within Germany\nSpain",
+    ],
+)
+def test_a_text_list_cut_by_a_separator_is_not_germany_only(text):
+    assert geo.places_of("Remote", "AI Engineer", text) == [R]
+
+
+def test_the_uk_market_title_is_still_germany_only():
+    assert geo.places_of("Remote", "AI Engineer (Remote, Germany) - UK market", "Build.") == DE
+
+
+# --- 4. travel and short stints abroad ----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "100% remote within Germany, with occasional travel to our Berlin office.",
+        "100% remote within Germany, with up to 30 days a year from abroad.",
+        "Fully remote within Germany. You can work up to 30 days a year from abroad.",
+    ],
+)
+def test_travel_or_a_short_stint_abroad_after_the_phrase_is_still_germany_only(text):
+    assert geo.places_of("Remote", "AI Engineer", text) == DE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Fully remote. Reisebereitschaft innerhalb Deutschlands.",
+        "Remote, with travel within Germany.",  # travel is the Germany part, not the hire
+        "100% remote within Germany, or from abroad.",  # abroad with no limit opens it
+        "100% remote within Germany, with travel across Europe.",
+    ],
+)
+def test_travel_that_is_the_germany_part_or_a_wider_region_is_not_germany_only(text):
+    assert geo.places_of("Remote", "AI Engineer", text) == [R]
+
+
+def test_a_real_rule_after_a_company_sentence_in_one_sentence_still_counts():
+    text = "We are a remote-first company in Germany and you must be based in Germany."
+    assert geo.places_of("Remote", "AI Engineer", text) == DE
