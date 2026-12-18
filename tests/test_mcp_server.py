@@ -19,7 +19,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.mcpserver.exceptions import ToolError
 
-from app import db, geo, mcp_server, queries as q
+from app import db, geo, mcp_output, mcp_server, queries as q
 from app.api import create_app
 from app.geo import CITIES, REMOTE_EU
 from app.extract import Extraction, Mention, Seniority
@@ -64,9 +64,28 @@ def server(db_path):
     return mcp_server.build_server(db_path, TAX, lambda: NOW)
 
 
+def plain(value):
+    """`value` with the untrusted marker taken off every company name and title (HIR-1048),
+    so a test can compare the names themselves. tests/test_mcp_output.py checks the marker."""
+    if isinstance(value, str):
+        prefix, suffix = f"{mcp_output.NAME_BEGIN} ", f" {mcp_output.NAME_END}"
+        if value.startswith(prefix) and value.endswith(suffix):
+            return value[len(prefix) : -len(suffix)]
+        return value
+    if isinstance(value, dict):
+        return {k: plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [plain(v) for v in value]
+    return value
+
+
 def call(server, tool: str, **args):
-    """Call a tool the way the MCP server does, minus the transport."""
-    return asyncio.run(server.call_tool(tool, args))
+    """Call a tool the way the MCP server does, minus the transport; company names and
+    titles come back without their untrusted marker (`plain`)."""
+    result = asyncio.run(server.call_tool(tool, args))
+    if result.structured_content is not None:
+        result.structured_content = plain(result.structured_content)
+    return result
 
 
 def search(server, **args) -> dict:
@@ -1505,7 +1524,9 @@ def test_an_mcp_client_calls_search_jobs_over_http(db_path):
         "match_profile",
     ]
     assert not result.is_error
-    assert [j["company"] for j in result.structured_content["jobs"]] == ["Acme"]
+    assert [j["company"] for j in result.structured_content["jobs"]] == [
+        f"{mcp_output.NAME_BEGIN} Acme {mcp_output.NAME_END}"
+    ]
     assert resources == [mcp_server.SKILLS_URI]
     (content,) = skills.contents
     assert [s["id"] for s in json.loads(content.text)["skills"]] == sorted(TAX.skills)
