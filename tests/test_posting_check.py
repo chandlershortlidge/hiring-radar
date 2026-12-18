@@ -362,14 +362,18 @@ class _Response:
         return False
 
 
-def test_a_page_with_an_unknown_character_set_is_read_and_the_check_goes_on(conn, monkeypatch):
-    """A site that sends charset "utf8mb4" used to stop the whole run, every day, leaving
-    that job and every job after it unchecked. Now the page is read as UTF-8 and judged."""
+@pytest.mark.parametrize("charset", ["utf8mb4", "hex", "base64", "rot13", "zlib"])
+def test_a_page_with_an_unknown_character_set_is_read_and_the_check_goes_on(
+    conn, monkeypatch, charset
+):
+    """A site that sends a charset Python cannot decode text with ("utf8mb4", or a codec
+    that is not a text encoding such as "hex") used to stop the whole run, every day,
+    leaving that job and every job after it unchecked. Now the page is read as UTF-8."""
     ended = "<p>This job posting is no longer available. Bewerbung für Köln</p>"
     j1 = job(conn, "Odd charset", "jsearch", STEPSTONE, 20, 3)
     j2 = job(conn, "After it", "jsearch", "https://jobs.example.com/2", 20, 3, sid="b")
     answers = {
-        STEPSTONE: _Response(200, "text/html; charset=utf8mb4", ended.encode("utf-8")),
+        STEPSTONE: _Response(200, f"text/html; charset={charset}", ended.encode("utf-8")),
         "https://jobs.example.com/2": _Response(200, "text/html", b"<h1>Apply now</h1>"),
     }
     monkeypatch.setattr(pc.urllib.request, "urlopen", lambda req, timeout: answers[req.full_url])
