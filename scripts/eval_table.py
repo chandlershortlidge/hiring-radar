@@ -508,13 +508,16 @@ def render(
     baseline_source: str | None = None,
     heading: bool = True,
     verdict: bool = True,
+    cutoff: str = "this one",
 ) -> str:
     """The markdown block that goes in the PR body, verbatim.
 
     `baseline_source` is "main" when the baseline was read from main, "branch" when main
     could not be read and the newest run on this checkout stood in; the table says which
     in words (HIR-987). `heading` and `verdict` are off when the table is one of two runs
-    and `render_confirmation` gives the heading and the verdict (HIR-1034)."""
+    and `render_confirmation` gives the heading and the verdict (HIR-1034). `cutoff` names
+    the run the baseline was made before, in words: "this one" for a single run, "the first
+    of the two runs" for both tables of a confirmation (HIR-1108)."""
     cm = current.get("meta") or {}
     out = ["## Eval (dev)", ""] if heading else []
 
@@ -534,7 +537,7 @@ def render(
             f"skill list v{bm.get('taxonomy_version', '?')}, model `{bm.get('model', '?')}`",
             f"- {cm.get('n_goldens', '?')} goldens × {cm.get('repeats', '?')} repeats "
             f"(baseline: {bm.get('n_goldens', '?')} × {bm.get('repeats', '?')})",
-            *_compared_with(bm.get("run_id", "?"), baseline_source),
+            *_compared_with(bm.get("run_id", "?"), baseline_source, cutoff),
             "",
         ]
         head = (
@@ -604,17 +607,19 @@ def render(
     return "\n".join(out)
 
 
-def _compared_with(run_id: str, source: str | None) -> list[str]:
-    """One line saying which run this was compared with and whether it is main's."""
+def _compared_with(run_id: str, source: str | None, cutoff: str = "this one") -> list[str]:
+    """One line saying which run this was compared with and whether it is main's.
+
+    `cutoff` is the run the baseline was made before, in words (HIR-1108)."""
     if source == "main":
         return [
-            f"- compared with: `{run_id}`, main's newest score run made before this one (a "
+            f"- compared with: `{run_id}`, main's newest score run made before {cutoff} (a "
             "later run on main is not used) — not an earlier run of this pull request"
         ]
     if source == "branch":
         return [
             f"- compared with: `{run_id}`, the newest score run this checkout could see made "
-            "before this one. "
+            f"before {cutoff}. "
             "**Main could not be read, so this may be an earlier run of this same pull "
             "request rather than main's; it does not clear the change against main.**"
         ]
@@ -891,11 +896,26 @@ def report(args, workdir: Path) -> int:
     )
     outcome = confirm(first_rows, second_rows, args.threshold, args.flip_limit)
     tables = [
-        render(r, c, b, args.threshold, args.flip_limit, src, heading=False, verdict=False)
+        render(
+            r,
+            c,
+            b,
+            args.threshold,
+            args.flip_limit,
+            src,
+            heading=False,
+            verdict=False,
+            cutoff=CONFIRMATION_CUTOFF,
+        )
         for r, c, b, src in ((first_rows, first, base1, src1), (second_rows, second, base2, src2))
     ]
     print(render_confirmation(first_id, second_id, outcome, *tables))
     return 1 if any(o["confirmed"] for o in outcome) else 0
+
+
+# Both tables of a confirmation are measured against main's newest run made before the
+# earlier of the two runs, and each says so (HIR-1108).
+CONFIRMATION_CUTOFF = "the first of the two runs"
 
 
 def run_id_of(arg: str) -> str:

@@ -989,6 +989,27 @@ def test_both_runs_of_a_confirmation_use_the_main_run_made_before_the_first(
     assert "20261216T120000Z_dev_x2-other" not in out
 
 
+def test_each_confirmation_table_says_its_baseline_was_made_before_the_first_run(
+    pr_repo, monkeypatch, capsys
+):
+    """Review of HIR-1108: main gains a run between the two runs, so "made before this one"
+    would be false for the second run. Each table names the first run as the cut-off."""
+    monkeypatch.setattr(eval_table, "ROOT", pr_repo)
+    monkeypatch.setattr(eval_table, "MAIN_REF", "main")
+    _main_gains(pr_repo, "20261216T120000Z_dev_x2-other", f1=0.99)
+    second = _write_run(pr_repo, "20261217T100000Z_dev_x2-pr", f1=0.92)
+    eval_table.main([second.name, "--confirms", "20261216T090000Z_dev_x2-pr"])
+    out = capsys.readouterr().out
+    first_part, second_part = out.split("### Second run:")
+    first_table = first_part.split("### First run:")[1]
+    for table in (first_table, second_part):
+        assert "made before this one" not in table
+        assert (
+            "`20261215T090000Z_dev_x2-main`, main's newest score run made before the first "
+            "of the two runs (a later run on main is not used)" in table
+        )
+
+
 def test_the_table_says_its_baseline_was_made_before_the_run_not_mains_newest(
     pr_repo, monkeypatch, capsys
 ):
