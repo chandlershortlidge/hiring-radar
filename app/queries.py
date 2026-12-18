@@ -1042,6 +1042,21 @@ def _status(row, now: str, sources: list[dict], dead_at: str | None = None) -> s
     return "open" if row["last_seen"] >= _days_ago(now, MANUAL_OPEN_DAYS) else "closed"
 
 
+def apply_url(sources: list[dict]) -> str | None:
+    """The link the job's Apply button goes to, and the one the daily link check opens
+    (HIR-843): the likeliest live one. A complete feed's or company board's link first
+    (that source lists every live posting, so a link it still lists is live), then the
+    most recently seen, then the earliest sighting. Never an old job-board copy over a
+    link a source listed since. None when no sighting has a link. Needs each source's
+    source, url, first_seen and last_seen. Pure."""
+    with_url = sorted((s for s in sources if s.get("url")), key=lambda s: s["first_seen"])
+    if not with_url:
+        return None
+    # Stable sort: ties on (feed, last_seen) keep the earliest sighting first.
+    with_url.sort(key=lambda s: (s["source"] in FEED_SOURCES, s["last_seen"]), reverse=True)
+    return with_url[0]["url"]
+
+
 def _job_list_clause(
     filters: Filters, now: str, include_incubating: bool = False, min_salary: int | None = None
 ) -> tuple[str, list]:
@@ -1304,6 +1319,7 @@ def list_jobs(
             jobs: this page's jobs, in the chosen order. Each has its id, company,
                 title, places, family, seniority, first_seen, last_seen, status
                 (open or closed), sources (where it was posted, with links),
+                apply_url (the link its Apply button goes to: `apply_url`, HIR-843),
                 required_skills and nice_skills (skill ids), skill_counts, and its
                 german, degree and production requirements, read (False while
                 the model has not read the posting yet: then those are unknown), and
@@ -1320,13 +1336,49 @@ def list_jobs(
     total = conn.execute(f"SELECT count(*) FROM job j WHERE {where_sql}", params).fetchone()[0]
     order = SORTS.get(sort, SORTS["newest"])
     rows = conn.execute(
-        f"SELECT j.id, j.company, j.title, j.city, j.family, j.seniority, j.seniority_basis, j.first_seen, j.last_seen,"
-        f" j.repost_count, j.extracted_version, length(j.description_text) AS text_len, j.german, j.degree, j.degree_requirement, j.degree_or_equivalent, j.production,"
-        f" f.salary_min, f.salary_max, f.salary_currency, f.salary_period, f.work_mode, f.summary,"
-        f" (SELECT c.dead_at FROM posting_check c WHERE c.job_id = j.id) AS dead_at"
-        f" FROM job j LEFT JOIN job_facts f ON f.job_id = j.id WHERE {where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
+        f"{_LIST_SELECT} WHERE {where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
         params + [limit, offset],
     ).fetchall()
+    return {
+        "total": total,
+        "jobs": _list_rows(conn, rows, now, include_incubating),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+# The columns of one job in the list's short form: list_jobs and jobs_by_ids both read it.
+_LIST_SELECT = (
+    "SELECT j.id, j.company, j.title, j.city, j.family, j.seniority, j.seniority_basis, j.first_seen, j.last_seen,"
+    " j.repost_count, j.extracted_version, length(j.description_text) AS text_len, j.german, j.degree, j.degree_requirement, j.degree_or_equivalent, j.production,"
+    " f.salary_min, f.salary_max, f.salary_currency, f.salary_period, f.work_mode, f.summary,"
+    " (SELECT c.dead_at FROM posting_check c WHERE c.job_id = j.id) AS dead_at"
+    " FROM job j LEFT JOIN job_facts f ON f.job_id = j.id"
+)
+
+
+def jobs_by_ids(conn: sqlite3.Connection, job_ids: list[int], now: str) -> list[dict]:
+    """These jobs in the job list's short form (list_jobs's `jobs`), smallest id first.
+
+    For the Saved and Archived views (HIR-869): one request for every kept job instead of
+    one full job each. No filter and no window applies, so a closed or old kept job still
+    comes back; only a job the public may not see, or one that no longer exists, is left
+    out. The browser sorts the set itself."""
+    if not job_ids:
+        return []
+    public_rule, public_params = public_clause()
+    rows = conn.execute(
+        f"{_LIST_SELECT} WHERE {public_rule} AND j.id IN (SELECT value FROM json_each(?)) ORDER BY j.id",
+        public_params + [json.dumps(list(job_ids))],
+    ).fetchall()
+    return _list_rows(conn, rows, now)
+
+
+def _list_rows(
+    conn: sqlite3.Connection, rows: list, now: str, include_incubating: bool = False
+) -> list[dict]:
+    """The selected job rows (_LIST_SELECT) as list_jobs returns them, with their sources,
+    skills and places."""
     job_ids = [row["id"] for row in rows]
     sources_by_job: dict[int, list] = {job_id: [] for job_id in job_ids}
     if job_ids:
@@ -1383,6 +1435,7 @@ def list_jobs(
         job["degree_or_equivalent"] = bool(job["degree_or_equivalent"])
         job["sources"] = sources_by_job[row["id"]]
         job["status"] = _status(row, now, job["sources"], job.pop("dead_at"))
+        job["apply_url"] = apply_url(job["sources"])
         job["skill_counts"] = skill_counts[row["id"]]
         # Ids only, both lists. The browser-side profile match scores a job on the required
         # ones and breaks ties on the nice-to-have ones (HIR-51); the profile itself never
@@ -1402,7 +1455,7 @@ def list_jobs(
             group for _, group in sorted(nice_groups[row["id"]].items()) if len(group) > 1
         ]
         jobs.append(job)
-    return {"total": total, "jobs": jobs, "limit": limit, "offset": offset}
+    return jobs
 
 
 def city_split(conn: sqlite3.Connection, filters: Filters, now: str) -> dict:
@@ -1467,6 +1520,7 @@ def job_detail(
         )
     ]
     job["status"] = _status(row, now, job["sources"], job.pop("dead_at"))
+    job["apply_url"] = apply_url(job["sources"])
     job["read"] = job["extracted_version"] is not None  # as in list_jobs (HIR-484)
     job["legacy"] = job["extracted_version"] == LEGACY_VERSION
     job["too_short"] = not job["legacy"] and (job.pop("text_len") or 0) < MIN_TEXT_CHARS

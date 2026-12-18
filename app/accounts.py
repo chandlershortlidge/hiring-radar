@@ -43,10 +43,8 @@ import json
 import os
 import re
 import secrets
-import time
 import urllib.request
-from collections import defaultdict, deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Protocol
 from urllib.parse import urlencode
@@ -63,7 +61,7 @@ GITHUB_COOKIE = "hr_github"  # the same for a GitHub sign-in in progress
 EMAIL_COOKIE = "hr_email"  # the hashes of the sign-in links this browser asked for (HIR-932)
 OAUTH_MINUTES = 10
 EMAIL_LINKS_PER_HOUR = 5  # per email address
-IP_LINKS_PER_HOUR = 20  # per visitor address, counted in memory: addresses are never stored
+IP_LINKS_PER_HOUR = 20  # per visitor address, counted in the database as a hash (HIR-866)
 SENDER = "Hiring Radar <login@hiringradar.app>"
 
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -257,29 +255,6 @@ def pkce_challenge(verifier: str) -> str:
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
 
 
-@dataclass
-class PerHour:
-    """At most `limit` events per key in any hour, in memory. One server process answers
-    every request (deploy/hiring-radar.service), so this counts all of them; a restart forgets."""
-
-    limit: int
-    clock: Callable[[], float] = time.monotonic
-    seen: dict[str, deque] = field(default_factory=lambda: defaultdict(deque))
-
-    def take(self, key: str) -> bool:
-        now = self.clock()
-        q = self.seen[key]
-        while q and q[0] <= now - 3600:
-            q.popleft()
-        if len(q) >= self.limit:
-            return False
-        q.append(now)
-        if len(self.seen) > 10_000:  # forget addresses with nothing left in their hour
-            for k in [k for k, v in self.seen.items() if not v or v[-1] <= now - 3600]:
-                del self.seen[k]
-        return True
-
-
 # --- the database -------------------------------------------------------------------------
 
 
@@ -359,6 +334,29 @@ def links_in_last_hour(conn, email: str, now: str) -> int:
         "SELECT count(*) FROM login_token WHERE email = ? AND created_at > ?",
         (email, later(now, hours=-1)),
     ).fetchone()[0]
+
+
+def address_hash(address: str) -> str:
+    """A one-way hash of a visitor address: what the per-address limit stores, never the
+    address itself (decisions/2026-12-17-hir-866)."""
+    return hashlib.sha256(f"hiring-radar sign-in address:{address}".encode()).hexdigest()
+
+
+def take_address_slot(conn, address: str, now: str) -> bool:
+    """Count one sign-in email for this visitor address, unless it already had
+    IP_LINKS_PER_HOUR in the last hour. Kept in the database, so every server process reads
+    the same count (HIR-866). The delete comes first and takes the write lock, so two
+    processes cannot both read 19 and both add the 20th; the caller commits."""
+    hour_ago = later(now, hours=-1)
+    conn.execute("DELETE FROM login_address WHERE at <= ?", (hour_ago,))
+    h = address_hash(address)
+    n = conn.execute(
+        "SELECT count(*) FROM login_address WHERE address_hash = ? AND at > ?", (h, hour_ago)
+    ).fetchone()[0]
+    if n >= IP_LINKS_PER_HOUR:
+        return False
+    conn.execute("INSERT INTO login_address (address_hash, at) VALUES (?, ?)", (h, now))
+    return True
 
 
 def use_login_link(conn, token: str, now: str) -> str | None:
@@ -453,7 +451,6 @@ def add_routes(
     now: Callable[[], str],
     mailer: Mailer | None = None,
     google: Google | None = None,
-    ip_limit: PerHour | None = None,
     github: GitHub | None = None,
 ) -> None:
     """Add the sign-in routes to the app itself (not through a sub-router), so every check
@@ -463,7 +460,6 @@ def add_routes(
         google = GoogleHttp(settings.google_client_id, settings.google_client_secret)
     if github is None and settings.github_client_id and settings.github_client_secret:
         github = GitHubHttp(settings.github_client_id, settings.github_client_secret)
-    ip_limit = ip_limit or PerHour(IP_LINKS_PER_HOUR)
     secure = settings.site.startswith("https://")
     google_redirect = f"{settings.site}/api/auth/google/callback"
     github_redirect = f"{settings.site}/api/auth/github/callback"
@@ -525,7 +521,8 @@ def add_routes(
         stamp = now()
         if links_in_last_hour(conn, email, stamp) >= EMAIL_LINKS_PER_HOUR:
             raise HTTPException(429, "too many sign-in links; try again in an hour")
-        if not ip_limit.take(request.client.host if request.client else ""):
+        if not take_address_slot(conn, request.client.host if request.client else "", stamp):
+            conn.commit()
             raise HTTPException(429, "too many sign-in links; try again in an hour")
         token = new_login_link(conn, email, stamp)
         conn.commit()

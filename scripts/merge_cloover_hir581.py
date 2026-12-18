@@ -26,9 +26,13 @@ job.
 
 Safe to run twice: the second run reports the three rows as already one job.
 
-Undo: `UPDATE job SET duplicate_of = NULL WHERE id IN (76, 206)` shows the copies again, but
-their links, places and skill readings stay with 231 or are gone; restore those from the backup
-the repair workflow takes before applying.
+Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
+WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
+job, its skill reading was dropped, and it is still marked as read, so no later run fills it
+in. To undo for real, restore the backup the repair workflow took just before applying (its
+time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
+says; whatever was stored after that backup is lost until the next poll finds it again.
+Here the copies are 76 and 206.
 
     uv run python scripts/merge_cloover_hir581.py            # dry run
     uv run python scripts/merge_cloover_hir581.py --apply
