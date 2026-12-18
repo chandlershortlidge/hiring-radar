@@ -2020,6 +2020,171 @@ def test_a_company_hiring_for_itself_keeps_its_name_beside_its_clients(company, 
     assert employer.employer_of(company, text) == company
 
 
+# HIR-1128, the data-quality audit of 2026-12-18: each stored job's name, the words of its
+# posting that decide, and the name it must get.
+_AUDIT_2026_12_18 = [
+    # The posting names another company than the board does.
+    (4497, "The Roar", "Dialogue AI is seeking a Senior Software Engineer.", "Dialogue AI"),
+    (
+        4499,
+        "Ashby, Inc.",
+        "Machina Cognita Technologies is seeking a Junior Software Engineer.",
+        "Machina Cognita Technologies",
+    ),
+    (4523, "Shield", "The Chief AI Engineer at Shield AI is responsible for", "Shield AI"),
+    (4524, "Shield", "The Senior AI Engineer at Shield AI develops and deploys", "Shield AI"),
+    (3694, "Shield", "Shield AI is a venture-backed defense-tech company.", "Shield AI"),
+    (
+        4546,
+        "AD Spain",
+        "About Analog Devices\n\nAnalog Devices, Inc. (NASDAQ: ADI) is a global leader.",
+        "Analog Devices",
+    ),
+    (2155, "100", "About Us:\n\nTrimble is an industrial technology company.", "Trimble"),
+    (3650, "URise", "Anthropic is hiring a Staff+ engineer for Platform Safety.", "Anthropic"),
+    (4064, "URise", "Anthropic is seeking a software engineer.", "Anthropic"),
+    (3528, "MexicoDev", "Via Agentic is a small AI consultancy.", "Via Agentic"),
+    (3473, "Net Influencer", "Manychat is hiring an AI Engineer in Amsterdam.", "Manychat"),
+    (3399, "Adam AI Labs, Inc", "Interfaze is hiring an AI Engineer & Researcher.", "Interfaze"),
+    (3232, "Game Companies", "Epic Games is seeking a systems design professional.", "Epic Games"),
+    (
+        3192,
+        "Warmada",
+        "SambaNova Systems is seeking a Machine Learning Engineer Intern.",
+        "SambaNova Systems",
+    ),
+    (
+        2861,
+        "Loosli TechSolutions GmbH",
+        "SERGENTA AI seeks an AI Engineer in New York.",
+        "SERGENTA AI",
+    ),
+    (2650, "Loosli TechSolutions GmbH", "Mid Full-time\n\nAbout SERGENTA AI\n", "SERGENTA AI"),
+    (2693, "Alternance Amazon", "Amazon AWS Quick is seeking an Engineer.", "Amazon"),
+    (2118, "Software", "BetterHelp is seeking a Staff Machine Learning Engineer.", "BetterHelp"),
+    (2100, "EducationPals", "DexCare is looking for a Senior Engineer.", "DexCare"),
+    (1922, "Latitude", "Fairphone is hiring an Android Full-stack AI Engineer.", "Fairphone"),
+    (1786, "a16z", "Kanu AI is hiring an AI engineer to own the AI systems.", "Kanu AI"),
+    # A recruiter that hides its client.
+    (
+        4501,
+        "Prairie Consulting Services",
+        "W2 contractor only as position is a contract to hire.\n\nJoin the AI & Emerging "
+        "Technology team of a leading global financial institution investing in intelligent "
+        "automation and Digital Coworkers. This is an exciting opportunity.",
+        "via Prairie Consulting Services",
+    ),
+    (
+        4473,
+        "JeffreyM Consulting",
+        "• **This is a full-time W2 position with our client - fully onsite in San Francisco***",
+        "via JeffreyM Consulting",
+    ),
+    (
+        4487,
+        "Raag Solutions",
+        "Please share resumes of candidates who match the job description and cost.",
+        "via Raag Solutions",
+    ),
+    (
+        4489,
+        "Raag Solutions",
+        "Raag Solutions LLC. is seeking candidates for two AI/ML-focused roles.",
+        "via Raag Solutions",
+    ),
+    (
+        4539,
+        "Ncounter",
+        "Ncounter is partnering with a leading technology consultancy to recruit experienced AI "
+        "Engineers for two exciting public sector programmes.",
+        "via Ncounter",
+    ),
+    (4540, "Picture More", "About the firm\n\nA London law firm.", "via Picture More"),
+    (
+        4541,
+        "Sorcer",
+        "Sorcer works with a profitable, growing applied AI company in London seeking a Senior "
+        "AI Engineer to own its AI layer.",
+        "via Sorcer",
+    ),
+    (
+        1817,
+        "NOX WHITE GmbH",
+        "Die **NOX WHITE GmbH** ist als Personalvermittlung auf der Suche nach erfahrenen "
+        "IT-Spezialisten für Unternehmen in Berlin.",
+        "via NOX WHITE",
+    ),
+    (
+        3438,
+        "Tim&Co",
+        "Wir von Tim & Co, einem Design- und Digitalbüro, suchen für ein junges Tech-Startup "
+        "einen erfahrenen AI Engineer / Full-Stack Developer (m/w/d).",
+        "via Tim&Co",
+    ),
+    # One employer under two names.
+    (1387, "thealleninstitute", "We seek a Research Engineer.", "Allen Institute for AI"),
+    (
+        3819,
+        "the Allen Institute",
+        "The Asta Team at the Allen Institute for AI (Ai2) is a research team.",
+        "Allen Institute for AI",
+    ),
+    (2890, "Nvidia", "NVIDIA is widely considered a desirable employer.", "NVIDIA"),
+    (1880, "Tik Tok", "About TikTok\n\nTikTok is the leading destination.", "TikTok"),
+    (2944, "Tenex", "Explore our culture deck at TENEX.AI.", "TENEX.AI"),
+    (2846, "TENEX.AI", "Explore our culture deck at TENEX.AI.", "TENEX.AI"),
+    (
+        3740,
+        "International Business Machines Corporation",
+        "IBM Software is seeking an engineer.",
+        "IBM",
+    ),
+]
+
+
+@pytest.mark.parametrize("job, company, text, want", _AUDIT_2026_12_18)
+def test_the_2026_12_18_audit_wrong_names(job, company, text, want):
+    got = employer.employer_of(company, text, "https://www.jobleads.com/us/job/x")
+    assert got == want
+    assert employer.employer_of(got, text, "https://www.jobleads.com/us/job/x") == want
+
+
+@pytest.mark.parametrize(
+    "company, text",
+    [
+        # The stored jobs the ticket says keep their names (4194, 4050, 4409, 3202, 2203).
+        ("Fortive Corporation", "Accruent is seeking an AI Engineer."),
+        ("BioLegend, Inc.", "Revvity is seeking a Data Scientist."),
+        ("Advanced Micro Devices", "AMD is seeking a Staff Engineer."),
+        (
+            "advanced engineering GmbH",
+            "Permanent position with advanced engineering GmbH\n\nFor a client in the automotive "
+            "industry in Munich, we are looking for an AI engineer.",
+        ),
+        (
+            "advanced engineering GmbH",
+            "For a renowned automotive manufacturer in Munich, we are looking for a Machine "
+            "Learning Engineer.",
+        ),
+        # A borrowed name on the company's own posting (The Roar: 3968, 3656).
+        ("The Roar", "The Roar is hiring an early-career engineer."),
+        ("Latitude", "We are hiring an engineer. Fairphone is hiring too."),
+        ("Ashby, Inc.", "Our team is looking for an engineer."),
+        # An unrelated company that shares a short name.
+        ("Shield", "Shield helps banks monitor communications."),
+        ("Tenex", "Tenex is hiring a consultant."),
+        ("a16z", "Andreessen Horowitz is hiring an AI Engineer."),
+        # Near the recruiters' wordings, at a company that hires for itself.
+        ("Acme", "You will hold a key position with our client success team."),
+        ("Acme", "Acme works with a logistics company to cut waste. We are seeking an Engineer."),
+        ("Acme", "Wir suchen für ein Unternehmen eine Lösung und bauen sie."),
+        ("Acme", "Die Stelle wird nicht im Rahmen einer Personalvermittlung besetzt."),
+    ],
+)
+def test_the_2026_12_18_rules_leave_other_names_alone(company, text):
+    assert employer.employer_of(company, text) == company
+
+
 # The data-quality audit of 2026-12-16 (HIR-936): each text is cut from the stored job's posting.
 TEMPLETON = "Templeton & Partners - Innovative & Inclusive Hiring Solutions"
 
@@ -2500,168 +2665,3 @@ def test_powers_and_a_teams_hire_name_the_employer(company, text, url, want):
 )
 def test_powers_and_a_teams_hire_never_pick_a_skill_or_place(text):
     assert employer.employer_of("JoinStartup", text, None) == "via JoinStartup"
-
-
-# HIR-1128, the data-quality audit of 2026-12-18: each stored job's name, the words of its
-# posting that decide, and the name it must get.
-_AUDIT_2026_12_18 = [
-    # The posting names another company than the board does.
-    (4497, "The Roar", "Dialogue AI is seeking a Senior Software Engineer.", "Dialogue AI"),
-    (
-        4499,
-        "Ashby, Inc.",
-        "Machina Cognita Technologies is seeking a Junior Software Engineer.",
-        "Machina Cognita Technologies",
-    ),
-    (4523, "Shield", "The Chief AI Engineer at Shield AI is responsible for", "Shield AI"),
-    (4524, "Shield", "The Senior AI Engineer at Shield AI develops and deploys", "Shield AI"),
-    (3694, "Shield", "Shield AI is a venture-backed defense-tech company.", "Shield AI"),
-    (
-        4546,
-        "AD Spain",
-        "About Analog Devices\n\nAnalog Devices, Inc. (NASDAQ: ADI) is a global leader.",
-        "Analog Devices",
-    ),
-    (2155, "100", "About Us:\n\nTrimble is an industrial technology company.", "Trimble"),
-    (3650, "URise", "Anthropic is hiring a Staff+ engineer for Platform Safety.", "Anthropic"),
-    (4064, "URise", "Anthropic is seeking a software engineer.", "Anthropic"),
-    (3528, "MexicoDev", "Via Agentic is a small AI consultancy.", "Via Agentic"),
-    (3473, "Net Influencer", "Manychat is hiring an AI Engineer in Amsterdam.", "Manychat"),
-    (3399, "Adam AI Labs, Inc", "Interfaze is hiring an AI Engineer & Researcher.", "Interfaze"),
-    (3232, "Game Companies", "Epic Games is seeking a systems design professional.", "Epic Games"),
-    (
-        3192,
-        "Warmada",
-        "SambaNova Systems is seeking a Machine Learning Engineer Intern.",
-        "SambaNova Systems",
-    ),
-    (
-        2861,
-        "Loosli TechSolutions GmbH",
-        "SERGENTA AI seeks an AI Engineer in New York.",
-        "SERGENTA AI",
-    ),
-    (2650, "Loosli TechSolutions GmbH", "Mid Full-time\n\nAbout SERGENTA AI\n", "SERGENTA AI"),
-    (2693, "Alternance Amazon", "Amazon AWS Quick is seeking an Engineer.", "Amazon"),
-    (2118, "Software", "BetterHelp is seeking a Staff Machine Learning Engineer.", "BetterHelp"),
-    (2100, "EducationPals", "DexCare is looking for a Senior Engineer.", "DexCare"),
-    (1922, "Latitude", "Fairphone is hiring an Android Full-stack AI Engineer.", "Fairphone"),
-    (1786, "a16z", "Kanu AI is hiring an AI engineer to own the AI systems.", "Kanu AI"),
-    # A recruiter that hides its client.
-    (
-        4501,
-        "Prairie Consulting Services",
-        "W2 contractor only as position is a contract to hire.\n\nJoin the AI & Emerging "
-        "Technology team of a leading global financial institution investing in intelligent "
-        "automation and Digital Coworkers. This is an exciting opportunity.",
-        "via Prairie Consulting Services",
-    ),
-    (
-        4473,
-        "JeffreyM Consulting",
-        "• **This is a full-time W2 position with our client - fully onsite in San Francisco***",
-        "via JeffreyM Consulting",
-    ),
-    (
-        4487,
-        "Raag Solutions",
-        "Please share resumes of candidates who match the job description and cost.",
-        "via Raag Solutions",
-    ),
-    (
-        4489,
-        "Raag Solutions",
-        "Raag Solutions LLC. is seeking candidates for two AI/ML-focused roles.",
-        "via Raag Solutions",
-    ),
-    (
-        4539,
-        "Ncounter",
-        "Ncounter is partnering with a leading technology consultancy to recruit experienced AI "
-        "Engineers for two exciting public sector programmes.",
-        "via Ncounter",
-    ),
-    (4540, "Picture More", "About the firm\n\nA London law firm.", "via Picture More"),
-    (
-        4541,
-        "Sorcer",
-        "Sorcer works with a profitable, growing applied AI company in London seeking a Senior "
-        "AI Engineer to own its AI layer.",
-        "via Sorcer",
-    ),
-    (
-        1817,
-        "NOX WHITE GmbH",
-        "Die **NOX WHITE GmbH** ist als Personalvermittlung auf der Suche nach erfahrenen "
-        "IT-Spezialisten für Unternehmen in Berlin.",
-        "via NOX WHITE",
-    ),
-    (
-        3438,
-        "Tim&Co",
-        "Wir von Tim & Co, einem Design- und Digitalbüro, suchen für ein junges Tech-Startup "
-        "einen erfahrenen AI Engineer / Full-Stack Developer (m/w/d).",
-        "via Tim&Co",
-    ),
-    # One employer under two names.
-    (1387, "thealleninstitute", "We seek a Research Engineer.", "Allen Institute for AI"),
-    (
-        3819,
-        "the Allen Institute",
-        "The Asta Team at the Allen Institute for AI (Ai2) is a research team.",
-        "Allen Institute for AI",
-    ),
-    (2890, "Nvidia", "NVIDIA is widely considered a desirable employer.", "NVIDIA"),
-    (1880, "Tik Tok", "About TikTok\n\nTikTok is the leading destination.", "TikTok"),
-    (2944, "Tenex", "Explore our culture deck at TENEX.AI.", "TENEX.AI"),
-    (2846, "TENEX.AI", "Explore our culture deck at TENEX.AI.", "TENEX.AI"),
-    (
-        3740,
-        "International Business Machines Corporation",
-        "IBM Software is seeking an engineer.",
-        "IBM",
-    ),
-]
-
-
-@pytest.mark.parametrize("job, company, text, want", _AUDIT_2026_12_18)
-def test_the_2026_12_18_audit_wrong_names(job, company, text, want):
-    got = employer.employer_of(company, text, "https://www.jobleads.com/us/job/x")
-    assert got == want
-    assert employer.employer_of(got, text, "https://www.jobleads.com/us/job/x") == want
-
-
-@pytest.mark.parametrize(
-    "company, text",
-    [
-        # The stored jobs the ticket says keep their names (4194, 4050, 4409, 3202, 2203).
-        ("Fortive Corporation", "Accruent is seeking an AI Engineer."),
-        ("BioLegend, Inc.", "Revvity is seeking a Data Scientist."),
-        ("Advanced Micro Devices", "AMD is seeking a Staff Engineer."),
-        (
-            "advanced engineering GmbH",
-            "Permanent position with advanced engineering GmbH\n\nFor a client in the automotive "
-            "industry in Munich, we are looking for an AI engineer.",
-        ),
-        (
-            "advanced engineering GmbH",
-            "For a renowned automotive manufacturer in Munich, we are looking for a Machine "
-            "Learning Engineer.",
-        ),
-        # A borrowed name on the company's own posting (The Roar: 3968, 3656).
-        ("The Roar", "The Roar is hiring an early-career engineer."),
-        ("Latitude", "We are hiring an engineer. Fairphone is hiring too."),
-        ("Ashby, Inc.", "Our team is looking for an engineer."),
-        # An unrelated company that shares a short name.
-        ("Shield", "Shield helps banks monitor communications."),
-        ("Tenex", "Tenex is hiring a consultant."),
-        ("a16z", "Andreessen Horowitz is hiring an AI Engineer."),
-        # Near the recruiters' wordings, at a company that hires for itself.
-        ("Acme", "You will hold a key position with our client success team."),
-        ("Acme", "Acme works with a logistics company to cut waste. We are seeking an Engineer."),
-        ("Acme", "Wir suchen für ein Unternehmen eine Lösung und bauen sie."),
-        ("Acme", "Die Stelle wird nicht im Rahmen einer Personalvermittlung besetzt."),
-    ],
-)
-def test_the_2026_12_18_rules_leave_other_names_alone(company, text):
-    assert employer.employer_of(company, text) == company
