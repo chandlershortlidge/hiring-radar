@@ -1,0 +1,29 @@
+{
+  "base_commit": "98cdc4659eef929601fc468e3f7bd5e0d4d9056a",
+  "diff_loc": 80,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T17:18:12Z",
+  "files": [
+    "app/admin.py",
+    "app/mcp_telemetry.py",
+    "tests/test_mcp_telemetry.py"
+  ],
+  "findings": [],
+  "id": "pr768-r2-reviewer-pass-171812",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 768,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
