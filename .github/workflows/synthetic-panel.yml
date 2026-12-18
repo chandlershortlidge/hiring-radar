@@ -17,8 +17,8 @@ name: Synthetic panel
 #           its before/after; and one comment with the results goes on HIR-417.
 #
 # Money: before asking anything, the run counts the prompt tokens with the services' own
-# counters and estimates the whole run; over €15 it stops there and says so on HIR-417.
-# While it runs, a hard cap of €15 is checked before every model call. `mode: estimate`
+# counters and estimates the whole run; over €20 it stops there and says so on HIR-417.
+# While it runs, a hard cap of €20 is checked before every model call. `mode: estimate`
 # stops after the estimate (cents), posts nothing, and shows the figure on the run's page.
 #
 # Needs the repository secrets ANTHROPIC_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY (the
@@ -46,7 +46,7 @@ concurrency:
 env:
   SITE: https://hiringradar.app
   TICKET: HIR-417
-  CAP_EUR: "15"
+  CAP_EUR: "20"
 
 jobs:
   shots:
