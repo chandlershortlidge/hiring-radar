@@ -1,0 +1,99 @@
+{
+  "base_commit": "67f5cd80eb0f9322c68d645a278fd41d433f2028",
+  "diff_loc": 379,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T18:14:32Z",
+  "files": [
+    "app/caretaker_run.py",
+    "app/langsmith_eval.py",
+    "app/redteam.py",
+    "scripts/run_redteam.py",
+    "tests/test_caretaker_run.py",
+    "tests/test_langsmith_eval.py",
+    "tests/test_merged_work.py",
+    "tests/test_redteam.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** `uv run python scripts/run_redteam.py --reader` with `LANGSMITH_API_KEY` set and `LANGSMITH_TRACING` not set. That is the setup the project documents: `.env.example` has only the key, and the 2026-11-10 decision (HIR-238) says the key alone turns tracing on.",
+      "file": "scripts/run_redteam.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `report_redteam` creates the dataset and the experiment directly through the client, so both appear. But `_redteam_trace` opens each posting's trace with `langsmith.trace(...)`, and that call only posts a run when the SDK's own `LANGSMITH_TRACING` switch is on. No run is sent. The 30 `injected` feedbacks are then written against run ids that do not exist. The script still prints `langsmith experiment: <url>`, which points at an experiment with zero traces.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** one trace per reading, linked to its example, with its `injected` feedback, whenever the key is set. That is what the body and the module docstring promise.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `app/langsmith_eval.py`, `_redteam_trace` and `report_redteam` (the trace loop). `app/langsmith_live.py` already solved this with `_force_enabled()` (`langsmith.tracing_context(enabled=True)`). Note: the decision records that passing `enabled=True` to `trace()` is silently dropped by the installed SDK.",
+      "file": "app/langsmith_eval.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction** (langsmith 0.14.17; real `langsmith.trace`, with `langsmith.Client` patched to a `MagicMock(spec=Client)`; I called `report_redteam` with one posting's row):",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`LANGSMITH_API_KEY=x`, no `LANGSMITH_TRACING`: url returned, run posts `[]`, feedback `['create_feedback']`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Same with `LANGSMITH_TRACING=true`: run posts `['create_run', 'update_run']`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** wrap the trace loop in `report_redteam` in the SDK's tracing context, the way `langsmith_live._force_enabled` does, so the key alone makes the traces post. Add a test that keeps the real `langsmith.trace`, deletes `LANGSMITH_TRACING` from the environment, sets only the key, and asserts the fake client's `create_run` (or batch ingest) is called once per row. The existing tests pass because they never use the real trace with the library switch off.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr896-r1-reviewer-sent_back-181432",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 896,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
