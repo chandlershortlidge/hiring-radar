@@ -1,0 +1,29 @@
+{
+  "base_commit": "e3ea961c60b6c9d8056806324db08b6060fdc743",
+  "diff_loc": 364,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T09:00:14Z",
+  "files": [
+    "app/geo.py",
+    "tests/test_geo_properties.py",
+    "tests/test_places_hir892.py"
+  ],
+  "findings": [],
+  "id": "pr858-r2-reviewer-pass-090014",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 858,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
