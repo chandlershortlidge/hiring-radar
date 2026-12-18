@@ -207,6 +207,8 @@ const SPOKEN = new Set([...NATIVE, "fluent", "fluently", "fließend", "bilingual
 const FILLER = new Set(["knowledge", "kenntnisse", "skills", "of", "in", "level", "niveau", "a", "bit", "s",
   "speak", "speaking", "spoken", "language"]);
 const CANT = /(?<![\p{L}\p{N}])(?:can['’]?t|cannot|don['’]?t|doesn['’]?t)(?![\p{L}\p{N}])/giu;
+// "No" words that, as the next word after a name, start a phrase about something else.
+const LEADS_ON = new Set(["no", "not", "nicht"]);
 const isLanguage = (w) => ANY_CASE.has(w.toLowerCase());
 
 // One place's words → "spoken", "shallow" or null when it says neither.
@@ -240,10 +242,12 @@ function notReallySpoken(text, at, len) {
     if (judge(ws) === "shallow") return true;
   } else {
     // The next word, unless a language follows it: in "Hindi Basic German" (a one-line pdf),
-    // "Basic" is German's level, not Hindi's. A "no" word next is not read ("Deutsch nicht
-    // Muttersprache" is "not native", which speaks it).
+    // "Basic" is German's level, not Hindi's. "no", "not" and "nicht" next are not read:
+    // they lead into something else ("Deutsch nicht Muttersprache" is "not native", which
+    // speaks it; "German no certificate"). The words that only mean "none" are read:
+    // "German none" is "German: none".
     const next = /^[ \t]+([\p{L}\p{N}]+)(?:[ \t]+([\p{L}\p{N}]+))?/u.exec(after);
-    if (next && !NOT_SPOKEN.has(next[1].toLowerCase()) && !isLanguage(next[2] || "") &&
+    if (next && !LEADS_ON.has(next[1].toLowerCase()) && !isLanguage(next[2] || "") &&
       judge([next[1]]) === "shallow") return true;
   }
   // Before the name: back through filler to one level word, and a "no" word right before

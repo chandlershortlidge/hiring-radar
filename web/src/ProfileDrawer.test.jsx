@@ -300,4 +300,20 @@ describe("typed German levels (HIR-1063)", () => {
     expect(typed("Deutsch nicht Muttersprache, aber fließend")).toBe(true);
     expect(typed("Deutsch nicht Muttersprache")).toBe(typed("German not native"));
   });
+
+  // Second review of HIR-1063: the "no" words that only mean "none" still leave German out
+  // when they follow the name with no colon, as a two-column CV table flattens.
+  it("reads a bare \"none\" after the name as \"German: none\"", () => {
+    const NONE = ["German none", "German nil", "Deutsch kein", "Deutsch nein", "Deutsch keine Kenntnisse"];
+    for (const t of NONE) {
+      expect(typed(t), t).toBe(false);
+      expect(inCv(t), t).toBe(false);
+      expect(typed(t), t).toBe(typed("German: none"));
+    }
+    expect(findLanguages("Languages\nEnglish fluent\nGerman none")).toEqual(["English"]);
+    for (const t of ["German not native", "German no certificate", "German and basic French"]) {
+      expect(typed(t), t).toBe(true);
+      expect(inCv(t), t).toBe(true);
+    }
+  });
 });
