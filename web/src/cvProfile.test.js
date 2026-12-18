@@ -273,7 +273,8 @@ describe("findRole: the one role a CV's header names", () => {
     expect(findRole("Jane Doe\nML Engineer and AI Engineer\nExperience\n")).toBe("ML engineer");
     expect(findRole("JANE DOE AI ENGINEER/DATA SCIENTIST Berlin SKILLS Python")).toBe("AI engineer");
   });
-  it("leaves two roles named apart, or three, for the visitor", () => {
+  it("leaves a header naming two roles for the visitor", () => {
+    // Apart, after a comma, or three of them: not one title (HIR-1024).
     expect(findRole("Jane Doe\nData Scientist\nBerlin · aspiring ML Engineer\nExperience\n")).toBe("");
     expect(findRole("Jane Doe\nData Scientist, ML Engineer\nExperience\n")).toBe("");
     expect(findRole("Jane Doe\nData Scientist / ML Engineer / AI Engineer\nExperience\n")).toBe("");
