@@ -161,6 +161,28 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // in this view, else the first row. Only an address (openId) is "open" on a phone.
   const [picked, setPicked] = useState(null);
   const [cursor, setCursor] = useState(null);   // the row j / k has reached, by job id
+  // On a phone the opened job replaces the list (HIR-798). Tapping a row far down the list
+  // left the page scrolled to where that row was, so the visitor landed under the filters
+  // or at the bottom of the page instead of on the job. Opening a job there scrolls the
+  // pane's top (its "Back to the list" and title) to the top of the screen, and closing
+  // it returns to where the list was. A job opened from an address on landing, and any
+  // job on a wide screen, leaves the scroll alone.
+  const body = useRef(null);
+  const listY = useRef(null);       // the page's scroll when the list was left, on a phone
+  const lastOpen = useRef(openId);
+  useLayoutEffect(() => {
+    const was = lastOpen.current;
+    lastOpen.current = openId;
+    if (was === openId || !onPhone()) return;
+    if (openId) {
+      if (!was) listY.current = window.scrollY;
+      const top = body.current?.querySelector(".pane")?.getBoundingClientRect().top;
+      if (top !== undefined) window.scrollTo(0, Math.max(0, top + window.scrollY));
+    } else if (listY.current !== null) {
+      window.scrollTo(0, listY.current);
+      listY.current = null;
+    }
+  }, [openId]);
 
   useEffect(() => { const t = setTimeout(() => setFilters((f) => (f.query === q ? f : { ...f, query: q })), 250); return () => clearTimeout(t); }, [q, setFilters]);
 
@@ -506,7 +528,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
           {sortSelect}
         </div>
       </div>)}
-      <div className={`jobs-body${openId ? " has-open" : ""}`}>
+      <div ref={body} className={`jobs-body${openId ? " has-open" : ""}`}>
         <div className="list">
           <div className="rows">
             {sectioned ? sections.map((x) => {
@@ -593,6 +615,11 @@ export function emptyMessage(text = "", { window = false, skills = false, query 
   }
   return `No posting contains ${words.split(/\s+/).length > 1 ? "all of those words" : "that word"}. Every word you type has to appear somewhere in the posting.`;
 }
+
+// The phone layout, where the opened job replaces the list: the same width as the
+// stylesheet's "two screens" rule (styles.css, max-width 720px).
+export const PHONE = "(max-width: 720px)";
+const onPhone = () => Boolean(window.matchMedia?.(PHONE).matches);
 
 export function paneJobId(rows, openId, picked) {
   const inRows = (id) => id !== null && id !== undefined && rows.some((j) => j.id === id);
