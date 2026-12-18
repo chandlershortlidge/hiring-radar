@@ -177,6 +177,10 @@ def _employers(postings: list[Posting]) -> list[str]:
     return list(dict.fromkeys(p.company for p in postings if _squash(p.company)))
 
 
+class SearchStopped(RuntimeError):
+    """The daily budget ran out before every search for a moved board ran (HIR-1088)."""
+
+
 @dataclass
 class Move:
     board: tuple[str, str]
@@ -194,13 +198,19 @@ def find_moved_board(
 
     A search that raises does not throw away what the others found (HIR-902): the rest
     still run and their boards are looked at. Only when no board is accepted is the first
-    failure raised, so the board is reported as not searched rather than paused."""
+    failure raised, so the board is reported as not searched rather than paused.
+
+    "Found nothing" is returned (None) only when every search ran and every candidate
+    answered (HIR-1088): a search the budget stopped raises SearchStopped, and a candidate
+    that failed for any reason but being gone (a timeout, a 5xx) is a failure like a
+    failed search, so the board is looked at again tomorrow instead of paused."""
     company = feed.get("company") or feed.get("token")
     old = (feed["type"], feed["token"].lower())
     urls = []
     failures: list[Exception] = []
     for domain in BOARD_DOMAINS.values():
         if not budget.take(SEARCH_EUR):
+            failures.insert(0, SearchStopped("the daily spending cap stopped the search"))
             break
         try:
             urls += search(f'site:{domain} "{company}"')
@@ -213,8 +223,10 @@ def find_moved_board(
     ]:
         try:
             postings = fetch_board(*board)
-        except Exception:  # a dead candidate is just not the answer
-            continue
+        except Exception as e:
+            if not is_gone(f"{type(e).__name__}: {e}"):  # HIR-1088: retried tomorrow
+                failures.append(e)
+            continue  # a gone (404/410) candidate is just not the answer
         n = len(relevant_roles(postings))
         employers = _employers(postings)
         if n and same_company(company, board[1], employers) and (best is None or n > best.relevant):
