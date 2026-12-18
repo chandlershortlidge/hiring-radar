@@ -365,8 +365,8 @@ def confirm(
 ) -> list[dict]:
     """Which of the first run's stops the second run confirms (HIR-1034).
 
-    Both runs are compared with the same baseline (main's newest run), never with each
-    other. One entry per row the first run stopped, in its order:
+    Both runs are compared with the same baseline (main's newest run made before the first
+    of the two, HIR-1108), never with each other. One entry per row the first run stopped, in its order:
     {"metric", "confirmed", "why"}.
 
     - An attribute row judged on flips in both runs is confirmed only when more than
@@ -433,7 +433,8 @@ def render_confirmation(
         f"line, so the eval ran once more on the same code (`{second_run_id}`). A change is "
         "stopped only where both runs agree: for an attribute score, the same Goldens worse "
         "in both runs; for a skill score, past its line in both runs. Both runs are "
-        "compared with main's newest run. (HIR-1034.)",
+        "compared with main's newest run made before the first of the two; a later run on "
+        "main is not used. (HIR-1034, HIR-1108.)",
         "",
     ]
     for o in outcome:
@@ -607,12 +608,13 @@ def _compared_with(run_id: str, source: str | None) -> list[str]:
     """One line saying which run this was compared with and whether it is main's."""
     if source == "main":
         return [
-            f"- compared with: `{run_id}`, the newest score run on main — not an earlier "
-            "run of this pull request"
+            f"- compared with: `{run_id}`, main's newest score run made before this one (a "
+            "later run on main is not used) — not an earlier run of this pull request"
         ]
     if source == "branch":
         return [
-            f"- compared with: `{run_id}`, the newest score run this checkout could see. "
+            f"- compared with: `{run_id}`, the newest score run this checkout could see made "
+            "before this one. "
             "**Main could not be read, so this may be an earlier run of this same pull "
             "request rather than main's; it does not clear the change against main.**"
         ]

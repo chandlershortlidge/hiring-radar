@@ -733,7 +733,7 @@ def test_the_table_says_in_words_whether_the_baseline_is_mains():
     cur, base = summary(f1=0.9), summary(run_id="20261215T090000Z_dev_x2-main", f1=0.9)
     rows = eval_table.compare(cur, base)
     on_main = eval_table.render(rows, cur, base, baseline_source="main")
-    assert "the newest score run on main" in on_main
+    assert "main's newest score run made before this one" in on_main
     assert "20261215T090000Z_dev_x2-main" in on_main
     stand_in = eval_table.render(rows, cur, base, baseline_source="branch")
     assert "Main could not be read" in stand_in
@@ -753,7 +753,7 @@ def test_the_cli_compares_with_main_not_the_prs_first_run(pr_repo, monkeypatch, 
     assert eval_table.main([str(second)]) == 1
     out = capsys.readouterr().out
     assert "20261215T090000Z_dev_x2-main" in out
-    assert "the newest score run on main" in out
+    assert "main's newest score run made before this one" in out
 
 
 # ---------------------------------------------------------------- never a later run (HIR-1108)
@@ -987,3 +987,29 @@ def test_both_runs_of_a_confirmation_use_the_main_run_made_before_the_first(
     out = capsys.readouterr().out
     assert out.count("20261215T090000Z_dev_x2-main") >= 2
     assert "20261216T120000Z_dev_x2-other" not in out
+
+
+def test_the_table_says_its_baseline_was_made_before_the_run_not_mains_newest(
+    pr_repo, monkeypatch, capsys
+):
+    """Review of HIR-1108: main has runs on 1, 2 and 3 Dec and the reported run is from
+    2 Dec 12:00. The table compares with 2 Dec and must not call it main's newest run."""
+    monkeypatch.setattr(eval_table, "ROOT", pr_repo)
+    monkeypatch.setattr(eval_table, "MAIN_REF", "main")
+    _main_gains(pr_repo, "20261201T090000Z_dev_x2-one", f1=0.90)
+    _main_gains(pr_repo, "20261202T090000Z_dev_x2-two", f1=0.90)
+    _main_gains(pr_repo, "20261203T090000Z_dev_x2-three", f1=0.90)
+    run = _write_run(pr_repo, "20261202T120000Z_dev_x2-pr2", f1=0.90)
+    first = _write_run(pr_repo, "20261202T110000Z_dev_x2-pr1", f1=0.90)
+
+    eval_table.main([str(run)])
+    out = capsys.readouterr().out
+    assert "`20261202T090000Z_dev_x2-two`" in out
+    assert "the newest score run on main" not in out
+    assert "main's newest score run made before this one" in out
+    assert "a later run on main is not used" in out
+
+    eval_table.main([run.name, "--confirms", first.name])
+    out = capsys.readouterr().out
+    assert "compared with main's newest run made before the first of the two" in out
+    assert "Both runs are compared with main's newest run." not in out
