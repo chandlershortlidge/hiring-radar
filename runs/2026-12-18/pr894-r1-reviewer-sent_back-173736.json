@@ -1,0 +1,30 @@
+{
+  "base_commit": "98cdc4659eef929601fc468e3f7bd5e0d4d9056a",
+  "diff_loc": 52,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T17:37:36Z",
+  "files": [
+    "app/dedup.py",
+    "scripts/merge_duplicates.py",
+    "tests/test_dedup.py",
+    "tests/test_repair.py"
+  ],
+  "findings": [],
+  "id": "pr894-r1-reviewer-sent_back-173736",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 894,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
