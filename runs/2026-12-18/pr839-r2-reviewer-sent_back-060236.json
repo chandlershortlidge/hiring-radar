@@ -1,0 +1,73 @@
+{
+  "base_commit": "2c69d7982dfc5401e1a99356f7e59f08766b5a1e",
+  "diff_loc": 1144,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T06:02:36Z",
+  "files": [
+    ".github/workflows/bug-trace.yml",
+    "bug-memory/README.md",
+    "bug-memory/drafts/README.md",
+    "scripts/bug_trace.py",
+    "tests/test_bug_memory.py",
+    "tests/test_bug_trace.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** the real record `pr839-r1-reviewer-sent_back-054140` on the `review-runs` branch, with fix files `scripts/bug_trace.py` and `.github/workflows/bug-trace.yml`. Its findings name both files in their text (\"`scripts/bug_trace.py` line 60\", \"`.github/workflows/bug-trace.yml` lines 54-57\").",
+      "file": "scripts/bug_trace.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `review_runs()` returns `('pr839-r1-reviewer-sent_back-054140', 'sent_back', False)`, so the draft says \"did not flag it\" and puts the run in `missed_by_runs`. `flagged()` (`scripts/bug_trace.py` lines 318-323) reads only each finding's `file` field, and the recorder leaves that field empty for most findings: 26 of the 33 findings recorded so far have `file: null`. The three `needs_chandler` records have no findings at all and are also listed as misses.",
+      "file": "scripts/bug_trace.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Should:** a run is a miss only when it passed, or when its findings are known to be about something else. A send-back whose findings name a fixed file anywhere in their text flagged it; one with no usable findings is \"sent back, cannot tell\" and stays out of `missed_by_runs`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** `bt.review_runs(Git(), 839, [\"scripts/bug_trace.py\", \".github/workflows/bug-trace.yml\"])` against the fetched `review-runs` branch.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** in `flagged()`, also count a finding whose `claim` contains one of the fixed files' paths; give runs that did not pass and have no finding that names any file a third state, shown in the Review runs list and left out of `missed_by_runs`. Tests: the pr839 record's shape (file null, path in the claim) is flagged; a `needs_chandler` record with no findings is not a miss.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr839-r2-reviewer-sent_back-060236",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 839,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
