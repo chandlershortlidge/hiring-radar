@@ -2,8 +2,10 @@
 the decisions waiting for Chandler go into Monday's comment (HIR-277), under which of its
 two headings (HIR-297), which of them are decided for him instead of asked (HIR-315),
 which pull requests that collide with main it may have repaired (HIR-305), and which
-pull requests that were sent back and then fixed get a fresh reviewer (HIR-358), and
-which pull requests whose passed label was refused get one (HIR-942).
+pull requests that were sent back and then fixed get a fresh reviewer (HIR-358),
+which pull requests whose passed label was refused get one (HIR-942), which pull
+requests whose check failed after their worker ended get a fresh worker (HIR-985), and
+what holds each part of the code.
 
 The lead agent (.claude/skills/lead-agent) is a model following instructions. Its hard
 limits are here instead, as code with tests, so a "never" cannot be skipped
@@ -30,9 +32,17 @@ It answers no to:
   one change can re-read. With no measurement from the last REREAD_COST_HOURS hours it is
   held, and the reason says the measurement is missing, which is the lead agent's to
   fix, not Chandler's;
-- a ticket in an area where another ticket is already under way (In Progress or In
-  Review) or was picked earlier in this run: two changes to the same part of the code
-  run one after the other, never together;
+- a ticket in a locked area (LOCKED_AREAS: how postings are read, the skill list, the
+  server) where another ticket is already under way (In Progress or In Review) or was
+  picked earlier in this run: those changes cost money or touch the live server, so they
+  run one after the other. Every other area runs as many tickets together as are ready;
+  a clash with main is fixed afterwards by the repair step, as in Chandler's CLI sessions
+  (HIR-1021);
+- a ticket that names a likely file (`files`) another ticket under way, or one picked
+  earlier in this run, also names (HIR-1027): two pull requests changing one file clash,
+  and every merge then sends the other back through its checks. It waits for the first to
+  merge; everything else starts. A ticket with no `files` shares none. The repair for a
+  red check is never held by this rule: nothing else may start until it is done;
 - a ticket likely to add a decision for Chandler to think about, while the decisions
   already waiting for him to think about, plus the likely ones picked in this run, are at
   the limit (10). Recommendations waiting for his yes do not count (HIR-297);
@@ -74,7 +84,7 @@ Input, one JSON object (a file path, or stdin):
                   "blocked": false, "milestone_rank": 0, "visitor_bug": true,
                   "priority": 2, "created": "2026-11-05", "area": "web-chart",
                   "est_eur": 0, "may_add_decision": false, "rereads": false,
-                  "repair": false}, ...]}
+                  "repair": false, "files": ["web/src/Chart.tsx"]}, ...]}
 
 `decisions_waiting` is how many decisions are waiting for Chandler to think about now
 (AGENTS.md "What Chandler is asked", "Big calls come in two kinds"); the agent counts them
@@ -92,6 +102,9 @@ model-call spend starting the ticket would cause; null when it cannot be known.
 scripts/reread_cost_live.py, as `{"posted": <its time, as Linear gives it>, "text": <its
 body>}` (HIR-1003). A ticket with `rereads` true and `est_eur` null is then priced at its
 figure. Left out, or older than REREAD_COST_HOURS, such a ticket is held as before.
+`files`, optional, is the two or three files the ticket will most likely change, as the
+lead agent wrote them on the ticket when it sorted it (HIR-1027), paths from the
+repository's root. Left out or empty, the ticket shares a file with nothing.
 `may_add_decision` is whether the work is likely to end on a decision for Chandler to
 think about; left out, it counts as true. `rereads` is whether merging it makes the model re-read the
 stored jobs. `repair` marks every open ticket that fixes what `red` names (for the
@@ -203,6 +216,33 @@ one phone message about; and `skipped`, each with why. A pull request is:
 - skipped when it carries `review-passed` after all (it waits to merge), or when no
   refusal is counted: the 12-hour rule for unreviewed pull requests is the lead agent's.
 
+`failing` is optional too: the open pull requests whose head commit has at least one
+failed check, with or without a `review-passed` label (HIR-985): one that passed review
+and went red after it cannot merge either, each as `{"pr": 641, "ticket":
+"HIR-920", "labels": [the ticket's], "pr_labels": [the pull request's], "live": false,
+"checks": ["eval"], "told": false}`. `checks` names the failed checks; `told` is whether
+it carries a comment starting `**Lead agent: failed check, told Chandler**`. `live` is
+as for `collided`. The answer then has `check_fixes`: `start`, the pull requests a fresh
+worker is started on to fix the branch, each with `review` (false when fixes-only mode
+leaves it open after the fix); `ping`, the ones two fixes could not mend, which Chandler
+is told about once; and `skipped`, each with why. A pull request is:
+
+- in `ping` once two of its fixes ended `failed` and he has not been told; once `told`
+  it is only skipped. Either way no third fix is started, and its ticket no longer holds
+  its area: the pull request stays open, and other work in that part of the code starts;
+- skipped when its pull request is waiting for Chandler (`needs-chandler`), its ticket
+  is labelled `attended`, `hands-on` or `parked`, it was sent back and its fixes are
+  its ticket's, it also collides with main (the repair comes first), a run may still be
+  working on it, it has no ticket, or `stop` is set (the cap);
+- otherwise in `start`.
+
+Every answer has `held` (HIR-985): `areas`, one entry per part of the code a ticket under
+way holds, with what holds it, and `line`, the sentence the log carries every round:
+"Parts of the code held: charts by HIR-881 (pull request #636 has a failed check); ...".
+And `idle`: null when anything starts in this run or nothing waits in Todo; otherwise
+the sentence for the log's "Needs you", "Nothing started with N tickets in Todo." and
+why: the stop, a red check, or the `held` line.
+
 The log lines it reads, one per ticket, written by the lead agent:
 
     - HIR-197 | picked: always on; a bug a visitor would notice | result: merged | spend: €0.00
@@ -210,6 +250,10 @@ The log lines it reads, one per ticket, written by the lead agent:
 one per repair of a collided pull request, which is counted apart from its ticket:
 
     - repair #186 (HIR-232) | collided with main | result: merging | spend: €0.00
+
+and one per fix of a pull request's failed check, counted apart from both:
+
+    - check-fix #641 (HIR-920) | eval failed and no worker is on it | result: failed | spend: €0.00
 
 Output: JSON with `stop` (null, or why nothing may start), `picked` and `skipped`, each
 entry with the ticket id and a plain-words reason, plus `spent_eur`, `cap_eur`,
@@ -226,7 +270,7 @@ questions: how many more are waiting, or "No decisions waiting") and `decide` (t
 the lead agent hands to the senior agent to be decided on its recommendation, in the same
 order; none of them is in `ask`). When the state has `collided`, also `repairs` (above).
 When it has `sent_back`, also `rereviews` (above). When it has `label_refused`, also
-`label_refused` (above).
+`label_refused` (above). When it has `failing`, also `check_fixes` (above).
 
 Does NOT: talk to Linear or GitHub, start anything, write anything, or call a model. It
 does not judge what a ticket's area, milestone or spend is, whether it may add a
@@ -259,6 +303,10 @@ FAILED = "failed"
 # A ticket in one of these states is being worked: it is never picked, and it holds its
 # area until it merges.
 UNDER_WAY = ("In Progress", "In Review")
+# The only areas that run one ticket at a time (HIR-1021, Chandler 17 Dec): a second change
+# to how postings are read or to the skill list sets off a second paid re-read, and two
+# server changes at once can break the live site. Every other area runs in parallel.
+LOCKED_AREAS = ("extractor", "skill-list", "deploy")
 # A log line with this result was held back before any work began; the ticket did not run.
 NOT_STARTED = "not-started"
 # What a pick reason says when merging the ticket re-reads the stored jobs. The day's log
@@ -277,6 +325,11 @@ LOG_LINE = re.compile(
 REPAIR_LINE = re.compile(
     r"^\s*[-*]\s*repair\s+#(\d+)\b[^|\n]*\|.*?\|\s*result:\s*([a-z-]+)", re.MULTILINE
 )
+# A fix of a pull request whose check failed after its worker ended (HIR-985), counted
+# apart from its ticket's tries and from collision repairs, like REPAIR_LINE.
+CHECK_FIX_LINE = re.compile(
+    r"^\s*[-*]\s*check-fix\s+#(\d+)\b[^|\n]*\|.*?\|\s*result:\s*([a-z-]+)", re.MULTILINE
+)
 # A pull request with one of these is waiting for Chandler, not for an agent.
 NEEDS_CHANDLER = "needs-chandler"
 # After this many refused `review-passed` labels on one pull request, no reviewer is
@@ -289,6 +342,19 @@ LAUNCH_BLOCKER = "launch-blocker"
 LAUNCH_REASON = "a launch blocker"
 # States a ticket handed over may be in that are no longer open.
 CLOSED = ("Done", "Canceled", "Cancelled", "Duplicate")
+
+
+def likely_files(ticket):
+    """The ticket's likely files (HIR-1027), as one spelling each: no backticks, no
+    leading "./" or "/", no blanks. A path written two ways is still one file."""
+    out = []
+    for name in ticket.get("files") or []:
+        path = str(name).strip().strip("`'\"").strip()
+        while path.startswith(("./", "/")):
+            path = path[2:] if path.startswith("./") else path[1:]
+        if path and path not in out:
+            out.append(path)
+    return out
 
 
 def _lines(log):
@@ -490,6 +556,152 @@ def label_refused(refused, stop=None, fixes_only=False):
             continue
         skipped.append({**entry, "why": why})
     return {"start": start, "ping": ping, "skipped": skipped}
+
+
+def check_fix_failures(log):
+    """How many fixes of each pull request's failed check (by number) ended `failed`, over
+    the whole log (HIR-985). Counted apart from a ticket's tries and a collision's repairs."""
+    counts = {}
+    for entry in log:
+        for number, result in CHECK_FIX_LINE.findall(entry.get("body") or ""):
+            if result == FAILED:
+                counts[int(number)] = counts.get(int(number), 0) + 1
+    return counts
+
+
+def given_up(failing, log):
+    """{ticket id: pull request} for each pull request in `failing` whose failed check two
+    fixes could not mend (HIR-985). It is Chandler's now, and its ticket no longer holds
+    its area: the pull request stays open, but other work in that part of the code starts."""
+    failed = check_fix_failures(log)
+    return {
+        item["ticket"]: item["pr"]
+        for item in failing or []
+        if item.get("ticket") and failed.get(item["pr"], 0) >= MAX_FAILURES
+    }
+
+
+def check_fixes(failing, log, stop=None, fixes_only=False, collided=None):
+    """Which open pull requests with a failed check and no worker alive get a fresh worker
+    to fix the branch in this run (HIR-985), which are told to Chandler, and why the rest
+    are neither. Until this a pull request whose check failed after its worker ended was
+    nobody's turn, and it held its part of the code for good: on 16-17 Dec three of them
+    kept the lead agent from starting anything for 13 hours.
+
+    `start`: a worker is started, with `review` false when fixes-only mode leaves the
+    pull request open after the fix. `ping`: two fixes failed; no third, Chandler is told
+    once, and its area is free (`given_up`). `skipped`: each with why."""
+    failed = check_fix_failures(log)
+    colliding = {item["pr"] for item in collided or []}
+    start, ping, skipped = [], [], []
+    for item in sorted(failing, key=lambda item: item["pr"]):
+        labels = {str(name).lower() for name in item.get("labels") or []}
+        pr_labels = {str(name).lower() for name in item.get("pr_labels") or []}
+        his = [name for name in NEVER_LABELS if name in labels]
+        entry = {"pr": item["pr"], "ticket": item.get("ticket")}
+        if not item.get("ticket"):
+            why = "no ticket could be found for its branch"
+        elif failed.get(item["pr"], 0) >= MAX_FAILURES:
+            if item.get("told"):
+                why = (
+                    "two fixes of its failed check failed and Chandler has been told; "
+                    "no third try, and its part of the code is free"
+                )
+            else:
+                ping.append(
+                    {
+                        **entry,
+                        "why": "two fixes of its failed check failed; no third try, Chandler "
+                        "is told once and its part of the code is freed",
+                    }
+                )
+                continue
+        elif stop:
+            why = stop
+        elif NEEDS_CHANDLER in pr_labels:
+            why = "it is waiting for Chandler, not for a worker"
+        elif his:
+            why = f"its ticket is labelled {his[0]}; that work is Chandler's"
+        elif "sent-back" in pr_labels and "review-passed" not in pr_labels:
+            why = "it was sent back; its fixes go to a worker through its ticket"
+        elif item["pr"] in colliding:
+            why = "it collides with main; the repair comes first, and the check runs again after it"
+        elif item.get("live", True):
+            why = "a run may still be working on it; the next run looks again"
+        else:
+            held = bool(fixes_only) and not fixes.is_fix(item.get("labels"))
+            names = ", ".join(str(name) for name in item.get("checks") or []) or "a check"
+            start.append(
+                {
+                    **entry,
+                    "review": not held,
+                    "why": f"{names} failed and no worker is on it"
+                    + (
+                        "; not a fix, so in fixes-only mode it is fixed and left open"
+                        if held
+                        else ""
+                    ),
+                }
+            )
+            continue
+        skipped.append({**entry, "why": why})
+    return {"start": start, "ping": ping, "skipped": skipped}
+
+
+def held_areas(tickets, freed=None, failing=None, collided=None):
+    """What holds each part of the code at the start of this run (HIR-985): one entry per
+    area with a ticket under way, and the sentence the log carries every round, so an idle
+    night shows its cause in one line. An area whose pull request was given up on
+    (`freed`) is named as free."""
+    freed = freed or {}
+    prs = {}
+    for item in collided or []:
+        if item.get("ticket"):
+            prs[item["ticket"]] = f"pull request #{item['pr']} collides with main"
+    for item in failing or []:
+        if item.get("ticket"):
+            prs.setdefault(item["ticket"], f"pull request #{item['pr']} has a failed check")
+    held, free = [], []
+    seen = set()
+    for ticket in sorted(tickets, key=lambda t: (str(t.get("area")), t["id"])):
+        area = ticket.get("area")
+        if ticket.get("state") not in UNDER_WAY or area not in LOCKED_AREAS or area in seen:
+            continue
+        if ticket["id"] in freed:
+            free.append(
+                f"{area} ({ticket['id']}'s pull request #{freed[ticket['id']]} is Chandler's)"
+            )
+            continue
+        seen.add(area)
+        how = prs.get(ticket["id"], ticket.get("state", "").lower())
+        held.append({"area": area, "ticket": ticket["id"], "how": how})
+    line = "Parts of the code held: " + (
+        "; ".join(f"{h['area']} by {h['ticket']} ({h['how']})" for h in held) or "none"
+    )
+    if free:
+        line += ". Freed after two failed fixes: " + "; ".join(free)
+    return {"areas": held, "line": line + "."}
+
+
+def idle(result, tickets):
+    """The sentence for the log's "Needs you" when this run starts nothing at all while
+    tickets wait in Todo (HIR-985): why, in one line. None when anything starts, or
+    nothing waits. Nothing started means no ticket picked and no worker or reviewer
+    started on a pull request."""
+    waiting = sum(1 for t in tickets if t.get("state") == "Todo")
+    started = result["picked"] or any(
+        (result.get(key) or {}).get("start")
+        for key in ("repairs", "rereviews", "label_refused", "check_fixes")
+    )
+    if started or not waiting:
+        return None
+    red = next((s["why"] for s in result["skipped"] if "must be green first" in s["why"]), None)
+    if result["stop"]:
+        cause = result["stop"] + "."
+    else:
+        cause = (red + ". " if red else "") + result["held"]["line"]
+    plural = "" if waiting == 1 else "s"
+    return f"Nothing started with {waiting} ticket{plural} in Todo. {cause[0].upper()}{cause[1:]}"
 
 
 def spent_on(log, today):
@@ -824,12 +1036,16 @@ def pick(
     now=None,
     reread_cost=None,
     refused=None,
+    failing=None,
 ):
     """The run's answer: what may start, what may not and why. `fixes_only` is the
     setting from config/lead_agent.json (HIR-341); None means there is no such mode. `now`
     is the moment of the run, as Linear writes it; left out, the start of `today`.
-    `reread_cost` is the newest re-read cost measurement (`measured_reread`)."""
+    `reread_cost` is the newest re-read cost measurement (`measured_reread`). `failing`:
+    the open pull requests with a failed check (HIR-985); left out, none is looked at and
+    no area is freed."""
     frozen = fixes.sentence(fixes_only, today)
+    freed = given_up(failing, log)
     spent = spent_on(log, today)
     failed = failures(log)
     failed_today = failed_on(log, today)
@@ -842,6 +1058,7 @@ def pick(
         "cap_eur": cap_eur,
         "decisions_waiting": decisions_waiting,
         "launch_blockers": launch_blockers(tickets),
+        "held": held_areas(tickets, freed, failing, collided),
         "fixes_only": frozen,
         "queue": {
             "run_alone_in_todo": len(alone),
@@ -873,6 +1090,11 @@ def pick(
             result["rereviews"] = rereviews(sent_back, result["stop"], bool(frozen))
         if refused is not None:
             result["label_refused"] = label_refused(refused, result["stop"], bool(frozen))
+        if failing is not None:
+            result["check_fixes"] = check_fixes(
+                failing, log, result["stop"], bool(frozen), collided
+            )
+        result["idle"] = idle(result, tickets)
         return result
 
     if cap_eur <= 0:
@@ -902,8 +1124,19 @@ def pick(
     # Each area holds one ticket at a time: the one under way, or the first picked here.
     busy = {}
     for ticket in tickets:
-        if ticket.get("state") in UNDER_WAY and ticket.get("area"):
+        if (
+            ticket.get("state") in UNDER_WAY
+            and ticket.get("area") in LOCKED_AREAS
+            and ticket["id"] not in freed
+        ):
             busy.setdefault(ticket["area"], ticket["id"])
+    # Each likely file holds one ticket at a time, in every area (HIR-1027): the one under
+    # way, or the first picked here.
+    claimed = {}
+    for ticket in tickets:
+        if ticket.get("state") in UNDER_WAY and ticket["id"] not in freed:
+            for path in likely_files(ticket):
+                claimed.setdefault(path, ticket["id"])
     likely = 0  # picked in this run and likely to add a decision for Chandler
 
     def skip(ticket, why):
@@ -917,6 +1150,8 @@ def pick(
         if est is None and ticket.get("rereads") and reread_eur is not None:
             est = reread_eur  # the most its re-read can cost (HIR-1003)
         may_decide = ticket.get("may_add_decision", True)  # in doubt, it may
+        files = likely_files(ticket)
+        shared = [path for path in files if path in claimed]
         if ticket.get("state") != "Todo":
             skip(ticket, f"not in Todo ({ticket.get('state')})")
         elif barred:
@@ -953,6 +1188,14 @@ def pick(
                 ticket,
                 f"{busy[area]} is changing the same area ({area}); this one waits for it to merge",
             )
+        elif shared and not ticket.get("repair"):
+            holder = claimed[shared[0]]
+            same = ", ".join(path for path in shared if claimed[path] == holder)
+            skip(
+                ticket,
+                f"{holder} is likely to change the same file ({same}); "
+                "this one waits for it to merge",
+            )
         elif may_decide and decisions_waiting + likely >= max_decisions:
             skip(
                 ticket,
@@ -964,7 +1207,10 @@ def pick(
             skip(ticket, "a re-read of the stored jobs was already started today; one a day")
         else:
             left -= est
-            busy[area] = ticket["id"]
+            if area in LOCKED_AREAS:
+                busy[area] = ticket["id"]
+            for path in files:
+                claimed.setdefault(path, ticket["id"])
             likely += 1 if may_decide else 0
             reread_today = reread_today or bool(ticket.get("rereads"))
             result["picked"].append({"id": ticket["id"], "why": _why(ticket), "est_eur": est})
@@ -1029,6 +1275,7 @@ def main(argv=None):
         collided=state.get("collided"),
         sent_back=state.get("sent_back"),
         refused=state.get("label_refused"),
+        failing=state.get("failing"),
         fixes_only=config.get(fixes.KEY),
         now=state.get("now") or _run_moment(state["today"]),
         reread_cost=state.get("reread_cost"),

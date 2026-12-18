@@ -280,6 +280,337 @@ def test_the_guarded_list_names_everything_the_reader_reads():
     assert sorted(set(mr.GUARDED_EXTRACTOR) - set(defs)) == []
 
 
+# What the code that calls the model may use without it being an instruction (HIR-1075):
+# reading and checking the answer, the error types, the result's shape, token caps and
+# counts, and the version stamp itself. None of it is sent to the model. A name added here
+# is a claim that it never changes what the model is asked; the reviewer checks that claim.
+NOT_SENT_TO_THE_MODEL = {
+    # the senders themselves: their calls to the model are checked by shape below
+    "_first_reading",
+    "finish_reading",
+    # the answer: pulled out of the response, checked against the posting, kept
+    "_tool_input",
+    "_usage",
+    "extraction_from_message",
+    "parse_skills",
+    "parse_summary_skills",
+    "parse_seniority",
+    "parse_german",
+    "parse_degree",
+    "parse_production",
+    "_names",
+    "_norm",
+    "_quoted",
+    "_settle_groups",
+    "_stronger",
+    "NEW_PREFIX",
+    "UNNAMED_REASON",
+    # the result's shape and its empty values
+    "Extraction",
+    "Mention",
+    "Proposed",
+    "Seniority",
+    "German",
+    "Degree",
+    "Production",
+    "NO_SENIORITY",
+    "NO_GERMAN",
+    "NO_DEGREE",
+    "NO_PRODUCTION",
+    # errors
+    "ExtractionError",
+    "EmptyExtractionError",
+    "CutOffError",
+    # how long the answer may be, and the stamp written on it
+    "MAX_TOKENS",
+    "LONG_MAX_TOKENS",
+    "extractor_version",
+}
+
+
+# The imports that code may read (review of PR #838). An imported helper is not among the
+# extractor's own definitions, so the walk cannot look inside it: one that asked the model
+# a question would never be seen. Each name here is a claim that it asks nothing and adds
+# nothing to what is asked: the skill list's type, a reason written on a dropped skill,
+# and the standard library.
+IMPORTS_NOT_SENT_TO_THE_MODEL = {
+    "Taxonomy",
+    "UNGROUNDED_REASON",
+    "dataclass",
+    "field",
+    "hashlib",
+    "re",
+    "replace",
+}
+
+
+def _imported_names(source):
+    """Every name an import binds anywhere in the extractor, inside a function too."""
+    return {
+        (alias.asname or alias.name).split(".")[0]
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for alias in node.names
+    }
+
+
+def _imports_reached(source):
+    """(definition, imported name) for every import read by the code that calls the model
+    or by anything that code reaches."""
+    defs = _extract_definitions(source)
+    imported = _imported_names(source) - set(defs)
+    senders = {name for name, _ in _model_uses(defs)}
+    reached = senders.copy()
+    for s in senders:
+        reached |= _uses(defs, s)
+    return sorted(
+        {
+            (name, node.id)
+            for name in reached
+            for node in ast.walk(defs[name])
+            if isinstance(node, ast.Name) and node.id in imported
+        }
+    )
+
+
+def _model_uses(defs):
+    """(definition name, node) for every place the extractor reaches the model: each
+    `<x>.messages` attribute, whatever follows it. The node is the `.messages.create(...)`
+    call when that is the form used, else the bare `.messages` access (a stream, a batch,
+    a raw response), which is never allowed."""
+    found = []
+    for name, d in defs.items():
+        parents = {child: node for node in ast.walk(d) for child in ast.iter_child_nodes(node)}
+        for node in ast.walk(d):
+            if not (isinstance(node, ast.Attribute) and node.attr == "messages"):
+                continue
+            create = parents.get(node)
+            call = parents.get(create)
+            if (
+                isinstance(create, ast.Attribute)
+                and create.attr == "create"
+                and isinstance(call, ast.Call)
+                and call.func is create
+            ):
+                found.append((name, call))
+            else:
+                found.append((name, node))
+    return found
+
+
+def _is_number(defs, name):
+    node = defs.get(name)
+    return (
+        isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Constant)
+        and type(node.value.value) in (int, float)
+    )
+
+
+def _sent_but_unguarded(source):
+    """HIR-1075: what the code that calls the model uses that is neither on the merge
+    check's list nor known not to be sent, plus every call to the model whose request is
+    not built whole by a definition on that list from the sender's own inputs."""
+    defs = _extract_definitions(source)
+    guarded = set(mr.GUARDED_EXTRACTOR)
+    uses = _model_uses(defs)
+    senders = {name for name, _ in uses}
+    reached = senders.copy()
+    for s in senders:
+        reached |= _uses(defs, s)
+    loose = sorted(reached - guarded - NOT_SENT_TO_THE_MODEL)
+    loose += [
+        f"{name} reaches an import: {imp}"
+        for name, imp in _imports_reached(source)
+        if imp not in IMPORTS_NOT_SENT_TO_THE_MODEL
+    ]
+    for name, call in uses:
+        builder = (
+            call.keywords[0].value
+            if isinstance(call, ast.Call)
+            and not call.args
+            and len(call.keywords) == 1
+            and call.keywords[0].arg is None
+            else None
+        )
+        if not (
+            isinstance(builder, ast.Call)
+            and isinstance(builder.func, ast.Name)
+            and builder.func.id in guarded
+        ):
+            loose.append(f"{name}: a call to the model not built by a guarded request builder")
+            continue
+        sender = defs[name]
+        params = {a.arg for a in ast.walk(sender.args) if isinstance(a, ast.arg)}
+        for arg in [*builder.args, *(k.value for k in builder.keywords)]:
+            plain = (
+                isinstance(arg, ast.Name)
+                and (arg.id in params or arg.id in guarded or _is_number(defs, arg.id))
+            ) or (isinstance(arg, ast.Constant) and type(arg.value) in (int, float))
+            if not plain:
+                loose.append(
+                    f"{name}: the request builder is given something other than the posting "
+                    "and the model"
+                )
+                break
+    return loose
+
+
+def test_everything_the_model_is_sent_is_on_the_guarded_list():
+    """HIR-1075: the version-stamp test above only sees what the stamp is built from, and
+    the stamp is written by hand. Walk from the code that actually calls the model instead:
+    every definition it reaches is either on the merge check's list, so changing it waits
+    for Chandler, or named in NOT_SENT_TO_THE_MODEL."""
+    assert _sent_but_unguarded(EXTRACT) == [], (
+        "add to GUARDED_EXTRACTOR in scripts/merge_reviewed.py (or, if it is never sent to "
+        "the model, to NOT_SENT_TO_THE_MODEL here)"
+    )
+    defs = _extract_definitions(EXTRACT)
+    assert _model_uses(defs), "the extractor no longer calls the model where this test looks"
+    # Every exception still exists and none is also guarded, so the list cannot go stale.
+    assert sorted(NOT_SENT_TO_THE_MODEL - set(defs)) == []
+    assert sorted(NOT_SENT_TO_THE_MODEL & set(mr.GUARDED_EXTRACTOR)) == []
+    # The same for the allowed imports: each is still imported and still reached.
+    assert sorted(IMPORTS_NOT_SENT_TO_THE_MODEL - {i for _, i in _imports_reached(EXTRACT)}) == []
+
+
+THIRD_BUILDER = (
+    "\ndef make_client():",
+    '\nTHIRD_RULE = "Also list the internship skills."\n\n\n'
+    "def build_third_request(tax, jd_text, model):\n"
+    "    request = build_request(tax, jd_text, model)\n"
+    '    request["system"] = [*request["system"], {"type": "text", "text": THIRD_RULE}]\n'
+    "    return request\n\n\n"
+    "def make_client():",
+)
+END_OF_FINISH = (
+    "    if isinstance(reading, EmptyExtractionError):\n        raise reading\n    return reading"
+)
+
+
+def _sent_from_finish(source, line):
+    """The extractor with `line` sent from the end of the summary step, for internships."""
+    out = source.replace(
+        END_OF_FINISH, f'    if jd_text.startswith("internship"):\n        {line}\n' + END_OF_FINISH
+    )
+    assert out != source
+    return out
+
+
+def test_a_new_question_to_the_model_outside_the_list_is_caught():
+    """The reproduction from HIR-1075: a third instruction text, its own request builder
+    and a branch that sends it. None of it is in the stamp; the walk from the senders sees
+    it. Sending it inline, without a builder or through a guarded builder's arguments, is
+    caught by the shape check; so is reaching the model other than by `messages.create`."""
+    unbuilt = "finish_reading: a call to the model not built by a guarded request builder"
+    given = (
+        "finish_reading: the request builder is given something other than the posting "
+        "and the model"
+    )
+    third = _sent_from_finish(
+        EXTRACT.replace(*THIRD_BUILDER),
+        "client.messages.create(**build_third_request(tax, jd_text, model))",
+    )
+    assert _sent_but_unguarded(third) == ["THIRD_RULE", "build_third_request", unbuilt]
+
+    inline = _sent_from_finish(
+        EXTRACT,
+        'client.messages.create(model=model, system="Also list the internship skills.")',
+    )
+    assert _sent_but_unguarded(inline) == [unbuilt]
+
+    # Review of PR #838: an instruction passed through a guarded builder's arguments.
+    literal = _sent_from_finish(
+        EXTRACT,
+        'client.messages.create(**build_request(tax, "Also list the internship skills. " '
+        "+ jd_text, model))",
+    )
+    assert _sent_but_unguarded(literal) == [given]
+    imported = _sent_from_finish(
+        EXTRACT.replace(
+            "from app.grounding import UNGROUNDED_REASON\n",
+            "from app.grounding import UNGROUNDED_REASON, THIRD_RULE\n",
+        ),
+        "client.messages.create(**build_request(tax, THIRD_RULE + jd_text, model))",
+    )
+    assert "UNGROUNDED_REASON, THIRD_RULE" in imported
+    assert _sent_but_unguarded(imported) == [
+        "finish_reading reaches an import: THIRD_RULE",
+        given,
+    ]
+
+    # Review of PR #838: a stream (or a batch, or a raw response) instead of `create`.
+    streamed = (
+        EXTRACT.replace(*THIRD_BUILDER)
+        .replace(
+            "\ndef make_client():",
+            "\ndef third_reading(jd_text, tax, client, model):\n"
+            "    with client.messages.stream(**build_third_request(tax, jd_text, model)) as s:\n"
+            "        return s.get_final_message()\n\n\n"
+            "def make_client():",
+        )
+        .replace(
+            "        reading = _first_reading(jd_text, tax, client, model, max_tokens)\n",
+            "        reading = _first_reading(jd_text, tax, client, model, max_tokens)\n"
+            '        if jd_text.startswith("internship"):\n'
+            "            third_reading(jd_text, tax, client, model)\n",
+        )
+    )
+    assert "            third_reading(jd_text" in streamed
+    assert _sent_but_unguarded(streamed) == [
+        "THIRD_RULE",
+        "build_third_request",
+        "third_reading",
+        "third_reading: a call to the model not built by a guarded request builder",
+    ]
+    raw = _sent_from_finish(
+        EXTRACT,
+        "client.messages.with_raw_response.create(**build_summary_request(tax, jd_text, model))",
+    )
+    assert _sent_but_unguarded(raw) == [unbuilt]
+
+    # Second review of PR #838: the question, its builder and the call to the model moved
+    # to another module. The walk cannot look inside an import, so reaching one is caught.
+    helper = _sent_from_finish(
+        EXTRACT.replace(
+            "from app.taxonomy import Taxonomy\n",
+            "from app.taxonomy import Taxonomy\nfrom app.third import ask_third\n",
+        ),
+        "ask_third(client, tax, jd_text, model)",
+    )
+    assert "import ask_third" in helper
+    assert _sent_but_unguarded(helper) == ["finish_reading reaches an import: ask_third"]
+    # The same helper imported inside the sender, or reached through its module.
+    local = _sent_from_finish(
+        EXTRACT,
+        "from app.third import ask_third\n        ask_third(client, tax, jd_text, model)",
+    )
+    assert _sent_but_unguarded(local) == ["finish_reading reaches an import: ask_third"]
+    dotted = _sent_from_finish(
+        EXTRACT.replace("import hashlib\n", "import hashlib\nimport app.third\n"),
+        "app.third.ask_third(client, tax, jd_text, model)",
+    )
+    assert "import app.third" in dotted
+    assert _sent_but_unguarded(dotted) == ["finish_reading reaches an import: app"]
+    # An imported wrapper handed a guarded request, and an imported stand-in for the client.
+    wrapper = _sent_from_finish(
+        EXTRACT.replace(
+            "from app.taxonomy import Taxonomy\n",
+            "from app.taxonomy import Taxonomy\nfrom app.llm import create_with_rule\n",
+        ),
+        "create_with_rule(client, build_request(tax, jd_text, model))",
+    )
+    assert _sent_but_unguarded(wrapper) == ["finish_reading reaches an import: create_with_rule"]
+    stand_in = _sent_from_finish(
+        EXTRACT.replace(
+            "from app.taxonomy import Taxonomy\n",
+            "from app.taxonomy import Taxonomy\nfrom app.llm import Asking\n",
+        ),
+        "Asking(client).messages.create(**build_request(tax, jd_text, model))",
+    )
+    assert _sent_but_unguarded(stand_in) == ["finish_reading reaches an import: Asking"]
+
+
 def test_a_hunk_outside_the_extractors_instructions_is_no_stop():
     n = _line_of(EXTRACT, "def parse_seniority(") + 2
     p = _hunk_at(EXTRACT, n, removed=True)
@@ -797,10 +1128,14 @@ def test_required_green_ignores_checks_that_are_not_required():
 
 
 def test_a_reviewed_pr_behind_main_gets_its_branch_updated(monkeypatch):
+    # Alone in the line, so it is next (HIR-1032).
+    line(monkeypatch, prs=[], behind=())
+    monkeypatch.setattr(mr, "_behind_by", lambda repo, p: 1)
+    monkeypatch.setattr(mr, "_required_latest", lambda repo, sha, req: {})
+    calls = []
+    monkeypatch.setattr(mr, "_update_branch", lambda repo, n, head: calls.append((n, head)) or True)
     gh = FakeGh([pr(mergeable_state="behind")])
     monkeypatch.setattr(mr, "_gh", gh)
-    calls = []
-    monkeypatch.setattr(mr, "_update_branch", lambda repo, n, head: calls.append((n, head)))
     assert mr.run("o/r", 7, sleep=lambda s: None) is False
     assert calls == [(7, "abc123")]
 
@@ -814,14 +1149,130 @@ def test_a_stopped_pr_behind_main_is_left_alone(monkeypatch):
     assert calls == []
 
 
-def test_after_a_merge_every_other_reviewed_pr_is_brought_up_to_date(monkeypatch):
-    gh = FakeGh([pr()])
-    monkeypatch.setattr(mr, "_gh", gh)
-    monkeypatch.setattr(mr, "_reviewed_open_prs", lambda repo: [7, 8, 9])
-    calls = []
-    monkeypatch.setattr(mr, "_update_branch", lambda repo, n, head: calls.append(n))
+# --- One reviewed PR brought up to date at a time (HIR-1032) ---------------------------
+# Updating every reviewed PR after each merge restarted all their checks each time; with
+# twenty waiting the check queue never drained. These drive the line with fakes.
+
+REQ = ("Python tests", "Rules gate")
+
+
+def line(monkeypatch, prs, behind=(), running=(), failed=(), refused=()):
+    """Fake GitHub for the line: `prs` reviewed and open, those in `behind` behind main,
+    `running` with a required check still going, `failed` with one failed, and GitHub
+    refusing the update of those in `refused`. Returns the list of PRs updated."""
+    monkeypatch.setattr(mr, "required_checks", lambda: REQ)
+    full = [
+        {"number": n, "head": {"sha": f"sha{n}"}, "base": {"ref": "main"}, "labels": []}
+        for n in prs
+    ]
+    monkeypatch.setattr(mr, "_reviewed_open_prs", lambda repo, **kw: full)
+    monkeypatch.setattr(mr, "_behind_by", lambda repo, pr: 3 if pr["number"] in behind else 0)
+
+    def latest(repo, sha, req):
+        n = int(sha[3:])
+        if n in running:
+            return {"Python tests": ("in_progress", ""), "Rules gate": ("completed", "success")}
+        if n in failed:
+            return {
+                "Python tests": ("completed", "failure"),
+                "Rules gate": ("completed", "success"),
+            }
+        return {name: ("completed", "success") for name in req}
+
+    monkeypatch.setattr(mr, "_required_latest", latest)
+    updated = []
+
+    def update(repo, n, head):
+        assert head == f"sha{n}"  # only the head the line looked at
+        updated.append(n)
+        return n not in refused
+
+    monkeypatch.setattr(mr, "_update_branch", update)
+    return updated
+
+
+def test_after_a_merge_only_the_oldest_reviewed_pr_behind_is_brought_up_to_date(monkeypatch):
+    updated = line(monkeypatch, prs=[9, 8, 12], behind=(8, 9, 12))
+    monkeypatch.setattr(mr, "_gh", FakeGh([pr()]))
     assert mr.run("o/r", 7, sleep=lambda s: None) is True
-    assert calls == [8, 9]
+    assert updated == [8]
+
+
+def test_the_merged_pr_is_never_in_the_line(monkeypatch):
+    updated = line(monkeypatch, prs=[7, 8], behind=(7, 8))
+    assert mr._advance_line("o/r", exclude=7) == 8
+    assert updated == [8]
+
+
+def test_nothing_is_updated_while_a_pr_level_with_main_has_checks_running(monkeypatch):
+    updated = line(monkeypatch, prs=[8, 9, 10], behind=(8, 10), running=(9,))
+    assert mr._advance_line("o/r") is None
+    assert updated == []
+
+
+def test_a_pr_behind_main_with_checks_running_does_not_hold_the_line(monkeypatch):
+    # Its running checks are on a commit main has already moved past: it cannot merge.
+    line(monkeypatch, prs=[8, 9], behind=(8, 9), running=(8,))
+    assert mr._advance_line("o/r") == 8
+
+
+def test_a_pr_whose_required_check_failed_leaves_the_line(monkeypatch):
+    updated = line(monkeypatch, prs=[8, 9], behind=(8, 9), failed=(8,))
+    assert mr._advance_line("o/r") == 9
+    assert updated == [9]
+
+
+def test_a_failed_pr_level_with_main_does_not_hold_the_line(monkeypatch):
+    line(monkeypatch, prs=[8, 9], behind=(9,), failed=(8,))
+    assert mr._advance_line("o/r") == 9
+
+
+def test_a_refused_update_passes_the_turn_to_the_next(monkeypatch):
+    updated = line(monkeypatch, prs=[8, 9, 10], behind=(8, 9, 10), refused=(8,))
+    assert mr._advance_line("o/r") == 9
+    assert updated == [8, 9]
+
+
+def test_in_fixes_only_mode_a_pr_without_the_fix_label_is_not_in_the_line(monkeypatch):
+    line(monkeypatch, prs=[8, 9], behind=(8, 9))
+    mr._reviewed_open_prs("o/r", full=True)[1]["labels"] = [{"name": mr.fixes.PR_LABEL}]
+    assert mr._advance_line("o/r", frozen=True) == 9
+
+
+def test_a_reviewed_pr_that_fails_moves_the_line_on(monkeypatch):
+    # The PR in flight just failed its checks: the next behind it gets its turn.
+    updated = line(monkeypatch, prs=[7, 8], behind=(8,), failed=(7,))
+    gh = FakeGh([pr(mergeable_state="blocked")])
+    monkeypatch.setattr(mr, "_gh", gh)
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert updated == [8]
+
+
+def test_a_pr_nobody_reviewed_does_not_touch_the_line(monkeypatch):
+    called = []
+    monkeypatch.setattr(mr, "_advance_line", lambda *a, **k: called.append(a))
+    monkeypatch.setattr(mr, "_gh", FakeGh([pr(labels=(), mergeable_state="behind")]))
+    assert mr.run("o/r", 7, sleep=lambda s: None) is False
+    assert called == []
+
+
+def test_a_behind_pr_that_would_otherwise_merge_is_named_in_the_line(monkeypatch):
+    # An undo PR has no `review-passed` label, so the list alone would miss it.
+    seen = []
+    monkeypatch.setattr(mr, "_advance_line", lambda repo, frozen, extra=None: seen.append(extra))
+    monkeypatch.setattr(mr, "_gh", FakeGh([pr(mergeable_state="behind")]))
+    mr.run("o/r", 7, sleep=lambda s: None)
+    assert seen == [7]
+
+
+def test_a_newer_push_cancels_superseded_check_runs_on_the_same_pr():
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    gate = (ROOT / ".github" / "workflows" / "rules-gate.yml").read_text()
+    # Per PR, cancelling, for pull requests only: a run on main (the deploy) never cancels.
+    assert "format('pr-{0}', github.event.pull_request.number) || github.run_id" in ci
+    assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in ci
+    assert "group: rules-gate-${{ github.event.pull_request.number || inputs.pr }}" in gate
+    assert "cancel-in-progress: true" in gate
 
 
 def test_the_merger_workflow_passes_a_persons_token_for_branch_updates():

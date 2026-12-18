@@ -338,9 +338,10 @@ def _last_seen_days_ago(conn, job_id, days):
 def test_a_version_bump_also_re_reads_jobs_closed_inside_the_rising_panels_periods(conn):
     # HIR-303: job 1 closed three weeks ago, inside the panel's last 8 weeks, so it is read
     # again with the open jobs; job 2 closed ten weeks ago and keeps its old reading.
-    # Sighted by a complete feed, so each closed 3 days after its last sighting (Arbeitnow,
-    # which the fixture uses, is a windowed source since HIR-787 and would stay open 30).
-    conn.execute("UPDATE job_source SET source='startup_jobs'")
+    # Sighted by a company board, a complete source, so each closed 2 days after its last
+    # sighting (Arbeitnow and Startup Jobs are sampled sources since HIR-787 and HIR-842,
+    # and would keep it open 30).
+    conn.execute("UPDATE job_source SET source='greenhouse'")
     conn.execute("UPDATE job SET extracted_version='x-old'")
     _last_seen_days_ago(conn, 1, 21)
     _last_seen_days_ago(conn, 2, 70)
@@ -443,6 +444,80 @@ def test_poll_feeds_continues_past_a_failing_feed(tmp_path):
     r = poll.poll_feeds(conn, feeds, fetch=fetch, log=lines.append)
     assert r.new == 1 and r.new_job_ids == [1]
     assert any("arbeitnow: FAILED OSError" in l for l in lines)
+
+
+def test_poll_feeds_continues_past_a_feed_whose_ingest_crashes(tmp_path, monkeypatch):
+    """HIR-838: a posting the code cannot read stops only its own feed, never the later ones."""
+    conn = db.connect(tmp_path / "t.db")
+    db.migrate(conn)
+    feeds = [{"type": "arbeitnow"}, {"type": "greenhouse", "token": "acme"}]
+    bad = [Posting("arbeitnow", "x", "", "Bad", "AI Engineer", "Berlin", "Python please")]
+    good = [Posting("greenhouse", "1", "", "Acme", "AI Engineer", "Berlin", "Python please")]
+    real = poll.ingest
+
+    def ingest(conn, postings):
+        if postings is bad:
+            raise RecursionError("maximum recursion depth exceeded")
+        return real(conn, postings)
+
+    monkeypatch.setattr(poll, "ingest", ingest)
+    lines = []
+    r = poll.poll_feeds(
+        conn, feeds, fetch=lambda f: bad if f["type"] == "arbeitnow" else good, log=lines.append
+    )
+    assert r.new == 1
+    assert any("arbeitnow: INGEST FAILED RecursionError" in l for l in lines)
+
+
+def test_a_crash_while_storing_is_reported_and_its_run_recorded_as_failed(tmp_path, monkeypatch):
+    """HIR-1084: the crash HIR-838 lets the poll carry past still reaches Sentry, and the
+    feed's run says it failed, so the morning check sees it. The later feed is stored."""
+    conn = db.connect(tmp_path / "t.db")
+    db.migrate(conn)
+    feeds = [{"type": "greenhouse", "token": "acme"}, {"type": "arbeitnow"}]
+    bad = [Posting("greenhouse", "x", "", "Acme", "AI Engineer", "Berlin", "Python please")]
+    good = [Posting("arbeitnow", "1", "", "Later", "AI Engineer", "Berlin", "Python please")]
+    real = poll.ingest
+
+    def ingest(conn, postings):
+        if postings is bad:
+            raise RecursionError("maximum recursion depth exceeded")
+        return real(conn, postings)
+
+    reported = []
+    monkeypatch.setattr(poll, "ingest", ingest)
+    monkeypatch.setattr(
+        poll.error_reports, "report", lambda e, where, echo=True: reported.append((e, where))
+    )
+    r = poll.poll_feeds(
+        conn, feeds, fetch=lambda f: bad if f["type"] == "greenhouse" else good, log=lambda _: None
+    )
+    assert r.new == 1
+    assert [(type(e), where) for e, where in reported] == [
+        (RecursionError, "poll: storing greenhouse:acme")
+    ]
+    runs = [tuple(row) for row in conn.execute("SELECT label, ok, seen, error FROM feed_run")]
+    assert runs == [
+        ("greenhouse:acme", 0, 1, "storing: RecursionError: maximum recursion depth exceeded"),
+        ("arbeitnow", 1, 1, None),
+    ]
+
+
+def test_poll_stores_later_feeds_after_a_two_city_worldwide_remote_posting(tmp_path):
+    """HIR-838: the posting that used to crash the city lookup, end to end through a poll."""
+    conn = db.connect(tmp_path / "t.db")
+    db.migrate(conn)
+    feeds = [{"type": "greenhouse", "token": "first"}, {"type": "greenhouse", "token": "acme"}]
+    text = "Fully remote, work from anywhere in the world. Our product team sits in Munich."
+    first = [Posting("greenhouse", "9", "", "Remoteco", "AI Engineer", "Berlin / Munich", text)]
+    good = [Posting("greenhouse", "1", "", "Acme", "AI Engineer", "Berlin", "Python please")]
+    lines = []
+    poll.poll_feeds(
+        conn, feeds, fetch=lambda f: first if f["token"] == "first" else good, log=lines.append
+    )
+    assert not any("FAILED" in l for l in lines)
+    companies = {row[0] for row in conn.execute("SELECT company FROM job")}
+    assert "Acme" in companies
 
 
 def test_poll_feeds_warns_when_a_known_board_comes_back_empty(tmp_path):

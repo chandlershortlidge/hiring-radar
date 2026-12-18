@@ -639,3 +639,172 @@ def test_shingles_cannot_be_changed_by_a_caller():
     s = dedup.shingles("one two three four")
     assert isinstance(s, frozenset)
     assert s == {"one two three", "two three four"}
+
+
+def test_databricks_financial_services_engineer_is_not_the_public_sector_one():
+    # HIR-966: the clean-up folded 4358 into 2046 (text similarity 0.839), because one
+    # title has an extra "(FDE)" piece, so the sibling check never compared them.
+    _stays_two_jobs(
+        "Databricks",
+        "Sr. Forward Deployed Engineer (Financial Services)",
+        "Sr. Forward Deployed Engineer (FDE) - Public Sector",
+        2046,
+    )
+
+
+def test_sr_and_senior_are_one_level_word_for_the_sibling_check():
+    # HIR-966: "Senior …" was kept apart from "…", but "Sr. …" was not.
+    _stays_two_jobs(
+        "Databricks",
+        "Sr. Forward Deployed Engineer (Financial Services)",
+        "Senior Forward Deployed Engineer",
+    )
+    _stays_two_jobs(
+        "Databricks",
+        "Sr. Forward Deployed Engineer, Financial Services",
+        "Senior Forward Deployed Engineer, Public Sector",
+    )
+
+
+def test_specialisms_that_share_a_word_are_different_roles():
+    # HIR-966: one word swapped, beside only one shared piece.
+    _stays_two_jobs(
+        "OpenAI",
+        "Applied Scientist, Computational Chemistry",
+        "Applied Scientist, Computational Biology",
+    )
+
+
+def test_a_level_mid_title_or_written_as_l_number_is_a_level():
+    # HIR-966
+    _stays_two_jobs("Acme", "Software Engineer II Backend", "Software Engineer III Backend")
+    _stays_two_jobs("Acme", "Software Engineer L4", "Software Engineer L5")
+    _stays_two_jobs("Acme", "Software Engineer L4 - Backend", "Software Engineer L5 - Backend")
+
+
+def test_an_abbreviation_piece_alone_does_not_make_another_role():
+    # HIR-966: "(FDE)" only spells out the piece before it.
+    for a, b in (
+        ("Forward Deployed Engineer (FDE)", "Forward Deployed Engineer"),
+        (
+            "Sr. Forward Deployed Engineer (FDE) - Public Sector",
+            "Senior Forward Deployed Engineer, Public Sector",
+        ),
+        ("Site Reliability Engineer (SRE), Platform", "Site Reliability Engineer, Platform"),
+    ):
+        assert not dedup.titles_conflict(a, b), (a, b)
+        assert dedup.is_same_posting(a, JD, b, JD_REPOST), (a, b)
+
+
+def test_one_title_spelled_two_ways_is_one_job():
+    # HIR-967: the sibling check compared title words as written, so the same posting from
+    # two sources stayed two jobs when one wrote "II" and the other "2", or "GenAI" and
+    # "Generative AI"; and "AI/ML" split into a piece of its own, so a reworded headline
+    # after it read as a sibling.
+    for a, b in (
+        ("Software Engineer II", "Software Engineer 2"),
+        ("Data Scientist, GenAI", "Data Scientist, Generative AI"),
+        ("Data Scientist, ML", "Data Scientist, Machine Learning"),
+        ("AI/ML Engineer, Growth & Customer Impact", "AI/ML Engineer: Growth Models"),
+    ):
+        assert not dedup.titles_conflict(a, b), (a, b)
+        cands = [dedup.Candidate(1, "Acme", b, JD)]
+        m = dedup.find_match("Acme", a, JD, cands)
+        assert m is not None and m.job_id == 1, (a, b)
+
+
+def test_numbered_levels_spelled_either_way_still_tell_siblings_apart():
+    # HIR-967: writing numerals one way must not merge two levels.
+    _stays_two_jobs("Acme", "AI Engineer II", "AI Engineer III")
+    _stays_two_jobs("Acme", "AI Engineer II", "AI Engineer 3")
+    _stays_two_jobs("Acme", "Software Engineer IV", "Software Engineer 5")
+    # A slash before a specialism that is not an AI-field short form still splits.
+    assert dedup.titles_conflict(
+        "AI Software Engineer, Early Careers", "Software Engineer, Early Careers AI/UI"
+    )
+
+
+# HIR-889: other ways of writing the gender tag, and "Working Student" for "Werkstudent".
+_OTHER_GENDER_FORMS = (
+    "AI Engineer (m/w/d/x)",
+    "AI Engineer (gn)",
+    "AI Engineer (all gender)",
+    "AI Engineer (all genders)",
+    "AI Engineer (m/w/divers)",
+    "AI Engineer (m|w|d)",
+    "AI Engineer m/w/d",
+    "AI Engineer - m/w/d",
+    "AI Engineer f/m/x",
+    "AI Engineer (GN)",
+)
+
+
+def test_every_way_of_writing_the_gender_tag_is_ignored():
+    for title in _OTHER_GENDER_FORMS:
+        assert dedup.title_key(title) == "ai engineer", title
+        assert not dedup.titles_conflict("AI Engineer", title), title
+        # Identical texts under the two titles merge again (they were split after HIR-776).
+        stored = [dedup.Candidate(1, "Acme", "AI Engineer", JD)]
+        match = dedup.find_match("Acme", title, JD, stored)
+        assert match is not None and match.job_id == 1, title
+
+
+def test_the_german_female_ending_is_ignored():
+    for title in (
+        "KI-Entwickler:in",
+        "KI-Entwickler/in",
+        "KI-Entwickler/-in",
+        "KI-Entwickler*in",
+        "KI-Entwickler_in",
+        "KI-Entwickler(in)",
+        "KI-Entwickler:innen",
+    ):
+        assert dedup.title_key(title) == "ki entwickler", title
+        assert not dedup.titles_conflict("KI-Entwickler", title), title
+        stored = [dedup.Candidate(1, "Acme", "KI-Entwickler", JD)]
+        match = dedup.find_match("Acme", title, JD, stored)
+        assert match is not None and match.job_id == 1, title
+
+
+def test_words_that_look_like_a_gender_tag_are_kept():
+    # Real words in a title must survive: a slash before a word starting "in", "in-house",
+    # a level written with slashes, letters that are not the tag's.
+    assert dedup.title_key("Data/Infra Engineer") == "data infra engineer"
+    assert dedup.title_key("Engineer/In-house AI") == "engineer in house ai"
+    assert dedup.title_key("Engineer (M/D)") == "engineer"  # unchanged from before HIR-889
+    assert dedup.title_key("Engineer MDX") == "engineer mdx"
+    assert dedup.title_key("AI Engineer (Berlin)") == "ai engineer berlin"
+    assert dedup.title_key("Engineer d/m/w") == "engineer d m w"
+    assert dedup.title_key("Planning in Berlin") == "planning in berlin"
+    assert dedup.title_key("Gender Studies Researcher") == "gender studies researcher"
+
+
+def test_werkstudent_working_student_and_werkstudentin_are_one_level():
+    forms = (
+        "Werkstudent AI Engineering",
+        "Werkstudentin AI Engineering",
+        "Working Student AI Engineering",
+        "Working Students AI Engineering",
+        "Werkstudent:in AI Engineering",
+        "Werkstudent (m/w/d) AI Engineering",
+    )
+    for a in forms:
+        for b in forms:
+            assert not dedup.titles_conflict(a, b), (a, b)
+    stored = [dedup.Candidate(1, "Acme", "Werkstudent AI Engineering (m/w/d)", JD)]
+    match = dedup.find_match("Acme", "Working Student AI Engineering (gn)", JD, stored)
+    assert match is not None and match.job_id == 1
+
+
+def test_other_roles_are_still_kept_apart_after_hir_889():
+    for a, b in (
+        ("Werkstudent AI Engineering", "Senior AI Engineer"),
+        ("Working Student AI Engineering", "Intern AI Engineering"),
+        ("AI Engineer (gn)", "Senior AI Engineer (gn)"),
+        ("AI Engineer (all gender)", "AI Scientist (all gender)"),
+        ("AI Engineer m/w/d", "AI Engineer, Genomics m/w/d"),
+        ("KI-Entwickler:in", "Senior KI-Entwickler:in"),
+    ):
+        assert dedup.titles_conflict(a, b), (a, b)
+        stored = [dedup.Candidate(1, "Acme", a, JD)]
+        assert dedup.find_match("Acme", b, JD, stored) is None, (a, b)

@@ -186,25 +186,35 @@ def test_eight_tickets_that_do_not_collide_are_all_started():
     assert out["skipped"] == []
 
 
-def test_two_tickets_in_one_area_run_one_after_the_other():
-    out = run([ticket(1, area="web"), ticket(2, area="web"), ticket(3, area="feeds")])
+def test_two_tickets_in_one_locked_area_run_one_after_the_other():
+    out = run([ticket(1, area="extractor"), ticket(2, area="extractor"), ticket(3, area="feeds")])
     assert ids(out["picked"]) == ["HIR-1", "HIR-3"]
     assert out["skipped"] == [
         {
             "id": "HIR-2",
-            "why": "HIR-1 is changing the same area (web); this one waits for it to merge",
+            "why": "HIR-1 is changing the same area (extractor); this one waits for it to merge",
         }
     ]
 
 
+@pytest.mark.parametrize("area", ["feeds", "web-other", "dedup", "eval", "agents", "ci"])
+def test_tickets_in_an_unlocked_area_all_start_together(area):
+    """HIR-1021: like Chandler's CLI sessions, clashes are repaired after, not prevented."""
+    under_way = ticket(9, area=area, state="In Progress")
+    out = run([under_way] + [ticket(n, area=area) for n in range(1, 5)])
+    assert ids(out["picked"]) == ["HIR-1", "HIR-2", "HIR-3", "HIR-4"]
+    assert out["held"]["line"] == "Parts of the code held: none."
+
+
+@pytest.mark.parametrize("area", ["extractor", "skill-list", "deploy"])
 @pytest.mark.parametrize("state", ["In Progress", "In Review"])
-def test_a_ticket_under_way_holds_its_area_until_it_merges(state):
-    under_way = ticket(1, area="web", state=state)
-    out = run([under_way, ticket(2, area="web"), ticket(3, area="feeds")])
+def test_a_ticket_under_way_holds_its_locked_area_until_it_merges(state, area):
+    under_way = ticket(1, area=area, state=state)
+    out = run([under_way, ticket(2, area=area), ticket(3, area="feeds")])
     assert ids(out["picked"]) == ["HIR-3"]
-    assert "HIR-1 is changing the same area (web)" in out["skipped"][-1]["why"]
+    assert f"HIR-1 is changing the same area ({area})" in out["skipped"][-1]["why"]
     # The next run, once HIR-1 has merged and left the list, starts the second.
-    assert ids(run([ticket(2, area="web")])["picked"]) == ["HIR-2"]
+    assert ids(run([ticket(2, area=area)])["picked"]) == ["HIR-2"]
 
 
 def test_a_ticket_in_todo_that_was_not_picked_holds_no_area():
@@ -348,15 +358,15 @@ def test_the_days_spend_is_added_up_over_every_run_of_the_day():
 def test_the_queue_says_how_many_to_pull_into_todo():
     # Three can run alone; two are picked, one waits for its area: pull 4 to keep 5 waiting.
     tickets = [
-        ticket(1, area="web"),
-        ticket(2, area="web"),
+        ticket(1, area="extractor"),
+        ticket(2, area="extractor"),
         ticket(3),
         ticket(4, labels=["attended"]),
         ticket(5, blocked=True),
         ticket(6, state="Backlog"),
     ]
     assert run(tickets)["queue"] == {"run_alone_in_todo": 3, "left_after_pick": 1, "pull": 4}
-    waiting = [ticket(n, area="web") for n in range(1, 8)]
+    waiting = [ticket(n, area="extractor") for n in range(1, 8)]
     assert run(waiting)["queue"] == {"run_alone_in_todo": 7, "left_after_pick": 6, "pull": 0}
     assert run([], cap=0)["queue"]["pull"] == 5
 
@@ -483,6 +493,10 @@ def test_the_config_holds_the_starting_limits():
         "fixes_only",  # HIR-341, tests/test_fixes_only.py
         "run_alive_minutes",  # HIR-934, tests/test_lead_round.py
         "rounds_max",
+        "workers",  # HIR-1149, tests/test_lead_round.py
+        "slow_workers",
+        "slow_until",
+        "quiet_hours_utc",
     }
 
 
@@ -1213,10 +1227,15 @@ def test_the_rule_files_carry_the_repair_of_a_collided_pull_request():
         assert f"`{field}`" in lead, field
     assert "/work-issue HIR-n repair" in lead
     assert "- repair #<n> (HIR-n) |" in lead
-    work = words(".claude", "skills", "work-issue", "SKILL.md")
+    # The steps live in their own file since HIR-1138; the worker's SKILL.md keeps the
+    # heading and sends a repair worker there first.
+    skill = (ROOT / ".claude/skills/work-issue/SKILL.md").read_text()
+    assert "## Repairing a collided pull request" in skill
+    assert "Read `repair.md` in this folder first" in " ".join(skill.split())
+    work = words(".claude", "skills", "work-issue", "repair.md")
     assert (
         "## Repairing a collided pull request"
-        in (ROOT / ".claude/skills/work-issue/SKILL.md").read_text()
+        in (ROOT / ".claude/skills/work-issue/repair.md").read_text()
     )
     for phrase in (
         "scripts/collision.py --apply",
@@ -1690,3 +1709,271 @@ def test_the_measuring_script_prints_the_line_the_picker_reads():
         eur_total, jobs, measured = 4.1234, 2861, True
 
     assert lp.MEASURED_LINE.findall(live.machine_line(Cost())) == [("4.12", "2861", "yes")]
+
+
+# --- a pull request whose check failed after its worker ended (HIR-985) -------------------
+
+
+def failing(pr=641, **over):
+    base = {
+        "pr": pr,
+        "ticket": f"HIR-{pr}",
+        "labels": ["autopilot", "Bug"],
+        "pr_labels": [],
+        "live": False,
+        "checks": ["eval"],
+        "told": False,
+    }
+    base.update(over)
+    return base
+
+
+def check_fix_line(pr, result):
+    return f"- check-fix #{pr} (HIR-{pr}) | eval failed | result: {result} | spend: €0.00"
+
+
+def check_fixes(items, log=(), tickets=(), **kw):
+    return run(list(tickets), log, failing=items, **kw)["check_fixes"]
+
+
+def test_a_failed_check_with_no_worker_gets_a_fresh_worker():
+    """Done when 2, first half: the 16-17 Dec night, when no rule sent anyone back."""
+    out = check_fixes([failing()])
+    assert out["start"] == [
+        {
+            "pr": 641,
+            "ticket": "HIR-641",
+            "review": True,
+            "why": "eval failed and no worker is on it",
+        }
+    ]
+    assert out["ping"] == [] and out["skipped"] == []
+
+
+def test_two_failed_fixes_tell_chandler_once_and_free_the_area():
+    """Done when 2, second half."""
+    log = [
+        {"date": "2026-11-11", "body": check_fix_line(641, "failed")},
+        {"date": "2026-11-12", "body": check_fix_line(641, "failed")},
+    ]
+    under_way = ticket(641, state="In Review", area="extractor")
+    waiting = ticket(7, area="extractor")
+    # Before: the pull request's ticket holds its area, and the ticket behind it waits.
+    before = run([under_way, waiting], log[:1], failing=[failing()])
+    assert [s["pr"] for s in before["check_fixes"]["start"]] == [641]
+    assert "HIR-7" not in ids(before["picked"])
+    # After two failed fixes: no third, Chandler is told, the area is free.
+    after = run([under_way, waiting], log, failing=[failing()])
+    assert after["check_fixes"]["start"] == []
+    assert [p["pr"] for p in after["check_fixes"]["ping"]] == [641]
+    assert ids(after["picked"]) == ["HIR-7"]
+    assert "Freed after two failed fixes: extractor" in after["held"]["line"]
+    told = run([under_way, waiting], log, failing=[failing(told=True)])
+    assert told["check_fixes"]["ping"] == [] and told["check_fixes"]["start"] == []
+    assert "has been told" in told["check_fixes"]["skipped"][0]["why"]
+    assert ids(told["picked"]) == ["HIR-7"]
+
+
+@pytest.mark.parametrize(
+    "result", ["merged", "merging", "fixed", "waiting", "not-started", "running"]
+)
+def test_only_failed_fixes_count(result):
+    log = [
+        {
+            "date": "2026-11-11",
+            "body": check_fix_line(641, result) + "\n" + check_fix_line(641, result),
+        }
+    ]
+    assert len(check_fixes([failing()], log)["start"]) == 1
+
+
+def test_fixes_repairs_and_ticket_tries_are_counted_apart():
+    repairs_twice = [
+        {
+            "date": "2026-11-11",
+            "body": repair_line(641, "failed") + "\n" + repair_line(641, "failed"),
+        }
+    ]
+    assert len(check_fixes([failing()], repairs_twice)["start"]) == 1
+    fixes_twice = [
+        {
+            "date": "2026-11-11",
+            "body": check_fix_line(7, "failed") + "\n" + check_fix_line(7, "failed"),
+        }
+    ]
+    assert ids(run([ticket(7)], fixes_twice)["picked"]) == ["HIR-7"]
+    assert len(repairs([collided(7)], fixes_twice)["start"]) == 1
+
+
+@pytest.mark.parametrize(
+    "over, why",
+    [
+        ({"pr_labels": ["needs-chandler"]}, "waiting for Chandler"),
+        ({"labels": ["attended"]}, "attended"),
+        ({"labels": ["hands-on"]}, "hands-on"),
+        ({"pr_labels": ["sent-back"]}, "sent back"),
+        ({"ticket": None}, "no ticket"),
+        ({"live": True}, "may still be working on it"),
+    ],
+)
+def test_who_gets_no_fresh_worker(over, why):
+    out = check_fixes([failing(**over)])
+    assert out["start"] == [] and why in out["skipped"][0]["why"]
+
+
+def test_live_left_out_counts_as_a_run_on_it():
+    item = failing()
+    del item["live"]
+    assert check_fixes([item])["start"] == []
+
+
+def test_a_pull_request_that_also_collides_is_repaired_first():
+    out = run([], failing=[failing()], collided=[collided(641)])
+    assert [r["pr"] for r in out["repairs"]["start"]] == [641]
+    assert out["check_fixes"]["start"] == []
+    assert "repair comes first" in out["check_fixes"]["skipped"][0]["why"]
+
+
+def test_a_sent_back_pull_request_that_had_passed_review_is_still_fixed():
+    # 673's case: passed review, then a check failed.
+    out = check_fixes([failing(pr_labels=["sent-back", "review-passed"])])
+    assert [s["pr"] for s in out["start"]] == [641]
+
+
+def test_in_fixes_only_mode_a_failed_check_that_is_not_a_fix_is_fixed_and_left_open():
+    on = {"from": "2026-11-01", "until": None}
+    out = check_fixes([failing(labels=["autopilot"]), failing(642)], fixes_only=on)
+    assert [(s["pr"], s["review"]) for s in out["start"]] == [(641, False), (642, True)]
+
+
+def test_the_cap_holds_fixes_but_not_the_message_to_chandler():
+    twice = [
+        {
+            "date": "2026-11-11",
+            "body": check_fix_line(641, "failed") + "\n" + check_fix_line(641, "failed"),
+        }
+    ]
+    out = check_fixes([failing(), failing(642)], twice, cap=0)
+    assert out["start"] == []
+    assert [p["pr"] for p in out["ping"]] == [641]
+
+
+def test_a_run_that_did_not_look_gets_no_answer_and_frees_nothing():
+    assert "check_fixes" not in run([ticket(1)])
+    assert run([ticket(1)], failing=[])["check_fixes"] == {"start": [], "ping": [], "skipped": []}
+
+
+# --- what holds each part of the code, and the idle night (HIR-985) ----------------------
+
+
+def test_the_held_line_names_every_held_area_and_by_what():
+    tickets = [
+        ticket(881, state="In Review", area="deploy"),
+        ticket(916, state="In Progress", area="skill-list"),
+        ticket(920, state="In Review", area="extractor"),
+        ticket(917, state="In Progress", area="web-chart"),  # unlocked: holds nothing
+        ticket(1, area="deploy"),
+    ]
+    out = run(tickets, failing=[failing(920)], collided=[collided(881)])
+    assert out["held"]["line"] == (
+        "Parts of the code held: deploy by HIR-881 (pull request #881 collides with main); "
+        "extractor by HIR-920 (pull request #920 has a failed check); "
+        "skill-list by HIR-916 (in progress)."
+    )
+    assert run([ticket(1)])["held"]["line"] == "Parts of the code held: none."
+
+
+def test_a_night_with_todo_tickets_and_nothing_started_says_what_holds_each_area():
+    """Done when 3: 16-17 Dec, three areas held by pull requests nobody was sent back to."""
+    tickets = [
+        ticket(920, state="In Review", area="extractor"),
+        ticket(881, state="In Review", area="deploy"),
+        ticket(1, area="extractor"),
+        ticket(2, area="deploy"),
+    ]
+    live = [failing(920, live=True), failing(881, live=True)]
+    out = run(tickets, failing=live)
+    assert out["picked"] == []
+    assert out["idle"].startswith(
+        "Nothing started with 2 tickets in Todo. Parts of the code held: "
+    )
+    assert "extractor by HIR-920" in out["idle"] and "deploy by HIR-881" in out["idle"]
+
+
+def test_a_stopped_or_red_run_says_so_as_its_cause():
+    assert run([ticket(1)], cap=0)["idle"].startswith(
+        "Nothing started with 1 ticket in Todo. The daily spending cap"
+    )
+    red = run([ticket(1)], red=["the main branch's checks"])["idle"]
+    assert "The main branch's checks must be green first" in red
+
+
+def test_no_idle_line_when_anything_starts_or_nothing_waits():
+    assert run([ticket(1)])["idle"] is None
+    assert run([ticket(1, state="In Review")])["idle"] is None
+    busy = [ticket(9, state="In Review", area="a"), ticket(1, area="a")]
+    assert run(busy, failing=[failing(9)])["idle"] is None  # a worker goes to the pull request
+
+
+# HIR-1027: two tickets that name the same likely file are not started together.
+
+
+def test_a_ticket_sharing_a_likely_file_with_one_picked_this_run_waits():
+    first = ticket(1, area="agents", files=["scripts/lead_pick.py", "AGENTS.md"])
+    second = ticket(2, area="ci", files=["./scripts/lead_pick.py"])
+    other = ticket(3, area="agents", files=["scripts/merge_reviewed.py"])
+    out = run([first, second, other])
+    assert ids(out["picked"]) == ["HIR-1", "HIR-3"]
+    assert out["skipped"] == [
+        {
+            "id": "HIR-2",
+            "why": (
+                "HIR-1 is likely to change the same file (scripts/lead_pick.py); "
+                "this one waits for it to merge"
+            ),
+        }
+    ]
+
+
+@pytest.mark.parametrize("state", ["In Progress", "In Review"])
+def test_a_ticket_under_way_holds_its_likely_files_until_it_merges(state):
+    under_way = ticket(9, area="web-chart", state=state, files=["web/src/Chart.tsx"])
+    waiting = ticket(1, area="web-other", files=["`web/src/Chart.tsx`", "web/src/App.tsx"])
+    out = run([under_way, waiting, ticket(2, area="web-other", files=["web/src/App.tsx"])])
+    assert ids(out["picked"]) == ["HIR-2"]
+    why = {e["id"]: e["why"] for e in out["skipped"]}["HIR-1"]
+    assert why.startswith("HIR-9 is likely to change the same file (web/src/Chart.tsx);")
+    # Once HIR-9 has merged and left the list, the next run starts it.
+    assert ids(run([waiting])["picked"]) == ["HIR-1"]
+
+
+def test_a_ticket_in_todo_that_was_not_picked_holds_no_file():
+    parked = ticket(1, labels=["parked"], files=["app/api.py"])
+    assert ids(run([parked, ticket(2, files=["app/api.py"])])["picked"]) == ["HIR-2"]
+
+
+def test_tickets_with_no_likely_files_share_nothing():
+    out = run([ticket(1), ticket(2, files=[]), ticket(3, files=None), ticket(4, files=[" "])])
+    assert ids(out["picked"]) == ["HIR-1", "HIR-2", "HIR-3", "HIR-4"]
+
+
+def test_a_skipped_ticket_does_not_hold_its_files():
+    # HIR-1 is held by the area rule, so its file stays free for HIR-3.
+    under_way = ticket(9, area="extractor", state="In Progress")
+    held = ticket(1, area="extractor", files=["app/api.py"])
+    out = run([under_way, held, ticket(3, files=["app/api.py"])])
+    assert ids(out["picked"]) == ["HIR-3"]
+
+
+def test_the_repair_for_a_red_check_is_never_held_by_a_shared_file():
+    under_way = ticket(9, state="In Progress", files=["app/api.py"])
+    fix = ticket(1, repair=True, files=["app/api.py"])
+    out = run([under_way, fix, ticket(2, files=["app/queries.py"])], red=["the robot visitor"])
+    assert ids(out["picked"]) == ["HIR-1"]
+
+
+def test_likely_files_read_one_spelling_per_path():
+    assert lp.likely_files({"files": ["./a/b.py", "`a/b.py`", "/a/b.py", "c.md", ""]}) == [
+        "a/b.py",
+        "c.md",
+    ]

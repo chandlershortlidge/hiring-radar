@@ -57,6 +57,7 @@ backdated sighting may move it earlier); `job.last_seen` never moves earlier; a 
 the title, city and company counts mean what they always did); no row in `job` is ever written with a blank company; every timestamp written is of the form 2026-11-07T15:42:00Z (check_timestamp).
 """
 
+import json
 import re
 import sqlite3
 import urllib.parse
@@ -110,7 +111,9 @@ def now_iso() -> str:
 # Not applied to job_source.posted_at: that is kept as the feed gave it, in whatever format
 # that is (app/sources/__init__.py), and nothing compares it as text.
 TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+# [0-9], not \d: in Python \d matches any script's digits ("20٢6"), which sort after
+# every real timestamp. HIR-512.
+_TIMESTAMP = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 
 
 def check_timestamp(when: str) -> str:
@@ -640,7 +643,19 @@ _NOT_AI_ROLE = re.compile(
     r"|\bai\s+value\s+engineer"
     r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*azure\s+engineer\b"
     r"|\bengineer\s*,\s*ai[\s-]powered\s+release\b(?!\s+\w)"
-    r"|\bai\s+systems\s+engineer\s*[:,|–—-]\s*(?:trusted|secure)\s+execution\b",
+    r"|\bai\s+systems\s+engineer\s*[:,|–—-]\s*(?:trusted|secure)\s+execution\b"
+    # HIR-1130 (audit of 2026-12-18): an application security engineer, unless AI is named
+    # before it ("AI Staff Application Security Engineer" secures AI agents, read on its
+    # posting) or an AI-security focus after it (HIR-701); memory systems for accelerators
+    # (DRAM; agent-memory titles stay); an architect of infrastructure deployment or of the
+    # AI network fabric (data-centre power, cooling and cabling); e-commerce where "AI-Native"
+    # in brackets only says how the team works; hardware production and factory testing.
+    r"|^(?!.*\b(?:ai|genai|llms?)\b.*\bapplication\s+security).*\bapplication\s+security\s+engineer"
+    r"(?!.*\b(?:agent\w*|llms?|genai|ai\s+platform|ai\s+safety|red\s+team\w*)\b)"
+    r"|\bmemory\s+systems?\s+engineer\b.*\baccelerators?\b"
+    r"|\barchitect\b.*\binfrastructure\s+deployment\b|\bai\s+fabric\s+architect"
+    r"|\bengineer\s*,\s*e-?commerce\s*\(\s*ai[\s-]native\s*\)"
+    r"|\bhardware\s+production\b|\bfactory\s+test\s+infrastructure\b",
     re.I,
 )
 # HIR-938: two titles where forward-deployed (or applied AI) engineering is the team, not the
@@ -897,10 +912,7 @@ def stops(p: Posting, *, require_city: bool = True, trust_title: bool = False):
     require_city and trust_title are `ingest_one`'s, for a posting a person added by hand;
     a feed's posting is screened with the defaults.
     """
-    if not trust_title and not in_scope_title(p.title):
-        yield SKIPPED_TITLE
-    if require_city and active_place(p.location_raw, p.title, p.description_text, p.url) is None:
-        yield SKIPPED_CITY
+    yield from _title_and_city_stops(p, require_city=require_city, trust_title=trust_title)
     # No trust_title-style escape: this is the invariant of DECISIONS 2026-11-06 "A job is
     # never stored without a company". Blank means blank *to dedup* — the same company_key
     # that would have to match it — so punctuation alone ("-", "—") and a bare legal suffix
@@ -924,6 +936,16 @@ def stops(p: Posting, *, require_city: bool = True, trust_title: bool = False):
     # hand-added posting, as the title check is.
     if not trust_title and sales_text(p.description_text):
         yield SKIPPED_SALES
+
+
+def _title_and_city_stops(p: Posting, *, require_city: bool, trust_title: bool):
+    """The first two of `stops`: the title and the city. They read neither the company nor
+    the database, so `ingest_one` asks them before it looks up the stored jobs (HIR-861): most
+    of a company board's postings are out of scope and stop here."""
+    if not trust_title and not in_scope_title(p.title):
+        yield SKIPPED_TITLE
+    if require_city and active_place(p.location_raw, p.title, p.description_text, p.url) is None:
+        yield SKIPPED_CITY
 
 
 def outside_track_places(p: Posting) -> bool:
@@ -966,15 +988,103 @@ def was_dropped(conn: sqlite3.Connection, source: str, source_job_id: str | None
     )
 
 
-def _candidates(conn: sqlite3.Connection, company: str | None, title: str) -> list[dedup.Candidate]:
+class StoredJobs:
+    """What `ingest_one` needs to know about every stored job to find the few that could
+    match a posting, kept in memory between the postings of one fetch (HIR-861).
+
+    Before, every posting read every stored job's company and posting text, twice. Now the
+    names and titles are read once (no posting text), and each posting reads in full only
+    the jobs its employer's name or its title points to.
+
+    This is a filter, never the answer: every job it names is read again from the database
+    and checked as before, so a job it remembers wrongly is only a wasted read. What it must
+    never do is miss a job. Two things add jobs while a fetch runs: `ingest_one` storing a
+    new one, which it tells this (`add`), and another process writing the database, which
+    SQLite's `PRAGMA data_version` shows and which makes this read the names again. A writer
+    on the same connection that changes a stored job's company, title or duplicate mark
+    between two postings would not be seen: nothing does that inside `ingest`, and any other
+    caller gets a fresh one per posting."""
+
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+        self._version: int | None = None
+
+    def _fresh(self) -> None:
+        version = self.conn.execute("PRAGMA data_version").fetchone()[0]
+        if version == self._version:
+            return
+        self.by_name: dict[str, list[int]] = {}
+        self.by_company: dict[str, list[int]] = {}
+        self.by_word: dict[str, set[int]] = {}
+        self.titles: dict[int, str] = {}
+        # A copy retired into another job (HIR-591) is noted for matching only, under its own
+        # id: `_candidates` sends a match on it to the job it was folded into (HIR-1068). It
+        # never names the employer (`same_name`).
+        for r in self.conn.execute(
+            "SELECT id, company, title, duplicate_of FROM job WHERE company IS NOT NULL"
+        ):
+            self._note(r[0], r[1], r[2], named=r[3] is None)
+        self._version = version
+
+    def add(self, job_id: int, company: str, title: str | None) -> None:
+        """A job this connection stored since the names were read. Before the first read,
+        nothing: that read will find it."""
+        if self._version is not None:
+            self._note(job_id, company, title)
+
+    def _note(self, job_id: int, company: str, title: str | None, named: bool = True) -> None:
+        if named:
+            self.by_name.setdefault(employer.name_key(company), []).append(job_id)
+        self.by_company.setdefault(dedup.company_key(company), []).append(job_id)
+        self.titles[job_id] = title or ""
+        for word in dedup.title_key(title or "").split():
+            self.by_word.setdefault(word, set()).add(job_id)
+
+    def same_name(self, name_key: str) -> list[int]:
+        """The jobs stored under a spelling with this employer.name_key, maybe a few more."""
+        self._fresh()
+        return list(self.by_name.get(name_key, ()))
+
+    def could_match(self, company: str | None, title: str) -> list[int]:
+        """The jobs dedup can match this posting to (HIR-538): same company, or a title that
+        agrees. Every word of the shorter title must be in the longer one, so a title that
+        agrees shares a word with this one; only those are compared."""
+        self._fresh()
+        ids = set(self.by_company.get(dedup.company_key(company), ()))
+        for word in dedup.title_key(title or "").split():
+            ids |= {
+                i
+                for i in self.by_word.get(word, ())
+                if i not in ids and dedup.titles_agree(title, self.titles[i])
+            }
+        return sorted(ids)
+
+
+def _ids(ids: list[int]) -> str:
+    return json.dumps(ids)
+
+
+def _candidates(
+    conn: sqlite3.Connection, company: str | None, title: str, jobs: StoredJobs
+) -> list[dedup.Candidate]:
     # Same-company rows, plus rows under another company name whose title agrees: the only
     # ones dedup can match across names (HIR-538). The title test is cheap, so the costly
-    # text cleaning and comparison run on a handful of rows, not the whole table.
-    rows = conn.execute(
-        "SELECT id, company, title, description_text FROM job WHERE company IS NOT NULL"
-        " AND duplicate_of IS NULL"
-    ).fetchall()  # never a copy retired into another job (HIR-591)
+    # text cleaning and comparison run on a handful of rows, not the whole table; and only
+    # those rows are read (HIR-861). The test is made again on what is read, so `jobs` only
+    # has to name every row that could pass it.
+    ids = _ids(jobs.could_match(company, title))
     ck = dedup.company_key(company)
+    # A copy retired into another job (HIR-591) is never matched itself, but its text and
+    # title still speak for the job it was folded into (HIR-1068): Cloover's German posting
+    # listed again matches only the German copy, whose kept job is the English text under
+    # another title. A copy whose kept job was itself retired is left out.
+    rows = conn.execute(
+        "SELECT coalesce(r.duplicate_of, r.id) AS id, r.company, r.title, r.description_text"
+        " FROM job r LEFT JOIN job k ON k.id = r.duplicate_of WHERE r.company IS NOT NULL"
+        " AND (r.duplicate_of IS NULL OR k.duplicate_of IS NULL AND k.id IS NOT NULL)"
+        " AND r.id IN (SELECT value FROM json_each(?)) ORDER BY r.id",
+        (ids,),
+    ).fetchall()
     # Cleaned like the incoming posting, so a job stored as markup before HIR-420 still
     # matches its own posting arriving as text from another source.
     out = [
@@ -992,6 +1102,8 @@ def _candidates(conn: sqlite3.Connection, company: str | None, title: str) -> li
         for r in conn.execute(
             "SELECT j.id, j.company, j.title, f.summary FROM full_text f JOIN job j ON j.id = f.job_id"
             " WHERE f.undone_at IS NULL AND j.company IS NOT NULL AND j.duplicate_of IS NULL"
+            " AND f.job_id IN (SELECT value FROM json_each(?)) ORDER BY j.id",
+            (ids,),
         )
         if dedup.company_key(r["company"]) == ck or dedup.titles_agree(title, r["title"] or "")
     ]
@@ -999,14 +1111,15 @@ def _candidates(conn: sqlite3.Connection, company: str | None, title: str) -> li
 
 
 def _shown_company(
-    conn: sqlite3.Connection, company: str | None, text: str | None = None
+    conn: sqlite3.Connection, company: str | None, text: str | None, jobs: StoredJobs
 ) -> str | None:
     """The name this employer is shown under when stored jobs already carry it under
     another spelling employer.name_key counts as the same ("Databricks, Inc." arriving where
     "Databricks" is stored; "Adobe Systems" where "Adobe" is, HIR-721), picked by
     employer.shown_names over the stored spellings and this one, and their postings
     (HIR-703). Marks ("via <reposter>", "Unnamed client")
-    stay as they are."""
+    stay as they are. Reads only the jobs `jobs` names under this key (HIR-861), and checks
+    each again."""
     if not company or employer.is_via(company) or company == employer.UNNAMED:
         return company
     ck = employer.name_key(company)
@@ -1016,7 +1129,8 @@ def _shown_company(
     texts = [text or ""]
     for r in conn.execute(
         "SELECT company, description_text FROM job WHERE company IS NOT NULL"
-        " AND duplicate_of IS NULL"
+        " AND duplicate_of IS NULL AND id IN (SELECT value FROM json_each(?)) ORDER BY id",
+        (_ids(jobs.same_name(ck)),),
     ):
         if employer.name_key(r[0]) == ck and not employer.is_via(r[0]):
             spellings[r[0]] = spellings.get(r[0], 0) + 1
@@ -1036,6 +1150,7 @@ def ingest_one(
     skip_dropped: bool = False,
     move_from: int | None = None,
     same_title_only: bool = False,
+    jobs: StoredJobs | None = None,
 ) -> Stored:
     """Store one posting; see `Stored` for what comes back.
 
@@ -1061,6 +1176,9 @@ def ingest_one(
     wrong one, which the side-by-side test below cannot prevent when that job is closed or
     known only from a search service.
 
+    jobs is `ingest`'s memory of the stored jobs' names and titles, kept across one fetch
+    (HIR-861, `StoredJobs`); without it, this posting reads them itself.
+
     Raises ValueError if `when` is not of the form 2026-11-07T15:42:00Z — a caller's bug,
     not a posting this function can report on (check_timestamp).
     """
@@ -1070,10 +1188,19 @@ def ingest_one(
     text = clean_posting_text(p.description_text)
     if text != p.description_text:
         p = replace(p, description_text=text)
+    # Title and city first (HIR-861): they don't depend on the company, and a posting they
+    # stop is turned away without reading a stored job. They are the screen's first checks,
+    # so the answer is the one the full screen below would give.
+    stopped_by = next(
+        _title_and_city_stops(p, require_city=require_city, trust_title=trust_title), None
+    )
+    if stopped_by:
+        return Stored(stopped_by)
     # The employer, not the board or recruiter that reposted it, tidied (HIR-539). Before
-    # the screen, so dedup and the stored row both see the employer's name.
+    # the rest of the screen, so dedup and the stored row both see the employer's name.
+    jobs = jobs if jobs is not None else StoredJobs(conn)
     company = _shown_company(
-        conn, employer.employer_of(p.company, p.description_text, p.url), p.description_text
+        conn, employer.employer_of(p.company, p.description_text, p.url), p.description_text, jobs
     )
     if company != p.company:
         p = replace(p, company=company)
@@ -1096,7 +1223,10 @@ def ingest_one(
             if row and move_from is not None and row["job_id"] == move_from:
                 moving = row["id"]
             elif row:
-                conn.execute("UPDATE job_source SET last_seen=? WHERE id=?", (when, row["id"]))
+                conn.execute(
+                    "UPDATE job_source SET last_seen=?, board=coalesce(?, board) WHERE id=?",
+                    (when, p.board, row["id"]),
+                )
                 conn.execute(
                     "UPDATE job SET last_seen=max(last_seen, ?) WHERE id=?", (when, row["job_id"])
                 )
@@ -1107,7 +1237,7 @@ def ingest_one(
             if skip_dropped and was_dropped(conn, p.source, p.source_job_id):
                 return Stored(SKIPPED_UNREADABLE)
 
-        candidates = [c for c in _candidates(conn, p.company, title) if c.job_id != move_from]
+        candidates = [c for c in _candidates(conn, p.company, title, jobs) if c.job_id != move_from]
         if same_title_only:
             key = dedup.title_key(title or "")
             candidates = [c for c in candidates if dedup.title_key(c.title or "") == key]
@@ -1170,7 +1300,8 @@ def ingest_one(
         _add_places(conn, job_id, p)
         if screenshot is not None:
             _insert_screenshot(conn, job_id, screenshot)
-        return Stored(NEW, job_id)
+    jobs.add(job_id, p.company, title)
+    return Stored(NEW, job_id)
 
 
 def _put_sighting(
@@ -1194,7 +1325,7 @@ def _put_sighting(
         return
     conn.execute(
         "INSERT INTO job_source (job_id, source, source_job_id, url, found_via, first_seen, last_seen,"
-        " posted_at, link_mismatch) VALUES (?,?,?,?,?,?,?,?,?)",
+        " posted_at, link_mismatch, board) VALUES (?,?,?,?,?,?,?,?,?,?)",
         (
             job_id,
             p.source,
@@ -1205,6 +1336,7 @@ def _put_sighting(
             when,
             p.posted_at,
             mismatch,
+            p.board,
         ),
     )
 
@@ -1266,9 +1398,12 @@ def ingest(
     which ids it contains, in any order."""
     r = Report()
     fetched_ids = frozenset(p.source_job_id for p in postings if p.source_job_id)
+    jobs = StoredJobs(conn)  # read once for the whole fetch, not once per posting (HIR-861)
     for p in postings:
         r.seen += 1
-        res = ingest_one(conn, p, when, require_city, fetched_ids=fetched_ids, skip_dropped=True)
+        res = ingest_one(
+            conn, p, when, require_city, fetched_ids=fetched_ids, skip_dropped=True, jobs=jobs
+        )
         if res.is_new:
             r.new += 1
             r.new_job_ids.append(res.job_id)

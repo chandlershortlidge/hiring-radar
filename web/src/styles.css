@@ -315,6 +315,8 @@ select.sel { padding-right: 28px; }
    places it in window coordinates and keeps it inside the window. */
 .tip { position: fixed; display: flex; flex-direction: column; gap: 3px; width: max-content; max-width: min(320px, calc(100vw - 16px)); padding: 8px 10px; background: var(--text); color: var(--text-inverse); border-radius: 6px; font-size: 12px; line-height: 1.35; box-shadow: 0 4px 12px var(--shadow-lg); z-index: 50; pointer-events: none; }
 .tip b { font-weight: 600; } .tip .c { color: var(--text-inverse-quiet); }
+/* a phone cannot hover, and a tap left the box on screen (HIR-797) */
+@media (hover: none) { .tip { display: none; } }
 .chart-find { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-bottom: 10px; }
 .chart-find .muted { font-size: 12.5px; }
 .bars-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; border-top: 1px solid var(--line); color: var(--text-quiet); font-size: 12.5px; }
@@ -409,10 +411,11 @@ select.sel { padding-right: 28px; }
 .add-skill { position: relative; display: inline-flex; }
 .chip-add { height: 26px; padding: 0 10px; border: 1px dashed var(--line-strong); border-radius: 13px; background: var(--card); color: var(--text-quiet); font-size: 12.5px; display: inline-flex; align-items: center; gap: 5px; }
 .chip-add:hover, .chip-add[aria-expanded="true"] { border-style: solid; border-color: var(--action); color: var(--text); }
-.skill-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: 340px; padding: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px var(--shadow-sm); }
+.skill-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: 340px; max-width: calc(100vw - 32px); padding: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px var(--shadow-sm); }
 .skill-pop .inp { width: 100%; height: 30px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--card); }
 .pop-note { margin: 8px 0 2px; font-size: 11.5px; color: var(--text-quiet); text-transform: uppercase; letter-spacing: .04em; }
-.pop-list { margin: 0; padding: 0; list-style: none; max-height: 260px; overflow-y: auto; overflow-x: hidden; }
+/* HIR-872: scoped, so the city picker's own .pop-list rule further down cannot override it */
+.skill-pop .pop-list { margin: 0; padding: 0; list-style: none; max-height: 260px; overflow-y: auto; overflow-x: hidden; }
 .pop-row { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 6px 6px; border: 0; border-radius: 6px; background: transparent; text-align: left; }
 .pop-row.on, .pop-row:hover { background: var(--line); }
 .pop-row .name { font-size: 13px; }
@@ -585,7 +588,8 @@ button.ring { cursor: pointer; }
 .page .detail { padding: 20px 24px; }
 
 /* Age sections in the job list (HIR-741): This week · This month · Older, one look for all
-   three — the name in grey capitals with its count right after it. Older's header is a
+   three — the name in grey capitals, with its count right after it once the whole section
+   is loaded (HIR-885; before that, the name alone). Older's header is a
    button that folds the older jobs; its Show / Hide stays grey, like the rest of the header
    (Chandler's edit on the design board). Not plum: a header is not a link. */
 .age-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; background: var(--page);
@@ -692,6 +696,13 @@ button.age-head:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .connect-page h2 { margin: 24px 0 6px; font-size: 16px; font-weight: 600; }
 .connect-page p, .connect-page ol { margin: 6px 0; max-width: 62ch; }
 .connect-page .btn.primary { text-decoration: none; }
+
+/* the "About the data" page and its links (HIR-665): the page reads like the connect page */
+.about-page .card { padding: 20px; }
+.about-page h1 { margin: 0 0 8px; font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
+.about-page h2 { margin: 24px 0 6px; font-size: 16px; font-weight: 600; }
+.about-page p { margin: 6px 0; max-width: 62ch; }
+.match-box .match-side .how { font-size: 12px; line-height: 1.3; color: var(--text-quiet); }
 .connect-url { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
 .connect-url code { font: 13px var(--mono); overflow-wrap: anywhere; }
 
@@ -774,6 +785,12 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
 .qmenu-foot { display: flex; align-items: center; gap: 4px; margin-top: 6px; padding: 8px 8px 0; border-top: 1px solid var(--line); font-size: 12.5px; }
 .qmenu-foot .link, .qcount .link { border: 0; background: none; padding: 0; color: var(--action); text-decoration: underline; font: inherit; cursor: pointer; }
 .qmenu-foot .link:disabled { color: var(--text-quiet); text-decoration: none; cursor: default; }
+/* HIR-797: every menu ends with Done, and on a screen that cannot hover a clear layer
+   under the open menu takes the tap outside it, so that tap only closes the menu. */
+.qmenu-note { flex: 1; min-width: 0; }
+.qmenu-foot .qdone { flex: none; margin-left: auto; height: 36px; padding: 0 14px; font-size: 13px; }
+.qmenu-back { display: none; }
+@media (hover: none) { .qmenu-back { display: block; position: fixed; inset: 0; z-index: 29; background: transparent; cursor: pointer; } }
 .qb-right { display: flex; align-items: center; gap: 12px; }
 .qcount { font-size: 13px; color: var(--text); }
 .qset { font-size: 12.5px; white-space: nowrap; }
@@ -916,6 +933,10 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .qmenu { flex: none; }
   .qmenu-pop { position: fixed; top: 0; left: 0; right: 0; width: auto; max-height: 85vh; overflow-y: auto; border-radius: 0 0 12px 12px; }
   .qmore { max-height: none; overflow-y: visible; }
+  /* HIR-1051: More is taller than a phone's screen, and its Done sat below the fold. The
+     footer stays pinned to the bottom of the sheet, so Done shows as soon as it opens. */
+  .qmenu-pop { padding-bottom: 0; }
+  .qmenu-foot { position: sticky; bottom: 0; padding-bottom: 10px; background: var(--card); }
   .qb-right { width: 100%; flex-wrap: wrap; gap: 4px 12px; }
   .cmp-cities > .picker, .cmp-cities .qb-btn { width: 100%; }
   .qb-sel, .qb .picker .qb-btn { width: 100%; justify-content: space-between; }
@@ -956,6 +977,11 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .btn.match-go { flex: 1 1 100%; }
   .page .detail { padding: 16px; }
   .drawer { width: 100%; }
+  /* HIR-867: iPhone Safari zooms the page in when a box with text under 16px gets focus,
+     and does not zoom back out. Every text box and dropdown is 16px on a phone; important
+     so the boxes with a size of their own (sign-in email, "Type DELETE", the pickers'
+     search) are raised too. Desktop keeps its sizes; pinch-zoom stays allowed. */
+  input, select, textarea { font-size: 16px !important; }
 }
 
 /* narrowest phones (HIR-282): below about 380px the middle marker touches "…% of jobs"
@@ -963,4 +989,48 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
    measures; each bar prints its own percentage anyway. Skill chart only, as above. */
 @media (max-width: 380px) {
   .bars-head .axis span:nth-child(3) { display: none; }
+}
+
+/* touch screens (HIR-800): a fingertip needs a tap area of at least 44 x 44px. These
+   controls were smaller on a phone. The chips' remove buttons grow by an invisible margin
+   (negative margins keep the chip the size it was); the text-only controls get taller. */
+@media (pointer: coarse) {
+  .chip-filter button { min-width: 44px; min-height: 44px; margin: -9px -11px; }
+  .token button { min-width: 44px; min-height: 44px; margin: -12px; justify-content: center; }
+  .token button:hover { background: transparent; }
+  .chip-add { min-height: 44px; }
+  .pop-search .esc { height: 44px; min-width: 44px; justify-content: center; }
+  .qcount .link { display: inline-flex; align-items: center; min-height: 44px; }
+  .for-agents a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+  .tabs a { min-width: 44px; justify-content: center; }
+  .saved-toggle { height: 44px; }
+  .skill-pop .inp { height: 44px; }
+  .skill-pop .pop-row { min-height: 44px; align-items: center; }
+  .row-archive { min-height: 44px; margin-top: -9px; }
+  /* HIR-1047: that 44px Archive reaches 45px down the row, past a one-line title and onto
+     the match pill, so a tap on the pill archived the job. A row that can be archived keeps
+     room for two title lines, as a two-line title already does: the pill then starts about
+     10px below Archive's tap area. */
+  .row.can-archive .ti { min-height: calc(2 * 1.35em); }
+  /* HIR-1047: a chip's 44px ✕ reaches 9px above and below the 26px chip, and 7px past its
+     right end. Where chips wrap, the lines sit 18px apart, so no ✕ reaches a chip on the
+     line above or below, nor another ✕; chips side by side sit 8px apart. */
+  .fit-line, .jobs-head.city .r, .jobs-head .jobs-chips, .sel-band { row-gap: 18px; }
+  .fit-line { column-gap: 8px; }
+  /* HIR-1051: controls that only show once a visitor does something were still under 44px:
+     a menu's Done, "Clear filters", the Undo bar, the open job's buttons, its skills and
+     "Saved copy", and the profile panel's controls. Each grows its own box, so its tap
+     area never reaches over a neighbour; the rows around them get taller instead. */
+  .qmenu-foot .qdone { height: 44px; }
+  .btn.ghost.clear-filters, .btn.ghost.pane-back, .btn.ghost.clear { min-height: 44px; }
+  .undo-bar .link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; }
+  .undo-bar .x, .drawer-head .x { width: 44px; height: 44px; }
+  .btn.apply, .btn.save, .btn.add-profile { height: 44px; }
+  .btn.match-go { min-height: 44px; }
+  .detail .skills .chip, .drawer .chip { height: auto; min-height: 44px; }
+  /* a language chip's ✕: 44px square, its sides drawn back so the chip stays as wide */
+  .x-chip { width: 44px; height: 44px; margin: 0 -10px; }
+  .detail .meta a, .link.more { display: inline-flex; align-items: center; min-height: 44px; }
+  .skillbox .chip-add, .opt { min-height: 44px; }
+  .field input, .field select { height: 44px; }
 }

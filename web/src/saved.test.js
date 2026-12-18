@@ -100,6 +100,14 @@ describe("copy format", () => {
     expect(copyLines([job({ sources: [{ source: "screenshot", url: null }] })])).toBe("Acme — AI Engineer");
     expect(jobUrl(job({ sources: [{ url: null }, { url: "https://x.example/1" }] }))).toBe("https://x.example/1");
   });
+
+  it("uses the link the server picked over the oldest copy's (HIR-843)", () => {
+    const j = job({
+      apply_url: "https://boards.greenhouse.io/acme/jobs/1",
+      sources: [{ source: "jsearch", url: "https://www.stepstone.de/old" }, { source: "greenhouse", url: "https://boards.greenhouse.io/acme/jobs/1" }],
+    });
+    expect(jobUrl(j)).toBe("https://boards.greenhouse.io/acme/jobs/1");
+  });
 });
 
 describe("archive (HIR-740)", () => {

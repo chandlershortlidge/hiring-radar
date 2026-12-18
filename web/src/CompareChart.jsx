@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { axisMax, pctInt } from "./format.js";
+import { jobCount } from "./ageSections.js";
 
 const PAGE = 15;
 
@@ -80,7 +81,7 @@ export default function CompareChart({ data, selected, onSelect, onSelectCity, c
         {cities.map((c, i) => (
           <div key={c} className="cty">
             <button type="button" className="cty-h" aria-pressed={by === c} onClick={() => setSort(c)}
-              aria-label={`Sort the skills by ${c}`}><b>{c}</b> · {counts[i]} jobs</button>
+              aria-label={`Sort the skills by ${c}`}><b>{c}</b> · {jobCount(counts[i])}</button>
             <div className="axis"><span style={{ left: 0 }}>0%</span><span style={{ left: "50%" }}>{max / 2}%</span><span style={{ left: "100%" }}>{max}%</span></div>
           </div>
         ))}

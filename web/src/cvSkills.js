@@ -29,6 +29,26 @@
 //     "Node.js" have to stay one token. This only ever adds matches — a hyphen was already
 //     a word boundary, so nothing that matched before stops matching.
 //   - Pure and deterministic: same text in, same ids out, sorted by id.
+//   - Bare "spring" is also the season (HIR-1025). For the phrases in SEASON_WORDS, a CV
+//     counts the word only when it starts with a capital and is not next to a season word:
+//     "Java, Spring, Docker" ticks Spring Boot, "from spring" and "Spring 2027" do not.
+//     "Spring Boot" matches through its own phrase. A Spring product name right after the
+//     word ("Spring Framework", "in Spring MVC", "from Spring Cloud") always counts, season
+//     word before it or not (HIR-1064). A year after it, even past a comma, a bracket or a
+//     curly apostrophe ("Spring ’27", "Spring, 2024", "Spring (2024)"), makes it the season.
+//     CV reading only: the skill list and the reading of job postings are unchanged.
+//
+// Four CV-only rules sit on top of the literal match (HIR-661, from the persona CVs). Each
+// fills a skill only when the skill list has it, and none of them touches the skill list
+// itself, so the model's reading of postings is unchanged:
+//   - CV_PHRASES: spellings a CV uses that the skill list has no alias for ("sklearn",
+//     "k8s", "system design").
+//   - A bare "Go", capitalised, counts when it stands alone as an item of a list
+//     ("Python, Go, SQL"); "Go-live", "go to market" and "Let's Go!" still do not.
+//   - IMPLIES: a skill the CV's words imply ("regression", "classification", scikit-learn
+//     → Machine Learning). "Regression testing" implies nothing.
+//   - NOT_FOR: phrases that contain a skill's alias but mean something else. "A/B testing"
+//     is not Software Testing.
 
 export const MIN_PHRASE = 3;
 export const CASE_SENSITIVE = new Set(["ReAct", "React"]);
@@ -70,6 +90,37 @@ export function occursAsWord(text, phrase) {
   }
 }
 
+// Bare words a CV also uses for a season, and the neighbours that make them a season.
+// A neighbour is the word right before or right after, with only spaces between (after
+// hyphens and slashes became spaces, so "Spring/Summer 2027" reads as a season).
+const SEASON_BEFORE = new Set([
+  "in", "from", "by", "since", "until", "till", "this", "next", "last", "early", "late",
+  "mid", "during", "starting", "summer", "autumn", "fall", "winter",
+]);
+const SEASON_AFTER = /^(?:['’‘]?\d{2}|\d{4}|semester|term|break|season|intake|of|summer|autumn|fall|winter)$/u;
+// A year right after the word, past a comma, colon or bracket: "Spring, 2024", "Spring (2024)".
+const YEAR_AFTER = /^\s*[,:(]?\s*(?:['’‘]\d{2}|\d{4})(?![\p{L}\p{N}])/u;
+// Product names that make the word the framework whatever comes before it (HIR-1064).
+const PRODUCT_AFTER = new Set(["framework", "mvc", "cloud", "boot", "data", "security", "webflux"]);
+export const SEASON_WORDS = new Set(["spring"]);
+
+// `word` occurs in `text` (flattened, original case) capitalised, and not as a season.
+export function occursAsNamedTool(text, word) {
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, "giu");
+  for (const m of text.matchAll(re)) {
+    if (m[0][0] === m[0][0].toLowerCase()) continue; // "spring", not "Spring"
+    const before = /([\p{L}\p{N}']+) $/u.exec(text.slice(0, m.index));
+    const rest = text.slice(m.index + m[0].length);
+    const after = /^ ([\p{L}\p{N}'’‘]+)/u.exec(rest);
+    if (after && PRODUCT_AFTER.has(after[1].toLowerCase())) return true;
+    if (before && SEASON_BEFORE.has(before[1].toLowerCase())) continue;
+    if (after && SEASON_AFTER.test(after[1].toLowerCase())) continue;
+    if (YEAR_AFTER.test(rest)) continue;
+    return true;
+  }
+  return false;
+}
+
 // The phrases that stand for a skill: its display name first, then its aliases.
 export function phrasesFor(skill) {
   const all = [skill.display, ...(skill.aliases || [])];
@@ -78,6 +129,36 @@ export function phrasesFor(skill) {
     .map(collapse)
     .filter((p) => p.length >= MIN_PHRASE);
 }
+
+// Spellings a CV uses for a skill that the skill list has no alias for. CV reading only.
+export const CV_PHRASES = {
+  "scikit-learn": ["sklearn"],
+  kubernetes: ["k8s"],
+  "software-architecture": ["system design", "systems design"],
+};
+
+// "Go" as one item of a list: a list mark or the start of a line before it, a list mark or
+// the end of a line after it. Case-sensitive, on the CV's own text (before hyphens become
+// spaces), so "Go-live" and "go to market" never match.
+const GO_IN_A_LIST = /(?:^|[,;|•·:(])[ \t]*Go[ \t]*(?=$|[,;|•·)])/mu;
+
+// A skill implied by another the CV names, or by words that only describe that skill's work.
+// Matched on the flattened, lower-case text.
+export const IMPLIES = {
+  "machine-learning": {
+    skills: ["scikit-learn"],
+    words: [
+      { say: "regression", re: /(?<![\p{L}\p{N}])regression(?![\p{L}\p{N}])(?! tests?(?![\p{L}]))(?! testing)(?! suites?(?![\p{L}]))/u },
+      { say: "classification", re: /(?<![\p{L}\p{N}])classification(?![\p{L}\p{N}])/u },
+    ],
+  },
+};
+
+// Phrases that contain one of a skill's aliases but name a different thing, masked out
+// before that skill is matched. Matched on the flattened, lower-case text.
+const NOT_FOR = {
+  testing: /(?<![\p{L}\p{N}])(?:a b|split|hypothesis|significance|statistical|usability|user) test(?:s|ing)?(?![\p{L}\p{N}])/gu,
+};
 
 /**
  * Match a CV's text against the taxonomy.
@@ -93,17 +174,37 @@ export function matchCvSkills(cvText, skills) {
 
   for (const skill of skills || []) {
     if (!skill || !skill.id) continue;
+    const masked = NOT_FOR[skill.id] ? lower.replace(NOT_FOR[skill.id], " ") : lower;
     for (const phrase of phrasesFor(skill)) {
       const exact = CASE_SENSITIVE.has(phrase);
       const needle = flatten(phrase);
-      const hit = exact
-        ? occursAsWord(text, needle)
-        : occursAsWord(lower, needle.toLowerCase());
+      const hit = SEASON_WORDS.has(needle.toLowerCase())
+        ? occursAsNamedTool(text, needle.toLowerCase())
+        : exact
+          ? occursAsWord(text, needle)
+          : occursAsWord(masked, needle.toLowerCase());
       if (hit) {
         found.push({ id: skill.id, display: skill.display, phrase });
         break; // one reason is enough; the display name is tried first
       }
     }
+  }
+
+  const known = new Map((skills || []).filter((x) => x && x.id).map((x) => [x.id, x]));
+  const has = (id) => found.some((f) => f.id === id);
+  const add = (id, phrase) => {
+    if (known.has(id) && !has(id)) found.push({ id, display: known.get(id).display, phrase });
+  };
+  for (const [id, phrases] of Object.entries(CV_PHRASES)) {
+    const hit = phrases.find((p) => occursAsWord(lower, flatten(p).toLowerCase()));
+    if (hit) add(id, hit);
+  }
+  if (GO_IN_A_LIST.test(typeof cvText === "string" ? cvText : "")) add("go", "Go");
+  for (const [id, rule] of Object.entries(IMPLIES)) {
+    const by = rule.skills.find(has);
+    if (by) { add(id, known.get(by)?.display || by); continue; }
+    const word = rule.words.find((w) => w.re.test(lower)); // lower-case, as the patterns are (HIR-1064)
+    if (word) add(id, word.say);
   }
 
   found.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

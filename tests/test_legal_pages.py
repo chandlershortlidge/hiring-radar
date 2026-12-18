@@ -115,6 +115,22 @@ def test_the_github_section_promises_what_the_code_does():
     assert "speichern ihn nicht" in de and "is not stored" in en
 
 
+def test_the_google_section_names_exactly_the_scopes_the_code_asks_for():
+    """HIR-680: the notice said Google sends name and picture ("profile"); the sign-in
+    asks only for "openid email". Every scope named in the section is one the code sends,
+    and every scope the code sends is named."""
+    from app.accounts import GOOGLE_SCOPE
+
+    de, en = sections(PRIVACY)
+    de_google = de.split("<h3>Anmeldung mit Google</h3>")[1].split("<h3>")[0]
+    en_google = en.split("<h3>Sign in with Google</h3>")[1].split("<h3>")[0]
+    asked = set(GOOGLE_SCOPE.split())
+    named_de = set(re.findall(r"„([^“]+)“", de_google.split("Berechtigungen", 1)[1].split(")")[0]))
+    named_en = set(re.findall(r"“([^”]+)”", en_google.split("scopes", 1)[1].split(")")[0]))
+    assert named_de == asked and named_en == asked
+    assert "Profilbild" not in de_google and "profile picture" not in en_google
+
+
 def test_the_browser_loads_nothing_from_google_or_another_outside_host():
     shell = (ROOT / "web" / "index.html").read_text()
     assert not re.search(r'<(script|link)[^>]+(src|href)="https?://(?!hiringradar\.app)', shell)
@@ -170,3 +186,21 @@ def test_the_cv_promise_matches_the_code():
     assert "fetch(" not in reader and "XMLHttpRequest" not in reader and "api." not in reader
     de, en = sections(PRIVACY)
     assert "weder hochgeladen noch gespeichert" in de and "not uploaded or stored" in en
+
+
+@pytest.mark.parametrize("html", [PRIVACY, IMPRINT], ids=["datenschutz", "impressum"])
+def test_each_page_keeps_the_light_or_dark_pick_from_the_site_header(html):
+    # Night mode (HIR-555): a visitor who picked a look with the site's sun/moon switch sees
+    # the legal pages in that look too, not only in their device's setting. The pick is the
+    # one the app stores (web/src/theme.js), read before the page draws.
+    key = re.search(
+        r'const KEY = "([^"]+)"', (ROOT / "web" / "src" / "theme.js").read_text()
+    ).group(1)
+    head = html.split("<style>")[0]
+    assert f'localStorage.getItem("{key}")' in head
+    css = re.search(r"<style>(.*?)</style>", html, re.S).group(1)
+    dark = re.search(r":root\.theme-dark \{([^}]*)\}", css)
+    device = re.search(
+        r"prefers-color-scheme: dark\) \{\s*:root:not\(\.theme-light\) \{([^}]*)\}", css
+    )
+    assert dark and device and dark.group(1) == device.group(1)

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { DEGREE_FILTERS, EXTRA_FILTER_NAMES, PRODUCTION_FILTERS, PRODUCTION_NOTE, SENIORITIES, SENIORITY_UNSTATED, cap } from "./format.js";
+import { DEGREE_FILTERS, DEGREE_NOTE, EXTRA_FILTER_NAMES, PRODUCTION_FILTERS, PRODUCTION_NOTE, SENIORITIES, SENIORITY_UNSTATED, cap } from "./format.js";
 import { Search } from "./icons.jsx";
+import { cannotHover } from "./touch.js";
 import { languageLabel, moreOn, profileFilters, sameList, sameMenus, seniorityLabel, toggleLevel } from "./visitFilters.js";
 
 // The query row's filters (HIR-671, spec §7): "Junior + Mid ▾ · English, German ▾ · More ▾"
@@ -13,10 +14,15 @@ import { languageLabel, moreOn, profileFilters, sameList, sameMenus, seniorityLa
 // loads), and ends with "Not saved to your profile · Reset to my profile". A change is
 // remembered with the last search (HIR-793), so "This visit only" no longer held.
 
-// One chip and its menu. Closes on a click elsewhere and on Escape, as the city picker does.
-function Menu({ label, name, state, children, footer }) {
+// One chip and its menu. Closes on a click elsewhere, on Escape, as the city picker does,
+// and on its Done button (HIR-797: on a phone there was no way out but a key a phone does
+// not have). On a screen that cannot hover (a phone), a pick closes a `closeOnPick` menu,
+// and a tap outside lands on a clear layer under the menu that only closes it: the tap
+// used to go on to whatever was behind, and set a skill filter nobody asked for.
+function Menu({ label, name, state, children, footer, closeOnPick = false }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
+  const chipRef = useRef(null);
   useEffect(() => {
     if (!open) return undefined;
     const away = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
@@ -25,16 +31,27 @@ function Menu({ label, name, state, children, footer }) {
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
+  // A pick that closes the menu hands focus back to its chip, as Done does (HIR-1051): the
+  // option it was on is gone, and focus fell to the page's start.
+  const picked = (e) => {
+    if (closeOnPick && cannotHover() && e.target.closest(".qopt")) { setOpen(false); chipRef.current?.focus(); }
+  };
+  const done = () => { setOpen(false); chipRef.current?.focus(); };
+  const shut = (e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); };
   return (
     <div className="qmenu" ref={box}>
-      <button type="button" className={`qchip${state ? ` ${state}` : ""}`} aria-haspopup="true" aria-expanded={open}
+      <button type="button" ref={chipRef} className={`qchip${state ? ` ${state}` : ""}`} aria-haspopup="true" aria-expanded={open}
         aria-label={`${name}: ${label}`} onClick={() => setOpen((v) => !v)}>
         {label}<span className="caret" aria-hidden="true">▾</span>
       </button>
+      {open && <div className="qmenu-back" aria-hidden="true" onClick={shut} />}
       {open && (
-        <div className="qmenu-pop" role="group" aria-label={name}>
+        <div className="qmenu-pop" role="group" aria-label={name} onClick={picked}>
           {children}
-          {footer}
+          <div className="qmenu-foot">
+            {footer}
+            <button type="button" className="btn qdone" onClick={done}>Done</button>
+          </div>
         </div>
       )}
     </div>
@@ -54,13 +71,21 @@ function Option({ on, onPick, children, n }) {
 
 // The posting-text search, moved here from "Advanced filters" (HIR-189 → HIR-671). Writes
 // `text` a quarter-second after the last key; a reset from outside empties the box.
+// Closing the menu removes the box, so whatever is still waiting is written then
+// (HIR-857): typing a word and pressing Escape at once used to drop it.
 function PostingText({ text = "", set }) {
   const [draft, setDraft] = useState(text);
+  const latest = useRef({});
+  latest.current = { draft, text: text || "", set };
   useEffect(() => { setDraft(text || ""); }, [text]);
   useEffect(() => {
     const t = setTimeout(() => { if (draft !== (text || "")) set({ text: draft }); }, 250);
     return () => clearTimeout(t);
   }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => {
+    const { draft: d, text: t, set: s } = latest.current;
+    if (d !== t) s({ text: d });
+  }, []);
   return (
     <div className="qmore-text">
       <label htmlFor="jd">Words in the posting</label>
@@ -76,12 +101,12 @@ export default function QueryFilters({ filters, set, defaults, windows, profile,
   const opt = counts?.options || {};
   const reset = () => set(mine);
   const footer = (
-    <div className="qmenu-foot">
+    <span className="qmenu-note">
       <span className="dim">Not saved to your profile</span>
       {profile
         ? <> · <button type="button" className="link" onClick={reset} disabled={sameMenus(filters, mine)}>Reset to my profile</button></>
         : null}
-    </div>
+    </span>
   );
 
   // Filled when the chip holds the profile's own value, and that value filters something.
@@ -96,7 +121,7 @@ export default function QueryFilters({ filters, set, defaults, windows, profile,
   return (
     <div className="qfilters" role="group" aria-label="Filters">
       <span className="qsep" aria-hidden="true">·</span>
-      <Menu name="Seniority" label={seniorityLabel(filters.seniorities)} state={senState} footer={footer}>
+      <Menu name="Seniority" label={seniorityLabel(filters.seniorities)} state={senState} footer={footer} closeOnPick>
         {levels.map((l) => (
           <Option key={l} on={filters.seniorities.includes(l)} n={opt.seniorities?.[l]}
             onPick={() => set({ seniorities: toggleLevel(filters.seniorities, l) })}>
@@ -106,7 +131,7 @@ export default function QueryFilters({ filters, set, defaults, windows, profile,
         <p className="qnote">Each number is the jobs at that level alone.</p>
       </Menu>
       <span className="qsep" aria-hidden="true">·</span>
-      <Menu name="Language" label={languageLabel(filters.german, profile, deMine)} state={deState} footer={footer}>
+      <Menu name="Language" label={languageLabel(filters.german, profile, deMine)} state={deState} footer={footer} closeOnPick>
         <Option on={filters.german === "any"} n={opt.german?.any} onPick={() => set({ german: "any" })}>Show jobs that require German</Option>
         <Option on={filters.german === "not_required"} n={opt.german?.not_required} onPick={() => set({ german: "not_required" })}>Hide jobs that require German</Option>
         <p className="qnote">German is the only language we read as required today; others hide nothing.</p>
@@ -118,6 +143,7 @@ export default function QueryFilters({ filters, set, defaults, windows, profile,
             {Object.entries(DEGREE_FILTERS).map(([k, v]) => (
               <Option key={k} on={filters.degree === k} n={opt.degree?.[k]} onPick={() => set({ degree: k })}>{v}</Option>
             ))}
+            <p className="qnote">{DEGREE_NOTE}</p>
           </fieldset>
           <fieldset><legend>{EXTRA_FILTER_NAMES.production}</legend>
             {Object.entries(PRODUCTION_FILTERS).map(([k, v]) => (

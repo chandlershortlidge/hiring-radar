@@ -63,6 +63,16 @@ when it alone names AI, because it describes the employer; "- USDS" when the sto
 carries that name; a leading "NSL- "; and the stored employer glued on without its closing
 "Trading" ("AI Platform Engineer Group One"), right after a job noun and only for a name of two
 or more words.
+HIR-1129 adds: the slogans "Protect the/our/Next-Gen …", "Models to Deployment", ", End-to-End
+Product Impact", "at Global Scale", and "Build AI That Scales" or "Agentic Ad-Tech Startup" with no
+separator; "- Locals", "- Location OPEN", "(Sofort einstellen)", "- For German Resident Only"; a
+skill list in brackets that ends in "& <skill>"; an employer's name cut off after "|" ("| Amp");
+a place in front of a closing bracket (", UK (AI Connectivity)"), ", Hamburg location", and a
+place or "Remote" glued to a ":" phrase; ", Remote"; request numbers "- SAID 26-18540" and "/ 1708"; and
+"AI/ ML" for "AI/ML".
+HIR-990 adds, in `stored_title` only, for a posting with a SmartRecruiters job link: the page
+headline's "| SmartRecruiters" and the employer in front, when that employer is the one the
+link names ("SAP IT Business Systeme Senior AI Scientist … | SmartRecruiters").
 
 `stored_title` is what ingest stores. It never changes where a job is placed: the place
 rules read the title as well as the location (a title tying a remote job to the US keeps it
@@ -91,7 +101,9 @@ from pathlib import Path
 from app import geo
 
 _INVISIBLE = re.compile("[​‌‍⁠﻿­]")
-_ODD_SPACE = re.compile("[    　]")
+# HIR-1129: a private-use character (a web page's icon font) stands where a space was: job
+# 4477, "AI Engineer \ue089 Agentic Ad-Tech Startup".
+_ODD_SPACE = re.compile("[    　\ue000-\uf8ff]")
 
 # The gender marker German postings carry: m/w/d, w/m/d, m/f/d, m/f/x, d/f/m, …
 # "div" and "gn" (geschlechtsneutral) are spellings learn4good passes on too (HIR-592).
@@ -160,6 +172,8 @@ _SEPARATOR = re.compile(
     r"|\s+:\s+"
     # HIR-937: "Entwickler--remote/Frankfurt" (job 1007); glued, so only before a work mode
     r"|(?<=\w)--(?=(?i:remote)\b)"
+    # HIR-1129: "Engineer/SRE-100% Remote" (job 1565)
+    r"|(?<=[\w)])-(?=(?i:100%\s+remote)\b)"
 )
 
 _BOARD = re.compile(
@@ -174,7 +188,11 @@ _BOARD = re.compile(
     r"|^\d+\+?\s*(?:years?|yrs?)\b(?:\s+(?:of\s+)?(?:exp\b|experience))"
     r"|^(?:no\s+)?(?:cpt|opts?|c2c|h-?1b|w-?2)(?:\s*/\s*(?:cpt|opts?|c2c|h-?1b|w-?2))*(?:\s+only)?$"
     # HIR-937: "(Hiring for US Enterprise Customer)" (jobs 4307, 3960)
-    r"|^hiring for us enterprise customer$",
+    r"|^hiring for us enterprise customer$"
+    # HIR-1129: who may apply, when and where (jobs 4487, 4491, 4531), and a request number
+    # (job 4051)
+    r"|^locals(?:\s+only)?$|^location\s*:?\s*open$|^(?:for\s+)?german\s+residents?\s+only$"
+    r"|^sofort\s+einstellen$|^said\s+\d{2}-\d{4,}$",
     re.I,
 )
 # How long ago a board says the job was posted: "a day ago", "6 hours ago", "3d ago" (HIR-720).
@@ -384,6 +402,12 @@ _EU_PLACES = (
     "UKI",
     # HIR-775: "… Engineer in New York City" (job 2561); "New York" alone left "City" over.
     "New York City",
+    # HIR-1129: jobs 4018, 4011, 3645, 3342. The small towns only with their state.
+    "Reno, NV",
+    "FiDi",
+    "Webster, Massachusetts",
+    "Massachusetts",
+    "The Netherlands",
 )
 _PLACE_NAMES = re.compile(
     r"(?<![\w.])(?:"
@@ -455,11 +479,13 @@ _SLOGAN = re.compile(
     r"^(?:build(?!\s+(?:systems?|tools?|tooling|infra\w*|release|&|and)\b)|power\s+(?:the|our|your)|"
     r"shape|join|help|make|create|transform|redefine|reinvent|solve|empower|accelerate|"
     r"revolutioni[sz]e|you|you'll|your|we|we're|our|jij|je|wij|du|wir|ihr|vous|nous|"
-    # HIR-742: "— Own What Ships"
-    r"own)"
+    # HIR-742: "— Own What Ships"; HIR-1129: "— Protect Next-Gen Intelligence" (job 4479)
+    r"own|protect(?=\s+(?:the|our|your|next)\b))"
     r"\b\S*\s+\S+\s+\S+"
     # "From Vision Breakthroughs to Product"
-    r"|^from\s+\S.*\s+to\s+\S+",
+    r"|^from\s+\S.*\s+to\s+\S+"
+    # HIR-1129: "— Models to Deployment" (jobs 4507, 4171)
+    r"|^models\s+to\s+(?:deployment|production)$",
     re.I,
 )
 # learn4good writes "(" as ";" (HIR-702): "Machine Learning Engineer; Clinical AI" is
@@ -1117,6 +1143,7 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
         t = _drop_glued_company(t[: money.start()], company)
     t = _strip_edges(t)
     t = _strip_tail(_drop_skill_pipes(t), keep_places, company)
+    t = _drop_hir1129(t, keep_places, company)
     if _USDS_UNIT.search(company or ""):
         t = _USDS.sub("", t)
     t = _drop_short_employer(t, company)
@@ -1127,6 +1154,101 @@ def _clean_once(original: str, keep_places: bool, company: str | None = None) ->
         t = _OPEN_LEVEL.sub(r"(\1) ", t, count=1) if _OPEN_LEVEL.match(t) else t + ")"
     t = " ".join(t.split())
     return t if len(t) >= 3 else original
+
+
+# HIR-1129 ---------------------------------------------------------------------------------
+# ", End-to-End Product Impact" (job 4497) and "Generative AI at Global Scale" (job 4484). The
+# exact wordings: "Growth & Customer Impact" and "Generative Models at Scale" name the work.
+_END_SLOGAN = re.compile(
+    r"\s*,\s*end[\s-]to[\s-]end\s+product\s+impact$|\s+at\s+global\s+scale$", re.I
+)
+# A slogan with no separator, right after a job noun and its level: "Engineer II Build AI That
+# Scales" (job 4465), "AI Engineer  Agentic Ad-Tech Startup" (job 4477).
+_GLUED_SLOGAN = re.compile(
+    r"(?<=\w)\s+(?:build\s+(?:\w+\s+){1,2}that\s+\w+"
+    r"|(?:agentic\s+|ai\s+)?(?:fin|health|insur|ad|ed|prop|legal|bio|med)[\s-]?tech\s+start-?up)$",
+    re.I,
+)
+_JOB_NOUN_LEVEL_END = re.compile(r"\b" + _JOB_NOUN + r"(?:\s+(?:I{1,3}|IV|V|\d))?$", re.I)
+# "B2B Sales / 1708" (job 1818): a request number, not a year ("/ 2027").
+_SLASH_NUMBER = re.compile(r"\s+/\s+(?!20\d\d$)\d{4,}$")
+# ", UK (AI Connectivity)" (job 4519): the piece between a comma and the closing bracket.
+_COMMA_BEFORE_PAREN = re.compile(r"\s*,\s*([^,()]+?)\s*(\([^()]+\))$")
+# ", Hamburg location" (job 4532).
+_PLACE_LOCATION = re.compile(r"\s*,\s*([^,]+?)\s+location$", re.I)
+# ": Real-Time Model Routing Remote" (job 4545), ": Data Pipelines & RAG Amsterdam" (job 2741).
+# A joining word before the place means the place belongs to the phrase ("Cloud & Remote").
+_JOINS = re.compile(r"(?:[&,/+-]|\b(?:and|or|und|oder|in|from|for|to|of|the|at|near|with))$", re.I)
+# "Python, Remote" (job 2735).
+_COMMA_REMOTE = re.compile(r"\s*,\s*(?:fully\s+)?remote$", re.I)
+_ONE_AI_SLASH = re.compile(r"\b(AI|ML)/ (?=(?:AI|ML)\b)")
+
+
+def _drop_bracket_skills(t: str) -> str:
+    """ "Advanced Machine Learning Engineer (PyTorch, TensorFlow, Snowflake, Databricks & Python
+    MLOps)" (job 4464) → the title in front. Four or more items closed by "&", each a skill or
+    two skills side by side; only when the title in front names AI itself."""
+    m = re.search(r"\s*\(([^()]*,[^()]*&[^(),&]*)\)$", t)
+    if not m or not (_HAS_JOB_NOUN.search(t[: m.start()]) and _NAMES_AI.search(t[: m.start()])):
+        return t
+    items = [i.strip() for i in re.split(r"[,&]", m[1])]
+    if len(items) >= 4 and all(_is_skill(i) or all(map(_is_skill, i.split())) for i in items):
+        return t[: m.start()]
+    return t
+
+
+def _drop_cut_employer(t: str, company: str | None) -> str:
+    """ "… | Amp" for the stored "AmperaTech AI" (job 4464): a board cut the employer's name
+    off after "|". Three or more letters that start the name and stop inside its first word."""
+    m = re.search(r"\s*\|\s*(\w{3,})$", t)
+    first = (company or "").split()[:1]
+    if m and m.start() > 0 and first and len(m[1]) < len(first[0]) and first[0].startswith(m[1]):
+        return t[: m.start()]
+    return t
+
+
+def _drop_colon_place(t: str) -> str:
+    """A place or "Remote" glued to the end of a ":" phrase; two words of the phrase stay."""
+    head, colon, phrase = t.rpartition(": ")
+    if not colon or not _HAS_JOB_NOUN.search(head):
+        return t
+    words = phrase.split()
+    for k in (3, 2, 1):
+        rest, last = " ".join(words[:-k]), " ".join(words[-k:])
+        if (
+            len(words) - k >= 2
+            and not _JOINS.search(rest)
+            and (last.lower() == "remote" or _ends_in_place(last))
+        ):
+            return head + colon + rest
+    return t
+
+
+def _drop_hir1129(t: str, keep_places: bool, company: str | None) -> str:
+    """The shapes of HIR-1129 that the piece-by-piece rules of `_strip_tail` cannot see."""
+    t = _ONE_AI_SLASH.sub(r"\1/", t)
+    t = _drop_bracket_skills(_drop_cut_employer(t, company))
+    t = _SLASH_NUMBER.sub("", t)
+    slogan = _END_SLOGAN.search(t)
+    if slogan and _HAS_JOB_NOUN.search(t[: slogan.start()]):
+        t = t[: slogan.start()]
+    glued = _GLUED_SLOGAN.search(t)
+    if glued:
+        head = t[: glued.start()]
+        if _JOB_NOUN_LEVEL_END.search(head) and _NAMES_AI.search(head):
+            t = head
+    if keep_places:
+        return t
+    place = _COMMA_BEFORE_PAREN.search(t)
+    if place and place.start() > 0 and _ends_in_place(place[1]):
+        t = f"{t[: place.start()]} {place[2]}"
+    located = _PLACE_LOCATION.search(t)
+    if located and located.start() > 0 and _ends_in_place(located[1]):
+        t = t[: located.start()]
+    remote = _COMMA_REMOTE.search(t)
+    if remote and remote.start() > 0:
+        t = t[: remote.start()]
+    return _drop_colon_place(t)
 
 
 def _cut_at_employer(t: str, company: str | None) -> str:
@@ -1212,6 +1334,38 @@ def _drop_glued_company(t: str, company: str | None) -> str:
     return t
 
 
+# HIR-990 ----------------------------------------------------------------------------------
+# A SmartRecruiters job page's headline: "<Employer> <title> | SmartRecruiters" (SAP's job
+# 1086: "SAP IT Business Systeme Senior AI Scientist (f/m/d) … | SmartRecruiters"). The
+# employer is the one the link names, written there without spaces (`SAPITBusinessSysteme`).
+_SMARTRECRUITERS_LINK = re.compile(
+    r"^https?://(?:jobs|careers)\.smartrecruiters\.com/(?P<employer>[^/?#]+)/", re.I
+)
+_SMARTRECRUITERS_TAIL = re.compile(r"\s*\|\s*SmartRecruiters\s*$", re.I)
+
+
+def _squashed(s: str) -> str:
+    return re.sub(r"[\W_]", "", s).casefold()
+
+
+def _drop_smartrecruiters_headline(title: str, urls: Sequence[str | None]) -> str:
+    """A SmartRecruiters link's page headline → the job title (HIR-990). Only a title ending
+    in "| SmartRecruiters", from a posting with a SmartRecruiters link, changes: the tail goes,
+    and so do the words in front that spell the employer the link names (spaces, punctuation
+    and case aside). Any other title is returned as it is."""
+    employers = [
+        _squashed(m["employer"]) for u in urls if u and (m := _SMARTRECRUITERS_LINK.match(u))
+    ]
+    tail = _SMARTRECRUITERS_TAIL.search(title)
+    if not employers or not tail:
+        return title
+    words = title[: tail.start()].split()
+    for k in range(1, len(words)):
+        if _squashed("".join(words[:k])) in employers:
+            return " ".join(words[k:])
+    return " ".join(words) or title
+
+
 def _placed(
     location_raw: str | None, title: str | None, text: str | None, urls: Sequence[str | None]
 ) -> tuple:
@@ -1246,7 +1400,7 @@ def stored_title(
         return title
     links = list(urls or []) or [None]
     # A repost board's row whose posting text gives the title it glued the employer onto.
-    source = _title_from_text(title, text)
+    source = _title_from_text(_drop_smartrecruiters_headline(title, links), text)
     before = None
     for keep_places in (False, True):
         candidate = clean_title(source, keep_places=keep_places, company=company)

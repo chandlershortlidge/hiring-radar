@@ -28,7 +28,7 @@ from app import mcp_usage
 
 RETENTION_DAYS = 30
 RETRY_CALLS = 3  # bad answers in a row, on one connection and tool, that make a retry loop
-RETRY_MINUTES = 15
+RETRY_MINUTES = 15  # the longest pause between two of them before the loop counts as over
 MIN_CALLS = 50  # per tool and release, before a before/after difference is flagged
 TREND_WEEKS = 12
 BENCHMARK_RELEASES = 5
@@ -46,21 +46,32 @@ def _outcome(table: str = "") -> str:
 
 
 _OUTCOME = _outcome()
+
+
+def _own_or_connection(column: str) -> str:
+    """The call's own `column`, else the one its connection wrote down."""
+    return (
+        f"COALESCE(mcp_call.{column},"
+        f" (SELECT s.{column} FROM mcp_session s WHERE s.id = mcp_call.session_id))"
+    )
+
+
 # Who made a call: its own client name, else the one its connection gave when it opened. A
 # call written a moment before the other process wrote down its connection has no name of
 # its own (HIR-847); this still knows it, so the robot is never counted as a person.
-_NAME = (
-    "COALESCE(mcp_call.client_name,"
-    " (SELECT s.client_name FROM mcp_session s WHERE s.id = mcp_call.session_id))"
-)
+# Version and protocol fall back the same way, for the list of assistants (HIR-976).
+_NAME = _own_or_connection("client_name")
 _HUMAN = f"COALESCE({_NAME}, '') != :robot"  # every number but the benchmark
 _ROBOT = f"{_NAME} = :robot"
 
 
 def _calls(where: str) -> str:
-    """The rows of one period as a subquery, with `oc` the outcome of every row."""
+    """The rows of one period as a subquery, with `oc` the outcome of every row and `who`,
+    `who_version`, `who_protocol` its client as `_NAME` reads it (HIR-976)."""
     return (
-        f"(SELECT *, {_OUTCOME} AS oc FROM mcp_call"
+        f"(SELECT *, {_OUTCOME} AS oc, {_NAME} AS who,"
+        f" {_own_or_connection('client_version')} AS who_version,"
+        f" {_own_or_connection('protocol_version')} AS who_protocol FROM mcp_call"
         f" WHERE called_at >= :since AND called_at < :until AND {where})"
     )
 
@@ -185,17 +196,25 @@ class RetryLoop:
 
 
 def retry_loops(conn: sqlite3.Connection, since: str, until: str) -> list[RetryLoop]:
-    """One connection, one tool, RETRY_CALLS or more answers that were empty or refused or
-    broke, within RETRY_MINUTES. A call on the newest protocol has no connection: none here."""
+    """One connection, one tool, RETRY_CALLS or more answers in a row that were empty or refused
+    or broke, each within RETRY_MINUTES of the one before. A good answer, or a longer pause,
+    ends the loop, so a stray bad answer hours later never hides one (HIR-862). A call on the
+    newest protocol has no connection: none here."""
     rows = conn.execute(
-        "WITH bad AS (SELECT session_id, tool, MAX(client_name) AS client, COUNT(*) AS bad_calls,"
+        # Every call of a connection and tool in order; a bad one starts a new run when the
+        # call before it was good, or came more than RETRY_MINUTES earlier, or there was none.
+        "WITH c AS (SELECT *, CASE WHEN LAG(oc) OVER w IS NULL OR LAG(oc) OVER w = 'success'"
+        " OR (julianday(called_at) - julianday(LAG(called_at) OVER w)) * 1440 > :minutes"
+        " THEN 1 ELSE 0 END AS starts"
+        f" FROM {_calls(_HUMAN)} WHERE session_id IS NOT NULL"
+        " WINDOW w AS (PARTITION BY session_id, tool ORDER BY called_at, id)),"
+        " r AS (SELECT *, SUM(starts) OVER (PARTITION BY session_id, tool"
+        " ORDER BY called_at, id) AS run FROM c WHERE oc != 'success'),"
+        " bad AS (SELECT session_id, tool, MAX(who) AS client, COUNT(*) AS bad_calls,"
         " SUM(oc = 'empty_result') AS empties, SUM(oc = 'validation_error') AS refused,"
         " GROUP_CONCAT(DISTINCT error_code) AS error_codes,"
         " MIN(called_at) AS first_at, MAX(called_at) AS last_at"
-        f" FROM {_calls(_HUMAN)} WHERE session_id IS NOT NULL AND oc != 'success'"
-        " GROUP BY session_id, tool"
-        " HAVING COUNT(*) >= :n"
-        " AND (julianday(MAX(called_at)) - julianday(MIN(called_at))) * 1440 <= :minutes)"
+        " FROM r GROUP BY session_id, tool, run HAVING COUNT(*) >= :n)"
         " SELECT bad.*,"
         " (SELECT s.args_json FROM mcp_call s WHERE s.session_id = bad.session_id"
         "  AND s.tool = bad.tool AND s.called_at = bad.last_at ORDER BY s.id DESC LIMIT 1),"
@@ -253,8 +272,8 @@ class ClientRow:
 
 def clients(conn: sqlite3.Connection, since: str, until: str) -> list[ClientRow]:
     rows = conn.execute(
-        "SELECT COALESCE(client_name, client), client_name IS NULL, client_version,"
-        " protocol_version, COUNT(*) AS calls, COUNT(DISTINCT session_id),"
+        "SELECT COALESCE(who, client), who IS NULL, who_version,"
+        " who_protocol, COUNT(*) AS calls, COUNT(DISTINCT session_id),"
         " ROUND(100.0 * AVG(oc != 'success'), 1)"
         f" FROM {_calls(_HUMAN)} GROUP BY 1, 2, 3, 4 ORDER BY calls DESC, 1",
         _params(since, until),
