@@ -1,0 +1,33 @@
+{
+  "base_commit": "013566e988cac71726ea76905dc5d952a61549ea",
+  "diff_loc": 299,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T20:27:46Z",
+  "files": [
+    "web/src/ProfileDrawer.cv.test.jsx",
+    "web/src/ProfileDrawer.cvRace.test.jsx",
+    "web/src/ProfileDrawer.jsx",
+    "web/src/cvPersonas.test.js",
+    "web/src/cvProfile.js",
+    "web/src/cvProfile.test.js"
+  ],
+  "findings": [],
+  "id": "pr906-r2-reviewer-sent_back-202746",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 906,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
