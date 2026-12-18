@@ -1,0 +1,28 @@
+{
+  "base_commit": "0fb9d652646dec186c1b680a9267ad1c01c0fc7d",
+  "diff_loc": 23,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T20:18:47Z",
+  "files": [
+    "web/src/styles.css",
+    "web/src/theme.test.jsx"
+  ],
+  "findings": [],
+  "id": "pr903-r2-reviewer-pass-201847",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 903,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
