@@ -326,13 +326,13 @@ def _abbreviates(word: str, piece: list[str]) -> bool:
 
 
 @lru_cache(maxsize=65536)
-def _title_piece_words(title: str) -> tuple[tuple[str, ...], ...]:
+def _title_piece_words(title: str, keep_abbreviations: bool = False) -> tuple[tuple[str, ...], ...]:
     """The title's pieces as word lists, in order, gender tags and bracketed work-mode tags
     removed, level words written one way ("Sr." and "Senior" are both "senior", HIR-966),
     Roman numerals as digits and "ML" / "GenAI" written out (HIR-967), "Working Student"
     as "Werkstudent" (HIR-889), a slash between
     AI-field short forms ("AI/ML") not splitting, and a one-word piece that only abbreviates the piece before it dropped ("Forward
-    Deployed Engineer (FDE)" is one piece, HIR-966)."""
+    Deployed Engineer (FDE)" is one piece, HIR-966) unless `keep_abbreviations`."""
     s = _GENDER_TAG.sub(" ", _BRACKET.sub(_drop_mode_tag, title))
     s = _WORKING_STUDENT.sub("werkstudent", s)
     s = _FIELD_SLASH.sub(r"\1 ", s)
@@ -341,7 +341,12 @@ def _title_piece_words(title: str) -> tuple[tuple[str, ...], ...]:
         raw = [_LEVELS.get(w, w) for w in _NONWORD.sub(" ", _fold(p)).split()]
         if not raw:
             continue
-        if len(raw) == 1 and pieces and _abbreviates(raw[0], list(pieces[-1])):
+        if (
+            not keep_abbreviations
+            and len(raw) == 1
+            and pieces
+            and _abbreviates(raw[0], list(pieces[-1]))
+        ):
             continue
         pieces.append(tuple(x for w in raw for x in _SPELLINGS.get(w, (w,))))
     return tuple(pieces)
@@ -353,11 +358,18 @@ def _conflict_words(title: str) -> frozenset[str]:
     return frozenset(w for p in _title_piece_words(title) for w in p)
 
 
-def _title_pieces(title: str) -> list[frozenset[str]]:
+def _title_pieces(title: str, keep_abbreviations: bool = False) -> list[frozenset[str]]:
     """The title's pieces as word sets, gender tags and bracketed work-mode tags removed:
     "Applied Scientist, Life Sciences - Genomics" -> {applied, scientist}, {life, sciences},
     {genomics}."""
-    return [frozenset(p) for p in _title_piece_words(title)]
+    return [frozenset(p) for p in _title_piece_words(title, keep_abbreviations)]
+
+
+def _abbreviation_pieces(title: str) -> frozenset[str]:
+    """The one-word pieces `_title_piece_words` drops as abbreviations: {"fde"} for
+    "Forward Deployed Engineer (FDE) - Life Sciences"."""
+    kept = {p for p in _title_piece_words(title, True) if len(p) == 1}
+    return frozenset(p[0] for p in kept - set(_title_piece_words(title)))
 
 
 def _numbered_level(title: str) -> frozenset[str]:
@@ -416,7 +428,13 @@ def titles_conflict(title_a: str, title_b: str) -> bool:
         if short and short < long_words:
             if any(not (piece & short) for piece in _title_pieces(long_title)):
                 return True
-    pa, pb = _title_pieces(title_a), _title_pieces(title_b)
+    # An abbreviation both titles carry is a shared piece, as it was before HIR-966 dropped
+    # it: "… (FDE) - Healthcare & Life Sciences" / "… (FDE) - Life Sciences" stay apart
+    # (HIR-1090). Only one title carrying it ("… (FDE)" / "…") is still the same piece.
+    keep = bool(_abbreviation_pieces(title_a)) and (
+        _abbreviation_pieces(title_a) == _abbreviation_pieces(title_b)
+    )
+    pa, pb = _title_pieces(title_a, keep), _title_pieces(title_b, keep)
     if len(pa) != len(pb) or len(pa) < 2 or pa[0] != pb[0]:
         return False
     differ = [i for i in range(len(pa)) if pa[i] != pb[i]]

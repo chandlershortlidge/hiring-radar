@@ -696,6 +696,24 @@ def test_an_abbreviation_piece_alone_does_not_make_another_role():
         assert dedup.is_same_posting(a, JD, b, JD_REPOST), (a, b)
 
 
+def test_siblings_that_both_carry_an_abbreviation_stay_two_jobs():
+    # HIR-1090: dropping "(FDE)" (HIR-966) left these with two pieces, one shared word in
+    # the second, so they merged; before, "(FDE)" counted as a second shared piece and kept
+    # them apart. Only one title carrying it is still the same job (the test above).
+    fde = "Forward Deployed Engineer (FDE)"
+    for a, b in (
+        (f"{fde} - Healthcare & Life Sciences", f"{fde} - Life Sciences"),
+        (f"{fde} - Data & AI Platform", f"{fde} - Platform"),
+        (f"{fde}, Healthcare Payers", f"{fde}, Healthcare Providers Systems"),
+    ):
+        assert dedup.titles_conflict(a, b), (a, b)
+        _stays_two_jobs("OpenAI", a, b)
+    assert not dedup.titles_conflict(
+        "Forward Deployed Engineer (FDE) - Life Sciences",
+        "Forward Deployed Engineer - Life Sciences",
+    )
+
+
 def test_one_title_spelled_two_ways_is_one_job():
     # HIR-967: the sibling check compared title words as written, so the same posting from
     # two sources stayed two jobs when one wrote "II" and the other "2", or "GenAI" and
