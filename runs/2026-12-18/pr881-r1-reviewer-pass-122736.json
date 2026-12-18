@@ -1,0 +1,30 @@
+{
+  "base_commit": "e41fc79b331a96f03476c019672ce102e0ff6817",
+  "diff_loc": 50,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T12:27:36Z",
+  "files": [
+    "tests/test_compare_thin_listings_hir1005_script.py",
+    "tests/test_fold_summary_copies_hir832_script.py",
+    "tests/test_merge_cloover_hir581_script.py",
+    "tests/test_merge_groups_hir1001_script.py"
+  ],
+  "findings": [],
+  "id": "pr881-r1-reviewer-pass-122736",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 881,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
