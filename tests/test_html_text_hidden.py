@@ -80,3 +80,25 @@ def test_the_posting_cleaner_counts_across_both_passes():
 def test_plain_text_is_untouched_and_drops_nothing():
     plain = "Python required. Experience < 3 years? display:none is a CSS rule we teach."
     assert clean_posting_text_counted(plain) == (plain, Dropped())
+
+
+def test_an_unclosed_hidden_element_in_a_skipped_block_does_not_empty_the_page():
+    # Review of HIR-553: `</noscript>` ended the hidden element but its own skip was never
+    # undone, so everything after it was dropped.
+    assert (
+        html_to_text(
+            '<noscript><p style="display:none">Enable JS</noscript>'
+            "<p>We hire Python devs.</p><p>Berlin.</p>"
+        )
+        == "We hire Python devs.\n\nBerlin."
+    )
+    page = (
+        "<html><head><title>Jobs</title></head><body>"
+        '<noscript><div style="display:none">Enable JS</noscript>'
+        "<div>Visible posting text here</div></body></html>"
+    )
+    assert html_to_text(page) == "Visible posting text here"
+
+
+def test_a_block_that_ends_an_unclosed_hidden_child_still_breaks_the_line():
+    assert html_to_text("<div>Intro<p hidden>secret</div>Next") == "Intro\nNext"

@@ -170,10 +170,16 @@ class _Extractor(HTMLParser):
             self.handle_endtag(tag)
 
     def handle_endtag(self, tag):
-        hidden = self._hidden_at is not None
+        # The tag closes a visible element unless that element is the hidden one or sits
+        # inside it. A visible parent that also ends an unclosed hidden child still owes
+        # its own bookkeeping: the skip counter for `</noscript>`, the line break for
+        # `</div>` (HIR-553 review).
+        visible = self._hidden_at is None
         if tag in self._open:
-            self._pop_to(len(self._open) - 1 - self._open[::-1].index(tag))
-        if hidden:
+            at = len(self._open) - 1 - self._open[::-1].index(tag)
+            visible = visible or at < self._hidden_at
+            self._pop_to(at)
+        if not visible:
             return
         if tag in _SKIP:
             self._skip = max(0, self._skip - 1)
