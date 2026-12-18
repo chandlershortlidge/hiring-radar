@@ -8,12 +8,12 @@
   "monday_think_max": 3,
   "run_alive_minutes": 90,
   "rounds_max": 6,
-  "fixes_only": null,
   "workers": 6,
   "slow_workers": 3,
   "slow_until": "2026-12-24T08:00:00Z",
   "quiet_hours_utc": [
     22,
     6
-  ]
+  ],
+  "fixes_only": null
 }
