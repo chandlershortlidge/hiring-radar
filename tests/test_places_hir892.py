@@ -79,12 +79,13 @@ def test_a_title_listing_germany_with_another_country_stays_remote_eu(title):
 @pytest.mark.parametrize(
     "text",
     [
-        "Fully remote within Germany | Spain.",
-        "Fully remote within Germany • Poland.",
-        "Fully remote within Germany\nSpain",
+        "Fully remote within Germany / Spain.",
+        "Fully remote within Germany, Spain or Poland.",
+        "Fully remote within Germany and Austria.",
+        "Fully remote within Germany (Spain too).",
     ],
 )
-def test_a_text_list_cut_by_a_separator_is_not_germany_only(text):
+def test_a_list_of_countries_inside_one_sentence_is_not_germany_only(text):
     assert geo.places_of("Remote", "AI Engineer", text) == [R]
 
 
@@ -200,17 +201,73 @@ def test_a_sentence_on_the_next_line_is_not_the_next_country_of_a_list(text):
     assert geo.places_of("Remote", "AI Engineer", text) == DE
 
 
+def test_a_list_joined_by_a_slash_and_or_is_still_a_list():
+    text = "Fully remote within Germany / Austria or Poland"
+    assert geo.places_of("Remote", "AI Engineer", text) == [R]
+
+
+# --- third review of PR 824, and the senior agent's two principles ------------------------
+#
+# 1. A bar, a bullet or a line break ends the Germany sentence, as before HIR-892. What comes
+#    after one is never the next country of a list; a list is names joined inside one sentence
+#    by a comma, a slash, "or" or "and".
+# 2. A company word blocks only the bare English "… in Germany", which can describe a company.
+#    "Within Germany", "anywhere in Germany" and the German wordings are about the work.
+
+THIRD_REVIEW = [
+    "Remote within Germany | EU work permit required",
+    "Remote within Germany • EU work permit required",
+    "Homeoffice ist in unserem Unternehmen deutschlandweit möglich.",
+    "Remote-Arbeit ist in unserer Firma bundesweit möglich.",
+]
+
+
+@pytest.mark.parametrize("sentence", THIRD_REVIEW)
+def test_the_third_reviews_wordings_are_germany_only(sentence):
+    assert geo.germany_only_remote("AI Engineer", sentence)
+    assert geo.places_of("Remote", "AI Engineer", sentence) == DE
+
+
 @pytest.mark.parametrize(
     "text",
     [
-        "Fully remote within Germany\nSpain",
-        "Fully remote within Germany\nSpain\nPoland",
-        "Fully remote within Germany\n(Spain)",
+        "Location: Remote within Germany | EU citizens only",
+        "Berlin | Remote within Germany | European work permit required",
+        "Mobiles Arbeiten ist bei unserem Unternehmen innerhalb Deutschlands möglich.",
+        "Remote Business Analyst role within Germany.",
+        "Remote Business Analyst role in Germany.",  # a job title, not a company
+        # a bar, a bullet or a line break ends the sentence, as on main
         "Fully remote within Germany | Spain",
-        "Fully remote within Germany,\nSpain",
+        "Fully remote within Germany • Poland",
+        "Fully remote within Germany\nSpain",
         "Fully remote within Germany\nand Austria",
-        "Fully remote within Germany / Austria or Poland",
+        "Fully remote within Germany,\nSpain",
     ],
 )
-def test_a_country_alone_on_the_next_line_is_still_a_list(text):
+def test_a_rule_beside_a_separator_or_a_company_word_is_germany_only(text):
+    assert geo.places_of("Remote", "AI Engineer", text) == DE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We are a remote-first company founded in Germany. Fully remote.",
+        "Fully remote. We are a remote-first company with headquarters in Germany.",
+        "Fully remote. We are a remote company in Germany.",
+        "Fully remote. Wir sind ein Remote-Unternehmen mit Sitz in Deutschland.",
+    ],
+)
+def test_a_company_sentence_is_still_not_germany_only(text):
+    assert not geo.germany_only_remote("AI Engineer", text)
     assert geo.places_of("Remote", "AI Engineer", text) == [R]
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "AI Engineer | Remote Germany | European team",  # the bar ends the Germany part
+        "AI Engineer (Remote, Germany) | EU work permit required",
+    ],
+)
+def test_a_title_part_after_a_bar_that_is_not_just_a_name_is_no_list(title):
+    assert geo.places_of("Remote", title, "Build agents.") == DE

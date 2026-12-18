@@ -1800,11 +1800,28 @@ GERMAN_CITIES: tuple[str, ...] = ("Berlin", "Hamburg", "Frankfurt", "Munich")
 # country (arbeitnow, JSearch's German search), so it says where the board is, not the job.
 # Every branch names Germany beside remote work or residence; "within Germany" alone ("our
 # customers within Germany") is not one.
+# HIR-892: "remote … in Germany" can also describe the company ("a remote-first company founded
+# in Germany", "a remote-friendly company based in Germany"). So the bare "in Germany" ending,
+# and only that one, may not run over a founding word, nor end in a company word that stands
+# right before "in Germany" or before its place verb. "Within Germany", "anywhere in Germany"
+# and every German wording are about where the work is done and are never blocked: "Homeoffice
+# ist in unserem Unternehmen deutschlandweit möglich" is a rule (third review of HIR-892).
+_COMPANY_NOUN = (
+    r"(?:compan(?:y|ies)|start-?ups?|scale-?ups?|employers?|firms?|consultanc(?:y|ies)"
+    r"|agenc(?:y|ies)|business(?:es)?|organi[sz]ations?|gmbh)"
+)
+_FOUNDING = r"(?:headquarter\w*|hq|founded|incorporated|registered|established)"
+_REMOTE_START = r"\b(?:remote|remotely|mobile\s+work\w*|work(?:ing)?\s+from\s+home)\b"
+_NOT_THE_COMPANY = (
+    rf"(?!\b{_FOUNDING}\b"
+    rf"|\b{_COMPANY_NOUN}\b\W+(?:(?:that|which)\s+(?:is|are|was|were)\s+)?"
+    r"(?:(?:based|located)\s+)?in\s+germany\b)"
+)
 _GERMANY_ONLY = re.compile(
     # "remote within Germany" (DeepRec, 2628), "100% mobile work within Germany" (Sport
     # Alliance, 2202), "working fully remotely from anywhere in Germany" (Findr, 4162)
-    r"\b(?:remote|remotely|mobile\s+work\w*|work(?:ing)?\s+from\s+home)\b[^.\n]{0,40}?"
-    r"\b(?:with)?in\s+germany\b"
+    rf"{_REMOTE_START}[^.\n]{{0,40}}?\bwithin\s+germany\b"
+    rf"|{_REMOTE_START}(?:{_NOT_THE_COMPANY}[^.\n]){{0,40}}?\bin\s+germany\b"
     r"|\banywhere\s+in\s+germany\b"
     # "as long as you have a residency in Germany" (Synera, 1064 / 1910)
     r"|\bresiden(?:cy|ce|t)\s+in\s+germany\b"
@@ -1876,13 +1893,6 @@ _GERMANY_WORDS = frozenset({"germany", "deutschland", "deutschlandweit", "bundes
 
 
 # HIR-892: what a Germany phrase is not, though it matches one.
-# A sentence about the company ("We are a remote-first company founded in Germany", "a
-# remote-friendly company based in Germany"): a company word inside the phrase.
-_COMPANY_WORDS = re.compile(
-    r"\b(?:compan(?:y|ies)|start-?ups?|firm|business|employer|organi[sz]ation"
-    r"|unternehmen|firma|founded|headquartered|gegründet)\b",
-    re.I,
-)
 # A condition, not a rule: "For candidates based in Germany, the salary range is 70–90k".
 # Only "For" opening the sentence, with a comma after the phrase: "We are looking for
 # candidates based in Germany" is the rule itself.
@@ -1905,11 +1915,11 @@ _PEOPLE_COUNT_BEFORE = re.compile(
     r"|\b(?:customers|users|kunden|nutzer)(?:\s+(?:and|und|&))?)\s+$",
     re.I,
 )
-_TRAVEL = re.compile(r"\b(?:travel\w*|reise\w*)\b", re.I)
 
 # Germany as one item of a list of countries: "Germany / Spain", "Germany | Poland",
 # "Germany • Spain", "(Germany) (Spain)", "Germany and Austria" (HIR-892). A list of countries
-# is not Germany alone, whatever the separator.
+# is not Germany alone, whatever the separator. What follows Germany must be just the name: in
+# "Remote Germany | European team" the bar ends the Germany part, as it did before HIR-892.
 _LIST_SEP = (
     r"(?:\s*[)\]]?\s*(?:[/|•·,;&+\n]|\b(?:and|or|und|oder)\b)\s*[(\[]?\s*"
     r"|\s*[)\]]\s*[(\[]\s*)"
@@ -1917,46 +1927,26 @@ _LIST_SEP = (
 _GERMANY_NAME = r"\b(?:germany|deutschland)\b"
 _GERMANY_IN_LIST = re.compile(
     rf"{_GERMANY_NAME}{_LIST_SEP}(?:{_OTHER_REGION.pattern})"
+    r"(?=\s*(?:\Z|[/|•·,;&+\n()\[\]–—-]|\b(?:and|or|und|oder)\b))"
     rf"|(?:{_OTHER_REGION.pattern}){_LIST_SEP}{_GERMANY_NAME}",
     re.I,
 )
-# After a Germany phrase in the text, a separator on the same line starts a list ("remote
-# within Germany | Spain"). A bare line break does so only when the next line is just the
-# name ("Fully remote within Germany" / "Spain"): "EU work permit required." on the next line
-# is a new sentence, not the next country (second review of HIR-892).
-_LIST_SEP_MARKED = _LIST_SEP.replace(r"&+\n]", r"&+]")  # a separator other than a line break
-_GERMANY_THEN_LIST = re.compile(
-    rf"{_LIST_SEP_MARKED}(?:{_OTHER_REGION.pattern})"
-    rf"|[^\S\n]*[)\]]?[^\S\n]*\n\s*[(\[]?\s*(?:{_OTHER_REGION.pattern})"
-    r"(?=[^\S\n]*[)\]]?[^\S\n]*(?:\Z|[/|•·,;&+\n]))",
-    re.I,
-)
 
 
-def _germany_only_match(text: str, start: int, s: str) -> bool:
-    """Is a Germany phrase in sentence `s` (which starts at `start` in `text`) one that says
-    the job is open only to people living in Germany? The first match that is not about the
-    company (though the rest of the phrase after a company word may be one), not a condition
-    opening the sentence ("For candidates based in Germany, …"), and not followed in the
-    text by another country in a list ("remote within Germany | Spain", HIR-892), with no other
-    country, wider region or part-remote wording (`_PART_REMOTE`) from just before it to the
-    end of its sentence. Travel counts only before the end of the phrase ("remote, with travel
-    within Germany"): travel after it ("with occasional travel to our Berlin office") is a
-    trip from a job in Germany. A short stint abroad after it is a perk (`_ABROAD_STINT`)."""
+def _germany_only_match(s: str) -> bool:
+    """Is a Germany phrase in sentence `s` one that says the job is open only to people living
+    in Germany? The first match that is not a count of people (the market) and not a condition
+    opening the sentence ("For candidates based in Germany, …"), with no other country, wider
+    region or part-remote wording (`_PART_REMOTE`) from just before it to the end of its
+    sentence. Travel counts only before the end of the phrase ("remote, with travel within
+    Germany"): travel after it ("with occasional travel to our Berlin office") is a trip from
+    a job in Germany. A short stint abroad after it is a perk (`_ABROAD_STINT`)."""
     pos = 0
     while m := _GERMANY_ONLY.search(s, pos):
         pos = m.end()
-        company = list(_COMPANY_WORDS.finditer(m.group(0)))
-        if company:
-            # What is left of the phrase after the company word may still be a rule on its
-            # own: "a remote-first company hiring anywhere in Germany" (review of HIR-892).
-            pos = m.start() + company[-1].end()
-            continue
         if m.group(0).lower().startswith("people") and _PEOPLE_COUNT_BEFORE.search(s[: m.start()]):
             continue
         if _FOR_BEFORE.search(s[: m.start()]) and s[m.end() :].lstrip().startswith(","):
-            continue
-        if _GERMANY_THEN_LIST.match(text, start + m.end()):
             continue
         head = s[max(0, m.start() - 30) : m.end()]
         tail = _ABROAD_STINT.sub(" ", s[m.end() :])
@@ -1968,17 +1958,12 @@ def _germany_only_match(text: str, start: int, s: str) -> bool:
 
 def _germany_sentences(text: str | None) -> list[str]:
     """The sentences of the text that say the job is open only to people living in Germany
-    (`_germany_only_match`). Earlier in the sentence is the company, not the hire ("A leading
-    European consultancy is hiring …, working fully remotely from anywhere in Germany",
-    Findr, 4162)."""
-    text = text or ""
-    out, pos = [], 0
-    for s in re.split(r"(?<=[.!?])\s+|\n|[|•]", text):
-        start = text.find(s, pos)
-        pos = start + len(s)
-        if _germany_only_match(text, start, s):
-            out.append(s)
-    return out
+    (`_germany_only_match`). A bar, a bullet or a line break ends a sentence, so what follows
+    one is never the next country of a list ("Remote within Germany | EU work permit
+    required"): a list of countries is names joined inside one sentence. Earlier in the
+    sentence is the company, not the hire ("A leading European consultancy is hiring …,
+    working fully remotely from anywhere in Germany", Findr, 4162)."""
+    return [s for s in re.split(r"(?<=[.!?])\s+|\n|[|•]", text or "") if _germany_only_match(s)]
 
 
 def _germany_title(title: str | None, need_remote: bool) -> bool:
