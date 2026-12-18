@@ -440,3 +440,33 @@ def test_the_reviewer_is_told_to_write_its_record():
     assert "scripts/review_runs.py from-reviewer" in text
     assert "inputs_seen" in text and "started_at" in text
     assert "never changes your verdict" in text
+
+
+def test_a_verdict_around_midnight_is_counted_once_across_two_days(remote):
+    """GitHub's record lands at 23:58:40, the reviewer's at 00:06:10 the next day."""
+    rebuilt = rr.from_github(PR, FILES, [], "review-passed", "2026-12-17T23:58:40Z")
+    report = dict(REVIEWER_REPORT, verdict="MERGING", started_at="2026-12-17T23:50:00Z")
+    report.pop("ended_at")
+    own = rr.from_reviewer(report, PR, FILES, "2026-12-18T00:06:10Z")
+    assert rr.append(remote, rebuilt) == "written" and rr.append(remote, own) == "written"
+    clone = Path(remote).parent / "look"
+    passed = 0
+    for day in ("2026-12-17", "2026-12-18"):
+        assert rr.write_summary(remote, day) == "written"
+        if clone.exists():
+            subprocess.run(["git", "-C", str(clone), "pull", "-q"], check=True)
+        else:
+            subprocess.run(
+                ["git", "clone", "-q", "--branch", rr.BRANCH, remote, str(clone)], check=True
+            )
+        text = (clone / "summary" / f"{day}.md").read_text()
+        passed += int(text.split("- Passed: ")[1].split("\n")[0])
+    assert passed == 1
+    assert "Written by the reviewer: 1" in (clone / "summary" / "2026-12-17.md").read_text()
+
+
+def test_a_days_summary_ignores_the_neighbouring_days_own_runs():
+    mine = rr.from_github(PR, FILES, [], "review-passed", "2026-12-17T12:00:00Z")
+    before = rr.from_github(dict(PR, number=1), FILES, [], "review-passed", "2026-12-16T12:00:00Z")
+    after = rr.from_github(dict(PR, number=2), FILES, [], "review-passed", "2026-12-18T12:00:00Z")
+    assert "- Runs: 1" in rr.summarize("2026-12-17", [before, mine, after])

@@ -37,7 +37,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 BRANCH = "review-runs"
@@ -143,6 +143,31 @@ def prefer_reviewer(recs: list) -> list:
     return [r for r in recs if r.get("source") == "reviewer" or same_verdict(r) not in own]
 
 
+def neighbours(day: str) -> list:
+    """The day before, the day and the day after: where the two records of one verdict can be."""
+    d = datetime.strptime(day, "%Y-%m-%d")
+    return [f"{d + timedelta(days=n):%Y-%m-%d}" for n in (-1, 0, 1)]
+
+
+def for_day(day: str, recs: list) -> list:
+    """The records that count on `day`, from records that may span the days around it.
+
+    A verdict's two records can fall on two days: GitHub's at the label's time, the
+    reviewer's a few minutes later, after midnight (HIR-1044). The verdict counts once, on
+    the day of its earliest record, as the reviewer recorded it.
+    """
+    first = {}
+    for r in recs:
+        k = same_verdict(r)
+        first[k] = min(first.get(k, r["ended_at"]), r["ended_at"])
+    own = {same_verdict(r) for r in recs if r.get("source") == "reviewer"}
+    return [
+        r
+        for r in prefer_reviewer(recs)
+        if (first[same_verdict(r)] if same_verdict(r) in own else r["ended_at"])[:10] == day
+    ]
+
+
 # --- storage: a branch of this repository -------------------------------------------------
 
 
@@ -212,7 +237,8 @@ def read_day(remote: str, day: str) -> list:
 
 
 def summarize(day: str, recs: list) -> str:
-    recs = prefer_reviewer(recs)
+    """The summary of `day`. `recs` may hold the days around it too (see `for_day`)."""
+    recs = for_day(day, recs)
     n = len(recs)
     count = lambda v: sum(1 for r in recs if r["verdict"] == v)  # noqa: E731
     durs = [r["duration_s"] for r in recs if r.get("duration_s") is not None]
@@ -251,12 +277,11 @@ def write_summary(remote: str, day: str, tries: int = 3) -> str:
         with tempfile.TemporaryDirectory() as tmp:
             if not _checkout(remote, tmp):
                 return "no-branch"
-            folder = Path(tmp) / "runs" / day
-            recs = (
-                [json.loads(p.read_text()) for p in sorted(folder.glob("*.json"))]
-                if folder.exists()
-                else []
-            )
+            recs = [
+                json.loads(p.read_text())
+                for d in neighbours(day)
+                for p in sorted((Path(tmp) / "runs" / d).glob("*.json"))
+            ]
             text = summarize(day, recs)
             (Path(tmp) / "summary").mkdir(exist_ok=True)
             (Path(tmp) / "summary" / f"{day}.md").write_text(text)
