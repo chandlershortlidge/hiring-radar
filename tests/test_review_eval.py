@@ -223,7 +223,7 @@ def test_prompts_are_written_as_files_without_calling_a_model(tmp_path, monkeypa
     assert "body of 460" in text and "find what this pull request breaks" in text
 
     run = tmp_path / "results" / "hunt"
-    run.mkdir(parents=True)
+    run.mkdir(parents=True, exist_ok=True)  # `prompts` now writes the run's record there (HIR-1040)
     (run / "460.review.md").write_text("PASS\nnothing found")
     graded = ev.write_grade_prompts("hunt", tmp_path, cases)
     assert [f.name for f in graded] == ["460.HIR-786.grade-prompt.md"]  # 670 has no review yet
