@@ -30,6 +30,15 @@ A run also records the output cap it ran under (`meta.max_tokens`), because the 
 the extractor fingerprint do not encode it: two runs of one model under different caps
 would otherwise look identical afterwards.
 
+Noise runs (HIR-992) live here too: several readings of an *unchanged* reader, made by the
+"Eval noise" workflow (label `run-noise` on a pull request), to measure how much identical
+readings differ. They measure the live reader but are not a baseline either: the check
+compares 3 readings a side, and a noise run is a different shape. Read one with
+
+```bash
+uv run python scripts/eval_noise.py evals/experiments/<run_id>    # spread, flipping postings, postings needed
+```
+
 | run | what it measured | ticket |
 |---|---|---|
 | `20261119T150606Z_dev_x2-8425c19abb` | Claude Haiku 5.5 at the live 4096-token output cap. 34 of 213 readings were cut off at the cap and returned nothing, so this measures the cap, not the model. Kept as the record of that failure rate. | HIR-223 |
@@ -39,6 +48,7 @@ would otherwise look identical afterwards.
 | `20261120T171942Z_dev_x2-9b923cba1e` | Claude Sonnet 5.5 at the live cap with the round-3 trial rule, so both models have a dev score under the same instructions. F1 0.906, unchanged from without the rule. | HIR-383 |
 | `20261120T174218Z_heldout_x2-9b923cba1e` | Release check, sealed postings: Claude Sonnet 5.5 at the live cap with the round-3 rule. F1 0.922; one posting cut off at the cap in two of three readings. | HIR-383 |
 | `20261120T174216Z_heldout_x2-848aaff6a5` | Release check, sealed postings: Claude Haiku 5.5 at an 8192 cap with the round-3 rule. F1 0.945; the lead over Sonnet holds. | HIR-383 |
+| `20261217T192704Z_dev_x2-8975b33d10` | Noise run: five same-day readings of the live reader (Claude Haiku 5.5, skill list v14), nothing changed. Skill F1 spread 0.2 points per reading; degree and seniority each disagree on 4–5 postings, so a 3-v-3 check can only see a 3–4 point drop on them. €0.66. | HIR-992 |
 
 ## Prompt trials
 
