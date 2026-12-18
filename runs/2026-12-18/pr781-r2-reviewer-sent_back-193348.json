@@ -1,0 +1,40 @@
+{
+  "base_commit": "d0e932fd02fe38e283d1a5a4b89e7976eb69be2f",
+  "diff_loc": 267,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T19:33:48Z",
+  "files": [
+    ".github/workflows/site-watch.yml",
+    "scripts/rollback_target.py",
+    "scripts/site_watch_ticket.py",
+    "tests/test_rollback_target.py",
+    "tests/test_site_watch_ticket.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Commit(s) c2588b4 were made by an agent that did not say who it was (their 'Agent:' line reads 'unnamed-claude-session'). Fix: set HR_AGENT (for a worker, `export HR_AGENT=worker/HIR-1033`), reword those commits so the commit hook writes the name (`git commit --amend --no-edit` for the newest), and force-push.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr781-r2-reviewer-sent_back-193348",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 781,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
