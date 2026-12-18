@@ -1,0 +1,30 @@
+{
+  "base_commit": "bb75517539b64eded662ca4ff77b2476b25735fc",
+  "diff_loc": 299,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T11:10:25Z",
+  "files": [
+    "app/employer.py",
+    "tests/test_employer.py",
+    "tests/test_employer_properties.py",
+    "tests/test_fix_employer_names.py"
+  ],
+  "findings": [],
+  "id": "pr875-r1-reviewer-pass-111025",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 875,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
