@@ -706,14 +706,17 @@ def cmd_discover_boards(args):
             f"{args.launch!r} has no region, so neither daily poll covers it; add it to geo.REGION_OF first"
         )
     decisions = discover.launch_decisions(r.candidates)
-    cost, daily, breach = discover.launch_caps(decisions)
+    price, readings = _measured_price_per_reading()
+    cost, daily, breach = discover.launch_caps(decisions, price)
     applied = not breach and not args.dry_run
     if applied:
         for d in decisions:
             if d.verdict == "add":
                 discover.add_board(d.board)
     print()
-    for line in discover.launch_report_lines(args.launch, decisions, cost, daily, breach, applied):
+    for line in discover.launch_report_lines(
+        args.launch, decisions, cost, daily, breach, applied, measured_readings=readings
+    ):
         print(line)
     if breach:
         sys.exit(2)
@@ -725,6 +728,29 @@ def cmd_discover_boards(args):
         print()
         for line in report_lines(backfill(open_db(), city=args.launch, apply=applied), args.launch):
             print(line)
+
+
+def _measured_price_per_reading() -> tuple[float | None, int]:
+    """(euros per reading, readings it was averaged from), or (None, 0) when the database
+    holds too few readings — or is missing or older than this code — so the launch falls
+    back to the hand-made guess (HIR-225).
+
+    The same figure `reread-cost` reports and the launch's first collection checks its cap
+    against. Opened read-only, never migrated, like `reread-cost` (HIR-265)."""
+    import sqlite3
+
+    from app.reread_cost import cost_of_reading
+
+    if not DB_PATH.exists():
+        return None, 0
+    conn = db.connect_readonly(DB_PATH)
+    try:
+        c = cost_of_reading(conn, 1)
+    except sqlite3.OperationalError:
+        return None, 0
+    finally:
+        conn.close()
+    return (c.eur_per_reading, c.readings) if c.measured else (None, 0)
 
 
 def cmd_backfill_places(args):
