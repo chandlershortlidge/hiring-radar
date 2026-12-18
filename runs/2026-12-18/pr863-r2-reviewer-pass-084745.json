@@ -1,0 +1,28 @@
+{
+  "base_commit": "0a075db26ddee209600bcfd7cb284916427ffd64",
+  "diff_loc": 712,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T08:47:45Z",
+  "files": [
+    "scripts/swe_skill_draft_hir397.py",
+    "tests/test_swe_skill_draft_hir397.py"
+  ],
+  "findings": [],
+  "id": "pr863-r2-reviewer-pass-084745",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 863,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
