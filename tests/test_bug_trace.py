@@ -1,0 +1,360 @@
+"""Tracing a fixed bug back to its change and the reviews that passed it (HIR-1039).
+
+Each test builds a small real git history with GitHub-style merge commits, so the blame and
+the merge mapping run exactly as on main. No model is called anywhere in the trace.
+"""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import bug_trace as bt  # noqa: E402
+
+ENV = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+
+
+class Repo:
+    def __init__(self, path):
+        self.path = path
+        self.pr = 0
+        self.git("init", "-q", "-b", "main")
+        self.write("app/core.py", "a = 1\nb = 2\nc = 3\n")
+        self.commit("start")
+
+    def git(self, *args):
+        return subprocess.run(
+            ["git", *ENV, *args], cwd=self.path, check=True, text=True, capture_output=True
+        ).stdout
+
+    def write(self, rel, text):
+        p = self.path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+
+    def commit(self, msg):
+        self.git("add", "-A")
+        self.git("commit", "-qm", msg)
+
+    def merge_pr(self, title, changes, commit_msg=None, n=None):
+        """One pull request: a branch with one commit of `changes`, merged with --no-ff."""
+        self.pr = n or self.pr + 1
+        branch = f"o/hir-{self.pr}-x"
+        self.git("switch", "-q", "-c", branch)
+        for rel, text in changes.items():
+            self.write(rel, text)
+        self.commit(commit_msg or title)
+        self.git("switch", "-q", "main")
+        self.git(
+            "merge",
+            "-q",
+            "--no-ff",
+            branch,
+            "-m",
+            f"Merge pull request #{self.pr} from {branch}",
+            "-m",
+            title,
+        )
+        return self.pr
+
+    def tracer(self):
+        return bt.Git(cwd=self.path, main="main")
+
+
+@pytest.fixture
+def repo(tmp_path):
+    return Repo(tmp_path)
+
+
+def test_names_the_pull_request_that_wrote_the_fixed_line(repo):
+    bad = repo.merge_pr("HIR-1: add d", {"app/core.py": "a = 1\nb = 2\nc = 3\nd = a / b\n"})
+    repo.merge_pr("HIR-2: other file", {"app/other.py": "x = 1\n"})
+    fix = repo.merge_pr("HIR-3: fix d", {"app/core.py": "a = 1\nb = 2\nc = 3\nd = a / max(b, 1)\n"})
+    r = bt.introducing(repo.tracer(), fix)
+    assert r["main"] == bad
+    assert r["candidates"][0]["lines"] == 1
+    assert r["bug_files"] == ["app/core.py"]
+
+
+def test_several_writers_are_all_listed_and_most_lines_wins(repo):
+    one = repo.merge_pr("HIR-1: x", {"app/core.py": "a = 10\nb = 20\nc = 3\n"})
+    two = repo.merge_pr("HIR-2: y", {"app/core.py": "a = 10\nb = 20\nc = 30\n"})
+    fix = repo.merge_pr("HIR-3: fix", {"app/core.py": "a = 0\nb = 0\nc = 0\n"})
+    r = bt.introducing(repo.tracer(), fix)
+    assert r["main"] == one
+    assert [c["pr"] for c in r["candidates"]] == [one, two]
+
+
+def test_a_fix_that_only_adds_lines_says_not_found(repo):
+    repo.merge_pr("HIR-1: x", {"app/core.py": "a = 1\nb = 2\nc = 3\nd = 4\n"})
+    fix = repo.merge_pr(
+        "HIR-2: add a guard", {"app/core.py": "a = 1\nb = 2\nc = 3\nd = 4\nguard = True\n"}
+    )
+    r = bt.introducing(repo.tracer(), fix)
+    assert r["main"] is None
+    assert r["note"].startswith("not found")
+
+
+@pytest.mark.parametrize(
+    "title", ["Undo #4: add d", "Revert the cache", "HIR-814: revert the background refill (#600)"]
+)
+def test_a_revert_is_skipped_with_a_reason(repo, title):
+    repo.merge_pr("HIR-1: x", {"app/core.py": "a = 1\nb = 9\nc = 3\n"})
+    fix = repo.merge_pr(title, {"app/core.py": "a = 1\nb = 2\nc = 3\n"})
+    r = bt.introducing(repo.tracer(), fix)
+    assert r["main"] is None
+    assert r["skip"].startswith("skipped: the fix is a revert")
+
+
+def test_a_fix_that_only_touches_tests_is_skipped_with_a_reason(repo):
+    repo.merge_pr("HIR-1: x", {"tests/test_core.py": "assert 1\n"})
+    fix = repo.merge_pr("HIR-2: fix the test", {"tests/test_core.py": "assert 2\n"})
+    r = bt.introducing(repo.tracer(), fix)
+    assert r["skip"].startswith("skipped: the fix only touches tests")
+
+
+def test_test_files_in_a_mixed_fix_are_not_blamed(repo):
+    bad = repo.merge_pr("HIR-1: x", {"app/core.py": "a = 1\nb = 9\nc = 3\n"})
+    repo.merge_pr("HIR-2: tests", {"tests/test_core.py": "assert b == 9\n"})
+    fix = repo.merge_pr(
+        "HIR-3: fix",
+        {"app/core.py": "a = 1\nb = 2\nc = 3\n", "tests/test_core.py": "assert b == 2\n"},
+    )
+    r = bt.introducing(repo.tracer(), fix)
+    assert [c["pr"] for c in r["candidates"]] == [bad]
+
+
+def test_a_reformatting_change_is_looked_past(repo):
+    bad = repo.merge_pr("HIR-1: x", {"app/core.py": "a = 1\nb  =  9\nc = 3\n"})
+    repo.merge_pr(
+        "HIR-2: tidy", {"app/core.py": "a = 1\nb = 9\nc = 3\n"}, commit_msg="ruff format the app"
+    )
+    fix = repo.merge_pr("HIR-3: fix", {"app/core.py": "a = 1\nb = 2\nc = 3\n"})
+    r = bt.introducing(repo.tracer(), fix)
+    assert r["main"] == bad
+
+
+def test_an_unknown_fix_pull_request_says_so(repo):
+    r = bt.introducing(repo.tracer(), 99)
+    assert r["main"] is None and "not found" in r["note"]
+
+
+# --- review runs -----------------------------------------------------------------------------
+
+
+class Runs:
+    def __init__(self, records):
+        self.records = records
+
+    def review_records(self, pr):
+        return [r for r in self.records if r["pr"] == pr]
+
+
+def rec(rid, pr, verdict, files=()):
+    return {
+        "id": rid,
+        "pr": pr,
+        "verdict": verdict,
+        "findings": [{"file": f, "claim": "x"} for f in files],
+    }
+
+
+def test_review_runs_mark_who_did_not_flag_it():
+    runs = Runs(
+        [
+            rec("pr5-r1-reviewer-sent_back-1", 5, "sent_back", ["app/core.py"]),
+            rec("pr5-r2-reviewer-sent_back-2", 5, "sent_back", ["web/x.js"]),
+            rec("pr5-r3-reviewer-pass-3", 5, "pass"),
+            rec("pr6-r1-reviewer-pass-4", 6, "pass"),
+        ]
+    )
+    out = bt.review_runs(runs, 5, ["app/core.py"])
+    assert out == [
+        ("pr5-r1-reviewer-sent_back-1", "sent_back", True),
+        ("pr5-r2-reviewer-sent_back-2", "sent_back", False),
+        ("pr5-r3-reviewer-pass-3", "pass", False),
+    ]
+
+
+def test_review_records_are_read_from_the_review_runs_branch(repo):
+    repo.git("switch", "-q", "--orphan", "review-runs")
+    repo.git("rm", "-rqf", "--ignore-unmatch", ".")
+    record = rec("pr1-r1-reviewer-pass-120000", 1, "pass") | {"ended_at": "2026-12-18T12:00:00Z"}
+    repo.write("runs/2026-12-18/pr1-r1-reviewer-pass-120000.json", json.dumps(record))
+    repo.write("runs/2026-12-18/pr11-r1-reviewer-pass-120000.json", json.dumps(record | {"pr": 11}))
+    repo.commit("records")
+    repo.git("update-ref", bt.RUNS_REF, "review-runs")
+    repo.git("switch", "-q", "main")
+    got = repo.tracer().review_records(1)
+    assert [r["id"] for r in got] == ["pr1-r1-reviewer-pass-120000"]
+
+
+# --- the draft ---------------------------------------------------------------------------------
+
+
+def front(text):
+    head = text.split("---\n")[1]
+    return dict(
+        (k.strip(), v.strip()) for k, v in (line.split(":", 1) for line in head.splitlines())
+    )
+
+
+def test_the_draft_fills_what_the_trace_knows(repo, tmp_path):
+    bad = repo.merge_pr("HIR-1: add d", {"app/core.py": "a = 1\nb = 2\nc = 3\nd = a / b\n"})
+    fix = repo.merge_pr("HIR-2: fix d", {"app/core.py": "a = 1\nb = 2\nc = 3\nd = a / max(b, 1)\n"})
+    ticket = {
+        "id": "HIR-2",
+        "title": "Division by zero on d",
+        "labels": ["Bug"],
+        "description": "Sentry error",
+    }
+    logs = []
+    path = bt.run(repo.tracer(), ticket, fix, root=repo.path, write=True, log=logs.append)
+    text = path.read_text()
+    f = front(text)
+    assert f["introduced_in"] == f'"#{bad}"'
+    assert f["found_by"] == "sentry"
+    assert f["missed_by_runs"] == "[]"
+    assert f["files"] == "[app/core.py]"
+    assert f["area"] == bt.TODO
+    assert f"No recorded review run of #{bad}" in text
+    assert path.parent.name == "drafts" and "-hir-2-division-by-zero-on-d" in path.name
+    for key in (
+        "id",
+        "introduced_in",
+        "found_in",
+        "found_by",
+        "missed_by_runs",
+        "area",
+        "category",
+        "severity",
+        "files",
+        "detectable_from_diff",
+    ):
+        assert key in f
+    # A second run changes nothing.
+    assert bt.run(repo.tracer(), ticket, fix, root=repo.path, write=True, log=logs.append) is None
+    assert "already has" in logs[-1]
+
+
+def test_the_draft_says_when_the_change_was_not_found(repo):
+    repo.merge_pr("HIR-1: x", {"app/core.py": "a = 1\nb = 5\nc = 3\n"})
+    fix = repo.merge_pr("HIR-2: add", {"app/core.py": "a = 1\nb = 5\nc = 3\nguard = 1\n"})
+    ticket = {"id": "HIR-2", "title": "t", "labels": ["Bug"]}
+    path = bt.run(repo.tracer(), ticket, fix, root=repo.path, write=True, log=lambda m: None)
+    text = path.read_text()
+    assert front(text)["introduced_in"] == bt.TODO
+    assert "not found: the fix only added lines" in text
+
+
+def test_a_ticket_that_is_not_a_bug_is_left_alone(repo):
+    fix = repo.merge_pr("HIR-1: x", {"app/core.py": "a = 2\nb = 2\nc = 3\n"})
+    logs = []
+    assert (
+        bt.run(
+            repo.tracer(),
+            {"id": "HIR-1", "labels": ["Feature"]},
+            fix,
+            root=repo.path,
+            write=True,
+            log=logs.append,
+        )
+        is None
+    )
+    assert "not labelled Bug" in logs[0]
+    assert not (repo.path / bt.DRAFTS).exists()
+
+
+@pytest.mark.parametrize(
+    "text, want",
+    [
+        ("Sentry issue PYTHON-12", "sentry"),
+        ("The robot visitor saw the page fail", "robot visitor"),
+        ("Found in the daily data-quality audit", "audit"),
+        ("A user wrote in", "not recorded"),
+    ],
+)
+def test_found_by_comes_from_the_ticket(text, want):
+    assert bt.found_by({"title": "t", "description": text}) == want
+
+
+def test_ticket_from_the_branch_or_title():
+    assert bt.ticket_from_pr("x", "chandlershortlidge/hir-485-get-job") == "HIR-485"
+    assert bt.ticket_from_pr("HIR-786: register the function", "claude/jolly-planck") == "HIR-786"
+    assert bt.ticket_from_pr("no ticket", "main") is None
+
+
+def test_removed_ranges_reads_old_side_hunks():
+    diff = (
+        "--- a/app/x.py\n+++ b/app/x.py\n@@ -3,2 +3,2 @@\n-a\n-b\n+c\n+d\n@@ -9,0 +10,1 @@\n+e\n"
+        "--- a/tests/test_x.py\n+++ b/tests/test_x.py\n@@ -1 +1 @@\n-x\n+y\n"
+        "--- /dev/null\n+++ b/app/new.py\n@@ -0,0 +1 @@\n+z\n"
+        "--- a/app/y.py\n+++ b/app/y.py\n@@ -7 +7 @@\n-p\n+q\n"
+    )
+    assert bt.removed_ranges(diff) == {"app/x.py": [(3, 2)], "app/y.py": [(7, 1)]}
+
+
+# --- three of the 18 written-up cases, on this repository's own history -------------------------
+
+REAL = [
+    # (bug, fix pull request, the change the case file names as its cause)
+    ("HIR-233", 135, 131),
+    ("HIR-293", 173, 167),
+    ("HIR-643", 521, 404),
+]
+
+
+def _real_git():
+    g = bt.Git(main="HEAD")
+    try:
+        found = g.merge_of_pr(135)
+    except RuntimeError:
+        return None
+    return g if found else None
+
+
+@pytest.mark.parametrize("bug, fix, cause", REAL)
+def test_three_written_up_cases_trace_to_their_cause(bug, fix, cause):
+    g = _real_git()
+    if g is None:
+        pytest.skip("this checkout has no merge history (a shallow clone)")
+    r = bt.introducing(g, fix)
+    assert r["main"] == cause, f"{bug}: {r}"
+    case = next((bt.ROOT / bt.CASES).glob(f"*-{bug.lower()}-*.md"))
+    assert f'introduced_in: "#{cause}"' in case.read_text()
+
+
+def test_the_ticket_is_read_from_linear():
+    sent = []
+
+    def post(payload):
+        sent.append(payload)
+        return {
+            "data": {
+                "issue": {
+                    "identifier": "HIR-485",
+                    "title": "get_job lists skills apart",
+                    "description": None,
+                    "labels": {"nodes": [{"name": "Bug"}, {"name": "autopilot"}]},
+                    "attachments": {
+                        "nodes": [
+                            {"url": "https://github.com/o/r/pull/303"},
+                            {"url": "https://example.com/not-a-pr"},
+                        ]
+                    },
+                }
+            }
+        }
+
+    t = bt.linear_ticket("key", "HIR-485", post=post)
+    assert t == {
+        "id": "HIR-485",
+        "title": "get_job lists skills apart",
+        "description": "",
+        "labels": ["Bug", "autopilot"],
+        "prs": [303],
+    }
+    assert sent[0]["variables"] == {"id": "HIR-485"}
