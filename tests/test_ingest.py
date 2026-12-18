@@ -930,6 +930,48 @@ HIR_999_CASES = [
 ]
 _HIR_999_TITLES = {p.values[0] for p in HIR_999_CASES}
 
+# HIR-1130: the titles of the 2026-12-18 audit, and the titles nearest to them; a numeric test
+# id is the job id.
+HIR_1130_CASES = [
+    pytest.param("AI Memory Systems Engineer for Next-Gen AI Accelerators", SWE, id="4508"),
+    pytest.param("Technical Architect - AI Infrastructure Deployment", SWE, id="4512"),
+    pytest.param("AI Fabric Architect", SWE, id="1588"),
+    pytest.param("Senior Staff Engineer, E-commerce (AI-Native)", SWE, id="4475"),
+    pytest.param("AI Hardware Production & Final Assembly Lead Engineer", SWE, id="3880"),
+    pytest.param("AI Factory Test Infrastructure Engineer", SWE, id="2706"),
+    pytest.param("Senior Application Security Engineer for AI Security Testing", SWE, id="3762"),
+    # must not move: the posting secures AI agents, the work HIR-701 keeps in the AI track
+    pytest.param("AI Staff Application Security Engineer", "ai-engineer", id="3888"),
+    # must not move: the AI jobs the ticket names
+    pytest.param(
+        "Principal Software Engineer, AI Gateway (Safety, Security & Privacy)",
+        "ai-engineer",
+        id="4467",
+    ),
+    pytest.param("Security Engineer (AI Red Team)", "ai-engineer", id="3053"),
+    pytest.param("AI Security Engineer", "ai-engineer", id="1333"),
+    pytest.param("Senior Backend Engineer II, Agentic Engineering", "ai-engineer", id="4515"),
+    pytest.param(
+        "AI & Distributed Systems Fullstack Engineer - Senior - Consulting - Location OPEN",
+        "ai-engineer",
+        id="4491",
+    ),
+    pytest.param("ML Hardware Architect", "ai-engineer", id="3545"),
+    # must not move: near the new words
+    pytest.param("AI Accelerator Architect", "ai-engineer", id="1260"),
+    pytest.param("AI Factory Infra Engineer — HPC, SLURM & GPU", "ai-engineer", id="3146"),
+    pytest.param("E-Commerce Developer – AI & Automation", "ai-engineer", id="3439"),
+    pytest.param("Lead Deployment Architect - AI", "ai-engineer", id="894"),
+    pytest.param(
+        "Software Development Engineer, Ads Agent Fabric, AI Core Infrastructure (ACI)",
+        "ai-engineer",
+        id="3937",
+    ),
+    pytest.param("AI Memory Systems Engineer", "ai-engineer", id="agent-memory"),
+    pytest.param("Application Security Engineer, LLM Agents", "ai-engineer", id="appsec-ai-focus"),
+]
+_HIR_1130_TITLES = {p.values[0] for p in HIR_1130_CASES}
+
 # The titles whose family HIR-536 and HIR-649 changed, which the SQL in the migrations still
 # files the old way.
 _HIR_536_MOVED = (
@@ -943,6 +985,7 @@ _HIR_536_MOVED = (
     | _HIR_823_TITLES
     | _HIR_938_TITLES
     | _HIR_999_TITLES
+    | _HIR_1130_TITLES
 )
 
 

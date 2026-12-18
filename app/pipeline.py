@@ -993,6 +993,7 @@ def extract_pending(
     batch_fn=None,
     first_reads_only: bool = False,
     wait_open_batches: bool = True,
+    trace_idle: bool = True,
 ) -> ExtractReport:
     """extract_fn(text, tax, model) -> Extraction. Injected so tests never hit the API;
     left out, the real model call is used (`default_extract_fn`), with `client` if given.
@@ -1016,21 +1017,30 @@ def extract_pending(
     applied (`resume_open_batches`, HIR-577), and never puts a job such a batch still
     covers into a new one. `wait_open_batches=False` skips a batch still processing
     instead of waiting for it; its jobs wait for a later run.
+
+    `trace_idle=False` opens no LangSmith trace when the run has no job to read and, for a
+    batch run, no earlier batch to collect (HIR-1112). The hourly catch-up passes it: most
+    hours it finds nothing, and its empty traces used ~740 of the free plan's 5,000 a
+    month. Everything else the run does is unchanged; only the trace is left out.
     """
     with _extraction_lock(conn) as held:
         if not held:
             # No trace: a run that read nothing and paid nothing is not a run.
             log("  extract: another extraction is running on this database; skipping")
             return ExtractReport(skipped_busy=True)
-        with langsmith_live.run(
-            run_kind,
-            metadata={
-                "model": model,
-                "taxonomy_version": tax.version,
-                "extractor_version": extractor_version(tax, model),
-            },
-            inputs={"limit": limit, "job_ids": job_ids},
-        ) as trace:
+        if trace_idle or _has_work(conn, tax, model, job_ids, first_reads_only, batch):
+            opened = langsmith_live.run(
+                run_kind,
+                metadata={
+                    "model": model,
+                    "taxonomy_version": tax.version,
+                    "extractor_version": extractor_version(tax, model),
+                },
+                inputs={"limit": limit, "job_ids": job_ids},
+            )
+        else:
+            opened = contextlib.nullcontext(langsmith_live.Run(None))
+        with opened as trace:
             forgotten = forget_stale_drops(conn, extractor_version(tax, model))
             if forgotten:
                 log(
@@ -1080,6 +1090,23 @@ def extract_pending(
             if report.grounding_failures:
                 trace.tag("grounding-failure")
         return report
+
+
+def _has_work(conn, tax, model, job_ids, first_reads_only, batch) -> bool:
+    """Whether an extraction run would read at least one job or, for a batch run, has an
+    earlier run's batch to collect: the test for opening a trace when `trace_idle` is off
+    (HIR-1112). Asks the same queue the run reads (`jobs_needing_extraction`)."""
+    if batch and open_batches(conn):
+        return True
+    queue = jobs_needing_extraction(
+        conn,
+        extractor_version(tax, model),
+        limit=1,
+        job_ids=job_ids,
+        now=now_iso(),
+        first_reads_only=first_reads_only,
+    )
+    return bool(queue)
 
 
 def _carry_over(conn, tax, model, log, trace) -> int:
