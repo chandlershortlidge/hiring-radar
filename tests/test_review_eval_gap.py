@@ -370,3 +370,33 @@ def test_a_run_graded_in_part_does_not_lower_the_mean(tmp_path, monkeypatch):
     n = sum(len(g) for g in half.values())
     assert "- hunt: graded in part, so left out of the table above" in out
     assert f"hu-r2 ({n} of 18 bugs, 0 of 6 clean changes)" in out
+
+
+# --- fix from the third bug hunt on PR #843 ----------------------------------------------
+
+
+@pytest.mark.parametrize("with_hunt_arm", [True, False])
+def test_a_graded_live_replay_with_no_graded_hunt_is_not_called_missing(
+    tmp_path, monkeypatch, with_hunt_arm
+):
+    cases, grades, live = _eighteen(tmp_path, monkeypatch)
+    ev.main(["prompts", "hu", "--mode", "hunt", "--repeats", "3", "--work", str(tmp_path)])
+    for k in (1, 2):
+        _grade(tmp_path / "results" / f"lv-r{k}", grades)
+    arms = [("live mode", LV)]
+    if with_hunt_arm:
+        arms.insert(0, ("hunt", ["hu-r1", "hu-r2", "hu-r3"]))
+    out = gap.report(arms, cases, live, MIX)
+    block = out[out.index("The six explanations") :]
+    for false_line in (
+        "no replay in live mode is on record",
+        "no live rounds on record",
+        "no replay on record",
+    ):
+        assert false_line not in block
+    assert (
+        "1. Priming and base rate (the replay told it to hunt): not tested yet: a live-mode"
+        in block
+    )
+    assert "4. Round effects after a send-back: not tested yet: no bug-hunting replay" in block
+    assert "5. Bugs that need the running app: not tested yet: no bug-hunting replay" in block

@@ -263,6 +263,11 @@ def report(
     return "\n".join(lines)
 
 
+NO_HUNT = (
+    "no bug-hunting replay is graded yet, and these lines compare that one with the live reviews"
+)
+
+
 def explanations(data, rates, tickets, cls, first, live, modes) -> list[str]:
     """What this table can say about each explanation. Plain rules, so the same data
     always gives the same words."""
@@ -282,6 +287,11 @@ def explanations(data, rates, tickets, cls, first, live, modes) -> list[str]:
             f"supported: the same changes, replayed as live, were caught less often ({fewer} vs {more} bugs, p {p:.2g})"
             if p < 0.05 and more > fewer
             else f"not supported: replayed as live, catches did not fall beyond noise (p {p:.2g})"
+        )
+    elif live_mode:
+        verdict = (
+            "not tested yet: a live-mode replay is graded, but no bug-hunting replay is "
+            "graded to compare it with"
         )
     else:
         verdict = "not tested yet: no replay in live mode is on record"
@@ -315,6 +325,8 @@ def explanations(data, rates, tickets, cls, first, live, modes) -> list[str]:
             f"4. Round effects after a send-back: {head}: {len(first)} of {len(tickets)} bugs ended live in "
             f"the first round, before any send-back; live caught {lc:g} of them, the replay {c:g} of {n}."
         )
+    elif not hunt:
+        out.append(f"4. Round effects after a send-back: not tested yet: {NO_HUNT}.")
     else:
         out.append("4. Round effects after a send-back: not tested: no live rounds on record.")
     yes = [t for t in tickets if cls[t] == "yes"]
@@ -327,8 +339,13 @@ def explanations(data, rates, tickets, cls, first, live, modes) -> list[str]:
             f"5. Bugs that need the running app: {head}: of the {len(yes)} bugs visible in the diff, live "
             f"caught {lc:g} and the replay {c:g}; on the {nn} not visible in the diff the replay caught {cn:g}."
         )
+    elif not hunt:
+        out.append(f"5. Bugs that need the running app: not tested yet: {NO_HUNT}.")
     else:
-        out.append("5. Bugs that need the running app: not tested: no replay on record.")
+        out.append(
+            "5. Bugs that need the running app: not tested: no bug in this set is marked "
+            "visible in the diff."
+        )
     models = {lv.get("model") for lv in live.values()}
     out.append(
         f"6. Harness differences: the live reviews ran on {', '.join(sorted(m for m in models if m))}; "
