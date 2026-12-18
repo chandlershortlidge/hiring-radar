@@ -415,18 +415,60 @@ def test_the_page_route_serves_only_files_inside_the_built_site(tmp_path, monkey
     secret = tmp_path / "secret.txt"
     secret.write_text("SECRET")
     monkeypatch.setattr("app.api.WEB_DIST", dist)
-    client = TestClient(create_app(tmp_path / "t.db", TAX))
-    assert client.get("/robots.txt").text == "robots"  # real site files still load
-    for path in (
-        f"/{secret}",  # absolute path after the route's slash
+    app = create_app(tmp_path / "t.db", TAX)
+    assert TestClient(app).get("/robots.txt").text == "robots"  # real site files still load
+    # HIR-983: sent through the test client, `//x` and `/../x` are tidied before they reach
+    # the app, so the old unsafe code passed with them. A real server passes the address on
+    # as sent (percent codes decoded), so each one goes in raw, exactly as the app gets it.
+    for raw in (
+        "//etc/passwd",  # the address in the original report
+        f"/{secret}",  # `//` and then any file's path
         "/" + str(secret).replace("/", "%2F"),
-        "/..%2Fsecret.txt",
         "/../secret.txt",
-        "/assets/..%2F..%2Fsecret.txt",
+        "/..%2Fsecret.txt",
         "/%2E%2E/secret.txt",
     ):
-        response = client.get(path)
-        assert "SECRET" not in response.text, path
+        status, body = _raw_get(app, raw)
+        assert status == 200 and body == "<html>home</html>", raw
+
+
+def _raw_get(app, raw_path: str) -> tuple[int, str]:
+    """GET `raw_path` straight into the app, as uvicorn would hand it over: `path` is the
+    address with percent codes decoded and nothing else changed (no `..` or `//` tidied)."""
+    import asyncio
+    from urllib.parse import unquote
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": unquote(raw_path),
+        "raw_path": raw_path.encode(),
+        "root_path": "",
+        "query_string": b"",
+        "headers": [(b"host", b"testserver")],
+        "client": ("127.0.0.1", 1),
+        "server": ("testserver", 80),
+    }
+    sent: list[dict] = []
+    asked: list[bool] = []
+
+    async def receive():
+        if not asked:  # the empty request body, once
+            asked.append(True)
+            return {"type": "http.request", "body": b"", "more_body": False}
+        await asyncio.sleep(3600)  # then no disconnect: the app stops listening when done
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    asyncio.run(app(scope, receive, send))
+    status = next(m["status"] for m in sent if m["type"] == "http.response.start")
+    body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+    return status, body.decode(errors="replace")
 
 
 @pytest.mark.parametrize("path", ["/a%00b", "/" + "a" * 300, "/assets/x/" + "a" * 300 + "/y"])
@@ -610,3 +652,18 @@ def test_bad_input_from_a_scanner_answers_without_a_server_error(api):
     assert api.get(f"/api/jobs?offset={huge}").status_code in (404, 422)
     assert api.get("/api/jobs?text=a%00b&window=all").status_code == 200
     assert api.get("/api/jobs/counts?text=a%00b").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "method, path, body",
+    [
+        ("POST", "/api/jobs/{n}/flag", {"view": {}}),  # flag
+        ("DELETE", "/api/jobs/{n}/flag", None),  # un-flag
+        ("POST", "/api/flags/{n}/note", {"note": "wrong city"}),  # the note on a flag
+    ],
+)
+def test_a_huge_number_on_a_flag_request_answers_not_found(api, method, path, body):
+    """HIR-983: HIR-907 asked for flag, un-flag and note to be covered too; a number past
+    what the database can hold must answer 404, never a server error."""
+    url = path.format(n="99999999999999999999")
+    assert api.request(method, url, json=body).status_code == 404
