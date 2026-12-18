@@ -2797,3 +2797,59 @@ def test_a_glassdoor_link_naming_glassdoor_keeps_the_job_under_its_employer():
         conn.execute("SELECT company FROM job WHERE id=?", (stored.job_id,)).fetchone()[0]
         == "Acme Analytics"
     )
+
+
+# HIR-1081: a person named before "total compensation", "Our/Your … Company" (the trim dropped
+# the "Our" the rule needs), and the hyphenated "Start-up" each became the employer.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Base salary is one part of the Employee's total compensation package.",
+        "Base salary is one part of An Employee's total compensation package.",
+        "Base salary is one part of Each Team Member's total compensation package.",
+        "Base salary is one part of The Successful Candidate's total compensation package.",
+        "Our Growing Company is hiring an ML Engineer.",
+        "Your Next Company is hiring an ML Engineer.",
+        "A Stealth Start-up is hiring a Founding Engineer.",
+        "The Start-Up is building a robot for warehouses.",
+    ],
+)
+def test_a_person_or_a_description_is_not_the_employer(text):
+    assert employer.employer_of("Jobgether", text) == "via Jobgether"
+
+
+def test_a_real_name_beats_the_employee_named_once_each():
+    text = (
+        "Acme Robotics is seeking an AI engineer. Base salary is one part of the Employee's "
+        "total compensation package."
+    )
+    assert employer.employer_of("Jobgether", text) == "Acme Robotics"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Pickle Robot Company is hiring an ML Engineer.",
+        "The Walt Disney Company is seeking an ML Engineer.",
+    ],
+)
+def test_a_company_named_company_keeps_its_name(text):
+    assert employer.employer_of("Jobgether", text) == text.split(" is ")[0]
+
+
+# HIR-1081: a company that sells to recruiters ("software for recruiting") is not one.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "At Acme, we specialize in software for recruiting.",
+        "At Acme, we specialize in AI agents for recruiting and staffing.",
+        "At Acme, we specialize in AI for recruiting.",
+    ],
+)
+def test_a_maker_of_recruiting_software_keeps_its_name(text):
+    assert employer.employer_of("Acme", text) == "Acme"
+
+
+def test_a_recruiter_that_specializes_in_recruiting_is_still_via():
+    text = "At Enigma, we specialize in Generative AI recruitment."
+    assert employer.employer_of("Enigma", text) == "via Enigma"
