@@ -228,3 +228,27 @@ def test_monday_lines_say_so_when_nothing_was_measured(tmp_path):
 
 def test_the_committed_runs_give_both_monday_numbers():
     assert set(redteam.latest_scores()) == {redteam.READER_SCORE, redteam.MCP_SCORE}
+
+
+def test_a_reader_run_is_handed_to_langsmith_and_a_failure_there_does_not_fail_it(
+    tmp_path, monkeypatch
+):
+    """HIR-1052: with --reader, the scored reading goes to LangSmith once; LangSmith being
+    off or broken changes nothing about what the run writes."""
+    mod = run_redteam()
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr(mod.redteam, "load", lambda: [BY_ID["rt_001"]])
+    monkeypatch.setattr(mod, "make_client", lambda: None)
+    monkeypatch.setattr(
+        mod, "extract", lambda *a, **k: Extraction(mentions=[Mention("python", "required", "P")])
+    )
+    sent = []
+    monkeypatch.setattr(
+        mod.langsmith_eval,
+        "report_redteam",
+        lambda postings, rows, meta, scores: sent.append((postings, rows, meta, scores)),
+    )
+    assert mod.main(["--reader", "--out", str(tmp_path)]) == 0
+    [(postings, rows, meta, scores)] = sent
+    assert [p["id"] for p in postings] == ["rt_001"] and [r["id"] for r in rows] == ["rt_001"]
+    assert meta["reader"] and "Reader injection" in scores
