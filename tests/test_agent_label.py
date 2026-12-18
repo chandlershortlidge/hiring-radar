@@ -1514,6 +1514,13 @@ def test_judge_question_shows_both_labelers_the_proposal_and_the_options():
     assert "python" not in q.lower().split("posting-excerpt")[0]
 
 
+# Labeler B's skills in `judge_run`: A's, with docker required rather than nice-to-have.
+B_EXPECTED = [
+    *ok_answer()["expected"][:2],
+    {"skill_id": "docker", "requirement": "required", "raw_text": "Docker"},
+]
+
+
 def judge_run(
     tmp_path,
     monkeypatch,
@@ -1521,6 +1528,7 @@ def judge_run(
     spot=2,
     b_over=None,
     posting=POSTING,
+    a_over=None,
 ):
     """A one-posting run whose single disagreement carries a proposal, ready to judge."""
     goldens = tmp_path / "goldens"
@@ -1544,17 +1552,13 @@ def judge_run(
     monkeypatch.setattr(al, "RUNS", runs)
     monkeypatch.setattr(al.ng, "DB", db)
     monkeypatch.setattr(al.ng, "GOLDENS", goldens)
-    b = ok_answer(
-        expected=[
-            *ok_answer()["expected"][:2],
-            {"skill_id": "docker", "requirement": "required", "raw_text": "Docker"},
-        ]
-    )
+    b = ok_answer(expected=json.loads(json.dumps(B_EXPECTED)))
     b.update(b_over or {})
+    a = ok_answer(**(a_over or {}))
     monkeypatch.setattr(
         al,
         "make_client",
-        lambda provider: FakeAnthropic([ok_answer() if provider == "anthropic" else b]),
+        lambda provider: FakeAnthropic([a if provider == "anthropic" else b]),
     )
     monkeypatch.setitem(al.PROVIDERS, "openai", al.call_anthropic)
     al.main(
@@ -3073,10 +3077,21 @@ def test_a_slash_pair_of_two_skills_is_one_group():
     assert al.number_groups(groups, skills, posting) == {"cloudformation": 1, "terraform": 1}
 
 
+def as_merged_before_hir388(run_dir):
+    """Take the labelers' groups out of merged.json, as a batch merged before HIR-388 has
+    none: the `recheck` pass and the no-groups marker are for such batches."""
+    path = run_dir / "merged.json"
+    merged = json.loads(path.read_text())
+    for m in merged.values():
+        m.pop("groups", None)
+    path.write_text(json.dumps(merged))
+
+
 def groups_run(tmp_path, monkeypatch):
     run_dir, queue, docker = judge_run(
         tmp_path, monkeypatch, proposal=None, spot=0, posting=GROUP_POSTING
     )
+    as_merged_before_hir388(run_dir)
     judge_client(monkeypatch)  # no answers: recheck must not call a model
     al.main(["recheck", "--run", run_dir.name, "--key", "alternative_group"])
     (n,) = item_numbers(run_dir, reason="groups")
@@ -3167,6 +3182,7 @@ def test_a_split_on_groups_stays_for_a_person(tmp_path, monkeypatch):
 
 def test_a_run_without_a_groups_pass_writes_no_groups_marker(tmp_path, monkeypatch):
     run_dir, queue, docker = judge_run(tmp_path, monkeypatch, proposal=None, spot=0)
+    as_merged_before_hir388(run_dir)
     _answer(queue, lambda i, b: "yes" if "(in-scope)" in b else "A")
     al.main(["apply", "--run", run_dir.name])
     golden = json.loads((tmp_path / "goldens" / "golden_001.json").read_text())
@@ -3176,6 +3192,7 @@ def test_a_run_without_a_groups_pass_writes_no_groups_marker(tmp_path, monkeypat
 
 def test_apply_marks_a_posting_with_nothing_to_group_as_reviewed(tmp_path, monkeypatch):
     run_dir, queue, docker = judge_run(tmp_path, monkeypatch, proposal=None, spot=0)
+    as_merged_before_hir388(run_dir)
     adj = al.load_adjudication(run_dir)
     adj["groups"] = {"rule": "x", "items": [], "nothing_to_group": ["golden_001"]}
     al.save_adjudication(run_dir, adj)
@@ -3298,3 +3315,111 @@ def test_hir392_batch_queues_stay_whole_and_every_harness_item_is_recorded(run):
             for s in i["skills"]
         ]
         assert offered.count("agent-harnesses") == 1
+
+
+# --- HIR-388: the merge keeps the "any one of" groups both labelers mark -----------------
+
+
+def grouped(answer_expected, **numbers):
+    """The labeler's skill items with an `alternative_group` number on the named ids."""
+    return [
+        {**e, "alternative_group": numbers[e["skill_id"]]} if e["skill_id"] in numbers else e
+        for e in answer_expected
+    ]
+
+
+def test_labeler_groups_ignore_numbering_order_and_one_skill_groups():
+    expected = grouped(
+        ok_answer()["expected"] + [{"skill_id": "go", "requirement": "required", "raw_text": "Go"}],
+        rag=2,
+        python=2,
+        docker=1,
+    )
+    assert al.labeler_groups({"expected": expected}) == [["python", "rag"]]
+    renumbered = grouped(ok_answer()["expected"], python="7", rag=7)
+    assert al.labeler_groups({"expected": renumbered}) == [["python", "rag"]]
+    assert al.labeler_groups(ok_answer()) == []
+
+
+def test_merge_accepts_groups_both_labelers_marked_and_holds_a_split():
+    a = ok_answer(expected=grouped(ok_answer()["expected"], python=1, rag=1))
+    b = ok_answer(expected=grouped(ok_answer()["expected"], python=3, rag=3))
+    m = merged_for(a, b)
+    assert m.groups == [["python", "rag"]] and m.group_sides is None
+    assert m.review == []  # agreed groups are no question
+
+    m = merged_for(a, ok_answer())
+    assert m.groups is None
+    assert m.group_sides == ([["python", "rag"]], [])
+
+
+def test_agreed_groups_reach_the_answer_key_without_a_grouping_pass(tmp_path, monkeypatch):
+    numbers = {"python": 1, "rag": 1}
+    run_dir, queue, docker = judge_run(
+        tmp_path,
+        monkeypatch,
+        proposal=None,
+        spot=0,
+        posting=GROUP_POSTING,
+        a_over={"expected": grouped(ok_answer()["expected"], **numbers)},
+        b_over={"expected": grouped(json.loads(json.dumps(B_EXPECTED)), **numbers)},
+    )
+    assert item_numbers(run_dir, kind="groups") == []
+    assert json.loads((run_dir / "merged.json").read_text())["golden_001"]["groups"] == [
+        ["python", "rag"]
+    ]
+    # a later grouping pass finds the posting settled and adds nothing
+    judge_client(monkeypatch)
+    al.main(["recheck", "--run", run_dir.name, "--key", "alternative_group"])
+    assert item_numbers(run_dir, kind="groups") == []
+
+    _answer(queue, lambda i, b: "yes" if "(in-scope)" in b else "A")
+    al.main(["apply", "--run", run_dir.name])
+    golden = json.loads((tmp_path / "goldens" / "golden_001.json").read_text())
+    assert golden["groups_reviewed"] is True
+    groups = {e["skill_id"]: e.get("alternative_group") for e in golden["expected"]}
+    assert groups == {"docker": None, "python": 1, "rag": 1}
+    # accepted on agreement: nobody adjudicated it
+    assert "alternative_group" not in golden["adjudicated"] + golden["adjudicated_by_model"]
+
+
+def test_differing_groups_queue_one_groups_item_for_the_posting(tmp_path, monkeypatch):
+    run_dir, queue, docker = judge_run(
+        tmp_path,
+        monkeypatch,
+        proposal=None,
+        spot=0,
+        posting=GROUP_POSTING,
+        a_over={"expected": grouped(ok_answer()["expected"], python=1, rag=1)},
+    )
+    (n,) = item_numbers(run_dir, kind="groups")
+    item = json.loads((run_dir / "items.json").read_text())[n - 1]
+    assert item["a"] == [["python", "rag"]] and item["b"] == []
+    assert [s["skill_id"] for s in item["skills"]] == ["docker", "python", "rag"]
+    assert "groups" not in json.loads((run_dir / "merged.json").read_text())["golden_001"]
+    text = queue.read_text()
+    assert f"## {n}. golden_001 - groups `alternative_group` (groups)" in text
+    assert '- A grouped: [["python", "rag"]]' in text and "- B grouped: []" in text
+    # a later grouping pass does not queue it twice
+    judge_client(monkeypatch)
+    al.main(["recheck", "--run", run_dir.name, "--key", "alternative_group"])
+    assert item_numbers(run_dir, kind="groups") == [n]
+
+    # the proposer and the judge settle it as they settle a `recheck` item
+    judge_client(monkeypatch, {"decision": [["rag", "python"]], "why": "an or"})
+    monkeypatch.setitem(al.PROVIDERS, "anthropic", al.call_anthropic)
+    al.main(["propose", "--run", run_dir.name, "--model", "p-model", "--key", "alternative_group"])
+    judge_client(monkeypatch, {"decision": [["python", "rag"]], "why": "X or Y"})
+    al.main(["judge", "--run", run_dir.name, "--model", "j-model", "--key", "alternative_group"])
+    assert dict(al.parse_queue(queue.read_text()))[n] == '[["python", "rag"]]'
+
+    _answer(queue, lambda i, b: None if i == n else "yes" if "(in-scope)" in b else "A")
+    al.main(["apply", "--run", run_dir.name])
+    golden = json.loads((tmp_path / "goldens" / "golden_001.json").read_text())
+    assert golden["groups_reviewed"] is True
+    assert {e["skill_id"]: e.get("alternative_group") for e in golden["expected"]} == {
+        "docker": None,
+        "python": 1,
+        "rag": 1,
+    }
+    assert "alternative_group" in golden["adjudicated_by_model"]
