@@ -29,7 +29,7 @@ Front matter, then these sections in this order. Keep it to one screen (50 lines
 Sections: What happened, Root cause, Signal, Minimal diff, Generalizes to, Does not apply to, How it was found.
 
 - **Signal** is what a reviewer should notice in a change. **Does not apply to** keeps the lesson from firing on changes that only look similar.
-- **Minimal diff** is a sketch of the pattern in 5 to 15 lines. It is not copied from the merged pull request; the pull request number is given so the real change can be opened.
+- **Minimal diff** is a sketch of the pattern in 2 to 15 lines, inside a ```` ```diff ```` fence; a short sketch is fine when two lines show the mistake. It is not copied from the merged pull request; the pull request number is given so the real change can be opened.
 - **How it was found** starts with one of: `Visible in the diff`, `Needs the running app`, `Needs the data`.
 
 ## Rules
@@ -37,7 +37,7 @@ Sections: What happened, Root cause, Signal, Minimal diff, Generalizes to, Does 
 - One file per bug. Merging near-duplicates into one lesson is the playbook's job, not this folder's.
 - Keep the lesson and a small diff, never a transcript or the whole pull request.
 - A new bug gets a new file and a line in `INDEX.md`. `tests/test_bug_memory.py` fails if either is missing.
-- The 18 cases were taken from the answer keys of the reviewer eval (`scripts/review_eval/cases.json`, HIR-834) and not traced again. The four marked `no` are the ones HIR-834 called hard to see from the diff alone.
+- The 18 cases were taken from the answer keys of the reviewer eval (`scripts/review_eval/cases.json`, HIR-834) and not traced again. The four marked `no` are the ones HIR-834 called hard to see from the diff alone. A new case may be marked `no` too; the test only checks that those four stay marked.
 
 ## A false-positive file
 
