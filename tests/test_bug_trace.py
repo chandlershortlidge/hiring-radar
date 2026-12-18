@@ -192,6 +192,40 @@ def test_review_records_are_read_from_the_review_runs_branch(repo):
     assert [r["id"] for r in got] == ["pr1-r1-reviewer-pass-120000"]
 
 
+def test_the_reviewers_own_record_replaces_the_rebuilt_one(repo):
+    """HIR-1044: one verdict with two records is listed once, as the reviewer recorded it."""
+    repo.git("switch", "-q", "--orphan", "review-runs")
+    repo.git("rm", "-rqf", "--ignore-unmatch", ".")
+    rebuilt = rec("pr1-r1-reviewer-sent_back-120000", 1, "sent_back") | {
+        "ended_at": "2026-12-18T12:00:00Z",
+        "round": 1,
+        "role": "reviewer",
+        "source": "github",
+    }
+    own = rec("pr1-r1-reviewer-sent_back-115900", 1, "sent_back", ["app/core.py"]) | {
+        "ended_at": "2026-12-18T11:59:00Z",
+        "round": 1,
+        "role": "reviewer",
+        "source": "reviewer",
+    }
+    later = rec("pr1-r2-reviewer-pass-130000", 1, "pass") | {
+        "ended_at": "2026-12-18T13:00:00Z",
+        "round": 2,
+        "role": "reviewer",
+        "source": "github",
+    }
+    for r in (rebuilt, own, later):
+        repo.write(f"runs/2026-12-18/{r['id']}.json", json.dumps(r))
+    repo.commit("records")
+    repo.git("update-ref", bt.RUNS_REF, "review-runs")
+    repo.git("switch", "-q", "main")
+    got = repo.tracer().review_records(1)
+    assert [r["id"] for r in got] == [
+        "pr1-r1-reviewer-sent_back-115900",
+        "pr1-r2-reviewer-pass-130000",
+    ]
+
+
 # --- the draft ---------------------------------------------------------------------------------
 
 

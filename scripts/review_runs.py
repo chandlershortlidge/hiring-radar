@@ -10,10 +10,13 @@ daily summary (`summary/<day>.md`, `summary/latest.md`) can be read without logg
 the server. A file that already exists is never overwritten: a second write of the same run
 is reported as `exists` and changes nothing.
 
+One verdict usually gets two records, one from each source below. Both are kept; whatever
+reads them uses the reviewer's own when there is one (`prefer_reviewer`, HIR-1044).
+
 A record comes from one of two places (`source`):
 
 - `reviewer`: the reviewer wrote it when it finished, with what it was actually given
-  (`inputs_seen`), its model, effort and tokens. Wired in by a later ticket.
+  (`inputs_seen`), its model, effort and tokens (`from-reviewer`, HIR-1044).
 - `github`: built afterwards from what GitHub shows (labels, the "Review: sent back"
   comment, the pull request's files). It cannot know what the reviewer was given, so
   `inputs_seen` says so. This is what gives every run a record from day one.
@@ -24,6 +27,7 @@ A record comes from one of two places (`source`):
     python3 scripts/review_runs.py from-github --repo O/R --pr 790 --label review-passed \\
         --at 2026-12-17T20:30:00Z --remote https://x-access-token:$TOKEN@github.com/O/R.git
     python3 scripts/review_runs.py summary --day 2026-12-17 --remote ...
+    python3 scripts/review_runs.py from-reviewer --file /tmp/review-790.json   # the reviewer
 """
 
 import argparse
@@ -124,6 +128,21 @@ def make_record(**kw) -> dict:
     return validate(rec)
 
 
+def same_verdict(rec: dict) -> tuple:
+    """What makes two records describe one verdict: the pull request, round, role and verdict."""
+    return (rec["pr"], rec["round"], rec["role"], rec["verdict"])
+
+
+def prefer_reviewer(recs: list) -> list:
+    """Drop a GitHub-built record when the reviewer recorded the same verdict itself (HIR-1044).
+
+    The workflow records every verdict from what GitHub shows; the reviewer records the same
+    verdict with what it was really given. Both files stay on the branch; readers use this.
+    """
+    own = {same_verdict(r) for r in recs if r.get("source") == "reviewer"}
+    return [r for r in recs if r.get("source") == "reviewer" or same_verdict(r) not in own]
+
+
 # --- storage: a branch of this repository -------------------------------------------------
 
 
@@ -193,6 +212,7 @@ def read_day(remote: str, day: str) -> list:
 
 
 def summarize(day: str, recs: list) -> str:
+    recs = prefer_reviewer(recs)
     n = len(recs)
     count = lambda v: sum(1 for r in recs if r["verdict"] == v)  # noqa: E731
     durs = [r["duration_s"] for r in recs if r.get("duration_s") is not None]
@@ -358,6 +378,55 @@ def from_github(pr: dict, files: list, comments: list, label: str, at: str) -> d
     )
 
 
+# --- a record the reviewer writes itself (HIR-1044) ---------------------------------------
+
+REVIEWER_VERDICT = {
+    "pass": "pass",
+    "merged": "pass",
+    "merging": "pass",
+    "sent_back": "sent_back",
+    "sent back": "sent_back",
+    "needs_chandler": "needs_chandler",
+    "needs chandler": "needs_chandler",
+}
+FINDING_KEYS = ("file", "line", "category", "severity", "claim", "outcome")
+
+
+def from_reviewer(report: dict, pr: dict, files: list, now: str) -> dict:
+    """The reviewer's own record of one review.
+
+    `report` is what the reviewer wrote when it finished: `pr`, `round`, `verdict` (its
+    reply word, MERGED / SENT BACK / ...), `started_at`, `model`, `effort`, `tokens`,
+    `inputs_seen` (what it was actually given) and `findings` (each with `claim`, and
+    `file` and `line` when it has them). `pr` and `files` are what GitHub returns for the
+    pull request and its changed files; `now` is the end time when the report gives none.
+    """
+    verdict = REVIEWER_VERDICT.get(str(report.get("verdict", "")).strip().lower())
+    if not verdict:
+        raise BadRecord(f"unknown verdict {report.get('verdict')!r}")
+    if report.get("pr") != pr["number"]:
+        raise BadRecord(f"report is for #{report.get('pr')}, GitHub returned #{pr['number']}")
+    findings = [{k: f.get(k) for k in FINDING_KEYS} for f in report.get("findings") or []]
+    return make_record(
+        pr=pr["number"],
+        round=report.get("round"),
+        started_at=report.get("started_at"),
+        ended_at=report.get("ended_at") or now,
+        role=report.get("role") or "reviewer",
+        model=report.get("model"),
+        effort=report.get("effort"),
+        tokens=report.get("tokens"),
+        verdict=verdict,
+        label={v: k for k, v in LABEL_VERDICT.items()}[verdict],
+        source="reviewer",
+        inputs_seen=report.get("inputs_seen"),
+        base_commit=pr["base"]["sha"],
+        diff_loc=sum(f["additions"] + f["deletions"] for f in files),
+        files=[f["filename"] for f in files],
+        findings=findings,
+    )
+
+
 def _gh(path: str, pages: bool = False):
     """GitHub API through `gh api`. A list comes back as one list, whatever the page count."""
     cmd = ["gh", "api", path] + (["--paginate", "--slurp"] if pages else [])
@@ -381,8 +450,20 @@ def main(argv=None) -> int:
     s = sub.add_parser("summary", help="write the daily summary to the branch")
     s.add_argument("--day", default=datetime.now(timezone.utc).strftime("%Y-%m-%d"))
     s.add_argument("--remote", required=True)
+    r = sub.add_parser("from-reviewer", help="store the record the reviewer wrote when it finished")
+    r.add_argument("--file", required=True, help="the reviewer's report, JSON")
+    r.add_argument("--repo", help="owner/name; default: this checkout's GitHub repository")
+    r.add_argument("--remote", help="where to push; default: this checkout's origin")
     a = ap.parse_args(argv)
-    if a.cmd == "from-github":
+    if a.cmd == "from-reviewer":
+        report = json.loads(Path(a.file).read_text())
+        repo = a.repo or _gh("repos/:owner/:repo")["full_name"]
+        remote = a.remote or git("remote", "get-url", "origin").stdout.strip()
+        pr = _gh(f"repos/{repo}/pulls/{report.get('pr')}")
+        files = _gh(f"repos/{repo}/pulls/{report.get('pr')}/files", pages=True)
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        print(append(remote, from_reviewer(report, pr, files, now)))
+    elif a.cmd == "from-github":
         pr = _gh(f"repos/{a.repo}/pulls/{a.pr}")
         files = _gh(f"repos/{a.repo}/pulls/{a.pr}/files", pages=True)
         comments = _gh(f"repos/{a.repo}/issues/{a.pr}/comments", pages=True)

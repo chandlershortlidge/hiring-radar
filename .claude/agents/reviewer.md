@@ -77,6 +77,9 @@ For the PR you are given:
    **Say which agent you are** (HIR-483): `export HR_AGENT=reviewer/PR-<n>` before any
    git command, so a commit you make (a merge of main, a branch update) carries your name.
 
+   **Note the time you start** (HIR-1044): `date -u +%Y-%m-%dT%H:%M:%SZ`. Your record
+   (step 6) needs it to say how long the review took.
+
    **GitHub: `gh api` only** (HIR-151). In a cloud run `gh pr list`, `gh pr create`,
    `gh pr edit`, `gh pr merge` and `gh pr checks` all fail (`gh auth status` reports a bad
    token there, and it is wrong: `gh api` works), so every GitHub command in this file is a
@@ -458,6 +461,39 @@ For the PR you are given:
 Be strict on the checks and plain in the comment. A wrong merge is live on the VM within
 minutes; a send-back costs the author one round; a wrong `needs-chandler` costs Chandler a
 look he asked not to give.
+
+6. **Write your record** (HIR-1044), last, after the comment and the label: a review
+   that ended in MERGED, MERGING, SENT BACK or NEEDS CHANDLER. Not for `NO TICKET` or
+   `NO HUNT`: no review took place. GitHub already gets a record of every verdict from
+   its labels and comments, but it cannot know what you were given or what you ran on;
+   yours can, and when both exist yours is the one used. Write a JSON file outside the
+   repository (`mktemp`), then run
+   `python3 scripts/review_runs.py from-reviewer --file <that file>`:
+
+   ```json
+   {"pr": 790, "round": 1, "verdict": "SENT BACK",
+    "started_at": "<the time from step 0>", "model": "claude-opus-5-5", "effort": null,
+    "tokens": null,
+    "inputs_seen": ["ticket", "ticket_comments", "pr_body", "diff", "checks"],
+    "findings": [{"file": "app/queries.py", "line": 42, "claim": "<the fix, as posted>"}]}
+   ```
+
+   - `verdict`: your reply word. `round`: the `**Review: sent back**` comments on the PR
+     before yours, plus one.
+   - `inputs_seen`: only what you actually read in this review — the ticket, its
+     comments, the PR body, the diff, the check results, a handed-over ticket text
+     (`ticket_handed_over`), the bug hunter's result, anything else by a short name. Not
+     what you were meant to read.
+   - `model`: the one at the top of this file unless your session says otherwise.
+     `effort` and `tokens`: only if your caller or your session told you; otherwise
+     `null`. Never a guess.
+   - `findings`: each fix you sent back (or each item for Chandler), with `file` and
+     `line` when you named them; `[]` for a pass.
+
+   The script prints `written` (or `exists`, when this run is already stored). It writes
+   to the `review-runs` branch only, and writing it never changes your verdict: if it
+   fails, say so in one line at the end of your reply to your caller and stop there — do
+   not retry, undo a label or hold a merge for it.
 
 There is no timer that merges PRs and no scheduled reviewer: GitHub's merger acts only on
 the `review-passed` label you add after a review.
