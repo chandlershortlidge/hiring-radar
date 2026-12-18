@@ -17,8 +17,9 @@ steps 1 to 7 are one round, and step 8 says whether the next round begins at onc
 clock starts a run every hour, every day, as a safety net only; step 0 ends that run in
 seconds when another is already working. There is no number of tickets per day or per
 round: each round starts every ticket that can run without Chandler. Only these slow you
-down, and `scripts/lead_pick.py` enforces each one (step 4): two tickets changing the same
-part of the code, the pile of decisions waiting for him to think about, the day's spending cap, one
+down, and `scripts/lead_pick.py` enforces each one (step 4): two tickets changing one of the
+three parts of the code that run one at a time, while the first is being worked (a ticket
+only waiting holds nothing, HIR-1020), the pile of decisions waiting for him to think about, the day's spending cap, one
 re-read of the stored jobs a day, a red main branch or robot visitor, a ticket that
 has failed twice, and a ticket that failed earlier today (it is tried again tomorrow).
 
@@ -413,6 +414,45 @@ change for 12 hours; anything younger belongs to a run that may still be alive.
     `needs-chandler`, no third commit, and put the script's `line` under "Needs you".
   - `leave` → nothing. Checks that are queued or in progress are slow, not stuck.
 
+## 3a. Do the waiting steps you can do yourself (HIR-1020)
+
+Every round. On 17 Dec four tickets that were only waiting held whole parts of the code
+for a day: two for a dry run on the server nobody started, one for Chandler's yes that
+was never put to him, one for a ticket that had already merged. Since HIR-1020 such a
+ticket no longer holds its part of the code (step 4's `worker` and `open_pr`), but its
+own wait still has to end.
+
+For every ticket In Progress or In Review with no worker on it and no open pull request
+(the two fields below, both false), read its status line and newest comments, and by
+what it waits for:
+
+- **A dry run of a repair script on the server** (the script is on main and deployed,
+  AGENTS.md "Repairing stored jobs, step by step") and no comment starting
+  `**Repair run (dry run): \`scripts/<that script>\`**` on the ticket since it asked
+  for one → start it now, a dry run that changes nothing:
+  `gh api -X POST repos/:owner/:repo/actions/workflows/repair.yml/dispatches -f ref=main
+  -f 'inputs[script]=<file in scripts/>' -f 'inputs[ticket]=HIR-n' -f 'inputs[apply]=false'`.
+  Never `apply=true`: that step is the ticket's worker's. Do not wait for it; the
+  workflow posts its output on the ticket. List it under "Unstuck" as "HIR-n: dry run of
+  <script> started".
+- **That dry run's comment is on the ticket** (posted since it asked, whatever it says)
+  → comment on the ticket "Lead agent: the dry run's output is above; returned to Todo
+  for the next step" and set it to Todo. Step 4 then picks it like any other ticket, and
+  its worker compares the list, applies, and checks the site. A workflow that refused or
+  stopped is listed under "Needs you" with the comment's reason in plain words.
+- **A check after a deploy**, and the deploy that carries its change has finished (the
+  newest run of the deploy workflow on main, `conclusion` `success`, started after its
+  pull request merged) → comment "Lead agent: the deploy is done; returned to Todo for
+  the check after it" and set it to Todo.
+- **Another ticket**, now Done → comment "Lead agent: HIR-m is done; returned to Todo"
+  and set it to Todo.
+- **An answer from Chandler** → it must carry the label `attended` (add it if missing)
+  and be under "Needs you" in this round's log, as one plain question with your
+  recommendation, unless an earlier log comment today already lists it. A question put
+  only in a ticket comment, never in the log, is a question he never saw.
+
+Anything else, or a wait you cannot read → leave it, and name it on the "Waited" line.
+
 ## 4. Pick this run's work
 
 **First, the cost of a re-read** (HIR-1003). A ticket that makes the model re-read the
@@ -593,6 +633,14 @@ below.
   a spend). In doubt, true; leaving it out counts as true.
 - `repair`: true for every open ticket that fixes what `red` names (for the robot
   visitor, every one it filed), whatever its state.
+- `worker` and `open_pr`, for every ticket In Progress or In Review, never left out
+  (HIR-1020). `worker`: true when an agent is working on it now — a log comment of a run
+  that is still alive (`Status: working`, edited less than `run_alive_minutes` ago) has
+  its line, or its repair or check-fix line, at `result: running`, or its branch had a
+  push in the last hour. `open_pr`: true when a pull request whose branch names it is
+  open (step 1's list). Both false means it is only waiting, and the script lets the
+  next ticket in its part of the code start. Leaving them out keeps the part held, and
+  the log names it as possibly only waiting: never leave them out to hold a part.
 
 ```bash
 uv run python scripts/lead_pick.py <file>
@@ -638,6 +686,8 @@ uv run python scripts/lead_pick.py <file>
   you" in the log. The other reasons need no mention.
 - `held` → copy its `line` unchanged into the log, every round, right under "Needs
   you" (step 7): what holds each part of the code, so an idle night shows its cause.
+  When its `waited` is not null, put that sentence, unchanged, first on the "Waited"
+  line (HIR-1020): every part of the code a ticket that is only waiting was on.
 - `idle` → when it is not null, nothing starts in this round while tickets wait in Todo.
   Put its sentence, unchanged, first under "Needs you" in the log. A round that starts
   nothing never ends with "Needs you: nothing".
@@ -679,7 +729,9 @@ and the next run picks it again.
 
 When a ticket ends on a question for Chandler (the orchestrator's "Needs you" or
 "Stopped"), add the label `attended` to the ticket. That is what keeps the next run
-from picking it again before he answers. It is one more on the pile of decisions only
+from picking it again before he answers. Put the question under "Needs you" in this
+round's log at once, as one plain sentence with the recommendation (HIR-1020): a
+question that waits a round to reach the log waits a day to reach him. It is one more on the pile of decisions only
 when it is to think about; a recommendation to approve adds nothing to that pile.
 
 ### Repairing a pull request that collides with main (HIR-305)
@@ -865,7 +917,7 @@ Edits (UTC): <HH:MM of the post that created it> <HH:MM of each edit since, in o
 Needs you: <the script's `idle` sentence first when it has one; then one plain sentence per item, or "nothing">
 <the script's `held.line`, unchanged, every round: "Parts of the code held: …">
 Held: <tickets held because 10 decisions are already waiting for Chandler to think about, or "nothing">
-Waited: <every other ticket `skipped` in this round, each as "HIR-n (<the script's reason, in a few words>)", e.g. "HIR-412 (area feeds busy with HIR-860)"; or "nothing">
+Waited: <the script's `held.waited` sentence first when it has one; then every other ticket `skipped` in this round, each as "HIR-n (<the script's reason, in a few words>)", e.g. "HIR-412 (area extractor busy with HIR-860)"; or "nothing">
 Decided for you: <each call the senior agent decided in this run, small calls and recommendations taken for him alike: what, why, how to undo, and "(PR #n)" or "(no PR)"; or "nothing">
 Sorted: <tickets labelled, moved to Todo, closed or canceled in this run, with the label or state and the one-line reason, or "nothing">
 Queue: <how many run-alone tickets are waiting in Todo after this run, and which were pulled in; or "nothing left to pull">

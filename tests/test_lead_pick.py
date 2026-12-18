@@ -1915,6 +1915,147 @@ def test_no_idle_line_when_anything_starts_or_nothing_waits():
     assert run(busy, failing=[failing(9)])["idle"] is None  # a worker goes to the pull request
 
 
+# --- a ticket that is only waiting holds nothing (HIR-1020) ------------------------------
+
+
+@pytest.mark.parametrize("area", ["extractor", "skill-list", "deploy"])
+@pytest.mark.parametrize("state", ["In Progress", "In Review"])
+def test_a_ticket_only_waiting_frees_its_locked_area(state, area):
+    """Done when 1: 17 Dec, parts held for a day by tickets waiting on a server run."""
+    waiting = ticket(878, state=state, area=area, worker=False, open_pr=False)
+    out = run([waiting, ticket(2, area=area)])
+    assert ids(out["picked"]) == ["HIR-2"]
+    assert out["held"]["areas"] == []
+    assert out["held"]["released"] == [{"area": area, "ticket": "HIR-878"}]
+    # Only one ticket picked in the area: the lock still holds among new ones.
+    two = run([waiting, ticket(2, area=area), ticket(3, area=area)])
+    assert ids(two["picked"]) == ["HIR-2"]
+    why = {entry["id"]: entry["why"] for entry in two["skipped"]}
+    assert why["HIR-3"].startswith("HIR-2 is changing the same area")
+
+
+@pytest.mark.parametrize(
+    "worker, open_pr, how",
+    [
+        (True, False, "a worker is on it"),
+        (False, True, "its pull request is open"),
+        (True, True, "a worker is on it"),
+    ],
+)
+def test_a_live_worker_or_an_open_pull_request_still_holds_the_area(worker, open_pr, how):
+    under_way = ticket(1, state="In Progress", area="extractor", worker=worker, open_pr=open_pr)
+    out = run([under_way, ticket(2, area="extractor")])
+    assert out["picked"] == []
+    assert "HIR-1 is changing the same area (extractor)" in out["skipped"][-1]["why"]
+    assert out["held"]["line"] == f"Parts of the code held: extractor by HIR-1 ({how})."
+    assert out["held"]["waited"] is None
+
+
+def test_a_pull_request_problem_names_how_it_holds_before_the_open_pull_request():
+    under_way = ticket(920, state="In Review", area="extractor", worker=False, open_pr=True)
+    out = run([under_way], failing=[failing(920)])
+    assert out["held"]["line"] == (
+        "Parts of the code held: extractor by HIR-920 (pull request #920 has a failed check)."
+    )
+
+
+def test_a_ticket_nobody_looked_at_still_holds_and_the_waited_line_says_so():
+    """Both fields left out: the old rule, named so it cannot hide (Done when 3)."""
+    unknown = ticket(1, state="In Progress", area="deploy")
+    out = run([unknown, ticket(2, area="deploy")])
+    assert out["picked"] == []
+    assert out["held"]["waited"] == (
+        "Parts of the code with a ticket only waiting: deploy: HIR-1 may be only waiting "
+        "(nobody looked for a worker or a pull request), so the part stays held."
+    )
+
+
+def test_the_waited_line_names_every_part_a_waiting_ticket_was_on():
+    tickets = [
+        ticket(878, state="In Progress", area="extractor", worker=False, open_pr=False),
+        ticket(904, state="In Progress", area="deploy", worker=False, open_pr=False),
+        ticket(456, state="In Progress", area="web-job-list", worker=False, open_pr=False),
+        ticket(1, state="In Progress", area="skill-list", worker=True, open_pr=False),
+    ]
+    out = run(tickets)
+    assert out["held"]["waited"] == (
+        "Parts of the code with a ticket only waiting: deploy: HIR-904 is only waiting, so "
+        "the part is free; extractor: HIR-878 is only waiting, so the part is free."
+    )
+    assert out["held"]["line"] == "Parts of the code held: skill-list by HIR-1 (a worker is on it)."
+
+
+def test_a_waiting_ticket_does_not_hide_a_working_one_in_the_same_area():
+    tickets = [
+        ticket(1, state="In Progress", area="extractor", worker=False, open_pr=False),
+        ticket(2, state="In Review", area="extractor", worker=False, open_pr=True),
+        ticket(3, area="extractor"),
+    ]
+    out = run(tickets)
+    assert out["picked"] == []
+    assert "HIR-2 is changing the same area" in out["skipped"][-1]["why"]
+    assert [h["ticket"] for h in out["held"]["areas"]] == ["HIR-2"]
+    # One log must not call the part both held and free (review of #766).
+    assert out["held"]["released"] == []
+    assert "free" not in out["held"]["waited"]
+    assert out["held"]["waited"] == (
+        "Parts of the code with a ticket only waiting: extractor: HIR-1 is only waiting; "
+        "the part is held by HIR-2."
+    )
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"worker": False}, {"open_pr": False}, {"worker": None, "open_pr": None}],
+    ids=["open_pr-missing", "worker-missing", "both-null"],
+)
+def test_a_ticket_half_looked_at_still_holds_its_part(fields):
+    """Only both fields explicitly false mean only waiting; a missing or null field means
+    nobody looked for it, so the part stays held and is named (review of #766)."""
+    half = ticket(1, state="In Review", area="extractor", **fields)
+    out = run([half, ticket(2, area="extractor")])
+    assert out["picked"] == []
+    assert out["held"]["released"] == []
+    assert [h["ticket"] for h in out["held"]["areas"]] == ["HIR-1"]
+    assert "extractor: HIR-1 may be only waiting" in out["held"]["waited"]
+
+
+def test_the_waiting_fields_come_through_the_command_line(tmp_path):
+    state = {
+        "today": TODAY,
+        "decisions_waiting": 0,
+        "red": [],
+        "tickets": [
+            ticket(878, state="In Progress", area="extractor", worker=False, open_pr=False),
+            ticket(2, area="extractor"),
+        ],
+    }
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps(state))
+    import contextlib
+    import io
+
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        assert lp.main([str(path), "--cap", "2"]) == 0
+    assert ids(json.loads(buf.getvalue())["picked"]) == ["HIR-2"]
+
+
+def test_a_ticket_only_waiting_frees_its_likely_files_too():
+    """HIR-1020 after HIR-1027: a ticket that holds nothing holds no file either."""
+    waiting = ticket(
+        878, state="In Progress", area="feeds", worker=False, open_pr=False, files=["app/poll.py"]
+    )
+    out = run([waiting, ticket(2, area="feeds", files=["app/poll.py"])])
+    assert ids(out["picked"]) == ["HIR-2"]
+    # Nobody looked: the file stays held, like the area.
+    unknown = ticket(878, state="In Progress", area="feeds", files=["app/poll.py"])
+    out = run([unknown, ticket(2, area="feeds", files=["app/poll.py"])])
+    assert out["picked"] == []
+    why = next(skip["why"] for skip in out["skipped"] if skip["id"] == "HIR-2")
+    assert why.startswith("HIR-878 is likely to change the same file (app/poll.py)")
+
+
 # HIR-1027: two tickets that name the same likely file are not started together.
 
 
