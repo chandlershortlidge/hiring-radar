@@ -3,7 +3,7 @@
 // without a server. The page itself, driven as a visitor would, is in Account.page.test.jsx.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { importNote, profileRefused, syncAccount } from "./account.js";
-import { CLAIM_MS, FIELDS, PROFILE_RETRY_MS, MARK, applyPending, clearPending, profileAt, pushArchived, pushProfile, pushSaved, readPending, sendPending, setLoading, setSynced, toServerProfile, withoutStaleProfile } from "./accountSync.js";
+import { CLAIM_MS, FIELDS, PROFILE_RETRY_MS, RETRY_MS, MARK, applyPending, clearPending, profileAt, pushArchived, pushProfile, pushSaved, readPending, sendPending, setLoading, setSynced, toServerProfile, withoutStaleProfile } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 
 const PROFILE = { role: "AI engineer", seniority: ["mid"], languages: ["English"], degree: "", degree_field: "", production: true, skills: ["python"] };
@@ -382,6 +382,27 @@ describe("sending each change on to the account", () => {
     await sendPending(api);
     expect(api.save).toHaveBeenCalledWith(3);
     expect(readPending().ops).toEqual([]);
+  });
+
+  it("a star left to another tab that was sending is sent once that tab is done or gone, with no new click (HIR-1057)", async () => {
+    vi.useFakeTimers();
+    try {
+      localStorage.setItem("hiring-radar.account-sending.v1", JSON.stringify({ tab: "other", at: Date.now() }));
+      setSynced("ada@example.com");
+      const api = spy();
+      pushSaved(4, true, api);
+      await vi.advanceTimersByTimeAsync(RETRY_MS);
+      expect(api.save).not.toHaveBeenCalled();   // the other tab is still sending
+      localStorage.removeItem("hiring-radar.account-sending.v1");   // it is done
+      await vi.advanceTimersByTimeAsync(RETRY_MS);
+      expect(api.save).toHaveBeenCalledWith(4);
+      expect(readPending().ops).toEqual([]);
+      localStorage.setItem("hiring-radar.account-sending.v1", JSON.stringify({ tab: "other", at: Date.now() }));
+      pushSaved(5, true, api);
+      await vi.advanceTimersByTimeAsync(CLAIM_MS + RETRY_MS);   // it closed mid-send: its claim runs out
+      expect(api.save).toHaveBeenCalledWith(5);
+      expect(readPending().ops).toEqual([]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("with the browser's storage full, a star and its undo are still sent, in order (HIR-958)", async () => {

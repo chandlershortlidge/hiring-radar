@@ -257,20 +257,29 @@ function release(key = SENDING) {
 // server has answered (HIR-958: a page closed mid-send sends it again on the next load), then
 // is taken off by its `n`, so a newer change made meanwhile stays. A failure worth retrying
 // leaves it first on the list and stops sending until the next change or the next load.
+// A tab that finds another tab sending looks again every RETRY_MS while a change is kept
+// (HIR-1057), so a star made then is sent once that tab is done or gone, without a new click.
+export const RETRY_MS = 2000;
 let draining = false;
+let listRetry = null;
 async function drain(api) {
   if (draining) return;
   draining = true;
+  clearTimeout(listRetry);
+  listRetry = null;
+  let refused = false;
   try {
     while (synced) {
       const op = readPending().ops[0];
-      if (!op || !claim()) break;
+      if (!op) break;
+      if (!claim()) { refused = true; break; }
       try { await sendOp(op, api); }
       catch (e) { if (retryable(e)) break; }
       const now = readPending();
       writePending({ ...now, ops: now.ops.filter((o) => o.n !== op.n) });
     }
-  } finally { release(); draining = false; }
+  } finally { if (!refused) release(); draining = false; }
+  if (refused) listRetry = setTimeout(() => { listRetry = null; if (synced) drain(api); }, RETRY_MS);
 }
 
 // The kept profile, sent one at a time (HIR-871): with two server processes, two sends in
@@ -283,7 +292,7 @@ async function drain(api) {
 // tab holding the claim also sends a newer profile saved in another tab. A tab that finds the
 // claim held looks again every PROFILE_RETRY_MS while a profile is kept, so one saved just as
 // the other tab let go, or left by a tab closed mid-send, is still sent.
-export const PROFILE_RETRY_MS = 2000;
+export const PROFILE_RETRY_MS = RETRY_MS;
 let sendingProfile = null;   // the syncRound whose loop is sending, or null
 let profileRetry = null;
 async function drainProfile(api) {
