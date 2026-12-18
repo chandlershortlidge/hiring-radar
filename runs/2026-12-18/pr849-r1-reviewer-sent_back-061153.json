@@ -1,0 +1,74 @@
+{
+  "base_commit": "d39bba8ed935195c4db955519e7b28951a5024db",
+  "diff_loc": 409,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T06:11:53Z",
+  "files": [
+    ".claude/agents/bug-hunter.md",
+    ".claude/agents/reviewer.md",
+    "AGENTS.md",
+    "scripts/review_eval/README.md",
+    "scripts/review_eval/cases.json",
+    "scripts/review_eval/run.py",
+    "tests/test_review_eval.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** `prepare` is interrupted or fails for one case after `git init` and before the fetch finishes (Ctrl-C during the ~1,900-commit fetch, a missing object, a full disk). The same happens when a case's `head_sha` in `cases.json` is changed after its folder exists.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** the folder `pr-<n>` now exists with a `.git` directory and no commits. On every later `prepare`, `checkout()` in `scripts/review_eval/run.py` skips the fetch (`if not tree.exists():` guards both `init` and `fetch`), then `git checkout --force --detach <head_sha>` dies with `fatal: reference is not a tree: <sha>`. Because `_git` uses `check=True` with captured output, the user sees a bare `CalledProcessError` with no git message, `prepare` stops at that case, and the cases after it in the list are not prepared either. The only way out is deleting the folder by hand.",
+      "file": "scripts/review_eval/run.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** the README and the PR body promise \"`prepare` can be run again at any time: it resets each checkout to its commit\". A second run must repair a half-made checkout.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction I ran** (scratch folder, real cases): `git init -q <work>/pr-55` then `ev.checkout(<work>/pr-55, case_55)` twice. Both calls raised `CalledProcessError` on `git checkout -q --force --detach c685e0a1\u2026` with `fatal: reference is not a tree`. The complete case (`pr-460`) and the migration from an old worktree (`pr-385`) worked as described.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** fetch the two commits on every `prepare` run, not only when the folder is new (`git fetch` of commits already present is a no-op, well under a second), or at least run the fetch whenever `git cat-file -e <head_sha>` fails in the existing folder. Make the `init`+`fetch` pair atomic (build in a temporary folder and rename on success) or let a failed fetch delete the folder. Add a test: a work folder holding `pr-7/.git` from a bare `git init` and nothing else must be repaired by `prepare` so that `HEAD` is the head commit; and a second test where the case's `head_sha` changes between two `prepare` runs.",
+      "file": "pr-7/.git",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr849-r1-reviewer-sent_back-061153",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 849,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
