@@ -1,0 +1,45 @@
+{
+  "base_commit": "3062ddc33dfa3821ab8d0b04047531f702cb676a",
+  "diff_loc": 95,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T07:21:45Z",
+  "files": [
+    "app/employer.py",
+    "tests/test_employer.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "`_names_reposter` now also drops any cue name whose key *ends with* one of the new names of five or more letters (`monster`, `indeed`, `builtin`, `stepstone`, `wellfound`, \u2026), since it reuses the reposter suffix rule. A reposter's posting saying \"Cookie Monster is hiring a Data Scientist\" is stored as `via Jobot`; \"Bluestepstone is hiring\" likewise. No real employer with such a name seen in the data, so noted only.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Pre-existing, but the visible outcome changes: on a builtin.com link where the site's sentence runs into the employer's (\"\u2026 Built In's Best Places to Work. Acme Analytics is hiring a Data Scientist.\"), the \"is hiring\" cue reads across the full stop and the job is now stored as `Work. Acme Analytics` (before it was \"Built In\" and dropped by the agency screen). Not seen on a real posting.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr854-r1-reviewer-sent_back-072145",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 854,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
