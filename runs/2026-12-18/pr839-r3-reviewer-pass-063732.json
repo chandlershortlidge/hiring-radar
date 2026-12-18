@@ -1,0 +1,32 @@
+{
+  "base_commit": "2c69d7982dfc5401e1a99356f7e59f08766b5a1e",
+  "diff_loc": 1411,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T06:37:32Z",
+  "files": [
+    ".github/workflows/bug-trace.yml",
+    "bug-memory/README.md",
+    "bug-memory/drafts/README.md",
+    "scripts/bug_trace.py",
+    "tests/test_bug_memory.py",
+    "tests/test_bug_trace.py"
+  ],
+  "findings": [],
+  "id": "pr839-r3-reviewer-pass-063732",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 839,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
