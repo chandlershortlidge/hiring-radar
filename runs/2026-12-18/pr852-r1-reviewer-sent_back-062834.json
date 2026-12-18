@@ -1,0 +1,106 @@
+{
+  "base_commit": "f363c2c085f39da1b2f8396f25fcf9d3d48ff0e7",
+  "diff_loc": 242,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T06:28:34Z",
+  "files": [
+    "AGENTS.md",
+    "decisions/2026-12-17-hir-945-six-workers-stays.md",
+    "docs/city-page-ux-spec.md",
+    "scripts/collision.py",
+    "tests/test_collision.py",
+    "tests/test_mcp_server.py",
+    "web/src/styles.css"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "`uv run pytest -q tests/test_collision.py tests/test_mcp_server.py`: 173 passed on the merged head.",
+      "file": "tests/test_collision.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Rename against delete, both-sides rename of one file, main edit-then-rename found under the old name: as the new tests say.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Rename with a heavy edit (git does not detect the rename): falls back to \"the branch deleted this file and main changed it\", as before.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Rename plus a line conflict on both sides: all three versions exist, so the rename wording is not reached; reads \"both sides changed the same lines\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "File-against-folder clash (`docs~HEAD`): reads \"only the branch has a file at this path; main has none here\", as the body says.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`side_moves` with no merge under way: returns empty moves, no error. `-z` parsing of `R100`/`C`/`D` records is right for paths with spaces.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Tool-name test: the regex finds all seven real tools on the live descriptions and flags none of the field names; `tool_names_in` cases pass. Case-insensitive, so \"Use Top_skills\" is also caught.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Spec and style comment: match `completeSections` in `web/src/ageSections.js` and `sectionCount` in `web/src/JobList.jsx` (count only once a later section's job has loaded or the whole list has; Older's button header uses the same rule).",
+      "file": "web/src/ageSections.js",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "AGENTS.md line: no test asserts on the old sentence; `tests/test_lead_round.py` checks only the `max 6` in the skill.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr852-r1-reviewer-sent_back-062834",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 852,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
