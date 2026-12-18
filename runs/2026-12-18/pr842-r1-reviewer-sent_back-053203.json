@@ -1,0 +1,63 @@
+{
+  "base_commit": "2c69d7982dfc5401e1a99356f7e59f08766b5a1e",
+  "diff_loc": 238,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T05:32:03Z",
+  "files": [
+    ".claude/skills/lead-agent/SKILL.md",
+    "decisions/2026-12-18-hir-1101-ping-clock-not-reset.md",
+    "scripts/lead_ping.py",
+    "tests/test_lead_ping.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Clock: oldest naming in the last seven days, not reset by a round that leaves the pull request out; `Status: working` comments and comments after `now` excluded; `#5740`/`#57` not read as `#574`; no naming at all gives 0 hours. Replay of the real 12\u201315 Dec log still pings exactly at 14 Dec 02:30 and 15 Dec 10:30.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Once a day: dated line counts for its Berlin day only (23:50 send, then 00:30 the next day sends again \u2014 chosen on purpose, as before); a comment created 23:40 Berlin whose line says the next day blocks that next day; undated old-form line counts for created and `updatedAt` days; a bad date in the line falls back to those days; a ping for #574 does not silence #599; a comment with only `updatedAt` still reads.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Old script reads the new dated line (it only looks for `#n` on the line), so a revert keeps the once-a-day guard.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "`uv run pytest -q tests/test_lead_ping.py`: 30 passed. `ruff check` / `ruff format --check` clean. Main has not touched the four changed files since the branch's merge point (only an unrelated decisions file).",
+      "file": "tests/test_lead_ping.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr842-r1-reviewer-sent_back-053203",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 842,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
