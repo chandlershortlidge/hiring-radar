@@ -758,10 +758,12 @@ def _fixes_only_now():
     return fixes.is_on(fixes.load(), fixes.today_berlin())
 
 
-def run(repo, n, sleep=time.sleep, nested=False):
+def run(repo, n, sleep=time.sleep, nested=False, joins=None):
     """Look at PR #n once and merge it if every condition holds. `nested`: started by
     `_advance_line` right after another merge (HIR-1035), so it neither waits for running
-    checks nor moves the line itself; the run that started it does that."""
+    checks nor moves the line itself; the run that started it does that. A nested look that
+    finds PR #n must join the line (it now shares a file with main, or is behind while
+    main requires an up-to-date branch) appends n to `joins`, so that run updates it."""
     is_paused, why = _pause_state()
     if is_paused:
         print(f"{why}; not merging PR #{n}.")
@@ -861,6 +863,8 @@ def run(repo, n, sleep=time.sleep, nested=False):
         if (pr.get("mergeable_state") == "behind" or shares) and would_merge:
             why = "shares a file with main" if shares else "is behind main"
             print(f"PR #{n} {why}; it joins the line of reviewed PRs (HIR-1032).")
+            if nested and joins is not None:
+                joins.append(n)
         else:
             print(f"PR #{n} not merged: {reason}.")
         if nested:
@@ -1019,14 +1023,20 @@ def _advance_line(
         if in_flight is None and any(status != "completed" for status, _ in latest.values()):
             in_flight = m
     if nudge:
+        joins = []
         for m in ready:
             print(f"PR #{m} is behind main but shares no file with it: looked at now, no re-check.")
             try:
-                run(repo, m, sleep=sleep, nested=True)
+                run(repo, m, sleep=sleep, nested=True, joins=joins)
             except subprocess.CalledProcessError as e:
                 print(
                     f"PR #{m}: GitHub call failed ({' '.join(e.cmd)[:120]}); its next event retries."
                 )
+        # A PR sorted as ready before a second-look merge may share a file with main once
+        # that merge lands (review of #898): its own look said it joins the line, so it
+        # does, in order, here. Nothing else would update it: its checks have finished.
+        if joins:
+            behind = sorted(behind + [prs[m] for m in joins], key=lambda p: p["number"])
     if in_flight is not None:
         print(
             f"PR #{in_flight} is in flight (checks running, level with main); the line waits for it."

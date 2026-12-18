@@ -1541,7 +1541,7 @@ def test_after_a_merge_prs_sharing_no_file_merge_and_only_a_sharing_one_is_reche
     monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
     merged = []
     monkeypatch.setattr(
-        mr, "run", lambda repo, n, sleep=None, nested=False: merged.append((n, nested))
+        mr, "run", lambda repo, n, sleep=None, nested=False, **k: merged.append((n, nested))
     )
     assert mr._advance_line("o/r", exclude=7, strict=False, nudge=True) == 9
     assert merged == [(8, True), (10, True)]  # each looked at once, with every condition
@@ -1573,7 +1573,7 @@ def test_a_failed_github_call_on_one_pr_does_not_stop_the_others(monkeypatch):
     monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
     seen = []
 
-    def run(repo, n, sleep=None, nested=False):
+    def run(repo, n, sleep=None, nested=False, **k):
         seen.append(n)
         if n == 8:
             raise mr.subprocess.CalledProcessError(1, ["gh", "pr", "merge"])
@@ -1618,3 +1618,36 @@ def test_a_nudged_pr_with_a_required_check_failed_does_not_merge(monkeypatch):
     monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
     mr._advance_line("o/r", exclude=7, strict=False, nudge=True, sleep=lambda s: None)
     assert not any(a[:2] == ("pr", "merge") for a in gh.acts)
+
+
+def test_a_pr_that_shares_a_file_only_after_a_second_look_merge_is_brought_up_to_date(
+    monkeypatch, capsys
+):
+    # Review of #898: 8 and 9 share no file with main but change the same file as each
+    # other. After 7 merges, the second look merges 8; 9 then shares that file with main.
+    # It must be updated in this same job: its checks have finished, so nothing else would.
+    updated = line(monkeypatch, prs=[8, 9])
+    monkeypatch.setattr(mr, "_strict_on", lambda repo: False)
+    merged_now = []
+
+    def moved(repo, p):
+        if p["number"] != 8 and 8 in merged_now:
+            return 3, {"web/x.ts", "app/ingest.py"}
+        return 2, {"web/x.ts"}
+
+    monkeypatch.setattr(mr, "_moved_on_main", moved)
+    monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
+
+    class Gh(FakeGh):
+        def __call__(self, *args):
+            if args[:2] == ("pr", "merge"):
+                merged_now.append(int(args[2]))
+            return super().__call__(*args)
+
+    gh = Gh([pr()])
+    monkeypatch.setattr(mr, "_gh", gh)
+    monkeypatch.setattr(mr, "_pr", lambda repo, n, sleep: {**pr(), "number": n})
+    assert mr.run("o/r", 7, sleep=lambda s: None) is True
+    assert merged_now == [7, 8]
+    assert updated == [9]
+    assert "PR #9 is next in line" in capsys.readouterr().out
