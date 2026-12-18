@@ -1,0 +1,33 @@
+{
+  "base_commit": "013566e988cac71726ea76905dc5d952a61549ea",
+  "diff_loc": 119,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T20:20:55Z",
+  "files": [
+    "app/accounts.py",
+    "tests/test_accounts.py",
+    "web/src/Account.jsx",
+    "web/src/Account.page.test.jsx",
+    "web/src/account.js",
+    "web/src/accountSync.js",
+    "web/src/styles.css"
+  ],
+  "findings": [],
+  "id": "pr904-r1-reviewer-pass-202055",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 904,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
