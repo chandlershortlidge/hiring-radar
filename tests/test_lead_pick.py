@@ -493,6 +493,10 @@ def test_the_config_holds_the_starting_limits():
         "fixes_only",  # HIR-341, tests/test_fixes_only.py
         "run_alive_minutes",  # HIR-934, tests/test_lead_round.py
         "rounds_max",
+        "workers",  # HIR-1149, tests/test_lead_round.py
+        "slow_workers",
+        "slow_until",
+        "quiet_hours_utc",
     }
 
 
@@ -1223,10 +1227,15 @@ def test_the_rule_files_carry_the_repair_of_a_collided_pull_request():
         assert f"`{field}`" in lead, field
     assert "/work-issue HIR-n repair" in lead
     assert "- repair #<n> (HIR-n) |" in lead
-    work = words(".claude", "skills", "work-issue", "SKILL.md")
+    # The steps live in their own file since HIR-1138; the worker's SKILL.md keeps the
+    # heading and sends a repair worker there first.
+    skill = (ROOT / ".claude/skills/work-issue/SKILL.md").read_text()
+    assert "## Repairing a collided pull request" in skill
+    assert "Read `repair.md` in this folder first" in " ".join(skill.split())
+    work = words(".claude", "skills", "work-issue", "repair.md")
     assert (
         "## Repairing a collided pull request"
-        in (ROOT / ".claude/skills/work-issue/SKILL.md").read_text()
+        in (ROOT / ".claude/skills/work-issue/repair.md").read_text()
     )
     for phrase in (
         "scripts/collision.py --apply",

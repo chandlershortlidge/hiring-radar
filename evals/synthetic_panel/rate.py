@@ -432,7 +432,7 @@ def main(argv=None) -> int:
     ap.add_argument("--shots", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--mode", choices=["run", "estimate"], default="run")
-    ap.add_argument("--cap-eur", type=float, default=15.0)
+    ap.add_argument("--cap-eur", type=float, default=20.0)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--respondents", type=int, default=0, help="first N only (a smoke run)")
     args = ap.parse_args(argv)
