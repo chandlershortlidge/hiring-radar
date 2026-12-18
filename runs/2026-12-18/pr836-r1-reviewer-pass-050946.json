@@ -1,0 +1,32 @@
+{
+  "base_commit": "fd0cae8a22c133caec5f4f741626c6a0578f4948",
+  "diff_loc": 81,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T05:09:46Z",
+  "files": [
+    "app/__main__.py",
+    "app/caretaker.py",
+    "app/poll.py",
+    "tests/test_caretaker.py",
+    "tests/test_geo.py",
+    "tests/test_pipeline_poll.py"
+  ],
+  "findings": [],
+  "id": "pr836-r1-reviewer-pass-050946",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 836,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
