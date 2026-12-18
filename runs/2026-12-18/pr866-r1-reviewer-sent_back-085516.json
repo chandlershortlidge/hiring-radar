@@ -1,0 +1,80 @@
+{
+  "base_commit": "0a075db26ddee209600bcfd7cb284916427ffd64",
+  "diff_loc": 124,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T08:55:16Z",
+  "files": [
+    ".github/workflows/site-watch.yml",
+    "app/site_watch_week.py",
+    "scripts/site_watch_ticket.py",
+    "tests/test_site_watch_ticket.py",
+    "tests/test_site_watch_week.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Input: the robot-visitor \"rollback did not run\" ticket (title `Deploy failed the robot visitor and the rollback did not run`, e.g. the 17 December one) closed as done, then read by the Monday summary in the week it was closed.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What happens: the \"What was fixed\" line reads: `the fix for HIR-1033 went in (A change went live, failed the robot visitor's check, and the automatic rollback did not run, so it is still live on 2026-12-17); the robot visitor has not seen it break since.` The summary says the change is still live in the same sentence that says it was fixed.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "What should happen: a fixed ticket must not claim the broken version is still live. The old sentence made no claim about the present; the new one does, and only the \"needs you\" / \"What broke\" lines are about an open ticket.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Where: `app/site_watch_week.py`, `what()` (the new `NOT_DONE_TITLES[0]` branch) is also called from `report()` for the \"What was fixed\" list (and the \"Still open\" list). The PR's new test only checks `needs_you` and `report` with an *open* ticket.",
+      "file": "app/site_watch_week.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Reproduction I ran (scratch script against the branch): `report([{title: NOT_DONE_TITLES[0], created: 2026-12-17, completed: 2026-12-19, ...}], \"2026-12-15\", \"2026-12-21\")` prints the line quoted above.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Fix: say \"so it is still live\" only where the ticket is open (the top block and the \"What broke\" line of the week it was filed); for the \"What was fixed\" line use a present-tense-free description (\"A change went live, failed the robot visitor's check, and the automatic rollback did not run\"). Add a test: a closed ticket with this title appears in \"What was fixed\" without \"still live\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr866-r1-reviewer-sent_back-085516",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 866,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
