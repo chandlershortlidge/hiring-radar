@@ -722,3 +722,89 @@ def test_numbered_levels_spelled_either_way_still_tell_siblings_apart():
     assert dedup.titles_conflict(
         "AI Software Engineer, Early Careers", "Software Engineer, Early Careers AI/UI"
     )
+
+
+# HIR-889: other ways of writing the gender tag, and "Working Student" for "Werkstudent".
+_OTHER_GENDER_FORMS = (
+    "AI Engineer (m/w/d/x)",
+    "AI Engineer (gn)",
+    "AI Engineer (all gender)",
+    "AI Engineer (all genders)",
+    "AI Engineer (m/w/divers)",
+    "AI Engineer (m|w|d)",
+    "AI Engineer m/w/d",
+    "AI Engineer - m/w/d",
+    "AI Engineer f/m/x",
+    "AI Engineer (GN)",
+)
+
+
+def test_every_way_of_writing_the_gender_tag_is_ignored():
+    for title in _OTHER_GENDER_FORMS:
+        assert dedup.title_key(title) == "ai engineer", title
+        assert not dedup.titles_conflict("AI Engineer", title), title
+        # Identical texts under the two titles merge again (they were split after HIR-776).
+        stored = [dedup.Candidate(1, "Acme", "AI Engineer", JD)]
+        match = dedup.find_match("Acme", title, JD, stored)
+        assert match is not None and match.job_id == 1, title
+
+
+def test_the_german_female_ending_is_ignored():
+    for title in (
+        "KI-Entwickler:in",
+        "KI-Entwickler/in",
+        "KI-Entwickler/-in",
+        "KI-Entwickler*in",
+        "KI-Entwickler_in",
+        "KI-Entwickler(in)",
+        "KI-Entwickler:innen",
+    ):
+        assert dedup.title_key(title) == "ki entwickler", title
+        assert not dedup.titles_conflict("KI-Entwickler", title), title
+        stored = [dedup.Candidate(1, "Acme", "KI-Entwickler", JD)]
+        match = dedup.find_match("Acme", title, JD, stored)
+        assert match is not None and match.job_id == 1, title
+
+
+def test_words_that_look_like_a_gender_tag_are_kept():
+    # Real words in a title must survive: a slash before a word starting "in", "in-house",
+    # a level written with slashes, letters that are not the tag's.
+    assert dedup.title_key("Data/Infra Engineer") == "data infra engineer"
+    assert dedup.title_key("Engineer/In-house AI") == "engineer in house ai"
+    assert dedup.title_key("Engineer (M/D)") == "engineer"  # unchanged from before HIR-889
+    assert dedup.title_key("Engineer MDX") == "engineer mdx"
+    assert dedup.title_key("AI Engineer (Berlin)") == "ai engineer berlin"
+    assert dedup.title_key("Engineer d/m/w") == "engineer d m w"
+    assert dedup.title_key("Planning in Berlin") == "planning in berlin"
+    assert dedup.title_key("Gender Studies Researcher") == "gender studies researcher"
+
+
+def test_werkstudent_working_student_and_werkstudentin_are_one_level():
+    forms = (
+        "Werkstudent AI Engineering",
+        "Werkstudentin AI Engineering",
+        "Working Student AI Engineering",
+        "Working Students AI Engineering",
+        "Werkstudent:in AI Engineering",
+        "Werkstudent (m/w/d) AI Engineering",
+    )
+    for a in forms:
+        for b in forms:
+            assert not dedup.titles_conflict(a, b), (a, b)
+    stored = [dedup.Candidate(1, "Acme", "Werkstudent AI Engineering (m/w/d)", JD)]
+    match = dedup.find_match("Acme", "Working Student AI Engineering (gn)", JD, stored)
+    assert match is not None and match.job_id == 1
+
+
+def test_other_roles_are_still_kept_apart_after_hir_889():
+    for a, b in (
+        ("Werkstudent AI Engineering", "Senior AI Engineer"),
+        ("Working Student AI Engineering", "Intern AI Engineering"),
+        ("AI Engineer (gn)", "Senior AI Engineer (gn)"),
+        ("AI Engineer (all gender)", "AI Scientist (all gender)"),
+        ("AI Engineer m/w/d", "AI Engineer, Genomics m/w/d"),
+        ("KI-Entwickler:in", "Senior KI-Entwickler:in"),
+    ):
+        assert dedup.titles_conflict(a, b), (a, b)
+        stored = [dedup.Candidate(1, "Acme", a, JD)]
+        assert dedup.find_match("Acme", b, JD, stored) is None, (a, b)
