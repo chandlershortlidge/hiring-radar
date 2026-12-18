@@ -1,0 +1,79 @@
+{
+  "base_commit": "f85aac47809b1cb4bdc10c152d0ecd5bc4805ca3",
+  "diff_loc": 569,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T10:46:03Z",
+  "files": [
+    "app/check.py",
+    "scripts/refresh_split_postings_hir1124.py",
+    "tests/test_check.py",
+    "tests/test_refresh_split_postings_hir1124.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "`uv run pytest -q tests/test_check.py tests/test_refresh_split_postings_hir1124.py`: 192 passed.",
+      "file": "tests/test_check.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Tag lists as a JSON list, a comma string, newline-separated plain text (`\"Python\\nDocker\\nKubernetes\\nApache Spark\\nPostgreSQL\"`), `<br>` lines, `\u2022`-separated, and a bracket holding a comma (`\"Artificial Intelligence (AI, ML)\"`) all add nothing.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Numbers, `None`, booleans and nodes without description or name give `\"\"`; a page with no description still reads the page text.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Resume: `--after` is the first not-reached id minus one; rows are walked in id order, a job with two link rows is handled once; the failed and unchanged ones do not block the resume point. Retry waits are bounded (2 s, 5 s, Retry-After capped at 20 s), so a run overruns its limit by one fetch at most.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Retired copies (`duplicate_of` set) have no `job_source` rows after the fold, so the repair never fetches or rewrites them.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "The text a link-added job stores is `clean_posting_text(description_text)`, the same as the repair's \"old reading\"; re-adding a link does not rewrite the stored text, so the repair is the only path.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr874-r2-reviewer-sent_back-104603",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 874,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
