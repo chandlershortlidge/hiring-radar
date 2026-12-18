@@ -1,0 +1,33 @@
+{
+  "base_commit": "44e0cdcb4c246daf0dd1c2d0a7845f8b542f987f",
+  "diff_loc": 277,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T06:00:08Z",
+  "files": [
+    ".github/workflows/pr-demo.yml",
+    "scripts/pr_shots.sh",
+    "scripts/pr_shots_comment.sh",
+    "scripts/wait_for_quiet_site.py",
+    "tests/test_pr_demo_comment.py",
+    "tests/test_pr_shots.py",
+    "web/e2e/before-after.spec.js"
+  ],
+  "findings": [],
+  "id": "pr845-r1-reviewer-pass-060008",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 845,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
