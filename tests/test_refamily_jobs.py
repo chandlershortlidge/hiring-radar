@@ -630,3 +630,56 @@ def test_hir_999_the_repair_moves_the_ticket_jobs_keeps_the_rest_and_leaves_no_d
     assert families(p) == expected
     assert "dry run: 0 job(s)" in run(p)
     assert invariants.family_drift(db.connect(p)) == []
+
+
+# HIR-1130: the jobs the 2026-12-18 audit names, as stored (id → employer, title), and the
+# ones that stay: 3888 secures AI agents, and the six AI jobs the ticket says to keep.
+HIR_1130_MOVES = {
+    4508: ("Micron Technology", "AI Memory Systems Engineer for Next-Gen AI Accelerators"),
+    4512: ("NexGen Cloud", "Technical Architect - AI Infrastructure Deployment"),
+    1588: ("Fal Ai", "AI Fabric Architect"),
+    4475: ("Madison Reed", "Senior Staff Engineer, E-commerce (AI-Native)"),
+    3880: ("Etched", "AI Hardware Production & Final Assembly Lead Engineer"),
+    2706: ("Etched", "AI Factory Test Infrastructure Engineer"),
+    3762: ("BMO Financial Group", "Senior Application Security Engineer for AI Security Testing"),
+}
+HIR_1130_KEPT = {
+    3888: ("Grafana Labs", "AI Staff Application Security Engineer"),
+    4467: ("Microsoft", "Principal Software Engineer, AI Gateway (Safety, Security & Privacy)"),
+    3053: ("Refractal", "Security Engineer (AI Red Team)"),
+    1333: ("BJAK", "AI Security Engineer"),
+    4515: ("Vinted", "Senior Backend Engineer II, Agentic Engineering"),
+    4491: (
+        "EY",
+        "AI & Distributed Systems Fullstack Engineer - Senior - Consulting - Location OPEN",
+    ),
+    3545: ("IMC Trading", "ML Hardware Architect"),
+}
+
+
+def test_hir_1130_the_repair_moves_the_ticket_jobs_keeps_the_rest_and_leaves_no_drift(tmp_path):
+    from app import invariants
+
+    p = tmp_path / "copy1130.db"
+    c = db.connect(p)
+    db.migrate(c)
+    for job_id, (company, title) in [*HIR_1130_MOVES.items(), *HIR_1130_KEPT.items()]:
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, description_text, family,"
+            " first_seen, last_seen) VALUES (?, ?, ?, 'x', 'Berlin', 'jd', 'ai-engineer',"
+            " '2026-12-18T00:00:00Z', '2026-12-18T00:00:00Z')",
+            (job_id, company, title),
+        )
+    c.commit()
+    c.close()
+
+    out = run(p)
+    listed = {line.split(" · ")[0] for line in out.splitlines() if " · " in line}
+    assert listed == {str(i) for i in HIR_1130_MOVES}
+
+    run(p, "--apply")
+    assert families(p) == {i: SWE for i in HIR_1130_MOVES} | {
+        i: "ai-engineer" for i in HIR_1130_KEPT
+    }
+    assert "dry run: 0 job(s)" in run(p)
+    assert invariants.family_drift(db.connect(p)) == []

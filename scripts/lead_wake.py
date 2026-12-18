@@ -25,7 +25,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lead_round import _when, start  # noqa: E402
+from lead_round import _when, pace, start  # noqa: E402
 from merge_reviewed import PAUSE_TITLE, Linear, paused  # noqa: E402
 
 LINEAR_URL = "https://api.linear.app/graphql"
@@ -149,10 +149,15 @@ def main(argv=None):
     alive = json.loads(CONFIG.read_text())["run_alive_minutes"]
     from datetime import datetime, timezone
 
+    now = datetime.now(timezone.utc).isoformat()
+    quiet = pace(now, json.loads(CONFIG.read_text()))["quiet"]
+    if quiet:
+        print(quiet)  # HIR-1149: no wake-up in the quiet hours before the plan resets
+        return 0
     verdict = decide(
         read_log(key),
         read_todo(key),
-        datetime.now(timezone.utc).isoformat(),
+        now,
         alive,
         Linear(key).open_issues(PAUSE_TITLE),
     )

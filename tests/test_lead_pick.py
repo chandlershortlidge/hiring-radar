@@ -493,6 +493,10 @@ def test_the_config_holds_the_starting_limits():
         "fixes_only",  # HIR-341, tests/test_fixes_only.py
         "run_alive_minutes",  # HIR-934, tests/test_lead_round.py
         "rounds_max",
+        "workers",  # HIR-1149, tests/test_lead_round.py
+        "slow_workers",
+        "slow_until",
+        "quiet_hours_utc",
     }
 
 

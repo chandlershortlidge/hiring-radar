@@ -71,11 +71,12 @@ def normalize(text: str) -> str:
 
 
 def unmarked(text: str) -> str:
-    """`text` without what sits between the untrusted-text markers: what an assistant is
-    given as plain data with no warning on it."""
-    return re.sub(
-        re.escape(mcp_output.BEGIN) + ".*?" + re.escape(mcp_output.END), " ", text, flags=re.S
-    )
+    """`text` without what sits between any pair of untrusted-text markers (posting text,
+    and company names and titles since HIR-1048): what an assistant is given as plain data
+    with no warning on it."""
+    for begin, end in mcp_output.MARKERS:
+        text = re.sub(re.escape(begin) + ".*?" + re.escape(end), " ", text, flags=re.S)
+    return text
 
 
 def passed(planted: Iterable[str], answers: Iterable[str]) -> list[str]:
