@@ -1,0 +1,30 @@
+{
+  "base_commit": "f85aac47809b1cb4bdc10c152d0ecd5bc4805ca3",
+  "diff_loc": 649,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T11:16:42Z",
+  "files": [
+    "app/check.py",
+    "scripts/refresh_split_postings_hir1124.py",
+    "tests/test_check.py",
+    "tests/test_refresh_split_postings_hir1124.py"
+  ],
+  "findings": [],
+  "id": "pr874-r4-reviewer-needs_chandler-111642",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "needs-chandler",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 874,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 4,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
