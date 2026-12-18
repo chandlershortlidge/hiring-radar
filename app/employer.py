@@ -252,6 +252,55 @@ REPOSTERS = frozenset(
 # nothing seen says that it only reposts.
 ALSO_HIRES = frozenset(("aitoolnavio", "gleexa"))
 
+# Job sites that list other companies' jobs, as their link's site name (_site_label) and
+# as dedup.company_key give them (HIR-845). A posting reached through one often names the
+# site ("one of Built In's Best Places to Work", "rated 4.5 on Glassdoor"), so the site's
+# name in the text is never taken as the employer. Only employer_in_text reads this: a
+# posting stored under one of these names is not changed by it.
+#
+# Built In runs one site per city (builtinboston.com, builtinchicago.org) and its lists are
+# per city ("Built In Boston's Best Places to Work"). The cities are a closed list, matched
+# whole: a company whose name only starts with the same letters ("Built Intelligence",
+# "Built Interiors") is an employer like any other.
+_BUILT_IN_CITIES = (
+    "austin",
+    "boston",
+    "chicago",
+    "colorado",
+    "la",
+    "losangeles",
+    "nyc",
+    "newyork",
+    "seattle",
+    "sf",
+    "sanfrancisco",
+)
+JOB_SITES = frozenset(
+    (
+        "builtin",
+        *("builtin" + city for city in _BUILT_IN_CITIES),
+        "glassdoor",
+        "ziprecruiter",
+        "indeed",
+        "monster",
+        "simplyhired",
+        "dice",
+        "wellfound",
+        "welcometothejungle",
+        "stepstone",
+        "totaljobs",
+        "jobleads",
+    )
+)
+
+
+def _names_job_site(name: str) -> bool:
+    """Whether a cue match is a job site (JOB_SITES), alone or joined to another name by
+    "and" or "&" ("Glassdoor and Indeed"). The whole name must be the site's: "Cookie
+    Monster" and "Built Intelligence" are not job sites (HIR-845). Pure."""
+    return any(dedup.company_key(part) in JOB_SITES for part in _JOINERS.split(name))
+
+
 # Names a recruiter puts where the employer goes when the client is not named (HIR-601):
 # "Confidential" (3076, 2143, 1613), "confidential" (1549). As dedup.company_key gives them.
 CONFIDENTIAL = frozenset(
@@ -1203,12 +1252,12 @@ def employer_in_text(
 ) -> str | None:
     """The employer a reposted posting names, or None. The link's site name wins when the
     text spells it out; then the name the employer cues agree on most, ties broken by how
-    often the name appears. `not_this` (the reposter) and other reposters are never the
-    answer. Pure."""
+    often the name appears. `not_this` (the reposter), other reposters, and job sites that list
+    other companies' jobs (JOB_SITES, HIR-845) are never the answer. Pure."""
     text = text or ""
     skip = {dedup.company_key(not_this)} | set(REPOSTERS)
     label = _site_label(url)
-    if label and label not in skip:
+    if label and label not in skip and label not in JOB_SITES:
         found = _best_spelling(label, text)
         if found:
             return found
@@ -1219,6 +1268,8 @@ def employer_in_text(
             key = dedup.company_key(name)
             if name.lower() in _NOT_NAMES or key in skip | {""} or key in _not_employers():
                 continue
+            if _names_job_site(name):
+                continue  # "one of Built In Boston's Best Places to Work" (HIR-845)
             if _names_reposter(name, skip) or is_confidential(name):
                 continue  # "Empresa Confidencial is seeking" names nobody (3821, HIR-811)
             if _is_generic(name) or _starts_name(name, not_this):
