@@ -169,6 +169,9 @@ _PERK_THING = re.compile(
 )
 # A stipend or allowance paid to interns or trainees, or an hourly rate, is their pay, not a
 # perk: "Interns receive a stipend of $8,000 per month plus a travel allowance" (HIR-895).
+# Only a stipend or allowance: an interns' home office budget is still a perk, and company
+# money ("$2 billion in payments per hour") is never pay.
+_STIPEND = re.compile(r"stipend|allowance", re.I)
 _TRAINEE_PAY = re.compile(
     r"\bintern(?:s|ship)?\b|\btrainees?\b|praktik|werkstudent|hourly|per\s+hour|an\s+hour"
     r"|/\s?(?:hour|hr|h)\b",
@@ -755,7 +758,7 @@ def _units(text: str):
 def _other_money(sentence: str, found: list) -> bool:
     """True when the sentence names no pay and its money is the company's (every amount in
     millions or billions) or a perk budget (HIR-822): it states no salary and blocks none."""
-    if PAY_WORDS.search(sentence) or _TRAINEE_PAY.search(sentence):
+    if PAY_WORDS.search(sentence):
         return False
     money = [a for a in found if a.currency is not None]
     if all(_scaled(sentence, found, a) for a in money):
@@ -765,6 +768,7 @@ def _other_money(sentence: str, found: list) -> bool:
         and _PERK_MONEY.search(sentence) is not None
         and _PERK_THING.search(sentence) is not None
         and not _PERK_NOT.search(sentence)
+        and not (_STIPEND.search(sentence) and _TRAINEE_PAY.search(sentence))
     )
 
 

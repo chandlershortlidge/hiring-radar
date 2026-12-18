@@ -1471,3 +1471,32 @@ def test_a_touching_plus_before_a_bonus_is_a_floor():
 def test_extras_on_top_and_perk_budgets_still_leave_the_salary(text, place, want):
     pay = read_pay(text, [place])
     assert pay is not None and (pay.min, pay.max, pay.currency) == want
+
+
+# HIR-895 review: the intern and hourly words make only a stipend or allowance count as
+# pay. Company money and an interns' perk budget still block no salary.
+@pytest.mark.parametrize(
+    "text, place, want",
+    [
+        (
+            "Our platform processes $2 billion in payments per hour.\n"
+            "Salary: €70,000 - €90,000 per year.",
+            "Berlin",
+            (70000, 90000, "EUR", "year"),
+        ),
+        (
+            "Our $50 million Series B funds a new internship programme.\n"
+            "Salary: €70,000 - €90,000 per year.",
+            "Berlin",
+            (70000, 90000, "EUR", "year"),
+        ),
+        (
+            "Interns receive a $500 home office budget.\nCompensation: $8,000 per month.",
+            "New York",
+            (8000, 8000, "USD", "month"),
+        ),
+    ],
+)
+def test_company_money_and_an_interns_perk_budget_still_leave_the_salary(text, place, want):
+    pay = read_pay(text, [place])
+    assert pay is not None and (pay.min, pay.max, pay.currency, pay.period) == want
