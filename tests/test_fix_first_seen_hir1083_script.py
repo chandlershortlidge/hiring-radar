@@ -111,7 +111,7 @@ def test_a_second_run_changes_nothing(path, capsys):
 @pytest.mark.parametrize(
     "change, reason",
     [
-        ("DELETE FROM job_source WHERE job_id = 1220", "skipped, it has no link"),
+        ("UPDATE job_source SET job_id = 77 WHERE job_id = 1220", "skipped, it has no link"),
         ("UPDATE job SET duplicate_of = 77 WHERE id = 1220", "retired copy of job 77"),
         ("UPDATE job SET first_seen = '2026-12-01T10:00:04Z' WHERE id = 1220", "already right"),
         ("UPDATE job SET first_seen = '2026-12-01T10:05:00Z' WHERE id = 1220", "not the fold's"),
