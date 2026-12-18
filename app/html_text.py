@@ -269,10 +269,16 @@ def has_tag(text: str) -> bool:
 
 
 # A "<" that starts something the parser would read as a tag, comment or declaration: a
-# name followed by attributes (quoted values may hold "<" or ">") and a closing ">" before
-# the next "<"; or "</name…>", "<!", "<?". Any other "<" is text, and is escaped before
-# parsing so it cannot swallow the words after it (HIR-1085: "<br>- Latenz <ca. 50 ms …").
-_STRAY_LT = re.compile(r"<(?!/?[A-Za-z][\w:.-]*(?:\s(?:\"[^\"]*\"|'[^']*'|[^<>\"'])*)?/?>|[!?])")
+# name followed by attributes and a closing ">", where quoted values may hold "<" or ">";
+# failing that, a name and a ">" before the next "<", so a quote with no partner
+# (`title='Chandler's team'`), `<br/ >` or `</ p>` is still a tag; or "<!", "<?". Any
+# other "<" is text, and is escaped before parsing so it cannot swallow the words after it
+# (HIR-1085: "<br>- Latenz <ca. 50 ms …").
+_STRAY_LT = re.compile(
+    r"<(?!/?[A-Za-z][\w:.-]*(?:\s(?:\"[^\"]*\"|'[^']*'|[^<>\"'])*)?/?>"
+    r"|/?\s*[A-Za-z][\w:.-]*(?:[\s/][^<>]*)?>"
+    r"|[!?])"
+)
 
 
 def html_to_text(markup: str) -> str:

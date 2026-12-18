@@ -8,7 +8,14 @@
 
 import pytest
 
-from app.html_text import _BLOCK, clean_posting_text, has_tag, html_to_text
+from app.html_text import (
+    _BLOCK,
+    Dropped,
+    clean_posting_text,
+    has_tag,
+    html_to_text,
+    html_to_text_counted,
+)
 from app.sources import arbeitsagentur
 
 MIXED = (
@@ -75,3 +82,24 @@ def test_plain_text_with_angle_brackets_is_not_taken_for_markup():
     ):
         assert not has_tag(plain)
         assert html_to_text(plain) == plain
+
+
+# Review of PR #859: a tag whose quotes do not pair, `<br/ >` and `</ p>` are still tags.
+
+
+def test_hidden_element_with_unpaired_quote_is_still_dropped_and_counted():
+    out, dropped = html_to_text_counted(
+        "<div hidden title='Chandler's team'>hidden</div><p>Python</p>"
+    )
+    assert out == "Python"
+    assert dropped == Dropped(1, 6)
+
+
+def test_link_with_unpaired_quote_leaves_no_tag():
+    assert html_to_text("<p>a</p><a href='/o'reilly'>book</a><p>b</p>") == "a\nbook\nb"
+
+
+@pytest.mark.parametrize("markup", ["<p>a</p><br/ ><p>b</p>", "<p>a</p></ p><p>b</p>"])
+def test_tags_with_odd_spacing_leave_no_tag(markup):
+    out = html_to_text(markup)
+    assert "<" not in out and "a" in out and "b" in out
