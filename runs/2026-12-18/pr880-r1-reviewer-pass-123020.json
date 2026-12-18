@@ -1,0 +1,28 @@
+{
+  "base_commit": "e41fc79b331a96f03476c019672ce102e0ff6817",
+  "diff_loc": 119,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T12:30:20Z",
+  "files": [
+    "app/caretaker_run.py",
+    "tests/test_caretaker_run.py"
+  ],
+  "findings": [],
+  "id": "pr880-r1-reviewer-pass-123020",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 880,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
