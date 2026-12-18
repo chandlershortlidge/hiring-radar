@@ -28,16 +28,20 @@ and is ignored, as is any other comment that still says `Status: working`.
 A pull request is pinged when all three hold:
 
 - it holds back at least one picked ticket in this round;
-- it has been in the log for 24 hours or more: the oldest finished log comment that
-  names it (`#574`) is at least 24 hours old. The clock starts when the pull request
-  first became something the log had to mention (under "Needs you", or as holding work
-  back), not when the first ticket happened to be picked behind it. That is how the
+- it has been in the log as a problem for 24 hours or more: the oldest finished log
+  comment that names it (`#574`) as a problem is at least 24 hours old. As a problem
+  means under "Needs you" (that line, or the list that follows it), on the "Held back
+  by:" line, or on a repair or check-fix line whose result is `failed` or `waiting`. A
+  mention anywhere else (opened, repaired, unstuck, "Decided for you … (PR #574)") is
+  not one: the pull request was not stuck then (HIR-1101, review). The clock starts
+  when the pull request first became a problem the log had to mention, not when the
+  first ticket happened to be picked behind it. That is how the
   13–15 Dec log gives a ping on 14 Dec: the clash began on 13 Dec, the first ticket held
-  behind it was picked at 02:30 on 14 Dec. A log comment that does not name it does not
-  start the clock again (HIR-1101): a round that only ran a repair, or wrote "Held back
+  behind it was picked at 02:30 on 14 Dec. A log comment that does not name it as a problem
+  does not start the clock again (HIR-1101): a round that only ran a repair, or wrote "Held back
   by: nothing", says nothing about a pull request that is open and holding work back
   now. A pull request number is never reused, so one that holds work back now has been
-  open since the log first named it (only a closed and reopened one is counted from its
+  open since the log first named it as a problem (only a closed and reopened one is counted from its
   first opening);
 - no message for it has gone out today (Europe/Berlin): no log comment holds a
   `Pinged Chandler:` line naming `#574` that was sent today. The line this script
@@ -47,8 +51,8 @@ A pull request is pinged when all three hold:
   for the day it was last edited (`updatedAt`), whichever applies: a message from a
   round that crossed midnight is never sent twice.
 
-`hours` is how long the pull request has been in the log, not how long it has held work
-back: it may have held nothing back for most of that time. The message says so.
+`hours` is how long the pull request has been in the log as a problem (stuck), not how
+long it has held work back: it may have held nothing back for most of that time. The message says so.
 
 `line` is that log line for this round, or null when nothing is to be sent. The run
 writes it only once the message has gone out.
@@ -79,6 +83,21 @@ EDIT_FIELDS = ("updatedAt", "updated")
 TICKET = re.compile(r"^HIR-\d+$")
 PING_LINE = re.compile(r"^[ \t*_>`-]*Pinged Chandler[ \t*_`]*:", re.IGNORECASE)
 SENT_DAY = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+# The log's "Needs you" section: its line, and the list under it until the next line the
+# log format starts with a heading of its own (the lead-agent skill, step 7).
+NEEDS_YOU = re.compile(r"^[ \t*_]*Needs you[ \t*_]*:", re.IGNORECASE)
+NEXT_SECTION = re.compile(
+    r"^[ \t*_]*(?:(?:Status|Edits|Launch blockers|Parts of the code held|Held|Waited"
+    r"|Decided for you|Sorted|Queue|Unstuck|Held back by|Pinged Chandler|Usage limit"
+    r"|Design review|Notes for the next run|Paused)[ \t*_]*(?:\([^)]*\))?[ \t*_]*:"
+    r"|-[ \t]*(?:HIR-\d|repair\b|check-fix\b)|\*\*Lead agent log)",
+    re.IGNORECASE,
+)
+HELD_BACK_BY = re.compile(r"^[ \t*_]*Held back by[ \t*_]*:", re.IGNORECASE)
+STUCK_REPAIR = re.compile(
+    r"^[ \t]*-[ \t]*(?:repair|check-fix)\b.*\|[ \t]*result:[ \t]*(?:failed|waiting)\b",
+    re.IGNORECASE,
+)
 
 
 def _when(text):
@@ -91,6 +110,22 @@ def _when(text):
 
 def _names(body, pr):
     return re.search(rf"#{pr}(?!\d)", body or "") is not None
+
+
+def _names_as_problem(body, pr):
+    """Whether this log comment names `pr` as stuck: under "Needs you", on the "Held
+    back by:" line, or on a repair or check-fix line that failed or waits."""
+    needs_you = False
+    for line in (body or "").splitlines():
+        if NEEDS_YOU.match(line):
+            needs_you = True
+        elif NEXT_SECTION.match(line):
+            needs_you = False
+        if not _names(line, pr):
+            continue
+        if needs_you or HELD_BACK_BY.match(line) or STUCK_REPAIR.match(line):
+            return True
+    return False
 
 
 def _ping_days(body, pr, created, edited):
@@ -160,7 +195,7 @@ def decide(now, held, log):
     today = moment.astimezone(BERLIN).date()
     ping, skipped = [], []
     for pr in sorted(holding):
-        named = [when for when, body in finished if _names(body, pr)]
+        named = [when for when, body in finished if _names_as_problem(body, pr)]
         since = named[0] if named else moment
         hours = int((moment - since).total_seconds() // 3600)
         if any(today in _ping_days(body, pr, when, edited) for when, edited, body in comments):

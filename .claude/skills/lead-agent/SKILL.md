@@ -922,9 +922,11 @@ orchestrator and any repair have reported and before you write `Status` in step 
      with its `createdAt`, `updatedAt` and `body`, this round's own included (the script
      ignores a comment that still says `Status: working`).
 2. Run `uv run python scripts/lead_ping.py <file>` right before sending. It names a pull
-   request under `ping` when it holds back a picked ticket now, the log first named it at
-   least 24 hours ago (a round whose comment leaves it out does not start that count
-   again, HIR-1101), and no message about it went out today (Berlin). Its answer is not
+   request under `ping` when it holds back a picked ticket now, the log first named it as
+   a problem at least 24 hours ago (under "Needs you", on "Held back by:", or on a
+   repair or check-fix line that `failed` or is `waiting`; a mention that it was opened,
+   repaired or unstuck does not count, and a round whose comment leaves it out does not
+   start that count again, HIR-1101), and no message about it went out today (Berlin). Its answer is not
    advice: you send what it names and nothing it does not.
 3. For each pull request under `ping`, send Chandler one push notification, with the
    run's push-notification tool. Plain words, no ticket or pull request numbers as
@@ -932,8 +934,8 @@ orchestrator and any repair have reported and before you write `Status` in step 
    - first, what is stuck and how much it holds back now ("The fix that closes
      taken-down jobs has been stuck for 31 hours and now blocks agent work: 2 picked
      tickets and about 29 more in the queue wait behind it."). The script's `hours` is
-     how long the pull request has been in the log, not how long it has blocked work:
-     never write "blocked for <hours>";
+     how long the pull request has been in the log as a problem, not how long it has
+     blocked work: never write "blocked for <hours>";
    - then why ("It clashes with main, and the agents' two repair tries failed.");
    - then the one thing he must do ("Bring main into it in a live session, or close it.");
    - then the pull request's link.
@@ -1113,7 +1115,7 @@ most once a day each:
 Two sentences: what happened, what he has to do.
 
 The fourth is a push notification to his phone, at most once a day for each pull
-request (HIR-819): an open pull request that the log first named a day or more ago and
+request (HIR-819): an open pull request that the log first named as a problem a day or more ago and
 that holds back a ticket this round picked. `scripts/lead_ping.py` decides it, and step 7,
 "A pull request holding back picked work", says how to send it and what it says.
 

@@ -149,6 +149,56 @@ def test_a_pull_request_the_log_never_named_has_no_clock_yet():
     assert out["ping"] == [] and out["skipped"][0]["why"] == "in the log for 0 hours, under 24"
 
 
+def test_a_pull_request_only_ever_named_in_passing_has_no_clock_yet():
+    """Review of HIR-1101: a mention that is not a problem (it was decided for him, or
+    repaired) must not make a pull request that first holds work back today look stuck
+    for two days."""
+    log = [
+        comment(
+            "2026-12-16T09:35:00Z",
+            "Decided for you: renamed the salary column, undo by revert (PR #610)",
+        ),
+        comment("2026-12-17T09:35:00Z", "Needs you: nothing"),
+    ]
+    out = lp.decide("2026-12-18T09:40:00Z", {"610": ["HIR-12"]}, log)
+    assert out["ping"] == []
+    assert out["skipped"] == [{"pr": 610, "why": "in the log for 0 hours, under 24"}]
+
+
+def test_the_clock_starts_at_the_first_problem_not_at_an_earlier_repair():
+    log = [
+        comment(
+            "2026-12-15T09:40:00Z",
+            "- repair #610 (HIR-9) | clash | result: repaired | spend: €0.00\n"
+            "Unstuck: #610 (HIR-9): checks never started; empty commit pushed",
+        ),
+        comment("2026-12-17T03:40:00Z", "Needs you:\n1. The fix (#610) clashes with main.\n"),
+    ]
+    out = lp.decide("2026-12-18T09:40:00Z", {"610": ["HIR-12"]}, log)
+    assert [p["pr"] for p in out["ping"]] == [610]
+    assert out["ping"][0]["hours"] == 30
+
+
+@pytest.mark.parametrize(
+    "body, problem",
+    [
+        ("Needs you: the fix (#610) clashes with main.", True),
+        ("Needs you:\n1. Unchanged: the fix\n2. Also #610 waits for a reviewer.", True),
+        ("Held back by: #610 (HIR-1, HIR-2)", True),
+        ("- repair #610 (HIR-9) | clash | result: failed | spend: €0.00", True),
+        ("- check-fix #610 (HIR-9) | red | result: waiting | spend: €0.00", True),
+        ("- repair #610 (HIR-9) | clash | result: repaired | spend: €0.00", False),
+        ("- check-fix #610 (HIR-9) | red | result: fixed | spend: €0.00", False),
+        ("Unstuck: #610 (HIR-9): fresh reviewer", False),
+        ("Needs you: nothing\nQueue: all held by #610", False),
+        ("Needs you:\n1. Something else\nDecided for you: a rename (PR #610)", False),
+        ("Notes for the next run: #610 merged", False),
+    ],
+)
+def test_which_mentions_name_a_pull_request_as_a_problem(body, problem):
+    assert lp._names_as_problem(body, 610) is problem
+
+
 def test_this_rounds_own_working_comment_does_not_break_the_run_of_names():
     """The round posts its comment, heading and `Status: working` only, before it knows
     what was held back."""
