@@ -149,6 +149,19 @@ The keys it reads from the same file:
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | sign-in with GitHub, a classic OAuth App asking only for `read:user user:email` (redirect address `https://hiringradar.app/api/auth/github/callback`); without them the GitHub button stays hidden (`/api/auth/providers` says `"github": false`) |
 | `RESEND_API_KEY` | the sign-in emails, sent from `login@hiringradar.app` |
 | `HIRING_RADAR_SITE` | only to test elsewhere: the site's address, default `https://hiringradar.app` |
+| `HIRING_RADAR_ROBOT_SECRET` | the account robot's sign-in (HIR-565, `app/robot_sign_in.py`): at least 32 characters; the same value goes in the GitHub repository secret `ROBOT_SIGN_IN_SECRET`. It opens only the test account `robot@hiringradar.app`, never anyone else's. Without it `/api/auth/robot` answers 404 and the robot's account check is skipped |
+
+The account robot (`web/e2e/account-watch.spec.js`) runs with the robot visitor after every
+deploy and every morning: it signs in to its test account, deletes it so each run starts
+clean, signs in again, saves a job, sets a role and a level in the profile, and signs out.
+A failure rolls the release back like any other robot path. To switch it on, make one
+secret and put it in both places:
+
+```
+python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
+# server: HIRING_RADAR_ROBOT_SECRET=<it> in /etc/hiring-radar.env, then restart
+# GitHub: repository settings → Secrets → Actions → ROBOT_SIGN_IN_SECRET = <it>
+```
 
 Then `sudo systemctl restart hiring-radar`. The web server must let `/api/auth/*` and
 `/api/me` through without the password; every deploy applies `deploy/Caddyfile`, which
@@ -588,7 +601,15 @@ that fails and posting the result and output on the ticket:
    run on the live database, with the job count before and after.
 
 To undo an applied repair, restore the backup it took (below; its time is in the ticket
-comment) or follow the undo line in the script's own docstring.
+comment) or follow the undo line in the script's own docstring. For a script that folds one
+job into another (HIR-899), the docstring says the same as this:
+
+Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
+WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
+job, its skill reading was dropped, and it is still marked as read, so no later run fills it
+in. To undo for real, restore the backup the repair workflow took just before applying (its
+time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
+says; whatever was stored after that backup is lost until the next poll finds it again.
 
 ## Restore a backup
 

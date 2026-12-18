@@ -41,7 +41,7 @@ import { Archive, Down, Search, Star, Up, X } from "./icons.jsx";
 import { NOT_READ, cap, dateShort, isNew, notRead, sourceCode, timeAgo } from "./format.js";
 import { NOT_SPECIFIED, factBoxes, isUS, rowSalary } from "./jobFacts.js";
 import { EMPTY, fit, haveSkills, matchPct, matchShare, orderByMatch, skillSides, skillsGiving, speaksGerman } from "./profile.js";
-import { copyLines, sortJobs, useArchived, useSaved } from "./saved.js";
+import { copyLines, jobUrl, sortJobs, useArchived, useSaved } from "./saved.js";
 import { clearChips, filterChips, requirementChip, textChip as postingTextChip } from "./filterChips.js";
 import AddSkillChip from "./AddSkillChip.jsx";
 import { FlagNote, FlagToggle, useFlag } from "./FlagButton.jsx";
@@ -177,7 +177,11 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
     setShown(PAGE);
     setPage(EMPTY_PAGE);
     const done = startTiming("jobs.load");
-    withRetry(() => api.jobs(ask, { sort: byMatch ? "newest" : sort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 }))
+    // Best match is sorted here, never by the server: for the one render between the profile
+    // going (signing out, clearing it) and the sort falling back to Newest, `sort` is still
+    // MATCH with `byMatch` false, and the server answers sort=match with 422 (HIR-565).
+    const serverSort = sort === MATCH ? "newest" : sort;
+    withRetry(() => api.jobs(ask, { sort: serverSort, limit: byMatch ? FIT_MAX : PAGE, offset: 0 }))
       .then((r) => { if (live) { setPage(r); setLoading(false); done(); } })
       .catch(() => { if (live) { setLoading(false); setFailed(true); done(false); } });
     return () => { live = false; };
@@ -730,7 +734,7 @@ export function Detail({ job, d, failed, onRetry, profile, taxonomy, cov, onOpen
   const [allNice, setAllNice] = useState(false);
   const [allText, setAllText] = useState(false);
   const name = `${job.company} — ${job.title}`;
-  const url = (d || job).sources?.find((s) => s.url)?.url;
+  const url = jobUrl(d || job);
   const head = (
     <div className="pane-head">
       {profile ? <MatchBox cov={cov} job={d || job} /> : <NoProfileBox job={d || job} onOpenProfile={onOpenProfile} />}
