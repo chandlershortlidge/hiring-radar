@@ -326,13 +326,13 @@ def _abbreviates(word: str, piece: list[str]) -> bool:
 
 
 @lru_cache(maxsize=65536)
-def _title_piece_words(title: str) -> tuple[tuple[str, ...], ...]:
+def _title_piece_words(title: str, keep_abbreviations: bool = False) -> tuple[tuple[str, ...], ...]:
     """The title's pieces as word lists, in order, gender tags and bracketed work-mode tags
     removed, level words written one way ("Sr." and "Senior" are both "senior", HIR-966),
     Roman numerals as digits and "ML" / "GenAI" written out (HIR-967), "Working Student"
     as "Werkstudent" (HIR-889), a slash between
     AI-field short forms ("AI/ML") not splitting, and a one-word piece that only abbreviates the piece before it dropped ("Forward
-    Deployed Engineer (FDE)" is one piece, HIR-966)."""
+    Deployed Engineer (FDE)" is one piece, HIR-966) unless `keep_abbreviations`."""
     s = _GENDER_TAG.sub(" ", _BRACKET.sub(_drop_mode_tag, title))
     s = _WORKING_STUDENT.sub("werkstudent", s)
     s = _FIELD_SLASH.sub(r"\1 ", s)
@@ -341,7 +341,12 @@ def _title_piece_words(title: str) -> tuple[tuple[str, ...], ...]:
         raw = [_LEVELS.get(w, w) for w in _NONWORD.sub(" ", _fold(p)).split()]
         if not raw:
             continue
-        if len(raw) == 1 and pieces and _abbreviates(raw[0], list(pieces[-1])):
+        if (
+            not keep_abbreviations
+            and len(raw) == 1
+            and pieces
+            and _abbreviates(raw[0], list(pieces[-1]))
+        ):
             continue
         pieces.append(tuple(x for w in raw for x in _SPELLINGS.get(w, (w,))))
     return tuple(pieces)
@@ -358,6 +363,31 @@ def _title_pieces(title: str) -> list[frozenset[str]]:
     "Applied Scientist, Life Sciences - Genomics" -> {applied, scientist}, {life, sciences},
     {genomics}."""
     return [frozenset(p) for p in _title_piece_words(title)]
+
+
+def _abbreviation_pieces(title: str) -> frozenset[str]:
+    """The one-word pieces `_title_piece_words` drops as abbreviations: {"fde"} for
+    "Forward Deployed Engineer (FDE) - Life Sciences"."""
+    kept = {p for p in _title_piece_words(title, True) if len(p) == 1}
+    return frozenset(p[0] for p in kept - set(_title_piece_words(title)))
+
+
+# Words that do not name a specialism when one title adds them to a piece: "&" written
+# out, or "Team" ("Search & Ranking Team" is "Search Ranking").
+_FILLER = frozenset({"and", "und", "team"})
+
+
+def _adds_a_specialism(pa: list[frozenset[str]], pb: list[frozenset[str]]) -> bool:
+    """Two titles alike but for pieces where one only adds words to the other: "…,
+    Healthcare & Life Sciences" / "…, Life Sciences", "…, Data & AI Platform" / "…,
+    Platform" (HIR-1090). Filler words do not count, so "Healthcare and Life Sciences" is
+    "Healthcare & Life Sciences". A reworded piece, where each side has words the other
+    lacks ("Growth & Customer Impact" / "Growth Models"), is not this, and is left to the
+    rest of the check."""
+    if len(pa) != len(pb) or len(pa) < 2 or pa[0] != pb[0]:
+        return False
+    differ = [(a - _FILLER, b - _FILLER) for a, b in zip(pa, pb) if a - _FILLER != b - _FILLER]
+    return bool(differ) and all(a < b or b < a for a, b in differ)
 
 
 def _numbered_level(title: str) -> frozenset[str]:
@@ -394,6 +424,9 @@ def titles_conflict(title_a: str, title_b: str) -> bool:
       Biology") (HIR-877), or differ by one word swapped for another ("…, Computational
       Chemistry" vs "…, Computational Biology", HIR-966). Sibling postings share their text,
       so only the title tells them apart.
+    - both carry the same abbreviation piece ("(FDE)") and one only adds words to a piece
+      of the other ("… (FDE) - Healthcare & Life Sciences" / "… (FDE) - Life Sciences",
+      HIR-1090): the abbreviation had kept these apart before HIR-966 dropped it.
     Before comparing, level words are written one way ("Sr." is "Senior") and a one-word
     piece that only abbreviates the piece before it ("(FDE)") is dropped (HIR-966). A two-piece title whose second piece was reworded but keeps a word ("…,
       Growth & Customer Impact" / "…: Growth Models", a board's new headline) is left to
@@ -417,6 +450,11 @@ def titles_conflict(title_a: str, title_b: str) -> bool:
             if any(not (piece & short) for piece in _title_pieces(long_title)):
                 return True
     pa, pb = _title_pieces(title_a), _title_pieces(title_b)
+    if _abbreviation_pieces(title_a) and (
+        _abbreviation_pieces(title_a) == _abbreviation_pieces(title_b)
+    ):
+        if _adds_a_specialism(pa, pb):
+            return True
     if len(pa) != len(pb) or len(pa) < 2 or pa[0] != pb[0]:
         return False
     differ = [i for i in range(len(pa)) if pa[i] != pb[i]]

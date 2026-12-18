@@ -2,7 +2,8 @@
 (HIR-417 "Output of each run", Part 1; HIR-1016).
 
     uv run python -m evals.synthetic_panel.report --summary out/summary.json \
-        [--previous prev/summary.json] [--evidence-base URL] [--run-url URL] [--ticket HIR-417] [--print]
+        [--previous prev/summary.json] [--evidence-base URL] [--answers-url URL] [--run-url URL]
+        [--ticket HIR-417] [--print]
 
 Does: per page, the SSR distribution and mean per model beside the direct 1–5 rating; how
 far the two models agree; the spread of respondents' means, with a warning when a model's
@@ -133,9 +134,18 @@ def before_after(key: str, now: dict, prev: dict | None, keys: list[str]) -> str
     )
 
 
+def utc(stamp: str | None) -> str:
+    """ "2026-12-18T15:10:02Z" → "2026-12-18 15:10 UTC"."""
+    if not stamp:
+        return "an unknown time"
+    return stamp[:10] + (f" {stamp[11:16]} UTC" if len(stamp) >= 16 else "")
+
+
 def themes_block(t: dict | None, answered: int) -> list[str]:
     if not t:
         return ["**Themes:** not read (the run stopped before this step)."]
+    if t.get("skipped"):
+        return [f"**Themes:** not read ({t['skipped']})."]
     if t.get("error"):
         return [f"**Themes:** the reading failed ({t['error'][:120]})."]
     if not t.get("themes"):
@@ -225,22 +235,34 @@ def warnings(pages: dict, keys: list[str]) -> list[str]:
 
 STATUS = {
     "complete": None,
-    "stopped-at-cap": "The run stopped when it reached its spending cap; the numbers below cover only what was answered before that.",
+    "stopped-at-cap": "Partial run: it stopped asking when it reached its spending cap. The scores below cover only the answers given before that; the row “Respondents scored” says how many people each model and page rests on.",
     "over-cap": "The run did not start: its estimate was over the spending cap, so nothing was asked.",
     "probe-failed": "The run did not start: a model could not read the page image.",
 }
 
 
-def build(s: dict, prev: dict | None = None, evidence: str = "", run_url: str = "") -> str:
+def build(
+    s: dict, prev: dict | None = None, evidence: str = "", run_url: str = "", answers_url: str = ""
+) -> str:
     keys = [CLAUDE, GEMINI]
-    date = (s.get("started") or "")[:10]
-    head = f"**200-person panel, run of {date}** (Part 1: the paper's method, {s.get('respondents')} respondents × 2 models × 2 answers each)"
+    head = f"**200-person panel, run of {utc(s.get('started'))}** (Part 1: the paper's method, {s.get('respondents')} respondents × 2 models × 2 answers each)"
     if run_url:
         head += f" · [workflow run]({run_url})"
     out = [head, ""]
+    rs = s.get("rescore")
+    if rs:
+        out += [
+            f"**Scored again on {utc(rs.get('at'))}** from the {rs.get('answers', 0):,} answers "
+            f"that run {rs.get('from_run')} saved. No model was asked again; the scoring cost "
+            + ("under €0.01" if rs.get("spend_eur", 0) < 0.01 else f"€{rs.get('spend_eur', 0):.2f}")
+            + ". Spend and settings below are the original run's.",
+            "",
+        ]
     note = STATUS.get(s.get("status"))
     if note:
         out += [f"**{note}**", ""]
+    if s.get("scoring_error"):
+        out += [f"**No scores: {s['scoring_error']}.**", ""]
     pages = s.get("pages_result") or {}
     for key, meta in (s.get("pages") or {}).items():
         p = pages.get(key)
@@ -278,8 +300,9 @@ def build(s: dict, prev: dict | None = None, evidence: str = "", run_url: str = 
     out += spend_block(s)
     if pages:
         out.append(failures(pages, keys))
-    if evidence:
-        out.append(f"Every answer, with its scores: [answers.jsonl]({evidence}/answers.jsonl).")
+    answers_url = answers_url or (f"{evidence}/answers.jsonl" if evidence else "")
+    if answers_url:
+        out.append(f"Every answer, with its scores: [answers.jsonl]({answers_url}).")
     out += ["", LIMITS]
     cut_pages = [m.get("name", k) for k, m in (s.get("pages") or {}).items() if m.get("cut")]
     if cut_pages:
@@ -301,6 +324,7 @@ def main(argv=None, linear=None) -> int:
     ap.add_argument("--summary", required=True, type=Path)
     ap.add_argument("--previous", type=Path)
     ap.add_argument("--evidence-base", default="")
+    ap.add_argument("--answers-url", default="")
     ap.add_argument("--run-url", default="")
     ap.add_argument("--ticket", default="HIR-417")
     ap.add_argument("--print", action="store_true", dest="print_only")
@@ -309,7 +333,7 @@ def main(argv=None, linear=None) -> int:
     prev = None
     if args.previous and args.previous.is_file():
         prev = json.loads(args.previous.read_text(encoding="utf-8"))
-    body = build(s, prev, args.evidence_base.rstrip("/"), args.run_url)
+    body = build(s, prev, args.evidence_base.rstrip("/"), args.run_url, args.answers_url)
     if args.print_only:
         print(body)
         return 0

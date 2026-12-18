@@ -110,6 +110,8 @@
     {"type": "join", "enabled": true, "token": "get-incacom", "company": "inca"},
     {"type": "ashby", "enabled": true, "token": "cohere", "company": "Cohere"},
     {"type": "greenhouse", "enabled": true, "token": "capco", "company": "Capco"},
+    {"type": "ashby", "enabled": true, "token": "clickhouse", "company": "ClickHouse"},
+    {"type": "join", "enabled": true, "token": "handly", "company": "Handly"},
     {"type": "ashby", "enabled": true, "token": "clar", "company": "CLAR AI"},
     {"type": "join", "enabled": false, "token": "prodlane", "company": "MAIA", "paused": {"since": "2026-12-04", "reason": "join:prodlane has returned nothing we keep since 2026-12-01, and no new board was found, so pause it."}},
     {"type": "join", "enabled": true, "token": "neurawork", "company": "Neurawork GmbH & Co. KG"},
