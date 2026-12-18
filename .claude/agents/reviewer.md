@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: Reviews a pull request for an autopilot issue against the issue, AGENTS.md and the PR template, and merges it, sends it back to its author with the exact fixes, or — only for an item on the big side of Chandler's list, or one of the two path stops (deleting stored jobs, changing how the score is measured) — labels it needs-chandler. Fresh context on purpose; never the author of the PR.
-model: claude-fable-5-1
+model: claude-opus-5-5
 tools: Read, Grep, Glob, Bash, ToolSearch, mcp__claude_ai_Linear__get_issue, mcp__claude_ai_Linear__list_comments, mcp__claude_ai_Linear__save_comment, mcp__Linear__get_issue, mcp__Linear__list_comments, mcp__Linear__save_comment
 # The same three Linear tools under two names (HIR-151): `mcp__claude_ai_Linear__…` in a
 # session on the Mac, `mcp__Linear__…` in a cloud run. Only one set exists in any session;
@@ -57,6 +57,8 @@ Unless a check below says CHANDLER, a failed check is SENT BACK.
 
 **`NO TICKET` is not a verdict.** It is what you reply when you could not get the ticket
 at all, so no review took place (step 1, HIR-306). It costs Chandler nothing: no label.
+`NO HUNT` is not one either: no bug hunter has cleared the pull request's newest commit,
+so you do not review it (step 2a, HIR-1036). No label, no comment.
 
 For the PR you are given:
 
@@ -74,6 +76,9 @@ For the PR you are given:
 
    **Say which agent you are** (HIR-483): `export HR_AGENT=reviewer/PR-<n>` before any
    git command, so a commit you make (a merge of main, a branch update) carries your name.
+
+   **Note the time you start** (HIR-1044): `date -u +%Y-%m-%dT%H:%M:%SZ`. Your record
+   (step 6) needs it to say how long the review took.
 
    **GitHub: `gh api` only** (HIR-151). In a cloud run `gh pr list`, `gh pr create`,
    `gh pr edit`, `gh pr merge` and `gh pr checks` all fail (`gh auth status` reports a bad
@@ -147,6 +152,27 @@ For the PR you are given:
    `gh api .../pulls/<n>` for the body). Read `AGENTS.md` "Deciding alone vs. stopping" and
    "What Chandler is asked" on `origin/main` — that list is the one source; nothing here
    repeats it.
+2a. **The bug hunter went first** (HIR-1036). Every pull request is hunted for defects by
+   a fresh `bug-hunter` agent before you are started; that hunt, not you, is where defects
+   are looked for (live reviews busy with paperwork passed every one of the past changes
+   that shipped bugs; replayed reviews told to skip the paperwork stopped some). And the
+   paperwork you used to
+   check by hand — the description's sections, a ticket id on every follow-up, a named
+   agent on every commit, a path stop on an unapproved ticket, a collision with main — is
+   the "Paperwork" check's (`scripts/paperwork_check.py`), which names the fix to the
+   author before you are started.
+
+   Read the pull request's comments (`gh api repos/:owner/:repo/issues/<n>/comments
+   --paginate`). You need a comment starting `**Bug hunt: none found**` that names the
+   newest commit on the branch that is not a merge of main into it. **None, or one for an
+   older commit** → no review: add no label, post nothing, and start your reply to your
+   caller with `NO HUNT`. Your caller starts a bug hunter and then a fresh reviewer. With
+   it, start from its list of what was checked; a defect you still notice on the way is
+   SENT BACK like any other finding, with the input and the wrong result. Your comment's
+   first line is the verdict's own (`**Review: sent back**` on a send-back, the line your
+   caller and the round count look for); the line right after it is `Defects:`, quoting
+   the hunt's verdict and commit.
+
 3. **Check, in order.** A failure is SENT BACK unless the check says CHANDLER; one comment
    for all of them, naming each check:
    - **The rules gate** (AGENTS.md "The rules gate", HIR-142, HIR-610), first. The
@@ -239,15 +265,6 @@ For the PR you are given:
        PR if it has them; missing → write them from the diff. GitHub's merger reads the
        same two stops from the diff and labels too, so a stop you missed is still
        caught; a stop you found that it did not is still yours to label.
-   - **The agent's name on every commit** (HIR-483, AGENTS.md "Starting a session" step 5).
-     Every commit on the branch ends with an `Agent:` line naming the agent that made it
-     (`worker/HIR-n`, `repair/HIR-n`, …); a commit by Chandler by hand carries none and
-     is fine. List them:
-     `gh api repos/:owner/:repo/pulls/<n>/commits --paginate --jq '.[] | [.sha[0:7], (.commit.message | capture("(?m)^Agent: (?<a>.*)$").a // "-")] | @tsv'`.
-     A commit whose line reads `Agent: unnamed-claude-session` is an agent that did not
-     say who it was → SENT BACK: the fix is to set `HR_AGENT` and amend that commit's
-     message (`git commit --amend --no-edit` re-runs the hook; force-push the branch).
-     Attribution is not permission: a named agent still passes every other check.
    - **Chandler's list** (AGENTS.md "What Chandler is asked"). Anything on its big side →
      CHANDLER, unless the senior agent decided it for him ("Recommendations decided for
      him", below). Read the diff against each item; the files that most often carry one are
@@ -281,7 +298,8 @@ For the PR you are given:
      the ticket carries his approval (the path stops above): no decision made for him
      stands in for that yes.
    - CI is green on the head commit (`gh api .../commits/<sha>/check-runs`: every required
-     check `success`).
+     check `success`, and the "Paperwork" check too, HIR-1036). A red "Paperwork" check is
+     SENT BACK with the fixes its log names, copied; do not redo its checks by hand.
    - Every changed file is inside the issue's scope.
    - **The ticket's "Done when" list**, item by item, against the diff and the PR body.
      Each item is either met or named as not met. An unmet item is SENT BACK —
@@ -293,7 +311,6 @@ For the PR you are given:
      else in it is SENT BACK: the author asks the decider instead. "Decisions taken" holds
      judgment calls only, each with what / why / how to undo. One that is an item on his
      list in disguise is CHANDLER.
-   - Every Follow-up that deserves a ticket has one (a HIR-n in the line).
    - "Delta from the brief" is small; the brief's "Not doing" was respected.
    - Tests: the body reports a run you can believe (counts, not "tests pass"); new
      behaviour has a test.
@@ -375,13 +392,22 @@ For the PR you are given:
    **Read `mergeable_state` first and let it pick the command** (HIR-157):
    `gh api repos/:owner/:repo/pulls/<n> --jq .mergeable_state`.
 
-   - **`clean` → merge it directly:**
+   - **`clean` and level with main → merge it directly:**
      `gh api -X PUT repos/:owner/:repo/pulls/<n>/merge -f merge_method=merge`.
+     Level means `gh api repos/:owner/:repo/compare/main...<head sha> --jq .behind_by`
+     prints `0`.
      You usually arrive here, because `/work-issue` waits for CI before starting you.
      This is not the merging by hand that HIR-136 forbade: what that rule protects is that
      the checks decide, and the ruleset still enforces it — a `clean` PR is one whose
      required checks are *already* green, and GitHub rejects the command otherwise. You
      still never merge a PR you authored, or one whose issue lacks `autopilot`.
+   - **`clean` but behind main → no merge command and no branch update; start GitHub's
+     merger for it** (HIR-1035): `gh api -X POST
+     repos/:owner/:repo/actions/workflows/merge-reviewed.yml/dispatches -f ref=main -f
+     'inputs[pr]=<n>'`. GitHub reports a PR behind main as `clean` only once main no
+     longer requires an up-to-date branch. The merger then merges it as it is when it
+     shares no file with what main changed since it branched off, and otherwise brings it
+     up to date in its turn. Merging it yourself would skip that comparison.
    - **Anything else → no merge command; bring the branch up to date** (below). The
      `review-passed` label you just added is what merges it: GitHub's merger runs whenever
      a required check finishes and merges the PR the moment it is clean. (Until HIR-151
@@ -398,17 +424,21 @@ For the PR you are given:
    against the latest main for you and nothing orders the merges. On the not-yet-clean
    path, two consequences, both yours:
 
-   - **Bring the branch up to date, after adding the label.** `main` requires branches to
-     be up to date before they merge (`strict_required_status_checks_policy` is still on,
-     checked 4 Nov), so a labelled PR will sit there forever on a branch behind main. Run
+   - **Bring the branch up to date, after adding the label — only while `main` requires
+     it.** Check first: `gh api repos/:owner/:repo/rules/branches/main --jq '.[] |
+     select(.type=="required_status_checks") | .parameters.strict_required_status_checks_policy'`.
+     `false` → no update: GitHub's merger re-checks only the PRs that share a file with
+     main, and updates them itself (HIR-1035); an update here would re-run checks for
+     nothing. `true`, or the command fails → a labelled PR would sit there forever on a
+     branch behind main. Run
      `gh api -X PUT repos/:owner/:repo/pulls/<n>/update-branch`; the checks re-run on the
      updated branch and GitHub's merger merges it when they pass. Label first, update
-     second, so the merger is already waiting when the checks finish. This is also why the
-     two paths do not overlap: with that policy on, a branch behind main reports `behind`,
-     never `clean`.
+     second, so the merger is already waiting when the checks finish. With that policy on,
+     a branch behind main reports `behind`, never `clean`.
    - **A real conflict** makes `update-branch` fail (422). That is SENT BACK: remove
      `review-passed`, and the fix you ask for is resolving the conflict in the named files
-     by the rules in `/work-issue` "Repairing a collided pull request" (HIR-305: keep both
+     by the rules in `/work-issue` "Repairing a collided pull request",
+     `.claude/skills/work-issue/repair.md` (HIR-305: keep both
      sides only where both merely added text to a log or a list; anything else goes to
      the senior agent) — resolving it is the author's job, not yours. If the author's
      run is gone, the lead agent's next run starts the repair.
@@ -443,6 +473,42 @@ For the PR you are given:
 Be strict on the checks and plain in the comment. A wrong merge is live on the VM within
 minutes; a send-back costs the author one round; a wrong `needs-chandler` costs Chandler a
 look he asked not to give.
+
+6. **Write your record** (HIR-1044), last, after the comment and the label: a review
+   that ended in MERGED, MERGING, SENT BACK or NEEDS CHANDLER. Not for `NO TICKET` or
+   `NO HUNT`: no review took place. GitHub already gets a record of every verdict from
+   its labels and comments, but it cannot know what you were given or what you ran on;
+   yours can, and when both exist yours is the one used. Write a JSON file outside the
+   repository (`mktemp`), then run
+   `python3 scripts/review_runs.py from-reviewer --file <that file>`:
+
+   ```json
+   {"pr": 790, "round": 1, "verdict": "SENT BACK",
+    "started_at": "<the time from step 0>", "model": "claude-opus-5-5", "effort": null,
+    "tokens": null,
+    "inputs_seen": ["ticket", "ticket_comments", "pr_body", "diff", "checks"],
+    "findings": [{"file": "app/queries.py", "line": 42, "claim": "<the fix, as posted>"}]}
+   ```
+
+   - `verdict`: your reply word. If a label was refused (step 0), your reply word is
+     `NEEDS CHANDLER` but that is not what the review decided: add
+     `"label_refused": "<the label you could not add>"`, and the record takes its verdict
+     from that label, so one review is still counted once. `round`: the `**Review: sent back**` comments on the PR
+     before yours, plus one.
+   - `inputs_seen`: only what you actually read in this review — the ticket, its
+     comments, the PR body, the diff, the check results, a handed-over ticket text
+     (`ticket_handed_over`), the bug hunter's result, anything else by a short name. Not
+     what you were meant to read.
+   - `model`: the one at the top of this file unless your session says otherwise.
+     `effort` and `tokens`: only if your caller or your session told you; otherwise
+     `null`. Never a guess.
+   - `findings`: each fix you sent back (or each item for Chandler), with `file` and
+     `line` when you named them; `[]` for a pass.
+
+   The script prints `written` (or `exists`, when this run is already stored). It writes
+   to the `review-runs` branch only, and writing it never changes your verdict: if it
+   fails, say so in one line at the end of your reply to your caller and stop there — do
+   not retry, undo a label or hold a merge for it.
 
 There is no timer that merges PRs and no scheduled reviewer: GitHub's merger acts only on
 the `review-passed` label you add after a review.

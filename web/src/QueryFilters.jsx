@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { DEGREE_FILTERS, EXTRA_FILTER_NAMES, PRODUCTION_FILTERS, PRODUCTION_NOTE, SENIORITIES, SENIORITY_UNSTATED, cap } from "./format.js";
+import { DEGREE_FILTERS, DEGREE_NOTE, EXTRA_FILTER_NAMES, PRODUCTION_FILTERS, PRODUCTION_NOTE, SENIORITIES, SENIORITY_UNSTATED, cap } from "./format.js";
 import { Search } from "./icons.jsx";
 import { cannotHover } from "./touch.js";
 import { languageLabel, moreOn, profileFilters, sameList, sameMenus, seniorityLabel, toggleLevel } from "./visitFilters.js";
@@ -31,7 +31,11 @@ function Menu({ label, name, state, children, footer, closeOnPick = false }) {
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
-  const picked = (e) => { if (closeOnPick && cannotHover() && e.target.closest(".qopt")) setOpen(false); };
+  // A pick that closes the menu hands focus back to its chip, as Done does (HIR-1051): the
+  // option it was on is gone, and focus fell to the page's start.
+  const picked = (e) => {
+    if (closeOnPick && cannotHover() && e.target.closest(".qopt")) { setOpen(false); chipRef.current?.focus(); }
+  };
   const done = () => { setOpen(false); chipRef.current?.focus(); };
   const shut = (e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); };
   return (
@@ -67,13 +71,21 @@ function Option({ on, onPick, children, n }) {
 
 // The posting-text search, moved here from "Advanced filters" (HIR-189 → HIR-671). Writes
 // `text` a quarter-second after the last key; a reset from outside empties the box.
+// Closing the menu removes the box, so whatever is still waiting is written then
+// (HIR-857): typing a word and pressing Escape at once used to drop it.
 function PostingText({ text = "", set }) {
   const [draft, setDraft] = useState(text);
+  const latest = useRef({});
+  latest.current = { draft, text: text || "", set };
   useEffect(() => { setDraft(text || ""); }, [text]);
   useEffect(() => {
     const t = setTimeout(() => { if (draft !== (text || "")) set({ text: draft }); }, 250);
     return () => clearTimeout(t);
   }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => {
+    const { draft: d, text: t, set: s } = latest.current;
+    if (d !== t) s({ text: d });
+  }, []);
   return (
     <div className="qmore-text">
       <label htmlFor="jd">Words in the posting</label>
@@ -131,6 +143,7 @@ export default function QueryFilters({ filters, set, defaults, windows, profile,
             {Object.entries(DEGREE_FILTERS).map(([k, v]) => (
               <Option key={k} on={filters.degree === k} n={opt.degree?.[k]} onPick={() => set({ degree: k })}>{v}</Option>
             ))}
+            <p className="qnote">{DEGREE_NOTE}</p>
           </fieldset>
           <fieldset><legend>{EXTRA_FILTER_NAMES.production}</legend>
             {Object.entries(PRODUCTION_FILTERS).map(([k, v]) => (

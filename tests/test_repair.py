@@ -515,3 +515,68 @@ def test_the_script_still_holds_back_the_wrong_folds_the_rules_cannot_tell_apart
     from scripts.merge_duplicates import LEAVE_ALONE
 
     assert {1246, 1247, 1353, 1680, 2033, 2075, 2742} <= LEAVE_ALONE
+    # HIR-1090: dry run of 18 Dec folded the iOS posting into the Android one.
+    assert 4361 in LEAVE_ALONE
+
+
+# --- undoing a fold: the one-line undo shows an empty copy; only the backup restores it (HIR-899)
+
+UNDO_TEXT = """Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
+WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
+job, its skill reading was dropped, and it is still marked as read, so no later run fills it
+in. To undo for real, restore the backup the repair workflow took just before applying (its
+time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
+says; whatever was stored after that backup is lost until the next poll finds it again."""
+
+
+def test_the_one_line_undo_brings_the_copy_back_empty(conn):
+    """What the undo text says, measured: if a later change makes the one-line undo restore
+    the copy, this fails and the undo text in every merge script must change with it."""
+    from app.pipeline import pending_jobs
+
+    kept = add_blank_job(conn, "https://x/1", "2026-11-04T10:00:00Z", company="Acme")
+    copy = add_blank_job(conn, "https://x/2", "2026-11-05T10:00:00Z", company="Acme")
+    add_mention(conn, copy, "python")
+    conn.execute("UPDATE job SET extracted_version='v1' WHERE id IN (?,?)", (kept, copy))
+    conn.commit()
+
+    def holdings(job_id):
+        return tuple(
+            conn.execute(f"SELECT count(*) FROM {t} WHERE job_id=?", (job_id,)).fetchone()[0]
+            for t in ("job_source", "job_place", "skill_mention")
+        )
+
+    assert holdings(copy) == (1, 1, 1)
+    merge_jobs(conn, kept, copy, retire=True)
+    conn.execute("UPDATE job SET duplicate_of = NULL WHERE id = ?", (copy,))
+    conn.commit()
+
+    assert holdings(copy) == (0, 0, 0)  # no link, no place, no skills
+    assert conn.execute("SELECT extracted_version FROM job WHERE id=?", (copy,)).fetchone()[0]
+    assert copy not in {r["id"] for r in pending_jobs(conn, "v1", now=NOW)}
+
+
+def _flat(text):
+    return " ".join(text.split())
+
+
+def test_every_merge_undo_note_says_the_same():
+    """Every place that tells someone how to undo a fold says it in the same words, and no
+    script that folds jobs still says the one-line undo puts the copy back (HIR-899). The
+    migration that added the column keeps its old note: an applied migration is pinned."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    folders = [
+        p
+        for p in (root / "scripts").glob("*.py")
+        if "merge_jobs" in p.read_text() or "merge_open_duplicates" in p.read_text()
+    ]
+    assert len(folders) >= 5
+    notes = folders + [
+        root / "app" / "repair.py",
+        root / "deploy" / "README.md",
+        root / "decisions" / "2026-12-04-hir-591-duplicates-retired-not-deleted.md",
+    ]
+    for path in notes:
+        assert _flat(UNDO_TEXT) in _flat(path.read_text()), path.name

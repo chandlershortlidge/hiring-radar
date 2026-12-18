@@ -11,8 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from app import db
+from app import db, invariants, posting_check
 from app import full_text as ft
+from app.queries import apply_url
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -24,11 +25,16 @@ import repair_guard  # noqa: E402
 CASES = json.loads((ROOT / "tests" / "fixtures" / "full_text_cases.json").read_text())
 
 
+# One instant for every row the tests write (HIR-1145): reading the clock per row let two
+# stamps meant to be equal straddle a second.
+CLOCK = datetime.now(timezone.utc)
+
+
 def _stamp(days_ago: float) -> str:
-    return (datetime.now(timezone.utc) - timedelta(days=days_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return (CLOCK - timedelta(days=days_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-NOW, OLD = _stamp(0), _stamp(40)
+NOW, DAY, OLD = _stamp(0), _stamp(1), _stamp(40)
 
 
 @pytest.fixture(autouse=True)
@@ -60,9 +66,10 @@ def add(c, job_id, company, title, text, place, *, seen=NOW, skills=0, source="j
         )
 
 
-def summary(c, job_id, key):
+def summary(c, job_id, key, seen=DAY):
+    """A board's summary copy, last seen a day ago unless said otherwise."""
     t = CASES["thin"][key]
-    add(c, job_id, t["company"], t["title"], t["text"], t["places"][0])
+    add(c, job_id, t["company"], t["title"], t["text"], t["places"][0], seen=seen)
 
 
 def full(c, job_id, key, place, **kw):
@@ -83,7 +90,7 @@ def path(tmp_path, monkeypatch):
     summary(c, 11, "2672")
     full(c, 21, "self", "San Francisco")
     # The full job closed 40 days ago; the open summary copy brings it back.
-    summary(c, 12, "4197")
+    summary(c, 12, "4197", seen=NOW)
     full(c, 22, "self", "Austin", seen=OLD)
     c.commit()
     c.close()
@@ -140,7 +147,10 @@ def test_a_fold_that_would_leave_the_job_closed_is_held_and_undone(path, capsys)
             (NOW, NOW),
         )
     out = run(capsys, "--apply")
-    assert "#12 -> #22: HELD, the copy is open but the full job would stay closed" in out
+    assert (
+        "#12 -> #22: HELD, the fold would leave the job closed though one of the two was open"
+        in out
+    )
     s = state(path)
     assert s["jobs"][12] is None and (12, "s-12") in s["sources"]
     assert s["jobs"][10] == 20  # the pair before it still folded
@@ -168,3 +178,107 @@ def test_a_missing_job_is_held(path, capsys, monkeypatch):
 
 def test_the_repair_workflow_accepts_the_script():
     assert repair_guard.check("fold_summary_copies_hir832.py") is None
+
+
+# HIR-968: the two faults found after HIR-832 merged.
+
+
+def _pair(tmp_path, monkeypatch, *, copy_seen, full_seen, copy_source="jsearch"):
+    """One pair, the Anthropic summary #10 and the full posting #20, with each job's
+    (first, last) sighting given."""
+    p = tmp_path / "pair.db"
+    c = db.connect(p)
+    db.migrate(c)
+    summary(c, 10, "4064")
+    full(c, 20, "safeguards", "Seattle")
+    for job_id, (first, last), source in ((10, copy_seen, copy_source), (20, full_seen, "jsearch")):
+        c.execute("UPDATE job SET first_seen=?, last_seen=? WHERE id=?", (first, last, job_id))
+        c.execute(
+            "UPDATE job_source SET source=?, first_seen=?, last_seen=? WHERE job_id=?",
+            (source, first, last, job_id),
+        )
+    c.commit()
+    c.close()
+    monkeypatch.setenv("HIRING_RADAR_DB", str(p))
+    monkeypatch.setattr(fold, "PAIRS", ((10, 20),))
+    return p
+
+
+def _apply_link(path, job_id):
+    with db.connect(path) as c:
+        rows = c.execute(
+            "SELECT source, url, first_seen, last_seen FROM job_source WHERE job_id=?"
+            " ORDER BY first_seen, id",
+            (job_id,),
+        ).fetchall()
+        return apply_url([dict(r) for r in rows])
+
+
+def _dates_broken(path) -> list:
+    with db.connect(path) as c:
+        return invariants.seen_backwards(c) + invariants.window_misses_sightings(c)
+
+
+@pytest.mark.parametrize(
+    "copy_seen, full_seen",
+    [
+        # The ticket's case: the copy found 12 days ago, the full job 9, both seen since,
+        # the copy more recently.
+        ((_stamp(12), NOW), (_stamp(9), _stamp(1))),
+        # Seen as recently as each other, the copy first.
+        ((_stamp(12), _stamp(1)), (_stamp(9), _stamp(1))),
+        # The full job seen once, nine days ago; the copy again today.
+        ((_stamp(12), NOW), (_stamp(9), _stamp(9))),
+    ],
+)
+def test_after_a_fold_the_employers_link_stays_the_apply_link(
+    tmp_path, monkeypatch, capsys, copy_seen, full_seen
+):
+    path = _pair(tmp_path, monkeypatch, copy_seen=copy_seen, full_seen=full_seen)
+    out = run(capsys, "--apply")
+    assert "#10 -> #20: FOLDED" in out
+    assert state(path)["jobs"][10] == 20
+    assert _apply_link(path, 20) == "https://x/20"
+    with db.connect(path) as c:
+        assert posting_check.due(c, NOW) == [(20, "https://x/20")]  # the link check too
+        # The job's own window still spans both sightings, so it is as open as before.
+        assert tuple(c.execute("SELECT first_seen, last_seen FROM job WHERE id=20").fetchone()) == (
+            min(copy_seen[0], full_seen[0]),
+            max(copy_seen[1], full_seen[1]),
+        )
+    assert _dates_broken(path) == []
+
+
+def test_a_copy_whose_link_cannot_be_put_second_is_held(tmp_path, monkeypatch, capsys):
+    # A copy from a complete feed outranks any search link: the fold is held, not made.
+    path = _pair(
+        tmp_path,
+        monkeypatch,
+        copy_seen=(DAY, DAY),
+        full_seen=(_stamp(9), DAY),
+        copy_source="greenhouse",
+    )
+    before = state(path)
+    out = run(capsys, "--apply")
+    assert "#10 -> #20: HELD, the summary copy's link would become the Apply link" in out
+    assert state(path) == before
+
+
+def test_a_closed_copy_never_closes_the_open_full_job(tmp_path, monkeypatch, capsys):
+    # The copy's link was found dead; the full job is open and was never checked.
+    path = _pair(tmp_path, monkeypatch, copy_seen=(_stamp(12), DAY), full_seen=(_stamp(9), NOW))
+    with sqlite3.connect(path) as c:
+        c.execute(
+            "INSERT INTO posting_check (job_id, url, checked_at, outcome, dead_at)"
+            " VALUES (10, 'https://x/10', ?, 'gone', ?)",
+            (NOW, NOW),
+        )
+    before = state(path)
+    out = run(capsys, "--apply")
+    assert (
+        "#10 -> #20: HELD, the fold would leave the job closed though one of the two was open"
+        in out
+    )
+    assert state(path) == before
+    with db.connect(path) as c:
+        assert fold._is_open(c, 20, NOW)

@@ -11,6 +11,7 @@ import pytest
 
 from app import caretaker_run as run
 from app import db, poll
+from app.caretaker import Finding
 from app.ingest import ingest_one
 from app.sources import Posting
 
@@ -761,6 +762,18 @@ def test_a_row_stored_before_the_board_was_recorded_gets_it_when_seen_again(conn
     assert poll.board_history(conn, feed) == (1, "2026-10-23T08:00:00Z")
 
 
+def test_a_board_renamed_on_the_same_service_keeps_its_history(conn):
+    """HIR-1088: the same posting read first from "databricks", then from "databricksinc".
+    The new name now has the history, so its going quiet is noticed; a later sighting that
+    names no board keeps the one stored."""
+    ingest_one(conn, careers_site_posting(1), when="2026-10-20T08:00:00Z")
+    ingest_one(conn, careers_site_posting(1, board="databricksinc"), when="2026-10-23T08:00:00Z")
+    renamed = {"type": "greenhouse", "token": "databricksinc", "company": "Databricks"}
+    assert poll.board_history(conn, renamed) == (1, "2026-10-23T08:00:00Z")
+    ingest_one(conn, careers_site_posting(1, board=None), when="2026-10-24T08:00:00Z")
+    assert poll.board_history(conn, renamed) == (1, "2026-10-24T08:00:00Z")
+
+
 def test_a_quiet_databricks_board_is_reported_by_the_morning_check(conn):
     ingest_one(conn, careers_site_posting(1), when="2026-10-23T08:00:00Z")
     doc = databricks_doc()
@@ -776,3 +789,119 @@ def test_the_poll_warns_when_such_a_board_answers_empty(conn):
     lines = []
     poll.poll_feeds(conn, databricks_doc()["feeds"], fetch=lambda f: [], log=lines.append)
     assert any("WARNING seen=0 but 1 postings" in line for line in lines)
+
+
+def test_a_fix_filed_the_week_before_is_not_needs_you_when_this_weeks_search_fails(conn):
+    """HIR-1088: a switch filed on Sunday, the search failing on Monday. The Monday summary
+    for the new week does not list the board under "needs you", nor last week's fix."""
+    run.write_log(
+        conn,
+        [Finding("greenhouse:doctolib", "board_moved", "switch", "Doctolib moved.")],
+        "2026-11-08",
+    )
+    run.write_log(
+        conn,
+        [Finding("greenhouse:doctolib", "search_failed", "report", "Search failed.")],
+        "2026-11-09",
+    )
+    text = run.weekly_text(conn, "2026-11-09", "2026-11-15")
+    assert "needs you" not in text and "Search failed." not in text
+    assert "Doctolib moved." not in text  # last week's row is context, not listed
+
+
+def test_last_weeks_findings_are_not_listed_in_this_weeks_summary(conn):
+    run.write_log(
+        conn,
+        [Finding("lever:pipedrive", "board_error", "report", "Pipedrive failed.")],
+        "2026-11-08",
+    )
+    text = run.weekly_text(conn, "2026-11-09", "2026-11-15")
+    assert text.endswith("Every source worked all week.")
+
+
+# --- a look earlier the same day (HIR-1089) ----------------------------------------------
+
+
+def _check(conn, at, stamp, dry_run, rerun=None):
+    """One morning check at `at` UTC on DAY: a look (dry_run) or the real run. Returns what
+    the real run posted, as (title, body)."""
+    run.morning(
+        conn,
+        DAY,
+        feeds_doc(),
+        set(),
+        None,
+        fetch_board,
+        now=datetime(2026, 11, 16, at, tzinfo=timezone.utc),
+        backup_stamp=stamp,
+    )
+    posted = []
+    run.report(
+        conn,
+        DAY,
+        None if dry_run else (lambda t, b: posted.append((t, b)) or "HIR-905"),
+        log=lambda *_: None,
+        rerun=rerun,
+        dry_run=dry_run,
+    )
+    return [b for t, b in posted if t == f"Caretaker: needs you now ({DAY})"]
+
+
+def test_a_look_before_the_real_run_does_not_double_a_problem_in_the_note(conn, tmp_path):
+    stamp = tmp_path / "last-backup-ok"
+    stamp.write_text("2026-11-15T02:31:07Z\n")  # stale at 07:00 and at 09:00
+    poll_today(conn, feeds_doc()["feeds"])
+    _check(conn, 7, stamp, dry_run=True)
+    [note] = _check(conn, 9, stamp, dry_run=False)
+    assert note.count("\n- ") == 1
+    assert "30 hours ago" in note and "28 hours ago" not in note
+
+
+def test_a_problem_over_by_the_real_run_is_not_in_the_note(conn, tmp_path):
+    stamp = tmp_path / "last-backup-ok"
+    stamp.write_text("2026-11-15T02:31:07Z\n")
+    poll_today(conn, feeds_doc()["feeds"])
+    _check(conn, 7, stamp, dry_run=True)
+    stamp.write_text("2026-11-16T08:00:00Z\n")  # the backup succeeded in between
+    assert _check(conn, 9, stamp, dry_run=False) == []
+
+
+def test_a_look_before_the_collection_neither_reports_it_down_nor_collects_again(conn):
+    run.morning(conn, "2026-11-15", feeds_doc(), set(), None, fetch_board, now=NOW)  # missing
+    reruns = []
+    _check(conn, 5, None, dry_run=True)  # before today's collection: missing too
+    poll_today(conn, feeds_doc()["feeds"])  # today's collection then ran
+    assert _check(conn, 9, None, dry_run=False, rerun=lambda: reruns.append(1)) == []
+    assert reruns == []
+
+
+def test_a_collection_still_missing_at_the_real_run_is_rerun_once_after_a_look(conn):
+    reruns = []
+    _check(conn, 5, None, dry_run=True)
+    _check(conn, 9, None, dry_run=False, rerun=lambda: reruns.append(1))
+    _check(conn, 10, None, dry_run=False, rerun=lambda: reruns.append(1))
+    assert reruns == [1]
+
+
+def test_the_fix_ticket_carries_only_the_newest_runs_fixes(conn):
+    marker = Finding("caretaker", "morning_run", "none", "The morning check ran.")
+    pause = Finding("lever:pipedrive", "board_dead", "pause", "Pipedrive's board is gone.")
+    run.write_log(conn, [marker, pause], DAY)  # a look saw the board dead
+    run.write_log(conn, [marker], DAY)  # the real run found it working again
+    assert run.fix_ticket(conn, DAY, lambda t, b: "HIR-906", log=lambda *_: None) is None
+
+
+def test_a_costly_model_run_a_look_saw_first_still_reaches_the_note(conn, monkeypatch):
+    class Costly:
+        id, kind, cost_eur = 41, "reread", 12.5
+
+        def words(self):
+            return "One model run cost €12.50."
+
+    # Only the morning's two-day window sees it; the Monday summary's week does not.
+    monkeypatch.setattr(run.run_cost, "runs", lambda c, a, b: [Costly()] if b == DAY else [])
+    monkeypatch.setattr(run.run_cost, "over_alert", lambda rs: rs)
+    poll_today(conn, feeds_doc()["feeds"])
+    _check(conn, 7, None, dry_run=True)
+    [note] = _check(conn, 9, None, dry_run=False)
+    assert "One model run cost €12.50." in note

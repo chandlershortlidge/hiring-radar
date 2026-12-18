@@ -31,8 +31,13 @@ def _load_script():
 SCRIPT = _load_script()
 
 
+# One instant for every row the tests write (HIR-1145): reading the clock per row let a job
+# and its own link straddle a second, so the link looked older than its job.
+CLOCK = datetime.now(timezone.utc)
+
+
 def _ago(days):
-    t = datetime.now(timezone.utc) - timedelta(days=days)
+    t = CLOCK - timedelta(days=days)
     return t.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -126,6 +131,16 @@ def test_the_kept_job_keeps_the_longer_text_takes_the_links_and_places(path):
     assert places == [("Berlin",), ("Wien",)]
 
 
+def test_the_kept_jobs_seen_window_still_covers_its_links(path):
+    """Moving the kept link back one second moves the job's first date with it (HIR-1083)."""
+    from app import invariants
+
+    SCRIPT.main(["--apply"])
+    c = db.connect(str(path))
+    assert invariants.window_misses_sightings(c) == []
+    c.close()
+
+
 def test_the_copies_skills_are_dropped(path):
     SCRIPT.main(["--apply"])
     assert _sql(path, "SELECT job_id FROM skill_mention") == [(231,)]
@@ -175,3 +190,101 @@ def test_nothing_changes_when_the_rows_no_longer_read_as_one(path, capsys, chang
     assert reason in out
     assert "applied: 0 of 2" in out
     assert _dump(path) == before
+
+
+# --- HIR-1068: the live German copy is the longest text; open copies are never hidden ------
+
+
+def test_a_german_copy_longer_than_the_kept_text_still_folds(path, capsys):
+    # On the live site the German translation (6,686 characters) is longer than the full
+    # English text (6,199): only the other English copy can be a longer version of 231.
+    long_de = " ".join([CLOOVER_DE] * 10)
+    _sql(path, "UPDATE job SET description_text = ? WHERE id = 206", long_de)
+    assert len(long_de) > len(FULL["description_text"])
+    SCRIPT.main(["--apply"])
+    assert "applied: 2 of 2 copies folded into #231" in capsys.readouterr().out
+    retired = _sql(path, "SELECT id, duplicate_of FROM job WHERE duplicate_of IS NOT NULL")
+    assert dict(retired) == {76: 231, 206: 231}
+
+
+def _seen(path, job_id, days):
+    """Last seen `days` ago, on the row and its link; first seen no later than that."""
+    for table, key in (("job", "id"), ("job_source", "job_id")):
+        _sql(
+            path,
+            f"UPDATE {table} SET last_seen = ?1, first_seen = min(first_seen, ?1) WHERE {key} = ?2",
+            _ago(days),
+            job_id,
+        )
+
+
+def _dead(path, job_id):
+    _sql(
+        path,
+        "INSERT INTO posting_check (job_id, url, checked_at, outcome, dead_at)"
+        " VALUES (?, ?, ?, 'gone', ?)",
+        job_id,
+        f"https://x/{job_id}",
+        _ago(0),
+        _ago(0),
+    )
+
+
+def test_an_open_copy_is_not_hidden_behind_a_dead_kept_job(path, capsys):
+    # 231's link was found dead after every sighting; 76 and 206 are still listed.
+    for i in (231, 76, 206):
+        _seen(path, i, 1)
+    _dead(path, 231)
+    assert {76, 206} <= _open_ids(path) and 231 not in _open_ids(path)
+    before = _dump(path)
+    SCRIPT.main(["--apply"])
+    out = capsys.readouterr().out
+    assert "the role is open now and #231 would not be afterwards" in out
+    assert "applied: 0 of 2" in out
+    assert _dump(path) == before
+
+
+def test_three_closed_copies_fold_into_one_closed_job(path, capsys):
+    # The live case: all three closed, so the fold has no open listing to lose.
+    for i in (231, 76, 206):
+        _seen(path, i, 60)
+    assert not {231, 76, 206} & _open_ids(path)
+    SCRIPT.main(["--apply"])
+    assert "applied: 2 of 2 copies folded into #231" in capsys.readouterr().out
+    assert not {231, 76, 206} & _open_ids(path)
+
+
+def _relist(path, title, text, source_job_id="relisted-1"):
+    """The posting found again under a new id: the job it is stored on."""
+    from app.ingest import ingest_one
+    from app.sources import Posting
+
+    c = db.connect(str(path))
+    out = ingest_one(
+        c,
+        Posting(
+            "jsearch", source_job_id, f"https://x/{source_job_id}", "Cloover", title, "Berlin", text
+        ),
+        when=now_iso(),
+        require_city=False,
+    )
+    c.commit()
+    c.close()
+    return out.job_id
+
+
+def test_a_relisted_german_posting_joins_the_kept_job(path):
+    # Before HIR-1068 a retired copy was matched by nothing, and the German posting's title
+    # agrees only with the retired German and short English copies: it came back as a new job.
+    SCRIPT.main(["--apply"])
+    jobs = len(_sql(path, "SELECT id FROM job"))
+    assert _relist(path, CLOOVER_DE_TITLE, CLOOVER_DE) == 231
+    assert len(_sql(path, "SELECT id FROM job")) == jobs
+    assert _sql(path, "SELECT job_id FROM job_source WHERE source_job_id = 'relisted-1'") == [
+        (231,)
+    ]
+
+
+def test_a_relisted_english_extract_still_joins_the_kept_job(path):
+    SCRIPT.main(["--apply"])
+    assert _relist(path, EXTRACT["title"], EXTRACT["description_text"]) == 231

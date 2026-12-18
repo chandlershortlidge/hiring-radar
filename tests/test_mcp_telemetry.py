@@ -487,6 +487,93 @@ def test_a_retry_loop_shows_the_last_calls_filters_and_whether_it_recovered(db_p
     assert tel.args_text(json.loads(args)) == "city=Munich · family=ml-platform · 2 skills"
 
 
+def _bad(path, minutes, outcome="validation_error", session="s1"):
+    refused = outcome == "validation_error"
+    put(
+        path,
+        called_at=at(minutes=minutes),
+        session_id=session,
+        client_name="claude-ai",
+        outcome=outcome,
+        error="ToolError" if refused else None,
+        error_code="unknown_skill" if refused else None,
+        result_count=None if refused else 0,
+    )
+
+
+def test_a_loop_still_shows_when_the_connection_has_another_bad_answer_hours_later(db_path):  # noqa: F811
+    # HIR-862: five refusals within five minutes, five hours ago; one empty answer just now.
+    for m in (300, 299, 298, 297, 296):
+        _bad(db_path, m)
+    _bad(db_path, 5, outcome="empty_result")
+    c = db.connect(db_path)
+    (loop,) = tel.retry_loops(c, *window())
+    assert (loop.bad_calls, loop.refused, loop.empties) == (5, 5, 0)
+
+
+def test_only_bad_answers_in_a_row_make_a_loop(db_path):  # noqa: F811
+    # HIR-862: a good answer between them breaks the run, even within the minutes allowed.
+    _bad(db_path, 10)
+    _bad(db_path, 9)
+    put(db_path, called_at=at(minutes=8), session_id="s1", client_name="claude-ai")
+    _bad(db_path, 7)
+    _bad(db_path, 6)
+    c = db.connect(db_path)
+    assert tel.retry_loops(c, *window()) == []
+    _bad(db_path, 5)
+    (loop,) = tel.retry_loops(c, *window())
+    assert (loop.bad_calls, loop.recovered) == (3, False)
+
+
+def test_two_runs_on_one_connection_are_two_loops(db_path):  # noqa: F811
+    for m in (200, 199, 198):
+        _bad(db_path, m)
+    put(db_path, called_at=at(minutes=150), session_id="s1", client_name="claude-ai")
+    for m in (30, 29, 28, 27):
+        _bad(db_path, m, outcome="empty_result")
+    c = db.connect(db_path)
+    loops = tel.retry_loops(c, *window())
+    assert [(lp.bad_calls, lp.empties, lp.recovered) for lp in loops] == [
+        (4, 4, False),
+        (3, 0, True),
+    ]
+
+
+def test_calls_logged_before_their_connection_take_its_name_in_every_table(db_path):  # noqa: F811
+    # HIR-976: two calls written before the other process wrote down the connection carry
+    # only the User-Agent guess; the third carries the name. One assistant, one row.
+    for m in (10, 9):
+        put(
+            db_path,
+            called_at=at(minutes=m),
+            session_id="s1",
+            outcome="empty_result",
+            result_count=0,
+        )
+    put(
+        db_path,
+        called_at=at(minutes=8),
+        session_id="s1",
+        client_name="Claude Desktop",
+        client_version="1.2",
+        protocol_version="2025-06-18",
+        outcome="empty_result",
+        result_count=0,
+    )
+    c = db.connect(db_path)  # the named call wrote down its connection
+    (row,) = tel.clients(c, *window())
+    assert (row.client, row.from_user_agent, row.version, row.protocol, row.calls) == (
+        "Claude Desktop",
+        False,
+        "1.2",
+        "2025-06-18",
+        3,
+    )
+    (loop,) = tel.retry_loops(c, *window())
+    assert (loop.client, loop.bad_calls) == ("Claude Desktop", 3)
+    assert {g.client for g in tel.groups(c, window()[0][:10])} == {"Claude Desktop"}
+
+
 def test_old_rows_without_an_outcome_count_the_same_way(db_path):  # noqa: F811
     put(db_path, outcome=None, result_count=None)
     put(db_path, outcome=None, error="ToolError", result_count=None)

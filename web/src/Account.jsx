@@ -2,7 +2,7 @@
 // the sign-in panel, the note after the first sign-in, and the Account page at /account.
 //
 // Does: draw what useAccount (account.js) reports, and send the person to sign in, sign
-// out, download their data or delete their account.
+// out (here or on every device), download their data or delete their account.
 // Does NOT: keep any state about the account beyond what is on screen (account.js does),
 // or show anything at all while accounts are switched off: every piece here draws nothing
 // then, so the page looks exactly as it did before accounts.
@@ -36,7 +36,13 @@ export function AccountButton({ account, onSignIn, onOpenAccount }) {
   if (!account.enabled) return null;
   if (!account.user) return <button type="button" className="pill signin" onClick={onSignIn}>Sign in</button>;
   const email = account.user.email;
-  const signOut = () => { setOpen(false); account.signOut().catch(() => {}); };
+  // A profile the account refused is only in this browser, and signing out deletes it: the
+  // menu's Sign out then opens the Account page, which says so next to its own Sign out (HIR-1058).
+  const signOut = () => {
+    setOpen(false);
+    if (account.profileRefused) onOpenAccount();
+    else account.signOut().catch(() => {});
+  };
   return (
     <div className="acct" ref={box}>
       <button type="button" className="avatar" aria-haspopup="menu" aria-expanded={open}
@@ -115,8 +121,8 @@ export function AccountNote({ text, onDismiss }) {
   );
 }
 
-// The Account page: the email, the ways in used, Download my data, Sign out, and Delete my
-// account (confirmed by typing DELETE).
+// The Account page: the email, the ways in used, Download my data, Sign out, Sign out on all
+// devices (HIR-1031), and Delete my account (confirmed by typing DELETE).
 export function AccountPage({ account, onBack, onSignIn }) {
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
@@ -127,6 +133,9 @@ export function AccountPage({ account, onBack, onSignIn }) {
     try { await fn(); onBack(); } catch { setError(failed); } finally { setBusy(false); }
   };
   const user = account.user;
+  // The account refused this browser's profile (HIR-1058): it is not in the account, and
+  // signing out deletes the only copy, so the page says both.
+  const refused = Boolean(account.profileRefused);
   return (
     <main className="main page account-page">
       <a href="/" onClick={back}>← Back</a>
@@ -144,12 +153,18 @@ export function AccountPage({ account, onBack, onSignIn }) {
             </dl>
 
             <h2>Your data</h2>
-            <p>Your profile and saved jobs are kept in your account, so they are the same on every device you sign in on.</p>
+            {refused
+              ? <p>Your saved jobs are kept in your account, so they are the same on every device you sign in on. Your profile could not be added to your account, so it is only in this browser.</p>
+              : <p>Your profile and saved jobs are kept in your account, so they are the same on every device you sign in on.</p>}
             <p><a className="btn" href="/api/me/export" download>Download my data</a></p>
 
             <h2>Sign out</h2>
-            <p>Signs you out on this device. Your profile and saved jobs stay in your account and leave this browser.</p>
+            {refused
+              ? <p className="acct-warn">Signs you out on this device. Your saved jobs stay in your account and leave this browser. Your profile is only in this browser, so signing out, here or on all devices, deletes it.</p>
+              : <p>Signs you out on this device. Your profile and saved jobs stay in your account and leave this browser.</p>}
             <p><button type="button" className="btn" disabled={busy} onClick={run(account.signOut, "Signing out did not work. Try again.")}>Sign out</button></p>
+            <p>Lost a phone, or signed in on a computer that isn't yours? Sign out on every device at once, this one included.</p>
+            <p><button type="button" className="btn" disabled={busy} onClick={run(account.signOutEverywhere, "Signing out on all devices did not work. Try again.")}>Sign out on all devices</button></p>
 
             <h2>Delete my account</h2>
             <p>Deletes your account, your profile and your saved jobs at once, and signs you out on every device. This cannot be undone.</p>
