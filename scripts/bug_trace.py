@@ -19,8 +19,11 @@ How the introducing change is found, with plain git only (no model is called):
 3. The lines the fix removed or changed are blamed on main just before the fix. Each
    blamed commit is mapped to the pull request whose merge brought it into main (the
    `merge/pr-N` tags sit on those merge commits; the merge subject names the number).
-   Commits whose subject says they only reformat or refactor are looked past
-   (`git blame --ignore-rev`), so the line goes to the change before them.
+   A squash merge ("Title (#N)" straight on main) counts as pull request N. Lines from
+   commits with no pull request number are counted and said in the draft. Commits listed in
+   `.git-blame-ignore-revs`, or whose subject says they only reformat, are looked past
+   (`git blame --ignore-rev`), so the line goes to the change before them. A renamed file is
+   blamed on its changed lines only; a file the fix deleted whole is left out.
 4. Every pull request found is a candidate. The main one is the one that wrote most of
    the blamed lines; a tie goes to the later merge.
 5. A fix that only added lines has nothing to blame: the draft says the introducing change
@@ -53,12 +56,25 @@ RECORDS_START = "17 Dec 2026"
 TODO = "to complete"
 
 MERGE_SUBJECT = re.compile(r"^Merge pull request #(\d+) from (\S+)")
+# A squash merge sits straight on main's first-parent line as "Title (#N)".
+SQUASH_SUBJECT = re.compile(r"^(.*\S)\s+\(#(\d+)\)$")
+
+
+def pr_of_subject(subject):
+    """The pull request a first-parent commit on main stands for: a merge commit or a squash."""
+    m = MERGE_SUBJECT.match(subject or "")
+    if m:
+        return int(m.group(1))
+    m = SQUASH_SUBJECT.match(subject or "")
+    return int(m.group(2)) if m else None
+
+
 TICKET = re.compile(r"\bhir-(\d+)\b", re.IGNORECASE)
 # "Undo #N: ...", "Revert ...", "HIR-814: revert the background refill (#600) ..."
 REVERT_TITLE = re.compile(r"^(HIR-\d+\W+)?(undo #\d+|revert(s|ed)?\b)", re.IGNORECASE)
 # A commit that only reformats or refactors did not change behaviour: blame looks past it.
 COSMETIC = re.compile(
-    r"\b(refactor|reformat|format only|ruff format|black|lint fix|rename only)\b", re.I
+    r"\b(ruff format|formatting only|format only|reformat(ted|s)?( only)?)\b", re.I
 )
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@")
 
@@ -93,14 +109,19 @@ def skip_reason(title, files):
 
 
 def removed_ranges(diff_text):
-    """{file: [(start, count)]} of old-side lines the diff removed or changed, test files out."""
-    out, current = {}, None
+    """{file: [(start, count)]} of old-side lines the diff removed or changed, test files out.
+
+    A renamed file is blamed under its old name, on the changed lines only. A file the fix
+    deleted whole is left out: it would blame every line it ever had.
+    """
+    out, current, pending = {}, None, None
     for line in diff_text.splitlines():
         if line.startswith("--- "):
             name = line[4:].strip()
-            current = None if name == "/dev/null" else name.removeprefix("a/")
+            pending = None if name == "/dev/null" else name.removeprefix("a/")
+            current = None
         elif line.startswith("+++ "):
-            continue
+            current = None if line[4:].strip() == "/dev/null" else pending
         elif current and not is_test_file(current) and not is_paperwork(current):
             m = HUNK.match(line)
             if m:
@@ -134,20 +155,25 @@ class Git:
             raise RuntimeError(f"git {' '.join(args)}: {r.stderr.strip()}")
         return r.stdout
 
-    def merges(self):
-        """[(sha, subject, iso date)] of main's first-parent merges, newest first."""
-        out = self.run("log", "--first-parent", "--merges", "--format=%H%x00%s%x00%cI", self.main)
+    def first_parent(self):
+        """[(sha, subject, iso date)] of main's first-parent line, newest first."""
+        out = self.run("log", "--first-parent", "--format=%H%x00%s%x00%cI", self.main)
         return [tuple(line.split("\0")) for line in out.splitlines() if line]
 
     def merge_of_pr(self, pr):
-        for sha, subject, date in self.merges():
-            m = MERGE_SUBJECT.match(subject)
-            if m and int(m.group(1)) == pr:
+        """The commit on main that landed pull request `pr`: its merge commit or its squash."""
+        for sha, subject, date in self.first_parent():
+            if pr_of_subject(subject) == pr:
                 return sha, subject, date
         return None
 
+    def ignored_revs(self):
+        """The hashes in .git-blame-ignore-revs: commits that only reformat code."""
+        text = self.run("show", f"{self.main}:.git-blame-ignore-revs", check=False)
+        return {w for line in text.splitlines() if (w := line.split("#")[0].strip())}
+
     def diff(self, merge):
-        return self.run("diff", "-U0", "--no-renames", f"{merge}^1", merge)
+        return self.run("diff", "-U0", f"{merge}^1", merge)
 
     def files(self, merge):
         return [f for f in self.run("diff", "--name-only", f"{merge}^1", merge).splitlines() if f]
@@ -168,7 +194,12 @@ class Git:
         return parse_blame(out)
 
     def pr_title(self, merge):
-        """GitHub writes the pull request's title as the merge commit's body."""
+        """GitHub writes the pull request's title as a merge commit's body, and as a squash's
+        subject (before its "(#N)")."""
+        subject = self.run("log", "-1", "--format=%s", merge).strip()
+        m = SQUASH_SUBJECT.match(subject)
+        if m and not MERGE_SUBJECT.match(subject):
+            return m.group(1)
         body = self.run("log", "-1", "--format=%b", merge).strip()
         return body.splitlines()[0] if body else ""
 
@@ -227,6 +258,7 @@ def introducing(git, fix_pr, title=None):
         "candidates": [],
         "main": None,
         "note": None,
+        "unmapped": 0,
     }
     if not found:
         out["note"] = f"pull request #{fix_pr} was not found among the merges on main"
@@ -251,7 +283,8 @@ def introducing(git, fix_pr, title=None):
     shas = blame_all()
     # A reformatting or refactoring commit changed how the line looks, not what it does:
     # blame again looking past those commits, so the line goes to the change before them.
-    cosmetic = sorted({sha for sha in shas if COSMETIC.search(git.subject(sha))})
+    ignored = git.ignored_revs()
+    cosmetic = sorted({sha for sha in shas if sha in ignored or COSMETIC.search(git.subject(sha))})
     if cosmetic:
         shas = [sha for sha in blame_all(cosmetic) if sha not in cosmetic]
     if not shas:
@@ -260,18 +293,19 @@ def introducing(git, fix_pr, title=None):
             "blamed. Find the introducing change by hand."
         )
         return out
-    per_pr, info = Counter(), {}
+    per_pr, info, unmapped = Counter(), {}, 0
     for sha, n in Counter(shas).items():
         row = git.bringing_merge(sha, before)
-        m = MERGE_SUBJECT.match(row[1]) if row else None
-        if not m:
-            continue  # a commit made straight on main, or older than the merge history
-        pr = int(m.group(1))
+        pr = pr_of_subject(row[1]) if row else None
+        if pr is None:
+            unmapped += n  # a commit made straight on main with no pull request number
+            continue
         per_pr[pr] += n
         info[pr] = row[2]
+    out["unmapped"] = unmapped
     if not per_pr:
         out["note"] = (
-            "not found: the lines the fix changed came from no pull request merge. "
+            f"not found: the {unmapped} line(s) the fix changed came from no pull request. "
             "Find the introducing change by hand."
         )
         return out
@@ -345,6 +379,12 @@ def draft(ticket, result, runs):
                 f" Also wrote some of them: {', '.join(others)}. The cause is named by most lines;"
                 " check the others before completing this note."
                 if others
+                else ""
+            )
+            + (
+                f" {result['unmapped']} more line(s) came from commits with no pull request"
+                " number; they are not counted."
+                if result.get("unmapped")
                 else ""
             )
         )

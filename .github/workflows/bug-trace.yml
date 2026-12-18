@@ -55,6 +55,9 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          # No stored workflow token: git would send it on every push and never fall back to
+          # UNDO_PR_TOKEN in the remote URL below, so the draft's push would be refused.
+          persist-credentials: false
       - name: Fetch the review records
         run: git fetch --no-tags origin "+refs/heads/review-runs:refs/remotes/origin/review-runs" || echo "no review-runs branch yet"
       - name: Trace

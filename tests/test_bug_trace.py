@@ -328,3 +328,104 @@ def test_the_ticket_is_read_from_linear():
         "prs": [303],
     }
     assert sent[0]["variables"] == {"id": "HIR-485"}
+
+
+# --- fixes from review ----------------------------------------------------------------------------
+
+
+def test_the_workflow_checkout_keeps_no_token_so_the_push_uses_undo_pr_token():
+    import yaml
+
+    wf = yaml.safe_load((bt.ROOT / ".github/workflows/bug-trace.yml").read_text())
+    steps = wf["jobs"]["trace"]["steps"]
+    checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout"))
+    w = checkout.get("with", {})
+    assert w.get("persist-credentials") is False or "UNDO_PR_TOKEN" in str(w.get("token"))
+    push = next(s for s in steps if "git push" in s.get("run", ""))
+    assert "UNDO_PR_TOKEN" in str(push["env"])
+
+
+def test_a_behaviour_commit_that_mentions_black_is_still_the_cause(repo):
+    repo.merge_pr("HIR-1: x", {"app/core.py": "a = 1\nb = 5\nc = 3\n"}, n=1)
+    bad = repo.merge_pr(
+        "HIR-738: pill",
+        {"app/core.py": "a = 1\nb = 99\nc = 3\n"},
+        commit_msg="HIR-738 step 1: the row's match pill becomes a tiny near-black ring",
+        n=2,
+    )
+    fix = repo.merge_pr("HIR-3: fix", {"app/core.py": "a = 1\nb = 2\nc = 3\n"}, n=3)
+    assert bt.introducing(repo.tracer(), fix)["main"] == bad
+
+
+def test_commits_in_the_blame_ignore_list_are_looked_past(repo):
+    bad = repo.merge_pr("HIR-1: x", {"app/core.py": "a = 1\nb  =  9\nc = 3\n"})
+    repo.merge_pr(
+        "HIR-2: tidy", {"app/core.py": "a = 1\nb = 9\nc = 3\n"}, commit_msg="HIR-2: tidy up"
+    )
+    tidy = repo.git("log", "-1", "--format=%H", "main^2").strip()
+    repo.write(".git-blame-ignore-revs", f"# formatting\n{tidy}\n")
+    repo.commit("ignore list")
+    fix = repo.merge_pr("HIR-3: fix", {"app/core.py": "a = 1\nb = 2\nc = 3\n"})
+    assert bt.introducing(repo.tracer(), fix)["main"] == bad
+
+
+def squash(repo, n, title, changes):
+    for rel, text in changes.items():
+        repo.write(rel, text)
+    repo.commit(f"{title} (#{n})")
+    return n
+
+
+def test_a_squash_merged_cause_counts_as_its_pull_request(repo):
+    one = repo.merge_pr("HIR-1: x", {"app/core.py": "a = 10\nb = 2\nc = 3\nd = 4\ne = 5\n"}, n=1)
+    bad = squash(repo, 527, "HIR-9: y", {"app/core.py": "a = 10\nb = 20\nc = 30\nd = 40\ne = 50\n"})
+    fix = repo.merge_pr("HIR-3: fix", {"app/core.py": "a = 0\nb = 0\nc = 0\nd = 0\ne = 0\n"}, n=600)
+    r = bt.introducing(repo.tracer(), fix)
+    assert r["main"] == bad
+    assert [(c["pr"], c["lines"]) for c in r["candidates"]] == [(bad, 4), (one, 1)]
+
+
+def test_a_squash_merged_fix_is_found(repo):
+    bad = repo.merge_pr("HIR-1: x", {"app/core.py": "a = 1\nb = 9\nc = 3\n"})
+    fix = squash(repo, 44, "HIR-2: fix b", {"app/core.py": "a = 1\nb = 2\nc = 3\n"})
+    assert bt.introducing(repo.tracer(), fix)["main"] == bad
+
+
+def test_lines_from_no_pull_request_are_counted_and_said(repo):
+    bad = repo.merge_pr("HIR-1: x", {"app/core.py": "a = 1\nb = 9\nc = 3\n"})
+    repo.write("app/core.py", "a = 1\nb = 9\nc = 7\n")
+    repo.commit("a commit straight on main")
+    fix = repo.merge_pr("HIR-2: fix", {"app/core.py": "a = 1\nb = 2\nc = 3\n"})
+    r = bt.introducing(repo.tracer(), fix)
+    assert r["main"] == bad and r["unmapped"] == 1
+    text = bt.draft({"id": "HIR-2", "title": "t"}, r, [])
+    assert "1 more line(s) came from commits with no pull request number" in text
+
+
+def test_a_rename_blames_only_the_changed_line(repo):
+    body = "".join(f"x{i} = {i}\n" for i in range(40))
+    repo.merge_pr("HIR-1: module", {"app/mod.py": body})
+    bad = repo.merge_pr("HIR-2: bug", {"app/mod.py": body.replace("x7 = 7", "x7 = -7")})
+    repo.git("switch", "-q", "-c", "o/hir-3-x")
+    repo.git("mv", "app/mod.py", "app/module.py")
+    repo.write("app/module.py", body)
+    repo.commit("HIR-3: rename and fix")
+    repo.git("switch", "-q", "main")
+    repo.git(
+        "merge",
+        "-q",
+        "--no-ff",
+        "o/hir-3-x",
+        "-m",
+        "Merge pull request #3 from o/hir-3-x",
+        "-m",
+        "HIR-3: fix",
+    )
+    r = bt.introducing(repo.tracer(), 3)
+    assert r["main"] == bad
+    assert [(c["pr"], c["lines"]) for c in r["candidates"]] == [(bad, 1)]
+
+
+def test_a_file_deleted_whole_is_not_blamed():
+    diff = "--- a/app/gone.py\n+++ /dev/null\n@@ -1,40 +0,0 @@\n-x\n--- a/app/y.py\n+++ b/app/y.py\n@@ -7 +7 @@\n-p\n+q\n"
+    assert bt.removed_ranges(diff) == {"app/y.py": [(7, 1)]}
