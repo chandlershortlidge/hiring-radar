@@ -1589,3 +1589,32 @@ def test_the_protections_file_no_longer_requires_an_up_to_date_branch():
         data["ruleset"]["rules"]["required_status_checks"]["strict_required_status_checks_policy"]
         is False
     )
+
+
+def test_a_nudged_pr_held_only_by_a_check_that_is_not_required_merges(monkeypatch):
+    # Review of #898: a nested look skipped the reading of 'unstable', so a PR behind main
+    # that shares no file, with its required checks green and the screenshots red, was
+    # neither merged nor updated after any merge.
+    line(monkeypatch, prs=[8])
+    monkeypatch.setattr(mr, "required_checks", lambda: ("Python tests", "Rules gate"))
+    monkeypatch.setattr(mr, "_strict_on", lambda repo: False)
+    monkeypatch.setattr(mr, "_moved_on_main", lambda repo, p: (3, {"web/x.ts"}))
+    shots_red = TESTS_GREEN + (("Before/after screenshots", "failure"),)
+    gh = FakeGh([{**pr(mergeable_state="unstable"), "number": 8}], finished=shots_red)
+    monkeypatch.setattr(mr, "_gh", gh)
+    monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
+    mr._advance_line("o/r", exclude=7, strict=False, nudge=True, sleep=lambda s: None)
+    assert any(a[:2] == ("pr", "merge") for a in gh.acts)
+
+
+def test_a_nudged_pr_with_a_required_check_failed_does_not_merge(monkeypatch):
+    line(monkeypatch, prs=[8])
+    monkeypatch.setattr(mr, "required_checks", lambda: ("Python tests", "Rules gate"))
+    monkeypatch.setattr(mr, "_strict_on", lambda repo: False)
+    monkeypatch.setattr(mr, "_moved_on_main", lambda repo, p: (3, {"web/x.ts"}))
+    failed = (("Python tests", "failure"), ("Rules gate", "success"))
+    gh = FakeGh([{**pr(mergeable_state="unstable"), "number": 8}], finished=failed)
+    monkeypatch.setattr(mr, "_gh", gh)
+    monkeypatch.setattr(mr, "_files", lambda repo, n: (CODE, {}))
+    mr._advance_line("o/r", exclude=7, strict=False, nudge=True, sleep=lambda s: None)
+    assert not any(a[:2] == ("pr", "merge") for a in gh.acts)

@@ -822,6 +822,14 @@ def run(repo, n, sleep=time.sleep, nested=False):
                 return False
             approved_by = ticket if ok else None
 
+    # A nested look does not wait, but it reads 'unstable' exactly as a top-level look
+    # would (HIR-1035, review of #898): every required check green and nothing else failing
+    # but checks that are not required, or the merger's own, stands for 'clean' (HIR-624).
+    # Otherwise a PR held only by a red screenshots check would never merge once nudged.
+    if nested and _only_waiting_on_checks(pr, files, frozen, clean, stops, approved_by):
+        sha = pr["head"]["sha"]
+        own_check_only = _held_only_by_own_check(repo, sha, _checks(repo, sha))
+
     # A path stop is labelled and explained whatever else holds (HIR-610): the label is
     # what keeps it from merging after someone removes it by mistake, and the comment is
     # how Chandler learns why it waits. Not when he approved the ticket ahead (HIR-656).
