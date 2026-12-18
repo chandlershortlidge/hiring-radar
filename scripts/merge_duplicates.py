@@ -25,10 +25,12 @@ instead.
 
 Safe to run twice: the second run finds nothing, because a retired copy is no longer open.
 
-To undo one copy: `UPDATE job SET duplicate_of = NULL WHERE id = <id>` puts its row back
-on the site. The links that moved to the kept job stay there; the run's output on the
-ticket names every pair, and the fresh backup the workflow took before applying has the
-rows as they were.
+Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
+WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
+job, its skill reading was dropped, and it is still marked as read, so no later run fills it
+in. To undo for real, restore the backup the repair workflow took just before applying (its
+time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
+says; whatever was stored after that backup is lost until the next poll finds it again.
 
     uv run python scripts/merge_duplicates.py            # dry run: the pairs and the count
     uv run python scripts/merge_duplicates.py --apply
