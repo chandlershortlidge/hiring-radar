@@ -299,6 +299,11 @@ tying each removed test to the line of the ticket that removes its behaviour. Ex
 the ticket, it merges after review and he is told the same day; not explained, it comes
 back to you — restore the test, or say in the ticket why the behaviour goes.
 
+**Then run the paperwork check yourself** (HIR-1036) and fix everything it names before
+anyone reviews: `python3 scripts/paperwork_check.py --repo <owner/repo> --pr <n>` (the
+same script as the "Paperwork" check on the PR; without a Linear key it skips the ticket's
+labels and approval and says so). A paperwork fix is never a send-back round.
+
 PR body, in the template's sections: Testing, Risk, How to revert, **Decisions taken**,
 **Decided for you** (the senior agent's small calls, or "None"), plus **`## Eval (dev)`** whenever step 3a applied — the reviewer refuses a PR that touches
 the extractor or the skill list and has no such section, so an absent table reads as an
@@ -346,8 +351,15 @@ does.
 1. Wait for CI on the PR's head commit: poll
    `gh api repos/:owner/:repo/commits/<head sha>/check-runs --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv'`
    until every check is `completed`.
-2. Start the **`reviewer`** subagent (`.claude/agents/reviewer.md`) with the PR number and
-   nothing else. It has fresh context and has not seen your work — that is the point, and
+2. First the paperwork: the "Paperwork" check among them must be green. A red one names
+   each fix in its log (`gh api repos/:owner/:repo/actions/jobs/<job id>/logs`); make
+   them, push or edit the body, and wait again. Then the **`bug-hunter`** subagent
+   (`.claude/agents/bug-hunter.md`, HIR-1036) with the PR number and nothing else. Its
+   reply starts `CLEAN`, `SENT BACK` or `NEEDS CHANDLER`; the last two are handled as the
+   reviewer's verdicts of the same name below, and no reviewer starts. On `CLEAN`, start
+   the **`reviewer`** subagent (`.claude/agents/reviewer.md`) with the PR number and
+   nothing else. Every fresh reviewer below is preceded by a fresh bug hunter the same
+   way, and a reviewer's `NO HUNT` means one was skipped: hunt, then review. It has fresh context and has not seen your work — that is the point, and
    it is why this does not count as merging your own PR. It fetches the ticket itself from
    the issue id in the branch name and checks the PR against the ticket's "Done when" list
    (HIR-137), so it needs nothing from you: do not summarise your work to it, do not paste
