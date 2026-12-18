@@ -1,0 +1,31 @@
+{
+  "base_commit": "438194a4cbce338bae8cfd1c3904b841f504f773",
+  "diff_loc": 181,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T07:51:52Z",
+  "files": [
+    "web/src/ProfileDrawer.jsx",
+    "web/src/ProfileDrawer.test.jsx",
+    "web/src/cvProfile.js",
+    "web/src/cvProfile.test.js",
+    "web/src/profile.test.js"
+  ],
+  "findings": [],
+  "id": "pr832-r3-reviewer-needs_chandler-075152",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "needs-chandler",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 832,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
