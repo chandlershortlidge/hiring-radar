@@ -539,6 +539,41 @@ def test_two_runs_on_one_connection_are_two_loops(db_path):  # noqa: F811
     ]
 
 
+def test_calls_logged_before_their_connection_take_its_name_in_every_table(db_path):  # noqa: F811
+    # HIR-976: two calls written before the other process wrote down the connection carry
+    # only the User-Agent guess; the third carries the name. One assistant, one row.
+    for m in (10, 9):
+        put(
+            db_path,
+            called_at=at(minutes=m),
+            session_id="s1",
+            outcome="empty_result",
+            result_count=0,
+        )
+    put(
+        db_path,
+        called_at=at(minutes=8),
+        session_id="s1",
+        client_name="Claude Desktop",
+        client_version="1.2",
+        protocol_version="2025-06-18",
+        outcome="empty_result",
+        result_count=0,
+    )
+    c = db.connect(db_path)  # the named call wrote down its connection
+    (row,) = tel.clients(c, *window())
+    assert (row.client, row.from_user_agent, row.version, row.protocol, row.calls) == (
+        "Claude Desktop",
+        False,
+        "1.2",
+        "2025-06-18",
+        3,
+    )
+    (loop,) = tel.retry_loops(c, *window())
+    assert (loop.client, loop.bad_calls) == ("Claude Desktop", 3)
+    assert {g.client for g in tel.groups(c, window()[0][:10])} == {"Claude Desktop"}
+
+
 def test_old_rows_without_an_outcome_count_the_same_way(db_path):  # noqa: F811
     put(db_path, outcome=None, result_count=None)
     put(db_path, outcome=None, error="ToolError", result_count=None)
