@@ -9,7 +9,9 @@
 // on every later load the account's copy is read and written into the browser. From then on
 // every save in the drawer and every star click is also sent to the account (accountSync.js).
 // A change made while the account is loading, or one whose send failed, is not lost to the
-// account's copy (HIR-850): it is laid over that copy when it arrives, then sent.
+// account's copy (HIR-850): it is laid over that copy when it arrives, then sent. A profile
+// edit made while loading, after another device changed the profile, is not sent over that
+// change: it is dropped, and the visitor is told (HIR-1057).
 // Archived jobs (HIR-740, HIR-788) work the same way: archived in this browser while
 // signed out, they join the account's list at the first sign-in, and from then on each
 // Archive or restore is sent like a star click.
@@ -79,6 +81,10 @@ export function importNote({ hadProfile, profileFrom, moved }) {
   return [`${what[0].toUpperCase()}${what.slice(1)} from this browser ${verb} now in your account.`, kept].filter(Boolean).join(" ");
 }
 
+// The note when a profile edit made while the account loaded is dropped, because the account's
+// profile had been changed on another device since this browser last saw it (HIR-1057).
+export const EDIT_DROPPED = "Your profile was changed on another device, so the change you made here while your account was loading was not saved. Make it again if you still want it.";
+
 // Brings this browser into step with the signed-in account; returns the note to show, or
 // null. `api` and `local` are passed in so the rules can be tested without a server.
 export async function syncAccount(user, api = accountApi, local = browser) {
@@ -96,12 +102,13 @@ export async function syncAccount(user, api = accountApi, local = browser) {
     const [p, s, a] = await Promise.all([api.profile(), api.saved(), api.archived()]);
     // A kept profile made on an older account profile than this one (changed on another
     // device since, or this browser's own save that landed) is dropped, not sent over it (HIR-957).
-    local.settleProfile(p.updated_at ?? null);
+    // A profile edit made while this loaded, never sent, and dropped so: say so (HIR-1057).
+    const lost = local.settleProfile(p.updated_at ?? null, p.profile ?? null);
     // Changes not yet in the account (made while this loaded, or whose send failed) are laid
     // over its copy rather than lost; account.js's caller sends them once this is done.
     const mine = applyPending({ profile: p.profile, saved: s.job_ids, archived: a.job_ids }, local.pending());
     local.write(mine.profile, mine.saved, mine.archived);
-    return null;
+    return lost ? EDIT_DROPPED : null;
   }
   // Anything kept so far is already in the browser's copy that is about to be sent whole
   // (another account's copy was cleared above). The copy is sent whole, but the account only

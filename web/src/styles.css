@@ -933,6 +933,10 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .qmenu { flex: none; }
   .qmenu-pop { position: fixed; top: 0; left: 0; right: 0; width: auto; max-height: 85vh; overflow-y: auto; border-radius: 0 0 12px 12px; }
   .qmore { max-height: none; overflow-y: visible; }
+  /* HIR-1051: More is taller than a phone's screen, and its Done sat below the fold. The
+     footer stays pinned to the bottom of the sheet, so Done shows as soon as it opens. */
+  .qmenu-pop { padding-bottom: 0; }
+  .qmenu-foot { position: sticky; bottom: 0; padding-bottom: 10px; background: var(--card); }
   .qb-right { width: 100%; flex-wrap: wrap; gap: 4px 12px; }
   .cmp-cities > .picker, .cmp-cities .qb-btn { width: 100%; }
   .qb-sel, .qb .picker .qb-btn { width: 100%; justify-content: space-between; }
@@ -1013,4 +1017,20 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
      line above or below, nor another ✕; chips side by side sit 8px apart. */
   .fit-line, .jobs-head.city .r, .jobs-head .jobs-chips, .sel-band { row-gap: 18px; }
   .fit-line { column-gap: 8px; }
+  /* HIR-1051: controls that only show once a visitor does something were still under 44px:
+     a menu's Done, "Clear filters", the Undo bar, the open job's buttons, its skills and
+     "Saved copy", and the profile panel's controls. Each grows its own box, so its tap
+     area never reaches over a neighbour; the rows around them get taller instead. */
+  .qmenu-foot .qdone { height: 44px; }
+  .btn.ghost.clear-filters, .btn.ghost.pane-back, .btn.ghost.clear { min-height: 44px; }
+  .undo-bar .link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; }
+  .undo-bar .x, .drawer-head .x { width: 44px; height: 44px; }
+  .btn.apply, .btn.save, .btn.add-profile { height: 44px; }
+  .btn.match-go { min-height: 44px; }
+  .detail .skills .chip, .drawer .chip { height: auto; min-height: 44px; }
+  /* a language chip's ✕: 44px square, its sides drawn back so the chip stays as wide */
+  .x-chip { width: 44px; height: 44px; margin: 0 -10px; }
+  .detail .meta a, .link.more { display: inline-flex; align-items: center; min-height: 44px; }
+  .skillbox .chip-add, .opt { min-height: 44px; }
+  .field input, .field select { height: 44px; }
 }

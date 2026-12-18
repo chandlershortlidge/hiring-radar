@@ -31,7 +31,11 @@ function Menu({ label, name, state, children, footer, closeOnPick = false }) {
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
-  const picked = (e) => { if (closeOnPick && cannotHover() && e.target.closest(".qopt")) setOpen(false); };
+  // A pick that closes the menu hands focus back to its chip, as Done does (HIR-1051): the
+  // option it was on is gone, and focus fell to the page's start.
+  const picked = (e) => {
+    if (closeOnPick && cannotHover() && e.target.closest(".qopt")) { setOpen(false); chipRef.current?.focus(); }
+  };
   const done = () => { setOpen(false); chipRef.current?.focus(); };
   const shut = (e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); };
   return (
