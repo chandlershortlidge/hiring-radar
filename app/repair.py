@@ -92,6 +92,13 @@ def merge_jobs(conn: sqlite3.Connection, keep: int, drop: int, *, retire: bool =
     (HIR-591): it has no sources, places or skills left, and every open, public and dedup
     read skips it, so it is gone from the site without a job being deleted.
 
+    Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
+    WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
+    job, its skill reading was dropped, and it is still marked as read, so no later run fills it
+    in. To undo for real, restore the backup the repair workflow took just before applying (its
+    time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
+    says; whatever was stored after that backup is lost until the next poll finds it again. (HIR-899)
+
     The kept row keeps its own reading whole and the duplicate's is dropped. Unioning the
     two left the job carrying skills from both while stamped as read once, so the chart
     counted skills neither reading alone found (HIR-208). Nothing paid for is lost: the

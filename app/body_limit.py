@@ -9,6 +9,9 @@ Does: answer 413 at once, without reading the body, when the request says it is 
 MAX_BYTES (its Content-Length). The web server (deploy/Caddyfile) caps the same path at
 the same size, which also covers a request that does not say its length.
 
+The Saved and Archived views' one-request load (POST /api/jobs/by-ids, HIR-869) takes
+the same list of ids, so it has the same cap.
+
 Does NOT: cap any other path, or the number of ids (the route itself allows at most
 account_data.ARCHIVED_MAX).
 """
@@ -16,7 +19,7 @@ account_data.ARCHIVED_MAX).
 import json
 
 MAX_BYTES = 256 * 1024
-PATHS = ("/api/jobs/matching",)
+PATHS = ("/api/jobs/matching", "/api/jobs/by-ids")
 TOO_LARGE = "The request is too large."
 
 
