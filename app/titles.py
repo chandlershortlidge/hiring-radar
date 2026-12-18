@@ -101,7 +101,9 @@ from pathlib import Path
 from app import geo
 
 _INVISIBLE = re.compile("[​‌‍⁠﻿­]")
-_ODD_SPACE = re.compile("[    　]")
+# HIR-1129: a private-use character (a web page's icon font) stands where a space was: job
+# 4477, "AI Engineer \ue089 Agentic Ad-Tech Startup".
+_ODD_SPACE = re.compile("[    　\ue000-\uf8ff]")
 
 # The gender marker German postings carry: m/w/d, w/m/d, m/f/d, m/f/x, d/f/m, …
 # "div" and "gn" (geschlechtsneutral) are spellings learn4good passes on too (HIR-592).
