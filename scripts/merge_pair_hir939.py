@@ -16,9 +16,12 @@ near-identical. Without --apply everything is rolled back.
 Does NOT: remove a stored job, call a model, take a place off 1058 (that is
 `fix_places_hir939.py`; either script may run first), or touch any other job.
 
-Undo: `UPDATE job SET duplicate_of = NULL WHERE id = 4341` shows the copy again, but its links,
-places and skill reading stay with 1058 or are gone; restore those from the backup the repair
-workflow takes before applying.
+Undo: only the backup brings a folded copy back whole. `UPDATE job SET duplicate_of = NULL
+WHERE id = <copy id>` shows the copy again but empty: its links and places stay on the kept
+job, its skill reading was dropped, and it is still marked as read, so no later run fills it
+in. To undo for real, restore the backup the repair workflow took just before applying (its
+time is in the workflow's comment on the ticket), as deploy/README.md "Restore a backup"
+says; whatever was stored after that backup is lost until the next poll finds it again.
 
     uv run python scripts/merge_pair_hir939.py            # dry run
     uv run python scripts/merge_pair_hir939.py --apply
