@@ -258,6 +258,18 @@ describe("on a phone", () => {
     expect(pop()).toBeNull();
   });
 
+  // HIR-1051: the pick closed the menu and focus fell to the page's start.
+  it("hands focus back to the menu's chip when a pick closes it", async () => {
+    phone(true);
+    await draw(null);
+    await open("Seniority");
+    const junior = option("Junior");
+    junior.focus();
+    await act(async () => junior.click());
+    expect(pop()).toBeNull();
+    expect(document.activeElement).toBe(chip("Seniority"));
+  });
+
   it("keeps More open after a pick, since it holds several filters", async () => {
     phone(true);
     await draw(null);

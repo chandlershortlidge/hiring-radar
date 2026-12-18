@@ -422,7 +422,8 @@ For the PR you are given:
      never `clean`.
    - **A real conflict** makes `update-branch` fail (422). That is SENT BACK: remove
      `review-passed`, and the fix you ask for is resolving the conflict in the named files
-     by the rules in `/work-issue` "Repairing a collided pull request" (HIR-305: keep both
+     by the rules in `/work-issue` "Repairing a collided pull request",
+     `.claude/skills/work-issue/repair.md` (HIR-305: keep both
      sides only where both merely added text to a log or a list; anything else goes to
      the senior agent) — resolving it is the author's job, not yours. If the author's
      run is gone, the lead agent's next run starts the repair.
