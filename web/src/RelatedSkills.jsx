@@ -9,7 +9,7 @@ import { Info, Plus } from "./icons.jsx";
 // With several skills selected the list prunes fast, because a row now has to appear in at
 // least MIN_CO_JOBS of the jobs requiring *all* of them. The two empty answers read
 // differently and the server tells them apart with selected_count: 0 means no job requires
-// all of these, above 0 means some do but nothing else recurs often enough to report.
+// all of these, above 0 means some do but no other skill passes both cut-offs.
 // With a single skill an empty list stays silent, as it did before the panel took a set.
 //
 // The rows arrive as a prop: App makes the one request, because the add-skill popover in the
@@ -35,10 +35,16 @@ export default function RelatedSkills({ filters, skillNames, onAdd, data, market
   // which jobs it counts, the rare-skill ones too (HIR-882). "Together" only means something
   // with two skills or more.
   const together = several ? " together" : "";
+  // With "Required only" off the server counts jobs that list a skill as nice-to-have too,
+  // so the panel says "list", as the line above the chart does (HIR-1059).
+  const listed = filters.requirement === "all";
+  const verb = listed ? "list" : "require";
+  const verbOne = listed ? "lists" : "requires";
+  const heading = `Jobs ${listed ? "listing" : "requiring"} ${names} also ${verb}`;
   if (!data) {
     return market ? (
       <section className="card related" aria-labelledby="related-title">
-        <div className="related-head"><h2 id="related-title">Jobs requiring {names} also require</h2>
+        <div className="related-head"><h2 id="related-title">{heading}</h2>
           <p role={failed ? "alert" : "status"}>{failed ? "This list could not be loaded." : "Loading…"}</p></div>
       </section>
     ) : null;
@@ -48,19 +54,24 @@ export default function RelatedSkills({ filters, skillNames, onAdd, data, market
   return (
     <section className="card related" aria-labelledby="related-title">
       <div className="related-head">
-        <h2 id="related-title">Jobs requiring {names} also require</h2>
+        <h2 id="related-title">{heading}</h2>
         {example && <p><b>An example, using the top skill.</b> Click a bar to choose your own.</p>}
         {data.skills.length > 0 ? (
           <p>
-            {data.selected_count} of the {data.total} jobs the chart counts require {names}. Click a skill to add it.{" "}
+            {data.selected_count} of the {data.total} jobs the chart counts {verb} {names}. Click a skill to add it.{" "}
             <span className="info-tip" role="img" tabIndex={0} aria-label={METHOD} title={METHOD}><Info size={14} /></span>
           </p>
         ) : (
           <p>
             {data.selected_count === 0
-              ? `None of the ${data.total} jobs the chart counts require ${names}${together}, so there is nothing to compare.`
-              : `${data.selected_count} of the ${data.total} jobs the chart counts require ${names}${together}:`
-                + ` too few to say what else they ask for, as no other skill appears in at least ${MIN_CO_JOBS} of them.`}
+              ? (data.total === 0
+                ? `No job in view ${verbOne} ${names}${together}, so there is nothing to compare.`
+                : `None of the ${data.total} jobs the chart counts ${verb} ${names}${together}, so there is nothing to compare.`)
+              // An empty list can also mean the only recurring skills are the very common ones
+              // the server sets aside, so the sentence names both cut-offs (HIR-1059).
+              : `${data.selected_count} of the ${data.total} jobs the chart counts ${verb} ${names}${together}:`
+                + ` nothing else they ask for stands out, as every other skill is in fewer than ${MIN_CO_JOBS} of them`
+                + ` or in more than ${CEILING_PCT}% of all jobs.`}
           </p>
         )}
       </div>
