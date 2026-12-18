@@ -12,6 +12,11 @@
 `--agent bug-hunter` replays the bug hunter (HIR-1036) instead of the reviewer: its
 instructions, its model, the same cases and the same grading.
 
+`--memory` hands the replayed session the bug-memory material `scripts/bug_memory.py` names
+for the change (HIR-1041), which the old checkout does not hold, with the change's own
+bugs hidden: a case of the bug being replayed would hand it the answer. Without it the
+prompt is exactly as before.
+
 `prompts` and `grade-prompts` call no model: they write each prompt to a file under the work
 folder, for a run made by hand in a chat session on Chandler's plan (as on 17 Dec), where
 each prompt goes to a subagent and its reply is saved as `<pr>.review.md`, or as
@@ -236,6 +241,44 @@ def reviewer_model(spec: str | None, agent: str = "reviewer") -> str:
 
 MODES = ("hunt", "live")
 
+# What the replay is handed in place of running scripts/bug_memory.py (HIR-1041).
+MEMORY_MATCHED = """
+
+Bug memory: this checkout has no `bug-memory/` folder and no `scripts/bug_memory.py`, and
+you may not read the repository they live in. Do not run the script. What it names for
+this change, the index and the matching files, is below; use it as your instructions say.
+
+<bug_memory>
+{text}
+</bug_memory>
+"""
+MEMORY_NONE = """
+
+Bug memory: do not run `scripts/bug_memory.py`, which this checkout does not have. It says
+no past bug matches this change.
+"""
+
+
+def case_files(work: Path, case: dict) -> list[str]:
+    """The files the case's pull request changed, from its checkout (made by `prepare`)."""
+    out = subprocess.run(
+        ["git", "diff", "--name-only", f"{case['base_sha']}...{case['head_sha']}"],
+        cwd=case_dir(work, case),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return [f for f in out.splitlines() if f]
+
+
+def memory_for(work: Path, case: dict) -> str:
+    """The bug-memory material for the case, its own bugs hidden; "" when nothing matches."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import bug_memory
+
+    own = {b["ticket"] for b in case.get("bugs", [])}
+    return bug_memory.bundle(case_files(work, case), own)
+
 
 def review_prompt(
     case: dict,
@@ -244,10 +287,18 @@ def review_prompt(
     agent: str = "reviewer",
     mode: str = "hunt",
     live: dict | None = None,
+    memory: str | None = None,
 ) -> str:
     """`hunt` is the 17 Dec replay (skip the paperwork, run things); `live` gives only what
     a live review was given, in the round it passed in (`live` is the case's entry in
-    live.json)."""
+    live.json). `memory` is the bug-memory material (HIR-1041): None when the run does not
+    use it, "" when nothing matched."""
+    if memory is None:
+        tail = ""
+    elif memory:
+        tail = MEMORY_MATCHED.format(text=memory.strip())
+    else:
+        tail = MEMORY_NONE
     return (LIVE_PREAMBLE if mode == "live" else PREAMBLE).format(
         agent=agent.replace("-", " "),
         clean="; write PASS where your instructions say CLEAN" if agent != "reviewer" else "",
@@ -257,7 +308,7 @@ def review_prompt(
         round=(live or {}).get("round", 1),
         body=body.strip() or "(empty)",
         instructions=instructions,
-    )
+    ) + tail
 
 
 BUG_MEMORY = ROOT / "bug-memory" / "cases"
@@ -478,6 +529,7 @@ def review(
     jobs: int,
     agent: str = "reviewer",
     mode: str = "hunt",
+    memory: bool = False,
 ) -> None:
     out = RESULTS / run_id
     out.mkdir(parents=True, exist_ok=True)
@@ -488,6 +540,7 @@ def review(
         "reviewer": spec or ("as merged" if mode == "live" else "working tree"),
         "model": model or "the instructions' own",
         "grader": GRADER_MODEL,
+        "memory": memory,
     }
     check_same_run(out, setup)
     (out / "run.json").write_text(json.dumps(setup, indent=2) + "\n")
@@ -502,7 +555,15 @@ def review(
         lv = live.get(c["pr"], {})
         try:
             res = claude(
-                review_prompt(c, body, reviewer_instructions(cspec, agent), agent, mode, lv),
+                review_prompt(
+                    c,
+                    body,
+                    reviewer_instructions(cspec, agent),
+                    agent,
+                    mode,
+                    lv,
+                    memory_for(work, c) if memory else None,
+                ),
                 model=model or lv.get("model") or reviewer_model(cspec, agent),
                 cwd=case_dir(work, c),
                 tools=True,
@@ -533,6 +594,7 @@ def check_same_run(out: Path, setup: dict) -> None:
         return
     old = json.loads(f.read_text())
     old.setdefault("agent", "reviewer")  # runs from before the bug hunter could be replayed
+    old.setdefault("memory", False)  # runs from before the bug memory (HIR-1041)
     differ = [k for k in setup if old.get(k) != setup[k]]
     if differ:
         raise SystemExit(
@@ -661,7 +723,13 @@ def table(run_id: str, cases: list[dict]) -> str:
 
 
 def write_prompts(
-    run_id: str, work: Path, cases: list[dict], spec: str | None, agent: str, mode: str = "hunt"
+    run_id: str,
+    work: Path,
+    cases: list[dict],
+    spec: str | None,
+    agent: str,
+    mode: str = "hunt",
+    memory: bool = False,
 ) -> list[Path]:
     """Each case's review prompt as `<work>/prompts/<run_id>/<pr>.prompt.md`, for a run by
     hand in chat (no model is called). Each must run in the case's own checkout,
@@ -678,6 +746,7 @@ def write_prompts(
                     "agent": agent,
                     "mode": mode,
                     "reviewer": spec or ("as merged" if mode == "live" else "working tree"),
+                    "memory": memory,
                     "note": "prompts written for a run by hand in chat",
                 },
                 indent=2,
@@ -694,7 +763,15 @@ def write_prompts(
         f.write_text(
             f"Working directory: {case_dir(work, c)}\n"
             f"Model: {lv.get('model') or reviewer_model(cspec, agent)}\n\n"
-            + review_prompt(c, body, reviewer_instructions(cspec, agent), agent, mode, lv)
+            + review_prompt(
+                c,
+                body,
+                reviewer_instructions(cspec, agent),
+                agent,
+                mode,
+                lv,
+                memory_for(work, c) if memory else None,
+            )
         )
         written.append(f)
     return written
@@ -899,6 +976,11 @@ def main(argv: list[str] | None = None) -> int:
         help="hunt: the 17 Dec bug-hunting replay; live: only what the live review was given (HIR-1040)",
     )
     p.add_argument(
+        "--memory",
+        action="store_true",
+        help="hand the replay the bug-memory cases that match the change, its own hidden (HIR-1041)",
+    )
+    p.add_argument(
         "--repeats",
         type=int,
         default=1,
@@ -951,13 +1033,13 @@ def main(argv: list[str] | None = None) -> int:
         prepare(a.work, cases)
     for run_id in run_ids:
         if a.command in ("review", "all"):
-            review(run_id, a.work, cases, a.reviewer, a.model, a.jobs, a.agent, a.mode)
+            review(run_id, a.work, cases, a.reviewer, a.model, a.jobs, a.agent, a.mode, a.memory)
         if a.command in ("grade", "all"):
             grade(run_id, cases, a.jobs)
         if a.command in ("table", "all"):
             print(table(run_id, load_cases(None) if not only else cases))
         if a.command == "prompts":
-            for f in write_prompts(run_id, a.work, cases, a.reviewer, a.agent, a.mode):
+            for f in write_prompts(run_id, a.work, cases, a.reviewer, a.agent, a.mode, a.memory):
                 print(f)
         if a.command == "grade-prompts":
             for f in write_grade_prompts(run_id, a.work, cases):

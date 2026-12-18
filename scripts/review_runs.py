@@ -118,6 +118,7 @@ def make_record(**kw) -> dict:
         "duration_s": None,
         "tokens": None,
         "findings": [],
+        "bug_memory": None,
         "source": "reviewer",
     }
     rec.update(kw)
@@ -371,6 +372,53 @@ def send_back_comments(comments: list) -> list:
     )
 
 
+# --- what the bug hunter read from the bug memory (HIR-1041) -------------------------------
+
+HUNT_HEADERS = ("**Bug hunt:", SENT_BACK_HEADER + " (bug hunt")
+MEMORY_LINE = re.compile(r"^[\s*_-]*Bug memory[*_]*:[*_]*\s*(.*?)\s*$", re.M | re.I)
+CASE_ID = re.compile(r"[A-Za-z][\w./-]*")
+
+
+def _ids(text: str) -> list:
+    text = text.strip().strip(".").strip()
+    if not text or text.lower() in ("none", "nothing", "-"):
+        return []
+    return [m.group(0).strip(".") for m in CASE_ID.finditer(text) if m.group(0).lower() != "none"]
+
+
+def parse_bug_memory(body: str) -> dict | None:
+    """The hunter's 'Bug memory:' line as {"loaded": [...], "used": [...]}.
+
+    `Bug memory: loaded HIR-625, HIR-628, by-area/web-ui; used HIR-625` names what it read
+    and what shaped a check; `Bug memory: none matched` is a change that matched no case
+    (both lists empty). None when the comment has no such line: a hunt from before HIR-1041,
+    so nobody knows.
+    """
+    m = MEMORY_LINE.search(body)
+    if not m:
+        return None
+    line = m.group(1)
+    loaded = re.search(r"loaded\b[:\s]*(.*?)(?:;|$)", line, re.I)
+    used = re.search(r"used\b[:\s]*(.*?)(?:;|$)", line, re.I)
+    return {
+        "loaded": _ids(loaded.group(1)) if loaded else [],
+        "used": _ids(used.group(1)) if used else [],
+    }
+
+
+def bug_memory_from_comments(comments: list, at: str | None = None) -> dict | None:
+    """The bug memory line of the newest bug-hunt comment at or before `at` (all when None)."""
+    hunts = sorted(
+        (
+            c
+            for c in comments
+            if c["body"].lstrip().startswith(HUNT_HEADERS) and (at is None or c["created_at"] <= at)
+        ),
+        key=lambda c: c["created_at"],
+    )
+    return parse_bug_memory(hunts[-1]["body"]) if hunts else None
+
+
 def from_github(pr: dict, files: list, comments: list, label: str, at: str) -> dict:
     """One record for a verdict on a pull request at time `at`.
 
@@ -401,6 +449,7 @@ def from_github(pr: dict, files: list, comments: list, label: str, at: str) -> d
         diff_loc=sum(f["additions"] + f["deletions"] for f in files),
         files=[f["filename"] for f in files],
         findings=findings,
+        bug_memory=bug_memory_from_comments(comments, at),
     )
 
 
@@ -418,7 +467,9 @@ REVIEWER_VERDICT = {
 FINDING_KEYS = ("file", "line", "category", "severity", "claim", "outcome")
 
 
-def from_reviewer(report: dict, pr: dict, files: list, now: str) -> dict:
+def from_reviewer(
+    report: dict, pr: dict, files: list, now: str, comments: list | None = None
+) -> dict:
     """The reviewer's own record of one review.
 
     `report` is what the reviewer wrote when it finished: `pr`, `round`, `verdict` (its
@@ -426,7 +477,9 @@ def from_reviewer(report: dict, pr: dict, files: list, now: str) -> dict:
     `inputs_seen` (what it was actually given) and `findings` (each with `claim`, and
     `file` and `line` when it has them). `label_refused` names the verdict label the
     session refused to add: the verdict is then that label's, not the reply word, and
-    `label` is null because no label was added. `pr` and `files` are what GitHub returns for the
+    `label` is null because no label was added. `bug_memory` is what the bug hunter read
+    (HIR-1041); when the report leaves it out it is read from the hunt comment in
+    `comments`, the pull request's comments. `pr` and `files` are what GitHub returns for the
     pull request and its changed files; `now` is the end time when the report gives none.
     """
     refused = report.get("label_refused")
@@ -461,6 +514,8 @@ def from_reviewer(report: dict, pr: dict, files: list, now: str) -> dict:
         diff_loc=sum(f["additions"] + f["deletions"] for f in files),
         files=[f["filename"] for f in files],
         findings=findings,
+        bug_memory=report.get("bug_memory")
+        or bug_memory_from_comments(comments or [], report.get("ended_at") or now),
     )
 
 
@@ -498,8 +553,9 @@ def main(argv=None) -> int:
         remote = a.remote or git("remote", "get-url", "origin").stdout.strip()
         pr = _gh(f"repos/{repo}/pulls/{report.get('pr')}")
         files = _gh(f"repos/{repo}/pulls/{report.get('pr')}/files", pages=True)
+        comments = _gh(f"repos/{repo}/issues/{report.get('pr')}/comments", pages=True)
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        print(append(remote, from_reviewer(report, pr, files, now)))
+        print(append(remote, from_reviewer(report, pr, files, now, comments)))
     elif a.cmd == "from-github":
         pr = _gh(f"repos/{a.repo}/pulls/{a.pr}")
         files = _gh(f"repos/{a.repo}/pulls/{a.pr}/files", pages=True)
