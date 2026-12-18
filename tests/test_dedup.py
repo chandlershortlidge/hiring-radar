@@ -694,3 +694,31 @@ def test_an_abbreviation_piece_alone_does_not_make_another_role():
     ):
         assert not dedup.titles_conflict(a, b), (a, b)
         assert dedup.is_same_posting(a, JD, b, JD_REPOST), (a, b)
+
+
+def test_one_title_spelled_two_ways_is_one_job():
+    # HIR-967: the sibling check compared title words as written, so the same posting from
+    # two sources stayed two jobs when one wrote "II" and the other "2", or "GenAI" and
+    # "Generative AI"; and "AI/ML" split into a piece of its own, so a reworded headline
+    # after it read as a sibling.
+    for a, b in (
+        ("Software Engineer II", "Software Engineer 2"),
+        ("Data Scientist, GenAI", "Data Scientist, Generative AI"),
+        ("Data Scientist, ML", "Data Scientist, Machine Learning"),
+        ("AI/ML Engineer, Growth & Customer Impact", "AI/ML Engineer: Growth Models"),
+    ):
+        assert not dedup.titles_conflict(a, b), (a, b)
+        cands = [dedup.Candidate(1, "Acme", b, JD)]
+        m = dedup.find_match("Acme", a, JD, cands)
+        assert m is not None and m.job_id == 1, (a, b)
+
+
+def test_numbered_levels_spelled_either_way_still_tell_siblings_apart():
+    # HIR-967: writing numerals one way must not merge two levels.
+    _stays_two_jobs("Acme", "AI Engineer II", "AI Engineer III")
+    _stays_two_jobs("Acme", "AI Engineer II", "AI Engineer 3")
+    _stays_two_jobs("Acme", "Software Engineer IV", "Software Engineer 5")
+    # A slash before a specialism that is not an AI-field short form still splits.
+    assert dedup.titles_conflict(
+        "AI Software Engineer, Early Careers", "Software Engineer, Early Careers AI/UI"
+    )

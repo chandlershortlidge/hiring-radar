@@ -208,7 +208,7 @@ DECISION: yes
 
 Options: `A` / `B` / `both` / `drop`
 
-DECISION: ?
+DECISION: drop
 
 ## 17. golden_094 - skill `networking` (disagreement)
 
@@ -232,7 +232,7 @@ DECISION: B
 
 Options: `A` / `B` / `both` / `drop`
 
-DECISION: ?
+DECISION: B
 
 ## 19. golden_095 - attribute `seniority` (disagreement)
 
@@ -245,7 +245,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rule 1, the "5+ years" is a years-of-experience requirement, which does not count as a qualification signal, and the posting explicitly says it welcomes various experience levels and that offers may differ from the level posted, so no seniority is supported.
 
-DECISION: ?
+DECISION: A
 
 ## 20. golden_095 - skill `machine-learning` (disagreement)
 
@@ -440,7 +440,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rule 1, a years-of-experience line ('5+ years developing and supporting physical design methodology') does not count as qualifying evidence, and the posting has no other explicit seniority wording, so the seniority value should be null.
 
-DECISION: ?
+DECISION: A
 
 ## 35. golden_105 - skill `ai-ml` (disagreement)
 
@@ -451,7 +451,7 @@ DECISION: ?
 
 Options: `A` / `B` / `both` / `drop`
 
-DECISION: ?
+DECISION: drop
 
 ## 36. golden_105 - skill `workflow-automation` (disagreement)
 
@@ -464,7 +464,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rule 1, the 'Who You Are' bullet describes the candidate as 'automation-minded' and 'removing manual steps,' which is a candidate qualification naming workflow automation, and rule 3 supports keeping the required tag on that quote.
 
-DECISION: ?
+DECISION: drop
 
 ## 37. golden_107 - skill `distributed-systems` (disagreement)
 
@@ -490,7 +490,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rule 1, the required 'What you will need' bullet asks for 'designing and building scalable, maintainable systems and services', which is a named qualification covering software architecture, and B's raw_text quotes it word for word.
 
-DECISION: ?
+DECISION: B
 
 ## 39. golden_108 - skill `ai-ml` (disagreement)
 
@@ -516,7 +516,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rule 1, the required bullet "Proven track record of deploying and maintaining machine learning/AI systems in production" names a qualification skill that is MLOps, and rule 3 makes that required mention count, so B's labeling stands.
 
-DECISION: ?
+DECISION: B
 
 ## 41. golden_094 - skill `observability` (uncertain)
 
@@ -555,7 +555,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: {"requirement": "required", "raw_text": "Strong expertise in both computer vision and natural language processing with hands-on model development experience"} - Under rule 1 the agreed raw_text "AI/ML engineering" sits in a years-of-experience line that does not count, so I replaced it with a qualifying required sentence that names the skill, keeping the required requirement under rule 3.
 
-DECISION: ?
+DECISION: ok
 
 ## 44. golden_096 - skill `knowledge-distillation` (uncertain)
 
@@ -633,7 +633,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: drop - Under rule 1, the only support for seniority is a years-of-experience line ("2+ years of relevant experience"), which does not count, so the attribute should be null rather than "junior".
 
-DECISION: ?
+DECISION: ok
 
 ## 50. golden_098 - skill `agents` (uncertain)
 
@@ -722,7 +722,7 @@ DECISION: ok
 
 Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
-DECISION: ?
+DECISION: ok
 
 ## 57. golden_101 - skill `hadoop` (uncertain)
 
@@ -865,7 +865,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: drop - Under rule 1, the only quoted mention of machine learning is inside the years-of-experience line ("4+ years of experience ... in machine learning research"), which does not count; the qualification bullets name deep learning, frameworks, and model training instead.
 
-DECISION: ?
+DECISION: ok
 
 ## 68. golden_104 - skill `model-development` (uncertain)
 
@@ -878,7 +878,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: {"requirement": "required", "raw_text": "Hands-on experience training and fine-tuning large-scale models"} - Under rule 1 the labeled quote sits in a years-of-experience line, which does not count, but the separate qualification bullet 'Hands-on experience training and fine-tuning large-scale models' names model work and supports the skill as required, so rule 3 points to that quote.
 
-DECISION: ?
+DECISION: ok
 
 ## 69. golden_105 - skill `llms` (uncertain)
 
@@ -1053,7 +1053,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 84. golden_096 - skill `model-development` (spot-check)
 
@@ -1083,7 +1083,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 87. golden_096 - skill `observability` (spot-check)
 
@@ -1173,7 +1173,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 96. golden_097 - skill `mcp` (spot-check)
 
@@ -1183,7 +1183,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 97. golden_097 - skill `pytorch` (spot-check)
 
@@ -1273,7 +1273,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 106. golden_098 - skill `go` (spot-check)
 
@@ -1333,7 +1333,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 112. golden_099 - attribute `seniority` (spot-check)
 
@@ -1383,7 +1383,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 117. golden_101 - skill `pytorch` (spot-check)
 
@@ -1465,7 +1465,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 125. golden_103 - skill `pytorch` (spot-check)
 
@@ -1505,7 +1505,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 129. golden_103 - skill `tensorflow` (spot-check)
 
@@ -1525,7 +1525,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 131. golden_103 - skill `vector-databases` (spot-check)
 
@@ -1545,7 +1545,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 133. golden_104 - skill `deep-learning` (spot-check)
 
@@ -1637,7 +1637,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 142. golden_106 - attribute `german` (spot-check)
 
@@ -1647,7 +1647,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 143. golden_106 - skill `bash` (spot-check)
 
@@ -1667,7 +1667,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 145. golden_107 - attribute `seniority` (spot-check)
 
@@ -1677,7 +1677,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 146. golden_107 - skill `apis` (spot-check)
 
@@ -2052,7 +2052,7 @@ Options: a JSON list of groups of the skill ids below, e.g. `[["bash", "python"]
 
 PROPOSED: [["pytorch", "tensorflow", "jax"]] - The qualifications ask for "ML frameworks such as PyTorch, TensorFlow, or JAX", where the "X, Y or Z" and "such as" markers offer any one example for a single ask, so these three form one group, while Python is asked separately and stays out.
 
-DECISION: ?
+DECISION: [["jax", "pytorch", "tensorflow"], ["llms", "reinforcement-learning"]]
 
 ## 167. golden_105 - groups `alternative_group` (groups)
 
@@ -2083,7 +2083,7 @@ Options: a JSON list of groups of the skill ids below, e.g. `[["bash", "python"]
 
 PROPOSED: [["bash", "python"]] - The alternative_group rule's markers include 'X, Y or Z' and 'X or Y', and 'Proficient in Linux environments with Python, or Bash scripting' offers either scripting language for one ask, while bash appears nowhere else as a standalone requirement, so bash and python form one group and linux and ci-cd stay out.
 
-DECISION: ?
+DECISION: [["bash", "python"]]
 
 ## 169. golden_107 - groups `alternative_group` (groups)
 

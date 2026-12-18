@@ -68,6 +68,7 @@ def test_the_body_is_never_read_when_refused():
 def test_only_the_archived_jobs_check_is_capped():
     big = [(b"content-length", str(body_limit.MAX_BYTES + 1).encode())]
     assert body_limit.too_large({"path": "/api/jobs/matching", "headers": big})
+    assert body_limit.too_large({"path": "/api/jobs/by-ids", "headers": big})  # HIR-869
     assert not body_limit.too_large({"path": "/api/jobs/1/flag", "headers": big})
     assert not body_limit.too_large(
         {"path": "/api/jobs/matching", "headers": [(b"content-length", b"45000")]}

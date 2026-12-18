@@ -30,10 +30,14 @@ the tool table in HIR-103.
 
 import difflib
 import functools
+import hashlib
 import json
 import math
+import os
 import re
+import sqlite3
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -1129,18 +1133,134 @@ MAX_SKILLS_TO_RETURN = 50
 _SESSION_ID = re.compile(r"[0-9a-f]{32}")  # the ids `RateLimit` hands out; nothing else is taken on
 
 
-class Buckets:
-    """Token buckets by name: `burst` requests at once, refilled at `rate` a second."""
+_SHARED_FORGET_S = 3600  # rows idle this long leave the shared file: every bucket is full by then
 
-    def __init__(self, burst: float, rate: float, clock: Callable[[], float]):
+
+class SharedCounts:
+    """The rate limit's buckets in one small SQLite file that every server process opens,
+    so a visitor's allowance is counted once however many processes answer (HIR-933).
+
+    The live site runs two processes (deploy/hiring-radar.service, HIR-801); with the
+    buckets in each one's memory, a visitor got about twice the allowance. The file lives
+    in the machine's shared memory (`path_for`: /dev/shm, a RAM disk, on the server), not
+    on disk and not in the job database: the privacy policy says a visitor's address is
+    used only briefly in memory to limit requests, a request never waits on the polls'
+    writes, and no migration or backup is involved. Nothing in it is worth keeping: losing
+    it (a reboot) gives everyone a full allowance.
+
+    Names are stored as a one-way hash (an address is never written down) and rows idle
+    over an hour are deleted. Times are wall-clock seconds, the one clock both processes
+    share."""
+
+    def __init__(self, path: Path | str):
+        self.path = str(path)
+        self._conn: sqlite3.Connection | None = None
+        self._writes = 0
+
+    @staticmethod
+    def path_for(db_path: Path | str, ram: Path | None = None) -> Path:
+        """One file per job database, so two checkouts on one machine do not share counts.
+        Without a RAM disk (a Mac) the system's temporary folder stands in."""
+        ram = Path(os.environ.get("HIRING_RADAR_MCP_LIMIT_DIR", "/dev/shm")) if ram is None else ram
+        key = hashlib.sha256(str(Path(db_path).resolve()).encode()).hexdigest()[:16]
+        folder = ram if ram.is_dir() else Path(tempfile.gettempdir())
+        return folder / f"hiring-radar-mcp-limit-{key}.db"
+
+    def _db(self) -> sqlite3.Connection:
+        if self._conn is None:
+            # One request at a time per process (the event loop), so one connection does.
+            conn = sqlite3.connect(
+                self.path, timeout=2, isolation_level=None, check_same_thread=False
+            )
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA synchronous = OFF")  # a lost count after a crash costs nothing
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS bucket (kind TEXT NOT NULL, who TEXT NOT NULL,"
+                " tokens REAL NOT NULL, at REAL NOT NULL, PRIMARY KEY (kind, who)) WITHOUT ROWID"
+            )
+            self._conn = conn
+        return self._conn
+
+    @staticmethod
+    def _name(who: str) -> str:
+        return hashlib.sha256(f"hiring-radar mcp limit:{who}".encode()).hexdigest()
+
+    def has(self, kind: str, who: str) -> bool:
+        row = (
+            self._db()
+            .execute("SELECT 1 FROM bucket WHERE kind = ? AND who = ?", (kind, self._name(who)))
+            .fetchone()
+        )
+        return row is not None
+
+    def take(self, kind: str, who: str, burst: float, rate: float, now: float) -> float:
+        """Buckets.take on the shared row, in one write transaction, so two processes
+        cannot both spend the last token."""
+        c, name = self._db(), self._name(who)
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            row = c.execute(
+                "SELECT tokens, at FROM bucket WHERE kind = ? AND who = ?", (kind, name)
+            ).fetchone()
+            # max(0, ...): a wall clock set back must not drain anyone's bucket.
+            tokens = burst if row is None else min(burst, row[0] + max(0.0, now - row[1]) * rate)
+            wait = (1 - tokens) / rate if tokens < 1 else 0.0
+            c.execute(
+                "INSERT OR REPLACE INTO bucket (kind, who, tokens, at) VALUES (?, ?, ?, ?)",
+                (kind, name, tokens if wait else tokens - 1, now),
+            )
+            self._writes += 1
+            if self._writes % 1000 == 0:
+                c.execute("DELETE FROM bucket WHERE at < ?", (now - _SHARED_FORGET_S,))
+            c.execute("COMMIT")
+        except BaseException:
+            c.execute("ROLLBACK")
+            raise
+        return wait
+
+
+class Buckets:
+    """Token buckets by name: `burst` requests at once, refilled at `rate` a second.
+
+    With `shared`, the buckets live in that file, under `kind`, for every process to read
+    (HIR-933); if the file cannot be used, this process falls back to counting in its own
+    memory, so the limit still holds, only per process, and says so once on stderr."""
+
+    def __init__(
+        self,
+        burst: float,
+        rate: float,
+        clock: Callable[[], float],
+        shared: SharedCounts | None = None,
+        kind: str = "",
+    ):
         self.burst, self.rate, self.clock = burst, rate, clock
+        self.shared, self.kind = shared, kind
         self.buckets: dict[str, tuple[float, float]] = {}  # name -> (tokens, last time)
 
+    def _fell_back(self, e: Exception) -> None:
+        print(
+            f"  [mcp limit] shared counts unusable, counting in this process: {type(e).__name__}: {e}",
+            file=sys.stderr,
+            flush=True,
+        )
+        self.shared = None
+
     def __contains__(self, who: str) -> bool:
+        if self.shared is not None:
+            try:
+                return self.shared.has(self.kind, who)
+            except sqlite3.Error as e:
+                self._fell_back(e)
         return who in self.buckets
 
     def take(self, who: str) -> float:
         """0 if the request may go ahead (and is counted), else the seconds until it may."""
+        if self.shared is not None:
+            try:
+                return self.shared.take(self.kind, who, self.burst, self.rate, self.clock())
+            except sqlite3.Error as e:
+                self._fell_back(e)
         now = self.clock()
         tokens, last = self.buckets.get(who, (self.burst, now))
         tokens = min(self.burst, tokens + (now - last) * self.rate)
@@ -1148,13 +1268,22 @@ class Buckets:
             self.buckets[who] = (tokens, now)
             return (1 - tokens) / self.rate
         if len(self.buckets) >= _MAX_VISITORS and who not in self.buckets:
-            full = [
-                k for k, (t, at) in self.buckets.items() if t + (now - at) * self.rate >= self.burst
-            ]
-            for k in full or list(self.buckets):
-                del self.buckets[k]
+            self._make_room(now)
         self.buckets[who] = (tokens - 1, now)
         return 0.0
+
+    def _make_room(self, now: float) -> None:
+        """Forget idle visitors (allowance full again); if none is idle, the one seen longest
+        ago that is not being refused. A refused visitor is never forgotten, or forgetting
+        would hand it a full allowance (HIR-863): when every visitor is being refused the
+        table grows past the cap until the next new visitor finds one that is not."""
+        held = {k: t + (now - at) * self.rate for k, (t, at) in self.buckets.items()}
+        idle = [k for k, t in held.items() if t >= self.burst]
+        if not idle:
+            free = [k for k, t in held.items() if t >= 1]
+            idle = [min(free, key=lambda k: self.buckets[k][1])] if free else []
+        for k in idle:
+            del self.buckets[k]
 
 
 class RateLimit:
@@ -1172,8 +1301,8 @@ class RateLimit:
     on its own bucket and cannot empty the address it shares with other people:
     - `sessions`: one bucket per connection (BURST, RATE).
     - `new_sessions`: new connections per address (NEW_BURST, NEW_RATE), so opening a
-      fresh connection per request does not step around the first. An id this process
-      does not know (after a deploy, or made up) is taken on as a new connection.
+      fresh connection per request does not step around the first. An id the server
+      does not know (made up, or idle over an hour) is taken on as a new connection.
     - `addresses`: every request from one address (IP_BURST, IP_RATE), the ceiling.
 
     A request in the newest protocol version (2026-07-28) has no session by design: it is
@@ -1182,7 +1311,10 @@ class RateLimit:
     the stateless transport behind this would hold the stream open for nothing.
 
     The address is uvicorn's: the API listens on 127.0.0.1 behind Caddy, and uvicorn takes
-    the visitor's address from Caddy's X-Forwarded-For header."""
+    the visitor's address from Caddy's X-Forwarded-For header.
+
+    Served, the buckets are `shared` by every server process (SharedCounts, HIR-933), on
+    the wall clock; without `shared` (tests) each instance counts in its own memory."""
 
     def __init__(
         self,
@@ -1195,12 +1327,13 @@ class RateLimit:
         new_burst: int = NEW_BURST,
         new_rate: float = NEW_RATE,
         on_connect: Callable[[str, dict | None, str | None], None] | None = None,
+        shared: SharedCounts | None = None,
     ):
         self.app = app
         self.on_connect = on_connect
-        self.sessions = Buckets(burst, rate, clock)
-        self.new_sessions = Buckets(new_burst, new_rate, clock)
-        self.addresses = Buckets(ip_burst, ip_rate, clock)
+        self.sessions = Buckets(burst, rate, clock, shared, "connection")
+        self.new_sessions = Buckets(new_burst, new_rate, clock, shared, "new_connections")
+        self.addresses = Buckets(ip_burst, ip_rate, clock, shared, "address")
 
     def allow(
         self, address: str, session: str, version: str
@@ -1417,4 +1550,11 @@ def endpoint(server: MCPServer) -> RateLimit:
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
     (route,) = [r for r in inner.routes if getattr(r, "path", None) == PATH]
-    return RateLimit(route.app, on_connect=getattr(server, "connected", None))
+    usage_db = getattr(server, "usage_db", None)
+    shared = SharedCounts(SharedCounts.path_for(usage_db)) if usage_db is not None else None
+    return RateLimit(
+        route.app,
+        on_connect=getattr(server, "connected", None),
+        clock=time.time if shared is not None else time.monotonic,
+        shared=shared,
+    )
