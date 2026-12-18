@@ -1,0 +1,31 @@
+{
+  "base_commit": "4b77c539c964650d6c6e4a0917b552192e7e3936",
+  "diff_loc": 447,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T21:21:45Z",
+  "files": [
+    "app/titles.py",
+    "scripts/retrack_cut_ai_titles_hir927.py",
+    "tests/test_retrack_cut_ai_titles_hir927.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [],
+  "id": "pr736-r4-reviewer-needs_chandler-212145",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "needs-chandler",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 736,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 4,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
