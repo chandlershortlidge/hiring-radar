@@ -1,0 +1,40 @@
+{
+  "base_commit": "2cc19997dda79903c37a6fda50ffabea3eda183c",
+  "diff_loc": 267,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T13:39:47Z",
+  "files": [
+    ".github/workflows/site-watch.yml",
+    "scripts/rollback_target.py",
+    "scripts/site_watch_ticket.py",
+    "tests/test_rollback_target.py",
+    "tests/test_site_watch_ticket.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "The follow-up \"The morning check's lookup of what is live, and the \"previous commit\" fallback, still go \u2026\" names no ticket. Fix: file it as a ticket and put its HIR id in the line, or write 'no ticket' in the line and say why it needs none.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr781-r1-reviewer-sent_back-133947",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 781,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
