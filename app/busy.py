@@ -26,7 +26,7 @@ DEFAULT_LIMIT = int(os.environ.get("HIRING_RADAR_MAX_IN_FLIGHT", "24"))
 BUSY = "The site is busy. Try again in a second."
 _EXEMPT = ("/api/auth/", "/api/me")
 # Reads sent as POST: public, stores nothing, so counted like a GET (HIR-972).
-POST_READS = ("/api/jobs/matching",)
+POST_READS = ("/api/jobs/matching", "/api/jobs/by-ids")
 
 
 def counted(scope) -> bool:

@@ -61,7 +61,7 @@ from html.parser import HTMLParser
 
 from app import dedup, ingest, scope
 from app.geo import ACTIVE_CITIES, city_of, place_of
-from app.html_text import html_to_text
+from app.html_text import html_to_text, looks_like_markup
 from app.sources import Posting, fetch_text, registry
 
 CONTAINMENT_THRESHOLD = 0.7  # share of a stored JD's 3-word shingles that must appear on the page
@@ -107,6 +107,24 @@ _EMBED_TOKEN_RE = re.compile(
 # (`acto.jobs.personio.com`, `adsquare.jobs.personio.de`). Not an ATS pattern: a Personio
 # job URL is read as a page, not resolved to a board — see `_personio_fields`.
 _PERSONIO_HOST_RE = re.compile(r"(?:^|\.)jobs\.personio\.(?:com|de)$", re.I)
+
+# Bolt's careers pages (bolt.eu/<lang>/careers/positions/<id>/) are built by Next.js: the
+# job description is escaped HTML inside the page's embedded data, not in the visible text,
+# which holds only the title, the locations and the site menu (HIR-330) — see
+# `_next_payload_html`.
+_BOLT_HOST_RE = re.compile(r"(?:^|\.)bolt\.eu$", re.I)
+# The two ways a Next.js page embeds its data: one JSON script (`__NEXT_DATA__`), or
+# JavaScript string chunks pushed onto `self.__next_f`, each a JSON string literal.
+_NEXT_DATA_RE = re.compile(
+    r'<script[^>]*\bid=["\']__NEXT_DATA__["\'][^>]*>(?P<v>.*?)</script>', re.I | re.S
+)
+_NEXT_F_RE = re.compile(
+    r'self\.__next_f\.push\(\[\s*\d+\s*,\s*(?P<v>"(?:[^"\\]|\\.)*")\s*\]\)', re.S
+)
+_JSON_STRING_RE = re.compile(r'"(?:[^"\\]|\\.)*"', re.S)
+# A long string in those chunks may instead travel as a text row, `<id>:T<hex length>,`
+# followed by that many bytes of raw text (React's streaming format).
+_TEXT_ROW_RE = re.compile(r"(?:^|\n)[0-9a-f]+:T(?P<n>[0-9a-f]+),")
 
 # Workable job links: https://apply.workable.com/<account>/j/<shortcode>/ (optional /apply).
 # Not an ATS pattern either: there is no Workable source, the posting is stored as a page
@@ -474,6 +492,57 @@ def _personio_list(flat: str, key: str) -> list[str]:
     )
 
 
+def _strings_in(value) -> list[str]:
+    """Every string inside a parsed JSON value, at any depth."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return [s for v in value for s in _strings_in(v)]
+    return []
+
+
+def _next_payload_html(markup: str) -> str | None:
+    """The longest piece of HTML in a Next.js page's embedded data, as plain text; None
+    when the page embeds none.
+
+    Reads both forms Next.js uses: the `__NEXT_DATA__` JSON script, and the
+    `self.__next_f.push([1, "..."])` chunks, which are joined (one string can span two
+    chunks); their text rows are taken whole and the rest is searched for JSON string
+    literals. A string counts as HTML only when it
+    holds several formatting tags (`looks_like_markup`), so a title or a menu label never
+    wins; of those, the one with the most text is the posting.
+    """
+    candidates: list[str] = []
+    for m in _NEXT_DATA_RE.finditer(markup):
+        try:
+            candidates += _strings_in(json.loads(m["v"]))
+        except ValueError:
+            continue
+    chunks = []
+    for m in _NEXT_F_RE.finditer(markup):
+        try:
+            chunks.append(json.loads(m["v"]))
+        except ValueError:
+            continue
+    stream, rest = "".join(chunks), []
+    while m := _TEXT_ROW_RE.search(stream):
+        tail = stream[m.end() :].encode("utf-8")
+        size = int(m["n"], 16)
+        candidates.append(tail[:size].decode("utf-8", errors="ignore"))
+        rest.append(stream[: m.start()])
+        stream = "\n" + tail[size:].decode("utf-8", errors="ignore")
+    rest.append(stream)
+    for lit in _JSON_STRING_RE.findall("".join(rest)):
+        try:
+            candidates.append(json.loads(lit))
+        except ValueError:
+            continue
+    texts = [html_to_text(c) for c in candidates if isinstance(c, str) and looks_like_markup(c)]
+    return max(texts, key=len, default=None) or None
+
+
 def posting_from_html(
     url: str,
     markup: str,
@@ -482,7 +551,7 @@ def posting_from_html(
     location: str | None = None,
     notes: list[str] | None = None,
 ) -> tuple[Posting, str]:
-    """Build a Posting from a careers page. Returns (posting, how), how ∈ {'json-ld', 'page-text', 'meta-description'}.
+    """Build a Posting from a careers page. Returns (posting, how), how ∈ {'json-ld', 'page-text', 'meta-description', 'page-data'}.
 
     JSON-LD JobPosting wins when present: its description is the posting alone. Otherwise
     the whole page's text is the description and the caller's --company/--title fill in
@@ -495,6 +564,10 @@ def posting_from_html(
     that too. `how` keeps naming where the *description* came from, which on those pages
     is still the page text. A Personio tenant that does serve JSON-LD keeps its JSON-LD
     location and gains the payload offices it left out (`_with_personio_offices`).
+
+    A Bolt careers page carries its description only in its embedded Next.js data
+    (`_next_payload_html`, HIR-330); `how` is then 'page-data'. The visible text there is
+    the title, the locations and the site menu, so it still gives the location line.
 
     Any other page without JSON-LD gives a location only when its text states one on a
     labelled line (`location_from_text`), and its title loses a "Stellendetails" /
@@ -535,6 +608,10 @@ def posting_from_html(
     text, how = body_text, "page-text"
     if len(p.meta_description) > len(text):
         text, how = p.meta_description, "meta-description"
+    if _BOLT_HOST_RE.search(urllib.parse.urlparse(url).hostname or ""):
+        payload_text = _next_payload_html(markup)
+        if payload_text:
+            text, how = payload_text, "page-data"
     page_company = page_location = None
     if personio:
         page_company, page_location = _personio_fields(markup)
