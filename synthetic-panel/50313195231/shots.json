@@ -1,0 +1,21 @@
+{
+ "home": {
+  "url": "https://hiringradar.app/",
+  "height": 900,
+  "shown": 900,
+  "cut": false,
+  "files": [
+   "home-1.png"
+  ]
+ },
+ "berlin": {
+  "url": "https://hiringradar.app/berlin",
+  "height": 2834,
+  "shown": 2834,
+  "cut": false,
+  "files": [
+   "berlin-1.png",
+   "berlin-2.png"
+  ]
+ }
+}
