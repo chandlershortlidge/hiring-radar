@@ -26,7 +26,10 @@ export function popShift(chipLeft, popWidth, screenWidth) {
 //
 // It owns no filter state: a pick calls `onAdd` and App's `skillIds` is the only thing that
 // moves. No fetching here either.
-export default function AddSkillChip({ selected, suggestions, taxonomy, aliases, onAdd }) {
+//
+// With "Required only" off the suggestions count jobs that list a skill as nice-to-have too,
+// so the heading says "list", as the related-skills panel does (HIR-1117).
+export default function AddSkillChip({ selected, suggestions, taxonomy, aliases, onAdd, requirement = "required" }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [cursor, setCursor] = useState(0);
@@ -89,7 +92,7 @@ export default function AddSkillChip({ selected, suggestions, taxonomy, aliases,
             value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKeyDown}
             role="combobox" aria-expanded aria-controls="add-skill-list" aria-autocomplete="list" />
           <div className="pop-note">{q.trim() ? `${rows.length} match${rows.length === 1 ? "" : "es"}`
-            : selected.length ? "Skills these jobs also require" : "Most asked for"}</div>
+            : selected.length ? `Skills these jobs also ${requirement === "all" ? "list" : "require"}` : "Most asked for"}</div>
           <ul id="add-skill-list" className="pop-list" role="listbox">
             {rows.map((s, n) => (
               <li key={s.skill_id} role="option" aria-selected={n === cursor}>
