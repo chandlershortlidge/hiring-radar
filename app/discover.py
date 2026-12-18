@@ -6,7 +6,8 @@ services lists the companies using it. The search feeds never link to company AT
 
 Does:
   - build one `site:<address> <query>` search per (board address × query): the addresses
-    are the board systems' in the source registry, the queries are config/discover.json's;
+    are the board systems' in the source registry, the queries are config/discover.json's
+    (for a launch, only the ones that name the launched city, HIR-363);
   - harvest result URLs into distinct (source, token) boards via check.parse_ats_url,
     counting the URLs that are not a board job page;
   - drop boards already in config/feeds.json (enabled or not) or in
@@ -40,6 +41,7 @@ all, rather than adding boards up to the limit: a half-launched city is worse th
 """
 
 import json
+import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -60,8 +62,22 @@ Board = tuple[str, str]  # (source, token), e.g. ("greenhouse", "intercom")
 BOARD_SOURCES = registry.BOARD_SOURCES
 
 
-def search_queries(config: dict) -> list[str]:
-    return [f"site:{d} {q}" for d in registry.BOARD_SEARCH_SITES for q in config["queries"]]
+def names_city(query: str, city: str) -> bool:
+    """Does the query name the city, as a whole word or phrase ("San Jose", not "Jose")?"""
+    return re.search(rf"(?<!\w){re.escape(city)}(?!\w)", query, re.IGNORECASE) is not None
+
+
+def city_queries(config: dict, city: str | None = None) -> list[str]:
+    """The settings file's queries; with `city`, only those that name it (HIR-363).
+
+    A launch adds a board only for its roles in the launched city, so another city's
+    query cannot find a board the launch adds: it would only spend Brave searches."""
+    return [q for q in config["queries"] if city is None or names_city(q, city)]
+
+
+def search_queries(config: dict, city: str | None = None) -> list[str]:
+    queries = city_queries(config, city)
+    return [f"site:{d} {q}" for d in registry.BOARD_SEARCH_SITES for q in queries]
 
 
 def harvest(urls: list[str]) -> tuple[list[Board], int]:
@@ -164,12 +180,13 @@ def run(
 ) -> Report:
     """search(query) -> list[url]; fetch_board(source, token) -> list[Posting].
 
-    With `city`, a candidate's relevant roles are counted in that city only — what a
-    launch judges boards on.
+    With `city`, only the queries naming that city are searched (HIR-363), and a
+    candidate's relevant roles are counted in that city only — what a launch judges
+    boards on.
     """
     r = Report()
     urls = []
-    for q in search_queries(config):
+    for q in search_queries(config, city):
         hits = search(q)
         r.queries.append((q, len(hits)))
         urls += hits
@@ -229,14 +246,14 @@ MIN_ROLES_TO_ADD = 5  # "add every board with 5 or more roles that pass the filt
 MAX_LAUNCH_COST_EUR = 10.0  # stop and report rather than add, above this
 MAX_DAILY_POSTINGS = 5000  # ...or above this many postings added to the daily download
 
-# One extraction call, measured against app/extract.py by hand. The system prompt with the
-# taxonomy inlined is ~3.9k tokens; a posting runs ~1.7k; the tool schema and the JSON
-# answer make up the rest. Deliberately rounded up, and deliberately ignoring the prompt
-# cache: a cap that stops a launch too early is cheap to re-run, one that stops it too late
-# is not. The prices live in app/reread_cost.py, which is the one place they are written
-# down (HIR-221); `python -m app reread-cost` prices the same reading from what readings
-# have actually cost, which is the figure to use when the question is "what will this
-# spend", rather than "may this launch go ahead".
+# What one reading costs. Since HIR-225 the launch prices a reading from what readings have
+# actually cost — `python -m app reread-cost`'s figure, the one the launch's first collection
+# checks its own cap against (app/launch_read.py) — and the €10 cap above is unchanged
+# (decided 14 Nov on HIR-225: measured price, same limit). The hand-made guess below is the
+# fallback when the database holds too few readings to average: one extraction call,
+# measured against app/extract.py by hand, rounded up and ignoring the prompt cache, so it
+# errs towards stopping a launch too early. The prices live in app/reread_cost.py, the one
+# place they are written down (HIR-221).
 EXTRACT_INPUT_TOKENS = reread_cost.ESTIMATE_INPUT_TOKENS
 EXTRACT_OUTPUT_TOKENS = reread_cost.ESTIMATE_OUTPUT_TOKENS
 EUR_PER_USD = reread_cost.EUR_PER_USD
@@ -307,16 +324,23 @@ def launch_decisions(
     return out
 
 
-def launch_caps(decisions: list[LaunchDecision]) -> tuple[float, int, str | None]:
+def launch_caps(
+    decisions: list[LaunchDecision], eur_per_reading: float | None = None
+) -> tuple[float, int, str | None]:
     """(cost in euros, postings added to the daily download, breach reason or None). Pure.
 
     The cost is of reading the roles that would actually be stored; the daily figure is
     every posting on the added boards, because a poll downloads a whole board.
+    `eur_per_reading` is the measured price of one reading (HIR-225); without it the
+    hand-made guess prices them.
     """
     adds = [d for d in decisions if d.verdict == "add"]
     to_read = sum(len(d.roles) for d in adds)
     daily = sum(d.total for d in adds)
-    cost = estimate_extraction_cost_eur(to_read)
+    if eur_per_reading is None:
+        cost = estimate_extraction_cost_eur(to_read)
+    else:
+        cost = to_read * eur_per_reading
     breach = None
     if cost > MAX_LAUNCH_COST_EUR:
         breach = (
@@ -338,7 +362,10 @@ def launch_report_lines(
     daily: int,
     breach: str | None,
     applied: bool,
+    measured_readings: int = 0,
 ) -> list[str]:
+    """The launch's report. `measured_readings` is how many paid readings priced the cost
+    (HIR-225); 0 means the hand-made guess did."""
     by = lambda v: [d for d in decisions if d.verdict == v]  # noqa: E731
     lines = [f"launch {city}: {len(decisions)} new boards judged"]
     for verdict, heading in (
@@ -359,6 +386,11 @@ def launch_report_lines(
     lines.append(
         f"one-time model reading: about €{cost:.2f} (cap €{MAX_LAUNCH_COST_EUR:.0f}); "
         f"{daily} postings added to the daily download (cap {MAX_DAILY_POSTINGS})"
+    )
+    lines.append(
+        f"reading priced from the last {measured_readings} readings we paid for"
+        if measured_readings
+        else "reading priced from a rough guess: too few paid readings on record to average"
     )
     if breach:
         lines.append(f"STOPPED, nothing added: {breach}")

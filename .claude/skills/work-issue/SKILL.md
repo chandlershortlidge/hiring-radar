@@ -135,8 +135,8 @@ launched in.
 4. In the worktree:
    ```bash
    echo HIR-n > TICKET
+   echo worker/HIR-n > AGENT            # names your commits (HIR-483, HIR-1077)
    git config core.hooksPath .githooks
-   export HR_AGENT=worker/HIR-n        # the commit trailer that names you (HIR-483)
    uv sync
    ```
 
@@ -299,6 +299,11 @@ tying each removed test to the line of the ticket that removes its behaviour. Ex
 the ticket, it merges after review and he is told the same day; not explained, it comes
 back to you — restore the test, or say in the ticket why the behaviour goes.
 
+**Then run the paperwork check yourself** (HIR-1036) and fix everything it names before
+anyone reviews: `python3 scripts/paperwork_check.py --repo <owner/repo> --pr <n>` (the
+same script as the "Paperwork" check on the PR; without a Linear key it skips the ticket's
+labels and approval and says so). A paperwork fix is never a send-back round.
+
 PR body, in the template's sections: Testing, Risk, How to revert, **Decisions taken**,
 **Decided for you** (the senior agent's small calls, or "None"), plus **`## Eval (dev)`** whenever step 3a applied — the reviewer refuses a PR that touches
 the extractor or the skill list and has no such section, so an absent table reads as an
@@ -346,8 +351,15 @@ does.
 1. Wait for CI on the PR's head commit: poll
    `gh api repos/:owner/:repo/commits/<head sha>/check-runs --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv'`
    until every check is `completed`.
-2. Start the **`reviewer`** subagent (`.claude/agents/reviewer.md`) with the PR number and
-   nothing else. It has fresh context and has not seen your work — that is the point, and
+2. First the paperwork: the "Paperwork" check among them must be green. A red one names
+   each fix in its log (`gh api repos/:owner/:repo/actions/jobs/<job id>/logs`); make
+   them, push or edit the body, and wait again. Then the **`bug-hunter`** subagent
+   (`.claude/agents/bug-hunter.md`, HIR-1036) with the PR number and nothing else. Its
+   reply starts `CLEAN`, `SENT BACK` or `NEEDS CHANDLER`; the last two are handled as the
+   reviewer's verdicts of the same name below, and no reviewer starts. On `CLEAN`, start
+   the **`reviewer`** subagent (`.claude/agents/reviewer.md`) with the PR number and
+   nothing else. Every fresh reviewer below is preceded by a fresh bug hunter the same
+   way, and a reviewer's `NO HUNT` means one was skipped: hunt, then review. It has fresh context and has not seen your work — that is the point, and
    it is why this does not count as merging your own PR. It fetches the ticket itself from
    the issue id in the branch name and checks the PR against the ticket's "Done when" list
    (HIR-137), so it needs nothing from you: do not summarise your work to it, do not paste
@@ -363,8 +375,8 @@ does.
    - **`SENT BACK`** — the fixes are in its PR comment headed `**Review: sent back**`. The
      first time, do them now ("Fixing a sent-back PR" below), wait for CI, and start a
      **fresh** reviewer — never the same one, and never with your account of the fixes.
-     The second time, the fix is not yours: start a fresh subagent on the strongest model
-     (`model: "fable"`, the ladder in AGENTS.md if it is unavailable) with the prompt
+     The second time, the fix is not yours: start a fresh subagent on Opus
+     (`model: "opus"`, the ladder in AGENTS.md if it is unavailable) with the prompt
      `/work-issue HIR-n` and nothing else; it finds the sent-back PR and fixes it on the
      same branch. Then the fresh reviewer. The reviewer counts
      the rounds; after the second send-back a third failure comes back as `NEEDS
@@ -399,7 +411,7 @@ worker with `/work-issue HIR-n` on an issue whose open PR carries the label `sen
 and no `review-passed` (the orchestrator does that when the original worker is gone).
 
 1. Work on the PR's existing branch, in its own worktree (step 2, with the branch that
-   exists rather than a new one). Never open a second PR. `HR_AGENT=worker/HIR-n` as usual.
+   exists rather than a new one). Never open a second PR. `echo worker/HIR-n > AGENT` as usual.
 2. Read the latest comment headed `**Review: sent back**`. Do exactly the fixes it lists,
    nothing more; a fix you think is wrong is a question for the decider, not a skip.
 3. One commit per fix or one for all, each green, pushed. Add a line per fix to the PR
@@ -423,7 +435,10 @@ your own. If the issue has no open pull request, or its pull request no longer c
 say so and stop.
 
 1. Work on the pull request's existing branch, in its own worktree (step 2, with the
-   branch that exists). Never open a second pull request. `export HR_AGENT=repair/HIR-n`.
+   branch that exists). Never open a second pull request. Name your commits:
+   `echo repair/HIR-n > AGENT` in the worktree you commit from — its own, when the branch
+   is checked out in an earlier worker's worktree — even if that worktree already has an
+   AGENT file (HIR-1077). An `export HR_AGENT=…` alone does not reach the merge commit.
 2. `git fetch origin main`, then `git merge origin/main`. If it finishes with no
    conflict, go to 5.
 3. `uv run python scripts/collision.py --apply`. It reads git's three versions of every
@@ -488,7 +503,9 @@ status. You add no work of your own and fix nothing the failed check does not na
 the issue has no open pull request, say so and stop.
 
 1. Work on the pull request's existing branch, in its own worktree (step 2, with the
-   branch that exists). Never open a second pull request. `export HR_AGENT=fixcheck/HIR-n`.
+   branch that exists). Never open a second pull request. Name your commits:
+   `echo fixcheck/HIR-n > AGENT` in the worktree you commit from, even if it already has
+   an AGENT file (HIR-1077).
 2. Read what failed: `gh api repos/:owner/:repo/commits/<head sha>/check-runs --jq '.check_runs[] | select(.conclusion != "success" and .conclusion != "skipped") | [.name, .conclusion, .details_url] | @tsv'`,
    then the failed job's log (`gh api repos/:owner/:repo/actions/jobs/<job id>/logs`).
    If every check is green now, reply `GREEN` and one line, and stop.

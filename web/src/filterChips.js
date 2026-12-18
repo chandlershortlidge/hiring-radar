@@ -8,7 +8,7 @@
 // time-window wording (both live in App.jsx), so nothing here is a second copy of either.
 // Does NOT: make chips for city or job family (the sentence at the top of the page owns
 // those), for the search box, or for the selected skills (the list draws those itself).
-import { DEGREE_FILTERS, EXTRA_FILTER_NAMES, PRODUCTION_FILTERS, SENIORITIES, cap } from "./format.js";
+import { DEGREE_FILTERS, EXTRA_FILTER_NAMES, PRODUCTION_FILTERS, SENIORITIES, cap, searchedWords } from "./format.js";
 import { germanLabel } from "./visitFilters.js";
 
 // "Degree: open without one", but "Degree required" rather than "Degree: degree required".
@@ -56,10 +56,11 @@ export function requirementChip(filters, defaults = {}, requirements = {}) {
 
 // Words still in the posting-text search get a chip of their own (HIR-664): the box that
 // holds them sits in a menu, and the list alone did not say which word was still
-// filtering. Returns the chip, or null when the box is empty or only spaces.
+// filtering. Returns the chip, or null when the box is empty, only spaces, or only symbols
+// such as "&", which the search ignores (HIR-1060).
 export function textChip(filters) {
   const words = (filters.text || "").trim();
-  if (!words) return null;
+  if (!searchedWords(words).length) return null;
   return { key: "text", label: `Posting text: “${words}”`, reset: (f) => ({ ...f, text: "" }) };
 }
 

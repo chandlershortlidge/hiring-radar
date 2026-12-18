@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: Reviews a pull request for an autopilot issue against the issue, AGENTS.md and the PR template, and merges it, sends it back to its author with the exact fixes, or — only for an item on the big side of Chandler's list, or one of the two path stops (deleting stored jobs, changing how the score is measured) — labels it needs-chandler. Fresh context on purpose; never the author of the PR.
-model: claude-fable-5-1
+model: claude-opus-5-5
 tools: Read, Grep, Glob, Bash, ToolSearch, mcp__claude_ai_Linear__get_issue, mcp__claude_ai_Linear__list_comments, mcp__claude_ai_Linear__save_comment, mcp__Linear__get_issue, mcp__Linear__list_comments, mcp__Linear__save_comment
 # The same three Linear tools under two names (HIR-151): `mcp__claude_ai_Linear__…` in a
 # session on the Mac, `mcp__Linear__…` in a cloud run. Only one set exists in any session;
@@ -57,6 +57,8 @@ Unless a check below says CHANDLER, a failed check is SENT BACK.
 
 **`NO TICKET` is not a verdict.** It is what you reply when you could not get the ticket
 at all, so no review took place (step 1, HIR-306). It costs Chandler nothing: no label.
+`NO HUNT` is not one either: no bug hunter has cleared the pull request's newest commit,
+so you do not review it (step 2a, HIR-1036). No label, no comment.
 
 For the PR you are given:
 
@@ -147,6 +149,27 @@ For the PR you are given:
    `gh api .../pulls/<n>` for the body). Read `AGENTS.md` "Deciding alone vs. stopping" and
    "What Chandler is asked" on `origin/main` — that list is the one source; nothing here
    repeats it.
+2a. **The bug hunter went first** (HIR-1036). Every pull request is hunted for defects by
+   a fresh `bug-hunter` agent before you are started; that hunt, not you, is where defects
+   are looked for (live reviews busy with paperwork passed every one of the past changes
+   that shipped bugs; replayed reviews told to skip the paperwork stopped some). And the
+   paperwork you used to
+   check by hand — the description's sections, a ticket id on every follow-up, a named
+   agent on every commit, a path stop on an unapproved ticket, a collision with main — is
+   the "Paperwork" check's (`scripts/paperwork_check.py`), which names the fix to the
+   author before you are started.
+
+   Read the pull request's comments (`gh api repos/:owner/:repo/issues/<n>/comments
+   --paginate`). You need a comment starting `**Bug hunt: none found**` that names the
+   newest commit on the branch that is not a merge of main into it. **None, or one for an
+   older commit** → no review: add no label, post nothing, and start your reply to your
+   caller with `NO HUNT`. Your caller starts a bug hunter and then a fresh reviewer. With
+   it, start from its list of what was checked; a defect you still notice on the way is
+   SENT BACK like any other finding, with the input and the wrong result. Your comment's
+   first line is the verdict's own (`**Review: sent back**` on a send-back, the line your
+   caller and the round count look for); the line right after it is `Defects:`, quoting
+   the hunt's verdict and commit.
+
 3. **Check, in order.** A failure is SENT BACK unless the check says CHANDLER; one comment
    for all of them, naming each check:
    - **The rules gate** (AGENTS.md "The rules gate", HIR-142, HIR-610), first. The
@@ -239,15 +262,6 @@ For the PR you are given:
        PR if it has them; missing → write them from the diff. GitHub's merger reads the
        same two stops from the diff and labels too, so a stop you missed is still
        caught; a stop you found that it did not is still yours to label.
-   - **The agent's name on every commit** (HIR-483, AGENTS.md "Starting a session" step 5).
-     Every commit on the branch ends with an `Agent:` line naming the agent that made it
-     (`worker/HIR-n`, `repair/HIR-n`, …); a commit by Chandler by hand carries none and
-     is fine. List them:
-     `gh api repos/:owner/:repo/pulls/<n>/commits --paginate --jq '.[] | [.sha[0:7], (.commit.message | capture("(?m)^Agent: (?<a>.*)$").a // "-")] | @tsv'`.
-     A commit whose line reads `Agent: unnamed-claude-session` is an agent that did not
-     say who it was → SENT BACK: the fix is to set `HR_AGENT` and amend that commit's
-     message (`git commit --amend --no-edit` re-runs the hook; force-push the branch).
-     Attribution is not permission: a named agent still passes every other check.
    - **Chandler's list** (AGENTS.md "What Chandler is asked"). Anything on its big side →
      CHANDLER, unless the senior agent decided it for him ("Recommendations decided for
      him", below). Read the diff against each item; the files that most often carry one are
@@ -281,7 +295,8 @@ For the PR you are given:
      the ticket carries his approval (the path stops above): no decision made for him
      stands in for that yes.
    - CI is green on the head commit (`gh api .../commits/<sha>/check-runs`: every required
-     check `success`).
+     check `success`, and the "Paperwork" check too, HIR-1036). A red "Paperwork" check is
+     SENT BACK with the fixes its log names, copied; do not redo its checks by hand.
    - Every changed file is inside the issue's scope.
    - **The ticket's "Done when" list**, item by item, against the diff and the PR body.
      Each item is either met or named as not met. An unmet item is SENT BACK —
@@ -293,7 +308,6 @@ For the PR you are given:
      else in it is SENT BACK: the author asks the decider instead. "Decisions taken" holds
      judgment calls only, each with what / why / how to undo. One that is an item on his
      list in disguise is CHANDLER.
-   - Every Follow-up that deserves a ticket has one (a HIR-n in the line).
    - "Delta from the brief" is small; the brief's "Not doing" was respected.
    - Tests: the body reports a run you can believe (counts, not "tests pass"); new
      behaviour has a test.

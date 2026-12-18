@@ -134,7 +134,7 @@ def split(
                 s for s in sightings if s["source"] == g["source"] and s["source_job_id"] in listed
             ]
 
-            def is_own(s):
+            def compared(s):
                 p = listed[s["source_job_id"]]
                 text = clean_posting_text(p.description_text)
                 # Compare titles as stored: the board's "Founding AI Engineer - Munich" is
@@ -143,17 +143,40 @@ def split(
                 title = titles.stored_title(
                     p.location_raw, p.title, p.description_text, g["company"], [p.url]
                 )
+                return title or "", text
+
+            def is_own(s):
+                title, text = compared(s)
+                # The bar ingest uses on a recruiter's own board (HIR-965): a job posted
+                # again there comes back reworded, so under the exact same title a lower
+                # text match is still the job's own posting (HIR-1067).
                 return dedup.is_same_posting(
-                    g["title"] or "", own_text, title or "", text, title_alone=False
+                    g["title"] or "",
+                    own_text,
+                    title,
+                    text,
+                    title_alone=False,
+                    same_title_threshold=board,
                 )
 
+            def readings(ss):
+                return ", ".join(
+                    f"{s['source_job_id'][:8]} ({listed[s['source_job_id']].location_raw or '?'})"
+                    f" {dedup.similarity(own_text, compared(s)[1]):.2f}"
+                    for s in ss
+                )
+
+            board = (
+                dedup.RECRUITER_SAME_TITLE if employer.is_recruiter_board(g["company"]) else None
+            )
             mine = [s for s in here if is_own(s)]
             others = [s for s in here if s not in mine]
             if not others:
                 continue
             if not mine:
                 out.append(
-                    f"{head}: none of its {len(here)} listed postings reads as its own text; left alone"
+                    f"{head}: none of its {len(here)} listed postings reads as its own text"
+                    f" (text match with each: {readings(here)}); left alone"
                 )
                 continue
             taken = []
@@ -180,9 +203,14 @@ def split(
             kept = conn.execute(
                 "SELECT source, source_job_id FROM job_source WHERE job_id = ?", (g["id"],)
             ).fetchall()
-            if any(k["source"] != g["source"] or k["source_job_id"] not in listed for k in kept):
+            unread = [
+                k for k in kept if k["source"] != g["source"] or k["source_job_id"] not in listed
+            ]
+            if unread:
+                names = ", ".join(f"{k['source']} {k['source_job_id']}" for k in unread)
                 out.append(
-                    f"{head}: places left as they are (a sighting it keeps could not be read now)"
+                    f"{head}: places left as they are (a sighting it keeps could not be read"
+                    f" now: {names})"
                 )
                 continue
             keep = set(geo.places_of(g["location_raw"], g["title"], g["description_text"], None))
