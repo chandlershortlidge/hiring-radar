@@ -30,7 +30,8 @@ GOOD_RULESET = {
         {
             "type": "required_status_checks",
             "parameters": {
-                "strict_required_status_checks_policy": True,
+                # Off since HIR-1035: the merger re-checks only a PR sharing a file with main.
+                "strict_required_status_checks_policy": False,
                 "required_status_checks": [
                     {"context": "Python tests"},
                     {"context": "Frontend build"},
@@ -73,9 +74,7 @@ def test_missing_ruleset_is_drift():
         (lambda r: r["rules"].pop(2), "pull request"),
         (lambda r: r["rules"].pop(3), "required checks"),
         (
-            lambda r: r["rules"][3]["parameters"].update(
-                strict_required_status_checks_policy=False
-            ),
+            lambda r: r["rules"][3]["parameters"].update(strict_required_status_checks_policy=True),
             "up to date",
         ),
         (lambda r: r["rules"][3]["parameters"]["required_status_checks"].pop(), "required checks"),
