@@ -1,0 +1,30 @@
+{
+  "base_commit": "c2b387f70a03598aede286cb893f15409534a338",
+  "diff_loc": 72,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T11:36:09Z",
+  "files": [
+    "web/src/cvProfile.js",
+    "web/src/cvProfile.test.js",
+    "web/src/cvSkills.js",
+    "web/src/cvSkills.test.js"
+  ],
+  "findings": [],
+  "id": "pr878-r1-reviewer-pass-113609",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 878,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
