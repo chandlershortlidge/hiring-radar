@@ -532,6 +532,28 @@ def test_the_reviewer_is_told_to_name_a_refused_label():
         ),
         ("**Bug memory:** loaded HIR-814; used none", {"loaded": ["HIR-814"], "used": []}),
         ("Bug memory: none matched", {"loaded": [], "used": []}),
+        (
+            "Bug memory: loaded HIR-625 (same file web/src/JobList.jsx), HIR-628; "
+            "used HIR-625 (stale selection check)",
+            {"loaded": ["HIR-625", "HIR-628"], "used": ["HIR-625"]},
+        ),
+        (
+            "`Bug memory: loaded HIR-625, HIR-628; used HIR-625`",
+            {"loaded": ["HIR-625", "HIR-628"], "used": ["HIR-625"]},
+        ),
+        ("`Bug memory: none matched`", {"loaded": [], "used": []}),
+        (
+            "Bug memory: loaded HIR-814; used none (nothing applied)",
+            {"loaded": ["HIR-814"], "used": []},
+        ),
+        (
+            "Bug memory: loaded HIR-786, bug-memory/playbook/by-category/x-y.md, unused words; "
+            "used HIR-786",
+            {
+                "loaded": ["HIR-786", "bug-memory/playbook/by-category/x-y.md"],
+                "used": ["HIR-786"],
+            },
+        ),
     ],
 )
 def test_the_hunters_bug_memory_line_is_read(line, expected):

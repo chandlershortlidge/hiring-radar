@@ -375,15 +375,16 @@ def send_back_comments(comments: list) -> list:
 # --- what the bug hunter read from the bug memory (HIR-1041) -------------------------------
 
 HUNT_HEADERS = ("**Bug hunt:", SENT_BACK_HEADER + " (bug hunt")
-MEMORY_LINE = re.compile(r"^[\s*_-]*Bug memory[*_]*:[*_]*\s*(.*?)\s*$", re.M | re.I)
-CASE_ID = re.compile(r"[A-Za-z][\w./-]*")
+MEMORY_LINE = re.compile(r"^[\s*_`>-]*Bug memory[*_`]*:[*_`]*\s*(.*?)[\s*_`]*$", re.M | re.I)
+# Only what can be loaded: a case id, or a playbook section (HIR-1041 send-back). Any other
+# word on the line is the hunter's reason, not an id.
+CASE_ID = re.compile(
+    r"\bHIR-\d+\b|(?:bug-memory/)?(?:playbook/)?by-(?:area|category)/[\w-]+(?:\.md)?"
+)
 
 
 def _ids(text: str) -> list:
-    text = text.strip().strip(".").strip()
-    if not text or text.lower() in ("none", "nothing", "-"):
-        return []
-    return [m.group(0).strip(".") for m in CASE_ID.finditer(text) if m.group(0).lower() != "none"]
+    return [m.group(0) for m in CASE_ID.finditer(text)]
 
 
 def parse_bug_memory(body: str) -> dict | None:
@@ -397,9 +398,9 @@ def parse_bug_memory(body: str) -> dict | None:
     m = MEMORY_LINE.search(body)
     if not m:
         return None
-    line = m.group(1)
-    loaded = re.search(r"loaded\b[:\s]*(.*?)(?:;|$)", line, re.I)
-    used = re.search(r"used\b[:\s]*(.*?)(?:;|$)", line, re.I)
+    line = re.sub(r"\([^)]*\)", "", m.group(1))  # a reason in brackets is not an id
+    loaded = re.search(r"\bloaded\b[:\s]*(.*?)(?:;|$)", line, re.I)
+    used = re.search(r"\bused\b[:\s]*(.*?)(?:;|$)", line, re.I)
     return {
         "loaded": _ids(loaded.group(1)) if loaded else [],
         "used": _ids(used.group(1)) if used else [],
