@@ -1002,4 +1002,14 @@ select.qb-sel { padding-right: 34px; background-color: var(--card); appearance: 
   .skill-pop .inp { height: 44px; }
   .skill-pop .pop-row { min-height: 44px; align-items: center; }
   .row-archive { min-height: 44px; margin-top: -9px; }
+  /* HIR-1047: that 44px Archive reaches 45px down the row, past a one-line title and onto
+     the match pill, so a tap on the pill archived the job. A row that can be archived keeps
+     room for two title lines, as a two-line title already does: the pill then starts about
+     10px below Archive's tap area. */
+  .row.can-archive .ti { min-height: calc(2 * 1.35em); }
+  /* HIR-1047: a chip's 44px ✕ reaches 9px above and below the 26px chip, and 7px past its
+     right end. Where chips wrap, the lines sit 18px apart, so no ✕ reaches a chip on the
+     line above or below, nor another ✕; chips side by side sit 8px apart. */
+  .fit-line, .jobs-head.city .r, .jobs-head .jobs-chips, .sel-band { row-gap: 18px; }
+  .fit-line { column-gap: 8px; }
 }
