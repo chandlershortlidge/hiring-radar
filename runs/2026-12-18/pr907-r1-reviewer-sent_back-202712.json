@@ -1,0 +1,81 @@
+{
+  "base_commit": "013566e988cac71726ea76905dc5d952a61549ea",
+  "diff_loc": 308,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T20:27:12Z",
+  "files": [
+    "AGENTS.md",
+    "scripts/eval_table.py",
+    "scripts/run_eval.py",
+    "tests/test_eval_table.py",
+    "tests/test_run_eval.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** report a run when main already has a later run. For example, `uv run python scripts/eval_table.py 20261216T073456Z_dev_x2-8975b33d10` on this branch. Main's newest dev run is `20261217T063716Z_dev_x2-8975b33d10`.",
+      "file": "scripts/eval_table.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** the baseline is correctly `20261215T072053Z_dev_x2-8bb044f7d3`. But the table prints:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** the line should say what the code now does, e.g. \"main's newest score run made before this one (a later run on main is not used)\". In the confirmation text: \"main's newest run made before the first of the two\". This table is pasted verbatim into PR bodies and eval comments. Anyone who checks main's run list against \"the newest score run on main\" will find a different, later run and conclude the baseline is wrong.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `_compared_with` in `scripts/eval_table.py` (~line 606) and the confirmation intro (~line 436, docstring ~368).",
+      "file": "scripts/eval_table.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** both commands above, run in a scratch checkout of this branch. The baseline chosen is right and the wording is wrong.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** reword those three strings to \"made before this run\" (and \"before the first of the two\" for the confirmation). Add a test: with main runs on 1, 2 and 3 Dec and a reported run on 2 Dec 12:00, the rendered table must not call the 2 Dec baseline \"the newest score run on main\", and must say it was made before the reported run.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr907-r1-reviewer-sent_back-202712",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 907,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
