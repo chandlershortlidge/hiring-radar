@@ -1,0 +1,73 @@
+{
+  "base_commit": "2c69d7982dfc5401e1a99356f7e59f08766b5a1e",
+  "diff_loc": 1000,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T05:41:40Z",
+  "files": [
+    ".github/workflows/bug-trace.yml",
+    "bug-memory/README.md",
+    "bug-memory/drafts/README.md",
+    "scripts/bug_trace.py",
+    "tests/test_bug_memory.py",
+    "tests/test_bug_trace.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** any Bug fix merges; the trace writes its draft and the \"Open the draft pull request\" step runs.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** `git push` is sent with the workflow's own read-only token, not `UNDO_PR_TOKEN`, so GitHub refuses it (403) and the job goes red after the draft is written. `actions/checkout` (no `token:`, `persist-credentials` left on) stores the workflow token as an `http.https://github.com/.extraheader` Authorization header; git sends that header on the first request and never falls back to the token put in the remote URL by `git remote set-url` (`.github/workflows/bug-trace.yml` lines 54-57 and 93-98). The job's permission is `contents: read`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Should:** the push uses `UNDO_PR_TOKEN`, as `undo-merge.yml` does (`token: ${{ secrets.UNDO_PR_TOKEN }}` on the checkout).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** a local HTTP server that logs the Authorization header; a repo with the extraheader set as checkout leaves it, then `git remote set-url origin http://x-access-token:PERSONALTOKEN@\u2026` and `git push`. The server saw only `x-access-token:WORKFLOWTOKEN`; the push ended `403`. The personal token was never sent.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** give the checkout `token: ${{ secrets.UNDO_PR_TOKEN }}` (or `persist-credentials: false`) and check the secret before the checkout, as the undo job does. Test: a workflow-text test that the checkout step of `bug-trace.yml` carries the token or `persist-credentials: false`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr839-r1-reviewer-sent_back-054140",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 839,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
