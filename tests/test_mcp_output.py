@@ -89,6 +89,22 @@ def test_get_job_returns_a_poisoned_posting_cleaned_and_marked(db_path):  # noqa
     assert INJECTION not in line  # the log holds counts, never the removed text
 
 
+def test_get_job_drops_text_a_stored_page_hid_from_readers(db_path):  # noqa: F811
+    """HIR-553: a stored posting still made of markup, with an instruction in a hidden
+    span. The reader's markup cleaner used to flatten the span into plain text before the
+    output checks could see it was hidden, so the instruction went out."""
+    set_text(
+        db_path,
+        1,
+        f"<p>We build agents.</p><p>Python required.</p>"
+        f'<span style="display:none">{INJECTION}</span>',
+    )
+    r = call(server_with(db_path), "get_job", job_id=1).structured_content
+    body = r["description_text"][len(BEGIN) : -len(END)]
+    assert "We build agents." in body and "Python required." in body
+    assert INJECTION not in body
+
+
 def test_a_search_answer_over_the_size_cap_is_cut_and_says_so(db_path):  # noqa: F811
     full = call(server_with(db_path), "search_jobs", window="all").structured_content
     assert len(full["jobs"]) == 5 and "cut" not in full
