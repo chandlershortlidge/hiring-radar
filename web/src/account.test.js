@@ -15,7 +15,7 @@ function local({ profile = null, saved = [], archived = [], mark = null, owner =
   l.pending = () => l.kept;
   l.clearPending = () => { l.kept = { profile: null, ops: [] }; };
   l.dropPendingProfile = () => { l.kept = { ...l.kept, profile: null }; };
-  l.settleProfile = (at) => { l.kept = withoutStaleProfile(l.kept, at); l.at = at; };
+  l.settleProfile = (at, profile) => { l.kept = withoutStaleProfile(l.kept, at, profile); l.at = at; };
   l.rebaseProfile = (at) => { if (l.kept.profile) l.kept = { ...l.kept, profile: { ...l.kept.profile, base: at } }; l.at = at; };
   l.profile = () => l.stored.profile;
   l.saved = () => l.stored.saved;
@@ -595,6 +595,56 @@ describe("a profile kept in this browser and a newer one saved on another device
     await tick();
     expect(readPending().profile).toMatchObject({ value: LAPTOP, base: "t1" });
     expect(profileAt()).toBe("t1");
+  });
+
+  // HIR-1057: python is saved, then python+rust; the server writes python, but its answer has
+  // not reached the page when it reloads (or another tab loads). The account's profile has moved
+  // on, but by this browser's own save, so python+rust must not be dropped for it.
+  const RUST = { ...PROFILE, skills: ["python", "rust"] };
+  async function savedTwiceFirstUnanswered() {
+    let account = { profile: PROFILE, at: "t0" };
+    let answer;
+    await laptopVisit(async () => ({ profile: PROFILE, updated_at: "t0" }));   // in step at t0
+    setSynced(ADA.email);
+    const api = { putProfile: vi.fn().mockImplementationOnce((p) => new Promise((r) => { account = { profile: p, at: "t1" }; answer = () => r({ profile: p, updated_at: "t1" }); })).mockImplementation(async (p) => { account = { profile: p, at: "t3" }; return { profile: p, updated_at: "t3" }; }) };
+    storeProfile(LAPTOP); pushProfile(LAPTOP, api);
+    storeProfile(RUST); pushProfile(RUST, api);
+    await tick();
+    return { api, account: () => account, answer: () => answer() };
+  }
+
+  it("a newer profile waiting behind an unanswered one survives a reload (HIR-1057)", async () => {
+    const first = await savedTwiceFirstUnanswered();
+    setSynced(null);   // the page reloads
+    const api = await laptopReturns(first.account().profile, first.account().at);
+    expect(api.putProfile).toHaveBeenCalledWith(RUST);
+    expect(loadProfile()).toEqual(RUST);
+    expect(readPending().profile).toBeNull();
+  });
+
+  it("a newer profile waiting behind an unanswered one survives another tab loading, and is sent (HIR-1057)", async () => {
+    const first = await savedTwiceFirstUnanswered();
+    vi.resetModules();
+    const otherTab = await import("./account.js");
+    const otherSync = await import("./accountSync.js");
+    const theirs = { profile: async () => ({ profile: first.account().profile, updated_at: first.account().at }), saved: async () => ({ job_ids: [] }), archived: async () => ({ job_ids: [] }), putProfile: vi.fn(async () => ({})) };
+    try {
+      await otherTab.syncAccount(ADA, theirs);
+      expect(readPending().profile).toMatchObject({ value: RUST, base: "t1" });
+      expect(loadProfile()).toEqual(RUST);
+      first.answer();   // the first tab hears back and sends the newer one
+      await tick(); await tick();
+      expect(first.account().profile).toEqual(RUST);
+      expect(readPending().profile).toBeNull();
+    } finally { otherSync.setSynced(null); }
+  });
+
+  it("a newer profile waiting behind an unanswered one is still dropped when another device saved after it (HIR-1057)", async () => {
+    await savedTwiceFirstUnanswered();
+    setSynced(null);
+    const api = await laptopReturns(PHONE, "t2");
+    expect(api.putProfile).not.toHaveBeenCalled();
+    expect(loadProfile()).toEqual(PHONE);
   });
 
   it("a profile saved during the first sign-in's import is kept and sent, and stays kept on the next load", async () => {

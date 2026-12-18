@@ -96,7 +96,7 @@ export async function syncAccount(user, api = accountApi, local = browser) {
     const [p, s, a] = await Promise.all([api.profile(), api.saved(), api.archived()]);
     // A kept profile made on an older account profile than this one (changed on another
     // device since, or this browser's own save that landed) is dropped, not sent over it (HIR-957).
-    local.settleProfile(p.updated_at ?? null);
+    local.settleProfile(p.updated_at ?? null, p.profile ?? null);
     // Changes not yet in the account (made while this loaded, or whose send failed) are laid
     // over its copy rather than lost; account.js's caller sends them once this is done.
     const mine = applyPending({ profile: p.profile, saved: s.job_ids, archived: a.job_ids }, local.pending());

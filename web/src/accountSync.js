@@ -18,7 +18,8 @@
 // has. A send the server refuses for the change itself (a job it does not know) is dropped.
 // A kept profile remembers which version of the account's profile it was made on top of
 // (HIR-957): if the account's profile has changed since (saved on another device, or this
-// browser's own save landed before the tab closed), the kept one is dropped, never sent over it.
+// browser's own save landed before the tab closed), the kept one is dropped, never sent over it,
+// unless it was made after that same own save of this browser's (HIR-1057).
 // Does NOT: decide who is signed in (the server's /api/auth/state does), draw anything
 // (Account.jsx), or read and write the browser's own copy (profile.js and saved.js keep
 // doing that exactly as before; the server's copy is written into it by account.js).
@@ -102,11 +103,13 @@ let loading = null;
 export function setLoading(email) { loading = email || null; }
 
 // --- changes the account has not taken yet (HIR-850) ---------------------------------------
-// Stored as { profile: { value, n, base } | null, ops: [{ kind: "saved" | "archived", id, on, n }] }:
+// Stored as { profile: { value, n, base, over } | null, ops: [{ kind: "saved" | "archived", id, on, n }] }:
 // the latest profile not yet taken, and the list changes in the order made. `n` tells one
 // change from another, so a change sent is removed and not a newer one made meanwhile.
 // `base` is the account profile's time (its `updated_at`, null for none) that this browser's
-// copy reflected when the profile was saved (HIR-957).
+// copy reflected when the profile was saved (HIR-957). `over` lists this browser's own earlier
+// profiles on that same `base` that it replaced before hearing back (HIR-1057): one of them may
+// already be in the account, and the kept one was made on top of it.
 const PENDING = "hiring-radar.account-pending.v1";
 const PENDING_MAX = 500;
 const NONE = { profile: null, ops: [] };
@@ -151,20 +154,30 @@ const PROFILE_AT = "hiring-radar.account-profile-at.v1";
 export function profileAt() { try { return localStorage.getItem(PROFILE_AT); } catch { return null; } }
 function setProfileAt(at) { try { if (at) localStorage.setItem(PROFILE_AT, at); else localStorage.removeItem(PROFILE_AT); } catch {} }
 
+const sameProfile = (a, b) => JSON.stringify(toServerProfile(a)) === JSON.stringify(toServerProfile(b));
+const OVER_MAX = 3;
+
 // The kept changes without a profile made on top of an older account profile than `at` (the
-// account's `updated_at` now). Pure. A profile kept before `base` existed counts as made on
-// "no profile", so it is dropped whenever the account has one (HIR-957).
-export function withoutStaleProfile(pending, at) {
-  if (!pending.profile || (pending.profile.base ?? null) === (at ?? null)) return pending;
+// account's `updated_at` now, and `profile` the account's profile). Pure. A profile kept before
+// `base` existed counts as made on "no profile", so it is dropped whenever the account has one
+// (HIR-957). Unless the account's profile is one this browser sent on that same base and did not
+// hear back about (HIR-1057): then the account moved on by this browser's own save, the kept
+// profile was made after it, and it stays, now based on `at`.
+export function withoutStaleProfile(pending, at, profile) {
+  const kept = pending.profile;
+  if (!kept || (kept.base ?? null) === (at ?? null)) return pending;
+  if (profile !== undefined && (kept.over || []).some((v) => sameProfile(v, profile))) {
+    return { ...pending, profile: { ...kept, base: at ?? null, over: [] } };
+  }
   return { ...pending, profile: null };
 }
 
 // The account's profile has just been read (a later load): a kept profile made on an older
 // one is dropped, and this browser now reflects `at`. account.js calls it before laying the
 // kept changes over the account's copy.
-export function settlePendingProfile(at) {
+export function settlePendingProfile(at, profile) {
   const now = readPending();
-  const kept = withoutStaleProfile(now, at);
+  const kept = withoutStaleProfile(now, at, profile);
   if (kept !== now) writePending(kept);
   setProfileAt(at ?? null);
 }
@@ -173,7 +186,7 @@ export function settlePendingProfile(at) {
 // saved while it was out was made on top of what the import is putting in, so it is based on `at`.
 export function rebasePendingProfile(at) {
   const now = readPending();
-  if (now.profile) writePending({ ...now, profile: { ...now.profile, base: at ?? null } });
+  if (now.profile) writePending({ ...now, profile: { ...now.profile, base: at ?? null, over: [] } });
   setProfileAt(at ?? null);
 }
 
@@ -219,7 +232,7 @@ function sendProfile(entry, api) {
     const at = answer?.updated_at ?? null;
     done();
     const now = readPending();
-    if (now.profile && (now.profile.base ?? null) === (entry.base ?? null)) writePending({ ...now, profile: { ...now.profile, base: at } });
+    if (now.profile && (now.profile.base ?? null) === (entry.base ?? null)) writePending({ ...now, profile: { ...now.profile, base: at, over: [] } });
     setProfileAt(at);
   };
   return (entry.value ? api.putProfile(entry.value) : api.clearProfile()).then(taken, (e) => { if (!retryable(e)) done(); });
@@ -328,11 +341,16 @@ export function sendPending(api = accountApi) {
   return Promise.all([drainProfile(api), drain(api)]).then(() => {});
 }
 
-// A profile saved (or cleared, with null) in the drawer, sent on to the account.
+// A profile saved (or cleared, with null) in the drawer, sent on to the account. One it
+// replaces on the same base may already be in the account, so it is listed in `over` (HIR-1057).
 export function pushProfile(p, api = accountApi) {
   if (!forAccount()) return;
-  const entry = { value: p || null, n: nextN(), base: profileAt() };
-  writePending({ ...readPending(), profile: entry });
+  const now = readPending();
+  const base = profileAt();
+  const prev = now.profile;
+  const over = prev && (prev.base ?? null) === (base ?? null) ? [...(prev.over || []), prev.value].slice(-OVER_MAX) : [];
+  const entry = { value: p || null, n: nextN(), base, over };
+  writePending({ ...now, profile: entry });
   if (synced) drainProfile(api);
 }
 
