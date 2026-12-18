@@ -243,6 +243,28 @@ REPOSTERS = frozenset(
 # nothing seen says that it only reposts.
 ALSO_HIRES = frozenset(("aitoolnavio", "gleexa"))
 
+# Job sites that list other companies' jobs, as their link's site name (_site_label) gives
+# them (HIR-845). A posting reached through one often names the site ("one of Built In's
+# Best Places to Work", "rated 4.5 on Glassdoor"), so the site's name in the text is never
+# taken as the employer. Only employer_in_text reads this: a posting stored under one of
+# these names is not changed by it.
+JOB_SITES = frozenset(
+    (
+        "builtin",
+        "glassdoor",
+        "ziprecruiter",
+        "indeed",
+        "monster",
+        "simplyhired",
+        "dice",
+        "wellfound",
+        "welcometothejungle",
+        "stepstone",
+        "totaljobs",
+        "jobleads",
+    )
+)
+
 # Names a recruiter puts where the employer goes when the client is not named (HIR-601):
 # "Confidential" (3076, 2143, 1613), "confidential" (1549). As dedup.company_key gives them.
 CONFIDENTIAL = frozenset(
@@ -1131,10 +1153,10 @@ def employer_in_text(
 ) -> str | None:
     """The employer a reposted posting names, or None. The link's site name wins when the
     text spells it out; then the name the employer cues agree on most, ties broken by how
-    often the name appears. `not_this` (the reposter) and other reposters are never the
-    answer. Pure."""
+    often the name appears. `not_this` (the reposter), other reposters, and job sites that list
+    other companies' jobs (JOB_SITES, HIR-845) are never the answer. Pure."""
     text = text or ""
-    skip = {dedup.company_key(not_this)} | set(REPOSTERS)
+    skip = {dedup.company_key(not_this)} | set(REPOSTERS) | JOB_SITES
     label = _site_label(url)
     if label and label not in skip:
         found = _best_spelling(label, text)

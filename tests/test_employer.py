@@ -2500,3 +2500,70 @@ def test_powers_and_a_teams_hire_name_the_employer(company, text, url, want):
 )
 def test_powers_and_a_teams_hire_never_pick_a_skill_or_place(text):
     assert employer.employer_of("JoinStartup", text, None) == "via JoinStartup"
+
+
+# HIR-845: a job site that lists other companies' jobs (Built In, Glassdoor, ZipRecruiter,
+# Indeed) is never the employer because the link is on its site and the posting names it
+# ("one of Built In's Best Places to Work", "rated 4.5 on Glassdoor").
+_BUILTIN = (
+    "Northwind Robotics is hiring a Machine Learning Engineer. Northwind Robotics was named "
+    "one of Built In's Best Places to Work."
+)
+_GLASSDOOR = (
+    "Acme Analytics is looking for a Data Scientist. Acme Analytics is rated 4.5 on Glassdoor."
+)
+
+
+@pytest.mark.parametrize(
+    "company, text, url, want",
+    [
+        ("Jobot", _BUILTIN, "https://builtin.com/job/ml-engineer/123", "Northwind Robotics"),
+        (
+            "Talent.com",
+            _GLASSDOOR,
+            "https://www.glassdoor.com/job-listing/ds-456",
+            "Acme Analytics",
+        ),
+        (
+            "Confidential",
+            _BUILTIN,
+            "https://www.builtin.com/job/ml-engineer/123",
+            "Northwind Robotics",
+        ),
+        (
+            "Jobot",
+            "Contoso Labs is hiring. Find more jobs like this on ZipRecruiter.",
+            "https://www.ziprecruiter.com/c/x/Job/ml/-in-Remote?jid=1",
+            "Contoso Labs",
+        ),
+        (
+            "Jobot",
+            "Contoso Labs is hiring. Apply on Indeed today.",
+            "https://de.indeed.com/viewjob?jk=1",
+            "Contoso Labs",
+        ),
+        # The same text on any other link already gave the employer.
+        ("Jobot", _BUILTIN, "https://example.org/job/1", "Northwind Robotics"),
+        ("Talent.com", _GLASSDOOR, "https://example.org/job/2", "Acme Analytics"),
+    ],
+)
+def test_a_job_site_named_in_the_posting_is_not_the_employer(company, text, url, want):
+    assert employer.employer_of(company, text, url) == want
+
+
+def test_a_glassdoor_link_naming_glassdoor_keeps_the_job_under_its_employer():
+    """Before HIR-845 this was stored as "Glassdoor", which the agency screen then dropped."""
+    conn = db.connect(":memory:")
+    db.migrate(conn)
+    text = _GLASSDOOR + " " + " ".join(f"word{i}" for i in range(120))
+    p = replace(
+        _posting("Talent.com", text, "https://www.glassdoor.com/job-listing/ds-456"),
+        source="jsearch",
+        source_job_id="gd-456",
+    )
+    stored = ingest.ingest_one(conn, p)
+    assert stored.job_id is not None
+    assert (
+        conn.execute("SELECT company FROM job WHERE id=?", (stored.job_id,)).fetchone()[0]
+        == "Acme Analytics"
+    )
