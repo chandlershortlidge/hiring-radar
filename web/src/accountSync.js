@@ -45,6 +45,11 @@ export const toServerProfile = (p) => (p ? Object.fromEntries(FIELDS.map((f) => 
 // sent by itself as the visitor browses, is not one (HIR-1056).
 export const SESSION_ENDED = "hiring-radar:account-session-ended";
 
+// Fired on window when the account has taken a profile save (or clear) from this browser
+// (HIR-1058): the account now holds the browser's profile, so one it refused at sign-in is
+// no longer only in this browser, and account.js says so without a reload.
+export const PROFILE_TAKEN = "hiring-radar:account-profile-taken";
+
 async function send(method, path, body) {
   const init = { method, credentials: "same-origin" };
   if (body !== undefined) { init.headers = { "content-type": "application/json" }; init.body = JSON.stringify(body); }
@@ -238,6 +243,7 @@ function sendProfile(entry, api) {
     const now = readPending();
     if (now.profile && (now.profile.base ?? null) === (entry.base ?? null)) writePending({ ...now, profile: { ...now.profile, base: at, over: [] } });
     setProfileAt(at);
+    if (typeof window !== "undefined") window.dispatchEvent(new Event(PROFILE_TAKEN));
   };
   return (entry.value ? api.putProfile(entry.value) : api.clearProfile()).then(taken, (e) => { if (!retryable(e)) done(); });
 }

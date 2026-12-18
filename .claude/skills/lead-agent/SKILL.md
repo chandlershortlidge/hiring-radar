@@ -855,6 +855,7 @@ Status: <working | finished>
 Edits (UTC): <HH:MM of the post that created it> <HH:MM of each edit since, in order>
 
 <the script's `launch_blockers.line`, unchanged: "Launch blockers: N open (N in progress, N waiting for you)">
+<the merge pace `line`, unchanged: "Merges into main, last 24 hours: N, about N an hour (…). N of them merged without their checks being run again, …">
 
 - HIR-n | picked: <the script's reason> | result: <result> | spend: €<0.00>
 - HIR-m | picked: <…> | result: <result> | spend: €<0.00>
@@ -874,6 +875,12 @@ Pinged Chandler: <only when a message went out in this round: the script's `line
 Usage limit: <only when it was reached: "reached", and what was cut short>
 Design review: <Fridays only, the first run of the day>
 ```
+
+The merge pace line (HIR-1035) comes from `git fetch -q origin main && python3
+scripts/merge_pace.py`, run when you write the log: how many merges landed per hour, and
+how many merged without their checks being run again because they shared no file with
+main. It is read from main's history, so it is right even when GitHub's merger did the
+merging. If the script fails, write "Merge pace: could not be read" and go on.
 
 `result` is one word from this list and nothing else:
 
