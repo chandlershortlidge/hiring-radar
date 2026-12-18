@@ -756,6 +756,95 @@ def test_a_floor_is_told_from_a_salary(quote, value, floor):
     assert states_floor(quote, value) is floor
 
 
+# HIR-923: a minimum written any of these ways states where pay starts, not a fixed salary.
+# Each was stored as a salary of exactly that figure; none is now.
+MINIMUM_WORDINGS = [
+    # after the figure
+    "Salary: €60,000 or more a year.",
+    "Salary: $90K or higher a year.",
+    "Salary: £60,000 upwards per year.",
+    "Salary: €60,000 minimum per year.",
+    "Gehalt: 60.000 € oder mehr pro Jahr.",
+    "Salary: €60,000 a year or more.",
+    # before it
+    "Salary: over €60,000 a year.",
+    "Salary: above €60,000 a year.",
+    "Salary: upwards of $90,000 a year.",
+    "Salary: in excess of £60,000 a year.",
+    "Salary: no less than €60,000 a year.",
+    "Salary: ≥ €60,000 a year.",
+    "Salary: > €60,000 a year.",
+    # as a label
+    "Minimum salary: $120,000 per year.",
+    "Minimum base salary: $120,000 per year.",
+    "Salary floor: $120,000 per year.",
+    "Mindestgehalt: 60.000 € pro Jahr.",
+    "About the role\nMinimum Pay Range\n$140,000.00\nBenefits include health insurance.",
+]
+
+
+@pytest.mark.parametrize("text", MINIMUM_WORDINGS)
+def test_a_minimum_in_any_wording_is_not_stored(text):
+    assert read_pay(text) is None
+
+
+@pytest.mark.parametrize(
+    "quote, value",
+    [
+        ("€60,000 or more", 60000),
+        ("$90K or higher", 90000),
+        ("£60,000 upwards", 60000),
+        ("€60,000 minimum", 60000),
+        ("60.000 € oder mehr", 60000),
+        ("over €60,000", 60000),
+        ("above €60,000", 60000),
+        ("upwards of $90,000", 90000),
+        ("in excess of £60,000", 60000),
+        ("no less than €60,000", 60000),
+        ("≥ €60,000", 60000),
+        ("> €60,000", 60000),
+        ("Minimum salary: $120,000", 120000),
+        ("Minimum base salary: $120,000", 120000),
+        ("Salary floor: $120,000", 120000),
+        ("Mindestgehalt: 60.000 €", 60000),
+        ("Minimum Pay Range\n$140,000.00", 140000),
+    ],
+)
+def test_a_minimum_in_any_wording_is_a_floor(quote, value):
+    assert states_floor(quote, value) is True
+
+
+@pytest.mark.parametrize(
+    "text, read",
+    [
+        ("Salary: €60,000 a year.", (60000, 60000, "EUR", "year")),
+        ("Salary: €60,000 - €80,000 a year.", (60000, 80000, "EUR", "year")),
+        ("Salary: €60,000 – €80,000 a year, more than most.", (60000, 80000, "EUR", "year")),
+        (
+            "Minimum Pay Range\n$140,000.00\nMaximum Pay Range\n$150,000.00\n",
+            (140000, 150000, "USD", "year"),
+        ),
+        ("Salary: $110,000 per year, paid over 12 months.", (110000, 110000, "USD", "year")),
+    ],
+)
+def test_a_range_and_a_fixed_salary_still_store_next_to_the_minimum_words(text, read):
+    pay = read_pay(text)
+    assert (pay.min, pay.max, pay.currency, pay.period) == read
+
+
+@pytest.mark.parametrize(
+    "quote, value",
+    [
+        ("Salary: €60,000 a year", 60000),
+        ("€60,000 – €80,000 or more", 60000),
+        ("Minimum 3 years of experience. Salary: €60,000", 60000),
+        ("Gehalt: 60.000 € pro Jahr, über Tarif", 60000),
+    ],
+)
+def test_a_fixed_salary_or_a_range_is_not_a_floor(quote, value):
+    assert states_floor(quote, value) is False
+
+
 # HIR-781: pay on a line of its own under its label, cents, a range in brackets under the
 # job title, and "up to" with no bottom figure. Cut from the live postings.
 CITI = (
@@ -1330,3 +1419,84 @@ def test_a_year_sized_figure_said_to_be_monthly_or_hourly_gives_nothing(line):
     assert not too_big_for_period(4500, 19999, "month") and not too_big_for_period(
         70000, 90000, "year"
     )
+
+
+# HIR-895: three wordings stored a salary the posting does not clearly state.
+@pytest.mark.parametrize(
+    "text, place",
+    [
+        # a "+" touching the figure is a minimum, whatever follows it
+        ("Salary: $150K+ Bonus", "New York"),
+        ("Salary: $150K+ bonus", "New York"),
+        # a range, then a second, higher figure for another level
+        ("Salary: $120,000 - $150,000 and 200,000 for senior staff, plus equity", "New York"),
+        # an intern's stipend is their pay, not a perk: two pays, so none is stored
+        (
+            "Interns receive a stipend of $8,000 per month plus a travel allowance.\n"
+            "Salary: $120,000 - $150,000 per year.",
+            "New York",
+        ),
+        (
+            "Trainees receive an allowance of €1,500 per month for travel.\n"
+            "Salary: €60,000 - €70,000 per year.",
+            "Berlin",
+        ),
+    ],
+)
+def test_unclear_pay_wordings_give_no_salary(text, place):
+    assert read_pay(text, [place]) is None
+
+
+def test_a_touching_plus_before_a_bonus_is_a_floor():
+    assert states_floor("$150K+ Bonus", 150000)
+    assert states_floor("$150K+ bonus", 150000)
+    assert not states_floor("€90k + equity", 90000)
+
+
+@pytest.mark.parametrize(
+    "text, place, want",
+    [
+        ("Compensation: £99,000–£165,000 + Bonus + Equity", "London", (99000, 165000, "GBP")),
+        ("Salary: €90k + equity", "Berlin", (90000, 90000, "EUR")),
+        ("Salary: CHF 80,000 - 95,000, with bonus", "Zurich", (80000, 95000, "CHF")),
+        (
+            "Salary: €70,000 - €80,000 per year.\n"
+            "Home office budget of €500.\nLearning budget of €1,000 a year.\n"
+            "Lunch allowance of €10 per day.",
+            "Berlin",
+            (70000, 80000, "EUR"),
+        ),
+    ],
+)
+def test_extras_on_top_and_perk_budgets_still_leave_the_salary(text, place, want):
+    pay = read_pay(text, [place])
+    assert pay is not None and (pay.min, pay.max, pay.currency) == want
+
+
+# HIR-895 review: the intern and hourly words make only a stipend or allowance count as
+# pay. Company money and an interns' perk budget still block no salary.
+@pytest.mark.parametrize(
+    "text, place, want",
+    [
+        (
+            "Our platform processes $2 billion in payments per hour.\n"
+            "Salary: €70,000 - €90,000 per year.",
+            "Berlin",
+            (70000, 90000, "EUR", "year"),
+        ),
+        (
+            "Our $50 million Series B funds a new internship programme.\n"
+            "Salary: €70,000 - €90,000 per year.",
+            "Berlin",
+            (70000, 90000, "EUR", "year"),
+        ),
+        (
+            "Interns receive a $500 home office budget.\nCompensation: $8,000 per month.",
+            "New York",
+            (8000, 8000, "USD", "month"),
+        ),
+    ],
+)
+def test_company_money_and_an_interns_perk_budget_still_leave_the_salary(text, place, want):
+    pay = read_pay(text, [place])
+    assert pay is not None and (pay.min, pay.max, pay.currency, pay.period) == want

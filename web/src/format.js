@@ -107,6 +107,11 @@ export const FAMILY_LABELS = {
 };
 export const familyLabel = (f) => FAMILY_LABELS[f] || f;
 
+// What the chart's tooltip and "What's rising" call a market's jobs: "AI Engineer jobs" for
+// one family, plain "jobs" for every role (HIR-665: "open AI-engineering jobs" under All
+// jobs read as one family's count).
+export const roleJobs = (family) => (family ? `${familyLabel(family)} jobs` : "jobs");
+
 // Compare mode holds two or three places as removable tokens (HIR-188). The same place is
 // never added twice — a place against itself is an empty column — and the third is the last:
 // four columns do not fit the row, and reading three markets at once is already the limit.
@@ -140,6 +145,13 @@ export const listFilters = (filters, compareCities) => (filters.compare
 // not, because the list never hides a job as closed (Chandler, 13 Dec); the other windows
 // already hold closed jobs. Only the list and its counts read this; the charts keep "open".
 export const listAsk = (f) => (f.window === "open" ? { ...f, window: "all" } : f);
+
+// The words of the posting-text search the server actually searches for (HIR-1060). It
+// drops a word with no letter or digit ("&", "/", "-") and treats what is left like an
+// empty box (app/queries.py fts_query), so the page must not call "&" alone a filter.
+// Quotes are dropped from each word first, as the server does.
+export const searchedWords = (text) => (text || "").replace(/\0/g, " ").split(/\s+/)
+  .map((w) => w.replace(/"/g, "")).filter((w) => /[\p{L}\p{N}]/u.test(w));
 // "A", "A and B", "A, B and C" — for the sentences that name the selected skills.
 export const listAnd = (xs) => (xs.length < 2 ? xs[0] || "" : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 

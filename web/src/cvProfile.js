@@ -275,7 +275,8 @@ const DEGREES = [
 // Words that mean the degree is not finished, when they come right after it (or "pursuing"
 // / "current" right before it).
 const IN_PROGRESS_AFTER = /(?<!\p{L})(present|now|today|ongoing|in progress|expected|candidate|student|heute|laufend|aktuell|voraussichtlich|derzeit|Doktorand(?:in)?)(?!\p{L})/iu;
-const IN_PROGRESS_BEFORE = /(?<!\p{L})(pursuing|currently|current|studying|finishing|completing|angehende[rs]?)(?!\p{L})[^.\n]{0,15}$/iu;
+// "After completing" / "Since finishing" is a degree already done (HIR-1064).
+const IN_PROGRESS_BEFORE = /(?<!\p{L})(pursuing|currently|current|studying|(?<!(?:after|since|upon)\s+)(?:finishing|completing)|angehende[rs]?)(?!\p{L})[^.\n]{0,15}$/iu;
 
 // "of Science" after "Bachelor"/"Master" is the kind of degree. After it, the field.
 const KIND_OF_DEGREE = /^\s*of\s+(?:Arts|Science|Sciences|Engineering|Fine Arts|Laws|Philosophy|Technology|Business Administration|Education)(?![\p{L}])/u;
@@ -371,8 +372,10 @@ export function findDegree(cvText) {
 // heading, where a CV states what the person is ("CHANDLER SHORTLIDGE / AI ENGINEER |
 // Berlin"). Chandler, 8 Dec: his CV says "AI Engineer" on line two and the drawer still
 // asked for a role. A title further down is a past job, not a target, so it is never read.
-// Exactly one role must match: a header naming two ("Data Scientist & ML Engineer") is
-// left for the visitor, as before. The labels are the drawer's own role choices.
+// One role must be named, or two joined as one title ("Junior Data Scientist / ML
+// Engineer", "Data Scientist & ML Engineer"): then the first is taken (HIR-1024, Kofi's CV).
+// Two roles apart from each other, or three, are left for the visitor. The labels are the
+// drawer's own role choices.
 const ROLE_PATTERNS = [
   ["AI engineer", /\b(?:ai|a\.i\.|llm|genai|generative ai|applied ai)\s+engineer\b/i],
   ["ML engineer", /\b(?:ml|machine[- ]learning|mlops)\s+engineer\b/i],
@@ -380,14 +383,20 @@ const ROLE_PATTERNS = [
   ["LLM / applied scientist", /\b(?:applied|research|llm|ai|nlp)\s+scientist\b/i],
 ];
 const HEADER_END = /\b(?:summary|profile|about me|skills|experience|professional experience|work experience|education|projects|selected projects|berufserfahrung|kenntnisse|ausbildung)\b\s*:?\s*(?:\n|$)/i;
+// What may stand between two roles for them to be one title: a slash, "&", "and", "+".
+const ROLE_JOIN = /^[ \t]*(?:\/|&|\+|and|und)[ \t]*$/i;
 
-/** The one role the CV's header names, as a drawer role label; "" when none or several. */
+/** The role the CV's header names, as a drawer role label; "" when none, or several apart. */
 export function findRole(cvText) {
   const text = cvText || "";
   const end = text.search(HEADER_END);
   const header = text.slice(0, end > 0 ? Math.min(end, 600) : 300);
-  const hits = ROLE_PATTERNS.filter(([, re]) => re.test(header)).map(([role]) => role);
-  return hits.length === 1 ? hits[0] : "";
+  const hits = ROLE_PATTERNS.map(([role, re]) => ({ role, m: re.exec(header) }))
+    .filter((h) => h.m).sort((a, b) => a.m.index - b.m.index);
+  if (hits.length === 1) return hits[0].role;
+  if (hits.length !== 2) return "";
+  const [a, b] = hits;
+  return ROLE_JOIN.test(header.slice(a.m.index + a.m[0].length, b.m.index)) ? a.role : "";
 }
 
 // --- the whole CV ------------------------------------------------------------------------

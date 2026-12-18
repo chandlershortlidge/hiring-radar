@@ -210,6 +210,7 @@ def traced(monkeypatch):
 
     monkeypatch.setattr(langsmith_live, "enabled", lambda: True)
     monkeypatch.setattr(langsmith_live, "_trace", fake_trace)
+    monkeypatch.setattr(langsmith_live, "_draw", lambda: 0.0)  # every ordinary call sampled
     return trees
 
 
@@ -223,9 +224,11 @@ def test_each_call_is_one_trace_with_no_arguments_in_it(server, traced):
         "tool": "match_profile"
     }
     assert first.kw["project_name"] == langsmith_live.project_name()
-    assert first.kw["tags"] == ["mcp", "match_profile"] and first.kw["metadata"] == {
-        "client": "unknown"
+    assert first.kw["tags"] == ["mcp", "match_profile", "sampled"] and first.kw["metadata"] == {
+        "client": "unknown",
+        "sample_rate": langsmith_live.SAMPLE_RATE,
     }
+    assert second.kw["tags"] == ["mcp", "search_jobs", "error"]
     assert (
         first.outputs["ok"] is True
         and first.outputs["db_ms"] > 0
@@ -246,6 +249,142 @@ def test_mcp_calls_are_not_traced_without_a_key(monkeypatch):
     monkeypatch.delenv("LANGSMITH_API_KEY", raising=False)
     with langsmith_live.mcp_call("get_job", "claude") as trace:
         assert trace.run_tree is None
+
+
+# --- keeping MCP traces inside the free plan (HIR-724) ------------------------------------
+
+
+def over_http(app, headers, *calls_):
+    """Call tools through the whole app as a connector does, with these request headers."""
+
+    async def go():
+        async with app.router.lifespan_context(app):
+            http = httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app),
+                base_url="http://hiring-radar.test",
+                headers=headers,
+            )
+            async with (
+                http,
+                Client(
+                    streamable_http_client("http://hiring-radar.test/mcp", http_client=http)
+                ) as client,
+            ):
+                return [await client.call_tool(tool, args) for tool, args in calls_]
+
+    return asyncio.run(go())
+
+
+def test_our_agents_calls_open_no_trace_even_when_they_fail(db_path, traced):  # noqa: F811
+    over_http(
+        create_app(db_path, TAX),
+        {"user-agent": "claude-code/2.0", langsmith_live.AGENT_HEADER: "data-quality audit"},
+        ("skill_demand", {"city": ["Berlin"]}),
+        ("get_job", {"job_id": 99999}),
+    )
+    assert traced == []
+    assert len(calls(db_path)) == 2  # still in the usage log: the header only skips the trace
+
+
+def test_a_visitors_call_over_http_is_traced(db_path, traced):  # noqa: F811
+    over_http(create_app(db_path, TAX), {"user-agent": "Claude-User"}, ("get_job", {"job_id": 1}))
+    assert [t.kw["name"] for t in traced] == ["mcp get_job"]
+
+
+def test_the_robot_visitor_is_ours_by_the_name_it_connects_under(server, traced):
+    class Context:
+        headers = {}
+        protocol_version = None
+
+        class session:
+            class client_params:
+                class client_info:
+                    name, version = mcp_usage.ROBOT, "1"
+
+    asyncio.run(server.call_tool("get_job", {"job_id": 1}, Context()))
+    assert traced == []
+
+
+def test_one_ordinary_call_in_ten_is_traced(server, traced, monkeypatch):
+    draws = iter([0.05, 0.5, 0.95, 0.099, 0.1])
+    monkeypatch.setattr(langsmith_live, "_draw", lambda: next(draws))
+    for _ in range(5):
+        call(server, "get_job", job_id=1)
+    assert len(traced) == 2  # the draws under 0.10
+    assert all("sampled" in t.kw["tags"] for t in traced)
+
+
+def test_an_error_is_always_traced_whatever_the_draw(server, traced, monkeypatch):
+    monkeypatch.setattr(langsmith_live, "_draw", lambda: 0.99)
+    call(server, "get_job", job_id=1)
+    with pytest.raises(ToolError):
+        call(server, "search_jobs", skills=["zzsecretskillzz"])
+    assert [t.kw["tags"] for t in traced] == [["mcp", "search_jobs", "error"]]
+
+
+def test_a_rate_limit_refusal_is_traced_unless_it_is_ours(traced, monkeypatch):
+    monkeypatch.setattr(langsmith_live, "_draw", lambda: 0.99)
+
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    limit = mcp_server.RateLimit(app, clock=lambda: 0.0, ip_burst=1, ip_rate=0.001)
+
+    def hit(*extra):
+        sent = []
+
+        async def send(m):
+            sent.append(m)
+
+        async def receive():
+            return {"type": "http.request", "body": b'{"jsonrpc": "2.0", "id": 1}'}
+
+        headers = [(b"user-agent", b"Claude-User"), *extra]
+        scope = {"type": "http", "method": "POST", "client": ("1.1.1.1", 1), "headers": headers}
+        asyncio.run(limit(scope, receive, send))
+        return sent[0]["status"]
+
+    assert [hit(), hit()] == [200, 429]
+    assert [(t.kw["name"], t.kw["tags"], t.kw["metadata"]) for t in traced] == [
+        ("mcp refused", ["mcp", "rate-limited", "address"], {"client": "claude"})
+    ]
+    assert hit((langsmith_live.AGENT_HEADER.encode(), b"inbox scan")) == 429
+    assert len(traced) == 1  # ours: refused all the same, but not traced
+
+
+def test_mcp_traces_stop_at_4000_this_month_and_extraction_runs_still_go(traced, monkeypatch):
+    budget = langsmith_live.Budget()
+    for _ in range(langsmith_live.MCP_CEILING - 1):
+        budget.count("poll")  # 3,999 traces already sent this month
+    with langsmith_live.mcp_call("get_job", "claude") as call_:
+        call_.finish({"ok": False})
+    assert len(traced) == 1 and budget.sent() == {"poll": 3999, "mcp": 1}  # the 4,000th
+    with langsmith_live.mcp_call("get_job", "claude") as call_:
+        call_.finish({"ok": False})
+    langsmith_live.mcp_refused("address", "claude")
+    assert len(traced) == 1 and budget.sent()["mcp"] == 1  # held back: errors, refusals too
+    with langsmith_live.run(langsmith_live.POLL) as run_:
+        assert run_.run_tree is not None
+    assert len(traced) == 2 and budget.sent()["poll"] == 4000  # a poll is never held back
+
+
+def test_the_budget_starts_again_each_month(tmp_path):
+    month = ["2026-12"]
+    budget = langsmith_live.Budget(tmp_path / "b.db", month=lambda: month[0])
+    for _ in range(3):
+        budget.count("poll")
+    assert not budget.take_mcp(ceiling=3)
+    month[0] = "2027-01"
+    assert budget.take_mcp(ceiling=3) and budget.sent() == {"mcp": 1}
+
+
+def test_an_unreadable_budget_sends_no_mcp_trace_and_fails_nothing(server, traced, monkeypatch):
+    monkeypatch.setenv(langsmith_live.BUDGET_FILE, "/proc/no-such-place/budget.db")
+    call(server, "get_job", job_id=1)
+    with pytest.raises(ToolError):
+        call(server, "search_jobs", skills=["zzsecretskillzz"])
+    assert traced == []
 
 
 # --- the admin page and the Monday summary ------------------------------------------------

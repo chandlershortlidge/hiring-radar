@@ -211,6 +211,21 @@ def flip_counts(
     regression. Returns None when the count cannot be trusted — predictions missing, or
     either run failing `reproduces_stored` — and the caller then falls back to STOP_DROP.
     """
+    detail = flip_detail(current_dir, baseline_dir, goldens, current_summary, baseline_summary)
+    if detail is None:
+        return None
+    return {m: {k: v for k, v in d.items() if k != "worse_ids"} for m, d in detail.items()}
+
+
+def flip_detail(
+    current_dir: Path,
+    baseline_dir: Path,
+    goldens: dict[str, dict],
+    current_summary: dict,
+    baseline_summary: dict,
+) -> dict[str, dict] | None:
+    """`flip_counts` plus, per attribute, which Goldens went right -> wrong (`worse_ids`,
+    sorted). A second run confirms an attribute stop only on the same Goldens (HIR-1034)."""
     cur = per_golden_hits(current_dir, goldens)
     base = per_golden_hits(baseline_dir, goldens)
     if not cur or not base:
@@ -221,7 +236,8 @@ def flip_counts(
     out = {}
     for metric, cur_by_golden in cur.items():
         base_by_golden = base.get(metric) or {}
-        worse = better = 0
+        worse_ids = []
+        better = 0
         shared = sorted(cur_by_golden.keys() & base_by_golden.keys())
         for gid in shared:
             now = _majority(cur_by_golden[gid])
@@ -229,10 +245,15 @@ def flip_counts(
             if now is None or was is None or now == was:
                 continue
             if was and not now:
-                worse += 1
+                worse_ids.append(gid)
             else:
                 better += 1
-        out[metric] = {"worse": worse, "better": better, "n": len(shared)}
+        out[metric] = {
+            "worse": len(worse_ids),
+            "better": better,
+            "n": len(shared),
+            "worse_ids": worse_ids,
+        }
     return out
 
 
@@ -330,6 +351,116 @@ def regressions(
     return bad
 
 
+# ---------------------------------------------------------------- a second run confirms a stop
+
+
+def confirm(
+    first_rows: list[dict],
+    second_rows: list[dict],
+    threshold: float = STOP_DROP,
+    flip_limit: int = STOP_FLIPS,
+) -> list[dict]:
+    """Which of the first run's stops the second run confirms (HIR-1034).
+
+    Both runs are compared with the same baseline (main's newest run), never with each
+    other. One entry per row the first run stopped, in its order:
+    {"metric", "confirmed", "why"}.
+
+    - An attribute row judged on flips in both runs is confirmed only when more than
+      `flip_limit` of the *same* Goldens went right -> wrong in both: identical requests
+      read differently from run to run, so a different three each time is noise.
+    - Every other row (a skill score, the top-ten check, an attribute whose flips could
+      not be counted in one run) is confirmed when the second run's row is past its own
+      line too.
+
+    A row past its line in the second run only is not a stop: it was not past it both
+    times. The stop lines themselves are `regressions`', unchanged.
+    """
+    second = {r["metric"]: r for r in second_rows}
+    out = []
+    for r1 in regressions(first_rows, threshold, flip_limit):
+        metric = r1["metric"]
+        r2 = second.get(metric)
+        ids1 = (r1.get("flips") or {}).get("worse_ids")
+        ids2 = ((r2 or {}).get("flips") or {}).get("worse_ids")
+        if ids1 is not None and ids2 is not None:
+            same = sorted(set(ids1) & set(ids2))
+            confirmed = len(same) > flip_limit
+            listed = f": {', '.join(same)}" if same else ""
+            why = (
+                f"{len(same)} of the same Goldens worse in both runs{listed} "
+                f"({len(ids1)} in the first, {len(ids2)} in the second); "
+                f"more than {flip_limit} stops the change"
+            )
+        else:
+            confirmed = r2 is not None and bool(regressions([r2], threshold, flip_limit))
+            first = _stop_name(r1)
+            if r2 is None:
+                why = f"first run {first}; the second run has no such score"
+            elif confirmed:
+                why = f"past the line in both runs: first {first}, second {_stop_name(r2)}"
+            else:
+                why = f"past the line in the first run only: first {first}, second {_row_state(r2)}"
+        out.append({"metric": metric, "confirmed": confirmed, "why": why})
+    return out
+
+
+def _row_state(r: dict) -> str:
+    """How a row that is not past its line stood, for the not-confirmed line."""
+    if r.get("flips") is not None:
+        return f"{r['flips']['worse']} Goldens worse"
+    if r["metric"] == TOP_TEN_METRIC and r.get("top_ten") is not None:
+        return "no skill lost from the top ten"
+    return "—" if r.get("delta") is None else f"{r['delta']:+.3f}"
+
+
+def render_confirmation(
+    first_run_id: str,
+    second_run_id: str,
+    outcome: list[dict],
+    first_table: str,
+    second_table: str,
+) -> str:
+    """The PR body section when a second run was made: the verdict first, in words, then
+    both runs' tables (HIR-1034)."""
+    out = [
+        "## Eval (dev)",
+        "",
+        f"**The score check ran twice.** The first run (`{first_run_id}`) went past a stop "
+        f"line, so the eval ran once more on the same code (`{second_run_id}`). A change is "
+        "stopped only where both runs agree: for an attribute score, the same Goldens worse "
+        "in both runs; for a skill score, past its line in both runs. Both runs are "
+        "compared with main's newest run. (HIR-1034.)",
+        "",
+    ]
+    for o in outcome:
+        mark = "**confirmed**" if o["confirmed"] else "not confirmed"
+        out.append(f"- `{o['metric']}`: {mark}: {o['why']}.")
+    out.append("")
+    stops = [o["metric"] for o in outcome if o["confirmed"]]
+    if stops:
+        out += [
+            f"**On the stop list, do not merge:** {', '.join(stops)}, confirmed by the second run.",
+            "",
+        ]
+    else:
+        out += [
+            "**No stop was confirmed by the second run, so nothing stops this change.**",
+            "",
+        ]
+    out += [
+        f"### First run: `{first_run_id}`",
+        "",
+        first_table.strip("\n"),
+        "",
+        f"### Second run: `{second_run_id}`",
+        "",
+        second_table.strip("\n"),
+        "",
+    ]
+    return "\n".join(out)
+
+
 def _on_delta_rule(row: dict) -> bool:
     """Whether the row's Δ is judged against the stop line, and so may be marked ⚠."""
     return row.get("flips") is None and row["metric"] not in RANK_METRICS
@@ -371,14 +502,17 @@ def render(
     threshold: float = STOP_DROP,
     flip_limit: int = STOP_FLIPS,
     baseline_source: str | None = None,
+    heading: bool = True,
+    verdict: bool = True,
 ) -> str:
     """The markdown block that goes in the PR body, verbatim.
 
     `baseline_source` is "main" when the baseline was read from main, "branch" when main
     could not be read and the newest run on this checkout stood in; the table says which
-    in words (HIR-987)."""
+    in words (HIR-987). `heading` and `verdict` are off when the table is one of two runs
+    and `render_confirmation` gives the heading and the verdict (HIR-1034)."""
     cm = current.get("meta") or {}
-    out = ["## Eval (dev)", ""]
+    out = ["## Eval (dev)", ""] if heading else []
 
     if baseline is None:
         out += [
@@ -451,7 +585,9 @@ def render(
             ]
 
     bad = regressions(rows, threshold, flip_limit)
-    if bad:
+    if not verdict:
+        pass
+    elif bad:
         names = ", ".join(_stop_name(r) for r in bad)
         out += [f"**On the stop list, do not merge:** {names}. Needs Chandler.", ""]
     elif baseline is not None:
@@ -544,10 +680,14 @@ def load_goldens(root: Path = ROOT) -> dict[str, dict]:
     return out
 
 
-def load_baseline_path(root: Path = ROOT, exclude_run_id: str | None = None) -> Path | None:
-    """The newest committed dev run's `summary.json` path, skipping the run being reported."""
+def load_baseline_path(
+    root: Path = ROOT, exclude_run_id: str | None = None, exclude_run_ids: set[str] = frozenset()
+) -> Path | None:
+    """The newest committed dev run's `summary.json` path, skipping the run being reported
+    (and, on a confirming run, the pull request's other run)."""
+    skip = {*exclude_run_ids, *([exclude_run_id] if exclude_run_id else [])}
     for path in reversed(committed_dev_summaries(root)):
-        if exclude_run_id and path.parent.name == exclude_run_id:
+        if path.parent.name in skip:
             continue
         return path
     return None
@@ -589,17 +729,21 @@ def materialize_run(root: Path, ref: str, run_id: str) -> Path:
 
 
 def choose_baseline(
-    root: Path = ROOT, exclude_run_id: str | None = None, ref: str | None = None
+    root: Path = ROOT,
+    exclude_run_id: str | None = None,
+    ref: str | None = None,
+    exclude_run_ids: set[str] = frozenset(),
 ) -> tuple[Path | None, str]:
     """The baseline's `summary.json` path and where it came from: "main" or "branch".
 
     Main's newest dev run when main can be read (None if main has none); otherwise the
     newest committed dev run on this checkout, which the table flags as not main's."""
     ref = ref or MAIN_REF
+    skip = {*exclude_run_ids, *([exclude_run_id] if exclude_run_id else [])}
     ids = main_dev_run_ids(root, ref)
     if ids is None:
-        return load_baseline_path(root, exclude_run_id), "branch"
-    ids = [i for i in ids if i != exclude_run_id]
+        return load_baseline_path(root, exclude_run_ids=skip), "branch"
+    ids = [i for i in ids if i not in skip]
     if not ids:
         return None, "main"
     return materialize_run(root, ref, ids[-1]), "main"
@@ -663,6 +807,12 @@ def main(argv: list[str] | None = None) -> int:
         help=f"Goldens an attribute score may lose before the gate stops the "
         f"merge (default {STOP_FLIPS})",
     )
+    ap.add_argument(
+        "--confirms",
+        metavar="FIRST_RUN",
+        help="RUN is a second run made because FIRST_RUN went past a stop line: stop only "
+        "where both runs agree (HIR-1034)",
+    )
     args = ap.parse_args(argv)
 
     if args.version_check:
@@ -692,7 +842,31 @@ def main(argv: list[str] | None = None) -> int:
     if not args.run:
         ap.error("give a run id (or --version-check)")
 
-    summary = resolve_run(args.run)
+    if not args.confirms:
+        run_id, current, baseline, rows, source = assess(args.run)
+        print(render(rows, current, baseline, args.threshold, args.flip_limit, source))
+        return 1 if regressions(rows, args.threshold, args.flip_limit) else 0
+
+    # HIR-1034: the first run stopped the change; this second run confirms or clears it.
+    # Both are measured against main's newest run, excluding each other.
+    exclude = {Path(args.run).name, Path(args.confirms).name}
+    first_id, first, base1, first_rows, src1 = assess(args.confirms, exclude)
+    second_id, second, base2, second_rows, src2 = assess(args.run, exclude)
+    outcome = confirm(first_rows, second_rows, args.threshold, args.flip_limit)
+    tables = [
+        render(r, c, b, args.threshold, args.flip_limit, src, heading=False, verdict=False)
+        for r, c, b, src in ((first_rows, first, base1, src1), (second_rows, second, base2, src2))
+    ]
+    print(render_confirmation(first_id, second_id, outcome, *tables))
+    return 1 if any(o["confirmed"] for o in outcome) else 0
+
+
+def assess(arg: str, exclude: set[str] | None = None):
+    """One dev run against main's newest run: (run_id, summary, baseline, rows, source).
+
+    `exclude` holds run ids that must never be the baseline: the run itself, and on a
+    confirming run the other run of the same pull request (HIR-987, HIR-1034)."""
+    summary = resolve_run(arg, ROOT)
     current = json.loads(summary.read_text())
     run_id = (current.get("meta") or {}).get("run_id") or summary.parent.name
     if (current.get("meta") or {}).get("split") != "dev":
@@ -701,17 +875,18 @@ def main(argv: list[str] | None = None) -> int:
             "(held-out is release-only, AGENTS.md)"
         )
 
-    baseline_path, source = choose_baseline(ROOT, exclude_run_id=summary.parent.name)
+    baseline_path, source = choose_baseline(
+        ROOT, exclude_run_ids={summary.parent.name, *(exclude or ())}
+    )
     baseline = json.loads(baseline_path.read_text()) if baseline_path else None
     rows = compare(current, baseline)
     if baseline is not None:
         rows = annotate_flips(
             rows,
-            flip_counts(summary.parent, baseline_path.parent, load_goldens(), current, baseline),
+            flip_detail(summary.parent, baseline_path.parent, load_goldens(), current, baseline),
         )
         rows = annotate_top_ten(rows, top_ten_lost(current, baseline))
-    print(render(rows, current, baseline, args.threshold, args.flip_limit, source))
-    return 1 if regressions(rows, args.threshold, args.flip_limit) else 0
+    return run_id, current, baseline, rows, source
 
 
 if __name__ == "__main__":

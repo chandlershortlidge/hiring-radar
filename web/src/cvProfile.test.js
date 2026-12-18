@@ -199,6 +199,20 @@ describe("findDegree", () => {
     expect(findDegree("Master's student in Physics").level).toBe("");
   });
 
+  // HIR-1064: "after completing" is a degree already done; "currently finishing" is not.
+  it("reads a degree after or since completing it as finished", () => {
+    expect(findDegree("After completing my Bachelor's in Computer Science I joined SAP").level).toBe("bachelor");
+    expect(findDegree("After finishing my Master's in Physics, I worked at Bosch")).toEqual({ level: "master", field: "Physics" });
+    expect(findDegree("BSc Physics, 2018. Since completing my MSc in Data Science, I have built models")).toEqual({ level: "master", field: "Data Science" });
+    expect(findDegree("Upon completing my Master's in Physics I moved to Berlin").level).toBe("master");
+  });
+
+  it("still reads a degree being finished as unfinished", () => {
+    expect(findDegree("Currently finishing my Master's in Physics").level).toBe("");
+    expect(findDegree("Completing my Master's in 2027").level).toBe("");
+    expect(findDegree("Working on completing my Master's in Physics").level).toBe("");
+  });
+
   it("does not read a job's 'present' as the degree before it being unfinished", () => {
     expect(findDegree("M.Sc. Physics, 2018 Experience Data Scientist, 2019 – present").level).toBe("master");
   });
@@ -265,8 +279,18 @@ describe("findRole: the one role a CV's header names", () => {
     expect(findRole("Jane Doe — Data Scientist\nSkills\n")).toBe("Data scientist");
     expect(findRole("Jane Doe\nResearch Scientist, NLP\nEducation\n")).toBe("LLM / applied scientist");
   });
+  // HIR-1024: Kofi's "Junior Data Scientist / ML Engineer" left the role empty.
+  it("takes the first of two roles joined as one title", () => {
+    expect(findRole("Jane Doe\nJunior Data Scientist / ML Engineer\nExperience\n")).toBe("Data scientist");
+    expect(findRole("Jane Doe\nData Scientist & ML Engineer\nExperience\n")).toBe("Data scientist");
+    expect(findRole("Jane Doe\nML Engineer and AI Engineer\nExperience\n")).toBe("ML engineer");
+    expect(findRole("JANE DOE AI ENGINEER/DATA SCIENTIST Berlin SKILLS Python")).toBe("AI engineer");
+  });
   it("leaves a header naming two roles for the visitor", () => {
-    expect(findRole("Jane Doe\nData Scientist & ML Engineer\nExperience\n")).toBe("");
+    // Apart, after a comma, or three of them: not one title (HIR-1024).
+    expect(findRole("Jane Doe\nData Scientist\nBerlin · aspiring ML Engineer\nExperience\n")).toBe("");
+    expect(findRole("Jane Doe\nData Scientist, ML Engineer\nExperience\n")).toBe("");
+    expect(findRole("Jane Doe\nData Scientist / ML Engineer / AI Engineer\nExperience\n")).toBe("");
   });
   it("never reads a past job title below the header", () => {
     expect(findRole("Jane Doe\nBerlin\n\nEXPERIENCE\nData Scientist · Acme\n")).toBe("");

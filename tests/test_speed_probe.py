@@ -7,6 +7,7 @@ Needs `node` on the PATH, as GitHub's runners and the dev machines have.
 
 import json
 import os
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -18,7 +19,8 @@ ROOT = Path(__file__).resolve().parent.parent
 PROBE = ROOT / "scripts" / "speed_probe.js"
 WORKFLOW = ROOT / ".github" / "workflows" / "speed-probe.yml"
 
-# MODE: ok | unreachable | hang. Each `.rows .row` locator has 2 rows, so a visit opens 1 job.
+# MODE: ok | unreachable | hang | ctxfail (opening a page fails while the browser stays
+# alive, which a timer stands in for). Each `.rows .row` locator has 2 rows, so a visit opens 1 job.
 FAKE_PLAYWRIGHT = r"""
 const MODE = process.env.FAKE_MODE;
 const never = () => new Promise(() => {});
@@ -45,6 +47,10 @@ function page() {
 module.exports = {
   chromium: {
     async launch() {
+      if (MODE === 'ctxfail') {
+        setInterval(() => {}, 1000); // the live browser: keeps node running until it is closed
+        return { async newContext() { throw new Error('newContext: bad viewport'); }, async close() {} };
+      }
       return { async newContext() { return { async newPage() { return page(); }, async close() {} }; }, async close() {} };
     },
   },
@@ -129,6 +135,54 @@ def test_a_cancelled_run_prints_what_it_has(fake_modules):
     assert json.loads(out) == []
     assert "Stopped early (cancelled)" in err
     assert p.returncode == 1
+
+
+def test_an_error_opening_a_page_ends_the_run_at_once_with_the_reason(fake_modules):
+    # HIR-1105: before, the error cleared the hard stop and the live browser kept node
+    # running until GitHub's 25-minute backstop.
+    t0 = time.monotonic()
+    r = run_probe(fake_modules, "ctxfail", timeout=15)
+    assert time.monotonic() - t0 < 10
+    assert r.returncode == 1
+    assert json.loads(r.stdout) == []
+    assert "The probe itself failed: Error: newContext: bad viewport" in r.stderr
+    assert "City page: first job on screen" in r.stderr
+
+
+def test_a_cancelled_measure_step_still_shows_what_it_has(fake_modules, tmp_path):
+    # HIR-1105: GitHub cancels a step by signalling its shell only. Run the Measure step's
+    # own text the way GitHub does, with a probe that hangs mid-visit, and signal the shell.
+    step = next(s for s in _workflow()["jobs"]["probe"]["steps"] if s.get("name") == "Measure")
+    work = tmp_path / "work"
+    (work / "scripts").mkdir(parents=True)
+    (work / "scripts" / "speed_probe.js").write_text(PROBE.read_text())
+    (work / "step.sh").write_text(step["run"])
+    step_summary = tmp_path / "step_summary.md"
+    e = {
+        **os.environ,
+        "NODE_PATH": str(fake_modules),
+        "FAKE_MODE": "hang",
+        "VISITS_IN": "2",
+        "CITIES_IN": "berlin",
+        "DURING": "not waiting for a deploy",
+        "GITHUB_STEP_SUMMARY": str(step_summary),
+    }
+    p = subprocess.Popen(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "step.sh"],
+        cwd=work,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=e,
+    )
+    time.sleep(1.5)
+    p.send_signal(signal.SIGINT)  # to the shell only, as the runner does
+    out, err = p.communicate(timeout=7)  # the runner escalates after 7.5 s
+    assert json.loads((work / "probe.json").read_text()) == []
+    shown = step_summary.read_text()
+    assert "### Speed probe" in shown
+    assert "Stopped early (cancelled)" in shown
+    assert "Stopped early (cancelled)" in out
 
 
 def _workflow():

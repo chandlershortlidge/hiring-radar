@@ -111,7 +111,9 @@ def now_iso() -> str:
 # Not applied to job_source.posted_at: that is kept as the feed gave it, in whatever format
 # that is (app/sources/__init__.py), and nothing compares it as text.
 TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+# [0-9], not \d: in Python \d matches any script's digits ("20٢6"), which sort after
+# every real timestamp. HIR-512.
+_TIMESTAMP = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 
 
 def check_timestamp(when: str) -> str:
@@ -641,7 +643,19 @@ _NOT_AI_ROLE = re.compile(
     r"|\bai\s+value\s+engineer"
     r"|^\W*(?:(?:senior|junior|lead|staff|principal|sr\.?)\s+)*azure\s+engineer\b"
     r"|\bengineer\s*,\s*ai[\s-]powered\s+release\b(?!\s+\w)"
-    r"|\bai\s+systems\s+engineer\s*[:,|–—-]\s*(?:trusted|secure)\s+execution\b",
+    r"|\bai\s+systems\s+engineer\s*[:,|–—-]\s*(?:trusted|secure)\s+execution\b"
+    # HIR-1130 (audit of 2026-12-18): an application security engineer, unless AI is named
+    # before it ("AI Staff Application Security Engineer" secures AI agents, read on its
+    # posting) or an AI-security focus after it (HIR-701); memory systems for accelerators
+    # (DRAM; agent-memory titles stay); an architect of infrastructure deployment or of the
+    # AI network fabric (data-centre power, cooling and cabling); e-commerce where "AI-Native"
+    # in brackets only says how the team works; hardware production and factory testing.
+    r"|^(?!.*\b(?:ai|genai|llms?)\b.*\bapplication\s+security).*\bapplication\s+security\s+engineer"
+    r"(?!.*\b(?:agent\w*|llms?|genai|ai\s+platform|ai\s+safety|red\s+team\w*)\b)"
+    r"|\bmemory\s+systems?\s+engineer\b.*\baccelerators?\b"
+    r"|\barchitect\b.*\binfrastructure\s+deployment\b|\bai\s+fabric\s+architect"
+    r"|\bengineer\s*,\s*e-?commerce\s*\(\s*ai[\s-]native\s*\)"
+    r"|\bhardware\s+production\b|\bfactory\s+test\s+infrastructure\b",
     re.I,
 )
 # HIR-938: two titles where forward-deployed (or applied AI) engineering is the team, not the
@@ -1003,10 +1017,13 @@ class StoredJobs:
         self.by_company: dict[str, list[int]] = {}
         self.by_word: dict[str, set[int]] = {}
         self.titles: dict[int, str] = {}
+        # A copy retired into another job (HIR-591) is noted for matching only, under its own
+        # id: `_candidates` sends a match on it to the job it was folded into (HIR-1068). It
+        # never names the employer (`same_name`).
         for r in self.conn.execute(
-            "SELECT id, company, title FROM job WHERE company IS NOT NULL AND duplicate_of IS NULL"
-        ):  # never a copy retired into another job (HIR-591)
-            self._note(r[0], r[1], r[2])
+            "SELECT id, company, title, duplicate_of FROM job WHERE company IS NOT NULL"
+        ):
+            self._note(r[0], r[1], r[2], named=r[3] is None)
         self._version = version
 
     def add(self, job_id: int, company: str, title: str | None) -> None:
@@ -1015,8 +1032,9 @@ class StoredJobs:
         if self._version is not None:
             self._note(job_id, company, title)
 
-    def _note(self, job_id: int, company: str, title: str | None) -> None:
-        self.by_name.setdefault(employer.name_key(company), []).append(job_id)
+    def _note(self, job_id: int, company: str, title: str | None, named: bool = True) -> None:
+        if named:
+            self.by_name.setdefault(employer.name_key(company), []).append(job_id)
         self.by_company.setdefault(dedup.company_key(company), []).append(job_id)
         self.titles[job_id] = title or ""
         for word in dedup.title_key(title or "").split():
@@ -1056,11 +1074,17 @@ def _candidates(
     # has to name every row that could pass it.
     ids = _ids(jobs.could_match(company, title))
     ck = dedup.company_key(company)
+    # A copy retired into another job (HIR-591) is never matched itself, but its text and
+    # title still speak for the job it was folded into (HIR-1068): Cloover's German posting
+    # listed again matches only the German copy, whose kept job is the English text under
+    # another title. A copy whose kept job was itself retired is left out.
     rows = conn.execute(
-        "SELECT id, company, title, description_text FROM job WHERE company IS NOT NULL"
-        " AND duplicate_of IS NULL AND id IN (SELECT value FROM json_each(?)) ORDER BY id",
+        "SELECT coalesce(r.duplicate_of, r.id) AS id, r.company, r.title, r.description_text"
+        " FROM job r LEFT JOIN job k ON k.id = r.duplicate_of WHERE r.company IS NOT NULL"
+        " AND (r.duplicate_of IS NULL OR k.duplicate_of IS NULL AND k.id IS NOT NULL)"
+        " AND r.id IN (SELECT value FROM json_each(?)) ORDER BY r.id",
         (ids,),
-    ).fetchall()  # never a copy retired into another job (HIR-591)
+    ).fetchall()
     # Cleaned like the incoming posting, so a job stored as markup before HIR-420 still
     # matches its own posting arriving as text from another source.
     out = [
@@ -1200,7 +1224,7 @@ def ingest_one(
                 moving = row["id"]
             elif row:
                 conn.execute(
-                    "UPDATE job_source SET last_seen=?, board=coalesce(board, ?) WHERE id=?",
+                    "UPDATE job_source SET last_seen=?, board=coalesce(?, board) WHERE id=?",
                     (when, p.board, row["id"]),
                 )
                 conn.execute(
