@@ -36,8 +36,10 @@ async function connect() {
   let session = null;
   async function rpc(method, params, notify = false) {
     const res = await http.post("/mcp", {
+      // x-hiring-radar-agent: our own calls are never traced in LangSmith (HIR-724).
       headers: { accept: "application/json, text/event-stream", "content-type": "application/json",
-                 "mcp-protocol-version": PROTOCOL, ...(session ? { "mcp-session-id": session } : {}) },
+                 "mcp-protocol-version": PROTOCOL, "x-hiring-radar-agent": "robot visitor",
+                 ...(session ? { "mcp-session-id": session } : {}) },
       data: notify ? { jsonrpc: "2.0", method, params } : { jsonrpc: "2.0", id: ++id, method, params },
     });
     session = session || res.headers()["mcp-session-id"] || null;
