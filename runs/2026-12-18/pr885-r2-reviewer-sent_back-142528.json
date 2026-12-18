@@ -1,0 +1,37 @@
+{
+  "base_commit": "bd52812b291df307942259d1faa2db2d2f546509",
+  "diff_loc": 149,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T14:25:28Z",
+  "files": [
+    "app/pay_text.py",
+    "tests/test_pay_text.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** `Weekend and holiday pay is $60 per hour` (also `Vacation and holiday pay are $60 per hour`, `Weekend and holiday pay rates: $60 per hour`), place New York.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr885-r2-reviewer-sent_back-142528",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 885,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
