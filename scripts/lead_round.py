@@ -390,7 +390,7 @@ def main(argv=None):
         except ValueError as problem:
             parser.error(str(problem))
         if quiet and answer.get("again"):
-            answer = {**answer, "again": False, "line": quiet}
+            answer = {**answer, "again": False, "why": quiet}
     print(json.dumps(answer, indent=2, ensure_ascii=False))
     return 0
 

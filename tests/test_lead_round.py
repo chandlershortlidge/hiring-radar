@@ -487,4 +487,4 @@ def test_a_run_started_before_the_quiet_hours_stops_its_rounds_inside_them(
         answer = json.loads(capsys.readouterr().out)
         assert answer["again"] is again, now
         if not again:
-            assert "Quiet hours" in answer["line"]
+            assert "Quiet hours" in answer["why"]
