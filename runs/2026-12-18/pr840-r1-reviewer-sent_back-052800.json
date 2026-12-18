@@ -1,0 +1,77 @@
+{
+  "base_commit": "0239d09bafd53bbc58e2ea4821415b61820d3a61",
+  "diff_loc": 75,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T05:28:00Z",
+  "files": [
+    "app/full_text.py",
+    "tests/test_full_text.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** an Austin job whose summary contains the word \"Anywhere\" with a capital A (\"Work from Anywhere in the US.\"), and a remote ad from the same employer with `job_is_remote: true`, `job_country: null`, `job_location: \"Anywhere\"`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** the ad passes the place test; the verdict goes on to the details check (and matches when the details agree).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** the body's first decision says a remote ad that states no country is refused for a US job \"even when it says only 'Anywhere'\". This ad must be refused as \"another place\".",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `app/full_text.py`, `_place_fits`, the loop at lines 374-381 that accepts any part of the ad's location the summary itself names. With this PR, `verdicts_on` reads the ad without the searched country, so its location becomes `\"Anywhere; Remote\"` instead of `\"Remote (US)\"`, and the word \"Anywhere\" reaches that loop for the first time on a US job. The `remote` pattern that keeps \"Remote\" out of the loop (`\\bremote\\b`) does not cover \"anywhere\", so \"Anywhere\" counts as a place the summary names. Lower-case \"anywhere\" in the summary does not match (the search is case-sensitive), so the outcome depends on how the board capitalised one word.",
+      "file": "app/full_text.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction** (scratch script against this branch, `_abroad(\"self\", \"Anywhere; Remote\")` is exactly what `jsearch.parse(a, None)` yields for such an ad):",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** \"Anywhere\" is no place, the same way \"remote\" is none: make the pattern that excludes parts from the summary check cover `anywhere` (and `worldwide`) as well as `remote`, in `_place_fits`. Add a test: a US job whose summary says \"Work from Anywhere in the US\" must refuse a remote ad with no country and location \"Anywhere\" (the same ad with `job_country: \"US\"` still fits).",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr840-r1-reviewer-sent_back-052800",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 840,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
