@@ -1,0 +1,28 @@
+{
+  "base_commit": "0239d09bafd53bbc58e2ea4821415b61820d3a61",
+  "diff_loc": 91,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T05:44:25Z",
+  "files": [
+    "app/full_text.py",
+    "tests/test_full_text.py"
+  ],
+  "findings": [],
+  "id": "pr840-r2-reviewer-pass-054425",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 840,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
