@@ -125,8 +125,9 @@ step 3 starts a fresh reviewer on each as usual.
      not even a log comment: the run that is working writes its own. Stop.
    - `go` true → carry on.
 6. **Say that you are working, before reading anything else** (never in a `dry-run`). Post this round's log
-   comment now (step 7's shape) with only the heading and the line `Status: working`,
-   written plainly on a line of its own with no bold and no other mark, and keep its id: steps 4, 5 and 7 edit this same comment. That line is what keeps a second
+   comment now (step 7's shape) with only the heading, the line `Status: working`,
+   written plainly on a line of its own with no bold and no other mark, and the line
+   `Edits (UTC): <HH:MM>` with the time now (`date -u +%H:%M`), and keep its id: steps 4, 5 and 7 edit this same comment. That line is what keeps a second
    run from working beside you, so it is written first, not after the state has been read.
    In a later round, step 8 has already posted it.
 
@@ -533,10 +534,20 @@ as labels, so a round never re-reads the whole queue:
   Look again only when that comment names a blocker that is now Done, or the ticket
   changed since: then sort it afresh (below) and drop the label if it can start.
 - **No `area` label** → it is new or was never sorted. Sort it now, once, with the rules
-  below, and save the result on the ticket: its area label, `rereads` when true, and
-  `not-ready` plus a comment headed "**Sorted**" with the one-line reason when an agent
-  cannot start it today. Never give an unsorted ticket a busy area to make it wait: that
-  hides it from every later round.
+  below, and save the result on the ticket: its area label, `rereads` when true, its
+  likely files (below), and `not-ready` plus a comment headed "**Sorted**" with the
+  one-line reason when an agent cannot start it today.
+  Never give an unsorted ticket a busy area to make it wait: that hides it from every
+  later round.
+- **Likely files (HIR-1027).** The line `Likely files: <path>, <path>` at the end of the
+  ticket's description is its `files`. Copy it; do not re-judge it. A sorted ticket
+  without that line gets one now, once: the two or three files its work will most likely
+  change, paths from the repository's root, judged from the ticket's text and a look at
+  the code (`grep` for what it names). Add it with `save_issue` and a `patch` `append`
+  of `\n\nLikely files: <path>, <path>` — never by sending the whole description, which
+  is Chandler's. A ticket whose files cannot be guessed gets `Likely files: none`, and
+  shares a file with nothing. Hand over `files` for the tickets under way too: they hold
+  their files until they merge.
 
 Every ticket with labels goes into `tickets`, the whole queue, never a shortened list:
 the script, not you, decides what waits. `may_add_decision` still comes from the rule
@@ -561,6 +572,10 @@ below.
   the extractor nor the skill list. A ticket that changes the extractor or the skill list
   sets off a re-read of the stored jobs when it merges: give it `null`, and the script
   prices it from `reread_cost` (above). Never a remembered figure.
+- `files`: the paths on its "Likely files" line (above), `[]` for `none`. The script
+  does not start two tickets that name the same file: the second waits for the first to
+  merge, since two pull requests changing one file clash and every merge sends the other
+  back through its checks.
 - `rereads`: true when merging it makes the model re-read the stored jobs (it changes the
   extractor's instructions or the skill list). One such ticket a day.
 - `may_add_decision`: true when the work is likely to end on a decision for Chandler **to
@@ -642,6 +657,13 @@ that line's real result in place of `running`, and leave `Status: working`. Do n
 the results up for step 7. The edit is what tells an hourly start that this run is alive:
 a comment left untouched for 90 minutes (`run_alive_minutes` in `config/lead_agent.json`)
 reads as a run that died, and a second run starts beside you.
+
+**Every edit of the log comment adds its time** (HIR-948): put the time now
+(`date -u +%H:%M`, UTC) at the end of the comment's `Edits (UTC):` line, after a space,
+each time you save the comment, from the post that creates it to the edit that sets
+`Status: finished`. Never remove or change a time already there. Linear keeps only a
+comment's last edit time; this line is the only record of how long a live run goes
+without editing, which `scripts/lead_round.py gaps` reads to set the 90 minutes.
 
 The orchestrator still holds a ticket back when a file it would change, or a hot-spot
 file, is already changed on another open pull request. That is `not-started` in the log,
@@ -822,6 +844,7 @@ the Monday summary read it:
 **Lead agent log, <weekday> <date>, <HH:MM> run**
 
 Status: <working | finished>
+Edits (UTC): <HH:MM of the post that created it> <HH:MM of each edit since, in order>
 
 <the script's `launch_blockers.line`, unchanged: "Launch blockers: N open (N in progress, N waiting for you)">
 
@@ -1044,9 +1067,10 @@ uv run python scripts/lead_round.py next <file>
 
 - `again` true → begin the next round now, in this order, so there is never a moment
   with no comment saying a run is working:
-  1. Post the next round's log comment, with only its heading (the time now) and
-     `Status: working`. Keep its id.
-  2. Edit this round's comment: `Status: finished`.
+  1. Post the next round's log comment, with only its heading (the time now),
+     `Status: working` and `Edits (UTC): <HH:MM>`. Keep its id.
+  2. Edit this round's comment: `Status: finished`, and its time on the `Edits (UTC):`
+     line.
   3. Bring your checkout up to main, so the next round runs the picker script, the limits
      in `config/lead_agent.json` and these instructions' scripts as they are now, and its
      workers start from today's code: `git fetch origin main`, then
@@ -1056,8 +1080,8 @@ uv run python scripts/lead_round.py next <file>
      do steps 1 to 7 from the beginning. Read everything again: Linear and GitHub, not
      what you remember from the last round. Merges have freed areas, new tickets have
      arrived, and a pull request may have collided.
-- `again` false → edit this round's comment: `Status: finished`, and under it one line,
-  `Ended: <the script's why, unchanged>`. The run is over. The next hourly start begins
+- `again` false → edit this round's comment: `Status: finished`, its time on the
+  `Edits (UTC):` line, and under the status one line, `Ended: <the script's why, unchanged>`. The run is over. The next hourly start begins
   with an empty memory and reads the same Linear and GitHub you did.
 
 A round in which the pause was on (step 0.1) or the tools did not answer (0.2, 0.3) ends

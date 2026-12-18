@@ -136,6 +136,23 @@ def test_jobs_matching_names_the_given_jobs_the_list_holds(api):
     assert ask({}, list(range(1, 5_002))).status_code == 422  # one account's cap at most
 
 
+def test_jobs_by_ids_gives_the_kept_jobs_in_the_lists_short_form(api):
+    """HIR-869: the Saved and Archived views load every kept job in one request, each in
+    the same form as a row of the main list, whatever the filters or the window."""
+    listed = {
+        j["company"]: j for j in api.get("/api/jobs", params={"window": "all"}).json()["jobs"]
+    }
+    acme, gamma = listed["Acme"]["id"], listed["Gamma"]["id"]
+    ask = lambda job_ids: api.post("/api/jobs/by-ids", json={"job_ids": job_ids})
+    got = ask([gamma, acme, 999999]).json()["jobs"]
+    # A job that is gone is left out; the rest come back smallest id first.
+    assert [j["id"] for j in got] == sorted([acme, gamma])
+    assert {j["id"]: j for j in got} == {j["id"]: j for j in listed.values()}
+    assert "description_text" not in got[0]  # the short form, not the whole posting
+    assert ask([]).json() == {"jobs": []}
+    assert ask(list(range(1, 5_002))).status_code == 422  # one account's cap at most
+
+
 def test_filter_validation(api):
     client = api
     assert client.get("/api/skills", params={"window": "yesterday"}).status_code == 422
@@ -320,7 +337,8 @@ def test_skill_validation_over_a_list(api):
 # and HIR-557 added `salary` (always null: no fixture job has had its facts read), and
 # HIR-487 added `nice_groups` (always [], as `required_groups`), and HIR-604 added
 # `work_mode` (always null: no fixture job has had its facts read), and HIR-694 added
-# `summary` (always null, for the same reason).
+# `summary` (always null, for the same reason), and HIR-843 added `apply_url` (always null:
+# no fixture job's sighting has a link).
 SNAPSHOT = json.loads(
     (Path(__file__).parent / "fixtures" / "single_skill_api_snapshot.json").read_text()
 )
