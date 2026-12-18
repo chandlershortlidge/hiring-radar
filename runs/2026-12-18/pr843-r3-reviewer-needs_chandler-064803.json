@@ -1,0 +1,33 @@
+{
+  "base_commit": "2c69d7982dfc5401e1a99356f7e59f08766b5a1e",
+  "diff_loc": 1521,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T06:48:03Z",
+  "files": [
+    "decisions/2026-12-18-hir-1040-replay-catch-is-right-reason-and-live-mix-is-a-weight.md",
+    "scripts/review_eval/README.md",
+    "scripts/review_eval/gap.py",
+    "scripts/review_eval/live.json",
+    "scripts/review_eval/run.py",
+    "tests/test_review_eval.py",
+    "tests/test_review_eval_gap.py"
+  ],
+  "findings": [],
+  "id": "pr843-r3-reviewer-needs_chandler-064803",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "needs-chandler",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 843,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
