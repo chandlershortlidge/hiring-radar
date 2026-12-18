@@ -1,0 +1,28 @@
+{
+  "base_commit": "846c5c8557aa864023fc9d2820441cc99200cc1f",
+  "diff_loc": 84,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T09:23:40Z",
+  "files": [
+    "app/discover.py",
+    "tests/test_discover.py"
+  ],
+  "findings": [],
+  "id": "pr869-r1-reviewer-pass-092340",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 869,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
