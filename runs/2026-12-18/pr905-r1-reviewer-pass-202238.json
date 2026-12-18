@@ -1,0 +1,30 @@
+{
+  "base_commit": "013566e988cac71726ea76905dc5d952a61549ea",
+  "diff_loc": 116,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T20:22:38Z",
+  "files": [
+    "app/employer.py",
+    "app/full_text.py",
+    "tests/test_employer.py",
+    "tests/test_full_text.py"
+  ],
+  "findings": [],
+  "id": "pr905-r1-reviewer-pass-202238",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 905,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
