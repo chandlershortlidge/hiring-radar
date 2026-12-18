@@ -124,7 +124,9 @@ def _why_not(conn: sqlite3.Connection, rows: dict) -> str | None:
 def _keep_link_first(conn: sqlite3.Connection) -> None:
     """Date the kept job's own link one second before the earliest copy link when it is not
     already earlier. Moving the kept link back, not the copies' forward, keeps every link's
-    first_seen at or before its last_seen."""
+    first_seen at or before its last_seen. The job's own first_seen goes back with it, so the
+    job's seen window still covers every link (app/invariants.py "seen-covers-sightings",
+    HIR-1083)."""
     own = _first_link(conn, KEEP)
     links = [link for c in COPIES if (link := _first_link(conn, c)) is not None]
     if not links:
@@ -132,10 +134,9 @@ def _keep_link_first(conn: sqlite3.Connection) -> None:
     earliest = min(link["first_seen"] for link in links)
     if own["first_seen"] < earliest:
         return
-    earlier = datetime.strptime(earliest, _STAMP) - timedelta(seconds=1)
-    conn.execute(
-        "UPDATE job_source SET first_seen = ? WHERE id = ?", (earlier.strftime(_STAMP), own["id"])
-    )
+    earlier = (datetime.strptime(earliest, _STAMP) - timedelta(seconds=1)).strftime(_STAMP)
+    conn.execute("UPDATE job_source SET first_seen = ? WHERE id = ?", (earlier, own["id"]))
+    conn.execute("UPDATE job SET first_seen = min(first_seen, ?) WHERE id = ?", (earlier, KEEP))
 
 
 def fold(conn: sqlite3.Connection, now: str) -> tuple[bool, list[str]]:

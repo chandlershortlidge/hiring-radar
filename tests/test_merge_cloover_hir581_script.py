@@ -126,6 +126,16 @@ def test_the_kept_job_keeps_the_longer_text_takes_the_links_and_places(path):
     assert places == [("Berlin",), ("Wien",)]
 
 
+def test_the_kept_jobs_seen_window_still_covers_its_links(path):
+    """Moving the kept link back one second moves the job's first date with it (HIR-1083)."""
+    from app import invariants
+
+    SCRIPT.main(["--apply"])
+    c = db.connect(str(path))
+    assert invariants.window_misses_sightings(c) == []
+    c.close()
+
+
 def test_the_copies_skills_are_dropped(path):
     SCRIPT.main(["--apply"])
     assert _sql(path, "SELECT job_id FROM skill_mention") == [(231,)]
