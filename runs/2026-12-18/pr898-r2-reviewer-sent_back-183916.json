@@ -1,0 +1,44 @@
+{
+  "base_commit": "799741cd59cc5b2b6b53b6d88be6603b46ff426a",
+  "diff_loc": 611,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T18:39:16Z",
+  "files": [
+    ".claude/agents/reviewer.md",
+    ".claude/skills/lead-agent/SKILL.md",
+    "AGENTS.md",
+    "config/github-protections.json",
+    "scripts/merge_pace.py",
+    "scripts/merge_reviewed.py",
+    "tests/test_merge_pace.py",
+    "tests/test_merge_reviewed.py",
+    "tests/test_protections_check.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Right after a merge, GitHub can say `unknown` for longer than the 60 seconds of retries in `_pr`. A PR in that state is not merged on its second look, and nothing else starts the merger for it until the next merge.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr898-r2-reviewer-sent_back-183916",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 898,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
