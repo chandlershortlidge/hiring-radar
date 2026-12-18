@@ -318,15 +318,6 @@ def findings_from_comment(body: str) -> list:
     return out
 
 
-def send_back_labels(events: list) -> list:
-    """When the `sent-back` label was put on, oldest first. Each one is one send-back."""
-    return sorted(
-        e["created_at"]
-        for e in events
-        if e.get("event") == "labeled" and e.get("label", {}).get("name") == "sent-back"
-    )
-
-
 def send_back_comments(comments: list) -> list:
     return sorted(
         (c for c in comments if c["body"].lstrip().startswith(SENT_BACK_HEADER)),
@@ -334,32 +325,24 @@ def send_back_comments(comments: list) -> list:
     )
 
 
-def comment_is_posted(comments: list, events: list, at: str) -> bool:
-    """True when the send-back that `at` labels already has its comment (it may come after the label)."""
-    return len(send_back_comments(comments)) >= len(
-        [t for t in send_back_labels(events) if t <= at]
-    )
+def from_github(pr: dict, files: list, comments: list, label: str, at: str) -> dict:
+    """One record for a verdict on a pull request at time `at`.
 
-
-def from_github(pr: dict, files: list, comments: list, events: list, label: str, at: str) -> dict:
-    """One record for the verdict that `label` put on a pull request at time `at`.
-
-    `pr`, `files`, `comments` and `events` are what the GitHub API returns for the pull
-    request, its changed files, its comments and its issue events. The reviewer puts the
-    label and posts the comment in either order, so a send-back is matched to its comment by
-    count, not by time: the Nth send-back label goes with the Nth "Review: sent back"
-    comment. Round = the send-back labels up to and including this one, plus one when this
-    verdict is not a send-back.
+    `pr`, `files` and `comments` are what the GitHub API returns for the pull request, its
+    changed files and its comments. A send-back is recorded from its "Review: sent back"
+    comment, and `at` is that comment's time: the `sent-back` label stays on between rounds,
+    so a second send-back adds no label and only its comment shows it happened. A pass or a
+    needs-Chandler is recorded from its label. Round = the send-back comments up to `at`
+    (this one included, for a send-back), plus one when this verdict is not a send-back.
     """
     verdict = LABEL_VERDICT[label]
-    earlier = len([t for t in send_back_labels(events) if t <= at])
-    rnd = max(earlier, 1) if verdict == "sent_back" else earlier + 1
-    sent = send_back_comments(comments)
-    findings = (
-        findings_from_comment(sent[rnd - 1]["body"])
-        if verdict == "sent_back" and len(sent) >= rnd
-        else []
-    )
+    sent = [c for c in send_back_comments(comments) if c["created_at"] <= at]
+    if verdict == "sent_back":
+        if not sent:
+            raise BadRecord(f"no 'Review: sent back' comment at or before {at}")
+        rnd, findings = len(sent), findings_from_comment(sent[-1]["body"])
+    else:
+        rnd, findings = len(sent) + 1, []
     return make_record(
         pr=pr["number"],
         round=rnd,
@@ -373,17 +356,6 @@ def from_github(pr: dict, files: list, comments: list, events: list, label: str,
         files=[f["filename"] for f in files],
         findings=findings,
     )
-
-
-def wait_for_comment(fetch, label: str, at: str, wait: int, sleep=time.sleep, every: int = 5):
-    """Fetch (comments, events); for a send-back, poll until its comment is posted or `wait` runs out."""
-    comments, events = fetch()
-    waited = 0
-    while label == "sent-back" and not comment_is_posted(comments, events, at) and waited < wait:
-        sleep(every)
-        waited += every
-        comments, events = fetch()
-    return comments, events
 
 
 def _gh(path: str, pages: bool = False):
@@ -400,11 +372,12 @@ def main(argv=None) -> int:
     g.add_argument("--repo", required=True)
     g.add_argument("--pr", type=int, required=True)
     g.add_argument("--label", required=True, choices=sorted(LABEL_VERDICT))
-    g.add_argument("--at", required=True, help="when the label was added, 2026-12-17T20:30:00Z")
-    g.add_argument("--remote", required=True)
     g.add_argument(
-        "--wait", type=int, default=120, help="seconds to wait for a send-back's comment to appear"
+        "--at",
+        required=True,
+        help="when the label was added, or the send-back comment posted, 2026-12-17T20:30:00Z",
     )
+    g.add_argument("--remote", required=True)
     s = sub.add_parser("summary", help="write the daily summary to the branch")
     s.add_argument("--day", default=datetime.now(timezone.utc).strftime("%Y-%m-%d"))
     s.add_argument("--remote", required=True)
@@ -412,12 +385,8 @@ def main(argv=None) -> int:
     if a.cmd == "from-github":
         pr = _gh(f"repos/{a.repo}/pulls/{a.pr}")
         files = _gh(f"repos/{a.repo}/pulls/{a.pr}/files", pages=True)
-        fetch = lambda: (  # noqa: E731
-            _gh(f"repos/{a.repo}/issues/{a.pr}/comments", pages=True),
-            _gh(f"repos/{a.repo}/issues/{a.pr}/events", pages=True),
-        )
-        comments, events = wait_for_comment(fetch, a.label, a.at, a.wait)
-        print(append(a.remote, from_github(pr, files, comments, events, a.label, a.at)))
+        comments = _gh(f"repos/{a.repo}/issues/{a.pr}/comments", pages=True)
+        print(append(a.remote, from_github(pr, files, comments, a.label, a.at)))
     else:
         print(write_summary(a.remote, a.day))
     return 0

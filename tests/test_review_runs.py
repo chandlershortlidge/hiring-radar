@@ -38,12 +38,8 @@ def sent_back_comment(at="2026-12-17T20:10:00Z"):
     return {"body": body, "created_at": at}
 
 
-def labeled(at, name="sent-back"):
-    return {"event": "labeled", "label": {"name": name}, "created_at": at}
-
-
 def pass_record():
-    return rr.from_github(PR, FILES, [], [], "review-passed", "2026-12-17T20:30:00Z")
+    return rr.from_github(PR, FILES, [], "review-passed", "2026-12-17T20:30:00Z")
 
 
 def test_a_pass_has_a_record(remote):
@@ -69,7 +65,6 @@ def test_a_send_back_has_a_record_with_its_findings(remote):
         PR,
         FILES,
         [sent_back_comment()],
-        [labeled("2026-12-17T20:10:30Z")],
         "sent-back",
         "2026-12-17T20:10:30Z",
     )
@@ -84,73 +79,53 @@ def test_a_send_back_has_a_record_with_its_findings(remote):
 def test_the_round_counts_earlier_send_backs():
     c1 = sent_back_comment("2026-12-17T19:00:00Z")
     c2 = sent_back_comment("2026-12-17T20:10:00Z")
-    events = [labeled("2026-12-17T19:00:05Z"), labeled("2026-12-17T20:10:05Z")]
-    passed = rr.from_github(PR, FILES, [c1, c2], events, "review-passed", "2026-12-17T20:30:00Z")
+    passed = rr.from_github(PR, FILES, [c1, c2], "review-passed", "2026-12-17T20:30:00Z")
     assert passed["round"] == 3
-    second = rr.from_github(PR, FILES, [c1, c2], events, "sent-back", "2026-12-17T20:10:05Z")
-    assert second["round"] == 2
-    first = rr.from_github(PR, FILES, [c1, c2], events, "sent-back", "2026-12-17T19:00:05Z")
-    assert first["round"] == 1
+    assert rr.from_github(PR, FILES, [c1, c2], "sent-back", "2026-12-17T20:10:00Z")["round"] == 2
+    assert rr.from_github(PR, FILES, [c1, c2], "sent-back", "2026-12-17T19:00:00Z")["round"] == 1
 
 
-def test_the_label_may_come_before_its_comment():
-    """The reviewer puts the label on and posts the comment in either order (HIR-1037 review)."""
-    comment = sent_back_comment("2026-12-17T20:11:00Z")  # 30 seconds after the label
-    rec = rr.from_github(
-        PR, FILES, [comment], [labeled("2026-12-17T20:10:30Z")], "sent-back", "2026-12-17T20:10:30Z"
-    )
-    assert rec["round"] == 1
-    assert [f["file"] for f in rec["findings"]] == ["app/queries.py", None]
-
-
-def test_a_second_send_back_does_not_take_the_first_ones_findings():
+def test_a_second_send_back_is_round_two_with_its_own_findings():
+    """The sent-back label stays on between rounds, so only the comment shows a second send-back."""
     first = {
-        "body": "**Review: sent back**\n\n1. The first problem in `old/file.py:1`.\n",
+        "body": "**Review: sent back**\n\nFixes:\n\n1. The first problem in `old/file.py:1`.\n",
         "created_at": "2026-12-17T19:00:00Z",
     }
-    events = [labeled("2026-12-17T19:00:05Z"), labeled("2026-12-17T20:10:30Z")]
-    # second label is on, its comment is not posted yet: no findings, and not the first round's
-    rec = rr.from_github(PR, FILES, [first], events, "sent-back", "2026-12-17T20:10:30Z")
-    assert (rec["round"], rec["findings"]) == (2, [])
-    # once it is posted, the second record carries the second comment
-    both = [first, sent_back_comment("2026-12-17T20:11:00Z")]
-    rec = rr.from_github(PR, FILES, both, events, "sent-back", "2026-12-17T20:10:30Z")
-    assert rec["round"] == 2 and rec["findings"][0]["file"] == "app/queries.py"
+    second = sent_back_comment("2026-12-17T20:10:00Z")
+    rec = rr.from_github(PR, FILES, [first, second], "sent-back", "2026-12-17T20:10:00Z")
+    assert rec["round"] == 2
+    assert [f["file"] for f in rec["findings"]] == ["app/queries.py", None]
+    after = rr.from_github(PR, FILES, [first, second], "review-passed", "2026-12-17T20:40:00Z")
+    assert (after["round"], after["findings"]) == (3, [])
 
 
-def test_the_recorder_waits_for_a_late_comment():
-    events = [labeled("2026-12-17T20:10:30Z")]
-    calls = []
+def test_a_send_back_with_no_comment_is_refused():
+    with pytest.raises(rr.BadRecord):
+        rr.from_github(PR, FILES, [], "sent-back", "2026-12-17T20:10:00Z")
 
-    def fetch():
-        calls.append(1)
-        return ([sent_back_comment("2026-12-17T20:11:00Z")] if len(calls) >= 3 else []), events
 
-    slept = []
-    comments, _ = rr.wait_for_comment(
-        fetch, "sent-back", "2026-12-17T20:10:30Z", 120, sleep=slept.append
+def test_one_send_back_is_stored_once(remote):
+    c = sent_back_comment("2026-12-17T20:10:00Z")
+    assert (
+        rr.append(remote, rr.from_github(PR, FILES, [c], "sent-back", "2026-12-17T20:10:00Z"))
+        == "written"
     )
-    assert len(comments) == 1 and len(calls) == 3 and slept == [5, 5]
-
-
-def test_the_recorder_gives_up_waiting_and_records_without_findings():
-    slept = []
-    comments, events = rr.wait_for_comment(
-        lambda: ([], [labeled("2026-12-17T20:10:30Z")]),
-        "sent-back",
-        "2026-12-17T20:10:30Z",
-        10,
-        sleep=slept.append,
+    assert (
+        rr.append(remote, rr.from_github(PR, FILES, [c], "sent-back", "2026-12-17T20:10:00Z"))
+        == "exists"
     )
-    assert comments == [] and slept == [5, 5]
+    assert len(rr.read_day(remote, "2026-12-17")) == 1
 
 
-def test_a_pass_does_not_wait():
-    slept = []
-    rr.wait_for_comment(
-        lambda: ([], []), "review-passed", "2026-12-17T20:30:00Z", 120, sleep=slept.append
-    )
-    assert slept == []
+def test_the_workflow_records_send_backs_from_the_comment_not_the_label():
+    import yaml
+
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "review-runs.yml").read_text())
+    triggers = wf.get("on", wf.get(True))
+    assert triggers["issue_comment"]["types"] == ["created"]
+    cond = wf["jobs"]["record"]["if"]
+    assert "'**Review: sent back**'" in cond and "author_association" in cond
+    assert '["review-passed","needs-chandler"]' in cond and '"sent-back"' not in cond
 
 
 def test_a_record_is_never_overwritten(remote):
@@ -165,9 +140,7 @@ def test_two_runs_on_one_day_both_stay(remote):
     rr.append(remote, pass_record())
     rr.append(
         remote,
-        rr.from_github(
-            dict(PR, number=791), FILES, [], [], "review-passed", "2026-12-17T21:00:00Z"
-        ),
+        rr.from_github(dict(PR, number=791), FILES, [], "review-passed", "2026-12-17T21:00:00Z"),
     )
     assert [r["pr"] for r in rr.read_day(remote, "2026-12-17")] == [790, 791]
 
@@ -190,11 +163,9 @@ def _racing_checkout(monkeypatch, remote, others):
 
 def test_a_record_survives_another_run_pushing_first(remote, monkeypatch):
     rr.append(remote, pass_record())  # the branch exists
-    mine = rr.from_github(
-        {**PR, "number": 791}, FILES, [], [], "review-passed", "2026-12-17T20:31:00Z"
-    )
+    mine = rr.from_github({**PR, "number": 791}, FILES, [], "review-passed", "2026-12-17T20:31:00Z")
     other = rr.from_github(
-        {**PR, "number": 792}, FILES, [], [], "review-passed", "2026-12-17T20:31:00Z"
+        {**PR, "number": 792}, FILES, [], "review-passed", "2026-12-17T20:31:00Z"
     )
     _racing_checkout(monkeypatch, remote, [other])
     pauses = []
@@ -205,11 +176,9 @@ def test_a_record_survives_another_run_pushing_first(remote, monkeypatch):
 
 def test_a_record_survives_five_lost_races_in_a_row(remote, monkeypatch):
     rr.append(remote, pass_record())
-    mine = rr.from_github(
-        {**PR, "number": 791}, FILES, [], [], "review-passed", "2026-12-17T20:31:00Z"
-    )
+    mine = rr.from_github({**PR, "number": 791}, FILES, [], "review-passed", "2026-12-17T20:31:00Z")
     others = [
-        rr.from_github({**PR, "number": n}, FILES, [], [], "review-passed", "2026-12-17T20:31:00Z")
+        rr.from_github({**PR, "number": n}, FILES, [], "review-passed", "2026-12-17T20:31:00Z")
         for n in range(800, 805)
     ]
     _racing_checkout(monkeypatch, remote, others)
@@ -265,7 +234,6 @@ def test_the_daily_summary_counts_runs(remote):
             PR,
             FILES,
             [sent_back_comment()],
-            [labeled("2026-12-17T20:10:30Z")],
             "sent-back",
             "2026-12-17T20:10:30Z",
         ),
@@ -367,7 +335,5 @@ def test_without_a_fix_heading_the_first_list_is_used():
 
 def test_a_send_back_record_from_a_real_shaped_comment_has_two_findings():
     comment = {"body": REAL_SHAPE, "created_at": "2026-12-17T20:11:00Z"}
-    rec = rr.from_github(
-        PR, FILES, [comment], [labeled("2026-12-17T20:10:30Z")], "sent-back", "2026-12-17T20:10:30Z"
-    )
+    rec = rr.from_github(PR, FILES, [comment], "sent-back", "2026-12-17T20:11:00Z")
     assert len(rec["findings"]) == 2
