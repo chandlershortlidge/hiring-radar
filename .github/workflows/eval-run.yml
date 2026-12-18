@@ -23,11 +23,18 @@ name: Eval run
 # "## Eval (dev)" and in a comment with the run's cost. A drop past a stop line is still
 # committed and posted, and then fails this job: that is a refusal, not a question.
 #
+# A stop is confirmed before it counts (HIR-1034): when the first run goes past a stop line,
+# the eval runs once more on the same code, and the change is stopped only where both runs
+# agree (the same Goldens worse in both, or a skill score past its line in both:
+# scripts/eval_table.py --confirms). Both runs are committed and named in the comment. The
+# second run happens only after a stop, about €0.40.
+#
 # The push uses UNDO_PR_TOKEN (Chandler's token) so the new commit gets its checks; a push
 # with the workflow's own token starts no workflows (AGENTS.md "Undoing a merge").
 #
 # Does NOT: run for a pull request from a fork (the key never meets code from outside), run
-# held-out Goldens, re-run because main moved, change a stop line, or merge anything.
+# held-out Goldens, re-run because main moved, run a third time, change a stop line, or
+# merge anything.
 
 on:
   pull_request:
@@ -145,15 +152,47 @@ jobs:
           [ "$code" -le 1 ] || exit "$code"
           echo "stopped=$([ "$code" = 1 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
+      # HIR-1034: one run can stop a change on noise (identical requests read differently
+      # from run to run), so a stop is confirmed by a second run before it counts. Only
+      # after a stop; the table is rebuilt to judge the two runs together.
+      - name: Run the dev eval a second time to confirm the stop
+        id: confirm
+        if: steps.table.outputs.stopped == 'true'
+        # If the second run cannot be made, the first run's stop stands and is still
+        # committed and posted: the outputs are written only once both runs are judged.
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FIRST: ${{ steps.run.outputs.run_id }}
+        run: |
+          uv run python scripts/run_eval.py --no-langsmith
+          second=$(git ls-files --others --exclude-standard -- 'evals/results/*/summary.json' | grep '_dev_' | cut -d/ -f3 | grep -vxF "$FIRST" | sort | tail -n1)
+          [ -n "$second" ] || { echo "::error::The second eval run wrote no result; the first run's stop stands."; exit 1; }
+          set +e
+          uv run python scripts/eval_table.py "$second" --confirms "$FIRST" > "$RUNNER_TEMP/table2.md"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/table2.md"
+          [ "$code" -le 1 ] || { echo "::error::The two runs could not be judged together; the first run's stop stands."; exit "$code"; }
+          mv "$RUNNER_TEMP/table2.md" "$RUNNER_TEMP/table.md"
+          echo "run_id=$second" >> "$GITHUB_OUTPUT"
+          echo "stopped=$([ "$code" = 1 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
       - name: Commit the result to the branch
         if: steps.need.outputs.run == 'true'
         env:
           RUN_ID: ${{ steps.run.outputs.run_id }}
+          SECOND_RUN_ID: ${{ steps.confirm.outputs.run_id }}
           REF: ${{ steps.pr.outputs.ref }}
         run: |
           git add "evals/results/$RUN_ID"
+          runs="$RUN_ID"
+          if [ -n "$SECOND_RUN_ID" ]; then
+            git add "evals/results/$SECOND_RUN_ID"
+            runs="$RUN_ID and $SECOND_RUN_ID (the second confirms the first run's stop)"
+          fi
           # The Agent trailer names who made the commit (HIR-483), like every agent commit.
-          git commit -q -m "PR #$PR: dev eval $RUN_ID (Eval run workflow)" -m "Agent: eval-run-workflow"
+          git commit -q -m "PR #$PR: dev eval $runs (Eval run workflow)" -m "Agent: eval-run-workflow"
           for i in 1 2 3 4 5; do
             git push -q origin "HEAD:$REF" && exit 0
             git pull -q --rebase origin "$REF" || true
@@ -167,11 +206,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/body.md"
-          stopped=""; [ "${{ steps.table.outputs.stopped }}" = true ] && stopped="--stopped"
+          # The verdict is the second run's when there was one (HIR-1034), else the first's.
+          stopped=""; [ "${{ steps.confirm.outputs.stopped || steps.table.outputs.stopped }}" = true ] && stopped="--stopped"
+          second=""; [ -n "${{ steps.confirm.outputs.run_id }}" ] && second="--second-run-id ${{ steps.confirm.outputs.run_id }}"
           uv run python scripts/eval_pr.py report --run-id "${{ steps.run.outputs.run_id }}" \
             --table-file "$RUNNER_TEMP/table.md" --body-file "$RUNNER_TEMP/body.md" \
             --out-body "$RUNNER_TEMP/new-body.md" --out-comment "$RUNNER_TEMP/comment.md" \
-            --sha "$(git rev-parse HEAD)" $stopped
+            --sha "$(git rev-parse HEAD)" $stopped $second
           gh api -X PATCH "repos/$REPO/pulls/$PR" -F body=@"$RUNNER_TEMP/new-body.md" > /dev/null
           id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
                  --jq '[.[] | select(.body | startswith("<!-- eval-run -->"))][0].id // empty' | head -n1)
@@ -188,7 +229,7 @@ jobs:
         run: gh api -X DELETE "repos/$REPO/issues/$PR/labels/run-eval" > /dev/null 2>&1 || true
 
       - name: Fail on a drop past a stop line
-        if: steps.table.outputs.stopped == 'true'
+        if: (steps.confirm.outputs.stopped || steps.table.outputs.stopped) == 'true'
         run: |
-          echo "::error::A score fell past its stop line (table above). The result is committed and posted; the PR does not merge as it is."
+          echo "::error::A score fell past its stop line (table above). The results are committed and posted; the PR does not merge as it is."
           exit 1
