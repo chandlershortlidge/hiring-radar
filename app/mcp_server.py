@@ -1148,13 +1148,22 @@ class Buckets:
             self.buckets[who] = (tokens, now)
             return (1 - tokens) / self.rate
         if len(self.buckets) >= _MAX_VISITORS and who not in self.buckets:
-            full = [
-                k for k, (t, at) in self.buckets.items() if t + (now - at) * self.rate >= self.burst
-            ]
-            for k in full or list(self.buckets):
-                del self.buckets[k]
+            self._make_room(now)
         self.buckets[who] = (tokens - 1, now)
         return 0.0
+
+    def _make_room(self, now: float) -> None:
+        """Forget idle visitors (allowance full again); if none is idle, the one seen longest
+        ago that is not being refused. A refused visitor is never forgotten, or forgetting
+        would hand it a full allowance (HIR-863): when every visitor is being refused the
+        table grows past the cap until the next new visitor finds one that is not."""
+        held = {k: t + (now - at) * self.rate for k, (t, at) in self.buckets.items()}
+        idle = [k for k, t in held.items() if t >= self.burst]
+        if not idle:
+            free = [k for k, t in held.items() if t >= 1]
+            idle = [min(free, key=lambda k: self.buckets[k][1])] if free else []
+        for k in idle:
+            del self.buckets[k]
 
 
 class RateLimit:
