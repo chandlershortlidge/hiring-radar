@@ -1,4 +1,5 @@
 import importlib.util
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -172,3 +173,58 @@ def test_two_short_runs_together_refresh_every_job(conn):
     assert [r["id"] for r in second["refreshed"]] == jobs[2:]
     assert second["not_reached"] == [] and refresh_split.resume_after(second) is None
     assert all("fließend Deutsch" in _job(conn, j)["description_text"] for j in jobs)
+
+
+def test_another_writer_is_not_blocked_while_pages_are_fetched(conn, tmp_path):
+    """HIR-1124 review, round 3: the repair held the write lock from its first refreshed job
+    to the end of the run, across every remaining page fetch, so the server's writes failed
+    with "database is locked". Now nothing is written until every page is fetched."""
+    jobs = [_add_job(conn, url=f"{URL}-{n}") for n in range(3)]
+    calls = []
+
+    def fetch(url):
+        calls.append(url)
+        if len(calls) > 1:  # the 2nd and 3rd page: the server writes meanwhile
+            assert not conn.in_transaction
+            server = sqlite3.connect(tmp_path / "t.db", timeout=0.5)
+            server.execute("UPDATE job SET last_seen = ? WHERE id = ?", (f"t{len(calls)}", jobs[0]))
+            server.commit()
+            server.close()
+        return SPLIT_PAGE
+
+    out = refresh_split.refresh(conn, fetch=fetch)
+    assert len(calls) == 3
+    assert [r["id"] for r in out["refreshed"]] == jobs and out["failed"] == []
+    assert all("fließend Deutsch" in _job(conn, j)["description_text"] for j in jobs)
+
+
+def test_text_the_server_changed_during_fetching_is_not_overwritten(conn, tmp_path):
+    jobs = [_add_job(conn, url=f"{URL}-{n}") for n in range(3)]
+    servers_text = TASKS_ONLY + "\n\nA fuller text the server found meanwhile."
+    calls = []
+
+    def fetch(url):
+        calls.append(url)
+        if len(calls) == 2:
+            server = sqlite3.connect(tmp_path / "t.db", timeout=0.5)
+            server.execute(
+                "UPDATE job SET description_text = ? WHERE id = ?", (servers_text, jobs[1])
+            )
+            server.commit()
+            server.close()
+        return SPLIT_PAGE
+
+    out = refresh_split.refresh(conn, fetch=fetch)
+    assert [r["id"] for r in out["refreshed"]] == [jobs[0], jobs[2]]
+    assert [r["id"] for r in out["failed"]] == [jobs[1]]
+    assert "changed meanwhile" in out["failed"][0]["error"]
+    assert _job(conn, jobs[1])["description_text"] == servers_text
+    assert _job(conn, jobs[1])["extracted_version"] == "v1"
+
+
+def test_open_transaction_is_refused(conn):
+    job = _add_job(conn)
+    conn.execute("UPDATE job SET last_seen = 't3' WHERE id = ?", (job,))
+    with pytest.raises(AssertionError, match="open transaction"):
+        refresh_split.refresh(conn, fetch=serve(SPLIT_PAGE))
+    conn.rollback()

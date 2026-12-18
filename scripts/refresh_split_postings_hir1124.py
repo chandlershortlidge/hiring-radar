@@ -21,6 +21,9 @@ be added, so the dry run shows the requirements were found.
 
 Does NOT delete anything, and does NOT touch the job's title, company, city or stored
 location. Does NOT make a model call itself. A job whose page no longer answers is reported
+and left alone. It fetches every page first, with no transaction open, then writes in one
+short transaction at the end, so the server's own writes never wait on this script's
+network calls; a job whose stored text the server changed during the fetching is reported
 and left alone. Pages are fetched one after another; after `--minutes` (default 5, so the
 repair workflow's three runs fit its 17-minute step) the rest are reported as not reached,
 and the last line names the `--after <job id>` that starts a second run where this one
@@ -107,56 +110,77 @@ def refresh(
     clock=time.monotonic,
     after: int = 0,
 ) -> dict:
-    """Give split-posting jobs their full text, in one transaction.
+    """Give split-posting jobs their full text: fetches every page first, then writes in
+    one short transaction.
+
+    No transaction is open while pages are fetched (the caller must not hand over a
+    connection with one open), so no other writer waits on the network: holding the write
+    lock across the fetches made the server's writes fail with "database is locked".
 
     Returns {"refreshed", "unchanged", "failed", "not_reached"}, one dict per job with its
     id, company, title, url and stored length (`chars`); a refreshed one adds `new_chars`,
-    `added` (field names) and `text`; a failed one `error`. commit=False rolls back.
+    `added` (field names) and `text`; a failed one `error`. commit=False rolls back; a run
+    that stops before the write changes nothing.
     Only jobs with an id above `after` are looked at, so a run can start where the last
     one's time ran out (its first not-reached job's id, minus one).
     """
+    assert not conn.in_transaction, "refresh() needs a connection with no open transaction"
     out: dict[str, list[dict]] = {"refreshed": [], "unchanged": [], "failed": [], "not_reached": []}
     seen: set[int] = set()
+    planned: list[tuple[dict, str, str, list[str], str]] = []  # row, stored, new, added, old
     deadline = clock() + minutes * 60
-    try:
-        for r in conn.execute(URL_JOBS_SQL, (after,)).fetchall():
-            if r["id"] in seen or read_from_api(r["url"]):
-                continue
-            seen.add(r["id"])
-            stored = r["description_text"] or ""
-            row = {
-                "id": r["id"],
-                "company": r["company"],
-                "title": r["title"],
-                "url": r["url"],
-                "chars": len(stored),
-            }
-            if clock() > deadline:
-                out["not_reached"].append(row)
-                continue
-            try:
-                texts = page_texts(fetch(r["url"]))
-            except Exception as e:  # posting taken down, site unreachable: report, change nothing
-                out["failed"].append({**row, "error": f"{type(e).__name__}: {str(e)[:120]}"})
-                continue
-            if texts is None:
-                out["unchanged"].append(row)
-                continue
-            old, new, added = texts
-            if not added or stored != old:
-                out["unchanged"].append(row)
-            elif _set_text(conn, r["id"], stored, new):
-                out["refreshed"].append(
-                    {**row, "new_chars": len(new), "added": added, "text": new[len(old) :].strip()}
-                )
-            else:  # changed under us
-                out["failed"].append(
-                    {**row, "error": "stored text changed meanwhile; not replaced"}
-                )
-    except Exception:
-        conn.rollback()
-        raise
-    conn.commit() if commit else conn.rollback()
+    # Phase 1: fetch, no writes and no transaction.
+    for r in conn.execute(URL_JOBS_SQL, (after,)).fetchall():
+        if r["id"] in seen or read_from_api(r["url"]):
+            continue
+        seen.add(r["id"])
+        stored = r["description_text"] or ""
+        row = {
+            "id": r["id"],
+            "company": r["company"],
+            "title": r["title"],
+            "url": r["url"],
+            "chars": len(stored),
+        }
+        if clock() > deadline:
+            out["not_reached"].append(row)
+            continue
+        try:
+            texts = page_texts(fetch(r["url"]))
+        except Exception as e:  # posting taken down, site unreachable: report, change nothing
+            out["failed"].append({**row, "error": f"{type(e).__name__}: {str(e)[:120]}"})
+            continue
+        if texts is None:
+            out["unchanged"].append(row)
+            continue
+        old, new, added = texts
+        if not added or stored != old:
+            out["unchanged"].append(row)
+        else:
+            planned.append((row, stored, new, added, old))
+    # Phase 2: one short write, no network call inside. The dry run goes through it too
+    # and rolls back.
+    if planned:
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            for row, stored, new, added, old in planned:
+                if _set_text(conn, row["id"], stored, new):
+                    out["refreshed"].append(
+                        {
+                            **row,
+                            "new_chars": len(new),
+                            "added": added,
+                            "text": new[len(old) :].strip(),
+                        }
+                    )
+                else:  # the server changed it while the pages were being fetched
+                    out["failed"].append(
+                        {**row, "error": "stored text changed meanwhile; not replaced"}
+                    )
+            conn.commit() if commit else conn.rollback()
+        except Exception:
+            conn.rollback()
+            raise
     return out
 
 
@@ -173,6 +197,7 @@ def main() -> None:
     args = ap.parse_args()
     conn = db.connect(os.environ.get("HIRING_RADAR_DB", "data/hiring-radar.db"))
     db.migrate(conn)
+    conn.commit()
     result = refresh(conn, commit=args.apply, minutes=args.minutes, after=args.after)
     verb = "refreshed" if args.apply else "would refresh"
     for r in result["refreshed"]:
