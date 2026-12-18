@@ -1,0 +1,31 @@
+{
+  "base_commit": "0a075db26ddee209600bcfd7cb284916427ffd64",
+  "diff_loc": 156,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T08:43:48Z",
+  "files": [
+    ".claude/skills/work-issue/SKILL.md",
+    ".githooks/commit-msg",
+    ".gitignore",
+    "AGENTS.md",
+    "tests/test_agent_name_hook.py"
+  ],
+  "findings": [],
+  "id": "pr864-r1-reviewer-pass-084348",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 864,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
