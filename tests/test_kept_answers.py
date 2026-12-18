@@ -184,7 +184,7 @@ def test_the_count_moves_on_every_kind_of_write_to_each_job_data_table(tmp_path)
         f"INSERT INTO job_flag (job_id, created_at, view, job) VALUES ({job_id}, 'x', '{{}}', '{{}}')",
         f"DELETE FROM job_place WHERE job_id = {job_id} AND place = 'Munich'",
         f"INSERT INTO job_place_removed VALUES ({job_id}, 'Munich', 'x', 'r')",
-        f"DELETE FROM job_place_removed WHERE job_id = {job_id}",
+        f"UPDATE job_place_removed SET reason = 's' WHERE job_id = {job_id}",
         f"DELETE FROM job WHERE id = {job_id}",
     ]:
         c.execute(sql)
