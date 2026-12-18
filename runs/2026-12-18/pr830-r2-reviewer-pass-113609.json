@@ -1,0 +1,30 @@
+{
+  "base_commit": "c2b387f70a03598aede286cb893f15409534a338",
+  "diff_loc": 115,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T11:36:09Z",
+  "files": [
+    "web/src/Account.page.test.jsx",
+    "web/src/JobList.jsx",
+    "web/src/account.js",
+    "web/src/accountSync.js"
+  ],
+  "findings": [],
+  "id": "pr830-r2-reviewer-pass-113609",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 830,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
