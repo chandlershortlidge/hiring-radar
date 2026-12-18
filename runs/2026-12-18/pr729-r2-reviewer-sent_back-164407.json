@@ -1,0 +1,53 @@
+{
+  "base_commit": "2fb75fc87c48a8b49b0f47487281ce1af757c8ea",
+  "diff_loc": 153,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T16:44:07Z",
+  "files": [
+    "web/src/JobList.jsx",
+    "web/src/JobList.loadMoreRace.test.jsx"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "Replace the pull request's description. It currently describes a different ticket entirely: it opens \"Fixes HIR-844\", explains a fix to the daily link check for pages with an unknown character set, and its Testing and \"Sent-back fix\" sections report Python test runs for that change. None of that is in this diff, which changes only the job list's \"Load more\" and its new test. Write this PR's own description back (it was there for the earlier reviews): \"Fixes HIR-852\", what changes for a visitor, Decisions taken (including the senior agent's settlement of the collision with main's one-at-a-time guard), Decided for you, Needs Chandler, Escalations, Follow-ups, Eval (dev), Testing, Risk, How to revert, and Delta from the brief.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "In that Testing section, give the current counts the last send-back asked for: the new test file holds 4 tests, the whole web suite was run five times in a row with each count written out (your ticket comment says 1001 of 1001 each time), and the Python suite's count. Add a \"Sent-back fix (18 Dec)\" line saying the search-change test now waits out the search box's start-up delay and checks no extra first page was started.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "Check where the HIR-844 text came from and that pull request's own description is still intact; if this one was overwritten by mistake from another run, say so in the new \"Sent-back fix\" line.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr729-r2-reviewer-sent_back-164407",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 729,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
