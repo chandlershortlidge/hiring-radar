@@ -23,7 +23,9 @@ uv run python scripts/review_eval/run.py cost   <run_id>
 - Needs the full git history (`git fetch --unshallow origin main`), `gh` and the `claude`
   command. A finished review or grade is never redone; delete its file to redo it.
 - `prepare` can be run again at any time: it resets each checkout to its commit and
-  removes anything an earlier session changed or left there.
+  removes anything an earlier session changed or left there. A checkout an interrupted
+  run left half made, or one whose case now names other commits, is rebuilt; a case that
+  fails is named and the others are still prepared.
 - A run id belongs to one setup. `review` refuses a run id whose `run.json` names another
   agent, copy of the instructions, model or grader: take a new run id instead.
 - A grader reply that cannot be read fails that case only; run `grade` again for it.
@@ -99,6 +101,7 @@ is most likely to make.
 - The instructions learned from some of these bugs (`taught_by`, above). Only the other
   eleven measure finding a bug nobody wrote down; on 17 Dec the new step caught 2 of them
   and the instructions before it 4.
-- Blind to the repository, not sealed off: the session cannot read it with its file tools,
-  but a shell command naming the repository's path by hand still could. No review on
-  record did.
+- Blind to the repository, not sealed off: the session's Read tool is denied the
+  repository's folder, but its search tools (Grep, Glob) are not known to honour that
+  rule, and a shell command naming the repository's path by hand still could read it.
+  No review on record did.

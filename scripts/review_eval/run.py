@@ -279,8 +279,19 @@ def case_dir(work: Path, case: dict) -> Path:
     return work / f"pr-{case['pr']}"
 
 
-def _git(*args: str, cwd: Path) -> None:
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+def _git(*args: str, cwd: Path) -> bool:
+    """Run git; raise with git's own message on failure. True when it succeeded."""
+    proc = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)}: {proc.stderr.strip()}")
+    return True
+
+
+def _built_for(tree: Path) -> str:
+    """The commits an existing checkout was built from, as `checkout` recorded them once its
+    fetch had finished; empty for a half-made one."""
+    f = tree / ".git" / "review-eval-commits"
+    return f.read_text().strip() if f.exists() else ""
 
 
 def checkout(tree: Path, case: dict) -> None:
@@ -293,10 +304,22 @@ def checkout(tree: Path, case: dict) -> None:
         if tree.exists():
             shutil.rmtree(tree)
         _git("worktree", "prune", cwd=ROOT)
+    commits = f"{case['head_sha']} {case['base_sha']}"
+    if tree.exists() and _built_for(tree) != commits:
+        # A first prepare that stopped half way, or a case whose commits changed: rebuild,
+        # so no commit of another case's history stays behind.
+        shutil.rmtree(tree)
     if not tree.exists():
-        _git("init", "-q", str(tree), cwd=tree.parent)
-        _git("fetch", "-q", "--no-tags", str(ROOT), case["head_sha"], case["base_sha"], cwd=tree)
-        _git("update-ref", "-d", "FETCH_HEAD", cwd=tree)
+        # Built beside the target and renamed on success, so a stopped fetch leaves
+        # nothing that looks like a finished checkout.
+        partial = tree.with_name(tree.name + ".partial")
+        if partial.exists():
+            shutil.rmtree(partial)
+        _git("init", "-q", str(partial), cwd=tree.parent)
+        _git("fetch", "-q", "--no-tags", str(ROOT), case["head_sha"], case["base_sha"], cwd=partial)
+        _git("update-ref", "-d", "FETCH_HEAD", cwd=partial)
+        (partial / ".git" / "review-eval-commits").write_text(commits + "\n")
+        partial.rename(tree)
     # Reset and clean whatever an earlier run left behind (an edited README, scratch files).
     _git("checkout", "-q", "--force", "--detach", case["head_sha"], cwd=tree)
     _git("reset", "-q", "--hard", case["head_sha"], cwd=tree)
@@ -308,8 +331,14 @@ def prepare(work: Path, cases: list[dict]) -> None:
     if work == ROOT or ROOT in work.parents:
         raise SystemExit(f"the work folder must be outside this repository: {work}")
     work.mkdir(parents=True, exist_ok=True)
+    failed = []
     for c in cases:
-        checkout(case_dir(work, c), c)
+        try:
+            checkout(case_dir(work, c), c)
+        except RuntimeError as e:  # one case failing must not stop the others
+            print(f"#{c['pr']}: FAILED {e} (run prepare again)", file=sys.stderr)
+            failed.append(c["pr"])
+            continue
         body_file = work / f"pr-{c['pr']}.body.md"
         if not body_file.exists():
             body = subprocess.run(
@@ -320,6 +349,8 @@ def prepare(work: Path, cases: list[dict]) -> None:
             ).stdout
             body_file.write_text(body)
         print(f"prepared #{c['pr']}")
+    if failed:
+        raise SystemExit(f"not prepared: {', '.join(f'#{n}' for n in failed)}")
 
 
 def review(

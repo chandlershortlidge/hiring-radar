@@ -413,3 +413,33 @@ def test_the_work_folder_must_be_outside_the_repository(fake_repo):
     work, case, _ = fake_repo
     with pytest.raises(SystemExit, match="outside"):
         ev.prepare(ev.ROOT / "inside", [case])
+
+
+def test_a_half_made_checkout_is_rebuilt(fake_repo):
+    # Sent back on PR 849: a prepare stopped after `git init` left a folder that every
+    # later prepare failed on ("reference is not a tree").
+    work, case, _ = fake_repo
+    _git(work, "init", "-q", str(work / "pr-7"))
+    ev.prepare(work, [case])
+    assert _git(work / "pr-7", "rev-parse", "HEAD") == case["head_sha"]
+    assert not (work / "pr-7.partial").exists()
+
+
+def test_a_case_whose_commits_changed_is_rebuilt_without_the_old_ones(fake_repo):
+    work, case, later = fake_repo
+    ev.prepare(work, [{**case, "head_sha": later}])  # an earlier case pointed further on
+    ev.prepare(work, [case])
+    tree = work / "pr-7"
+    assert _git(tree, "rev-parse", "HEAD") == case["head_sha"]
+    with pytest.raises(ev.subprocess.CalledProcessError):
+        _git(tree, "cat-file", "-e", later)
+
+
+def test_a_failed_case_is_named_and_the_others_still_prepared(fake_repo, capsys):
+    work, case, _ = fake_repo
+    broken = {**case, "pr": 8, "head_sha": "0" * 40}
+    (work / "pr-8.body.md").write_text("body")
+    with pytest.raises(SystemExit, match="#8"):
+        ev.prepare(work, [broken, case])
+    assert _git(work / "pr-7", "rev-parse", "HEAD") == case["head_sha"]
+    assert "#8: FAILED git fetch" in capsys.readouterr().err
