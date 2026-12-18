@@ -80,7 +80,7 @@ export default function RelatedSkills({ filters, skillNames, onAdd, data, market
           {data.skills.map((s) => (
             <li key={s.skill_id}>
               <button type="button" className="related-row" onClick={() => onAdd(s.skill_id)}
-                aria-label={`Add ${s.display} to the skill filter`} title={`Also require ${s.display}`}>
+                aria-label={`Add ${s.display} to the skill filter`} title={`Also ${verb} ${s.display}`}>
                 <span className="name">{s.display}</span>
                 <span className="share">{Math.round(s.pct)}% <span className="dim">· vs {Math.round(s.base_pct)}% of all jobs</span>
                   <span className="plus" aria-hidden="true"><Plus size={12} /></span></span>

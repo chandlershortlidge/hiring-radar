@@ -90,6 +90,11 @@ describe("the related panel's sentences stay true", () => {
     expect(text(html({ market: true, filters: all, data: null }))).toContain("Jobs listing LLMs also list");
   });
 
+  it("titles each row 'Also list' with 'Required only' off, and 'Also require' with it on", () => {
+    expect(html({ filters: { skillIds: ["s1"], requirement: "all" } })).toContain('title="Also list Tool calling"');
+    expect(html()).toContain('title="Also require Tool calling"');
+  });
+
   it("still says 'require' with 'Required only' on", () => {
     const req = { skillIds: ["s1"], requirement: "required" };
     expect(heading({ filters: req })).toBe("Jobs requiring LLMs also require");
