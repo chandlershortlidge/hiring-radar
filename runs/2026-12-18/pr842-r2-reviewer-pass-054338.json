@@ -1,0 +1,30 @@
+{
+  "base_commit": "2c69d7982dfc5401e1a99356f7e59f08766b5a1e",
+  "diff_loc": 330,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T05:43:38Z",
+  "files": [
+    ".claude/skills/lead-agent/SKILL.md",
+    "decisions/2026-12-18-hir-1101-ping-clock-not-reset.md",
+    "scripts/lead_ping.py",
+    "tests/test_lead_ping.py"
+  ],
+  "findings": [],
+  "id": "pr842-r2-reviewer-pass-054338",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 842,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
