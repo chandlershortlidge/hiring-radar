@@ -1,0 +1,28 @@
+{
+  "base_commit": "bd5c17249fb7161cee91514e490f5d3a64cfd57a",
+  "diff_loc": 105,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T08:05:49Z",
+  "files": [
+    "app/dedup.py",
+    "tests/test_dedup.py"
+  ],
+  "findings": [],
+  "id": "pr857-r1-reviewer-pass-080549",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 857,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
