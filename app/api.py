@@ -589,8 +589,10 @@ def create_app(
         ):
             return Response(status_code=204)
         issue = sentry_hook.describe(payload)
-        if issue and await asyncio.to_thread(dispatcher.add, issue):
-            task = asyncio.create_task(dispatcher.schedule())
+        if issue:
+            # Queued after the answer (HIR-974): a locked database must not make Sentry
+            # give up on the post. A failure is logged by the dispatcher.
+            task = asyncio.create_task(dispatcher.accept(issue))
             background.add(task)
             task.add_done_callback(background.discard)
         return Response(status_code=204)
