@@ -1507,7 +1507,7 @@ number in the lead agent's instructions:
   `config/lead_agent.json`) writes nothing and ends. A run that died stops being in the
   way once its comment is 90 minutes old.
 - **How many at once.** The lead agent hands each batch to the orchestrator with
-  `max 6`: six workers at a time (the orchestrator's own default is three). HIR-945
+  `max N`, N from `scripts/lead_round.py start` (6; 3 until Chandler's plan resets on 24 Dec, with no run starting 23:00–07:00 Berlin, HIR-1149) (the orchestrator's own default is three). HIR-945
   measured it: in 20 rounds no batch reached six and none failed; what held work back
   was one ticket per area, or free areas with no ticket ready, never the six. It rises only once rounds with six show no
   failure from the machine. One ticket per area still holds, so a batch is at most 13.
