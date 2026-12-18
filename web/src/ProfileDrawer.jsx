@@ -10,10 +10,11 @@ import { pickSuggestions, suggestFilters } from "./suggest.js";
 
 // "English, German" → ["English", "German"]: split on commas, trimmed, blanks and repeats
 // (in any case) dropped, first spelling kept. What "+ Add a language" adds when a visitor
-// types several at once.
+// types several at once. A comma inside brackets stays: "German (learning, A2)" is one
+// entry, so its level is read with it (HIR-1063).
 export function parseLanguages(text) {
   const out = [];
-  for (const raw of text.split(",")) {
+  for (const raw of text.split(/,(?![^()]*\))/)) {
     const name = raw.trim();
     if (name && !out.some((l) => l.toLowerCase() === name.toLowerCase())) out.push(name);
   }

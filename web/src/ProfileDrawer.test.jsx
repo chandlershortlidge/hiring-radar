@@ -16,6 +16,8 @@ vi.mock("./api.js", () => ({ api: { skills: () => new Promise((resolve) => { ans
 let cvText = "";
 vi.mock("./cvText.js", () => ({ CvReadError: class extends Error {}, readCvFile: () => Promise.resolve(cvText) }));
 const { default: ProfileDrawer, parseLanguages, cvLine, savedWhere } = await import("./ProfileDrawer.jsx");
+const { speaksGerman } = await import("./profile.js");
+const { findLanguages } = await import("./cvProfile.js");
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -260,5 +262,36 @@ describe("the languages box", () => {
   it("splits on commas, trims, and drops blanks and repeats", () => {
     expect(parseLanguages(" English,German ,, english, Spanish,")).toEqual(["English", "German", "Spanish"]);
     expect(parseLanguages("")).toEqual([]);
+  });
+});
+
+// HIR-1063: what a visitor types under "+ Add a language", split as the drawer splits it,
+// is read for German as a CV would be. A stated level of B1 or above, "fluent" or "not
+// native" wins over a beginner or "no" word beside it; a beginner's level next to the name
+// does not count, with or without a comma inside the bracket.
+describe("typed German levels (HIR-1063)", () => {
+  const SPEAKS = ["German (B2 – learning C1)", "German (B2/learning C1)", "German (fluent but not native)",
+    "German (not native)", "German – not native but fluent", "German (C1 - no certificate)", "German (B1)",
+    "fluent German", "German: C1, learning C2"];
+  const DOES_NOT = ["German (learning, A2)", "German (beginner, A2)", "German (A2, learning)", "German (basic, A2)",
+    "A2 level German", "German language (A2)", "German: level A2", "Beginner's German", "a little German",
+    "German (rudimentary)", "can't speak German", "German (learning C1)", "German (a little)", "not fluent in German"];
+  const typed = (text) => speaksGerman({ languages: parseLanguages(`English, ${text}`) });
+  const inCv = (text) => findLanguages(`LANGUAGES\nEnglish (C2)\n${text}\n`).includes("German");
+
+  it("keeps a comma inside brackets in one entry", () => {
+    expect(parseLanguages("English, German (learning, A2)")).toEqual(["English", "German (learning, A2)"]);
+  });
+
+  it("counts B1 and above, fluent and not native as speaking German", () => {
+    for (const t of SPEAKS) expect(typed(t), t).toBe(true);
+  });
+
+  it("does not count A1/A2, basic, a little or learning with no higher level", () => {
+    for (const t of DOES_NOT) expect(typed(t), t).toBe(false);
+  });
+
+  it("gives typed text and a CV the same answer", () => {
+    for (const t of [...SPEAKS, ...DOES_NOT]) expect(typed(t), t).toBe(inCv(t));
   });
 });

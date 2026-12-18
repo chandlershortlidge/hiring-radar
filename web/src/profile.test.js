@@ -199,6 +199,14 @@ describe("gates", () => {
   });
 });
 
+// HIR-1063: a lower-case entry naming two languages without commas keeps German.
+describe("speaksGerman — a lower-case entry (HIR-1063)", () => {
+  it("reads the language after a beginner word in any case", () => {
+    expect(speaksGerman(me({ languages: ["german basic french"] }))).toBe(true);
+    expect(speaksGerman(me({ languages: ["German basic French"] }))).toBe(true);
+  });
+});
+
 // HIR-113: the order is the Wilson lower bound of covered/total, not the raw ratio, so a
 // perfect score off two skills stops beating a near-perfect one off fourteen.
 describe("wilsonLower", () => {

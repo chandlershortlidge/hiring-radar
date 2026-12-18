@@ -176,35 +176,82 @@ function hasLevelNextTo(text, at, len) {
   return false;
 }
 
+// Every spelling in lower case → its canonical name: a typed entry is read in any case.
+const ANY_CASE = new Map([...SPELLING].map(([s, name]) => [s.toLowerCase(), name]));
+
 // A mention that says the person does not speak the language, or speaks only a beginner's
 // amount (HIR-790): "No German", "German: none", "German (A2)", "basic German",
 // "Französisch – Grundkenntnisse". Such a mention never adds the language, because a
 // listed language counts as spoken and German on the profile shows the German-required
-// jobs. Read only right next to the name: after it in a bracket, after a colon or dash, or
-// as the next word; before it as the word just before (spaces only between), optionally
-// with "knowledge of" / "Kenntnisse in" in between.
-const NOT_SPOKEN = new Set(["no", "none", "not", "nil", "without", "kein", "keine", "keinerlei", "ohne", "nein"]);
+// jobs. Read only right next to the name, in two places, each judged on its own:
+//   - after it: the bracket ("German (learning, A2)", "German language (A2)"), the words
+//     after a colon or dash up to the next comma, line or language ("German: level A2"),
+//     or else the next word ("German A1");
+//   - before it: the last few words, up to a comma, line or language, through filler such
+//     as "knowledge of", "level" or "a little" ("A2 level German", "can't speak German").
+// A place that says both wins for speaking it (HIR-1063): a stated level of B1 or above,
+// "fluent", "native" or "not native" beats a beginner or "no" word beside it, so
+// "German (B2 – learning C1)" and "German (C1 – no certificate)" are spoken. A level right
+// after "learning" is the one being learnt, not the one spoken.
+const NOT_SPOKEN = new Set(["no", "none", "not", "nil", "without", "kein", "keine", "keinerlei", "ohne", "nein", "nicht"]);
 const BEGINNER = new Set(["a1", "a2", "basic", "basics", "beginner", "beginners", "elementary", "learning",
-  "grundkenntnisse", "grundlagen", "anfänger", "anfängerin", "anfängerkenntnisse"]);
-const shallow = (w) => NOT_SPOKEN.has(w.toLowerCase()) || BEGINNER.has(w.toLowerCase());
-const SHALLOW_BEFORE = new RegExp(`(?<!${L})(?:${[...NOT_SPOKEN, ...BEGINNER].map(esc).join("|")})` +
-  "\\s+(?:(?:knowledge|kenntnisse|skills)\\s+(?:of|in)\\s+)?$", "iu");
+  "little", "rudimentary", "grundkenntnisse", "grundlagen", "anfänger", "anfängerin", "anfängerkenntnisse",
+  "rudimentär", "lerne"]);
+// "native" and its kin: "not native" still speaks it.
+const NATIVE = new Set(["native", "nativ", "mother", "muttersprache", "muttersprachlich", "muttersprachler",
+  "muttersprachlerin"]);
+const SPOKEN = new Set([...NATIVE, "fluent", "fluently", "fließend", "bilingual", "verhandlungssicher",
+  "proficient", "advanced", "business", "professional", "intermediate", "conversational", "fortgeschritten",
+  "b1", "b2", "c1", "c2"]);
+// Words that may stand between a level and the name before it: "basic knowledge of German".
+const FILLER = new Set(["knowledge", "kenntnisse", "skills", "of", "in", "level", "niveau", "a", "bit", "s",
+  "speak", "speaking", "spoken", "language"]);
+const CANT = /(?<![\p{L}\p{N}])(?:can['’]?t|cannot|don['’]?t|doesn['’]?t)(?![\p{L}\p{N}])/giu;
+const isLanguage = (w) => ANY_CASE.has(w.toLowerCase());
 
-function notReallySpoken(text, at, len) {
-  const after = text.slice(at + len, at + len + 60);
-  const paren = /^\s*\(([^()]{0,40})\)/.exec(after);
-  if (paren && words(paren[1]).some(shallow)) return true;
-  const sep = /^\s*[:–—-]\s*([\p{L}\p{N}]+)/u.exec(after);
-  if (sep && shallow(sep[1])) return true;
-  // The next word, unless a language follows it: in "Hindi Basic German" (a one-line pdf),
-  // "Basic" is German's level, not Hindi's.
-  const next = /^[ \t]+([\p{L}\p{N}]+)(?:[ \t]+([\p{L}\p{N}]+))?/u.exec(after);
-  if (next && shallow(next[1]) && !/^(no|not)$/i.test(next[1]) && !SPELLING.has(next[2] || "")) return true;
-  return SHALLOW_BEFORE.test(text.slice(Math.max(0, at - 40), at));
+// One place's words → "spoken", "shallow" or null when it says neither.
+function judge(ws) {
+  let spoken = false, shallow = false;
+  for (let i = 0; i < ws.length; i++) {
+    const w = ws[i].toLowerCase(), next = (ws[i + 1] || "").toLowerCase();
+    if (NOT_SPOKEN.has(w) && NATIVE.has(next)) { spoken = true; i++; }
+    else if (NOT_SPOKEN.has(w) && SPOKEN.has(next)) { shallow = true; i++; }
+    else if ((w === "learning" || w === "lerne") && isCefr(next)) { shallow = true; i++; }
+    else if (SPOKEN.has(w)) spoken = true;
+    else if (NOT_SPOKEN.has(w) || BEGINNER.has(w)) shallow = true;
+  }
+  return spoken ? "spoken" : shallow ? "shallow" : null;
 }
 
-// Every spelling in lower case → its canonical name: a typed entry is read in any case.
-const ANY_CASE = new Map([...SPELLING].map(([s, name]) => [s.toLowerCase(), name]));
+const SEP_STOP = /[,;\n|•()]/;
+
+function notReallySpoken(text, at, len) {
+  const after = text.slice(at + len, at + len + 80).replace(CANT, " not ");
+  const paren = /^\s*(?:language\s+|sprache\s+)?\(([^()]{0,60})\)/iu.exec(after);
+  const sep = !paren && /^\s*[:–—-]\s*/u.exec(after);
+  if (paren) {
+    if (judge(words(paren[1])) === "shallow") return true;
+  } else if (sep) {
+    const rest = after.slice(sep[0].length).split(SEP_STOP)[0];
+    const ws = [];
+    for (const w of words(rest)) { if (isLanguage(w) || ws.length >= 6) break; ws.push(w); }
+    if (judge(ws) === "shallow") return true;
+  } else {
+    // The next word, unless a language follows it: in "Hindi Basic German" (a one-line pdf),
+    // "Basic" is German's level, not Hindi's.
+    const next = /^[ \t]+([\p{L}\p{N}]+)(?:[ \t]+([\p{L}\p{N}]+))?/u.exec(after);
+    if (next && !/^(no|not)$/i.test(next[1]) && !isLanguage(next[2] || "") && judge([next[1]]) === "shallow") return true;
+  }
+  const before = text.slice(Math.max(0, at - 40), at).replace(CANT, " not ").split(/[,;.\n|•()/:–—]|\s-\s/).pop();
+  const ws = [];
+  for (const w of words(before).reverse()) {
+    const lw = w.toLowerCase();
+    if (isLanguage(w) || ws.length >= 4) break;
+    if (!FILLER.has(lw) && !NOT_SPOKEN.has(lw) && !BEGINNER.has(lw) && !SPOKEN.has(lw)) break;
+    ws.unshift(w);
+  }
+  return judge(ws) === "shallow";
+}
 
 /**
  * The languages one entry the visitor typed under "+ Add a language" names, canonical
