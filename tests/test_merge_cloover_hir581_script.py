@@ -237,3 +237,39 @@ def test_three_closed_copies_fold_into_one_closed_job(path, capsys):
     SCRIPT.main(["--apply"])
     assert "applied: 2 of 2 copies folded into #231" in capsys.readouterr().out
     assert not {231, 76, 206} & _open_ids(path)
+
+
+def _relist(path, title, text, source_job_id="relisted-1"):
+    """The posting found again under a new id: the job it is stored on."""
+    from app.ingest import ingest_one
+    from app.sources import Posting
+
+    c = db.connect(str(path))
+    out = ingest_one(
+        c,
+        Posting(
+            "jsearch", source_job_id, f"https://x/{source_job_id}", "Cloover", title, "Berlin", text
+        ),
+        when=now_iso(),
+        require_city=False,
+    )
+    c.commit()
+    c.close()
+    return out.job_id
+
+
+def test_a_relisted_german_posting_joins_the_kept_job(path):
+    # Before HIR-1068 a retired copy was matched by nothing, and the German posting's title
+    # agrees only with the retired German and short English copies: it came back as a new job.
+    SCRIPT.main(["--apply"])
+    jobs = len(_sql(path, "SELECT id FROM job"))
+    assert _relist(path, CLOOVER_DE_TITLE, CLOOVER_DE) == 231
+    assert len(_sql(path, "SELECT id FROM job")) == jobs
+    assert _sql(path, "SELECT job_id FROM job_source WHERE source_job_id = 'relisted-1'") == [
+        (231,)
+    ]
+
+
+def test_a_relisted_english_extract_still_joins_the_kept_job(path):
+    SCRIPT.main(["--apply"])
+    assert _relist(path, EXTRACT["title"], EXTRACT["description_text"]) == 231
