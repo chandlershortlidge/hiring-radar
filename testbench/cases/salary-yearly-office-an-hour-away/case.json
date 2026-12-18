@@ -4,10 +4,6 @@
   "title": "Data Scientist",
   "location": "New York, NY",
   "bug": "HIR-922",
-  "expected_to_fail": "HIR-922",
-  "wrong_today": [
-    "salary"
-  ],
   "visitor_sees": "A Data Scientist job at Harbor & Vane in New York. Its salary is $140k–160k per year. The pay line also says the office is an hour from Manhattan; it must not be shown as $140,000 an hour.",
   "expect": {
     "listed": true,

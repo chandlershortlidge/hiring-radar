@@ -4,10 +4,6 @@
   "title": "Machine Learning Engineer",
   "location": "San Francisco, CA",
   "bug": "HIR-922",
-  "expected_to_fail": "HIR-922",
-  "wrong_today": [
-    "salary"
-  ],
   "visitor_sees": "A Machine Learning Engineer job at Quillmark in San Francisco. Its salary is $165k per year. The posting says the annual salary is paid monthly; it must not be shown as $165,000 a month.",
   "expect": {
     "listed": true,

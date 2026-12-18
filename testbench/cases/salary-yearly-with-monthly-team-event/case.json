@@ -4,10 +4,6 @@
   "title": "AI Engineer",
   "location": "New York, NY",
   "bug": "HIR-922",
-  "expected_to_fail": "HIR-922",
-  "wrong_today": [
-    "salary"
-  ],
   "visitor_sees": "An AI Engineer job at Tidewater AI in New York. Its salary is $150k–180k per year. The posting's pay line also mentions a monthly team event; that must not turn the yearly salary into $150,000 a month.",
   "expect": {
     "listed": true,
