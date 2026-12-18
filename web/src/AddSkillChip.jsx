@@ -1,8 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Plus } from "./icons.jsx";
 import { filterSkills } from "./skillMatch.js";
 
 const MAX = 12;
+const GUTTER = 16; // the page's side margin on a phone
+
+// How far left of the chip the popover must start so its right edge stays GUTTER inside the
+// screen, without pushing its left edge past the left gutter (HIR-872). 0 when it fits.
+export function popShift(chipLeft, popWidth, screenWidth) {
+  const over = chipLeft + popWidth - (screenWidth - GUTTER);
+  if (over <= 0) return 0;
+  return -Math.min(over, Math.max(0, chipLeft - GUTTER));
+}
 
 // "+ Add skill" at the end of the chip row, and the typeahead popover it opens. Before this
 // the only ways into the AND filter were a ⇧/⌘-click on a chart bar and a related-skills
@@ -23,6 +32,23 @@ export default function AddSkillChip({ selected, suggestions, taxonomy, aliases,
   const [cursor, setCursor] = useState(0);
   const box = useRef(null);
   const input = useRef(null);
+  const pop = useRef(null);
+  const [shift, setShift] = useState(0);
+
+  // The popover hangs from the chip's left edge. A chip in the middle of a phone-width row
+  // would push it off the right of the screen, so it moves left just enough to fit.
+  useLayoutEffect(() => {
+    if (!open) { setShift(0); return; }
+    const place = () => {
+      if (!box.current || !pop.current) return;
+      const chipLeft = box.current.getBoundingClientRect().left;
+      const width = pop.current.getBoundingClientRect().width;
+      setShift(popShift(chipLeft, width, window.innerWidth));
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open]);
 
   useEffect(() => { if (open) input.current?.focus(); }, [open]);
   useEffect(() => {
@@ -57,7 +83,7 @@ export default function AddSkillChip({ selected, suggestions, taxonomy, aliases,
         <Plus size={12} /> Add skill
       </button>
       {open && (
-        <div className="skill-pop">
+        <div className="skill-pop" ref={pop} style={shift ? { left: `${shift}px` } : undefined}>
           <label htmlFor="add-skill-q" className="sr">Find a skill to add to the filter</label>
           <input id="add-skill-q" ref={input} type="search" className="inp" placeholder="Find a skill (name or alias)"
             value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKeyDown}

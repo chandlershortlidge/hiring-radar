@@ -396,3 +396,32 @@ def test_a_base_range_with_incentives_on_top_is_kept_4091(path):
     c.commit()
     c.close()
     assert listed(run(path)) == EMPTIED | {5002}
+
+
+# HIR-922: a year's salary stored as monthly pay is emptied too; real monthly pay is kept.
+def test_a_yearly_salary_stored_as_monthly_is_emptied(path):
+    c = db.connect(path)
+    posts = {
+        5001: ("Salary: €70,000 – €90,000, plus a monthly team event.", 70000, 90000),
+        5002: ("Salary: €4,500 per month.", 4500, 4500),
+    }
+    for job_id, (text, lo, hi) in posts.items():
+        c.execute(
+            "INSERT INTO job (id, company, title, title_key, city, location_raw,"
+            " description_text, family, first_seen, last_seen) VALUES (?, 'Acme',"
+            " 'AI Engineer', 'x', 'Berlin', 'Berlin', ?, 'ai-engineer',"
+            " '2026-12-16T00:00:00Z', '2026-12-16T00:00:00Z')",
+            (job_id, text),
+        )
+        facts = job_facts.Facts(summary="Builds AI.", salary_min=lo, salary_max=hi,
+                                salary_currency="EUR", salary_period="month",
+                                salary_signal=text)  # fmt: skip
+        job_facts.store(c, job_id, facts, "f1", "model")
+    c.commit()
+    c.close()
+    _, before = snapshot(path)
+    assert listed(run(path)) == EMPTIED | {5001}
+    run(path, "--apply")
+    _, after = snapshot(path)
+    assert all(after[5001][k] is None for k in SALARY)
+    assert after[5002] == before[5002]
