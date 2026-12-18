@@ -21,7 +21,8 @@ still incubating (app/scope.py): a job on an incubating career track, and a job 
 only for incubating places. A job posted for a live place as well is shown, as a job in
 its live places only. A job whose link goes to a site known to publish fake postings is
 left out as well (HIR-441, `ingest.BLOCKED_SITES`), and so is a job from an employer that hires
-stand-ins for other people's job interviews (HIR-748, `ingest.BLOCKED_EMPLOYERS`). `public_clause` is that rule; the reads that take
+stand-ins for other people's job interviews (HIR-748, `ingest.BLOCKED_EMPLOYERS`), and a job
+whose last place a cleanup took off, which is in no market we track (HIR-653). `public_clause` is that rule; the reads that take
 `include_incubating` exist for the tools that work behind the site (labelling, the add
 paths, evals), and no public route or MCP tool passes it.
 
@@ -295,7 +296,8 @@ for _sep in (" ", "-", ".", "_", ",", "''"):
 def public_clause() -> tuple[str, list]:
     """SQL (over alias j) true for the jobs the public may see (HIR-395): not on an
     incubating track, and not posted only for incubating places. A job with no place at
-    all (some hand-added ones) is shown as before. Nor a job any of whose links goes to a
+    all (some hand-added ones) is shown, unless a cleanup took its last place off
+    (`job_place_removed`, HIR-653): then it is in no market we track and is hidden. Nor a job any of whose links goes to a
     site known to publish fake postings (HIR-441): ingest no longer stores those, and this
     keeps the ones stored before out of every public read, with nothing deleted. Built
     from ingest's own tuple, so the two cannot drift. Nor a copy retired into another job
@@ -308,6 +310,8 @@ def public_clause() -> tuple[str, list]:
         + " OR ".join("instr(lower(bs.url), ?) > 0" for _ in BLOCKED_SITES)
         + "))",
         f"coalesce({_SQUASHED_COMPANY}, '') NOT IN ({_marks(BLOCKED_EMPLOYERS)})",
+        "(EXISTS (SELECT 1 FROM job_place pl WHERE pl.job_id = j.id)"
+        " OR NOT EXISTS (SELECT 1 FROM job_place_removed pr WHERE pr.job_id = j.id))",
     ]
     params = list(BLOCKED_SITES) + list(BLOCKED_EMPLOYERS)
     tracks, places = list(scope.incubating_tracks()), list(scope.incubating_places())
@@ -392,7 +396,7 @@ def job_set_clause(
     cities = filters.cities
     if not include_incubating:
         public_rule, public_params = public_clause()
-        if public_params:
+        if public_rule:
             parts.append(public_rule)
             params += public_params
         cities = tuple(city for city in filters.cities if city not in scope.incubating_places())
