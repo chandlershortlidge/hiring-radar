@@ -4,7 +4,14 @@ ticket (job ids in each test's name)."""
 
 import pytest
 
-from app.pay_text import Pay, read_pay, states_floor, states_total_pay, too_small_for_a_year
+from app.pay_text import (
+    Pay,
+    read_pay,
+    states_floor,
+    states_total_pay,
+    too_big_for_period,
+    too_small_for_a_year,
+)
 
 BAFIN = (
     "AI Engineer (w/m/d) – Künstliche Intelligenz\n"
@@ -1276,3 +1283,50 @@ def test_an_unsigned_range_is_not_dollars_unless_every_place_is_in_the_us(places
 )
 def test_what_hir_1002_still_does_not_read(text):
     assert read_pay(text, ["San Francisco"]) is None
+
+
+# HIR-922: the period comes from the words next to the figures, not from a time word about
+# something else in the same sentence; a year's salary is never stored as monthly or hourly.
+@pytest.mark.parametrize(
+    "line, place, want",
+    [
+        ("Salary: €70,000 – €90,000, plus a monthly team event", "Berlin", (70000, 90000, "EUR")),
+        ("Salary: €70,000 – €90,000, and our office is an hour from Berlin", "Berlin",
+         (70000, 90000, "EUR")),
+        ("Salary: £60,000 – £70,000, hybrid with 2 office days a month", "London",
+         (60000, 70000, "GBP")),
+        ("Salary: €65,000 annual, paid monthly", "Berlin", (65000, 65000, "EUR")),
+        ("Jahresgehalt: 65.000 € brutto, monatlich ausgezahlt", "Berlin", (65000, 65000, "EUR")),
+        ("Salary: €70,000 – €90,000 (we use npm and pnpm)", "Berlin", (70000, 90000, "EUR")),
+    ],
+)  # fmt: skip
+def test_a_time_word_about_something_else_leaves_a_salary_yearly(line, place, want):
+    pay = read_pay(line, [place])
+    assert pay is not None and (pay.min, pay.max, pay.currency, pay.period) == (*want, "year")
+
+
+@pytest.mark.parametrize(
+    "line, want",
+    [
+        ("Salary: €4,500 per month", (4500, 4500, "EUR", "month")),
+        ("Pay: $60/hour", (60, 60, "USD", "hour")),
+        ("Gehalt: 4.500 € brutto pro Monat, 30 Tage Urlaub im Jahr", (4500, 4500, "EUR", "month")),
+        ("Monthly salary: €4,500 – €5,500, reviewed once a year", (4500, 5500, "EUR", "month")),
+        ("Salary: €60,000 - €70,000 p.a., paid monthly", (60000, 70000, "EUR", "year")),
+    ],
+)
+def test_monthly_and_hourly_pay_still_reads(line, want):
+    pay = read_pay(line, ["Berlin"] if "€" in line else ["New York"])
+    assert pay is not None and (pay.min, pay.max, pay.currency, pay.period) == want
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["Salary: €70,000 – €90,000 per month", "Pay: $25,000 an hour", "Gehalt: 65.000 € pro Monat"],
+)
+def test_a_year_sized_figure_said_to_be_monthly_or_hourly_gives_nothing(line):
+    assert read_pay(line, ["Berlin"] if "€" in line else ["New York"]) is None
+    assert too_big_for_period(70000, 90000, "month") and too_big_for_period(None, 25000, "hour")
+    assert not too_big_for_period(4500, 19999, "month") and not too_big_for_period(
+        70000, 90000, "year"
+    )

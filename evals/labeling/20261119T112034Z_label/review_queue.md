@@ -208,7 +208,7 @@ DECISION: yes
 
 Options: `A` / `B` / `both` / `drop`
 
-DECISION: ?
+DECISION: {"skill_id": "model-development", "requirement": "nice_to_have", "raw_text": "Experience training ML models"}
 
 ## 17. golden_095 - skill `ai-ml` (disagreement)
 
@@ -260,7 +260,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rule 1, the nice-to-have bullet "Commercial experience writing critical production code" is a qualification that names a software engineering skill, and the quoted raw_text appears verbatim in the posting.
 
-DECISION: ?
+DECISION: B
 
 ## 21. golden_096 - skill `cybersecurity` (disagreement)
 
@@ -299,7 +299,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: drop - Under rule 1 a years-of-experience line does not establish seniority, and A's only signal is the hedged "Ideally, 3-5 years" nice-to-have. B's quoted signal "Member of Technical Staff" does not appear in the excerpt, so the attribute is unsupported and should be null.
 
-DECISION: ?
+DECISION: A
 
 ## 24. golden_097 - skill `ai-infrastructure` (disagreement)
 
@@ -325,7 +325,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: A - Under rule 1, the sentence "We work with ... and primarily on AWS" names AWS as the platform the candidate will work on, and rule 3 keeps a mention that the text supports, so labeler A's aws skill stands.
 
-DECISION: ?
+DECISION: drop
 
 ## 26. golden_097 - skill `model-serving` (disagreement)
 
@@ -351,7 +351,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rule 1, the qualification bullet 'proven experience building and maintaining scalable codebases' is a required qualification that names the skill, and rule 3 makes that required mention control, so B's label stands.
 
-DECISION: ?
+DECISION: B
 
 ## 28. golden_100 - skill `ai-deployment` (disagreement)
 
@@ -377,7 +377,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rule 1, the required qualification bullet "Experience implementing RAG pipelines, tool use, or multi-step AI workflows" names the skill, and it sits in the WHO YOU ARE list rather than a "plus" line, so labeler B's required tag and quoted raw_text are supported (rule 3).
 
-DECISION: ?
+DECISION: B
 
 ## 30. golden_101 - skill `ai-deployment` (disagreement)
 
@@ -440,7 +440,7 @@ DECISION: {"skill_id": "agent-harnesses"}
 
 Options: `A` / `B` / `both` / `drop`
 
-DECISION: ?
+DECISION: A
 
 ## 35. golden_103 - skill `fine-tuning` (disagreement)
 
@@ -453,7 +453,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: drop - Rule 5: the required line names "LLM post-training," a broader parent category, not "fine-tuning," and it is only one of four alternatives in "one or more of," so the text does not clearly name the fine-tuning skill itself.
 
-DECISION: drop
+DECISION: {"raw_text": "LLM post-training"}
 
 ## 36. golden_103 - skill `llms` (disagreement)
 
@@ -648,7 +648,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: ok - Under rule 1 the nice-to-have bullet names the skill by describing training ML models and operating them in production at scale, which is MLOps, and rule 3 is satisfied because the agreed raw_text appears verbatim and no required mention overrides it; the posting explicitly calls this 'not a hard requirement', so nice_to_have is correct.
 
-DECISION: ?
+DECISION: ok
 
 ## 51. golden_094 - skill `model-development` (uncertain)
 
@@ -698,7 +698,7 @@ DECISION: ok
 
 Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
-DECISION: ?
+DECISION: ok
 
 ## 55. golden_095 - skill `recommender-systems` (uncertain)
 
@@ -737,7 +737,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: {"requirement": "required", "raw_text": "Experience supporting both long-running training jobs and high-availability inference services"} - Under rule 1 the agreed quote is a years-of-experience line that cannot count, and under rule 3 a required qualification bullet naming ML inference service deployment wins, so the skill should be required and quote that bullet.
 
-DECISION: ?
+DECISION: ok
 
 ## 58. golden_097 - skill `ansible` (uncertain)
 
@@ -763,7 +763,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: drop - Under rule 1, the only devops mention is "Previous roles in SRE, DevOps, or Platform Engineering," which names job titles rather than a skill, and rule 5 bars adding devops from the broader GitOps or infrastructure-as-code wording.
 
-DECISION: ?
+DECISION: ok
 
 ## 60. golden_097 - skill `terraform` (uncertain)
 
@@ -826,7 +826,7 @@ DECISION: ok
 
 Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
-DECISION: ?
+DECISION: {"raw_text": "AI agents"}
 
 ## 65. golden_100 - skill `llm-guardrails` (uncertain)
 
@@ -891,7 +891,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: ok - Under rule 3, the required qualification "built generative AI products" is a qualification bullet that names the skill (rule 1), and the agreed llms label fits it, so I see no grounds to change it.
 
-DECISION: ?
+DECISION: drop
 
 ## 70. golden_105 - skill `networking` (uncertain)
 
@@ -1144,7 +1144,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 91. golden_096 - skill `gcp` (spot-check)
 
@@ -1174,7 +1174,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 94. golden_096 - skill `pytorch` (spot-check)
 
@@ -1264,7 +1264,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 103. golden_097 - skill `observability` (spot-check)
 
@@ -1274,7 +1274,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 104. golden_098 - skill `python` (spot-check)
 
@@ -1364,7 +1364,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 113. golden_100 - skill `agent-architecture` (spot-check)
 
@@ -1424,7 +1424,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 119. golden_100 - skill `software-engineering` (spot-check)
 
@@ -1474,7 +1474,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 124. golden_101 - skill `pytorch` (spot-check)
 
@@ -1544,7 +1544,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 131. golden_104 - skill `full-stack-development` (spot-check)
 
@@ -1596,7 +1596,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 136. golden_105 - skill `apis` (spot-check)
 
@@ -1616,7 +1616,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 138. golden_105 - skill `cpp` (spot-check)
 
@@ -1636,7 +1636,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 140. golden_106 - attribute `german` (spot-check)
 
@@ -1716,7 +1716,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 148. golden_106 - skill `transformers` (spot-check)
 
@@ -1726,7 +1726,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: {"skill_id": "hugging-face", "requirement": "nice_to_have", "raw_text": "Transformers"}
 
 ## 149. golden_107 - skill `machine-learning` (spot-check)
 
@@ -1746,7 +1746,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 151. golden_108 - attribute `degree` (spot-check)
 
@@ -1768,7 +1768,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 153. golden_108 - skill `ai-deployment` (spot-check)
 
@@ -1947,7 +1947,7 @@ Options: a JSON list of groups of the skill ids below, e.g. `[["bash", "python"]
 
 PROPOSED: [] - The 'Experience with GenAI, LLMs, agentic workflows, retrieval, evaluation frameworks, or human-in-the-loop' list is an 'or' alternative set, but its labeled members llms and evaluation are also asked on their own in the responsibilities (LLM-powered experiences; design robust evaluation), which removes them from the group and leaves fewer than two members, so under the 'a group needs at least two skills' and 'asked on its own elsewhere' rules there is no group.
 
-DECISION: ?
+DECISION: [["forecasting", "recommender-systems"], ["agents", "evaluation", "llms"]]
 
 ## 168. golden_096 - groups `alternative_group` (groups)
 
@@ -2119,6 +2119,7 @@ DECISION: []
 - `ai-infrastructure` · nice_to_have · raw_text: "scalable inference infrastructure"
 - `distributed-training` · nice_to_have · raw_text: "distributed training systems"
 - `evaluation` · required · raw_text: "designing rigorous evaluations"
+- `fine-tuning` · required · raw_text: "LLM post-training"
 - `ml-engineering` · required · raw_text: "building and shipping ML systems"
 - `model-development` · required · raw_text: "model training"
 - `multi-agent-systems` · nice_to_have · raw_text: "Multi-agent training, coordination, or evaluation"
@@ -2131,7 +2132,7 @@ Options: a JSON list of groups of the skill ids below, e.g. `[["bash", "python"]
 
 PROPOSED: [] - The 'one or more of' qualification names reinforcement learning and agent systems, but reinforcement learning is also asked on its own in the responsibilities ('Develop LLM post-training methods, including reinforcement learning'), so it leaves the group and only `agents` remains, below the two-skill minimum.
 
-DECISION: ?
+DECISION: [["agents", "fine-tuning", "reinforcement-learning"], ["agent-harnesses", "ai-infrastructure", "distributed-training"]]
 
 ## 176. golden_104 - groups `alternative_group` (groups)
 
