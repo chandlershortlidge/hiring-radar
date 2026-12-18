@@ -1,0 +1,33 @@
+{
+  "base_commit": "3a071c3f505f42ea76033a7664394f8d404f50e6",
+  "diff_loc": 139,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T14:10:34Z",
+  "files": [
+    ".claude/skills/lead-agent/SKILL.md",
+    "AGENTS.md",
+    "config/lead_agent.json",
+    "scripts/lead_round.py",
+    "scripts/lead_wake.py",
+    "tests/test_lead_pick.py",
+    "tests/test_lead_round.py"
+  ],
+  "findings": [],
+  "id": "pr887-r3-reviewer-needs_chandler-141034",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "needs-chandler",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 887,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "needs_chandler"
+}
