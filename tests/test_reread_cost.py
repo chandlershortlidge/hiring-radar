@@ -417,3 +417,24 @@ def test_a_read_only_connection_refuses_every_write(tmp_path, conn):
         ro.execute("DELETE FROM job")
     with pytest.raises(sqlite3.OperationalError):
         db.connect_readonly(tmp_path / "missing.db")
+
+
+# --- the city launch's cap uses the same price (HIR-225) --------------------------------
+
+
+def test_the_launch_cap_takes_the_measured_price_once_enough_readings_exist(
+    conn, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(cli, "DB_PATH", tmp_path / "t.db")
+    log_readings(conn, reread_cost.MIN_READINGS_TO_AVERAGE - 1, {"input_tokens": 1000})
+    assert cli._measured_price_per_reading() == (None, 0)  # too few: the guess
+    log_readings(conn, 1, {"input_tokens": 1000})
+    price, readings = cli._measured_price_per_reading()
+    assert readings == reread_cost.MIN_READINGS_TO_AVERAGE
+    assert price == pytest.approx(reread_cost.cost_of_reading(conn, 1).eur_per_reading)
+
+
+def test_the_launch_cap_falls_back_to_the_guess_with_no_database(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "DB_PATH", tmp_path / "missing.db")
+    assert cli._measured_price_per_reading() == (None, 0)
+    assert not (tmp_path / "missing.db").exists()  # nothing created

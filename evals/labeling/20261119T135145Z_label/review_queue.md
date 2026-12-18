@@ -262,7 +262,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rules 1 and 3, the required qualification bullet "Familiarity with AI inference and/or training workflows" names training workflows, which supports model-development as required, and labeler B's raw_text quotes it accurately; the operational framing is a weaker match, so this is a close call.
 
-DECISION: ?
+DECISION: drop
 
 ## 21. golden_096 - skill `model-serving` (disagreement)
 
@@ -327,7 +327,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rule 1, the Preferred Qualifications bullet names 3D perception and depth sensing, which are computer-vision skills, so the nice_to_have tag with the verbatim raw_text "3D perception on hardware" holds even though the word "computer vision" never appears.
 
-DECISION: ?
+DECISION: B
 
 ## 26. golden_098 - skill `model-development` (disagreement)
 
@@ -340,7 +340,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rule 1, the required Minimum Qualifications bullet on robot learning names training or deploying learned policies, and rule 3 makes that required mention decisive, so the model-development label with its required tag and raw_text stands.
 
-DECISION: ?
+DECISION: {"skill_id": "reinforcement-learning", "raw_text": "trained or deployed learned policies"}
 
 ## 27. golden_098 - skill `software-architecture` (disagreement)
 
@@ -353,7 +353,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under Minimum Qualifications, rule 1 applies: the "System design" bullet requires having "designed robot software systems end to end" with data flow and interfaces, which is software architecture work the posting actually asks for, so labeler B's required tag stands.
 
-DECISION: ?
+DECISION: B
 
 ## 28. golden_099 - skill `machine-learning` (disagreement)
 
@@ -483,7 +483,7 @@ Options: `A` / `B` / `both` / `drop`
 
 PROPOSED: B - Under rule 1, the required qualification bullet "Experience in developing ML training code for use in a cloud computing environment" names ML development work, and under rule 3 that required mention, quoted as "developing ML training code", supports labeler B's required model-development tag.
 
-DECISION: ?
+DECISION: B
 
 ## 38. golden_094 - attribute `degree` (uncertain)
 
@@ -613,7 +613,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: drop - Under rule 1, the only support is the years-of-experience line "3+ years of machine learning R&D and deployment experience," which does not count as a named skill, and no other required mention of AI deployment appears.
 
-DECISION: ?
+DECISION: ok
 
 ## 48. golden_097 - skill `model-development` (uncertain)
 
@@ -728,7 +728,7 @@ DECISION: ok
 
 Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
-DECISION: ?
+DECISION: {"degree": "bachelor", "degree_or_equivalent": false, "degree_requirement": "required", "degree_signal": "Exceptional candidates with a bachelor’s degree and 3+ years of relevant industry experience are also welcome to apply."}
 
 ## 57. golden_100 - attribute `seniority` (uncertain)
 
@@ -741,7 +741,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: drop - Under rule 1, a years-of-experience qualification line does not count as a seniority signal, and the posting names no seniority level (no junior, mid, senior or similar), so the inferred "mid" is unsupported and the attribute should be null.
 
-DECISION: ?
+DECISION: ok
 
 ## 58. golden_100 - skill `reinforcement-learning` (uncertain)
 
@@ -752,7 +752,7 @@ DECISION: ?
 
 Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
-DECISION: ?
+DECISION: {"raw_text": "reinforcement or imitation learning"}
 
 ## 59. golden_101 - skill `ai-ml` (uncertain)
 
@@ -856,7 +856,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: drop - Under rule 1, "4+ years of ML infrastructure experience" is a years-of-experience line like the rule's "experience as a software engineer" example, so it does not establish the ai-infrastructure skill, and no other required mention in the excerpt names it.
 
-DECISION: ?
+DECISION: ok
 
 ## 67. golden_103 - skill `aws` (uncertain)
 
@@ -895,7 +895,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: ok - Under the 'What You'll Need' qualifications, rule 1 applies because the bullet asks for experience with 'profiling, and monitoring' as part of end-to-end model development, and monitoring is a named observability practice, so the agreed required label stands.
 
-DECISION: ?
+DECISION: ok
 
 ## 70. golden_103 - skill `tool-calling` (uncertain)
 
@@ -986,7 +986,7 @@ Options: `ok` (keep as agreed) / `A` / `B` / `drop`
 
 PROPOSED: drop - Under rule 1, the only mention of ML infrastructure is inside the '3+ years of professional experience in ... ML infrastructure' line, which is a years-of-experience line and does not count as a named skill.
 
-DECISION: ?
+DECISION: ok
 
 ## 77. golden_106 - skill `docker` (uncertain)
 
@@ -1176,7 +1176,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 93. golden_095 - skill `autogen` (spot-check)
 
@@ -1296,7 +1296,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 105. golden_096 - skill `argocd` (spot-check)
 
@@ -1408,7 +1408,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 116. golden_097 - skill `nlp` (spot-check)
 
@@ -1468,7 +1468,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 122. golden_098 - skill `python` (spot-check)
 
@@ -1498,7 +1498,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 125. golden_099 - skill `testing` (spot-check)
 
@@ -1518,7 +1518,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 127. golden_100 - skill `python` (spot-check)
 
@@ -1600,7 +1600,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 135. golden_102 - skill `scikit-learn` (spot-check)
 
@@ -1640,7 +1640,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 139. golden_103 - attribute `seniority` (spot-check)
 
@@ -1660,7 +1660,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 141. golden_103 - skill `docker` (spot-check)
 
@@ -1680,7 +1680,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 143. golden_103 - skill `fine-tuning` (spot-check)
 
@@ -1760,7 +1760,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 151. golden_104 - skill `llmops` (spot-check)
 
@@ -1770,7 +1770,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 152. golden_104 - skill `quantization` (spot-check)
 
@@ -1790,7 +1790,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 154. golden_104 - skill `software-engineering` (spot-check)
 
@@ -1800,7 +1800,7 @@ DECISION: ?
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 155. golden_104 - skill `tensorflow` (spot-check)
 
@@ -1880,7 +1880,7 @@ DECISION: ok
 
 Options: `ok` (correct) / `drop` (not a real label) / JSON (what it should be)
 
-DECISION: ?
+DECISION: ok
 
 ## 163. golden_107 - skill `python` (spot-check)
 
@@ -2049,7 +2049,7 @@ Options: a JSON list of groups of the skill ids below, e.g. `[["bash", "python"]
 
 PROPOSED: [] - The only alternative marker is "operating workloads on AWS or GCP", but the responsibilities separately ask to "Manage and harden our AWS, GCP, and on-prem infrastructure", so aws and gcp are each asked for on their own and leave the group. The other parenthetical examples (Terraform/Pulumi, Ansible/Puppet/Salt, Argo CD/Flux) include only one labeled skill or name a broad parent alongside its examples, so they form no group.
 
-DECISION: ?
+DECISION: [["aws", "gcp"], ["triton-inference-server", "vllm"]]
 
 ## 172. golden_097 - groups `alternative_group` (groups)
 
@@ -2289,7 +2289,7 @@ Options: a JSON list of groups of the skill ids below, e.g. `[["bash", "python"]
 
 PROPOSED: [] - The 'one or more of' list in the required qualifications would group vllm, sglang, tensorrt and deepspeed, but the role summary asks for vllm, SGLang and TensorRT-LLM together as frameworks the engineer hacks, an unmarked tech-stack entry, so those three leave the group and only deepspeed remains, below the two-skill minimum.
 
-DECISION: ?
+DECISION: [["deepspeed", "sglang", "tensorrt", "vllm"], ["docker", "kubernetes"]]
 
 ## 182. golden_107 - groups `alternative_group` (groups)
 
