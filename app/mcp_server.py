@@ -209,12 +209,13 @@ class LoggedServer(MCPServer):
         known = self._tool_manager.get_tool(name) is not None
         tool = name if known else mcp_usage.UNKNOWN_TOOL
         client = mcp_usage.client_of(_user_agent(context))
+        ours = self._ours(context)
         at, started, error = self.now(), time.perf_counter(), None
         with (
             mcp_usage.db_timer() as db_seconds,
             mcp_usage.counting_results() as results,
             mcp_output.collecting() as changes,
-            langsmith_live.mcp_call(tool, client) as trace,
+            langsmith_live.mcp_call(tool, client, ours) as trace,
         ):
             try:
                 result = await super().call_tool(name, arguments, context)
@@ -259,14 +260,27 @@ class LoggedServer(MCPServer):
                         )
                     )
 
-    def _row(
-        self, at, tool, kind, ms, db_ms, client, changes, outcome, code, count, arguments, context
-    ) -> mcp_usage.Call:
+    def _named(self, context) -> tuple[str | None, str | None, str | None]:
+        """(name, version, protocol) of the client behind this call."""
         session = _connection(context)
         name, version, protocol = _client_info(context)
         if session and not name:  # handshake versions: the client said who it is on connecting
             name, version, remembered = self.sessions.get(session)
             protocol = protocol or remembered
+        return name, version, protocol
+
+    def _ours(self, context) -> bool:
+        """Our own agents or the robot visitor: never traced in LangSmith (HIR-724). Used
+        for that alone — the call is logged, counted and rate limited like any other."""
+        return _from_our_agent(_header(context, langsmith_live.AGENT_HEADER)) or (
+            self._named(context)[0] == mcp_usage.ROBOT
+        )
+
+    def _row(
+        self, at, tool, kind, ms, db_ms, client, changes, outcome, code, count, arguments, context
+    ) -> mcp_usage.Call:
+        session = _connection(context)
+        name, version, protocol = self._named(context)
         return mcp_usage.Call(
             at,
             tool,
@@ -337,13 +351,23 @@ def _client_info(context) -> tuple[str | None, str | None, str | None]:
     return mcp_usage._short(name), mcp_usage._short(version), mcp_usage._short(protocol)
 
 
-def _user_agent(context) -> str | None:
-    """The request's User-Agent, or None for a call with no HTTP request (a direct call)."""
+def _header(context, name: str) -> str | None:
+    """One of the request's headers, or None for a call with no HTTP request (a direct call)."""
     try:
         headers = context.headers if context is not None else None
     except Exception:  # noqa: BLE001 - a context with no request behind it
         return None
-    return headers.get("user-agent") if headers else None
+    return headers.get(name) if headers else None
+
+
+def _user_agent(context) -> str | None:
+    """The request's User-Agent, or None for a call with no HTTP request (a direct call)."""
+    return _header(context, "user-agent")
+
+
+def _from_our_agent(value: str | None) -> bool:
+    """The request carries our agents' header (HIR-724). Trusted only to skip tracing."""
+    return bool((value or "").strip())
 
 
 def build_server(
@@ -1383,6 +1407,12 @@ class RateLimit:
             headers.get(b"mcp-protocol-version", ""),
         )
         if wait:
+            # Always traced, within the month's budget, unless it is ours (HIR-724).
+            langsmith_live.mcp_refused(
+                which,
+                mcp_usage.client_of(headers.get(b"user-agent")),
+                _from_our_agent(headers.get(langsmith_live.AGENT_HEADER.encode())),
+            )
             return await self._refuse(send, wait, which, await _request_id(receive))
 
         async def send_with_id(message):
