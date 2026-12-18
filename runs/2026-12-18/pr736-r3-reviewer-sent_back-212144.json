@@ -1,0 +1,88 @@
+{
+  "base_commit": "4b77c539c964650d6c6e4a0917b552192e7e3936",
+  "diff_loc": 447,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T21:21:44Z",
+  "files": [
+    "app/titles.py",
+    "scripts/retrack_cut_ai_titles_hir927.py",
+    "tests/test_retrack_cut_ai_titles_hir927.py",
+    "tests/test_titles.py"
+  ],
+  "findings": [
+    {
+      "category": null,
+      "claim": "**Input:** a stored job `Software Engineer` on the software engineer track, whose board now lists the same posting id as `Software Engineer - Machine Learning`. Also `Software Engineer` \u2192 `Software Engineer (AI Infrastructure)`, and `Backend Engineer` \u2192 `Backend Engineer: AI Platform`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What happens:** all three are rewritten and moved to ai-engineer:",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Why that is wrong:** the tidy-up on main keeps all three of those board titles whole. It never cut \"- Machine Learning\", \"(AI Infrastructure)\" or \": AI Platform\". So a stored `Software Engineer` next to one of those board titles cannot be a cut tail. It is the employer renaming the posting, which the PR body says this repair \"cannot carry in\". The new check only asks for a separator and for a piece that names AI. It does not ask whether that piece is one the old rule cut: a slogan, a keyword list or a \":\" lead phrase.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**What should happen:** printed and left alone. Only a piece the old tidy-up cut and the new one keeps should be accepted, such as `\u2014 Build AI That Ships`.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Where:** `_added_ai_piece` in `scripts/retrack_cut_ai_titles_hir927.py`. It returns `titles._names_ai_alone(old, piece)` without the slogan or keyword-list condition (`titles._slogan_or_list`, or `_SLOGAN`/`_COLON_LEAD` after a \":\") that `_strip_tail` uses.",
+      "file": "scripts/retrack_cut_ai_titles_hir927.py",
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Reproduction:** a scratch script outside the repo set up an in-memory database migrated with `db.migrate` and four stored greenhouse jobs. It called `retrack(conn, [FEED], fetch=lambda f: postings)`. It printed the three rename lines above, plus the correct `'Software Engineer' \u2192 'Software Engineer \u2014 Build AI That Ships'`. Running `titles.stored_title` from origin/main on the three board titles returns each one unchanged.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    },
+    {
+      "category": null,
+      "claim": "**Fix:** accept a board title only when the old rule would have tidied it to exactly the stored title. A simple form is to require the added piece to pass the same slogan, keyword-list or colon-lead test the tidy-up uses, as well as `_names_ai_alone`. Add tests where a stored `Software Engineer` gets the board titles `Software Engineer - Machine Learning` and `Software Engineer (AI Infrastructure)`, and both are reported and left alone.",
+      "file": null,
+      "line": null,
+      "outcome": null,
+      "severity": null
+    }
+  ],
+  "id": "pr736-r3-reviewer-sent_back-212144",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "sent-back",
+  "label_refused": null,
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 736,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 3,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "sent_back"
+}
