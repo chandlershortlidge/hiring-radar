@@ -1,0 +1,32 @@
+{
+  "base_commit": "3a071c3f505f42ea76033a7664394f8d404f50e6",
+  "diff_loc": 45,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T14:10:01Z",
+  "files": [
+    ".claude/agents/bug-hunter.md",
+    ".claude/agents/reviewer.md",
+    ".claude/agents/senior.md",
+    ".claude/skills/work-issue-orchestrator/SKILL.md",
+    ".claude/skills/work-issue/SKILL.md",
+    "AGENTS.md"
+  ],
+  "findings": [],
+  "id": "pr884-r2-reviewer-pass-141001",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 884,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
