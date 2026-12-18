@@ -205,8 +205,22 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   // A failed request is retried twice (a deploy restarts the server for a few seconds),
   // then the list says so with a "Try again" button. It never stays on "Loading jobs…"
   // with nothing under it (7 Dec: the request failed and nothing caught it).
+  // Each new first page starts a new generation; a "Load more" answer from an older one is
+  // dropped (HIR-852): it was fetched under the old filters or sort, and added to the new
+  // list it put the old search's jobs and totals under the new chips.
+  const generation = useRef(0);
+  // One "Load more" request at a time (HIR-868): each asks for the page after the jobs in
+  // hand, so a second click before the answer asked for the same page again and both
+  // answers were added, every job of that page listed twice. The ref stops a click in the
+  // same tick, before the disabled button has rendered. A new first page frees the button at
+  // once: a request still on its way belongs to the old search and is dropped.
+  const fetchingMore = useRef(false);
+  const [moreBusy, setMoreBusy] = useState(false);
   useEffect(() => {
     let live = true;
+    generation.current += 1;
+    fetchingMore.current = false;
+    setMoreBusy(false);
     setLoading(true);
     setFailed(false);
     setShown(PAGE);
@@ -305,21 +319,18 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
   const olderHidden = sectioned && !olderOpen && sections.some((x) => x.key === "older");
   const listed = sectioned ? sections.flatMap((x) => (x.key === "older" && !olderOpen ? [] : x.jobs)) : ordered;
   const rows = pinned ? savedRows : byMatch ? listed.slice(0, shown) : listed;
-  // One "Load more" request at a time (HIR-868): each asks for the page after the jobs in
-  // hand, so a second click before the answer asked for the same page again and both
-  // answers were added, every job of that page listed twice. The ref stops a click in the
-  // same tick, before the disabled button has rendered.
-  const fetchingMore = useRef(false);
-  const [moreBusy, setMoreBusy] = useState(false);
   const more = byMatch
     ? () => setShown((n) => n + PAGE)
     : () => {
       if (fetchingMore.current) return;
       fetchingMore.current = true;
       setMoreBusy(true);
-      const settle = () => { fetchingMore.current = false; setMoreBusy(false); };
+      const asked = generation.current;
+      // An answer from an older search is dropped whole (HIR-852): not added, and not
+      // allowed to free a button the newer search already owns.
+      const settle = () => { if (generation.current !== asked) return; fetchingMore.current = false; setMoreBusy(false); };
       withRetry(() => api.jobs(ask, { sort, limit: PAGE, offset: page.jobs.length }))
-        .then((r) => { setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })); settle(); }, settle);
+        .then((r) => { if (generation.current === asked) setPage((p) => ({ ...r, jobs: [...p.jobs, ...r.jobs] })); settle(); }, settle);
     };
   // Newest pages from the server, so a folded Older stops the paging: what it would load
   // lands under the fold. Show opens it and "Load more" comes back.
