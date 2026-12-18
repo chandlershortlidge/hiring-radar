@@ -491,7 +491,7 @@ export default function JobList({ filters, setFilters, profile, taxonomy, demand
       </span>
     ))}
     <AddSkillChip selected={filters.skillIds} suggestions={suggestions} taxonomy={taxonomyRows}
-      aliases={aliases} onAdd={onAddSkill} />
+      aliases={aliases} onAdd={onAddSkill} requirement={filters.requirement} />
     {reqChip && chipFor(reqChip)}
     {textChip && chipFor(textChip)}
     {allChips.length + filters.skillIds.length >= 2 && (
