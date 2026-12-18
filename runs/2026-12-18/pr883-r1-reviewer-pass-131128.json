@@ -1,0 +1,28 @@
+{
+  "base_commit": "371c5c69b0ca9a963c0c8819c552e1a61b45f053",
+  "diff_loc": 69,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T13:11:28Z",
+  "files": [
+    "web/src/App.jsx",
+    "web/src/compareChart.page.test.jsx"
+  ],
+  "findings": [],
+  "id": "pr883-r1-reviewer-pass-131128",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 883,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 1,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
