@@ -1275,10 +1275,11 @@ Chandler is the last rung only for an item on the big side of his list:
 Every escalation is recorded in the PR body under **Escalations**: who asked, what, what
 was answered — so the Monday summary can say how often it happened.
 
-**The model ladder — the one place it is written.** The decider, the reviewer and the
-senior agent pin the strongest model; a fresh worker sent to fix a second round is started
-on it. If a spawn fails because that model is unavailable (credits, access, outage), spawn
-the same agent again on the next rung down, and say which one answered under "Decisions
+**The model ladder — the one place it is written.** The reviewer pins the strongest model,
+and a fresh worker sent to fix a second round is started on it. The decider and the senior
+agent pin Opus, the second rung, to save Chandler's plan usage (HIR-1118, Chandler 18 Dec).
+If a spawn fails because its model is unavailable (credits, access, outage), spawn the
+same agent again on the next rung down, and say which one answered under "Decisions
 taken":
 
 1. Fable 5.1 (`claude-fable-5-1`; the Agent tool's `fable`)
@@ -1288,7 +1289,7 @@ taken":
 Retry on availability errors only. A wrong answer is not a reason to try a bigger model.
 
 **Questions go to the decider agent before they go to Chandler.** `.claude/agents/decider.md`
-(Fable) reads only AGENTS.md, the decisions log (`decisions/` and DECISIONS.md),
+(Opus) reads only AGENTS.md, the decisions log (`decisions/` and DECISIONS.md),
 taxonomy/README.md and evals/LABELING.md, and
 answers the question from them. It returns either an answer with the rule it rests on (the worker
 applies it and notes it under "Decisions taken"), or "small call" (the senior agent decides
