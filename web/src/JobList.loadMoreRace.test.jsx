@@ -48,6 +48,11 @@ const answer = async (req, jobs, total, byCity) => {
   req.resolve({ jobs, total, city_split: { by_city: byCity, in_several: 0 } });
   await flush();
 };
+// The list's search box writes its text into the filters a quarter second after it first
+// appears (a no-op while the two agree). A test that then changes the query from outside
+// must let that timer fire first, or it writes the box's empty text back over the test's
+// "x" and starts another first page mid-test: the cause of a 1-in-3 failure under load.
+const letSearchBoxSettle = () => act(async () => { await new Promise((r) => setTimeout(r, 300)); });
 const rows = () => [...host.querySelectorAll(".row")];
 const title = () => host.querySelector("#jobs-title").textContent;
 const button = (text) => [...host.querySelectorAll("button")].find((b) => b.textContent.includes(text));
@@ -63,6 +68,7 @@ describe("a Load more answer for an old search", () => {
   for (const change of ["search", "sort"]) {
     it(`is dropped once the ${change} changes`, async () => {
       await act(async () => root.render(<Page sortPick="oldest" />));
+      await letSearchBoxSettle();
       await answer(pending.shift(), range(1, 20), 40, { Berlin: 30, Munich: 15 });
       expect(rows()).toHaveLength(20);
 
@@ -74,6 +80,7 @@ describe("a Load more answer for an old search", () => {
       else await act(async () => root.render(<Page sortPick="company" />));
       await answer(pending.shift(), range(101, 5), 5, { Berlin: 3, Munich: 2 });
       expect(rows()).toHaveLength(5);
+      expect(pending).toHaveLength(0);   // no stray first page started behind the test
 
       await answer(old, range(21, 20), 40, { Berlin: 30, Munich: 15 });
       expect(rows()).toHaveLength(5);
