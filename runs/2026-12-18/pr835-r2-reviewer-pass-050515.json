@@ -1,0 +1,32 @@
+{
+  "base_commit": "fd0cae8a22c133caec5f4f741626c6a0578f4948",
+  "diff_loc": 283,
+  "duration_s": null,
+  "effort": null,
+  "ended_at": "2026-12-18T05:05:15Z",
+  "files": [
+    "scripts/fix_first_seen_hir1083.py",
+    "scripts/merge_cloover_hir581.py",
+    "scripts/merge_groups_hir1001.py",
+    "tests/test_fix_first_seen_hir1083_script.py",
+    "tests/test_merge_cloover_hir581_script.py",
+    "tests/test_merge_groups_hir1001_script.py"
+  ],
+  "findings": [],
+  "id": "pr835-r2-reviewer-pass-050515",
+  "inputs_seen": [
+    "unknown: recorded from GitHub, not by the reviewer"
+  ],
+  "label": "review-passed",
+  "limits": null,
+  "model": null,
+  "playbook_version": null,
+  "pr": 835,
+  "prompt_version": null,
+  "role": "reviewer",
+  "round": 2,
+  "source": "github",
+  "started_at": null,
+  "tokens": null,
+  "verdict": "pass"
+}
