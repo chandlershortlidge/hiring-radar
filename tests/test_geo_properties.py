@@ -240,6 +240,7 @@ REMOTE_SENTENCES = (
     "In this remote US role, engineers collaborate across functions.",
     "AI Engineer Remote, United States Acme is hiring.",
     "This role has been categorized as a Remote position.",
+    "You will build workflows in a Remote full-time role.",  # HIR-1131, job 4464
 )
 
 
@@ -300,3 +301,65 @@ def test_a_role_remote_across_europe_adds_remote_eu_beside_its_city(
     role, other = f"{subject.format(city)} {remote} {region}.", f"{company} {remote} {region}."
     assert geo.places_of(city, "AI Engineer", role) == [city, geo.REMOTE_EU]
     assert geo.places_of(city, "AI Engineer", other) == [city]
+
+
+US_STATE_CODE = {
+    "San Francisco": "CA",
+    "San Jose": "CA",
+    "Los Angeles": "CA",
+    "New York": "NY",
+    "Austin": "TX",
+    "Boston": "MA",
+    "Seattle": "WA",
+    "Chicago": "IL",
+}
+
+
+@given(
+    st.lists(st.sampled_from(sorted(US_STATE_CODE)), min_size=2, max_size=6, unique=True),
+    st.sampled_from(
+        (
+            "USA, {s}, {c} - 158,100.00 - 213,800.00 USD annually",
+            "USA, {s}, {c} - 158,100.00 USD annually",
+            "{c}, {s}, USA - 129,000.00 USD Annually",
+        )
+    ),
+    st.data(),
+)
+def test_a_pay_line_per_city_counts_in_each(cities, shape, data):
+    """Amazon states pay for every city the hire may work in, the country first or last
+    (HIR-769, HIR-1131)."""
+    text = "\n\n".join(shape.format(c=c, s=US_STATE_CODE[c]) for c in cities)
+    location = data.draw(st.sampled_from(cities))
+    assert set(geo.places_of(location, "AI Engineer", text)) == set(cities)
+
+
+@given(
+    st.lists(st.sampled_from(geo.GERMAN_CITIES), min_size=1, max_size=4, unique=True),
+    st.sampled_from(("ab sofort an", "ab sofortan")),
+    st.sampled_from(("", "deutschen ")),
+    st.data(),
+)
+def test_one_of_our_german_sites_counts_in_each(cities, start, adjective, data):
+    """HIR-1131, job 2789: "an einem unserer deutschen Standorte in X, Y oder Z"."""
+    text = f"Wir suchen Dich {start} einem unserer {adjective}Standorte in Essen, "
+    text += f"{', '.join(cities)} oder Leipzig!"
+    location = data.draw(st.sampled_from(cities))
+    assert set(geo.places_of(location, "AI Engineer", text)) == set(cities)
+
+
+@given(
+    st.sampled_from(US_CITIES),
+    st.lists(
+        st.sampled_from(
+            ("Carlsbad, California", "Lafayette, Indiana", "Boulder, Colorado", "Northern Virginia")
+        ),
+        min_size=1,
+        max_size=4,
+        unique=True,
+    ),
+)
+def test_a_role_available_only_in_other_us_towns_leaves_the_boards_city(city, towns):
+    """HIR-1131, job 4499: the towns the posting lists outrank the board's city."""
+    text = f"The onsite role is available in {'; or '.join(towns)}."
+    assert geo.places_of(city, "AI Engineer", text) == []

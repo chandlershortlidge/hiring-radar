@@ -111,11 +111,15 @@ carry.
 
 5. **Say which agent you are** (HIR-483). Every commit an agent makes carries a trailer
    `Agent: <role>/<run>`, so the history says who did what and `git log --format='%(trailers:key=Agent,valueonly)'`
-   can be filtered by it. The commit-msg hook writes the trailer from `HR_AGENT`; set it
-   once per session, before the first commit:
+   can be filtered by it. The commit-msg hook writes the trailer from `HR_AGENT` or, when
+   that is unset, from a gitignored `AGENT` file at the worktree root (HIR-1077). An agent's
+   tool runs each command in a fresh shell, so an `export` is gone by the next command:
+   in a worktree, write the file next to `TICKET`, once, before the first commit, and
+   rewrite it every time like `TICKET` (a worktree may hold an earlier agent's name).
+   Outside a worktree of your own, set `HR_AGENT` in the same command as the commit.
 
    ```bash
-   export HR_AGENT=worker/HIR-NN      # a worker on a ticket
+   echo worker/HIR-NN > AGENT         # a worker on a ticket (or export HR_AGENT=…)
    # reviewer/PR-<n>                   the reviewer agent, when it commits (a branch update)
    # bug-hunter/PR-<n>                 the bug hunter, which reads and tests a PR (HIR-1036)
    # repair/HIR-NN                     a repair worker bringing main into a branch
@@ -197,6 +201,14 @@ decision cannot collide. To read the log: the files in `decisions/` (names sort 
 then `DECISIONS.md`. Wherever these rules say "DECISIONS" with a date, they mean the
 entry of that date in either place; wherever they say to write a decision down, they mean
 a new file in the folder.
+
+**A ruling Chandler gives in a chat is written down the same day** (HIR-1120). Not only
+decisions made while working a ticket go in the log: when he settles something in a chat
+(how agents should behave, what ships, what reaches him), the agent in that chat writes
+the file before the chat ends, with his words and the date. If no ticket exists, file one
+first, because the file name needs a ticket number. Chat memory is not the log: agents
+that build and review pull requests read only the repository. He does not paste entries or
+commit them himself.
 
 Out of scope (deliberately): résumé matching or tailoring, email parsing, applicant
 counts, anything that requires LinkedIn. One narrow exception, since 2026-11-01 (HIR-14):
@@ -521,9 +533,10 @@ hand: `cd web && npm run build && node e2e/serve-build.mjs &`, then
   finished round's results, says whether the run starts another round. Does NOT pick
   tickets (`scripts/lead_pick.py` does), talk to Linear or GitHub, or start anything.
 - `scripts/lead_wake.py` — starts the lead agent between its hourly and on-merge starts
-  (HIR-1015): run every 15 minutes by `.github/workflows/lead-wake.yml`, it calls the
-  scheduled task's API trigger only when no run is going and a Todo ticket agents may run
-  is new since the last run. Needs `LEAD_AGENT_FIRE_URL` and `LEAD_AGENT_FIRE_TOKEN`.
+  (HIR-1015): run by `.github/workflows/lead-wake.yml` on a 15-minute schedule that GitHub
+  keeps hours late, so it promises nothing beyond the hourly start (HIR-1095). It calls the
+  scheduled task's API trigger only when agents are not paused, no run is going (read from
+  the newest log comments) and a Todo ticket agents may run is new since the last run. Needs `LEAD_AGENT_FIRE_URL` and `LEAD_AGENT_FIRE_TOKEN`.
 - `scripts/collision.py` — what a repair of a collided pull request may settle without
   judgment (HIR-305): run mid-merge, it keeps both sides where both only added text at one
   place in a prose file, and lists every other collided file for the senior agent,
@@ -1296,10 +1309,11 @@ Chandler is the last rung only for an item on the big side of his list:
 Every escalation is recorded in the PR body under **Escalations**: who asked, what, what
 was answered — so the Monday summary can say how often it happened.
 
-**The model ladder — the one place it is written.** The decider, the reviewer and the
-senior agent pin the strongest model; a fresh worker sent to fix a second round is started
-on it. If a spawn fails because that model is unavailable (credits, access, outage), spawn
-the same agent again on the next rung down, and say which one answered under "Decisions
+**The model ladder — the one place it is written.** The reviewer pins the strongest model,
+and a fresh worker sent to fix a second round is started on it. The decider and the senior
+agent pin Opus, the second rung, to save Chandler's plan usage (HIR-1118, Chandler 18 Dec).
+If a spawn fails because its model is unavailable (credits, access, outage), spawn the
+same agent again on the next rung down, and say which one answered under "Decisions
 taken":
 
 1. Fable 5.1 (`claude-fable-5-1`; the Agent tool's `fable`)
@@ -1309,7 +1323,7 @@ taken":
 Retry on availability errors only. A wrong answer is not a reason to try a bigger model.
 
 **Questions go to the decider agent before they go to Chandler.** `.claude/agents/decider.md`
-(Fable) reads only AGENTS.md, the decisions log (`decisions/` and DECISIONS.md),
+(Opus) reads only AGENTS.md, the decisions log (`decisions/` and DECISIONS.md),
 taxonomy/README.md and evals/LABELING.md, and
 answers the question from them. It returns either an answer with the rule it rests on (the worker
 applies it and notes it under "Decisions taken"), or "small call" (the senior agent decides
@@ -1495,7 +1509,7 @@ number in the lead agent's instructions:
 - **How many at once.** The lead agent hands each batch to the orchestrator with
   `max 6`: six workers at a time (the orchestrator's own default is three). HIR-945
   measured it: in 20 rounds no batch reached six and none failed; what held work back
-  was one ticket per area, not the six. It rises only once rounds with six show no
+  was one ticket per area, or free areas with no ticket ready, never the six. It rises only once rounds with six show no
   failure from the machine. One ticket per area still holds, so a batch is at most 13.
 - **When a run ends.** It goes round again unless the round moved nothing (a pull
   request a reviewer left exactly as it was, and a repair that failed, do not count), the spending

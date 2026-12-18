@@ -419,21 +419,52 @@ def test_a_nice_to_have_group_is_one_item_in_every_job_tool(nice_grouped_server)
     assert next(j for j in ranked if j["company"] == "Cobalt")["total"] == 1
 
 
+# A snake_case name read as a tool: one with a tool verb in front (get_, search_, ...), or
+# any snake_case name where the text uses it as a tool: "use X", "call X", "as X", "than X",
+# "X tool", "X(", "X's". Field names in a list ("required_skills and
+# nice_to_have_skills") are none of these, so they are not taken for tools (HIR-1109: the
+# verb prefix alone missed "Use top_skills for ...", and three of the seven real tools,
+# related_skills, rising_skills and skill_demand, have no such verb).
+_SNAKE = r"[a-z][a-z0-9]*(?:_[a-z0-9]+)+"
+_TOOL_NAME = re.compile(
+    rf"\b(?:get|search|list|match|find|fetch|read)_[a-z_]+\b"
+    rf"|\b(?:use|call|try|see|as|as in|than|via)\s+({_SNAKE})\b"
+    rf"|\b({_SNAKE})(?=\(|'s\b|\s+tool\b)",
+    re.IGNORECASE,
+)
+
+
+def tool_names_in(text: str) -> set[str]:
+    """The snake_case names a description uses as tool names."""
+    return {next((g for g in m.groups() if g), m.group(0)) for m in _TOOL_NAME.finditer(text)}
+
+
+def test_tool_names_in_reads_a_name_used_as_a_tool_and_not_a_field():
+    # HIR-1109: a name with no tool verb in front is still a tool name when the text calls it.
+    assert tool_names_in("Use top_skills for the ranking.") == {"top_skills"}
+    assert tool_names_in("the same filters as skill_demnd, with") == {"skill_demnd"}
+    assert tool_names_in('Example: top_skills(city=["Berlin"])') == {"top_skills"}
+    assert tool_names_in("never count toward top_skills's score") == {"top_skills"}
+    assert tool_names_in("call get_taxonomy first") == {"get_taxonomy"}
+    assert tool_names_in("the top_skills tool ranks them") == {"top_skills"}
+    # Field names listed or defined are not tool names.
+    assert tool_names_in("url, required_skills and nice_to_have_skills, german") == set()
+    assert tool_names_in("- salary_n and median_salary_mid: as above") == set()
+    assert tool_names_in("how many of the selected_count jobs list it") == set()
+
+
 def test_descriptions_only_name_tools_the_server_offers(server):
     # HIR-864: match_profile told assistants to call get_taxonomy, a dashboard route that
-    # is not a tool here, so following it earned an "unknown tool" refusal. Any
-    # tool-shaped name (verb_noun with a tool verb) in a tool or resource description
-    # must be a registered tool.
+    # is not a tool here, so following it earned an "unknown tool" refusal. Any name a
+    # tool or resource description uses as a tool must be a registered tool.
     tools = asyncio.run(server.list_tools())
     resources = asyncio.run(server.list_resources())
     offered = {t.name for t in tools}
     texts = [t.description or "" for t in tools] + [r.description or "" for r in resources]
-    named = {
-        m
-        for text in texts
-        for m in re.findall(r"\b(?:get|search|list|match|find|fetch|read)_[a-z_]+\b", text)
-    }
+    named = set().union(*(tool_names_in(text) for text in texts))
     assert named, "the pattern should find tool names in the descriptions"
+    # Tools with no verb in front are recognised too, not only get_/search_/match_.
+    assert {"skill_demand", "search_jobs", "get_job", "match_profile"} <= named
     assert named <= offered, f"descriptions name tools the server lacks: {named - offered}"
     match = next(t for t in tools if t.name == "match_profile").description
     assert mcp_server.SKILLS_URI in match
