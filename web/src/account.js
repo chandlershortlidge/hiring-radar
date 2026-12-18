@@ -33,7 +33,7 @@
 // browser's copy as it was and sends nothing on.
 import { useCallback, useEffect, useState } from "react";
 import { withRetry } from "./api.js";
-import { MARK, OWNER, SESSION_ENDED, SYNCED, accountApi, applyPending, clearPending, dropPendingProfile, readPending, rebasePendingProfile, sendPending, setLoading, setSynced, settlePendingProfile } from "./accountSync.js";
+import { MARK, OWNER, PROFILE_TAKEN, SESSION_ENDED, SYNCED, accountApi, applyPending, clearPending, dropPendingProfile, readPending, rebasePendingProfile, sendPending, setLoading, setSynced, settlePendingProfile } from "./accountSync.js";
 import { loadProfile, storeProfile } from "./profile.js";
 import { loadArchived, loadSaved, saveArchived, saveSaved } from "./saved.js";
 import { LAST_SEARCH, SEARCH_CLEARED, readSearch, writeSearch } from "./lastSearch.js";
@@ -197,7 +197,9 @@ function forgetBrowser() {
 export function useAccount() {
   const [state, setState] = useState(null);
   const [note, setNote] = useState(null);
-  // The account refused the profile at this sign-in (HIR-959); false until the sync is done.
+  // The account refused the profile at sign-in (HIR-959), so it is in this browser only. Read
+  // from storage as soon as the sync starts, so a later load says so while it syncs and if the
+  // sync fails (HIR-1058); false again once the account takes a profile save.
   const [refused, setRefused] = useState(false);
   const load = useCallback(() => withRetry(() => accountApi.state()).then(setState, () => setState({ enabled: false })), []);
   useEffect(() => { load(); }, [load]);
@@ -220,7 +222,7 @@ export function useAccount() {
       return undefined;
     }
     let live = true;
-    setRefused(false);
+    setRefused(profileRefused(email));
     // Changes made from now until the account's copy is in are kept and sent after (HIR-850).
     setLoading(email);
     syncAccount(state.user).then(
@@ -229,6 +231,14 @@ export function useAccount() {
     );
     return () => { live = false; };
   }, [state?.enabled, email]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A profile save the account took: the profile is in the account now, even one it refused at
+  // sign-in (HIR-1058). A reload would find the same by sending the browser's copy again.
+  useEffect(() => {
+    const taken = () => setRefused(false);
+    window.addEventListener(PROFILE_TAKEN, taken);
+    return () => window.removeEventListener(PROFILE_TAKEN, taken);
+  }, []);
 
   // A change refused because the sign-in ran out: say so now, and ask again who is signed in.
   useEffect(() => {
